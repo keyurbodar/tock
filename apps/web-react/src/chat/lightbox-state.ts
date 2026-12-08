@@ -1,5 +1,20 @@
 import { useSyncExternalStore } from "react"
 
+/** The stored result of an in-place image annotation edit: the new bytes and a URL that shows them. */
+export interface EditedImage {
+  readonly src: string
+  readonly file: File
+  readonly ownsSrc?: boolean
+}
+
+export interface ImageAnnotationTarget {
+  readonly file: File
+  readonly name: string
+  readonly mimeType: string
+  /** Stores the flattened annotated file. Returning `null` signals save failure; returning `void` or `EditedImage` updates the lightbox in place. */
+  readonly save: (file: File) => EditedImage | null | void | Promise<EditedImage | null | void>
+}
+
 export interface LightboxItem {
   readonly id: string
   readonly name: string
@@ -13,6 +28,12 @@ export interface LightboxItem {
   readonly blob?: Blob
   /** Revoke `src` via URL.revokeObjectURL when the lightbox closes (used for owned video/file/SVG export blobs). */
   readonly revokeOnClose?: boolean
+  /** Optional original external URL shown as a fallback link when media fails to load. */
+  readonly originalUrl?: string
+  /** Enables in-place annotation overlay (Draw / Arrow / Text / Erase) on this image. */
+  readonly edit?: ImageAnnotationTarget
+  /** Optional callback to attach this media item directly into the chat composer. */
+  readonly onAttachToChat?: () => void
 }
 
 export interface Opening {

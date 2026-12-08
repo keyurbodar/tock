@@ -1,11 +1,11 @@
-/* Tock React v16 Service Worker:
- * - Bumps cache version (v16) so activate() immediately deletes stale v15 caches.
+/* Tock React v17 Service Worker:
+ * - Bumps cache version (v17) so activate() immediately deletes stale v16 caches.
  * - Navigations use Network-First (falling back to cached shell offline), so every new deploy
  *   appears on the very first page load instead of serving a stale shell.
  * - Hashed /assets/* and immutable /api/visuals/* remain Cache-First. */
-const SHELL = "tock-shell-v16"
-const ASSETS = "tock-assets-v16"
-const VISUALS = "tock-visuals-v16"
+const SHELL = "tock-shell-v17"
+const ASSETS = "tock-assets-v17"
+const VISUALS = "tock-visuals-v17"
 const KEEP_DAYS = 7
 const MAX_VISUALS = 200
 const live = /^\/(api|ws|mcp|oauth|\.well-known)(\/|$)/

@@ -1,0 +1,334 @@
+import { useEffect, useRef, useState } from "react"
+import DOMPurify from "dompurify"
+import type { DiagramType } from "pele/lazy"
+import { AlertCircle, Maximize2, Minus, Plus, RotateCcw } from "lucide-react"
+import { isLightboxOpen, openLightbox } from "~/chat/lightbox-state"
+import { Button, IconButton } from "~/components/ui/button"
+
+type Pele = typeof import("pele/lazy")
+type PeleLoad = { readonly status: "loaded"; readonly pele: Pele } | { readonly status: "failed" }
+
+let coreLoad: Promise<PeleLoad> | null = null
+const diagramLoads = new Map<DiagramType, Promise<PeleLoad>>()
+
+function loadCore(): Promise<PeleLoad> {
+  coreLoad ??= import("pele/lazy").then(
+    (pele): PeleLoad => ({ status: "loaded", pele }),
+    (): PeleLoad => ({ status: "failed" }),
+  )
+  return coreLoad
+}
+
+function loadDiagramType(pele: Pele, type: DiagramType): Promise<PeleLoad> {
+  let load = diagramLoads.get(type)
+  if (!load) {
+    load = pele.load(type).then(
+      (ok): PeleLoad => (ok === false ? { status: "failed" } : { status: "loaded", pele }),
+      (): PeleLoad => ({ status: "failed" }),
+    )
+    diagramLoads.set(type, load)
+  }
+  return load
+}
+
+function detectDiagramType(pele: Pele, source: string): DiagramType | null {
+  try {
+    return pele.detectType(source)
+  } catch {
+    return null
+  }
+}
+
+let purifier: ReturnType<typeof DOMPurify> | null = null
+
+function sanitizeDiagramSvg(svg: string): Node {
+  purifier ??= DOMPurify(window)
+  return (
+    purifier.sanitize(svg, {
+      FORBID_ATTR: ["href", "xlink:href", "src", "srcset"],
+      FORBID_TAGS: ["a", "image", "foreignObject", "style"],
+      USE_PROFILES: { svg: true, svgFilters: true },
+      RETURN_DOM_FRAGMENT: true,
+    }) ?? document.createDocumentFragment()
+  )
+}
+
+const PELE_VARS = [
+  "--pele-bg",
+  "--pele-fg",
+  "--pele-muted",
+  "--pele-line",
+  "--pele-surface",
+  "--pele-surface-alt",
+  "--pele-border",
+  "--pele-accent",
+  "--pele-critical",
+  "--pele-error",
+  "--pele-font",
+  "--pele-font-mono",
+  "--pele-radius",
+  "--pele-series-1",
+  "--pele-series-2",
+  "--pele-series-3",
+  "--pele-series-4",
+  "--pele-series-5",
+  "--pele-series-6",
+  "--pele-series-7",
+  "--pele-series-8",
+] as const
+
+const UNSAFE_MERMAID_SYNTAX =
+  /%%\s*\{|^\s*---|<\/?[A-Za-z]|<[!?]|@\s*\{|\b(?:img|image)\s*:|url\s*\(|@import|(?:https?|data|blob|file):/im
+
+function serializeSvgToBlobUrl(svg: SVGSVGElement, host: HTMLElement): string {
+  const clone = svg.cloneNode(true) as SVGSVGElement
+  clone.setAttribute("xmlns", "http://www.w3.org/2000/svg")
+  const computed = getComputedStyle(host)
+  const rect = svg.getBoundingClientRect()
+  const width = Math.max(1, Math.ceil(rect.width || Number.parseFloat(svg.getAttribute("width") ?? "800") || 800))
+  const height = Math.max(1, Math.ceil(rect.height || Number.parseFloat(svg.getAttribute("height") ?? "600") || 600))
+  if (!clone.getAttribute("viewBox")) {
+    clone.setAttribute("viewBox", `0 0 ${width} ${height}`)
+  }
+  clone.setAttribute("width", String(width))
+  clone.setAttribute("height", String(height))
+
+  const inlineStyle: string[] = []
+  for (const name of PELE_VARS) {
+    const val = computed.getPropertyValue(name).trim()
+    if (val) inlineStyle.push(`${name}:${val}`)
+  }
+  const bg = computed.getPropertyValue("--pele-bg").trim()
+  if (bg) inlineStyle.push(`background:${bg}`)
+  if (inlineStyle.length > 0) {
+    const existing = clone.getAttribute("style")
+    clone.setAttribute("style", existing ? `${inlineStyle.join(";")};${existing}` : inlineStyle.join(";"))
+  }
+
+  const markup = new XMLSerializer().serializeToString(clone)
+  return URL.createObjectURL(new Blob([markup], { type: "image/svg+xml;charset=utf-8" }))
+}
+
+export interface MermaidViewerProps {
+  readonly text: string
+  readonly title?: string
+}
+
+export default function MermaidViewer({ text, title }: MermaidViewerProps) {
+  const mountRef = useRef<HTMLDivElement>(null)
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [zoom, setZoom] = useState(1)
+
+  const unsafe = UNSAFE_MERMAID_SYNTAX.test(text)
+
+  useEffect(() => {
+    if (unsafe) return
+    const trimmed = text.trim()
+    const mount = mountRef.current
+    if (!mount) return
+
+    if (!trimmed) {
+      setStatus("error")
+      setErrorMessage("This Mermaid diagram is empty.")
+      return
+    }
+
+    let cancelled = false
+    let mounted: { destroy: () => void } | undefined
+    setStatus("loading")
+    setErrorMessage(null)
+    mount.replaceChildren()
+
+    void loadCore().then(async (core) => {
+      if (cancelled || !mountRef.current) return
+      if (core.status === "failed") {
+        setStatus("error")
+        setErrorMessage("The diagram renderer failed to load.")
+        return
+      }
+
+      const detected = detectDiagramType(core.pele, trimmed)
+      const loaded = detected ? await loadDiagramType(core.pele, detected) : core
+      if (cancelled || !mountRef.current) return
+      if (loaded.status === "failed") {
+        setStatus("error")
+        setErrorMessage("Failed to load this diagram module.")
+        return
+      }
+
+      const fontSize = Number.parseFloat(getComputedStyle(mountRef.current).fontSize) || 14
+      mounted = loaded.pele.mount(mountRef.current, trimmed, {
+        links: false,
+        images: false,
+        zoom: false,
+        autoDirection: false,
+        fontSize,
+        sanitize: sanitizeDiagramSvg,
+        onRender: () => {
+          if (cancelled) return
+          setStatus("ready")
+          setErrorMessage(null)
+        },
+        onError: (cause) => {
+          if (cancelled) return
+          setStatus("error")
+          setErrorMessage(
+            cause instanceof Error ? cause.message : "The diagram could not be rendered.",
+          )
+        },
+      })
+    })
+
+    return () => {
+      cancelled = true
+      mounted?.destroy()
+    }
+  }, [text, unsafe, attempt])
+
+  if (unsafe) {
+    return (
+      <div
+        role="alert"
+        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center"
+      >
+        <span className="grid size-10 place-items-center rounded-lg bg-neutral text-secondary">
+          <AlertCircle className="size-4" aria-hidden="true" />
+        </span>
+        <p className="max-w-md text-caption leading-relaxed text-secondary">
+          This diagram contains resource URLs, markup, node metadata, or custom configuration. Show
+          Mermaid source to inspect it safely.
+        </p>
+      </div>
+    )
+  }
+
+  const handleExpand = (trigger: HTMLElement | null) => {
+    const mount = mountRef.current
+    const svg = mount?.querySelector<SVGSVGElement>("svg")
+    if (!mount || !svg) return
+
+    if (!isLightboxOpen()) {
+      const objectUrl = serializeSvgToBlobUrl(svg, mount)
+      const opened = openLightbox(
+        [
+          {
+            id: `mermaid-${Date.now()}`,
+            name: `${title?.replace(/\.(mmd|mermaid)$/i, "") || "Mermaid diagram"}.svg`,
+            src: objectUrl,
+            mime: "image/svg+xml",
+            revokeOnClose: true,
+          },
+        ],
+        0,
+        trigger,
+      )
+      if (!opened) URL.revokeObjectURL(objectUrl)
+      return
+    }
+
+    setZoom((prev) => (prev === 1 ? 1.5 : 1))
+  }
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      {status === "ready" ? (
+        <div className="flex min-h-10 shrink-0 items-center justify-between gap-2 border-b border-hairline bg-page px-3 py-1 text-caption text-secondary">
+          <span>Mermaid diagram</span>
+          <div className="flex items-center gap-1">
+            <IconButton
+              size="icon-xs"
+              variant="ghost-muted"
+              label="Zoom out"
+              disabled={zoom <= 0.5}
+              onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))}
+            >
+              <Minus className="size-3.5" aria-hidden="true" />
+            </IconButton>
+            <span className="min-w-10 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
+            <IconButton
+              size="icon-xs"
+              variant="ghost-muted"
+              label="Zoom in"
+              disabled={zoom >= 3}
+              onClick={() => setZoom((z) => Math.min(3, Math.round((z + 0.25) * 100) / 100))}
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+            </IconButton>
+            {zoom !== 1 ? (
+              <IconButton
+                size="icon-xs"
+                variant="ghost-muted"
+                label="Reset zoom"
+                onClick={() => setZoom(1)}
+              >
+                <RotateCcw className="size-3.5" aria-hidden="true" />
+              </IconButton>
+            ) : null}
+            <IconButton
+              size="icon-xs"
+              variant="ghost-muted"
+              label="Expand diagram"
+              onClick={(event) => handleExpand(event.currentTarget)}
+            >
+              <Maximize2 className="size-3.5" aria-hidden="true" />
+            </IconButton>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="tk-scroll [scrollbar-gutter:stable_both-edges] relative flex min-h-0 flex-1 overflow-auto bg-page p-6">
+        {status === "error" ? (
+          <div
+            role="alert"
+            className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-center"
+          >
+            <span className="grid size-10 place-items-center rounded-lg bg-neutral text-secondary">
+              <AlertCircle className="size-4" aria-hidden="true" />
+            </span>
+            <p className="max-w-md text-body text-secondary wrap-anywhere">
+              {errorMessage ?? "Could not render Mermaid diagram."}
+            </p>
+            <p className="text-caption text-muted">Switch to source view to inspect the diagram code.</p>
+            <Button type="button" size="xs" variant="ghost" onClick={() => setAttempt((n) => n + 1)}>
+              Try again
+            </Button>
+          </div>
+        ) : null}
+
+        {status === "loading" ? (
+          <div
+            className="pointer-events-none absolute inset-0 flex items-center justify-center text-caption text-secondary"
+            role="status"
+            aria-label="Rendering diagram"
+          >
+            Rendering diagram…
+          </div>
+        ) : null}
+
+        <div
+          className="m-auto flex items-center justify-center"
+          style={zoom !== 1 ? { transform: `scale(${zoom})`, transformOrigin: "top center" } : undefined}
+        >
+          <div
+            ref={mountRef}
+            role="button"
+            tabIndex={status === "ready" ? 0 : -1}
+            aria-label="Expand Mermaid diagram"
+            onClick={(event) => {
+              if (status === "ready") handleExpand(event.currentTarget)
+            }}
+            onKeyDown={(event) => {
+              if (status === "ready" && (event.key === "Enter" || event.key === " ")) {
+                event.preventDefault()
+                handleExpand(event.currentTarget)
+              }
+            }}
+            className="tk-pele flex cursor-zoom-in justify-center rounded-lg bg-surface-panel p-4 shadow-card-ring outline-none focus-visible:shadow-focus [&_*]:animate-none! [&_svg]:h-auto [&_svg]:max-w-full"
+          />
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -29,7 +29,8 @@ export type PreviewKind =
 export type RenderedMode = "markdown" | "mermaid" | "html" | "table"
 
 const GENERIC = new Set(["application/octet-stream", "binary/octet-stream", "application/unknown", "video/mp2t", "video/vnd.dlna.mpeg-tts"])
-const IMAGE_EXT = /^\.(avif|bmp|gif|ico|jpe?g|png|svg|webp|apng)$/
+const IMAGE_MIME = new Set(["image/heic", "image/heif", "image/tiff"])
+const IMAGE_EXT = /^\.(avif|bmp|gif|heic|heif|ico|jpe?g|png|svg|tiff?|webp|apng)$/
 const VIDEO_EXT = /^\.(mp4|m4v|mov|webm|ogv)$/
 const AUDIO_EXT = /^\.(mp3|wav|ogg|oga|flac|aac|m4a|opus|aiff|weba)$/
 const TEXT_EXT =
@@ -90,7 +91,7 @@ export function previewKind(name: string, rawMime?: string): PreviewKind {
   if (mime === "text/markdown" || mime === "text/x-markdown") return "markdown"
   if (mime === "text/vnd.mermaid") return "mermaid"
   if (mime.startsWith("font/") || (ext === ".otf" && mime === "application/vnd.oasis.opendocument.formula-template")) return "font"
-  if (mime.startsWith("image/")) return "image"
+  if (IMAGE_MIME.has(mime) || mime.startsWith("image/")) return "image"
   if (mime.startsWith("video/") && !loose) return "video"
   if (mime.startsWith("audio/")) return "audio"
   if (loose) {

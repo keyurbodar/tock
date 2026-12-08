@@ -121,6 +121,53 @@ function isLiveTimelineRow(item: MessagesTimelineRow): boolean {
   )
 }
 
+/**
+ * Port of t3code:MessagesTimeline.tsx useSelectedTimelineRowIds:
+ * LegendList recycles a row's container once it leaves the draw buffer, which moves a native
+ * selection's ends onto other rows. Pin the selected rows while a non-collapsed selection covers them.
+ */
+function useSelectedTimelineRowIds(viewport: HTMLElement | null): readonly string[] {
+  const [rowIds, setRowIds] = useState<readonly string[]>([])
+  useEffect(() => {
+    if (!viewport || typeof document === "undefined") return
+    const update = () => {
+      const selection = document.getSelection()
+      const range =
+        selection && !selection.isCollapsed && selection.rangeCount > 0
+          ? selection.getRangeAt(0)
+          : null
+      const next: string[] = []
+      if (range?.intersectsNode(viewport)) {
+        for (const row of viewport.querySelectorAll<HTMLElement>("[data-timeline-row-id]")) {
+          const rowId = row.dataset.timelineRowId
+          if (rowId && range.intersectsNode(row)) next.push(rowId)
+        }
+      }
+      setRowIds((current) =>
+        current.length === next.length && current.every((id, i) => id === next[i]) ? current : next,
+      )
+    }
+    document.addEventListener("selectionchange", update)
+    return () => {
+      document.removeEventListener("selectionchange", update)
+      setRowIds([])
+    }
+  }, [viewport])
+  return rowIds
+}
+
+function timelineRowSpanIndices(
+  rows: ReadonlyArray<MessagesTimelineRow>,
+  rowIds: readonly string[],
+): number[] {
+  if (rowIds.length === 0) return []
+  const selected = new Set(rowIds)
+  const first = rows.findIndex((row) => selected.has(row.id))
+  const last = rows.findLastIndex((row) => selected.has(row.id))
+  if (first < 0) return []
+  return Array.from({ length: last - first + 1 }, (_, i) => first + i)
+}
+
 /** T3 Code's exact TIMELINE_MAINTAIN_SCROLL_AT_END (MessagesTimeline.tsx:196). */
 const TIMELINE_MAINTAIN_SCROLL_AT_END = {
   animated: false,
@@ -182,11 +229,13 @@ export const CommittedList = memo(function CommittedList({
   }
 
   const internalListRef = useRef<LegendListRef | null>(null)
+  const [viewportElement, setViewportElement] = useState<HTMLElement | null>(null)
   const attachList = useCallback(
     (instance: LegendListRef | null) => {
       internalListRef.current = instance
       if (externalListRef) externalListRef.current = instance
       const scrollable = instance?.getScrollableNode() ?? null
+      setViewportElement((current) => (current === scrollable ? current : scrollable))
       onViewportAttach?.(scrollable)
     },
     [externalListRef, onViewportAttach],
@@ -194,7 +243,10 @@ export const CommittedList = memo(function CommittedList({
 
   useLayoutEffect(() => {
     const scrollable = internalListRef.current?.getScrollableNode() ?? null
-    if (scrollable) onViewportAttach?.(scrollable)
+    if (scrollable) {
+      setViewportElement((current) => (current === scrollable ? current : scrollable))
+      onViewportAttach?.(scrollable)
+    }
   }, [onViewportAttach, sessionId])
 
   const handleLegendScroll = useCallback(() => {
@@ -383,6 +435,15 @@ export const CommittedList = memo(function CommittedList({
   )
 
   const rows = projected.rows
+  const selectedRowIds = useSelectedTimelineRowIds(viewportElement)
+  const alwaysRenderIndices = useMemo(
+    () => timelineRowSpanIndices(rows, selectedRowIds),
+    [rows, selectedRowIds],
+  )
+  const alwaysRender = useMemo(
+    () => (alwaysRenderIndices.length === 0 ? undefined : { indices: alwaysRenderIndices }),
+    [alwaysRenderIndices],
+  )
 
   // Sync unified live+committed pending questions & approvals into the thread dock store
   // so Composer renders T3 Code's ComposerPendingUserInputPanel & ApprovalDock without a second projection.
@@ -608,9 +669,12 @@ export const CommittedList = memo(function CommittedList({
           maintainScrollAtEnd={followEnd ? TIMELINE_MAINTAIN_SCROLL_AT_END : false}
           maintainVisibleContentPosition
           maintainScrollAtEndThreshold={0.05}
+          {...(alwaysRender ? { alwaysRender } : {})}
           onLoad={handleRowsResizeWithMinimap}
           onScroll={handleLegendScrollWithMinimap}
           onItemSizeChanged={handleRowsResizeWithMinimap}
+          onMetricsChange={handleRowsResizeWithMinimap}
+          showsHorizontalScrollIndicator={false}
           tabIndex={-1}
           role="log"
           aria-live="off"

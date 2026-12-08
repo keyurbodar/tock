@@ -8,12 +8,11 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type KeyboardEvent,
   type ReactNode,
 } from "react"
-import { LegendList, type LegendListRef } from "@legendapp/list/react"
-import { Square } from "lucide-react"
+import { LegendList, useSyncLayout, type LegendListRef } from "@legendapp/list/react"
+import { ArrowRight, Minimize2, Square } from "lucide-react"
 import { m, msg } from "@tock/client/i18n"
 import type { OrchestrationV2TurnItem, RunId } from "@tock/client/contracts/index"
 import type { ThreadPendingApproval } from "@tock/client/state/threadRequests"
@@ -44,7 +43,7 @@ import {
   workToneIcon,
 } from "@tock/client/timeline/TimelineWorkEntryRow.logic"
 import type { WorkEntryIconName } from "@tock/client/timeline/TimelineToolActivityIcon"
-import type { MarkdownExtensions } from "@tock/client/timeline/markdown/wordsHast"
+import { escapeAsterisksOutsideMath, type MarkdownExtensions } from "@tock/client/timeline/markdown/wordsHast"
 import { liveThoughtLine, toolGroupAction } from "@tock/client/work-log/presentation"
 import {
   isJsonToolText,
@@ -189,11 +188,16 @@ export const TimelineRowContent = memo(function TimelineRowContent({
       className={cn(
         "min-w-0 max-w-full",
         padding,
-        row.kind === "message" && row.message.role === "assistant" ? "group/assistant" : null,
+        (row.kind === "message" && row.message.role === "assistant") ||
+          row.kind === "assistant-meta"
+          ? "group/assistant"
+          : null,
       )}
       data-timeline-row-id={row.id}
       data-timeline-row-kind={row.kind}
-      data-message-id={row.kind === "message" ? row.message.id : undefined}
+      data-message-id={
+        row.kind === "message" || row.kind === "assistant-meta" ? row.message.id : undefined
+      }
       data-message-role={row.kind === "message" ? row.message.role : undefined}
     >
       {isWorkLogRow && (
@@ -220,8 +224,9 @@ export const TimelineRowContent = memo(function TimelineRowContent({
           {row.kind === "thinking" && <ThinkingTimelineRow row={row} />}
         </WorkLogBlock>
       )}
-      {row.kind === "turn-fold" && <TurnFoldTimelineRow row={row} />}
+      {row.kind === "turn-fold" && <TurnFoldTimelineRow key={row.id} row={row} />}
       {row.kind === "attempt-fold" && <AttemptFoldTimelineRow row={row} />}
+      {row.kind === "context-compaction" && <ContextCompactionTimelineRow row={row} />}
       {row.kind === "message" && ctx.renderMessage(row)}
       {row.kind === "working" && <WorkingTimelineRow row={row} />}
       {row.kind === "event" && <V2EventTimelineRow row={row} />}
@@ -232,6 +237,61 @@ export const TimelineRowContent = memo(function TimelineRowContent({
     </div>
   )
 })
+
+function ContextCompactionTimelineRow({
+  row,
+}: {
+  readonly row: Row<"context-compaction">
+}) {
+  const label =
+    row.title && row.compacted
+      ? row.tokenCounts
+        ? `${row.title} ${row.tokenCounts.before} → ${row.tokenCounts.after} tokens`
+        : row.title
+      : row.label
+  const content = (
+    <span className="flex min-w-0 items-center gap-1.5">
+      {row.failed ? (
+        <CircleAlertIcon className="size-3 shrink-0" />
+      ) : (
+        <Minimize2 aria-hidden="true" className="size-3 shrink-0" />
+      )}
+      {row.tokenCounts ? (
+        <>
+          <span>{row.title ?? m(msg("Context compacted"))}</span>
+          <span>{row.tokenCounts.before}</span>
+          <ArrowRight aria-hidden="true" className="size-3 shrink-0" />
+          <span>{row.tokenCounts.after} tokens</span>
+        </>
+      ) : row.failure ? (
+        <span className="shrink-0 whitespace-nowrap">{label}</span>
+      ) : (
+        label
+      )}
+      {row.failure ? <span className="min-w-0 opacity-80">· {row.failure}</span> : null}
+    </span>
+  )
+  return (
+    <div
+      role="separator"
+      aria-label={row.failure ? `${label}: ${row.failure}` : label}
+      className={cn(
+        "mx-auto flex w-full max-w-[var(--chat-content-max-width)] items-center gap-3 py-1 text-2xs",
+        row.failed ? "text-danger" : "text-secondary",
+      )}
+    >
+      <span className={cn("h-px flex-1", row.failed ? "bg-danger/30" : "bg-hairline")} />
+      <span
+        ref={row.active ? observeVisibleAnimation : undefined}
+        className="relative min-w-0 overflow-hidden"
+      >
+        {content}
+        {row.active ? <ActivityShimmerOverlay>{content}</ActivityShimmerOverlay> : null}
+      </span>
+      <span className={cn("h-px flex-1", row.failed ? "bg-danger/30" : "bg-hairline")} />
+    </div>
+  )
+}
 
 export function TurnFoldTimelineRow({ row }: { readonly row: Row<"turn-fold"> }) {
   const ctx = useRowCtx()
@@ -372,9 +432,13 @@ export function WorkGroupSection({
   readonly isExpandedToolGroup: boolean
   readonly displayLabel?: string | undefined
 }) {
+  const ctx = useRowCtx()
   const nonEmptyEntries = useMemo(
-    () => groupedEntries.filter((entry) => workEntryIsVisibleInGroup(entry, isExpandedToolGroup)),
-    [groupedEntries, isExpandedToolGroup],
+    () =>
+      groupedEntries.filter(
+        (entry) => entry.itemType !== "reasoning" || workEntryIsVisibleInGroup(entry),
+      ),
+    [groupedEntries],
   )
   if (nonEmptyEntries.length === 0) return null
 
@@ -382,7 +446,13 @@ export function WorkGroupSection({
     return <ReasoningTraceContent entries={nonEmptyEntries} />
   }
   if (isExpandedToolGroup) {
-    return <ExpandedWorkGroupEntries anchorKey={anchorKey} entries={nonEmptyEntries} />
+    return (
+      <ExpandedWorkGroupEntries
+        key={`${ctx.sessionId}:${anchorKey}`}
+        anchorKey={anchorKey}
+        entries={nonEmptyEntries}
+      />
+    )
   }
   return (
     <section aria-label={m(msg("Activity"))}>
@@ -393,8 +463,9 @@ export function WorkGroupSection({
   )
 }
 
-/** t3code's compactWorkEntryHeight: one collapsed row. */
+/** t3code's compactWorkEntryHeight & workGroupOverflowAllowance: one collapsed row + 2-row grace allowance. */
 const COMPACT_WORK_ENTRY_HEIGHT = 24
+const WORK_GROUP_OVERFLOW_ALLOWANCE = 2 * COMPACT_WORK_ENTRY_HEIGHT
 const workEntryKey = (entry: WorkLogEntry) => entry.id
 
 function ExpandedWorkGroupEntries({
@@ -412,6 +483,7 @@ function ExpandedWorkGroupEntries({
   const [restoringPosition, setRestoringPosition] = useState(initialScrollIndex !== undefined)
   const listRef = useRef<LegendListRef>(null)
   const [expandedContentHeight, setExpandedContentHeight] = useState(0)
+  const [fitsWithAllowance, setFitsWithAllowance] = useState(true)
   const [fades, setFades] = useState({ top: false, bottom: false, viewportHeight: 0 })
   const [appendState, setAppendState] = useState({ entries, follow: false })
 
@@ -476,9 +548,18 @@ function ExpandedWorkGroupEntries({
   useLayoutEffect(() => {
     const element = listRef.current?.getScrollableNode()
     if (!element) return
-    updateScrollFades()
+    const updateLayout = () => {
+      const overflow = element.scrollHeight - element.clientHeight
+      // Fractional zoom can round scrollHeight 1px above clientHeight on content that fits;
+      // without this slack the allowance toggles on every layout pass.
+      setFitsWithAllowance(
+        (previous) => overflow <= (previous ? 1 : WORK_GROUP_OVERFLOW_ALLOWANCE - 1),
+      )
+      updateScrollFades()
+    }
+    updateLayout()
     if (typeof ResizeObserver === "undefined") return
-    const observer = new ResizeObserver(updateScrollFades)
+    const observer = new ResizeObserver(updateLayout)
     observer.observe(element)
     const content = element.firstElementChild
     if (content) observer.observe(content)
@@ -533,7 +614,11 @@ function ExpandedWorkGroupEntries({
         aria-label={m(msg("Tool calls"))}
         data-tool-group-scroll=""
         data-scrollable=""
-        style={{ maxHeight: `calc(min(18rem, 50dvh) + ${expandedContentHeight}px)` }}
+        style={{
+          maxHeight: `calc(min(18rem, 50dvh) + ${
+            expandedContentHeight + (fitsWithAllowance ? WORK_GROUP_OVERFLOW_ALLOWANCE : 0)
+          }px)`,
+        }}
         className={cn(
           "scrollbar-gutter-stable scroll-py-6 overflow-x-hidden rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent",
           getVirtualizedScrollFadeClassName(fades),
@@ -543,18 +628,19 @@ function ExpandedWorkGroupEntries({
   )
 }
 
-/** One quarter-second clock for every live timer, running only while one is mounted. */
-let tickNowValue = Date.now()
+/**
+ * Shared 1-second DOM-only clock (port of t3code:apps/web/src/lib/tickTextContent.ts).
+ * Running timers update through the DOM node's textContent so a ticking label never re-renders
+ * the timeline around it.
+ */
 let tickerTimer: ReturnType<typeof setInterval> | undefined
 const tickerListeners = new Set<() => void>()
 
-function subscribeTicker(listener: () => void): () => void {
+function subscribeSecondTick(listener: () => void): () => void {
   if (tickerListeners.size === 0) {
-    tickNowValue = Date.now()
     tickerTimer = setInterval(() => {
-      tickNowValue = Date.now()
       for (const l of tickerListeners) l()
-    }, 250)
+    }, 1000)
   }
   tickerListeners.add(listener)
   return () => {
@@ -566,38 +652,66 @@ function subscribeTicker(listener: () => void): () => void {
   }
 }
 
-const getTickNow = () => tickNowValue
-
-function useTicker(): number {
-  return useSyncExternalStore(subscribeTicker, getTickNow, getTickNow)
+function formatWorkingTimerNow(createdAt: string): string {
+  const startedAtMs = Date.parse(createdAt)
+  if (!Number.isFinite(startedAtMs)) return "0s"
+  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000))
+  return elapsedSeconds < 60
+    ? `${elapsedSeconds}s`
+    : formatDuration(elapsedSeconds * 1_000, m)
 }
 
 function WorkingTimer({ createdAt }: { readonly createdAt: string }) {
-  const now = useTicker()
-  const startedAtMs = Date.parse(createdAt)
-  let text = "0s"
-  if (Number.isFinite(startedAtMs)) {
-    const elapsedSeconds = Math.max(0, Math.floor((now - startedAtMs) / 1000))
-    text =
-      elapsedSeconds < 60
-        ? `${elapsedSeconds}s`
-        : formatDuration(elapsedSeconds * 1_000, m)
-  }
-  return <span className="tabular-nums">{text}</span>
+  const ref = useCallback(
+    (node: HTMLSpanElement | null) => {
+      if (!node) return
+      const write = () => {
+        const text = formatWorkingTimerNow(createdAt)
+        if (node.textContent !== text) node.textContent = text
+      }
+      write()
+      return subscribeSecondTick(write)
+    },
+    [createdAt],
+  )
+  return <span ref={ref} className="tabular-nums" />
+}
+
+function CompactingLabel({ createdAt }: { readonly createdAt: string | null }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <Minimize2 aria-hidden="true" className="size-3" />
+      {createdAt ? (
+        <span>
+          Compacting for <WorkingTimer createdAt={createdAt} />
+        </span>
+      ) : (
+        m(msg("Compacting…"))
+      )}
+    </span>
+  )
 }
 
 export function WorkingTimelineRow({ row }: { readonly row: Row<"working"> }) {
+  const compacting = row.compacting === true
+  const label = compacting ? (
+    <CompactingLabel createdAt={row.createdAt} />
+  ) : row.createdAt ? (
+    <>
+      Working for <WorkingTimer createdAt={row.createdAt} />
+    </>
+  ) : (
+    m(msg("Working..."))
+  )
   return (
     <div className="border-b border-hairline pb-2 pt-1">
       <div className="flex h-6 min-w-0 items-baseline gap-2 px-1 text-body leading-relaxed text-secondary tabular-nums">
-        <span className="relative shrink-0 overflow-hidden whitespace-nowrap">
-          {row.createdAt ? (
-            <>
-              Working for <WorkingTimer createdAt={row.createdAt} />
-            </>
-          ) : (
-            m(msg("Working..."))
-          )}
+        <span
+          ref={compacting ? observeVisibleAnimation : undefined}
+          className="relative shrink-0 overflow-hidden whitespace-nowrap"
+        >
+          {label}
+          {compacting ? <ActivityShimmerOverlay>{label}</ActivityShimmerOverlay> : null}
         </span>
       </div>
     </div>
@@ -783,7 +897,13 @@ export function LiveWorkEntryTimelineRow({ row }: { readonly row: Row<"work-live
         "group/live-work flex w-full max-w-full cursor-pointer rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent",
         thoughtLine ? "flex-col items-start" : "min-h-6 items-center",
       )}
-      aria-label={failed ? m(msg("{label}, tool call failed", { label })) : label}
+      aria-label={
+        failed
+          ? m(msg("{label}, tool call failed", {
+              label: `${thoughtLine ? `${thoughtLine} ` : ""}${label}`,
+            }))
+          : undefined
+      }
       aria-expanded={row.expanded}
       onClick={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
     >
@@ -803,7 +923,7 @@ export function LiveWorkEntryTimelineRow({ row }: { readonly row: Row<"work-live
             <span className="line-clamp-4">
               {ctx.Markdown({
                 inline: true,
-                text: thoughtLine,
+                text: escapeAsterisksOutsideMath(thoughtLine),
                 extensions: thoughtPreviewMarkdown(m(msg("Thought"))),
               })}
             </span>
@@ -917,6 +1037,7 @@ export function WorkEntryLogRow({
   const [expanded, setExpanded] = useState(() =>
     ctx.workGroupViewState.expandedEntries.has(workEntry.id),
   )
+  const syncLayout = useSyncLayout()
 
   const toggleExpanded = useCallback(() => {
     const next = !expanded
@@ -924,7 +1045,8 @@ export function WorkEntryLogRow({
     if (next) ctx.workGroupViewState.expandedEntries.add(workEntry.id)
     else ctx.workGroupViewState.expandedEntries.delete(workEntry.id)
     setExpanded(next)
-  }, [ctx, expanded, workEntry.id])
+    syncLayout()
+  }, [ctx, expanded, syncLayout, workEntry.id])
 
   const projectedItem = workEntry.projectedItem?.item
   if (projectedItem?.type === "approval_request") {
@@ -1132,6 +1254,7 @@ export function WorkEntryDetailRow({
       }
       trailing={
         <>
+          <TimelineRowTimestamp createdAt={workEntry.createdAt} />
           {showFailedIndicator && !showDestructiveRowStyle && !toolIconAcceptsTint(entryToolIcon) && (
             <XIcon className={cn("size-3 shrink-0", failedToolIconClassName)} />
           )}
@@ -1145,7 +1268,6 @@ export function WorkEntryDetailRow({
               />
             </span>
           )}
-          <TimelineRowTimestamp createdAt={workEntry.createdAt} />
         </>
       }
     >
@@ -1154,7 +1276,9 @@ export function WorkEntryDetailRow({
         !isReasoning &&
         canExpandProjectedItem &&
         Boolean(expandedBody || (workEntry.projectedItem && plainOutput === undefined)) && (
-          <WorkLogDetails kind="panel">
+          <WorkLogDetails
+            kind={workEntry.projectedItem?.item.type === "file_change" ? "compact-panel" : "panel"}
+          >
             {workEntry.projectedItem && plainOutput === undefined ? (
               <V2ItemInspector item={workEntry.projectedItem.item} />
             ) : (

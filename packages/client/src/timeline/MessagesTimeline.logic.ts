@@ -2331,7 +2331,14 @@ export function deriveMessagesTimelineRows(
         cursor += 1;
       }
       const visibleGroupedEntries = groupedEntries.filter((entry) =>
-        workEntryIsVisibleInGroup(entry, workEntryIsInActiveRun(entry)),
+        workEntryIsVisibleInGroup(
+          entry,
+          workEntryIsInActiveRun(entry) ||
+            (entry.toolLifecycleStatus === "inProgress" &&
+              entry.runId != null &&
+              entry.runId !== unsettledRunId &&
+              failedRunIds.has(entry.runId)),
+        ),
       );
       if (visibleGroupedEntries.length > 0) {
         const activeInProgressToolEntries = visibleGroupedEntries.filter(workEntryIsInActiveRun);
@@ -3004,7 +3011,7 @@ export function computeStableMessagesTimelineRows(
 }
 
 function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean {
-  if (a.kind !== b.kind || a.id !== b.id) return false;
+  if (a.kind !== b.kind || a.id !== b.id || a.continuesWorkLog !== b.continuesWorkLog) return false;
 
   switch (a.kind) {
     case "working":

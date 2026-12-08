@@ -27,7 +27,7 @@ import { getComposerPromptLengthValidationMessage } from "@tock/client/chat/comp
 import { loadStash, pushStash, removeStash, type PromptStashEntry } from "@tock/client/chat/promptStash"
 import { pasteTextToFocusComposer, shouldTypeToFocusComposer } from "@tock/client/timeline/composerFocusRedirect"
 import { getTimelinePageScrollKey } from "@tock/client/timeline/pageScrollController"
-import { MAIN_THREAD_ID, type EntryRecord, type MentionKind } from "@tock/protocol"
+import { fileParts, MAIN_THREAD_ID, type EntryRecord, type MentionKind } from "@tock/protocol"
 import {
   ArrowUp,
   AtSign,
@@ -77,7 +77,20 @@ import {
 import { ComposerStash } from "~/components/chat/ComposerStash"
 import { ComposerBannerAttachment, ComposerBannerDock, ComposerNotice } from "~/components/chat/composer-banner"
 import { usePierreIcons } from "~/components/chat/PierreEntryIcon"
-import { Button, Menu, MenuContent, MenuItem, MenuTrigger } from "~/components/ui"
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+  Button,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuTrigger,
+} from "~/components/ui"
 import { behavior } from "~/lib/behavior"
 import { idb } from "~/lib/idb"
 import { limits } from "~/lib/limits"
@@ -100,17 +113,23 @@ import {
 import { useSkillsQuery, useStoredFilesQuery, useWorkspaceFilesQuery } from "~/state/queries"
 import { useWorkspaceStore } from "~/state/workspace-store"
 import {
+  exceedsPastedTextByteThreshold,
   extension,
   fileUrl,
   getAttachmentsForSession,
+  isImage,
   isMedia,
+  isVideo,
+  nextPastedTextFileName,
   useAttachmentItems,
   withFiles,
   type Attachment,
+  type AttachmentSnapshot,
   type AttachmentsStore,
   type Rejection,
 } from "./attachments"
-import type { ExpandedImagePreview } from "./ExpandedImagePreview"
+import type { MentionAttrs } from "./editor-kit"
+import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview"
 import {
   APPS,
   GROUP_NAMES,
@@ -126,6 +145,42 @@ import { PageDataChip } from "./PageDataChip"
 import { QueueStrip } from "./QueueStrip"
 
 type Kit = typeof import("./editor-kit")
+
+interface LightboxEditResult {
+  readonly src: string
+  readonly file: File
+  readonly ownsSrc?: boolean
+}
+
+interface LightboxEditSpec {
+  readonly file: File
+  readonly name: string
+  readonly mimeType: string
+  readonly save: (file: File) => LightboxEditResult | null | void | Promise<LightboxEditResult | null | void>
+}
+
+type EditableLightboxItem = LightboxItem & {
+  readonly edit?: LightboxEditSpec
+}
+
+interface PendingChipInsertion {
+  readonly draftKey: string
+  readonly order: number
+  from: number
+  to: number
+  lost: boolean
+  readonly wasEmpty: boolean
+}
+
+const CHIP_INSERTION_META = "tock:chip-insertion"
+
+function isPasteAsTextKey(event: KeyboardEvent): boolean {
+  const key = event.key.toLowerCase()
+  const isV = /^[a-z]$/.test(key) ? key === "v" : event.code === "KeyV"
+  return isV && event.shiftKey && !event.altKey && (event.metaKey || event.ctrlKey)
+}
+
+const isMacPlatform = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform)
 
 const C = behavior.composer
 const plural = new Intl.PluralRules("en")
@@ -159,7 +214,7 @@ const pressable = (el: Element | null) =>
  * unbroken input that wraps inside the field instead of running under Send.
  */
 const inputRich =
-  "composer-tiptap min-h-7 ps-1.5 py-[calc((--spacing(7)-1lh)/2)] text-base pointer-fine:text-prose text-primary caret-(--cds-text-accent) whitespace-pre-wrap outline-none [&_p]:m-0 [&_p+p]:mt-1.5 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-muted [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-sm [&_code]:bg-fill-secondary [&_code]:px-1 [&_code]:font-mono [&_code]:text-[.9em] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-primary [&_blockquote]:shadow-[inset_2px_0_0_var(--cds-fill-secondary)] [&_a]:text-primary [&_a]:underline [&_a]:decoration-(--cds-text-accent) [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-base [&_:is(h1,h2,h3)]:leading-(--text-body--line-height) [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-(--text-base--letter-spacing) [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-fill-secondary [&_hr.ProseMirror-selectednode]:bg-fill-accent [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-(--cds-fill-accent) [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-secondary [&_li[data-checked=true]>div]:line-through"
+  "composer-tiptap min-h-7 ps-1.5 py-[calc((--spacing(7)-1lh)/2)] text-base pointer-fine:text-prose text-primary caret-(--cds-text-accent) whitespace-pre-wrap outline-none [&_p]:m-0 [&_p+p]:mt-1.5 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-muted [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-sm [&_code]:bg-fill-secondary [&_code]:px-1 [&_code]:font-mono [&_code]:text-[.9em] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-primary [&_blockquote]:shadow-[inset_2px_0_0_var(--cds-fill-secondary)] [&_a]:text-primary [&_a]:underline [&_a]:decoration-(--cds-text-accent) [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-base [&_:is(h1,h2,h3)]:leading-(--text-body--line-height) [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-(--text-base--letter-spacing) [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-fill-secondary [&_hr.ProseMirror-selectednode]:bg-fill-accent [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-(--cds-fill-accent) [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-secondary [&_li[data-checked=true]>div]:line-through [&_[data-composer-chip-selected=true]]:relative [&_[data-composer-chip-selected=true]]:bg-context-chip [&_[data-composer-chip-selected=true]]:after:pointer-events-none [&_[data-composer-chip-selected=true]]:after:absolute [&_[data-composer-chip-selected=true]]:after:inset-0 [&_[data-composer-chip-selected=true]]:after:rounded-sm [&_[data-composer-chip-selected=true]]:after:bg-[Highlight] [&_[data-composer-chip-selected=true]]:after:opacity-30 [&_[data-composer-chip-selected=true]]:after:content-['']"
 
 const commands: readonly {
   readonly key: "new" | "stash" | "files" | "paste" | "shortcuts"
@@ -526,6 +581,10 @@ export function Composer({
   const [stashed, setStashed] = useState<readonly PromptStashEntry[]>(() => loadStash())
   const [stashOpen, setStashOpen] = useState(false)
   const [editorReady, setEditorReady] = useState(false)
+  const [pendingRemoveImage, setPendingRemoveImage] = useState<{
+    readonly key: string
+    readonly name: string
+  } | null>(null)
 
   const wrapRef = useRef<HTMLDivElement | null>(null)
   const editorHostRef = useRef<HTMLDivElement | null>(null)
@@ -552,11 +611,34 @@ export function Composer({
   sessionIdRef.current = sessionId
   const attachmentsRef = useRef(attachments)
   attachmentsRef.current = attachments
+  const storedFilesRef = useRef(storedFiles)
+  storedFilesRef.current = storedFiles
   const shownKeyRef = useRef("")
   const insertedAttachmentsRef = useRef<Set<string>>(new Set())
   const resolvedAttachmentsRef = useRef<Set<string>>(new Set())
   const prevInlineIdsRef = useRef<Set<string>>(new Set())
   const programmaticAttachmentSyncRef = useRef(false)
+  const retainedFilesRef = useRef<Map<string, AttachmentSnapshot>>(new Map())
+  const pendingInsertionsRef = useRef<Map<string, PendingChipInsertion>>(new Map())
+  const insertionOrderRef = useRef(0)
+  const pasteAsTextRef = useRef(0)
+  const pastedTextNamesRef = useRef<{ targetKey: string; names: Set<string> }>({
+    targetKey: "",
+    names: new Set(),
+  })
+  const attachmentMetaRef = useRef<
+    Map<
+      string,
+      {
+        readonly fileId: string | null
+        readonly preview: string | null
+        readonly name: string
+        readonly size: number
+        readonly file: File | null
+      }
+    >
+  >(new Map())
+  const handleChipClickRef = useRef<(attrs: MentionAttrs, element: HTMLElement) => void>(() => {})
 
   const activeQuote = useQuote(sessionId)
   const connection = useConnection()
@@ -620,7 +702,28 @@ export function Composer({
 
   const addFiles = useCallback(
     (files: Iterable<File>) => {
-      refuse(attachmentsRef.current.add(files))
+      const list = Array.from(files)
+      if (list.length === 0) return
+      const ed = editorRef.current
+      const capturedFrom = ed ? ed.state.selection.from : null
+      const capturedTo = ed ? ed.state.selection.to : null
+      const wasEmpty = ed ? ed.isEmpty : true
+      const beforeKeys = new Set(attachmentsRef.current.items().map((entry) => entry.key))
+      refuse(attachmentsRef.current.add(list))
+      if (capturedFrom !== null && capturedTo !== null) {
+        const added = attachmentsRef.current.items().filter((entry) => !beforeKeys.has(entry.key))
+        const hasNonMediaInBatch = added.some((entry) => !isMedia(entry.name, entry.mime))
+        for (const entry of added) {
+          pendingInsertionsRef.current.set(entry.key, {
+            draftKey: sessionIdRef.current,
+            order: ++insertionOrderRef.current,
+            from: capturedFrom,
+            to: capturedTo,
+            lost: false,
+            wasEmpty: wasEmpty && !hasNonMediaInBatch,
+          })
+        }
+      }
     },
     [refuse],
   )
@@ -658,10 +761,47 @@ export function Composer({
         const target = attachmentsRef.current
           .items()
           .find((entry) => pendingRefId(entry.key) === oldId || entry.fileId === oldId)
-        if (target) {
-          insertedAttachmentsRef.current.delete(target.key)
-          resolvedAttachmentsRef.current.delete(target.key)
-          attachmentsRef.current.remove(target.key)
+        if (!target) continue
+        // Asymmetric image deletion (matches t3code): deleting an inline image chip keeps the image
+        // attached in ComposerAttachmentMediaRow until explicitly removed from the strip.
+        if (isImage(target.name, target.mime)) continue
+        const snap = attachmentsRef.current.snapshot(target.key)
+        if (snap) {
+          retainedFilesRef.current.set(pendingRefId(target.key), snap)
+          if (target.fileId) retainedFilesRef.current.set(target.fileId, snap)
+        }
+        insertedAttachmentsRef.current.delete(target.key)
+        resolvedAttachmentsRef.current.delete(target.key)
+        pendingInsertionsRef.current.delete(target.key)
+        attachmentMetaRef.current.delete(target.key)
+        attachmentsRef.current.remove(target.key)
+      }
+      // Undo restoration: if Cmd/Ctrl+Z brings back a previously deleted non-image file chip,
+      // restore its retained AttachmentSnapshot without losing its File or uploaded fileId.
+      for (const id of ids) {
+        const live = attachmentsRef.current
+          .items()
+          .some((entry) => pendingRefId(entry.key) === id || entry.fileId === id)
+        if (live) continue
+        const retained = retainedFilesRef.current.get(id)
+        if (!retained) continue
+        if (attachmentsRef.current.restore(retained)) {
+          insertedAttachmentsRef.current.add(retained.key)
+          if (retained.fileId && id === retained.fileId) {
+            resolvedAttachmentsRef.current.add(retained.key)
+          }
+          const restored = attachmentsRef.current.items().find((entry) => entry.key === retained.key)
+          if (restored) {
+            rememberFileSize(id, restored.size, restored.preview)
+            if (restored.fileId) rememberFileSize(restored.fileId, restored.size, restored.preview)
+            attachmentMetaRef.current.set(restored.key, {
+              fileId: restored.fileId,
+              preview: restored.preview,
+              name: restored.name,
+              size: restored.size,
+              file: restored.file,
+            })
+          }
         }
       }
     }
@@ -688,12 +828,20 @@ export function Composer({
     const ids = scanInlineFiles(false)
     insertedAttachmentsRef.current.clear()
     resolvedAttachmentsRef.current.clear()
+    attachmentMetaRef.current.clear()
     for (const item of attachmentsRef.current.items()) {
       if (ids.has(pendingRefId(item.key))) insertedAttachmentsRef.current.add(item.key)
       if (item.fileId && ids.has(item.fileId)) {
         insertedAttachmentsRef.current.add(item.key)
         resolvedAttachmentsRef.current.add(item.key)
       }
+      attachmentMetaRef.current.set(item.key, {
+        fileId: item.fileId,
+        preview: item.preview,
+        name: item.name,
+        size: item.size,
+        file: item.file,
+      })
     }
   }, [scanInlineFiles])
 
@@ -768,11 +916,39 @@ export function Composer({
   )
 
   const insertInlineAttachment = useCallback(
-    (refId: string, name: string, size?: number, preview?: string | null) => {
+    (refId: string, name: string, size?: number, preview?: string | null, attachmentKey?: string) => {
       const ed = editorRef.current
       if (!ed) return false
-      if (size) rememberFileSize(refId, size, preview)
+      if (size || preview) rememberFileSize(refId, size ?? 0, preview)
       const value = `${refId}/${name}`
+      const tracker = attachmentKey ? pendingInsertionsRef.current.get(attachmentKey) : undefined
+      if (attachmentKey) pendingInsertionsRef.current.delete(attachmentKey)
+
+      const mentionType = ed.state.schema.nodes.mention
+      if (tracker && !tracker.lost && tracker.draftKey === sessionIdRef.current && mentionType) {
+        const { state } = ed
+        const docSize = state.doc.content.size
+        const from = Math.max(0, Math.min(tracker.from, docSize))
+        const to = Math.max(from, Math.min(tracker.to, docSize))
+        const $from = state.doc.resolve(from)
+        if ($from.parent.type.contentMatch.matchType(mentionType) !== null) {
+          const content = [mentionType.create({ kind: "file", value, label: name }), state.schema.text(" ")]
+          const textBefore =
+            $from.parentOffset > 0 ? $from.parent.textBetween($from.parentOffset - 1, $from.parentOffset, "", "\ufffc") : ""
+          if (textBefore && !/\s/.test(textBefore)) {
+            content.unshift(state.schema.text(" "))
+          }
+          const tr = state.tr.replaceWith(from, to, content)
+          const end = tr.mapping.map(to, 1)
+          tr.setMeta(PROGRAM_EDIT, true).setMeta(CHIP_INSERTION_META, { order: tracker.order, from, end })
+          programmaticAttachmentSyncRef.current = true
+          ed.view.dispatch(tr)
+          programmaticAttachmentSyncRef.current = false
+          scanInlineFiles(false)
+          return true
+        }
+      }
+
       programmaticAttachmentSyncRef.current = true
       ed.chain()
         .setMeta(PROGRAM_EDIT, true)
@@ -793,7 +969,7 @@ export function Composer({
     (key: string, fileId: string, name: string, size?: number, preview?: string | null) => {
       const ed = editorRef.current
       if (!ed) return
-      if (size) rememberFileSize(fileId, size, preview)
+      if (size || preview) rememberFileSize(fileId, size ?? 0, preview)
       const oldPrefix = `${pendingRefId(key)}/`
       const nextValue = `${fileId}/${name}`
       const { state } = ed
@@ -805,7 +981,7 @@ export function Composer({
           typeof node.attrs.value === "string" &&
           node.attrs.value.startsWith(oldPrefix)
         ) {
-          tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, value: nextValue })
+          tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, value: nextValue, label: name })
         }
       })
       if (tr.docChanged) {
@@ -813,6 +989,46 @@ export function Composer({
         ed.view.dispatch(tr.setMeta(PROGRAM_EDIT, true))
         programmaticAttachmentSyncRef.current = false
         scanInlineFiles(false)
+      }
+    },
+    [scanInlineFiles],
+  )
+
+  const updateInlineAttachmentChip = useCallback(
+    (key: string, oldFileId: string | null, item: Attachment) => {
+      const ed = editorRef.current
+      if (!ed) return
+      const refId = item.fileId ?? pendingRefId(key)
+      if (item.size || item.preview) {
+        rememberFileSize(pendingRefId(key), item.size, item.preview)
+        if (item.fileId) rememberFileSize(item.fileId, item.size, item.preview)
+      }
+      const prefixes = [`${pendingRefId(key)}/`, ...(oldFileId ? [`${oldFileId}/`] : [])]
+      const nextValue = `${refId}/${item.name}`
+      const { state } = ed
+      let tr = state.tr
+      state.doc.descendants((node, pos) => {
+        if (
+          node.type.name === "mention" &&
+          node.attrs.kind === "file" &&
+          typeof node.attrs.value === "string" &&
+          prefixes.some((prefix) => node.attrs.value.startsWith(prefix)) &&
+          (node.attrs.value !== nextValue || node.attrs.label !== item.name)
+        ) {
+          tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, value: nextValue, label: item.name })
+        }
+      })
+      if (tr.docChanged) {
+        programmaticAttachmentSyncRef.current = true
+        ed.view.dispatch(tr.setMeta(PROGRAM_EDIT, true))
+        programmaticAttachmentSyncRef.current = false
+        scanInlineFiles(false)
+      } else if (item.preview && editorHostRef.current) {
+        for (const chip of editorHostRef.current.querySelectorAll<HTMLElement>('[data-mention][data-kind="file"]')) {
+          if (!prefixes.some((prefix) => chip.dataset.value?.startsWith(prefix))) continue
+          const thumb = chip.querySelector<HTMLImageElement>("img")
+          if (thumb) thumb.src = item.preview
+        }
       }
     },
     [scanInlineFiles],
@@ -868,6 +1084,10 @@ export function Composer({
     if (pageDataAttachment) setPageDataAttachment(null)
     insertedAttachmentsRef.current.clear()
     resolvedAttachmentsRef.current.clear()
+    retainedFilesRef.current.clear()
+    pendingInsertionsRef.current.clear()
+    attachmentMetaRef.current.clear()
+    pastedTextNamesRef.current = { targetKey: sessionIdRef.current, names: new Set() }
     currentAttachments.clear()
     historyRef.current = null
     stashDraftTextRef.current = ""
@@ -887,32 +1107,81 @@ export function Composer({
     }
   }, [held, pendingItems.length, failedItems.length, submit])
 
-  // Sync attachments into inline TipTap chips & swap pending:<key> -> fileId on upload completion.
+  // Sync attachments into inline TipTap chips, update chips on in-place replacements,
+  // and swap pending:<key> -> fileId on upload completion.
   useEffect(() => {
     if (!editorReady || !editorRef.current) return
     if (shownKeyRef.current !== sessionId) return
     const ed = editorRef.current
+    const liveKeys = new Set(attachmentItems.map((item) => item.key))
+    for (const key of pendingInsertionsRef.current.keys()) {
+      if (!liveKeys.has(key)) pendingInsertionsRef.current.delete(key)
+    }
+    for (const key of attachmentMetaRef.current.keys()) {
+      if (!liveKeys.has(key)) attachmentMetaRef.current.delete(key)
+    }
     // Process non-media files before media files when dropped together so non-media chips insert cleanly.
     const ordered = [
       ...attachmentItems.filter((item) => !isMedia(item.name, item.mime)),
       ...attachmentItems.filter((item) => isMedia(item.name, item.mime)),
     ]
     for (const item of ordered) {
-      if (item.status === "failed") continue
+      if (item.status === "failed") {
+        pendingInsertionsRef.current.delete(item.key)
+        continue
+      }
+      const prevMeta = attachmentMetaRef.current.get(item.key)
       if (!insertedAttachmentsRef.current.has(item.key)) {
+        // Wait for raster images to finish preparing so HEIC conversion & duplicate dedup settle
+        // before inserting an inline chip (paste-time caret tracking preserves the exact paste spot).
+        if (isImage(item.name, item.mime) && item.status === "preparing") continue
         insertedAttachmentsRef.current.add(item.key)
+        const tracker = pendingInsertionsRef.current.get(item.key)
         // t3code (useComposerAttachmentIntake): a photo or video gets an inline chip when the prompt already holds
         // text or another inline chip; on its own in an empty composer it is just the thumbnail tile.
-        if (isMedia(item.name, item.mime) && ed.isEmpty) continue
+        if (isMedia(item.name, item.mime) && (tracker ? tracker.wasEmpty : ed.isEmpty)) {
+          pendingInsertionsRef.current.delete(item.key)
+          attachmentMetaRef.current.set(item.key, {
+            fileId: item.fileId,
+            preview: item.preview,
+            name: item.name,
+            size: item.size,
+            file: item.file,
+          })
+          continue
+        }
         const refId = item.fileId ?? pendingRefId(item.key)
         if (item.fileId) resolvedAttachmentsRef.current.add(item.key)
-        insertInlineAttachment(refId, item.name, item.size, item.preview)
+        insertInlineAttachment(refId, item.name, item.size, item.preview, item.key)
+      } else if (
+        prevMeta &&
+        (prevMeta.file !== item.file ||
+          prevMeta.preview !== item.preview ||
+          prevMeta.name !== item.name ||
+          prevMeta.size !== item.size)
+      ) {
+        if (!item.fileId) resolvedAttachmentsRef.current.delete(item.key)
+        updateInlineAttachmentChip(item.key, prevMeta.fileId, item)
       } else if (item.fileId && !resolvedAttachmentsRef.current.has(item.key)) {
         resolvedAttachmentsRef.current.add(item.key)
         resolveInlineAttachment(item.key, item.fileId, item.name, item.size, item.preview)
       }
+      attachmentMetaRef.current.set(item.key, {
+        fileId: item.fileId,
+        preview: item.preview,
+        name: item.name,
+        size: item.size,
+        file: item.file,
+      })
     }
-  }, [attachmentItems, editorReady, sessionId, insertInlineAttachment, resolveInlineAttachment])
+  }, [
+    attachmentItems,
+    editorReady,
+    sessionId,
+    insertInlineAttachment,
+    resolveInlineAttachment,
+    updateInlineAttachmentChip,
+  ])
 
   // Upgrade any inline Pierre chips once the Pierre icons chunk finishes loading.
   useEffect(() => {
@@ -962,9 +1231,20 @@ export function Composer({
   const longPaste = useCallback(
     (value: string) => {
       const lines = value.split("\n").length
-      if (lines <= limits["paste-lines"] && value.length <= limits["paste-chars"]) return false
-      addFiles([new File([value], "Pasted text.txt", { type: "text/plain" })])
-      noteComposer(`${lines} pasted lines became a file, so your message stays readable`, "mono")
+      if (!exceedsPastedTextByteThreshold(value) && lines <= limits["paste-lines"] && value.length <= limits["paste-chars"]) {
+        return false
+      }
+      const currentSession = sessionIdRef.current
+      if (pastedTextNamesRef.current.targetKey !== currentSession) {
+        pastedTextNamesRef.current = { targetKey: currentSession, names: new Set() }
+      }
+      const existingNames = new Set(pastedTextNamesRef.current.names)
+      for (const entry of attachmentsRef.current.items()) existingNames.add(entry.name)
+      const fileName = nextPastedTextFileName(existingNames)
+      pastedTextNamesRef.current.names.add(fileName)
+      addFiles([new File([value], fileName, { type: "text/plain;charset=utf-8" })])
+      const shortcut = isMacPlatform() ? "⌘⇧V" : "Ctrl+Shift+V"
+      noteComposer(`Large paste attached as ${fileName} (use ${shortcut} to paste inline)`, "mono")
       return true
     },
     [addFiles, noteComposer],
@@ -1070,6 +1350,7 @@ export function Composer({
         Placeholder,
         Mention,
         MentionSource,
+        ComposerChipSelection,
         CodeHighlight,
         CodeExit,
         RichTextExtensions,
@@ -1099,14 +1380,19 @@ export function Composer({
           }),
           ...RichTextExtensions,
           Markdown,
-          Mention,
+          Mention.configure({
+            onChipClick: (attrs, element) => handleChipClickRef.current(attrs, element),
+          }),
           MentionSource,
+          ComposerChipSelection,
           CodeHighlight,
           CodeExit,
           Placeholder.configure({ placeholder: () => placeholderRef.current }),
         ],
         editorProps: {
           handlePaste: (_view, event) => {
+            const bypassAutoAttachment = Date.now() <= pasteAsTextRef.current
+            pasteAsTextRef.current = 0
             const files = [...(event.clipboardData?.files ?? [])]
             const value = event.clipboardData?.getData("text/plain") ?? ""
             const html = event.clipboardData?.getData("text/html") ?? ""
@@ -1116,6 +1402,7 @@ export function Composer({
                 shouldHandleComposerAttachmentPaste({
                   files,
                   plainText: value,
+                  bypassAutoAttachment,
                   htmlIsOnlyImage: htmlContent === "only-image",
                 })
               ) {
@@ -1125,9 +1412,13 @@ export function Composer({
               const beside = imagesToAttachBesidePastedText({
                 files,
                 plainText: value,
+                bypassAutoAttachment,
                 htmlHasImageAndText: htmlContent === "image-and-text",
               })
               if (beside.length > 0) addFiles(beside)
+            }
+            if (bypassAutoAttachment) {
+              return value.length > 0 ? pasteSource(value) : false
             }
             if (longPaste(value) || pasteLink(value)) return true
             if (!html) return pasteMarkdown(value)
@@ -1150,6 +1441,13 @@ export function Composer({
           },
           handleKeyDown: (view, event) => {
             if (event.isComposing || event.keyCode === 229) return false
+            if (isPasteAsTextKey(event)) {
+              pasteAsTextRef.current = Date.now() + 1_000
+              return false
+            }
+            if (!["Shift", "Meta", "Control", "Alt"].includes(event.key)) {
+              pasteAsTextRef.current = 0
+            }
             if (event.defaultPrevented) return true
             if (
               (event.key === "ArrowUp" || event.key === "ArrowDown") &&
@@ -1241,6 +1539,26 @@ export function Composer({
         onFocus: () => onFocus?.(),
         onTransaction: ({ editor: next, transaction }) => {
           adapterRef.current?.transaction(transaction, transaction.before, next.state.doc)
+          if (transaction.docChanged && pendingInsertionsRef.current.size > 0) {
+            const insertionMeta = transaction.getMeta(CHIP_INSERTION_META) as
+              | { readonly order: number; readonly from: number; readonly end: number }
+              | undefined
+            const activeSession = sessionIdRef.current
+            for (const tracker of pendingInsertionsRef.current.values()) {
+              if (tracker.lost || tracker.draftKey !== activeSession) continue
+              const followsEarlier = insertionMeta !== undefined && insertionMeta.order < tracker.order
+              const start = transaction.mapping.mapResult(tracker.from, followsEarlier ? 1 : -1)
+              const end = transaction.mapping.mapResult(tracker.to, followsEarlier ? 1 : -1)
+              if (followsEarlier && tracker.from === tracker.to && tracker.from === insertionMeta.from) {
+                tracker.from = insertionMeta.end
+                tracker.to = insertionMeta.end
+              } else {
+                if (start.deletedAcross || end.deletedAcross) tracker.lost = true
+                tracker.from = start.pos
+                tracker.to = start.deletedAfter || end.deletedBefore ? start.pos : end.pos
+              }
+            }
+          }
         },
         onUpdate: ({ editor: next, transaction }) => {
           if (historyRef.current && !recallingRef.current && next.getMarkdown() !== recalledRef.current) {
@@ -1271,6 +1589,9 @@ export function Composer({
       saveDraft(sessionIdRef.current)
       clearTimeout(saveTimerRef.current)
       clearTimeout(noteTimerRef.current)
+      retainedFilesRef.current.clear()
+      pendingInsertionsRef.current.clear()
+      attachmentMetaRef.current.clear()
       editorRef.current?.destroy()
       editorRef.current = null
       adapterRef.current = undefined
@@ -1296,8 +1617,12 @@ export function Composer({
       saveDraft(prevKey)
     }
     setHeld(false)
+    setPendingRemoveImage(null)
     historyRef.current = null
     stashDraftTextRef.current = ""
+    retainedFilesRef.current.clear()
+    pendingInsertionsRef.current.clear()
+    pastedTextNamesRef.current = { targetKey: sessionId, names: new Set() }
     shownKeyRef.current = sessionId
     const cached = drafts.get(sessionId)
     loadDraftDoc(cached)
@@ -1311,8 +1636,17 @@ export function Composer({
     }
   }, [sessionId, editorReady, loadDraftDoc, saveDraft])
 
-  // Global composer interactions: type-to-focus, paste-to-focus, PageUp/PageDown, Mod+S stash, custom fill event.
+  // Global composer interactions: type-to-focus, paste-to-focus, Paste-as-Text shortcut, PageUp/PageDown, Mod+S stash, custom fill event.
   useEffect(() => {
+    const onPasteAsTextShortcut = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return
+      if (isPasteAsTextKey(event)) {
+        pasteAsTextRef.current = Date.now() + 1_000
+      } else if (!["Shift", "Meta", "Control", "Alt"].includes(event.key)) {
+        pasteAsTextRef.current = 0
+      }
+    }
+
     const onTypeToFocus = (event: KeyboardEvent) => {
       if (!shouldTypeToFocusComposer(event) || event.keyCode === 229 || !wrapRef.current?.isConnected) return
       if (event.key === "?" || overlayOpen()) return
@@ -1383,12 +1717,14 @@ export function Composer({
       setText((event as CustomEvent<string>).detail)
     }
 
+    window.addEventListener("keydown", onPasteAsTextShortcut, true)
     window.addEventListener("keydown", onTypeToFocus, true)
     window.addEventListener("paste", onPasteToFocus, true)
     window.addEventListener("keydown", onPageKeyDown, true)
     window.addEventListener("keydown", onStashHotkey)
     window.addEventListener("tock:composer-fill", onFill)
     return () => {
+      window.removeEventListener("keydown", onPasteAsTextShortcut, true)
       window.removeEventListener("keydown", onTypeToFocus, true)
       window.removeEventListener("paste", onPasteToFocus, true)
       window.removeEventListener("keydown", onPageKeyDown, true)
@@ -1494,31 +1830,82 @@ export function Composer({
       const target = attachments.items().find((entry) => entry.key === key)
       insertedAttachmentsRef.current.delete(key)
       resolvedAttachmentsRef.current.delete(key)
+      pendingInsertionsRef.current.delete(key)
+      attachmentMetaRef.current.delete(key)
+      retainedFilesRef.current.delete(pendingRefId(key))
+      if (target?.fileId) retainedFilesRef.current.delete(target.fileId)
       removeInlineFileChip(target?.fileId, key)
       attachments.remove(key)
     },
     [attachments, removeInlineFileChip],
   )
 
-  const handleExpandPreview = useCallback((preview: ExpandedImagePreview, from: HTMLElement) => {
-    const items: LightboxItem[] = preview.images.flatMap((img, idx) =>
-      img.src
-        ? [
-            {
-              id: img.id ?? `${img.name}:${idx}`,
-              name: img.name,
-              src: img.src,
-              mime: img.mimeType,
-              size: img.size,
-              blob: img.file ?? undefined,
-              revokeOnClose: img.ownsSrc,
-            },
-          ]
-        : [],
-    )
-    if (items.length === 0) return
-    openLightbox(items, preview.index, from)
+  const handleRemoveImage = useCallback(
+    (key: string) => {
+      const target = attachments.items().find((entry) => entry.key === key)
+      if (!target) return
+      const inlineIds = scanInlineFiles(false)
+      const isReferenced =
+        inlineIds.has(pendingRefId(target.key)) ||
+        (target.fileId !== null && inlineIds.has(target.fileId))
+      if (!isReferenced) {
+        handleRemoveAttachment(key)
+        return
+      }
+      setPendingRemoveImage({ key: target.key, name: target.name })
+    },
+    [attachments, handleRemoveAttachment, scanInlineFiles],
+  )
+
+  const buildLightboxEdit = useCallback((attachment: Attachment | undefined): LightboxEditSpec | undefined => {
+    if (!attachment?.file || !isImage(attachment.name, attachment.mime)) return undefined
+    const file = attachment.file
+    return {
+      file,
+      name: attachment.name,
+      mimeType: attachment.mime || file.type || "image/png",
+      save: (edited: File) => {
+        attachmentsRef.current.replace(attachment.key, edited)
+        const updated = attachmentsRef.current.items().find((entry) => entry.key === attachment.key)
+        if (updated?.preview) {
+          return { src: updated.preview, file: edited, ownsSrc: false }
+        }
+        return undefined
+      },
+    }
   }, [])
+
+  const handleExpandPreview = useCallback(
+    (preview: ExpandedImagePreview, from: HTMLElement) => {
+      const currentAttachments = attachmentsRef.current.items()
+      const items: EditableLightboxItem[] = preview.images.flatMap((img, idx) => {
+        if (!img.src) return []
+        const matched = currentAttachments.find(
+          (entry) =>
+            (img.file && entry.file === img.file) ||
+            entry.key === img.id ||
+            (entry.fileId !== null && entry.fileId === img.id) ||
+            (img.src !== null && entry.preview === img.src),
+        )
+        const edit = img.type !== "video" ? buildLightboxEdit(matched) : undefined
+        return [
+          {
+            id: img.id ?? `${img.name}:${idx}`,
+            name: img.name,
+            src: img.src,
+            mime: img.mimeType,
+            size: img.size,
+            blob: img.file ?? undefined,
+            revokeOnClose: img.ownsSrc,
+            ...(edit ? { edit } : {}),
+          },
+        ]
+      })
+      if (items.length === 0) return
+      openLightbox(items, preview.index, from)
+    },
+    [buildLightboxEdit],
+  )
 
   const handlePreviewFile = useCallback(
     (key: string, from: HTMLElement) => {
@@ -1560,6 +1947,67 @@ export function Composer({
     },
     [attachments],
   )
+
+  handleChipClickRef.current = (attrs, element) => {
+    if (attrs.kind === "channel" && attrs.value) {
+      void navigate({ to: "/t/$id", params: { id: attrs.value } })
+      return
+    }
+    if (attrs.kind === "link" && /^https?:\/\//i.test(attrs.value)) {
+      window.open(attrs.value, "_blank", "noopener,noreferrer")
+      return
+    }
+    if (attrs.kind !== "file" || !attrs.value) return
+    const { id: refId, name } = fileParts(attrs.value)
+    const allItems = attachmentsRef.current.items()
+    const matched = allItems.find(
+      (entry) => pendingRefId(entry.key) === refId || entry.fileId === refId || entry.key === refId,
+    )
+    if (matched) {
+      if (isImage(matched.name, matched.mime)) {
+        const preview = buildExpandedImagePreview(mediaAttachments(allItems), matched.key)
+        if (preview) handleExpandPreview(preview, element)
+        return
+      }
+      if (isVideo(matched.name, matched.mime)) {
+        const preview = buildExpandedImagePreview([matched], matched.key)
+        if (preview) handleExpandPreview(preview, element)
+        return
+      }
+      handlePreviewFile(matched.key, element)
+      return
+    }
+    const stored = storedFilesRef.current.find((f) => f.id === refId)
+    if (stored) {
+      openLightbox(
+        [
+          {
+            id: stored.id,
+            name: attrs.label || stored.name,
+            src: fileUrl(stored.id),
+            mime: stored.mime,
+            size: stored.size,
+          },
+        ],
+        0,
+        element,
+      )
+      return
+    }
+    if (!refId.startsWith(PENDING_REF) && attrs.value.includes("/") && !attrs.value.startsWith("/") && !attrs.value.startsWith(".")) {
+      openLightbox(
+        [
+          {
+            id: refId,
+            name: attrs.label || name,
+            src: fileUrl(refId),
+          },
+        ],
+        0,
+        element,
+      )
+    }
+  }
 
   const handleCancelReply = useCallback(() => {
     // Move focus synchronously to .ProseMirror BEFORE unmounting ReplyBar so detaching
@@ -1761,7 +2209,7 @@ export function Composer({
                 videos={videoList}
                 onRemoveFile={handleRemoveAttachment}
                 onExpandImage={handleExpandPreview}
-                onRemoveImage={handleRemoveAttachment}
+                onRemoveImage={handleRemoveImage}
                 onRetry={(key) => attachments.retry(key)}
               />
               <ComposerAttachmentFileList
@@ -1799,6 +2247,42 @@ export function Composer({
           pendingQuestionActions={questionController.primaryActions ?? undefined}
         />
       </form>
+
+      <AlertDialog
+        open={pendingRemoveImage !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingRemoveImage(null)
+        }}
+      >
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pendingRemoveImage
+                ? `Remove ${pendingRemoveImage.name} from the message?`
+                : "Remove this image from the message?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              It is referenced in your text; removing it also removes every reference.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button type="button" variant="secondary" />}>Cancel</AlertDialogClose>
+            <Button
+              type="button"
+              variant="danger"
+              onClick={() => {
+                if (!pendingRemoveImage) return
+                const targetKey = pendingRemoveImage.key
+                setPendingRemoveImage(null)
+                handleRemoveAttachment(targetKey)
+                editorRef.current?.view.focus()
+              }}
+            >
+              Remove
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
 
       {dragging && mainEl
         ? createPortal(

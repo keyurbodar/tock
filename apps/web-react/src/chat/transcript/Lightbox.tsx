@@ -1,13 +1,13 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
-  type SyntheticEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from "react"
+import { flushSync } from "react-dom"
 import { Dialog as BaseDialog } from "@base-ui/react/dialog"
 import { formatAttachmentSize } from "@tock/client/chat/attachmentFormat"
 import {
@@ -16,28 +16,34 @@ import {
   ChevronRight,
   Copy,
   Download,
+  ExternalLink,
   File as FileIcon,
   Image as ImageIcon,
-  Minus,
-  Plus,
-  RotateCcw,
+  MessageSquarePlus,
+  Pencil,
   X,
-  ZoomIn,
-  ZoomOut,
 } from "lucide-react"
 import { fileUrl, isImage } from "~/chat/composer/attachments"
 import { previewDelimiter, previewKind, renderedMode } from "~/chat/composer/preview-kind"
-import { closeLightbox, useLightboxOpening, type LightboxItem } from "~/chat/lightbox-state"
-import { AttachmentImage } from "~/components/chat/AttachmentImage"
+import {
+  closeLightbox,
+  useLightboxOpening,
+  type EditedImage,
+  type LightboxItem,
+} from "~/chat/lightbox-state"
+import {
+  ImageAnnotationOverlay,
+  type ImageAnnotationStatus,
+} from "~/components/chat/ImageAnnotationOverlay"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
+import { ZoomableImage, type ZoomableImageHandle } from "~/components/chat/ZoomableImage"
 import { AttachmentFilePreview } from "~/components/files/AttachmentFilePreview"
+import { MediaVideoPlayer } from "~/components/media/MediaVideoPlayer"
 import { buttonClass } from "~/components/ui/button"
-import { MiddleTruncate } from "~/components/ui/middle-truncate"
+import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip"
 import { behavior } from "~/lib/behavior"
 import { writeBlobToClipboard, writeTextToClipboard } from "~/lib/clipboard"
-import { createVelocityTracker, lockAxis, projectDistance, rubberBand } from "~/lib/gesture"
-import { limits } from "~/lib/limits"
-import { ease, speed } from "~/lib/motion"
+import { downloadMedia, readMediaBlob, readMediaPng } from "~/lib/mediaContent"
 import { cn } from "~/lib/utils"
 
 export interface LightboxImage {
@@ -56,19 +62,9 @@ export interface LightboxProps {
 const whenIdleOpen = (fn: () => void) =>
   requestAnimationFrame(() => requestAnimationFrame(fn))
 
-/** A picture on the stage: zooms on click (double tap on touch), drags when zoomed. */
-const PICTURE =
-  "cursor-zoom-in touch-none group-data-zoomed/lightbox:cursor-grab group-data-dragging/stage:cursor-grabbing"
-
-/** How fast a thrown picture slows, per ms (scroll view rate): a flick pages even on a short drag. */
-const THROW_RATE = 0.998
-
-const LB = behavior.lightbox
-const clamp = (value: number, max: number) => Math.min(max, Math.max(-max, value))
-
 /** An acknowledgement's check lands with a small scale and fade; the label beside it keeps its widest width. */
 const ACK_ICON =
-  "size-4 transition-[scale,opacity] duration-snap ease-out starting:scale-50 starting:opacity-0"
+  "size-3.5 transition-[scale,opacity] duration-snap ease-out starting:scale-50 starting:opacity-0"
 const LABELS = "inline-grid justify-items-start text-left *:col-start-1 *:row-start-1"
 const COPY_LABELS = [
   { state: undefined, text: "Copy" },
@@ -77,9 +73,12 @@ const COPY_LABELS = [
 ] as const
 
 const NAV_BTN_CLASS =
-  "fixed top-1/2 z-10 inline-flex size-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border-0 bg-scrim-control text-on-scrim shadow-sm outline-none transition-[opacity,background-color] duration-snap hover:bg-scrim-control-hover focus-visible:ring-2 focus-visible:ring-on-scrim"
+  "fixed top-1/2 z-20 inline-flex size-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border-0 bg-scrim-control text-on-scrim shadow-sm outline-none transition-[opacity,background-color] duration-snap hover:bg-scrim-control-hover focus-visible:ring-2 focus-visible:ring-on-scrim disabled:pointer-events-none disabled:opacity-30 max-sm:top-auto max-sm:bottom-4 max-sm:translate-y-0"
 
-/** What to say when an item will not show, in the words of its kind (matches apps/web/src/chat/lightbox.tsx:46-53). */
+const EXPANDED_MEDIA_STATE_CLASS =
+  "flex aspect-auto h-48 min-h-0 w-[min(var(--media-width),32rem)] flex-col items-center justify-center gap-3 rounded-lg border border-line bg-black p-6 text-center text-body text-on-scrim shadow-lg"
+
+/** What to say when an item will not show, in the words of its kind. */
 export function lightboxFailureMessage(name: string, found?: boolean): string {
   if (/\.(mp4|mov|webm|m4v)$/i.test(name) && found === false) {
     return "Video unavailable. The file may have been moved or deleted."
@@ -109,7 +108,17 @@ const isItemImage = (item: LightboxItem): boolean =>
 const isItemVideo = (item: LightboxItem): boolean =>
   previewKind(item.name, item.mime) === "video"
 
-/** Warms the browser cache so the next arrow press lands on a decoded picture (T3Code neighbour preload). */
+function isSafeExternalUrl(url: string | undefined): url is string {
+  if (!url) return false
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+  } catch {
+    return false
+  }
+}
+
+/** Warms the browser cache so the next arrow press lands on a decoded picture. */
 function preload(item: LightboxItem | undefined): void {
   if (!item || !isItemImage(item)) return
   const img = new Image()
@@ -166,6 +175,8 @@ function DocumentSlide({
 }) {
   const [loaded, setLoaded] = useState<LoadedDoc | null>(null)
   const named = previewKind(item.name, item.mime)
+  const reportSize = useEffectEvent((bytes: number) => onSize(bytes))
+  const reportFail = useEffectEvent(() => onFail())
 
   useEffect(() => {
     let cancelled = false
@@ -185,7 +196,7 @@ function DocumentSlide({
     void resolveBlob().then(
       (blob) => {
         if (cancelled) return
-        onSize(blob.size)
+        reportSize(blob.size)
         const kind = previewKind(item.name, item.mime ?? blob.type)
         const delimiter = previewDelimiter(item.name, item.mime ?? blob.type)
         const mode = renderedMode(kind, delimiter)
@@ -193,7 +204,7 @@ function DocumentSlide({
         setLoaded({ blob, url, kind, mode, ownsUrl: Boolean(ownedUrl) })
       },
       () => {
-        if (!cancelled) onFail()
+        if (!cancelled) reportFail()
       },
     )
 
@@ -201,7 +212,7 @@ function DocumentSlide({
       cancelled = true
       if (ownedUrl) URL.revokeObjectURL(ownedUrl)
     }
-  }, [item, attempt, onFail, onSize])
+  }, [item, attempt])
 
   const activeKind = loaded?.kind ?? named
   const activeMode = loaded?.mode ?? undefined
@@ -256,11 +267,20 @@ function LightboxViewer({
 }: LightboxViewerProps) {
   const [internalIndex, setInternalIndex] = useState(initialIndex)
   const rawIndex = controlledIndex !== undefined ? controlledIndex : internalIndex
-  const safeIndex = items.length > 0 ? ((rawIndex % items.length) + items.length) % items.length : 0
-  const currentItem = items[safeIndex]!
+  const count = items.length
+  const safeIndex = count > 0 ? (((rawIndex % count) + count) % count) : 0
 
   const [ready, setReady] = useState(false)
-  const [zoom, setZoom] = useState(1)
+  const [editing, setEditing] = useState(false)
+  const [editStatus, setEditStatus] = useState<ImageAnnotationStatus>({
+    dirty: false,
+    saving: false,
+  })
+  // Saved edits replace the image bytes in place without closing or reopening the lightbox.
+  const [editedImages, setEditedImages] = useState<Readonly<Record<number, EditedImage>>>({})
+  const editedImagesRef = useRef<Readonly<Record<number, EditedImage>>>({})
+  editedImagesRef.current = editedImages
+
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({})
   const [sizes, setSizes] = useState<Readonly<Record<string, number>>>(() => {
     const initial: Record<string, number> = {}
@@ -272,209 +292,132 @@ function LightboxViewer({
   })
   const [found, setFound] = useState<Readonly<Record<string, boolean>>>({})
   const [pages, setPages] = useState<Readonly<Record<string, number>>>({})
-  const [texts, setTexts] = useState<Readonly<Record<string, { readonly text: string; readonly truncated: boolean }>>>({})
+  const [texts, setTexts] = useState<
+    Readonly<Record<string, { readonly text: string; readonly truncated: boolean }>>
+  >({})
   const [dims, setDims] = useState<Readonly<Record<string, string>>>({})
   const [retrySeq, setRetrySeq] = useState<Readonly<Record<string, number>>>({})
 
   const [downloaded, ackDownload] = useAck()
   const [copied, ackCopy] = useAck()
 
-  const stageRef = useRef<HTMLDivElement | null>(null)
-  const veilRef = useRef<HTMLDivElement | null>(null)
-  const mediaRef = useRef<HTMLImageElement | null>(null)
-
-  const zoomRef = useRef(zoom)
-  zoomRef.current = zoom
-  const indexRef = useRef(safeIndex)
-  indexRef.current = safeIndex
+  const zoomableImageRef = useRef<ZoomableImageHandle>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
+  const editButtonRef = useRef<HTMLButtonElement>(null)
+  // Only a press that starts and ends on the empty scrim closes; a drag across it does not.
+  const emptyAreaPressRef = useRef(false)
   const closingRef = useRef(false)
-  const panRef = useRef({ x: 0, y: 0 })
-  const sizeRef = useRef({ w: 0, h: 0 })
-  const swallowClickRef = useRef(false)
-  const pointersRef = useRef(new Map<number, { x: number; y: number }>())
-  const pinchRef = useRef<{ dist: number; zoom: number } | undefined>(undefined)
-  const lastTapRef = useRef<{ at: number; x: number; y: number } | undefined>(undefined)
-  const dragRef = useRef<
-    | {
-        id: number
-        x: number
-        y: number
-        panX: number
-        panY: number
-        touch: boolean
-        moved: boolean
-        axis: "x" | "y" | undefined
-      }
-    | undefined
-  >(undefined)
-  const velocityRef = useRef({ x: createVelocityTracker(), y: createVelocityTracker() })
 
-  const returnFocusVisibleRef = useRef(false)
-  useEffect(() => {
+  const [returnFocus] = useState(() => {
+    const target =
+      from ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+    let focusVisible = false
     try {
-      returnFocusVisibleRef.current = Boolean(from?.matches(":focus-visible"))
+      focusVisible = target?.matches(":focus-visible") ?? false
     } catch {
-      returnFocusVisibleRef.current = false
+      focusVisible = false
     }
-  }, [from])
+    return { target, focusVisible }
+  })
 
-  const currentMedia = (): HTMLElement | null => mediaRef.current
-  const zoomable = (): boolean => currentMedia() instanceof HTMLImageElement
-
-  const measure = useCallback(() => {
-    const img = mediaRef.current
-    sizeRef.current = img ? { w: img.offsetWidth, h: img.offsetHeight } : { w: 0, h: 0 }
-  }, [])
-
-  const bounds = useCallback(() => {
-    const z = zoomRef.current
-    return {
-      x: (sizeRef.current.w * (z - 1)) / 2,
-      y: (sizeRef.current.h * (z - 1)) / 2,
-    }
-  }, [])
-
-  const settle = () => `transform ${speed("snap")}ms ${ease("out")}`
-
-  const paint = useCallback((x: number, y: number, animate: boolean) => {
-    const img = mediaRef.current
-    if (!img) return
-    const z = zoomRef.current
-    img.style.transition = animate ? settle() : "none"
-    img.style.transform =
-      z === 1 && x === 0 && y === 0 ? "" : `translate(${x}px, ${y}px) scale(${z})`
-  }, [])
-
-  const apply = useCallback(
-    (instant = true) => {
-      const edge = bounds()
-      panRef.current = {
-        x: clamp(panRef.current.x, edge.x),
-        y: clamp(panRef.current.y, edge.y),
+  // Revoke any owned blob URLs created for in-place edited previews on unmount.
+  useEffect(() => {
+    return () => {
+      for (const edited of Object.values(editedImagesRef.current)) {
+        if (edited.ownsSrc && edited.src.startsWith("blob:")) {
+          URL.revokeObjectURL(edited.src)
+        }
       }
-      paint(panRef.current.x, panRef.current.y, !instant)
-    },
-    [bounds, paint],
-  )
-
-  const band = (value: number, max: number, dimension: number): number =>
-    value > max
-      ? max + rubberBand(value - max, dimension)
-      : value < -max
-        ? -max - rubberBand(-max - value, dimension)
-        : value
-
-  const zoomTo = useCallback(
-    (next: number, at?: { x: number; y: number }, animate = false) => {
-      const img = mediaRef.current
-      const stage = stageRef.current
-      if (!img || !stage || !zoomable()) return
-      const z = zoomRef.current
-      const clamped = Math.min(limits["zoom-max"], Math.max(1, next))
-      if (clamped === z) return
-      if (z === 1) measure()
-      const box = stage.getBoundingClientRect()
-      const px0 = at ? at.x - (box.x + box.width / 2) : 0
-      const py0 = at ? at.y - (box.y + box.height / 2) : 0
-      panRef.current =
-        clamped === 1
-          ? { x: 0, y: 0 }
-          : {
-              x: px0 - ((px0 - panRef.current.x) * clamped) / z,
-              y: py0 - ((py0 - panRef.current.y) * clamped) / z,
-            }
-      zoomRef.current = clamped
-      setZoom(clamped)
-      apply(!animate)
-    },
-    [apply, measure],
-  )
-
-  const fitSmall = useCallback((img: HTMLImageElement, w = img.naturalWidth, h = img.naturalHeight) => {
-    if (!w || !h) return
-    const gutter = LB.navX + LB.nav
-    const boxW = Math.min(LB.w, window.innerWidth - gutter * 2)
-    const boxH = Math.min(LB.h, window.innerHeight - gutter * 3)
-    const min = LB.min
-    const fit = Math.min(1, boxW / w, boxH / h)
-    if (Math.max(w, h) < min) {
-      const grow = min / Math.max(w, h)
-      img.style.width = `${w * grow}px`
-      img.style.height = `${h * grow}px`
-      if (Math.max(w, h) < LB.pixelated) img.dataset.pixelated = ""
-      return
     }
-    if (Math.min(w, h) * fit >= min) return
-    const keep = Math.min(1, (w < h ? boxW : boxH) / Math.min(w, h))
-    img.dataset.long = w < h ? "y" : "x"
-    if (stageRef.current) stageRef.current.dataset.edgeFade = img.dataset.long
-    img.style.width = `${w * keep}px`
-    img.style.height = `${h * keep}px`
   }, [])
+
+  const baseItem = items[safeIndex]
+  const editedImage = editedImages[safeIndex]
+  const currentItem: LightboxItem | undefined =
+    baseItem && editedImage
+      ? {
+          ...baseItem,
+          src: editedImage.src,
+          name: editedImage.file.name,
+          mime: editedImage.file.type || baseItem.mime,
+          size: editedImage.file.size,
+          blob: editedImage.file,
+          ...(baseItem.edit
+            ? {
+                edit: {
+                  ...baseItem.edit,
+                  file: editedImage.file,
+                  name: editedImage.file.name,
+                  mimeType: editedImage.file.type || baseItem.edit.mimeType,
+                },
+              }
+            : {}),
+        }
+      : baseItem
 
   const handleClose = useCallback(() => {
     if (closingRef.current) return
     closingRef.current = true
-    if (veilRef.current) veilRef.current.style.opacity = "0"
-    onClose()
-    if (from?.isConnected) {
-      from.focus({ preventScroll: true, focusVisible: returnFocusVisibleRef.current } as FocusOptions)
+    flushSync(onClose)
+    const { target, focusVisible } = returnFocus
+    if (target?.isConnected) {
+      target.focus({ preventScroll: true, focusVisible } as FocusOptions)
     }
-  }, [from, onClose])
+  }, [onClose, returnFocus])
 
-  const slide = useCallback((el: HTMLElement, fromTransform: string, veilOpacity?: number) => {
-    el.animate([{ transform: fromTransform }, { transform: "none" }], {
-      duration: speed("snap"),
-      easing: ease("out"),
+  const exitEdit = useCallback(() => {
+    // Commit saving: false before focusing so the Draw button is enabled in the DOM.
+    flushSync(() => {
+      setEditing(false)
+      setEditStatus({ dirty: false, saving: false })
     })
-    if (veilOpacity !== undefined && veilRef.current) {
-      veilRef.current.style.opacity = String(veilOpacity)
-    }
+    editButtonRef.current?.focus({ preventScroll: true })
   }, [])
 
-  const show = useCallback(
-    (next: number, dir: -1 | 1) => {
-      if (closingRef.current) return
-      if (next < 0 || next >= items.length) return
-      if (next === indexRef.current) return
-      panRef.current = { x: 0, y: 0 }
-      zoomRef.current = 1
-      setZoom(1)
-      if (stageRef.current) {
-        delete stageRef.current.dataset.edgeFade
-        stageRef.current.scrollTo(0, 0)
+  const cancelEdit = useCallback(() => {
+    if (!editStatus.saving) exitEdit()
+  }, [editStatus.saving, exitEdit])
+
+  const navigateTo = useCallback(
+    (targetIndex: number, direction: -1 | 1) => {
+      if (closingRef.current || count <= 1) return
+      if (editing) {
+        if (editStatus.dirty) return
+        exitEdit()
       }
+      const next = ((targetIndex % count) + count) % count
+      if (next === safeIndex) return
       if (onIndexChange) onIndexChange(next)
       else setInternalIndex(next)
-      preload(items[next + dir])
+      const lookahead = ((next + direction) % count + count) % count
+      preload(items[lookahead])
     },
-    [items, onIndexChange],
+    [count, editing, editStatus.dirty, exitEdit, items, onIndexChange, safeIndex],
   )
 
-  // Reveal instantly on next frame + preload neighbours two frames after open
+  const navigateImage = useCallback(
+    (direction: -1 | 1) => {
+      navigateTo(safeIndex + direction, direction)
+    },
+    [navigateTo, safeIndex],
+  )
+
+  // Reveal on next frame + preload modular neighbours two frames after open.
   useEffect(() => {
     const raf = requestAnimationFrame(() => setReady(true))
     whenIdleOpen(() => {
-      preload(items[safeIndex + 1])
-      preload(items[safeIndex - 1])
+      if (count > 1) {
+        preload(items[(safeIndex + 1) % count])
+        preload(items[(safeIndex - 1 + count) % count])
+      }
     })
     return () => cancelAnimationFrame(raf)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Reset zoom/pan cleanly when active item changes
+  // Populate file size when not already known on item.
   useEffect(() => {
-    panRef.current = { x: 0, y: 0 }
-    zoomRef.current = 1
-    setZoom(1)
-    if (mediaRef.current) {
-      mediaRef.current.style.transition = ""
-      mediaRef.current.style.transform = ""
-    }
-  }, [currentItem.id])
-
-  // Populate file size for images/videos when not already known on item
-  useEffect(() => {
+    if (!currentItem) return
     const id = currentItem.id
     if (sizes[id] !== undefined) return
     const known = currentItem.size ?? currentItem.blob?.size
@@ -484,8 +427,7 @@ function LightboxViewer({
     }
     const src = sourceOf(currentItem)
     if (src.startsWith("blob:") || src.startsWith("data:")) {
-      void fetch(src)
-        .then((r) => r.blob())
+      void readMediaBlob(src)
         .then((blob) => {
           if (blob.size > 0) setSizes((prev) => ({ ...prev, [id]: blob.size }))
         })
@@ -494,7 +436,9 @@ function LightboxViewer({
     }
     try {
       const fullUrl = new URL(src, window.location.href).href
-      const timing = performance.getEntriesByName(fullUrl).at(-1) as PerformanceResourceTiming | undefined
+      const timing = performance
+        .getEntriesByName(fullUrl)
+        .at(-1) as PerformanceResourceTiming | undefined
       if (timing?.decodedBodySize) {
         setSizes((prev) => ({ ...prev, [id]: timing.decodedBodySize }))
         return
@@ -511,243 +455,6 @@ function LightboxViewer({
       .catch(() => undefined)
   }, [currentItem, sizes])
 
-  // Global keyboard shortcuts (Escape, +, -, 0, Arrows)
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const key = event.key
-      const zoomed = zoomRef.current > 1
-      const step = limits["lightbox-pan"]
-      const handled = (() => {
-        if (key === "Escape") {
-          handleClose()
-          return true
-        }
-        if (key === "+" || key === "=") {
-          zoomTo(zoomRef.current * limits["zoom-step"])
-          return true
-        }
-        if (key === "-") {
-          zoomTo(zoomRef.current / limits["zoom-step"])
-          return true
-        }
-        if (key === "0") {
-          zoomTo(1)
-          return true
-        }
-        if (!key.startsWith("Arrow")) return false
-        if (zoomed) {
-          panRef.current = {
-            x: panRef.current.x + (key === "ArrowLeft" ? step : key === "ArrowRight" ? -step : 0),
-            y: panRef.current.y + (key === "ArrowUp" ? step : key === "ArrowDown" ? -step : 0),
-          }
-          apply()
-          return true
-        }
-        if (key !== "ArrowLeft" && key !== "ArrowRight") return false
-        const dir: -1 | 1 = key === "ArrowLeft" ? -1 : 1
-        show(indexRef.current + dir, dir)
-        return true
-      })()
-      if (!handled) return
-      event.preventDefault()
-      event.stopImmediatePropagation()
-    }
-    window.addEventListener("keydown", onKey, true)
-    return () => window.removeEventListener("keydown", onKey, true)
-  }, [apply, handleClose, show, zoomTo])
-
-  // Wheel zoom (Ctrl+wheel) & wheel pan when zoomed
-  useEffect(() => {
-    const stage = stageRef.current
-    if (!stage) return
-    const onWheel = (event: WheelEvent) => {
-      if (event.ctrlKey) {
-        event.preventDefault()
-        zoomTo(zoomRef.current * Math.exp(-event.deltaY * limits["zoom-wheel"]), {
-          x: event.clientX,
-          y: event.clientY,
-        })
-        return
-      }
-      if (zoomRef.current === 1) return
-      event.preventDefault()
-      panRef.current = {
-        x: panRef.current.x - event.deltaX,
-        y: panRef.current.y - event.deltaY,
-      }
-      apply(true)
-    }
-    stage.addEventListener("wheel", onWheel, { passive: false })
-    return () => stage.removeEventListener("wheel", onWheel)
-  }, [apply, zoomTo])
-
-  const spread = () => {
-    const [a, b] = [...pointersRef.current.values()]
-    return {
-      dist: Math.hypot(a!.x - b!.x, a!.y - b!.y),
-      mid: { x: (a!.x + b!.x) / 2, y: (a!.y + b!.y) / 2 },
-    }
-  }
-
-  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const stage = stageRef.current
-    if (
-      !stage ||
-      event.button !== 0 ||
-      !(event.target as HTMLElement).closest("img[data-picture]:not([data-long])")
-    ) {
-      return
-    }
-    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
-    stage.setPointerCapture(event.pointerId)
-    if (pointersRef.current.size === 2 && zoomable()) {
-      if (dragRef.current && mediaRef.current) mediaRef.current.style.transform = ""
-      pinchRef.current = { dist: spread().dist, zoom: zoomRef.current }
-      dragRef.current = undefined
-      return
-    }
-    if (pointersRef.current.size > 1) return
-    measure()
-    velocityRef.current.x.reset()
-    velocityRef.current.y.reset()
-    dragRef.current = {
-      id: event.pointerId,
-      x: event.clientX,
-      y: event.clientY,
-      panX: panRef.current.x,
-      panY: panRef.current.y,
-      touch: event.pointerType !== "mouse",
-      moved: false,
-      axis: undefined,
-    }
-  }
-
-  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const stage = stageRef.current
-    if (!stage || !pointersRef.current.has(event.pointerId)) return
-    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
-    if (pinchRef.current && pointersRef.current.size === 2) {
-      const { dist, mid } = spread()
-      zoomTo(pinchRef.current.zoom * (dist / pinchRef.current.dist), mid)
-      return
-    }
-    const drag = dragRef.current
-    if (!drag || drag.id !== event.pointerId) return
-    const dx = event.clientX - drag.x
-    const dy = event.clientY - drag.y
-    velocityRef.current.x.add(event.timeStamp, event.clientX)
-    velocityRef.current.y.add(event.timeStamp, event.clientY)
-    if (!drag.moved && Math.hypot(dx, dy) < limits["lightbox-drag-slop"]) return
-    drag.moved = true
-    stage.dataset.dragging = ""
-    const img = mediaRef.current
-    if (!img) return
-    if (zoomRef.current > 1) {
-      const edge = bounds()
-      panRef.current = { x: drag.panX + dx, y: drag.panY + dy }
-      paint(
-        band(panRef.current.x, edge.x, sizeRef.current.w),
-        band(panRef.current.y, edge.y, sizeRef.current.h),
-        false,
-      )
-      return
-    }
-    drag.axis ??= lockAxis(dx, dy)
-    img.style.transition = "none"
-    if (drag.axis === "x") {
-      const end =
-        (dx > 0 && indexRef.current === 0) || (dx < 0 && indexRef.current === items.length - 1)
-      img.style.transform = `translateX(${end ? Math.sign(dx) * rubberBand(Math.abs(dx), stage.clientWidth) : dx}px)`
-    }
-    if (drag.axis === "y") {
-      img.style.transform = `translateY(${dy}px)`
-      if (veilRef.current) {
-        veilRef.current.style.transition = "none"
-        veilRef.current.style.opacity = String(Math.max(0, 1 - Math.abs(dy) / (window.innerHeight / 2)))
-      }
-    }
-  }
-
-  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const stage = stageRef.current
-    if (!stage || !pointersRef.current.delete(event.pointerId)) return
-    if (stage.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId)
-    if (pinchRef.current) {
-      if (pointersRef.current.size === 0) pinchRef.current = undefined
-      return
-    }
-    const held = dragRef.current
-    if (!held || held.id !== event.pointerId) return
-    dragRef.current = undefined
-    delete stage.dataset.dragging
-    const dx = event.clientX - held.x
-    const dy = event.clientY - held.y
-    const img = mediaRef.current
-    if (veilRef.current) veilRef.current.style.transition = ""
-    if (!held.moved) {
-      if (!held.touch || !zoomable()) return
-      const now = event.timeStamp
-      const lastTap = lastTapRef.current
-      const twice =
-        lastTap &&
-        now - lastTap.at < behavior.doubleTapMs &&
-        Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <
-          limits["lightbox-drag-slop"] * 4
-      lastTapRef.current = twice ? undefined : { at: now, x: event.clientX, y: event.clientY }
-      if (twice) {
-        zoomTo(
-          zoomRef.current > 1 ? 1 : limits["zoom-toggle"],
-          { x: event.clientX, y: event.clientY },
-          true,
-        )
-      }
-      return
-    }
-    swallowClickRef.current = true
-    if (!img) return
-    if (zoomRef.current > 1) {
-      apply(false)
-      return
-    }
-    if (held.axis === "x") {
-      const thrown = dx + projectDistance(velocityRef.current.x.velocity(event.timeStamp), THROW_RATE)
-      const dir: -1 | 1 = thrown < 0 ? 1 : -1
-      const next = indexRef.current + dir
-      if (Math.abs(thrown) > stage.clientWidth / 2 && next >= 0 && next < items.length) {
-        show(next, dir)
-        return
-      }
-      img.style.transform = ""
-      slide(img, `translateX(${dx}px)`)
-      return
-    }
-    if (held.axis === "y") {
-      const thrown = dy + projectDistance(velocityRef.current.y.velocity(event.timeStamp), THROW_RATE)
-      if (Math.abs(thrown) > window.innerHeight / 4) {
-        handleClose()
-        return
-      }
-      img.style.transform = ""
-      slide(img, `translateY(${dy}px)`, 1)
-    }
-  }
-
-  const onStageClick = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (swallowClickRef.current) {
-      swallowClickRef.current = false
-      return
-    }
-    if (event.detail === 0 || !zoomable()) return
-    const native = event.nativeEvent as PointerEvent
-    if (native.pointerType === "touch") return
-    if (!(event.target as HTMLElement).closest("img[data-picture]")) return
-    zoomTo(
-      zoomRef.current > 1 ? 1 : limits["zoom-toggle"],
-      { x: event.clientX, y: event.clientY },
-      true,
-    )
-  }
-
   const failItem = useCallback(
     (entry: LightboxItem, message?: string) => {
       setFailed((all) => ({
@@ -758,21 +465,8 @@ function LightboxViewer({
     [found],
   )
 
-  const handleImageLoad = useCallback(
-    (event: SyntheticEvent<HTMLImageElement>) => {
-      const img = event.currentTarget
-      if (img.naturalWidth && img.naturalHeight) {
-        setDims((all) => ({
-          ...all,
-          [currentItem.id]: `${img.naturalWidth.toLocaleString()} × ${img.naturalHeight.toLocaleString()}`,
-        }))
-        fitSmall(img)
-      }
-    },
-    [currentItem.id, fitSmall],
-  )
-
   const handleImageError = useCallback(() => {
+    if (!currentItem) return
     const src = sourceOf(currentItem)
     if (src.startsWith("blob:") || src.startsWith("data:")) {
       failItem(currentItem)
@@ -790,7 +484,19 @@ function LightboxViewer({
     )
   }, [currentItem, failItem])
 
+  const handleNaturalSize = useCallback(
+    (size: { readonly width: number; readonly height: number }) => {
+      if (!currentItem) return
+      setDims((all) => ({
+        ...all,
+        [currentItem.id]: `${size.width.toLocaleString()} × ${size.height.toLocaleString()}`,
+      }))
+    },
+    [currentItem],
+  )
+
   const retry = () => {
+    if (!currentItem) return
     setFailed((all) => {
       const next = { ...all }
       delete next[currentItem.id]
@@ -799,15 +505,22 @@ function LightboxViewer({
     setRetrySeq((all) => ({ ...all, [currentItem.id]: (all[currentItem.id] ?? 0) + 1 }))
   }
 
-  const handleDownload = () => {
-    const link = document.createElement("a")
-    link.href = sourceOf(currentItem)
-    link.download = currentItem.name
-    link.click()
-    ackDownload("yes")
+  const handleDownload = async () => {
+    if (!currentItem) return
+    try {
+      await downloadMedia(sourceOf(currentItem), currentItem.name, currentItem.blob)
+      ackDownload("yes")
+    } catch {
+      const link = document.createElement("a")
+      link.href = sourceOf(currentItem)
+      link.download = currentItem.name
+      link.click()
+      ackDownload("yes")
+    }
   }
 
   const handleCopy = async () => {
+    if (!currentItem) return
     const read = texts[currentItem.id]
     const target = {
       target: currentItem.name,
@@ -817,12 +530,18 @@ function LightboxViewer({
     try {
       if (read) {
         await writeTextToClipboard(read.text, target)
+      } else if (isItemImage(currentItem)) {
+        const png = await readMediaPng(sourceOf(currentItem), currentItem.blob)
+        await writeBlobToClipboard(png, target)
       } else {
         try {
-          const blob = currentItem.blob ?? (await (await fetch(sourceOf(currentItem))).blob())
+          const blob = currentItem.blob ?? (await readMediaBlob(sourceOf(currentItem)))
           await writeBlobToClipboard(blob, target)
         } catch {
-          await writeTextToClipboard(new URL(sourceOf(currentItem), window.location.href).href, target)
+          await writeTextToClipboard(
+            new URL(sourceOf(currentItem), window.location.href).href,
+            target,
+          )
         }
       }
       ackCopy("yes")
@@ -831,25 +550,83 @@ function LightboxViewer({
     }
   }
 
+  const onPopupKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (
+      event.defaultPrevented ||
+      event.target instanceof HTMLVideoElement ||
+      event.target instanceof HTMLInputElement ||
+      event.target instanceof HTMLTextAreaElement
+    ) {
+      return
+    }
+    if (!editing) {
+      if (zoomableImageRef.current?.pan(event.key)) {
+        event.preventDefault()
+        event.stopPropagation()
+        return
+      }
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (event.key === "+" || event.key === "=") {
+          event.preventDefault()
+          zoomableImageRef.current?.zoomBy(1.5)
+          return
+        }
+        if (event.key === "-") {
+          event.preventDefault()
+          zoomableImageRef.current?.zoomBy(1 / 1.5)
+          return
+        }
+        if (event.key === "0") {
+          event.preventDefault()
+          zoomableImageRef.current?.resetZoom()
+          return
+        }
+      }
+    }
+    if (count <= 1) return
+    if (event.key === "ArrowLeft") {
+      event.preventDefault()
+      event.stopPropagation()
+      navigateImage(-1)
+      return
+    }
+    if (event.key === "ArrowRight") {
+      event.preventDefault()
+      event.stopPropagation()
+      navigateImage(1)
+    }
+  }
+
+  if (!currentItem) return null
+
   const itemIsImage = isItemImage(currentItem)
   const itemIsVideo = isItemVideo(currentItem)
   const isDocument = !itemIsImage && !itemIsVideo
   const currentFailure = failed[currentItem.id]
-  const currentSize = sizes[currentItem.id]
+  const currentSize = currentItem.size ?? sizes[currentItem.id]
   const currentPages = pages[currentItem.id]
   const currentDims = dims[currentItem.id]
   const currentAttempt = retrySeq[currentItem.id] ?? 0
+  const editTarget = editing && itemIsImage ? currentItem.edit : undefined
+  const canOpenOriginal = isSafeExternalUrl(currentItem.originalUrl)
+  const currentSrc = sourceOf(currentItem)
 
   return (
     <BaseDialog.Root
       open
-      onOpenChange={(next) => {
-        if (!next) handleClose()
+      onOpenChange={(open, eventDetails) => {
+        if (open) return
+        // While drawing, Escape exits edit mode and nothing else closes the preview.
+        if (editing) {
+          eventDetails.cancel()
+          if (eventDetails.reason === "escape-key") cancelEdit()
+          return
+        }
+        handleClose()
       }}
     >
       <BaseDialog.Portal>
         <BaseDialog.Backdrop
-          ref={veilRef}
           data-slot="lightbox-backdrop"
           className="fixed inset-0 z-50 bg-black/85 transition-opacity duration-snap ease-out data-starting-style:opacity-0 data-ending-style:opacity-0"
         />
@@ -858,173 +635,243 @@ function LightboxViewer({
           data-material="solid"
           aria-label={currentItem.name}
           data-ready={ready ? "" : undefined}
-          data-zoomed={zoom > 1 ? "" : undefined}
           data-failed={currentFailure ? "" : undefined}
-          className="group/lightbox fixed inset-0 z-50 flex flex-col items-center justify-center bg-transparent outline-none"
+          initialFocus={closeButtonRef}
+          finalFocus={() => returnFocus.target}
+          onKeyDown={onPopupKeyDown}
+          onPointerDown={(event) => {
+            emptyAreaPressRef.current = event.target === event.currentTarget
+          }}
+          // A press released on the media still clicks the popup, their common ancestor.
+          onPointerUp={(event) => {
+            if (event.target !== event.currentTarget) emptyAreaPressRef.current = false
+          }}
           onClick={(event) => {
-            if (!(event.target as HTMLElement).closest("button, [data-picture], [data-previewable], [role=group]")) {
+            if (emptyAreaPressRef.current && event.target === event.currentTarget && !editing) {
               handleClose()
             }
+            emptyAreaPressRef.current = false
           }}
+          className="group/lightbox fixed inset-0 z-50 flex flex-col items-center justify-center bg-transparent outline-none [--media-width:92vw] [--media-height:min(86dvh,calc(100dvh-160px))] sm:[--media-width:calc(92vw-96px)]"
         >
+          <BaseDialog.Title className="sr-only">
+            {itemIsVideo
+              ? "Expanded video preview"
+              : itemIsImage
+                ? "Expanded image preview"
+                : "Expanded document preview"}
+          </BaseDialog.Title>
+
+          {/* Top-right action controls: stays clear of the floating annotation toolbar above the image */}
           {!isDocument ? (
             <div
               data-lightbox-header=""
-              className="absolute inset-x-6 top-5 z-10 flex items-center gap-2 opacity-0 transition-opacity duration-snap group-data-ready/lightbox:opacity-100 max-sm:inset-x-4 max-sm:gap-1.5"
+              className="fixed top-4 right-5 z-20 flex items-center gap-1.5 opacity-0 transition-opacity duration-snap group-data-ready/lightbox:opacity-100 max-sm:right-4"
             >
-              <PierreEntryIcon pathValue={currentItem.name} kind="file" className="size-4 shrink-0" />
-              <MiddleTruncate
-                text={currentItem.name}
-                className="min-w-0 font-semibold text-body text-on-scrim"
-              />
-              <em className="me-auto flex shrink-0 gap-2.5 text-caption not-italic text-on-scrim-muted tabular-nums max-sm:gap-1.5 max-sm:[&>span:not([data-count])]:hidden">
-                {items.length > 1 ? (
-                  <span data-count="" aria-live="polite" aria-atomic="true">
-                    {safeIndex + 1} / {items.length}
-                  </span>
-                ) : null}
-                {currentSize && currentSize > 0 ? (
-                  <span data-size="">{formatAttachmentSize(currentSize)}</span>
-                ) : null}
-                {currentPages ? (
-                  <span>{currentPages === 1 ? "1 page" : `${currentPages} pages`}</span>
-                ) : null}
-                {currentDims ? <span data-dims="">{currentDims}</span> : null}
-              </em>
+              {!editing ? (
+                <>
+                  <button
+                    type="button"
+                    data-action="copy"
+                    data-ack={copied}
+                    aria-label={copied === "yes" ? "Copied" : "Copy"}
+                    title={
+                      texts[currentItem.id]?.truncated
+                        ? "Copy preview"
+                        : texts[currentItem.id]
+                          ? "Copy contents"
+                          : itemIsImage
+                            ? "Copy image"
+                            : "Copy file"
+                    }
+                    className={buttonClass(
+                      "media-close",
+                      "sm",
+                      "flex-none rounded-full ring-1 ring-white/12 max-sm:size-8 max-sm:px-0 max-sm:*:[span]:hidden",
+                    )}
+                    onClick={() => void handleCopy()}
+                  >
+                    {copied === "yes" ? (
+                      <Check className={ACK_ICON} aria-hidden="true" />
+                    ) : (
+                      <Copy className="size-3.5" aria-hidden="true" />
+                    )}
+                    <span className={LABELS}>
+                      {COPY_LABELS.map((entry) => (
+                        <span
+                          key={entry.text}
+                          className={entry.state === copied ? undefined : "invisible"}
+                          aria-hidden={entry.state === copied ? undefined : "true"}
+                        >
+                          {entry.text}
+                        </span>
+                      ))}
+                    </span>
+                  </button>
 
-              {itemIsImage && !currentFailure ? (
-                <button
-                  type="button"
-                  data-action="zoom"
-                  aria-label={zoom > 1 ? "Reset zoom" : "Zoom in"}
-                  aria-pressed={zoom > 1}
-                  className={buttonClass(
-                    "media-close",
-                    "icon-sm",
-                    "flex-none rounded-full ring-1 ring-white/12",
-                  )}
-                  onClick={() => zoomTo(zoom > 1 ? 1 : limits["zoom-toggle"], undefined, true)}
-                >
-                  {zoom > 1 ? (
-                    <ZoomOut className="size-4" aria-hidden="true" />
-                  ) : (
-                    <ZoomIn className="size-4" aria-hidden="true" />
-                  )}
-                </button>
+                  <button
+                    type="button"
+                    data-action="download"
+                    data-ack={downloaded}
+                    aria-label={downloaded ? "Saved" : "Download"}
+                    className={buttonClass(
+                      "media-close",
+                      "sm",
+                      "flex-none rounded-full ring-1 ring-white/12 max-sm:size-8 max-sm:px-0 max-sm:*:[span]:hidden",
+                    )}
+                    onClick={() => void handleDownload()}
+                  >
+                    {downloaded ? (
+                      <Check className={ACK_ICON} aria-hidden="true" />
+                    ) : (
+                      <Download className="size-3.5" aria-hidden="true" />
+                    )}
+                    <span className={LABELS}>
+                      <span className={downloaded ? "invisible" : undefined}>Download</span>
+                      <span
+                        className={downloaded ? undefined : "invisible"}
+                        aria-hidden={downloaded ? undefined : "true"}
+                      >
+                        Saved
+                      </span>
+                    </span>
+                  </button>
+                </>
               ) : null}
 
               <button
+                ref={closeButtonRef}
                 type="button"
-                data-action="copy"
-                data-ack={copied}
-                aria-label={copied === "yes" ? "Copied" : "Copy"}
-                title={
-                  texts[currentItem.id]?.truncated
-                    ? "Copy preview"
-                    : texts[currentItem.id]
-                      ? "Copy contents"
-                      : "Copy file"
+                data-action="close"
+                aria-label={
+                  editing
+                    ? "Cancel drawing"
+                    : itemIsVideo
+                      ? "Close video preview"
+                      : "Close image preview"
                 }
                 className={buttonClass(
                   "media-close",
-                  "sm",
-                  "flex-none rounded-full ring-1 ring-white/12 max-sm:size-8 max-sm:px-0 max-sm:*:[span]:hidden",
+                  "icon-sm",
+                  "flex-none rounded-full ring-1 ring-white/12",
                 )}
-                onClick={() => void handleCopy()}
-              >
-                {copied === "yes" ? (
-                  <Check className={ACK_ICON} aria-hidden="true" />
-                ) : (
-                  <Copy className="size-4" aria-hidden="true" />
-                )}
-                <span className={LABELS}>
-                  {COPY_LABELS.map((entry) => (
-                    <span
-                      key={entry.text}
-                      className={entry.state === copied ? undefined : "invisible"}
-                      aria-hidden={entry.state === copied ? undefined : "true"}
-                    >
-                      {entry.text}
-                    </span>
-                  ))}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                data-action="download"
-                data-ack={downloaded}
-                aria-label={downloaded ? "Saved" : "Download"}
-                className={buttonClass(
-                  "media-close",
-                  "sm",
-                  "flex-none rounded-full ring-1 ring-white/12 max-sm:size-8 max-sm:px-0 max-sm:*:[span]:hidden",
-                )}
-                onClick={handleDownload}
-              >
-                {downloaded ? (
-                  <Check className={ACK_ICON} aria-hidden="true" />
-                ) : (
-                  <Download className="size-4" aria-hidden="true" />
-                )}
-                <span className={LABELS}>
-                  <span className={downloaded ? "invisible" : undefined}>Download</span>
-                  <span
-                    className={downloaded ? undefined : "invisible"}
-                    aria-hidden={downloaded ? undefined : "true"}
-                  >
-                    Saved
-                  </span>
-                </span>
-              </button>
-
-              <button
-                type="button"
-                data-action="close"
-                aria-label="Close"
-                className={buttonClass("media-close", "icon-sm", "flex-none rounded-full ring-1 ring-white/12")}
-                onClick={handleClose}
+                onClick={editing ? cancelEdit : handleClose}
               >
                 <X className="size-4" aria-hidden="true" />
               </button>
             </div>
           ) : null}
 
+          {count > 1 ? (
+            <button
+              type="button"
+              data-dir="prev"
+              aria-label="Previous media"
+              disabled={editing && editStatus.dirty}
+              className={cn(
+                NAV_BTN_CLASS,
+                "left-5 opacity-0 group-data-ready/lightbox:opacity-100 max-sm:left-4",
+              )}
+              onClick={() => navigateImage(-1)}
+            >
+              <ChevronLeft className="size-5" aria-hidden="true" />
+            </button>
+          ) : null}
+
           <div
-            ref={stageRef}
             data-stage=""
-            className="group/stage relative grid max-h-[calc(100dvh-160px)] max-w-[calc(100vw-64px)] place-items-center group-data-failed/lightbox:[&>:last-child]:invisible [&>img]:block [&>img]:max-h-[min(700px,calc(100dvh-12rem))] [&>img]:max-w-[min(1080px,calc(100vw-8rem))] [&>img]:rounded-lg [&>img]:shadow-lg [&>img]:select-none [&>video]:block [&>video]:max-h-[min(700px,calc(100dvh-12rem))] [&>video]:max-w-[min(1080px,calc(100vw-8rem))] [&>video]:rounded-lg [&>video]:shadow-lg"
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
-            onClick={onStageClick}
+            className="relative isolate z-10 flex max-h-full max-w-[var(--media-width)] flex-col items-center"
           >
-            {itemIsImage ? (
-              <AttachmentImage
-                key={`${currentItem.id}:${currentAttempt}`}
-                imgRef={mediaRef}
-                name={currentItem.name}
-                mimeType={currentItem.mime}
-                src={sourceOf(currentItem)}
-                alt={currentItem.name}
-                decoding="sync"
-                dataPicture
-                className={PICTURE}
-                onLoad={handleImageLoad}
-                onError={handleImageError}
-              />
-            ) : itemIsVideo ? (
-              <video
-                key={`${currentItem.id}:${currentAttempt}`}
-                src={sourceOf(currentItem)}
-                controls
+            {itemIsVideo ? (
+              <MediaVideoPlayer
+                key={`${safeIndex}:${currentSrc}:${currentAttempt}`}
+                src={currentSrc}
+                label={currentItem.name}
+                originalUrl={currentItem.originalUrl}
+                preload="metadata"
                 autoPlay
-                playsInline
-                data-picture=""
-                className={PICTURE}
-                onError={() => failItem(currentItem)}
+                className="block max-h-[var(--media-height)] max-w-[var(--media-width)] text-center"
+                videoClassName="aspect-auto max-h-[var(--media-height)] w-auto max-w-[var(--media-width)] rounded-lg border border-line shadow-lg"
+                stateClassName={EXPANDED_MEDIA_STATE_CLASS}
               />
+            ) : itemIsImage ? (
+              currentFailure ? (
+                <div role="alert" className={EXPANDED_MEDIA_STATE_CLASS}>
+                  <span className="grid size-10 place-items-center rounded-lg bg-on-scrim-wash text-on-scrim-muted">
+                    <ImageIcon className="size-4" aria-hidden="true" />
+                  </span>
+                  <p className="m-0">{currentFailure}</p>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      data-action="retry"
+                      className={buttonClass("media-close", "sm", "rounded-full text-on-scrim")}
+                      onClick={retry}
+                    >
+                      Try again
+                    </button>
+                    {canOpenOriginal ? (
+                      <a
+                        href={currentItem.originalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={buttonClass("media-close", "sm", "rounded-full text-on-scrim")}
+                      >
+                        <ExternalLink className="size-3.5" aria-hidden="true" />
+                        Open original
+                      </a>
+                    ) : null}
+                  </div>
+                </div>
+              ) : (
+                <ZoomableImage
+                  ref={zoomableImageRef}
+                  key={`${safeIndex}:${currentSrc}:${currentAttempt}`}
+                  src={currentSrc}
+                  name={currentItem.name}
+                  mimeType={currentItem.mime}
+                  onError={handleImageError}
+                  onNaturalSize={handleNaturalSize}
+                  overlay={
+                    editTarget ? (
+                      <ImageAnnotationOverlay
+                        target={editTarget}
+                        onStatusChange={setEditStatus}
+                        onSaved={(edited) => {
+                          setEditedImages((current) => {
+                            const previous = current[safeIndex]
+                            if (
+                              previous?.ownsSrc &&
+                              previous.src !== edited.src &&
+                              previous.src.startsWith("blob:")
+                            ) {
+                              URL.revokeObjectURL(previous.src)
+                            }
+                            return { ...current, [safeIndex]: edited }
+                          })
+                          exitEdit()
+                        }}
+                        onExit={exitEdit}
+                      />
+                    ) : undefined
+                  }
+                />
+              )
+            ) : currentFailure ? (
+              <div role="alert" className={EXPANDED_MEDIA_STATE_CLASS}>
+                <span className="grid size-10 place-items-center rounded-lg bg-on-scrim-wash text-on-scrim-muted">
+                  <FileIcon className="size-4" aria-hidden="true" />
+                </span>
+                <p className="m-0">{currentFailure}</p>
+                <button
+                  type="button"
+                  data-action="retry"
+                  className={buttonClass("media-close", "sm", "rounded-full text-on-scrim")}
+                  onClick={retry}
+                >
+                  Try again
+                </button>
+              </div>
             ) : (
               <DocumentSlide
                 key={`${currentItem.id}:${currentAttempt}`}
@@ -1032,144 +879,150 @@ function LightboxViewer({
                 attempt={currentAttempt}
                 onClose={handleClose}
                 onFail={(msg) => failItem(currentItem, msg)}
-                onSize={(bytes) => setSizes((all) => ({ ...all, [currentItem.id]: bytes }))}
-                onText={(text, truncated) =>
-                  setTexts((all) => ({ ...all, [currentItem.id]: { text, truncated } }))
+                onSize={(bytes) =>
+                  setSizes((all) => (all[currentItem.id] === bytes ? all : { ...all, [currentItem.id]: bytes }))
                 }
-                onPages={(count) => setPages((all) => ({ ...all, [currentItem.id]: count }))}
+                onText={(text, truncated) =>
+                  setTexts((all) =>
+                    all[currentItem.id]?.text === text && all[currentItem.id]?.truncated === truncated
+                      ? all
+                      : { ...all, [currentItem.id]: { text, truncated } },
+                  )
+                }
+                onPages={(countVal) =>
+                  setPages((all) =>
+                    all[currentItem.id] === countVal ? all : { ...all, [currentItem.id]: countVal },
+                  )
+                }
               />
             )}
-          </div>
 
-          {itemIsImage && !currentFailure ? (
-            <div
-              role="group"
-              aria-label="Zoom"
-              className="absolute bottom-4 left-4 z-10 flex items-center gap-0.5 rounded-xl bg-scrim-control p-1 opacity-0 ring-1 ring-white/12 transition-opacity duration-snap group-data-ready/lightbox:opacity-100 *:[button]:relative *:[button]:grid *:[button]:h-7 *:[button]:min-w-7 *:[button]:cursor-pointer *:[button]:place-items-center *:[button]:rounded-md *:[button]:border-0 *:[button]:bg-transparent *:[button]:px-2 *:[button]:text-body *:[button]:text-on-scrim-muted *:[button]:hover:bg-on-scrim-wash *:[button]:hover:text-on-scrim *:[button]:aria-pressed:text-on-scrim *:[button]:disabled:opacity-40 *:[span]:min-w-11 *:[span]:text-center *:[span]:text-body *:[span]:text-on-scrim-muted *:[span]:tabular-nums"
-            >
-              <button
-                type="button"
-                aria-label="Zoom out"
-                disabled={zoom <= 1}
-                onClick={() => zoomTo(zoomRef.current / limits["zoom-step"])}
-              >
-                <Minus className="size-3" aria-hidden="true" />
-              </button>
-              <span>{Math.round(zoom * 100)}%</span>
-              <button
-                type="button"
-                aria-label="Zoom in"
-                onClick={() => zoomTo(zoomRef.current * limits["zoom-step"])}
-              >
-                <Plus className="size-3" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                data-preset=""
-                aria-pressed={zoom === 1 ? "true" : "false"}
-                onClick={() => zoomTo(1, undefined, true)}
-              >
-                100%
-              </button>
-              <button
-                type="button"
-                data-preset=""
-                aria-pressed={zoom === 2 ? "true" : "false"}
-                onClick={() => zoomTo(2, undefined, true)}
-              >
-                200%
-              </button>
-              <button
-                type="button"
-                aria-label="Reset zoom"
-                onClick={() => zoomTo(1, undefined, true)}
-              >
-                <RotateCcw className="size-3" aria-hidden="true" />
-              </button>
-            </div>
-          ) : null}
+            {/* Bottom caption bar directly below the media: filename, count, Draw toggle, Add to chat */}
+            {!isDocument ? (
+              <div className="mt-2 flex max-w-[var(--media-width)] items-center justify-center gap-1.5 text-caption text-on-scrim-muted max-sm:px-10">
+                <span className="truncate" aria-live="polite" aria-atomic="true">
+                  {currentItem.name}
+                  {count > 1 ? ` (${safeIndex + 1}/${count})` : ""}
+                </span>
+                {currentSize && currentSize > 0 ? (
+                  <span data-size="" className="shrink-0 tabular-nums max-sm:hidden">
+                    · {formatAttachmentSize(currentSize)}
+                  </span>
+                ) : null}
+                {currentPages ? (
+                  <span className="shrink-0 tabular-nums max-sm:hidden">
+                    · {currentPages === 1 ? "1 page" : `${currentPages} pages`}
+                  </span>
+                ) : null}
+                {currentDims && itemIsImage ? (
+                  <span data-dims="" className="shrink-0 tabular-nums max-sm:hidden">
+                    · {currentDims}
+                  </span>
+                ) : null}
 
-          {currentFailure ? (
-            <div
-              className="absolute flex max-w-[calc(100vw-4rem)] flex-col items-center gap-3 text-center text-body text-on-scrim-muted"
-              role="alert"
-            >
-              <span className="grid size-10 place-items-center rounded-lg bg-on-scrim-wash text-on-scrim-muted">
-                {itemIsImage ? (
-                  <ImageIcon className="size-4" aria-hidden="true" />
-                ) : (
-                  <FileIcon className="size-4" aria-hidden="true" />
-                )}
-              </span>
-              <p>{currentFailure}</p>
-              <button
-                type="button"
-                data-action="retry"
-                className={buttonClass("media-close", "sm", "rounded-full text-on-scrim")}
-                onClick={retry}
-              >
-                Try again
-              </button>
-            </div>
-          ) : null}
+                {currentItem.edit && itemIsImage ? (
+                  <Tooltip>
+                    <TooltipTrigger
+                      closeOnClick={false}
+                      render={
+                        <button
+                          ref={editButtonRef}
+                          type="button"
+                          aria-label="Draw on image"
+                          aria-pressed={editing}
+                          disabled={Boolean(currentFailure) || editStatus.saving}
+                          onClick={() => (editing ? cancelEdit() : setEditing(true))}
+                          className={buttonClass(
+                            editing ? "primary" : "overlay",
+                            "icon-xs",
+                            "size-6 rounded-md",
+                          )}
+                        >
+                          <Pencil className="size-3" aria-hidden="true" />
+                        </button>
+                      }
+                    />
+                    <TooltipContent side="top">Draw on image</TooltipContent>
+                  </Tooltip>
+                ) : null}
 
-          {items.length > 1 ? (
-            <>
-              <button
-                type="button"
-                data-dir="prev"
-                aria-label="Previous image"
-                disabled={safeIndex === 0}
-                className={cn(
-                  NAV_BTN_CLASS,
-                  "left-7 opacity-0 group-data-ready/lightbox:opacity-100 disabled:pointer-events-none disabled:opacity-30",
-                )}
-                onClick={() => show(safeIndex - 1, -1)}
-              >
-                <ChevronLeft className="size-4" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                data-dir="next"
-                aria-label="Next image"
-                disabled={safeIndex === items.length - 1}
-                className={cn(
-                  NAV_BTN_CLASS,
-                  "right-7 opacity-0 group-data-ready/lightbox:opacity-100 disabled:pointer-events-none disabled:opacity-30",
-                )}
-                onClick={() => show(safeIndex + 1, 1)}
-              >
-                <ChevronRight className="size-4" aria-hidden="true" />
-              </button>
+                {currentItem.onAttachToChat ? (
+                  <Tooltip>
+                    <TooltipTrigger
+                      closeOnClick={false}
+                      render={
+                        <button
+                          type="button"
+                          aria-label="Add to chat"
+                          disabled={Boolean(currentFailure) || editing}
+                          onClick={() => currentItem.onAttachToChat?.()}
+                          className={buttonClass("overlay", "icon-xs", "size-6 rounded-md")}
+                        >
+                          <MessageSquarePlus className="size-3" aria-hidden="true" />
+                        </button>
+                      }
+                    />
+                    <TooltipContent side="top">Add to chat</TooltipContent>
+                  </Tooltip>
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* Bottom thumbnail filmstrip for multi-item galleries */}
+            {count > 1 ? (
               <div
                 data-edge-fade="x"
-                className="absolute bottom-5.5 z-10 flex max-w-[calc(100vw-2rem)] gap-1.5 overflow-x-auto overscroll-x-contain rounded-xl bg-scrim-control p-1.5 opacity-0 transition-opacity duration-snap group-data-ready/lightbox:opacity-100 *:[button]:relative *:[button]:size-11 *:[button]:flex-none *:[button]:cursor-pointer *:[button]:overflow-hidden *:[button]:rounded-lg *:[button]:border-0 *:[button]:p-0 *:[button]:opacity-50 *:[button]:transition-opacity *:[button]:data-on:opacity-100 *:[button]:data-on:ring-2 *:[button]:data-on:ring-on-scrim [&_img]:block [&_img]:size-full [&_img]:object-cover"
+                className="mt-3 flex max-w-[calc(100vw-2rem)] gap-1.5 overflow-x-auto overscroll-x-contain rounded-xl bg-scrim-control p-1.5 opacity-0 transition-opacity duration-snap group-data-ready/lightbox:opacity-100 *:[button]:relative *:[button]:size-11 *:[button]:flex-none *:[button]:cursor-pointer *:[button]:overflow-hidden *:[button]:rounded-lg *:[button]:border-0 *:[button]:p-0 *:[button]:opacity-50 *:[button]:transition-opacity *:[button]:disabled:pointer-events-none *:[button]:disabled:opacity-25 *:[button]:data-on:opacity-100 *:[button]:data-on:ring-2 *:[button]:data-on:ring-on-scrim [&_img]:block [&_img]:size-full [&_img]:object-cover"
               >
-                {items.map((entry, idx) => (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    data-on={idx === safeIndex ? "" : undefined}
-                    aria-label={entry.name}
-                    aria-current={idx === safeIndex ? "true" : undefined}
-                    onClick={() => show(idx, idx > safeIndex ? 1 : -1)}
-                  >
-                    {isItemImage(entry) && !failed[entry.id] ? (
-                      <img
-                        src={sourceOf(entry)}
-                        alt=""
-                        draggable={false}
-                        onError={() => failItem(entry)}
-                      />
-                    ) : (
-                      <span className="grid size-full place-items-center bg-fill-card">
-                        <PierreEntryIcon pathValue={entry.name} kind="file" className="m-auto size-3.5" />
-                      </span>
-                    )}
-                  </button>
-                ))}
+                {items.map((entry, idx) => {
+                  const thumbSrc = editedImages[idx]?.src ?? sourceOf(entry)
+                  return (
+                    <button
+                      key={`${entry.id}:${idx}`}
+                      type="button"
+                      data-on={idx === safeIndex ? "" : undefined}
+                      aria-label={entry.name}
+                      aria-current={idx === safeIndex ? "true" : undefined}
+                      disabled={editing && editStatus.dirty}
+                      onClick={() => navigateTo(idx, idx > safeIndex ? 1 : -1)}
+                    >
+                      {isItemImage(entry) && !failed[entry.id] ? (
+                        <img
+                          src={thumbSrc}
+                          alt=""
+                          draggable={false}
+                          onError={() => failItem(entry)}
+                        />
+                      ) : (
+                        <span className="grid size-full place-items-center bg-fill-card">
+                          <PierreEntryIcon
+                            pathValue={entry.name}
+                            kind="file"
+                            className="m-auto size-3.5"
+                          />
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
               </div>
-            </>
+            ) : null}
+          </div>
+
+          {count > 1 ? (
+            <button
+              type="button"
+              data-dir="next"
+              aria-label="Next media"
+              disabled={editing && editStatus.dirty}
+              className={cn(
+                NAV_BTN_CLASS,
+                "right-5 opacity-0 group-data-ready/lightbox:opacity-100 max-sm:right-4",
+              )}
+              onClick={() => navigateImage(1)}
+            >
+              <ChevronRight className="size-5" aria-hidden="true" />
+            </button>
           ) : null}
         </BaseDialog.Popup>
       </BaseDialog.Portal>
@@ -1191,7 +1044,7 @@ export function LightboxHost() {
   )
 }
 
-/** Backwards-compatible controlled Lightbox export (used by Transcript.tsx). */
+/** Backwards-compatible controlled Lightbox export. */
 export function Lightbox({ images, index, onClose, onIndexChange }: LightboxProps) {
   const items = useMemo<readonly LightboxItem[]>(
     () =>

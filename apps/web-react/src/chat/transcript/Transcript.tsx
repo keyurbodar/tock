@@ -1,16 +1,11 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type FormEvent,
-  type KeyboardEvent,
-  type ReactNode,
 } from "react"
 import type { LegendListRef } from "@legendapp/list/react"
-import { ArrowUp, Square } from "lucide-react"
 import type { RunAttemptId, RunId } from "@tock/client/contracts/index"
 import { preserveReadingPosition } from "@tock/client/lib/preserveReadingPosition"
 import {
@@ -21,22 +16,24 @@ import type { WorkGroupViewState } from "~/components/chat/Timeline"
 import { channelToneName } from "~/lib/glyph"
 import { cn } from "~/lib/utils"
 import {
-  abortThread,
   clearThreadDock,
   isThreadWorking,
-  sendMessage,
   useSessionById,
-  useThreadRunActive,
 } from "~/state/app-store"
 import { useWorkspaceStore } from "~/state/workspace-store"
 import { ThreadErrorBanner } from "~/chat/cards"
+import { openLightbox } from "~/chat/lightbox-state"
 import { ChatHeader } from "./ChatHeader"
 import { CommittedList } from "./CommittedList"
-import { Lightbox, type LightboxImage } from "./Lightbox"
 import { toggleSetItem } from "./projection"
 import { ScrollPill } from "./ScrollPill"
 import type { DisclosureRevealTarget, OpenFileTarget, TranscriptCallbacks } from "./types"
-import { BOTTOM_THRESHOLD_PX, distanceFromBottom } from "./useChatScroller"
+
+const BOTTOM_THRESHOLD_PX = 40
+
+function distanceFromBottom(scrollTop: number, scrollHeight: number, clientHeight: number): number {
+  return Math.max(0, scrollHeight - clientHeight - scrollTop)
+}
 
 export interface TranscriptProps extends TranscriptCallbacks {
   readonly sessionId: string
@@ -44,119 +41,8 @@ export interface TranscriptProps extends TranscriptCallbacks {
 }
 
 /**
- * T3 Code's TimelineListFooter (MessagesTimeline.tsx:165):
- * Observes footer growth (streaming `<LiveTurn>` & `<InteractiveCards>`) via ResizeObserver
- * so LegendList stays pinned to the bottom while following live output without touching committed items.
- */
-function TimelineListFooter({
-  onGrow,
-  children,
-}: {
-  readonly onGrow: (() => void) | undefined
-  readonly children: ReactNode
-}) {
-  const contentRef = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const content = contentRef.current
-    if (!content || !onGrow || typeof ResizeObserver === "undefined") return
-    let height = content.offsetHeight
-    const observer = new ResizeObserver(() => {
-      const next = content.offsetHeight
-      if (next > height) onGrow()
-      height = next
-    })
-    observer.observe(content)
-    return () => observer.disconnect()
-  }, [onGrow])
-
-  return (
-    <div
-      ref={contentRef}
-      className="mx-auto flex w-full max-w-[var(--chat-content-max-width)] flex-col px-3 pb-6 sm:px-5"
-    >
-      {children}
-    </div>
-  )
-}
-
-function DefaultComposerFallback({
-  sessionId,
-  onSent,
-}: {
-  readonly sessionId: string
-  readonly onSent: () => void
-}) {
-  const [text, setText] = useState("")
-  const runActive = useThreadRunActive(sessionId)
-
-  const submit = () => {
-    const trimmed = text.trim()
-    if (!trimmed) return
-    setText("")
-    void sendMessage(sessionId, trimmed)
-    onSent()
-  }
-
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault()
-    submit()
-  }
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault()
-      submit()
-    }
-  }
-
-  return (
-    <form
-      onSubmit={handleSubmit}
-      className="glass-composer flex items-end gap-2 rounded-composer border border-line px-3.5 py-2.5"
-    >
-      <textarea
-        rows={1}
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={handleKeyDown}
-        placeholder="Message…"
-        aria-label="Message input"
-        className="max-h-40 min-h-6 flex-1 resize-none bg-transparent text-body text-primary placeholder:text-muted focus:outline-none"
-      />
-      {runActive && !text.trim() ? (
-        <button
-          type="button"
-          onClick={() => void abortThread(sessionId)}
-          aria-label="Stop generation"
-          className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-fill-control text-primary transition-colors duration-snap hover:bg-fill-control-hover"
-        >
-          <Square className="size-3 fill-current" />
-        </button>
-      ) : (
-        <button
-          type="submit"
-          disabled={!text.trim()}
-          aria-label="Send message"
-          className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-fill-primary text-on-primary transition-colors duration-snap hover:bg-fill-primary-hover disabled:opacity-disabled"
-        >
-          <ArrowUp className="size-4" />
-        </button>
-      )}
-    </form>
-  )
-}
-
-/**
  * Full chat transcript surface built directly on T3 Code's `@legendapp/list/react` `<LegendList>`
- * timeline architecture:
- * - Frosted `.glass-header` top bar
- * - `[data-tone={tone}]` channel color scope for Duet bubbles
- * - Single `<LegendList>` viewport (`maintainVisibleContentPosition` + `maintainScrollAtEnd` + `getItemType`)
- *   hosting committed rows + isolated `<LiveTurn>` / `<InteractiveCards>` in `TimelineListFooter`
- * - Shared WorkLog/TurnFold disclosure state so expanding live steps persists across commit
- * - T3 Code disclosure scroll anchoring (`CHAT_TIMELINE_ANCHOR_OFFSET`, `resolveDisclosureRevealScrollDelta`, `preserveReadingPosition`)
- * - Floating frosted `<ScrollPill>` when scrolled up
- * - Bottom `.glass-composer-dock` rendering `renderComposer(sessionId)`
+ * timeline architecture.
  */
 export function Transcript({
   sessionId,
@@ -175,10 +61,6 @@ export function Transcript({
   const [scrollElement, setScrollElement] = useState<HTMLElement | null>(null)
   const scrollRef = useRef<HTMLElement | null>(null)
   const stopPreservingRef = useRef<((() => void) & { readonly settle?: () => void }) | null>(null)
-  const [lightbox, setLightbox] = useState<{
-    readonly images: readonly LightboxImage[]
-    readonly index: number
-  } | null>(null)
 
   const [following, setFollowing] = useState(true)
   const [scrolledUp, setScrolledUp] = useState(false)
@@ -192,7 +74,7 @@ export function Transcript({
   }, [sessionId])
 
   const handleOpenImage = useCallback((src: string, alt: string) => {
-    setLightbox({ images: [{ src, alt }], index: 0 })
+    openLightbox([{ id: src, name: alt || "Image", src }], 0)
   }, [])
 
   const handleViewportAttach = useCallback((node: HTMLElement | null) => {
@@ -207,7 +89,7 @@ export function Transcript({
       scrollRef.current = el
       setScrollElement(el)
     }
-    const dist = distanceFromBottom(el.scrollHeight, el.scrollTop, el.clientHeight)
+    const dist = distanceFromBottom(el.scrollTop, el.scrollHeight, el.clientHeight)
     const atBottom = dist <= BOTTOM_THRESHOLD_PX
     followingRef.current = atBottom
     setFollowing((prev) => (prev === atBottom ? prev : atBottom))
@@ -222,13 +104,6 @@ export function Transcript({
     followingRef.current = true
     setFollowing(true)
     setScrolledUp(false)
-  }, [])
-
-  const handleFooterGrow = useCallback(() => {
-    if (!followingRef.current) return
-    const el = scrollRef.current
-    if (!el) return
-    el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight)
   }, [])
 
   const handleMinimapNavigate = useCallback(() => {
@@ -269,7 +144,7 @@ export function Transcript({
     (anchorKey: string, reveal?: DisclosureRevealTarget) => {
       const viewport = scrollRef.current ?? listRef.current?.getScrollableNode() ?? null
       if (!viewport) return
-      const dist = distanceFromBottom(viewport.scrollHeight, viewport.scrollTop, viewport.clientHeight)
+      const dist = distanceFromBottom(viewport.scrollTop, viewport.scrollHeight, viewport.clientHeight)
       if (dist > BOTTOM_THRESHOLD_PX) {
         followingRef.current = false
         setFollowing(false)
@@ -441,8 +316,13 @@ export function Transcript({
   )
 
   const listFooter = useMemo(
-    () => <TimelineListFooter onGrow={handleFooterGrow}>{null}</TimelineListFooter>,
-    [handleFooterGrow],
+    () => (
+      <div
+        aria-hidden="true"
+        className="mx-auto w-full max-w-[var(--chat-content-max-width)] pb-6"
+      />
+    ),
+    [],
   )
 
   return (
@@ -483,22 +363,7 @@ export function Transcript({
         </div>
       </div>
 
-      {renderComposer ? (
-        renderComposer(sessionId)
-      ) : (
-        <div className="glass-composer-dock mx-auto w-full max-w-[var(--chat-content-max-width)] shrink-0 px-3 pt-1 pb-3 sm:px-5">
-          <DefaultComposerFallback sessionId={sessionId} onSent={scrollToEndImmediate} />
-        </div>
-      )}
-
-      {lightbox && (
-        <Lightbox
-          images={lightbox.images}
-          index={lightbox.index}
-          onClose={() => setLightbox(null)}
-          onIndexChange={(next) => setLightbox((cur) => (cur ? { ...cur, index: next } : null))}
-        />
-      )}
+      {renderComposer ? renderComposer(sessionId) : null}
     </section>
   )
 }

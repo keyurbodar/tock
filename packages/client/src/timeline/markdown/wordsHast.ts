@@ -1376,6 +1376,42 @@ export function markdownTree(
   });
 }
 
+/** The formulas Words reads in `text`, as source offsets, for editors that keep math as source. */
+export function markdownMathRanges(text: string): Array<{ start: number; end: number }> {
+  if (!/[$\\]|(?:`{3,}|~{3,})[ \t]*math\b/.test(text)) return [];
+  const ranges: Array<{ start: number; end: number }> = [];
+  const visit = (node: Root | Element) => {
+    for (const child of node.children) {
+      if (child.type !== "element") continue;
+      if (child.tagName === "svg") {
+        if (child.position) {
+          ranges.push({ start: child.position.start.offset!, end: child.position.end.offset! });
+        }
+        continue;
+      }
+      visit(child);
+    }
+  };
+  visit(parse(text, { math: true, texDelimiters: true }));
+  return ranges;
+}
+
+// Backslashes before a `*` are doubled too, or `\\*` would leave the `*` unescaped.
+// The lookbehind starts each match at a run's first backslash, keeping long runs linear.
+const escapeAsterisks = (text: string) => text.replace(/(?<!\\)(\\*)\*/g, "$1$1\\*");
+
+/** Text whose emphasis is already resolved, for a Markdown preview: `*` stays literal, formulas stay math. */
+export function escapeAsterisksOutsideMath(text: string): string {
+  if (!text.includes("*")) return text;
+  let escaped = "";
+  let from = 0;
+  for (const { start, end } of markdownMathRanges(text)) {
+    escaped += escapeAsterisks(text.slice(from, start)) + text.slice(start, end);
+    from = end;
+  }
+  return escaped + escapeAsterisks(text.slice(from));
+}
+
 /**
  * The first definition of each label in `markdown`, as one line of Markdown. Words decides which
  * `[label]:` text defines one: each label is looked up before the text so an unclosed trailing

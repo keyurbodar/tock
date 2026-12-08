@@ -100,23 +100,7 @@ export interface ThreadLiveStructure {
   readonly runActive: boolean
 }
 
-export interface PendingQuestion {
-  readonly sessionId: string
-  readonly toolCallId: string
-  readonly question: string
-  readonly options?: readonly string[]
-}
-
-export interface PendingApproval {
-  readonly sessionId: string
-  readonly toolCallId: string
-  readonly title: string
-  readonly detail?: string
-}
-
 export interface ThreadDockState {
-  readonly question?: PendingQuestion
-  readonly approval?: PendingApproval
   readonly pendingQuestions?: readonly TockPendingQuestion[]
   readonly pendingApprovals?: readonly ThreadPendingApproval[]
 }
@@ -308,14 +292,11 @@ export const useAppStore = create<AppStoreState>()(() => ({
 export const useConnection = () => useAppStore((s) => s.connection)
 export const useOwner = () => useAppStore((s) => s.owner)
 export const useSessions = () => useAppStore((s) => s.sessions)
-export const useSessionsLoaded = () => useAppStore((s) => s.sessionsLoaded)
 export const useActiveThreadId = () => useAppStore((s) => s.activeThreadId)
 export const useSessionById = (id: string) =>
   useAppStore((s) => s.sessions.find((session) => session.id === id))
 export const useThreadCommitted = (id: string) =>
   useAppStore((s) => s.committed[id] ?? EMPTY_COMMITTED)
-export const useThreadLive = (id: string) =>
-  useAppStore((s) => s.live[id] ?? EMPTY_LIVE)
 export const useThreadLiveStructure = (id: string) =>
   useAppStore((s) => s.liveStructure[id] ?? EMPTY_LIVE_STRUCTURE)
 export const useThreadRunActive = (id: string) =>
@@ -336,8 +317,6 @@ export const useLiveReasoningText = (
   useAppStore((s) =>
     enabled && entryId ? extractLiveReasoningText(s.live[sessionId]?.live, entryId) : null,
   )
-export const useThreadDock = (id: string) =>
-  useAppStore((s) => s.dock[id] ?? EMPTY_DOCK)
 export const useThreadPendingQuestions = (id: string) =>
   useAppStore((s) => s.dock[id]?.pendingQuestions ?? EMPTY_PENDING_QUESTIONS)
 export const useThreadPendingApprovals = (id: string) =>
@@ -350,22 +329,6 @@ export function pushAppToast(input: {
   description?: string
 }): void {
   useAppStore.setState({ lastToast: { id: ++toastSeq, ...input } })
-}
-
-export function setPendingQuestion(sessionId: string, question: PendingQuestion | undefined): void {
-  useAppStore.setState((s) => {
-    const prev = s.dock[sessionId] ?? {}
-    if (prev.question === question) return s
-    return { dock: { ...s.dock, [sessionId]: { ...prev, question } } }
-  })
-}
-
-export function setPendingApproval(sessionId: string, approval: PendingApproval | undefined): void {
-  useAppStore.setState((s) => {
-    const prev = s.dock[sessionId] ?? {}
-    if (prev.approval === approval) return s
-    return { dock: { ...s.dock, [sessionId]: { ...prev, approval } } }
-  })
 }
 
 export function setThreadPendingCards(
@@ -482,9 +445,6 @@ export const titleOf = (session: Session | undefined) => {
 }
 
 export const newThreadId = (): string => crypto.randomUUID()
-
-export const isThreadId = (value: string) =>
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
 
 // ============================================================================
 // Internal projection engine (single-frame rAF batched, 0 streaming cascades)

@@ -40,13 +40,3 @@ export {
   type ExpandableTextProps,
   type ThreadErrorBannerProps,
 } from "./ThreadErrorBanner"
-
-export {
-  FollowupChip,
-  FollowupRow,
-  Followups,
-  type FollowupChipProps,
-  type FollowupRowProps,
-  type FollowupSet,
-  type FollowupsProps,
-} from "./Followups"

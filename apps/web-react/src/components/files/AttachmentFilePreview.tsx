@@ -1,4 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
 import { formatAttachmentSize } from "@tock/client/chat/attachmentFormat"
 import {
   AlertCircle,
@@ -8,12 +19,15 @@ import {
   Copy,
   Download,
   Eye,
-  File as FileIcon,
-  Folder,
+  Maximize2,
+  Minus,
   Pause,
   Play,
+  Plus,
+  Scan,
   Table2,
   Trash2,
+  WrapText,
   X,
 } from "lucide-react"
 import { lang } from "sugar-high/lang"
@@ -24,23 +38,37 @@ import {
   type PreviewKind,
   type RenderedMode,
 } from "~/chat/composer/preview-kind"
+import { isLightboxOpen, openLightbox } from "~/chat/lightbox-state"
 import { ChatMarkdown } from "~/chat/markdown"
-import {
-  archiveEntries,
-  decodeText,
-  maskFrontmatter,
-  parseDelimited,
-  type ArchiveEntry,
-} from "~/chat/preview-read"
+import { decodeText, maskFrontmatter, parseDelimited } from "~/chat/preview-read"
+import { AttachmentImage } from "~/components/chat/AttachmentImage"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
+import type { OfficeDocumentKind } from "~/components/files/OfficeViewer"
 import { Button, IconButton } from "~/components/ui/button"
 import { Slider } from "~/components/ui/controls"
 import { behavior } from "~/lib/behavior"
 import { writeTextToClipboard } from "~/lib/clipboard"
 import { highlightCode, SUGAR_HIGH } from "~/lib/code-highlight"
 import { limits } from "~/lib/limits"
-import { openPdf, renderPage } from "~/lib/pdf"
 import { cn } from "~/lib/utils"
+
+const PdfViewer = lazy(() => import("~/components/files/PdfViewer"))
+const MermaidViewer = lazy(() => import("~/components/files/MermaidViewer"))
+const OfficeViewer = lazy(() => import("~/components/files/OfficeViewer"))
+const BinaryViewer = lazy(() => import("~/components/files/BinaryViewer"))
+
+function isOfficeDocumentKind(kind: PreviewKind): kind is OfficeDocumentKind {
+  return (
+    kind === "docx" ||
+    kind === "xlsx" ||
+    kind === "pptx" ||
+    kind === "odt" ||
+    kind === "ods" ||
+    kind === "odp" ||
+    kind === "rtf" ||
+    kind === "epub"
+  )
+}
 
 export const FILE_SURFACE_SUBHEADER_CLASS =
   "flex h-10 min-h-10 shrink-0 items-center gap-2 border-b border-hairline bg-page px-3"
@@ -157,25 +185,171 @@ function FileFailureBand({
   )
 }
 
-/** Sugar-high highlighted code surface with aligned tabular line numbers. */
+const VIRTUAL_LINE_HEIGHT = 24
+const VIRTUAL_OVERSCAN = 30
+const LARGE_TEXT_LINE_THRESHOLD = 1000
+
+/** Windowed virtualized plain-text viewer for large files (>1,000 lines). */
+function LargeTextViewer({
+  lines,
+  language,
+  wrap,
+}: {
+  readonly lines: readonly string[]
+  readonly language: string
+  readonly wrap: boolean
+}) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [scrollTop, setScrollTop] = useState(0)
+  const [viewHeight, setViewHeight] = useState(600)
+
+  useLayoutEffect(() => {
+    const node = scrollRef.current
+    if (!node) return
+    const update = () => setViewHeight(node.clientHeight || 600)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+
+  if (wrap) {
+    return (
+      <div
+        dir="ltr"
+        data-preview-code=""
+        data-language={language}
+        className="tk-scroll [scrollbar-gutter:stable_both-edges] flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-page font-mono text-caption leading-6"
+      >
+        <p className="sticky top-0 z-10 border-b border-hairline bg-fill-card px-4 py-1.5 font-sans text-caption text-secondary">
+          {lines.length.toLocaleString()} lines · Plain text mode
+        </p>
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 p-4">
+          {lines.map((line, idx) => (
+            <div key={idx} className="contents">
+              <span aria-hidden="true" className="select-none text-right text-muted tabular-nums">
+                {idx + 1}
+              </span>
+              <span className="whitespace-pre-wrap break-words text-primary">
+                {line || "\u200b"}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  const totalHeight = lines.length * VIRTUAL_LINE_HEIGHT
+  const start = Math.max(0, Math.floor(scrollTop / VIRTUAL_LINE_HEIGHT) - VIRTUAL_OVERSCAN)
+  const end = Math.min(
+    lines.length,
+    Math.ceil((scrollTop + viewHeight) / VIRTUAL_LINE_HEIGHT) + VIRTUAL_OVERSCAN,
+  )
+  const visible = lines.slice(start, end)
+  const gutterCh = Math.max(3, String(lines.length).length)
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-page">
+      <p className="shrink-0 border-b border-hairline bg-fill-card px-4 py-1.5 text-caption text-secondary">
+        {lines.length.toLocaleString()} lines · Virtualized large text view
+      </p>
+      <div
+        ref={scrollRef}
+        dir="ltr"
+        data-preview-code=""
+        data-language={language}
+        onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+        className="tk-scroll [scrollbar-gutter:stable_both-edges] relative min-h-0 min-w-0 flex-1 overflow-auto p-4 font-mono text-caption leading-6"
+      >
+        <div className="relative" style={{ height: totalHeight }}>
+          <div
+            className="absolute right-0 left-0"
+            style={{ transform: `translateY(${start * VIRTUAL_LINE_HEIGHT}px)` }}
+          >
+            {visible.map((line, offset) => {
+              const lineNumber = start + offset + 1
+              return (
+                <div
+                  key={lineNumber}
+                  className="flex h-6 items-baseline gap-4 whitespace-pre"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="shrink-0 select-none text-right text-muted tabular-nums"
+                    style={{ minWidth: `${gutterCh}ch` }}
+                  >
+                    {lineNumber}
+                  </span>
+                  <span className="text-primary">{line}</span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Sugar-high highlighted code surface with aligned tabular line numbers, word wrap, and large-file virtualization. */
 function HighlightedCodeSurface({
   code,
   language,
+  wrap = false,
 }: {
   readonly code: string
   readonly language: string
+  readonly wrap?: boolean
 }) {
-  const normalized = code.replace(/\r\n?/g, "\n")
-  const lineCount = useMemo(() => normalized.split("\n").length, [normalized])
-  const highlighted = useMemo(() => {
-    if (normalized.length > limits["code-highlight"]) return null
-    return highlightCode(normalized, language, false)
-  }, [normalized, language])
+  const normalized = useMemo(() => code.replace(/\r\n?/g, "\n"), [code])
+  const lines = useMemo(() => normalized.split("\n"), [normalized])
+  const isLarge = lines.length > LARGE_TEXT_LINE_THRESHOLD
 
-  const lineNumbers = useMemo(
-    () => Array.from({ length: lineCount }, (_, i) => i + 1),
-    [lineCount],
-  )
+  const highlighted = useMemo(() => {
+    if (isLarge || normalized.length > limits["code-highlight"]) return null
+    return highlightCode(normalized, language, false)
+  }, [isLarge, normalized, language])
+
+  const highlightedLines = useMemo(() => {
+    if (!wrap || highlighted === null) return null
+    return lines.map((line) => (line ? highlightCode(line, language, false) : ""))
+  }, [wrap, highlighted, lines, language])
+
+  if (isLarge) {
+    return <LargeTextViewer lines={lines} language={language} wrap={wrap} />
+  }
+
+  if (wrap) {
+    return (
+      <div
+        dir="ltr"
+        data-preview-code=""
+        data-language={language}
+        className="tk-scroll [scrollbar-gutter:stable_both-edges] min-h-0 min-w-0 flex-1 overflow-auto bg-page p-4 font-mono text-caption leading-6"
+      >
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4">
+          {lines.map((line, idx) => (
+            <div key={idx} className="contents">
+              <span aria-hidden="true" className="select-none text-right text-muted tabular-nums">
+                {idx + 1}
+              </span>
+              {highlightedLines !== null ? (
+                <code
+                  className={cn("block min-w-0 whitespace-pre-wrap break-words", SUGAR_HIGH)}
+                  dangerouslySetInnerHTML={{ __html: highlightedLines[idx] || "\u200b" }}
+                />
+              ) : (
+                <code className="block min-w-0 whitespace-pre-wrap break-words text-primary">
+                  {line || "\u200b"}
+                </code>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div
@@ -188,9 +362,9 @@ function HighlightedCodeSurface({
         aria-hidden="true"
         className="me-4 flex shrink-0 select-none flex-col text-right text-muted tabular-nums"
       >
-        {lineNumbers.map((num) => (
-          <span key={num} className="leading-6">
-            {num}
+        {lines.map((_, idx) => (
+          <span key={idx} className="leading-6">
+            {idx + 1}
           </span>
         ))}
       </div>
@@ -206,6 +380,168 @@ function HighlightedCodeSurface({
           <code className="block whitespace-pre">{normalized}</code>
         </pre>
       )}
+    </div>
+  )
+}
+
+function ImagePreviewBody({
+  url,
+  name,
+  mimeType,
+  blob,
+  onFail,
+}: {
+  readonly url: string
+  readonly name: string
+  readonly mimeType?: string
+  readonly blob: Blob
+  readonly onFail: (message: string) => void
+}) {
+  const hostRef = useRef<HTMLDivElement>(null)
+  const [natural, setNatural] = useState<{
+    readonly width: number
+    readonly height: number
+    readonly src: string
+  }>({ width: 0, height: 0, src: url })
+  const [viewport, setViewport] = useState({ width: 0, height: 0 })
+  const [zoom, setZoom] = useState<number | null>(null)
+
+  useLayoutEffect(() => {
+    const node = hostRef.current
+    if (!node) return
+    const update = () => {
+      const style = getComputedStyle(node)
+      setViewport({
+        width: Math.floor(Number.parseFloat(style.width) || 0),
+        height: Math.floor(Number.parseFloat(style.height) || 0),
+      })
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+
+  const fitScale =
+    natural.width > 0 && viewport.width > 0 && viewport.height > 0
+      ? Math.min(
+          1,
+          Math.max(1, viewport.width - 32) / natural.width,
+          Math.max(1, viewport.height - 32) / natural.height,
+        )
+      : 1
+  const scale = zoom ?? fitScale
+  const changeZoom = (factor: number) =>
+    setZoom(Math.max(0.05, Math.min(8, Math.round(scale * factor * 1000) / 1000)))
+
+  const handleExpand = (trigger: HTMLElement | null) => {
+    if (!isLightboxOpen()) {
+      openLightbox(
+        [
+          {
+            id: url,
+            name,
+            src: natural.src || url,
+            mime: mimeType,
+            size: blob.size,
+            blob,
+          },
+        ],
+        0,
+        trigger,
+      )
+      return
+    }
+    setZoom((prev) => (prev === 1 ? null : 1))
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline bg-page px-3 py-1 text-caption text-secondary">
+        <span className="tabular-nums">
+          {natural.width > 0
+            ? `${natural.width.toLocaleString()} × ${natural.height.toLocaleString()}`
+            : "Loading image…"}
+        </span>
+        <div className="flex items-center gap-1">
+          <IconButton
+            size="icon-xs"
+            variant="ghost-muted"
+            label="Zoom out"
+            disabled={!natural.width || scale <= 0.05}
+            onClick={() => changeZoom(1 / 1.25)}
+          >
+            <Minus className="size-3.5" aria-hidden="true" />
+          </IconButton>
+          <span className="min-w-10 text-center tabular-nums">{Math.round(scale * 100)}%</span>
+          <IconButton
+            size="icon-xs"
+            variant="ghost-muted"
+            label="Zoom in"
+            disabled={!natural.width || scale >= 8}
+            onClick={() => changeZoom(1.25)}
+          >
+            <Plus className="size-3.5" aria-hidden="true" />
+          </IconButton>
+          <IconButton
+            size="icon-xs"
+            variant="ghost-muted"
+            label="Fit image"
+            aria-pressed={zoom === null ? "true" : "false"}
+            onClick={() => setZoom(null)}
+          >
+            <Scan className="size-3.5" aria-hidden="true" />
+          </IconButton>
+          <IconButton
+            size="icon-xs"
+            variant="ghost-muted"
+            label="Expand image"
+            onClick={(event) => handleExpand(event.currentTarget)}
+          >
+            <Maximize2 className="size-3.5" aria-hidden="true" />
+          </IconButton>
+        </div>
+      </div>
+
+      <div ref={hostRef} className="tk-scroll [scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto bg-fill-card">
+        <div
+          className="flex min-h-full min-w-full items-center justify-center p-4"
+          style={
+            natural.width > 0
+              ? {
+                  width: Math.max(viewport.width, natural.width * scale + 32),
+                  height: Math.max(viewport.height, natural.height * scale + 32),
+                }
+              : undefined
+          }
+        >
+          <button
+            type="button"
+            aria-label={`Expand ${name}`}
+            onClick={(event) => handleExpand(event.currentTarget)}
+            className="shrink-0 cursor-zoom-in border-0 bg-transparent p-0 outline-none focus-visible:shadow-focus"
+          >
+            <AttachmentImage
+              name={name}
+              mimeType={mimeType}
+              src={url}
+              alt={name}
+              className={cn(
+                "block rounded-md shadow-sm",
+                natural.width > 0 ? "max-w-none" : "max-h-[70dvh] max-w-full object-contain",
+              )}
+              onLoad={(event) => {
+                setNatural({
+                  width: event.currentTarget.naturalWidth,
+                  height: event.currentTarget.naturalHeight,
+                  src: event.currentTarget.currentSrc || url,
+                })
+              }}
+              onError={() => onFail("Unable to load image. Save it to open in another app.")}
+            />
+          </button>
+        </div>
+      </div>
     </div>
   )
 }
@@ -328,70 +664,6 @@ function FontPreview({
         "default-src 'none'; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
       )}
     />
-  )
-}
-
-function ArchivePreview({
-  blob,
-  name,
-  onFail,
-}: {
-  readonly blob: Blob
-  readonly name: string
-  readonly onFail: (message: string) => void
-}) {
-  const [entries, setEntries] = useState<ArchiveEntry[] | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    void blob
-      .arrayBuffer()
-      .then((buffer) => archiveEntries(name, new Uint8Array(buffer)))
-      .then(
-        (list) => {
-          if (!cancelled) setEntries(list)
-        },
-        (cause: unknown) => {
-          if (!cancelled) onFail(cause instanceof Error ? cause.message : "This archive could not be read.")
-        },
-      )
-    return () => {
-      cancelled = true
-    }
-  }, [blob, name, onFail])
-
-  if (!entries) return <LoadingBand />
-  return (
-    <div className="tk-scroll [scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto [&_table]:min-w-full [&_table]:border-separate [&_table]:border-spacing-0 [&_table]:text-caption [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:min-w-32 [&_th]:max-w-80 [&_th]:border-b [&_th]:border-line [&_th]:bg-fill-card [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:whitespace-nowrap [&_td]:max-w-80 [&_td]:border-b [&_td]:border-hairline [&_td]:px-3 [&_td]:py-1.5 [&_td]:whitespace-pre-wrap [&_td]:break-words [&_td]:tabular-nums">
-      <p className="bg-fill-card px-3 py-1.5 text-caption text-secondary" role="status">
-        {entries.filter((e) => !e.directory).length} files · listed without extracting
-      </p>
-      <table aria-label={name}>
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th className="text-right">Size</th>
-          </tr>
-        </thead>
-        <tbody>
-          {entries.map((entry, idx) => (
-            <tr key={`${entry.path}:${idx}`} data-directory={entry.directory ? "" : undefined}>
-              <td>
-                {entry.directory ? (
-                  <Folder className="me-1.5 inline-block size-3 align-middle text-secondary" aria-hidden="true" />
-                ) : (
-                  <FileIcon className="me-1.5 inline-block size-3 align-middle text-secondary" aria-hidden="true" />
-                )}
-                {entry.path}
-              </td>
-              <td className="text-right text-secondary">
-                {entry.directory ? "" : formatAttachmentSize(entry.size)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   )
 }
 
@@ -634,134 +906,6 @@ function VideoPreview({
   )
 }
 
-/** Chromium and Firefox desktop bring a native PDF viewer; elsewhere pdf.js draws the pages (t3code PdfDocumentRevision). */
-const nativePdf = (): boolean =>
-  typeof navigator !== "undefined" &&
-  Boolean(navigator.pdfViewerEnabled) &&
-  !/iPad|iPhone|iPod|HeadlessChrome/.test(navigator.userAgent) &&
-  !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
-
-const isPdfBytes = async (blob: Blob): Promise<boolean> =>
-  new TextDecoder("latin1").decode(await blob.slice(0, 1024).arrayBuffer()).includes("%PDF-")
-
-function PdfPreview({
-  blob,
-  url,
-  name,
-  onFail,
-  onPages,
-}: {
-  readonly blob: Blob
-  readonly url: string
-  readonly name: string
-  readonly onFail: (message: string) => void
-  readonly onPages: (pages: number) => void
-}) {
-  const unavailable = "PDF unavailable. The file may have been moved, deleted or damaged."
-  const useNative = useMemo(() => nativePdf(), [])
-  const [iframeSrc, setIframeSrc] = useState<string | null>(null)
-  const [canvasReady, setCanvasReady] = useState(false)
-  const canvasHostRef = useRef<HTMLDivElement | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    let typedUrl: string | undefined
-
-    if (useNative) {
-      void isPdfBytes(blob).then(
-        (ok) => {
-          if (cancelled) return
-          if (!ok) {
-            onFail(unavailable)
-            return
-          }
-          typedUrl = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }))
-          setIframeSrc(`${typedUrl}#navpanes=0&view=FitH`)
-        },
-        () => {
-          if (!cancelled) onFail(unavailable)
-        },
-      )
-      return () => {
-        cancelled = true
-        if (typedUrl) URL.revokeObjectURL(typedUrl)
-      }
-    }
-
-    const host = canvasHostRef.current
-    if (!host) return
-    host.replaceChildren()
-    setCanvasReady(false)
-
-    void isPdfBytes(blob)
-      .then(async (ok) => {
-        if (cancelled) return
-        if (!ok) throw new Error("not-pdf")
-        const pdf = await openPdf(url)
-        if (cancelled) return
-        onPages(pdf.numPages)
-        const maxPages = Math.min(pdf.numPages, limits["pdf-pages"])
-        for (let n = 1; n <= maxPages && !cancelled; n++) {
-          const canvas = await renderPage(pdf, n, behavior.lightboxDocPx)
-          if (cancelled) return
-          canvas.className = "block h-auto! max-w-full flex-none bg-paper shadow-sm"
-          canvas.dataset.page = String(n)
-          host.append(canvas)
-        }
-        if (!cancelled) setCanvasReady(true)
-      })
-      .catch(() => {
-        if (cancelled) return
-        // Fall back to a typed application/pdf iframe if pdf.js cannot initialize (e.g. worker blocked)
-        void isPdfBytes(blob).then(
-          (ok) => {
-            if (cancelled) return
-            if (!ok) {
-              onFail(unavailable)
-              return
-            }
-            typedUrl = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }))
-            setIframeSrc(`${typedUrl}#navpanes=0&view=FitH`)
-          },
-          () => {
-            if (!cancelled) onFail(unavailable)
-          },
-        )
-      })
-
-    return () => {
-      cancelled = true
-      if (typedUrl) URL.revokeObjectURL(typedUrl)
-    }
-  }, [blob, url, useNative, onFail, onPages])
-
-  if (iframeSrc) {
-    return (
-      <iframe
-        className="block h-full min-h-0 w-full flex-1 border-0 bg-paper"
-        title={name}
-        referrerPolicy="no-referrer"
-        src={iframeSrc}
-      />
-    )
-  }
-
-  if (useNative) return <LoadingBand />
-
-  return (
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-      {!canvasReady ? <LoadingBand /> : null}
-      <div
-        ref={canvasHostRef}
-        className={cn(
-          "tk-scroll [scrollbar-gutter:stable_both-edges] flex min-h-0 flex-1 flex-col items-center gap-3 overflow-y-auto overscroll-contain bg-fill-card p-4",
-          !canvasReady && "hidden",
-        )}
-      />
-    </div>
-  )
-}
-
 function TextBackedBody({
   name,
   mimeType,
@@ -770,6 +914,7 @@ function TextBackedBody({
   delimiter,
   blob,
   view,
+  wrap,
   onFail,
   onText,
 }: {
@@ -780,10 +925,13 @@ function TextBackedBody({
   readonly delimiter: "," | "\t" | null
   readonly blob: Blob
   readonly view: "preview" | "source"
+  readonly wrap: boolean
   readonly onFail: (message: string) => void
   readonly onText: (text: string, truncated: boolean) => void
 }) {
   const [content, setContent] = useState<{ readonly text: string; readonly truncated: boolean } | null>(null)
+  const reportText = useEffectEvent((text: string, truncated: boolean) => onText(text, truncated))
+  const reportFail = useEffectEvent((message: string) => onFail(message))
 
   useEffect(() => {
     let cancelled = false
@@ -793,16 +941,16 @@ function TextBackedBody({
       .then((buffer) => {
         if (cancelled) return
         const decoded = decodeText(new Uint8Array(buffer))
-        onText(decoded.text, decoded.truncated)
+        reportText(decoded.text, decoded.truncated)
         setContent(decoded)
       })
       .catch((cause: unknown) => {
-        if (!cancelled) onFail(cause instanceof Error ? cause.message : "Could not load this file.")
+        if (!cancelled) reportFail(cause instanceof Error ? cause.message : "Could not load this file.")
       })
     return () => {
       cancelled = true
     }
-  }, [blob, onFail, onText])
+  }, [blob])
 
   const formattedCode = useMemo(() => {
     if (!content) return ""
@@ -830,6 +978,10 @@ function TextBackedBody({
         >
           {kind === "ipynb" ? (
             <NotebookPreview text={content.text} onFail={onFail} />
+          ) : mode === "mermaid" ? (
+            <Suspense fallback={<LoadingBand />}>
+              <MermaidViewer text={content.text} title={name} />
+            </Suspense>
           ) : mode === "html" ? (
             <HtmlPagePreview html={content.text} title={name} />
           ) : mode === "table" && delimiter ? (
@@ -841,13 +993,14 @@ function TextBackedBody({
               </div>
             </div>
           ) : (
-            <HighlightedCodeSurface code={content.text} language="text" />
+            <HighlightedCodeSurface code={content.text} language="text" wrap={wrap} />
           )}
         </div>
       ) : (
         <HighlightedCodeSurface
           code={formattedCode}
           language={sourceLangFor(name, kind, delimiter)}
+          wrap={wrap}
         />
       )}
     </>
@@ -869,8 +1022,9 @@ export interface AttachmentFilePreviewProps {
 
 /**
  * Ported from t3code:apps/web/src/components/files/AttachmentFilePreview.tsx:
- * renders an attachment's subheader (Pierre icon, breadcrumb, size, view toggle, copy, download, close)
- * above the format-specific preview body (Code, JSON, Markdown, CSV/TSV, PDF, Video, Audio, HTML, Font, Archive, Notebook, Plain Text).
+ * renders an attachment's subheader (Pierre icon, breadcrumb, size, view toggle, word wrap, copy, download, close)
+ * above the format-specific preview body (Image, Code, JSON, Markdown, Mermaid, CSV/TSV, PDF, Office DOCX/XLSX/PPTX/ODF/RTF/EPUB,
+ * Interactive Archive & SQLite, Video, Audio, HTML, Font, Notebook, Plain Text).
  */
 export function AttachmentFilePreview({
   name,
@@ -889,6 +1043,7 @@ export function AttachmentFilePreview({
   const mode = useMemo(() => renderedMode(kind, delimiter), [kind, delimiter])
 
   const [rendered, setRendered] = useState(true)
+  const [wrap, setWrap] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [content, setContent] = useState<string | null>(null)
@@ -962,7 +1117,10 @@ export function AttachmentFilePreview({
     setSaving(false)
   }
 
+  const isTextBacked =
+    kind === "text" || kind === "markdown" || kind === "mermaid" || kind === "html" || kind === "ipynb"
   const hasToggle = Boolean(mode || kind === "ipynb")
+  const showingCodeSurface = isTextBacked && (!hasToggle || !rendered)
   const displaySize = sizeBytes ?? blob.size
 
   return (
@@ -981,6 +1139,15 @@ export function AttachmentFilePreview({
             </span>
           ) : null}
         </div>
+        {!failure && showingCodeSurface ? (
+          <FileSurfaceAction
+            label={wrap ? "Disable word wrap" : "Enable word wrap"}
+            pressed={wrap}
+            onPress={() => setWrap((value) => !value)}
+          >
+            <WrapText className="size-3.5" aria-hidden="true" />
+          </FileSurfaceAction>
+        ) : null}
         {!failure && hasToggle ? (
           <FileSurfaceAction
             label={renderedToggleLabel()}
@@ -1028,24 +1195,51 @@ export function AttachmentFilePreview({
             setAttempt((n) => n + 1)
           }}
         />
-      ) : kind === "pdf" ? (
-        <PdfPreview
+      ) : kind === "image" ? (
+        <ImagePreviewBody
           key={attempt}
-          blob={blob}
           url={url}
           name={name}
+          mimeType={mimeType ?? blob.type}
+          blob={blob}
           onFail={handleFail}
-          onPages={handlePages}
         />
+      ) : kind === "pdf" ? (
+        <Suspense fallback={<LoadingBand />}>
+          <PdfViewer
+            key={attempt}
+            blob={blob}
+            title={name}
+            onPages={handlePages}
+          />
+        </Suspense>
+      ) : isOfficeDocumentKind(kind) ? (
+        <Suspense fallback={<LoadingBand />}>
+          <OfficeViewer
+            key={attempt}
+            kind={kind}
+            blob={blob}
+            name={name}
+            sizeBytes={displaySize}
+          />
+        </Suspense>
+      ) : kind === "archive" || kind === "sqlite" ? (
+        <Suspense fallback={<LoadingBand />}>
+          <BinaryViewer
+            key={attempt}
+            kind={kind}
+            blob={blob}
+            name={name}
+            sizeBytes={displaySize}
+          />
+        </Suspense>
       ) : kind === "video" ? (
         <VideoPreview key={attempt} url={url} name={name} onFail={handleFail} />
       ) : kind === "audio" ? (
         <AudioPreview key={attempt} url={url} name={name} onFail={handleFail} />
       ) : kind === "font" ? (
         <FontPreview key={attempt} blob={blob} name={name} onFail={handleFail} />
-      ) : kind === "archive" ? (
-        <ArchivePreview key={attempt} blob={blob} name={name} onFail={handleFail} />
-      ) : kind === "text" || kind === "markdown" || kind === "mermaid" || kind === "html" || kind === "ipynb" ? (
+      ) : isTextBacked ? (
         <TextBackedBody
           key={attempt}
           name={name}
@@ -1055,6 +1249,7 @@ export function AttachmentFilePreview({
           delimiter={delimiter}
           blob={blob}
           view={rendered ? "preview" : "source"}
+          wrap={wrap}
           onFail={handleFail}
           onText={handleText}
         />

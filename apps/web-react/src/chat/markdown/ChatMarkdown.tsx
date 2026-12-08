@@ -989,7 +989,44 @@ function MarkdownMentionChip({
 
 function MarkdownImage({ src, alt, title }: ComponentPropsWithoutRef<"img"> & ExtraProps) {
   const actions = useContext(MarkdownActionsContext)
+  const { storedFiles } = useContext(MarkdownDataContext)
   const raw = typeof src === "string" ? src.trim() : ""
+
+  const contextRef = parseT3ContextHref(raw)
+  if (contextRef) {
+    const matchedFile = storedFiles.find((f) => f.id === contextRef.id)
+    const label = alt?.trim() || title?.trim() || matchedFile?.name || basenameOf(contextRef.id)
+    const isImg =
+      contextRef.kind === "image" ||
+      matchedFile?.kind === "image" ||
+      IMAGE_FILENAME_EXT_RE.test(label)
+    const isStored = Boolean(matchedFile) || STORED_FILE_UUID_RE.test(contextRef.id)
+    const thumbSrc = isImg && isStored ? `/api/files/${encodeURIComponent(contextRef.id)}` : undefined
+    return (
+      <ContextChip
+        kind="file"
+        value={isStored ? `${contextRef.id}/${label}` : contextRef.id}
+        label={label}
+        sizeBytes={matchedFile?.size}
+        thumbSrc={thumbSrc}
+        className="chat-markdown-file-link"
+        href={
+          !actions.hasOpenFile && !actions.hasOpenImage && isStored
+            ? `/api/files/${encodeURIComponent(contextRef.id)}`
+            : undefined
+        }
+        external={!actions.hasOpenFile && !actions.hasOpenImage && isStored}
+        onClick={
+          actions.hasOpenImage && thumbSrc
+            ? () => actions.openImage(thumbSrc, label)
+            : actions.hasOpenFile
+              ? () => actions.openFile(contextRef.id, label)
+              : undefined
+        }
+      />
+    )
+  }
+
   const tockFile = TOCK_FILE_HREF.exec(raw)
   const resolved = tockFile ? `/api/files/${encodeURIComponent(tockFile[1]!)}` : safeHref(raw)
   if (!resolved) return null

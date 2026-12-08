@@ -5,11 +5,44 @@ import {
   composerImageDedupKey,
   readComposerImageBytes,
 } from "@tock/client/chat/composerAttachmentFiles"
+import { isSvgAttachment } from "@tock/client/shared/image"
 import { videoMimeType } from "@tock/client/shared/video"
 import { isHeicImageFile, prepareImageForAttachment } from "@tock/client/timeline/lib/imageCompression"
 import type { FileMeta } from "@tock/protocol"
 import { limits } from "~/lib/limits"
 import { previewKind } from "./preview-kind"
+
+/** t3code's byte-based threshold for folding large clipboard text pastes into an attached `.txt` file. */
+export const PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES = 32 * 1024
+
+const pastedTextEncoder = new TextEncoder()
+
+/** Whether `text` reaches or exceeds `PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES` in UTF-8. */
+export function exceedsPastedTextByteThreshold(text: string): boolean {
+  if (text.length === 0) return false
+  return (
+    text.length >= PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES ||
+    pastedTextEncoder.encode(text).byteLength >= PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES
+  )
+}
+
+/**
+ * Picks the next unused pasted-text filename (`pasted-text.txt`, `pasted-text-2.txt`, `pasted-text-3.txt`, …),
+ * matching t3code's `packages/client-runtime/src/textPaste.ts`.
+ */
+export function nextPastedTextFileName(existingNames: Iterable<string>): string {
+  const names = new Set<string>()
+  for (const name of existingNames) names.add(name.toLowerCase())
+  if (!names.has("pasted-text.txt")) {
+    return "pasted-text.txt"
+  }
+  for (let sequence = 2; ; sequence += 1) {
+    const candidate = `pasted-text-${sequence}.txt`
+    if (!names.has(candidate)) {
+      return candidate
+    }
+  }
+}
 
 /**
  * t3code's attachment lifecycle (lib/attachmentUploadState.ts AttachmentUploadState, with preparingComposerImages for the
@@ -136,15 +169,54 @@ const defaultPrepare = async (file: File): Promise<{ ok: true; file: File } | { 
   return prepared.ok ? { ok: true, file: prepared.file } : { ok: false }
 }
 
+export interface AttachmentSnapshot {
+  readonly key: string
+  readonly name: string
+  readonly size: number
+  readonly mime: string
+  readonly status: AttachmentStatus
+  readonly progress: number
+  readonly error: string | null
+  readonly fileId: string | null
+  readonly file: File | null
+  readonly dedupKey?: string
+}
+
 export interface AttachmentsStore {
   readonly items: () => readonly Attachment[]
   readonly getSnapshot: () => readonly Attachment[]
   readonly subscribe: (listener: () => void) => () => void
   readonly add: (files: Iterable<File>) => Rejection[]
   readonly remove: (key: string) => void
+  readonly replace: (key: string, file: File) => void
+  readonly snapshot: (key: string) => AttachmentSnapshot | undefined
+  readonly restore: (snapshot: AttachmentSnapshot) => boolean
   readonly clear: () => void
   readonly retry: (key: string) => void
   readonly files: () => readonly { readonly name: string; readonly id: string }[]
+}
+
+function revokePreviewUrl(url: string | null | undefined): void {
+  if (url && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+    URL.revokeObjectURL(url)
+  }
+}
+
+function createPreviewUrl(name: string, file: File): string | null {
+  if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return null
+  if (isImage(name, file.type) && !isHeic(file)) {
+    return URL.createObjectURL(file)
+  }
+  if (isSvgAttachment({ name, mimeType: file.type })) {
+    const svgBlob = file.type === "image/svg+xml" ? file : new Blob([file], { type: "image/svg+xml" })
+    return URL.createObjectURL(svgBlob)
+  }
+  return null
+}
+
+function normalizeAttachmentMime(name: string, mime: string): string {
+  if (isSvgAttachment({ name, mimeType: mime })) return "image/svg+xml"
+  return mime
 }
 
 export function createAttachments(options?: {
@@ -154,13 +226,13 @@ export function createAttachments(options?: {
   const uploader = options?.uploader ?? defaultUpload
   const prepare = options?.prepareFile ?? defaultPrepare
 
-  let snapshot: readonly Attachment[] = []
+  let entries: readonly Attachment[] = []
   const listeners = new Set<() => void>()
   const emit = () => {
     for (const listener of listeners) listener()
   }
   const setItems = (next: readonly Attachment[]) => {
-    snapshot = next
+    entries = next
     emit()
   }
 
@@ -169,7 +241,7 @@ export function createAttachments(options?: {
   const sources = new Map<string, File>()
   const patch = (key: string, change: Partial<Attachment>) => {
     let changed = false
-    const next = snapshot.map((entry) => {
+    const next = entries.map((entry) => {
       if (entry.key !== key) return entry
       changed = true
       return { ...entry, ...change }
@@ -215,14 +287,187 @@ export function createAttachments(options?: {
   }
 
   const remove = (key: string) => {
-    const preview = snapshot.find((entry) => entry.key === key)?.preview
-    if (preview && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
-      URL.revokeObjectURL(preview)
-    }
+    const preview = entries.find((entry) => entry.key === key)?.preview
+    revokePreviewUrl(preview)
     abort(key)
     sources.delete(key)
     held.delete(key)
-    setItems(snapshot.filter((entry) => entry.key !== key))
+    setItems(entries.filter((entry) => entry.key !== key))
+  }
+
+  const prepareAndUpload = (key: string, file: File, opts?: { readonly isReplacement?: boolean }) => {
+    void prepare(file).then(
+      async (prepared) => {
+        if (sources.get(key) !== file) return
+        if (!prepared.ok) {
+          patch(key, { status: "failed", error: "Couldn’t convert this photo. Try a JPEG or PNG." })
+          return
+        }
+        const ready = prepared.file
+        if (isImage(ready.name, ready.type)) {
+          await readComposerImageBytes(ready)
+          if (sources.get(key) !== file) return
+          const dedup = composerImageDedupKey({
+            mimeType: ready.type,
+            sizeBytes: ready.size,
+            name: ready.name,
+            file: ready,
+          })
+          if (!opts?.isReplacement) {
+            let duplicate = false
+            for (const [heldKey, heldVal] of held) {
+              if (heldKey !== key && heldVal === dedup) {
+                duplicate = true
+                break
+              }
+            }
+            if (duplicate) {
+              remove(key)
+              return
+            }
+          }
+          held.set(key, dedup)
+        }
+        if (sources.get(key) !== file) return
+        sources.set(key, ready)
+        if (ready !== file) {
+          const previousPreview = entries.find((entry) => entry.key === key)?.preview ?? null
+          const nextPreview = isHeic(file) ? createPreviewUrl(ready.name, ready) : undefined
+          patch(key, {
+            name: ready.name,
+            size: ready.size,
+            mime: normalizeAttachmentMime(ready.name, ready.type),
+            file: ready,
+            ...(nextPreview !== undefined ? { preview: nextPreview } : {}),
+          })
+          if (nextPreview !== undefined && previousPreview && previousPreview !== nextPreview) {
+            revokePreviewUrl(previousPreview)
+          }
+        }
+        start(key)
+      },
+      () => {
+        if (sources.get(key) === file) {
+          patch(key, { status: "failed", error: "Couldn’t convert this photo. Try a JPEG or PNG." })
+        }
+      },
+    )
+  }
+
+  /**
+   * Replaces an existing attachment's file in place (mirrors t3code's `replaceImageFile`):
+   * aborts any in-flight upload, revokes the old preview URL, mints a fresh preview URL,
+   * and re-runs preparation + upload under the exact same `key`.
+   */
+  const replace = (key: string, file: File): void => {
+    const existing = entries.find((entry) => entry.key === key)
+    if (!existing) return
+    abort(key)
+    held.delete(key)
+    const name = file.name || existing.name || "pasted"
+    const mime = normalizeAttachmentMime(name, file.type)
+    const nextPreview = createPreviewUrl(name, file)
+    const previousPreview = existing.preview
+    sources.set(key, file)
+    patch(key, {
+      name,
+      size: file.size,
+      mime,
+      preview: nextPreview,
+      status: "preparing",
+      progress: 0,
+      error: null,
+      fileId: null,
+      file,
+    })
+    if (previousPreview && previousPreview !== nextPreview) {
+      revokePreviewUrl(previousPreview)
+    }
+    prepareAndUpload(key, file, { isReplacement: true })
+  }
+
+  /** Captures an attachment's recoverable state before removal so composer Undo can bring it back. */
+  const snapshot = (key: string): AttachmentSnapshot | undefined => {
+    const entry = entries.find((candidate) => candidate.key === key)
+    if (!entry) return undefined
+    const dedupKey = held.get(key)
+    return {
+      key: entry.key,
+      name: entry.name,
+      size: entry.size,
+      mime: entry.mime,
+      status: entry.status,
+      progress: entry.progress,
+      error: entry.error,
+      fileId: entry.fileId,
+      file: entry.file ?? sources.get(key) ?? null,
+      ...(dedupKey !== undefined ? { dedupKey } : {}),
+    }
+  }
+
+  /** Restores a previously snapshotted attachment without losing its key, File, or uploaded fileId. */
+  const restore = (saved: AttachmentSnapshot): boolean => {
+    if (entries.some((entry) => entry.key === saved.key)) return false
+    const preview = saved.file ? createPreviewUrl(saved.name, saved.file) : null
+    if (saved.file) sources.set(saved.key, saved.file)
+    if (saved.dedupKey !== undefined) held.set(saved.key, saved.dedupKey)
+    if (saved.fileId !== null) {
+      setItems([
+        ...entries,
+        {
+          key: saved.key,
+          name: saved.name,
+          size: saved.size,
+          mime: saved.mime,
+          preview,
+          status: "ready",
+          progress: 1,
+          error: null,
+          fileId: saved.fileId,
+          file: saved.file,
+        },
+      ])
+      return true
+    }
+    if (saved.file !== null && saved.status !== "failed") {
+      setItems([
+        ...entries,
+        {
+          key: saved.key,
+          name: saved.name,
+          size: saved.size,
+          mime: saved.mime,
+          preview,
+          status: saved.status,
+          progress: 0,
+          error: null,
+          fileId: null,
+          file: saved.file,
+        },
+      ])
+      if (saved.status === "preparing") {
+        prepareAndUpload(saved.key, saved.file, { isReplacement: true })
+      } else {
+        start(saved.key)
+      }
+      return true
+    }
+    setItems([
+      ...entries,
+      {
+        key: saved.key,
+        name: saved.name,
+        size: saved.size,
+        mime: saved.mime,
+        preview,
+        status: saved.status,
+        progress: saved.progress,
+        error: saved.error,
+        fileId: saved.fileId,
+        file: saved.file,
+      },
+    ])
+    return true
   }
 
   /** Adds what Claude can read and returns why it refused the rest; refused files never reach the strip. */
@@ -231,11 +476,12 @@ export function createAttachments(options?: {
     const added: Attachment[] = []
     for (const file of files) {
       const name = file.name || "pasted"
-      if (file.size > limits["file-mb"] * MB && !isImage(name, file.type) && !isHeic(file)) {
+      const mime = normalizeAttachmentMime(name, file.type)
+      if (file.size > limits["file-mb"] * MB && !isImage(name, mime) && !isHeic(file)) {
         rejected.push({
           title: `${name} is ${formatAttachmentSize(file.size)}`,
           hint: `Files can be up to ${limits["file-mb"]} MB. ${
-            file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v)$/i.test(name)
+            mime.startsWith("video/") || /\.(mp4|mov|webm|m4v)$/i.test(name)
               ? "Try a shorter clip or a link."
               : "Try a smaller file or a link."
           }`,
@@ -244,15 +490,12 @@ export function createAttachments(options?: {
       }
       const key = crypto.randomUUID()
       sources.set(key, file)
-      const preview =
-        isImage(name, file.type) && !isHeic(file) && typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
-          ? URL.createObjectURL(file)
-          : null
+      const preview = createPreviewUrl(name, file)
       added.push({
         key,
         name,
         size: file.size,
-        mime: file.type,
+        mime,
         preview,
         status: "preparing",
         progress: 0,
@@ -262,63 +505,17 @@ export function createAttachments(options?: {
       })
     }
     if (added.length > 0) {
-      setItems([...snapshot, ...added])
+      setItems([...entries, ...added])
       for (const entry of added) {
-        const key = entry.key
-        const file = entry.file!
-        void prepare(file).then(
-          async (prepared) => {
-            if (!sources.has(key)) return
-            if (!prepared.ok) {
-              patch(key, { status: "failed", error: "Couldn’t convert this photo. Try a JPEG or PNG." })
-              return
-            }
-            const ready = prepared.file
-            if (isImage(ready.name, ready.type)) {
-              await readComposerImageBytes(ready)
-              const dedup = composerImageDedupKey({
-                mimeType: ready.type,
-                sizeBytes: ready.size,
-                name: ready.name,
-                file: ready,
-              })
-              if ([...held.values()].includes(dedup)) {
-                remove(key)
-                return
-              }
-              held.set(key, dedup)
-            }
-            if (!sources.has(key)) return
-            sources.set(key, ready)
-            if (ready !== file) {
-              patch(key, {
-                name: ready.name,
-                size: ready.size,
-                mime: ready.type,
-                file: ready,
-                ...(isHeic(file) && typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
-                  ? { preview: URL.createObjectURL(ready) }
-                  : {}),
-              })
-            }
-            start(key)
-          },
-          () => {
-            if (sources.has(key)) {
-              patch(key, { status: "failed", error: "Couldn’t convert this photo. Try a JPEG or PNG." })
-            }
-          },
-        )
+        prepareAndUpload(entry.key, entry.file!)
       }
     }
     return rejected
   }
 
   const clear = () => {
-    for (const item of snapshot) {
-      if (item.preview && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
-        URL.revokeObjectURL(item.preview)
-      }
+    for (const item of entries) {
+      revokePreviewUrl(item.preview)
     }
     for (const xhr of uploads.values()) xhr.abort()
     uploads.clear()
@@ -328,8 +525,8 @@ export function createAttachments(options?: {
   }
 
   return {
-    items: () => snapshot,
-    getSnapshot: () => snapshot,
+    items: () => entries,
+    getSnapshot: () => entries,
     subscribe: (listener) => {
       listeners.add(listener)
       return () => {
@@ -338,9 +535,12 @@ export function createAttachments(options?: {
     },
     add,
     remove,
+    replace,
+    snapshot,
+    restore,
     clear,
     retry: start,
-    files: () => snapshot.flatMap((item) => (item.fileId ? [{ name: item.name, id: item.fileId }] : [])),
+    files: () => entries.flatMap((item) => (item.fileId ? [{ name: item.name, id: item.fileId }] : [])),
   }
 }
 

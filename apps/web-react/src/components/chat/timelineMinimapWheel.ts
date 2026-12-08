@@ -72,7 +72,14 @@ function glideBy(timeline: HTMLElement, distance: number): void {
 }
 
 export function forwardWheelToTimeline(event: WheelEvent, timeline: HTMLElement): void {
-  if (event.defaultPrevented || event.ctrlKey || event.deltaY === 0) return
+  if (
+    event.defaultPrevented ||
+    event.ctrlKey ||
+    event.deltaY === 0 ||
+    Math.abs(event.deltaX) > Math.abs(event.deltaY)
+  ) {
+    return
+  }
   event.preventDefault()
 
   const forwarded = new WheelEvent("wheel", {
