@@ -3,7 +3,7 @@ import {
   Fragment,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -11,7 +11,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react"
-import { Virtualizer, type VirtualizerHandle } from "virtua"
+import { LegendList, type LegendListRef } from "@legendapp/list/react"
 import { Square } from "lucide-react"
 import { m, msg } from "@tock/client/i18n"
 import type { OrchestrationV2TurnItem, RunId } from "@tock/client/contracts/index"
@@ -55,14 +55,13 @@ import { presentToolText } from "@tock/client/tock/toolText"
 import { toolOutputImages } from "@tock/client/shared/toolOutput"
 import { claudeSkillInvocation, isJavaScriptReplTool } from "@tock/client/shared/toolActivity"
 import { formatDuration } from "@tock/client/shared/orchestrationTimingCopy"
-import type { OrbState } from "thinking-orbs/engine"
-import { MiddleTruncate } from "~/components/ui/middle-truncate"
 import { getVirtualizedScrollFadeClassName } from "~/components/ui/scroll-area"
 import { highlightCode, SUGAR_HIGH } from "~/lib/code-highlight"
 import { cn } from "~/lib/utils"
 import { observeVisibleAnimation } from "~/lib/visibleAnimation"
-import { ThinkingOrb } from "./ThinkingOrb"
 import {
+  ActivityShimmerOverlay,
+  ChevronDownIcon,
   ChevronRightIcon,
   CircleAlertIcon,
   failedToolIconClassName,
@@ -229,52 +228,28 @@ export function TimelineRowContent({ row }: { readonly row: TimelineRow }) {
   )
 }
 
-function toolOrbState(iconName: WorkEntryIconName | undefined): OrbState {
-  switch (iconName) {
-    case "terminal":
-    case "wrench":
-    case "hammer":
-    case "code":
-      return "solving"
-    case "search":
-    case "globe":
-    case "browser":
-      return "searching"
-    case "eye":
-      return "listening"
-    case "square-pen":
-      return "composing"
-    case "brain":
-      return "working"
-    default:
-      return "working"
-  }
-}
-
 export function TurnFoldTimelineRow({ row }: { readonly row: Row<"turn-fold"> }) {
   const ctx = useRowCtx()
-  const match = /^(Worked for|Thought for|Continued for)\s+(.+)$/i.exec(row.label.trim())
-  const lead = match ? match[1]! : row.label
-  const time = match ? match[2]! : ""
 
   return (
-    <div className="group/timeline-row flex items-center gap-2 pb-1 pt-0.5">
-      <button
-        type="button"
-        aria-expanded={row.expanded}
-        data-scroll-anchor-ignore=""
-        onClick={() => ctx.onToggleTurnFold(row.runId)}
-        className="inline-flex cursor-pointer select-none items-center gap-1 rounded-md px-1 py-0.5 text-caption text-muted transition-colors hover:text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
-      >
-        <span>{lead}</span>
-        {time && <span className="tabular-nums text-secondary">{time}</span>}
-        <ChevronRightIcon
-          className={cn(
-            "size-3 text-muted transition-transform duration-snap ease-in-out",
-            row.expanded && "rotate-90",
+    <div className="group/timeline-row border-b border-hairline pb-2 pe-0.5 pt-1">
+      <div className="relative flex items-center gap-1">
+        <button
+          type="button"
+          aria-expanded={row.expanded}
+          data-scroll-anchor-ignore=""
+          onClick={() => ctx.onToggleTurnFold(row.runId)}
+          className="flex cursor-pointer select-none items-center gap-1 rounded-md px-1 text-body leading-relaxed text-secondary tabular-nums transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
+        >
+          <span>{row.label}</span>
+          {row.expanded ? (
+            <ChevronDownIcon className="size-3.5" />
+          ) : (
+            <ChevronRightIcon className="size-3.5" />
           )}
-        />
-      </button>
+        </button>
+        <TimelineRowTimestamp createdAt={row.createdAt} className="ms-auto" />
+      </div>
     </div>
   )
 }
@@ -289,14 +264,13 @@ function AttemptFoldTimelineRow({ row }: { readonly row: Row<"attempt-fold"> }) 
         data-scroll-anchor-ignore=""
         data-superseded-attempt-id={row.attemptId}
         onClick={() => ctx.onToggleAttemptFold?.(row.attemptId)}
-        className="flex w-full cursor-pointer select-none items-center gap-2 rounded-md bg-neutral px-2.5 py-2 text-left transition-colors hover:bg-fill-ghost-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
+        className="flex w-full cursor-pointer select-none items-center gap-2 rounded-md border border-hairline bg-neutral px-2.5 py-2 text-left transition-colors hover:bg-fill-ghost-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
       >
-        <ChevronRightIcon
-          className={cn(
-            "size-3.5 shrink-0 text-secondary transition-transform duration-snap ease-in-out",
-            row.expanded && "rotate-90",
-          )}
-        />
+        {row.expanded ? (
+          <ChevronDownIcon className="size-3.5 shrink-0 text-secondary" />
+        ) : (
+          <ChevronRightIcon className="size-3.5 shrink-0 text-secondary" />
+        )}
         <span className="min-w-0 truncate text-caption font-medium text-primary">{row.label}</span>
         <span className="shrink-0 text-2xs text-secondary">Cut off by a steer</span>
       </button>
@@ -416,6 +390,7 @@ export function WorkGroupSection({
 
 /** t3code's compactWorkEntryHeight: one collapsed row. */
 const COMPACT_WORK_ENTRY_HEIGHT = 24
+const workEntryKey = (entry: WorkLogEntry) => entry.id
 
 function ExpandedWorkGroupEntries({
   anchorKey,
@@ -426,31 +401,30 @@ function ExpandedWorkGroupEntries({
 }) {
   const ctx = useRowCtx()
   const viewState = ctx.workGroupViewState
-  const regionRef = useRef<HTMLDivElement | null>(null)
-  const scrollerRef = useRef<HTMLDivElement | null>(null)
-  const listRef = useRef<VirtualizerHandle | null>(null)
-  const initialScrollIndexRef = useRef(
+  const [initialScrollIndex] = useState(() =>
     resolveWorkGroupScrollIndex(entries, viewState.scrollPositions.get(anchorKey)),
   )
+  const [restoringPosition, setRestoringPosition] = useState(initialScrollIndex !== undefined)
+  const listRef = useRef<LegendListRef>(null)
   const [expandedContentHeight, setExpandedContentHeight] = useState(0)
   const [fades, setFades] = useState({ top: false, bottom: false, viewportHeight: 0 })
-  const fadesRef = useRef(fades)
-  fadesRef.current = fades
+  const [appendState, setAppendState] = useState({ entries, follow: false })
 
-  const positionAtIndex = useCallback(
-    (index: number) =>
-      listRef.current && index >= 0 && index < entries.length
-        ? listRef.current.getItemOffset(index)
-        : undefined,
-    [entries.length],
-  )
+  if (appendState.entries !== entries) {
+    setAppendState({
+      entries,
+      follow:
+        fades.viewportHeight > 0 &&
+        shouldFollowWorkGroupAppend(appendState.entries, entries, fades.bottom ? Infinity : 0),
+    })
+  }
 
   const updateScrollFades = useCallback(() => {
-    const scroller = scrollerRef.current
-    if (!scroller) return
-    const distanceFromEnd = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop
-    const viewportHeight = scroller.clientHeight
-    const top = scroller.scrollTop > 1
+    const element = listRef.current?.getScrollableNode()
+    if (!element) return
+    const distanceFromEnd = element.scrollHeight - element.clientHeight - element.scrollTop
+    const viewportHeight = element.clientHeight
+    const top = element.scrollTop > 1
     const bottom = distanceFromEnd > 1
     setFades((previous) =>
       previous.top === top &&
@@ -462,13 +436,14 @@ function ExpandedWorkGroupEntries({
   }, [])
 
   const handleScroll = useCallback(() => {
-    const scroller = scrollerRef.current
-    if (!scroller) return
-    const position = resolveWorkGroupScrollAnchor({
-      data: entries,
-      scroll: scroller.scrollTop,
-      positionAtIndex,
-    })
+    const state = listRef.current?.getState()
+    const position =
+      state &&
+      resolveWorkGroupScrollAnchor({
+        data: state.data as ReadonlyArray<WorkLogEntry>,
+        scroll: state.scroll,
+        positionAtIndex: state.positionAtIndex,
+      })
     if (position) {
       viewState.scrollPositions.set(anchorKey, {
         entryId: position.rowId,
@@ -476,103 +451,89 @@ function ExpandedWorkGroupEntries({
       })
     }
     updateScrollFades()
-  }, [anchorKey, entries, positionAtIndex, updateScrollFades, viewState.scrollPositions])
+  }, [anchorKey, updateScrollFades, viewState.scrollPositions])
+
+  const handleLoad = useCallback(() => {
+    const list = listRef.current
+    const element = list?.getScrollableNode()
+    if (initialScrollIndex && list && element) {
+      const offset = Math.max(
+        0,
+        Math.min(list.getState().scroll, element.scrollHeight - element.clientHeight),
+      )
+      if (Math.abs(element.scrollTop - offset) > 1) {
+        void list.scrollToOffset({ offset, animated: false })
+      }
+    }
+    setRestoringPosition(false)
+  }, [initialScrollIndex])
+
+  useLayoutEffect(() => {
+    const element = listRef.current?.getScrollableNode()
+    if (!element) return
+    updateScrollFades()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(updateScrollFades)
+    observer.observe(element)
+    const content = element.firstElementChild
+    if (content) observer.observe(content)
+    return () => observer.disconnect()
+  }, [updateScrollFades])
 
   const updateExpandedContentHeight = useCallback(() => {
-    const region = regionRef.current
+    const state = listRef.current?.getState()
     let height = 0
     for (const entryId of viewState.expandedEntries) {
-      const row = region?.querySelector<HTMLElement>(
-        `[data-work-entry-id="${typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(entryId) : entryId}"]`,
+      if (state?.indexByKey(entryId) === undefined) continue
+      height += Math.max(
+        0,
+        (state.sizes.get(entryId) ?? COMPACT_WORK_ENTRY_HEIGHT) - COMPACT_WORK_ENTRY_HEIGHT,
       )
-      if (!row) continue
-      height += Math.max(0, row.offsetHeight - COMPACT_WORK_ENTRY_HEIGHT)
     }
     setExpandedContentHeight(height)
   }, [viewState.expandedEntries])
 
-  useEffect(() => {
-    const region = regionRef.current
-    const scroller = scrollerRef.current
-    if (!region || !scroller) return
-    updateExpandedContentHeight()
-    updateScrollFades()
+  useLayoutEffect(updateExpandedContentHeight, [entries, updateExpandedContentHeight])
 
-    const initialScrollIndex = initialScrollIndexRef.current
-    if (initialScrollIndex) {
-      const restoredOffset = () => {
-        const rowTop = positionAtIndex(initialScrollIndex.index) ?? 0
-        return Math.max(
-          0,
-          Math.min(
-            rowTop - initialScrollIndex.viewOffset,
-            scroller.scrollHeight - scroller.clientHeight,
-          ),
-        )
-      }
-      scroller.scrollTop = restoredOffset()
-      requestAnimationFrame(() => {
-        if (!scrollerRef.current) return
-        const offset = restoredOffset()
-        if (Math.abs(scroller.scrollTop - offset) > 1) scroller.scrollTop = offset
-      })
-    }
-
-    if (typeof ResizeObserver === "undefined") return
-    const observer = new ResizeObserver(() => {
-      updateExpandedContentHeight()
-      updateScrollFades()
-    })
-    observer.observe(region)
-    observer.observe(scroller)
-    return () => observer.disconnect()
-  }, [positionAtIndex, updateExpandedContentHeight, updateScrollFades])
-
-  const previousEntriesRef = useRef(entries)
-  useEffect(() => {
-    updateExpandedContentHeight()
-    const edge = fadesRef.current
-    const follow =
-      edge.viewportHeight > 0 &&
-      shouldFollowWorkGroupAppend(previousEntriesRef.current, entries, edge.bottom ? Infinity : 0)
-    previousEntriesRef.current = entries
-    if (!follow) return
-    const raf = requestAnimationFrame(() => {
-      const scroller = scrollerRef.current
-      if (!scroller) return
-      scroller.scrollTop = scroller.scrollHeight
-      updateScrollFades()
-    })
-    return () => cancelAnimationFrame(raf)
-  }, [entries, updateExpandedContentHeight, updateScrollFades])
+  const renderEntry = useCallback(
+    ({ item }: { readonly item: WorkLogEntry }) => <WorkEntryLogRow key={item.id} workEntry={item} />,
+    [],
+  )
 
   return (
     <WorkLogList>
-      <div
-        ref={scrollerRef}
+      <LegendList
+        ref={listRef}
+        data={entries}
+        keyExtractor={workEntryKey}
+        renderItem={renderEntry}
+        estimatedItemSize={COMPACT_WORK_ENTRY_HEIGHT}
+        drawDistance={240}
+        recycleItems
+        {...(initialScrollIndex ? { initialScrollIndex } : {})}
+        maintainScrollAtEnd={
+          appendState.follow ? { animated: false, on: { dataChange: true } } : false
+        }
+        maintainScrollAtEndThreshold={1 / Math.max(1, fades.viewportHeight)}
+        {...(restoringPosition && initialScrollIndex
+          ? { alwaysRender: { indices: [initialScrollIndex.index] } }
+          : {})}
+        maintainVisibleContentPosition
+        onLoad={handleLoad}
+        onScroll={handleScroll}
+        onLayout={updateScrollFades}
+        onItemSizeChanged={updateExpandedContentHeight}
+        tabIndex={0}
         role="region"
         aria-label={m(msg("Tool calls"))}
-        tabIndex={0}
         data-tool-group-scroll=""
         data-scrollable=""
-        onScroll={handleScroll}
+        style={{ maxHeight: `calc(min(18rem, 50dvh) + ${expandedContentHeight}px)` }}
         className={cn(
-          "scroll-py-6 overflow-x-hidden overflow-y-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent",
+          "scrollbar-gutter-stable scroll-py-6 overflow-x-hidden rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent",
           getVirtualizedScrollFadeClassName(fades),
         )}
-        style={{ maxHeight: `calc(min(18rem, 50dvh) + ${expandedContentHeight}px)` }}
-      >
-        <div ref={regionRef}>
-          <Virtualizer
-            ref={listRef}
-            data={entries}
-            scrollRef={scrollerRef}
-            itemSize={COMPACT_WORK_ENTRY_HEIGHT}
-          >
-            {(entry) => <WorkEntryLogRow key={entry.id} workEntry={entry} />}
-          </Virtualizer>
-        </div>
-      </div>
+      />
     </WorkLogList>
   )
 }
@@ -606,25 +567,6 @@ function useTicker(): number {
   return useSyncExternalStore(subscribeTicker, getTickNow, getTickNow)
 }
 
-/** A chip label that shimmers while live; its loop runs only while it is on screen (--visible-animation-state). */
-function Shim({
-  live,
-  className,
-  children,
-}: {
-  readonly live: boolean
-  readonly className?: string
-  readonly children: ReactNode
-}) {
-  const ref = useRef<HTMLSpanElement | null>(null)
-  useEffect(() => observeVisibleAnimation(ref.current), [])
-  return (
-    <span ref={ref} className={cn(className, live && "tk-shim")}>
-      {children}
-    </span>
-  )
-}
-
 function WorkingTimer({ createdAt }: { readonly createdAt: string }) {
   const now = useTicker()
   const startedAtMs = Date.parse(createdAt)
@@ -636,7 +578,7 @@ function WorkingTimer({ createdAt }: { readonly createdAt: string }) {
         ? `${(elapsedMs / 1000).toFixed(1)}s`
         : formatDuration(Math.floor(elapsedMs / 1000) * 1_000, m)
   }
-  return <span className="shrink-0 text-caption tabular-nums text-muted">{text}</span>
+  return <span className="tabular-nums">{text}</span>
 }
 
 export function WorkingTimelineRow({ row }: { readonly row: Row<"working"> }) {
@@ -644,64 +586,155 @@ export function WorkingTimelineRow({ row }: { readonly row: Row<"working"> }) {
   if (ctx.hasLiveWork) return null
 
   return (
-    <WorkLogBlock layout="standalone">
-      <WorkLogRow
-        role="group"
-        aria-label={m(msg("Working..."))}
-        icon={<ThinkingOrb state="working" size={20} />}
-        label={
-          <Shim live className="text-secondary">
-            {m(msg("Thinking"))}
-          </Shim>
-        }
-        trailing={row.createdAt ? <WorkingTimer createdAt={row.createdAt} /> : undefined}
+    <div className="border-b border-hairline pb-2 pt-1">
+      <div className="flex h-6 min-w-0 items-baseline gap-2 px-1 text-body leading-relaxed text-secondary tabular-nums">
+        <span className="relative shrink-0 overflow-hidden whitespace-nowrap">
+          {row.createdAt ? (
+            <>
+              Working for <WorkingTimer createdAt={row.createdAt} />
+            </>
+          ) : (
+            m(msg("Working..."))
+          )}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function LiveActivityRow({
+  label,
+  iconName,
+  toolIcon,
+  failed = false,
+  active = false,
+  shimmer = false,
+}: {
+  readonly label: ReactNode
+  readonly iconName?: WorkEntryIconName
+  readonly toolIcon?: WorkLogEntry["toolIcon"]
+  readonly failed?: boolean
+  readonly active?: boolean
+  readonly shimmer?: boolean
+}) {
+  const animated = active && !failed
+  const showShimmer = animated && shimmer
+  const ref = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!animated || !node) return
+      return observeVisibleAnimation(node)
+    },
+    [animated],
+  )
+  return (
+    <div
+      ref={ref}
+      className="relative min-h-6 w-fit max-w-full min-w-0 overflow-hidden rounded-md text-body leading-relaxed"
+    >
+      <LiveActivityContent
+        label={label}
+        iconName={iconName}
+        toolIcon={toolIcon}
+        failed={failed}
+        announceFailure={failed}
+        active={animated && !shimmer}
       />
-    </WorkLogBlock>
+      {showShimmer ? (
+        <ActivityShimmerOverlay>
+          <LiveActivityContent label={label} iconName={iconName} toolIcon={toolIcon} highlighted />
+        </ActivityShimmerOverlay>
+      ) : null}
+    </div>
+  )
+}
+
+function LiveActivityContent({
+  label,
+  iconName,
+  toolIcon,
+  failed = false,
+  announceFailure = false,
+  active = false,
+  highlighted = false,
+}: {
+  readonly label: ReactNode
+  readonly iconName: WorkEntryIconName | undefined
+  readonly toolIcon?: WorkLogEntry["toolIcon"]
+  readonly failed?: boolean
+  readonly announceFailure?: boolean
+  readonly active?: boolean
+  readonly highlighted?: boolean
+}) {
+  const showTrailingFailureMark =
+    failed && iconName !== undefined && !toolIconAcceptsTint(toolIcon)
+
+  return (
+    <WorkLogRow
+      icon={
+        iconName ? (
+          <span
+            className={cn(
+              "flex size-4 items-center justify-center",
+              failed
+                ? failedToolIconClassName
+                : highlighted
+                  ? "text-primary"
+                  : "text-secondary",
+            )}
+            role={announceFailure ? "img" : undefined}
+            aria-label={announceFailure ? m(msg("Tool call failed")) : undefined}
+          >
+            <ToolActivityIconView
+              icon={toolIcon}
+              fallbackName={iconName}
+              className="block size-4 shrink-0 stroke-2"
+              muted={!highlighted}
+            />
+          </span>
+        ) : null
+      }
+      label={
+        <span
+          className={cn(
+            "block truncate",
+            highlighted && "text-primary",
+            active && "live-tool-shine",
+          )}
+        >
+          {label}
+        </span>
+      }
+      trailing={
+        showTrailingFailureMark ? (
+          <XIcon className={cn("size-3 shrink-0", failedToolIconClassName)} />
+        ) : null
+      }
+    />
   )
 }
 
 export function ThinkingTimelineRow({ row }: { readonly row: Row<"thinking"> }) {
   const ctx = useRowCtx()
-  const live = ctx.pendingApprovals.size === 0 && !ctx.hasLiveStep
-  const label = row.label ?? ctx.liveAnswerPreview ?? m(msg("Thinking"))
-  const icon = live ? (
-    <ThinkingOrb state="working" size={20} />
-  ) : (
-    <ToolActivityIconView icon={undefined} fallbackName="brain" className="size-3.5 text-secondary" muted />
+  const live = ctx.pendingApprovals.size === 0
+  const activity = (
+    <LiveActivityRow
+      label={row.label ?? ctx.liveAnswerPreview ?? m(msg("Thinking"))}
+      iconName="brain"
+      active={live}
+      shimmer={live}
+    />
   )
-  const labelNode = (
-    <Shim key={label} live={live} className="truncate text-secondary">
-      {label}
-    </Shim>
-  )
-  const trailing = (
-    <span className="inline-flex shrink-0 items-center gap-1.5">
-      {live && ctx.activeTurnStartedAt && <WorkingTimer createdAt={ctx.activeTurnStartedAt} />}
-      {row.groupId && (
-        <ChevronRightIcon
-          className={cn(
-            "size-3 shrink-0 text-muted transition-transform duration-150",
-            row.expanded === true && "rotate-90",
-          )}
-        />
-      )}
-    </span>
-  )
-
+  const { groupId } = row
+  if (groupId === undefined) return activity
   return (
-    <WorkLogBlock layout={row.expanded ? "group-header" : "standalone"}>
-      {row.groupId ? (
-        <WorkLogButton
-          aria-expanded={row.expanded === true}
-          onClick={() => ctx.onToggleWorkGroup(row.groupId!, row.id)}
-          icon={icon}
-          label={labelNode}
-          trailing={trailing}
-        />
-      ) : (
-        <WorkLogRow icon={icon} label={labelNode} trailing={trailing} />
-      )}
-    </WorkLogBlock>
+    <button
+      type="button"
+      className="group/live-work flex min-h-6 w-full max-w-full cursor-pointer items-center rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
+      aria-expanded={row.expanded === true}
+      onClick={() => ctx.onToggleWorkGroup(groupId, row.id)}
+    >
+      {activity}
+    </button>
   )
 }
 
@@ -714,50 +747,55 @@ export function LiveWorkEntryTimelineRow({ row }: { readonly row: Row<"work-live
       ? liveThoughtLine(sliceThoughtPreviewSource(row.thought.detail ?? ""))
       : ""
   const thoughtIsStatus = thoughtLine !== "" && row.entry === row.thought
-  const orbState = toolOrbState(workEntryIconName(row.entry))
-  const stepText = thoughtIsStatus
-    ? thoughtLine || (row.active ? m(msg("Thinking")) : m(msg("Thought")))
-    : label
-  const stepLive = row.active && !failed
-
-  const icon = stepLive ? (
-    <ThinkingOrb state={orbState} size={20} />
-  ) : failed ? (
-    <XIcon className={cn("size-3.5 shrink-0", failedToolIconClassName)} />
-  ) : (
-    <ToolActivityIconView
-      icon={row.entry.toolIcon}
-      fallbackName={workEntryIconName(row.entry)}
-      className="size-3.5 text-secondary"
-      muted
-    />
-  )
 
   return (
-    <WorkLogBlock layout={row.expanded ? "group-header" : "standalone"}>
-      <WorkLogButton
-        aria-label={failed ? m(msg("{label}, tool call failed", { label: stepText })) : stepText}
-        aria-expanded={row.expanded}
-        onClick={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
-        icon={icon}
+    <button
+      type="button"
+      className="group/live-work flex w-full max-w-full cursor-pointer flex-col items-start rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
+      aria-label={failed ? m(msg("{label}, tool call failed", { label })) : label}
+      aria-expanded={row.expanded}
+      onClick={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
+    >
+      {thoughtLine ? (
+        <WorkLogRow
+          label={
+            <span className="line-clamp-4">
+              {ctx.Markdown({
+                inline: true,
+                text: thoughtLine,
+                extensions: thoughtPreviewMarkdown(m(msg("Thought"))),
+              })}
+            </span>
+          }
+          wrapLabel
+        />
+      ) : null}
+      <LiveActivityRow
         label={
-          <Shim live={stepLive} className={cn("block min-w-0 truncate", failed ? "text-danger" : "text-secondary")}>
-            <MiddleTruncate key={stepText} text={stepText} split="path" />
-          </Shim>
+          thoughtIsStatus ? (
+            row.active ? (
+              m(msg("Thinking"))
+            ) : (
+              m(msg("Thought"))
+            )
+          ) : row.entry.itemType === "reasoning" ? (
+            ctx.Markdown({
+              inline: true,
+              text: sliceThoughtPreviewSource(row.entry.detail ?? label),
+              extensions: thoughtPreviewMarkdown(
+                row.active ? m(msg("Thinking")) : m(msg("Thought")),
+              ),
+            })
+          ) : (
+            label
+          )
         }
-        trailing={
-          <span className="inline-flex shrink-0 items-center gap-1.5">
-            {row.active && ctx.activeTurnStartedAt && <WorkingTimer createdAt={ctx.activeTurnStartedAt} />}
-            <ChevronRightIcon
-              className={cn(
-                "size-3 shrink-0 text-muted transition-transform duration-150",
-                row.expanded && "rotate-90",
-              )}
-            />
-          </span>
-        }
+        iconName={workEntryIconName(row.entry)}
+        toolIcon={row.entry.toolIcon ?? row.entry.toolSource?.icon}
+        failed={failed}
+        active={row.active}
       />
-    </WorkLogBlock>
+    </button>
   )
 }
 
@@ -1000,7 +1038,7 @@ export function WorkEntryDetailRow({
       }
       label={
         <div className="min-w-0 flex-1 overflow-hidden">
-          <p className="flex w-full min-w-0 items-baseline gap-1.5 text-body">
+          <p className="flex w-full min-w-0 items-baseline gap-1.5 text-body leading-relaxed">
             <span
               className={cn(
                 "min-w-0 flex-1",
@@ -1024,7 +1062,6 @@ export function WorkEntryDetailRow({
       }
       trailing={
         <>
-          <TimelineRowTimestamp createdAt={workEntry.createdAt} />
           {showFailedIndicator && !showDestructiveRowStyle && !toolIconAcceptsTint(entryToolIcon) && (
             <XIcon className={cn("size-3 shrink-0", failedToolIconClassName)} />
           )}
@@ -1032,12 +1069,13 @@ export function WorkEntryDetailRow({
             <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
               <ChevronRightIcon
                 className={cn(
-                  "size-3 shrink-0 text-secondary opacity-70 transition-transform duration-snap ease-in-out",
+                  "size-3 shrink-0 text-secondary opacity-70 transition-transform duration-200",
                   expanded && "rotate-90",
                 )}
               />
             </span>
           )}
+          <TimelineRowTimestamp createdAt={workEntry.createdAt} />
         </>
       }
     >

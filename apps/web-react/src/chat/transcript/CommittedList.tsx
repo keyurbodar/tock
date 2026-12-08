@@ -2,15 +2,22 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type ReactElement,
   type ReactNode,
   type RefObject,
 } from "react"
-import { Virtualizer, type VirtualizerHandle } from "virtua"
+import {
+  LegendList,
+  type LegendListRef,
+  type MaintainScrollAtEndOptions,
+} from "@legendapp/list/react"
 import { AlertCircle } from "lucide-react"
 import type { RunAttemptId, RunId } from "@tock/client/contracts/index"
+import type { MessagesTimelineRow } from "@tock/client/timeline/MessagesTimeline.logic"
 import type { Pending } from "@tock/client/tock/pending"
 import {
   TimelineRowContent,
@@ -49,9 +56,14 @@ export interface SharedDisclosureProps {
 
 export interface CommittedListProps {
   readonly sessionId: string
-  readonly scrollRef: RefObject<HTMLElement | null>
+  readonly listRef?: RefObject<LegendListRef | null>
+  readonly scrollRef?: RefObject<HTMLElement | null>
   readonly topPadding?: number
   readonly disclosure?: SharedDisclosureProps
+  readonly followEnd?: boolean
+  readonly listFooter?: ReactElement | null
+  readonly onScrollViewport?: (node?: HTMLElement | null) => void
+  readonly onViewportAttach?: (node: HTMLElement | null) => void
   readonly renderMarkdown?: (props: MarkdownRenderProps) => ReactNode
   readonly renderSurface?: (props: SurfaceRenderProps) => ReactNode
   readonly onOpenFile?: (file: OpenFileTarget) => void
@@ -63,18 +75,54 @@ export interface CommittedListProps {
   readonly className?: string
 }
 
+/** T3 Code's exact keyExtractor (MessagesTimeline.tsx:1590). */
+function keyExtractor(item: MessagesTimelineRow): string {
+  return item.id
+}
+
+/**
+ * T3 Code's exact getItemType (MessagesTimeline.tsx:1596):
+ * LegendList estimates unmeasured rows from their type's average. Long messages of equal length
+ * can differ in height by orders of magnitude, so each gets its own type to avoid nested-update loops.
+ */
+function getItemType(item: MessagesTimelineRow): string {
+  if (item.kind !== "message") return item.kind
+  const lengthBucket = Math.max(0, Math.floor(Math.log2(item.message.text.length / 1000)))
+  return lengthBucket < 2
+    ? `message:${item.message.role}:${lengthBucket}`
+    : `message:${item.message.id}`
+}
+
+/** T3 Code's exact TIMELINE_MAINTAIN_SCROLL_AT_END (MessagesTimeline.tsx:196). */
+const TIMELINE_MAINTAIN_SCROLL_AT_END = {
+  animated: false,
+  on: {
+    dataChange: true,
+    footerLayout: false,
+    itemLayout: true,
+    layout: true,
+  },
+} as const satisfies MaintainScrollAtEndOptions
+
 /**
  * CRITICAL PERFORMANCE INVARIANT:
  * `<CommittedList>` subscribes ONLY to `useThreadCommitted(sessionId)` (and connection state).
  * It MUST NEVER subscribe to `useThreadLive(sessionId)`.
- * Every row is projected directly via T3 Code's `@tock/client` pipeline and rendered via
- * `<TimelineRowContent>` with `virtua`'s `<Virtualizer>`.
+ * Every committed row is projected via T3 Code's `@tock/client` pipeline and virtualized with
+ * T3 Code's exact `@legendapp/list/react` `<LegendList>` (`maintainVisibleContentPosition`,
+ * `maintainScrollAtEnd`, `getItemType`), while `listFooter` mounts `<LiveTurn>` in the same
+ * scroll container so 60Hz streaming causes 0 re-renders and 0 DOM mutations in committed rows.
  */
 export const CommittedList = memo(function CommittedList({
   sessionId,
+  listRef: externalListRef,
   scrollRef,
-  topPadding = 16,
+  topPadding = 56,
   disclosure,
+  followEnd = true,
+  listFooter = null,
+  onScrollViewport,
+  onViewportAttach,
   renderMarkdown,
   renderSurface,
   onOpenFile,
@@ -89,7 +137,28 @@ export const CommittedList = memo(function CommittedList({
   const connection = useConnection()
   const online = connection === "open"
 
-  const listRef = useRef<VirtualizerHandle | null>(null)
+  const internalListRef = useRef<LegendListRef | null>(null)
+  const attachList = useCallback(
+    (instance: LegendListRef | null) => {
+      internalListRef.current = instance
+      if (externalListRef) externalListRef.current = instance
+      const scrollable = instance?.getScrollableNode() ?? null
+      onViewportAttach?.(scrollable)
+    },
+    [externalListRef, onViewportAttach],
+  )
+
+  useLayoutEffect(() => {
+    const scrollable = internalListRef.current?.getScrollableNode() ?? null
+    if (scrollable) onViewportAttach?.(scrollable)
+  }, [onViewportAttach, sessionId])
+
+  const handleLegendScroll = useCallback(() => {
+    const scrollable = internalListRef.current?.getScrollableNode() ?? null
+    if (scrollable) onViewportAttach?.(scrollable)
+    onScrollViewport?.(scrollable)
+  }, [onScrollViewport, onViewportAttach])
+
   const [localExpandedWorkGroupIds, setLocalExpandedWorkGroupIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   )
@@ -175,7 +244,8 @@ export const CommittedList = memo(function CommittedList({
         typeof CSS !== "undefined" && typeof CSS.escape === "function"
           ? CSS.escape(entryId)
           : entryId
-      const rowId = scrollRef.current
+      const root = scrollRef?.current ?? internalListRef.current?.getScrollableNode()
+      const rowId = root
         ?.querySelector(`[data-work-entry-id="${escaped}"]`)
         ?.closest("[data-timeline-row-id]")
         ?.getAttribute("data-timeline-row-id")
@@ -267,70 +337,90 @@ export const CommittedList = memo(function CommittedList({
 
   const rows = projected.rows
 
-  const keepMounted = useMemo(() => {
-    if (rows.length === 0) return undefined
-    // Keep the active tail (up to 40 rows) mounted so virtua's directional scroll buffer
-    // never unmounts/remounts recent committed rows while LiveTurn auto-scrolls at 60Hz.
-    const start = Math.max(0, rows.length - 40)
-    const indices: number[] = []
-    for (let i = start; i < rows.length; i += 1) indices.push(i)
-    return indices
-  }, [rows.length])
+  const renderItem = useCallback(
+    ({ item }: { readonly item: MessagesTimelineRow }) => (
+      <div
+        data-committed-row=""
+        className="mx-auto w-full max-w-[var(--chat-content-max-width)] px-3 sm:px-5"
+      >
+        <TimelineRowContent row={item} />
+      </div>
+    ),
+    [],
+  )
 
-  if (rows.length === 0 && !committed.error) {
+  const listHeader = useMemo(
+    () => <div aria-hidden="true" style={{ height: topPadding }} />,
+    [topPadding],
+  )
+
+  const listEmpty = useMemo(() => {
+    if (committed.error) return null
     if (!committed.loaded) {
       return (
-        <div className={cn("flex flex-col gap-3 pt-4 pb-4", className)} aria-busy="true">
+        <div
+          className="mx-auto flex w-full max-w-[var(--chat-content-max-width)] flex-col gap-3 px-3 pt-4 pb-4 sm:px-5"
+          aria-busy="true"
+        >
           <div className="ml-auto h-9 w-48 animate-skeleton rounded-bubble bg-fill-control" />
           <div className="h-14 w-72 animate-skeleton rounded-bubble bg-fill-control" />
         </div>
       )
     }
     return null
-  }
+  }, [committed.error, committed.loaded])
+
+  const combinedFooter = useMemo(
+    () => (
+      <>
+        {committed.error ? (
+          <div className="mx-auto w-full max-w-[var(--chat-content-max-width)] px-3 sm:px-5">
+            <div
+              role="alert"
+              className="mt-3 flex items-center gap-2 rounded-card border border-line bg-surface-1 px-3 py-2 text-footnote text-danger"
+            >
+              <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex-1">{committed.error}</span>
+            </div>
+          </div>
+        ) : null}
+        {listFooter}
+      </>
+    ),
+    [committed.error, listFooter],
+  )
 
   return (
     <TimelineRowCtx value={rowCtx}>
-      <div
-        data-committed-list=""
-        className={cn("w-full *:pointer-events-auto!", className)}
+      <LegendList<MessagesTimelineRow>
+        key={sessionId}
+        ref={attachList}
+        data={rows}
+        extraData={rowCtx}
+        keyExtractor={keyExtractor}
+        getItemType={getItemType}
+        renderItem={renderItem}
+        estimatedItemSize={90}
+        initialScrollAtEnd
+        maintainScrollAtEnd={followEnd ? TIMELINE_MAINTAIN_SCROLL_AT_END : false}
+        maintainVisibleContentPosition
+        maintainScrollAtEndThreshold={0.05}
+        onScroll={handleLegendScroll}
+        onItemSizeChanged={onRowsResize}
+        tabIndex={-1}
         role="log"
         aria-live="off"
-      >
-        <Virtualizer
-          ref={listRef}
-          data={rows}
-          scrollRef={scrollRef}
-          startMargin={topPadding}
-          bufferSize={2400}
-          itemSize={96}
-          keepMounted={keepMounted}
-          onResize={onRowsResize}
-        >
-          {(row) => (
-            <div
-              key={row.id}
-              className="flex min-w-0 max-w-full flex-col"
-              data-transcript-key={row.id}
-            >
-              <TimelineRowContent row={row} />
-            </div>
-          )}
-        </Virtualizer>
-      </div>
-
-      {committed.error && (
-        <div
-          role="alert"
-          className="tk-viz-in mb-3 flex max-w-[min(100%,44rem)] items-start gap-2.5 rounded-card border border-danger bg-danger p-3 text-footnote text-danger"
-        >
-          <AlertCircle className="mt-0.5 size-4 shrink-0" />
-          <div className="min-w-0">
-            <div className="font-medium">Error</div>
-            <div className="break-words text-caption opacity-90">{committed.error}</div>
-          </div>
-        </div>
-      )}
+        data-timeline-viewport=""
+        data-timeline-column=""
+        data-committed-list=""
+        className={cn(
+          "messages-timeline-scroll relative h-full min-h-0 flex-1 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
+          className,
+        )}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
+        ListFooterComponent={combinedFooter}
+      />
     </TimelineRowCtx>
   )
 })

@@ -1,4 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react"
+import type { LegendListRef } from "@legendapp/list/react"
 import { ArrowUp, Square } from "lucide-react"
 import type { RunAttemptId, RunId } from "@tock/client/contracts/index"
 import { preserveReadingPosition } from "@tock/client/lib/preserveReadingPosition"
@@ -26,11 +37,47 @@ import { LiveTurn } from "./LiveTurn"
 import { toggleSetItem } from "./projection"
 import { ScrollPill } from "./ScrollPill"
 import type { DisclosureRevealTarget, OpenFileTarget, TranscriptCallbacks } from "./types"
-import { useChatScroller } from "./useChatScroller"
+import { BOTTOM_THRESHOLD_PX, distanceFromBottom } from "./useChatScroller"
 
 export interface TranscriptProps extends TranscriptCallbacks {
   readonly sessionId: string
   readonly className?: string
+}
+
+/**
+ * T3 Code's TimelineListFooter (MessagesTimeline.tsx:165):
+ * Observes footer growth (streaming `<LiveTurn>` & `<InteractiveCards>`) via ResizeObserver
+ * so LegendList stays pinned to the bottom while following live output without touching committed items.
+ */
+function TimelineListFooter({
+  onGrow,
+  children,
+}: {
+  readonly onGrow: (() => void) | undefined
+  readonly children: ReactNode
+}) {
+  const contentRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const content = contentRef.current
+    if (!content || !onGrow || typeof ResizeObserver === "undefined") return
+    let height = content.offsetHeight
+    const observer = new ResizeObserver(() => {
+      const next = content.offsetHeight
+      if (next > height) onGrow()
+      height = next
+    })
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [onGrow])
+
+  return (
+    <div
+      ref={contentRef}
+      className="mx-auto flex w-full max-w-[var(--chat-content-max-width)] flex-col px-3 pb-6 sm:px-5"
+    >
+      {children}
+    </div>
+  )
 }
 
 function DefaultComposerFallback({
@@ -101,13 +148,14 @@ function DefaultComposerFallback({
 }
 
 /**
- * Full chat transcript surface:
+ * Full chat transcript surface built directly on T3 Code's `@legendapp/list/react` `<LegendList>`
+ * timeline architecture:
  * - Frosted `.glass-header` top bar
  * - `[data-tone={tone}]` channel color scope for Duet bubbles
- * - Virtualized `<CommittedList>` (T3 Code `@tock/client` projection, subscribes ONLY to committed state)
- * - Streaming `<LiveTurn>` (T3 Code `@tock/client` projection, subscribes ONLY to live state, 0 cascade into CommittedList)
+ * - Single `<LegendList>` viewport (`maintainVisibleContentPosition` + `maintainScrollAtEnd` + `getItemType`)
+ *   hosting committed rows + isolated `<LiveTurn>` / `<InteractiveCards>` in `TimelineListFooter`
+ * - Shared WorkLog/TurnFold disclosure state so expanding live steps persists across commit
  * - T3 Code disclosure scroll anchoring (`CHAT_TIMELINE_ANCHOR_OFFSET`, `resolveDisclosureRevealScrollDelta`, `preserveReadingPosition`)
- * - `<InteractiveCards>` for pending questions, approvals, and secret requests
  * - Floating frosted `<ScrollPill>` when scrolled up
  * - Bottom `.glass-composer-dock` rendering `renderComposer(sessionId)`
  */
@@ -124,38 +172,76 @@ export function Transcript({
   const session = useSessionById(sessionId)
   const tone = channelToneName(session?.meta?.tone, sessionId)
 
-  const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null)
-  const scrollRef = useRef<HTMLDivElement | null>(null)
-  const columnRef = useRef<HTMLDivElement | null>(null)
+  const listRef = useRef<LegendListRef | null>(null)
+  const [scrollElement, setScrollElement] = useState<HTMLElement | null>(null)
+  const scrollRef = useRef<HTMLElement | null>(null)
   const stopPreservingRef = useRef<((() => void) & { readonly settle?: () => void }) | null>(null)
   const [lightbox, setLightbox] = useState<{
     readonly images: readonly LightboxImage[]
     readonly index: number
   } | null>(null)
-  const scroller = useChatScroller(sessionId)
-  const followingRef = useRef(scroller.following)
-  followingRef.current = scroller.following
+
+  const [following, setFollowing] = useState(true)
+  const [scrolledUp, setScrolledUp] = useState(false)
+  const followingRef = useRef(true)
+  followingRef.current = following
+
+  useEffect(() => {
+    setFollowing(true)
+    setScrolledUp(false)
+    followingRef.current = true
+  }, [sessionId])
 
   const handleOpenImage = useCallback((src: string, alt: string) => {
     setLightbox({ images: [{ src, alt }], index: 0 })
   }, [])
 
-  const setScrollRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      scrollRef.current = node
-      setScrollElement(node)
-      scroller.attach(node)
-    },
-    [scroller.attach],
-  )
+  const handleViewportAttach = useCallback((node: HTMLElement | null) => {
+    scrollRef.current = node
+    setScrollElement(node)
+  }, [])
 
-  const setColumnRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      columnRef.current = node
-      scroller.attachContent(node)
-    },
-    [scroller.attachContent],
-  )
+  const handleScrollViewport = useCallback((node?: HTMLElement | null) => {
+    const el = node ?? scrollRef.current ?? listRef.current?.getScrollableNode() ?? null
+    if (!el) return
+    if (scrollRef.current !== el) {
+      scrollRef.current = el
+      setScrollElement(el)
+    }
+    const dist = distanceFromBottom(el.scrollHeight, el.scrollTop, el.clientHeight)
+    const atBottom = dist <= BOTTOM_THRESHOLD_PX
+    followingRef.current = atBottom
+    setFollowing((prev) => (prev === atBottom ? prev : atBottom))
+    const up = dist > BOTTOM_THRESHOLD_PX && el.scrollHeight > el.clientHeight + 8
+    setScrolledUp((prev) => (prev === up ? prev : up))
+  }, [])
+
+  const scrollToEndImmediate = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) return
+    el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight)
+    followingRef.current = true
+    setFollowing(true)
+    setScrolledUp(false)
+  }, [])
+
+  const handleFooterGrow = useCallback(() => {
+    if (!followingRef.current) return
+    const el = scrollRef.current
+    if (!el) return
+    el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight)
+  }, [])
+
+  const handleJumpToBottom = useCallback(() => {
+    followingRef.current = true
+    setFollowing(true)
+    setScrolledUp(false)
+    if (listRef.current) {
+      void listRef.current.scrollToEnd({ animated: true })
+    } else {
+      scrollToEndImmediate()
+    }
+  }, [scrollToEndImmediate])
 
   // Preserve reading line across container width changes when scrolled up (t3code preserveReadingPosition).
   useEffect(() => {
@@ -171,31 +257,28 @@ export function Transcript({
   const handleRowsResize = useCallback(() => {
     queueMicrotask(() => {
       stopPreservingRef.current?.settle?.()
-      scroller.onContentResize()
     })
-  }, [scroller.onContentResize])
+  }, [])
 
-  // t3code's preserveDisclosurePosition (apps/web/src/chat/transcript.tsx:307-332).
+  // t3code's preserveDisclosurePosition (MessagesTimeline.tsx).
   const preserveDisclosure = useCallback(
     (anchorKey: string, reveal?: DisclosureRevealTarget) => {
-      const column = columnRef.current
-      const viewport = scrollRef.current
-      if (!column || !viewport) return
+      const viewport = scrollRef.current ?? listRef.current?.getScrollableNode() ?? null
+      if (!viewport) return
+      const dist = distanceFromBottom(viewport.scrollHeight, viewport.scrollTop, viewport.clientHeight)
+      if (dist > BOTTOM_THRESHOLD_PX) {
+        followingRef.current = false
+        setFollowing(false)
+      }
       if (isThreadWorking(sessionId) && followingRef.current) return
+      if (!reveal) return
       const escape = (val: string) =>
         typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(val) : val
-      const anchorRow = column.querySelector<HTMLElement>(
-        `[data-timeline-row-id="${escape(anchorKey)}"]`,
-      )
-      if (anchorRow) scroller.anchor(anchorRow)
-      else scroller.releaseFollow()
-      if (!reveal) return
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
-          const col = columnRef.current
           const scrollerEl = scrollRef.current
-          if (!col || !scrollerEl) return
-          const row = col.querySelector<HTMLElement>(
+          if (!scrollerEl) return
+          const row = scrollerEl.querySelector<HTMLElement>(
             `[data-timeline-row-id="${escape(anchorKey)}"]`,
           )
           if (!row) return
@@ -203,7 +286,7 @@ export function Transcript({
             ? row.querySelector<HTMLElement>(`[data-work-entry-id="${escape(reveal.entryId)}"]`)
             : null
           const content = reveal.contentKey
-            ? col.querySelector<HTMLElement>(
+            ? scrollerEl.querySelector<HTMLElement>(
                 `[data-timeline-row-id="${escape(reveal.contentKey)}"]`,
               )
             : null
@@ -214,14 +297,19 @@ export function Transcript({
             rowBottom: content?.getBoundingClientRect().bottom ?? bounds.bottom,
             viewportTop: viewportRect.top,
             viewportBottom: viewportRect.bottom,
-            composerOverlayHeight: parseFloat(getComputedStyle(col).paddingBottom) || 0,
+            composerOverlayHeight: 0,
             anchorOffset: CHAT_TIMELINE_ANCHOR_OFFSET,
           })
-          scroller.reveal(delta)
+          if (delta > 0) {
+            scrollerEl.scrollTop = Math.min(
+              scrollerEl.scrollHeight - scrollerEl.clientHeight,
+              scrollerEl.scrollTop + delta,
+            )
+          }
         }),
       )
     },
-    [scroller.anchor, scroller.releaseFollow, scroller.reveal, sessionId],
+    [sessionId],
   )
 
   // Clear thread dock state when switching away or unmounting.
@@ -289,7 +377,7 @@ export function Transcript({
         typeof CSS !== "undefined" && typeof CSS.escape === "function"
           ? CSS.escape(entryId)
           : entryId
-      const rowId = columnRef.current
+      const rowId = scrollRef.current
         ?.querySelector(`[data-work-entry-id="${escaped}"]`)
         ?.closest("[data-timeline-row-id]")
         ?.getAttribute("data-timeline-row-id")
@@ -348,6 +436,38 @@ export function Transcript({
     [onOpenArtifact],
   )
 
+  const listFooter = useMemo(
+    () => (
+      <TimelineListFooter onGrow={handleFooterGrow}>
+        <LiveTurn
+          sessionId={sessionId}
+          disclosure={sharedDisclosure}
+          renderMarkdown={renderMarkdown}
+          renderSurface={renderSurface}
+          onOpenFile={handleOpenFile}
+          onOpenArtifact={handleOpenArtifact}
+          onOpenThread={onOpenThread}
+          onOpenImage={handleOpenImage}
+          onPreserveDisclosure={preserveDisclosure}
+          onContentChange={handleFooterGrow}
+        />
+        <InteractiveCards sessionId={sessionId} onContentChange={handleFooterGrow} />
+      </TimelineListFooter>
+    ),
+    [
+      handleFooterGrow,
+      handleOpenArtifact,
+      handleOpenFile,
+      handleOpenImage,
+      onOpenThread,
+      preserveDisclosure,
+      renderMarkdown,
+      renderSurface,
+      sessionId,
+      sharedDisclosure,
+    ],
+  )
+
   return (
     <section
       data-tone={tone}
@@ -358,55 +478,29 @@ export function Transcript({
     >
       <ChatHeader sessionId={sessionId} onNavigateThread={onOpenThread} />
 
-      <div
-        ref={setScrollRef}
-        onScroll={scroller.onScroll}
-        data-timeline-viewport=""
-        className="tk-scroll relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
-      >
-        <div
-          ref={setColumnRef}
-          data-timeline-column=""
-          className="mx-auto flex w-full max-w-[var(--chat-content-max-width)] flex-col px-3 pt-14 pb-6 sm:px-5"
-        >
-          <CommittedList
-            sessionId={sessionId}
-            scrollRef={scrollRef}
-            topPadding={56}
-            disclosure={sharedDisclosure}
-            renderMarkdown={renderMarkdown}
-            renderSurface={renderSurface}
-            onOpenFile={handleOpenFile}
-            onOpenArtifact={handleOpenArtifact}
-            onOpenThread={onOpenThread}
-            onOpenImage={handleOpenImage}
-            onPreserveDisclosure={preserveDisclosure}
-            onRowsResize={handleRowsResize}
-          />
-
-          <LiveTurn
-            sessionId={sessionId}
-            disclosure={sharedDisclosure}
-            renderMarkdown={renderMarkdown}
-            renderSurface={renderSurface}
-            onOpenFile={handleOpenFile}
-            onOpenArtifact={handleOpenArtifact}
-            onOpenThread={onOpenThread}
-            onOpenImage={handleOpenImage}
-            onPreserveDisclosure={preserveDisclosure}
-            onContentChange={scroller.onContentResize}
-          />
-
-          <InteractiveCards sessionId={sessionId} onContentChange={scroller.onContentResize} />
-        </div>
-      </div>
+      <CommittedList
+        sessionId={sessionId}
+        listRef={listRef}
+        scrollRef={scrollRef}
+        topPadding={56}
+        disclosure={sharedDisclosure}
+        followEnd={following}
+        listFooter={listFooter}
+        onScrollViewport={handleScrollViewport}
+        onViewportAttach={handleViewportAttach}
+        renderMarkdown={renderMarkdown}
+        renderSurface={renderSurface}
+        onOpenFile={handleOpenFile}
+        onOpenArtifact={handleOpenArtifact}
+        onOpenThread={onOpenThread}
+        onOpenImage={handleOpenImage}
+        onPreserveDisclosure={preserveDisclosure}
+        onRowsResize={handleRowsResize}
+      />
 
       <div className="pointer-events-none relative z-10 flex justify-center">
         <div className="pointer-events-auto absolute -top-12">
-          <ScrollPill
-            visible={scroller.scrolledUp && !scroller.gliding}
-            onClick={() => scroller.fastScrollToBottom()}
-          />
+          <ScrollPill visible={scrolledUp} onClick={handleJumpToBottom} />
         </div>
       </div>
 
@@ -414,10 +508,7 @@ export function Transcript({
         renderComposer(sessionId)
       ) : (
         <div className="glass-composer-dock mx-auto w-full max-w-[var(--chat-content-max-width)] shrink-0 px-3 pt-1 pb-3 sm:px-5">
-          <DefaultComposerFallback
-            sessionId={sessionId}
-            onSent={() => scroller.pinToEnd()}
-          />
+          <DefaultComposerFallback sessionId={sessionId} onSent={scrollToEndImmediate} />
         </div>
       )}
 

@@ -233,14 +233,14 @@ async function verifyWorklogExpandAndScrollPhysics(page, baseUrl, label, isReact
       `foldLabels=${JSON.stringify(foldLabels)}`,
     )
 
-    // Verify TurnFold font-size is 12px (text-caption)
+    // Verify TurnFold font-size is 14px (T3 Code MessagesTimeline.tsx text-sm / text-body)
     const foldFontSize = await page.evaluate(() => {
       const btn = document.querySelector('[data-timeline-row-kind="turn-fold"] button')
       return btn ? Number.parseFloat(getComputedStyle(btn).fontSize) : null
     })
     record(
-      `${label}: TurnFold uses text-caption (12px)`,
-      approxEqual(foldFontSize, 12, 0.5),
+      `${label}: TurnFold matches T3 Code 14px text-body`,
+      approxEqual(foldFontSize, 14, 0.5),
       `fontSize=${foldFontSize}px`,
     )
   }
@@ -400,21 +400,23 @@ async function verifyWorklogExpandAndScrollPhysics(page, baseUrl, label, isReact
       `nonAlloCount=${afterInspectorMetrics.nonAlloCount}${afterInspectorMetrics.nonAlloCount > 0 ? ` sample=${JSON.stringify(afterInspectorMetrics.nonAlloSample)}` : ""}`,
     )
 
-    // Verify 0 DOM mutations in [data-committed-list] during 60Hz live streaming
+    // Verify 0 DOM mutations in committed rows during 60Hz live streaming inside LegendList footer
     await page.evaluate(() => {
-      const committed = document.querySelector("[data-committed-list]")
-      if (!committed) throw new Error("Missing [data-committed-list]")
+      const committedRows = [...document.querySelectorAll("[data-committed-row]")]
+      if (committedRows.length === 0) throw new Error("Missing [data-committed-row]")
       window.__fixCommittedMutations = 0
       window.__fixObserving = true
       const observer = new MutationObserver((records) => {
         if (window.__fixObserving) window.__fixCommittedMutations += records.length
       })
-      observer.observe(committed, {
-        childList: true,
-        subtree: true,
-        characterData: true,
-        attributes: true,
-      })
+      for (const row of committedRows) {
+        observer.observe(row, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+          attributes: true,
+        })
+      }
       window.__fixStopObserver = () => {
         window.__fixObserving = false
         observer.disconnect()

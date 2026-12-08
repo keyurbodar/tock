@@ -1,8 +1,8 @@
 import {
   createContext,
   useContext,
-  useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   type KeyboardEvent,
   type ReactNode,
@@ -15,6 +15,7 @@ import {
   AlertCircle,
   Brain,
   Check,
+  ChevronDown,
   ChevronRight,
   Code2,
   Eye,
@@ -45,6 +46,9 @@ import { cn } from "~/lib/utils"
 export const ariaBool = (value: boolean | undefined): "true" | "false" | undefined =>
   value === undefined ? undefined : value ? "true" : "false"
 
+export const ChevronDownIcon = ({ className }: { readonly className?: string }) => (
+  <ChevronDown className={className} aria-hidden="true" />
+)
 export const ChevronRightIcon = ({ className }: { readonly className?: string }) => (
   <ChevronRight className={className} aria-hidden="true" />
 )
@@ -121,7 +125,7 @@ function WorkLogLine(props: RowContent & LineProps) {
       aria-controls={props["aria-controls"]}
       onKeyDown={(event) => props.onKeyDown?.(event)}
       className={cn(
-        "flex min-h-6 min-w-0 gap-1.5 text-body select-none [&_*]:select-none",
+        "flex min-h-6 min-w-0 gap-1.5 text-body leading-relaxed select-none [&_*]:select-none",
         props.wrapLabel ? "items-start" : "items-center",
         props.role === "button" && focusRingClassName,
       )}
@@ -229,7 +233,7 @@ const LIVE_EDGE_PX = 4
 export function WorkLogDetails({
   children,
   kind = "text",
-  followLive,
+  followLive = false,
 }: {
   readonly children: ReactNode
   readonly kind?: "text" | "panel" | "media"
@@ -237,22 +241,13 @@ export function WorkLogDetails({
 }) {
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const atLiveEdgeRef = useRef(true)
-  const followLiveRef = useRef(followLive)
-  followLiveRef.current = followLive
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const scroller = scrollerRef.current
-    if (!scroller) return
-    const pin = () => {
-      if (followLiveRef.current && atLiveEdgeRef.current) {
-        scroller.scrollTop = scroller.scrollHeight
-      }
+    if (followLive && atLiveEdgeRef.current && scroller) {
+      scroller.scrollTop = scroller.scrollHeight
     }
-    const observer = new MutationObserver(pin)
-    observer.observe(scroller, { childList: true, subtree: true, characterData: true })
-    pin()
-    return () => observer.disconnect()
-  }, [])
+  })
 
   return (
     <div
@@ -275,6 +270,19 @@ export function WorkLogDetails({
     >
       {children}
     </div>
+  )
+}
+
+export function ActivityShimmerOverlay({ children }: { readonly children: ReactNode }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="live-activity-focus pointer-events-none absolute inset-y-0 select-none"
+    >
+      <span className="live-activity-focus-counter block">
+        <span className="live-activity-focus-aligned block text-primary">{children}</span>
+      </span>
+    </span>
   )
 }
 
