@@ -268,7 +268,28 @@ describe("tockTimelineInput", () => {
       expect(question.visibleTurnItems.at(-1)?.item).toMatchObject({ type: "user_input_request", status: "waiting", questions: [{ question: "Which branch?", options: [{ label: "main" }, { label: "dev" }] }] });
       expect(question.pendingApprovals).toEqual([]);
       const secret = tockTimelineInput(source({ entries: [askTurn("request_secret", { name: "KEY", purpose: "For forecasts" }, '{"stored":true}')] }));
-      expect(secret.visibleTurnItems.at(-1)?.item).toMatchObject({ type: "secret_request", label: "KEY", reason: "For forecasts", secretStatus: "saved" });
+      expect(secret.visibleTurnItems.at(-1)?.item).toMatchObject({ type: "secret_request", label: "KEY", vaultName: "KEY", reason: "For forecasts", secretStatus: "saved" });
+      const richSecret = tockTimelineInput(source({
+        entries: [askTurn("request_secret", {
+          name: "NPM_TOKEN",
+          label: "npm Access Token (Publish)",
+          placeholder: "npm_...",
+          purpose: "Publish package to npm",
+          origin: "https://registry.npmjs.org",
+          url: "https://www.npmjs.com/settings/~/tokens",
+        })],
+        live: waiting,
+      }));
+      expect(richSecret.visibleTurnItems.at(-1)?.item).toMatchObject({
+        type: "secret_request",
+        label: "npm Access Token (Publish)",
+        placeholder: "npm_...",
+        vaultName: "NPM_TOKEN",
+        origin: "https://registry.npmjs.org",
+        url: "https://www.npmjs.com/settings/~/tokens",
+        reason: "Publish package to npm",
+        secretStatus: "pending",
+      });
     });
 
     it("docks every waiting question and feedback request for the composer, approvals as approvals, and none once answered", () => {

@@ -16,7 +16,7 @@ export interface SecretRequestCardProps {
 
 /** T3 Code's `secretRequestDisplay`: a settled request reads as one receipt line, "KEY · Saved". */
 const receiptLabel = (status: SecretRequestItem["secretStatus"]): string =>
-  status === "saved" ? "Saved" : status === "declined" ? "Declined" : "Not answered"
+  status === "saved" ? "Saved" : status === "declined" ? "Declined" : "Request ended"
 
 /** Only http:/https: web origins are rendered beside a secret input — never javascript: or data:. */
 function parseSafeOriginLink(raw: string | undefined): { readonly href: string; readonly host: string } | null {
@@ -98,6 +98,10 @@ function PendingSecretForm({
   const inFlightRef = useRef(false)
 
   const link = useMemo(() => parseSafeOriginLink(item.url), [item.url])
+  const vaultOrigin = useMemo(
+    () => parseSafeOriginLink(item.origin)?.href ?? link?.href ?? "",
+    [item.origin, link],
+  )
   const describedBy = error !== null ? `${privacyId} ${errorId}` : privacyId
 
   const decline = () => {
@@ -125,11 +129,11 @@ function PendingSecretForm({
     setValue("")
     try {
       await rpc.call("vault.set", {
-        name: item.placeholder ?? item.label,
+        name: item.vaultName ?? item.placeholder ?? item.label,
         value: typed,
         description: item.reason,
         scopes: "",
-        origin: link?.href ?? "",
+        origin: vaultOrigin,
       })
       await answerAsk(sessionId, "stored")
     } catch {
@@ -246,8 +250,8 @@ function PendingSecretForm({
         >
           <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
           <span className="min-w-0 wrap-anywhere">
-            {link
-              ? `Encrypted in your vault and only ever sent to ${link.href}.`
+            {vaultOrigin
+              ? `Encrypted in your vault and only ever sent to ${vaultOrigin}.`
               : "Encrypted in your vault. The agent never sees it."}
           </span>
         </p>

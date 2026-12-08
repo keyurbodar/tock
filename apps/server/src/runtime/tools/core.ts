@@ -222,8 +222,15 @@ export function createCoreTools(deps: TockToolsDeps): ToolRegistration[] {
     defineTool({
       name: "request_secret",
     description:
-      "Ask the owner for a secret value (API key, token) through a masked field. The value is stored in the encrypted vault, bound to origin, and never shown to you; use it as {{secret:NAME}} in http_request to that origin. Pass name (UPPER_SNAKE), purpose (one line: what it unlocks) and origin (the https origin it will be sent to). Resumes with stored or declined.",
-    parameters: obj({ name: str(), purpose: str(), origin: str() }),
+      "Ask the owner for a secret value (API key, token, password) through a masked inline card. The value is stored in the encrypted vault, bound to origin, and never shown to you; use it as {{secret:NAME}} in http_request to that origin. Pass name (UPPER_SNAKE vault key), purpose (one line: what it unlocks), origin (the https origin it will be sent to), and optionally label (human-friendly card title, e.g. 'npm Access Token (Publish)'), placeholder (input hint, e.g. 'npm_...'), and url (sign-in or token creation page shown as an Open button). Resumes with stored or declined.",
+    parameters: obj({
+      name: str(),
+      purpose: str(),
+      origin: str(),
+      label: opt(str()),
+      placeholder: opt(str()),
+      url: opt(str()),
+    }),
     async execute(args, api, context) {
       const sessionId = String(api.conversationId);
       const state = await api.readSignal(OwnerAnswer, "answer", context);
@@ -236,7 +243,12 @@ export function createCoreTools(deps: TockToolsDeps): ToolRegistration[] {
             : { stored: false, reason: "the owner declined" },
         );
       }
-      deps.onAsk(sessionId, api.taskId, { kind: "secret", question: args.purpose, summary: args.origin, options: [args.name] });
+      deps.onAsk(sessionId, api.taskId, {
+        kind: "secret",
+        question: args.purpose,
+        summary: args.url ?? args.origin,
+        options: [args.name],
+      });
       return { kind: "sleep", signals: [OwnerAnswer.key("answer")] };
     },
     }),

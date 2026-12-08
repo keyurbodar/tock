@@ -632,14 +632,21 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
                 known.object?.(args),
               )
             : title;
+          const vaultName = text(args.name);
+          const origin = text(args.origin);
+          const linkUrl = text(args.url) || origin;
+          const displayLabel = text(args.label) || vaultName || "SECRET";
+          const displayPlaceholder = text(args.placeholder) || vaultName;
           push(block.id, startedAt, endedAt, askStatus, {
             type: "secret_request",
             title: secretTitle,
-            label: text(args.name) || "SECRET",
+            label: displayLabel,
             reason: text(args.purpose),
             secretStatus,
-            ...(text(args.origin) ? { url: text(args.origin) } : {}),
-            ...(text(args.name) ? { placeholder: text(args.name) } : {}),
+            ...(linkUrl ? { url: linkUrl } : {}),
+            ...(vaultName ? { vaultName } : {}),
+            ...(origin ? { origin } : {}),
+            ...(displayPlaceholder ? { placeholder: displayPlaceholder } : {}),
           });
           if (askStatus === "waiting") secretWaiting = true;
           return;

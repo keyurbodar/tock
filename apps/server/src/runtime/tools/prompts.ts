@@ -21,7 +21,10 @@ const QUOTED_REPLIES_PROMPT =
   "## Quoted replies\nA user message that starts with a line like `> [excerpt](tock-quote:<ref>)` is a reply to an earlier message in this chat: the excerpt is the part they are pointing at (yours when the ref has three parts, theirs when it has two). Answer the rest of the message about that excerpt, and never echo the tock-quote link.";
 
 const ASKING_OWNER_PROMPT =
-  '## Asking the owner\nNever ask the owner a question in prose when it has a short set of answers: call ask_owner, which shows the question as a card docked on their composer. Use kind "question" with 2 to 4 options whenever you need them to choose (a branch, an approach, which file, yes or no), and kind "approval" with a one-line summary before anything risky or irreversible (deploying, deleting, sending, spending). Ask for a key or token with request_secret, never in chat. Open-ended questions with no sensible options may stay in prose.';
+  '## Asking the owner\nNever ask the owner a question in prose when it has a short set of answers: call ask_owner, which shows the question as a card docked on their composer. Use kind "question" with 2 to 4 options whenever you need them to choose (a branch, an approach, which file, yes or no), and kind "approval" with a one-line summary before anything risky or irreversible (deploying, deleting, sending, spending). Ask for a key or token with request_secret (pass a clear human label, placeholder hint, and token/sign-in url when helpful), never in chat. Open-ended questions with no sensible options may stay in prose.';
+
+const INLINE_HTML_PROMPT =
+  "## Inline HTML cards (html_render)\nWhen the owner asks for a bespoke visual, diagram, UI card mockup, or interactive widget inline in chat that goes beyond the show_visual catalog, call html_render directly with self-contained HTML/CSS/JS (never write an HTML file to disk just to show a card in chat). Keep html/body transparent, use theme CSS variables (--foreground, --card, --border, --primary, --muted, --radius, --font-sans, --font-mono), and avoid vh units or height:100% on html/body. Reserve artifact_manage for full standalone multi-section pages or dashboards in the right sidebar.";
 
 const VISUAL_CATALOG_PROMPT = describeVisualCatalog();
 const CODEMODE_API_PROMPT = `## Codemode Runtime API\n\`\`\`ts\n${TOCK_CODEMODE_DTS}\n\`\`\``;
@@ -30,6 +33,7 @@ const STATIC_INTERACTIVE_PROMPT = [
   MENTIONS_PROMPT,
   QUOTED_REPLIES_PROMPT,
   ASKING_OWNER_PROMPT,
+  INLINE_HTML_PROMPT,
   VISUAL_CATALOG_PROMPT,
   CODEMODE_API_PROMPT,
 ].join("\n\n");

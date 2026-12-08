@@ -1,6 +1,7 @@
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
-import { arr, bool, lit, map, obj, opt, str, union, unknown } from "@earendil-works/pi-schema";
+import { arr, bool, lit, map, num, obj, opt, str, union, unknown } from "@earendil-works/pi-schema";
 import { FOLLOWUPS_TOOL, followupsOf } from "@tock/protocol";
+import { HTML_RENDER_DEFAULT_HEIGHT, HTML_RENDER_TOOL_NAME } from "@tock/protocol/html-render";
 import type { VisualSpecPatch } from "@tock/protocol/visual";
 import { errText, okJson, type TockToolsDeps } from "./helpers.js";
 
@@ -69,6 +70,12 @@ const UpdateSurfaceParams = obj({
 const SuggestFollowupsParams = obj({
   suggestions: arr(obj({ emoji: str(), label: str(), prompt: str() })),
 });
+const HtmlRenderParams = obj({
+  id: opt(str()),
+  title: str({ minLength: 1 }),
+  html: str({ minLength: 1 }),
+  height: opt(num()),
+});
 
 export function createUiTools(deps: TockToolsDeps): ToolRegistration[] {
   const proposePlanTool = defineTool({
@@ -109,7 +116,7 @@ export function createUiTools(deps: TockToolsDeps): ToolRegistration[] {
   const showVisualTool = defineTool({
     name: "show_visual",
     description:
-      "Render a live-updating React-native visual card (charts, KPIs, animated status/pipeline trackers, tables, interactive controls) inline in chat using the @tock/protocol/visual json-render catalog. Full HTML pages belong strictly in Artifacts, never inline HTML.",
+      "Render a live-updating React-native visual card (charts, KPIs, animated status/pipeline trackers, tables, interactive controls) inline in chat using the @tock/protocol/visual json-render catalog. For custom HTML/CSS/SVG mockups or bespoke inline widgets, use html_render; for full standalone pages or dashboards, use artifact_manage.",
     parameters: ShowVisualParams,
     async execute(args, api) {
       const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
@@ -278,6 +285,37 @@ export function createUiTools(deps: TockToolsDeps): ToolRegistration[] {
     },
   });
 
+  const htmlRenderTool = defineTool({
+    name: HTML_RENDER_TOOL_NAME,
+    description:
+      "Show a finished self-contained HTML snippet (chart, diagram, custom card, mockup, or interactive widget) inline in this chat thread. Pass title, html, optional height (80 to 2000 CSS px), and optional id to update an existing inline visual in place. Leave html/body transparent with no outer border or page background, never use vh units or height:100% on html/body, and style with theme CSS variables (--background, --foreground, --muted, --card, --secondary, --border, --primary, --accent, --destructive, --warning, --success, --info, --radius, --font-sans, --font-mono).",
+    parameters: HtmlRenderParams,
+    async execute(args, api) {
+      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+      const saved = deps.visuals.upsert({
+        id: args.id,
+        channelId,
+        title: args.title,
+        html: args.html,
+        height: args.height,
+      });
+      if (!saved.ok) {
+        return errText(
+          "HTML visual not shown. Fix these issues and call html_render again:\n" +
+            saved.problems.map((p) => `- ${p}`).join("\n"),
+        );
+      }
+      return okJson({
+        ok: true,
+        id: saved.visual.id,
+        title: saved.visual.title,
+        version: saved.visual.version,
+        height: saved.visual.height ?? HTML_RENDER_DEFAULT_HEIGHT,
+        updatedAt: saved.visual.updatedAt,
+      });
+    },
+  });
+
   const suggestFollowupsTool = defineTool({
     name: FOLLOWUPS_TOOL,
     description:
@@ -296,6 +334,7 @@ export function createUiTools(deps: TockToolsDeps): ToolRegistration[] {
     updateVisualTool,
     showSurfaceTool,
     updateSurfaceTool,
+    htmlRenderTool,
     suggestFollowupsTool,
   ];
 }

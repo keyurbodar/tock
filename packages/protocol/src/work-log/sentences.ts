@@ -44,7 +44,7 @@ const say = (inProgress: string, completed: string, gerund: string): Record<Tool
 })
 
 export const TOOL_SENTENCES: Readonly<Record<string, ToolSentence>> = {
-  request_secret: { kind: "ask", action: "other", status: { inProgress: "Waiting for a secret", completed: "Got[ {object}]", failed: "Couldn't get the secret", declined: "You didn't share it", stopped: "Stopped waiting for the secret" }, object: (args) => text(args.name) },
+  request_secret: { kind: "ask", action: "other", status: { inProgress: "Waiting for a secret", completed: "Got[ {object}]", failed: "Couldn't get the secret", declined: "You didn't share it", stopped: "Stopped waiting for the secret" }, object: (args) => text(args.label) ?? text(args.name) },
   request_feedback: { kind: "ask", action: "other", status: { inProgress: "Waiting for your feedback", completed: "Asked for feedback", failed: "Couldn't ask for feedback", declined: "You skipped it", stopped: "Stopped waiting for feedback" }, object: (args) => text(args.question) },
   show_visual: { kind: "write", action: "other", status: { inProgress: "Building a visual", completed: "Showed[ {object}]", failed: "Fixing the visual", declined: "Visual declined", stopped: "Stopped building the visual" }, object: (args) => text(args.title) },
   update_visual: { kind: "write", action: "edit", status: { inProgress: "Updating visual", completed: "Updated[ {object}]", failed: "Couldn't update the visual", declined: "Update declined", stopped: "Stopped updating the visual" }, object: (args) => text(args.title) ?? text(args.id) },
