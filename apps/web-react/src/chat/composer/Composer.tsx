@@ -144,7 +144,7 @@ import {
   upgradePendingPierreChips,
   viewOf,
 } from "./mention"
-import { editorAdapter, linkHref, linkTyped, opensLine, PROGRAM_EDIT, type EditorAdapter } from "./mention-input"
+import { editorAdapter, opensLine, PROGRAM_EDIT, type EditorAdapter } from "./mention-input"
 import { PageDataChip } from "./PageDataChip"
 import { QueueStrip } from "./QueueStrip"
 
@@ -269,7 +269,6 @@ export const sourceContent = (value: string): JSONContent[] =>
         .flatMap((line, index) => [...(index > 0 ? [{ type: "hardBreak" }] : []), ...(line ? [{ type: "text", text: line }] : [])]),
     }))
 
-const URL_ONLY = /^https?:\/\/\S+$/
 const STRUCTURED_HTML = /<(table|h[1-6]|ul|ol|blockquote|pre|hr)[\s>]/i
 const MARKDOWN =
   /(^|\n)(#{1,6} |[-*+] |\d+\. |> |```|---)|~~[^~\n]+~~|\*\*[^*\n]+\*\*|(^|\s)_[^_\n]+_(\s|$)|`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\)/
@@ -1283,22 +1282,6 @@ export function Composer({
     [pasteSource],
   )
 
-  const pasteLink = useCallback((value: string) => {
-    const ed = editorRef.current
-    const url = value.trim()
-    if (!ed || !URL_ONLY.test(url)) return false
-    const href = linkHref(url)
-    if (!href) return false
-    ed.chain()
-      .focus()
-      .insertContent([
-        { type: "mention", attrs: { kind: "link", value: href, label: "" } },
-        { type: "text", text: " " },
-      ])
-      .run()
-    return true
-  }, [])
-
   const pasteClipboard = useCallback(async () => {
     const ed = editorRef.current
     if (!ed) return
@@ -1309,7 +1292,7 @@ export function Composer({
         if (type) files.push(new File([await item.getType(type)], `pasted.${type.split("/")[1] ?? "bin"}`, { type }))
         else if (item.types.includes("text/plain")) {
           const value = await (await item.getType("text/plain")).text()
-          if (!longPaste(value) && !pasteLink(value)) pasteMarkdown(value)
+          if (!longPaste(value)) pasteMarkdown(value)
         }
       }
       if (files.length > 0) addFiles(files)
@@ -1317,7 +1300,7 @@ export function Composer({
       noteComposer("Tock couldn’t read the clipboard. Paste with the keyboard instead.", "mono")
     }
     ed.commands.focus("end")
-  }, [addFiles, longPaste, noteComposer, pasteLink, pasteMarkdown])
+  }, [addFiles, longPaste, noteComposer, pasteMarkdown])
 
   const runCommand = useCallback(
     (command: (typeof commands)[number]["key"]) => {
@@ -1416,7 +1399,7 @@ export function Composer({
             if (bypassAutoAttachment) {
               return value.length > 0 ? pasteSource(value) : false
             }
-            if (longPaste(value) || pasteLink(value)) return true
+            if (longPaste(value)) return true
             if (!html) return pasteMarkdown(value)
             if (!STRUCTURED_HTML.test(html)) return false
             void import("@tock/client/timeline/markdown-clipboard").then(
@@ -1560,7 +1543,6 @@ export function Composer({
           if (historyRef.current && !recallingRef.current && next.getMarkdown() !== recalledRef.current) {
             historyRef.current = null
           }
-          if (transaction.docChanged && linkTyped(next.view)) return
           if (heldRef.current) setHeld(false)
           if (transaction.docChanged) {
             const isProgram = Boolean(transaction.getMeta(PROGRAM_EDIT))

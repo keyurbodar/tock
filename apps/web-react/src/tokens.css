@@ -1338,7 +1338,7 @@
   /* Scrollbars: an 8px track around a 4px pill, in the --cds-scrollbar-thumb* tokens. */
   --scrollbar-size: 8px;
   --focus-ring-color: var(--cds-fill-accent);
-  --focus-ring-width: 1px;
+  --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
   --focus-ring-outline: var(--focus-ring-width) solid var(--focus-ring-color);
 }

@@ -59,14 +59,7 @@ export function replyToMessage(sessionId: string, quote: Quote): void {
   requestAnimationFrame(focusComposer)
 }
 
-const QUOTE_HIGHLIGHT_CLASSES = [
-  "ring-2",
-  "ring-fill-accent",
-  "ring-offset-2",
-  "ring-offset-page",
-  "transition-shadow",
-  "duration-base",
-] as const
+const QUOTE_HIGHLIGHT_CLASSES = ["tk-quote-flash"] as const
 
 const activeFlashTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>()
 
@@ -95,11 +88,13 @@ function flashQuotedTarget(target: HTMLElement): void {
   const existing = activeFlashTimers.get(target)
   if (existing !== undefined) clearTimeout(existing)
 
+  target.classList.remove(...QUOTE_HIGHLIGHT_CLASSES)
+  void target.offsetWidth
   target.classList.add(...QUOTE_HIGHLIGHT_CLASSES)
   const timer = setTimeout(() => {
     target.classList.remove(...QUOTE_HIGHLIGHT_CLASSES)
     activeFlashTimers.delete(target)
-  }, 1400)
+  }, 950)
   activeFlashTimers.set(target, timer)
 }
 

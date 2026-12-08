@@ -202,7 +202,7 @@ function QuotedMiniBubble({
           scrollToQuotedMessage(quote.ref, sessionId)
         }}
         aria-label={`Jump to quoted message from ${author}`}
-        className="max-w-[min(85%,36rem)] cursor-pointer rounded-[18px] border border-hairline/70 bg-surface-panel/75 px-3.5 py-2 text-left text-caption leading-snug text-secondary transition-colors duration-snap hover:bg-surface-panel hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
+        className="max-w-[min(85%,36rem)] cursor-pointer rounded-[16px] border-0 bg-fill-control px-3.5 py-2 text-left text-caption leading-snug text-secondary outline-none transition-colors duration-snap hover:bg-fill-control-hover hover:text-primary"
       >
         <span className="line-clamp-2">{excerptText}</span>
       </button>

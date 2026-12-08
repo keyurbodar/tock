@@ -174,10 +174,9 @@ describe("quote.ts helpers (excerpt, withQuote, parseQuote, scrollToQuotedMessag
       expect(queriedSelector).toContain("[data-timeline-column]")
       expect(queriedSelector).toContain('data-ref="fx-42:0:0"')
       expect(scrollArgs).toEqual({ behavior: "smooth", block: "center" })
-      expect(added).toContain("ring-2")
-      expect(added).toContain("ring-fill-accent")
-      expect(added).toContain("ring-offset-2")
-      expect(added).toContain("ring-offset-page")
+      expect(added).toContain("tk-quote-flash")
+      expect(added).not.toContain("ring-2")
+      expect(added).not.toContain("ring-fill-accent")
     } finally {
       ;(globalThis as unknown as { document: unknown }).document = originalDoc
     }

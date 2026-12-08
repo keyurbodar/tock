@@ -4,6 +4,7 @@ import { parseMarkdownFileLink, safeDecodeURIComponent } from "@tock/client/shar
 import { fileParts, type MentionKind } from "@tock/protocol"
 import { ChevronDown, ChevronRight, Globe, Sparkles } from "lucide-react"
 import {
+  Children,
   createContext,
   memo,
   useContext,
@@ -501,17 +502,17 @@ function extractCodeElement(node: ExtraProps["node"]): {
 const failedFaviconHosts = new Set<string>()
 const MARKDOWN_LINK_FAVICON_CLASS = "inline-block size-[14px] [vertical-align:-0.125em]"
 
-function MarkdownLinkFavicon({ host }: { readonly host: string }) {
+const MarkdownLinkFavicon = memo(function MarkdownLinkFavicon({ host }: { readonly host: string }) {
   const [failed, setFailed] = useState(() => failedFaviconHosts.has(host))
   if (failed || failedFaviconHosts.has(host)) {
     return (
-      <span className="me-[0.25em] inline-block" aria-hidden="true">
+      <span className="ms-[0.15em] me-[0.2em]" aria-hidden="true">
         <Globe className={MARKDOWN_LINK_FAVICON_CLASS} />
       </span>
     )
   }
   return (
-    <span className="me-[0.25em] inline-block" aria-hidden="true">
+    <span className="ms-[0.15em] me-[0.2em]" aria-hidden="true">
       <img
         src={`/api/link/icon?host=${encodeURIComponent(host)}`}
         alt=""
@@ -525,6 +526,75 @@ function MarkdownLinkFavicon({ host }: { readonly host: string }) {
         }}
       />
     </span>
+  )
+})
+
+/** Ported 1:1 from t3code:apps/web/src/components/chat/MarkdownExternalLink.tsx. */
+function leadingExternalLinkTextLength(text: string): number {
+  const protocol = /^(?:https?:\/\/)/i.exec(text)?.[0]
+  if (protocol) return protocol.length
+  return Array.from(text.slice(0, 2))[0]?.length ?? 0
+}
+
+function breakableExternalLinkText(text: string): ReactNode[] {
+  return Array.from(text.matchAll(/\s+|\S+/g), ({ 0: word, index: start }) =>
+    word.length <= 16 ? (
+      word
+    ) : (
+      <span key={start} className="[overflow-wrap:anywhere]">
+        {word}
+      </span>
+    ),
+  )
+}
+
+function MarkdownExternalLinkContent({
+  host,
+  plainText,
+  children,
+}: {
+  readonly host: string
+  readonly plainText: string | null
+  readonly children: ReactNode
+}) {
+  if (plainText) {
+    const leadingLength = leadingExternalLinkTextLength(plainText)
+    return (
+      <>
+        <span className="whitespace-nowrap">
+          <MarkdownLinkFavicon host={host} />
+          {plainText.slice(0, leadingLength)}
+        </span>
+        {breakableExternalLinkText(plainText.slice(leadingLength))}
+      </>
+    )
+  }
+
+  const childNodes = Children.toArray(children)
+  const firstChild = childNodes[0]
+
+  if (typeof firstChild === "string" && firstChild.length > 0) {
+    const leadingLength = leadingExternalLinkTextLength(firstChild)
+    return (
+      <>
+        <span className="whitespace-nowrap">
+          <MarkdownLinkFavicon host={host} />
+          {firstChild.slice(0, leadingLength)}
+        </span>
+        {breakableExternalLinkText(firstChild.slice(leadingLength))}
+        {childNodes.slice(1)}
+      </>
+    )
+  }
+
+  return (
+    <>
+      <span className="[overflow-wrap:anywhere]">
+        <MarkdownLinkFavicon host={host} />
+        {firstChild}
+      </span>
+      {childNodes.slice(1)}
+    </>
   )
 }
 
@@ -716,19 +786,21 @@ function MarkdownAnchor({
   if (safeExternal) {
     const text = hastPlainText(node).trim()
     const host = MAILTO_RE.test(safeExternal) ? null : webHostname(safeExternal)
-    if (host && (!text || text === safeExternal || text.startsWith("http"))) {
-      return <ContextChip kind="link" value={safeExternal} href={safeExternal} external />
-    }
     return (
       <a
         href={safeExternal}
         target="_blank"
         rel="noopener noreferrer"
         data-link={host ? "web" : undefined}
-        className="text-accent underline decoration-strong underline-offset-2 transition-colors duration-snap hover:decoration-accent"
+        data-markdown-image-link={!text || undefined}
       >
-        {host && text ? <MarkdownLinkFavicon host={host} /> : null}
-        {children}
+        {host && text ? (
+          <MarkdownExternalLinkContent host={host} plainText={text}>
+            {children}
+          </MarkdownExternalLinkContent>
+        ) : (
+          children
+        )}
       </a>
     )
   }
