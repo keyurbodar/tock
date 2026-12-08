@@ -290,8 +290,15 @@ export class HtmlVisualStore {
       }
     }
     const roughUrl = origin ? `${origin.replace(/\/+$/, "")}${ROUGH_JS_PATH}` : undefined;
+    // Legacy visuals written before `--muted-foreground` was documented used `color: var(--muted)`
+    // (a dark surface token), making secondary text unreadable on dark mode. Upgrade text/fill
+    // uses at serve time while keeping `background-color: var(--muted)` intact.
+    const readableHtml = found.html.replace(
+      /(?<![-\w])(color|fill)\s*:\s*var\(\s*--muted\s*(?=[,)])/gi,
+      "$1: var(--muted-foreground",
+    );
     return {
-      document: wrapHtmlVisualDocument(found.title, found.html, { roughUrl }),
+      document: wrapHtmlVisualDocument(found.title, readableHtml, { roughUrl }),
       version: found.version,
     };
   }
