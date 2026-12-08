@@ -17,7 +17,14 @@ import {
 } from "@legendapp/list/react"
 import { AlertCircle } from "lucide-react"
 import type { RunAttemptId, RunId } from "@tock/client/contracts/index"
-import type { MessagesTimelineRow } from "@tock/client/timeline/MessagesTimeline.logic"
+import {
+  isTimelineMinimapTurnVisible,
+  resolveTimelineMinimapCurrentIndex,
+  resolveTimelineMinimapHasPersistentGutter,
+  resolveTimelineMinimapVisibleRange,
+  TIMELINE_MINIMAP_TARGET_OFFSET,
+  type MessagesTimelineRow,
+} from "@tock/client/timeline/MessagesTimeline.logic"
 import type { Pending } from "@tock/client/tock/pending"
 import {
   TimelineRowContent,
@@ -25,6 +32,10 @@ import {
   type TimelineRowContextValue,
   type WorkGroupViewState,
 } from "~/components/chat/Timeline"
+import { TimelineMinimap } from "~/components/chat/TimelineMinimap"
+import { deriveTimelineMinimapItems, type TimelineMinimapItem } from "~/components/chat/timelineMinimapItems"
+import { forwardWheelToTimeline } from "~/components/chat/timelineMinimapWheel"
+import { prefersReducedMotion } from "~/lib/motion"
 import { cn } from "~/lib/utils"
 import { useConnection, useThreadCommitted } from "~/state/app-store"
 import { toggleSetItem, useTimelineProjection } from "./projection"
@@ -64,6 +75,7 @@ export interface CommittedListProps {
   readonly listFooter?: ReactElement | null
   readonly onScrollViewport?: (node?: HTMLElement | null) => void
   readonly onViewportAttach?: (node: HTMLElement | null) => void
+  readonly onMinimapNavigate?: () => void
   readonly renderMarkdown?: (props: MarkdownRenderProps) => ReactNode
   readonly renderSurface?: (props: SurfaceRenderProps) => ReactNode
   readonly onOpenFile?: (file: OpenFileTarget) => void
@@ -123,6 +135,7 @@ export const CommittedList = memo(function CommittedList({
   listFooter = null,
   onScrollViewport,
   onViewportAttach,
+  onMinimapNavigate,
   renderMarkdown,
   renderSurface,
   onOpenFile,
@@ -337,6 +350,147 @@ export const CommittedList = memo(function CommittedList({
 
   const rows = projected.rows
 
+  // T3 Code TimelineMinimap state & rAF-coalesced visibility sync (MessagesTimeline.tsx:885-987).
+  const [minimapStripMap] = useState(() => new Map<string, HTMLSpanElement>())
+  const [minimapHasPersistentGutter, setMinimapHasPersistentGutter] = useState(false)
+  const [minimapHitStripWidth, setMinimapHitStripWidth] = useState(24)
+  const [minimapCurrentIndex, setMinimapCurrentIndex] = useState<number | null>(null)
+  const [minimapAtEnd, setMinimapAtEnd] = useState(false)
+  const minimapItems = useMemo(() => deriveTimelineMinimapItems(rows), [rows])
+  const minimapRowIndices = useMemo(() => minimapItems.map((item) => item.rowIndex), [minimapItems])
+  const minimapRefreshFrameRef = useRef<number | null>(null)
+
+  const measureTimelineGutter = useCallback((viewportElement: HTMLElement) => {
+    const viewportWidth = viewportElement.getBoundingClientRect().width
+    const measuredRowWidth = viewportElement
+      .querySelector<HTMLElement>("[data-committed-row]")
+      ?.getBoundingClientRect().width
+    const contentWidth =
+      measuredRowWidth && measuredRowWidth > 0
+        ? measuredRowWidth
+        : Math.min(viewportWidth, 744)
+    const sideGutter = Math.max(0, (viewportWidth - contentWidth) / 2)
+    const nextPersistent = resolveTimelineMinimapHasPersistentGutter(sideGutter)
+    setMinimapHasPersistentGutter((current) => (current === nextPersistent ? current : nextPersistent))
+    const nextWidth = nextPersistent
+      ? Math.max(24, Math.min(40, Math.floor(sideGutter) - 12))
+      : 24
+    setMinimapHitStripWidth((current) => (current === nextWidth ? current : nextWidth))
+  }, [])
+
+  const refreshMinimap = useCallback(() => {
+    const state = internalListRef.current?.getState?.()
+    if (!state || state.data !== rows || minimapItems.length === 0) return
+
+    const firstBufferedIndex = state.startBuffered
+    const firstBufferedRow: HTMLElement | undefined =
+      firstBufferedIndex == null ? undefined : state.elementAtIndex(firstBufferedIndex)
+    const firstBufferedTop =
+      firstBufferedIndex == null ? undefined : state.positionAtIndex(firstBufferedIndex)
+    const viewport = internalListRef.current?.getScrollableNode() ?? undefined
+    const scroll =
+      firstBufferedRow && viewport && firstBufferedTop !== undefined
+        ? firstBufferedTop +
+          viewport.getBoundingClientRect().top -
+          firstBufferedRow.getBoundingClientRect().top
+        : state.scroll
+
+    const visibleRange = resolveTimelineMinimapVisibleRange({ ...state, scroll })
+    for (const [index, item] of minimapItems.entries()) {
+      const strip = minimapStripMap.get(item.id)
+      const inView = isTimelineMinimapTurnVisible(
+        item.rowIndex,
+        minimapItems[index + 1]?.rowIndex,
+        visibleRange.start,
+        visibleRange.end,
+      )
+      const next = inView ? "true" : "false"
+      if (strip && strip.dataset.inView !== next) {
+        strip.dataset.inView = next
+      }
+    }
+
+    const currentInset = TIMELINE_MINIMAP_TARGET_OFFSET + 1
+    const currentRange = resolveTimelineMinimapVisibleRange({
+      ...state,
+      scroll: scroll + currentInset,
+      scrollLength: state.scrollLength - currentInset,
+    })
+    const nextCurrentIndex = resolveTimelineMinimapCurrentIndex({
+      visibleStart: currentRange.start,
+      visibleEnd: currentRange.end,
+      rowIndices: minimapRowIndices,
+    })
+    setMinimapCurrentIndex((current) =>
+      current === nextCurrentIndex ? current : nextCurrentIndex,
+    )
+    setMinimapAtEnd(
+      viewport !== undefined &&
+        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1,
+    )
+  }, [minimapItems, minimapRowIndices, minimapStripMap, rows])
+
+  const scheduleMinimapRefresh = useCallback(() => {
+    if (minimapRefreshFrameRef.current !== null) return
+    minimapRefreshFrameRef.current = requestAnimationFrame(() => {
+      minimapRefreshFrameRef.current = null
+      refreshMinimap()
+    })
+  }, [refreshMinimap])
+
+  useEffect(
+    () => () => {
+      if (minimapRefreshFrameRef.current !== null) {
+        cancelAnimationFrame(minimapRefreshFrameRef.current)
+        minimapRefreshFrameRef.current = null
+      }
+    },
+    [],
+  )
+
+  useLayoutEffect(() => {
+    const viewport = internalListRef.current?.getScrollableNode() ?? null
+    if (!viewport) return
+    measureTimelineGutter(viewport)
+    scheduleMinimapRefresh()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(() => {
+      measureTimelineGutter(viewport)
+      scheduleMinimapRefresh()
+    })
+    observer.observe(viewport)
+    return () => observer.disconnect()
+  }, [measureTimelineGutter, scheduleMinimapRefresh, sessionId, rows.length])
+
+  const handleMinimapWheel = useCallback((event: WheelEvent) => {
+    const viewport = internalListRef.current?.getScrollableNode()
+    if (viewport) forwardWheelToTimeline(event, viewport)
+  }, [])
+
+  const handleMinimapSelect = useCallback(
+    (item: TimelineMinimapItem) => {
+      onMinimapNavigate?.()
+      void internalListRef.current?.scrollToIndex({
+        index: item.rowIndex,
+        animated: !prefersReducedMotion(),
+        viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+      })
+    },
+    [onMinimapNavigate],
+  )
+
+  const handleLegendScrollWithMinimap = useCallback(() => {
+    handleLegendScroll()
+    scheduleMinimapRefresh()
+  }, [handleLegendScroll, scheduleMinimapRefresh])
+
+  const handleRowsResizeWithMinimap = useCallback(() => {
+    onRowsResize?.()
+    const viewport = internalListRef.current?.getScrollableNode()
+    if (viewport) measureTimelineGutter(viewport)
+    scheduleMinimapRefresh()
+  }, [measureTimelineGutter, onRowsResize, scheduleMinimapRefresh])
+
   const renderItem = useCallback(
     ({ item }: { readonly item: MessagesTimelineRow }) => (
       <div
@@ -392,35 +546,48 @@ export const CommittedList = memo(function CommittedList({
 
   return (
     <TimelineRowCtx value={rowCtx}>
-      <LegendList<MessagesTimelineRow>
-        key={sessionId}
-        ref={attachList}
-        data={rows}
-        extraData={rowCtx}
-        keyExtractor={keyExtractor}
-        getItemType={getItemType}
-        renderItem={renderItem}
-        estimatedItemSize={90}
-        initialScrollAtEnd
-        maintainScrollAtEnd={followEnd ? TIMELINE_MAINTAIN_SCROLL_AT_END : false}
-        maintainVisibleContentPosition
-        maintainScrollAtEndThreshold={0.05}
-        onScroll={handleLegendScroll}
-        onItemSizeChanged={onRowsResize}
-        tabIndex={-1}
-        role="log"
-        aria-live="off"
-        data-timeline-viewport=""
-        data-timeline-column=""
-        data-committed-list=""
-        className={cn(
-          "messages-timeline-scroll relative h-full min-h-0 flex-1 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
-          className,
-        )}
-        ListHeaderComponent={listHeader}
-        ListEmptyComponent={listEmpty}
-        ListFooterComponent={combinedFooter}
-      />
+      <div className="relative min-h-0 flex-1">
+        <LegendList<MessagesTimelineRow>
+          key={sessionId}
+          ref={attachList}
+          data={rows}
+          extraData={rowCtx}
+          keyExtractor={keyExtractor}
+          getItemType={getItemType}
+          renderItem={renderItem}
+          estimatedItemSize={90}
+          initialScrollAtEnd
+          maintainScrollAtEnd={followEnd ? TIMELINE_MAINTAIN_SCROLL_AT_END : false}
+          maintainVisibleContentPosition
+          maintainScrollAtEndThreshold={0.05}
+          onLoad={handleRowsResizeWithMinimap}
+          onScroll={handleLegendScrollWithMinimap}
+          onItemSizeChanged={handleRowsResizeWithMinimap}
+          tabIndex={-1}
+          role="log"
+          aria-live="off"
+          data-timeline-viewport=""
+          data-timeline-column=""
+          data-committed-list=""
+          className={cn(
+            "messages-timeline-scroll relative h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
+            className,
+          )}
+          ListHeaderComponent={listHeader}
+          ListEmptyComponent={listEmpty}
+          ListFooterComponent={combinedFooter}
+        />
+        <TimelineMinimap
+          items={minimapItems}
+          hasPersistentGutter={minimapHasPersistentGutter}
+          hitStripWidth={minimapHitStripWidth}
+          currentIndex={minimapCurrentIndex}
+          atEnd={minimapAtEnd}
+          stripMap={minimapStripMap}
+          onWheel={handleMinimapWheel}
+          onSelect={handleMinimapSelect}
+        />
+      </div>
     </TimelineRowCtx>
   )
 })

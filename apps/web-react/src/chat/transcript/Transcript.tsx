@@ -232,6 +232,11 @@ export function Transcript({
     el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight)
   }, [])
 
+  const handleMinimapNavigate = useCallback(() => {
+    followingRef.current = false
+    setFollowing(false)
+  }, [])
+
   const handleJumpToBottom = useCallback(() => {
     followingRef.current = true
     setFollowing(true)
@@ -488,6 +493,7 @@ export function Transcript({
         listFooter={listFooter}
         onScrollViewport={handleScrollViewport}
         onViewportAttach={handleViewportAttach}
+        onMinimapNavigate={handleMinimapNavigate}
         renderMarkdown={renderMarkdown}
         renderSurface={renderSurface}
         onOpenFile={handleOpenFile}

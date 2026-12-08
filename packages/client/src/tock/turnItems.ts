@@ -559,6 +559,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     flatIndex = -1,
   ) => {
     const at = message.timestamp;
+    const messageEndedAt = at === undefined ? undefined : source.steps[`${at}:message`]?.endedAt;
     const hasNewerStreamingMessage =
       !streaming &&
       liveMessage !== undefined &&
@@ -572,7 +573,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
         if (block.text.trim() === "") return;
         const id = at === undefined ? `${key}:${index}` : `text:${at}:${index}`;
         const live = streaming && last;
-        push(id, at, live ? null : (at ?? null), live ? "running" : "completed", { type: "assistant_message", messageId: MessageId.make(id), text: block.text, streaming: live });
+        push(id, at, live ? null : (messageEndedAt ?? at ?? null), live ? "running" : "completed", { type: "assistant_message", messageId: MessageId.make(id), text: block.text, streaming: live });
         return;
       }
       if (block.type === "thinking") {
@@ -580,7 +581,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
         const id = `${at ?? key}:${index}`;
         const record = source.steps[id];
         const live = streaming && last;
-        push(id, record?.startedAt ?? at, live ? null : (record?.endedAt ?? at ?? null), live ? "running" : "completed", { type: "reasoning", text: block.thinking, streaming: live });
+        push(id, record?.startedAt ?? at, live ? null : (record?.endedAt ?? messageEndedAt ?? at ?? null), live ? "running" : "completed", { type: "reasoning", text: block.thinking, streaming: live });
         return;
       }
       if (block.name === FOLLOWUPS_TOOL) return;
