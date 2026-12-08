@@ -400,14 +400,43 @@ async function verifyWorklogExpandAndScrollPhysics(page, baseUrl, label, isReact
       `nonAlloCount=${afterInspectorMetrics.nonAlloCount}${afterInspectorMetrics.nonAlloCount > 0 ? ` sample=${JSON.stringify(afterInspectorMetrics.nonAlloSample)}` : ""}`,
     )
 
-    // Verify 0 DOM mutations in committed rows during 60Hz live streaming inside LegendList footer
+    // Scroll back to the bottom so both committed rows AND the live streaming turn are in the
+    // LegendList viewport simultaneously, then verify 0 DOM mutations on committed rows at 60Hz.
+    await page.evaluate(() => {
+      const vp = document.querySelector("[data-timeline-viewport]")
+      if (vp) vp.scrollTop = vp.scrollHeight
+    })
+    await page.waitForTimeout(250)
+
+    const streamPromise = page.evaluate(
+      ({ id, text }) => window.__tockVerify.emitStreamingTurn(id, text, 40, 25),
+      {
+        id: WORKLOG_THREAD_ID,
+        text: "Verifying zero committed list DOM mutations under 60Hz token streaming with LegendList unified timeline active.",
+      },
+    )
+    await page.waitForSelector('[data-live-turn="true"] [data-timeline-row-kind="message"]', {
+      timeout: 10_000,
+    })
+
+    // Attach MutationObserver to every committed row while 60Hz token deltas stream into the live row.
     await page.evaluate(() => {
       const committedRows = [...document.querySelectorAll("[data-committed-row]")]
       if (committedRows.length === 0) throw new Error("Missing [data-committed-row]")
       window.__fixCommittedMutations = 0
+      window.__fixMutationLog = []
       window.__fixObserving = true
       const observer = new MutationObserver((records) => {
-        if (window.__fixObserving) window.__fixCommittedMutations += records.length
+        if (window.__fixObserving) {
+          window.__fixCommittedMutations += records.length
+          for (const r of records) {
+            window.__fixMutationLog.push({
+              type: r.type,
+              attr: r.attributeName,
+              target: r.target instanceof Element ? r.target.outerHTML.slice(0, 120) : r.target.nodeName,
+            })
+          }
+        }
       })
       for (const row of committedRows) {
         observer.observe(row, {
@@ -422,27 +451,24 @@ async function verifyWorklogExpandAndScrollPhysics(page, baseUrl, label, isReact
         observer.disconnect()
       }
     })
-
-    const streamPromise = page.evaluate(
-      ({ id, text }) => window.__tockVerify.emitStreamingTurn(id, text, 40, 16),
-      {
-        id: WORKLOG_THREAD_ID,
-        text: "Verifying zero committed list DOM mutations under 60Hz token streaming with virtua and chatScroller active.",
-      },
-    )
-    await page.waitForSelector('[data-live-turn="true"]', { timeout: 10_000 })
     const lengths = []
     for (let i = 0; i < 10; i += 1) {
       const sample = await page.evaluate(() => ({
-        len: document.querySelector('[data-live-turn="true"]')?.textContent?.trim().length ?? 0,
+        len:
+          document
+            .querySelector('[data-live-turn="true"] [data-timeline-row-kind="message"]')
+            ?.textContent?.trim().length ?? 0,
         mutations: window.__fixCommittedMutations ?? 0,
       }))
       if (sample.len > 0) lengths.push(sample)
-      await page.waitForTimeout(40)
+      await page.waitForTimeout(50)
     }
     const streamStats = await page.evaluate(() => {
       window.__fixStopObserver?.()
-      return { mutations: window.__fixCommittedMutations ?? -1 }
+      return {
+        mutations: window.__fixCommittedMutations ?? -1,
+        log: window.__fixMutationLog ?? [],
+      }
     })
     await streamPromise
 
@@ -450,7 +476,92 @@ async function verifyWorklogExpandAndScrollPhysics(page, baseUrl, label, isReact
     record(
       `${label}: 0 DOM mutations in [data-committed-list] during 60Hz streaming`,
       streamStats.mutations === 0 && grew,
-      `mutations=${streamStats.mutations}, samples=${lengths.map((s) => s.len).join("->")}`,
+      `mutations=${streamStats.mutations}, samples=${lengths.map((s) => s.len).join("->")}${streamStats.log.length ? ` log=${JSON.stringify(streamStats.log.slice(0, 4))}` : ""}`,
+    )
+
+    // Wait for streamPromise's final commit to flush before starting the mid-turn WorkLog check
+    await page.waitForFunction(
+      () => document.querySelector('[data-timeline-row-kind="working"]') === null,
+      { timeout: 5_000 },
+    )
+
+    // Verify T3 Code live mid-turn WorkLog parity (Working for Xs ticks at top, NO false Worked fold mid-turn!)
+    const foldIdsBeforeMidTurn = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-timeline-row-kind="turn-fold"]')].map(
+        (el) => el.getAttribute("data-timeline-row-id") ?? "",
+      ),
+    )
+    await page.evaluate((id) => window.__tockVerify.startMidTurnWork(id), WORKLOG_THREAD_ID)
+    await page.waitForSelector('[data-timeline-row-kind="working"]', { timeout: 5_000 })
+    await page.waitForSelector('[data-timeline-row-kind="work-live"]', { timeout: 5_000 })
+    const midTurnSnap1 = await page.evaluate(() => {
+      const workingEl = document.querySelector('[data-timeline-row-kind="working"]')
+      const foldIds = [...document.querySelectorAll('[data-timeline-row-kind="turn-fold"]')].map(
+        (el) => el.getAttribute("data-timeline-row-id") ?? "",
+      )
+      const workLiveText =
+        document.querySelector('[data-timeline-row-kind="work-live"]')?.textContent?.trim() ?? ""
+      return {
+        workingText: workingEl?.textContent?.trim() ?? "",
+        foldIds,
+        workLiveText,
+      }
+    })
+    await page.waitForTimeout(1300)
+    const midTurnSnap2 = await page.evaluate(() => ({
+      workingText:
+        document.querySelector('[data-timeline-row-kind="working"]')?.textContent?.trim() ?? "",
+      foldIds: [...document.querySelectorAll('[data-timeline-row-kind="turn-fold"]')].map(
+        (el) => el.getAttribute("data-timeline-row-id") ?? "",
+      ),
+      workLiveText:
+        document.querySelector('[data-timeline-row-kind="work-live"]')?.textContent?.trim() ?? "",
+    }))
+    await page.screenshot({
+      path: "/home/ubuntu/.t3/userdata/providers/antigravity/ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32/antigravity-acp/brain/d18b9c53-c262-4917-9db1-48e665ec5cb6/scratch/live-mid-turn-working.png",
+    })
+
+    const beforeFoldSet = new Set(foldIdsBeforeMidTurn)
+    const workingStarted = /^Working for \d+s$/.test(midTurnSnap1.workingText)
+    const workingTicked =
+      /^Working for \d+s$/.test(midTurnSnap2.workingText) &&
+      midTurnSnap2.workingText !== midTurnSnap1.workingText
+    const newMidTurnFolds = midTurnSnap2.foldIds.filter((id) => !beforeFoldSet.has(id))
+    const noFalseMidTurnFold = newMidTurnFolds.length === 0
+    record(
+      `${label}: mid-turn committed tools show live "Working for Xs" ticking with 0 false "Worked for" folds`,
+      workingStarted &&
+        workingTicked &&
+        noFalseMidTurnFold &&
+        midTurnSnap2.workLiveText.includes("Thinking"),
+      `t1="${midTurnSnap1.workingText}" -> t2="${midTurnSnap2.workingText}", newFolds=${newMidTurnFolds.length}, liveWork="${midTurnSnap2.workLiveText.slice(0, 72)}"`,
+    )
+
+    await page.evaluate((id) => window.__tockVerify.finishMidTurnWork(id), WORKLOG_THREAD_ID)
+    await page.waitForFunction(
+      () => document.querySelector('[data-timeline-row-kind="working"]') === null,
+      { timeout: 5_000 },
+    )
+    const settledSnap = await page.evaluate(() => {
+      const folds = [...document.querySelectorAll('[data-timeline-row-kind="turn-fold"]')].map(
+        (el) => ({
+          id: el.getAttribute("data-timeline-row-id") ?? "",
+          label: el.querySelector("button span")?.textContent?.trim() ?? "",
+        }),
+      )
+      return {
+        workingPresent: document.querySelector('[data-timeline-row-kind="working"]') !== null,
+        folds,
+      }
+    })
+    const addedSettledFolds = settledSnap.folds.filter((f) => !beforeFoldSet.has(f.id))
+    const lastFold = addedSettledFolds[addedSettledFolds.length - 1]?.label ?? ""
+    record(
+      `${label}: finishing mid-turn work clears "Working for" and folds cleanly into "Worked for X"`,
+      !settledSnap.workingPresent &&
+        addedSettledFolds.length === 1 &&
+        /^Worked for /.test(lastFold),
+      `workingPresent=${settledSnap.workingPresent}, addedFolds=${addedSettledFolds.length}, lastFold="${lastFold}"`,
     )
   }
 

@@ -176,8 +176,10 @@ export function createTimelineProjector(): TimelineProjector {
         source.online &&
         source.pending.some((item) => item.status === "sending" || item.status === "queued")
       const isWorking = input.isWorking || sending
+      const optimisticStartedAt = optimisticMessages[optimisticMessages.length - 1]?.createdAt ?? null
       const activeTurnStartedAt =
-        input.activeTurnStartedAt ?? (isWorking ? (source.fallbackActiveTurnStartedAt ?? null) : null)
+        input.activeTurnStartedAt ??
+        (isWorking ? (optimisticStartedAt ?? source.fallbackActiveTurnStartedAt ?? null) : null)
 
       const rowsInput: MessagesTimelineRowsInput = {
         timelineEntries,

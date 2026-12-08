@@ -37,7 +37,7 @@ import { deriveTimelineMinimapItems, type TimelineMinimapItem } from "~/componen
 import { forwardWheelToTimeline } from "~/components/chat/timelineMinimapWheel"
 import { prefersReducedMotion } from "~/lib/motion"
 import { cn } from "~/lib/utils"
-import { useConnection, useThreadCommitted } from "~/state/app-store"
+import { useConnection, useThreadCommitted, useThreadLiveStructure } from "~/state/app-store"
 import { toggleSetItem, useTimelineProjection } from "./projection"
 import {
   renderTimelineAssistantMeta,
@@ -99,10 +99,20 @@ function keyExtractor(item: MessagesTimelineRow): string {
  */
 function getItemType(item: MessagesTimelineRow): string {
   if (item.kind !== "message") return item.kind
+  if (item.message.streaming) return `message:streaming:${item.message.id}`
   const lengthBucket = Math.max(0, Math.floor(Math.log2(item.message.text.length / 1000)))
   return lengthBucket < 2
     ? `message:${item.message.role}:${lengthBucket}`
     : `message:${item.message.id}`
+}
+
+function isLiveTimelineRow(item: MessagesTimelineRow): boolean {
+  return (
+    item.kind === "working" ||
+    item.kind === "thinking" ||
+    item.kind === "work-live" ||
+    (item.kind === "message" && Boolean(item.message.streaming))
+  )
 }
 
 /** T3 Code's exact TIMELINE_MAINTAIN_SCROLL_AT_END (MessagesTimeline.tsx:196). */
@@ -117,13 +127,16 @@ const TIMELINE_MAINTAIN_SCROLL_AT_END = {
 } as const satisfies MaintainScrollAtEndOptions
 
 /**
- * CRITICAL PERFORMANCE INVARIANT:
- * `<CommittedList>` subscribes ONLY to `useThreadCommitted(sessionId)` (and connection state).
- * It MUST NEVER subscribe to `useThreadLive(sessionId)`.
- * Every committed row is projected via T3 Code's `@tock/client` pipeline and virtualized with
- * T3 Code's exact `@legendapp/list/react` `<LegendList>` (`maintainVisibleContentPosition`,
- * `maintainScrollAtEnd`, `getItemType`), while `listFooter` mounts `<LiveTurn>` in the same
- * scroll container so 60Hz streaming causes 0 re-renders and 0 DOM mutations in committed rows.
+ * CRITICAL PERFORMANCE & PARITY INVARIANT (mirrors T3 Code's MessagesTimeline.tsx):
+ * `<CommittedList>` subscribes ONLY to `useThreadCommitted(sessionId)` and
+ * `useThreadLiveStructure(sessionId)` (NEVER `useThreadLive`).
+ * - Committed entries and the active run are projected together in ONE unified `<LegendList>`,
+ *   so mid-turn committed tool calls stay inside the active `Working for Xs` turn instead of
+ *   prematurely folding into a stopped `Worked for ...` row.
+ * - Because `liveStructure` holds the trailing streaming text/reasoning block structure constant
+ *   while its text grows, 60Hz token streaming triggers 0 re-renders in `<CommittedList>` and
+ *   0 DOM mutations in committed rows; only the single streaming row updates via `useLiveMessageText`
+ *   / `useLiveReasoningText`.
  */
 export const CommittedList = memo(function CommittedList({
   sessionId,
@@ -147,8 +160,20 @@ export const CommittedList = memo(function CommittedList({
   className,
 }: CommittedListProps) {
   const committed = useThreadCommitted(sessionId)
+  const liveStructure = useThreadLiveStructure(sessionId)
   const connection = useConnection()
   const online = connection === "open"
+
+  const turnStartedAtRef = useRef<string | null>(null)
+  const hasSending =
+    online &&
+    committed.pending.some((item) => item.status === "sending" || item.status === "queued")
+  const isTurnActive = liveStructure.runActive || hasSending
+  if (isTurnActive && turnStartedAtRef.current === null) {
+    turnStartedAtRef.current = new Date().toISOString()
+  } else if (!isTurnActive) {
+    turnStartedAtRef.current = null
+  }
 
   const internalListRef = useRef<LegendListRef | null>(null)
   const attachList = useCallback(
@@ -188,6 +213,7 @@ export const CommittedList = memo(function CommittedList({
   })
 
   useEffect(() => {
+    turnStartedAtRef.current = null
     if (disclosure) return
     setLocalExpandedWorkGroupIds(new Set())
     setLocalExpandedRunIds(new Set())
@@ -206,15 +232,16 @@ export const CommittedList = memo(function CommittedList({
   const projected = useTimelineProjection({
     sessionId,
     entries: committed.entries,
-    live: null,
+    live: liveStructure.live,
     steps: committed.steps,
     placed: committed.placed,
-    parting: null,
+    parting: liveStructure.parting,
     pending: committed.pending,
     online,
     expandedWorkGroupIds,
     expandedRunIds,
     expandedAttemptIds,
+    fallbackActiveTurnStartedAt: turnStartedAtRef.current,
   })
 
   const pendingById = useMemo(() => {
@@ -363,7 +390,7 @@ export const CommittedList = memo(function CommittedList({
   const measureTimelineGutter = useCallback((viewportElement: HTMLElement) => {
     const viewportWidth = viewportElement.getBoundingClientRect().width
     const measuredRowWidth = viewportElement
-      .querySelector<HTMLElement>("[data-committed-row]")
+      .querySelector<HTMLElement>("[data-committed-row], [data-live-turn]")
       ?.getBoundingClientRect().width
     const contentWidth =
       measuredRowWidth && measuredRowWidth > 0
@@ -492,14 +519,18 @@ export const CommittedList = memo(function CommittedList({
   }, [measureTimelineGutter, onRowsResize, scheduleMinimapRefresh])
 
   const renderItem = useCallback(
-    ({ item }: { readonly item: MessagesTimelineRow }) => (
-      <div
-        data-committed-row=""
-        className="mx-auto w-full max-w-[var(--chat-content-max-width)] px-3 sm:px-5"
-      >
-        <TimelineRowContent row={item} />
-      </div>
-    ),
+    ({ item }: { readonly item: MessagesTimelineRow }) => {
+      const liveRow = isLiveTimelineRow(item)
+      return (
+        <div
+          data-committed-row={liveRow ? undefined : ""}
+          data-live-turn={liveRow ? "true" : undefined}
+          className="mx-auto w-full max-w-[var(--chat-content-max-width)] px-3 sm:px-5"
+        >
+          <TimelineRowContent row={item} />
+        </div>
+      )
+    },
     [],
   )
 

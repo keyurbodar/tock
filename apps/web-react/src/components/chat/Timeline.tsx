@@ -1,6 +1,7 @@
 import {
   createContext,
   Fragment,
+  memo,
   useCallback,
   useContext,
   useLayoutEffect,
@@ -59,6 +60,7 @@ import { getVirtualizedScrollFadeClassName } from "~/components/ui/scroll-area"
 import { highlightCode, SUGAR_HIGH } from "~/lib/code-highlight"
 import { cn } from "~/lib/utils"
 import { observeVisibleAnimation } from "~/lib/visibleAnimation"
+import { useLiveReasoningText } from "~/state/app-store"
 import {
   ActivityShimmerOverlay,
   ChevronDownIcon,
@@ -140,10 +142,12 @@ function useRowCtx(): TimelineRowContextValue {
 
 const EVENT_CARDS = new Set(["secret_request", "run_interrupt_result"])
 
-export function TimelineRowContent({ row }: { readonly row: TimelineRow }) {
+export const TimelineRowContent = memo(function TimelineRowContent({
+  row,
+}: {
+  readonly row: TimelineRow
+}) {
   const ctx = useRowCtx()
-  const suppressed = row.kind === "working" && ctx.hasLiveWork
-  if (suppressed) return null
 
   const isWorkLogRow =
     row.kind === "work" ||
@@ -226,7 +230,7 @@ export function TimelineRowContent({ row }: { readonly row: TimelineRow }) {
       {row.kind === "sent-message" && ctx.renderSentMessage?.(row)}
     </div>
   )
-}
+})
 
 export function TurnFoldTimelineRow({ row }: { readonly row: Row<"turn-fold"> }) {
   const ctx = useRowCtx()
@@ -570,21 +574,18 @@ function useTicker(): number {
 function WorkingTimer({ createdAt }: { readonly createdAt: string }) {
   const now = useTicker()
   const startedAtMs = Date.parse(createdAt)
-  let text = "0.0s"
+  let text = "0s"
   if (Number.isFinite(startedAtMs)) {
-    const elapsedMs = Math.max(0, now - startedAtMs)
+    const elapsedSeconds = Math.max(0, Math.floor((now - startedAtMs) / 1000))
     text =
-      elapsedMs < 60_000
-        ? `${(elapsedMs / 1000).toFixed(1)}s`
-        : formatDuration(Math.floor(elapsedMs / 1000) * 1_000, m)
+      elapsedSeconds < 60
+        ? `${elapsedSeconds}s`
+        : formatDuration(elapsedSeconds * 1_000, m)
   }
   return <span className="tabular-nums">{text}</span>
 }
 
 export function WorkingTimelineRow({ row }: { readonly row: Row<"working"> }) {
-  const ctx = useRowCtx()
-  if (ctx.hasLiveWork) return null
-
   return (
     <div className="border-b border-hairline pb-2 pt-1">
       <div className="flex h-6 min-w-0 items-baseline gap-2 px-1 text-body leading-relaxed text-secondary tabular-nums">
@@ -740,24 +741,52 @@ export function ThinkingTimelineRow({ row }: { readonly row: Row<"thinking"> }) 
 
 export function LiveWorkEntryTimelineRow({ row }: { readonly row: Row<"work-live"> }) {
   const ctx = useRowCtx()
-  const label = liveWorkEntryLabel(row.entry, ctx.workspaceRoot, row.active, m)
-  const failed = workEntryDisplayIndicatesToolFailure(row.entry)
+  const liveThoughtText = useLiveReasoningText(
+    ctx.sessionId,
+    row.thought?.id,
+    Boolean(row.thought && row.thought.toolLifecycleStatus === "inProgress" && !row.expanded),
+  )
+  const liveEntryReasoningText = useLiveReasoningText(
+    ctx.sessionId,
+    row.entry.id,
+    row.entry.itemType === "reasoning" && row.entry.toolLifecycleStatus === "inProgress",
+  )
+  const resolvedEntry =
+    liveEntryReasoningText !== null && liveEntryReasoningText !== row.entry.detail
+      ? { ...row.entry, detail: liveEntryReasoningText }
+      : row.entry
+  const label = liveWorkEntryLabel(resolvedEntry, ctx.workspaceRoot, row.active, m)
+  const failed = workEntryDisplayIndicatesToolFailure(resolvedEntry)
+  const thoughtDetail = liveThoughtText ?? row.thought?.detail ?? ""
   const thoughtLine =
     row.thought && !row.expanded
-      ? liveThoughtLine(sliceThoughtPreviewSource(row.thought.detail ?? ""))
+      ? liveThoughtLine(sliceThoughtPreviewSource(thoughtDetail))
       : ""
   const thoughtIsStatus = thoughtLine !== "" && row.entry === row.thought
 
   return (
     <button
       type="button"
-      className="group/live-work flex w-full max-w-full cursor-pointer flex-col items-start rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
+      className={cn(
+        "group/live-work flex w-full max-w-full cursor-pointer rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent",
+        thoughtLine ? "flex-col items-start" : "min-h-6 items-center",
+      )}
       aria-label={failed ? m(msg("{label}, tool call failed", { label })) : label}
       aria-expanded={row.expanded}
       onClick={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
     >
       {thoughtLine ? (
         <WorkLogRow
+          icon={
+            <span className="flex size-4 items-center justify-center text-secondary">
+              <ToolActivityIconView
+                icon={undefined}
+                fallbackName="brain"
+                className="block size-4 shrink-0 stroke-2"
+                muted
+              />
+            </span>
+          }
           label={
             <span className="line-clamp-4">
               {ctx.Markdown({
@@ -778,10 +807,10 @@ export function LiveWorkEntryTimelineRow({ row }: { readonly row: Row<"work-live
             ) : (
               m(msg("Thought"))
             )
-          ) : row.entry.itemType === "reasoning" ? (
+          ) : resolvedEntry.itemType === "reasoning" ? (
             ctx.Markdown({
               inline: true,
-              text: sliceThoughtPreviewSource(row.entry.detail ?? label),
+              text: sliceThoughtPreviewSource(resolvedEntry.detail ?? label),
               extensions: thoughtPreviewMarkdown(
                 row.active ? m(msg("Thinking")) : m(msg("Thought")),
               ),
@@ -790,8 +819,8 @@ export function LiveWorkEntryTimelineRow({ row }: { readonly row: Row<"work-live
             label
           )
         }
-        iconName={workEntryIconName(row.entry)}
-        toolIcon={row.entry.toolIcon ?? row.entry.toolSource?.icon}
+        iconName={workEntryIconName(resolvedEntry)}
+        toolIcon={resolvedEntry.toolIcon ?? resolvedEntry.toolSource?.icon}
         failed={failed}
         active={row.active}
       />
@@ -827,6 +856,28 @@ export function WorkGroupToggleTimelineRow({ row }: { readonly row: Row<"work-to
 const toolCallExpandedBodyClassName =
   "max-h-64 cursor-text overflow-auto whitespace-pre-wrap break-words font-mono text-secondary text-(length:--font-size-code,var(--text-2xs)) select-text"
 
+function ReasoningEntryMarkdown({
+  entry,
+  streaming,
+}: {
+  readonly entry: WorkLogEntry
+  readonly streaming: boolean
+}) {
+  const ctx = useRowCtx()
+  const liveText = useLiveReasoningText(ctx.sessionId, entry.id, streaming)
+  return (
+    <>
+      {ctx.Markdown({
+        className: "text-primary",
+        text: liveText ?? entry.detail ?? "",
+        streaming,
+        streamingId: entry.id,
+        lineBreaks: true,
+      })}
+    </>
+  )
+}
+
 export function ReasoningTraceContent({ entries }: { readonly entries: ReadonlyArray<WorkLogEntry> }) {
   const ctx = useRowCtx()
   const isStreaming = (entry: WorkLogEntry) =>
@@ -836,13 +887,7 @@ export function ReasoningTraceContent({ entries }: { readonly entries: ReadonlyA
     <WorkLogDetails followLive={entries.some(isStreaming)}>
       {entries.map((entry) => (
         <Fragment key={entry.id}>
-          {ctx.Markdown({
-            className: "text-primary",
-            text: entry.detail ?? "",
-            streaming: isStreaming(entry),
-            streamingId: entry.id,
-            lineBreaks: true,
-          })}
+          <ReasoningEntryMarkdown entry={entry} streaming={isStreaming(entry)} />
         </Fragment>
       ))}
     </WorkLogDetails>
@@ -862,14 +907,12 @@ export function WorkEntryLogRow({
   )
 
   const toggleExpanded = useCallback(() => {
-    setExpanded((prev) => {
-      const next = !prev
-      ctx.onToggleWorkEntry(workEntry.id, !next)
-      if (next) ctx.workGroupViewState.expandedEntries.add(workEntry.id)
-      else ctx.workGroupViewState.expandedEntries.delete(workEntry.id)
-      return next
-    })
-  }, [ctx, workEntry.id])
+    const next = !expanded
+    ctx.onToggleWorkEntry(workEntry.id, !next)
+    if (next) ctx.workGroupViewState.expandedEntries.add(workEntry.id)
+    else ctx.workGroupViewState.expandedEntries.delete(workEntry.id)
+    setExpanded(next)
+  }, [ctx, expanded, workEntry.id])
 
   const projectedItem = workEntry.projectedItem?.item
   const failureItem =
@@ -938,12 +981,21 @@ export function WorkEntryDetailRow({
       ? undefined
       : (workEntry.toolIcon ?? workEntry.toolSource?.icon)
   const isReasoning = workEntry.itemType === "reasoning"
+  const liveReasoningDetail = useLiveReasoningText(
+    ctx.sessionId,
+    workEntry.id,
+    isReasoning && workEntry.toolLifecycleStatus === "inProgress",
+  )
+  const effectiveEntry =
+    liveReasoningDetail !== null && liveReasoningDetail !== workEntry.detail
+      ? { ...workEntry, detail: liveReasoningDetail }
+      : workEntry
   const previewText =
     isReasoning && expanded
-      ? workEntry.toolLifecycleStatus === "inProgress"
+      ? effectiveEntry.toolLifecycleStatus === "inProgress"
         ? m(msg("Thinking"))
         : m(msg("Thought"))
-      : (displayLabel ?? workEntryDisplayLabel(workEntry, ctx.workspaceRoot, m))
+      : (displayLabel ?? workEntryDisplayLabel(effectiveEntry, ctx.workspaceRoot, m))
   const payload = workEntry.structuredPayload
   const skill =
     payload?.type === "dynamic_tool" ? claudeSkillInvocation(payload.toolName, payload.input) : undefined
@@ -1049,9 +1101,9 @@ export function WorkEntryDetailRow({
               {isReasoning && !expanded
                 ? ctx.Markdown({
                     inline: true,
-                    text: sliceThoughtPreviewSource(workEntry.detail ?? previewText),
+                    text: sliceThoughtPreviewSource(effectiveEntry.detail ?? previewText),
                     extensions:
-                      workEntry.toolLifecycleStatus === "inProgress"
+                      effectiveEntry.toolLifecycleStatus === "inProgress"
                         ? thoughtPreviewMarkdown(m(msg("Thinking")))
                         : thoughtPreviewMarkdown(m(msg("Thought"))),
                   })

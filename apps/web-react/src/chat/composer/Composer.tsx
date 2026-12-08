@@ -87,7 +87,7 @@ import {
   useConnection,
   useSessionById,
   useSessions,
-  useThreadLive,
+  useThreadRunActive,
 } from "~/state/app-store"
 import { useSkillsQuery, useStoredFilesQuery, useWorkspaceFilesQuery } from "~/state/queries"
 import { useWorkspaceStore } from "~/state/workspace-store"
@@ -416,7 +416,7 @@ const ComposerSubmitActions = memo(function ComposerSubmitActions({
   readonly tooLong: boolean
   readonly held: boolean
 }) {
-  const { runActive } = useThreadLive(sessionId)
+  const runActive = useThreadRunActive(sessionId)
   const canSend = !blank && !tooLong
 
   return (

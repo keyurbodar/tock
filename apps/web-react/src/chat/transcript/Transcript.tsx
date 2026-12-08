@@ -26,14 +26,13 @@ import {
   isThreadWorking,
   sendMessage,
   useSessionById,
-  useThreadLive,
+  useThreadRunActive,
 } from "~/state/app-store"
 import { useWorkspaceStore } from "~/state/workspace-store"
 import { ChatHeader } from "./ChatHeader"
 import { CommittedList } from "./CommittedList"
 import { InteractiveCards } from "./InteractiveCards"
 import { Lightbox, type LightboxImage } from "./Lightbox"
-import { LiveTurn } from "./LiveTurn"
 import { toggleSetItem } from "./projection"
 import { ScrollPill } from "./ScrollPill"
 import type { DisclosureRevealTarget, OpenFileTarget, TranscriptCallbacks } from "./types"
@@ -88,7 +87,7 @@ function DefaultComposerFallback({
   readonly onSent: () => void
 }) {
   const [text, setText] = useState("")
-  const runActive = useThreadLive(sessionId).runActive
+  const runActive = useThreadRunActive(sessionId)
 
   const submit = () => {
     const trimmed = text.trim()
@@ -444,33 +443,10 @@ export function Transcript({
   const listFooter = useMemo(
     () => (
       <TimelineListFooter onGrow={handleFooterGrow}>
-        <LiveTurn
-          sessionId={sessionId}
-          disclosure={sharedDisclosure}
-          renderMarkdown={renderMarkdown}
-          renderSurface={renderSurface}
-          onOpenFile={handleOpenFile}
-          onOpenArtifact={handleOpenArtifact}
-          onOpenThread={onOpenThread}
-          onOpenImage={handleOpenImage}
-          onPreserveDisclosure={preserveDisclosure}
-          onContentChange={handleFooterGrow}
-        />
         <InteractiveCards sessionId={sessionId} onContentChange={handleFooterGrow} />
       </TimelineListFooter>
     ),
-    [
-      handleFooterGrow,
-      handleOpenArtifact,
-      handleOpenFile,
-      handleOpenImage,
-      onOpenThread,
-      preserveDisclosure,
-      renderMarkdown,
-      renderSurface,
-      sessionId,
-      sharedDisclosure,
-    ],
+    [handleFooterGrow, sessionId],
   )
 
   return (

@@ -16,7 +16,13 @@ import {
 } from "~/components/chat/Timeline"
 import { TooltipProvider } from "~/components/ui/tooltip"
 import { fixtureEntries, WORKLOG_THREAD_ID } from "~/fixtures/data"
-import { EMPTY_COMMITTED, EMPTY_LIVE, useAppStore } from "~/state/app-store"
+import {
+  EMPTY_COMMITTED,
+  EMPTY_LIVE,
+  extractLiveMessageText,
+  extractLiveReasoningText,
+  useAppStore,
+} from "~/state/app-store"
 import {
   BOTTOM_THRESHOLD_PX,
   createChatScroller,
@@ -449,6 +455,144 @@ describe("60Hz streaming isolation (CommittedList vs LiveTurn)", () => {
 
     expect(liveNotifications).toBe(60)
     expect(committedNotifications).toBe(0)
+  })
+
+  test("extractLiveMessageText and extractLiveReasoningText resolve streaming blocks by item id", () => {
+    const live = {
+      run: { taskId: "run-1", turns: 1 },
+      generation: {
+        attempt: 1,
+        message: {
+          role: "assistant" as const,
+          stopReason: "stop" as const,
+          timestamp: 1700000123456,
+          content: [
+            { type: "thinking" as const, thinking: "Checking files and parsing matrix..." },
+            { type: "text" as const, text: "Streaming answer tokens live" },
+          ],
+        },
+      },
+    }
+    expect(extractLiveReasoningText(live, "1700000123456:0")).toBe(
+      "Checking files and parsing matrix...",
+    )
+    expect(extractLiveMessageText(live, "text:1700000123456:1")).toBe(
+      "Streaming answer tokens live",
+    )
+    expect(extractLiveMessageText(live, "text:1700000123456:1#2")).toBe(
+      "Streaming answer tokens live",
+    )
+  })
+
+  test("unified projection keeps mid-turn committed tool calls inside active Working turn without false Worked fold", () => {
+    const projector = createTimelineProjector()
+    const t0 = 1_776_000_000_000
+    const midTurnEntries = [
+      {
+        id: "u1",
+        kind: "message" as const,
+        model: [{ role: "user" as const, content: "please visualise maybe heatmap", timestamp: t0 }],
+      },
+      {
+        id: "a1",
+        kind: "message" as const,
+        model: [
+          {
+            role: "assistant" as const,
+            stopReason: "toolUse" as const,
+            timestamp: t0 + 1_000,
+            content: [
+              { type: "toolCall" as const, id: "c1", name: "codemode", arguments: { code: "1+1" } },
+              { type: "toolCall" as const, id: "c2", name: "read", arguments: { path: "data.txt" } },
+            ],
+          },
+          {
+            role: "toolResult" as const,
+            toolCallId: "c1",
+            toolName: "codemode",
+            content: [{ type: "text" as const, text: "2" }],
+            isError: false,
+            timestamp: t0 + 2_000,
+          },
+          {
+            role: "toolResult" as const,
+            toolCallId: "c2",
+            toolName: "read",
+            content: [{ type: "text" as const, text: "ok" }],
+            isError: false,
+            timestamp: t0 + 3_000,
+          },
+        ],
+      },
+    ]
+
+    const runningProjected = projector.project({
+      sessionId: "mid-turn-test",
+      entries: midTurnEntries,
+      live: {
+        run: { taskId: "run-mid", turns: 2 },
+        generation: {
+          attempt: 1,
+          message: {
+            role: "assistant",
+            stopReason: "stop",
+            timestamp: t0 + 4_000,
+            content: [{ type: "thinking", thinking: "Parsing the dataset now..." }],
+          },
+        },
+      },
+      steps: {},
+      placed: {},
+      parting: null,
+      pending: [],
+      online: true,
+      expandedWorkGroupIds: new Set(),
+      expandedRunIds: new Set(),
+      expandedAttemptIds: new Set(),
+      now: t0 + 5_000,
+    })
+
+    const workingRow = runningProjected.rows.find((row) => row.kind === "working")
+    expect(workingRow).toBeDefined()
+    expect(workingRow?.kind === "working" ? workingRow.createdAt : null).toBe(
+      new Date(t0).toISOString(),
+    )
+    expect(runningProjected.rows.some((row) => row.kind === "turn-fold")).toBe(false)
+    expect(runningProjected.rows.some((row) => row.kind === "work-live")).toBe(true)
+
+    const settledProjected = projector.project({
+      sessionId: "mid-turn-test",
+      entries: [
+        ...midTurnEntries,
+        {
+          id: "a2",
+          kind: "message" as const,
+          model: [
+            {
+              role: "assistant" as const,
+              stopReason: "stop" as const,
+              timestamp: t0 + 12_000,
+              content: [{ type: "text" as const, text: "Heatmap ready." }],
+            },
+          ],
+        },
+      ],
+      live: null,
+      steps: {},
+      placed: {},
+      parting: null,
+      pending: [],
+      online: true,
+      expandedWorkGroupIds: new Set(),
+      expandedRunIds: new Set(),
+      expandedAttemptIds: new Set(),
+      now: t0 + 12_500,
+    })
+
+    expect(settledProjected.rows.some((row) => row.kind === "working")).toBe(false)
+    const foldRow = settledProjected.rows.find((row) => row.kind === "turn-fold")
+    expect(foldRow).toBeDefined()
+    expect(foldRow?.kind === "turn-fold" ? foldRow.label : "").toContain("Worked for")
   })
 })
 

@@ -84,6 +84,19 @@ export interface ThreadLive {
   readonly runActive: boolean
 }
 
+/**
+ * Structurally-stable view of the active run for the unified timeline (`CommittedList`).
+ * Mirrors T3 Code's architecture: holds streaming assistant text / reasoning block structure
+ * constant while only the trailing block's text grows at 60Hz, so `<LegendList>` projects
+ * committed entries + the active run together (preventing mid-turn false `Worked for ...` folds)
+ * while triggering 0 timeline re-renders and 0 committed-row DOM mutations during token streaming.
+ */
+export interface ThreadLiveStructure {
+  readonly live: LiveState | null
+  readonly parting: AssistantMessage | null
+  readonly runActive: boolean
+}
+
 export interface PendingQuestion {
   readonly sessionId: string
   readonly toolCallId: string
@@ -143,6 +156,114 @@ export const EMPTY_LIVE: ThreadLive = {
   runActive: false,
 }
 
+export const EMPTY_LIVE_STRUCTURE: ThreadLiveStructure = {
+  live: null,
+  parting: null,
+  runActive: false,
+}
+
+const STREAMING_PLACEHOLDER = "\u200B"
+
+function structuralizeLiveState(live: LiveState | null): LiveState | null {
+  if (!live) return null
+  const message = live.generation?.message
+  if (!message || message.content.length === 0) return live
+  const lastIndex = message.content.length - 1
+  const last = message.content[lastIndex]!
+  if (last.type === "text" && last.text.trim() !== "") {
+    const content = message.content.slice()
+    content[lastIndex] = { ...last, text: STREAMING_PLACEHOLDER }
+    return {
+      ...live,
+      generation: {
+        ...live.generation!,
+        message: { ...message, content },
+      },
+    }
+  }
+  if (last.type === "thinking" && last.thinking.trim() !== "") {
+    const content = message.content.slice()
+    content[lastIndex] = { ...last, thinking: STREAMING_PLACEHOLDER }
+    return {
+      ...live,
+      generation: {
+        ...live.generation!,
+        message: { ...message, content },
+      },
+    }
+  }
+  return live
+}
+
+function sameValueDeep(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i += 1) {
+      if (!sameValueDeep(a[i], b[i])) return false
+    }
+    return true
+  }
+  const keysA = Object.keys(a)
+  const keysB = Object.keys(b)
+  if (keysA.length !== keysB.length) return false
+  for (const key of keysA) {
+    if (
+      !Object.prototype.hasOwnProperty.call(b, key) ||
+      !sameValueDeep((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
+function sameLiveStructure(a: ThreadLiveStructure, b: ThreadLiveStructure): boolean {
+  if (a.runActive !== b.runActive) return false
+  if (a.parting !== b.parting && !sameValueDeep(a.parting, b.parting)) return false
+  if (a.live === b.live) return true
+  return sameValueDeep(a.live, b.live)
+}
+
+function stripItemOccurrenceSuffix(id: string): string {
+  return id.replace(/#\d+$/, "")
+}
+
+export function extractLiveMessageText(
+  live: LiveState | null | undefined,
+  messageId: string,
+): string | null {
+  const message = live?.generation?.message
+  if (!message || message.content.length === 0) return null
+  const target = stripItemOccurrenceSuffix(messageId)
+  const at = message.timestamp
+  for (let index = message.content.length - 1; index >= 0; index -= 1) {
+    const block = message.content[index]!
+    if (block.type !== "text") continue
+    const id = at === undefined ? `live:${index}` : `text:${at}:${index}`
+    if (id === target) return block.text
+  }
+  return null
+}
+
+export function extractLiveReasoningText(
+  live: LiveState | null | undefined,
+  entryId: string,
+): string | null {
+  const message = live?.generation?.message
+  if (!message || message.content.length === 0) return null
+  const target = stripItemOccurrenceSuffix(entryId)
+  const at = message.timestamp
+  for (let index = message.content.length - 1; index >= 0; index -= 1) {
+    const block = message.content[index]!
+    if (block.type !== "thinking") continue
+    const id = `${at ?? "live"}:${index}`
+    if (id === target) return block.thinking
+  }
+  return null
+}
+
 const EMPTY_DOCK: ThreadDockState = {}
 
 export interface AppStoreState {
@@ -153,6 +274,7 @@ export interface AppStoreState {
   activeThreadId: string
   committed: Readonly<Record<string, ThreadCommitted>>
   live: Readonly<Record<string, ThreadLive>>
+  liveStructure: Readonly<Record<string, ThreadLiveStructure>>
   dock: Readonly<Record<string, ThreadDockState>>
   lastToast: {
     readonly id: number
@@ -170,6 +292,7 @@ export const useAppStore = create<AppStoreState>()(() => ({
   activeThreadId: MAIN_THREAD_ID,
   committed: {},
   live: {},
+  liveStructure: {},
   dock: {},
   lastToast: null,
 }))
@@ -186,6 +309,26 @@ export const useThreadCommitted = (id: string) =>
   useAppStore((s) => s.committed[id] ?? EMPTY_COMMITTED)
 export const useThreadLive = (id: string) =>
   useAppStore((s) => s.live[id] ?? EMPTY_LIVE)
+export const useThreadLiveStructure = (id: string) =>
+  useAppStore((s) => s.liveStructure[id] ?? EMPTY_LIVE_STRUCTURE)
+export const useThreadRunActive = (id: string) =>
+  useAppStore((s) => s.liveStructure[id]?.runActive ?? s.live[id]?.runActive ?? false)
+export const useLiveMessageText = (
+  sessionId: string,
+  messageId: string,
+  enabled: boolean,
+): string | null =>
+  useAppStore((s) =>
+    enabled ? extractLiveMessageText(s.live[sessionId]?.live, messageId) : null,
+  )
+export const useLiveReasoningText = (
+  sessionId: string,
+  entryId: string | undefined,
+  enabled: boolean,
+): string | null =>
+  useAppStore((s) =>
+    enabled && entryId ? extractLiveReasoningText(s.live[sessionId]?.live, entryId) : null,
+  )
 export const useThreadDock = (id: string) =>
   useAppStore((s) => s.dock[id] ?? EMPTY_DOCK)
 
@@ -358,6 +501,7 @@ function flushChats(): void {
   useAppStore.setState((prev) => {
     let nextCommitted: Record<string, ThreadCommitted> | null = null
     let nextLive: Record<string, ThreadLive> | null = null
+    let nextLiveStructure: Record<string, ThreadLiveStructure> | null = null
     let nextSessions: Session[] | null = null
 
     for (const id of ids) {
@@ -366,6 +510,7 @@ function flushChats(): void {
 
       const prevC = (nextCommitted ?? prev.committed)[id] ?? EMPTY_COMMITTED
       const prevL = (nextLive ?? prev.live)[id] ?? EMPTY_LIVE
+      const prevLS = (nextLiveStructure ?? prev.liveStructure)[id] ?? EMPTY_LIVE_STRUCTURE
       const loaded = fresh.has(id) || chat.entries.length > 0
       const rf = readFromMap.get(id) ?? null
       const nextPending = pendingSends(chat)
@@ -420,6 +565,16 @@ function flushChats(): void {
           parting,
           runActive,
         }
+
+        const candidateLS: ThreadLiveStructure = {
+          live: structuralizeLiveState(resolvedLive),
+          parting,
+          runActive,
+        }
+        if (!sameLiveStructure(prevLS, candidateLS)) {
+          nextLiveStructure ??= { ...prev.liveStructure }
+          nextLiveStructure[id] = candidateLS
+        }
       }
 
       const currentSessions = nextSessions ?? prev.sessions
@@ -437,10 +592,11 @@ function flushChats(): void {
       if (!runActive && chat.entries.length > 0) cacheThread(id)
     }
 
-    if (!nextCommitted && !nextLive && !nextSessions) return prev
+    if (!nextCommitted && !nextLive && !nextLiveStructure && !nextSessions) return prev
     return {
       ...(nextCommitted ? { committed: nextCommitted } : {}),
       ...(nextLive ? { live: nextLive } : {}),
+      ...(nextLiveStructure ? { liveStructure: nextLiveStructure } : {}),
       ...(nextSessions ? { sessions: nextSessions } : {}),
     }
   })
@@ -649,12 +805,15 @@ function handleAppEvent(ev: AppEvent): void {
         useAppStore.setState((prev) => {
           const nextCommitted = { ...prev.committed }
           const nextLive = { ...prev.live }
+          const nextLiveStructure = { ...prev.liveStructure }
           delete nextCommitted[id]
           delete nextLive[id]
+          delete nextLiveStructure[id]
           return {
             sessions: prev.sessions.filter((s) => s.id !== id),
             committed: nextCommitted,
             live: nextLive,
+            liveStructure: nextLiveStructure,
           }
         })
         void idb.del("threads", id)
@@ -928,9 +1087,11 @@ export async function deleteThread(threadId: string): Promise<void> {
     useAppStore.setState((s) => {
       const nextC = { ...s.committed }
       const nextL = { ...s.live }
+      const nextLS = { ...s.liveStructure }
       delete nextC[threadId]
       delete nextL[threadId]
-      return { committed: nextC, live: nextL }
+      delete nextLS[threadId]
+      return { committed: nextC, live: nextL, liveStructure: nextLS }
     })
     void idb.del("threads", threadId)
   } catch (err) {

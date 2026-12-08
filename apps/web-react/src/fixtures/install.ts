@@ -284,6 +284,11 @@ class FixtureRpcTransport implements RpcTransport {
     for (const listener of this.chats.get(id) ?? []) listener(event)
   }
 
+  emitStreaming(id: string, message: AssistantMessage, rev: number): void {
+    const seq = this.seq.get(id) ?? 1
+    this.emitChatEvent(id, { type: "streaming", seq, message, rev })
+  }
+
   emitDomainChanged(
     domain: SyncDomain,
     action: "upsert" | "delete" | "refresh" = "upsert",
@@ -376,6 +381,8 @@ export interface TockVerifyHandle {
   injectMentionMessage: (sessionId: string) => void
   injectWorkLogTurn: (sessionId: string) => void
   injectFastReasoningTurn: (sessionId: string, reasoning: string, reply: string) => void
+  startMidTurnWork: (sessionId: string) => void
+  finishMidTurnWork: (sessionId: string, reply?: string) => void
   injectLiveVisual: (sessionId: string) => string
   patchLiveVisual: (id: string, patch: LiveVisualPatchPayload) => void
   mutateWorkspaceFile: (path: string, content: string) => void
@@ -440,6 +447,114 @@ export function installFixtures(): void {
               "assistant",
               `Verified \`lookupCell\` bindings across @file:f-brief and #channel:${DESIGN_THREAD_ID} with /schedule enabled.`,
             ),
+          ],
+          null,
+        )
+      },
+      startMidTurnWork: (sessionId) => {
+        const sid = resolveSessionId(sessionId)
+        const seq = ++verifySeq
+        const t0 = Date.now()
+        const call1 = `fx-mid-call-1-${seq}`
+        const call2 = `fx-mid-call-2-${seq}`
+        transport.push(
+          sid,
+          [
+            {
+              id: `fx-mid-user-${seq}`,
+              kind: "message",
+              model: [
+                {
+                  role: "user",
+                  content: "please visualise maybe heatmap",
+                  timestamp: t0,
+                },
+              ],
+            },
+            {
+              id: `fx-mid-asst-${seq}`,
+              kind: "message",
+              model: [
+                {
+                  role: "assistant",
+                  stopReason: "toolUse",
+                  timestamp: t0 + 1200,
+                  content: [
+                    {
+                      type: "toolCall",
+                      id: call1,
+                      name: "codemode",
+                      arguments: {
+                        code: "const raw = await read('/workspace/.scratch/http-01d1b7a96c92.txt')",
+                      },
+                    },
+                    {
+                      type: "toolCall",
+                      id: call2,
+                      name: "read",
+                      arguments: { path: "/workspace/.scratch/http-01d1b7a96c92.txt" },
+                    },
+                  ],
+                },
+                {
+                  role: "toolResult",
+                  toolCallId: call1,
+                  toolName: "codemode",
+                  content: [{ type: "text", text: "parsed 144 cells" }],
+                  isError: false,
+                  timestamp: t0 + 2000,
+                },
+                {
+                  role: "toolResult",
+                  toolCallId: call2,
+                  toolName: "read",
+                  content: [{ type: "text", text: "matrix loaded" }],
+                  isError: false,
+                  timestamp: t0 + 2600,
+                },
+              ],
+            },
+          ],
+          {
+            run: { taskId: `fx-mid-run-${seq}`, turns: 2 },
+            generation: { attempt: 1 },
+          },
+        )
+        transport.emitStreaming(
+          sid,
+          {
+            role: "assistant",
+            stopReason: "stop",
+            timestamp: t0 + 2900,
+            content: [
+              {
+                type: "thinking",
+                thinking:
+                  "The data is at /workspace/.scratch/http-01d1b7a96c92.txt. Let me parse it with codemode and build the heatmap.",
+              },
+            ],
+          },
+          1,
+        )
+      },
+      finishMidTurnWork: (sessionId, reply = "Here is the interactive heatmap based on the parsed dataset.") => {
+        const sid = resolveSessionId(sessionId)
+        const tEnd = Date.now()
+        transport.push(
+          sid,
+          [
+            {
+              id: `fx-mid-final-${tEnd}`,
+              kind: "message",
+              model: [
+                {
+                  role: "assistant",
+                  stopReason: "stop",
+                  timestamp: tEnd,
+                  content: [{ type: "text", text: reply }],
+                },
+              ],
+            },
           ],
           null,
         )

@@ -8,6 +8,7 @@ import type { TockTimelineCard, TockTimelineInput } from "@tock/client/tock/turn
 import type { TimelineMarkdownProps } from "~/components/chat/Timeline"
 import { replyToMessage } from "~/chat/quote"
 import { cn } from "~/lib/utils"
+import { useLiveMessageText } from "~/state/app-store"
 import { MessageBubble } from "./MessageBubble"
 import type {
   MarkdownRenderProps,
@@ -109,6 +110,38 @@ export function renderTimelineMarkdown(
   )
 }
 
+function StreamingAssistantMessage({
+  row,
+  timestamp,
+  callbacks,
+}: {
+  readonly row: Row<"message">
+  readonly timestamp: number | undefined
+  readonly callbacks: TimelineRendererCallbacks
+}) {
+  const msg = row.message
+  // Mirrors T3 Code's TimelineAssistantRows.tsx:44 (`useAssistantMessageText`):
+  // holds the unified timeline row stable while only the active streaming message's text grows at 60Hz.
+  const liveText = useLiveMessageText(callbacks.sessionId, msg.id, Boolean(msg.streaming))
+  return (
+    <MessageBubble
+      role="assistant"
+      text={liveText ?? msg.text}
+      messageRef={msg.id}
+      timestamp={timestamp}
+      isStreaming={msg.streaming}
+      sessionId={callbacks.sessionId}
+      groupedWithPrev={Boolean(row.groupedWithPrevious)}
+      groupedWithNext={Boolean(row.groupedWithNext)}
+      renderMarkdown={callbacks.renderMarkdown}
+      onOpenFile={callbacks.onOpenFile}
+      onOpenArtifact={callbacks.onOpenArtifact}
+      onOpenThread={callbacks.onOpenThread}
+      onOpenImage={callbacks.onOpenImage}
+    />
+  )
+}
+
 export function renderTimelineMessage(
   row: Row<"message">,
   callbacks: TimelineRendererCallbacks,
@@ -154,13 +187,23 @@ export function renderTimelineMessage(
     )
   }
 
+  if (msg.streaming) {
+    return (
+      <StreamingAssistantMessage
+        row={row}
+        timestamp={timestamp}
+        callbacks={callbacks}
+      />
+    )
+  }
+
   return (
     <MessageBubble
       role="assistant"
       text={msg.text}
       messageRef={msg.id}
       timestamp={timestamp}
-      isStreaming={msg.streaming}
+      isStreaming={false}
       sessionId={callbacks.sessionId}
       groupedWithPrev={Boolean(row.groupedWithPrevious)}
       groupedWithNext={Boolean(row.groupedWithNext)}
