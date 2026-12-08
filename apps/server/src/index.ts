@@ -273,7 +273,7 @@ export default {
       return new Response(rendered.document, {
         headers: {
           "content-type": "text/html; charset=utf-8",
-          "cache-control": url.searchParams.has("v") ? "private, max-age=31536000, immutable" : "private, no-cache",
+          "cache-control": "private, no-cache",
           "content-security-policy": "sandbox allow-scripts allow-forms allow-popups allow-downloads",
           "x-content-type-options": "nosniff",
         },

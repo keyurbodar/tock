@@ -67,6 +67,18 @@ let cachedThemePayload: (ThemePayload & { readonly stamp: string }) | undefined
 const themeStamp = (root: HTMLElement): string =>
   `${root.className}\u0001${root.getAttribute("style") ?? ""}\u0001${root.dataset.theme ?? ""}`
 
+const VISUAL_BOOTSTRAP_REV = 2
+
+function resolveCssColor(raw: string): string {
+  if (!raw || !raw.includes("var(") || typeof document === "undefined") return raw
+  const probe = document.createElement("span")
+  probe.style.color = raw
+  document.documentElement.appendChild(probe)
+  const resolved = getComputedStyle(probe).color
+  probe.remove()
+  return resolved || raw
+}
+
 function readThemePayload(): ThemePayload {
   if (typeof document === "undefined") {
     return { scheme: "dark", vars: {} }
@@ -78,7 +90,7 @@ function readThemePayload(): ThemePayload {
   const vars: Record<string, string> = {}
   for (const [alias, token] of THEME_KEYS) {
     const val = css.getPropertyValue(token).trim()
-    if (val) vars[alias] = val
+    if (val) vars[alias] = alias.startsWith("--font-") || alias === "--radius" ? val : resolveCssColor(val)
   }
   const isDark =
     root.classList.contains("dark") ||
@@ -98,7 +110,7 @@ const dropThemePayload = () => {
 
 function buildFrameUrl(id: string, version: number, containScroll: boolean): string {
   const hash = `tock-theme=${encodeURIComponent(JSON.stringify(readThemePayload()))}${containScroll ? "&tock-contain-scroll" : ""}`
-  return `/api/visuals/${encodeURIComponent(id)}?v=${version}#${hash}`
+  return `/api/visuals/${encodeURIComponent(id)}?v=${version}&r=${VISUAL_BOOTSTRAP_REV}#${hash}`
 }
 
 // Bounded LRU height cache mirrored to sessionStorage (ported from apps/web/src/lib/visual-heights.ts).
