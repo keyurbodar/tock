@@ -1061,10 +1061,18 @@ function reuseTimelineEntries(
   });
   if (rederivedCount !== rederivedEntries.size) return null;
   if (appended) {
+    // If optimistic or anchored messages are present, fall back to a full derive so newly
+    // committed turn items deduplicate against optimisticMessages cleanly and never append
+    // a duplicate user row with a colliding key at the bottom of the timeline.
+    if (input.optimisticMessages.length > 0 || (input.anchoredMessages?.length ?? 0) > 0) {
+      return null;
+    }
     entries.push(
       ...deriveTimelineEntriesFromVisibleTurnItems({
         ...input,
         visibleTurnItems: input.visibleTurnItems.slice(before.visibleTurnItems.length),
+        optimisticMessages: [],
+        anchoredMessages: [],
       }),
     );
   }

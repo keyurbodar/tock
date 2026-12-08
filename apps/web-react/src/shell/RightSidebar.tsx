@@ -39,7 +39,7 @@ const LazyArtifactViewerTab = lazy(() =>
 const MAX_KEEP_ALIVE_TABS = 6
 const MIN_SIDEBAR_WIDTH = 320
 const MAX_SIDEBAR_WIDTH = 900
-const MIN_CHAT_WIDTH = 324
+const MIN_CHAT_WIDTH = 420
 const LEFT_SIDEBAR_WIDTH = 285
 
 export interface RightSidebarProps {

@@ -105,6 +105,9 @@ function keyExtractor(item: MessagesTimelineRow): string {
  * can differ in height by orders of magnitude, so each gets its own type to avoid nested-update loops.
  */
 function getItemType(item: MessagesTimelineRow): string {
+  if (item.kind === "html-render" || item.kind === "sent-message") {
+    return `${item.kind}:${item.id}`
+  }
   if (item.kind !== "message") return item.kind
   if (item.message.streaming) return `message:streaming:${item.message.id}`
   const lengthBucket = Math.max(0, Math.floor(Math.log2(item.message.text.length / 1000)))
@@ -179,6 +182,11 @@ const TIMELINE_MAINTAIN_SCROLL_AT_END = {
     layout: true,
   },
 } as const satisfies MaintainScrollAtEndOptions
+
+const TIMELINE_MAINTAIN_VISIBLE_CONTENT_POSITION = {
+  data: true,
+  size: true,
+} as const
 
 /**
  * CRITICAL PERFORMANCE & PARITY INVARIANT (mirrors T3 Code's MessagesTimeline.tsx):
@@ -699,7 +707,7 @@ export const CommittedList = memo(function CommittedList({
 
   return (
     <TimelineRowCtx value={rowCtx}>
-      <div className="relative min-h-0 flex-1">
+      <div className="@container/timeline relative min-h-0 flex-1">
         <LegendList<MessagesTimelineRow>
           key={sessionId}
           ref={attachList}
@@ -711,7 +719,7 @@ export const CommittedList = memo(function CommittedList({
           estimatedItemSize={90}
           initialScrollAtEnd
           maintainScrollAtEnd={followEnd ? TIMELINE_MAINTAIN_SCROLL_AT_END : false}
-          maintainVisibleContentPosition
+          maintainVisibleContentPosition={TIMELINE_MAINTAIN_VISIBLE_CONTENT_POSITION}
           maintainScrollAtEndThreshold={1}
           {...(alwaysRender ? { alwaysRender } : {})}
           onLoad={handleListLoadWithMinimap}
@@ -726,7 +734,7 @@ export const CommittedList = memo(function CommittedList({
           data-timeline-column=""
           data-committed-list=""
           className={cn(
-            "messages-timeline-scroll scrollbar-gutter-both relative h-full min-h-0 overflow-x-hidden overscroll-y-contain px-3 sm:px-12 [overflow-anchor:none]",
+            "messages-timeline-scroll scrollbar-gutter-both relative h-full min-h-0 overflow-x-hidden overscroll-y-contain px-3 @min-[540px]/timeline:px-10 [overflow-anchor:none]",
             className,
           )}
           ListHeaderComponent={listHeader}

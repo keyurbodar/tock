@@ -949,7 +949,7 @@ export function MessageBubble(props: MessageBubbleProps) {
           />
         )}
 
-        <div className="flex w-full items-center justify-end gap-sm max-md:flex-col-reverse max-md:items-end max-md:gap-1 pointer-coarse:flex-col-reverse pointer-coarse:items-end pointer-coarse:gap-1">
+        <div className="flex w-full items-center justify-end gap-sm max-md:flex-col-reverse max-md:items-end max-md:gap-1 @max-[500px]/timeline:flex-col-reverse @max-[500px]/timeline:items-end @max-[500px]/timeline:gap-1 pointer-coarse:flex-col-reverse pointer-coarse:items-end pointer-coarse:gap-1">
           {!isPending && (
             <div
               className={cn(
@@ -1085,7 +1085,7 @@ export function MessageBubble(props: MessageBubbleProps) {
     >
       {parsedQuote && <QuotedMiniBubble quote={parsedQuote} side="agent" sessionId={sessionId} />}
 
-      <div className="flex w-full items-center justify-start gap-sm max-md:flex-col max-md:items-start max-md:gap-1 pointer-coarse:flex-col pointer-coarse:items-start pointer-coarse:gap-1">
+      <div className="flex w-full items-center justify-start gap-sm max-md:flex-col max-md:items-start max-md:gap-1 @max-[500px]/timeline:flex-col @max-[500px]/timeline:items-start @max-[500px]/timeline:gap-1 pointer-coarse:flex-col pointer-coarse:items-start pointer-coarse:gap-1">
         <div className={cn(BUBBLE_COLUMN_CLASS, "items-start")}>
           <div
             data-agent-message-bubble=""

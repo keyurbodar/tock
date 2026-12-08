@@ -25,10 +25,12 @@ const MAX_HEIGHT_ENTRIES = 200
 const THEME_KEYS = [
   ["--background", "--cds-page-bg"],
   ["--foreground", "--cds-text-primary"],
-  ["--muted", "--cds-surface-0"],
+  ["--muted", "--cds-surface-2"],
   ["--muted-foreground", "--cds-text-secondary"],
   ["--card", "--cds-surface-panel"],
   ["--card-foreground", "--cds-text-primary"],
+  ["--popover", "--cds-surface-popover"],
+  ["--popover-foreground", "--cds-text-primary"],
   ["--secondary", "--cds-fill-control"],
   ["--secondary-foreground", "--cds-text-primary"],
   ["--border", "--cds-border-line"],
@@ -78,9 +80,13 @@ function readThemePayload(): ThemePayload {
     const val = css.getPropertyValue(token).trim()
     if (val) vars[alias] = val
   }
+  const isDark =
+    root.classList.contains("dark") ||
+    root.dataset.theme === "dark" ||
+    css.colorScheme.includes("dark")
   cachedThemePayload = {
     stamp,
-    scheme: root.classList.contains("dark") ? "dark" : "light",
+    scheme: isDark ? "dark" : "light",
     vars,
   }
   return cachedThemePayload
@@ -519,7 +525,7 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
       >
         <DialogContent
           showCloseButton={false}
-          className="flex h-[85dvh] w-[min(92vw,1120px)] max-w-none flex-col gap-3 p-4"
+          className="flex h-[85dvh] w-[min(92vw,960px)] max-w-[calc(100vw-2rem)] flex-col gap-3 p-4"
         >
           <div className="flex items-center justify-between gap-2">
             <DialogTitle className="truncate text-body font-medium text-primary">
