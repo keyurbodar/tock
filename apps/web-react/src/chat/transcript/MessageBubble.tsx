@@ -1,9 +1,12 @@
 import {
+  lazy,
+  Suspense,
   useEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
+  type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
 } from "react"
@@ -19,12 +22,18 @@ import {
   Clock,
   Copy,
   FileText,
-  Image as ImageIcon,
   MoreHorizontal,
+  Plus,
   Reply,
   SmilePlus,
 } from "lucide-react"
-import { authorOf, parseQuote, replyToMessage, type ParsedQuote } from "~/chat/quote"
+import {
+  authorOf,
+  parseQuote,
+  replyToMessage,
+  scrollToQuotedMessage,
+  type ParsedQuote,
+} from "~/chat/quote"
 import {
   BURST_PARTICLES,
   QUICK_REACTIONS,
@@ -33,13 +42,27 @@ import {
   type ReactionEntry,
 } from "~/chat/reactions"
 import { ContextChip } from "~/components/chat/ContextChip"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogPanel,
+  DialogTitle,
+} from "~/components/ui/dialog"
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover"
 import { dirOf } from "~/lib/dir"
+import { splitPageData, type ParsedPageData } from "~/lib/page-data-codec"
 import { cn } from "~/lib/utils"
 import { plainText, titleOf, useSessions } from "~/state/app-store"
 import { useStoredFilesQuery } from "~/state/queries"
 import type { MarkdownRenderProps, MessageAttachment, OpenFileTarget } from "./types"
+
+const LazyEmojiPickerGrid = lazy(() =>
+  import("~/components/chat/EmojiPickerPopover").then((mod) => ({
+    default: mod.EmojiPickerGrid,
+  })),
+)
 
 export interface UserMessageBubbleProps {
   readonly role: "user"
@@ -87,35 +110,6 @@ type BurstParticleStyle = CSSProperties & {
 }
 
 const IMAGE_NAME_RE = /\.(png|jpe?g|gif|webp|avif|svg|bmp|heic)$/i
-const HIGHLIGHT_CLASSES = [
-  "ring-2",
-  "ring-fill-accent",
-  "ring-offset-2",
-  "ring-offset-page",
-  "transition-shadow",
-  "duration-base",
-] as const
-
-const activeFlashTimers = new WeakMap<HTMLElement, number>()
-
-function scrollToQuotedMessage(ref: string): void {
-  if (typeof document === "undefined" || !ref) return
-  const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(ref) : ref
-  const target = document.querySelector<HTMLElement>(`[data-timeline-column] [data-ref="${escaped}"]`)
-  if (!target) return
-
-  target.scrollIntoView({ behavior: "smooth", block: "center" })
-
-  const existing = activeFlashTimers.get(target)
-  if (existing !== undefined) window.clearTimeout(existing)
-
-  target.classList.add(...HIGHLIGHT_CLASSES)
-  const timer = window.setTimeout(() => {
-    target.classList.remove(...HIGHLIGHT_CLASSES)
-    activeFlashTimers.delete(target)
-  }, 1400)
-  activeFlashTimers.set(target, timer)
-}
 
 function formatBubbleTimestamp(timestamp?: number): {
   readonly label: string
@@ -152,6 +146,19 @@ function shouldTriggerDoubleClickReply(event: MouseEvent<HTMLElement>): boolean 
   return true
 }
 
+function handleToolbarKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+  const buttons = Array.from(
+    event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+  )
+  const active = document.activeElement
+  const idx = buttons.findIndex((button) => button === active)
+  if (idx < 0 || buttons.length < 2) return
+  event.preventDefault()
+  const delta = event.key === "ArrowRight" ? 1 : -1
+  buttons[(idx + delta + buttons.length) % buttons.length]?.focus()
+}
+
 function PlainMarkdownFallback({ content }: { readonly content: string }) {
   return (
     <div className="chat-markdown whitespace-pre-wrap break-words" dir={dirOf(content)}>
@@ -160,34 +167,80 @@ function PlainMarkdownFallback({ content }: { readonly content: string }) {
   )
 }
 
-function QuotedReplyCard({
+function QuotedMiniBubble({
   quote,
   side,
+  sessionId,
+  alignWithTail = false,
 }: {
   readonly quote: ParsedQuote
   readonly side: "me" | "agent"
+  readonly sessionId?: string
+  readonly alignWithTail?: boolean
 }) {
   const author = authorOf(quote.ref)
+  const excerptText = useMemo(() => plainText(quote.excerpt) || quote.excerpt, [quote.excerpt])
+
   return (
-    <button
-      type="button"
-      data-quote-card=""
-      onClick={(event) => {
-        event.stopPropagation()
-        scrollToQuotedMessage(quote.ref)
-      }}
-      aria-label={`Jump to quoted message from ${author}`}
+    <div
       className={cn(
-        "mb-1.5 flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border-s-2 border-current/30 px-2.5 py-1 text-left text-caption transition-colors duration-snap ease-out",
-        side === "me"
-          ? "bg-black/10 text-current hover:bg-black/15"
-          : "bg-fill-control-hover/70 text-secondary hover:bg-fill-control-hover hover:text-primary",
+        "mb-1 flex",
+        side === "me" ? "justify-end" : "justify-start",
+        side === "me" && alignWithTail && "me-1.5",
       )}
     >
-      <Reply className="size-3 shrink-0 opacity-70" aria-hidden="true" />
-      <span className="shrink-0 font-medium">{author}</span>
-      <span className="min-w-0 flex-1 truncate opacity-80">{quote.excerpt}</span>
-    </button>
+      <button
+        type="button"
+        data-quote-card=""
+        onClick={(event) => {
+          event.stopPropagation()
+          scrollToQuotedMessage(quote.ref, sessionId)
+        }}
+        aria-label={`Jump to quoted message from ${author}`}
+        className="max-w-[min(85%,36rem)] cursor-pointer rounded-[18px] border border-hairline/70 bg-surface-panel/75 px-3.5 py-2 text-left text-caption leading-snug text-secondary transition-colors duration-snap hover:bg-surface-panel hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
+      >
+        <span className="line-clamp-2">{excerptText}</span>
+      </button>
+    </div>
+  )
+}
+
+function PageDataBubbleChip({ data }: { readonly data: ParsedPageData }) {
+  const [inspectOpen, setInspectOpen] = useState(false)
+
+  return (
+    <div className="mb-1.5">
+      <button
+        type="button"
+        data-page-data-bubble-chip=""
+        className="flex max-w-full cursor-pointer items-center gap-2 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1.5 text-left transition-colors duration-fast hover:bg-fill-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
+        aria-label={`Inspect page data from ${data.title}`}
+        onClick={(event) => {
+          event.stopPropagation()
+          setInspectOpen(true)
+        }}
+      >
+        <FileText className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate text-caption font-medium text-primary">
+          {data.title}
+        </span>
+        <span className="shrink-0 rounded-sm bg-fill-secondary px-1.5 py-0.5 text-3xs text-secondary">
+          Page data
+        </span>
+      </button>
+      <Dialog open={inspectOpen} onOpenChange={setInspectOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Page data.txt</DialogTitle>
+          </DialogHeader>
+          <DialogPanel>
+            <pre className="m-0 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-hairline bg-fill-secondary p-3 font-mono text-caption text-primary">
+              {data.raw}
+            </pre>
+          </DialogPanel>
+        </DialogContent>
+      </Dialog>
+    </div>
   )
 }
 
@@ -243,7 +296,7 @@ function ReactionBadge({
 }
 
 const ACTION_ICON_BTN =
-  "inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-secondary transition-colors duration-snap ease-out hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
+  "relative inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-primary/85 transition-colors duration-snap ease-out hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent pointer-coarse:after:absolute pointer-coarse:after:inset-1/2 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-['']"
 
 function MuseActionBar({
   side,
@@ -265,6 +318,7 @@ function MuseActionBar({
   readonly onOpenChange?: (open: boolean) => void
 }) {
   const [reactOpen, setReactOpen] = useState(false)
+  const [gridOpen, setGridOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const [copied, setCopied] = useState(false)
 
@@ -283,7 +337,10 @@ function MuseActionBar({
 
   const handleCopy = () => {
     if (!copyText) return
-    void navigator.clipboard?.writeText(copyText).then(() => setCopied(true)).catch(() => undefined)
+    void navigator.clipboard
+      ?.writeText(copyText)
+      .then(() => setCopied(true))
+      .catch(() => undefined)
   }
 
   const handleReply = () => {
@@ -293,107 +350,154 @@ function MuseActionBar({
 
   const handleToggleReaction = (emoji: string) => {
     if (!sessionId || !messageRef) return
+    if (typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches) {
+      navigator.vibrate?.(8)
+    }
     toggleMessageReaction(sessionId, messageRef, emoji)
+    setGridOpen(false)
     setReactOpen(false)
   }
 
+  const handleReactOpenChange = (open: boolean) => {
+    setReactOpen(open)
+    if (!open) setGridOpen(false)
+  }
+
   const align = side === "me" ? "end" : "start"
+
+  const reactButton = canInteract ? (
+    <Popover open={reactOpen} onOpenChange={handleReactOpenChange}>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            aria-label="React"
+            title="React"
+            className={cn(ACTION_ICON_BTN, reactOpen && "bg-fill-ghost-selected text-primary")}
+          />
+        }
+      >
+        <SmilePlus className="size-[17px]" aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        align={align}
+        sideOffset={6}
+        padding="none"
+        className={gridOpen ? "rounded-xl" : "rounded-full"}
+      >
+        <div className="flex flex-col gap-1.5 p-1">
+          <div
+            role="toolbar"
+            aria-label="Quick reactions"
+            onKeyDown={handleToolbarKeyDown}
+            className="flex items-center gap-0.5"
+          >
+            {QUICK_REACTIONS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                aria-label={`React with ${emoji}`}
+                onClick={() => handleToggleReaction(emoji)}
+                className={cn(
+                  "flex size-9 cursor-pointer items-center justify-center rounded-full text-[1.125rem] leading-none text-primary transition-[scale,background-color] duration-snap ease-out hover:bg-fill-ghost-hover active:scale-(--tock-scale-press)",
+                  selectedEmoji === emoji && "bg-fill-ghost-selected",
+                )}
+              >
+                {emoji}
+              </button>
+            ))}
+            <button
+              type="button"
+              aria-label="More emojis"
+              title="More emojis"
+              aria-expanded={gridOpen}
+              onClick={() => setGridOpen((open) => !open)}
+              className={cn(
+                "flex size-9 cursor-pointer items-center justify-center rounded-full text-secondary transition-[scale,background-color,color] duration-snap ease-out hover:bg-fill-ghost-hover hover:text-primary active:scale-(--tock-scale-press)",
+                gridOpen && "bg-fill-ghost-selected text-primary",
+              )}
+            >
+              <Plus className="size-4" aria-hidden="true" />
+            </button>
+          </div>
+          {gridOpen && (
+            <Suspense fallback={<div className="h-[360px] w-[min(324px,calc(100vw-24px))]" />}>
+              <LazyEmojiPickerGrid selected={selectedEmoji} onSelect={handleToggleReaction} />
+            </Suspense>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  ) : null
+
+  const replyButton = canInteract ? (
+    <button
+      type="button"
+      aria-label="Reply"
+      title="Reply"
+      onClick={handleReply}
+      className={ACTION_ICON_BTN}
+    >
+      <Reply className="size-[17px]" aria-hidden="true" />
+    </button>
+  ) : null
+
+  const moreButton = (
+    <Menu open={moreOpen} onOpenChange={setMoreOpen}>
+      <MenuTrigger
+        render={
+          <button
+            type="button"
+            aria-label="More actions"
+            title="More actions"
+            className={cn(ACTION_ICON_BTN, moreOpen && "bg-fill-ghost-selected text-primary")}
+          />
+        }
+      >
+        <MoreHorizontal className="size-[17px]" aria-hidden="true" />
+      </MenuTrigger>
+      <MenuContent width="content" align={align} sideOffset={6}>
+        <MenuItem closeOnClick={false} onClick={handleCopy}>
+          {copied ? (
+            <Check className="size-3.5 text-success" aria-hidden="true" />
+          ) : (
+            <Copy className="size-3.5" aria-hidden="true" />
+          )}
+          <span>{copied ? "Copied" : "Copy message"}</span>
+        </MenuItem>
+        {formattedTime && (
+          <>
+            <MenuSeparator />
+            <div className="px-2.5 py-1 text-2xs tabular-nums text-muted">
+              <time dateTime={formattedTime.iso}>{formattedTime.tooltip || formattedTime.label}</time>
+            </div>
+          </>
+        )}
+      </MenuContent>
+    </Menu>
+  )
 
   const pill = (
     <div
       role="toolbar"
       aria-label="Message actions"
-      className="inline-flex items-center gap-0.5 rounded-full border border-hairline bg-surface-panel/95 p-0.5 shadow-sm backdrop-blur-sm"
+      onKeyDown={handleToolbarKeyDown}
+      className="inline-flex h-9 items-center gap-0.5 rounded-full border border-line bg-surface-panel px-1.5 shadow-panel-sm"
     >
-      {canInteract && (
-        <Popover open={reactOpen} onOpenChange={setReactOpen}>
-          <PopoverTrigger
-            render={
-              <button
-                type="button"
-                aria-label="React"
-                title="React"
-                className={cn(ACTION_ICON_BTN, reactOpen && "bg-fill-ghost-selected text-primary")}
-              />
-            }
-          >
-            <SmilePlus className="size-3.5" aria-hidden="true" />
-          </PopoverTrigger>
-          <PopoverContent
-            side="top"
-            align={align}
-            sideOffset={6}
-            padding="none"
-            className="rounded-full"
-          >
-            <div
-              role="toolbar"
-              aria-label="Quick reactions"
-              className="flex items-center gap-0.5 p-1"
-            >
-              {QUICK_REACTIONS.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  aria-label={`React with ${emoji}`}
-                  onClick={() => handleToggleReaction(emoji)}
-                  className={cn(
-                    "flex size-8 cursor-pointer items-center justify-center rounded-full text-title leading-none text-primary transition-[scale,background-color] duration-snap ease-out hover:bg-fill-ghost-hover active:scale-(--tock-scale-press)",
-                    selectedEmoji === emoji && "bg-fill-ghost-selected",
-                  )}
-                >
-                  {emoji}
-                </button>
-              ))}
-            </div>
-          </PopoverContent>
-        </Popover>
+      {side === "me" ? (
+        <>
+          {moreButton}
+          {replyButton}
+          {reactButton}
+        </>
+      ) : (
+        <>
+          {reactButton}
+          {replyButton}
+          {moreButton}
+        </>
       )}
-
-      {canInteract && (
-        <button
-          type="button"
-          aria-label="Reply"
-          title="Reply"
-          onClick={handleReply}
-          className={ACTION_ICON_BTN}
-        >
-          <Reply className="size-3.5" aria-hidden="true" />
-        </button>
-      )}
-
-      <Menu open={moreOpen} onOpenChange={setMoreOpen}>
-        <MenuTrigger
-          render={
-            <button
-              type="button"
-              aria-label="More actions"
-              title="More actions"
-              className={cn(ACTION_ICON_BTN, moreOpen && "bg-fill-ghost-selected text-primary")}
-            />
-          }
-        >
-          <MoreHorizontal className="size-3.5" aria-hidden="true" />
-        </MenuTrigger>
-        <MenuContent width="content" align={align} sideOffset={6}>
-          <MenuItem closeOnClick={false} onClick={handleCopy}>
-            {copied ? (
-              <Check className="size-3.5 text-success" aria-hidden="true" />
-            ) : (
-              <Copy className="size-3.5" aria-hidden="true" />
-            )}
-            <span>{copied ? "Copied" : "Copy message"}</span>
-          </MenuItem>
-          {formattedTime && (
-            <>
-              <MenuSeparator />
-              <div className="px-2.5 py-1 text-2xs tabular-nums text-muted">
-                <time dateTime={formattedTime.iso}>{formattedTime.tooltip || formattedTime.label}</time>
-              </div>
-            </>
-          )}
-        </MenuContent>
-      </Menu>
     </div>
   )
 
@@ -401,7 +505,7 @@ function MuseActionBar({
     <time
       dateTime={formattedTime.iso}
       title={formattedTime.tooltip}
-      className="select-none whitespace-nowrap text-2xs tabular-nums text-muted"
+      className="select-none whitespace-nowrap text-caption tabular-nums text-muted"
     >
       {formattedTime.label}
     </time>
@@ -572,9 +676,12 @@ function AttachmentStrip({
         }
 
         return (
-          <button
+          <ContextChip
             key={att.id}
-            type="button"
+            kind="file"
+            value={att.path || `${att.id}/${att.name}`}
+            label={att.name}
+            className="max-w-56 rounded-full border border-line bg-surface-1 px-2.5 py-1 text-caption transition-colors duration-snap ease-out hover:bg-fill-control-hover"
             onClick={() =>
               onOpenFile?.({
                 id: att.id,
@@ -584,18 +691,7 @@ function AttachmentStrip({
                 mime: att.mimeType,
               })
             }
-            className={cn(
-              "inline-flex max-w-56 items-center gap-1.5 rounded-full border border-line bg-surface-1 px-2.5 py-1 text-caption font-medium text-secondary",
-              "transition-colors duration-snap ease-out hover:bg-fill-control-hover hover:text-primary",
-            )}
-          >
-            {att.mimeType?.startsWith("image/") ? (
-              <ImageIcon className="size-3.5 shrink-0 text-muted" />
-            ) : (
-              <FileText className="size-3.5 shrink-0 text-muted" />
-            )}
-            <span className="truncate">{att.name}</span>
-          </button>
+          />
         )
       })}
     </div>
@@ -608,8 +704,25 @@ const BUBBLE_COLUMN_CLASS =
 export function MessageBubble(props: MessageBubbleProps) {
   const [actionsOpen, setActionsOpen] = useState(false)
   const reaction = useMessageReaction(props.sessionId, props.messageRef)
-  const parsedQuote = useMemo(() => parseQuote(props.text), [props.text])
-  const displayBody = parsedQuote ? parsedQuote.body : props.text
+
+  const { parsedQuote, pageData, displayBody } = useMemo(() => {
+    const firstQuote = parseQuote(props.text)
+    const afterFirstQuote = firstQuote ? firstQuote.body : props.text
+    const firstPage = splitPageData(afterFirstQuote)
+    if (firstQuote || !firstPage.pageData) {
+      return {
+        parsedQuote: firstQuote,
+        pageData: firstPage.pageData,
+        displayBody: firstPage.text,
+      }
+    }
+    const secondQuote = parseQuote(firstPage.text)
+    return {
+      parsedQuote: secondQuote,
+      pageData: firstPage.pageData,
+      displayBody: secondQuote ? secondQuote.body : firstPage.text,
+    }
+  }, [props.text])
 
   if (props.role === "user") {
     const {
@@ -633,7 +746,13 @@ export function MessageBubble(props: MessageBubbleProps) {
     const effectiveGroupNext = groupedWithNext ?? groupNext ?? false
     const effectiveTail = tail ?? !effectiveGroupNext
     const isPending = status === "sending" || status === "queued"
-    const cleanReplyText = plainText(displayBody)
+    const showUserBubble = displayBody.length > 0 || Boolean(pageData)
+    const cleanReplyText =
+      plainText(displayBody) ||
+      attachments.map((att) => att.name).join(", ") ||
+      pageData?.title ||
+      ""
+    const copyText = displayBody || pageData?.raw || ""
 
     const handleDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
       if (!sessionId || !messageRef || isPending) return
@@ -644,99 +763,111 @@ export function MessageBubble(props: MessageBubbleProps) {
     return (
       <div
         data-side="me"
-        className={cn(
-          "group flex w-full items-center justify-end gap-sm",
-          reaction && "pb-4",
-          className,
-        )}
+        className={cn("group flex w-full flex-col", reaction && "pb-4", className)}
       >
-        {!isPending && (
-          <div
-            className={cn(
-              "flex shrink-0 items-center transition-opacity duration-fast ease-out",
-              actionsOpen
-                ? "opacity-100"
-                : "opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100",
-            )}
-          >
-            <MuseActionBar
-              side="me"
-              sessionId={sessionId}
-              messageRef={messageRef}
-              copyText={displayBody}
-              replyText={cleanReplyText}
-              timestamp={timestamp}
-              selectedEmoji={reaction?.emoji}
-              onOpenChange={setActionsOpen}
-            />
-          </div>
+        {parsedQuote && (
+          <QuotedMiniBubble
+            quote={parsedQuote}
+            side="me"
+            sessionId={sessionId}
+            alignWithTail={showUserBubble && (effectiveTail || effectiveGroupNext)}
+          />
         )}
 
-        <div className={cn(BUBBLE_COLUMN_CLASS, "items-end")}>
-          <AttachmentStrip
-            attachments={attachments}
-            onOpenFile={onOpenFile}
-            onOpenImage={onOpenImage}
-          />
-
-          {(displayBody.length > 0 || Boolean(parsedQuote)) && (
+        <div className="flex w-full items-center justify-end gap-sm">
+          {!isPending && (
             <div
-              data-user-message-bubble=""
-              data-ref={messageRef}
-              onDoubleClick={handleDoubleClick}
               className={cn(
-                "tk-bubble-me min-w-0 max-w-full [--context-chip-message-ink:currentColor] transition-opacity duration-fast ease-out",
-                status === "sending" && "opacity-70",
-                status === "queued" && "opacity-85",
+                "flex shrink-0 items-center",
+                actionsOpen
+                  ? "opacity-100"
+                  : "opacity-0 transition-opacity duration-0 group-hover:opacity-100 group-hover:duration-snap group-focus-within:opacity-100 group-focus-within:duration-snap pointer-coarse:opacity-100",
               )}
-              data-tail={effectiveTail ? "true" : undefined}
-              data-group-prev={groupedWithPrev ? "true" : undefined}
-              data-group-next={effectiveGroupNext ? "true" : undefined}
-              dir={dirOf(displayBody)}
             >
-              {isRoutine && (
-                <span className="mb-1 inline-block rounded-chip bg-fill-control px-1.5 py-0.5 text-3xs font-medium uppercase tracking-wide text-secondary">
-                  Routine
-                </span>
-              )}
-              {parsedQuote && <QuotedReplyCard quote={parsedQuote} side="me" />}
-              {displayBody.length > 0 &&
-                (renderMarkdown ? (
-                  renderMarkdown({
-                    content: displayBody,
-                    isStreaming: false,
-                    side: "me",
-                    sessionId,
-                    onOpenFile,
-                    onOpenThread,
-                    onOpenImage,
-                  })
-                ) : (
-                  <UserTextWithMentions
-                    text={displayBody}
-                    onOpenFile={onOpenFile}
-                    onOpenThread={onOpenThread}
-                  />
-                ))}
+              <MuseActionBar
+                side="me"
+                sessionId={sessionId}
+                messageRef={messageRef}
+                copyText={copyText}
+                replyText={cleanReplyText}
+                timestamp={timestamp}
+                selectedEmoji={reaction?.emoji}
+                onOpenChange={setActionsOpen}
+              />
             </div>
           )}
 
-          {sessionId && messageRef && (
-            <ReactionBadge
-              side="me"
-              reaction={reaction}
-              onClear={() => {
-                if (reaction) toggleMessageReaction(sessionId, messageRef, reaction.emoji)
-              }}
+          <div
+            data-ref={showUserBubble ? undefined : messageRef}
+            onDoubleClick={showUserBubble ? undefined : handleDoubleClick}
+            className={cn(BUBBLE_COLUMN_CLASS, "items-end", !showUserBubble && "rounded-xl")}
+          >
+            <AttachmentStrip
+              attachments={attachments}
+              onOpenFile={onOpenFile}
+              onOpenImage={onOpenImage}
             />
-          )}
 
-          {isPending && (
-            <div className="mt-1 mr-1.5 flex items-center gap-1 text-2xs text-muted">
-              <Clock className="size-3" />
-              <span>{status === "queued" ? "Queued" : "Sending…"}</span>
-            </div>
-          )}
+            {showUserBubble && (
+              <div
+                data-user-message-bubble=""
+                data-ref={messageRef}
+                onDoubleClick={handleDoubleClick}
+                className={cn(
+                  "tk-bubble-me min-w-0 max-w-full [--context-chip-message-ink:currentColor] transition-opacity duration-fast ease-out",
+                  status === "sending" && "opacity-70",
+                  status === "queued" && "opacity-85",
+                )}
+                data-tail={effectiveTail ? "true" : undefined}
+                data-group-prev={groupedWithPrev ? "true" : undefined}
+                data-group-next={effectiveGroupNext ? "true" : undefined}
+                dir={dirOf(displayBody)}
+              >
+                {isRoutine && (
+                  <span className="mb-1 inline-block rounded-chip bg-fill-control px-1.5 py-0.5 text-3xs font-medium uppercase tracking-wide text-secondary">
+                    Routine
+                  </span>
+                )}
+                {pageData && <PageDataBubbleChip data={pageData} />}
+                {displayBody.length > 0 &&
+                  (renderMarkdown ? (
+                    renderMarkdown({
+                      content: displayBody,
+                      isStreaming: false,
+                      side: "me",
+                      lineBreaks: true,
+                      sessionId,
+                      onOpenFile,
+                      onOpenThread,
+                      onOpenImage,
+                    })
+                  ) : (
+                    <UserTextWithMentions
+                      text={displayBody}
+                      onOpenFile={onOpenFile}
+                      onOpenThread={onOpenThread}
+                    />
+                  ))}
+              </div>
+            )}
+
+            {sessionId && messageRef && (
+              <ReactionBadge
+                side="me"
+                reaction={reaction}
+                onClear={() => {
+                  if (reaction) toggleMessageReaction(sessionId, messageRef, reaction.emoji)
+                }}
+              />
+            )}
+
+            {isPending && (
+              <div className="mt-1 mr-1.5 flex items-center gap-1 text-2xs text-muted">
+                <Clock className="size-3" />
+                <span>{status === "queued" ? "Queued" : "Sending…"}</span>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     )
@@ -769,69 +900,73 @@ export function MessageBubble(props: MessageBubbleProps) {
     <div
       data-side="agent"
       className={cn(
-        "group flex w-full items-center justify-start gap-sm",
+        "group group/assistant flex w-full flex-col",
         reaction && "pb-4",
         className,
       )}
     >
-      <div className={cn(BUBBLE_COLUMN_CLASS, "items-start")}>
-        <div
-          data-agent-message-bubble=""
-          data-ref={messageRef}
-          data-group-prev={groupedWithPrev ? "true" : undefined}
-          data-group-next={groupedWithNext ? "true" : undefined}
-          dir="auto"
-          onDoubleClick={handleDoubleClick}
-          className="tk-bubble-agent min-w-0 max-w-full"
-        >
-          {parsedQuote && <QuotedReplyCard quote={parsedQuote} side="agent" />}
-          {renderMarkdown ? (
-            renderMarkdown({
-              content: displayBody,
-              isStreaming,
-              sessionId,
-              onOpenFile,
-              onOpenArtifact,
-              onOpenThread,
-              onOpenImage,
-            })
-          ) : (
-            <PlainMarkdownFallback content={displayBody} />
+      {parsedQuote && <QuotedMiniBubble quote={parsedQuote} side="agent" sessionId={sessionId} />}
+
+      <div className="flex w-full items-center justify-start gap-sm">
+        <div className={cn(BUBBLE_COLUMN_CLASS, "items-start")}>
+          <div
+            data-agent-message-bubble=""
+            data-ref={messageRef}
+            data-group-prev={groupedWithPrev ? "true" : undefined}
+            data-group-next={groupedWithNext ? "true" : undefined}
+            dir="auto"
+            onDoubleClick={handleDoubleClick}
+            className="tk-bubble-agent min-w-0 max-w-full"
+          >
+            {pageData && <PageDataBubbleChip data={pageData} />}
+            {renderMarkdown ? (
+              renderMarkdown({
+                content: displayBody,
+                isStreaming,
+                sessionId,
+                onOpenFile,
+                onOpenArtifact,
+                onOpenThread,
+                onOpenImage,
+              })
+            ) : (
+              <PlainMarkdownFallback content={displayBody} />
+            )}
+          </div>
+
+          {sessionId && messageRef && (
+            <ReactionBadge
+              side="agent"
+              reaction={reaction}
+              onClear={() => {
+                if (reaction) toggleMessageReaction(sessionId, messageRef, reaction.emoji)
+              }}
+            />
           )}
         </div>
 
-        {sessionId && messageRef && (
-          <ReactionBadge
-            side="agent"
-            reaction={reaction}
-            onClear={() => {
-              if (reaction) toggleMessageReaction(sessionId, messageRef, reaction.emoji)
-            }}
-          />
+        {!isStreaming && (
+          <div
+            className={cn(
+              "flex shrink-0 items-center",
+              actionsOpen
+                ? "opacity-100"
+                : "opacity-0 transition-opacity duration-0 group-hover:opacity-100 group-hover:duration-snap group-hover/assistant:opacity-100 group-hover/assistant:duration-snap group-focus-within:opacity-100 group-focus-within:duration-snap pointer-coarse:opacity-100",
+            )}
+          >
+            <MuseActionBar
+              side="agent"
+              sessionId={sessionId}
+              messageRef={messageRef}
+              copyText={displayBody}
+              replyText={cleanReplyText}
+              timestamp={timestamp}
+              selectedEmoji={reaction?.emoji}
+              onOpenChange={setActionsOpen}
+            />
+          </div>
         )}
       </div>
-
-      {!isStreaming && (
-        <div
-          className={cn(
-            "flex shrink-0 items-center transition-opacity duration-fast ease-out",
-            actionsOpen
-              ? "opacity-100"
-              : "opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100",
-          )}
-        >
-          <MuseActionBar
-            side="agent"
-            sessionId={sessionId}
-            messageRef={messageRef}
-            copyText={displayBody}
-            replyText={cleanReplyText}
-            timestamp={timestamp}
-            selectedEmoji={reaction?.emoji}
-            onOpenChange={setActionsOpen}
-          />
-        </div>
-      )}
     </div>
   )
 }

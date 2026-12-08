@@ -34,11 +34,14 @@ import {
   pendingSends,
   type ChatState,
 } from "@tock/client/state/chat"
-import type { Pending } from "@tock/client/tock/pending"
+import type { ThreadPendingApproval } from "@tock/client/state/threadRequests"
+import type { Pending as PendingSend } from "@tock/client/tock/pending"
+import type { PendingQuestion as TockPendingQuestion } from "@tock/client/tock/turnItems"
 import { chatStatus, isWorking as workingNow } from "@tock/client/tock/status"
 import { assistantCitationsToPlainText } from "@tock/client/shared/assistantCitations"
 import { idb } from "~/lib/idb"
 import { limits } from "~/lib/limits"
+import { splitPageData } from "~/lib/page-data-codec"
 import { RequestError, rpc, type ConnectionState } from "~/lib/rpc"
 import type { ChatStatus } from "~/lib/status"
 import { mergeSessions } from "./sessions"
@@ -68,7 +71,7 @@ export interface ThreadCommitted {
   readonly entries: readonly EntryRecord[]
   readonly steps: StepsById
   readonly placed: Readonly<Record<string, string>>
-  readonly pending: readonly Pending[]
+  readonly pending: readonly PendingSend[]
   readonly queued: readonly QueuedSend[]
   readonly error: string | null
   readonly loaded: boolean
@@ -114,6 +117,8 @@ export interface PendingApproval {
 export interface ThreadDockState {
   readonly question?: PendingQuestion
   readonly approval?: PendingApproval
+  readonly pendingQuestions?: readonly TockPendingQuestion[]
+  readonly pendingApprovals?: readonly ThreadPendingApproval[]
 }
 
 export interface OwnerProfile {
@@ -265,6 +270,8 @@ export function extractLiveReasoningText(
 }
 
 const EMPTY_DOCK: ThreadDockState = {}
+const EMPTY_PENDING_QUESTIONS: readonly TockPendingQuestion[] = []
+const EMPTY_PENDING_APPROVALS: readonly ThreadPendingApproval[] = []
 
 export interface AppStoreState {
   connection: ConnectionState
@@ -331,6 +338,10 @@ export const useLiveReasoningText = (
   )
 export const useThreadDock = (id: string) =>
   useAppStore((s) => s.dock[id] ?? EMPTY_DOCK)
+export const useThreadPendingQuestions = (id: string) =>
+  useAppStore((s) => s.dock[id]?.pendingQuestions ?? EMPTY_PENDING_QUESTIONS)
+export const useThreadPendingApprovals = (id: string) =>
+  useAppStore((s) => s.dock[id]?.pendingApprovals ?? EMPTY_PENDING_APPROVALS)
 
 let toastSeq = 0
 export function pushAppToast(input: {
@@ -357,6 +368,28 @@ export function setPendingApproval(sessionId: string, approval: PendingApproval 
   })
 }
 
+export function setThreadPendingCards(
+  sessionId: string,
+  pendingQuestions: readonly TockPendingQuestion[],
+  pendingApprovals: readonly ThreadPendingApproval[],
+): void {
+  useAppStore.setState((s) => {
+    const prev = s.dock[sessionId] ?? {}
+    if (
+      sameValueDeep(prev.pendingQuestions ?? [], pendingQuestions) &&
+      sameValueDeep(prev.pendingApprovals ?? [], pendingApprovals)
+    ) {
+      return s
+    }
+    return {
+      dock: {
+        ...s.dock,
+        [sessionId]: { ...prev, pendingQuestions, pendingApprovals },
+      },
+    }
+  })
+}
+
 export function clearThreadDock(sessionId: string): void {
   useAppStore.setState((s) => {
     if (!s.dock[sessionId]) return s
@@ -367,40 +400,86 @@ export function clearThreadDock(sessionId: string): void {
 }
 
 // ============================================================================
-// Pure text helpers (plainTitle / titleOf)
+// Pure text helpers (plainText / plainTitle / titleOf)
 // ============================================================================
 
-const FILE_LINK = /\[([^\]\n]+)\]\(tock-file:[\w-]+\)/g
-const QUOTE_LEAD = /^> \[(?:\\.|[^\]\\\n])*\]\(tock-quote:[^)\s]+\)[ \t]*\n*/
+const FILE_LINK = /\[((?:\\.|[^\]\\\n])+)\]\(tock-file:[\w-]+\)/g
+const TOCK_ENTITY_LINK = /\[((?:\\.|[^\]\\\n])+)\]\(tock-(?:thread|skill|plugin):[\w-]+\)/g
+const T3_THREAD_LINK = /\[((?:\\.|[^\]\\\n])+)\]\(t3-thread:\/\/[^)\s]+\)/g
+const MD_IMAGE = /!\[((?:\\.|[^\]\\\n])*)\]\([^)\n]+\)/g
+const MD_LINK = /\[((?:\\.|[^\]\\\n])+)\]\([^)\n]+\)/g
+const QUOTE_LEAD = /^> \[(?:\\.|[^\]\\\n])*\]\(tock-quote:[^)\s]+\)[ \t]*(?:\n+|$)/
+const ROUTINE_LEAD = /^\[routine:[^\]]*\]\s*/
+
+function unescapeLinkLabel(label: string): string {
+  return label.replace(/\\(.)/g, "$1")
+}
+
+function stripLeadingQuoteAndPageData(raw: string): string {
+  let text = raw
+  // Strip leading quote and/or [Page data] in either order so neither wire block ever leaks.
+  for (let pass = 0; pass < 2; pass += 1) {
+    text = text.replace(QUOTE_LEAD, "")
+    const split = splitPageData(text)
+    if (split.pageData) text = split.text
+  }
+  return text.replace(ROUTINE_LEAD, "")
+}
 
 export function plainText(text: string): string {
+  if (!text) return ""
   const sessions = useAppStore.getState().sessions
-  const linked = splitMentions(assistantCitationsToPlainText(text.replace(QUOTE_LEAD, "")))
+  const stripped = stripLeadingQuoteAndPageData(text)
+  const cited = assistantCitationsToPlainText(stripped)
+
+  const resolved = splitMentions(cited)
     .map((part) => {
       if (typeof part === "string") return part
-      if (part.kind === "channel") return "#" + (sessions.find((s) => s.id === part.value)?.meta?.title || "chat")
+      if (part.kind === "channel") {
+        const match = sessions.find((s) => s.id === part.value)
+        const name =
+          match?.id === MAIN_THREAD_ID
+            ? "Everything"
+            : match?.meta?.title
+              ? match.meta.title.replace(ROUTINE_LEAD, "").trim()
+              : match?.plainTitle || "chat"
+        return `\uE000${name || "chat"}`
+      }
       if (part.kind === "file") return fileParts(part.value).name
       if (part.kind === "skill") return "/" + part.value
       return part.value
     })
     .join("")
     .replace(FILE_LINK, "")
-    .replace(/\[([^\]\n]+)\]\(tock-thread:[\w-]+\)/g, "$1")
+    .replace(TOCK_ENTITY_LINK, (_m, label: string) => unescapeLinkLabel(label))
+    .replace(T3_THREAD_LINK, (_m, label: string) => unescapeLinkLabel(label))
+    .replace(MD_IMAGE, (_m, alt: string) => unescapeLinkLabel(alt))
+    .replace(MD_LINK, (_m, label: string) => unescapeLinkLabel(label))
+    .replace(/\[(@[^\]\n]*)(\]\([^)\s]*)?…?$/, "$1")
+    .replace(/\[[^\]\n]*(\]\(tock-file:[\w-]*)?…?$/, "")
     .replace(/[*_`~#>]+/g, " ")
+    .replace(/\uE000/g, "#")
     .replace(/\s+/g, " ")
     .trim()
-  return linked || [...text.matchAll(FILE_LINK)].map((m) => m[1]).join(", ")
+
+  if (resolved) return resolved
+  const files = [...stripped.matchAll(FILE_LINK)].map((m) => unescapeLinkLabel(m[1]!))
+  if (files.length > 0) return files.join(", ")
+  const split = splitPageData(text.replace(QUOTE_LEAD, ""))
+  if (split.pageData) {
+    return split.pageData.title || split.pageData.kindLabel || "Page data"
+  }
+  return ""
 }
 
 export const plainTitle = (title: string | null | undefined) =>
-  plainText(title ?? "").replace(/^\[routine:[^\]]*\]\s*/, "")
+  plainText(title ?? "").replace(ROUTINE_LEAD, "")
 
-export const titleOf = (session: Session | undefined) =>
-  (session?.id === MAIN_THREAD_ID ? "Everything" : undefined) ||
-  session?.meta?.title ||
-  session?.plainTitle ||
-  plainTitle(session?.title) ||
-  "New chat"
+export const titleOf = (session: Session | undefined) => {
+  if (session?.id === MAIN_THREAD_ID) return "Everything"
+  const metaTitle = session?.meta?.title ? plainTitle(session.meta.title) : ""
+  return metaTitle || session?.plainTitle || plainTitle(session?.title) || "New chat"
+}
 
 export const newThreadId = (): string => crypto.randomUUID()
 
@@ -450,7 +529,7 @@ function statusOfChat(
   })
 }
 
-function samePendingList(a: readonly Pending[], b: readonly Pending[]): boolean {
+function samePendingList(a: readonly PendingSend[], b: readonly PendingSend[]): boolean {
   if (a === b) return true
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) {
@@ -1031,9 +1110,27 @@ export async function cancelQueued(sessionId: string, operationId: string): Prom
   await rpc.call("chat.abort", { sessionId, operationId })
 }
 
+export function clearError(sessionId: string): void {
+  const current = chatOf(sessionId)
+  if (!current.error) return
+  chats.set(sessionId, applyLocalEvent(current, { type: "dismiss" }))
+  markChatDirty(sessionId)
+}
+
 export async function answerAsk(sessionId: string, answer: string): Promise<void> {
-  await rpc.call("ask.answer", { sessionId, answer })
-  clearThreadDock(sessionId)
+  try {
+    await rpc.call("ask.answer", { sessionId, answer })
+    clearThreadDock(sessionId)
+  } catch (err) {
+    if (Schema.is(RequestError)(err) && err.code === "disconnected") return
+    const message = err instanceof Error ? err.message : String(err)
+    chats.set(
+      sessionId,
+      applyLocalEvent(chatOf(sessionId), { type: "failed", operationId: "", error: message }),
+    )
+    markChatDirty(sessionId)
+    throw err
+  }
 }
 
 export function createChannel(name: string): string {

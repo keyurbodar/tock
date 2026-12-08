@@ -2,8 +2,8 @@ import { create } from "zustand"
 
 const STORAGE_KEY = "tock.reactions.v1"
 
-/** Exact iMessage-style quick tapback set (no full emoji picker). */
-export const QUICK_REACTIONS = ["❤️", "👍", "👎", "😂", "‼️", "❓"] as const
+/** Default quick tapback emojis shown in the reaction bar (matching apps/web). */
+export const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"] as const
 export type QuickReactionEmoji = (typeof QUICK_REACTIONS)[number]
 
 export interface ReactionEntry {

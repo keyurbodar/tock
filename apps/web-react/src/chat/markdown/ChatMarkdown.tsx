@@ -1,11 +1,13 @@
+import { QueryClientContext } from "@tanstack/react-query"
 import { assistantCitationLabel, parseAssistantCitationHref } from "@tock/client/shared/assistantCitations"
-import { parseMarkdownFileLink } from "@tock/client/shared/markdownLinks"
-import { fileParts, splitMentions, type MentionKind } from "@tock/protocol"
-import { ChevronDown, ChevronRight, Sparkles } from "lucide-react"
+import { parseMarkdownFileLink, safeDecodeURIComponent } from "@tock/client/shared/markdownLinks"
+import { fileParts, type MentionKind } from "@tock/protocol"
+import { ChevronDown, ChevronRight, Globe, Sparkles } from "lucide-react"
 import {
   createContext,
   memo,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -15,11 +17,13 @@ import {
 } from "react"
 import Markdown, { type Components, type ExtraProps, type Options } from "react-markdown"
 import remarkGfm from "remark-gfm"
+import { setSkillListCache, skillList, type SkillInfo } from "~/chat/composer/mention"
 import { ContextChip } from "~/components/chat/ContextChip"
 import { safeHref } from "~/lib/safe-href"
 import { cn } from "~/lib/utils"
 import { titleOf, useSessions } from "~/state/app-store"
 import { useArtifactsQuery, useSkillsQuery, useStoredFilesQuery } from "~/state/queries"
+import type { ArtifactSummary, WorkspaceFile } from "~/state/workspace-source"
 import { FogTextLeaf, FogTotalReporter, StreamPlayoutScope } from "./AiryStreamingText"
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock"
 import { createIncrementalBlockSplitter, splitOpenUISegments } from "./splitOpenUISegments"
@@ -56,6 +60,51 @@ const MarkdownActionsContext = createContext<MarkdownActionsContextValue>({
   openImage: () => {},
 })
 
+interface MarkdownDataContextValue {
+  readonly storedFiles: readonly WorkspaceFile[]
+  readonly artifacts: readonly ArtifactSummary[]
+  readonly skills: readonly SkillInfo[]
+}
+
+const DEFAULT_MARKDOWN_DATA: MarkdownDataContextValue = {
+  storedFiles: [],
+  artifacts: [],
+  skills: [],
+}
+
+const MarkdownDataContext = createContext<MarkdownDataContextValue>(DEFAULT_MARKDOWN_DATA)
+
+function MarkdownQueriesBridge({ children }: { readonly children: ReactNode }) {
+  const { data: storedFiles = [] } = useStoredFilesQuery()
+  const { data: artifacts = [] } = useArtifactsQuery()
+  const skillsQuery = useSkillsQuery()
+  const skills = skillsQuery.data ?? []
+
+  useEffect(() => {
+    if (skillsQuery.isFetched) {
+      setSkillListCache(skills)
+    }
+  }, [skills, skillsQuery.isFetched])
+
+  const value = useMemo<MarkdownDataContextValue>(
+    () => ({ storedFiles, artifacts, skills }),
+    [artifacts, skills, storedFiles],
+  )
+
+  return <MarkdownDataContext value={value}>{children}</MarkdownDataContext>
+}
+
+function MarkdownDataProvider({ children }: { readonly children: ReactNode }) {
+  const queryClient = useContext(QueryClientContext)
+  if (!queryClient) {
+    const cachedSkills = skillList()
+    const fallback: MarkdownDataContextValue =
+      cachedSkills.length > 0 ? { storedFiles: [], artifacts: [], skills: cachedSkills } : DEFAULT_MARKDOWN_DATA
+    return <MarkdownDataContext value={fallback}>{children}</MarkdownDataContext>
+  }
+  return <MarkdownQueriesBridge>{children}</MarkdownQueriesBridge>
+}
+
 interface HastTextNode {
   readonly type: "text"
   readonly value: string
@@ -80,6 +129,91 @@ const SKIP_FOG_SUBTREE_TAGS = new Set(["pre", "style", "script"])
 const SKIP_MENTION_SUBTREE_TAGS = new Set(["pre", "code", "a", "style", "script"])
 const STRUCTURAL_CONTAINER_TAGS = new Set(["table", "thead", "tbody", "tfoot", "tr", "ul", "ol"])
 
+const MENTION_SIGIL: Readonly<Record<MentionKind, "@" | "#" | "/">> = {
+  helper: "@",
+  person: "@",
+  file: "@",
+  folder: "@",
+  app: "@",
+  date: "@",
+  channel: "#",
+  task: "#",
+  skill: "/",
+}
+
+const TOCK_ENTITY_TO_MENTION_KIND: Readonly<Record<string, MentionKind>> = {
+  file: "file",
+  thread: "channel",
+  skill: "skill",
+  plugin: "app",
+}
+
+const MARKDOWN_MENTION_RE =
+  /(?:(?<=^|[\s([{"'“‘«<:,;—–-])(?:([@#])(helper|person|file|folder|app|date|channel|task):(?:"((?:\\.|[^"\\\n])*)"|([^\s"]+))|(?:tock-(file|thread|skill|plugin):|\/tock-(file|thread|skill|plugin)\/)([\w.-]+)(?![\w/.-]))|(?<=^|[\s(])\/([a-z0-9][a-z0-9_-]{0,63})(?![\w/.-]))/g
+const TRAILING_MENTION_PUNCT_RE = /[.,;:!?)\]}'"”’»>]+$/
+const TRAILING_DOT_RE = /\.+$/
+
+interface ParsedMarkdownMention {
+  readonly kind: MentionKind
+  readonly value: string
+  readonly raw: string
+  readonly start: number
+  readonly end: number
+}
+
+function splitMarkdownMentions(text: string): (string | ParsedMarkdownMention)[] {
+  const parts: (string | ParsedMarkdownMention)[] = []
+  let at = 0
+
+  for (const match of text.matchAll(MARKDOWN_MENTION_RE)) {
+    const start = match.index
+    if (start < at) continue
+
+    let kind: MentionKind | undefined
+    let value = ""
+    let end = start + match[0].length
+
+    if (match[8] !== undefined) {
+      kind = "skill"
+      value = match[8]
+    } else if (match[7] !== undefined) {
+      const entity = (match[5] ?? match[6] ?? "").toLowerCase()
+      const mapped = TOCK_ENTITY_TO_MENTION_KIND[entity]
+      if (!mapped) continue
+      const trail = TRAILING_DOT_RE.exec(match[7])?.[0].length ?? 0
+      value = match[7].slice(0, match[7].length - trail)
+      if (!value) continue
+      kind = mapped
+      end -= trail
+    } else if (match[2] !== undefined) {
+      const candidate = match[2] as MentionKind
+      if (MENTION_SIGIL[candidate] !== match[1]) continue
+      if (match[3] !== undefined) {
+        value = match[3].replace(/\\(.)/g, "$1")
+      } else if (match[4] !== undefined) {
+        const rawVal = match[4]
+        const trail = TRAILING_MENTION_PUNCT_RE.exec(rawVal)?.[0].length ?? 0
+        value = rawVal.slice(0, rawVal.length - trail)
+        if (!value) continue
+        end -= trail
+      } else {
+        continue
+      }
+      kind = candidate
+    } else {
+      continue
+    }
+
+    if (start > at) parts.push(text.slice(at, start))
+    parts.push({ kind, value, raw: text.slice(start, end), start, end })
+    at = end
+  }
+
+  if (at === 0) return [text]
+  if (at < text.length) parts.push(text.slice(at))
+  return parts
+}
+
 function rehypeMentions() {
   return (tree: HastRootNode) => {
     const walk = (parent: { children: HastChildNode[] }, parentTag: string | null) => {
@@ -92,9 +226,12 @@ function rehypeMentions() {
           child.type === "text" &&
           "value" in child &&
           typeof child.value === "string" &&
-          (child.value.includes("@") || child.value.includes("#") || child.value.includes("/"))
+          (child.value.includes("@") ||
+            child.value.includes("#") ||
+            child.value.includes("/") ||
+            child.value.includes("tock-"))
         ) {
-          const parts = splitMentions(child.value)
+          const parts = splitMarkdownMentions(child.value)
           if (parts.length === 1 && typeof parts[0] === "string") {
             nextChildren.push(child)
             continue
@@ -111,6 +248,7 @@ function rehypeMentions() {
                 properties: {
                   "data-tk-mention-kind": part.kind,
                   "data-tk-mention-value": part.value,
+                  "data-tk-mention-raw": part.raw,
                 },
                 children: [],
               })
@@ -246,10 +384,46 @@ const FOG_BREAKS_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
 
 const TOCK_FILE_HREF = /^(?:tock-file:|\/tock-file\/)([\w.-]+)$/i
 const TOCK_THREAD_HREF = /^(?:tock-thread:|\/tock-thread\/)([\w.-]+)$/i
+const TOCK_SKILL_HREF = /^(?:tock-skill:|\/tock-skill\/)([\w.-]+)$/i
+const TOCK_PLUGIN_HREF = /^(?:tock-plugin:|\/tock-plugin\/)([\w.-]+)$/i
+const T3_THREAD_HREF = /^t3-thread:\/\/(?:v1\/([^/?#]+)|v2\/[^/?#]+\/([^/?#]+))(?:\?[^#]*)?(?:#.*)?$/i
+const T3_CONTEXT_HREF = /^t3-context:\/\/v1\/([^/?#]+)\/([^?#]+?)(?:\?[^#]*)?(?:#.*)?$/i
+const STORED_FILE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const IMAGE_FILENAME_EXT_RE = /\.(png|jpe?g|gif|webp|avif|svg)$/i
 const CODE_LANG_RE = /(?:^|\s)language-([^\s]+)/
 const FENCE_TITLE_ATTR_RE = /(?:^|\s)(?:title|file(?:name)?)=(?:"([^"]+)"|'([^']+)'|(\S+))/i
 const FENCE_FILENAME_TOKEN_RE = /^[\w@][\w@./-]*\.[A-Za-z0-9]+$/
 const MAILTO_RE = /^mailto:[^\s]+$/i
+
+function parseT3ThreadHref(href: string): string | null {
+  const match = T3_THREAD_HREF.exec(href)
+  const raw = match?.[1] ?? match?.[2]
+  if (!raw) return null
+  return safeDecodeURIComponent(raw).trim() || null
+}
+
+function parseT3ContextHref(href: string): { readonly kind: string; readonly id: string } | null {
+  const match = T3_CONTEXT_HREF.exec(href)
+  if (!match?.[1] || !match[2]) return null
+  return {
+    kind: safeDecodeURIComponent(match[1]).toLowerCase(),
+    id: safeDecodeURIComponent(match[2]),
+  }
+}
+
+function basenameOf(pathValue: string): string {
+  return pathValue.replace(/\/+$/, "").split("/").filter(Boolean).at(-1) || pathValue
+}
+
+function webHostname(href: string): string | null {
+  try {
+    const parsed = new URL(href)
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null
+    return parsed.hostname.replace(/^www\./, "") || null
+  } catch {
+    return null
+  }
+}
 
 function tockUrlTransform(url: string): string {
   const trimmed = url.trim()
@@ -257,8 +431,12 @@ function tockUrlTransform(url: string): string {
   if (
     trimmed.startsWith("#") ||
     trimmed.startsWith("t3-citation://") ||
+    T3_THREAD_HREF.test(trimmed) ||
+    T3_CONTEXT_HREF.test(trimmed) ||
     TOCK_FILE_HREF.test(trimmed) ||
     TOCK_THREAD_HREF.test(trimmed) ||
+    TOCK_SKILL_HREF.test(trimmed) ||
+    TOCK_PLUGIN_HREF.test(trimmed) ||
     trimmed.startsWith("/api/files/") ||
     MAILTO_RE.test(trimmed)
   ) {
@@ -320,12 +498,44 @@ function extractCodeElement(node: ExtraProps["node"]): {
   }
 }
 
+const failedFaviconHosts = new Set<string>()
+const MARKDOWN_LINK_FAVICON_CLASS = "inline-block size-[14px] [vertical-align:-0.125em]"
+
+function MarkdownLinkFavicon({ host }: { readonly host: string }) {
+  const [failed, setFailed] = useState(() => failedFaviconHosts.has(host))
+  if (failed || failedFaviconHosts.has(host)) {
+    return (
+      <span className="me-[0.25em] inline-block" aria-hidden="true">
+        <Globe className={MARKDOWN_LINK_FAVICON_CLASS} />
+      </span>
+    )
+  }
+  return (
+    <span className="me-[0.25em] inline-block" aria-hidden="true">
+      <img
+        src={`/api/link/icon?host=${encodeURIComponent(host)}`}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+        className={cn(MARKDOWN_LINK_FAVICON_CLASS, "rounded-sm")}
+        onError={() => {
+          failedFaviconHosts.add(host)
+          setFailed(true)
+        }}
+      />
+    </span>
+  )
+}
+
 function MarkdownAnchor({
   href,
   children,
   node,
 }: ComponentPropsWithoutRef<"a"> & ExtraProps) {
   const actions = useContext(MarkdownActionsContext)
+  const { storedFiles, skills } = useContext(MarkdownDataContext)
+  const sessions = useSessions()
   const rawHref = typeof href === "string" ? href.trim() : ""
 
   if (!rawHref) {
@@ -351,12 +561,17 @@ function MarkdownAnchor({
   const fileMatch = TOCK_FILE_HREF.exec(rawHref)
   if (fileMatch) {
     const fileId = fileMatch[1]!
-    const label = hastPlainText(node).trim() || fileId
+    const matchedFile = storedFiles.find((f) => f.id === fileId)
+    const label = hastPlainText(node).trim() || matchedFile?.name || fileId
+    const isImg = matchedFile?.kind === "image" || IMAGE_FILENAME_EXT_RE.test(label)
+    const thumbSrc = isImg ? `/api/files/${encodeURIComponent(fileId)}` : undefined
     return (
       <ContextChip
         kind="file"
         value={`${fileId}/${label}`}
         label={label}
+        sizeBytes={matchedFile?.size}
+        thumbSrc={thumbSrc}
         className="chat-markdown-file-link"
         href={actions.hasOpenFile ? undefined : `/api/files/${encodeURIComponent(fileId)}`}
         external={!actions.hasOpenFile}
@@ -366,18 +581,124 @@ function MarkdownAnchor({
   }
 
   const threadMatch = TOCK_THREAD_HREF.exec(rawHref)
-  if (threadMatch) {
-    const threadId = threadMatch[1]!
-    const label = hastPlainText(node).trim() || threadId
+  const t3ThreadId = threadMatch ? threadMatch[1]! : parseT3ThreadHref(rawHref)
+  if (t3ThreadId) {
+    const session = sessions.find((s) => s.id === t3ThreadId)
+    const rawLabel = hastPlainText(node).trim().replace(/^#/, "")
+    const label = rawLabel || (session ? titleOf(session) : t3ThreadId)
     return (
       <ContextChip
         kind="channel"
-        value={threadId}
+        value={t3ThreadId}
         label={label}
-        href={actions.hasOpenThread ? undefined : `/t/${encodeURIComponent(threadId)}`}
-        onClick={actions.hasOpenThread ? () => actions.openThread(threadId) : undefined}
+        href={actions.hasOpenThread ? undefined : `/t/${encodeURIComponent(t3ThreadId)}`}
+        onClick={actions.hasOpenThread ? () => actions.openThread(t3ThreadId) : undefined}
       />
     )
+  }
+
+  const skillMatch = TOCK_SKILL_HREF.exec(rawHref)
+  if (skillMatch) {
+    const skillId = skillMatch[1]!
+    const skill = skills.find((s) => s.name === skillId)
+    const label = hastPlainText(node).trim().replace(/^\//, "") || skillId
+    return (
+      <ContextChip
+        kind="skill"
+        value={skillId}
+        label={label}
+        tooltip={skill?.description || `/${skillId}`}
+      />
+    )
+  }
+
+  const pluginMatch = TOCK_PLUGIN_HREF.exec(rawHref)
+  if (pluginMatch) {
+    const pluginId = pluginMatch[1]!
+    const rawLabel = hastPlainText(node).trim()
+    return (
+      <ContextChip
+        kind="app"
+        value={pluginId}
+        label={rawLabel || undefined}
+      />
+    )
+  }
+
+  const contextRef = parseT3ContextHref(rawHref)
+  if (contextRef) {
+    const rawLabel = hastPlainText(node).trim()
+    const label = rawLabel || basenameOf(contextRef.id)
+    switch (contextRef.kind) {
+      case "file":
+      case "image":
+      case "video":
+      case "attachment": {
+        const matchedFile = storedFiles.find((f) => f.id === contextRef.id)
+        const isImg =
+          contextRef.kind === "image" ||
+          matchedFile?.kind === "image" ||
+          IMAGE_FILENAME_EXT_RE.test(label)
+        const isStored = Boolean(matchedFile) || STORED_FILE_UUID_RE.test(contextRef.id)
+        const thumbSrc = isImg && isStored ? `/api/files/${encodeURIComponent(contextRef.id)}` : undefined
+        return (
+          <ContextChip
+            kind="file"
+            value={isStored ? `${contextRef.id}/${label}` : contextRef.id}
+            label={label}
+            sizeBytes={matchedFile?.size}
+            thumbSrc={thumbSrc}
+            className="chat-markdown-file-link"
+            href={!actions.hasOpenFile && isStored ? `/api/files/${encodeURIComponent(contextRef.id)}` : undefined}
+            external={!actions.hasOpenFile && isStored}
+            onClick={actions.hasOpenFile ? () => actions.openFile(contextRef.id, label) : undefined}
+          />
+        )
+      }
+      case "folder":
+      case "directory":
+        return <ContextChip kind="folder" value={contextRef.id} label={label} />
+      case "thread":
+      case "channel": {
+        const session = sessions.find((s) => s.id === contextRef.id)
+        return (
+          <ContextChip
+            kind="channel"
+            value={contextRef.id}
+            label={rawLabel.replace(/^#/, "") || (session ? titleOf(session) : contextRef.id)}
+            href={actions.hasOpenThread ? undefined : `/t/${encodeURIComponent(contextRef.id)}`}
+            onClick={actions.hasOpenThread ? () => actions.openThread(contextRef.id) : undefined}
+          />
+        )
+      }
+      case "skill":
+        return (
+          <ContextChip
+            kind="skill"
+            value={contextRef.id}
+            label={label.replace(/^\//, "") || contextRef.id}
+          />
+        )
+      case "app":
+      case "plugin":
+        return <ContextChip kind="app" value={contextRef.id} label={rawLabel || undefined} />
+      case "helper":
+      case "model":
+        return <ContextChip kind="helper" value={contextRef.id} label={rawLabel || undefined} />
+      case "person":
+      case "user":
+        return <ContextChip kind="person" value={contextRef.id} label={label} />
+      case "task":
+        return <ContextChip kind="task" value={contextRef.id} label={label} />
+      case "date":
+        return <ContextChip kind="date" value={contextRef.id} label={rawLabel || undefined} />
+      case "citation":
+      case "quote":
+      case "review-comment":
+        return <ContextChip kind="citation" value={contextRef.id} label={label} />
+      default:
+        return <ContextChip kind="file" value={contextRef.id} label={label} tooltip={label} />
+    }
   }
 
   if (rawHref.startsWith("#")) {
@@ -394,7 +715,8 @@ function MarkdownAnchor({
   const safeExternal = safeHref(rawHref) ?? (MAILTO_RE.test(rawHref) ? rawHref : undefined)
   if (safeExternal) {
     const text = hastPlainText(node).trim()
-    if (!MAILTO_RE.test(safeExternal) && (!text || text === safeExternal || text.startsWith("http"))) {
+    const host = MAILTO_RE.test(safeExternal) ? null : webHostname(safeExternal)
+    if (host && (!text || text === safeExternal || text.startsWith("http"))) {
       return <ContextChip kind="link" value={safeExternal} href={safeExternal} external />
     }
     return (
@@ -402,28 +724,158 @@ function MarkdownAnchor({
         href={safeExternal}
         target="_blank"
         rel="noopener noreferrer"
+        data-link={host ? "web" : undefined}
         className="text-accent underline decoration-border-strong underline-offset-2 transition-colors duration-snap hover:decoration-border-accent"
       >
+        {host && text ? <MarkdownLinkFavicon host={host} /> : null}
         {children}
       </a>
     )
   }
 
   const fileLink = parseMarkdownFileLink(rawHref)
-  if (fileLink && actions.hasOpenFile) {
-    const label = hastPlainText(node).trim() || fileLink.path
+  if (fileLink) {
+    const label = hastPlainText(node).trim() || basenameOf(fileLink.path)
     return (
       <ContextChip
         kind="file"
         value={fileLink.path}
         label={label}
+        tooltip={fileLink.path}
         className="chat-markdown-file-link"
-        onClick={() => actions.openFile(fileLink.path, label)}
+        onClick={actions.hasOpenFile ? () => actions.openFile(fileLink.path, label) : undefined}
       />
     )
   }
 
   return <span>{children}</span>
+}
+
+function isHastElementNode(child: HastChildNode): child is HastElementNode {
+  return child.type === "element" && "tagName" in child && typeof child.tagName === "string"
+}
+
+function isIgnorableFileParagraphChild(child: HastChildNode): boolean {
+  if (child.type === "text" && "value" in child && typeof child.value === "string") {
+    return child.value.trim() === ""
+  }
+  if (isHastElementNode(child)) {
+    if (child.tagName === "br") return true
+    if (child.tagName === "span") {
+      const fogText = child.properties?.["data-tk-fog-text"] ?? child.properties?.dataTkFogText
+      if (typeof fogText === "string" && fogText.trim() === "") return true
+    }
+  }
+  return false
+}
+
+function extractFileOnlyParagraph(
+  node: ExtraProps["node"],
+): readonly { readonly id: string; readonly name: string }[] | null {
+  if (!node || !Array.isArray(node.children)) return null
+  const files: { readonly id: string; readonly name: string }[] = []
+  for (const child of node.children as HastChildNode[]) {
+    if (isIgnorableFileParagraphChild(child)) continue
+    if (!isHastElementNode(child) || child.tagName !== "a") return null
+    const href = typeof child.properties?.href === "string" ? child.properties.href.trim() : ""
+    const match = TOCK_FILE_HREF.exec(href)
+    if (!match?.[1]) return null
+    const id = match[1]
+    files.push({ id, name: hastPlainText(child).trim() || id })
+  }
+  return files.length > 0 ? files : null
+}
+
+function AttachmentStripImage({
+  id,
+  name,
+  sizeBytes,
+}: {
+  readonly id: string
+  readonly name: string
+  readonly sizeBytes?: number
+}) {
+  const actions = useContext(MarkdownActionsContext)
+  const [broken, setBroken] = useState(false)
+  const src = `/api/files/${encodeURIComponent(id)}`
+
+  if (broken) {
+    return (
+      <ContextChip
+        kind="file"
+        value={`${id}/${name}`}
+        label={name}
+        sizeBytes={sizeBytes}
+        className="chat-markdown-file-link"
+        href={actions.hasOpenFile ? undefined : src}
+        external={!actions.hasOpenFile}
+        onClick={actions.hasOpenFile ? () => actions.openFile(id, name) : undefined}
+      />
+    )
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (actions.hasOpenImage) actions.openImage(src, name)
+        else if (actions.hasOpenFile) actions.openFile(id, name)
+      }}
+      className="relative overflow-hidden rounded-lg border border-hairline bg-fill-card transition-opacity duration-snap hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
+      aria-label={`Preview ${name}`}
+      title={name}
+    >
+      <img
+        src={src}
+        alt={name}
+        loading="lazy"
+        decoding="async"
+        data-markdown-image=""
+        onError={() => setBroken(true)}
+        className="block h-28 max-w-48 object-cover"
+      />
+    </button>
+  )
+}
+
+function MarkdownParagraph({ children, node }: ComponentPropsWithoutRef<"p"> & ExtraProps) {
+  const actions = useContext(MarkdownActionsContext)
+  const { storedFiles } = useContext(MarkdownDataContext)
+  const files = extractFileOnlyParagraph(node)
+  if (!files) return <p>{children}</p>
+
+  return (
+    <div className="my-2 flex flex-wrap items-center gap-2" data-attachment-strip="">
+      {files.map((file, index) => {
+        const matchedFile = storedFiles.find((f) => f.id === file.id)
+        const label = file.name || matchedFile?.name || file.id
+        const isImg = matchedFile?.kind === "image" || IMAGE_FILENAME_EXT_RE.test(label)
+        if (isImg) {
+          return (
+            <AttachmentStripImage
+              key={`${file.id}-${index}`}
+              id={file.id}
+              name={label}
+              sizeBytes={matchedFile?.size}
+            />
+          )
+        }
+        return (
+          <ContextChip
+            key={`${file.id}-${index}`}
+            kind="file"
+            value={`${file.id}/${label}`}
+            label={label}
+            sizeBytes={matchedFile?.size}
+            className="chat-markdown-file-link"
+            href={actions.hasOpenFile ? undefined : `/api/files/${encodeURIComponent(file.id)}`}
+            external={!actions.hasOpenFile}
+            onClick={actions.hasOpenFile ? () => actions.openFile(file.id, label) : undefined}
+          />
+        )
+      })}
+    </div>
+  )
 }
 
 function MarkdownTable({ children }: ComponentPropsWithoutRef<"table"> & ExtraProps) {
@@ -437,26 +889,55 @@ function MarkdownTable({ children }: ComponentPropsWithoutRef<"table"> & ExtraPr
 function MarkdownMentionChip({
   kind,
   value,
+  raw,
 }: {
   readonly kind: MentionKind
   readonly value: string
+  readonly raw?: string
 }) {
   const actions = useContext(MarkdownActionsContext)
+  const { storedFiles, artifacts, skills } = useContext(MarkdownDataContext)
   const sessions = useSessions()
-  const { data: storedFiles = [] } = useStoredFilesQuery()
-  const { data: artifacts = [] } = useArtifactsQuery()
-  const { data: skills = [] } = useSkillsQuery()
 
   if (kind === "file") {
     const parts = fileParts(value)
     const matchedFile = storedFiles.find((f) => f.id === parts.id)
     const matchedArtifact = artifacts.find((a) => a.id === parts.id)
+    const isExplicitWorkspacePath =
+      value.startsWith("/") ||
+      value.startsWith("./") ||
+      value.startsWith("../") ||
+      value.startsWith("~/")
+    const isStored =
+      !isExplicitWorkspacePath &&
+      (Boolean(matchedFile) ||
+        Boolean(matchedArtifact) ||
+        STORED_FILE_UUID_RE.test(parts.id) ||
+        parts.id.startsWith("pending:") ||
+        (!value.includes("/") && parseMarkdownFileLink(value) === null))
+
+    if (!isStored) {
+      const label = basenameOf(value)
+      return (
+        <ContextChip
+          kind="file"
+          value={value}
+          label={label}
+          tooltip={value}
+          onClick={actions.hasOpenFile ? () => actions.openFile(value, label) : undefined}
+        />
+      )
+    }
+
     const label =
       parts.name !== parts.id
         ? parts.name
         : matchedFile?.name ?? matchedArtifact?.title ?? `file-${parts.id.slice(0, 8)}`
+    const isImg = matchedFile?.kind === "image" || IMAGE_FILENAME_EXT_RE.test(label)
     const thumbSrc =
-      matchedFile?.kind === "image" ? `/api/files/${encodeURIComponent(parts.id)}` : undefined
+      isImg && !parts.id.startsWith("pending:")
+        ? `/api/files/${encodeURIComponent(parts.id)}`
+        : undefined
 
     return (
       <ContextChip
@@ -490,12 +971,15 @@ function MarkdownMentionChip({
 
   if (kind === "skill") {
     const skill = skills.find((s) => s.name === value)
+    if (!skill) {
+      return <>{raw ?? `/${value}`}</>
+    }
     return (
       <ContextChip
         kind="skill"
         value={value}
         label={value}
-        tooltip={skill?.description || `/${value}`}
+        tooltip={skill.description || `/${value}`}
       />
     )
   }
@@ -538,6 +1022,7 @@ function MarkdownImage({ src, alt, title }: ComponentPropsWithoutRef<"img"> & Ex
 function makeMarkdownComponents(isStreaming: boolean, withFog: boolean): Components {
   return {
     a: MarkdownAnchor,
+    p: MarkdownParagraph,
     table: MarkdownTable,
     img: MarkdownImage,
     pre({ node, children }) {
@@ -559,8 +1044,15 @@ function makeMarkdownComponents(isStreaming: boolean, withFog: boolean): Compone
       const data = props as Record<string, unknown>
       const mentionKind = data["data-tk-mention-kind"]
       const mentionValue = data["data-tk-mention-value"]
+      const mentionRaw = data["data-tk-mention-raw"]
       if (typeof mentionKind === "string" && typeof mentionValue === "string") {
-        return <MarkdownMentionChip kind={mentionKind as MentionKind} value={mentionValue} />
+        return (
+          <MarkdownMentionChip
+            kind={mentionKind as MentionKind}
+            value={mentionValue}
+            raw={typeof mentionRaw === "string" ? mentionRaw : undefined}
+          />
+        )
       }
       if (withFog) {
         const totalAttr = data["data-tk-fog-total"]
@@ -743,54 +1235,56 @@ export function ChatMarkdown({
   let visualCount = 0
 
   return (
-    <MarkdownActionsContext value={actions}>
-      <div
-        className={cn(
-          "chat-markdown w-full min-w-0 [overflow-wrap:anywhere] [word-break:break-word] text-body text-primary",
-          className,
-        )}
-        data-side={side}
-      >
-        {segments.map((segment, index) => {
-          if (segment.kind === "visual") {
-            const visualIndex = visualCount++
-            return (
-              <div key={`visual-${visualIndex}`} className="tk-viz-in my-2">
-                {renderVisual ? (
-                  renderVisual(segment.code, segment.open, visualIndex, segment.lang)
-                ) : (
-                  <OpenUIFallbackCard code={segment.code} isStreaming={segment.open} />
-                )}
-              </div>
-            )
-          }
+    <MarkdownDataProvider>
+      <MarkdownActionsContext value={actions}>
+        <div
+          className={cn(
+            "chat-markdown w-full min-w-0 [overflow-wrap:anywhere] [word-break:break-word] text-body text-primary",
+            className,
+          )}
+          data-side={side}
+        >
+          {segments.map((segment, index) => {
+            if (segment.kind === "visual") {
+              const visualIndex = visualCount++
+              return (
+                <div key={`visual-${visualIndex}`} className="tk-viz-in my-2">
+                  {renderVisual ? (
+                    renderVisual(segment.code, segment.open, visualIndex, segment.lang)
+                  ) : (
+                    <OpenUIFallbackCard code={segment.code} isStreaming={segment.open} />
+                  )}
+                </div>
+              )
+            }
 
-          if (segment.kind === "openui") {
-            const openUIIndex = openUICount++
-            return (
-              <div key={`openui-${openUIIndex}`} className="tk-viz-in my-2">
-                {renderOpenUI ? (
-                  renderOpenUI(segment.code, segment.open, openUIIndex)
-                ) : renderVisual ? (
-                  renderVisual(segment.code, segment.open, openUIIndex, "openui")
-                ) : (
-                  <OpenUIFallbackCard code={segment.code} isStreaming={segment.open} />
-                )}
-              </div>
-            )
-          }
+            if (segment.kind === "openui") {
+              const openUIIndex = openUICount++
+              return (
+                <div key={`openui-${openUIIndex}`} className="tk-viz-in my-2">
+                  {renderOpenUI ? (
+                    renderOpenUI(segment.code, segment.open, openUIIndex)
+                  ) : renderVisual ? (
+                    renderVisual(segment.code, segment.open, openUIIndex, "openui")
+                  ) : (
+                    <OpenUIFallbackCard code={segment.code} isStreaming={segment.open} />
+                  )}
+                </div>
+              )
+            }
 
-          const segmentStreaming = isStreaming && side !== "me" && index === segments.length - 1
-          return (
-            <ProseSegment
-              key={`prose-${index}`}
-              text={segment.text}
-              isStreaming={segmentStreaming}
-              lineBreaks={lineBreaks}
-            />
-          )
-        })}
-      </div>
-    </MarkdownActionsContext>
+            const segmentStreaming = isStreaming && side !== "me" && index === segments.length - 1
+            return (
+              <ProseSegment
+                key={`prose-${index}`}
+                text={segment.text}
+                isStreaming={segmentStreaming}
+                lineBreaks={lineBreaks}
+              />
+            )
+          })}
+        </div>
+      </MarkdownActionsContext>
+    </MarkdownDataProvider>
   )
 }

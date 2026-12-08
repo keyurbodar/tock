@@ -1,4 +1,5 @@
 import type { MessagesTimelineRow } from "@tock/client/timeline/MessagesTimeline.logic"
+import { plainText } from "~/state/app-store"
 
 export interface TimelineMinimapItem {
   readonly id: string
@@ -48,20 +49,9 @@ function resolveFinalAssistantTextForTurn(
   return finalAssistantText
 }
 
-/** Strips markdown formatting into clean single-line preview text without loading remark/unified. */
+/** Strips fenced code blocks and wire tokens into clean single-line preview text. */
 export function markdownPlainText(markdown: string): string {
-  return markdown
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/^>\s?/gm, "")
-    .replace(/^#{1,6}\s+/gm, "")
-    .replace(/^\s*[-*+]\s+/gm, "")
-    .replace(/(^|[\s(])[*_~]+/g, "$1")
-    .replace(/[*_~]+(?=[\s).,!?:;]|$)/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
+  return plainText(markdown.replace(/```[\s\S]*?```/g, " ").replace(/```[\s\S]*$/g, " "))
 }
 
 function compactMinimapPreview(text: string | null | undefined): string | null {
@@ -76,9 +66,9 @@ export function resolveTimelineMinimapPreview(
     ? null
     : {
         ...item,
-        userText: compactMinimapPreview(item.userText),
+        userText: compactMinimapPreview(item.userText === null ? null : plainText(item.userText)),
         assistantText: compactMinimapPreview(
-          item.assistantText === null ? null : markdownPlainText(item.assistantText.slice(0, 1_500)),
+          item.assistantText === null ? null : markdownPlainText(item.assistantText).slice(0, 1_500),
         ),
       }
 }

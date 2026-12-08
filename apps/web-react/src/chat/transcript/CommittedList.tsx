@@ -15,7 +15,6 @@ import {
   type LegendListRef,
   type MaintainScrollAtEndOptions,
 } from "@legendapp/list/react"
-import { AlertCircle } from "lucide-react"
 import type { RunAttemptId, RunId } from "@tock/client/contracts/index"
 import {
   isTimelineMinimapTurnVisible,
@@ -35,9 +34,16 @@ import {
 import { TimelineMinimap } from "~/components/chat/TimelineMinimap"
 import { deriveTimelineMinimapItems, type TimelineMinimapItem } from "~/components/chat/timelineMinimapItems"
 import { forwardWheelToTimeline } from "~/components/chat/timelineMinimapWheel"
+import { SecretRequestCard } from "~/chat/cards"
+import { registerQuotedMessageScroller } from "~/chat/quote"
 import { prefersReducedMotion } from "~/lib/motion"
 import { cn } from "~/lib/utils"
-import { useConnection, useThreadCommitted, useThreadLiveStructure } from "~/state/app-store"
+import {
+  setThreadPendingCards,
+  useConnection,
+  useThreadCommitted,
+  useThreadLiveStructure,
+} from "~/state/app-store"
 import { toggleSetItem, useTimelineProjection } from "./projection"
 import {
   renderTimelineAssistantMeta,
@@ -346,6 +352,7 @@ export const CommittedList = memo(function CommittedList({
           onOpenThread,
         }),
       renderHtmlRender: (row) => renderTimelineHtmlRender(row),
+      renderSecretRequest: (item) => <SecretRequestCard sessionId={sessionId} item={item} />,
       renderSentMessage: (row) =>
         renderTimelineSentMessage(row, {
           sessionId,
@@ -376,6 +383,34 @@ export const CommittedList = memo(function CommittedList({
   )
 
   const rows = projected.rows
+
+  // Sync unified live+committed pending questions & approvals into the thread dock store
+  // so Composer renders T3 Code's ComposerPendingUserInputPanel & ApprovalDock without a second projection.
+  useEffect(() => {
+    setThreadPendingCards(
+      sessionId,
+      projected.input.pendingQuestions,
+      projected.input.pendingApprovals,
+    )
+  }, [sessionId, projected.input.pendingQuestions, projected.input.pendingApprovals])
+
+  // Register virtualized jump-to-quoted-message scroller so clicking a Duet reply mini-bubble
+  // or ReplyBar works even when the target message is currently off-screen in LegendList.
+  useEffect(() => {
+    return registerQuotedMessageScroller(sessionId, (ref) => {
+      const index = rows.findIndex(
+        (row) => row.kind === "message" && row.message.id === ref,
+      )
+      if (index < 0 || !internalListRef.current) return false
+      onMinimapNavigate?.()
+      void internalListRef.current.scrollToIndex({
+        index,
+        animated: !prefersReducedMotion(),
+        viewPosition: 0.5,
+      })
+      return true
+    })
+  }, [onMinimapNavigate, rows, sessionId])
 
   // T3 Code TimelineMinimap state & rAF-coalesced visibility sync (MessagesTimeline.tsx:885-987).
   const [minimapStripMap] = useState(() => new Map<string, HTMLSpanElement>())
@@ -555,25 +590,7 @@ export const CommittedList = memo(function CommittedList({
     return null
   }, [committed.error, committed.loaded])
 
-  const combinedFooter = useMemo(
-    () => (
-      <>
-        {committed.error ? (
-          <div className="mx-auto w-full max-w-[var(--chat-content-max-width)] px-3 sm:px-5">
-            <div
-              role="alert"
-              className="mt-3 flex items-center gap-2 rounded-card border border-line bg-surface-1 px-3 py-2 text-footnote text-danger"
-            >
-              <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
-              <span className="min-w-0 flex-1">{committed.error}</span>
-            </div>
-          </div>
-        ) : null}
-        {listFooter}
-      </>
-    ),
-    [committed.error, listFooter],
-  )
+  const combinedFooter = useMemo(() => listFooter, [listFooter])
 
   return (
     <TimelineRowCtx value={rowCtx}>

@@ -6,6 +6,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef"
 import {
   MAIN_THREAD_ID,
   type AppEvent,
+  type AssistantMessage,
   type ChatEvent,
   type EntryRecord,
   type PayloadOf,
@@ -383,6 +384,10 @@ export interface TockVerifyHandle {
   injectFastReasoningTurn: (sessionId: string, reasoning: string, reply: string) => void
   startMidTurnWork: (sessionId: string) => void
   finishMidTurnWork: (sessionId: string, reply?: string) => void
+  injectPendingQuestion: (sessionId: string) => void
+  injectPendingApproval: (sessionId: string) => void
+  injectPendingSecret: (sessionId: string) => void
+  injectQuotedReplyMessage: (sessionId: string, targetRef: string, quoteText: string, body: string) => void
   injectLiveVisual: (sessionId: string) => string
   patchLiveVisual: (id: string, patch: LiveVisualPatchPayload) => void
   mutateWorkspaceFile: (path: string, content: string) => void
@@ -432,7 +437,8 @@ export function installFixtures(): void {
       return realFetch(input, init)
     }) as typeof fetch
 
-    const resolveSessionId = (id: string) => (id === "main" ? MAIN_THREAD_ID : id)
+    const resolveSessionId = (id: string) =>
+      id === "main" ? MAIN_THREAD_ID : id === "design" ? DESIGN_THREAD_ID : id
     const liveVisuals = new Map<string, SurfaceDocument>()
     let verifySeq = 0
 
@@ -552,6 +558,134 @@ export function installFixtures(): void {
                   stopReason: "stop",
                   timestamp: tEnd,
                   content: [{ type: "text", text: reply }],
+                },
+              ],
+            },
+          ],
+          null,
+        )
+      },
+      injectPendingQuestion: (sessionId) => {
+        const sid = resolveSessionId(sessionId)
+        const seq = ++verifySeq
+        const now = Date.now()
+        const callId = `fx-ask-q-${seq}`
+        transport.push(
+          sid,
+          [
+            {
+              id: `fx-ask-q-entry-${seq}`,
+              kind: "message",
+              model: [
+                {
+                  role: "assistant",
+                  stopReason: "toolUse",
+                  timestamp: now,
+                  content: [
+                    {
+                      type: "toolCall",
+                      id: callId,
+                      name: "ask_owner",
+                      arguments: {
+                        kind: "question",
+                        header: "Visual layout",
+                        question: "Which chart style should I use for the latency breakdown?",
+                        options: ["Heatmap grid", "Stacked area"],
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          { run: { taskId: `fx-ask-run-${seq}`, turns: 1 } },
+        )
+      },
+      injectPendingApproval: (sessionId) => {
+        const sid = resolveSessionId(sessionId)
+        const seq = ++verifySeq
+        const now = Date.now()
+        const callId = `fx-ask-a-${seq}`
+        transport.push(
+          sid,
+          [
+            {
+              id: `fx-ask-a-entry-${seq}`,
+              kind: "message",
+              model: [
+                {
+                  role: "assistant",
+                  stopReason: "toolUse",
+                  timestamp: now,
+                  content: [
+                    {
+                      type: "toolCall",
+                      id: callId,
+                      name: "ask_owner",
+                      arguments: {
+                        kind: "approval",
+                        question: "Deploy updated worker bundle to production?",
+                        summary: "Runs wrangler deploy for tock.keyurbodar18.workers.dev",
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          { run: { taskId: `fx-appr-run-${seq}`, turns: 1 } },
+        )
+      },
+      injectPendingSecret: (sessionId) => {
+        const sid = resolveSessionId(sessionId)
+        const seq = ++verifySeq
+        const now = Date.now()
+        const callId = `fx-secret-${seq}`
+        transport.push(
+          sid,
+          [
+            {
+              id: `fx-secret-entry-${seq}`,
+              kind: "message",
+              model: [
+                {
+                  role: "assistant",
+                  stopReason: "toolUse",
+                  timestamp: now,
+                  content: [
+                    {
+                      type: "toolCall",
+                      id: callId,
+                      name: "request_secret",
+                      arguments: {
+                        name: "LINEAR_API_KEY",
+                        purpose: "Read Linear issues and sync priority updates into #engineering.",
+                        origin: "https://linear.app/settings/api",
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          { run: { taskId: `fx-sec-run-${seq}`, turns: 1 } },
+        )
+      },
+      injectQuotedReplyMessage: (sessionId, targetRef, quoteText, body) => {
+        const sid = resolveSessionId(sessionId)
+        const now = Date.now()
+        const safeExcerpt = quoteText.replace(/[\\[\]]/g, (c) => `\\${c}`)
+        transport.push(
+          sid,
+          [
+            {
+              id: `fx-quoted-${++verifySeq}`,
+              kind: "message",
+              model: [
+                {
+                  role: "user",
+                  content: `> [${safeExcerpt}](tock-quote:${targetRef})\n\n${body}`,
+                  timestamp: now,
                 },
               ],
             },

@@ -60,6 +60,7 @@ import { getVirtualizedScrollFadeClassName } from "~/components/ui/scroll-area"
 import { highlightCode, SUGAR_HIGH } from "~/lib/code-highlight"
 import { cn } from "~/lib/utils"
 import { observeVisibleAnimation } from "~/lib/visibleAnimation"
+import { TimelinePendingApprovalRow } from "~/chat/cards"
 import { useLiveReasoningText } from "~/state/app-store"
 import {
   ActivityShimmerOverlay,
@@ -741,16 +742,27 @@ export function ThinkingTimelineRow({ row }: { readonly row: Row<"thinking"> }) 
 
 export function LiveWorkEntryTimelineRow({ row }: { readonly row: Row<"work-live"> }) {
   const ctx = useRowCtx()
+  const liveItem = row.entry.projectedItem?.item
+  const pendingApproval =
+    liveItem?.type === "approval_request"
+      ? ctx.pendingApprovals.get(liveItem.requestId)
+      : undefined
   const liveThoughtText = useLiveReasoningText(
     ctx.sessionId,
     row.thought?.id,
-    Boolean(row.thought && row.thought.toolLifecycleStatus === "inProgress" && !row.expanded),
+    !pendingApproval &&
+      Boolean(row.thought && row.thought.toolLifecycleStatus === "inProgress" && !row.expanded),
   )
   const liveEntryReasoningText = useLiveReasoningText(
     ctx.sessionId,
     row.entry.id,
-    row.entry.itemType === "reasoning" && row.entry.toolLifecycleStatus === "inProgress",
+    !pendingApproval &&
+      row.entry.itemType === "reasoning" &&
+      row.entry.toolLifecycleStatus === "inProgress",
   )
+  if (pendingApproval) {
+    return <TimelinePendingApprovalRow approval={pendingApproval} sessionId={ctx.sessionId} />
+  }
   const resolvedEntry =
     liveEntryReasoningText !== null && liveEntryReasoningText !== row.entry.detail
       ? { ...row.entry, detail: liveEntryReasoningText }
@@ -915,6 +927,12 @@ export function WorkEntryLogRow({
   }, [ctx, expanded, workEntry.id])
 
   const projectedItem = workEntry.projectedItem?.item
+  if (projectedItem?.type === "approval_request") {
+    const pendingApproval = ctx.pendingApprovals.get(projectedItem.requestId)
+    if (pendingApproval) {
+      return <TimelinePendingApprovalRow approval={pendingApproval} sessionId={ctx.sessionId} />
+    }
+  }
   const failureItem =
     projectedItem?.type === "error" && projectedItem.status === "failed"
       ? projectedItem

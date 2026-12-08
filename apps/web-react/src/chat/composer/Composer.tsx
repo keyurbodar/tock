@@ -42,9 +42,15 @@ import {
   WifiOff,
   X,
 } from "lucide-react"
+import {
+  ApprovalDock,
+  ComposerPendingUserInputPanel,
+  PendingQuestionPrimaryActions,
+  usePendingQuestionController,
+  type PendingQuestionPrimaryActionsState,
+} from "~/chat/cards"
 import { openLightbox, type LightboxItem } from "~/chat/lightbox-state"
 import {
-  authorOf,
   clearQuote,
   excerpt,
   focusComposer,
@@ -87,6 +93,8 @@ import {
   useConnection,
   useSessionById,
   useSessions,
+  useThreadPendingApprovals,
+  useThreadPendingQuestions,
   useThreadRunActive,
 } from "~/state/app-store"
 import { useSkillsQuery, useStoredFilesQuery, useWorkspaceFilesQuery } from "~/state/queries"
@@ -367,29 +375,23 @@ export const ReplyBar = memo(function ReplyBar({
   }, [quote, onCancel])
 
   if (!quote) return null
-  const sender = quote.author ?? authorOf(quote.ref)
 
   return (
     <div
       data-reply-bar=""
-      className="mb-1.5 flex min-w-0 items-center gap-1.5 rounded-xl border border-hairline bg-surface-panel/90 px-2 py-1.5 text-caption text-secondary shadow-xs backdrop-blur-sm"
+      className="relative z-1 flex min-w-0 items-center gap-2 border-b border-hairline/70 px-3.5 py-2 text-caption text-secondary [grid-area:reply]"
     >
       <button
         type="button"
         data-reply-jump=""
         aria-label="Jump to quoted message"
-        onClick={() => scrollToQuotedMessage(quote.ref)}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-1 py-0.5 text-left text-inherit transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
+        onClick={() => scrollToQuotedMessage(quote.ref, sessionId)}
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-1 py-0.5 text-left text-inherit transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
       >
-        <span aria-hidden="true" className="w-0.5 self-stretch rounded-full bg-fill-accent" />
-        <CornerUpLeft className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-2xs leading-tight font-medium text-primary">
-            Replying to {sender}
-          </span>
-          <span className="min-w-0 truncate leading-tight text-secondary">
-            {excerpt(quote.text)}
-          </span>
+        <CornerUpLeft className="size-4 shrink-0 text-secondary" aria-hidden="true" />
+        <span className="shrink-0 text-secondary">Replying to:</span>
+        <span className="min-w-0 flex-1 truncate text-primary">
+          {excerpt(quote.text)}
         </span>
       </button>
       <button
@@ -397,7 +399,7 @@ export const ReplyBar = memo(function ReplyBar({
         onClick={onCancel}
         aria-label="Cancel reply"
         title="Cancel reply (Esc)"
-        className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
+        className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
       >
         <X className="size-3.5" aria-hidden="true" />
       </button>
@@ -410,14 +412,24 @@ const ComposerSubmitActions = memo(function ComposerSubmitActions({
   blank,
   tooLong,
   held,
+  pendingQuestionActions,
 }: {
   readonly sessionId: string
   readonly blank: boolean
   readonly tooLong: boolean
   readonly held: boolean
+  readonly pendingQuestionActions?: PendingQuestionPrimaryActionsState | undefined
 }) {
   const runActive = useThreadRunActive(sessionId)
   const canSend = !blank && !tooLong
+
+  if (pendingQuestionActions) {
+    return (
+      <div className="relative z-1 my-2 me-2 flex items-center gap-1.5 justify-self-end [grid-area:send]">
+        <PendingQuestionPrimaryActions action={pendingQuestionActions} blank={blank} />
+      </div>
+    )
+  }
 
   return (
     <div className="relative z-1 my-2 me-2 flex items-center gap-1.5 justify-self-end [grid-area:send]">
@@ -546,13 +558,36 @@ export function Composer({
   const prevInlineIdsRef = useRef<Set<string>>(new Set())
   const programmaticAttachmentSyncRef = useRef(false)
 
+  const activeQuote = useQuote(sessionId)
+  const connection = useConnection()
+  const online = connection === "open"
+  const pendingQuestions = useThreadPendingQuestions(sessionId)
+  const pendingApprovals = useThreadPendingApprovals(sessionId)
+  const activeQuestion = pendingQuestions[0]
+  const activeApproval = activeQuestion ? undefined : pendingApprovals[0]
+  const questionController = usePendingQuestionController(sessionId, activeQuestion, {
+    disabled: !online,
+  })
+  const hasPendingQuestionRef = useRef(false)
+  hasPendingQuestionRef.current = Boolean(activeQuestion)
+  const questionControllerRef = useRef(questionController)
+  questionControllerRef.current = questionController
+
   const channelName =
     channel ??
     (sessionId !== MAIN_THREAD_ID &&
     (session?.meta?.title || session?.plainTitle || session?.title)
       ? titleOf(session)
       : undefined)
-  const placeholderText = channelName ? `Message #${channelName}` : "Message Claude"
+  const placeholderText =
+    questionController.placeholder ??
+    (activeApproval
+      ? "Send a message to decline and redirect the agent"
+      : activeQuote
+        ? "Reply to this message"
+        : channelName
+          ? `Message #${channelName}`
+          : "Message Claude")
   const placeholderRef = useRef(placeholderText)
   placeholderRef.current = placeholderText
 
@@ -789,6 +824,9 @@ export function Composer({
     const ed = editorRef.current
     if (!ed) return
     const body = readMarkdown()
+    if (questionControllerRef.current.onComposerSubmit(body)) {
+      return
+    }
     const currentAttachments = attachmentsRef.current
     const items = currentAttachments.items()
     const { pageDataAttachment, setPageDataAttachment } = useWorkspaceStore.getState()
@@ -1278,6 +1316,7 @@ export function Composer({
     const onTypeToFocus = (event: KeyboardEvent) => {
       if (!shouldTypeToFocusComposer(event) || event.keyCode === 229 || !wrapRef.current?.isConnected) return
       if (event.key === "?" || overlayOpen()) return
+      if (hasPendingQuestionRef.current && /^[1-9]$/.test(event.key)) return
       if (event.key === " " && pressable(document.activeElement)) return
       const ed = editorRef.current
       if (!ed) return
@@ -1608,9 +1647,14 @@ export function Composer({
       ) : null}
 
       <ConnectionNotice />
-      <ReplyBar sessionId={sessionId} onCancel={handleCancelReply} />
       <PageDataChip />
       <QueueStrip sessionId={sessionId} />
+
+      {questionController.panelProps ? (
+        <ComposerPendingUserInputPanel {...questionController.panelProps} />
+      ) : activeApproval ? (
+        <ApprovalDock sessionId={sessionId} approval={activeApproval} disabled={!online} />
+      ) : null}
 
       {stashed.length > 0 ? (
         <ComposerBannerDock className="justify-end">
@@ -1627,16 +1671,24 @@ export function Composer({
       <form
         data-chat-composer-form="true"
         onSubmit={handleFormSubmit}
-        className="group/row relative grid grid-cols-[minmax(0,1fr)_auto] items-end gap-0 [grid-template-areas:'field_send'_'plus_plus']"
+        className={cn(
+          "group/row relative grid grid-cols-[minmax(0,1fr)_auto] items-end gap-0",
+          activeQuote
+            ? "[grid-template-areas:'reply_reply'_'field_send'_'plus_plus']"
+            : "[grid-template-areas:'field_send'_'plus_plus']",
+        )}
       >
         <div
           aria-hidden="true"
           className={cn(
-            "glass-composer pointer-events-none self-stretch rounded-composer transition-shadow duration-fast [grid-area:1/1/2/3]",
+            "glass-composer pointer-events-none self-stretch rounded-composer transition-shadow duration-fast",
+            activeQuote ? "[grid-area:1/1/3/3]" : "[grid-area:1/1/2/3]",
             tooLong && "bg-tint-red",
             dragging && "ring-2 ring-fill-accent/60",
           )}
         />
+
+        <ReplyBar sessionId={sessionId} onCancel={handleCancelReply} />
 
         <input
           ref={fileInputRef}
@@ -1739,7 +1791,13 @@ export function Composer({
           </div>
         </div>
 
-        <ComposerSubmitActions sessionId={sessionId} blank={blank} tooLong={Boolean(tooLong)} held={held} />
+        <ComposerSubmitActions
+          sessionId={sessionId}
+          blank={blank}
+          tooLong={Boolean(tooLong)}
+          held={held}
+          pendingQuestionActions={questionController.primaryActions ?? undefined}
+        />
       </form>
 
       {dragging && mainEl

@@ -10,6 +10,8 @@ import {
 } from "lucide-react"
 import { useState } from "react"
 import {
+  APP_BRAND_SVG_PATHS,
+  AppBrandIcon,
   chipLead,
   contextChipClass,
   contextChipLabelClass,
@@ -71,9 +73,10 @@ export const APPS: Record<string, { label: string; icon: MentionIconKey; href: s
   drive: { label: "Google Drive", icon: "google-drive-logo", href: "https://drive.google.com", note: "Can read the files you pick." },
 }
 
-/** Helpers on the crew. Claude is the one every chat has. */
+/** Helpers on the crew. Claude and Toast are available in every chat. */
 export const HELPERS: Record<string, { label: string; note: string }> = {
   claude: { label: "Claude", note: "Your agent, in every chat" },
+  toast: { label: "Toast", note: "Your agent, in every chat" },
 }
 
 export interface SkillInfo {
@@ -363,6 +366,21 @@ function inlineIconSpec(icon: MentionIconKey, extraAttrs: Record<string, string>
         [PATH_TAG, { d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" }],
         [PATH_TAG, { d: "M14 2v4a2 2 0 0 0 2 2h4" }],
       ]
+    case "github-logo":
+    case "notion-logo":
+    case "google-drive-logo": {
+      const appKey = icon === "github-logo" ? "github" : icon === "notion-logo" ? "notion" : "drive"
+      return [
+        SVG_TAG,
+        {
+          viewBox: "0 0 256 256",
+          fill: "currentColor",
+          class: "size-3.5 shrink-0",
+          ...extraAttrs,
+        },
+        [PATH_TAG, { d: APP_BRAND_SVG_PATHS[appKey]! }],
+      ]
+    }
     default:
       return [
         SVG_TAG,
@@ -525,6 +543,12 @@ function MentionLeadIcon({ icon }: { readonly icon: MentionIconKey }) {
       return <Clock className="size-[1em] shrink-0" />
     case "globe":
       return <Globe className="size-[1em] shrink-0" />
+    case "github-logo":
+      return <AppBrandIcon app="github" />
+    case "notion-logo":
+      return <AppBrandIcon app="notion" />
+    case "google-drive-logo":
+      return <AppBrandIcon app="drive" />
     default:
       return <Plug className="size-[1em] shrink-0" />
   }

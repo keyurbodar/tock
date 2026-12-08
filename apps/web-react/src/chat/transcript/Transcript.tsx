@@ -29,9 +29,9 @@ import {
   useThreadRunActive,
 } from "~/state/app-store"
 import { useWorkspaceStore } from "~/state/workspace-store"
+import { ThreadErrorBanner } from "~/chat/cards"
 import { ChatHeader } from "./ChatHeader"
 import { CommittedList } from "./CommittedList"
-import { InteractiveCards } from "./InteractiveCards"
 import { Lightbox, type LightboxImage } from "./Lightbox"
 import { toggleSetItem } from "./projection"
 import { ScrollPill } from "./ScrollPill"
@@ -441,12 +441,8 @@ export function Transcript({
   )
 
   const listFooter = useMemo(
-    () => (
-      <TimelineListFooter onGrow={handleFooterGrow}>
-        <InteractiveCards sessionId={sessionId} onContentChange={handleFooterGrow} />
-      </TimelineListFooter>
-    ),
-    [handleFooterGrow, sessionId],
+    () => <TimelineListFooter onGrow={handleFooterGrow}>{null}</TimelineListFooter>,
+    [handleFooterGrow],
   )
 
   return (
@@ -458,6 +454,7 @@ export function Transcript({
       )}
     >
       <ChatHeader sessionId={sessionId} onNavigateThread={onOpenThread} />
+      <ThreadErrorBanner sessionId={sessionId} />
 
       <CommittedList
         sessionId={sessionId}

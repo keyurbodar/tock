@@ -6,6 +6,7 @@ import { buttonClass } from "~/components/ui/button"
 import { menuItemClass, menuPopupClass, menuViewportClass } from "~/components/ui/menu"
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover"
 import { cn } from "~/lib/utils"
+import { plainText } from "~/state/app-store"
 import {
   ComposerBannerActions,
   ComposerBannerContent,
@@ -122,7 +123,9 @@ export function ComposerStash({
               className={cn(menuItemClass, "group/stash-row pe-1")}
             >
               <FileText className="size-4 shrink-0 text-secondary" aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate">{stashSnippet(item) || "(empty)"}</span>
+              <span className="min-w-0 flex-1 truncate">
+                {stashSnippet({ ...item, prompt: plainText(item.prompt) }) || plainText(stashSnippet(item)) || "(empty)"}
+              </span>
               <span className="shrink-0 text-footnote font-normal text-muted tabular-nums">
                 {relativeStashTime(item.createdAt)}
               </span>

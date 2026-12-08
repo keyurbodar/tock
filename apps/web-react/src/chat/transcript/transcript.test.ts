@@ -21,8 +21,16 @@ import {
   EMPTY_LIVE,
   extractLiveMessageText,
   extractLiveReasoningText,
+  plainText,
   useAppStore,
 } from "~/state/app-store"
+import {
+  DraftCard,
+  ProposedPlanCard,
+  RoutineCard,
+  SecretRequestCard,
+  SkillInstallCard,
+} from "~/chat/cards"
 import {
   BOTTOM_THRESHOLD_PX,
   createChatScroller,
@@ -730,8 +738,8 @@ describe("quoted replies (parseQuote / withQuote / authorOf)", () => {
 })
 
 describe("tapback reactions", () => {
-  test("exposes exact 6 iMessage-style quick tapback reactions", () => {
-    expect(QUICK_REACTIONS).toEqual(["❤️", "👍", "👎", "😂", "‼️", "❓"])
+  test("exposes exact 6 quick tapback reactions matching apps/web", () => {
+    expect(QUICK_REACTIONS).toEqual(["👍", "❤️", "😂", "😮", "😢", "🙏"])
     expect(QUICK_REACTIONS).toHaveLength(6)
   })
 
@@ -748,5 +756,87 @@ describe("tapback reactions", () => {
 
     toggleMessageReaction(sessionId, ref, "👍")
     expect(useReactionStore.getState().entries[key]).toBeUndefined()
+  })
+})
+
+describe("zero-leak plainText & T3 Code interactive cards", () => {
+  test("plainText strips quotes, [Page data], citations, and resolves inline mention tokens", () => {
+    const raw =
+      '> [Old message](tock-quote:e1:0)\n\n[Page data]\nWriteTo: artifacts/metrics\nFrom the viewer\'s page:\nKind: Selected element\nSource page: dashboard\nIn the page: Latency Chart\n\nCheck @file:f-123/report.pdf and [report \\[v2\\].pdf](tock-file:f-456) plus [Docs](https://example.com)!'
+    const clean = plainText(raw)
+    expect(clean).not.toContain("@file:")
+    expect(clean).not.toContain("tock-file:")
+    expect(clean).not.toContain("tock-quote:")
+    expect(clean).not.toContain("[Page data]")
+    expect(clean).not.toContain("https://example.com")
+    expect(clean).toContain("report.pdf")
+    expect(clean).toContain("Docs")
+  })
+
+  test("T3 Code interactive cards render cleanly via React SSR", () => {
+    const secretHtml = renderToStaticMarkup(
+      createElement(SecretRequestCard, {
+        sessionId: "s1",
+        item: {
+          id: "sec-1",
+          runId: null,
+          status: "waiting",
+          type: "secret_request",
+          title: "Needs LINEAR_API_KEY",
+          label: "LINEAR_API_KEY",
+          reason: "Sync Linear issues",
+          secretStatus: "pending",
+          url: "https://linear.app/settings/api",
+        } as unknown as Parameters<typeof SecretRequestCard>[0]["item"],
+      }),
+    )
+    expect(secretHtml).toContain("LINEAR_API_KEY")
+    expect(secretHtml).toContain("data-1p-ignore")
+    expect(secretHtml).toContain("Save securely")
+    expect(secretHtml).toContain("Decline")
+
+    const planHtml = renderToStaticMarkup(
+      createElement(ProposedPlanCard, {
+        sessionId: "s1",
+        markdown: "# Rollout Plan\n\n1. Verify checks\n2. Deploy worker",
+      }),
+    )
+    expect(planHtml).toContain("Plan")
+    expect(planHtml).toContain("Rollout Plan")
+    expect(planHtml).toContain("Implement")
+
+    const draftHtml = renderToStaticMarkup(
+      createElement(DraftCard, {
+        sessionId: "s1",
+        to: "team@tock.dev",
+        subject: "Weekly digest",
+        body: "All checks green.",
+      }),
+    )
+    expect(draftHtml).toContain("Weekly digest")
+    expect(draftHtml).toContain("Discard")
+    expect(draftHtml).toContain("Send")
+
+    const routineHtml = renderToStaticMarkup(
+      createElement(RoutineCard, {
+        name: "Latency audit",
+        scheduleType: "interval",
+        schedule: "3600",
+        prompt: "Check p99 across edge regions",
+        enabled: true,
+      }),
+    )
+    expect(routineHtml).toContain("Latency audit")
+    expect(routineHtml).toContain("Active")
+
+    const skillHtml = renderToStaticMarkup(
+      createElement(SkillInstallCard, {
+        name: "deploy-check",
+        description: "Runs production smoke verification",
+        channels: ["engineering"],
+      }),
+    )
+    expect(skillHtml).toContain("/deploy-check")
+    expect(skillHtml).toContain("Saved skill")
   })
 })

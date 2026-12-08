@@ -87,7 +87,8 @@ export const MentionSource = Extension.create({
                 const to = start + mention.end
                 const next = child.text[mention.end]
                 if (next === undefined && to === caret) continue
-                if (next !== undefined && !/\s/.test(next)) continue
+                if (next !== undefined && !/[\s.,;:!?)\]]/.test(next)) continue
+                if ((next === "." || next === ":") && to + 1 === caret) continue
                 if (mention.kind === "skill" && !skills.has(mention.value)) continue
                 tr.replaceWith(
                   tr.mapping.map(from),

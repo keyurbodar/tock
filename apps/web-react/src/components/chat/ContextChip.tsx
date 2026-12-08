@@ -140,6 +140,31 @@ export const KNOWN_APPS: Readonly<Record<string, { readonly label: string; reado
 
 export const KNOWN_HELPERS: Readonly<Record<string, { readonly label: string; readonly note: string }>> = {
   claude: { label: "Claude", note: "Your agent, in every chat" },
+  toast: { label: "Toast", note: "Your agent, in every chat" },
+}
+
+export const APP_BRAND_SVG_PATHS: Readonly<Record<string, string>> = {
+  github:
+    "M208.31,75.68A59.78,59.78,0,0,0,202.93,28,8,8,0,0,0,196,24a59.75,59.75,0,0,0-48,24H124A59.75,59.75,0,0,0,76,24a8,8,0,0,0-6.93,4,59.78,59.78,0,0,0-5.38,47.68A58.14,58.14,0,0,0,56,104v8a56.06,56.06,0,0,0,48.44,55.47A39.8,39.8,0,0,0,96,192v8H72a24,24,0,0,1-24-24A40,40,0,0,0,8,136a8,8,0,0,0,0,16,24,24,0,0,1,24,24,40,40,0,0,0,40,40H96v16a8,8,0,0,0,16,0V192a24,24,0,0,1,48,0v40a8,8,0,0,0,16,0V192a39.8,39.8,0,0,0-8.44-24.53A56.06,56.06,0,0,0,216,112v-8A58.14,58.14,0,0,0,208.31,75.68ZM200,112a40,40,0,0,1-40,40H112a40,40,0,0,1-40-40v-8a41.74,41.74,0,0,1,6.9-22.48A8,8,0,0,0,80,73.83a43.81,43.81,0,0,1,.79-33.58,43.88,43.88,0,0,1,32.32,20.06A8,8,0,0,0,119.82,64h32.35a8,8,0,0,0,6.74-3.69,43.87,43.87,0,0,1,32.32-20.06A43.81,43.81,0,0,1,192,73.83a8.09,8.09,0,0,0,1,7.65A41.72,41.72,0,0,1,200,104Z",
+  notion:
+    "M216,40H168a8,8,0,0,0,0,16h16V176.85L111,44.14A8,8,0,0,0,104,40H40a8,8,0,0,0,0,16H56V200H40a8,8,0,0,0,0,16H88a8,8,0,0,0,0-16H72V79.15l73,132.71a8,8,0,0,0,7,4.14h40a8,8,0,0,0,8-8V56h16a8,8,0,0,0,0-16ZM77.53,56H99.27l79.2,144H156.73Z",
+  drive:
+    "M237.6,143.78,169.13,31.52A15.91,15.91,0,0,0,155.56,24H100.43a15.89,15.89,0,0,0-13.56,7.52l-.05.07L18.44,143.7a16,16,0,0,0-.33,16.42l27.32,47.82A16,16,0,0,0,59.32,216H196.67a16,16,0,0,0,13.89-8.06l27.32-47.82A15.91,15.91,0,0,0,237.6,143.78ZM219,144H172.52L137.33,85.33l22.75-37.92Zm-116.87,0L128,100.88,153.87,144Zm61.34,16,24,40H68.53l24-40ZM128,69.78,110.12,40l35.78-.05ZM95.91,47.41l22.76,37.92L83.47,144H37ZM36.54,160H73.87L54.72,191.92Zm164.74,31.93L182.12,160h37.41Z",
+}
+
+export function AppBrandIcon({ app, className }: { readonly app: string; readonly className?: string }) {
+  const path = APP_BRAND_SVG_PATHS[app]
+  if (!path) return <Plug className={cn("size-[1em] shrink-0", className)} aria-hidden="true" />
+  return (
+    <svg
+      viewBox="0 0 256 256"
+      fill="currentColor"
+      className={cn("size-[1em] shrink-0", className)}
+      aria-hidden="true"
+    >
+      <path d={path} />
+    </svg>
+  )
 }
 
 export function formatMentionDate(value: string): string {
@@ -193,18 +218,18 @@ function initialsOf(name: string): string {
 
 function FileLeadIcon({ name, gone, thumbSrc }: { readonly name: string; readonly gone?: boolean; readonly thumbSrc?: string }) {
   if (gone) return <CircleDashed className="size-[1em] shrink-0" aria-hidden="true" />
+  if (thumbSrc) {
+    return (
+      <img
+        src={thumbSrc}
+        alt=""
+        draggable={false}
+        decoding="async"
+        className="size-[1em] shrink-0 self-center rounded-xs object-cover"
+      />
+    )
+  }
   if (IMAGE_EXT.test(name)) {
-    if (thumbSrc) {
-      return (
-        <img
-          src={thumbSrc}
-          alt=""
-          draggable={false}
-          decoding="async"
-          className="size-[1em] shrink-0 self-center rounded-xs object-cover"
-        />
-      )
-    }
     return <ImageIcon className="size-[1em] shrink-0" aria-hidden="true" />
   }
   if (VIDEO_EXT.test(name)) return <Film className="size-[1em] shrink-0" aria-hidden="true" />
@@ -321,7 +346,7 @@ export function ContextChip({
       )
       break
     case "app":
-      lead = <Plug className="size-[1em] shrink-0" aria-hidden="true" />
+      lead = <AppBrandIcon app={value} />
       break
     case "date":
       lead = <Clock className="size-[1em] shrink-0" aria-hidden="true" />

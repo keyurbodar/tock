@@ -70,17 +70,27 @@ const QUOTE_HIGHLIGHT_CLASSES = [
 
 const activeFlashTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>()
 
-/** Smoothly scrolls the quoted message bubble into center view and briefly flashes an accent ring for 1400ms. */
-export function scrollToQuotedMessage(ref: string): boolean {
-  if (typeof document === "undefined" || !ref) return false
-  const escaped =
-    typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(ref) : ref
-  const target = document.querySelector<HTMLElement>(
-    `[data-timeline-column] [data-ref="${escaped}"]`,
-  )
-  if (!target) return false
+type VirtualMessageScroller = (ref: string) => boolean
+const messageScrollers = new Map<string, VirtualMessageScroller>()
 
-  target.scrollIntoView?.({ behavior: "smooth", block: "center" })
+export function registerQuotedMessageScroller(
+  sessionId: string,
+  scroller: VirtualMessageScroller,
+): () => void {
+  messageScrollers.set(sessionId, scroller)
+  return () => {
+    if (messageScrollers.get(sessionId) === scroller) {
+      messageScrollers.delete(sessionId)
+    }
+  }
+}
+
+function flashQuotedTarget(target: HTMLElement): void {
+  const reduced =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  target.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "center" })
 
   const existing = activeFlashTimers.get(target)
   if (existing !== undefined) clearTimeout(existing)
@@ -91,7 +101,50 @@ export function scrollToQuotedMessage(ref: string): boolean {
     activeFlashTimers.delete(target)
   }, 1400)
   activeFlashTimers.set(target, timer)
-  return true
+}
+
+function findQuotedTarget(ref: string): HTMLElement | null {
+  if (typeof document === "undefined" || !ref) return null
+  const escaped =
+    typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(ref) : ref
+  return document.querySelector<HTMLElement>(`[data-timeline-column] [data-ref="${escaped}"]`)
+}
+
+/**
+ * Smoothly scrolls the quoted message bubble into center view and briefly flashes an accent ring
+ * for 1400ms. Falls back to the registered virtualized list scroller when the target row is
+ * currently off-screen/unmounted in LegendList.
+ */
+export function scrollToQuotedMessage(ref: string, sessionId?: string): boolean {
+  if (typeof document === "undefined" || !ref) return false
+  const mounted = findQuotedTarget(ref)
+  if (mounted) {
+    flashQuotedTarget(mounted)
+    return true
+  }
+
+  const tryVirtualScroll = (fn: VirtualMessageScroller | undefined): boolean => {
+    if (!fn || !fn(ref)) return false
+    let attempts = 0
+    const poll = () => {
+      const target = findQuotedTarget(ref)
+      if (target) {
+        flashQuotedTarget(target)
+        return
+      }
+      if (++attempts < 8 && typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(poll)
+      }
+    }
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(poll)
+    return true
+  }
+
+  if (sessionId && tryVirtualScroll(messageScrollers.get(sessionId))) return true
+  for (const scroller of messageScrollers.values()) {
+    if (tryVirtualScroll(scroller)) return true
+  }
+  return false
 }
 
 /** Agent text refs carry a block index ("<entry>:<message>:<block>"); user messages don't. */

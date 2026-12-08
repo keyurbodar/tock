@@ -47,6 +47,7 @@
     "d3-time-format": "^4.1.1",
     "dompurify": "^3.2.4",
     "effect": "4.2.0",
+    "emoji-picker-element": "^1.30.0",
     "lucide-react": "^0.511.0",
     "motion": "^15.0.1",
     "pdfjs-dist": "6.5.438",

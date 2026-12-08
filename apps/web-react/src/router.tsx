@@ -1,3 +1,4 @@
+import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import {
   createRootRoute,
   createRoute,
@@ -6,16 +7,20 @@ import {
   useNavigate,
   useParams,
 } from "@tanstack/react-router"
+import { parseMarkdownFileLink } from "@tock/client/shared/markdownLinks"
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { lazy, Suspense, useCallback, useEffect } from "react"
 import { Composer } from "~/chat/composer"
+import { openLightbox } from "~/chat/lightbox-state"
 import { ChatMarkdown } from "~/chat/markdown"
 import { Transcript, type MarkdownRenderProps, type OpenFileTarget, type SurfaceRenderProps } from "~/chat/transcript"
 import { LightboxHost } from "~/chat/transcript/Lightbox"
 import { ToastViewport, TooltipProvider } from "~/components/ui"
 import { AppShell } from "~/shell"
 import { openThread, sendMessage } from "~/state/app-store"
-import { useWorkspaceStore } from "~/state/workspace-store"
+import { queryKeys } from "~/state/queries"
+import type { WorkspaceFile } from "~/state/workspace-source"
+import { useWorkspaceStore, type WorkspaceUIState } from "~/state/workspace-store"
 // Register lightweight `surface.updated` live store listener without pulling json-render/D3/Motion into initial boot.
 import "~/visual/visual-store"
 
@@ -27,8 +32,74 @@ const LazyLiveVisualCard = lazy(() =>
   import("~/visual/VisualRenderer").then((m) => ({ default: m.LiveVisualCard })),
 )
 
+const STORED_FILE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function isStoredFileId(id: string, storedFiles: readonly WorkspaceFile[] | undefined): boolean {
+  if (!id || id.includes("/") || id.includes("\\")) return false
+  if (storedFiles?.some((file) => file.id === id)) return true
+  if (STORED_FILE_UUID_RE.test(id)) return true
+  if (parseMarkdownFileLink(id) !== null) return false
+  return !id.includes(".")
+}
+
+function openFileTargetInWorkspace(
+  openFileTab: WorkspaceUIState["openFileTab"],
+  queryClient: QueryClient,
+  target: OpenFileTarget,
+): void {
+  const storedFiles = queryClient.getQueryData<readonly WorkspaceFile[]>(queryKeys.files)
+  const resolvedPath =
+    target.path ??
+    (target.id && !target.url && !isStoredFileId(target.id, storedFiles) ? target.id : undefined)
+  const resolvedUrl = resolvedPath
+    ? undefined
+    : target.url ??
+      (target.id && isStoredFileId(target.id, storedFiles)
+        ? `/api/files/${encodeURIComponent(target.id)}`
+        : undefined)
+  const title =
+    target.title ||
+    resolvedPath?.split("/").filter(Boolean).at(-1) ||
+    target.id ||
+    "File"
+  openFileTab({
+    ...(resolvedPath
+      ? { id: `file:${resolvedPath}` }
+      : target.id
+        ? { id: `file:${target.id}` }
+        : {}),
+    title,
+    ...(resolvedPath ? { filePath: resolvedPath, subtitle: resolvedPath } : {}),
+    ...(resolvedUrl ? { fileUrl: resolvedUrl } : {}),
+    ...(target.mime ? { mime: target.mime } : {}),
+  })
+}
+
+function openMarkdownFileInWorkspace(
+  openFileTab: WorkspaceUIState["openFileTab"],
+  queryClient: QueryClient,
+  fileId: string,
+  label: string,
+): void {
+  const storedFiles = queryClient.getQueryData<readonly WorkspaceFile[]>(queryKeys.files)
+  if (isStoredFileId(fileId, storedFiles)) {
+    openFileTargetInWorkspace(openFileTab, queryClient, {
+      id: fileId,
+      title: label,
+      url: `/api/files/${encodeURIComponent(fileId)}`,
+    })
+  } else {
+    openFileTargetInWorkspace(openFileTab, queryClient, {
+      path: fileId,
+      title: label,
+    })
+  }
+}
+
 function AppRootLayout() {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const openFileTab = useWorkspaceStore((s) => s.openFileTab)
 
   const handleNavigateThread = useCallback(
     (id: string) => {
@@ -41,9 +112,27 @@ function AppRootLayout() {
     [navigate],
   )
 
+  const handleOpenPreviewFile = useCallback(
+    (fileId: string, label: string) => {
+      openMarkdownFileInWorkspace(openFileTab, queryClient, fileId, label)
+    },
+    [openFileTab, queryClient],
+  )
+
+  const handleOpenPreviewImage = useCallback((src: string, alt: string) => {
+    openLightbox([{ id: src, name: alt || "Image", src }], 0)
+  }, [])
+
   const renderMarkdownPreview = useCallback(
-    (markdown: string) => <ChatMarkdown text={markdown} />,
-    [],
+    (markdown: string) => (
+      <ChatMarkdown
+        text={markdown}
+        onOpenFile={handleOpenPreviewFile}
+        onOpenThread={handleNavigateThread}
+        onOpenImage={handleOpenPreviewImage}
+      />
+    ),
+    [handleNavigateThread, handleOpenPreviewFile, handleOpenPreviewImage],
   )
 
   return (
@@ -62,6 +151,7 @@ function AppRootLayout() {
 
 function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const openFileTab = useWorkspaceStore((s) => s.openFileTab)
   const openArtifactTab = useWorkspaceStore((s) => s.openArtifactTab)
 
@@ -82,20 +172,9 @@ function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
 
   const handleOpenFile = useCallback(
     (target: OpenFileTarget) => {
-      const title =
-        target.title ||
-        target.path?.split("/").filter(Boolean).at(-1) ||
-        target.id ||
-        "File"
-      openFileTab({
-        ...(target.id ? { id: `file:${target.id}` } : {}),
-        title,
-        ...(target.path ? { filePath: target.path, subtitle: target.path } : {}),
-        ...(target.url ? { fileUrl: target.url } : {}),
-        ...(target.mime ? { mime: target.mime } : {}),
-      })
+      openFileTargetInWorkspace(openFileTab, queryClient, target)
     },
-    [openFileTab],
+    [openFileTab, queryClient],
   )
 
   const handleOpenArtifact = useCallback(
@@ -115,15 +194,7 @@ function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
         lineBreaks={props.lineBreaks}
         onSend={(msg) => void sendMessage(sessionId, msg)}
         onOpenFile={(fileId, label) => {
-          if (fileId.startsWith("/")) {
-            handleOpenFile({ path: fileId, title: label })
-          } else {
-            handleOpenFile({
-              id: fileId,
-              title: label,
-              url: `/api/files/${encodeURIComponent(fileId)}`,
-            })
-          }
+          openMarkdownFileInWorkspace(openFileTab, queryClient, fileId, label)
         }}
         onOpenThread={handleOpenThread}
         onOpenImage={props.onOpenImage}
@@ -146,7 +217,7 @@ function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
         )}
       />
     ),
-    [handleOpenArtifact, handleOpenFile, handleOpenThread, sessionId],
+    [handleOpenArtifact, handleOpenFile, handleOpenThread, openFileTab, queryClient, sessionId],
   )
 
   const renderComposer = useCallback(

@@ -1,14 +1,22 @@
 import { useEffect, useState, type ReactNode } from "react"
-import { CalendarClock, Check, Copy, FileText, Mail, Reply, Sparkles } from "lucide-react"
+import { Check, Copy, Reply } from "lucide-react"
 import { m } from "@tock/client/i18n"
 import type { MessagesTimelineRow } from "@tock/client/timeline/MessagesTimeline.logic"
 import { formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
 import type { Pending } from "@tock/client/tock/pending"
 import type { TockTimelineCard, TockTimelineInput } from "@tock/client/tock/turnItems"
 import type { TimelineMarkdownProps } from "~/components/chat/Timeline"
+import {
+  DraftCard,
+  HtmlRenderFrame,
+  ProposedPlanCard,
+  RoutineCard,
+  SkillInstallCard,
+} from "~/chat/cards"
+import { fileUrl, isMedia, splitFiles } from "~/chat/composer/attachments"
 import { replyToMessage } from "~/chat/quote"
 import { cn } from "~/lib/utils"
-import { useLiveMessageText } from "~/state/app-store"
+import { plainText, useLiveMessageText } from "~/state/app-store"
 import { MessageBubble } from "./MessageBubble"
 import type {
   MarkdownRenderProps,
@@ -19,22 +27,15 @@ import type {
 
 type Row<K extends MessagesTimelineRow["kind"]> = Extract<MessagesTimelineRow, { kind: K }>
 
-const FILE_LINK_RE = /\[([^\]\n]+)\]\(tock-file:([\w-]+)\)/g
-
-function extractInlineFileAttachments(text: string): readonly MessageAttachment[] {
-  const attachments: MessageAttachment[] = []
-  for (const match of text.matchAll(FILE_LINK_RE)) {
-    const name = match[1]
-    const id = match[2]
-    if (name && id) {
-      attachments.push({ id, name })
-    }
-  }
-  return attachments
-}
-
-function stripInlineFileLinks(text: string): string {
-  return text.replace(FILE_LINK_RE, "").replace(/\n{3,}/g, "\n\n").trim()
+function inferImageMimeType(name: string): string | undefined {
+  const lower = name.toLowerCase()
+  if (lower.endsWith(".png")) return "image/png"
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg"
+  if (lower.endsWith(".gif")) return "image/gif"
+  if (lower.endsWith(".webp")) return "image/webp"
+  if (lower.endsWith(".avif")) return "image/avif"
+  if (lower.endsWith(".svg")) return "image/svg+xml"
+  return undefined
 }
 
 function parseIsoTimestamp(iso: string | undefined): number | undefined {
@@ -43,17 +44,10 @@ function parseIsoTimestamp(iso: string | undefined): number | undefined {
   return Number.isFinite(ms) ? ms : undefined
 }
 
-/** Flattens inline thought preview markdown into compact single-line text matching t3code's thoughtPreviewMarkdown. */
+/** Flattens inline thought preview markdown into compact single-line text matching t3code's thoughtPreviewMarkdown while resolving Tock mentions & citations. */
 function flattenThoughtPreview(text: string, fallback: string, maxLength: number): string {
-  const collapsed = text
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/^[#>*\-\s]+/gm, "")
-    .replace(/[*_~]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
+  const noCode = text.replace(/```[\s\S]*?```/g, " ")
+  const collapsed = plainText(noCode)
   if (!collapsed) return fallback
   return collapsed.length > maxLength ? `${collapsed.slice(0, maxLength)}…` : collapsed
 }
@@ -81,7 +75,7 @@ export function renderTimelineMarkdown(
     const preview = props.extensions?.preview
     const text = preview
       ? flattenThoughtPreview(props.text, preview.fallback, preview.maxLength)
-      : props.text.replace(/\s+/g, " ").trim()
+      : plainText(props.text) || props.text.replace(/\s+/g, " ").trim()
     return <span className={props.className}>{text}</span>
   }
   if (callbacks.renderMarkdown) {
@@ -158,8 +152,16 @@ export function renderTimelineMessage(
         ("previewUrl" in att ? att.previewUrl : undefined) ??
         callbacks.timelineInput.attachmentUrlById.get(att.id),
     }))
-    const inlineFiles = extractInlineFileAttachments(msg.text)
-    const displayText = inlineFiles.length > 0 ? stripInlineFileLinks(msg.text) : msg.text
+    const { text: displayText, files: tailFiles } = splitFiles(msg.text)
+    const tailAttachments: MessageAttachment[] = tailFiles.map((file) => {
+      const mimeType = isMedia(file.name) ? inferImageMimeType(file.name) : undefined
+      return {
+        id: file.id,
+        name: file.name,
+        url: fileUrl(file.id),
+        ...(mimeType ? { mimeType } : {}),
+      }
+    })
     const pending = callbacks.pendingById?.get(msg.id)
     const groupedWithPrev = Boolean(row.groupedWithPrevious)
     const groupedWithNext = Boolean(row.groupedWithNext)
@@ -172,7 +174,7 @@ export function renderTimelineMessage(
         messageRef={msg.id}
         sessionId={callbacks.sessionId}
         timestamp={timestamp}
-        attachments={[...imageAttachments, ...inlineFiles]}
+        attachments={[...imageAttachments, ...tailAttachments]}
         tail={tail}
         groupNext={groupedWithNext}
         groupedWithPrev={groupedWithPrev}
@@ -270,7 +272,7 @@ function AssistantMetaRowView({
             onClick={() =>
               replyToMessage(sessionId, {
                 ref: row.message.id,
-                text: row.message.text,
+                text: plainText(row.message.text) || row.message.text,
               })
             }
             className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-secondary transition-colors duration-snap hover:bg-fill-ghost-hover hover:text-primary"
@@ -323,58 +325,33 @@ function CardView({
 
     case "draft":
       return (
-        <div className="tk-viz-in mb-3 max-w-[min(100%,44rem)] rounded-card border border-line bg-surface-panel p-4 shadow-panel-sm">
-          <div className="flex items-center gap-2 text-caption font-medium text-secondary">
-            <Mail className="size-3.5 text-muted" />
-            <span>{card.channel || "Draft"}</span>
-            {card.to && <span className="truncate text-muted">→ {card.to}</span>}
-          </div>
-          {card.subject && (
-            <div className="mt-1 text-body font-medium text-primary">{card.subject}</div>
-          )}
-          <div className="mt-2 whitespace-pre-wrap break-words text-footnote text-secondary">
-            {card.body}
-          </div>
-        </div>
+        <DraftCard
+          to={card.to}
+          subject={card.subject}
+          body={card.body}
+          channel={card.channel}
+          sessionId={sessionId}
+        />
       )
 
     case "routine":
       return (
-        <div className="tk-viz-in mb-3 max-w-[min(100%,44rem)] rounded-card border border-line bg-surface-panel p-4 shadow-panel-sm">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-body font-medium text-primary">
-              <CalendarClock className="size-4 text-secondary" />
-              <span>{card.name}</span>
-            </div>
-            <span
-              className={cn(
-                "rounded-full px-2 py-0.5 text-3xs font-medium",
-                card.enabled !== false ? "bg-success text-success" : "bg-fill-control text-muted",
-              )}
-            >
-              {card.enabled !== false ? "Enabled" : "Paused"}
-            </span>
-          </div>
-          <div className="mt-1 font-mono text-caption text-muted">
-            {card.scheduleType}: {card.schedule}
-          </div>
-          {card.prompt && (
-            <p className="mt-1.5 break-words text-footnote text-secondary">{card.prompt}</p>
-          )}
-        </div>
+        <RoutineCard
+          name={card.name}
+          scheduleType={card.scheduleType}
+          schedule={card.schedule}
+          prompt={card.prompt}
+          enabled={card.enabled}
+        />
       )
 
     case "skill":
       return (
-        <div className="tk-viz-in mb-3 max-w-[min(100%,44rem)] rounded-card border border-line bg-surface-panel p-4 shadow-panel-sm">
-          <div className="flex items-center gap-2 text-body font-medium text-primary">
-            <Sparkles className="size-4 text-secondary" />
-            <span>/{card.name}</span>
-          </div>
-          {card.description && (
-            <p className="mt-1 break-words text-footnote text-secondary">{card.description}</p>
-          )}
-        </div>
+        <SkillInstallCard
+          name={card.name}
+          description={card.description}
+          channels={card.channels}
+        />
       )
   }
 }
@@ -408,38 +385,42 @@ export function renderTimelineProposedPlan(
   >,
 ): ReactNode {
   const md = row.proposedPlan.planMarkdown
-  const firstHeading = /^#\s+(.+)$/m.exec(md)?.[1]?.trim()
   return (
-    <div className="tk-viz-in mb-3 max-w-[min(100%,44rem)] rounded-card border border-line bg-surface-panel p-4 shadow-panel-sm">
-      <div className="mb-2 flex items-center gap-1.5 text-caption font-medium text-secondary">
-        <FileText className="size-3.5 text-muted" />
-        <span>{firstHeading || "Proposed plan"}</span>
-      </div>
-      {callbacks.renderMarkdown ? (
-        callbacks.renderMarkdown({
-          content: md,
-          isStreaming: false,
-          sessionId: callbacks.sessionId,
-          onOpenFile: callbacks.onOpenFile,
-          onOpenArtifact: callbacks.onOpenArtifact,
-          onOpenThread: callbacks.onOpenThread,
-        })
-      ) : (
-        <div className="chat-markdown whitespace-pre-wrap break-words text-body text-primary">
-          {md}
-        </div>
-      )}
-    </div>
+    <ProposedPlanCard
+      markdown={md}
+      sessionId={callbacks.sessionId}
+      renderMarkdown={
+        callbacks.renderMarkdown
+          ? (content) =>
+              callbacks.renderMarkdown!({
+                content,
+                isStreaming: false,
+                sessionId: callbacks.sessionId,
+                onOpenFile: callbacks.onOpenFile,
+                onOpenArtifact: callbacks.onOpenArtifact,
+                onOpenThread: callbacks.onOpenThread,
+              })
+          : undefined
+      }
+    />
   )
 }
 
 export function renderTimelineHtmlRender(row: Row<"html-render">): ReactNode {
   const ref = row.htmlRender
+  const streaming = ref.attachmentId.startsWith("streaming:")
+  const match = streaming ? null : /^(.+):v(\d+)$/.exec(ref.attachmentId)
+  const id = match ? match[1]! : ref.attachmentId
+  const version = streaming ? 0 : match ? Number(match[2]) : 1
   return (
     <div className="min-w-0 px-1">
-      <div className="tk-viz-in max-w-[min(100%,44rem)] rounded-card border border-line bg-surface-panel p-3 shadow-panel-sm">
-        <div className="text-caption font-medium text-secondary">{ref.title || "Visual"}</div>
-      </div>
+      <HtmlRenderFrame
+        id={id}
+        title={ref.title || "Visual"}
+        version={version}
+        initialHeight={ref.height}
+        streaming={streaming}
+      />
     </div>
   )
 }
