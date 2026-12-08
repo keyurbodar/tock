@@ -36,6 +36,7 @@ export function AppShell({
   const hasQuickPeek = useWorkspaceStore((s) => s.quickPeek !== null)
   const shortcutsOpen = useWorkspaceStore((s) => s.shortcutsOpen)
   const toggleSidebar = useWorkspaceStore((s) => s.toggleSidebar)
+  const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar)
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -141,11 +142,18 @@ export function AppShell({
       </main>
 
       {rightSidebarOpen && (
-        <RightSidebar
-          renderMarkdown={renderMarkdown}
-          onNavigateThread={onNavigateThread}
-          className="hidden lg:flex"
-        />
+        <>
+          <div
+            aria-hidden="true"
+            onClick={() => toggleRightSidebar(false)}
+            className="dialog-backdrop fixed inset-0 z-30 lg:hidden"
+          />
+          <RightSidebar
+            renderMarkdown={renderMarkdown}
+            onNavigateThread={onNavigateThread}
+            className="max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-[min(24rem,92vw)] max-lg:shadow-popover"
+          />
+        </>
       )}
 
       {hasQuickPeek && (

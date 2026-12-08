@@ -51,7 +51,6 @@ export interface Outgoing {
   readonly sessionId: string
   readonly text: string
   readonly at: number
-  readonly attachments?: readonly { readonly id: string; readonly name: string; readonly mime: string }[]
 }
 
 export interface Session extends ThreadRow {
@@ -988,7 +987,6 @@ async function deliverOutboxItem(item: Outgoing): Promise<void> {
       sessionId: item.sessionId,
       text: item.text,
       operationId: item.id,
-      ...(item.attachments?.length ? { attachments: item.attachments } : {}),
     })
     const entryId =
       res && typeof res === "object" && "entryId" in res && typeof res.entryId === "string"
@@ -1019,13 +1017,9 @@ async function flushOutbox(): Promise<void> {
   }
 }
 
-export async function sendMessage(
-  sessionId: string,
-  text: string,
-  opts?: { attachments?: readonly { id: string; name: string; mime: string }[] },
-): Promise<void> {
+export async function sendMessage(sessionId: string, text: string): Promise<void> {
   const trimmed = text.trim()
-  if (!trimmed && !(opts?.attachments && opts.attachments.length > 0)) return
+  if (!trimmed) return
   const operationId = crypto.randomUUID()
   const at = Date.now()
   const item: Outgoing = {
@@ -1033,7 +1027,6 @@ export async function sendMessage(
     sessionId,
     text: trimmed,
     at,
-    ...(opts?.attachments?.length ? { attachments: opts.attachments } : {}),
   }
   chats.set(sessionId, applyLocalEvent(chatOf(sessionId), { type: "send", operationId, text: trimmed, at }))
   markChatDirty(sessionId)

@@ -76,6 +76,7 @@ export function forwardWheelToTimeline(event: WheelEvent, timeline: HTMLElement)
     event.defaultPrevented ||
     event.ctrlKey ||
     event.deltaY === 0 ||
+    event.shiftKey ||
     Math.abs(event.deltaX) > Math.abs(event.deltaY)
   ) {
     return

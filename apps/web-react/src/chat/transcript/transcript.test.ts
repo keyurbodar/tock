@@ -31,6 +31,9 @@ import {
   SecretRequestCard,
   SkillInstallCard,
 } from "~/chat/cards"
+import { revokeExpandedImagePreview } from "~/chat/composer/ExpandedImagePreview"
+import { MessageBubble } from "./MessageBubble"
+import { renderTimelineAssistantMeta, resolveMessageAttachments } from "./renderers"
 import {
   createTimelineProjector,
   toggleSetItem,
@@ -733,5 +736,228 @@ describe("zero-leak plainText & T3 Code interactive cards", () => {
     )
     expect(skillHtml).toContain("/deploy-check")
     expect(skillHtml).toContain("Saved skill")
+  })
+})
+
+describe("resolveMessageAttachments (4->8 image dedup, Image notes stripping, inline files)", () => {
+  test("deduplicates 4 tock-file image links against 4 server image attachments", () => {
+    const rawText = [
+      "Look at these screenshots",
+      "",
+      "[img1.png](tock-file:id1)",
+      "[img2.jpg](tock-file:id2)",
+      "[img3.webp](tock-file:id3)",
+      "[img4.heic](tock-file:id4)",
+    ].join("\n")
+
+    const serverAttachments = [
+      { id: "e1:0:image:1", name: "image-1.png", mimeType: "image/png", previewUrl: "data:image/png;base64,AAA" },
+      { id: "e1:0:image:2", name: "image-2.jpg", mimeType: "image/jpeg", previewUrl: "data:image/jpeg;base64,BBB" },
+      { id: "e1:0:image:3", name: "image-3.webp", mimeType: "image/webp", previewUrl: "data:image/webp;base64,CCC" },
+      { id: "e1:0:image:4", name: "image-4.jpg", mimeType: "image/jpeg", previewUrl: "data:image/jpeg;base64,DDD" },
+    ]
+
+    const resolved = resolveMessageAttachments(rawText, serverAttachments)
+    expect(resolved.displayText).toBe("Look at these screenshots")
+    expect(resolved.attachments).toHaveLength(4)
+    expect(resolved.attachments).toEqual([
+      { id: "id1", name: "img1.png", url: "/api/files/id1", mimeType: "image/png" },
+      { id: "id2", name: "img2.jpg", url: "/api/files/id2", mimeType: "image/jpeg" },
+      { id: "id3", name: "img3.webp", url: "/api/files/id3", mimeType: "image/webp" },
+      { id: "id4", name: "img4.heic", url: "/api/files/id4", mimeType: "image/heic" },
+    ])
+  })
+
+  test("strips server-appended [Image notes: ...] before extracting tail tock-file images", () => {
+    const rawText = [
+      "[img1.png](tock-file:id1)",
+      "[img2.bmp](tock-file:id2)",
+      "[img3.heif](tock-file:id3)",
+      "[img4.tiff](tock-file:id4)",
+      "",
+      "[Image notes: downscaled img1.png to 2000px; re-encoded img2.bmp]",
+    ].join("\n")
+
+    const serverAttachments = [
+      { id: "e2:0:image:1", name: "image-1.png", mimeType: "image/png", previewUrl: "data:image/png;base64,AAA" },
+      { id: "e2:0:image:2", name: "image-2.png", mimeType: "image/png", previewUrl: "data:image/png;base64,BBB" },
+      { id: "e2:0:image:3", name: "image-3.png", mimeType: "image/png", previewUrl: "data:image/png;base64,CCC" },
+      { id: "e2:0:image:4", name: "image-4.png", mimeType: "image/png", previewUrl: "data:image/png;base64,DDD" },
+    ]
+
+    const resolved = resolveMessageAttachments(rawText, serverAttachments)
+    expect(resolved.displayText).toBe("")
+    expect(resolved.attachments).toHaveLength(4)
+    expect(resolved.attachments.map((att) => [att.name, att.mimeType, att.url])).toEqual([
+      ["img1.png", "image/png", "/api/files/id1"],
+      ["img2.bmp", "image/bmp", "/api/files/id2"],
+      ["img3.heif", "image/heif", "/api/files/id3"],
+      ["img4.tiff", "image/tiff", "/api/files/id4"],
+    ])
+  })
+
+  test("falls back to raw msg.attachments when there are no tock-file or inline @file image refs", () => {
+    const urlMap = new Map([["img-raw-2", "data:image/png;base64,RAW2"]])
+    const resolved = resolveMessageAttachments(
+      "Direct image blocks only",
+      [
+        { id: "img-raw-1", name: "shot.png", mimeType: "image/png", previewUrl: "data:image/png;base64,RAW1" },
+        { id: "img-raw-2", name: "shot2.png", mimeType: "image/png" },
+      ],
+      urlMap,
+    )
+    expect(resolved.displayText).toBe("Direct image blocks only")
+    expect(resolved.attachments).toEqual([
+      { id: "img-raw-1", name: "shot.png", mimeType: "image/png", url: "data:image/png;base64,RAW1" },
+      { id: "img-raw-2", name: "shot2.png", mimeType: "image/png", url: "data:image/png;base64,RAW2" },
+    ])
+  })
+
+  test("omits non-media tail files already referenced inline via @file:<id>/ and classifies videos", () => {
+    const rawText = [
+      "Please summarize @file:doc-1/doc.pdf and check the clip",
+      "",
+      "[doc.pdf](tock-file:doc-1)",
+      "[extra.csv](tock-file:csv-2)",
+      "[demo.mp4](tock-file:vid-3)",
+    ].join("\n")
+
+    const resolved = resolveMessageAttachments(rawText, [])
+    expect(resolved.displayText).toBe("Please summarize @file:doc-1/doc.pdf and check the clip")
+    expect(resolved.attachments).toEqual([
+      { id: "csv-2", name: "extra.csv", url: "/api/files/csv-2" },
+      { id: "vid-3", name: "demo.mp4", url: "/api/files/vid-3", mimeType: "video/mp4" },
+    ])
+  })
+
+  test("does not duplicate raw server images when inline @file image mention is present", () => {
+    const resolved = resolveMessageAttachments(
+      "Compare @file:img-9/chart.png with last week",
+      [{ id: "e3:0:image:1", name: "chart.png", mimeType: "image/png", previewUrl: "data:image/png;base64,ZZZ" }],
+    )
+    expect(resolved.displayText).toBe("Compare @file:img-9/chart.png with last week")
+    expect(resolved.attachments).toEqual([])
+  })
+})
+
+describe("MessageBubble collage grid, mobile MuseActionBar, assistant-meta & blob cleanup", () => {
+  test("renders 1-image, 3-image, and 5-image collage grids with exact spacing and corner rules", () => {
+    const mediaOnlySingle = renderToStaticMarkup(
+      createElement(MessageBubble, {
+        role: "user",
+        text: "",
+        attachments: [{ id: "i1", name: "one.png", url: "/api/files/i1", mimeType: "image/png" }],
+      }),
+    )
+    expect(mediaOnlySingle).toContain('data-layout="single"')
+    expect(mediaOnlySingle).toContain("h-48")
+    expect(mediaOnlySingle).toContain("object-contain")
+    expect(mediaOnlySingle).not.toContain("mb-1.5")
+
+    const threeWithCaption = renderToStaticMarkup(
+      createElement(MessageBubble, {
+        role: "user",
+        text: "Three photos",
+        groupedWithPrev: true,
+        attachments: [
+          { id: "i1", name: "1.png", url: "/api/files/i1", mimeType: "image/png" },
+          { id: "i2", name: "2.png", url: "/api/files/i2", mimeType: "image/png" },
+          { id: "i3", name: "3.png", url: "/api/files/i3", mimeType: "image/png" },
+        ],
+      }),
+    )
+    expect(threeWithCaption).toContain('data-layout="collage"')
+    expect(threeWithCaption).toContain('data-count="3"')
+    expect(threeWithCaption).toContain("mb-1.5")
+    expect(threeWithCaption).toContain("grid-cols-[3fr_2fr]")
+    expect(threeWithCaption).toContain("row-span-2")
+    expect(threeWithCaption).toContain("rounded-tr-md")
+    expect(threeWithCaption).toContain("rounded-br-md")
+    expect(threeWithCaption).toContain("max-md:flex-col-reverse")
+
+    const fiveImages = renderToStaticMarkup(
+      createElement(MessageBubble, {
+        role: "user",
+        text: "",
+        attachments: [1, 2, 3, 4, 5].map((n) => ({
+          id: `i${n}`,
+          name: `${n}.png`,
+          url: `/api/files/i${n}`,
+          mimeType: "image/png",
+        })),
+      }),
+    )
+    expect(fiveImages).toContain('data-layout="collage"')
+    expect(fiveImages).toContain('data-count="5"')
+    expect(fiveImages).toContain("col-span-2")
+
+    const assistantHtml = renderToStaticMarkup(
+      createElement(MessageBubble, {
+        role: "assistant",
+        text: "Hello!",
+        messageRef: "a-1",
+        sessionId: "s-1",
+      }),
+    )
+    expect(assistantHtml).toContain("max-md:flex-col")
+    expect(assistantHtml).toContain("max-md:items-start")
+  })
+
+  test("renderTimelineAssistantMeta avoids duplicating MuseActionBar on normal completed assistant messages", () => {
+    const baseRow = {
+      kind: "assistant-meta" as const,
+      id: "assistant-meta:m1",
+      createdAt: "2026-06-10T12:00:00.000Z",
+      message: {
+        id: "m1",
+        role: "assistant" as const,
+        text: "Done.",
+        runId: null,
+        streaming: false,
+        createdAt: "2026-06-10T12:00:00.000Z",
+        updatedAt: "2026-06-10T12:00:01.000Z",
+      },
+      showAssistantCopyButton: true,
+      assistantCopyStreaming: false,
+    } as unknown as Parameters<typeof renderTimelineAssistantMeta>[0]
+
+    expect(renderTimelineAssistantMeta(baseRow, "s-1")).toBeNull()
+
+    const failedHtml = renderToStaticMarkup(
+      createElement(
+        "div",
+        null,
+        renderTimelineAssistantMeta(
+          {
+            ...baseRow,
+            projectedItem: { item: { status: "failed" } },
+          } as unknown as Parameters<typeof renderTimelineAssistantMeta>[0],
+          "s-1",
+        ),
+      ),
+    )
+    expect(failedHtml).toContain('data-assistant-status="failed"')
+    expect(failedHtml).toContain("Failed")
+  })
+
+  test("revokeExpandedImagePreview revokes owned blob URLs and leaves unowned draft previews intact", () => {
+    const revoked: string[] = []
+    const originalRevoke = URL.revokeObjectURL
+    URL.revokeObjectURL = (url: string) => {
+      revoked.push(url)
+    }
+    try {
+      revokeExpandedImagePreview({
+        index: 0,
+        images: [
+          { id: "v1", src: "blob:https://tock.local/video-1", name: "clip.mp4", type: "video", ownsSrc: true },
+          { id: "i1", src: "blob:https://tock.local/img-1", name: "photo.png", ownsSrc: false },
+          { id: "i2", src: "/api/files/i2", name: "remote.png", ownsSrc: true },
+        ],
+      })
+      expect(revoked).toEqual(["blob:https://tock.local/video-1"])
+    } finally {
+      URL.revokeObjectURL = originalRevoke
+    }
   })
 })

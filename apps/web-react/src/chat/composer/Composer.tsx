@@ -129,7 +129,11 @@ import {
   type Rejection,
 } from "./attachments"
 import type { MentionAttrs } from "./editor-kit"
-import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview"
+import {
+  buildExpandedImagePreview,
+  revokeExpandedImagePreview,
+  type ExpandedImagePreview,
+} from "./ExpandedImagePreview"
 import {
   APPS,
   GROUP_NAMES,
@@ -1070,15 +1074,7 @@ export function Composer({
     const quote = quoteFor(sessionIdRef.current)
     const outgoing = withQuote(quote, withPageData)
 
-    const readyMeta = currentAttachments
-      .items()
-      .flatMap((item) => (item.fileId ? [{ id: item.fileId, name: item.name, mime: item.mime || "application/octet-stream" }] : []))
-
-    void sendMessage(
-      sessionIdRef.current,
-      outgoing,
-      readyMeta.length > 0 ? { attachments: readyMeta } : undefined,
-    )
+    void sendMessage(sessionIdRef.current, outgoing)
 
     if (quote) clearQuote(sessionIdRef.current)
     if (pageDataAttachment) setPageDataAttachment(null)
@@ -1901,8 +1897,13 @@ export function Composer({
           },
         ]
       })
-      if (items.length === 0) return
-      openLightbox(items, preview.index, from)
+      if (items.length === 0) {
+        revokeExpandedImagePreview(preview)
+        return
+      }
+      if (!openLightbox(items, preview.index, from)) {
+        revokeExpandedImagePreview(preview)
+      }
     },
     [buildLightboxEdit],
   )
@@ -1913,7 +1914,7 @@ export function Composer({
       if (!item) return
       if (item.file) {
         const src = URL.createObjectURL(item.file)
-        openLightbox(
+        const opened = openLightbox(
           [
             {
               id: item.fileId ?? item.key,
@@ -1928,6 +1929,9 @@ export function Composer({
           0,
           from,
         )
+        if (!opened) {
+          URL.revokeObjectURL(src)
+        }
         return
       }
       if (!item.fileId) return
@@ -2042,7 +2046,7 @@ export function Composer({
       ref={wrapRef}
       data-composer-dock=""
       data-composer-wrap=""
-      className="group/composer glass-composer-dock mx-auto w-full max-w-(--chat-content-max-width) shrink-0 px-3 pb-3 sm:px-5 [--chat-composer-drawer-inset:1.25rem] [--chat-composer-glass-surface:var(--cds-surface-popover)]"
+      className="group/composer glass-composer-dock mx-auto w-full max-w-(--chat-content-max-width) shrink-0 px-3 pb-3 sm:px-12 [--chat-composer-drawer-inset:1.25rem] [--chat-composer-glass-surface:var(--cds-surface-popover)]"
     >
       <ComposerCommandMenu
         editor={adapter}

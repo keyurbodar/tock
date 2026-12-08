@@ -56,7 +56,7 @@ function Finder({ onClose }: { readonly onClose: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null)
 
   const paint = useCallback((q: string, index: number) => {
-    const root = document.querySelector("[data-timeline-viewport] [data-timeline-column]")
+    const root = document.querySelector("[data-timeline-viewport][data-timeline-column], [data-timeline-column]")
     const highlights = typeof Highlight === "undefined" ? undefined : CSS.highlights
     const all = highlights ? new Highlight() : undefined
     const current = highlights ? new Highlight() : undefined
@@ -238,6 +238,11 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
 
   const [finding, setFinding] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const findingRef = useRef(finding)
+
+  useEffect(() => {
+    findingRef.current = finding
+  }, [finding])
 
   useEffect(() => {
     setFinding(false)
@@ -247,13 +252,13 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f" && !event.shiftKey) {
         event.preventDefault()
-        setFinding((prev) => {
-          if (prev) {
-            document.querySelector<HTMLInputElement>("[data-find] input")?.select()
-            return true
-          }
-          return true
-        })
+        if (findingRef.current) {
+          const input = document.querySelector<HTMLInputElement>("[data-find] input")
+          input?.focus()
+          input?.select()
+        } else {
+          setFinding(true)
+        }
       }
     }
     window.addEventListener("keydown", onKeyDown)

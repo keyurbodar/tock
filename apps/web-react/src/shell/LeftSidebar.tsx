@@ -511,6 +511,13 @@ export function LeftSidebar({ onNavigateThread, className }: LeftSidebarProps) {
   const handleSelectThread = (id: string) => {
     openThread(id)
     onNavigateThread(id)
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(max-width: 767px)").matches
+    ) {
+      toggleSidebar(false)
+    }
   }
 
   const handleCreateChannel = (title: string) => {

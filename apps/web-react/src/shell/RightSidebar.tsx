@@ -17,6 +17,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type PointerEvent,
   type ReactNode,
 } from "react"
@@ -39,6 +40,7 @@ const MAX_KEEP_ALIVE_TABS = 6
 const MIN_SIDEBAR_WIDTH = 320
 const MAX_SIDEBAR_WIDTH = 900
 const MIN_CHAT_WIDTH = 324
+const LEFT_SIDEBAR_WIDTH = 285
 
 export interface RightSidebarProps {
   readonly renderMarkdown?: (markdown: string) => ReactNode
@@ -68,6 +70,7 @@ export function RightSidebar({
   onNavigateThread,
   className,
 }: RightSidebarProps) {
+  const sidebarOpen = useWorkspaceStore((s) => s.sidebarOpen)
   const rightSidebarWidth = useWorkspaceStore((s) => s.rightSidebarWidth)
   const rightSidebarExpanded = useWorkspaceStore((s) => s.rightSidebarExpanded)
   const activeTabId = useWorkspaceStore((s) => s.activeTabId)
@@ -116,9 +119,14 @@ export function RightSidebar({
       ? activeDynamicTab.taskId
       : null
 
+  const leftWidth = sidebarOpen ? LEFT_SIDEBAR_WIDTH : 0
+  const reservedWidth = MIN_CHAT_WIDTH + leftWidth
   const sidebarWidth = rightSidebarExpanded
-    ? `min(max(680px, 55vw), calc(100vw - ${MIN_CHAT_WIDTH}px))`
-    : `min(${rightSidebarWidth}px, calc(100vw - ${MIN_CHAT_WIDTH}px))`
+    ? `min(max(680px, 55vw), calc(100vw - ${reservedWidth}px))`
+    : `min(${rightSidebarWidth}px, calc(100vw - ${reservedWidth}px))`
+  const sidebarStyle: CSSProperties & { readonly "--right-sidebar-width": string } = {
+    "--right-sidebar-width": sidebarWidth,
+  }
 
   const endResize = () => {
     dragStartRef.current = null
@@ -139,7 +147,7 @@ export function RightSidebar({
     if (!start) return
     const maxAllowed = Math.min(
       MAX_SIDEBAR_WIDTH,
-      Math.max(MIN_SIDEBAR_WIDTH, window.innerWidth - MIN_CHAT_WIDTH),
+      Math.max(MIN_SIDEBAR_WIDTH, window.innerWidth - MIN_CHAT_WIDTH - leftWidth),
     )
     const nextWidth = Math.round(start.width + (start.x - e.clientX))
     setRightSidebarWidth(Math.max(MIN_SIDEBAR_WIDTH, Math.min(maxAllowed, nextWidth)))
@@ -158,9 +166,9 @@ export function RightSidebar({
       ref={asideRef}
       data-tone="clay"
       aria-label="Right sidebar"
-      style={{ width: sidebarWidth }}
+      style={sidebarStyle}
       className={cn(
-        "relative flex min-h-0 flex-none flex-col border-s border-hairline bg-surface-1 text-primary",
+        "relative flex min-h-0 w-(--right-sidebar-width) flex-none flex-col border-s border-hairline bg-surface-1 text-primary",
         !dragging && "transition-[width] duration-base ease-snap",
         className,
       )}
@@ -175,7 +183,7 @@ export function RightSidebar({
         onPointerUp={handlePointerUp}
         onPointerCancel={endResize}
         onLostPointerCapture={endResize}
-        className="group/resize absolute inset-y-0 -start-1 z-10 w-2 cursor-col-resize touch-none"
+        className="group/resize absolute inset-y-0 -start-1 z-10 w-2 cursor-col-resize touch-none max-lg:hidden"
       >
         <span
           className={cn(

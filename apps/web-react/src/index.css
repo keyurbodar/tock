@@ -481,7 +481,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   -webkit-backdrop-filter: blur(12px) saturate(130%);
   backdrop-filter: blur(12px) saturate(130%);
   transform: translateZ(0);
-  contain: layout style paint;
+  contain: layout style;
   border-radius: calc(var(--cds-radius) + var(--spacing) * 1.5);
   box-shadow:
     inset 0 1px 0 0 color-mix(in srgb, var(--cds-text-primary) 7%, transparent),
@@ -794,8 +794,10 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   max-width: 100%;
 }
 
-.chat-markdown a {
-  text-decoration: none;
+@layer components {
+  .chat-markdown a:not(.underline) {
+    text-decoration: none;
+  }
 }
 
 /* Triple-click selection stops at block-level boxes, flex items included, so file chips in
@@ -999,22 +1001,14 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   letter-spacing: var(--text-caption--letter-spacing);
 }
 
-/* Top-aligned so wrapped rows share a first line, and the outer columns sit
-   flush with the surrounding prose. */
+/* Top-aligned so wrapped rows share a first line, with uniform horizontal
+   padding inside the bordered table card. */
 .chat-markdown th,
 .chat-markdown td {
   padding: 0.45rem 0.75rem;
   text-wrap: pretty;
   text-align: start;
   vertical-align: top;
-}
-
-.chat-markdown :is(th, td):first-child {
-  padding-inline-start: 0;
-}
-
-.chat-markdown :is(th, td):last-child {
-  padding-inline-end: 0;
 }
 
 .chat-markdown thead th {

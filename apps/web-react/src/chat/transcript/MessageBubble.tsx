@@ -16,6 +16,7 @@ import {
   formatDayAwareTimestamp,
   formatShortTimestamp,
 } from "@tock/client/timeline/timestampFormat"
+import { videoMimeType } from "@tock/client/shared/video"
 import { fileParts, splitMentions } from "@tock/protocol"
 import {
   Check,
@@ -23,10 +24,13 @@ import {
   Copy,
   FileText,
   MoreHorizontal,
+  Play,
   Plus,
   Reply,
   SmilePlus,
 } from "lucide-react"
+import { isImage, isVideo } from "~/chat/composer/attachments"
+import { openLightbox, type LightboxItem } from "~/chat/lightbox-state"
 import {
   authorOf,
   parseQuote,
@@ -41,6 +45,7 @@ import {
   useMessageReaction,
   type ReactionEntry,
 } from "~/chat/reactions"
+import { AttachmentImage } from "~/components/chat/AttachmentImage"
 import { ContextChip } from "~/components/chat/ContextChip"
 import {
   Dialog,
@@ -630,70 +635,240 @@ function UserTextWithMentions({
   )
 }
 
+const MEDIA_EDGE_OVERLAY_CLASS =
+  "relative after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:ring-1 after:ring-inset after:ring-line"
+
+function VideoAttachmentTile({
+  attachment,
+  cornerClass,
+  onOpen,
+}: {
+  readonly attachment: MessageAttachment
+  readonly cornerClass?: string
+  readonly onOpen: (el: HTMLElement) => void
+}) {
+  const [duration, setDuration] = useState<number | null>(null)
+  const videoSrc = attachment.url ? `${attachment.url}#t=0.1` : undefined
+
+  return (
+    <button
+      type="button"
+      data-kind="video"
+      aria-label={`Play ${attachment.name}`}
+      onClick={(event) => onOpen(event.currentTarget)}
+      className={cn(
+        MEDIA_EDGE_OVERLAY_CLASS,
+        "block aspect-[4/3] w-full cursor-zoom-in overflow-hidden rounded-2xl bg-scrim ring-1 ring-inset ring-line focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent [&_video]:block [&_video]:size-full [&_video]:object-cover",
+        cornerClass,
+      )}
+    >
+      {videoSrc && (
+        <video
+          src={videoSrc}
+          preload="metadata"
+          muted
+          playsInline
+          onLoadedMetadata={(event) => {
+            const seconds = event.currentTarget.duration
+            if (Number.isFinite(seconds) && seconds > 0) setDuration(seconds)
+          }}
+        />
+      )}
+      <span
+        className="pointer-events-none absolute inset-0 grid place-items-center bg-linear-to-t from-(--cds-backdrop) via-(--background-color-scrim-wash) to-(--background-color-scrim-wash) text-on-scrim"
+        aria-hidden="true"
+      >
+        <Play className="relative z-10 size-5 fill-current" />
+      </span>
+      {duration !== null && (
+        <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-backdrop px-1 text-center text-3xs tabular-nums text-primary">
+          {`${Math.floor(duration / 60)}:${String(Math.floor(duration % 60)).padStart(2, "0")}`}
+        </span>
+      )}
+    </button>
+  )
+}
+
 function AttachmentStrip({
   attachments,
+  showUserBubble,
+  groupedWithPrev,
+  groupedWithNext,
   onOpenFile,
-  onOpenImage,
 }: {
   readonly attachments: readonly MessageAttachment[]
+  readonly showUserBubble: boolean
+  readonly groupedWithPrev: boolean
+  readonly groupedWithNext: boolean
   readonly onOpenFile?: (file: OpenFileTarget) => void
-  readonly onOpenImage?: (src: string, alt: string) => void
 }) {
   if (attachments.length === 0) return null
 
-  return (
-    <div className="mb-1.5 flex flex-wrap justify-end gap-1.5">
-      {attachments.map((att) => {
-        const isImage = Boolean(att.url && att.mimeType?.startsWith("image/"))
-        if (isImage && att.url) {
-          return (
-            <button
-              key={att.id}
-              type="button"
-              onClick={() => {
-                if (onOpenImage && att.url) {
-                  onOpenImage(att.url, att.name)
-                } else {
-                  onOpenFile?.({
-                    id: att.id,
-                    title: att.name,
-                    url: att.url,
-                    mime: att.mimeType,
-                  })
-                }
-              }}
-              className="group/img relative cursor-zoom-in overflow-hidden rounded-xl border border-line bg-surface-1 transition-transform duration-snap ease-out active:scale-[0.98]"
-            >
-              <img
-                src={att.url}
-                alt={att.name}
-                loading="lazy"
-                className="max-h-48 max-w-64 object-cover"
-              />
-              <span className="sr-only">{att.name}</span>
-            </button>
-          )
-        }
+  const images: MessageAttachment[] = []
+  const videos: MessageAttachment[] = []
+  const files: MessageAttachment[] = []
 
-        return (
-          <ContextChip
-            key={att.id}
-            kind="file"
-            value={att.path || `${att.id}/${att.name}`}
-            label={att.name}
-            className="max-w-56 rounded-full border border-line bg-surface-1 px-2.5 py-1 text-caption transition-colors duration-snap ease-out hover:bg-fill-control-hover"
-            onClick={() =>
-              onOpenFile?.({
-                id: att.id,
-                path: att.path,
-                title: att.name,
-                url: att.url,
-                mime: att.mimeType,
-              })
-            }
-          />
-        )
-      })}
+  for (const att of attachments) {
+    const isImg =
+      Boolean(att.url) &&
+      (Boolean(att.mimeType?.startsWith("image/")) || isImage(att.name, att.mimeType))
+    if (isImg) {
+      images.push(att)
+      continue
+    }
+    const isVid =
+      Boolean(att.url) &&
+      (Boolean(att.mimeType?.startsWith("video/")) || isVideo(att.name, att.mimeType))
+    if (isVid) {
+      videos.push(att)
+      continue
+    }
+    files.push(att)
+  }
+
+  const mediaCornerClass = cn(
+    groupedWithPrev && "rounded-tr-md",
+    (showUserBubble || groupedWithNext) && "rounded-br-md",
+  )
+
+  const imageGalleryItems: LightboxItem[] = images.map((img) => ({
+    id: img.id,
+    name: img.name,
+    src: img.url,
+    mime: img.mimeType,
+  }))
+
+  const videoGalleryItems: LightboxItem[] = videos.map((vid) => ({
+    id: vid.id,
+    name: vid.name,
+    src: vid.url,
+    mime: vid.mimeType ?? videoMimeType({ name: vid.name, mimeType: "" }) ?? "video/mp4",
+  }))
+
+  return (
+    <div
+      className={cn(
+        "flex max-w-full flex-col items-end gap-1.5",
+        showUserBubble && "mb-1.5",
+      )}
+    >
+      {images.length === 1 && images[0] && (
+        <div
+          data-layout="single"
+          data-count="1"
+          className={cn(
+            MEDIA_EDGE_OVERLAY_CLASS,
+            "max-w-full overflow-hidden rounded-2xl bg-surface-1 ring-1 ring-inset ring-line",
+            mediaCornerClass,
+          )}
+        >
+          <button
+            type="button"
+            data-kind="image"
+            aria-label={`Preview ${images[0].name}`}
+            onClick={(event) => openLightbox(imageGalleryItems, 0, event.currentTarget)}
+            className="block h-full w-full cursor-zoom-in border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
+          >
+            <AttachmentImage
+              name={images[0].name}
+              mimeType={images[0].mimeType}
+              src={images[0].url}
+              alt={images[0].name}
+              decoding="async"
+              className="block h-48 w-auto min-w-24 max-w-full object-contain"
+            />
+          </button>
+        </div>
+      )}
+
+      {images.length > 1 && (
+        <div
+          data-layout="collage"
+          data-count={images.length}
+          className={cn(
+            MEDIA_EDGE_OVERLAY_CLASS,
+            "grid w-80 max-w-full gap-px overflow-hidden rounded-2xl bg-line ring-1 ring-inset ring-line",
+            mediaCornerClass,
+            images.length === 2
+              ? "grid-cols-2 auto-rows-[12rem]"
+              : images.length === 3
+                ? "grid-cols-[3fr_2fr] auto-rows-[calc(6rem-0.5px)]"
+                : "grid-cols-2 auto-rows-[6rem]",
+          )}
+        >
+          {images.map((image, index) => (
+            <div
+              key={image.id}
+              className={cn(
+                "overflow-hidden bg-page",
+                images.length === 3 && index === 0 && "row-span-2",
+                images.length > 3 &&
+                  images.length % 2 === 1 &&
+                  index === images.length - 1 &&
+                  "col-span-2",
+              )}
+            >
+              <button
+                type="button"
+                data-kind="image"
+                aria-label={`Preview ${image.name}`}
+                onClick={(event) => openLightbox(imageGalleryItems, index, event.currentTarget)}
+                className="block h-full w-full cursor-zoom-in border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
+              >
+                <AttachmentImage
+                  name={image.name}
+                  mimeType={image.mimeType}
+                  src={image.url}
+                  alt={image.name}
+                  decoding="async"
+                  className="block size-full object-cover"
+                />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {videos.length > 0 && (
+        <div
+          className={cn(
+            "grid w-80 max-w-full gap-1.5",
+            videos.length > 1 && "grid-cols-2",
+          )}
+        >
+          {videos.map((video, index) => (
+            <VideoAttachmentTile
+              key={video.id}
+              attachment={video}
+              cornerClass={videos.length === 1 && images.length === 0 ? mediaCornerClass : undefined}
+              onOpen={(el) => openLightbox(videoGalleryItems, index, el)}
+            />
+          ))}
+        </div>
+      )}
+
+      {files.length > 0 && (
+        <div className="flex flex-wrap justify-end gap-1.5">
+          {files.map((att) => (
+            <ContextChip
+              key={att.id}
+              kind="file"
+              value={att.path || `${att.id}/${att.name}`}
+              label={att.name}
+              className="max-w-56 rounded-full border border-line bg-surface-1 px-2.5 py-1 text-caption transition-colors duration-snap ease-out hover:bg-fill-control-hover"
+              onClick={() =>
+                onOpenFile?.({
+                  id: att.id,
+                  path: att.path,
+                  title: att.name,
+                  url: att.url,
+                  mime: att.mimeType,
+                })
+              }
+            />
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -774,11 +949,12 @@ export function MessageBubble(props: MessageBubbleProps) {
           />
         )}
 
-        <div className="flex w-full items-center justify-end gap-sm">
+        <div className="flex w-full items-center justify-end gap-sm max-md:flex-col-reverse max-md:items-end max-md:gap-1 pointer-coarse:flex-col-reverse pointer-coarse:items-end pointer-coarse:gap-1">
           {!isPending && (
             <div
               className={cn(
                 "flex shrink-0 items-center",
+                reaction && "max-md:mt-3 pointer-coarse:mt-3",
                 actionsOpen
                   ? "opacity-100"
                   : "opacity-0 transition-opacity duration-0 group-hover:opacity-100 group-hover:duration-snap group-focus-within:opacity-100 group-focus-within:duration-snap pointer-coarse:opacity-100",
@@ -804,8 +980,10 @@ export function MessageBubble(props: MessageBubbleProps) {
           >
             <AttachmentStrip
               attachments={attachments}
+              showUserBubble={showUserBubble}
+              groupedWithPrev={groupedWithPrev}
+              groupedWithNext={effectiveGroupNext}
               onOpenFile={onOpenFile}
-              onOpenImage={onOpenImage}
             />
 
             {showUserBubble && (
@@ -907,7 +1085,7 @@ export function MessageBubble(props: MessageBubbleProps) {
     >
       {parsedQuote && <QuotedMiniBubble quote={parsedQuote} side="agent" sessionId={sessionId} />}
 
-      <div className="flex w-full items-center justify-start gap-sm">
+      <div className="flex w-full items-center justify-start gap-sm max-md:flex-col max-md:items-start max-md:gap-1 pointer-coarse:flex-col pointer-coarse:items-start pointer-coarse:gap-1">
         <div className={cn(BUBBLE_COLUMN_CLASS, "items-start")}>
           <div
             data-agent-message-bubble=""
@@ -949,6 +1127,7 @@ export function MessageBubble(props: MessageBubbleProps) {
           <div
             className={cn(
               "flex shrink-0 items-center",
+              reaction && "max-md:mt-3 pointer-coarse:mt-3",
               actionsOpen
                 ? "opacity-100"
                 : "opacity-0 transition-opacity duration-0 group-hover:opacity-100 group-hover:duration-snap group-hover/assistant:opacity-100 group-hover/assistant:duration-snap group-focus-within:opacity-100 group-focus-within:duration-snap pointer-coarse:opacity-100",

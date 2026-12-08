@@ -20,6 +20,7 @@ import {
   isTimelineMinimapTurnVisible,
   resolveTimelineMinimapCurrentIndex,
   resolveTimelineMinimapHasPersistentGutter,
+  resolveTimelineMinimapHitStrip,
   resolveTimelineMinimapVisibleRange,
   TIMELINE_MINIMAP_TARGET_OFFSET,
   type MessagesTimelineRow,
@@ -473,10 +474,13 @@ export const CommittedList = memo(function CommittedList({
     })
   }, [onMinimapNavigate, rows, sessionId])
 
-  // T3 Code TimelineMinimap state & rAF-coalesced visibility sync (MessagesTimeline.tsx:885-987).
+  // T3 Code TimelineMinimap state & rAF-coalesced visibility sync (MessagesTimeline.tsx:885-1030).
   const [minimapStripMap] = useState(() => new Map<string, HTMLSpanElement>())
   const [minimapHasPersistentGutter, setMinimapHasPersistentGutter] = useState(false)
-  const [minimapHitStripWidth, setMinimapHitStripWidth] = useState(24)
+  const [minimapHitStrip, setMinimapHitStrip] = useState<{ readonly left: number; readonly width: number }>({
+    left: 0,
+    width: 0,
+  })
   const [minimapCurrentIndex, setMinimapCurrentIndex] = useState<number | null>(null)
   const [minimapAtEnd, setMinimapAtEnd] = useState(false)
   const minimapItems = useMemo(() => deriveTimelineMinimapItems(rows), [rows])
@@ -484,21 +488,19 @@ export const CommittedList = memo(function CommittedList({
   const minimapRefreshFrameRef = useRef<number | null>(null)
 
   const measureTimelineGutter = useCallback((viewportElement: HTMLElement) => {
-    const viewportWidth = viewportElement.getBoundingClientRect().width
-    const measuredRowWidth = viewportElement
-      .querySelector<HTMLElement>("[data-committed-row], [data-live-turn]")
-      ?.getBoundingClientRect().width
-    const contentWidth =
-      measuredRowWidth && measuredRowWidth > 0
-        ? measuredRowWidth
-        : Math.min(viewportWidth, 744)
-    const sideGutter = Math.max(0, (viewportWidth - contentWidth) / 2)
+    const viewportRect = viewportElement.getBoundingClientRect()
+    const lane = viewportElement.querySelector<HTMLElement>("[data-timeline-root]")
+    const sideGutter = lane
+      ? Math.max(0, lane.getBoundingClientRect().left - viewportRect.left)
+      : Math.max(0, (viewportRect.width - Math.min(viewportRect.width, 744)) / 2)
     const nextPersistent = resolveTimelineMinimapHasPersistentGutter(sideGutter)
     setMinimapHasPersistentGutter((current) => (current === nextPersistent ? current : nextPersistent))
-    const nextWidth = nextPersistent
-      ? Math.max(24, Math.min(40, Math.floor(sideGutter) - 12))
-      : 24
-    setMinimapHitStripWidth((current) => (current === nextWidth ? current : nextWidth))
+    const nextHitStrip = resolveTimelineMinimapHitStrip(sideGutter)
+    setMinimapHitStrip((current) =>
+      current.left === nextHitStrip.left && current.width === nextHitStrip.width
+        ? current
+        : nextHitStrip,
+    )
   }, [])
 
   const refreshMinimap = useCallback(() => {
@@ -519,25 +521,30 @@ export const CommittedList = memo(function CommittedList({
         : state.scroll
 
     const visibleRange = resolveTimelineMinimapVisibleRange({ ...state, scroll })
+    const stripsInView = new Map<HTMLSpanElement, boolean>()
     for (const [index, item] of minimapItems.entries()) {
       const strip = minimapStripMap.get(item.id)
+      if (!strip) continue
       const inView = isTimelineMinimapTurnVisible(
         item.rowIndex,
         minimapItems[index + 1]?.rowIndex,
         visibleRange.start,
         visibleRange.end,
       )
+      stripsInView.set(strip, inView || stripsInView.get(strip) === true)
+    }
+    for (const [strip, inView] of stripsInView) {
       const next = inView ? "true" : "false"
-      if (strip && strip.dataset.inView !== next) {
+      if (strip.dataset.inView !== next) {
         strip.dataset.inView = next
       }
     }
 
-    const currentInset = TIMELINE_MINIMAP_TARGET_OFFSET + 1
+    const currentInset = topPadding + TIMELINE_MINIMAP_TARGET_OFFSET + 1
     const currentRange = resolveTimelineMinimapVisibleRange({
       ...state,
       scroll: scroll + currentInset,
-      scrollLength: state.scrollLength - currentInset,
+      scrollLength: Math.max(0, state.scrollLength - currentInset),
     })
     const nextCurrentIndex = resolveTimelineMinimapCurrentIndex({
       visibleStart: currentRange.start,
@@ -551,15 +558,18 @@ export const CommittedList = memo(function CommittedList({
       viewport !== undefined &&
         viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1,
     )
-  }, [minimapItems, minimapRowIndices, minimapStripMap, rows])
+  }, [minimapItems, minimapRowIndices, minimapStripMap, rows, topPadding])
+
+  const refreshMinimapRef = useRef(refreshMinimap)
+  refreshMinimapRef.current = refreshMinimap
 
   const scheduleMinimapRefresh = useCallback(() => {
     if (minimapRefreshFrameRef.current !== null) return
     minimapRefreshFrameRef.current = requestAnimationFrame(() => {
       minimapRefreshFrameRef.current = null
-      refreshMinimap()
+      refreshMinimapRef.current()
     })
-  }, [refreshMinimap])
+  }, [])
 
   useEffect(
     () => () => {
@@ -576,14 +586,42 @@ export const CommittedList = memo(function CommittedList({
     if (!viewport) return
     measureTimelineGutter(viewport)
     scheduleMinimapRefresh()
-    if (typeof ResizeObserver === "undefined") return
+    const stopTotalSize = internalListRef.current
+      ?.getState?.()
+      ?.listen?.("totalSize", () => scheduleMinimapRefresh())
+    if (typeof ResizeObserver === "undefined") {
+      return () => {
+        stopTotalSize?.()
+      }
+    }
     const observer = new ResizeObserver(() => {
       measureTimelineGutter(viewport)
       scheduleMinimapRefresh()
     })
     observer.observe(viewport)
-    return () => observer.disconnect()
+    const lane = viewport.querySelector<HTMLElement>("[data-timeline-root]")
+    if (lane) observer.observe(lane)
+    return () => {
+      stopTotalSize?.()
+      observer.disconnect()
+    }
   }, [measureTimelineGutter, scheduleMinimapRefresh, sessionId, rows.length])
+
+  // Handle PageUp / PageDown forwarded from the Composer editor.
+  useEffect(() => {
+    const onPageScroll = (event: Event) => {
+      const detail = (event as CustomEvent<{ direction?: "up" | "down" }>).detail
+      const viewport = internalListRef.current?.getScrollableNode()
+      if (!viewport || !detail?.direction) return
+      const step = Math.max(120, Math.round(viewport.clientHeight * 0.85))
+      viewport.scrollBy({
+        top: detail.direction === "up" ? -step : step,
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
+      })
+    }
+    window.addEventListener("tock:composer-page-scroll", onPageScroll)
+    return () => window.removeEventListener("tock:composer-page-scroll", onPageScroll)
+  }, [])
 
   const handleMinimapWheel = useCallback((event: WheelEvent) => {
     const viewport = internalListRef.current?.getScrollableNode()
@@ -596,10 +634,10 @@ export const CommittedList = memo(function CommittedList({
       void internalListRef.current?.scrollToIndex({
         index: item.rowIndex,
         animated: !prefersReducedMotion(),
-        viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+        viewOffset: topPadding + TIMELINE_MINIMAP_TARGET_OFFSET,
       })
     },
-    [onMinimapNavigate],
+    [onMinimapNavigate, topPadding],
   )
 
   const handleLegendScrollWithMinimap = useCallback(() => {
@@ -608,6 +646,11 @@ export const CommittedList = memo(function CommittedList({
   }, [handleLegendScroll, scheduleMinimapRefresh])
 
   const handleRowsResizeWithMinimap = useCallback(() => {
+    onRowsResize?.()
+    scheduleMinimapRefresh()
+  }, [onRowsResize, scheduleMinimapRefresh])
+
+  const handleListLoadWithMinimap = useCallback(() => {
     onRowsResize?.()
     const viewport = internalListRef.current?.getScrollableNode()
     if (viewport) measureTimelineGutter(viewport)
@@ -621,7 +664,8 @@ export const CommittedList = memo(function CommittedList({
         <div
           data-committed-row={liveRow ? undefined : ""}
           data-live-turn={liveRow ? "true" : undefined}
-          className="mx-auto w-full max-w-[var(--chat-content-max-width)] px-3 sm:px-5"
+          data-timeline-root="true"
+          className="mx-auto w-full max-w-[var(--chat-content-max-width)]"
         >
           <TimelineRowContent row={item} />
         </div>
@@ -668,9 +712,9 @@ export const CommittedList = memo(function CommittedList({
           initialScrollAtEnd
           maintainScrollAtEnd={followEnd ? TIMELINE_MAINTAIN_SCROLL_AT_END : false}
           maintainVisibleContentPosition
-          maintainScrollAtEndThreshold={0.05}
+          maintainScrollAtEndThreshold={1}
           {...(alwaysRender ? { alwaysRender } : {})}
-          onLoad={handleRowsResizeWithMinimap}
+          onLoad={handleListLoadWithMinimap}
           onScroll={handleLegendScrollWithMinimap}
           onItemSizeChanged={handleRowsResizeWithMinimap}
           onMetricsChange={handleRowsResizeWithMinimap}
@@ -682,7 +726,7 @@ export const CommittedList = memo(function CommittedList({
           data-timeline-column=""
           data-committed-list=""
           className={cn(
-            "messages-timeline-scroll relative h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
+            "messages-timeline-scroll scrollbar-gutter-both relative h-full min-h-0 overflow-x-hidden overscroll-y-contain px-3 sm:px-12 [overflow-anchor:none]",
             className,
           )}
           ListHeaderComponent={listHeader}
@@ -692,7 +736,7 @@ export const CommittedList = memo(function CommittedList({
         <TimelineMinimap
           items={minimapItems}
           hasPersistentGutter={minimapHasPersistentGutter}
-          hitStripWidth={minimapHitStripWidth}
+          hitStrip={minimapHitStrip}
           currentIndex={minimapCurrentIndex}
           atEnd={minimapAtEnd}
           stripMap={minimapStripMap}

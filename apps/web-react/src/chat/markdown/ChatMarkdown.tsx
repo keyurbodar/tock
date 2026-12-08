@@ -705,7 +705,7 @@ function MarkdownAnchor({
     return (
       <a
         href={rawHref}
-        className="text-accent underline decoration-border-strong underline-offset-2 transition-colors duration-snap hover:decoration-border-accent"
+        className="text-accent underline decoration-strong underline-offset-2 transition-colors duration-snap hover:decoration-accent"
       >
         {children}
       </a>
@@ -725,7 +725,7 @@ function MarkdownAnchor({
         target="_blank"
         rel="noopener noreferrer"
         data-link={host ? "web" : undefined}
-        className="text-accent underline decoration-border-strong underline-offset-2 transition-colors duration-snap hover:decoration-border-accent"
+        className="text-accent underline decoration-strong underline-offset-2 transition-colors duration-snap hover:decoration-accent"
       >
         {host && text ? <MarkdownLinkFavicon host={host} /> : null}
         {children}
@@ -1277,6 +1277,7 @@ export function ChatMarkdown({
         <div
           className={cn(
             "chat-markdown w-full min-w-0 [overflow-wrap:anywhere] [word-break:break-word] text-body text-primary",
+            side === "me" && "user-message-markdown",
             className,
           )}
           data-side={side}

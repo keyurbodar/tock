@@ -82,7 +82,7 @@ export function VisualCard({
       data-visual-card=""
       className={cn(
         "flex min-w-0 flex-col rounded-card border border-line bg-surface-panel shadow-panel-sm",
-        interactive && "transition-colors duration-fast hover:border-border-strong",
+        interactive && "transition-colors duration-fast hover:border-strong",
       )}
     >
       {hasHeader ? (
@@ -254,7 +254,7 @@ export function VisualTabs({
                     className={cn(
                       "absolute inset-0 rounded-md",
                       variant === "pill"
-                        ? "bg-surface-panel shadow-sm ring-1 ring-border"
+                        ? "bg-surface-panel shadow-sm ring-1 ring-line"
                         : "bottom-[-5px] top-auto h-0.5 rounded-full bg-fill-accent",
                     )}
                   />

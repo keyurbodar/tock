@@ -60,7 +60,7 @@ export function VisualSegmentedControl({
                 <motion.span
                   layoutId={`seg-${uid}`}
                   transition={{ type: "spring", stiffness: 450, damping: 34 }}
-                  className="absolute inset-0 rounded-md bg-surface-panel shadow-sm ring-1 ring-border"
+                  className="absolute inset-0 rounded-md bg-surface-panel shadow-sm ring-1 ring-line"
                 />
               ) : null}
               <span className="relative z-10">{opt.label}</span>
@@ -180,7 +180,7 @@ export function VisualSlider({
           if (bindingPath) setBoundValue(next)
           onChange?.()
         }}
-        className="h-1.5 w-full cursor-pointer accent-fill-accent"
+        className="h-1.5 w-full cursor-pointer accent-[var(--cds-fill-accent)]"
       />
     </div>
   )
@@ -328,7 +328,7 @@ export function VisualChecklist({
                   "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border transition-colors duration-fast",
                   checked
                     ? "border-success bg-fill-success text-on-primary"
-                    : "border-border-strong bg-surface-panel",
+                    : "border-strong bg-surface-panel",
                 )}
               >
                 {checked ? (

@@ -1,5 +1,18 @@
+import { splitMentions } from "@tock/protocol"
+import {
+  assistantCitationsToPlainText,
+  splitsSurrogatePair,
+} from "@tock/client/shared/assistantCitations"
+import {
+  composerContextProviderTextForDisplay,
+  isAttachmentOnlyBootstrapPrompt,
+} from "@tock/client/shared/composerContextReferences"
 import type { MessagesTimelineRow } from "@tock/client/timeline/MessagesTimeline.logic"
-import { plainText } from "~/state/app-store"
+import { markdownTree } from "@tock/client/timeline/markdown/wordsHast"
+import { splitPageData } from "~/lib/page-data-codec"
+
+type HastRoot = ReturnType<typeof markdownTree>
+type HastNode = HastRoot | HastRoot["children"][number]
 
 export interface TimelineMinimapItem {
   readonly id: string
@@ -8,7 +21,7 @@ export interface TimelineMinimapItem {
   readonly assistantText: string | null
 }
 
-/** Port of t3code:apps/web/src/components/chat/timelineMinimapItems.ts. */
+/** Port of t3code:apps/web/src/components/chat/timelineMinimapItems.ts with Tock wire-token normalization. */
 export function deriveTimelineMinimapItems(
   rows: ReadonlyArray<MessagesTimelineRow>,
 ): TimelineMinimapItem[] {
@@ -22,7 +35,7 @@ export function deriveTimelineMinimapItems(
     items.push({
       id: row.id,
       rowIndex: index,
-      userText: row.message.text,
+      userText: isAttachmentOnlyBootstrapPrompt(row.message.text) ? "" : row.message.text,
       assistantText: resolveFinalAssistantTextForTurn(rows, index),
     })
   }
@@ -49,15 +62,106 @@ function resolveFinalAssistantTextForTurn(
   return finalAssistantText
 }
 
-/** Strips fenced code blocks and wire tokens into clean single-line preview text. */
-export function markdownPlainText(markdown: string): string {
-  return plainText(markdown.replace(/```[\s\S]*?```/g, " ").replace(/```[\s\S]*$/g, " "))
+// Elements whose children run together; every other element is separated by a space.
+const INLINE_PARENTS = new Set([
+  "p",
+  "li",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "td",
+  "th",
+  "em",
+  "strong",
+  "del",
+  "a",
+  "code",
+  "span",
+  "sup",
+  "sub",
+])
+
+function markdownNodeText(node: HastNode): string {
+  if (node.type === "text") return node.value
+  if (node.type === "element" && node.tagName === "br") return " "
+  if (node.type === "element" && node.tagName === "img") return String(node.properties.alt ?? "")
+  if (node.type !== "element" && node.type !== "root") return ""
+  if (
+    node.type === "element" &&
+    (node.properties.dataFootnotes !== undefined || node.properties.dataFootnoteRef !== undefined)
+  ) {
+    return ""
+  }
+  const separator = node.type === "element" && INLINE_PARENTS.has(node.tagName) ? "" : " "
+  return node.children.map(markdownNodeText).join(separator)
 }
 
-function compactMinimapPreview(text: string | null | undefined): string | null {
-  const compact = text?.replace(/\s+/g, " ").trim() ?? ""
+const TOCK_QUOTE_PREFIX = /^(?:>\s*[^\n]*\n)+\n?/
+const TOCK_FILE_TAIL_LINE = /^\[([^\]]+)\]\(tock-file:[^)\s]+\)$/
+const IMAGE_NOTES_TAIL = /\n\n\[Image notes:[^\]]*\]\s*$/
+
+/** Replaces Tock wire tokens (`@file:`, `@channel:`, `tock-file:`, page data) with readable labels. */
+function normalizeTockMinimapText(raw: string): string {
+  const split = splitPageData(raw.replace(IMAGE_NOTES_TAIL, ""))
+  let text = split.text.replace(TOCK_QUOTE_PREFIX, "").trim()
+
+  const lines = text.split("\n")
+  const attachedNames: string[] = []
+  while (lines.length > 0) {
+    const match = TOCK_FILE_TAIL_LINE.exec(lines[lines.length - 1]!.trim())
+    if (!match) break
+    attachedNames.unshift(match[1]!)
+    lines.pop()
+  }
+  text = lines.join("\n").trim()
+
+  if (!text && attachedNames.length > 0) {
+    return attachedNames.join(", ")
+  }
+  if (!text && split.pageData) {
+    return split.pageData.title || split.pageData.kindLabel || "Page data"
+  }
+
+  // Replace inline Tock `@kind:value` tokens with their readable label.
+  const parts = splitMentions(text)
+  if (parts.length > 1 || (parts.length === 1 && typeof parts[0] !== "string")) {
+    text = parts
+      .map((part) => {
+        if (typeof part === "string") return part
+        if (part.kind === "file") {
+          const slash = part.value.indexOf("/")
+          return slash >= 0 ? part.value.slice(slash + 1) : part.value
+        }
+        return part.value
+      })
+      .join("")
+  }
+  return text
+}
+
+/** Markdown as one line of the text it renders, without markup or link targets. */
+export function markdownPlainText(
+  markdown: string,
+  options?: { readonly singleTilde?: boolean },
+): string {
+  return markdownNodeText(markdownTree(markdown, options)).replace(/\s+/g, " ").trim()
+}
+
+// The tooltip shows a few lines; bound parsing work BEFORE parsing, respecting UTF-16 surrogate pairs.
+function markdownMinimapPreview(
+  markdown: string | null,
+  options?: { readonly singleTilde?: boolean },
+): string | null {
+  if (markdown === null) return null
+  const slice = markdown.slice(0, splitsSurrogatePair(markdown, 1_500) ? 1_499 : 1_500)
+  const compact = markdownPlainText(slice, options)
   return compact.length > 0 ? compact : null
 }
+
+const T3_CONTEXT_LINK = /!?\[([^\]]+)\]\(t3-context:\/\/v1\/[^)\s]+\)/g
 
 export function resolveTimelineMinimapPreview(
   item: TimelineMinimapItem | null,
@@ -66,9 +170,18 @@ export function resolveTimelineMinimapPreview(
     ? null
     : {
         ...item,
-        userText: compactMinimapPreview(item.userText === null ? null : plainText(item.userText)),
-        assistantText: compactMinimapPreview(
-          item.assistantText === null ? null : markdownPlainText(item.assistantText).slice(0, 1_500),
+        userText: markdownMinimapPreview(
+          item.userText === null
+            ? null
+            : assistantCitationsToPlainText(
+                composerContextProviderTextForDisplay(
+                  normalizeTockMinimapText(item.userText).replace(T3_CONTEXT_LINK, "$1"),
+                ),
+              ),
+          { singleTilde: false },
+        ),
+        assistantText: markdownMinimapPreview(
+          item.assistantText === null ? null : normalizeTockMinimapText(item.assistantText),
         ),
       }
 }

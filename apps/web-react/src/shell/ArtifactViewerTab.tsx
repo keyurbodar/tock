@@ -431,6 +431,18 @@ function extractEntries(artifact: ArtifactRecord | null): readonly SourceEntry[]
 
 function CopyCodeButton({ text }: { readonly text: string }) {
   const [copied, setCopied] = useState(false)
+  const timerRef = useRef<number | undefined>(undefined)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      window.clearTimeout(timerRef.current)
+      timerRef.current = undefined
+    }
+  }, [])
+
   return (
     <IconButton
       size="icon-xs"
@@ -438,8 +450,13 @@ function CopyCodeButton({ text }: { readonly text: string }) {
       label={copied ? "Copied" : "Copy formula"}
       onClick={() => {
         void navigator.clipboard?.writeText(text).then(() => {
+          if (!mountedRef.current) return
           setCopied(true)
-          setTimeout(() => setCopied(false), 1800)
+          window.clearTimeout(timerRef.current)
+          timerRef.current = window.setTimeout(() => {
+            timerRef.current = undefined
+            setCopied(false)
+          }, 1800)
         })
       }}
     >

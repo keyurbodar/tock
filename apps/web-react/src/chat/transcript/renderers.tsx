@@ -1,10 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react"
-import { Check, Copy, Reply } from "lucide-react"
-import { m } from "@tock/client/i18n"
+import type { ReactNode } from "react"
+import { videoMimeType } from "@tock/client/shared/video"
 import type { MessagesTimelineRow } from "@tock/client/timeline/MessagesTimeline.logic"
-import { formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
 import type { Pending } from "@tock/client/tock/pending"
 import type { TockTimelineCard, TockTimelineInput } from "@tock/client/tock/turnItems"
+import { fileParts, splitMentions } from "@tock/protocol"
 import type { TimelineMarkdownProps } from "~/components/chat/Timeline"
 import {
   DraftCard,
@@ -13,8 +12,7 @@ import {
   RoutineCard,
   SkillInstallCard,
 } from "~/chat/cards"
-import { fileUrl, isMedia, splitFiles } from "~/chat/composer/attachments"
-import { replyToMessage } from "~/chat/quote"
+import { fileUrl, isImage, isVideo, splitFiles } from "~/chat/composer/attachments"
 import { cn } from "~/lib/utils"
 import { plainText, useLiveMessageText } from "~/state/app-store"
 import { MessageBubble } from "./MessageBubble"
@@ -27,6 +25,8 @@ import type {
 
 type Row<K extends MessagesTimelineRow["kind"]> = Extract<MessagesTimelineRow, { kind: K }>
 
+const IMAGE_NOTES_TAIL_RE = /(?:\r?\n){2}\[Image notes:[^\]]*\]\s*$/
+
 function inferImageMimeType(name: string): string | undefined {
   const lower = name.toLowerCase()
   if (lower.endsWith(".png")) return "image/png"
@@ -35,7 +35,81 @@ function inferImageMimeType(name: string): string | undefined {
   if (lower.endsWith(".webp")) return "image/webp"
   if (lower.endsWith(".avif")) return "image/avif"
   if (lower.endsWith(".svg")) return "image/svg+xml"
+  if (lower.endsWith(".bmp")) return "image/bmp"
+  if (lower.endsWith(".heic")) return "image/heic"
+  if (lower.endsWith(".heif")) return "image/heif"
+  if (lower.endsWith(".tif") || lower.endsWith(".tiff")) return "image/tiff"
+  if (lower.endsWith(".ico")) return "image/x-icon"
+  if (lower.endsWith(".apng")) return "image/apng"
   return undefined
+}
+
+export interface RawMessageAttachment {
+  readonly id: string
+  readonly name: string
+  readonly mimeType?: string
+  readonly previewUrl?: string
+}
+
+export interface ResolvedMessageContent {
+  readonly displayText: string
+  readonly attachments: readonly MessageAttachment[]
+}
+
+export function resolveMessageAttachments(
+  rawText: string,
+  rawAttachments?: readonly RawMessageAttachment[],
+  attachmentUrlById?: ReadonlyMap<string, string>,
+): ResolvedMessageContent {
+  const strippedText = rawText.replace(IMAGE_NOTES_TAIL_RE, "")
+  const { text: displayText, files: tailFiles } = splitFiles(strippedText)
+
+  const inlineFileIds = new Set<string>()
+  let hasInlineImageMention = false
+  for (const part of splitMentions(displayText)) {
+    if (typeof part === "string" || part.kind !== "file") continue
+    const { id, name } = fileParts(part.value)
+    if (id) inlineFileIds.add(id)
+    if (isImage(name)) hasInlineImageMention = true
+  }
+
+  let hasTailImages = false
+  const tailAttachments: MessageAttachment[] = []
+  for (const file of tailFiles) {
+    const image = isImage(file.name)
+    const video = !image && isVideo(file.name)
+    if (!image && !video && inlineFileIds.has(file.id)) continue
+    if (image) hasTailImages = true
+    const mimeType = image
+      ? (inferImageMimeType(file.name) ?? "image/*")
+      : video
+        ? (videoMimeType({ name: file.name, mimeType: "" }) ?? undefined)
+        : undefined
+    tailAttachments.push({
+      id: file.id,
+      name: file.name,
+      url: fileUrl(file.id),
+      ...(mimeType ? { mimeType } : {}),
+    })
+  }
+
+  if (hasTailImages || hasInlineImageMention) {
+    return { displayText, attachments: tailAttachments }
+  }
+
+  const fallbackAttachments: MessageAttachment[] = (rawAttachments ?? []).map((att) => ({
+    id: att.id,
+    name: att.name,
+    ...(att.mimeType ? { mimeType: att.mimeType } : {}),
+    url:
+      ("previewUrl" in att ? att.previewUrl : undefined) ??
+      attachmentUrlById?.get(att.id),
+  }))
+
+  return {
+    displayText,
+    attachments: [...fallbackAttachments, ...tailAttachments],
+  }
 }
 
 function parseIsoTimestamp(iso: string | undefined): number | undefined {
@@ -144,24 +218,11 @@ export function renderTimelineMessage(
   const timestamp = parseIsoTimestamp(msg.updatedAt ?? msg.createdAt)
 
   if (msg.role === "user") {
-    const imageAttachments: MessageAttachment[] = (msg.attachments ?? []).map((att) => ({
-      id: att.id,
-      name: att.name,
-      mimeType: att.mimeType,
-      url:
-        ("previewUrl" in att ? att.previewUrl : undefined) ??
-        callbacks.timelineInput.attachmentUrlById.get(att.id),
-    }))
-    const { text: displayText, files: tailFiles } = splitFiles(msg.text)
-    const tailAttachments: MessageAttachment[] = tailFiles.map((file) => {
-      const mimeType = isMedia(file.name) ? inferImageMimeType(file.name) : undefined
-      return {
-        id: file.id,
-        name: file.name,
-        url: fileUrl(file.id),
-        ...(mimeType ? { mimeType } : {}),
-      }
-    })
+    const { displayText, attachments } = resolveMessageAttachments(
+      msg.text,
+      msg.attachments,
+      callbacks.timelineInput.attachmentUrlById,
+    )
     const pending = callbacks.pendingById?.get(msg.id)
     const groupedWithPrev = Boolean(row.groupedWithPrevious)
     const groupedWithNext = Boolean(row.groupedWithNext)
@@ -174,7 +235,7 @@ export function renderTimelineMessage(
         messageRef={msg.id}
         sessionId={callbacks.sessionId}
         timestamp={timestamp}
-        attachments={[...imageAttachments, ...tailAttachments]}
+        attachments={attachments}
         tail={tail}
         groupNext={groupedWithNext}
         groupedWithPrev={groupedWithPrev}
@@ -218,78 +279,32 @@ export function renderTimelineMessage(
   )
 }
 
-function AssistantMetaRowView({
-  row,
-  sessionId,
-}: {
-  readonly row: Row<"assistant-meta">
-  readonly sessionId: string
-}) {
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const t = setTimeout(() => setCopied(false), 1400)
-    return () => clearTimeout(t)
-  }, [copied])
-
-  const iso = row.message.updatedAt ?? row.message.createdAt
-  const timeLabel =
-    !row.assistantCopyStreaming && iso
-      ? formatDayAwareTimestamp(iso, "locale", undefined, undefined, m)
-      : ""
-  const canCopy =
-    row.showAssistantCopyButton &&
-    !row.assistantCopyStreaming &&
-    row.message.text.trim().length > 0
-
-  return (
-    <div className="min-w-0 max-w-full px-1">
-      <div className="mt-0.5 flex items-center gap-1.5 text-caption text-secondary">
-        {timeLabel && (
-          <time dateTime={iso} className="tabular-nums text-muted">
-            {timeLabel}
-          </time>
-        )}
-        {canCopy && (
-          <button
-            type="button"
-            aria-label={copied ? "Copied" : "Copy response"}
-            onClick={() => {
-              void navigator.clipboard
-                ?.writeText(row.message.text)
-                .then(() => setCopied(true))
-                .catch(() => undefined)
-            }}
-            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-secondary transition-colors duration-snap hover:bg-fill-ghost-hover hover:text-primary"
-          >
-            {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
-          </button>
-        )}
-        {!row.assistantCopyStreaming && (
-          <button
-            type="button"
-            aria-label="Reply to message"
-            onClick={() =>
-              replyToMessage(sessionId, {
-                ref: row.message.id,
-                text: plainText(row.message.text) || row.message.text,
-              })
-            }
-            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-secondary transition-colors duration-snap hover:bg-fill-ghost-hover hover:text-primary"
-          >
-            <Reply className="size-3.5" />
-          </button>
-        )}
-      </div>
-    </div>
-  )
+const TERMINAL_ERROR_STATUSES: Readonly<Record<string, string>> = {
+  failed: "Failed",
+  cancelled: "Cancelled",
+  interrupted: "Interrupted",
 }
 
 export function renderTimelineAssistantMeta(
   row: Row<"assistant-meta">,
-  sessionId: string,
+  _sessionId: string,
 ): ReactNode {
-  return <AssistantMetaRowView row={row} sessionId={sessionId} />
+  if (row.assistantCopyStreaming) return null
+  const status = row.projectedItem?.item.status
+  const statusLabel = status ? TERMINAL_ERROR_STATUSES[status] : undefined
+  if (!statusLabel) return null
+  return (
+    <div className="min-w-0 max-w-full px-1">
+      <div className="mt-0.5 flex items-center gap-1.5 text-caption text-secondary">
+        <span
+          data-assistant-status={status}
+          className="rounded-full bg-fill-control px-1.5 py-0.5 text-3xs font-medium text-secondary"
+        >
+          {statusLabel}
+        </span>
+      </div>
+    </div>
+  )
 }
 
 function CardView({

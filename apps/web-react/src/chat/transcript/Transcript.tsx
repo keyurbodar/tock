@@ -66,11 +66,21 @@ export function Transcript({
   const [scrolledUp, setScrolledUp] = useState(false)
   const followingRef = useRef(true)
   followingRef.current = following
+  const jumpingToBottomRef = useRef(false)
+  const jumpTimerRef = useRef<number | undefined>(undefined)
+  const showPillTimerRef = useRef<number | undefined>(undefined)
 
   useEffect(() => {
     setFollowing(true)
     setScrolledUp(false)
     followingRef.current = true
+    jumpingToBottomRef.current = false
+    if (jumpTimerRef.current !== undefined) window.clearTimeout(jumpTimerRef.current)
+    if (showPillTimerRef.current !== undefined) window.clearTimeout(showPillTimerRef.current)
+    return () => {
+      if (jumpTimerRef.current !== undefined) window.clearTimeout(jumpTimerRef.current)
+      if (showPillTimerRef.current !== undefined) window.clearTimeout(showPillTimerRef.current)
+    }
   }, [sessionId])
 
   const handleOpenImage = useCallback((src: string, alt: string) => {
@@ -91,31 +101,74 @@ export function Transcript({
     }
     const dist = distanceFromBottom(el.scrollTop, el.scrollHeight, el.clientHeight)
     const atBottom = dist <= BOTTOM_THRESHOLD_PX
+    if (jumpingToBottomRef.current) {
+      if (atBottom) {
+        jumpingToBottomRef.current = false
+        if (jumpTimerRef.current !== undefined) {
+          window.clearTimeout(jumpTimerRef.current)
+          jumpTimerRef.current = undefined
+        }
+      } else {
+        return
+      }
+    }
     followingRef.current = atBottom
     setFollowing((prev) => (prev === atBottom ? prev : atBottom))
     const up = dist > BOTTOM_THRESHOLD_PX && el.scrollHeight > el.clientHeight + 8
-    setScrolledUp((prev) => (prev === up ? prev : up))
+    if (!up) {
+      if (showPillTimerRef.current !== undefined) {
+        window.clearTimeout(showPillTimerRef.current)
+        showPillTimerRef.current = undefined
+      }
+      setScrolledUp(false)
+    } else if (showPillTimerRef.current === undefined) {
+      showPillTimerRef.current = window.setTimeout(() => {
+        showPillTimerRef.current = undefined
+        const currentEl = scrollRef.current ?? listRef.current?.getScrollableNode()
+        if (!currentEl || jumpingToBottomRef.current) return
+        const currentDist = distanceFromBottom(
+          currentEl.scrollTop,
+          currentEl.scrollHeight,
+          currentEl.clientHeight,
+        )
+        if (currentDist > BOTTOM_THRESHOLD_PX && currentEl.scrollHeight > currentEl.clientHeight + 8) {
+          setScrolledUp(true)
+        }
+      }, 150)
+    }
   }, [])
 
   const scrollToEndImmediate = useCallback(() => {
     const el = scrollRef.current
     if (!el) return
     el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight)
+    jumpingToBottomRef.current = false
     followingRef.current = true
     setFollowing(true)
     setScrolledUp(false)
   }, [])
 
   const handleMinimapNavigate = useCallback(() => {
+    jumpingToBottomRef.current = false
     followingRef.current = false
     setFollowing(false)
   }, [])
 
   const handleJumpToBottom = useCallback(() => {
+    if (showPillTimerRef.current !== undefined) {
+      window.clearTimeout(showPillTimerRef.current)
+      showPillTimerRef.current = undefined
+    }
     followingRef.current = true
     setFollowing(true)
     setScrolledUp(false)
     if (listRef.current) {
+      jumpingToBottomRef.current = true
+      if (jumpTimerRef.current !== undefined) window.clearTimeout(jumpTimerRef.current)
+      jumpTimerRef.current = window.setTimeout(() => {
+        jumpingToBottomRef.current = false
+        jumpTimerRef.current = undefined
+      }, 800)
       void listRef.current.scrollToEnd({ animated: true })
     } else {
       scrollToEndImmediate()
@@ -357,8 +410,8 @@ export function Transcript({
         onRowsResize={handleRowsResize}
       />
 
-      <div className="pointer-events-none relative z-10 flex justify-center">
-        <div className="pointer-events-auto absolute -top-12">
+      <div className="pointer-events-none relative z-30 flex justify-center">
+        <div className="pointer-events-auto absolute bottom-3">
           <ScrollPill visible={scrolledUp} onClick={handleJumpToBottom} />
         </div>
       </div>

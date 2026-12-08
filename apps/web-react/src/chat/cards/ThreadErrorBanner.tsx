@@ -69,7 +69,7 @@ export function ChatBannerLane({ className, children }: ChatBannerLaneProps) {
   return (
     <div
       className={cn(
-        "chat-banner-lane pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-col",
+        "chat-banner-lane pointer-events-none absolute inset-x-0 top-[var(--workspace-topbar-height,3.25rem)] z-30 flex flex-col",
         className,
       )}
     >

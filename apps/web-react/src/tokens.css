@@ -1053,7 +1053,10 @@
   --ring-color-fill-accent: var(--cds-fill-accent);
   --ring-color-fill-danger: var(--cds-fill-danger);
   --ring-color-on-scrim: var(--cds-neutral-900);
+  --ring-offset-color-page: var(--cds-page-bg);
   --outline-color-fill-accent: var(--cds-fill-accent);
+  --text-decoration-color-strong: var(--cds-border-strong);
+  --text-decoration-color-accent: var(--cds-border-accent);
 
   /* Channel colours, Duet's ten: the picker swatch (bg-channel-rose), the icon's ink (text-channel-rose-ink), and
      your bubble in that channel (--color-channel-rose-bubble). */
@@ -1159,6 +1162,7 @@
   --shadow-*: initial;
   --inset-shadow-*: initial;
   --drop-shadow-*: initial;
+  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.08);
   --shadow-sm: var(--cds-shadow-sm);
   --shadow-md: var(--cds-shadow-md);
   --shadow-lg: var(--cds-shadow-lg);
@@ -1226,6 +1230,9 @@
   --text-wordmark: 1.1875rem;
   --text-wordmark--line-height: 1;
   --tracking-*: initial;
+  --tracking-tight: -0.02em;
+  --tracking-wide: 0.025em;
+  --tracking-wider: 0.05em;
 
   /* Motion: Duet's durations and curves. */
   --transition-duration-fast: var(--cds-dur-fast);
@@ -1253,6 +1260,7 @@
   --animate-*: initial;
   --animate-spin: spin 1s linear infinite;
   --animate-pulse: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  --animate-ping: ping 1s cubic-bezier(0, 0, 0.2, 1) infinite;
   --animate-fade-in: cds-fade-in var(--tock-dur-reveal) var(--tock-ease-reveal) both;
   --animate-pop: pop-in-90 var(--cds-dur-base) var(--cds-ease-out) both;
   --animate-scale-in: scale-in var(--tock-dur-lightbox) ease-out both;
@@ -1273,6 +1281,7 @@
 
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes pulse { 50% { opacity: 0.5; } }
+  @keyframes ping { 75%, 100% { transform: scale(2); opacity: 0; } }
   @keyframes cds-fade-in { 0% { opacity: 0; } }
   @keyframes pop-in-90 { 0% { opacity: 0; transform: scale(0.9); } }
   @keyframes scale-in { 0% { opacity: 0; transform: scale(0.95); } 100% { opacity: 1; transform: scale(1); } }

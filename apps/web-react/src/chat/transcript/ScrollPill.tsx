@@ -19,6 +19,7 @@ export function ScrollPill({
   return (
     <button
       type="button"
+      onPointerDown={(event) => event.preventDefault()}
       onClick={onClick}
       aria-label={label}
       className={cn(

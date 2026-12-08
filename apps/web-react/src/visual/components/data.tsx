@@ -552,7 +552,7 @@ export function VisualLinkCard({
     })()
 
   const inner = (
-    <div className="flex items-start justify-between gap-3 rounded-xl border border-hairline bg-surface-1/60 px-3.5 py-2.5 transition-colors duration-fast hover:border-border-strong hover:bg-surface-1">
+    <div className="flex items-start justify-between gap-3 rounded-xl border border-hairline bg-surface-1/60 px-3.5 py-2.5 transition-colors duration-fast hover:border-strong hover:bg-surface-1">
       <div className="min-w-0">
         <div className="flex items-center gap-2">
           <span className="truncate text-footnote font-medium text-primary">{title}</span>
@@ -610,7 +610,7 @@ export function VisualAvatarGroup({
             key={idx}
             title={item.name}
             className={cn(
-              "relative inline-flex items-center justify-center rounded-full border-2 border-surface-panel bg-fill-control font-semibold text-primary",
+              "relative inline-flex items-center justify-center rounded-full border-2 border-[var(--cds-surface-panel)] bg-fill-control font-semibold text-primary",
               dim,
             )}
           >
@@ -621,7 +621,7 @@ export function VisualAvatarGroup({
             )}
             {item.status ? (
               <span
-                className="absolute right-0 bottom-0 size-2 rounded-full ring-1 ring-surface-panel"
+                className="absolute right-0 bottom-0 size-2 rounded-full ring-1 ring-[var(--cds-surface-panel)]"
                 style={{
                   backgroundColor:
                     item.status === "online"
@@ -638,7 +638,7 @@ export function VisualAvatarGroup({
       {overflow > 0 ? (
         <span
           className={cn(
-            "inline-flex items-center justify-center rounded-full border-2 border-surface-panel bg-surface-1 font-medium text-secondary",
+            "inline-flex items-center justify-center rounded-full border-2 border-[var(--cds-surface-panel)] bg-surface-1 font-medium text-secondary",
             dim,
           )}
         >

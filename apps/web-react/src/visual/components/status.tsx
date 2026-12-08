@@ -459,7 +459,7 @@ function StepNodeIcon({ status }: { readonly status: StepStatus }) {
             key="running"
             initial={{ scale: 0.7, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            className="flex size-5 items-center justify-center rounded-full bg-accent/15 text-accent ring-2 ring-accent/25"
+            className="flex size-5 items-center justify-center rounded-full bg-accent/15 text-accent ring-2 ring-fill-accent/25"
           >
             <Loader2 className="size-3 animate-spin" aria-hidden="true" />
           </motion.span>
@@ -486,7 +486,7 @@ function StepNodeIcon({ status }: { readonly status: StepStatus }) {
             key="pending"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            className="size-2.5 rounded-full border border-border-strong bg-surface-1"
+            className="size-2.5 rounded-full border border-strong bg-surface-1"
           />
         )}
       </AnimatePresence>

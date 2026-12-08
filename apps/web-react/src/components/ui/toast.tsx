@@ -98,7 +98,7 @@ useAppStore.subscribe((state, prevState) => {
 })
 
 const toastRootClass = [
-  "group/toast glass-menu absolute right-0 left-auto top-0 bottom-auto z-[calc(9999-var(--toast-index))] w-full origin-top overflow-visible rounded-lg text-primary shadow-lg select-none",
+  "group/toast glass-menu [contain:layout_style] absolute right-0 left-auto top-0 bottom-auto z-[calc(9999-var(--toast-index))] w-full origin-top overflow-visible rounded-lg text-primary shadow-lg select-none",
   "[transition:transform_var(--cds-dur-snap)_var(--cds-ease-out),opacity_var(--cds-dur-snap)_var(--cds-ease-out),height_var(--cds-dur-snap)_var(--cds-ease-out)]",
   "after:absolute after:top-full after:left-0 after:h-[calc(var(--toast-gap)+1px)] after:w-full",
   "[--toast-gap:--spacing(3)] [--toast-peek:--spacing(3)] [--toast-scale:calc(max(0,1-(var(--toast-index)*0.08)))] [--toast-shrink:calc(1-var(--toast-scale))]",

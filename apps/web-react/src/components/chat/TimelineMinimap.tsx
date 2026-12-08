@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type MouseEvent } from "react"
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react"
 import { ChevronDown, ChevronUp } from "lucide-react"
 import {
   resolveTimelineMinimapHeightStyle,
@@ -33,7 +33,7 @@ function onMouseButtonsReleased(onRelease: () => void): () => void {
 /** Port of t3code:apps/web/src/components/chat/TimelineMinimap.tsx. */
 export function TimelineMinimap({
   hasPersistentGutter,
-  hitStripWidth,
+  hitStrip: { left: hitStripLeft, width: hitStripWidth },
   currentIndex,
   atEnd,
   items,
@@ -42,7 +42,7 @@ export function TimelineMinimap({
   onSelect,
 }: {
   readonly hasPersistentGutter: boolean
-  readonly hitStripWidth: number
+  readonly hitStrip: { readonly left: number; readonly width: number }
   readonly currentIndex: number | null
   readonly atEnd: boolean
   readonly items: ReadonlyArray<TimelineMinimapItem>
@@ -75,6 +75,24 @@ export function TimelineMinimap({
 
   const pressedOnStripRef = useRef(false)
   const [passThrough, setPassThrough] = useState(false)
+  const releaseCleanupsRef = useRef(new Set<() => void>())
+
+  const trackMouseRelease = useCallback((onRelease: () => void) => {
+    let stop: (() => void) | null = null
+    stop = onMouseButtonsReleased(() => {
+      if (stop) releaseCleanupsRef.current.delete(stop)
+      onRelease()
+    })
+    releaseCleanupsRef.current.add(stop)
+  }, [])
+
+  useEffect(
+    () => () => {
+      for (const stop of releaseCleanupsRef.current) stop()
+      releaseCleanupsRef.current.clear()
+    },
+    [],
+  )
 
   const resolvedActiveIndex =
     activeIndex !== null && activeIndex < items.length ? activeIndex : null
@@ -147,24 +165,25 @@ export function TimelineMinimap({
       <div className="relative h-full w-full select-none">
         <div
           className={cn(
-            "absolute top-1/2 left-3 -translate-y-1/2",
+            "absolute top-1/2 -translate-y-1/2",
             hitStripWidth > 0 && !passThrough ? "pointer-events-auto" : "pointer-events-none",
           )}
           ref={railRef}
           onMouseDown={() => {
             if (pressedOnStripRef.current) return
             pressedOnStripRef.current = true
-            onMouseButtonsReleased(() => {
+            trackMouseRelease(() => {
               pressedOnStripRef.current = false
             })
           }}
           onMouseMove={(event) => {
             if (event.buttons === 0 || pressedOnStripRef.current || passThrough) return
             setPassThrough(true)
-            onMouseButtonsReleased(() => setPassThrough(false))
+            trackMouseRelease(() => setPassThrough(false))
           }}
           style={{
             height: resolveTimelineMinimapHeightStyle(items.length),
+            left: hitStripLeft,
             width: hitStripWidth,
           }}
         >
@@ -232,8 +251,8 @@ export function TimelineMinimap({
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "pointer-events-none absolute left-0 h-0.5 w-6 origin-left -translate-y-1/2 rounded-full transition-transform duration-150 after:absolute after:inset-0 after:rounded-full after:bg-primary/60 after:opacity-0 after:transition-opacity after:duration-150 data-[in-view=true]:after:opacity-100",
-                    activeDistance === 0 ? "bg-secondary/60" : "bg-secondary/25",
+                    "pointer-events-none absolute left-0 h-0.5 w-6 origin-left -translate-y-1/2 rounded-full transition-transform duration-150 after:absolute after:inset-0 after:rounded-full after:bg-ink/60 after:opacity-0 after:transition-opacity after:duration-150 data-[in-view=true]:after:opacity-100",
+                    activeDistance === 0 ? "bg-ink-secondary/65" : "bg-ink-secondary/30",
                     activeDistance === 0
                       ? "scale-x-100"
                       : activeDistance === 1
@@ -263,7 +282,7 @@ export function TimelineMinimap({
                 className="pointer-events-none absolute left-8 w-80 -translate-y-1/2"
                 style={{ top: `${activeTopPercent}%` }}
               >
-                <span className="glass block rounded-xl border border-hairline p-3 text-left text-primary shadow-xl shadow-black/25">
+                <span className="glass-menu block rounded-xl border border-line p-3 text-left text-primary shadow-popover">
                   <span className="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-body font-medium leading-5">
                     {activeItem.userText ?? "User message"}
                   </span>
@@ -318,7 +337,7 @@ function TimelineMinimapNavigationButton({
         render={
           <span
             className={cn(
-              "absolute left-1 z-10 inline-flex -translate-x-1/2 opacity-0 transition-opacity duration-150 hover:opacity-100 focus-within:opacity-100",
+              "absolute left-1 z-10 inline-flex -translate-x-1/2 opacity-0 transition-opacity duration-150 group-hover/minimap:opacity-100 hover:opacity-100 focus-within:opacity-100",
               interactive ? "pointer-events-auto" : "pointer-events-none",
               previous ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]",
             )}
@@ -330,9 +349,9 @@ function TimelineMinimapNavigationButton({
           disabled={disabled}
           onClick={onClick}
           type="button"
-          className="inline-flex size-5 cursor-pointer items-center justify-center rounded-md text-secondary transition-colors hover:bg-fill-ghost-hover hover:text-primary disabled:pointer-events-none disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
+          className="inline-flex size-5 cursor-pointer items-center justify-center rounded-sm text-primary/90 transition-colors hover:bg-fill-ghost-hover hover:text-primary disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent"
         >
-          <Icon className="size-3.5" aria-hidden="true" />
+          <Icon className="size-4" aria-hidden="true" />
         </button>
       </TooltipTrigger>
       <TooltipPopup side={previous ? "top" : "bottom"}>{label}</TooltipPopup>
