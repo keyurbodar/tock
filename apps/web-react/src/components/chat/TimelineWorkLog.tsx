@@ -4,7 +4,6 @@ import {
   useEffect,
   useId,
   useRef,
-  useState,
   type KeyboardEvent,
   type ReactNode,
 } from "react"
@@ -36,7 +35,6 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
-import { prefersReducedMotion, speed } from "~/lib/motion"
 import { cn } from "~/lib/utils"
 
 /**
@@ -227,60 +225,6 @@ export function WorkLogRow(
 }
 
 const LIVE_EDGE_PX = 4
-
-export function AnimatedHeight({
-  open,
-  children,
-  className,
-}: {
-  readonly open: boolean
-  readonly children: ReactNode
-  readonly className?: string
-}) {
-  const [rendered, setRendered] = useState(open)
-  const animateOnMountRef = useRef(!open)
-
-  useEffect(() => {
-    if (open) {
-      setRendered(true)
-      return
-    }
-    animateOnMountRef.current = true
-    if (!rendered) return
-    if (prefersReducedMotion()) {
-      setRendered(false)
-      return
-    }
-    const timer = setTimeout(() => setRendered(false), speed("snap") + 40)
-    return () => clearTimeout(timer)
-  }, [open, rendered])
-
-  if (!rendered) return null
-
-  return (
-    <div
-      data-slot="animated-height"
-      data-state={open ? "open" : "closed"}
-      onTransitionEnd={(event) => {
-        if (!open && event.target === event.currentTarget && event.propertyName === "grid-template-rows") {
-          setRendered(false)
-        }
-      }}
-      className={cn(
-        "grid transition-[grid-template-rows,opacity] duration-snap ease-out",
-        open
-          ? cn(
-              "grid-rows-[1fr] opacity-100",
-              animateOnMountRef.current && "starting:grid-rows-[0fr] starting:opacity-0",
-            )
-          : "grid-rows-[0fr] opacity-0",
-        className,
-      )}
-    >
-      <div className="min-h-0 overflow-hidden">{children}</div>
-    </div>
-  )
-}
 
 export function WorkLogDetails({
   children,

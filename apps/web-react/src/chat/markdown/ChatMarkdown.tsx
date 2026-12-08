@@ -29,6 +29,7 @@ export interface ChatMarkdownProps {
   readonly isStreaming?: boolean
   readonly side?: "me" | "agent"
   readonly className?: string
+  readonly lineBreaks?: boolean
   readonly onSend?: (text: string) => void
   readonly onOpenFile?: (fileId: string, label: string) => void
   readonly onOpenThread?: (threadId: string) => void
@@ -189,10 +190,57 @@ function rehypeFogText() {
   }
 }
 
+const SKIP_LINE_BREAK_TAGS = new Set(["pre", "code", "table", "thead", "tbody", "tr", "ul", "ol"])
+
+function rehypeLineBreaks() {
+  return (tree: { children: HastChildNode[] }) => {
+    const walk = (parent: { children: HastChildNode[] }, parentTag: string | null) => {
+      const nextChildren: HastChildNode[] = []
+      for (const child of parent.children) {
+        if (
+          child.type === "text" &&
+          "value" in child &&
+          typeof child.value === "string" &&
+          child.value.includes("\n") &&
+          parentTag !== null &&
+          !SKIP_LINE_BREAK_TAGS.has(parentTag)
+        ) {
+          const parts = child.value.split("\n")
+          for (let i = 0; i < parts.length; i++) {
+            const part = parts[i]!
+            if (part.length > 0) nextChildren.push({ type: "text", value: part })
+            if (i < parts.length - 1) {
+              nextChildren.push({ type: "element", tagName: "br", properties: {}, children: [] })
+            }
+          }
+          continue
+        }
+        if (child.type === "element" && "tagName" in child && Array.isArray(child.children)) {
+          if (!SKIP_LINE_BREAK_TAGS.has(child.tagName)) {
+            walk(child as { children: HastChildNode[] }, child.tagName)
+          }
+        }
+        nextChildren.push(child)
+      }
+      parent.children = nextChildren
+    }
+    walk(tree, null)
+  }
+}
+
 const REMARK_PLUGINS: NonNullable<Options["remarkPlugins"]> = [remarkGfm]
 const SETTLED_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [rehypeMentions as never]
+const SETTLED_BREAKS_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
+  rehypeMentions as never,
+  rehypeLineBreaks as never,
+]
 const FOG_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
   rehypeMentions as never,
+  rehypeFogText as never,
+]
+const FOG_BREAKS_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
+  rehypeMentions as never,
+  rehypeLineBreaks as never,
   rehypeFogText as never,
 ]
 
@@ -537,11 +585,17 @@ const SETTLED_COMPONENTS = makeMarkdownComponents(false, false)
 const STREAMING_FOG_COMPONENTS = makeMarkdownComponents(true, true)
 const DRAINING_FOG_COMPONENTS = makeMarkdownComponents(false, true)
 
-const SealedMarkdownBlock = memo(function SealedMarkdownBlock({ content }: { readonly content: string }) {
+const SealedMarkdownBlock = memo(function SealedMarkdownBlock({
+  content,
+  lineBreaks,
+}: {
+  readonly content: string
+  readonly lineBreaks?: boolean
+}) {
   return (
     <Markdown
       remarkPlugins={REMARK_PLUGINS}
-      rehypePlugins={SETTLED_REHYPE_PLUGINS}
+      rehypePlugins={lineBreaks ? SETTLED_BREAKS_REHYPE_PLUGINS : SETTLED_REHYPE_PLUGINS}
       components={SETTLED_COMPONENTS}
       urlTransform={tockUrlTransform}
     >
@@ -553,9 +607,11 @@ const SealedMarkdownBlock = memo(function SealedMarkdownBlock({ content }: { rea
 function TrailingMarkdownBlock({
   content,
   isStreaming,
+  lineBreaks,
 }: {
   readonly content: string
   readonly isStreaming: boolean
+  readonly lineBreaks?: boolean
 }) {
   return (
     <StreamPlayoutScope isStreaming={isStreaming} initialEstimate={content.length}>
@@ -563,14 +619,14 @@ function TrailingMarkdownBlock({
         live ? (
           <Markdown
             remarkPlugins={REMARK_PLUGINS}
-            rehypePlugins={FOG_REHYPE_PLUGINS}
+            rehypePlugins={lineBreaks ? FOG_BREAKS_REHYPE_PLUGINS : FOG_REHYPE_PLUGINS}
             components={isStreaming ? STREAMING_FOG_COMPONENTS : DRAINING_FOG_COMPONENTS}
             urlTransform={tockUrlTransform}
           >
             {content}
           </Markdown>
         ) : (
-          <SealedMarkdownBlock content={content} />
+          <SealedMarkdownBlock content={content} lineBreaks={lineBreaks} />
         )
       }
     </StreamPlayoutScope>
@@ -609,9 +665,11 @@ function OpenUIFallbackCard({ code, isStreaming }: { readonly code: string; read
 function ProseSegment({
   text,
   isStreaming,
+  lineBreaks,
 }: {
   readonly text: string
   readonly isStreaming: boolean
+  readonly lineBreaks?: boolean
 }) {
   const blocks = useMemo(() => createIncrementalBlockSplitter().push(text), [text])
   if (blocks.length === 0) return null
@@ -620,7 +678,7 @@ function ProseSegment({
     return (
       <>
         {blocks.map((block, index) => (
-          <SealedMarkdownBlock key={index} content={block} />
+          <SealedMarkdownBlock key={index} content={block} lineBreaks={lineBreaks} />
         ))}
       </>
     )
@@ -632,9 +690,14 @@ function ProseSegment({
   return (
     <>
       {sealed.map((block, index) => (
-        <SealedMarkdownBlock key={index} content={block} />
+        <SealedMarkdownBlock key={index} content={block} lineBreaks={lineBreaks} />
       ))}
-      <TrailingMarkdownBlock key={sealed.length} content={trailing} isStreaming={isStreaming} />
+      <TrailingMarkdownBlock
+        key={sealed.length}
+        content={trailing}
+        isStreaming={isStreaming}
+        lineBreaks={lineBreaks}
+      />
     </>
   )
 }
@@ -644,6 +707,7 @@ export function ChatMarkdown({
   isStreaming = false,
   side = "agent",
   className,
+  lineBreaks = false,
   onSend,
   onOpenFile,
   onOpenThread,
@@ -680,7 +744,13 @@ export function ChatMarkdown({
 
   return (
     <MarkdownActionsContext value={actions}>
-      <div className={cn("chat-markdown", className)} data-side={side}>
+      <div
+        className={cn(
+          "chat-markdown w-full min-w-0 [overflow-wrap:anywhere] [word-break:break-word] text-body text-primary",
+          className,
+        )}
+        data-side={side}
+      >
         {segments.map((segment, index) => {
           if (segment.kind === "visual") {
             const visualIndex = visualCount++
@@ -711,7 +781,14 @@ export function ChatMarkdown({
           }
 
           const segmentStreaming = isStreaming && side !== "me" && index === segments.length - 1
-          return <ProseSegment key={`prose-${index}`} text={segment.text} isStreaming={segmentStreaming} />
+          return (
+            <ProseSegment
+              key={`prose-${index}`}
+              text={segment.text}
+              isStreaming={segmentStreaming}
+              lineBreaks={lineBreaks}
+            />
+          )
         })}
       </div>
     </MarkdownActionsContext>

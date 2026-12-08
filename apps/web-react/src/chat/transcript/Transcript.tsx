@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
 import { ArrowUp, Square } from "lucide-react"
+import type { RunAttemptId, RunId } from "@tock/client/contracts/index"
 import { preserveReadingPosition } from "@tock/client/lib/preserveReadingPosition"
 import {
   CHAT_TIMELINE_ANCHOR_OFFSET,
   resolveDisclosureRevealScrollDelta,
 } from "@tock/client/timeline/timelineScrollAnchoring"
+import type { WorkGroupViewState } from "~/components/chat/Timeline"
 import { channelToneName } from "~/lib/glyph"
 import { cn } from "~/lib/utils"
 import {
@@ -21,6 +23,7 @@ import { CommittedList } from "./CommittedList"
 import { InteractiveCards } from "./InteractiveCards"
 import { Lightbox, type LightboxImage } from "./Lightbox"
 import { LiveTurn } from "./LiveTurn"
+import { toggleSetItem } from "./projection"
 import { ScrollPill } from "./ScrollPill"
 import type { DisclosureRevealTarget, OpenFileTarget, TranscriptCallbacks } from "./types"
 import { useChatScroller } from "./useChatScroller"
@@ -228,6 +231,95 @@ export function Transcript({
     }
   }, [sessionId])
 
+  // Shared WorkLog / TurnFold disclosure state across CommittedList and LiveTurn so
+  // expanding a live step or thought persists seamlessly when the turn commits.
+  const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  )
+  const [expandedRunIds, setExpandedRunIds] = useState<ReadonlySet<RunId>>(() => new Set())
+  const [expandedAttemptIds, setExpandedAttemptIds] = useState<ReadonlySet<RunAttemptId>>(
+    () => new Set(),
+  )
+  const workGroupViewStateRef = useRef<WorkGroupViewState>({
+    scrollPositions: new Map(),
+    expandedEntries: new Set(),
+  })
+
+  useEffect(() => {
+    setExpandedWorkGroupIds(new Set())
+    setExpandedRunIds(new Set())
+    setExpandedAttemptIds(new Set())
+    workGroupViewStateRef.current = {
+      scrollPositions: new Map(),
+      expandedEntries: new Set(),
+    }
+  }, [sessionId])
+
+  const onToggleWorkGroup = useCallback(
+    (groupId: string, rowId: string) => {
+      preserveDisclosure(
+        rowId,
+        expandedWorkGroupIds.has(groupId) ? undefined : { contentKey: `${groupId}:details` },
+      )
+      setExpandedWorkGroupIds((prev) => toggleSetItem(prev, groupId))
+    },
+    [expandedWorkGroupIds, preserveDisclosure],
+  )
+
+  const onToggleTurnFold = useCallback(
+    (runId: RunId) => {
+      preserveDisclosure(`turn-fold:${runId}`)
+      setExpandedRunIds((prev) => toggleSetItem(prev, runId))
+    },
+    [preserveDisclosure],
+  )
+
+  const onToggleAttemptFold = useCallback(
+    (attemptId: string) => {
+      preserveDisclosure(`attempt-fold:${attemptId}`)
+      setExpandedAttemptIds((prev) => toggleSetItem(prev, attemptId as RunAttemptId))
+    },
+    [preserveDisclosure],
+  )
+
+  const onToggleWorkEntry = useCallback(
+    (entryId: string, collapsed: boolean) => {
+      if (typeof document === "undefined") return
+      const escaped =
+        typeof CSS !== "undefined" && typeof CSS.escape === "function"
+          ? CSS.escape(entryId)
+          : entryId
+      const rowId = columnRef.current
+        ?.querySelector(`[data-work-entry-id="${escaped}"]`)
+        ?.closest("[data-timeline-row-id]")
+        ?.getAttribute("data-timeline-row-id")
+      if (rowId) preserveDisclosure(rowId, collapsed ? undefined : { entryId })
+    },
+    [preserveDisclosure],
+  )
+
+  const sharedDisclosure = useMemo(
+    () => ({
+      expandedWorkGroupIds,
+      expandedRunIds,
+      expandedAttemptIds,
+      workGroupViewState: workGroupViewStateRef.current,
+      onToggleWorkGroup,
+      onToggleTurnFold,
+      onToggleAttemptFold,
+      onToggleWorkEntry,
+    }),
+    [
+      expandedAttemptIds,
+      expandedRunIds,
+      expandedWorkGroupIds,
+      onToggleAttemptFold,
+      onToggleTurnFold,
+      onToggleWorkEntry,
+      onToggleWorkGroup,
+    ],
+  )
+
   const handleOpenFile = useCallback(
     (file: OpenFileTarget) => {
       if (onOpenFile) {
@@ -281,6 +373,7 @@ export function Transcript({
             sessionId={sessionId}
             scrollRef={scrollRef}
             topPadding={56}
+            disclosure={sharedDisclosure}
             renderMarkdown={renderMarkdown}
             renderSurface={renderSurface}
             onOpenFile={handleOpenFile}
@@ -293,6 +386,7 @@ export function Transcript({
 
           <LiveTurn
             sessionId={sessionId}
+            disclosure={sharedDisclosure}
             renderMarkdown={renderMarkdown}
             renderSurface={renderSurface}
             onOpenFile={handleOpenFile}

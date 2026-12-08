@@ -13,6 +13,8 @@ export interface MarkdownRenderProps {
   readonly content: string
   readonly isStreaming?: boolean
   readonly side?: "me" | "agent"
+  readonly className?: string
+  readonly lineBreaks?: boolean
   readonly sessionId?: string
   readonly onOpenFile?: (file: OpenFileTarget) => void
   readonly onOpenArtifact?: (artifactId: string, title?: string) => void

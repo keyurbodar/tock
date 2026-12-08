@@ -111,6 +111,8 @@ function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
         text={props.content}
         isStreaming={props.isStreaming}
         side={props.side ?? "agent"}
+        className={props.className}
+        lineBreaks={props.lineBreaks}
         onSend={(msg) => void sendMessage(sessionId, msg)}
         onOpenFile={(fileId, label) => {
           if (fileId.startsWith("/")) {

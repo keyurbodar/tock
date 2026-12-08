@@ -84,23 +84,26 @@ export function renderTimelineMarkdown(
     return <span className={props.className}>{text}</span>
   }
   if (callbacks.renderMarkdown) {
-    return (
-      <div className={props.className}>
-        {callbacks.renderMarkdown({
-          content: props.text,
-          isStreaming: props.streaming,
-          side: "agent",
-          sessionId: callbacks.sessionId,
-          onOpenFile: callbacks.onOpenFile,
-          onOpenArtifact: callbacks.onOpenArtifact,
-          onOpenThread: callbacks.onOpenThread,
-          onOpenImage: callbacks.onOpenImage,
-        })}
-      </div>
-    )
+    return callbacks.renderMarkdown({
+      content: props.text,
+      isStreaming: props.streaming,
+      side: "agent",
+      className: props.className,
+      lineBreaks: props.lineBreaks,
+      sessionId: callbacks.sessionId,
+      onOpenFile: callbacks.onOpenFile,
+      onOpenArtifact: callbacks.onOpenArtifact,
+      onOpenThread: callbacks.onOpenThread,
+      onOpenImage: callbacks.onOpenImage,
+    })
   }
   return (
-    <div className={cn("chat-markdown whitespace-pre-wrap break-words", props.className)}>
+    <div
+      className={cn(
+        "chat-markdown w-full min-w-0 [overflow-wrap:anywhere] [word-break:break-word] text-body text-primary whitespace-pre-wrap",
+        props.className,
+      )}
+    >
       {props.text}
     </div>
   )

@@ -331,6 +331,32 @@ async function verifyWorklogExpandAndScrollPhysics(page, baseUrl, label, isReact
     "[data-tool-group-scroll] [data-work-entry-id]",
   )
 
+  const afterInspectorMetrics = await page.evaluate(() => {
+    const thoughtP = document.querySelector("[data-tool-group-scroll] [data-work-entry-id] .chat-markdown p")
+    const thoughtStyle = thoughtP ? getComputedStyle(thoughtP) : null
+    const animatedHeightCount = document.querySelectorAll('[data-slot="animated-height"]').length
+    const nonAllo = []
+    for (const el of document.querySelectorAll("body *")) {
+      if (!(el instanceof HTMLElement)) continue
+      const r = el.getBoundingClientRect()
+      if (r.width === 0 || r.height === 0) continue
+      const hasDirectText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim())
+      if (!hasDirectText) continue
+      const ff = getComputedStyle(el).fontFamily
+      if (!ff.toLowerCase().includes("allo") && !ff.includes("Source Serif") && !ff.includes("monospace")) {
+        nonAllo.push({ tag: el.tagName, ff, text: el.textContent?.trim().slice(0, 30) })
+      }
+    }
+    return {
+      thoughtFontSize: thoughtStyle ? parseFloat(thoughtStyle.fontSize) : null,
+      thoughtLineHeight: thoughtStyle ? parseFloat(thoughtStyle.lineHeight) : null,
+      thoughtFontFamily: thoughtStyle?.fontFamily ?? null,
+      animatedHeightCount,
+      nonAlloCount: nonAllo.length,
+      nonAlloSample: nonAllo.slice(0, 3),
+    }
+  })
+
   if (isReact) {
     // Assert 0 scroll-to-bottom yank when scrolled up and toggling TurnFold or WorkGroup!
     const wasScrollable = (beforeToggle?.distFromBottom ?? 0) > 80
@@ -360,9 +386,18 @@ async function verifyWorklogExpandAndScrollPhysics(page, baseUrl, label, isReact
     )
 
     record(
-      `${label}: nested WorkGroup scrollbar line cleanly hidden`,
-      afterWorkGroupToggle.groupScrollbarWidth === "none",
-      `scrollbarWidth=${afterWorkGroupToggle.groupScrollbarWidth}`,
+      `${label}: expanded Thought markdown uses 14/20px Allo (matching Solid ChatMarkdown) with 0 AnimatedHeight wrappers`,
+      afterInspectorMetrics.thoughtFontSize === 14 &&
+        afterInspectorMetrics.thoughtLineHeight === 20 &&
+        (afterInspectorMetrics.thoughtFontFamily ?? "").toLowerCase().includes("allo") &&
+        afterInspectorMetrics.animatedHeightCount === 0,
+      `thought=${afterInspectorMetrics.thoughtFontSize}/${afterInspectorMetrics.thoughtLineHeight}px (${afterInspectorMetrics.thoughtFontFamily}), animatedHeight=${afterInspectorMetrics.animatedHeightCount}`,
+    )
+
+    record(
+      `${label}: Allo font family active on every visible non-mono/non-serif DOM text node`,
+      afterInspectorMetrics.nonAlloCount === 0,
+      `nonAlloCount=${afterInspectorMetrics.nonAlloCount}${afterInspectorMetrics.nonAlloCount > 0 ? ` sample=${JSON.stringify(afterInspectorMetrics.nonAlloSample)}` : ""}`,
     )
 
     // Verify 0 DOM mutations in [data-committed-list] during 60Hz live streaming

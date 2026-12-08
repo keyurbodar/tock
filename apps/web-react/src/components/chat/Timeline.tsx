@@ -1,5 +1,6 @@
 import {
   createContext,
+  Fragment,
   useCallback,
   useContext,
   useEffect,
@@ -62,7 +63,6 @@ import { cn } from "~/lib/utils"
 import { observeVisibleAnimation } from "~/lib/visibleAnimation"
 import { ThinkingOrb } from "./ThinkingOrb"
 import {
-  AnimatedHeight,
   ChevronRightIcon,
   CircleAlertIcon,
   failedToolIconClassName,
@@ -557,9 +557,8 @@ function ExpandedWorkGroupEntries({
         data-scrollable=""
         onScroll={handleScroll}
         className={cn(
-          "scroll-py-6 overflow-x-hidden overflow-y-auto rounded-md [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent",
+          "scroll-py-6 overflow-x-hidden overflow-y-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fill-accent",
           getVirtualizedScrollFadeClassName(fades),
-          (fades.top || fades.bottom) && "[mask-size:100%_100%]",
         )}
         style={{ maxHeight: `calc(min(18rem, 50dvh) + ${expandedContentHeight}px)` }}
       >
@@ -798,7 +797,7 @@ export function ReasoningTraceContent({ entries }: { readonly entries: ReadonlyA
   return (
     <WorkLogDetails followLive={entries.some(isStreaming)}>
       {entries.map((entry) => (
-        <div key={entry.id}>
+        <Fragment key={entry.id}>
           {ctx.Markdown({
             className: "text-primary",
             text: entry.detail ?? "",
@@ -806,7 +805,7 @@ export function ReasoningTraceContent({ entries }: { readonly entries: ReadonlyA
             streamingId: entry.id,
             lineBreaks: true,
           })}
-        </div>
+        </Fragment>
       ))}
     </WorkLogDetails>
   )
@@ -1042,27 +1041,21 @@ export function WorkEntryDetailRow({
         </>
       }
     >
-      <AnimatedHeight open={expanded && isReasoning}>
-        <ReasoningTraceContent entries={[workEntry]} />
-      </AnimatedHeight>
-      <AnimatedHeight
-        open={
-          expanded &&
-          !isReasoning &&
-          canExpandProjectedItem &&
-          Boolean(expandedBody || (workEntry.projectedItem && plainOutput === undefined))
-        }
-      >
-        <WorkLogDetails kind="panel">
-          {workEntry.projectedItem && plainOutput === undefined ? (
-            <V2ItemInspector item={workEntry.projectedItem.item} />
-          ) : (
-            <pre data-scrollable="" className={toolCallExpandedBodyClassName}>
-              {expandedBody}
-            </pre>
-          )}
-        </WorkLogDetails>
-      </AnimatedHeight>
+      {expanded && isReasoning && <ReasoningTraceContent entries={[workEntry]} />}
+      {expanded &&
+        !isReasoning &&
+        canExpandProjectedItem &&
+        Boolean(expandedBody || (workEntry.projectedItem && plainOutput === undefined)) && (
+          <WorkLogDetails kind="panel">
+            {workEntry.projectedItem && plainOutput === undefined ? (
+              <V2ItemInspector item={workEntry.projectedItem.item} />
+            ) : (
+              <pre data-scrollable="" className={toolCallExpandedBodyClassName}>
+                {expandedBody}
+              </pre>
+            )}
+          </WorkLogDetails>
+        )}
     </WorkLogRow>
   )
 }

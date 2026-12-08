@@ -10,6 +10,7 @@ import {
 } from "~/components/chat/Timeline"
 import { cn } from "~/lib/utils"
 import { useThreadLive } from "~/state/app-store"
+import type { SharedDisclosureProps } from "./CommittedList"
 import { toggleSetItem, useTimelineProjection } from "./projection"
 import {
   renderTimelineAssistantMeta,
@@ -33,6 +34,7 @@ const EMPTY_PENDING: readonly Pending[] = []
 
 export interface LiveTurnProps {
   readonly sessionId: string
+  readonly disclosure?: SharedDisclosureProps
   readonly renderMarkdown?: (props: MarkdownRenderProps) => ReactNode
   readonly renderSurface?: (props: SurfaceRenderProps) => ReactNode
   readonly onOpenFile?: (file: OpenFileTarget) => void
@@ -53,6 +55,7 @@ export interface LiveTurnProps {
  */
 export function LiveTurn({
   sessionId,
+  disclosure,
   renderMarkdown,
   renderSurface,
   onOpenFile,
@@ -66,14 +69,16 @@ export function LiveTurn({
   const liveSlice = useThreadLive(sessionId)
   const { live, streamingRev, parting, runActive } = liveSlice
 
-  const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(
+  const [localExpandedWorkGroupIds, setLocalExpandedWorkGroupIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   )
-  const [expandedRunIds, setExpandedRunIds] = useState<ReadonlySet<RunId>>(() => new Set())
-  const [expandedAttemptIds, setExpandedAttemptIds] = useState<ReadonlySet<RunAttemptId>>(
+  const [localExpandedRunIds, setLocalExpandedRunIds] = useState<ReadonlySet<RunId>>(
     () => new Set(),
   )
-  const workGroupViewStateRef = useRef<WorkGroupViewState>({
+  const [localExpandedAttemptIds, setLocalExpandedAttemptIds] = useState<
+    ReadonlySet<RunAttemptId>
+  >(() => new Set())
+  const localWorkGroupViewStateRef = useRef<WorkGroupViewState>({
     scrollPositions: new Map(),
     expandedEntries: new Set(),
   })
@@ -86,15 +91,22 @@ export function LiveTurn({
   }
 
   useEffect(() => {
-    setExpandedWorkGroupIds(new Set())
-    setExpandedRunIds(new Set())
-    setExpandedAttemptIds(new Set())
-    workGroupViewStateRef.current = {
-      scrollPositions: new Map(),
-      expandedEntries: new Set(),
+    if (!disclosure) {
+      setLocalExpandedWorkGroupIds(new Set())
+      setLocalExpandedRunIds(new Set())
+      setLocalExpandedAttemptIds(new Set())
+      localWorkGroupViewStateRef.current = {
+        scrollPositions: new Map(),
+        expandedEntries: new Set(),
+      }
     }
     turnStartedAtRef.current = null
-  }, [sessionId])
+  }, [disclosure, sessionId])
+
+  const expandedWorkGroupIds = disclosure?.expandedWorkGroupIds ?? localExpandedWorkGroupIds
+  const expandedRunIds = disclosure?.expandedRunIds ?? localExpandedRunIds
+  const expandedAttemptIds = disclosure?.expandedAttemptIds ?? localExpandedAttemptIds
+  const workGroupViewState = disclosure?.workGroupViewState ?? localWorkGroupViewStateRef.current
 
   const projected = useTimelineProjection({
     sessionId: `${sessionId}:live`,
@@ -111,34 +123,34 @@ export function LiveTurn({
     fallbackActiveTurnStartedAt: turnStartedAtRef.current,
   })
 
-  const onToggleWorkGroup = useCallback(
+  const localOnToggleWorkGroup = useCallback(
     (groupId: string, rowId: string) => {
       onPreserveDisclosure?.(
         rowId,
         expandedWorkGroupIds.has(groupId) ? undefined : { contentKey: `${groupId}:details` },
       )
-      setExpandedWorkGroupIds((prev) => toggleSetItem(prev, groupId))
+      setLocalExpandedWorkGroupIds((prev) => toggleSetItem(prev, groupId))
     },
     [expandedWorkGroupIds, onPreserveDisclosure],
   )
 
-  const onToggleTurnFold = useCallback(
+  const localOnToggleTurnFold = useCallback(
     (runId: RunId) => {
       onPreserveDisclosure?.(`turn-fold:${runId}`)
-      setExpandedRunIds((prev) => toggleSetItem(prev, runId))
+      setLocalExpandedRunIds((prev) => toggleSetItem(prev, runId))
     },
     [onPreserveDisclosure],
   )
 
-  const onToggleAttemptFold = useCallback(
+  const localOnToggleAttemptFold = useCallback(
     (attemptId: string) => {
       onPreserveDisclosure?.(`attempt-fold:${attemptId}`)
-      setExpandedAttemptIds((prev) => toggleSetItem(prev, attemptId as RunAttemptId))
+      setLocalExpandedAttemptIds((prev) => toggleSetItem(prev, attemptId as RunAttemptId))
     },
     [onPreserveDisclosure],
   )
 
-  const onToggleWorkEntry = useCallback(
+  const localOnToggleWorkEntry = useCallback(
     (entryId: string, collapsed: boolean) => {
       if (typeof document === "undefined") return
       const escaped =
@@ -154,6 +166,11 @@ export function LiveTurn({
     [onPreserveDisclosure],
   )
 
+  const onToggleWorkGroup = disclosure?.onToggleWorkGroup ?? localOnToggleWorkGroup
+  const onToggleTurnFold = disclosure?.onToggleTurnFold ?? localOnToggleTurnFold
+  const onToggleAttemptFold = disclosure?.onToggleAttemptFold ?? localOnToggleAttemptFold
+  const onToggleWorkEntry = disclosure?.onToggleWorkEntry ?? localOnToggleWorkEntry
+
   const rowCtx = useMemo<TimelineRowContextValue>(
     () => ({
       sessionId,
@@ -165,7 +182,7 @@ export function LiveTurn({
       latestRunId: projected.input.latestRun?.runId ?? null,
       liveAnswerPreview: projected.liveAnswerPreview,
       pendingApprovals: projected.pendingApprovals,
-      workGroupViewState: workGroupViewStateRef.current,
+      workGroupViewState,
       onToggleWorkGroup,
       onToggleTurnFold,
       onToggleAttemptFold,
@@ -224,6 +241,7 @@ export function LiveTurn({
       renderMarkdown,
       renderSurface,
       sessionId,
+      workGroupViewState,
     ],
   )
 

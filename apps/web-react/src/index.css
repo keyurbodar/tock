@@ -522,11 +522,6 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   }
 }
 
-.tk-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: var(--cds-fill-control-hover) transparent;
-}
-
 /* Chat markdown rendering */
 
 :is(.chat-markdown, .chat-markdown > .contents:first-child) > :first-child {
