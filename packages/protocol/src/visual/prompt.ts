@@ -1,4 +1,4 @@
-import { KIKO_OPENUI_TOOLS, kikoProtocolLibrary } from "./catalog"
+import { getKikoProtocolLibrary, KIKO_OPENUI_TOOLS } from "./catalog"
 
 let cachedPrompt: string | null = null
 
@@ -45,7 +45,7 @@ table = DataTable([{key: "name", label: "Routine"}, {key: "schedule", label: "Sc
  */
 export function describeVisualCatalog(): string {
   if (cachedPrompt) return cachedPrompt
-  cachedPrompt = kikoProtocolLibrary.prompt({
+  cachedPrompt = getKikoProtocolLibrary().prompt({
     preamble: [
       "## Interactive In-Chat Visuals (OpenUI Lang)",
       "Use OpenUI Lang for rich interactive dashboards, charts, KPI cards, comparisons, forms, tables, carousels, and live-updating status trackers inside chat.",

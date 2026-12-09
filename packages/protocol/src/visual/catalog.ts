@@ -993,23 +993,36 @@ export const KIKO_OPENUI_TOOLS: ToolSpec[] = [
   },
 ]
 
-const protocolComponents = VISUAL_COMPONENT_NAMES.map((name) =>
-  defineComponent({
-    name,
-    props: KIKO_COMPONENT_SCHEMAS[name],
-    description: KIKO_COMPONENT_DESCRIPTIONS[name],
-    component: null,
-  }),
-)
+function buildKikoProtocolLibrary() {
+  const protocolComponents = VISUAL_COMPONENT_NAMES.map((name) =>
+    defineComponent({
+      name,
+      props: KIKO_COMPONENT_SCHEMAS[name],
+      description: KIKO_COMPONENT_DESCRIPTIONS[name],
+      component: null,
+    }),
+  )
+  return createLibrary({
+    id: "kiko-openui",
+    root: "Stack",
+    components: protocolComponents,
+    componentGroups: KIKO_OPENUI_COMPONENT_GROUPS,
+    actions: [...KIKO_OPENUI_ACTIONS],
+    functions: [...KIKO_OPENUI_FUNCTIONS],
+  })
+}
 
-/** Framework-agnostic OpenUI library used by @kiko/protocol and @kiko/server for validation & prompt generation. */
-export const kikoProtocolLibrary = createLibrary({
-  id: "kiko-openui",
-  root: "Stack",
-  components: protocolComponents,
-  componentGroups: KIKO_OPENUI_COMPONENT_GROUPS,
-  actions: [...KIKO_OPENUI_ACTIONS],
-  functions: [...KIKO_OPENUI_FUNCTIONS],
-})
+export type VisualCatalog = ReturnType<typeof buildKikoProtocolLibrary>
 
-export type VisualCatalog = typeof kikoProtocolLibrary
+let cachedProtocolLibrary: VisualCatalog | null = null
+
+/**
+ * Lazily constructed framework-agnostic OpenUI library used by @kiko/protocol and @kiko/server
+ * for validation & prompt generation. Lazy init avoids Cloudflare Workers global-scope RNG errors.
+ */
+export function getKikoProtocolLibrary(): VisualCatalog {
+  if (!cachedProtocolLibrary) {
+    cachedProtocolLibrary = buildKikoProtocolLibrary()
+  }
+  return cachedProtocolLibrary
+}

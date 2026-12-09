@@ -7,7 +7,7 @@ export {
   KIKO_OPENUI_TOOLS,
   VISUAL_ACTION_NAMES,
   VISUAL_COMPONENT_NAMES,
-  kikoProtocolLibrary,
+  getKikoProtocolLibrary,
   type VisualActionName,
   type VisualCatalog,
   type VisualComponentName,

@@ -1,5 +1,5 @@
 import { createParser, type ParseResult } from "@openuidev/lang-core"
-import { kikoProtocolLibrary } from "./catalog"
+import { getKikoProtocolLibrary } from "./catalog"
 import { isVisualSpec, type VisualSpec } from "./patch"
 
 export interface VisualProblem {
@@ -23,7 +23,7 @@ let cachedParser: ReturnType<typeof createParser> | null = null
 
 function getParser() {
   if (!cachedParser) {
-    cachedParser = createParser(kikoProtocolLibrary.toJSONSchema())
+    cachedParser = createParser(getKikoProtocolLibrary().toJSONSchema())
   }
   return cachedParser
 }
