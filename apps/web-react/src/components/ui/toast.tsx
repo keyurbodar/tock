@@ -154,8 +154,7 @@ function CopyErrorButton({ text }: { text: string }) {
   const label = isCopied ? "Copied error" : "Copy error"
 
   const handleCopy = () => {
-    void navigator.clipboard
-      .writeText(text)
+    void (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error("Clipboard unavailable")))
       .then(() => {
         setIsCopied(true)
         if (resetTimer.current !== null) window.clearTimeout(resetTimer.current)

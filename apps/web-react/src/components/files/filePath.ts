@@ -95,11 +95,6 @@ export function retainedBreadcrumbTrail(trail: string | undefined, path: string)
   return trail !== undefined && trailCrumbIndex(trail, path) >= 0 ? trail : path
 }
 
-export function trailChildOf(folder: string, trail: string): string | null {
-  const index = trailCrumbIndex(trail, folder)
-  return index < 0 ? null : (fileBreadcrumbs("", trail)[index + 1]?.label ?? null)
-}
-
 export function fileBreadcrumbChildren(
   entries: readonly FileBreadcrumbEntry[],
   directoryPath: string,

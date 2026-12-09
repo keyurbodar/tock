@@ -14,9 +14,12 @@ import {
   type HotEntryPreview,
   type HotSessionSummary,
 } from "~/lib/hot-snapshot"
+import { ErrorBoundary } from "~/components/ui/error-boundary"
+import { toast } from "~/components/ui"
 import { installContextChipPalette } from "~/lib/context-chips"
 import { installKeyboardFocusModality } from "~/lib/keyboard-focus"
 import { CACHE_SCHEMA_VERSION } from "~/lib/idb"
+import { installGlobalChunkRecovery } from "~/lib/lazyWithRetry"
 import { queryClient } from "~/lib/query-client"
 import { router } from "~/router"
 import { installLiveResize } from "~/shell/resize"
@@ -123,12 +126,19 @@ function installHotSnapshotSync(): void {
 }
 
 async function start(): Promise<void> {
+  installGlobalChunkRecovery(() => {
+    toast.info("A new version of Tock is ready. Reload to update.")
+  })
   installContextChipPalette()
   installKeyboardFocusModality()
   installLiveResize(150)
   if (import.meta.env.VITE_FIXTURES) {
-    const { installFixtures } = await import("./fixtures/install")
-    installFixtures()
+    try {
+      const { installFixtures } = await import("./fixtures/install")
+      installFixtures()
+    } catch (err) {
+      console.error("[fixtures] Failed to install fixtures, continuing boot:", err)
+    }
   } else {
     installPreloadHandoff()
     hydrateFromHotSnapshot()
@@ -146,7 +156,9 @@ async function start(): Promise<void> {
     createRoot(rootEl).render(
       <StrictMode>
         <QueryClientProvider client={queryClient}>
-          <RouterProvider router={router} />
+          <ErrorBoundary variant="page" label="Tock">
+            <RouterProvider router={router} />
+          </ErrorBoundary>
         </QueryClientProvider>
       </StrictMode>,
     )

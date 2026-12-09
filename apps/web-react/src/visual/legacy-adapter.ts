@@ -1,10 +1,27 @@
 import {
   resolveBindable,
+  type Bindable,
   type SurfaceDocument,
   type SurfaceNode,
   type SurfaceTone,
 } from "@tock/protocol/surface"
 import type { VisualElement, VisualSpec } from "@tock/protocol/visual"
+
+export const MAX_DEPTH = 32
+
+function resolveBindableArray<T>(
+  value: Bindable<readonly T[]> | undefined,
+  data: Readonly<Record<string, unknown>>,
+): readonly T[] {
+  const resolved: unknown = resolveBindable(value, data)
+  return Array.isArray(resolved) ? (resolved as readonly T[]) : []
+}
+
+function fieldBindState(node: { readonly field?: unknown }): { $bindState: string } {
+  const field =
+    typeof node.field === "string" && node.field.length > 0 ? node.field : "/field"
+  return { $bindState: field.startsWith("/") ? field : `/${field}` }
+}
 
 function mapTone(tone: SurfaceTone | undefined): "neutral" | "success" | "warning" | "danger" {
   if (tone === "good") return "success"
@@ -24,28 +41,41 @@ function mapDeltaTone(tone: SurfaceTone | undefined): "up" | "down" | "neutral" 
  * `@tock/protocol/visual` `VisualSpec` so historical conversations render cleanly with zero crashes.
  */
 export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
+  if (!surface || typeof surface !== "object") {
+    return {
+      root: "root",
+      elements: {
+        root: { type: "Card", props: {}, children: [] },
+      },
+      state: {},
+    }
+  }
   if (surface.visualSpec) return surface.visualSpec
 
   const elements: Record<string, VisualElement> = {}
-  const data = surface.data ?? {}
+  const data: Readonly<Record<string, unknown>> =
+    surface.data && typeof surface.data === "object" && !Array.isArray(surface.data)
+      ? surface.data
+      : {}
   let counter = 0
   const nextKey = (prefix: string) => `${prefix}-${++counter}`
 
-  const convertNode = (node: SurfaceNode): string | null => {
+  const convertNode = (node: SurfaceNode, depth = 0): string | null => {
+    if (!node || typeof node !== "object" || depth > MAX_DEPTH) return null
     switch (node.type) {
       case "Stats": {
-        const items = resolveBindable(node.items, data) ?? []
+        const items = resolveBindableArray(node.items, data)
         const k = nextKey("stats")
         elements[k] = {
           type: "StatGrid",
           props: {
             columns: items.length <= 2 ? 2 : items.length >= 4 ? 4 : 3,
             items: items.map((item) => ({
-              label: item.label,
-              value: String(resolveBindable(item.value, data) ?? "—"),
-              delta: resolveBindable(item.detail, data),
-              deltaTone: mapDeltaTone(item.tone),
-              caption: item.hint,
+              label: item?.label ?? "",
+              value: String(resolveBindable(item?.value, data) ?? "—"),
+              delta: resolveBindable(item?.detail, data),
+              deltaTone: mapDeltaTone(item?.tone),
+              caption: item?.hint,
             })),
           },
           children: [],
@@ -54,13 +84,16 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
       }
 
       case "Chart": {
-        const labels = resolveBindable(node.labels, data) ?? []
-        const series = resolveBindable(node.series, data) ?? []
+        const labels = resolveBindableArray(node.labels, data)
+        const series = resolveBindableArray(node.series, data)
         const k = nextKey("chart")
         const variant = node.variant
+        const firstValues: readonly number[] = Array.isArray(series[0]?.values)
+          ? series[0]!.values
+          : []
 
         if (variant === "pie" || variant === "donut") {
-          const vals = series[0]?.values ?? []
+          const vals = firstValues
           elements[k] = {
             type: variant === "donut" ? "DonutChart" : "PieChart",
             props: {
@@ -78,14 +111,17 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
             props: {
               title: node.title,
               axes: [...labels],
-              series: series.map((s) => ({ name: s.name, values: [...s.values] })),
+              series: series.map((s) => ({
+                name: s?.name,
+                values: Array.isArray(s?.values) ? [...s.values] : [],
+              })),
             },
             children: [],
           }
           return k
         }
         if (variant === "funnel") {
-          const vals = series[0]?.values ?? []
+          const vals = firstValues
           elements[k] = {
             type: "FunnelChart",
             props: {
@@ -103,7 +139,7 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
             props: {
               title: node.title,
               label: labels[0],
-              value: series[0]?.values[0] ?? 0,
+              value: firstValues[0] ?? 0,
               unit: node.unit,
             },
             children: [],
@@ -111,7 +147,7 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
           return k
         }
         if (variant === "radial-bar") {
-          const vals = series[0]?.values ?? []
+          const vals = firstValues
           elements[k] = {
             type: "RadialChart",
             props: {
@@ -124,7 +160,7 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
           return k
         }
         if (variant === "scatter") {
-          const vals = series[0]?.values ?? []
+          const vals = firstValues
           elements[k] = {
             type: "ScatterChart",
             props: {
@@ -139,7 +175,7 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
           elements[k] = {
             type: "Sparkline",
             props: {
-              data: [...(series[0]?.values ?? [0, 0])],
+              data: firstValues.length > 0 ? [...firstValues] : [0, 0],
             },
             children: [],
           }
@@ -149,11 +185,12 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
         const rows = labels.map((label, idx) => {
           const row: Record<string, unknown> = { label }
           series.forEach((s, sIdx) => {
-            row[`s${sIdx}`] = s.values[idx] ?? 0
+            const values: readonly number[] = Array.isArray(s?.values) ? s.values : []
+            row[`s${sIdx}`] = values[idx] ?? 0
           })
           return row
         })
-        const mappedSeries = series.map((s, sIdx) => ({ key: `s${sIdx}`, label: s.name }))
+        const mappedSeries = series.map((s, sIdx) => ({ key: `s${sIdx}`, label: s?.name }))
 
         if (variant === "area" || variant === "stacked-area") {
           elements[k] = {
@@ -201,14 +238,14 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
       }
 
       case "Breakdown": {
-        const items = resolveBindable(node.items, data) ?? []
+        const items = resolveBindableArray(node.items, data)
         const k = nextKey("meter")
         elements[k] = {
           type: "Meter",
           props: {
             label: node.title ?? "Breakdown",
             unit: node.unit,
-            segments: items.map((i) => ({ label: i.label, value: i.value })),
+            segments: items.map((i) => ({ label: i?.label ?? "", value: i?.value ?? 0 })),
           },
           children: [],
         }
@@ -216,22 +253,24 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
       }
 
       case "Table": {
-        const rows = resolveBindable(node.rows, data) ?? []
+        const rows = resolveBindableArray(node.rows, data)
         const k = nextKey("table")
         elements[k] = {
           type: "DataTable",
           props: {
             title: node.title,
             searchable: node.searchable,
-            columns: node.columns.map((c, idx) => ({
+            columns: (Array.isArray(node.columns) ? node.columns : []).map((c, idx) => ({
               key: `c${idx}`,
-              label: c.label,
-              align: c.align === "end" ? "right" : "left",
+              label: c?.label ?? "",
+              align: c?.align === "end" ? "right" : "left",
             })),
             rows: rows.map((r) => {
               const out: Record<string, unknown> = {}
-              r.forEach((cell, idx) => {
-                out[`c${idx}`] = typeof cell === "string" ? cell : cell.text
+              const cells = Array.isArray(r) ? r : []
+              cells.forEach((cell, idx) => {
+                out[`c${idx}`] =
+                  typeof cell === "string" ? cell : ((cell as { readonly text?: unknown } | null)?.text ?? "")
               })
               return out
             }),
@@ -242,17 +281,17 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
       }
 
       case "List": {
-        const items = resolveBindable(node.items, data) ?? []
+        const items = resolveBindableArray(node.items, data)
         const k = nextKey("kv")
         elements[k] = {
           type: "KeyValueList",
           props: {
             title: node.title,
             items: items.map((item) => ({
-              label: item.label,
-              value: item.value ?? item.detail ?? item.tag ?? "",
-              tone: mapTone(item.tone),
-              href: item.url,
+              label: item?.label ?? "",
+              value: item?.value ?? item?.detail ?? item?.tag ?? "",
+              tone: mapTone(item?.tone),
+              href: item?.url,
             })),
           },
           children: [],
@@ -261,20 +300,20 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
       }
 
       case "Steps": {
-        const items = resolveBindable(node.items, data) ?? []
+        const items = resolveBindableArray(node.items, data)
         const k = nextKey("steps")
         elements[k] = {
           type: "StepPipeline",
           props: {
             steps: items.map((s) => ({
-              label: s.label,
-              detail: s.detail,
+              label: s?.label ?? "",
+              detail: s?.detail,
               status:
-                s.state === "active"
+                s?.state === "active"
                   ? "running"
-                  : s.state === "done"
+                  : s?.state === "done"
                     ? "completed"
-                    : s.state,
+                    : s?.state,
             })),
           },
           children: [],
@@ -348,7 +387,9 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
       }
 
       case "Section": {
-        const children = node.children.map(convertNode).filter((x): x is string => x !== null)
+        const children = (Array.isArray(node.children) ? node.children : [])
+          .map((child) => convertNode(child, depth + 1))
+          .filter((x): x is string => x !== null)
         const k = nextKey("section")
         elements[k] = {
           type: "Stack",
@@ -368,19 +409,27 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
       }
 
       case "Split": {
-        const children = node.children.map(convertNode).filter((x): x is string => x !== null)
+        const children = (Array.isArray(node.children) ? node.children : [])
+          .map((child) => convertNode(child, depth + 1))
+          .filter((x): x is string => x !== null)
         const k = nextKey("split")
         elements[k] = { type: "Split", props: { ratio: "50/50" }, children }
         return k
       }
 
       case "Tabs": {
-        const panelKeys = node.items.map((tab) => {
+        const tabItems = Array.isArray(node.items) ? node.items : []
+        const panelKeys = tabItems.map((tab) => {
           const pk = nextKey("panel")
+          const tabChildren: readonly SurfaceNode[] = Array.isArray(tab?.children)
+            ? tab!.children
+            : []
           elements[pk] = {
             type: "TabPanel",
-            props: { tabId: tab.id },
-            children: tab.children.map(convertNode).filter((x): x is string => x !== null),
+            props: { tabId: tab?.id },
+            children: tabChildren
+              .map((child) => convertNode(child, depth + 1))
+              .filter((x): x is string => x !== null),
           }
           return pk
         })
@@ -388,7 +437,7 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
         elements[k] = {
           type: "Tabs",
           props: {
-            tabs: node.items.map((t) => ({ id: t.id, label: t.label, badge: t.badge })),
+            tabs: tabItems.map((t) => ({ id: t?.id, label: t?.label, badge: t?.badge })),
           },
           children: panelKeys,
         }
@@ -400,27 +449,31 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
         elements[k] = {
           type: "Accordion",
           props: { title: node.title, subtitle: node.subtitle, defaultOpen: node.defaultOpen },
-          children: node.children.map(convertNode).filter((x): x is string => x !== null),
+          children: (Array.isArray(node.children) ? node.children : [])
+            .map((child) => convertNode(child, depth + 1))
+            .filter((x): x is string => x !== null),
         }
         return k
       }
 
       case "Actions": {
-        const btnKeys = node.items.map((btn) => {
+        const btnItems = Array.isArray(node.items) ? node.items : []
+        const btnKeys = btnItems.map((btn) => {
           const bk = nextKey("btn")
+          const action = btn?.action
           const onPress =
-            btn.action.kind === "say"
-              ? { action: "send_message", params: { text: btn.action.text } }
-              : btn.action.kind === "copy"
-                ? { action: "copy", params: { text: btn.action.text } }
-                : btn.action.kind === "set"
-                  ? { action: "set_state", params: { path: btn.action.path, value: btn.action.value } }
+            btn?.action?.kind === "say" && action?.kind === "say"
+              ? { action: "send_message", params: { text: action.text } }
+              : btn?.action?.kind === "copy" && action?.kind === "copy"
+                ? { action: "copy", params: { text: action.text } }
+                : btn?.action?.kind === "set" && action?.kind === "set"
+                  ? { action: "set_state", params: { path: action.path, value: action.value } }
                   : undefined
           elements[bk] = {
             type: "Button",
             props: {
-              label: btn.label,
-              variant: btn.emphasis === "primary" ? "primary" : "secondary",
+              label: btn?.label ?? "",
+              variant: btn?.emphasis === "primary" ? "primary" : "secondary",
             },
             ...(onPress ? { on: { press: onPress } } : {}),
             children: [],
@@ -433,7 +486,9 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
       }
 
       case "Form": {
-        const children = node.children.map(convertNode).filter((x): x is string => x !== null)
+        const children = (Array.isArray(node.children) ? node.children : [])
+          .map((child) => convertNode(child, depth + 1))
+          .filter((x): x is string => x !== null)
         const k = nextKey("form")
         elements[k] = {
           type: "Stack",
@@ -451,7 +506,7 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
             label: node.label,
             placeholder: node.placeholder,
             multiline: node.multiline,
-            value: { $bindState: node.field.startsWith("/") ? node.field : `/${node.field}` },
+            value: fieldBindState(node),
           },
           children: [],
         }
@@ -465,7 +520,7 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
           props: {
             label: node.label,
             description: node.detail,
-            checked: { $bindState: node.field.startsWith("/") ? node.field : `/${node.field}` },
+            checked: fieldBindState(node),
           },
           children: [],
         }
@@ -482,7 +537,7 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
             max: node.max,
             step: node.step,
             unit: node.unit,
-            value: { $bindState: node.field.startsWith("/") ? node.field : `/${node.field}` },
+            value: fieldBindState(node),
           },
           children: [],
         }
@@ -491,14 +546,18 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
 
       case "Select":
       case "Choice": {
-        const options = resolveBindable(node.options, data) ?? []
+        const options = resolveBindableArray(node.options, data)
         const k = nextKey("select")
         elements[k] = {
           type: "Select",
           props: {
             label: node.label,
-            options: options.map((o) => ({ label: o.label, value: o.value, description: o.detail })),
-            value: { $bindState: node.field.startsWith("/") ? node.field : `/${node.field}` },
+            options: options.map((o) => ({
+              label: o?.label ?? "",
+              value: o?.value ?? "",
+              description: o?.detail,
+            })),
+            value: fieldBindState(node),
           },
           children: [],
         }
@@ -510,7 +569,10 @@ export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
     }
   }
 
-  const topChildren = surface.layout.map(convertNode).filter((x): x is string => x !== null)
+  const layout = Array.isArray(surface.layout) ? surface.layout : []
+  const topChildren = layout
+    .map((node) => convertNode(node, 0))
+    .filter((x): x is string => x !== null)
   elements.root = {
     type: "Card",
     props: {

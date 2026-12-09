@@ -421,7 +421,11 @@ function PdfPage({
       if (timer !== undefined) clearTimeout(timer)
       paintTask?.cancel()
       layer?.cancel()
-      void Promise.allSettled([paintTask?.promise]).then(() => loadedPage?.cleanup())
+      void Promise.allSettled([paintTask?.promise]).then(() => {
+        try {
+          loadedPage?.cleanup()
+        } catch {}
+      })
     }
   }, [pdfjs, pdf, index, width, onSize, onError])
 
@@ -572,7 +576,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
       timeout = setTimeout(() => {
         if (disposed) return
         setError("This PDF took too long to load. Try again.")
-        void task?.destroy()
+        void task?.destroy().catch(() => {})
       }, PDF_LOAD_TIMEOUT_MS)
     }
 
@@ -614,11 +618,11 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
 
       const document = await task.promise
       if (disposed) {
-        void task.destroy()
+        void task.destroy().catch(() => {})
         return
       }
       if (document.numPages > MAX_PDF_PAGES) {
-        void task.destroy()
+        void task.destroy().catch(() => {})
         throw new Error("Preview limited to 2,000 pages. Save this PDF to read it in full.")
       }
 
@@ -626,7 +630,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
       const firstViewport = firstPage.getViewport({ scale: 1 })
       firstPage.cleanup()
       if (disposed) {
-        void task.destroy()
+        void task.destroy().catch(() => {})
         return
       }
 
@@ -648,7 +652,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
       disposed = true
       submitPasswordRef.current = null
       if (timeout !== undefined) clearTimeout(timeout)
-      void task?.destroy()
+      void task?.destroy().catch(() => {})
     }
   }, [blob, loadAnyway, revision])
 

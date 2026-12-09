@@ -14,7 +14,10 @@ const diagramLoads = new Map<DiagramType, Promise<PeleLoad>>()
 function loadCore(): Promise<PeleLoad> {
   coreLoad ??= import("pele/lazy").then(
     (pele): PeleLoad => ({ status: "loaded", pele }),
-    (): PeleLoad => ({ status: "failed" }),
+    (): PeleLoad => {
+      coreLoad = null
+      return { status: "failed" }
+    },
   )
   return coreLoad
 }
@@ -23,8 +26,17 @@ function loadDiagramType(pele: Pele, type: DiagramType): Promise<PeleLoad> {
   let load = diagramLoads.get(type)
   if (!load) {
     load = pele.load(type).then(
-      (ok): PeleLoad => (ok === false ? { status: "failed" } : { status: "loaded", pele }),
-      (): PeleLoad => ({ status: "failed" }),
+      (ok): PeleLoad => {
+        if (ok === false) {
+          diagramLoads.delete(type)
+          return { status: "failed" }
+        }
+        return { status: "loaded", pele }
+      },
+      (): PeleLoad => {
+        diagramLoads.delete(type)
+        return { status: "failed" }
+      },
     )
     diagramLoads.set(type, load)
   }
@@ -42,15 +54,19 @@ function detectDiagramType(pele: Pele, source: string): DiagramType | null {
 let purifier: ReturnType<typeof DOMPurify> | null = null
 
 function sanitizeDiagramSvg(svg: string): Node {
-  purifier ??= DOMPurify(window)
-  return (
-    purifier.sanitize(svg, {
-      FORBID_ATTR: ["href", "xlink:href", "src", "srcset"],
-      FORBID_TAGS: ["a", "image", "foreignObject", "style"],
-      USE_PROFILES: { svg: true, svgFilters: true },
-      RETURN_DOM_FRAGMENT: true,
-    }) ?? document.createDocumentFragment()
-  )
+  try {
+    purifier ??= DOMPurify(window)
+    return (
+      purifier.sanitize(svg, {
+        FORBID_ATTR: ["href", "xlink:href", "src", "srcset"],
+        FORBID_TAGS: ["a", "image", "foreignObject", "style"],
+        USE_PROFILES: { svg: true, svgFilters: true },
+        RETURN_DOM_FRAGMENT: true,
+      }) ?? document.createDocumentFragment()
+    )
+  } catch {
+    return document.createDocumentFragment()
+  }
 }
 
 const PELE_VARS = [
@@ -179,11 +195,17 @@ export default function MermaidViewer({ text, title }: MermaidViewerProps) {
           )
         },
       })
+    }).catch(() => {
+      if (!cancelled) setStatus("error")
     })
 
     return () => {
       cancelled = true
-      mounted?.destroy()
+      try {
+        mounted?.destroy()
+      } catch {
+        // Ignore cleanup failures from the renderer.
+      }
     }
   }, [text, unsafe, attempt])
 

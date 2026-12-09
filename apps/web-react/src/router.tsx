@@ -3,12 +3,16 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Link,
   Outlet,
+  useLocation,
   useNavigate,
   useParams,
+  type ErrorComponentProps,
 } from "@tanstack/react-router"
 import { MAIN_THREAD_ID } from "@tock/protocol"
-import { lazy, Suspense, useCallback, useEffect, type ReactNode } from "react"
+import { RefreshCw, RotateCcw } from "lucide-react"
+import { Suspense, useCallback, useEffect, type ReactNode } from "react"
 import { Composer } from "~/chat/composer"
 import { ChatMarkdown } from "~/chat/markdown"
 import {
@@ -19,6 +23,8 @@ import {
 } from "~/chat/transcript"
 import { LightboxHost } from "~/chat/transcript/Lightbox"
 import { AnchoredToastProvider, ToastProvider, TooltipProvider } from "~/components/ui"
+import { ErrorBoundary } from "~/components/ui/error-boundary"
+import { isChunkLoadError, lazyWithRetry } from "~/lib/lazyWithRetry"
 import { AppShell } from "~/shell"
 import { openThread, sendMessage } from "~/state/app-store"
 import { queryKeys } from "~/state/queries"
@@ -27,47 +33,50 @@ import { useWorkspaceStore } from "~/state/workspace-store"
 // Register lightweight `surface.updated` live store listener without pulling json-render/D3/Motion into initial boot.
 import "~/visual/visual-store"
 
-const LazyInlineVisualBlock = lazy(() =>
+const LazyInlineVisualBlock = lazyWithRetry(() =>
   import("~/visual/VisualRenderer").then((m) => ({ default: m.InlineVisualBlock })),
 )
 
-const LazyLiveVisualCard = lazy(() =>
+const LazyLiveVisualCard = lazyWithRetry(() =>
   import("~/visual/VisualRenderer").then((m) => ({ default: m.LiveVisualCard })),
 )
 
-const LazyExplorePage = lazy(() =>
+const LazyExplorePage = lazyWithRetry(() =>
   import("~/pages/explore").then((m) => ({ default: m.ExplorePage })),
 )
-const LazyExploreCategoryPage = lazy(() =>
+const LazyExploreCategoryPage = lazyWithRetry(() =>
   import("~/pages/explore").then((m) => ({ default: m.ExploreCategoryPage })),
 )
-const LazyYourPluginsPage = lazy(() =>
+const LazyYourPluginsPage = lazyWithRetry(() =>
   import("~/pages/explore").then((m) => ({ default: m.YourPluginsPage })),
 )
-const LazyConnectorDetailPage = lazy(() =>
+const LazyConnectorDetailPage = lazyWithRetry(() =>
   import("~/pages/explore").then((m) => ({ default: m.ConnectorDetailPage })),
 )
-const LazyPluginDetailPage = lazy(() =>
+const LazyPluginDetailPage = lazyWithRetry(() =>
   import("~/pages/explore").then((m) => ({ default: m.PluginDetailPage })),
 )
-const LazySkillDetailPage = lazy(() =>
+const LazySkillDetailPage = lazyWithRetry(() =>
   import("~/pages/explore").then((m) => ({ default: m.SkillDetailPage })),
 )
-const LazyScheduledTasksPage = lazy(() =>
+const LazyScheduledTasksPage = lazyWithRetry(() =>
   import("~/pages/scheduled").then((m) => ({ default: m.ScheduledTasksPage })),
 )
 
 function PageSuspense({ children }: { readonly children: ReactNode }) {
+  const { pathname } = useLocation()
   return (
-    <Suspense
-      fallback={
-        <div className="flex h-full items-center justify-center text-footnote text-secondary">
-          Loading…
-        </div>
-      }
-    >
-      {children}
-    </Suspense>
+    <ErrorBoundary variant="page" resetKey={pathname} label="page">
+      <Suspense
+        fallback={
+          <div className="flex h-full items-center justify-center text-footnote text-secondary">
+            Loading…
+          </div>
+        }
+      >
+        {children}
+      </Suspense>
+    </ErrorBoundary>
   )
 }
 
@@ -209,20 +218,22 @@ function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
         onOpenThread={handleOpenThread}
         onOpenImage={props.onOpenImage}
         renderVisual={(code, streaming, idx, lang) => (
-          <Suspense
-            key={`visual:${idx}`}
-            fallback={
-              <div className="my-2 h-24 animate-skeleton rounded-card border border-hairline bg-surface-1" />
-            }
-          >
-            <LazyInlineVisualBlock
-              code={code}
-              language={lang}
-              isStreaming={streaming}
-              onSend={(msg) => void sendMessage(sessionId, msg)}
-              onOpenFile={handleOpenFileTarget}
-            />
-          </Suspense>
+          <ErrorBoundary variant="inline" label="visual">
+            <Suspense
+              key={`visual:${idx}`}
+              fallback={
+                <div className="my-2 h-24 animate-skeleton rounded-card border border-hairline bg-surface-1" />
+              }
+            >
+              <LazyInlineVisualBlock
+                code={code}
+                language={lang}
+                isStreaming={streaming}
+                onSend={(msg) => void sendMessage(sessionId, msg)}
+                onOpenFile={handleOpenFileTarget}
+              />
+            </Suspense>
+          </ErrorBoundary>
         )}
       />
     ),
@@ -236,17 +247,19 @@ function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
 
   const renderSurface = useCallback(
     (props: SurfaceRenderProps) => (
-      <Suspense
-        fallback={
-          <div className="my-2 h-24 animate-skeleton rounded-card border border-hairline bg-surface-1" />
-        }
-      >
-        <LazyLiveVisualCard
-          surface={props.surface}
-          onSend={(msg) => void sendMessage(props.sessionId, msg)}
-          onOpenFile={handleOpenFileTarget}
-        />
-      </Suspense>
+      <ErrorBoundary variant="inline" label="visual">
+        <Suspense
+          fallback={
+            <div className="my-2 h-24 animate-skeleton rounded-card border border-hairline bg-surface-1" />
+          }
+        >
+          <LazyLiveVisualCard
+            surface={props.surface}
+            onSend={(msg) => void sendMessage(props.sessionId, msg)}
+            onOpenFile={handleOpenFileTarget}
+          />
+        </Suspense>
+      </ErrorBoundary>
     ),
     [handleOpenFileTarget],
   )
@@ -377,9 +390,79 @@ const routeTree = rootRoute.addChildren([
   fallbackRoute,
 ])
 
+function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
+  const chunkError = isChunkLoadError(error)
+  const title = chunkError ? "App updated in the background" : "Something went wrong"
+  const detail = chunkError
+    ? "A newer version of Tock was deployed. Reload to load the latest bundle."
+    : error instanceof Error && error.message
+      ? error.message
+      : "An unexpected error occurred."
+  return (
+    <div className="flex min-h-full flex-1 items-center justify-center p-6">
+      <div className="w-full max-w-md rounded-xl bg-fill-ghost-hover p-6 text-center">
+        <h2 className="m-0 font-title text-heading font-normal text-primary">{title}</h2>
+        <p className="mt-2 mb-5 break-words text-footnote text-secondary">{detail}</p>
+        <div className="flex items-center justify-center gap-2">
+          {chunkError ? (
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-primary-cta px-3.5 text-footnote text-on-primary-cta transition-opacity duration-fast hover:opacity-90"
+            >
+              <RefreshCw className="size-3.5" />
+              <span>Reload</span>
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={reset}
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-primary-cta px-3.5 text-footnote text-on-primary-cta transition-opacity duration-fast hover:opacity-90"
+              >
+                <RotateCcw className="size-3.5" />
+                <span>Try again</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-ghost-selected px-3.5 text-footnote text-primary transition-colors duration-fast hover:bg-fill-control"
+              >
+                <RefreshCw className="size-3.5" />
+                <span>Reload</span>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function DefaultNotFoundComponent() {
+  return (
+    <div className="flex min-h-full flex-1 items-center justify-center p-6">
+      <div className="w-full max-w-md rounded-xl bg-fill-ghost-hover p-6 text-center">
+        <h2 className="m-0 font-title text-heading font-normal text-primary">Page not found</h2>
+        <p className="mt-2 mb-5 break-words text-footnote text-secondary">
+          The requested page does not exist or may have moved.
+        </p>
+        <Link
+          to="/"
+          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-primary-cta px-3.5 text-footnote text-on-primary-cta transition-opacity duration-fast hover:opacity-90"
+        >
+          <span>Back to chat</span>
+        </Link>
+      </div>
+    </div>
+  )
+}
+
 export const router = createRouter({
   routeTree,
   defaultPreload: "intent",
+  defaultErrorComponent: DefaultErrorComponent,
+  defaultNotFoundComponent: DefaultNotFoundComponent,
 })
 
 declare module "@tanstack/react-router" {

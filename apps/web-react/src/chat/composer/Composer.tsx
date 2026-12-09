@@ -96,6 +96,7 @@ import {
 } from "~/components/ui"
 import { behavior } from "~/lib/behavior"
 import { idb } from "~/lib/idb"
+import { isChunkLoadError, triggerGuardedChunkReload } from "~/lib/lazyWithRetry"
 import { limits } from "~/lib/limits"
 import { formatPageDataForPrompt, splitPageData } from "~/lib/page-data-codec"
 import { rpc } from "~/lib/rpc"
@@ -1844,6 +1845,9 @@ export function Composer({
       adapterRef.current = nextAdapter
       setAdapter(nextAdapter)
       setEditorReady(true)
+    }).catch((err) => {
+      if (isChunkLoadError(err)) triggerGuardedChunkReload()
+      else if (!cancelled) noteComposer("The message editor could not be loaded. Please reload the page.")
     })
 
     return () => {

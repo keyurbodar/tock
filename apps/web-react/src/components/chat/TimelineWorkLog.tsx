@@ -43,9 +43,6 @@ import { cn } from "~/lib/utils"
  * in React 19. Structure and class strings match t3code exactly.
  */
 
-export const ariaBool = (value: boolean | undefined): "true" | "false" | undefined =>
-  value === undefined ? undefined : value ? "true" : "false"
-
 export const ChevronDownIcon = ({ className }: { readonly className?: string }) => (
   <ChevronDown className={className} aria-hidden="true" />
 )
@@ -289,8 +286,6 @@ export function ActivityShimmerOverlay({ children }: { readonly children: ReactN
 }
 
 // ---- TimelineRowParts.tsx ----
-
-export const MESSAGE_HEADING_LEVEL = 3
 
 /** Tock has no timestamp-format setting, so rows use t3code's default ("locale"). */
 export function TimelineRowTimestamp({

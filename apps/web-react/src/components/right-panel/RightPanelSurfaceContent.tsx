@@ -1,14 +1,16 @@
-import { lazy, Suspense } from "react"
+import { Suspense } from "react"
 import type { FileOpenTarget } from "~/components/files/FileBrowserPanel"
 import type { StoredFileTarget } from "~/components/files/FilePreviewPanel"
 import { relativeBasename } from "~/components/files/filePath"
+import { ErrorBoundary } from "~/components/ui/error-boundary"
+import { lazyWithRetry } from "~/lib/lazyWithRetry"
 import {
   useWorkspaceStore,
   type FileTabMode,
   type RightSidebarTab,
 } from "~/state/workspace-store"
 
-const LazyFilePreviewPanel = lazy(() =>
+const LazyFilePreviewPanel = lazyWithRetry(() =>
   import("~/components/files/FilePreviewPanel").then((m) => ({ default: m.FilePreviewPanel })),
 )
 
@@ -94,37 +96,39 @@ export function RightPanelSurfaceContent({
       }
 
       return (
-        <Suspense
-          fallback={
-            <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-caption text-secondary">
-              Loading…
-            </div>
-          }
-        >
-          <LazyFilePreviewPanel
-            key={storedFile ? `stored-file:${storedFile.fileId}` : "workspace-files"}
-            currentChannelId={currentChannelId}
-            filePath={filePath}
-            storedFile={storedFile}
-            folderTrail={tab.folderTrail}
-            initialEditMode={tab.initialEditMode}
-            onConsumeInitialEditMode={() => consumeInitialEditMode(tab.id)}
-            onOpenFile={handleOpenFile}
-            onQuickPeek={handleQuickPeek}
-            onOpenFilePreview={handleOpenFilePreview}
-            onNavigateFolder={(relativePath, trail) => {
-              navigateFolder(tab.id, relativePath, trail, true)
-            }}
-            onKeepFile={() => {
-              if (tab.kind === "file") keepFile(tab.id)
-            }}
-            onPendingChange={(path, pending) => {
-              setFilePending(path, pending)
-            }}
-            onPathsMoved={reconcileMovedPaths}
-            onPathDeleted={reconcileDeletedPath}
-          />
-        </Suspense>
+        <ErrorBoundary variant="panel" resetKey={tab.id} label="file preview">
+          <Suspense
+            fallback={
+              <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-caption text-secondary">
+                Loading…
+              </div>
+            }
+          >
+            <LazyFilePreviewPanel
+              key={storedFile ? `stored-file:${storedFile.fileId}` : "workspace-files"}
+              currentChannelId={currentChannelId}
+              filePath={filePath}
+              storedFile={storedFile}
+              folderTrail={tab.folderTrail}
+              initialEditMode={tab.initialEditMode}
+              onConsumeInitialEditMode={() => consumeInitialEditMode(tab.id)}
+              onOpenFile={handleOpenFile}
+              onQuickPeek={handleQuickPeek}
+              onOpenFilePreview={handleOpenFilePreview}
+              onNavigateFolder={(relativePath, trail) => {
+                navigateFolder(tab.id, relativePath, trail, true)
+              }}
+              onKeepFile={() => {
+                if (tab.kind === "file") keepFile(tab.id)
+              }}
+              onPendingChange={(path, pending) => {
+                setFilePending(path, pending)
+              }}
+              onPathsMoved={reconcileMovedPaths}
+              onPathDeleted={reconcileDeletedPath}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )
     }
   }

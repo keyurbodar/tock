@@ -1,5 +1,4 @@
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -47,16 +46,18 @@ import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import type { OfficeDocumentKind } from "~/components/files/OfficeViewer"
 import { Button, IconButton } from "~/components/ui/button"
 import { Slider } from "~/components/ui/controls"
+import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { behavior } from "~/lib/behavior"
 import { writeTextToClipboard } from "~/lib/clipboard"
 import { highlightCode, SUGAR_HIGH } from "~/lib/code-highlight"
+import { lazyWithRetry } from "~/lib/lazyWithRetry"
 import { limits } from "~/lib/limits"
 import { cn } from "~/lib/utils"
 
-const PdfViewer = lazy(() => import("~/components/files/PdfViewer"))
-const MermaidViewer = lazy(() => import("~/components/files/MermaidViewer"))
-const OfficeViewer = lazy(() => import("~/components/files/OfficeViewer"))
-const BinaryViewer = lazy(() => import("~/components/files/BinaryViewer"))
+const PdfViewer = lazyWithRetry(() => import("~/components/files/PdfViewer"))
+const MermaidViewer = lazyWithRetry(() => import("~/components/files/MermaidViewer"))
+const OfficeViewer = lazyWithRetry(() => import("~/components/files/OfficeViewer"))
+const BinaryViewer = lazyWithRetry(() => import("~/components/files/BinaryViewer"))
 
 function isOfficeDocumentKind(kind: PreviewKind): kind is OfficeDocumentKind {
   return (
@@ -785,7 +786,7 @@ function NotebookPreview({
                   )}
                   dangerouslySetInnerHTML={{
                     __html: highlightCode(
-                      cell.source,
+                      cell.source.slice(0, limits["code-highlight"]),
                       cell.type === "code" ? parsed.book.language : "text",
                       false,
                     ),
@@ -859,7 +860,7 @@ function AudioPreview({
         onClick={() => {
           const el = audioRef.current
           if (!el) return
-          if (el.paused) void el.play()
+          if (el.paused) void el.play().catch(() => setPlaying(false))
           else el.pause()
         }}
       >
@@ -991,9 +992,11 @@ function TextBackedBody({
           {kind === "ipynb" ? (
             <NotebookPreview text={content.text} onFail={onFail} />
           ) : mode === "mermaid" ? (
-            <Suspense fallback={<LoadingBand />}>
-              <MermaidViewer text={content.text} title={name} />
-            </Suspense>
+            <ErrorBoundary variant="panel" resetKey={name} label="file preview">
+              <Suspense fallback={<LoadingBand />}>
+                <MermaidViewer text={content.text} title={name} />
+              </Suspense>
+            </ErrorBoundary>
           ) : mode === "html" ? (
             <HtmlPagePreview html={content.text} title={name} />
           ) : mode === "table" && delimiter ? (
@@ -1242,34 +1245,40 @@ export function AttachmentFilePreview({
           onFail={handleFail}
         />
       ) : kind === "pdf" ? (
-        <Suspense fallback={<LoadingBand />}>
-          <PdfViewer
-            key={attempt}
-            blob={blob}
-            title={name}
-            onPages={handlePages}
-          />
-        </Suspense>
+        <ErrorBoundary variant="panel" resetKey={`${name}:${attempt}`} label="file preview">
+          <Suspense fallback={<LoadingBand />}>
+            <PdfViewer
+              key={attempt}
+              blob={blob}
+              title={name}
+              onPages={handlePages}
+            />
+          </Suspense>
+        </ErrorBoundary>
       ) : isOfficeDocumentKind(kind) ? (
-        <Suspense fallback={<LoadingBand />}>
-          <OfficeViewer
-            key={attempt}
-            kind={kind}
-            blob={blob}
-            name={name}
-            sizeBytes={displaySize}
-          />
-        </Suspense>
+        <ErrorBoundary variant="panel" resetKey={`${name}:${attempt}`} label="file preview">
+          <Suspense fallback={<LoadingBand />}>
+            <OfficeViewer
+              key={attempt}
+              kind={kind}
+              blob={blob}
+              name={name}
+              sizeBytes={displaySize}
+            />
+          </Suspense>
+        </ErrorBoundary>
       ) : kind === "archive" || kind === "sqlite" ? (
-        <Suspense fallback={<LoadingBand />}>
-          <BinaryViewer
-            key={attempt}
-            kind={kind}
-            blob={blob}
-            name={name}
-            sizeBytes={displaySize}
-          />
-        </Suspense>
+        <ErrorBoundary variant="panel" resetKey={`${name}:${attempt}`} label="file preview">
+          <Suspense fallback={<LoadingBand />}>
+            <BinaryViewer
+              key={attempt}
+              kind={kind}
+              blob={blob}
+              name={name}
+              sizeBytes={displaySize}
+            />
+          </Suspense>
+        </ErrorBoundary>
       ) : kind === "video" ? (
         <VideoPreview key={attempt} url={url} name={name} onFail={handleFail} />
       ) : kind === "audio" ? (

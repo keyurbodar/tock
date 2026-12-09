@@ -1,5 +1,5 @@
 import { formatAttachmentSize, middleTruncateAttachmentName } from "@tock/client/chat/attachmentFormat"
-import { fileParts, formatMention, type MentionKind } from "@tock/protocol"
+import { fileParts, type MentionKind } from "@tock/protocol"
 import {
   CheckCircle2,
   Clock,
@@ -272,14 +272,6 @@ export function tipOf(view: Pick<View, "kind" | "value" | "label" | "gone">): st
       return view.label
   }
 }
-
-/** The text a chip is sent as. */
-export const wireOf = (view: Pick<View, "kind" | "value">) =>
-  view.kind === "link" || view.kind === "code"
-    ? view.kind === "code"
-      ? `\`${view.value}\``
-      : view.value
-    : formatMention(view.kind, view.value)
 
 /** t3code's ContextChip kind for each of Tock's chips. */
 export const chipKind = (view: Pick<View, "kind" | "label">): ContextChipKind => {

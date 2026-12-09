@@ -28,6 +28,13 @@ const MAX_WEBHOOK_BYTES = 256 * 1024;
 const MAX_BACKUP_IMPORT_BYTES = 10 * 1024 * 1024;
 const MAX_OPENUI_TOOL_BYTES = 64 * 1024;
 
+function withCacheControl(response: Response, cacheControl: string, onlyIfUnset = false): Response {
+  if (onlyIfUnset && response.headers.has("cache-control")) return response;
+  const headers = new Headers(response.headers);
+  headers.set("cache-control", cacheControl);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 function locationHintFor(request: Request): DurableObjectLocationHint | undefined {
   const cf = (request as Request & { cf?: { continent?: string } }).cf;
   switch (cf?.continent) {
@@ -47,8 +54,34 @@ export default {
 
     if (url.pathname.startsWith("/assets/") && env.ASSETS) {
       const asset = await env.ASSETS.fetch(request);
-      if (!asset.headers.get("content-type")?.startsWith("text/html")) return asset;
-      return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
+      if (asset.headers.get("content-type")?.startsWith("text/html")) {
+        return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
+      }
+      // `_headers` does not apply to run_worker_first Worker responses, so set the
+      // immutable cache header for hashed assets explicitly.
+      if (asset.status === 200) {
+        return withCacheControl(asset, "public, max-age=31536000, immutable");
+      }
+      return asset;
+    }
+
+    if (env.ASSETS && (request.method === "GET" || request.method === "HEAD")) {
+      const isWorkerPath =
+        url.pathname.startsWith("/api/") ||
+        url.pathname === "/ws" ||
+        url.pathname.startsWith("/p/") ||
+        url.pathname === "/mcp" ||
+        url.pathname.startsWith("/mcp/") ||
+        url.pathname === "/oauth" ||
+        url.pathname.startsWith("/oauth/") ||
+        url.pathname.startsWith("/.well-known/");
+      if (!isWorkerPath) {
+        const asset = await env.ASSETS.fetch(request);
+        const isHtml = asset.headers.get("content-type")?.startsWith("text/html");
+        if (url.pathname === "/sw.js" || isHtml) {
+          return withCacheControl(asset, "no-cache", true);
+        }
+      }
     }
 
     const inboundMcp = await handleInboundMcpRequest(request, env);

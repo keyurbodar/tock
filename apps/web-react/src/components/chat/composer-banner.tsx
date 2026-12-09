@@ -100,26 +100,6 @@ export function ComposerBannerDock({
   )
 }
 
-export function ComposerBannerColumn({
-  className,
-  children,
-}: {
-  readonly className?: string
-  readonly children: ReactNode
-}) {
-  return (
-    <div
-      className={cn(
-        "flex min-w-0 flex-1 flex-col empty:hidden",
-        "[&>[data-slot=composer-banner-attachment]]:w-full [&>[data-slot=composer-banner-attachment]:last-child]:mb-0",
-        className,
-      )}
-    >
-      {children}
-    </div>
-  )
-}
-
 export function ComposerBannerRoot({
   variant,
   detached,

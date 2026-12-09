@@ -125,5 +125,3 @@ export function renderedMode(kind: PreviewKind, delimiter: string | null): Rende
   return delimiter ? "table" : null
 }
 
-/** Kinds whose preview is read as text: the rendered ones and plain text. */
-export const readsText = (kind: PreviewKind) => kind === "text" || kind === "markdown" || kind === "mermaid" || kind === "html"

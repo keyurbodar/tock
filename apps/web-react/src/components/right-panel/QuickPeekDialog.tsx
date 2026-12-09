@@ -14,6 +14,7 @@ import { mimeForWorkspaceFilename } from "~/components/files/filePath"
 import { useWorkspaceFileReadQuery } from "~/components/files/workspaceRpc"
 import { Button, IconButton, buttonClass } from "~/components/ui/button"
 import { Dialog, DialogClose, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { useWorkspaceStore, type RightSidebarTab } from "~/state/workspace-store"
 
 function fileNameOf(tab: RightSidebarTab): string {
@@ -233,26 +234,32 @@ export function QuickPeekDialog() {
             </header>
 
             <div className="min-h-0 flex-1 overflow-hidden bg-page">
-              {currentItem.filePath ? (
-                <PeekWorkspaceFile tab={currentItem} />
-              ) : currentItem.fileUrl ? (
-                <PeekRemoteFile tab={currentItem} />
-              ) : (
-                <div className="grid size-full place-items-center p-8 text-center">
-                  <div className="flex flex-col items-center gap-2.5">
-                    <span className="grid size-12 place-items-center rounded-xl bg-fill-secondary text-secondary shadow-card-ring">
-                      <TabIcon tab={currentItem} className="size-6" />
-                    </span>
-                    <p className="m-0 text-body font-control text-primary">{currentItem.title}</p>
-                    {currentItem.subtitle ? (
-                      <p className="m-0 text-footnote text-secondary">{currentItem.subtitle}</p>
-                    ) : null}
-                    <Button size="sm" variant="secondary" className="mt-2" onClick={promoteToTab}>
-                      Open in tab
-                    </Button>
+              <ErrorBoundary
+                variant="panel"
+                resetKey={currentItem?.id ?? currentItem?.filePath}
+                label="preview"
+              >
+                {currentItem.filePath ? (
+                  <PeekWorkspaceFile tab={currentItem} />
+                ) : currentItem.fileUrl ? (
+                  <PeekRemoteFile tab={currentItem} />
+                ) : (
+                  <div className="grid size-full place-items-center p-8 text-center">
+                    <div className="flex flex-col items-center gap-2.5">
+                      <span className="grid size-12 place-items-center rounded-xl bg-fill-secondary text-secondary shadow-card-ring">
+                        <TabIcon tab={currentItem} className="size-6" />
+                      </span>
+                      <p className="m-0 text-body font-control text-primary">{currentItem.title}</p>
+                      {currentItem.subtitle ? (
+                        <p className="m-0 text-footnote text-secondary">{currentItem.subtitle}</p>
+                      ) : null}
+                      <Button size="sm" variant="secondary" className="mt-2" onClick={promoteToTab}>
+                        Open in tab
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
+              </ErrorBoundary>
             </div>
           </div>
         ) : null}

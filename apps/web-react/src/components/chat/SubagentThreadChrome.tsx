@@ -173,7 +173,7 @@ export interface SubagentBriefPillProps {
  * clicking opens a small popover with the full brief.
  */
 export function SubagentBriefPill({ parentTitle, prompt, className }: SubagentBriefPillProps) {
-  const brief = prompt.trim()
+  const brief = typeof prompt === "string" ? prompt.trim() : ""
   if (!brief) return null
 
   return (

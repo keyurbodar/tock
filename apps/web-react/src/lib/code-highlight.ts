@@ -72,6 +72,13 @@ const grammar = (info: string | null | undefined) => lang(parseFence(info).langu
 /** Finished blocks never change, so their highlighted HTML is shared by every mount (T3Code highlightedCodeCache). */
 const cache = new Map<string, string>()
 
+const escapeHtml = (text: string): string =>
+  text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+
 /** The one highlighter: agent replies, user bubbles, the lightbox and the composer all colour code here. */
 export function highlightCode(code: string, info?: string | null, keep = true): string {
   const key = `${fenceLanguage(info)}\u0000${code}`
@@ -81,7 +88,12 @@ export function highlightCode(code: string, info?: string | null, keep = true): 
     cache.set(key, hit)
     return hit
   }
-  const html = highlight(code, { lang: grammar(info) })
+  let html: string
+  try {
+    html = highlight(code, { lang: grammar(info) })
+  } catch {
+    html = escapeHtml(code)
+  }
   if (!keep) return html
   cache.set(key, html)
   if (cache.size > behavior.codeCache) cache.delete(cache.keys().next().value!)

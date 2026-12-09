@@ -872,6 +872,7 @@ async function hydrateThreadSubagents(sessionId: string): Promise<void> {
 }
 
 export function openThread(sessionId: string): void {
+  if (!sessionId || typeof sessionId !== "string" || !sessionId.trim()) return
   useAppStore.setState({ activeThreadId: sessionId })
   const warm = warmCache.get(sessionId)
   if (warm && chatOf(sessionId).entries.length === 0 && warm.entries.length > 0) {
@@ -890,6 +891,7 @@ export function openThread(sessionId: string): void {
 }
 
 export function warmThread(sessionId: string): void {
+  if (!sessionId || typeof sessionId !== "string" || !sessionId.trim()) return
   const warm = warmCache.get(sessionId)
   if (warm && chatOf(sessionId).entries.length === 0 && warm.entries.length > 0) {
     const cur = chatOf(sessionId)

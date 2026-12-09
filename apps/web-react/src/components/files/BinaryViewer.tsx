@@ -666,36 +666,40 @@ function SqliteBrowser({
 
   const queryRows = useCallback(
     (db: Database, tableName: string, pageIndex: number, sortSpec: { readonly column: string; readonly dir: "asc" | "desc" } | null) => {
-      const pragmaRes = db.exec(`PRAGMA table_xinfo(${quoteIdent(tableName)})`)[0]
-      const columns =
-        pragmaRes?.values
-          .filter((row) => row[6] !== 1)
-          .map((row) => String(row[1]))
-          .slice(0, SQLITE_MAX_COLUMNS) ?? []
+      try {
+        const pragmaRes = db.exec(`PRAGMA table_xinfo(${quoteIdent(tableName)})`)[0]
+        const columns =
+          pragmaRes?.values
+            .filter((row) => row[6] !== 1)
+            .map((row) => String(row[1]))
+            .slice(0, SQLITE_MAX_COLUMNS) ?? []
 
-      if (columns.length === 0) {
-        setPageData({ columns: [], rows: [] })
-        return
+        if (columns.length === 0) {
+          setPageData({ columns: [], rows: [] })
+          return
+        }
+
+        const fields = columns.map((col) => {
+          const q = quoteIdent(col)
+          return `CASE WHEN typeof(${q}) = 'blob' THEN '[blob: ' || length(${q}) || CASE length(${q}) WHEN 1 THEN ' byte]' ELSE ' bytes]' END ELSE substr(CAST(${q} AS TEXT), 1, 1024) END`
+        })
+        const orderClause =
+          sortSpec && columns.includes(sortSpec.column)
+            ? ` ORDER BY ${quoteIdent(sortSpec.column)} ${sortSpec.dir === "desc" ? "DESC" : "ASC"}`
+            : ""
+        const res = db.exec(
+          `SELECT ${fields.join(",")} FROM ${quoteIdent(tableName)}${orderClause} LIMIT ${SQLITE_PAGE_SIZE} OFFSET ${pageIndex * SQLITE_PAGE_SIZE}`,
+        )[0]
+        const rows =
+          res?.values.map((row) =>
+            row.map((cell) => (cell === null || cell === undefined ? null : String(cell))),
+          ) ?? []
+        setPageData({ columns, rows })
+      } catch (cause) {
+        onError(cause instanceof Error ? cause.message : "Could not read this database table.")
       }
-
-      const fields = columns.map((col) => {
-        const q = quoteIdent(col)
-        return `CASE WHEN typeof(${q}) = 'blob' THEN '[blob: ' || length(${q}) || CASE length(${q}) WHEN 1 THEN ' byte]' ELSE ' bytes]' END ELSE substr(CAST(${q} AS TEXT), 1, 1024) END`
-      })
-      const orderClause =
-        sortSpec && columns.includes(sortSpec.column)
-          ? ` ORDER BY ${quoteIdent(sortSpec.column)} ${sortSpec.dir === "desc" ? "DESC" : "ASC"}`
-          : ""
-      const res = db.exec(
-        `SELECT ${fields.join(",")} FROM ${quoteIdent(tableName)}${orderClause} LIMIT ${SQLITE_PAGE_SIZE} OFFSET ${pageIndex * SQLITE_PAGE_SIZE}`,
-      )[0]
-      const rows =
-        res?.values.map((row) =>
-          row.map((cell) => (cell === null || cell === undefined ? null : String(cell))),
-        ) ?? []
-      setPageData({ columns, rows })
     },
-    [],
+    [onError],
   )
 
   useEffect(() => {

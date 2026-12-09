@@ -662,6 +662,7 @@ export class McpHub {
     message: string,
     rawErr: unknown,
     evict = false,
+    silent = false,
   ): Promise<never> {
     const kind = classifyAppFailure(message);
     if (evict || kind === "auth") {
@@ -673,7 +674,9 @@ export class McpHub {
     }
     const clipped = message.slice(0, 300);
     this.recordCheck(server.name, kind === "auth" ? null : server.toolCount, clipped, kind);
-    this.onFailure?.({ serverName: server.name, kind, message: clipped, authMode: server.authMode });
+    if (!silent) {
+      this.onFailure?.({ serverName: server.name, kind, message: clipped, authMode: server.authMode });
+    }
     if (kind !== "tool") {
       throw new McpCallError({
         serverName: server.name,
@@ -688,6 +691,7 @@ export class McpHub {
     serverName: string,
     toolName: string,
     args: Record<string, unknown> = {},
+    opts?: { silent?: boolean },
   ): Promise<unknown> {
     const server = this.getServer(serverName);
     if (!server) {
@@ -715,15 +719,15 @@ export class McpHub {
           result = await invoke();
         } catch (retryErr) {
           const retryMsg = retryErr instanceof Error ? retryErr.message : String(retryErr);
-          await this.handleToolFailure(server, retryMsg, retryErr, false);
+          await this.handleToolFailure(server, retryMsg, retryErr, false, opts?.silent);
         }
       } else {
-        await this.handleToolFailure(server, message, err, false);
+        await this.handleToolFailure(server, message, err, false, opts?.silent);
       }
     }
     const toolErr = toolResultError(result);
     if (toolErr) {
-      await this.handleToolFailure(server, toolErr, new Error(`${server.name}/${toolName} error: ${toolErr}`), false);
+      await this.handleToolFailure(server, toolErr, new Error(`${server.name}/${toolName} error: ${toolErr}`), false, opts?.silent);
     }
     const serialized = typeof result === "string" ? result : JSON.stringify(result);
     const safe = await this.vault.redact(serialized);
@@ -848,9 +852,14 @@ export class McpHub {
 
   private async checkComposioToolkitReadOnly(serverName: string, slug: string): Promise<boolean | null> {
     try {
-      const raw = await this.callTool(serverName, "COMPOSIO_SEARCH_TOOLS", {
-        queries: [{ use_case: `list actions in ${slug}` }],
-      });
+      const raw = await this.callTool(
+        serverName,
+        "COMPOSIO_SEARCH_TOOLS",
+        {
+          queries: [{ use_case: `list actions in ${slug}` }],
+        },
+        { silent: true },
+      );
       const statuses = parseComposioSearchConnectionStatuses(raw);
       for (const [k, active] of statuses.entries()) {
         this.setComposioToolkitConnected(k, active);
@@ -879,9 +888,14 @@ export class McpHub {
       .slice(0, 12);
     if (top.length === 0) return this.listConnectedComposioToolkits();
     try {
-      const raw = await this.callTool(server.name, "COMPOSIO_SEARCH_TOOLS", {
-        queries: top.map((slug) => ({ use_case: `use ${slug}` })),
-      });
+      const raw = await this.callTool(
+        server.name,
+        "COMPOSIO_SEARCH_TOOLS",
+        {
+          queries: top.map((slug) => ({ use_case: `use ${slug}` })),
+        },
+        { silent: true },
+      );
       const statuses = parseComposioSearchConnectionStatuses(raw);
       for (const [k, active] of statuses.entries()) {
         this.setComposioToolkitConnected(k, active);
@@ -892,7 +906,13 @@ export class McpHub {
         String(Date.now()),
       );
     } catch {
-      // non-fatal; keep existing tracked set
+      // non-fatal; keep existing tracked set. Stamp a short negative backoff so a
+      // broken/unreachable hub is not retried on every call, but retries after 2 minutes.
+      this.sql.exec(
+        `INSERT OR REPLACE INTO tock_meta (key, value) VALUES (?, ?)`,
+        COMPOSIO_LAST_SYNC_META_KEY,
+        String(now - COMPOSIO_SYNC_TTL_MS + 120_000),
+      );
     }
     return this.listConnectedComposioToolkits();
   }

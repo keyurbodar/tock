@@ -13,6 +13,7 @@ import {
   resolveDisclosureRevealScrollDelta,
 } from "@tock/client/timeline/timelineScrollAnchoring"
 import { SubagentEdgeRail } from "~/components/chat/SubagentEdgeRail"
+import { ErrorBoundary } from "~/components/ui/error-boundary"
 import {
   SubagentBriefPill,
   SubagentParentDivider,
@@ -400,7 +401,9 @@ export function Transcript({
         className,
       )}
     >
-      <ChatHeader sessionId={sessionId} onNavigateThread={onOpenThread} />
+      <ErrorBoundary variant="silent">
+        <ChatHeader sessionId={sessionId} onNavigateThread={onOpenThread} />
+      </ErrorBoundary>
       <ThreadErrorBanner sessionId={sessionId} />
 
       <CommittedList
@@ -426,12 +429,14 @@ export function Transcript({
       />
 
       {!subagentMeta && threadSubagents.length > 0 ? (
-        <SubagentEdgeRail
-          subagents={threadSubagents}
-          onOpenThread={onOpenThread}
-          stopSubagent={stopSubagent}
-          onPeekOpen={warmThread}
-        />
+        <ErrorBoundary variant="silent">
+          <SubagentEdgeRail
+            subagents={threadSubagents}
+            onOpenThread={onOpenThread}
+            stopSubagent={stopSubagent}
+            onPeekOpen={warmThread}
+          />
+        </ErrorBoundary>
       ) : null}
 
       <div className="pointer-events-none relative z-30 flex justify-center">
@@ -440,15 +445,17 @@ export function Transcript({
         </div>
       </div>
 
-      {subagentMeta ? (
-        <SubagentReadOnlyFooter
-          subagentMeta={subagentMeta}
-          onOpenThread={onOpenThread}
-          stopSubagent={stopSubagent}
-        />
-      ) : renderComposer ? (
-        renderComposer(sessionId)
-      ) : null}
+      <ErrorBoundary variant="inline">
+        {subagentMeta ? (
+          <SubagentReadOnlyFooter
+            subagentMeta={subagentMeta}
+            onOpenThread={onOpenThread}
+            stopSubagent={stopSubagent}
+          />
+        ) : renderComposer ? (
+          renderComposer(sessionId)
+        ) : null}
+      </ErrorBoundary>
     </section>
   )
 }

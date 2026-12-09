@@ -43,8 +43,12 @@ class VisualErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySta
     }
   }
 
-  override componentDidCatch(_error: Error, _info: ErrorInfo): void {
-    // Error captured in boundary for calm fallback UI.
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.error("[VisualErrorBoundary]", error, info)
+  }
+
+  private readonly handleRetry = (): void => {
+    this.setState({ hasError: false, message: "" })
   }
 
   override render(): ReactNode {
@@ -53,6 +57,13 @@ class VisualErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySta
         <div className="rounded-card border border-line bg-surface-panel p-4 text-caption text-secondary shadow-panel-sm">
           <div className="font-medium text-primary">Couldn&apos;t render visual</div>
           {this.state.message ? <div className="mt-1">{this.state.message}</div> : null}
+          <button
+            type="button"
+            onClick={this.handleRetry}
+            className="mt-2 inline-flex h-7 cursor-pointer items-center rounded-lg bg-fill-ghost-selected px-3 text-caption text-primary hover:bg-fill-control"
+          >
+            Retry
+          </button>
         </div>
       )
     }
@@ -60,8 +71,22 @@ class VisualErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySta
   }
 }
 
+function VisualRenderErrorCard({ message }: { readonly message?: string }) {
+  return (
+    <div className="rounded-card border border-line bg-surface-panel p-4 text-caption text-secondary shadow-panel-sm">
+      <div className="font-medium text-primary">Couldn&apos;t render visual</div>
+      {message ? <div className="mt-1">{message}</div> : null}
+    </div>
+  )
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "Failed to render visual."
+}
+
 export interface VisualRendererProps extends VisualActionCallbacks {
   readonly spec: VisualSpec
+  readonly specVersion?: string | number
   readonly visualId?: string
   readonly loading?: boolean
   readonly className?: string
@@ -81,6 +106,7 @@ function flattenStatePatches(
 
 export function VisualRenderer({
   spec,
+  specVersion,
   visualId,
   loading = false,
   onSend,
@@ -88,16 +114,16 @@ export function VisualRenderer({
   onOpenFile,
   className,
 }: VisualRendererProps) {
-  const storeRef = useRef(createStateStore(spec.state ?? {}))
+  const storeRef = useRef(createStateStore(spec?.state ?? {}))
   const callbacksRef = useRef({ onSend, onOpenArtifact, onOpenFile })
   callbacksRef.current = { onSend, onOpenArtifact, onOpenFile }
 
   // Sync incoming live spec.state updates into the controlled json-render store
   // so live patches (progress, status, chart data, metrics) animate smoothly in place!
   useEffect(() => {
-    if (!spec.state) return
+    if (!spec?.state) return
     storeRef.current.update(flattenStatePatches(spec.state))
-  }, [spec.state])
+  }, [spec?.state])
 
   const handlers = useMemo(
     () => ({
@@ -134,8 +160,24 @@ export function VisualRenderer({
     [],
   )
 
+  const specVersionValue =
+    specVersion ?? (spec as unknown as { readonly version?: unknown } | null | undefined)?.version
+  const specVersionPart =
+    typeof specVersionValue === "string" || typeof specVersionValue === "number"
+      ? String(specVersionValue)
+      : ""
+  const elementCount = spec?.elements ? Object.keys(spec.elements).length : 0
+  const specLength = (() => {
+    try {
+      return JSON.stringify(spec)?.length ?? elementCount
+    } catch {
+      return elementCount
+    }
+  })()
+  const resetKey = `${visualId ?? "inline"}:${specVersionPart}:${spec?.root ?? ""}:${elementCount}:${specLength}`
+
   return (
-    <VisualErrorBoundary resetKey={`${visualId ?? "inline"}:${spec.root}`}>
+    <VisualErrorBoundary resetKey={resetKey}>
       <div
         data-visual-root={visualId ?? "inline"}
         className={cn("tk-viz-in my-2 max-w-[min(100%,44rem)]", className)}
@@ -172,11 +214,23 @@ export function LiveVisualCard({
   const liveDoc = useVisualById(surface.id)
   const effective = liveDoc && liveDoc.version >= surface.version ? liveDoc : surface
 
-  const spec = useMemo(() => surfaceToVisualSpec(effective), [effective])
+  const converted = useMemo(() => {
+    try {
+      return { spec: surfaceToVisualSpec(effective), message: "" }
+    } catch (error) {
+      console.error("[LiveVisualCard] Failed to convert surface to visual spec", error)
+      return { spec: null as VisualSpec | null, message: errorMessage(error) }
+    }
+  }, [effective])
+
+  if (!converted.spec) {
+    return <VisualRenderErrorCard message={converted.message} />
+  }
 
   return (
     <VisualRenderer
-      spec={spec}
+      spec={converted.spec}
+      specVersion={effective.version}
       visualId={effective.id}
       loading={Boolean(effective.streaming)}
       onSend={onSend}
@@ -205,12 +259,29 @@ export function InlineVisualBlock({
   onOpenArtifact,
   onOpenFile,
 }: InlineVisualBlockProps) {
-  const parsed = useMemo(() => parseInlineVisualBlock(code), [code])
+  const converted = useMemo(() => {
+    try {
+      return { parsed: parseInlineVisualBlock(code), message: "" }
+    } catch (error) {
+      console.error("[InlineVisualBlock] Failed to parse inline visual block", error)
+      return {
+        parsed: null as ReturnType<typeof parseInlineVisualBlock> | null,
+        message: errorMessage(error),
+      }
+    }
+  }, [code])
+
+  if (!converted.parsed) {
+    return <VisualRenderErrorCard message={converted.message} />
+  }
+
+  const parsed = converted.parsed
 
   if (parsed.spec) {
     return (
       <VisualRenderer
         spec={parsed.spec}
+        specVersion={code.length}
         loading={isStreaming}
         onSend={onSend}
         onOpenArtifact={onOpenArtifact}

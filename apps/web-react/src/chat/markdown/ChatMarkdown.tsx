@@ -126,6 +126,7 @@ interface HastRootNode {
 
 type HastChildNode = HastTextNode | HastElementNode | { readonly type: string; readonly children?: HastChildNode[] }
 
+const MAX_HAST_DEPTH = 64
 const SKIP_FOG_SUBTREE_TAGS = new Set(["pre", "style", "script"])
 const SKIP_MENTION_SUBTREE_TAGS = new Set(["pre", "code", "a", "style", "script"])
 const STRUCTURAL_CONTAINER_TAGS = new Set(["table", "thead", "tbody", "tfoot", "tr", "ul", "ol"])
@@ -217,7 +218,8 @@ function splitMarkdownMentions(text: string): (string | ParsedMarkdownMention)[]
 
 function rehypeMentions() {
   return (tree: HastRootNode) => {
-    const walk = (parent: { children: HastChildNode[] }, parentTag: string | null) => {
+    const walk = (parent: { children: HastChildNode[] }, parentTag: string | null, depth = 0) => {
+      if (depth >= MAX_HAST_DEPTH) return
       const nextChildren: HastChildNode[] = []
       const structural = parentTag !== null && STRUCTURAL_CONTAINER_TAGS.has(parentTag)
 
@@ -260,7 +262,7 @@ function rehypeMentions() {
 
         if (child.type === "element" && "tagName" in child && Array.isArray(child.children)) {
           if (!SKIP_MENTION_SUBTREE_TAGS.has(child.tagName)) {
-            walk(child, child.tagName)
+            walk(child, child.tagName, depth + 1)
           }
           nextChildren.push(child)
           continue
@@ -280,7 +282,8 @@ function rehypeFogText() {
   return (tree: HastRootNode) => {
     let offset = 0
 
-    const walk = (parent: { children: HastChildNode[] }, parentTag: string | null) => {
+    const walk = (parent: { children: HastChildNode[] }, parentTag: string | null, depth = 0) => {
+      if (depth >= MAX_HAST_DEPTH) return
       const nextChildren: HastChildNode[] = []
       const structural = parentTag !== null && STRUCTURAL_CONTAINER_TAGS.has(parentTag)
 
@@ -307,7 +310,7 @@ function rehypeFogText() {
 
         if (child.type === "element" && "tagName" in child && Array.isArray(child.children)) {
           if (!SKIP_FOG_SUBTREE_TAGS.has(child.tagName)) {
-            walk(child, child.tagName)
+            walk(child, child.tagName, depth + 1)
           }
           nextChildren.push(child)
           continue
@@ -333,7 +336,8 @@ const SKIP_LINE_BREAK_TAGS = new Set(["pre", "code", "table", "thead", "tbody", 
 
 function rehypeLineBreaks() {
   return (tree: { children: HastChildNode[] }) => {
-    const walk = (parent: { children: HastChildNode[] }, parentTag: string | null) => {
+    const walk = (parent: { children: HastChildNode[] }, parentTag: string | null, depth = 0) => {
+      if (depth >= MAX_HAST_DEPTH) return
       const nextChildren: HastChildNode[] = []
       for (const child of parent.children) {
         if (
@@ -356,7 +360,7 @@ function rehypeLineBreaks() {
         }
         if (child.type === "element" && "tagName" in child && Array.isArray(child.children)) {
           if (!SKIP_LINE_BREAK_TAGS.has(child.tagName)) {
-            walk(child as { children: HastChildNode[] }, child.tagName)
+            walk(child as { children: HastChildNode[] }, child.tagName, depth + 1)
           }
         }
         nextChildren.push(child)
@@ -449,7 +453,8 @@ function tockUrlTransform(url: string): string {
   return ""
 }
 
-function hastPlainText(node: unknown): string {
+function hastPlainText(node: unknown, depth = 0): string {
+  if (depth > MAX_HAST_DEPTH) return ""
   if (!node || typeof node !== "object") return ""
   const candidate = node as { type?: string; value?: unknown; children?: unknown[] }
   if (candidate.type === "text" && typeof candidate.value === "string") return candidate.value
@@ -460,7 +465,7 @@ function hastPlainText(node: unknown): string {
   }
   if (!Array.isArray(candidate.children)) return ""
   let out = ""
-  for (const child of candidate.children) out += hastPlainText(child)
+  for (const child of candidate.children) out += hastPlainText(child, depth + 1)
   return out
 }
 

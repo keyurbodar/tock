@@ -33,6 +33,7 @@ import {
   type TimelineRowContextValue,
   type WorkGroupViewState,
 } from "~/components/chat/Timeline"
+import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { TimelineMinimap } from "~/components/chat/TimelineMinimap"
 import { deriveTimelineMinimapItems, type TimelineMinimapItem } from "~/components/chat/timelineMinimapItems"
 import { forwardWheelToTimeline } from "~/components/chat/timelineMinimapWheel"
@@ -113,7 +114,9 @@ function getItemType(item: MessagesTimelineRow): string {
   }
   if (item.kind !== "message") return item.kind
   if (item.message.streaming) return `message:streaming:${item.message.id}`
-  const lengthBucket = Math.max(0, Math.floor(Math.log2(item.message.text.length / 1000)))
+  const textLength =
+    typeof item.message?.text === "string" ? item.message.text.length : 0
+  const lengthBucket = Math.max(0, Math.floor(Math.log2(textLength / 1000)))
   return lengthBucket < 2
     ? `message:${item.message.role}:${lengthBucket}`
     : `message:${item.message.id}`
@@ -697,14 +700,16 @@ export const CommittedList = memo(function CommittedList({
     ({ item }: { readonly item: MessagesTimelineRow }) => {
       const liveRow = isLiveTimelineRow(item)
       return (
-        <div
-          data-committed-row={liveRow ? undefined : ""}
-          data-live-turn={liveRow ? "true" : undefined}
-          data-timeline-root="true"
-          className="mx-auto w-full max-w-[var(--chat-content-max-width)]"
-        >
-          <TimelineRowContent row={item} />
-        </div>
+        <ErrorBoundary variant="inline" resetKey={item.id} label="message">
+          <div
+            data-committed-row={liveRow ? undefined : ""}
+            data-live-turn={liveRow ? "true" : undefined}
+            data-timeline-root="true"
+            className="mx-auto w-full max-w-[var(--chat-content-max-width)]"
+          >
+            <TimelineRowContent row={item} />
+          </div>
+        </ErrorBoundary>
       )
     },
     [],

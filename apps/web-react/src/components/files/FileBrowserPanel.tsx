@@ -23,6 +23,7 @@ import {
   AlertDialogTitle,
 } from "~/components/ui/alert-dialog"
 import { Button, IconButton } from "~/components/ui/button"
+import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { toastManager } from "~/components/ui/toast"
 import { writeTextToClipboard } from "~/lib/clipboard"
 import {
@@ -880,7 +881,7 @@ export function FileBrowserPanel({
           }
         }
       },
-    )
+    ).catch(() => {})
   }
 
   const search = useFileTreeSearch(model)
@@ -1134,7 +1135,7 @@ export function FileBrowserPanel({
             case null:
               break
           }
-        })
+        }).catch(() => {})
       }}
       onDragStartCapture={(event) => dragMentionRef.current.handleDragStart(event.nativeEvent)}
       onDragEnd={() =>
@@ -1311,43 +1312,45 @@ export function FileBrowserPanel({
           No matching files.
         </div>
       ) : (
-        <FileTree
-          model={model}
-          aria-label="Workspace files"
-          className="min-h-0 flex-1 overflow-hidden"
-          onClickCapture={(event) => {
-            if (
-              event.defaultPrevented ||
-              event.button !== 0 ||
-              event.ctrlKey ||
-              event.metaKey ||
-              event.shiftKey ||
-              event.altKey ||
-              dragMentionRef.current.isDragInProgress()
-            ) {
-              return
-            }
-            const selected = model.getSelectedPaths()
-            const path = selected.length === 1 ? selected[0] : undefined
-            if (!path) return
-            const rel = stripTrailingSlash(path)
-            const entry = metaByTreePathRef.current.get(rel)
-            if (!entry || entry.kind !== "file") return
-            const clickedSelectedRow = event.nativeEvent
-              .composedPath()
-              .some(
-                (node) =>
-                  node instanceof HTMLElement && node.getAttribute("data-item-path") === path,
-              )
-            if (!clickedSelectedRow) return
-            const target = openTargetForMeta(entry)
-            if (!target) return
-            treeSelectionPathRef.current = rel
-            onOpenFileRef.current(target, event.detail >= 2 ? "kept" : defaultOpenModeRef.current)
-          }}
-          style={pierreTreeStyle("dark")}
-          onPointerOver={titleClippedPierreTreeRow}
-        />
+        <ErrorBoundary variant="panel" label="file tree">
+          <FileTree
+            model={model}
+            aria-label="Workspace files"
+            className="min-h-0 flex-1 overflow-hidden"
+            onClickCapture={(event) => {
+              if (
+                event.defaultPrevented ||
+                event.button !== 0 ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.shiftKey ||
+                event.altKey ||
+                dragMentionRef.current.isDragInProgress()
+              ) {
+                return
+              }
+              const selected = model.getSelectedPaths()
+              const path = selected.length === 1 ? selected[0] : undefined
+              if (!path) return
+              const rel = stripTrailingSlash(path)
+              const entry = metaByTreePathRef.current.get(rel)
+              if (!entry || entry.kind !== "file") return
+              const clickedSelectedRow = event.nativeEvent
+                .composedPath()
+                .some(
+                  (node) =>
+                    node instanceof HTMLElement && node.getAttribute("data-item-path") === path,
+                )
+              if (!clickedSelectedRow) return
+              const target = openTargetForMeta(entry)
+              if (!target) return
+              treeSelectionPathRef.current = rel
+              onOpenFileRef.current(target, event.detail >= 2 ? "kept" : defaultOpenModeRef.current)
+            }}
+            style={pierreTreeStyle("dark")}
+            onPointerOver={titleClippedPierreTreeRow}
+          />
+        </ErrorBoundary>
       )}
 
       <AlertDialog

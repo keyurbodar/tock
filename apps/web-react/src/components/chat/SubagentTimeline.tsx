@@ -81,8 +81,9 @@ function resolveSubagent(
   const byCall = byTask ?? subagentsById?.get(String(item.id))
   const record = byCall ?? (item.childThreadId ? subagentsById?.get(String(item.childThreadId)) : undefined)
 
-  const rawTitle = record?.title || item.title || "Subagent"
-  const title = formatSubagentDisplayTitle(rawTitle) || "Subagent"
+  const candidateTitle = record?.title || item.title
+  const rawTitle = typeof candidateTitle === "string" && candidateTitle ? candidateTitle : "Subagent"
+  const title = formatSubagentDisplayTitle(typeof rawTitle === "string" ? rawTitle : "Subagent") || "Subagent"
   const launchIndex = record?.launchIndex ?? fallbackIndex
   const status: YukiFaceStatus = record?.status ?? toYukiFaceStatus(item.status)
 
@@ -293,7 +294,7 @@ export function SubagentGroupCard({ row }: SubagentGroupCardProps) {
     const projected = row.subagents ?? (row.projectedItem ? [row.projectedItem] : [])
     const items: SubagentTurnItem[] = []
     for (const entry of projected) {
-      if (entry.item.type === "subagent") items.push(entry.item)
+      if (entry?.item?.type === "subagent") items.push(entry.item)
     }
     return items
   }, [row.projectedItem, row.subagents])

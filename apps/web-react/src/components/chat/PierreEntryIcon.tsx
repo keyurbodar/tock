@@ -40,7 +40,7 @@ export const pierreIcons = (): Pierre | undefined => loadedPierre
 export function usePierreIcons(): Pierre | undefined {
   const mod = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
   useEffect(() => {
-    if (!mod) void loadPierreIcons()
+    if (!mod) void loadPierreIcons().catch(() => {})
   }, [mod])
   return mod
 }
@@ -60,7 +60,12 @@ export function PierreEntryIcon({
   if (!mod) {
     return <span aria-hidden="true" className={cn("inline-block size-4 shrink-0", className)} />
   }
-  const resolved = mod.resolvePierreIconForEntry(pathValue, kind, mimeType)
+  let resolved: ReturnType<Pierre["resolvePierreIconForEntry"]> | null = null
+  try {
+    resolved = mod.resolvePierreIconForEntry(pathValue, kind, mimeType)
+  } catch {
+    resolved = null
+  }
   if (!resolved) {
     return kind === "directory" ? (
       <Folder aria-hidden="true" className={cn("size-4 shrink-0 text-secondary", className)} />

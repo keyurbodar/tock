@@ -97,10 +97,11 @@ function SubagentRailItem({
 
   const handleOpenChange = (next: boolean) => {
     setOpen(next)
-    if (next) onPeekOpen?.(subagent.childThreadId)
+    if (next && subagent.childThreadId?.trim()) onPeekOpen?.(subagent.childThreadId)
   }
 
   const openThread = () => {
+    if (!subagent.childThreadId?.trim()) return
     setOpen(false)
     onOpenThread?.(subagent.childThreadId)
   }
@@ -202,7 +203,8 @@ function SubagentRailItem({
           <button
             type="button"
             onClick={openThread}
-            className="inline-grid h-7 cursor-pointer place-items-center rounded-[8px] bg-fill-secondary px-3 text-footnote font-medium text-primary transition-colors hover:bg-fill-secondary-hover focus-visible:shadow-focus"
+            disabled={!subagent.childThreadId?.trim()}
+            className="inline-grid h-7 cursor-pointer place-items-center rounded-[8px] bg-fill-secondary px-3 text-footnote font-medium text-primary transition-colors hover:bg-fill-secondary-hover focus-visible:shadow-focus disabled:cursor-not-allowed disabled:opacity-50"
           >
             Open
           </button>
@@ -239,7 +241,7 @@ export function SubagentEdgeRail({
   className,
 }: SubagentEdgeRailProps) {
   const ordered = useMemo(
-    () => [...subagents].sort((a, b) => a.launchIndex - b.launchIndex),
+    () => [...(Array.isArray(subagents) ? subagents : [])].sort((a, b) => a.launchIndex - b.launchIndex),
     [subagents],
   )
 

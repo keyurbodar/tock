@@ -30,6 +30,7 @@ import {
 } from "react"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import { Button } from "~/components/ui/button"
+import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { Menu, MenuItem, MenuPopup, MenuShortcut, MenuTrigger } from "~/components/ui/menu"
 import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button"
 import { ScrollArea } from "~/components/ui/scroll-area"
@@ -389,7 +390,7 @@ function RightPanelEmptyState(props: {
 }
 
 export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
-  const focusedTab = props.tabs.find((tab) => tab.id === props.activeTabId)
+  const activeTab = props.tabs.find((tab) => tab.id === props.activeTabId)
   const tabListRef = useRef<HTMLDivElement>(null)
   const addSurfaceTriggerRef = useRef<HTMLButtonElement>(null)
   const [selection, setSelection] = useState<{
@@ -552,11 +553,11 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   }
 
   const handleActivateTab = (tab: RightSidebarTab, extendSelection: boolean) => {
-    if (extendSelection && focusedTab) {
+    if (extendSelection && activeTab) {
       setSelection(
-        tab.id === focusedTab.id
+        tab.id === activeTab.id
           ? null
-          : { scope: props.selectionScope, anchorId: focusedTab.id, endId: tab.id },
+          : { scope: props.selectionScope, anchorId: activeTab.id, endId: tab.id },
       )
       return
     }
@@ -746,7 +747,35 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         {props.activeTabId === null ? (
           <RightPanelEmptyState open={props.open ?? true} onAddFiles={props.onAddFiles} />
         ) : (
-          props.children
+          <ErrorBoundary
+            resetKey={activeTab?.id}
+            fallback={(err, reset) => (
+              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+                <p className="m-0 text-body font-medium text-primary">
+                  This tab could not be displayed.
+                </p>
+                <p className="m-0 max-w-xs break-words text-caption text-secondary">
+                  {err.message || "An unexpected error occurred."}
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="secondary" onClick={reset}>
+                    Try again
+                  </Button>
+                  {activeTab ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => props.onCloseTab(activeTab)}
+                    >
+                      Close tab
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            )}
+          >
+            {props.children}
+          </ErrorBoundary>
         )}
       </div>
     </PreviewPanelShell>

@@ -972,11 +972,15 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         return { error: "rate_limited" };
       };
       await hub.syncComposioConnectedToolkits(["gmail"]);
-      expect(
-        sql.exec(`SELECT value FROM tock_meta WHERE key = 'composio_last_sync_at'`).toArray(),
-      ).toHaveLength(0);
+      const backoffRows = sql
+        .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'composio_last_sync_at'`)
+        .toArray();
+      expect(backoffRows).toHaveLength(1);
+      // 2-minute negative backoff is stamped (< now - 7min), not a full 10-minute TTL
+      expect(Number(backoffRows[0]?.value)).toBeLessThan(Date.now() - 7 * 60_000);
 
-      // Next sync retries immediately (not blocked by TTL) and stamps composio_last_sync_at on success
+      // Once backoff window elapses, next sync retries and stamps current composio_last_sync_at
+      sql.exec(`DELETE FROM tock_meta WHERE key = 'composio_last_sync_at'`);
       const synced = await hub.syncComposioConnectedToolkits(["gmail"]);
       expect(synced).toEqual(["gmail"]);
       expect(searchCalls).toBe(2);

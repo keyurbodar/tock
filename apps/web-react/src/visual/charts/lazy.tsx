@@ -1,4 +1,6 @@
-import { lazy, Suspense, type ComponentType } from "react"
+import { Suspense, type ComponentType } from "react"
+import { ErrorBoundary } from "~/components/ui/error-boundary"
+import { lazyWithRetry } from "~/lib/lazyWithRetry"
 import type {
   AreaChartProps,
   BarChartProps,
@@ -36,12 +38,14 @@ const ChartSkeleton = ({ height = 180 }: { readonly height?: number }) => (
 function lazyWrap<P extends { readonly height?: number }>(
   loader: () => Promise<{ default: ComponentType<P> }>,
 ) {
-  const LazyComp = lazy(loader)
+  const LazyComp = lazyWithRetry(loader)
   return function WrappedLazyChart(props: P) {
     return (
-      <Suspense fallback={<ChartSkeleton height={props.height ?? 190} />}>
-        <LazyComp {...props} />
-      </Suspense>
+      <ErrorBoundary variant="inline" label="chart">
+        <Suspense fallback={<ChartSkeleton height={props.height ?? 190} />}>
+          <LazyComp {...props} />
+        </Suspense>
+      </ErrorBoundary>
     )
   }
 }

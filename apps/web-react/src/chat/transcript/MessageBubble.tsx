@@ -1,5 +1,4 @@
 import {
-  lazy,
   Suspense,
   useEffect,
   useMemo,
@@ -52,16 +51,18 @@ import {
   DialogPanel,
   DialogTitle,
 } from "~/components/ui/dialog"
+import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover"
 import { dirOf } from "~/lib/dir"
+import { lazyWithRetry } from "~/lib/lazyWithRetry"
 import { splitPageData, type ParsedPageData } from "~/lib/page-data-codec"
 import { cn } from "~/lib/utils"
 import { plainText, titleOf, useSessions } from "~/state/app-store"
 import { useStoredFilesQuery } from "~/state/queries"
 import type { MarkdownRenderProps, MessageAttachment, OpenFileTarget } from "./types"
 
-const LazyEmojiPickerGrid = lazy(() =>
+const LazyEmojiPickerGrid = lazyWithRetry(() =>
   import("~/components/chat/EmojiPickerPopover").then((mod) => ({
     default: mod.EmojiPickerGrid,
   })),
@@ -425,9 +426,11 @@ function MuseActionBar({
             </button>
           </div>
           {gridOpen && (
-            <Suspense fallback={<div className="h-[360px] w-[min(324px,calc(100vw-24px))]" />}>
-              <LazyEmojiPickerGrid selected={selectedEmoji} onSelect={handleToggleReaction} />
-            </Suspense>
+            <ErrorBoundary variant="silent" label="emoji picker">
+              <Suspense fallback={<div className="h-[360px] w-[min(324px,calc(100vw-24px))]" />}>
+                <LazyEmojiPickerGrid selected={selectedEmoji} onSelect={handleToggleReaction} />
+              </Suspense>
+            </ErrorBoundary>
           )}
         </div>
       </PopoverContent>
@@ -700,13 +703,14 @@ function AttachmentStrip({
   readonly groupedWithNext: boolean
   readonly onOpenFile?: (file: OpenFileTarget) => void
 }) {
-  if (attachments.length === 0) return null
+  const safeAttachments = (attachments ?? []).filter((att) => att != null)
+  if (safeAttachments.length === 0) return null
 
   const images: MessageAttachment[] = []
   const videos: MessageAttachment[] = []
   const files: MessageAttachment[] = []
 
-  for (const att of attachments) {
+  for (const att of safeAttachments) {
     const isImg =
       Boolean(att.url) &&
       (Boolean(att.mimeType?.startsWith("image/")) || isImage(att.name, att.mimeType))
@@ -877,10 +881,11 @@ const BUBBLE_COLUMN_CLASS =
 export function MessageBubble(props: MessageBubbleProps) {
   const [actionsOpen, setActionsOpen] = useState(false)
   const reaction = useMessageReaction(props.sessionId, props.messageRef)
+  const safeText = typeof props.text === "string" ? props.text : ""
 
   const { parsedQuote, pageData, displayBody } = useMemo(() => {
-    const firstQuote = parseQuote(props.text)
-    const afterFirstQuote = firstQuote ? firstQuote.body : props.text
+    const firstQuote = parseQuote(safeText)
+    const afterFirstQuote = firstQuote ? firstQuote.body : safeText
     const firstPage = splitPageData(afterFirstQuote)
     if (firstQuote || !firstPage.pageData) {
       return {
@@ -895,7 +900,7 @@ export function MessageBubble(props: MessageBubbleProps) {
       pageData: firstPage.pageData,
       displayBody: secondQuote ? secondQuote.body : firstPage.text,
     }
-  }, [props.text])
+  }, [safeText])
 
   if (props.role === "user") {
     const {
@@ -916,13 +921,14 @@ export function MessageBubble(props: MessageBubbleProps) {
       className,
     } = props
 
+    const safeAttachments = (attachments ?? []).filter((att) => att != null)
     const effectiveGroupNext = groupedWithNext ?? groupNext ?? false
     const effectiveTail = tail ?? !effectiveGroupNext
     const isPending = status === "sending" || status === "queued"
     const showUserBubble = displayBody.length > 0 || Boolean(pageData)
     const cleanReplyText =
       plainText(displayBody) ||
-      attachments.map((att) => att.name).join(", ") ||
+      safeAttachments.map((att) => att.name).join(", ") ||
       pageData?.title ||
       ""
     const copyText = displayBody || pageData?.raw || ""
@@ -977,7 +983,7 @@ export function MessageBubble(props: MessageBubbleProps) {
             className={cn(BUBBLE_COLUMN_CLASS, "items-end", !showUserBubble && "rounded-xl")}
           >
             <AttachmentStrip
-              attachments={attachments}
+              attachments={safeAttachments}
               showUserBubble={showUserBubble}
               groupedWithPrev={groupedWithPrev}
               groupedWithNext={effectiveGroupNext}

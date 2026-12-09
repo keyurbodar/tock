@@ -334,28 +334,86 @@ export function partializeWorkspaceState(state: WorkspaceUIState) {
   }
 }
 
+const MAX_PERSISTED_RIGHT_TABS = 40
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function sanitizePersistedRightTab(value: unknown): RightSidebarTab | null {
+  if (!isRecord(value)) return null
+  if (typeof value.id !== "string" || value.id.length === 0) return null
+  if (typeof value.title !== "string" || value.title.length === 0) return null
+  if (value.kind !== "files" && value.kind !== "file") return null
+
+  const tab: {
+    id: string
+    kind: RightSidebarTabKind
+    title: string
+    subtitle?: string
+    filePath?: string
+    fileId?: string
+    fileUrl?: string
+    fileKind?: RightSidebarTab["fileKind"]
+    mime?: string
+    size?: number
+    tabMode?: FileTabMode
+    folderTrail?: string
+  } = { id: value.id, kind: value.kind, title: value.title }
+
+  if (typeof value.subtitle === "string") tab.subtitle = value.subtitle
+  if (typeof value.filePath === "string") tab.filePath = value.filePath
+  if (typeof value.fileId === "string") tab.fileId = value.fileId
+  if (typeof value.fileUrl === "string") tab.fileUrl = value.fileUrl
+  if (typeof value.mime === "string") tab.mime = value.mime
+  if (typeof value.folderTrail === "string") tab.folderTrail = value.folderTrail
+  if (typeof value.size === "number" && Number.isFinite(value.size)) tab.size = value.size
+  if (
+    value.fileKind === "image" ||
+    value.fileKind === "text" ||
+    value.fileKind === "binary" ||
+    value.fileKind === "pdf" ||
+    value.fileKind === "office" ||
+    value.fileKind === "media"
+  ) {
+    tab.fileKind = value.fileKind
+  }
+  if (value.tabMode === "preview" || value.tabMode === "kept") tab.tabMode = value.tabMode
+
+  if (tab.kind === "file" && !tab.filePath && !tab.fileId && !tab.fileUrl) return null
+  return tab
+}
+
 export function mergePersistedWorkspaceState(
   persistedState: unknown,
   currentState: WorkspaceUIState,
 ): WorkspaceUIState {
-  const persisted = (persistedState ?? {}) as Partial<WorkspaceUIState>
-  const rawTabs = Array.isArray(persisted.rightTabs)
+  const persisted: Record<string, unknown> = isRecord(persistedState) ? persistedState : {}
+  const rawTabs: readonly unknown[] = Array.isArray(persisted.rightTabs)
     ? persisted.rightTabs
     : currentState.rightTabs
-  const rawActiveId =
-    persisted.activeRightTabId !== undefined
+  const rawActiveId: string | null =
+    typeof persisted.activeRightTabId === "string"
       ? persisted.activeRightTabId
-      : currentState.activeRightTabId
+      : persisted.activeRightTabId === null
+        ? null
+        : currentState.activeRightTabId
 
-  const normalizedTabs = rawTabs
-    .filter((tab) => tab.kind === "files" || tab.kind === "file")
-    .map((tab) => {
-      const { initialEditMode: _initialEditMode, ...rest } = tab
-      if (rest.kind === "file" && rest.tabMode === "preview" && !isPreviewFileTab(rest)) {
-        return { ...rest, tabMode: "kept" as const }
-      }
-      return rest
-    })
+  const seenTabIds = new Set<string>()
+  const dedupedTabs: RightSidebarTab[] = []
+  for (const entry of rawTabs) {
+    if (dedupedTabs.length >= MAX_PERSISTED_RIGHT_TABS) break
+    const tab = sanitizePersistedRightTab(entry)
+    if (!tab || seenTabIds.has(tab.id)) continue
+    seenTabIds.add(tab.id)
+    dedupedTabs.push(tab)
+  }
+
+  const normalizedTabs = dedupedTabs.map((tab) =>
+    tab.kind === "file" && tab.tabMode === "preview" && !isPreviewFileTab(tab)
+      ? { ...tab, tabMode: "kept" as const }
+      : tab,
+  )
 
   const activePreviewId = normalizedTabs.find(
     (tab) => tab.id === rawActiveId && isPreviewFileTab(tab),
@@ -374,17 +432,34 @@ export function mergePersistedWorkspaceState(
       ? rawActiveId
       : (sanitizedTabs[0]?.id ?? null)
 
-  const rightSidebarOpen =
-    sanitizedTabs.length === 0
-      ? false
-      : (persisted.rightSidebarOpen ?? currentState.rightSidebarOpen)
+  const persistedRightSidebarOpen =
+    typeof persisted.rightSidebarOpen === "boolean"
+      ? persisted.rightSidebarOpen
+      : currentState.rightSidebarOpen
+  const rightSidebarOpen = sanitizedTabs.length === 0 ? false : persistedRightSidebarOpen
+
+  const sidebarOpen =
+    typeof persisted.sidebarOpen === "boolean"
+      ? persisted.sidebarOpen
+      : currentState.sidebarOpen
+  const sidebarWidth =
+    typeof persisted.sidebarWidth === "number" && Number.isFinite(persisted.sidebarWidth)
+      ? resolveInitialThreadSidebarWidth(persisted.sidebarWidth)
+      : currentState.sidebarWidth
+  const rightSidebarWidth =
+    typeof persisted.rightSidebarWidth === "number" &&
+    Number.isFinite(persisted.rightSidebarWidth)
+      ? Math.max(MIN_RIGHT_SIDEBAR_WIDTH, Math.round(persisted.rightSidebarWidth))
+      : currentState.rightSidebarWidth
 
   return {
     ...currentState,
-    ...persisted,
+    sidebarOpen,
+    sidebarWidth,
+    rightSidebarOpen,
+    rightSidebarWidth,
     rightTabs: sanitizedTabs,
     activeRightTabId,
-    rightSidebarOpen,
   }
 }
 
@@ -773,6 +848,7 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
     }),
     {
       name: "tock.react.workspace.v1",
+      version: 1,
       partialize: partializeWorkspaceState,
       merge: mergePersistedWorkspaceState,
     },

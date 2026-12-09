@@ -1,6 +1,5 @@
 import {
   createContext,
-  lazy,
   Suspense,
   useCallback,
   useContext,
@@ -13,6 +12,8 @@ import {
 import { ChatRightPanel } from "~/components/right-panel/ChatRightPanel"
 import { QuickPeekDialog } from "~/components/right-panel/QuickPeekDialog"
 import type { RightPanelTabsHandle } from "~/components/right-panel/RightPanelTabs"
+import { ErrorBoundary } from "~/components/ui/error-boundary"
+import { lazyWithRetry } from "~/lib/lazyWithRetry"
 import { cn } from "~/lib/utils"
 import { newThreadId, openThread, useActiveThreadId } from "~/state/app-store"
 import { useWorkspaceStore } from "~/state/workspace-store"
@@ -20,10 +21,10 @@ import { LeftSidebar } from "./LeftSidebar"
 import { holdFrame } from "./resize"
 import { hidePeek, peeking, peekToggle } from "./SidebarPeek"
 
-const LazyCommandPalette = lazy(() =>
+const LazyCommandPalette = lazyWithRetry(() =>
   import("./CommandPalette").then((m) => ({ default: m.CommandPalette })),
 )
-const LazyShortcutsDialog = lazy(() =>
+const LazyShortcutsDialog = lazyWithRetry(() =>
   import("./ShortcutsDialog").then((m) => ({ default: m.ShortcutsDialog })),
 )
 
@@ -90,6 +91,7 @@ export function AppShell({
   const sidebarOpen = useWorkspaceStore((s) => s.sidebarOpen)
   const paletteOpen = useWorkspaceStore((s) => s.paletteOpen)
   const shortcutsOpen = useWorkspaceStore((s) => s.shortcutsOpen)
+  const quickPeekOpen = useWorkspaceStore((s) => Boolean(s.quickPeek?.items.length))
   const toggleSidebar = useWorkspaceStore((s) => s.toggleSidebar)
 
   const [sidebarPeeking, setSidebarPeeking] = useState(false)
@@ -292,21 +294,25 @@ export function AppShell({
           />
         )}
 
-        <LeftSidebar
-          onNavigateThread={onNavigateThread}
-          className={cn(
-            sidebarOpen && "max-md:fixed max-md:inset-y-0 max-md:start-0 max-md:z-40",
-          )}
-        />
+        <ErrorBoundary variant="panel" label="sidebar">
+          <LeftSidebar
+            onNavigateThread={onNavigateThread}
+            className={cn(
+              sidebarOpen && "max-md:fixed max-md:inset-y-0 max-md:start-0 max-md:z-40",
+            )}
+          />
+        </ErrorBoundary>
 
         {!sidebarOpen && sidebarPeeking && (
-          <LeftSidebar
-            peek
-            onNavigateThread={onNavigateThread}
-            onPeekPointerEnter={onSidebarPeekEnter}
-            onPeekPointerLeave={onSidebarPeekLeave}
-            onPeekClose={closeSidebarPeek}
-          />
+          <ErrorBoundary variant="panel" label="sidebar">
+            <LeftSidebar
+              peek
+              onNavigateThread={onNavigateThread}
+              onPeekPointerEnter={onSidebarPeekEnter}
+              onPeekPointerLeave={onSidebarPeekLeave}
+              onPeekClose={closeSidebarPeek}
+            />
+          </ErrorBoundary>
         )}
 
         <main
@@ -321,27 +327,54 @@ export function AppShell({
           )}
 
           <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-            {children}
+            <ErrorBoundary
+              variant="page"
+              label="workspace"
+              resetKey={activeThreadId || "workspace"}
+            >
+              {children}
+            </ErrorBoundary>
           </div>
         </main>
 
-        <ChatRightPanel
-          ref={rightPanelTabsRef}
-          currentChannelId={activeThreadId || null}
-          workspaceLayoutElement={layoutEl}
-        />
+        <ErrorBoundary variant="panel" label="right panel">
+          <ChatRightPanel
+            ref={rightPanelTabsRef}
+            currentChannelId={activeThreadId || null}
+            workspaceLayoutElement={layoutEl}
+          />
+        </ErrorBoundary>
 
-        <QuickPeekDialog />
+        <ErrorBoundary
+          variant="silent"
+          label="quick peek"
+          resetKey={quickPeekOpen ? "open" : "closed"}
+          onError={() => useWorkspaceStore.getState().closeQuickPeek()}
+        >
+          <QuickPeekDialog />
+        </ErrorBoundary>
 
         {paletteOpen && (
-          <Suspense fallback={null}>
-            <LazyCommandPalette onNavigateThread={onNavigateThread} />
-          </Suspense>
+          <ErrorBoundary
+            variant="silent"
+            label="command palette"
+            onError={() => useWorkspaceStore.getState().setPaletteOpen(false)}
+          >
+            <Suspense fallback={null}>
+              <LazyCommandPalette onNavigateThread={onNavigateThread} />
+            </Suspense>
+          </ErrorBoundary>
         )}
         {shortcutsOpen && (
-          <Suspense fallback={null}>
-            <LazyShortcutsDialog />
-          </Suspense>
+          <ErrorBoundary
+            variant="silent"
+            label="shortcuts dialog"
+            onError={() => useWorkspaceStore.getState().setShortcutsOpen(false)}
+          >
+            <Suspense fallback={null}>
+              <LazyShortcutsDialog />
+            </Suspense>
+          </ErrorBoundary>
         )}
       </div>
     </SidebarPeekContext.Provider>

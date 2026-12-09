@@ -232,33 +232,69 @@ export function createTimelineProjector(): TimelineProjector {
   }
 }
 
+const EMPTY_TIMELINE_INPUT: TockTimelineInput = {
+  visibleTurnItems: [],
+  attempts: [],
+  attachmentUrlById: new Map(),
+  cardsById: new Map(),
+  latestRun: null,
+  runningRunId: null,
+  turnWorkId: null,
+  isWorking: false,
+  activeTurnStartedAt: null,
+  pendingApprovals: [],
+  pendingQuestions: [],
+}
+
+const EMPTY_TIMELINE_PROJECTION: TimelineProjectionResult = {
+  input: EMPTY_TIMELINE_INPUT,
+  timelineEntries: [],
+  rows: [],
+  hasLiveWork: false,
+  hasLiveStep: false,
+  pendingApprovals: new Map(),
+  liveAnswerPreview: null,
+}
+
 export function useTimelineProjection(source: TimelineProjectionInput): TimelineProjectionResult {
   const projectorRef = useRef<{ sessionId: string; projector: TimelineProjector } | null>(null)
+  const lastResultRef = useRef<{ sessionId: string; result: TimelineProjectionResult } | null>(null)
   if (projectorRef.current === null || projectorRef.current.sessionId !== source.sessionId) {
     projectorRef.current = {
       sessionId: source.sessionId,
       projector: createTimelineProjector(),
     }
+    lastResultRef.current = null
   }
   const projector = projectorRef.current.projector
 
-  return useMemo(
-    () => projector.project(source),
-    [
-      projector,
-      source.sessionId,
-      source.entries,
-      source.live,
-      source.steps,
-      source.placed,
-      source.parting,
-      source.subagentsByCallId,
-      source.pending,
-      source.online,
-      source.expandedWorkGroupIds,
-      source.expandedRunIds,
-      source.expandedAttemptIds,
-      source.fallbackActiveTurnStartedAt,
-    ],
-  )
+  return useMemo(() => {
+    try {
+      const result = projector.project(source)
+      lastResultRef.current = { sessionId: source.sessionId, result }
+      return result
+    } catch (error) {
+      console.error("[useTimelineProjection] projection failed", error)
+      const previous = lastResultRef.current
+      if (previous && previous.sessionId === source.sessionId) {
+        return previous.result
+      }
+      return EMPTY_TIMELINE_PROJECTION
+    }
+  }, [
+    projector,
+    source.sessionId,
+    source.entries,
+    source.live,
+    source.steps,
+    source.placed,
+    source.parting,
+    source.subagentsByCallId,
+    source.pending,
+    source.online,
+    source.expandedWorkGroupIds,
+    source.expandedRunIds,
+    source.expandedAttemptIds,
+    source.fallbackActiveTurnStartedAt,
+  ])
 }

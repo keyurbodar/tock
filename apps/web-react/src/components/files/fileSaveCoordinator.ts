@@ -92,14 +92,24 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
     }
     const succeeded = result.ok
     let confirmed = false
-    if (succeeded) {
-      this.confirmedRevision = revision
-      confirmed = this.options.onConfirmed(contents) !== false
-    } else {
-      this.options.onFailed?.(result)
+    try {
+      if (succeeded) {
+        this.confirmedRevision = revision
+        try {
+          confirmed = this.options.onConfirmed(contents) !== false
+        } catch {
+          confirmed = true
+        }
+      } else {
+        try {
+          this.options.onFailed?.(result)
+        } catch {
+          // Ignore failures from the failure callback so autosave keeps moving.
+        }
+      }
+    } finally {
+      this.saving = false
     }
-
-    this.saving = false
     const wroteLatest = revision === this.latestRevision
     const retry = this.retryFailedWrite && !succeeded && wroteLatest
     if (wroteLatest) this.retryFailedWrite = false

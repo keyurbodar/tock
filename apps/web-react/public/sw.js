@@ -1,11 +1,13 @@
-/* Tock React v19 Service Worker:
- * - Bumps cache version (v19) so activate() immediately deletes stale v18 caches.
+/* Tock React v35 Service Worker:
+ * - Bumps cache version (v35: tock-shell-v35, tock-assets-v35) so activate() immediately deletes stale v34 caches.
  * - Navigations use Network-First (falling back to cached shell offline), so every new deploy
  *   appears on the very first page load instead of serving a stale shell.
- * - Hashed /assets/* and immutable /api/visuals/* remain Cache-First. */
-const SHELL = "tock-shell-v34"
-const ASSETS = "tock-assets-v34"
-const VISUALS = "tock-visuals-v34"
+ * - Hashed /assets/* and immutable /api/visuals/* remain Cache-First, but /assets/* responses
+ *   with a text/html content-type are never cached (SPA fallback HTML would poison the asset
+ *   cache during deploy skew). */
+const SHELL = "tock-shell-v35"
+const ASSETS = "tock-assets-v35"
+const VISUALS = "tock-visuals-v35"
 const KEEP_DAYS = 7
 const MAX_VISUALS = 200
 const live = /^\/(api|ws|mcp|oauth|\.well-known)(\/|$)/
@@ -124,7 +126,7 @@ self.addEventListener("fetch", (event) => {
         (cached) =>
           cached ??
           fetch(request, { credentials: "same-origin" }).then((response) => {
-            if (response.ok) {
+            if (response.ok && !(response.headers.get("content-type") ?? "").includes("text/html")) {
               event.waitUntil(caches.open(ASSETS).then((cache) => cache.put(request, response.clone())))
             }
             return response
