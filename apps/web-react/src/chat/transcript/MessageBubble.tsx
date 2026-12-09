@@ -183,21 +183,23 @@ function ReplyQuoteBlock({
       }}
       aria-label={`Jump to quoted message from ${author}`}
       className={cn(
-        "mb-1.5 block w-full cursor-pointer rounded-[6px] border-0 border-l-[3px] px-2.5 py-1.5 text-left outline-none transition-colors duration-snap focus-visible:shadow-focus",
+        "mb-1.5 block w-full cursor-pointer rounded-xl border-0 px-3 py-2 text-left outline-none transition-colors duration-snap focus-visible:shadow-focus",
         side === "agent"
-          ? "border-l-fill-accent bg-fill-ghost-hover hover:bg-fill-ghost-selected"
-          : "border-l-ink/70 bg-black/15 hover:bg-black/25",
+          ? "bg-fill-ghost-hover hover:bg-fill-ghost-selected"
+          : "bg-white/12 hover:bg-white/18",
       )}
     >
-      <div
-        className={cn(
-          "truncate text-caption font-semibold leading-tight",
-          side === "agent" ? "text-accent" : "text-primary",
-        )}
-      >
+      <div className="truncate text-caption font-semibold leading-tight text-primary">
         {author}
       </div>
-      <div className="mt-0.5 truncate text-caption text-secondary">{excerptText}</div>
+      <div
+        className={cn(
+          "mt-0.5 line-clamp-2 text-caption",
+          side === "me" ? "text-primary/80" : "text-secondary",
+        )}
+      >
+        {excerptText}
+      </div>
     </button>
   )
 }
@@ -210,7 +212,7 @@ function PageDataBubbleChip({ data }: { readonly data: ParsedPageData }) {
       <button
         type="button"
         data-page-data-bubble-chip=""
-        className="flex max-w-full cursor-pointer items-center gap-2 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1.5 text-left transition-colors duration-fast hover:bg-fill-secondary focus-visible:outline-none focus-visible:shadow-focus"
+        className="flex max-w-full cursor-pointer items-center gap-2 rounded-lg bg-surface-1 px-2.5 py-1.5 text-left transition-colors duration-fast hover:layers-1-fill-ghost-hover focus-visible:outline-none focus-visible:shadow-focus"
         aria-label={`Inspect page data from ${data.title}`}
         onClick={(event) => {
           event.stopPropagation()
@@ -374,7 +376,7 @@ function MuseActionBar({
         align={align}
         sideOffset={6}
         padding="none"
-        className="rounded-full border border-hairline bg-surface-popover! shadow-md backdrop-blur-none!"
+        className="rounded-full border-0! bg-surface-popover! shadow-md backdrop-blur-none!"
       >
         <div
           role="toolbar"
@@ -453,7 +455,7 @@ function MuseActionBar({
       role="toolbar"
       aria-label="Message actions"
       onKeyDown={handleToolbarKeyDown}
-      className="inline-flex h-7 items-center gap-0.5 rounded-full border border-hairline bg-surface-popover px-1 shadow-md"
+      className="inline-flex h-7 items-center gap-0.5 rounded-full bg-surface-popover px-1 shadow-md"
     >
       {side === "me" ? (
         <>
@@ -821,7 +823,7 @@ function AttachmentStrip({
               kind="file"
               value={att.path || `${att.id}/${att.name}`}
               label={att.name}
-              className="max-w-56 rounded-full border border-line bg-surface-1 px-2.5 py-1 text-caption transition-colors duration-snap ease-out hover:bg-fill-control-hover"
+              className="max-w-56 rounded-full bg-surface-1 px-2.5 py-1 text-caption transition-colors duration-snap ease-out hover:layers-1-fill-ghost-hover"
               onClick={() =>
                 onOpenFile?.({
                   id: att.id,

@@ -140,7 +140,7 @@ describe("quote.ts helpers (excerpt, withQuote, parseQuote, scrollToQuotedMessag
       kind: "code",
       partial: true,
     })
-    expect(authorOf("fx-1:0:0")).toBe("Claude")
+    expect(authorOf("fx-1:0:0")).toBe("Yuki")
     expect(authorOf("fx-1:0")).toBe("You")
   })
 
@@ -218,16 +218,16 @@ describe("ReplyBar rendering", () => {
 
     setQuote("test-session", {
       ref: "fx-7:0:0",
-      author: "Claude",
+      author: "Yuki",
       text: "Check the latency metrics before rollout.",
     })
     const html = renderToStaticMarkup(
       createElement(ReplyBar, { sessionId: "test-session", onCancel: () => {} }),
     )
     expect(html).toContain("data-reply-bar")
-    expect(html).toContain('aria-label="Jump to quoted message"')
+    expect(html).toContain('aria-label="Jump to quoted message from Yuki"')
     expect(html).toContain('aria-label="Cancel reply"')
-    expect(html).toContain("Replying to:")
+    expect(html).toContain(">Yuki<")
     expect(html).toContain("Check the latency metrics before rollout.")
   })
 })

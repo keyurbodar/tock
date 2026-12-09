@@ -23,9 +23,9 @@ export function ScrollPill({
       onClick={onClick}
       aria-label={label}
       className={cn(
-        "glass-pill animate-pill-in inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5",
-        "text-footnote font-medium text-primary transition-colors duration-snap ease-out",
-        "hover:bg-fill-control-hover active:scale-[0.97]",
+        "glass-pill animate-pill-in inline-flex cursor-pointer items-center gap-1.5 rounded-full border-0 px-3 py-1.5",
+        "text-footnote font-medium text-primary transition-[background-color,transform] duration-snap ease-out",
+        "active:scale-[0.97]",
         className,
       )}
     >

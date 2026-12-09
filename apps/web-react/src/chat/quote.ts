@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react"
 import { create } from "zustand"
+import { MAIN_CHAT_NAME } from "~/lib/chat-identity"
 import { limits } from "~/lib/limits"
 
 export type QuoteKind = "text" | "code" | "media"
@@ -94,7 +95,7 @@ function flashQuotedTarget(target: HTMLElement): void {
   const timer = setTimeout(() => {
     target.classList.remove(...QUOTE_HIGHLIGHT_CLASSES)
     activeFlashTimers.delete(target)
-  }, 950)
+  }, 1450)
   activeFlashTimers.set(target, timer)
 }
 
@@ -127,7 +128,7 @@ export function scrollToQuotedMessage(ref: string, sessionId?: string): boolean 
         flashQuotedTarget(target)
         return
       }
-      if (++attempts < 8 && typeof requestAnimationFrame === "function") {
+      if (++attempts < 30 && typeof requestAnimationFrame === "function") {
         requestAnimationFrame(poll)
       }
     }
@@ -143,8 +144,8 @@ export function scrollToQuotedMessage(ref: string, sessionId?: string): boolean 
 }
 
 /** Agent text refs carry a block index ("<entry>:<message>:<block>"); user messages don't. */
-export const authorOf = (ref: string): "Claude" | "You" =>
-  ref.split(":").length > 2 ? "Claude" : "You"
+export const authorOf = (ref: string): typeof MAIN_CHAT_NAME | "You" =>
+  ref.split(":").length > 2 ? MAIN_CHAT_NAME : "You"
 
 /** One line of the quoted words, cut at limit.quote-chars with one ellipsis. */
 export const excerpt = (text: string): string => {

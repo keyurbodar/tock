@@ -117,7 +117,7 @@ export function VisualDataTable({
               <button
                 type="button"
                 onClick={handleCopyCsv}
-                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-hairline bg-surface-1 px-2 text-3xs font-medium text-secondary transition-colors duration-fast hover:bg-fill-control-hover hover:text-primary"
+                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-hairline bg-surface-1 px-2 text-3xs font-medium text-secondary transition-colors duration-fast hover:layers-1-fill-ghost-hover hover:text-primary"
               >
                 {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
                 <span>{copied ? "Copied CSV" : "Copy CSV"}</span>

@@ -82,6 +82,8 @@ export interface CommittedListProps {
   readonly topPadding?: number
   readonly disclosure?: SharedDisclosureProps
   readonly followEnd?: boolean
+  readonly emptyState?: ReactNode
+  readonly isNewEmptySession?: boolean
   readonly listHeaderContent?: ReactNode
   readonly listFooter?: ReactElement | null
   readonly onScrollViewport?: (node?: HTMLElement | null) => void
@@ -213,6 +215,8 @@ export const CommittedList = memo(function CommittedList({
   topPadding = 56,
   disclosure,
   followEnd = true,
+  emptyState = null,
+  isNewEmptySession = false,
   listHeaderContent = null,
   listFooter = null,
   onScrollViewport,
@@ -746,6 +750,21 @@ export const CommittedList = memo(function CommittedList({
   }, [committed.error, committed.loaded])
 
   const combinedFooter = useMemo(() => listFooter, [listFooter])
+
+  const showEmptyState =
+    Boolean(emptyState) &&
+    !committed.error &&
+    (committed.loaded || isNewEmptySession) &&
+    committed.entries.length === 0 &&
+    committed.pending.length === 0 &&
+    !liveStructure.runActive &&
+    !liveStructure.live &&
+    !liveStructure.parting &&
+    rows.length === 0
+
+  if (showEmptyState) {
+    return <>{emptyState}</>
+  }
 
   return (
     <TimelineRowCtx value={rowCtx}>

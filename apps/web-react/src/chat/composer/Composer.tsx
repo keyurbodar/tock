@@ -77,6 +77,7 @@ import {
   type ComposerMenuController,
   type ComposerTriggerMatch,
 } from "~/components/chat/ComposerCommandMenu"
+import { ComposerModelPicker } from "~/components/chat/ComposerModelPicker"
 import { ComposerStash } from "~/components/chat/ComposerStash"
 import {
   ComposerBannerAttachment,
@@ -599,10 +600,7 @@ export const ReplyBar = memo(function ReplyBar({
   if (!quote) return null
 
   return (
-    <div
-      data-reply-bar=""
-      className="relative z-1 min-w-0 rounded-t-composer bg-fill-field px-3.5 py-2 [grid-area:reply]"
-    >
+    <div className="relative z-1 min-w-0 px-2 pt-2 [grid-area:reply]">
       <ComposerReplyBanner
         author={quote.author ?? authorOf(quote.ref)}
         excerpt={excerpt(quote.text)}
@@ -2420,35 +2418,38 @@ export function Composer({
           onChange={handleFileInputChange}
         />
 
-        <Menu open={plusOpen} onOpenChange={setPlusOpen}>
-          <MenuTrigger
-            type="button"
-            data-composer-plus=""
-            aria-label="Add context"
-            title="Add"
-            className="hit-coarse relative ms-1.5 mt-1.5 inline-flex size-7 cursor-pointer items-center justify-center justify-self-start rounded-md border-0 bg-transparent text-secondary transition-colors duration-fast outline-none [grid-area:plus] hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus aria-expanded:bg-fill-ghost-hover aria-expanded:text-primary"
-          >
-            <Plus className="size-4" aria-hidden="true" />
-          </MenuTrigger>
-          <MenuContent side="top" align="start" sideOffset={C.menuOffset}>
-            <MenuItem onClick={() => fileInputRef.current?.click()}>
-              <Paperclip className="size-4" aria-hidden="true" />
-              <span>Add files</span>
-            </MenuItem>
-            <MenuItem onClick={handleInsertAt}>
-              <AtSign className="size-4" aria-hidden="true" />
-              <span>Mention (@)</span>
-            </MenuItem>
-            <MenuItem onClick={stashDraft}>
-              <Bookmark className="size-4" aria-hidden="true" />
-              <span>Stash draft</span>
-            </MenuItem>
-            <MenuItem onClick={() => openShortcuts(true)}>
-              <Keyboard className="size-4" aria-hidden="true" />
-              <span>Shortcuts</span>
-            </MenuItem>
-          </MenuContent>
-        </Menu>
+        <div className="mt-1.5 flex items-center justify-between gap-2 px-1.5 [grid-area:plus]">
+          <Menu open={plusOpen} onOpenChange={setPlusOpen}>
+            <MenuTrigger
+              type="button"
+              data-composer-plus=""
+              aria-label="Add context"
+              title="Add"
+              className="hit-coarse relative inline-flex size-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary transition-colors duration-fast outline-none hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus aria-expanded:bg-fill-ghost-hover aria-expanded:text-primary"
+            >
+              <Plus className="size-4" aria-hidden="true" />
+            </MenuTrigger>
+            <MenuContent side="top" align="start" sideOffset={C.menuOffset}>
+              <MenuItem onClick={() => fileInputRef.current?.click()}>
+                <Paperclip className="size-4" aria-hidden="true" />
+                <span>Add files</span>
+              </MenuItem>
+              <MenuItem onClick={handleInsertAt}>
+                <AtSign className="size-4" aria-hidden="true" />
+                <span>Mention (@)</span>
+              </MenuItem>
+              <MenuItem onClick={stashDraft}>
+                <Bookmark className="size-4" aria-hidden="true" />
+                <span>Stash draft</span>
+              </MenuItem>
+              <MenuItem onClick={() => openShortcuts(true)}>
+                <Keyboard className="size-4" aria-hidden="true" />
+                <span>Shortcuts</span>
+              </MenuItem>
+            </MenuContent>
+          </Menu>
+          <ComposerModelPicker sessionId={sessionId} />
+        </div>
 
         <button
           type="button"

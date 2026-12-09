@@ -11,6 +11,7 @@ import type {
   PluginCommandSpec,
   PluginHookSpec,
   SubagentRecord,
+  ThinkingLevel,
   ThreadRow,
   WorkspaceFolderEntry,
 } from "@kiko/protocol"
@@ -331,9 +332,72 @@ function callDynamicRpc<T>(tag: string, payload: Record<string, unknown>): Promi
  * Canonical TanStack Query keys — first segment ALWAYS matches `SyncDomain`
  * so `live-sync.ts` invalidates the exact right queries on `domain.changed`.
  */
+export interface ModelListEntry {
+  readonly provider: string
+  readonly id: string
+  readonly name: string
+  readonly reasoning: boolean
+  readonly thinkingLevels: readonly string[]
+  readonly contextWindow: number
+  readonly cost: {
+    readonly input: number
+    readonly output: number
+  }
+}
+
+export interface SettingsRecord {
+  readonly maxSubagents?: number
+  readonly model?: string | null
+  readonly backgroundModel?: string | null
+  readonly timezone?: string
+  readonly proactiveHeartbeat?: boolean
+  readonly quietHoursStart?: string | null
+  readonly quietHoursEnd?: string | null
+  readonly morningBriefTime?: string | null
+  readonly memoryPaused?: boolean
+  readonly updatedAt?: number
+}
+
+const VALID_THINKING_LEVELS: readonly ThinkingLevel[] = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]
+
+function parseThinkingLevel(value: string | undefined): ThinkingLevel | undefined {
+  if (!value) return undefined
+  return VALID_THINKING_LEVELS.find((level) => level === value)
+}
+
+function toModelListEntry(raw: unknown): ModelListEntry | null {
+  if (!isRecord(raw)) return null
+  if (typeof raw.provider !== "string" || typeof raw.id !== "string") return null
+  const costRaw = isRecord(raw.cost) ? raw.cost : null
+  return {
+    provider: raw.provider,
+    id: raw.id,
+    name: typeof raw.name === "string" && raw.name.trim() ? raw.name : raw.id,
+    reasoning: Boolean(raw.reasoning),
+    thinkingLevels: Array.isArray(raw.thinkingLevels)
+      ? raw.thinkingLevels.filter((v): v is string => typeof v === "string")
+      : [],
+    contextWindow: typeof raw.contextWindow === "number" ? raw.contextWindow : 0,
+    cost: {
+      input: costRaw && typeof costRaw.input === "number" ? costRaw.input : 0,
+      output: costRaw && typeof costRaw.output === "number" ? costRaw.output : 0,
+    },
+  }
+}
+
 export const queryKeys = {
   artifacts: ["artifacts"] as const,
   files: ["files"] as const,
+  models: ["models"] as const,
+  settings: ["settings"] as const,
   workspaceFiles: ["workspace", "list"] as const,
   skills: ["skills"] as const,
   skillsDetail: ["skills", "detail"] as const,
@@ -348,6 +412,77 @@ export const queryKeys = {
   routines: ["schedules"] as const,
   routineRuns: (routineId?: string) => ["schedules", "runs", routineId ?? "all"] as const,
 } as const
+
+export function useModelsQuery() {
+  return useQuery({
+    queryKey: queryKeys.models,
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<readonly ModelListEntry[]> => {
+      const res = await rpc.call("models.list", {})
+      if (!Array.isArray(res)) return []
+      const entries: ModelListEntry[] = []
+      for (const item of res) {
+        const parsed = toModelListEntry(item)
+        if (parsed) entries.push(parsed)
+      }
+      return entries
+    },
+  })
+}
+
+export function useSettingsQuery() {
+  return useQuery({
+    queryKey: queryKeys.settings,
+    staleTime: 60_000,
+    queryFn: async (): Promise<SettingsRecord> => {
+      const res = await rpc.call("settings.get", {})
+      if (!isRecord(res)) return {}
+      return {
+        ...(typeof res.maxSubagents === "number" ? { maxSubagents: res.maxSubagents } : {}),
+        ...(typeof res.model === "string" || res.model === null ? { model: res.model } : {}),
+        ...(typeof res.backgroundModel === "string" || res.backgroundModel === null
+          ? { backgroundModel: res.backgroundModel }
+          : {}),
+        ...(typeof res.timezone === "string" ? { timezone: res.timezone } : {}),
+        ...(typeof res.proactiveHeartbeat === "boolean"
+          ? { proactiveHeartbeat: res.proactiveHeartbeat }
+          : {}),
+        ...(typeof res.quietHoursStart === "string" || res.quietHoursStart === null
+          ? { quietHoursStart: res.quietHoursStart }
+          : {}),
+        ...(typeof res.quietHoursEnd === "string" || res.quietHoursEnd === null
+          ? { quietHoursEnd: res.quietHoursEnd }
+          : {}),
+        ...(typeof res.morningBriefTime === "string" || res.morningBriefTime === null
+          ? { morningBriefTime: res.morningBriefTime }
+          : {}),
+        ...(typeof res.memoryPaused === "boolean" ? { memoryPaused: res.memoryPaused } : {}),
+        ...(typeof res.updatedAt === "number" ? { updatedAt: res.updatedAt } : {}),
+      }
+    },
+  })
+}
+
+export function useSessionConfigureMutation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: {
+      readonly sessionId: string
+      readonly model?: string
+      readonly thinkingLevel?: string
+    }) => {
+      const thinkingLevel = parseThinkingLevel(input.thinkingLevel)
+      return rpc.call("session.configure", {
+        sessionId: input.sessionId,
+        ...(input.model ? { model: input.model } : {}),
+        ...(thinkingLevel ? { thinkingLevel } : {}),
+      })
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.settings })
+    },
+  })
+}
 
 export function useArtifactsQuery() {
   return useQuery({

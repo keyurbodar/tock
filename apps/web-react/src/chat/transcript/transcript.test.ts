@@ -625,7 +625,7 @@ describe("quoted replies (parseQuote / withQuote / authorOf)", () => {
     )
     const parsedAgent = parseQuote(agentQuoted)
     expect(parsedAgent).toBeDefined()
-    expect(authorOf(parsedAgent!.ref)).toBe("Claude")
+    expect(authorOf(parsedAgent!.ref)).toBe("Yuki")
     expect(parsedAgent!.kind).toBe("code")
     expect(parsedAgent!.partial).toBe(true)
     expect(parsedAgent!.body).toBe("Why is x 1?")

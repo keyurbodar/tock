@@ -13,6 +13,7 @@ import {
   resolveDisclosureRevealScrollDelta,
 } from "@kiko/client/timeline/timelineScrollAnchoring"
 import { SubagentEdgeRail } from "~/components/chat/SubagentEdgeRail"
+import { YukiIdle } from "~/components/chat/YukiIdle"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
 import {
   SubagentBriefPill,
@@ -385,6 +386,19 @@ export function Transcript({
     )
   }, [onOpenThread, subagentMeta, subagentParent?.title])
 
+  const emptyState = useMemo(
+    () =>
+      subagentMeta ? null : (
+        <div
+          data-empty-chat=""
+          className="flex min-h-0 flex-1 items-center justify-center pb-10"
+        >
+          <YukiIdle size={112} />
+        </div>
+      ),
+    [subagentMeta],
+  )
+
   const listFooter = useMemo(
     () => (
       <div
@@ -415,6 +429,8 @@ export function Transcript({
         topPadding={56}
         disclosure={sharedDisclosure}
         followEnd={following}
+        emptyState={emptyState}
+        isNewEmptySession={session?.messageCount === 0}
         listHeaderContent={listHeaderContent}
         listFooter={listFooter}
         onScrollViewport={handleScrollViewport}

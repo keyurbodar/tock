@@ -25,6 +25,7 @@ import {
   type SessionStream,
   type StepsById,
   type SubagentRecord,
+  type ThinkingLevel,
   type ThreadMeta,
   type ThreadSubagentBadge,
 } from "@kiko/protocol"
@@ -54,6 +55,13 @@ export interface Outgoing {
   readonly sessionId: string
   readonly text: string
   readonly at: number
+  readonly model?: string
+  readonly thinkingLevel?: string
+}
+
+export interface ThreadModelOverride {
+  readonly model?: string
+  readonly thinkingLevel?: string
 }
 
 export interface Session extends ThreadRow {
@@ -276,6 +284,7 @@ export interface AppStoreState {
   live: Readonly<Record<string, ThreadLive>>
   liveStructure: Readonly<Record<string, ThreadLiveStructure>>
   dock: Readonly<Record<string, ThreadDockState>>
+  threadModelOverrides: Readonly<Record<string, ThreadModelOverride>>
   subagentsByParent: Readonly<Record<string, readonly SubagentRecord[]>>
   subagentByChildThread: Readonly<Record<string, SubagentRecord>>
   subagentParentByChildThread: Readonly<Record<string, SubagentParentRef>>
@@ -298,6 +307,7 @@ export const useAppStore = create<AppStoreState>()(() => ({
   live: {},
   liveStructure: {},
   dock: {},
+  threadModelOverrides: {},
   subagentsByParent: {},
   subagentByChildThread: {},
   subagentParentByChildThread: {},
@@ -338,6 +348,8 @@ export const useThreadPendingQuestions = (id: string) =>
   useAppStore((s) => s.dock[id]?.pendingQuestions ?? EMPTY_PENDING_QUESTIONS)
 export const useThreadPendingApprovals = (id: string) =>
   useAppStore((s) => s.dock[id]?.pendingApprovals ?? EMPTY_PENDING_APPROVALS)
+export const useThreadModelOverride = (id: string): ThreadModelOverride | undefined =>
+  useAppStore((s) => s.threadModelOverrides[id])
 export const useThreadSubagents = (parentThreadId: string): readonly SubagentRecord[] =>
   useAppStore((s) => s.subagentsByParent[parentThreadId] ?? EMPTY_SUBAGENTS)
 export const useSubagentByChildThread = (childThreadId: string): SubagentRecord | undefined =>
@@ -393,6 +405,25 @@ export function setThreadPendingCards(
       dock: {
         ...s.dock,
         [sessionId]: { ...prev, pendingQuestions, pendingApprovals },
+      },
+    }
+  })
+}
+
+export function setThreadModelOverride(sessionId: string, patch: ThreadModelOverride): void {
+  useAppStore.setState((prev) => {
+    const current = prev.threadModelOverrides[sessionId]
+    const next: ThreadModelOverride = {
+      ...(current ?? {}),
+      ...patch,
+    }
+    if (current?.model === next.model && current?.thinkingLevel === next.thinkingLevel) {
+      return prev
+    }
+    return {
+      threadModelOverrides: {
+        ...prev.threadModelOverrides,
+        [sessionId]: next,
       },
     }
   })
@@ -1156,16 +1187,36 @@ Effect.runFork(
 // Mutations (Send, Abort, Queue, Ask, Channel CRUD)
 // ============================================================================
 
+const VALID_THINKING_LEVELS: readonly ThinkingLevel[] = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]
+
+function parseThinkingLevel(value: string | undefined): ThinkingLevel | undefined {
+  if (!value) return undefined
+  return VALID_THINKING_LEVELS.find((level) => level === value)
+}
+
 const outboxInflight = new Set<string>()
 
 async function deliverOutboxItem(item: Outgoing): Promise<void> {
   if (outboxInflight.has(item.id)) return
   outboxInflight.add(item.id)
   try {
+    const override = useAppStore.getState().threadModelOverrides[item.sessionId]
+    const model = item.model ?? override?.model
+    const thinkingLevel = parseThinkingLevel(item.thinkingLevel ?? override?.thinkingLevel)
     const res = await rpc.call("chat.send", {
       sessionId: item.sessionId,
       text: item.text,
       operationId: item.id,
+      ...(model ? { model } : {}),
+      ...(thinkingLevel ? { thinkingLevel } : {}),
     })
     const entryId =
       res && typeof res === "object" && "entryId" in res && typeof res.entryId === "string"
@@ -1201,11 +1252,14 @@ export async function sendMessage(sessionId: string, text: string): Promise<void
   if (!trimmed) return
   const operationId = crypto.randomUUID()
   const at = Date.now()
+  const override = useAppStore.getState().threadModelOverrides[sessionId]
   const item: Outgoing = {
     id: operationId,
     sessionId,
     text: trimmed,
     at,
+    ...(override?.model ? { model: override.model } : {}),
+    ...(override?.thinkingLevel ? { thinkingLevel: override.thinkingLevel } : {}),
   }
   chats.set(sessionId, applyLocalEvent(chatOf(sessionId), { type: "send", operationId, text: trimmed, at }))
   markChatDirty(sessionId)

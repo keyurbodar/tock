@@ -268,7 +268,7 @@ export function VisualStatusBanner({
             <button
               type="button"
               onClick={onAction}
-              className="cursor-pointer rounded-md border border-line bg-surface-panel px-2.5 py-1 text-caption font-medium text-primary transition-colors duration-fast hover:bg-fill-control-hover"
+              className="cursor-pointer rounded-md border border-line bg-surface-panel px-2.5 py-1 text-caption font-medium text-primary transition-colors duration-fast hover:layers-1-fill-ghost-hover"
             >
               {actionLabel}
             </button>

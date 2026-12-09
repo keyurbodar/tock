@@ -1,0 +1,52 @@
+/* Grey Yuki for the empty new chat: blinks, twitches a leaf, lets hearts rise, and her eyes follow the cursor.
+   Colours are three variables; set them on .yk-idle or any parent to retheme. */
+.yk-idle {
+  --yk-idle-body: #3a3b38;
+  --yk-idle-eye: #161715;
+  --yk-idle-vein: #454642;
+  --yk-idle-heart: #4a4b47;
+  --yk-ex: 0; /* eye offset, set by script in SVG units */
+  --yk-ey: 0;
+  position: relative;
+  width: 112px;
+  pointer-events: none;
+  user-select: none;
+}
+.yk-idle svg { display: block; width: 100%; height: auto; overflow: visible; animation: yk-breathe 3.6s ease-in-out infinite; transform-origin: 50% 100%; }
+
+/* breathe: a slow rise and settle */
+@keyframes yk-breathe { 0%, 100% { transform: translateY(0) scale(1, 1) } 50% { transform: translateY(-2px) scale(1.012, .988) } }
+
+/* eyes follow the cursor. The art sits in a mirrored group, so x is negated here. */
+.yk-idle .yk-eyes { transform: translate(calc(var(--yk-ex) * -1px), calc(var(--yk-ey) * 1px)); transition: transform .18s ease-out; }
+
+/* blink every 5s, a double blink near the end */
+.yk-idle .yk-eye { transform-box: fill-box; transform-origin: center; animation: yk-blink 5s infinite; }
+@keyframes yk-blink {
+  0%, 44%, 48%, 90%, 100% { transform: scaleY(1) }
+  46%, 92%, 97% { transform: scaleY(.1) }
+  94.5% { transform: scaleY(1) }
+}
+
+/* leaf twitch: one flicks, then the other. Rotation is about each leaf's base. */
+.yk-idle .yk-leaf { transform-origin: 0 0; }
+.yk-idle .yk-leaf-a { animation: yk-leaf-a 4.4s ease-in-out infinite; }
+.yk-idle .yk-leaf-b { animation: yk-leaf-b 4.4s ease-in-out infinite; }
+@keyframes yk-leaf-a { 0%, 60%, 72%, 100% { transform: rotate(0) } 63% { transform: rotate(-9deg) } 66% { transform: rotate(5deg) } 69% { transform: rotate(-3deg) } }
+@keyframes yk-leaf-b { 0%, 20%, 32%, 100% { transform: rotate(0) } 23% { transform: rotate(9deg) } 26% { transform: rotate(-5deg) } 29% { transform: rotate(3deg) } }
+
+/* hearts rise one after another and fade */
+.yk-idle .yk-heart { position: absolute; left: -6%; top: -6%; width: 20%; color: var(--yk-idle-heart); opacity: 0; animation: yk-rise 4.5s ease-out infinite; }
+.yk-idle .yk-heart:nth-of-type(2) { animation-delay: 1.5s; left: 2%; }
+.yk-idle .yk-heart:nth-of-type(3) { animation-delay: 3s; left: -12%; }
+@keyframes yk-rise {
+  0% { opacity: 0; transform: translate(0, 8px) scale(.7) }
+  15% { opacity: .95; transform: translate(0, 0) scale(1) }
+  100% { opacity: 0; transform: translate(-14px, -46px) scale(.85) }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yk-idle svg, .yk-idle .yk-eye, .yk-idle .yk-leaf, .yk-idle .yk-heart { animation: none; }
+  .yk-idle .yk-heart:first-of-type { opacity: .9; }
+  .yk-idle .yk-eyes { transition: none; }
+}
