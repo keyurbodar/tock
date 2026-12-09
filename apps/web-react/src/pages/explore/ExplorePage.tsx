@@ -642,7 +642,7 @@ export function ExplorePage(): ReactElement {
               Paste a GitHub repository or direct path to a skill folder containing SKILL.md.
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={(e) => void handleImportSkillSubmit(e)}>
+          <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => void handleImportSkillSubmit(e)}>
             <DialogPanel>
               <label className="mb-1.5 block text-footnote text-secondary" htmlFor="skill-source">
                 GitHub URL or owner/repo/path

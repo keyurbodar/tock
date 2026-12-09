@@ -489,8 +489,8 @@ export function ConnectModal({
             </DialogFooter>
           </>
         ) : (
-          <form onSubmit={(e) => void handleSubmit(e)}>
-            <DialogPanel className="space-y-4">
+          <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => void handleSubmit(e)}>
+            <DialogPanel scrollFade={false} className="space-y-4">
               {activeHub ? (
                 <>
                   {activeHub.authKind === "oauth-with-consumer-key" && !useConsumerKey ? (

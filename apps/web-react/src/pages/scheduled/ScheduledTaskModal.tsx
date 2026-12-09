@@ -215,7 +215,7 @@ export function ScheduledTaskModal({
           ) : null}
         </DialogHeader>
 
-        <form onSubmit={(e) => void handleSubmit(e)}>
+        <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => void handleSubmit(e)}>
           <DialogPanel className="space-y-4">
             <div>
               <label className="mb-2 block text-body text-primary" htmlFor="sched-name">
