@@ -330,6 +330,17 @@ export function ScheduledTaskModal({
   const advancedRef = useRef<HTMLButtonElement | null>(null)
 
   const isEditing = Boolean(initialDraft?.id)
+  const isDirty =
+    !isEditing ||
+    name.trim() !== (initialDraft?.name ?? "").trim() ||
+    prompt.trim() !== (initialDraft?.prompt ?? "").trim() ||
+    scheduleTouched ||
+    quietIfUnchanged !== (initialDraft?.quietIfUnchanged ?? true) ||
+    channelId !== (initialDraft?.channelId ?? "__main__") ||
+    checkScript.trim() !== (initialDraft?.checkScript ?? "").trim() ||
+    watchKind !== (initialDraft?.watchKind ?? "__none__") ||
+    watchTarget.trim() !== (initialDraft?.watchTarget ?? "").trim() ||
+    autoDeleteOnMatch !== (initialDraft?.autoDeleteOnMatch ?? false)
 
   useEffect(() => {
     const wasOpen = wasOpenRef.current
@@ -497,13 +508,13 @@ export function ScheduledTaskModal({
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center justify-between gap-2">
               <Popover>
                 <PopoverTrigger
                   ref={permissionsRef}
                   type="button"
                   aria-label="Routine permissions: Auto"
-                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-ghost-hover px-2.5 text-footnote text-primary transition-colors duration-fast ease-out hover:bg-fill-ghost-selected focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
+                  className="inline-flex h-8 -ml-2 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-footnote text-primary transition-colors duration-fast ease-out hover:bg-fill-ghost-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
                 >
                   <FastForward className="size-3.5 text-secondary" />
                   <span>Auto</span>
@@ -539,12 +550,12 @@ export function ScheduledTaskModal({
                 <PopoverTrigger
                   type="button"
                   aria-label="Routine model: Default model"
-                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-ghost-hover px-2.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:bg-fill-ghost-selected hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
+                  className="inline-flex h-8 -mr-2 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-footnote text-secondary transition-colors duration-fast ease-out hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
                 >
                   <span>Default model</span>
                   <ChevronDown className="size-3.5 text-muted" />
                 </PopoverTrigger>
-                <PopoverContent align="start" width="sm" padding="compact">
+                <PopoverContent align="end" width="sm" padding="compact">
                   <div className="text-caption text-secondary">
                     Runs with your workspace default model. Change it anytime in Settings.
                   </div>
@@ -554,7 +565,14 @@ export function ScheduledTaskModal({
 
             <div className="rounded-[12px] bg-surface-card px-3.5 py-2.5 text-footnote text-secondary">
               For this routine, Yuki will work and use connectors without pausing for approval,
-              though a tool that always needs approval can pause the routine or be unavailable.
+              though a tool that always needs approval can pause the routine or be unavailable.{" "}
+              <button
+                type="button"
+                onClick={() => permissionsRef.current?.click()}
+                className="cursor-pointer text-primary underline underline-offset-2 hover:opacity-80"
+              >
+                See safe use tips
+              </button>
             </div>
 
             <div ref={triggerRef} className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -659,13 +677,13 @@ export function ScheduledTaskModal({
                 type="button"
                 aria-expanded={advancedOpen}
                 onClick={() => setAdvancedOpen((v) => !v)}
-                className="flex w-full cursor-pointer items-center justify-between text-body text-primary"
+                className="inline-flex cursor-pointer items-center gap-1.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary"
               >
-                <span>Advanced settings</span>
+                <span>{advancedOpen ? "Hide advanced settings" : "Show all"}</span>
                 {advancedOpen ? (
-                  <ChevronDown className="size-4 text-secondary" />
+                  <ChevronDown className="size-3.5" />
                 ) : (
-                  <ChevronRight className="size-4 text-secondary" />
+                  <ChevronRight className="size-3.5" />
                 )}
               </button>
 
@@ -780,7 +798,7 @@ export function ScheduledTaskModal({
             </button>
             <button
               type="submit"
-              disabled={upsertRoutine.isPending}
+              disabled={upsertRoutine.isPending || (isEditing && !isDirty)}
               className={PRIMARY_PILL_BUTTON_CLASS}
             >
               {upsertRoutine.isPending

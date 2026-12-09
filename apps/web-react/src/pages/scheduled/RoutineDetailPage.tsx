@@ -700,13 +700,13 @@ export function RoutineDetailPage(): ReactElement {
         {routine ? (
           <Menu>
             <MenuTrigger
-              className={cn(ICON_BUTTON_CLASS, "ml-auto")}
+              className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-secondary transition-colors duration-fast ease-out hover:bg-fill-ghost-hover hover:text-primary"
               aria-label={`Actions for ${routine.name}`}
             >
-              <MoreDotsIcon size={17} />
+              <MoreDotsIcon size={16} />
             </MenuTrigger>
-            <MenuContent align="end" width="content">
-              <MenuItem disabled={isBuiltin} onClick={() => openEdit()}>
+            <MenuContent align="start" width="content">
+              <MenuItem onClick={() => openEdit()}>
                 <Pencil className="size-4" />
                 <span>Edit routine</span>
               </MenuItem>
@@ -754,7 +754,7 @@ export function RoutineDetailPage(): ReactElement {
             <>
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0 flex-1">
-                  <h1 className="font-title text-heading font-normal text-primary">
+                  <h1 className="font-title text-page-title font-normal text-primary">
                     {routine.name}
                   </h1>
                   <div className="mt-2 text-footnote text-secondary">
@@ -985,21 +985,15 @@ export function RoutineDetailPage(): ReactElement {
                 <aside className="self-start lg:sticky lg:top-16">
                   <button
                     type="button"
-                    disabled={isBuiltin}
                     onClick={() => openEdit("instructions")}
-                    className={cn(
-                      "group mb-4 block w-full border-b border-hairline pb-4 text-left",
-                      !isBuiltin && "cursor-pointer",
-                    )}
+                    className="group mb-4 block w-full cursor-pointer border-b border-hairline pb-4 text-left"
                   >
                     <div className="mb-1.5 flex items-center justify-between gap-2">
-                      <span className="text-body font-medium text-primary">Instructions</span>
-                      {!isBuiltin ? (
-                        <span className="inline-flex items-center gap-1 text-caption text-secondary opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100">
-                          <Pencil className="size-3" />
-                          Edit
-                        </span>
-                      ) : null}
+                      <span className="text-heading font-medium text-primary">Instructions</span>
+                      <span className="inline-flex items-center gap-1 text-caption text-secondary opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100">
+                        <Pencil className="size-3" />
+                        Edit
+                      </span>
                     </div>
                     <p className="m-0 line-clamp-3 text-footnote text-secondary transition-colors duration-fast ease-out group-hover:text-primary">
                       {routine.prompt}
@@ -1008,21 +1002,15 @@ export function RoutineDetailPage(): ReactElement {
 
                   <button
                     type="button"
-                    disabled={isBuiltin}
                     onClick={() => openEdit("trigger")}
-                    className={cn(
-                      "group mb-4 block w-full border-b border-hairline pb-4 text-left",
-                      !isBuiltin && "cursor-pointer",
-                    )}
+                    className="group mb-4 block w-full cursor-pointer border-b border-hairline pb-4 text-left"
                   >
                     <div className="mb-1.5 flex items-center justify-between gap-2">
-                      <span className="text-body font-medium text-primary">Repeats</span>
-                      {!isBuiltin ? (
-                        <span className="inline-flex items-center gap-1 text-caption text-secondary opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100">
-                          <Pencil className="size-3" />
-                          Edit
-                        </span>
-                      ) : null}
+                      <span className="text-heading font-medium text-primary">Repeats</span>
+                      <span className="inline-flex items-center gap-1 text-caption text-secondary opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100">
+                        <Pencil className="size-3" />
+                        Edit
+                      </span>
                     </div>
                     <div className="text-footnote text-primary">
                       {formatScheduleSummary(routine.scheduleType, routine.schedule)}
@@ -1035,15 +1023,11 @@ export function RoutineDetailPage(): ReactElement {
                       (routine.watchKind || routine.checkScript) && "border-b border-hairline",
                     )}
                   >
-                    <div className="mb-2 text-body font-medium text-primary">Permissions</div>
+                    <div className="mb-2 text-heading font-medium text-primary">Permissions</div>
                     <button
                       type="button"
-                      disabled={isBuiltin}
                       onClick={() => openEdit("permissions")}
-                      className={cn(
-                        "flex w-[calc(100%+1rem)] -mx-2 items-start gap-2.5 rounded-lg p-2 text-left transition-colors duration-fast ease-out",
-                        !isBuiltin && "cursor-pointer hover:bg-fill-ghost-hover",
-                      )}
+                      className="flex w-[calc(100%+1rem)] -mx-2 cursor-pointer items-start gap-2.5 rounded-lg p-2 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-hover"
                     >
                       <FastForward className="mt-0.5 size-4 shrink-0 text-secondary" />
                       <div className="min-w-0">
@@ -1056,18 +1040,15 @@ export function RoutineDetailPage(): ReactElement {
                   {routine.watchKind || routine.checkScript ? (
                     <button
                       type="button"
-                      disabled={isBuiltin}
                       onClick={() => openEdit("advanced")}
-                      className={cn("group block w-full text-left", !isBuiltin && "cursor-pointer")}
+                      className="group block w-full cursor-pointer text-left"
                     >
                       <div className="mb-1.5 flex items-center justify-between gap-2">
-                        <span className="text-body font-medium text-primary">Watch</span>
-                        {!isBuiltin ? (
-                          <span className="inline-flex items-center gap-1 text-caption text-secondary opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100">
-                            <Pencil className="size-3" />
-                            Edit
-                          </span>
-                        ) : null}
+                        <span className="text-heading font-medium text-primary">Watch</span>
+                        <span className="inline-flex items-center gap-1 text-caption text-secondary opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100">
+                          <Pencil className="size-3" />
+                          Edit
+                        </span>
                       </div>
                       <div className="flex items-center gap-2 text-footnote text-secondary transition-colors duration-fast ease-out group-hover:text-primary">
                         <Eye className="size-3.5 shrink-0 text-muted" />
