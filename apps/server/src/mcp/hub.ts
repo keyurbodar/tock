@@ -737,6 +737,7 @@ export class McpHub {
     status: string;
     redirectUrl?: string;
     accountId?: string;
+    accounts?: Array<{ id: string; label?: string; status?: string }>;
     manageUrl?: string;
     message?: string;
   }> {
@@ -748,6 +749,7 @@ export class McpHub {
         hubConnected: Boolean(server),
         connected: false,
         status: "DISCONNECTED",
+        accounts: [],
         manageUrl: COMPOSIO_MANAGE_DASHBOARD_URL,
         message: "Disconnected in Tock. To revoke upstream OAuth tokens, open Composio Connect.",
       };
@@ -778,6 +780,7 @@ export class McpHub {
       manageUrl: COMPOSIO_MANAGE_DASHBOARD_URL,
       ...(parsed.redirectUrl ? { redirectUrl: parsed.redirectUrl } : {}),
       ...(parsed.accountId ? { accountId: parsed.accountId } : {}),
+      ...(parsed.accounts.length > 0 ? { accounts: parsed.accounts } : {}),
       ...(parsed.message ? { message: parsed.message } : {}),
     };
   }
@@ -839,10 +842,55 @@ function extractConnectLinkUrl(text: string): string | undefined {
   return match?.[0];
 }
 
+function extractComposioAccounts(
+  target: Record<string, unknown> | null,
+  nestedConn: Record<string, unknown> | null,
+): Array<{ id: string; label?: string; status?: string }> {
+  if (!target) return [];
+  const out: Array<{ id: string; label?: string; status?: string }> = [];
+  const seen = new Set<string>();
+  const pushRec = (rec: Record<string, unknown> | null) => {
+    if (!rec) return;
+    const id =
+      (typeof rec.connected_account_id === "string" && rec.connected_account_id.trim()) ||
+      (typeof rec.id === "string" && rec.id.trim()) ||
+      (typeof rec.account_id === "string" && rec.account_id.trim()) ||
+      "";
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    const label =
+      (typeof rec.alias === "string" && rec.alias.trim()) ||
+      (typeof rec.email === "string" && rec.email.trim()) ||
+      (typeof rec.label === "string" && rec.label.trim()) ||
+      (typeof rec.account_label === "string" && rec.account_label.trim()) ||
+      (typeof rec.username === "string" && rec.username.trim()) ||
+      undefined;
+    const status = typeof rec.status === "string" && rec.status.trim() ? rec.status.trim() : undefined;
+    out.push({ id, ...(label ? { label } : {}), ...(status ? { status } : {}) });
+  };
+
+  for (const field of ["accounts", "connected_accounts", "connections", "active_connections"]) {
+    const val = target[field];
+    if (Array.isArray(val)) {
+      for (const item of val) pushRec(asRecord(item));
+    }
+  }
+  pushRec(nestedConn);
+  pushRec(target);
+  return out;
+}
+
 function parseComposioManageResult(
   raw: unknown,
   slug: string,
-): { connected: boolean; status: string; redirectUrl?: string; accountId?: string; message?: string } {
+): {
+  connected: boolean;
+  status: string;
+  redirectUrl?: string;
+  accountId?: string;
+  accounts: Array<{ id: string; label?: string; status?: string }>;
+  message?: string;
+} {
   const textChunks: string[] = [];
   const root = asRecord(raw);
   if (root && Array.isArray(root.content)) {
@@ -916,7 +964,9 @@ function parseComposioManageResult(
     target?.has_active_connection === true ||
     (!isPendingStatus && hasConnectedAccountId) ||
     textSaysActive;
+  const accounts = extractComposioAccounts(target, nestedConn);
   const accountId =
+    accounts[0]?.id ||
     (typeof target?.connected_account_id === "string" && target.connected_account_id.trim()) ||
     (typeof nestedConn?.id === "string" && nestedConn.id.trim()) ||
     undefined;
@@ -928,6 +978,7 @@ function parseComposioManageResult(
     status,
     ...(redirectUrl ? { redirectUrl } : {}),
     ...(accountId ? { accountId } : {}),
+    accounts,
     ...(message ? { message } : {}),
   };
 }

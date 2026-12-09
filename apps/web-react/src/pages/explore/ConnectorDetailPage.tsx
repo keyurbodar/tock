@@ -25,6 +25,7 @@ import { cn } from "~/lib/utils"
 import { sendMessage } from "~/state/app-store"
 import {
   type CatalogItem,
+  type ComposioConnectedAccount,
   useCatalogExploreQuery,
   useCatalogToolsQuery,
   useComposioToolkitMutation,
@@ -86,6 +87,7 @@ export function ConnectorDetailPage(): ReactElement {
   const [showAllTools, setShowAllTools] = useState(false)
   const [awaitingToolkitAuth, setAwaitingToolkitAuth] = useState(false)
   const [toolkitConnectedOverride, setToolkitConnectedOverride] = useState<boolean | null>(null)
+  const [toolkitAccounts, setToolkitAccounts] = useState<readonly ComposioConnectedAccount[]>([])
 
   const exploreQuery = useCatalogExploreQuery({})
   const mcpQuery = useMcpServersQuery()
@@ -233,6 +235,7 @@ export function ConnectorDetailPage(): ReactElement {
   useEffect(() => {
     setAwaitingToolkitAuth(false)
     setToolkitConnectedOverride(null)
+    setToolkitAccounts([])
     setShowAllTools(false)
   }, [rawId])
 
@@ -243,6 +246,7 @@ export function ConnectorDetailPage(): ReactElement {
         if (action === "disconnect") {
           setAwaitingToolkitAuth(false)
           setToolkitConnectedOverride(false)
+          setToolkitAccounts([])
           if (!silent) {
             toast.success(
               `Disconnected ${name} in Tock. You can also revoke upstream access in Composio Connect.`,
@@ -256,6 +260,11 @@ export function ConnectorDetailPage(): ReactElement {
           return
         }
         setToolkitConnectedOverride(res.connected)
+        if (res.accounts && res.accounts.length > 0) {
+          setToolkitAccounts(res.accounts)
+        } else if (!res.connected) {
+          setToolkitAccounts([])
+        }
         if (res.connected) {
           setAwaitingToolkitAuth(false)
           if (!silent) toast.success(`${name} is connected via Composio`)
@@ -284,20 +293,21 @@ export function ConnectorDetailPage(): ReactElement {
   )
 
   useEffect(() => {
-    if (!isComposioToolkit || !isHubConnected || !slug || catalogItem?.connected) return
+    if (!isComposioToolkit || !isHubConnected || !slug) return
     let cancelled = false
     void composioToolkit
       .mutateAsync({ slug, action: "status" })
       .then((res) => {
         if (!cancelled && res.hubConnected) {
           setToolkitConnectedOverride(res.connected)
+          if (res.accounts) setToolkitAccounts(res.accounts)
         }
       })
       .catch(() => {})
     return () => {
       cancelled = true
     }
-  }, [isComposioToolkit, isHubConnected, slug, catalogItem?.connected])
+  }, [isComposioToolkit, isHubConnected, slug])
 
   useEffect(() => {
     if (!awaitingToolkitAuth || !isComposioToolkit || !isHubConnected) return
@@ -588,6 +598,74 @@ export function ConnectorDetailPage(): ReactElement {
                   ) : null}
                 </dd>
 
+                <dt className="text-secondary">Sign-in</dt>
+                <dd className="m-0 text-primary">{signInLabel}</dd>
+
+                {isComposioToolkit && isConnected ? (
+                  <>
+                    <dt className="text-secondary">Accounts</dt>
+                    <dd className="m-0 space-y-2 text-primary">
+                      {toolkitAccounts.length > 0 ? (
+                        <ul className="m-0 list-none space-y-1 p-0">
+                          {toolkitAccounts.map((acc) => (
+                            <li
+                              key={acc.id}
+                              className="flex items-center justify-between gap-2 rounded-[8px] bg-fill-ghost-selected px-2.5 py-1.5 text-caption"
+                            >
+                              <div className="min-w-0 truncate">
+                                <span className="text-primary">{acc.label ?? acc.id}</span>
+                                {acc.label ? (
+                                  <span className="ml-2 font-mono text-2xs text-secondary">
+                                    {acc.id}
+                                  </span>
+                                ) : null}
+                              </div>
+                              {acc.status ? (
+                                <span className="shrink-0 text-2xs text-tint-green">
+                                  {acc.status}
+                                </span>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <div className="text-caption text-secondary">
+                          Active in your Composio account. Individual accounts and token revocation are managed in Composio Connect.
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={composioToolkit.isPending}
+                          onClick={() => void runComposioToolkitAction("reconnect")}
+                          className={cn(SECONDARY_PILL_BUTTON_CLASS, "h-6 text-caption")}
+                        >
+                          <UserPlus className="size-3" />
+                          <span>Add another account</span>
+                        </button>
+                        <a
+                          href={COMPOSIO_DASHBOARD_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={cn(SECONDARY_PILL_BUTTON_CLASS, "h-6 text-caption no-underline")}
+                        >
+                          <span>Manage in Composio</span>
+                          <ArrowUpRight className="size-3" />
+                        </a>
+                        <button
+                          type="button"
+                          disabled={composioToolkit.isPending}
+                          onClick={() => void runComposioToolkitAction("disconnect")}
+                          className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-[7px] px-2 text-caption text-danger transition-colors duration-fast ease-out hover:bg-fill-ghost-selected disabled:opacity-50"
+                        >
+                          <Trash2 className="size-3" />
+                          <span>Disconnect</span>
+                        </button>
+                      </div>
+                    </dd>
+                  </>
+                ) : null}
+
                 <dt className="text-secondary">Tools</dt>
                 <dd className="m-0 text-primary">
                   {discoveredTools.length > 0 ? (
@@ -635,44 +713,6 @@ export function ConnectorDetailPage(): ReactElement {
                     </span>
                   )}
                 </dd>
-
-                <dt className="text-secondary">Sign-in</dt>
-                <dd className="m-0 text-primary">{signInLabel}</dd>
-
-                {isComposioToolkit && isConnected ? (
-                  <>
-                    <dt className="text-secondary">Accounts</dt>
-                    <dd className="m-0 flex flex-wrap items-center gap-2 text-primary">
-                      <button
-                        type="button"
-                        disabled={composioToolkit.isPending}
-                        onClick={() => void runComposioToolkitAction("reconnect")}
-                        className={cn(SECONDARY_PILL_BUTTON_CLASS, "h-6 text-caption")}
-                      >
-                        <UserPlus className="size-3" />
-                        <span>Add another account</span>
-                      </button>
-                      <a
-                        href={COMPOSIO_DASHBOARD_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={cn(SECONDARY_PILL_BUTTON_CLASS, "h-6 text-caption no-underline")}
-                      >
-                        <span>Manage in Composio</span>
-                        <ArrowUpRight className="size-3" />
-                      </a>
-                      <button
-                        type="button"
-                        disabled={composioToolkit.isPending}
-                        onClick={() => void runComposioToolkitAction("disconnect")}
-                        className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-[7px] px-2 text-caption text-danger transition-colors duration-fast ease-out hover:bg-fill-ghost-selected disabled:opacity-50"
-                      >
-                        <Trash2 className="size-3" />
-                        <span>Disconnect</span>
-                      </button>
-                    </dd>
-                  </>
-                ) : null}
               </dl>
             </div>
           ) : null}

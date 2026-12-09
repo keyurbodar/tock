@@ -777,12 +777,19 @@ export function useMcpConnectOAuthMutation() {
   })
 }
 
+export interface ComposioConnectedAccount {
+  readonly id: string
+  readonly label?: string
+  readonly status?: string
+}
+
 export interface ComposioToolkitResult {
   readonly hubConnected: boolean
   readonly connected: boolean
   readonly status: string
   readonly redirectUrl?: string
   readonly accountId?: string
+  readonly accounts?: readonly ComposioConnectedAccount[]
   readonly manageUrl?: string
   readonly message?: string
 }

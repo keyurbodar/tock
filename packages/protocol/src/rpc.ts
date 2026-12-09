@@ -149,6 +149,15 @@ const ResponseSchemas = {
     status: Schema.String,
     redirectUrl: Schema.optionalKey(Schema.String),
     accountId: Schema.optionalKey(Schema.String),
+    accounts: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          label: Schema.optionalKey(Schema.String),
+          status: Schema.optionalKey(Schema.String),
+        }),
+      ),
+    ),
     manageUrl: Schema.optionalKey(Schema.String),
     message: Schema.optionalKey(Schema.String),
   }),
