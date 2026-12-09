@@ -25,6 +25,7 @@ import {
 import { Clock, FileText, Play } from "lucide-react"
 import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
 import { isImage, isVideo } from "~/chat/composer/attachments"
+import { splitOpenUISegments } from "~/chat/markdown/splitOpenUISegments"
 import { openLightbox, type LightboxItem } from "~/chat/lightbox-state"
 import {
   authorOf,
@@ -1025,6 +1026,130 @@ export function MessageBubble(props: MessageBubbleProps) {
     replyToMessage(sessionId, { ref: messageRef, text: cleanReplyText })
   }
 
+  const segments = useMemo(
+    () => (renderMarkdown ? splitOpenUISegments(displayBody, isStreaming) : null),
+    [displayBody, isStreaming, renderMarkdown],
+  )
+  const hasVisualSegment = Boolean(
+    segments && segments.some((seg) => seg.kind === "openui" || seg.kind === "visual"),
+  )
+
+  const actionBarEl = !isStreaming ? (
+    <div
+      className={cn(
+        "flex shrink-0 items-center",
+        reaction && "max-md:mt-3 pointer-coarse:mt-3",
+        actionsOpen
+          ? "opacity-100"
+          : "opacity-0 transition-opacity duration-0 group-hover:opacity-100 group-hover:duration-snap group-hover/assistant:opacity-100 group-hover/assistant:duration-snap group-focus-within:opacity-100 group-focus-within:duration-snap pointer-coarse:opacity-100",
+      )}
+    >
+      <MuseActionBar
+        side="agent"
+        sessionId={sessionId}
+        messageRef={messageRef}
+        copyText={displayBody}
+        replyText={cleanReplyText}
+        timestamp={timestamp}
+        selectedEmoji={reaction?.emoji}
+        onOpenChange={setActionsOpen}
+      />
+    </div>
+  ) : null
+
+  const reactionEl =
+    sessionId && messageRef ? (
+      <ReactionBadge
+        side="agent"
+        reaction={reaction}
+        onClear={() => {
+          if (reaction) toggleMessageReaction(sessionId, messageRef, reaction.emoji)
+        }}
+      />
+    ) : null
+
+  if (hasVisualSegment && segments && renderMarkdown) {
+    const visibleSegments = segments.filter(
+      (seg) => seg.kind !== "prose" || seg.text.trim().length > 0,
+    )
+    const firstProseIdx = visibleSegments.findIndex((seg) => seg.kind === "prose")
+    const lastIdx = visibleSegments.length - 1
+
+    return (
+      <div
+        data-side="agent"
+        data-ref={messageRef}
+        className={cn(
+          "group group/assistant flex w-full flex-col gap-2",
+          reaction && "pb-4",
+          className,
+        )}
+      >
+        {visibleSegments.map((seg, idx) => {
+          const isLast = idx === lastIdx
+          if (seg.kind === "prose") {
+            const showHeaderExtras = idx === firstProseIdx
+            return (
+              <div
+                key={`prose-${idx}`}
+                className="flex w-full items-center justify-start gap-sm max-md:flex-col max-md:items-start max-md:gap-1 @max-[500px]/timeline:flex-col @max-[500px]/timeline:items-start @max-[500px]/timeline:gap-1 pointer-coarse:flex-col pointer-coarse:items-start pointer-coarse:gap-1"
+              >
+                <div className={cn(BUBBLE_COLUMN_CLASS, "items-start")}>
+                  <div
+                    data-agent-message-bubble=""
+                    data-group-prev={groupedWithPrev || idx > 0 ? "true" : undefined}
+                    data-group-next={groupedWithNext || !isLast ? "true" : undefined}
+                    dir="auto"
+                    onDoubleClick={handleDoubleClick}
+                    className="tk-bubble-agent min-w-0 max-w-full text-body"
+                  >
+                    {showHeaderExtras && parsedQuote && (
+                      <ReplyQuoteBlock quote={parsedQuote} side="agent" sessionId={sessionId} />
+                    )}
+                    {showHeaderExtras && pageData && <PageDataBubbleChip data={pageData} />}
+                    {renderMarkdown({
+                      content: seg.text.trim(),
+                      isStreaming: isStreaming && isLast,
+                      sessionId,
+                      onOpenFile,
+                      onOpenArtifact,
+                      onOpenThread,
+                      onOpenImage,
+                    })}
+                  </div>
+                  {isLast && reactionEl}
+                </div>
+                {isLast && actionBarEl}
+              </div>
+            )
+          }
+
+          const lang = seg.kind === "visual" ? seg.lang : "openui"
+          const fenced = seg.open
+            ? `\`\`\`${lang}\n${seg.code}`
+            : `\`\`\`${lang}\n${seg.code}\n\`\`\``
+          return (
+            <div key={`viz-${idx}`} className="flex w-full flex-col items-start gap-1">
+              <div className="w-full max-w-[min(100%,44rem)]">
+                {renderMarkdown({
+                  content: fenced,
+                  isStreaming: seg.open,
+                  sessionId,
+                  onOpenFile,
+                  onOpenArtifact,
+                  onOpenThread,
+                  onOpenImage,
+                })}
+              </div>
+              {isLast && reactionEl}
+              {isLast && actionBarEl}
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
+
   return (
     <div
       data-side="agent"
@@ -1064,39 +1189,10 @@ export function MessageBubble(props: MessageBubbleProps) {
             )}
           </div>
 
-          {sessionId && messageRef && (
-            <ReactionBadge
-              side="agent"
-              reaction={reaction}
-              onClear={() => {
-                if (reaction) toggleMessageReaction(sessionId, messageRef, reaction.emoji)
-              }}
-            />
-          )}
+          {reactionEl}
         </div>
 
-        {!isStreaming && (
-          <div
-            className={cn(
-              "flex shrink-0 items-center",
-              reaction && "max-md:mt-3 pointer-coarse:mt-3",
-              actionsOpen
-                ? "opacity-100"
-                : "opacity-0 transition-opacity duration-0 group-hover:opacity-100 group-hover:duration-snap group-hover/assistant:opacity-100 group-hover/assistant:duration-snap group-focus-within:opacity-100 group-focus-within:duration-snap pointer-coarse:opacity-100",
-            )}
-          >
-            <MuseActionBar
-              side="agent"
-              sessionId={sessionId}
-              messageRef={messageRef}
-              copyText={displayBody}
-              replyText={cleanReplyText}
-              timestamp={timestamp}
-              selectedEmoji={reaction?.emoji}
-              onOpenChange={setActionsOpen}
-            />
-          </div>
-        )}
+        {actionBarEl}
       </div>
     </div>
   )

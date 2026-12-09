@@ -102,10 +102,14 @@ export function VisualListBlock({
 }: {
   readonly title?: string
   readonly items: readonly {
-    readonly title: string
+    readonly title?: string
+    readonly name?: string
+    readonly label?: string
     readonly subtitle?: string
+    readonly description?: string
     readonly meta?: string
     readonly badge?: string
+    readonly enabled?: boolean
     readonly tone?: string
     readonly url?: string
     readonly action?: ActionPlan
@@ -119,20 +123,27 @@ export function VisualListBlock({
       {title ? <div className="text-caption font-semibold text-primary">{title}</div> : null}
       <div className="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-surface-1/60">
         {safeItems.map((item, idx) => {
+          const displayTitle = item.title ?? item.name ?? item.label ?? ""
+          const displaySubtitle = item.subtitle ?? item.description
+          const displayBadge =
+            item.badge ??
+            (typeof item.enabled === "boolean" ? (item.enabled ? "on" : "off") : undefined)
           const clickable = Boolean(item.action || item.url)
           const content = (
             <>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <span className="truncate text-body font-medium text-primary">{item.title}</span>
-                  {item.badge ? (
+                  {displayTitle ? (
+                    <span className="truncate text-body font-medium text-primary">{displayTitle}</span>
+                  ) : null}
+                  {displayBadge ? (
                     <span className="shrink-0 rounded-full bg-fill-ghost-selected px-2 py-0.5 text-3xs font-medium text-secondary">
-                      {item.badge}
+                      {displayBadge}
                     </span>
                   ) : null}
                 </div>
-                {item.subtitle ? (
-                  <div className="mt-0.5 truncate text-caption text-secondary">{item.subtitle}</div>
+                {displaySubtitle ? (
+                  <div className="mt-0.5 truncate text-caption text-secondary">{displaySubtitle}</div>
                 ) : null}
               </div>
               {item.meta ? (
@@ -149,7 +160,7 @@ export function VisualListBlock({
           if (item.url && !item.action) {
             return (
               <a
-                key={`${item.title}-${idx}`}
+                key={`${displayTitle}-${idx}`}
                 href={item.url}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -162,9 +173,9 @@ export function VisualListBlock({
           if (item.action) {
             return (
               <button
-                key={`${item.title}-${idx}`}
+                key={`${displayTitle}-${idx}`}
                 type="button"
-                onClick={() => void triggerAction(item.title, undefined, item.action)}
+                onClick={() => void triggerAction(displayTitle, undefined, item.action)}
                 className={rowClass}
               >
                 {content}
@@ -172,7 +183,7 @@ export function VisualListBlock({
             )
           }
           return (
-            <div key={`${item.title}-${idx}`} className={rowClass}>
+            <div key={`${displayTitle}-${idx}`} className={rowClass}>
               {content}
             </div>
           )

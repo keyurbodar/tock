@@ -1,12 +1,67 @@
 import type { SurfaceDocument } from "@kiko/protocol/surface"
 import { isOpenUICode, parseInlineVisualBlock } from "@kiko/protocol/visual"
-import { Renderer, type LibraryActionEvent } from "@openuidev/react-lang"
-import { Component, useCallback, useMemo, useRef, type ErrorInfo, type ReactNode } from "react"
+import { Renderer, type LibraryActionEvent, type OpenUIError } from "@openuidev/react-lang"
+import { Maximize2, Sparkles, X } from "lucide-react"
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ErrorInfo,
+  type ReactNode,
+} from "react"
+import { createPortal } from "react-dom"
 import { toast } from "~/components/ui"
 import { cn } from "~/lib/utils"
 import { kikoOpenUILibrary } from "./registry"
 import { createKikoToolProvider } from "./tool-provider"
 import { useVisualById } from "./visual-store"
+
+const PERSIST_STORAGE_KEY = "kiko.openui.state.v1"
+const MAX_PERSISTED_VISUALS = 60
+
+function hashCodeKey(input: string): string {
+  let h = 2166136261
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return `inline:${(h >>> 0).toString(36)}:${input.length}`
+}
+
+function readPersistedState(key: string | null): Record<string, unknown> | undefined {
+  if (!key || typeof window === "undefined") return undefined
+  try {
+    const raw = window.localStorage.getItem(PERSIST_STORAGE_KEY)
+    if (!raw) return undefined
+    const map = JSON.parse(raw) as Record<string, Record<string, unknown>>
+    const entry = map?.[key]
+    return entry && typeof entry === "object" && !Array.isArray(entry) ? entry : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function writePersistedState(key: string | null, state: Record<string, unknown>): void {
+  if (!key || typeof window === "undefined") return
+  try {
+    const raw = window.localStorage.getItem(PERSIST_STORAGE_KEY)
+    const map: Record<string, Record<string, unknown>> = raw ? JSON.parse(raw) : {}
+    delete map[key]
+    map[key] = state
+    const keys = Object.keys(map)
+    if (keys.length > MAX_PERSISTED_VISUALS) {
+      for (const oldKey of keys.slice(0, keys.length - MAX_PERSISTED_VISUALS)) {
+        delete map[oldKey]
+      }
+    }
+    window.localStorage.setItem(PERSIST_STORAGE_KEY, JSON.stringify(map))
+  } catch {
+    // Ignore quota / privacy mode storage errors
+  }
+}
 
 export interface VisualActionCallbacks {
   readonly onSend?: (text: string) => void
@@ -125,6 +180,43 @@ export function VisualRenderer({
 
   const toolProvider = useMemo(() => createKikoToolProvider(), [])
 
+  const persistKey = useMemo(() => {
+    if (visualId) return `live:${visualId}`
+    if (isStreaming) return null
+    return hashCodeKey(code)
+  }, [visualId, isStreaming, code])
+
+  const [liveState, setLiveState] = useState<Record<string, unknown> | undefined>(() => {
+    const saved = readPersistedState(persistKey)
+    if (initialState && saved) return { ...initialState, ...saved }
+    return saved ?? initialState
+  })
+
+  const [fatalErrors, setFatalErrors] = useState<readonly OpenUIError[]>([])
+  const [expanded, setExpanded] = useState(false)
+
+  useEffect(() => {
+    if (!expanded) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExpanded(false)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [expanded])
+
+  const handleStateUpdate = useCallback(
+    (nextState: Record<string, unknown>) => {
+      setLiveState(nextState)
+      writePersistedState(persistKey, nextState)
+    },
+    [persistKey],
+  )
+
+  const handleErrors = useCallback((errors: OpenUIError[]) => {
+    const fatal = errors.filter((e) => e.severity !== "warning")
+    setFatalErrors(fatal)
+  }, [])
+
   const handleAction = useCallback(
     (event: LibraryActionEvent<typeof kikoOpenUILibrary>) => {
       const params = (event.params ?? {}) as Record<string, unknown>
@@ -186,41 +278,127 @@ export function VisualRenderer({
     [],
   )
 
+  const handleAskFix = useCallback(() => {
+    const summary = fatalErrors
+      .slice(0, 3)
+      .map((e) => (e.statementId ? `[${e.statementId}] ${e.message}` : e.message))
+      .join("; ")
+    callbacksRef.current.onSend?.(
+      `Please fix the OpenUI visual above. Parser reported: ${summary}`,
+    )
+  }, [fatalErrors])
+
   const versionPart =
     typeof specVersion === "string" || typeof specVersion === "number" ? String(specVersion) : ""
   const resetKey = `${visualId ?? "inline"}:${versionPart}:${code.length}`
+
+  const renderEngine = (
+    <Renderer
+      response={code}
+      library={kikoOpenUILibrary}
+      isStreaming={isStreaming}
+      toolProvider={toolProvider}
+      initialState={liveState}
+      onStateUpdate={handleStateUpdate}
+      onAction={handleAction}
+      onError={handleErrors}
+    >
+      <Renderer.QueryLoading>
+        <div className="mb-2 flex items-center gap-2 rounded-lg bg-surface-1/80 px-3 py-1.5 text-caption text-secondary">
+          <span className="size-2 animate-pulse rounded-full bg-accent-500" />
+          <span>Loading live data…</span>
+        </div>
+      </Renderer.QueryLoading>
+      <Renderer.QueryError>
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-line bg-surface-panel px-3 py-2 text-caption text-secondary">
+          <span>Couldn&apos;t load live data.</span>
+          <Renderer.Retry className="inline-flex h-6 cursor-pointer items-center rounded-md bg-fill-ghost-selected px-2.5 text-caption text-primary hover:bg-fill-control">
+            Retry
+          </Renderer.Retry>
+        </div>
+      </Renderer.QueryError>
+      <Renderer.Content />
+    </Renderer>
+  )
 
   return (
     <VisualErrorBoundary resetKey={resetKey}>
       <div
         data-visual-root={visualId ?? "inline"}
-        className={cn("tk-viz-in my-2 max-w-[min(100%,44rem)]", className)}
+        className={cn("group/viz relative my-2 max-w-[min(100%,44rem)] tk-viz-in", className)}
       >
-        <Renderer
-          response={code}
-          library={kikoOpenUILibrary}
-          isStreaming={isStreaming}
-          toolProvider={toolProvider}
-          initialState={initialState}
-          onAction={handleAction}
-        >
-          <Renderer.QueryLoading>
-            <div className="mb-2 flex items-center gap-2 rounded-lg bg-surface-1/80 px-3 py-1.5 text-caption text-secondary">
-              <span className="size-2 animate-pulse rounded-full bg-accent-500" />
-              <span>Loading live data…</span>
+        {!isStreaming ? (
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            title="Expand visual"
+            aria-label="Expand visual"
+            className="absolute top-2 right-2 z-10 inline-flex size-7 cursor-pointer items-center justify-center rounded-lg bg-surface-panel/90 text-secondary opacity-0 shadow-panel-sm backdrop-blur-sm transition-opacity hover:bg-fill-ghost-selected hover:text-primary group-hover/viz:opacity-100 focus-visible:opacity-100"
+          >
+            <Maximize2 className="size-3.5" />
+          </button>
+        ) : null}
+
+        {renderEngine}
+
+        {!isStreaming && fatalErrors.length > 0 ? (
+          <div className="mt-2 rounded-xl border border-line bg-surface-panel px-3 py-2 text-caption text-secondary">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="min-w-0 truncate text-primary">
+                {fatalErrors[0]?.message ?? "Visual syntax issue"}
+              </span>
+              {onSend ? (
+                <button
+                  type="button"
+                  onClick={handleAskFix}
+                  className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md bg-fill-ghost-selected px-2 text-caption font-medium text-primary hover:bg-fill-control"
+                >
+                  <Sparkles className="size-3" />
+                  <span>Ask Yuki to fix</span>
+                </button>
+              ) : null}
             </div>
-          </Renderer.QueryLoading>
-          <Renderer.QueryError>
-            <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-line bg-surface-panel px-3 py-2 text-caption text-secondary">
-              <span>Couldn&apos;t load live data.</span>
-              <Renderer.Retry className="inline-flex h-6 cursor-pointer items-center rounded-md bg-fill-ghost-selected px-2.5 text-caption text-primary hover:bg-fill-control">
-                Retry
-              </Renderer.Retry>
-            </div>
-          </Renderer.QueryError>
-          <Renderer.Content />
-        </Renderer>
+            <details className="mt-1.5">
+              <summary className="cursor-pointer select-none text-3xs text-muted hover:text-primary">
+                View OpenUI source ({fatalErrors.length} {fatalErrors.length === 1 ? "issue" : "issues"})
+              </summary>
+              <pre className="mt-1.5 max-h-48 overflow-auto rounded-lg bg-surface-0/80 p-2 font-mono text-2xs text-secondary tk-scroll">
+                {code}
+              </pre>
+            </details>
+          </div>
+        ) : null}
       </div>
+
+      {expanded && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Expanded visual"
+              onClick={() => setExpanded(false)}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="relative max-h-[88vh] w-[min(94vw,68rem)] overflow-y-auto rounded-2xl bg-surface-0 p-5 shadow-panel-lg tk-scroll"
+              >
+                <div className="mb-3 flex items-center justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setExpanded(false)}
+                    aria-label="Close expanded visual"
+                    className="inline-flex size-7 cursor-pointer items-center justify-center rounded-lg bg-fill-ghost-hover text-secondary hover:bg-fill-ghost-selected hover:text-primary"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+                {renderEngine}
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
     </VisualErrorBoundary>
   )
 }

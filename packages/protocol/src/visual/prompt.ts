@@ -5,7 +5,7 @@ let cachedPrompt: string | null = null
 const STATIC_EXAMPLES = [
   `\`\`\`openui
 $tab = "overview"
-root = Card([header, tabs, overview, details], "Weekly Rollout", "Live metrics")
+root = Card([header, tabs], "Weekly Rollout", "Live metrics")
 header = StatusBanner("running", "Deploying edge worker", "Step 2 of 3", 68)
 tabs = Tabs([{id: "overview", label: "Overview"}, {id: "details", label: "Breakdown"}], [overview, details], $tab)
 overview = TabPanel("overview", [stats, chart])

@@ -991,6 +991,86 @@ export const KIKO_OPENUI_TOOLS: ToolSpec[] = [
     },
     outputSchema: { type: "object", properties: { ok: { type: "boolean" } } },
   },
+  {
+    name: "list_workspace_files",
+    description: "List live workspace files under an optional path prefix.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        prefix: { type: "string", description: "Optional directory prefix (e.g. '/workspace/reports')." },
+        limit: { type: "number", description: "Maximum files to return (default 50)." },
+      },
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        rows: { type: "array", items: { type: "object" } },
+        count: { type: "number" },
+      },
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "read_workspace_file",
+    description:
+      "Read a live workspace file by path. JSON files are returned parsed in `json` (and raw text in `content`), enabling live dashboards directly from workspace datasets.",
+    inputSchema: {
+      type: "object",
+      required: ["path"],
+      properties: {
+        path: { type: "string", description: "Absolute workspace path (e.g. '/workspace/data.json')." },
+      },
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string" },
+        content: { type: "string" },
+        json: {},
+        updatedAt: { type: "number" },
+      },
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "search_workspace",
+    description: "Search across workspace file contents for a query string.",
+    inputSchema: {
+      type: "object",
+      required: ["query"],
+      properties: {
+        query: { type: "string" },
+        limit: { type: "number" },
+      },
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        rows: { type: "array", items: { type: "object" } },
+        count: { type: "number" },
+      },
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "list_mcp_tools",
+    description: "List available tools for a connected MCP server by serverName.",
+    inputSchema: {
+      type: "object",
+      required: ["serverName"],
+      properties: {
+        serverName: { type: "string" },
+      },
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        rows: { type: "array", items: { type: "object" } },
+        count: { type: "number" },
+      },
+    },
+    annotations: { readOnlyHint: true },
+  },
 ]
 
 function buildKikoProtocolLibrary() {

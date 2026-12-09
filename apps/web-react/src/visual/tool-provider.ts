@@ -7,26 +7,27 @@ export type KikoToolProvider = Record<
 
 /**
  * Live Kiko RPC ToolProvider for OpenUI Lang `Query()` and `Mutation()` calls.
- * Allows generated visuals to fetch real-time workspace files, routines, connectors,
- * plugins, and skills, or trigger safe mutations directly from interactive UI controls.
+ * List tools return `{ rows, count }` so OpenUI defaults like `{ rows: [] }` and
+ * expressions like `@Filter(routines.rows, ...)` / `@Count(routines.rows)` always match.
  */
 export function createKikoToolProvider(): KikoToolProvider {
   return {
     list_files: async (args) => {
       const limit = typeof args.limit === "number" ? Math.min(100, Math.max(1, args.limit)) : 25
       const files = await rpc.call("file.list", {})
-      return files.slice(0, limit).map((f) => ({
+      const rows = files.slice(0, limit).map((f) => ({
         id: f.id,
         name: f.name,
         mimeType: f.mime ?? "",
         size: f.size ?? 0,
         createdAt: f.createdAt,
       }))
+      return { rows, count: rows.length }
     },
 
     list_routines: async () => {
       const routines = await rpc.call("routine.list", {})
-      return routines.map((r) => ({
+      const rows = routines.map((r) => ({
         id: r.id,
         name: r.name,
         schedule: r.schedule,
@@ -34,36 +35,41 @@ export function createKikoToolProvider(): KikoToolProvider {
         lastStatus: r.lastStatus ?? null,
         nextRunAt: r.nextRunAt ?? null,
       }))
+      return { rows, count: rows.length }
     },
 
     list_mcp_servers: async () => {
       const servers = await rpc.call("mcp.list", {})
-      return servers.map((s) => ({
+      const rows = servers.map((s) => ({
         id: s.id,
         name: s.name,
         enabled: Boolean(s.enabled),
         connectionState: s.connectionState ?? "disconnected",
         toolCount: s.toolCount ?? 0,
       }))
+      return { rows, count: rows.length }
     },
 
     list_plugins: async () => {
       const plugins = await rpc.call("plugin.list", {})
-      return plugins.map((p) => ({
+      const rows = plugins.map((p) => ({
         slug: p.slug,
         name: p.name,
         description: p.description,
         enabled: p.enabled !== false,
       }))
+      return { rows, count: rows.length }
     },
 
     list_skills: async () => {
       const skills = await rpc.call("skill.list", {})
-      return skills.map((s) => ({
+      const rows = skills.map((s) => ({
         name: s.name,
         description: s.description,
         source: s.source,
+        enabled: s.enabled !== false,
       }))
+      return { rows, count: rows.length }
     },
 
     toggle_routine: async (args) => {
@@ -85,6 +91,60 @@ export function createKikoToolProvider(): KikoToolProvider {
       if (!id) throw new Error("run_routine requires a routine id")
       await rpc.call("routine.runNow", { routineId: id })
       return { ok: true, id, triggered: true }
+    },
+
+    list_workspace_files: async (args) => {
+      const prefix = typeof args.prefix === "string" && args.prefix.trim() ? args.prefix.trim() : undefined
+      const limit = typeof args.limit === "number" ? Math.min(200, Math.max(1, args.limit)) : 50
+      const res = await rpc.call("workspace.list", prefix ? { prefix } : {})
+      const rows = (res.files ?? []).slice(0, limit).map((f) => ({
+        path: f.path,
+        size: f.size,
+        updatedAt: f.updatedAt,
+      }))
+      return { rows, count: rows.length }
+    },
+
+    read_workspace_file: async (args) => {
+      const path = typeof args.path === "string" ? args.path.trim() : ""
+      if (!path) throw new Error("read_workspace_file requires a path")
+      const res = (await rpc.call("workspace.read", { path })) as {
+        readonly path?: string
+        readonly content?: string
+        readonly updatedAt?: number
+      }
+      const content = typeof res?.content === "string" ? res.content : ""
+      let parsedJson: unknown = undefined
+      if (path.toLowerCase().endsWith(".json") || content.trim().startsWith("{") || content.trim().startsWith("[")) {
+        try {
+          parsedJson = JSON.parse(content)
+        } catch {
+          // Non-JSON text file; leave json undefined.
+        }
+      }
+      return {
+        path: res?.path ?? path,
+        content,
+        ...(parsedJson !== undefined ? { json: parsedJson } : {}),
+        updatedAt: res?.updatedAt ?? Date.now(),
+      }
+    },
+
+    search_workspace: async (args) => {
+      const query = typeof args.query === "string" ? args.query.trim() : ""
+      if (!query) return { rows: [], count: 0 }
+      const limit = typeof args.limit === "number" ? Math.min(50, Math.max(1, args.limit)) : 20
+      const res = await rpc.call("workspace.search", { query, limit })
+      const rows = Array.isArray(res) ? res : []
+      return { rows, count: rows.length }
+    },
+
+    list_mcp_tools: async (args) => {
+      const serverName = typeof args.serverName === "string" ? args.serverName.trim() : ""
+      if (!serverName) throw new Error("list_mcp_tools requires a serverName")
+      const res = await rpc.call("mcp.tools", { serverName })
+      const rows = Array.isArray(res) ? res : []
+      return { rows, count: rows.length }
     },
   }
 }

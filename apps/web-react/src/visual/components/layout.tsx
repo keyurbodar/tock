@@ -307,7 +307,7 @@ export function VisualTabPanel({
   readonly children?: ReactNode
 }) {
   const ctx = useContext(TabsContext)
-  if (ctx && ctx.activeTab !== tabId) return null
+  if (!ctx || ctx.activeTab !== tabId) return null
   return <div className="flex min-w-0 flex-col gap-3">{children}</div>
 }
 
