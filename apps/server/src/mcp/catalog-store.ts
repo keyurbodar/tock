@@ -771,6 +771,51 @@ function normalizeRegistryServers(
   return items;
 }
 
+function resolveMarketplacePluginRepoUrl(
+  rawSource: unknown,
+  ownerRepoUrl: string,
+  explicitRepoUrl?: unknown,
+): string {
+  if (typeof explicitRepoUrl === "string" && explicitRepoUrl.trim()) {
+    return explicitRepoUrl.trim().replace(/\.git$/, "");
+  }
+  const cleanOwner = ownerRepoUrl.replace(/\.git$/, "").replace(/\/+$/, "");
+  if (typeof rawSource === "string") {
+    const trimmed = rawSource.trim();
+    if (/^https?:\/\//i.test(trimmed)) {
+      return trimmed.replace(/\.git$/, "").replace(/\/+$/, "");
+    }
+    const rel = trimmed.replace(/^\.\/+/, "").replace(/^\/+|\/+$/g, "");
+    if (rel && cleanOwner.includes("github.com/")) {
+      return `${cleanOwner}/tree/main/${rel}`;
+    }
+    return cleanOwner;
+  }
+  if (rawSource && typeof rawSource === "object") {
+    const src = rawSource as Record<string, unknown>;
+    const rawUrl = typeof src.url === "string" ? src.url.trim() : "";
+    const rawRepo = typeof src.repo === "string" ? src.repo.trim().replace(/^\/+|\/+$/g, "") : "";
+    const ref = (typeof src.ref === "string" && src.ref.trim()) || "main";
+    const subPath =
+      typeof src.path === "string"
+        ? src.path.trim().replace(/^\.\/+/, "").replace(/^\/+|\/+$/g, "")
+        : "";
+    const baseUrl = rawUrl
+      ? rawUrl.replace(/\.git$/, "").replace(/\/+$/, "")
+      : rawRepo
+        ? `https://github.com/${rawRepo}`
+        : cleanOwner;
+    if (subPath && baseUrl.includes("github.com/")) {
+      return `${baseUrl}/tree/${ref}/${subPath}`;
+    }
+    if (baseUrl.includes("github.com/") && ref !== "main" && !baseUrl.includes("/tree/")) {
+      return `${baseUrl}/tree/${ref}`;
+    }
+    return baseUrl;
+  }
+  return cleanOwner;
+}
+
 function normalizeMarketplacePlugins(
   source: CatalogSourceRecord,
   ownerRepoUrl: string,
@@ -796,13 +841,7 @@ function normalizeMarketplacePlugins(
     }
     const slug = slugify(typeof rec.slug === "string" && rec.slug ? rec.slug : rawName);
     const name = humanizePluginName(rawName, slug);
-    const relSource = typeof rec.source === "string" ? rec.source.replace(/^\.\/+/, "").replace(/^\/+|\/+$/g, "") : "";
-    const repoUrl =
-      typeof rec.repoUrl === "string" && rec.repoUrl
-        ? rec.repoUrl
-        : relSource && ownerRepoUrl.includes("github.com/")
-          ? `${ownerRepoUrl.replace(/\/+$/, "")}/tree/main/${relSource}`
-          : ownerRepoUrl;
+    const repoUrl = resolveMarketplacePluginRepoUrl(rec.source, ownerRepoUrl, rec.repoUrl);
     const kind: CatalogItemKind =
       rec.kind === "connector" || rec.kind === "skill" || rec.kind === "plugin" ? rec.kind : "plugin";
     const categories = canonicalizeCategories(rec.categories ?? rec.category, "Other");
@@ -864,6 +903,24 @@ export class CatalogStore {
     this.env = env;
     this.deps = deps;
     this.fetcher = fetcher;
+    this.migrateParserVersion();
+  }
+
+  private migrateParserVersion(): void {
+    try {
+      const row = this.sql
+        .exec("SELECT value FROM tock_meta WHERE key = 'catalog_parser_v'")
+        .toArray()[0] as { value?: string } | undefined;
+      if (row?.value === "2") return;
+      this.sql.exec(
+        "UPDATE tock_catalog_sources SET etag = NULL, last_fetched_at = NULL WHERE kind = 'github-marketplace'",
+      );
+      this.sql.exec(
+        "INSERT OR REPLACE INTO tock_meta (key, value) VALUES ('catalog_parser_v', '2')",
+      );
+    } catch {
+      // ignore if tables are not initialized yet in minimal unit-test mocks
+    }
   }
 
   setOnChange(listener: StoreChangeListener | undefined): void {
