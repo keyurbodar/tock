@@ -547,8 +547,17 @@ function canonicalizeCategories(
   return out.length > 0 ? out : [fallback];
 }
 
+function extractAuthorName(raw: unknown): string | undefined {
+  if (typeof raw === "string" && raw.trim()) return raw.trim();
+  if (raw && typeof raw === "object") {
+    const name = (raw as { name?: unknown }).name;
+    if (typeof name === "string" && name.trim()) return name.trim();
+  }
+  return undefined;
+}
+
 function humanizePluginName(rawName: string, slug: string): string {
-  const trimmed = rawName.trim();
+  const trimmed = rawName.trim() || slug.trim();
   if (!trimmed) return slug;
   const isRawSlugLike = trimmed === slug || /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/.test(trimmed);
   if (!isRawSlugLike) return trimmed;
@@ -809,7 +818,10 @@ function normalizeMarketplacePlugins(
       name,
       description: typeof rec.description === "string" ? rec.description.trim() : "",
       ...(typeof rec.longDescription === "string" ? { longDescription: rec.longDescription } : {}),
-      publisher: typeof rec.publisher === "string" ? rec.publisher : (typeof rec.author === "string" ? rec.author : source.label),
+      publisher:
+        typeof rec.publisher === "string"
+          ? rec.publisher
+          : (extractAuthorName(rec.author) ?? source.label),
       verified: Boolean(rec.verified ?? source.id.startsWith("default:")),
       official: Boolean(rec.official ?? source.id.startsWith("default:")),
       categories,
@@ -876,21 +888,66 @@ export class CatalogStore {
     return row ? this.mapRow(row) : undefined;
   }
 
-  addSource(input: { kind: CatalogSourceKind; label: string; url: string }): CatalogSourceRecord {
+  async addSource(input: {
+    kind: CatalogSourceKind;
+    label: string;
+    url: string;
+  }): Promise<CatalogSourceRecord & { itemCount: number }> {
     const url = validateSourceUrl(input.url);
     const label = input.label.trim();
     if (!label) throw new Error("catalog_source_label_required");
     const id = `src:${crypto.randomUUID().slice(0, 8)}`;
+    const candidate: SourceRow = {
+      id,
+      kind: input.kind,
+      label,
+      url,
+      enabled: true,
+      etag: null,
+      fetchedAt: null,
+      lastError: null,
+      commitSha: null,
+      autoSync: false,
+      warningCount: 0,
+      cachedJson: null,
+    };
+
+    let result: FetchSourceResult;
+    try {
+      result = await this.fetchSourceResult(candidate, null);
+    } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      const safeMsg = redactSecrets(rawMsg, [this.env.COMPOSIO_API_KEY, this.env.GITHUB_TOKEN]);
+      throw new Error(
+        `Could not find any plugins, skills, or marketplace.json at ${url} (${safeMsg}). Check the repository URL or branch.`,
+      );
+    }
+
+    if (result.notModified || result.items.length === 0) {
+      throw new Error(
+        `Could not find any plugins, skills, or marketplace.json at ${url}. Check the repository URL or branch.`,
+      );
+    }
+
+    const now = Date.now();
     this.sql.exec(
-      `INSERT INTO tock_catalog_sources (id, kind, label, url, enabled) VALUES (?, ?, ?, ?, 1)`,
+      `INSERT INTO tock_catalog_sources
+        (id, kind, label, url, enabled, etag, cached_json, fetched_at, last_error, commit_sha, warning_count)
+       VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
       id,
       input.kind,
       label,
       url,
+      result.etag,
+      JSON.stringify(result.items),
+      now,
+      result.note ?? null,
+      result.commitSha ?? null,
+      result.warningCount ?? 0,
     );
     this.onChange?.({ action: "upsert", id });
     const { cachedJson: _cached, ...rec } = this.getSourceRow(id)!;
-    return rec;
+    return { ...rec, itemCount: result.items.length };
   }
 
   toggleSource(
@@ -983,6 +1040,10 @@ export class CatalogStore {
     const annotateItem = (rawItem: CatalogItem): CatalogItem => {
       const item: CatalogItem = {
         ...rawItem,
+        name:
+          rawItem.kind === "plugin" || rawItem.kind === "skill"
+            ? humanizePluginName(rawItem.name, rawItem.slug)
+            : rawItem.name,
         categories: canonicalizeCategories(rawItem.categories),
       };
       if (item.kind === "connector" && item.connectorUrl) {
@@ -1010,7 +1071,10 @@ export class CatalogStore {
         };
       }
       if (item.kind === "skill") {
-        const match = skillByName.get(item.slug) ?? skillByName.get(item.name);
+        const match =
+          skillByName.get(item.slug) ??
+          skillByName.get(rawItem.name) ??
+          skillByName.get(item.name);
         return {
           ...item,
           installed: Boolean(match),
@@ -1085,28 +1149,29 @@ export class CatalogStore {
     };
   }
 
+  private async fetchSourceResult(
+    source: SourceRow,
+    etagToSend: string | null,
+  ): Promise<FetchSourceResult> {
+    switch (source.kind) {
+      case "mcp-registry":
+        return await this.fetchMcpRegistry(source, etagToSend);
+      case "github-marketplace":
+        return await this.fetchGitHubMarketplace(source, etagToSend);
+      case "github-skills":
+        return await this.fetchGitHubSkills(source, etagToSend);
+      case "manifest-url":
+        return await this.fetchManifestUrl(source, etagToSend);
+      case "composio-toolkits":
+        return await this.fetchComposioToolkits(source);
+    }
+  }
+
   private async fetchSource(source: SourceRow, useEtag: boolean): Promise<void> {
     const now = Date.now();
     try {
       const etagToSend = useEtag ? source.etag : null;
-      let result: FetchSourceResult;
-      switch (source.kind) {
-        case "mcp-registry":
-          result = await this.fetchMcpRegistry(source, etagToSend);
-          break;
-        case "github-marketplace":
-          result = await this.fetchGitHubMarketplace(source, etagToSend);
-          break;
-        case "github-skills":
-          result = await this.fetchGitHubSkills(source, etagToSend);
-          break;
-        case "manifest-url":
-          result = await this.fetchManifestUrl(source, etagToSend);
-          break;
-        case "composio-toolkits":
-          result = await this.fetchComposioToolkits(source);
-          break;
-      }
+      const result = await this.fetchSourceResult(source, etagToSend);
       if (result.notModified) {
         this.sql.exec(
           `UPDATE tock_catalog_sources
@@ -1189,34 +1254,105 @@ export class CatalogStore {
     const gh = parseGitHubRepoUrl(source.url);
     if (!gh) throw new Error("invalid_github_marketplace_url");
     const commitSha = await this.fetchGitHubCommitSha(gh.owner, gh.repo, gh.ref);
-    if (!this.guards.recordSubrequest(1).allowed) throw new Error("subrequest_budget_exceeded");
-    const rawUrl = `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${gh.ref}/.claude-plugin/marketplace.json`;
-    const res = await this.fetcher(rawUrl, {
-      headers: {
-        accept: "application/json",
-        "user-agent": "tock-agent",
-        ...(etag ? { "if-none-match": etag } : {}),
-      },
-      signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
-    });
-    if (res.status === 304) return { notModified: true, etag: res.headers.get("etag"), commitSha };
-    if (res.ok) {
-      const body = (await res.json()) as Record<string, unknown>;
-      const normalized = normalizeMarketplacePlugins(source, source.url, body);
+    const basePrefix = gh.subpath ? `${gh.subpath}/` : "";
+    const rawRoot = `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${gh.ref}/${basePrefix}`;
+
+    for (const candidate of [
+      ".claude-plugin/marketplace.json",
+      ".cursor-plugin/marketplace.json",
+    ] as const) {
+      if (!this.guards.recordSubrequest(1).allowed) throw new Error("subrequest_budget_exceeded");
+      const res = await this.fetcher(`${rawRoot}${candidate}`, {
+        headers: {
+          accept: "application/json",
+          "user-agent": "tock-agent",
+          ...(etag ? { "if-none-match": etag } : {}),
+        },
+        signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
+      });
+      if (res.status === 304) return { notModified: true, etag: res.headers.get("etag"), commitSha };
+      if (res.ok) {
+        const body = (await res.json()) as Record<string, unknown>;
+        const normalized = normalizeMarketplacePlugins(source, source.url, body);
+        return {
+          notModified: false,
+          items: normalized.items,
+          etag: res.headers.get("etag"),
+          commitSha,
+          warningCount: normalized.warningCount,
+        };
+      }
+      if (res.status !== 404) {
+        throw new Error(`github_marketplace_http_${res.status}`);
+      }
+    }
+
+    // Check if the URL itself points to a single plugin subfolder or single-plugin repo.
+    const pluginManifestCandidates = [
+      ".claude-plugin/plugin.json",
+      ".cursor-plugin/plugin.json",
+      ".yuki-plugin/plugin.json",
+      "plugin.json",
+    ] as const;
+
+    for (const candidate of pluginManifestCandidates) {
+      if (!this.guards.recordSubrequest(1).allowed) throw new Error("subrequest_budget_exceeded");
+      const pRes = await this.fetcher(`${rawRoot}${candidate}`, {
+        headers: {
+          accept: "application/json",
+          "user-agent": "tock-agent",
+          ...(etag ? { "if-none-match": etag } : {}),
+        },
+        signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
+      });
+      if (pRes.status === 304) return { notModified: true, etag: pRes.headers.get("etag"), commitSha };
+      if (pRes.status === 404) continue;
+      if (!pRes.ok) throw new Error(`github_marketplace_plugin_http_${pRes.status}`);
+      const manifest = (await pRes.json()) as Record<string, unknown>;
+      const fallbackSlug = gh.subpath ? (gh.subpath.split("/").pop() ?? gh.repo) : gh.repo;
+      const rawName =
+        typeof manifest.name === "string" && manifest.name.trim()
+          ? manifest.name.trim()
+          : fallbackSlug;
+      const slug = slugify(
+        typeof manifest.slug === "string" && manifest.slug.trim()
+          ? manifest.slug.trim()
+          : rawName || fallbackSlug,
+      );
+      const connectors = manifest.mcpServers
+        ? parseMcpJsonConnectors({ mcpServers: manifest.mcpServers })
+        : undefined;
+      const item: CatalogItem = {
+        id: `plugin:${source.id}:${slug}`,
+        slug,
+        kind: "plugin",
+        name: humanizePluginName(rawName, slug),
+        description: typeof manifest.description === "string" ? manifest.description.trim() : "",
+        publisher: extractAuthorName(manifest.author) ?? gh.owner,
+        verified: source.id.startsWith("default:"),
+        official: source.id.startsWith("default:"),
+        categories: canonicalizeCategories(manifest.categories ?? manifest.category, "Other"),
+        sourceId: source.id,
+        sourceLabel: source.label,
+        repoUrl: source.url,
+        ...(typeof manifest.version === "string" && manifest.version.trim()
+          ? { version: manifest.version.trim() }
+          : {}),
+        ...(connectors && connectors.length > 0 ? { connectors } : {}),
+      };
       return {
         notModified: false,
-        items: normalized.items,
-        etag: res.headers.get("etag"),
+        items: [item],
+        etag: pRes.headers.get("etag"),
         commitSha,
-        warningCount: normalized.warningCount,
+        warningCount: 0,
       };
     }
-    if (res.status !== 404) {
-      throw new Error(`github_marketplace_http_${res.status}`);
-    }
+
     if (!this.guards.recordSubrequest(1).allowed) throw new Error("subrequest_budget_exceeded");
+    const contentsPath = gh.subpath ? `/${gh.subpath}` : "";
     const apiRes = await this.fetcher(
-      `https://api.github.com/repos/${gh.owner}/${gh.repo}/contents?ref=${gh.ref}`,
+      `https://api.github.com/repos/${gh.owner}/${gh.repo}/contents${contentsPath}?ref=${gh.ref}`,
       {
         headers: githubHeaders(this.env, etag),
         signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
@@ -1231,17 +1367,14 @@ export class CatalogStore {
     const items: CatalogItem[] = [];
     let warningCount = 0;
     const fetched = await runBounded(dirs, 4, async (dir) => {
-      for (const candidate of [".claude-plugin/plugin.json", ".yuki-plugin/plugin.json", "plugin.json"]) {
+      for (const candidate of pluginManifestCandidates) {
         if (!this.guards.recordSubrequest(1).allowed) {
           throw new Error("subrequest_budget_exceeded");
         }
-        const pRes = await this.fetcher(
-          `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${gh.ref}/${dir.name}/${candidate}`,
-          {
-            headers: { "user-agent": "tock-agent" },
-            signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
-          },
-        );
+        const pRes = await this.fetcher(`${rawRoot}${dir.name}/${candidate}`, {
+          headers: { "user-agent": "tock-agent" },
+          signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
+        });
         if (pRes.status === 404) continue;
         if (!pRes.ok) throw new Error(`github_marketplace_plugin_http_${pRes.status}`);
         try {
@@ -1264,13 +1397,13 @@ export class CatalogStore {
         kind: "plugin",
         name: humanizePluginName(rawName, slug),
         description: typeof hit.manifest.description === "string" ? hit.manifest.description : "",
-        publisher: gh.owner,
+        publisher: extractAuthorName(hit.manifest.author) ?? gh.owner,
         verified: source.id.startsWith("default:"),
         official: source.id.startsWith("default:"),
         categories: canonicalizeCategories(hit.manifest.categories ?? hit.manifest.category, "Other"),
         sourceId: source.id,
         sourceLabel: source.label,
-        repoUrl: `https://github.com/${gh.owner}/${gh.repo}/tree/${gh.ref}/${hit.dir}`,
+        repoUrl: `https://github.com/${gh.owner}/${gh.repo}/tree/${gh.ref}/${basePrefix}${hit.dir}`,
         ...(typeof hit.manifest.version === "string" ? { version: hit.manifest.version } : {}),
       });
     }

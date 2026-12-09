@@ -443,18 +443,39 @@ export class McpHub {
     return state === "ready" || state === "connected";
   }
 
+  private clearLastError(name: string): void {
+    const cached = this.serverCache?.get(name);
+    if (cached && cached.lastError === null && cached.lastFailureKind === null) {
+      return;
+    }
+    this.sql.exec(
+      `UPDATE tock_mcp_servers SET last_error = NULL, last_failure_kind = NULL WHERE name = ?`,
+      name,
+    );
+    if (cached) {
+      cached.lastError = null;
+      cached.lastFailureKind = null;
+    }
+  }
+
   private async ensureConnected(server: McpServerRecord): Promise<string> {
     const serverId = server.managerServerId ?? server.id;
     if (this.isConnectionReady(serverId)) {
+      this.clearLastError(server.name);
       return serverId;
     }
     const inflight = this.connecting.get(serverId);
     if (inflight) return inflight;
-    const promise = this.connectServer(server, serverId).finally(() => {
-      if (this.connecting.get(serverId) === promise) {
-        this.connecting.delete(serverId);
-      }
-    });
+    const promise = this.connectServer(server, serverId)
+      .then((connectedId) => {
+        this.clearLastError(server.name);
+        return connectedId;
+      })
+      .finally(() => {
+        if (this.connecting.get(serverId) === promise) {
+          this.connecting.delete(serverId);
+        }
+      });
     this.connecting.set(serverId, promise);
     return promise;
   }
@@ -729,6 +750,7 @@ export class McpHub {
     if (toolErr) {
       await this.handleToolFailure(server, toolErr, new Error(`${server.name}/${toolName} error: ${toolErr}`), false, opts?.silent);
     }
+    this.clearLastError(server.name);
     const serialized = typeof result === "string" ? result : JSON.stringify(result);
     const safe = await this.vault.redact(serialized);
     try {

@@ -211,6 +211,23 @@ export interface PluginRecord {
   readonly updatedAt: number
 }
 
+export interface InspectedPluginRecord {
+  readonly slug: string
+  readonly name: string
+  readonly description: string
+  readonly version: string
+  readonly author?: string
+  readonly categories?: readonly string[]
+  readonly commitSha: string | null
+  readonly filePaths: readonly string[]
+  readonly connectors: readonly CatalogConnectorSpec[]
+  readonly skills: readonly CatalogSkillSpec[]
+  readonly commands: readonly PluginCommandSpec[]
+  readonly agents: readonly PluginAgentSpec[]
+  readonly hooks: readonly PluginHookSpec[]
+  readonly files: Readonly<Record<string, string>>
+}
+
 export interface McpServerView {
   readonly id: string
   readonly name: string
@@ -601,6 +618,26 @@ export function useCatalogToolsQuery(itemId: string, enabled = true) {
   })
 }
 
+export function useCatalogInspectPluginQuery(
+  slug: string,
+  repoUrl: string | null | undefined,
+  enabled: boolean,
+) {
+  const trimmedRepoUrl = repoUrl?.trim() ?? ""
+  return useQuery({
+    queryKey: ["catalog", "inspectPlugin", slug, trimmedRepoUrl] as const,
+    queryFn: async (): Promise<InspectedPluginRecord | null> => {
+      if (!slug || !trimmedRepoUrl) return null
+      return await callDynamicRpc<InspectedPluginRecord>("catalog.inspectPlugin", {
+        slug,
+        repoUrl: trimmedRepoUrl,
+      })
+    },
+    enabled: enabled && Boolean(slug) && Boolean(trimmedRepoUrl),
+    staleTime: 10 * 60_000,
+  })
+}
+
 export function useMcpToolsQuery(serverName: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.mcpTools(serverName),
@@ -793,6 +830,16 @@ export interface PluginReadFileResult {
 
 export function readPluginFile(slug: string, path: string): Promise<PluginReadFileResult> {
   return rpc.call("plugin.readFile", { slug, path })
+}
+
+export function readCatalogRepoFile(
+  repoUrl: string,
+  path: string,
+): Promise<PluginReadFileResult> {
+  return callDynamicRpc<PluginReadFileResult>("catalog.readRepoFile", {
+    repoUrl,
+    path,
+  })
 }
 
 export function usePluginReadFileMutation() {

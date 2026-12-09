@@ -52,6 +52,7 @@ import {
   PRIMARY_PILL_BUTTON_CLASS,
   SECONDARY_PILL_BUTTON_CLASS,
   SearchFilterBar,
+  isComposioCatalogItem,
   isMcpServerConnected,
   isMcpServerNeedsAuth,
 } from "./explore-shared"
@@ -120,9 +121,21 @@ export function YourPluginsPage(): ReactElement {
       })
     }
 
+    const composioToolkits = (catalogQuery.data?.items ?? []).filter(
+      (item) =>
+        item.id.startsWith("composio:") &&
+        item.id !== "composio:composio" &&
+        Boolean(item.connected),
+    )
+
     for (const server of mcpQuery.data ?? []) {
-      const connected = isMcpServerConnected(server)
-      const needsAuth = isMcpServerNeedsAuth(server)
+      const isComposioServer =
+        server.name.trim().toLowerCase() === "composio" ||
+        isComposioCatalogItem({ connectorUrl: server.url })
+      const connected =
+        isMcpServerConnected(server) ||
+        (isComposioServer && server.enabled && composioToolkits.length > 0)
+      const needsAuth = !connected && isMcpServerNeedsAuth(server)
       const statusLabel = !server.enabled
         ? "Disabled"
         : connected
@@ -142,10 +155,7 @@ export function YourPluginsPage(): ReactElement {
       })
     }
 
-    for (const item of catalogQuery.data?.items ?? []) {
-      if (!item.id.startsWith("composio:") || item.id === "composio:composio" || !item.connected) {
-        continue
-      }
+    for (const item of composioToolkits) {
       list.push({
         id: item.id,
         kind: "connector",
@@ -376,7 +386,7 @@ export function YourPluginsPage(): ReactElement {
                     )
                 }
               />
-            ) : entry.kind === "connector" && !isComposioEntry(entry) ? (
+            ) : entry.kind === "connector" && !isComposioEntry(entry) && entry.active ? (
               <Switch
                 checked={Boolean(entry.enabled)}
                 label={`Toggle ${entry.name}`}

@@ -147,6 +147,8 @@ export const Requests = {
   },
   "catalog.refresh": { sourceId: optional(NonEmpty) },
   "catalog.tools": { itemId: NonEmpty },
+  "catalog.inspectPlugin": { slug: NonEmpty, repoUrl: NonEmpty },
+  "catalog.readRepoFile": { repoUrl: NonEmpty, path: NonEmpty },
   "plugin.list": {},
   "plugin.install": { slug: NonEmptyText(120), repoUrl: NonEmptyText(500), sourceId: optional(NonEmpty) },
   "plugin.toggle": { slug: NonEmpty, enabled: Schema.Boolean },

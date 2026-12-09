@@ -40,7 +40,9 @@ import {
   type PluginAgentSpec,
   type PluginCommandSpec,
   type PluginHookSpec,
+  readCatalogRepoFile,
   useCatalogExploreQuery,
+  useCatalogInspectPluginQuery,
   useMcpServersQuery,
   usePluginInstallMutation,
   usePluginRefreshMutation,
@@ -151,45 +153,54 @@ export function PluginDetailPage(): ReactElement {
     [exploreQuery.data?.items, slug],
   )
 
-  const name = installedPlugin?.name ?? catalogItem?.name ?? slug
+  const inspectQuery = useCatalogInspectPluginQuery(
+    slug,
+    catalogItem?.repoUrl,
+    !installedPlugin && Boolean(catalogItem?.repoUrl),
+  )
+  const inspectedPlugin = installedPlugin ? undefined : (inspectQuery.data ?? undefined)
+  const sourcePlugin = installedPlugin ?? inspectedPlugin
+  const isInspectingUninstalled = !installedPlugin && inspectQuery.isLoading
+
+  const name = sourcePlugin?.name ?? catalogItem?.name ?? slug
   const description =
-    installedPlugin?.description ??
+    sourcePlugin?.description ??
     catalogItem?.longDescription ??
     catalogItem?.description ??
     "Plugin bundle containing skills and MCP connectors."
   const repoUrl = installedPlugin?.repoUrl ?? catalogItem?.repoUrl ?? ""
   const repoSlug = extractRepoSlug(repoUrl)
-  const version = installedPlugin?.version ?? catalogItem?.version ?? "1.0.0"
+  const version = sourcePlugin?.version ?? catalogItem?.version ?? "1.0.0"
 
   const connectors: readonly CatalogConnectorSpec[] =
-    installedPlugin?.connectors && installedPlugin.connectors.length > 0
-      ? installedPlugin.connectors
+    sourcePlugin?.connectors && sourcePlugin.connectors.length > 0
+      ? sourcePlugin.connectors
       : catalogItem?.connectors ?? []
 
   const skills: readonly CatalogSkillSpec[] =
-    installedPlugin?.skills && installedPlugin.skills.length > 0
-      ? installedPlugin.skills
+    sourcePlugin?.skills && sourcePlugin.skills.length > 0
+      ? sourcePlugin.skills
       : catalogItem?.skills ?? []
 
-  const commands: readonly PluginCommandSpec[] = installedPlugin?.commands ?? []
-  const agents: readonly PluginAgentSpec[] = installedPlugin?.agents ?? []
-  const hooks: readonly PluginHookSpec[] = installedPlugin?.hooks ?? []
+  const commands: readonly PluginCommandSpec[] = sourcePlugin?.commands ?? []
+  const agents: readonly PluginAgentSpec[] = sourcePlugin?.agents ?? []
+  const hooks: readonly PluginHookSpec[] = sourcePlugin?.hooks ?? []
 
   const categories = useMemo<readonly string[]>(() => {
     const merged = new Set<string>()
-    for (const cat of installedPlugin?.categories ?? []) {
+    for (const cat of sourcePlugin?.categories ?? []) {
       if (cat) merged.add(cat)
     }
     for (const cat of catalogItem?.categories ?? []) {
       if (cat) merged.add(cat)
     }
     return [...merged]
-  }, [installedPlugin?.categories, catalogItem?.categories])
+  }, [sourcePlugin?.categories, catalogItem?.categories])
 
   const filesMap = useMemo<Readonly<Record<string, string>>>(() => {
     const out: Record<string, string> = {}
-    if (installedPlugin?.files) {
-      for (const [path, content] of Object.entries(installedPlugin.files)) {
+    if (sourcePlugin?.files) {
+      for (const [path, content] of Object.entries(sourcePlugin.files)) {
         out[path] = content
       }
     }
@@ -223,15 +234,15 @@ export function PluginDetailPage(): ReactElement {
       }
     }
     return out
-  }, [installedPlugin?.files, catalogItem?.files, skills, commands, agents])
+  }, [sourcePlugin?.files, catalogItem?.files, skills, commands, agents])
 
   const allFilePaths = useMemo<readonly string[]>(() => {
     const merged = new Set<string>(Object.keys(filesMap))
-    for (const path of installedPlugin?.filePaths ?? []) {
+    for (const path of sourcePlugin?.filePaths ?? []) {
       if (path) merged.add(path)
     }
     return [...merged].sort((a, b) => a.localeCompare(b))
-  }, [filesMap, installedPlugin?.filePaths])
+  }, [filesMap, sourcePlugin?.filePaths])
 
   const fileCount = allFilePaths.length
 
@@ -272,16 +283,24 @@ export function PluginDetailPage(): ReactElement {
   }, [connectors])
 
   const installedSlug = installedPlugin?.slug
+  const catalogRepoUrl = catalogItem?.repoUrl
+  const canReadFile = Boolean(installedSlug || catalogRepoUrl)
   const handleReadFile = useCallback(
     async (path: string): Promise<string> => {
-      if (!installedSlug) return ""
-      const res = (await rpc.call("plugin.readFile", {
-        slug: installedSlug,
-        path,
-      })) as { readonly content: string }
-      return res.content
+      if (installedSlug) {
+        const res = (await rpc.call("plugin.readFile", {
+          slug: installedSlug,
+          path,
+        })) as { readonly content: string }
+        return res.content
+      }
+      if (catalogRepoUrl) {
+        const res = await readCatalogRepoFile(catalogRepoUrl, path)
+        return res.content
+      }
+      return ""
     },
-    [installedSlug],
+    [installedSlug, catalogRepoUrl],
   )
 
   const handleInstall = async () => {
@@ -335,7 +354,7 @@ export function PluginDetailPage(): ReactElement {
               {catalogItem?.verified ? <VerifiedBadge /> : null}
             </h1>
             <div className="truncate text-footnote text-secondary">
-              {repoSlug ?? installedPlugin?.author ?? catalogItem?.publisher ?? "Plugin"}
+              {repoSlug ?? sourcePlugin?.author ?? catalogItem?.publisher ?? "Plugin"}
               {version ? ` · v${version}` : ""}
             </div>
           </div>
@@ -471,39 +490,50 @@ export function PluginDetailPage(): ReactElement {
           >
             <span>Files</span>
             <span className="px-1 text-secondary">·</span>
-            <span className="tabular-nums text-secondary">{fileCount}</span>
+            <span className="tabular-nums text-secondary">
+              {isInspectingUninstalled && fileCount === 0 ? "…" : fileCount}
+            </span>
           </button>
         </div>
 
         {activeTab === "files" ? (
-          <SkillMarkdownViewer
-            files={filesMap}
-            filePaths={allFilePaths}
-            onReadFile={installedSlug ? handleReadFile : undefined}
-            title={name}
-            version={`v${version}`}
-            commitSha={installedPlugin?.commitSha}
-            syncedFromRepo={Boolean(installedPlugin?.repoUrl || installedPlugin?.commitSha)}
-            syncedAt={installedPlugin?.updatedAt}
-            selectedFile={selectedFile}
-            onSelectFile={setSelectedFile}
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
-            onRefresh={
-              installedPlugin
-                ? () =>
-                    void refreshPlugin
-                      .mutateAsync({ slug })
-                      .then(() => toast.success("Plugin files refreshed"))
-                      .catch((err) =>
-                        toast.error(
-                          err instanceof Error ? err.message : "Failed to refresh plugin files",
-                        ),
-                      )
-                : undefined
-            }
-            isRefreshing={refreshPlugin.isPending}
-          />
+          isInspectingUninstalled && fileCount === 0 ? (
+            <div className="space-y-3 rounded-[12px] bg-fill-ghost-hover p-4">
+              <Skeleton className="h-5 w-44 rounded-[6px]" />
+              <Skeleton className="h-4 w-full rounded-[6px]" />
+              <Skeleton className="h-4 w-5/6 rounded-[6px]" />
+              <Skeleton className="h-4 w-2/3 rounded-[6px]" />
+            </div>
+          ) : (
+            <SkillMarkdownViewer
+              files={filesMap}
+              filePaths={allFilePaths}
+              onReadFile={canReadFile ? handleReadFile : undefined}
+              title={name}
+              version={`v${version}`}
+              commitSha={sourcePlugin?.commitSha}
+              syncedFromRepo={Boolean(installedPlugin?.repoUrl || sourcePlugin?.commitSha)}
+              syncedAt={installedPlugin?.updatedAt}
+              selectedFile={selectedFile}
+              onSelectFile={setSelectedFile}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              onRefresh={
+                installedPlugin
+                  ? () =>
+                      void refreshPlugin
+                        .mutateAsync({ slug })
+                        .then(() => toast.success("Plugin files refreshed"))
+                        .catch((err) =>
+                          toast.error(
+                            err instanceof Error ? err.message : "Failed to refresh plugin files",
+                          ),
+                        )
+                  : undefined
+              }
+              isRefreshing={refreshPlugin.isPending}
+            />
+          )
         ) : (
           <>
             <p className="m-0 text-body text-primary">{description}</p>
@@ -951,7 +981,7 @@ export function PluginDetailPage(): ReactElement {
                 <div className="mb-1 text-footnote text-secondary">Developer tier</div>
                 <div className="mb-[22px] flex items-center gap-2 text-body text-primary">
                   <span>
-                    {installedPlugin?.author ?? catalogItem?.publisher ?? repoSlug ?? "Community"}
+                    {sourcePlugin?.author ?? catalogItem?.publisher ?? repoSlug ?? "Community"}
                   </span>
                   {catalogItem?.verified ? <VerifiedBadge pill /> : null}
                 </div>

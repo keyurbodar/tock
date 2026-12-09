@@ -23,14 +23,20 @@ const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const MAX_UNPACKED_TOTAL_BYTES = 10 * 1024 * 1024;
 const MAX_UNPACKED_ENTRY_BYTES = 512 * 1024;
 const MAX_TREE_COMPONENT_FETCHES = 24;
+const REMOTE_INSPECT_TTL_MS = 15 * 60_000;
 
 const MANIFEST_CANDIDATES = [
   ".claude-plugin/plugin.json",
+  ".cursor-plugin/plugin.json",
   ".yuki-plugin/plugin.json",
   "plugin.json",
 ] as const;
 
-const HOOKS_CANDIDATES = [".claude-plugin/hooks.json", "hooks/hooks.json"] as const;
+const HOOKS_CANDIDATES = [
+  ".claude-plugin/hooks.json",
+  ".cursor-plugin/hooks.json",
+  "hooks/hooks.json",
+] as const;
 
 interface PluginManifestShape {
   name?: string;
@@ -65,6 +71,23 @@ export interface PluginUploadResult {
 export interface PluginAgentMatch extends PluginAgentSpec {
   readonly pluginSlug: string;
   readonly pluginName: string;
+}
+
+export interface RemotePluginInspection {
+  readonly slug: string;
+  readonly name: string;
+  readonly description: string;
+  readonly version: string | null;
+  readonly author: string | null;
+  readonly categories: string[];
+  readonly commitSha: string | null;
+  readonly filePaths: string[];
+  readonly connectors: CatalogConnectorSpec[];
+  readonly skills: CatalogSkillSpec[];
+  readonly commands: PluginCommandSpec[];
+  readonly agents: PluginAgentSpec[];
+  readonly hooks: PluginHookSpec[];
+  readonly files: Record<string, string>;
 }
 
 function normalizeSlug(raw: string): string {
@@ -134,7 +157,7 @@ function skillFallbackName(relPath: string, pluginSlug: string): string {
 }
 
 function isSkillMdPath(path: string): boolean {
-  return path === "SKILL.md" || (path.startsWith("skills/") && path.endsWith("/SKILL.md"));
+  return path === "SKILL.md" || path.endsWith("/SKILL.md");
 }
 
 function isCommandMdPath(path: string): boolean {
@@ -419,6 +442,10 @@ export class PluginStore {
   private readonly env: Pick<Env, "GITHUB_TOKEN">;
   private readonly fetcher: typeof fetch;
   private onChange?: StoreChangeListener;
+  private readonly remoteInspectCache = new Map<
+    string,
+    { at: number; data: RemotePluginInspection }
+  >();
 
   constructor(
     sql: SqlStorage,
@@ -473,17 +500,31 @@ export class PluginStore {
     return findEnabledPluginAgentInSql(this.sql, nameOrSlug);
   }
 
-  async install(input: {
+  private rawGitHubHeaders(): Record<string, string> {
+    const token = this.env.GITHUB_TOKEN?.trim();
+    return {
+      "user-agent": "tock-agent",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    };
+  }
+
+  private async fetchRemoteBundle(
+    slug: string,
+    repoUrl: string,
+  ): Promise<{
     slug: string;
     repoUrl: string;
-    sourceId?: string | null;
-    preserveEnabled?: boolean;
-    preserveInstalledAt?: number;
-  }): Promise<PluginRecord> {
-    const slug = normalizeSlug(input.slug);
-    if (!slug) throw new Error("plugin_slug_required");
-
-    const gh = parseGitHubRepoUrl(input.repoUrl);
+    commitSha: string | null;
+    manifest: PluginManifestShape;
+    files: Record<string, string>;
+    filePaths: string[];
+    connectors: CatalogConnectorSpec[];
+    skills: CatalogSkillSpec[];
+    commands: PluginCommandSpec[];
+    agents: PluginAgentSpec[];
+    hooks: PluginHookSpec[];
+  }> {
+    const gh = parseGitHubRepoUrl(repoUrl);
     if (!gh) {
       throw new Error("unsupported_plugin_repo_url");
     }
@@ -507,8 +548,9 @@ export class PluginStore {
     }
 
     const basePrefix = gh.subpath ? `${gh.subpath}/` : "";
-    const rawBase = `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${commitSha}/${basePrefix}`;
-    const rawHeaders = { "user-agent": "tock-agent" };
+    const encodedPrefix = gh.subpath ? `${encodeGitHubPath(gh.subpath)}/` : "";
+    const rawBase = `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${commitSha}/${encodedPrefix}`;
+    const rawHeaders = this.rawGitHubHeaders();
 
     // Use Git Trees recursive API (1 subrequest) to index the full repo file list without blowing Worker subrequest limits.
     let treeFilePaths: string[] | null = null;
@@ -634,10 +676,12 @@ export class PluginStore {
         }
       }
     } else {
+      let matchedManifestPath: string | null = null;
       for (const candidate of MANIFEST_CANDIDATES) {
         const text = await this.fetchText(`${rawBase}${candidate}`, rawHeaders);
         if (text) {
           files[candidate] = text;
+          matchedManifestPath = candidate;
           manifestFetched = true;
           try {
             manifest = JSON.parse(text) as PluginManifestShape;
@@ -658,8 +702,22 @@ export class PluginStore {
       readmeMd = fetchedReadme;
 
       if (commitFetched || manifestFetched) {
-        hooksText = await this.fetchText(`${rawBase}hooks/hooks.json`, rawHeaders);
-        if (hooksText) files["hooks/hooks.json"] = hooksText;
+        const fallbackHooks = [
+          ...(matchedManifestPath === ".cursor-plugin/plugin.json"
+            ? ([".cursor-plugin/hooks.json"] as const)
+            : matchedManifestPath === ".claude-plugin/plugin.json"
+              ? ([".claude-plugin/hooks.json"] as const)
+              : []),
+          "hooks/hooks.json" as const,
+        ];
+        for (const candidate of fallbackHooks) {
+          const text = await this.fetchText(`${rawBase}${candidate}`, rawHeaders);
+          if (text) {
+            hooksText = text;
+            files[candidate] = text;
+            break;
+          }
+        }
       }
 
       const skillsDirPath = `${basePrefix}skills`;
@@ -722,10 +780,9 @@ export class PluginStore {
       ...(manifest.hooks ? parseHooksJson(manifest.hooks) : []),
     ];
 
-    return this.persistPlugin({
+    return {
       slug,
-      repoUrl: input.repoUrl.trim(),
-      sourceId: input.sourceId,
+      repoUrl: repoUrl.trim(),
       commitSha,
       manifest,
       files,
@@ -735,6 +792,82 @@ export class PluginStore {
       commands: pluginCommands,
       agents: pluginAgents,
       hooks,
+    };
+  }
+
+  async inspectRemote(input: { slug: string; repoUrl: string }): Promise<RemotePluginInspection> {
+    const slug = normalizeSlug(input.slug);
+    if (!slug) throw new Error("plugin_slug_required");
+    const repoUrl = input.repoUrl.trim();
+    const cacheKey = `${slug}::${repoUrl}`;
+    const now = Date.now();
+    const cached = this.remoteInspectCache.get(cacheKey);
+    if (cached && now - cached.at < REMOTE_INSPECT_TTL_MS) {
+      return cached.data;
+    }
+
+    const bundle = await this.fetchRemoteBundle(slug, repoUrl);
+    const data: RemotePluginInspection = {
+      slug: bundle.slug,
+      name: bundle.manifest.name?.trim() || bundle.slug,
+      description: bundle.manifest.description?.trim() || "",
+      version: bundle.manifest.version?.trim() || null,
+      author: extractAuthor(bundle.manifest.author) ?? null,
+      categories: extractCategories(bundle.manifest),
+      commitSha: bundle.commitSha,
+      filePaths: bundle.filePaths,
+      connectors: bundle.connectors,
+      skills: bundle.skills,
+      commands: bundle.commands,
+      agents: bundle.agents,
+      hooks: bundle.hooks,
+      files: bundle.files,
+    };
+    this.remoteInspectCache.set(cacheKey, { at: now, data });
+    return data;
+  }
+
+  async readRemoteFile(repoUrl: string, rawPath: string): Promise<{ path: string; content: string }> {
+    const cleanPath = normalizePluginFilePath(rawPath);
+    const gh = parseGitHubRepoUrl(repoUrl);
+    if (!gh) {
+      throw new Error("unsupported_plugin_repo_url");
+    }
+
+    const prefix = gh.subpath ? `${encodeGitHubPath(gh.subpath)}/` : "";
+    const rawUrl = `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${encodeURIComponent(gh.ref)}/${prefix}${encodeGitHubPath(cleanPath)}`;
+
+    if (!this.guards.recordSubrequest(1).allowed) {
+      throw new Error("subrequest_budget_exceeded");
+    }
+    const res = await this.fetcher(rawUrl, { headers: this.rawGitHubHeaders() });
+    if (res.status === 404) {
+      throw new Error(`plugin_file_not_found:${cleanPath}`);
+    }
+    if (!res.ok) {
+      throw new Error(`plugin_fetch_http_${res.status}`);
+    }
+    const content = await res.text();
+    if (content.includes("\u0000")) {
+      throw new Error(`plugin_file_binary:${cleanPath}`);
+    }
+    return { path: cleanPath, content };
+  }
+
+  async install(input: {
+    slug: string;
+    repoUrl: string;
+    sourceId?: string | null;
+    preserveEnabled?: boolean;
+    preserveInstalledAt?: number;
+  }): Promise<PluginRecord> {
+    const slug = normalizeSlug(input.slug);
+    if (!slug) throw new Error("plugin_slug_required");
+
+    const bundle = await this.fetchRemoteBundle(slug, input.repoUrl);
+    return this.persistPlugin({
+      ...bundle,
+      sourceId: input.sourceId,
       preserveEnabled: input.preserveEnabled,
       preserveInstalledAt: input.preserveInstalledAt,
     });

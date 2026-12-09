@@ -122,17 +122,18 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(store.listSources().map((s) => s.id)).toEqual(["default:mcp-registry"]);
 
       // Non-HTTPS URL is rejected.
-      expect(() =>
+      await expect(
         store.addSource({ kind: "manifest-url", label: "Bad", url: "http://evil.example.com/m.json" }),
-      ).toThrow("catalog_source_url_must_be_https");
+      ).rejects.toThrow("catalog_source_url_must_be_https");
 
       // Add custom source and explore.
-      const custom = store.addSource({
+      const custom = await store.addSource({
         kind: "manifest-url",
         label: "Acme Catalog",
         url: "https://custom.example.com/manifest.json",
       });
       expect(custom.enabled).toBe(true);
+      expect(custom.itemCount).toBe(1);
 
       const explored = await store.explore();
       expect(explored.managedHubs.map((h) => h.id)).toEqual(["composio", "monid", "flovia"]);
@@ -682,7 +683,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       );
 
       sql.exec(`UPDATE tock_catalog_sources SET enabled = 1 WHERE id = 'default:composio-toolkits'`);
-      const custom = store.addSource({
+      const custom = await store.addSource({
         kind: "manifest-url",
         label: "Custom Plugins",
         url: "https://custom-plugins.example.com/manifest.json",
@@ -1624,13 +1625,14 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       );
 
       // owner/repo shorthand expands to https://github.com/<owner>/<repo>
-      const src = catalog.addSource({
+      const src = await catalog.addSource({
         kind: "github-marketplace",
         label: "Financial Services",
         url: "anthropics/financial-services",
       });
       expect(src.url).toBe("https://github.com/anthropics/financial-services");
       expect(src.autoSync).toBe(false);
+      expect(src.itemCount).toBe(1);
 
       // Refresh persists commitSha and warningCount
       await catalog.refresh(src.id);
@@ -1680,6 +1682,19 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
 
       const readRes = await client.call("plugin.readFile", { slug: "rpc-kit", path: "README.md" });
       expect(readRes).toEqual({ path: "README.md", content: "# RPC Kit Docs" });
+
+      await runInDurableObject(client.stub, (instance: TockDO) => {
+        const inner = instance as unknown as { catalog: { fetcher: typeof fetch } };
+        inner.catalog.fetcher = (async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.endsWith("/.claude-plugin/marketplace.json")) {
+            return jsonResponse({
+              plugins: [{ name: "Shorthand Kit", slug: "shorthand-kit", description: "Test kit" }],
+            });
+          }
+          return new Response("not found", { status: 404 });
+        }) as typeof fetch;
+      });
 
       const added = await client.call("catalog.sources.add", {
         kind: "github-marketplace",
@@ -1975,5 +1990,232 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     } finally {
       client.close();
     }
+  });
+
+  it("validates sources before persisting, supports .cursor-plugin subfolder inspection/reading, humanizes cached names, and clears stale MCP lastError on recovery", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("cursor-plugin-and-validation@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const sql = state.storage.sql;
+      ensureSchema(sql);
+
+      for (const id of [
+        "default:mcp-registry",
+        "default:anthropic-plugins",
+        "default:anthropic-skills",
+        "default:composio-toolkits",
+      ]) {
+        sql.exec(`UPDATE tock_catalog_sources SET enabled = 0 WHERE id = ?`, id);
+      }
+
+      const guards = new ExecutionGuards();
+      const skills = new SkillStore(sql, guards);
+      let treeFetchCount = 0;
+
+      const mockFetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+
+        // 404 repo
+        if (url.includes("/missing/repo")) {
+          return new Response("Not Found", { status: 404 });
+        }
+
+        // Empty marketplace repo (returns 0 items)
+        if (url.includes("/empty/repo")) {
+          if (url.endsWith("/.claude-plugin/marketplace.json")) {
+            return jsonResponse({ plugins: [] });
+          }
+          return new Response("Not Found", { status: 404 });
+        }
+
+        // Single-plugin .cursor-plugin subfolder: https://github.com/cursor/plugins/tree/main/pstack
+        if (url === "https://api.github.com/repos/cursor/plugins/commits/main") {
+          return jsonResponse({ sha: "deadbeef1234" });
+        }
+        if (url === "https://api.github.com/repos/cursor/plugins/git/trees/deadbeef1234?recursive=1") {
+          treeFetchCount += 1;
+          return jsonResponse({
+            tree: [
+              { path: "other-plugin/README.md", type: "blob" },
+              { path: "pstack/.cursor-plugin/plugin.json", type: "blob" },
+              { path: "pstack/.cursor-plugin/hooks.json", type: "blob" },
+              { path: "pstack/README.md", type: "blob" },
+              { path: "pstack/skills/stack-overview/SKILL.md", type: "blob" },
+              { path: "pstack/automations/benny/skills/benny-triage/SKILL.md", type: "blob" },
+              { path: "pstack/agents/reviewer.md", type: "blob" },
+            ],
+          });
+        }
+        if (url.endsWith("/pstack/.cursor-plugin/plugin.json")) {
+          return jsonResponse({
+            name: "pstack",
+            description: "Stacked PR workflow plugin for Cursor",
+            version: "2.1.0",
+            author: { name: "Cursor Team" },
+            categories: ["developer-tools"],
+          });
+        }
+        if (url.endsWith("/pstack/.cursor-plugin/hooks.json")) {
+          return jsonResponse({
+            PreToolUse: [{ type: "prompt", description: "Check branch stack before push" }],
+          });
+        }
+        if (url.endsWith("/pstack/README.md")) {
+          return new Response("# PStack\nManage stacked PRs.");
+        }
+        if (url.endsWith("/pstack/skills/stack-overview/SKILL.md")) {
+          return new Response("---\nname: stack-overview\ndescription: Inspect PR stack\n---\n# Stack Overview");
+        }
+        if (url.endsWith("/pstack/automations/benny/skills/benny-triage/SKILL.md")) {
+          return new Response("---\nname: benny-triage\ndescription: Triage stacked PR CI\n---\n# Benny Triage");
+        }
+        if (url.endsWith("/pstack/agents/reviewer.md")) {
+          return new Response("---\nname: stack-reviewer\ndescription: Reviews stacked diffs\nmodel: claude-sonnet\n---\nReview carefully.");
+        }
+
+        return new Response("Not Found", { status: 404 });
+      }) as typeof fetch;
+
+      const plugins = new PluginStore(sql, skills, guards, { GITHUB_TOKEN: "ghp_test" }, mockFetch);
+      const catalog = new CatalogStore(
+        sql,
+        guards,
+        { GITHUB_TOKEN: "ghp_test" },
+        {
+          listMcpViews: () => [],
+          listPlugins: () => plugins.list(),
+          listSkills: () => skills.list(),
+        },
+        mockFetch,
+      );
+
+      const sourcesBefore = catalog.listSources().length;
+
+      // 1. addSource rejects 404 repo and does NOT persist it
+      await expect(
+        catalog.addSource({
+          kind: "github-marketplace",
+          label: "Missing Repo",
+          url: "https://github.com/missing/repo",
+        }),
+      ).rejects.toThrow(/Could not find any plugins, skills, or marketplace\.json/);
+      expect(catalog.listSources().length).toBe(sourcesBefore);
+
+      // 2. addSource rejects empty repo (0 items) and does NOT persist it
+      await expect(
+        catalog.addSource({
+          kind: "github-marketplace",
+          label: "Empty Repo",
+          url: "https://github.com/empty/repo",
+        }),
+      ).rejects.toThrow(/Could not find any plugins, skills, or marketplace\.json/);
+      expect(catalog.listSources().length).toBe(sourcesBefore);
+
+      // 3. Single-plugin .cursor-plugin/plugin.json subfolder URL parses cleanly as 1-item source
+      const pstackUrl = "https://github.com/cursor/plugins/tree/main/pstack";
+      const pstackSource = await catalog.addSource({
+        kind: "github-marketplace",
+        label: "Cursor PStack",
+        url: pstackUrl,
+      });
+      expect(pstackSource.itemCount).toBe(1);
+      expect(catalog.listSources().length).toBe(sourcesBefore + 1);
+
+      const exploredPstack = await catalog.explore({ kind: "plugin" });
+      const pstackItem = exploredPstack.items.find((i) => i.slug === "pstack");
+      expect(pstackItem).toMatchObject({
+        slug: "pstack",
+        name: "Pstack",
+        description: "Stacked PR workflow plugin for Cursor",
+        version: "2.1.0",
+        publisher: "Cursor Team",
+        repoUrl: pstackUrl,
+        categories: ["Developer tools"],
+      });
+
+      // 4. inspectRemote returns filePaths, recursive **/SKILL.md skills, agents, hooks WITHOUT installing
+      const inspected = await plugins.inspectRemote({ slug: "pstack", repoUrl: pstackUrl });
+      expect(inspected.commitSha).toBe("deadbeef1234");
+      expect(inspected.author).toBe("Cursor Team");
+      expect(inspected.version).toBe("2.1.0");
+      expect(inspected.filePaths).toContain("automations/benny/skills/benny-triage/SKILL.md");
+      expect(inspected.filePaths).not.toContain("other-plugin/README.md");
+      expect(inspected.skills.map((s) => s.name).sort()).toEqual(["benny-triage", "stack-overview"]);
+      expect(inspected.agents).toHaveLength(1);
+      expect(inspected.agents[0]?.name).toBe("stack-reviewer");
+      expect(inspected.hooks).toHaveLength(1);
+      expect(inspected.hooks[0]?.event).toBe("PreToolUse");
+      // Not written to tock_plugins or SkillStore
+      expect(plugins.list()).toEqual([]);
+      expect(skills.list()).toEqual([]);
+
+      // Repeat inspectRemote uses 15-minute in-memory cache
+      const countAfterFirst = treeFetchCount;
+      const inspectedCached = await plugins.inspectRemote({ slug: "pstack", repoUrl: pstackUrl });
+      expect(inspectedCached).toEqual(inspected);
+      expect(treeFetchCount).toBe(countAfterFirst);
+
+      // readRemoteFile reads subfolder file and rejects path traversal
+      const remoteReadme = await plugins.readRemoteFile(pstackUrl, "README.md");
+      expect(remoteReadme).toEqual({ path: "README.md", content: "# PStack\nManage stacked PRs." });
+      await expect(plugins.readRemoteFile(pstackUrl, "../secret")).rejects.toThrow("invalid_plugin_file_path");
+      await expect(plugins.readRemoteFile(pstackUrl, "/etc/passwd")).rejects.toThrow("invalid_plugin_file_path");
+
+      // 5. explore() humanizes stale cached raw lowercase plugin/skill names from SQLite
+      const staleItems = [
+        { id: "plugin:stale:noibu", slug: "noibu", kind: "plugin", name: "noibu", description: "", publisher: "x", verified: false, official: false, categories: ["Other"], sourceId: "stale-src", sourceLabel: "Stale" },
+        { id: "plugin:stale:enterprise-search", slug: "enterprise-search", kind: "plugin", name: "enterprise-search", description: "", publisher: "x", verified: false, official: false, categories: ["Other"], sourceId: "stale-src", sourceLabel: "Stale" },
+        { id: "plugin:stale:cowork-plugin-management", slug: "cowork-plugin-management", kind: "plugin", name: "cowork-plugin-management", description: "", publisher: "x", verified: false, official: false, categories: ["Other"], sourceId: "stale-src", sourceLabel: "Stale" },
+        { id: "plugin:stale:sales", slug: "sales", kind: "plugin", name: "sales", description: "", publisher: "x", verified: false, official: false, categories: ["Other"], sourceId: "stale-src", sourceLabel: "Stale" },
+        { id: "plugin:stale:data", slug: "data", kind: "plugin", name: "data", description: "", publisher: "x", verified: false, official: false, categories: ["Other"], sourceId: "stale-src", sourceLabel: "Stale" },
+        { id: "skill:stale:academy-guide", slug: "academy-guide", kind: "skill", name: "academy-guide", description: "", publisher: "x", verified: false, official: false, categories: ["Other"], sourceId: "stale-src", sourceLabel: "Stale" },
+      ];
+      sql.exec(
+        `INSERT INTO tock_catalog_sources (id, kind, label, url, enabled, cached_json, fetched_at)
+         VALUES ('stale-src', 'manifest-url', 'Stale', 'https://stale.example.com/m.json', 1, ?, ?)`,
+        JSON.stringify(staleItems),
+        Date.now(),
+      );
+      const humanized = await catalog.explore();
+      const bySlug = new Map(humanized.items.map((i) => [i.slug, i.name]));
+      expect(bySlug.get("noibu")).toBe("Noibu");
+      expect(bySlug.get("enterprise-search")).toBe("Enterprise Search");
+      expect(bySlug.get("cowork-plugin-management")).toBe("Cowork Plugin Management");
+      expect(bySlug.get("sales")).toBe("Sales");
+      expect(bySlug.get("data")).toBe("Data");
+      expect(bySlug.get("academy-guide")).toBe("Academy Guide");
+
+      // 6. McpHub clears stale lastError & lastFailureKind on successful callTool / ensureConnected
+      const vault = new Vault(sql, "test-master-key-32-bytes-minimum-1234");
+      const fakeConnections: Record<string, { connectionState: string }> = {};
+      const fakeManager = {
+        mcpConnections: fakeConnections,
+        listServers: () => [],
+        listTools: () => [],
+        waitForConnections: async () => {},
+        registerServer: async () => {},
+        connectToServer: async (id: string) => {
+          fakeConnections[id] = { connectionState: "ready" };
+          return { state: "ready" };
+        },
+        discoverIfConnected: async () => ({ success: true }),
+        callTool: async () => ({ content: [{ type: "text", text: '{"ok":true}' }] }),
+        removeServer: async () => {},
+      } as unknown as MCPClientManager;
+
+      const hub = new McpHub(state.storage, vault, guards, fakeManager);
+      const srv = await hub.upsertServer("composio", "https://connect.composio.dev/mcp", {}, "headers");
+      sql.exec(
+        `UPDATE tock_mcp_servers SET last_error = 'transient_503', last_failure_kind = 'unreachable' WHERE id = ?`,
+        srv.id,
+      );
+      // Force reload cache to reflect stale DB error
+      (hub as unknown as { serverCache: null }).serverCache = null;
+      expect(hub.listServers().find((s) => s.name === "composio")?.lastError).toBe("transient_503");
+
+      await hub.callTool("composio", "COMPOSIO_SEARCH_TOOLS", {});
+      const recovered = hub.listServers().find((s) => s.name === "composio");
+      expect(recovered?.lastError).toBeNull();
+      expect(recovered?.lastFailureKind).toBeNull();
+    });
   });
 });

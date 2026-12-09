@@ -167,6 +167,16 @@ function formatRepoLabel(raw: string): string {
     .slice(0, 120)
 }
 
+function extractErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message.trim()) return err.message
+  if (typeof err === "string" && err.trim()) return err
+  if (typeof err === "object" && err !== null && "message" in err) {
+    const msg = (err as { readonly message?: unknown }).message
+    if (typeof msg === "string" && msg.trim()) return msg
+  }
+  return fallback
+}
+
 export interface AddMarketplaceModalProps {
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
@@ -213,7 +223,7 @@ export function AddMarketplaceModal({
       })
       toast.success(`Added ${preset.label}`)
     } catch (err) {
-      const msg = err instanceof Error ? err.message : `Failed to add ${preset.label}`
+      const msg = extractErrorMessage(err, `Failed to add ${preset.label}`)
       setErrorMessage(msg)
       toast.error(msg)
     } finally {
@@ -238,7 +248,7 @@ export function AddMarketplaceModal({
       toast.success(`Synced marketplace ${resolved.label}`)
       onOpenChange(false)
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Failed to sync marketplace.")
+      setErrorMessage(extractErrorMessage(err, "Failed to sync marketplace."))
     }
   }
 
@@ -336,8 +346,12 @@ export function AddMarketplaceModal({
 
             <DialogPanel className="space-y-3">
               {errorMessage ? (
-                <div className="rounded-[8px] bg-danger px-3 py-2 text-footnote text-danger">
-                  {errorMessage}
+                <div
+                  role="alert"
+                  className="flex items-start gap-2.5 rounded-[10px] bg-danger px-3 py-2.5 text-footnote text-danger"
+                >
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  <span className="min-w-0 flex-1 break-words">{errorMessage}</span>
                 </div>
               ) : null}
 
@@ -412,7 +426,8 @@ export function AddMarketplaceModal({
                 Add from a repository
               </DialogTitle>
               <DialogDescription>
-                Sync a plugin marketplace from a GitHub repository, Git URL, or manifest endpoint.
+                Sync a GitHub marketplace repo, single plugin repo or subfolder (.claude-plugin or
+                .cursor-plugin), SKILL.md repo, or manifest URL.
               </DialogDescription>
             </DialogHeader>
 
@@ -449,6 +464,12 @@ export function AddMarketplaceModal({
                     className="text-base pointer-fine:text-body"
                     autoFocus
                   />
+                  <p className="mt-1.5 text-caption text-secondary">
+                    GitHub marketplace repos, single plugin repos or subfolders (
+                    <span className="font-mono">.claude-plugin</span> or{" "}
+                    <span className="font-mono">.cursor-plugin</span>), and{" "}
+                    <span className="font-mono">SKILL.md</span> repos are all supported.
+                  </p>
                 </div>
 
                 <div>
@@ -467,8 +488,12 @@ export function AddMarketplaceModal({
                 </div>
 
                 {errorMessage ? (
-                  <div className="rounded-[8px] bg-danger px-3 py-2 text-footnote text-danger">
-                    {errorMessage}
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2.5 rounded-[10px] bg-danger px-3 py-2.5 text-footnote text-danger"
+                  >
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                    <span className="min-w-0 flex-1 break-words">{errorMessage}</span>
                   </div>
                 ) : null}
               </DialogPanel>
@@ -487,7 +512,7 @@ export function AddMarketplaceModal({
                   disabled={addSource.isPending || !repoUrl.trim()}
                   className={PRIMARY_PILL_BUTTON_CLASS}
                 >
-                  {addSource.isPending ? "Syncing…" : "Sync"}
+                  {addSource.isPending ? "Verifying & adding…" : "Sync"}
                 </button>
               </DialogFooter>
             </form>

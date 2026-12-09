@@ -351,7 +351,7 @@ export async function dispatchRpcRequest(
     case "catalog.sources.list":
       return ctx.catalog.listSources();
     case "catalog.sources.add":
-      return ctx.catalog.addSource({ kind: frame.kind, label: frame.label, url: frame.url });
+      return await ctx.catalog.addSource({ kind: frame.kind, label: frame.label, url: frame.url });
     case "catalog.sources.toggle":
       return ctx.catalog.toggleSource(frame.id, { enabled: frame.enabled, autoSync: frame.autoSync });
     case "catalog.sources.remove": {
@@ -376,6 +376,10 @@ export async function dispatchRpcRequest(
       return await ctx.catalog.refresh(frame.sourceId);
     case "catalog.tools":
       return { tools: await ctx.catalog.fetchItemTools(frame.itemId) };
+    case "catalog.inspectPlugin":
+      return await ctx.plugins.inspectRemote({ slug: frame.slug, repoUrl: frame.repoUrl });
+    case "catalog.readRepoFile":
+      return await ctx.plugins.readRemoteFile(frame.repoUrl, frame.path);
     case "plugin.list":
       return ctx.plugins.list();
     case "plugin.install":

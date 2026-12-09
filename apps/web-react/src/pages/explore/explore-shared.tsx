@@ -58,18 +58,20 @@ export function useDebouncedValue<T>(value: T, delayMs = 250): T {
 }
 
 export function isMcpServerConnected(server: McpServerView | undefined): boolean {
-  if (!server) return false
-  if (server.authUrl || server.connectionState === "authenticating") return false
   if (
-    server.enabled &&
-    !server.lastError &&
-    (server.connectionState === "connected" ||
-      server.connectionState === "ready" ||
-      (server.toolCount !== null && server.toolCount !== undefined))
+    !server ||
+    !server.enabled ||
+    server.authUrl ||
+    server.connectionState === "authenticating" ||
+    server.lastFailureKind === "auth"
   ) {
-    return true
+    return false
   }
-  return false
+  return (
+    server.connectionState === "connected" ||
+    server.connectionState === "ready" ||
+    (server.toolCount !== null && server.toolCount !== undefined && server.toolCount > 0)
+  )
 }
 
 export function isMcpServerNeedsAuth(server: McpServerView | undefined): boolean {
