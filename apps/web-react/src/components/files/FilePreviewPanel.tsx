@@ -10,12 +10,13 @@ import {
   WrapText,
 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import { Button } from "~/components/ui/button"
 import { ScrollArea } from "~/components/ui/scroll-area"
 import { toastManager } from "~/components/ui/toast"
 import { writeTextToClipboard } from "~/lib/clipboard"
 import { cn } from "~/lib/utils"
+import { useStoredFilesQuery } from "~/state/queries"
+import type { WorkspaceFile } from "~/state/workspace-source"
 import {
   AttachmentFilePreview,
   FILE_SURFACE_SUBHEADER_CLASS,
@@ -127,6 +128,7 @@ export function FilePreviewPanel({
   const isWorkspaceFile = Boolean(filePath)
   const workspaceReadQuery = useWorkspaceFileReadQuery(filePath)
   const workspaceTreeQuery = useWorkspaceTreeDataQuery()
+  const storedFilesQuery = useStoredFilesQuery()
   const writeMutation = useWorkspaceWriteMutation()
 
   const [explorerOpen, setExplorerOpen] = useState<boolean>(readExplorerOpen)
@@ -269,8 +271,9 @@ export function FilePreviewPanel({
     }
   }, [])
 
-  const breadcrumbEntries = useMemo<readonly FileBreadcrumbEntry[]>(() => {
+  const { breadcrumbEntries, storedByTreePath, storedRelativePath } = useMemo(() => {
     const map = new Map<string, FileBreadcrumbEntry>()
+    const storedMap = new Map<string, WorkspaceFile>()
     const addAncestors = (relDir: string) => {
       const clean = stripTrailingSlash(relDir)
       if (!clean) return
@@ -290,10 +293,36 @@ export function FilePreviewPanel({
       addAncestors(parentDirectoryOf(rel))
       map.set(rel, { path: rel, kind: "file" })
     }
-    return [...map.values()]
-  }, [workspaceTreeQuery.data])
+    let activeStoredPath = ""
+    for (const stored of storedFilesQuery.data ?? []) {
+      const folder = stored.sessionId ? `channels/${stored.sessionId}` : "shared"
+      const rel = `${folder}/${stored.name}`
+      addAncestors(folder)
+      if (!map.has(rel)) {
+        map.set(rel, { path: rel, kind: "file" })
+        storedMap.set(rel, stored)
+      }
+      if (storedFile && stored.id === storedFile.fileId) {
+        activeStoredPath = rel
+      }
+    }
+    if (storedFile && !activeStoredPath) {
+      activeStoredPath = `shared/${storedFile.name}`
+      addAncestors("shared")
+      if (!map.has(activeStoredPath)) {
+        map.set(activeStoredPath, { path: activeStoredPath, kind: "file" })
+      }
+    }
+    return {
+      breadcrumbEntries: [...map.values()],
+      storedByTreePath: storedMap,
+      storedRelativePath: activeStoredPath,
+    }
+  }, [storedFile, storedFilesQuery.data, workspaceTreeQuery.data])
 
-  const relativePath = filePath ? stripTrailingSlash(toTreePath(filePath, false)) : ""
+  const relativePath = filePath
+    ? stripTrailingSlash(toTreePath(filePath, false))
+    : storedRelativePath
   const resolvedTrail = retainedBreadcrumbTrail(folderTrail, relativePath)
   const fileName = filePath
     ? relativeBasename(filePath)
@@ -387,57 +416,57 @@ export function FilePreviewPanel({
     >
       {hasTarget ? (
         <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader="">
-          {filePath ? (
-            <ScrollArea
-              hideScrollbars
-              scrollFade
-              className="min-w-0 flex-1"
-              contentClassName="h-full"
-              data-file-breadcrumbs=""
-            >
-              <div className="flex h-full w-max min-w-full items-center text-caption">
-                <FileBreadcrumbs
-                  rootLabel="workspace"
-                  relativePath={relativePath}
-                  trail={resolvedTrail}
-                  entries={breadcrumbEntries}
-                  onNavigateFolder={(nextRel) => {
-                    if (nextRel === "") {
-                      onNavigateFolder?.("", resolvedTrail)
-                      return
-                    }
-                    onNavigateFolder?.(nextRel, resolvedTrail)
-                    setRevealedFolderPath(fromTreePath(nextRel))
-                    if (!explorerOpen) {
-                      setExplorerOpen(true)
-                      writeExplorerOpen(true)
-                    }
-                    setRevealId((id) => id + 1)
-                  }}
-                  onOpenFile={(nextRel) => {
-                    onOpenFile({ source: "workspace", path: fromTreePath(nextRel) }, "kept")
-                  }}
-                />
-              </div>
-            </ScrollArea>
-          ) : (
-            <div className="flex min-w-0 flex-1 items-center text-caption">
-              <PierreEntryIcon
-                pathValue={storedFile!.name}
-                kind="file"
-                mimeType={storedFile!.mime}
-                className="me-1.5 size-4 shrink-0"
+          <ScrollArea
+            hideScrollbars
+            scrollFade
+            className="min-w-0 flex-1"
+            contentClassName="h-full"
+            data-file-breadcrumbs=""
+          >
+            <div className="flex h-full w-max min-w-full items-center text-caption">
+              <FileBreadcrumbs
+                rootLabel="workspace"
+                relativePath={relativePath}
+                trail={resolvedTrail}
+                entries={breadcrumbEntries}
+                onNavigateFolder={(nextRel) => {
+                  if (nextRel === "") {
+                    onNavigateFolder?.("", resolvedTrail)
+                    return
+                  }
+                  onNavigateFolder?.(nextRel, resolvedTrail)
+                  setRevealedFolderPath(fromTreePath(nextRel))
+                  if (!explorerOpen) {
+                    setExplorerOpen(true)
+                    writeExplorerOpen(true)
+                  }
+                  setRevealId((id) => id + 1)
+                }}
+                onOpenFile={(nextRel) => {
+                  const stored = storedByTreePath.get(nextRel)
+                  if (stored) {
+                    onOpenFile(
+                      {
+                        source: "file",
+                        fileId: stored.id,
+                        name: stored.name,
+                        mime: stored.mime,
+                        size: stored.size,
+                      },
+                      "kept",
+                    )
+                    return
+                  }
+                  onOpenFile({ source: "workspace", path: fromTreePath(nextRel) }, "kept")
+                }}
               />
-              <span aria-current="page" className="min-w-0 truncate px-0.5 font-medium text-primary">
-                {storedFile!.name}
-              </span>
-              {storedDisplaySize > 0 ? (
+              {!filePath && storedDisplaySize > 0 ? (
                 <span className="ms-2 shrink-0 text-secondary tabular-nums">
                   {formatAttachmentSize(storedDisplaySize)}
                 </span>
               ) : null}
             </div>
-          )}
+          </ScrollArea>
 
           {isWorkspaceFile && pendingSave ? (
             <span
