@@ -1302,6 +1302,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   display: none;
 }
 
+.tk-bubble-me .chat-markdown,
 .tk-bubble-agent .chat-markdown {
   font-size: inherit;
   line-height: inherit;
