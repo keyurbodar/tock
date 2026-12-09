@@ -1,3 +1,4 @@
+import { formatAttachmentSize } from "@tock/client/chat/attachmentFormat"
 import {
   Check,
   Copy,
@@ -9,11 +10,17 @@ import {
   WrapText,
 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Button, IconButton } from "~/components/ui/button"
+import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
+import { Button } from "~/components/ui/button"
+import { ScrollArea } from "~/components/ui/scroll-area"
 import { toastManager } from "~/components/ui/toast"
 import { writeTextToClipboard } from "~/lib/clipboard"
 import { cn } from "~/lib/utils"
-import { AttachmentFilePreview } from "./AttachmentFilePreview"
+import {
+  AttachmentFilePreview,
+  FILE_SURFACE_SUBHEADER_CLASS,
+  FileSurfaceAction,
+} from "./AttachmentFilePreview"
 import { FileBreadcrumbs } from "./FileBreadcrumbs"
 import { FileBrowserPanel, type FileOpenTarget } from "./FileBrowserPanel"
 import { FileExplorerPane } from "./FileExplorerPane"
@@ -135,6 +142,7 @@ export function FilePreviewPanel({
   const [storedLoading, setStoredLoading] = useState<boolean>(false)
   const [storedError, setStoredError] = useState<string | null>(null)
   const [storedReloadTick, setStoredReloadTick] = useState<number>(0)
+  const [previewActionsSlot, setPreviewActionsSlot] = useState<HTMLDivElement | null>(null)
 
   const copyTimerRef = useRef<number | undefined>(undefined)
   const coordinatorRef = useRef<FileSaveCoordinator | null>(null)
@@ -370,17 +378,24 @@ export function FilePreviewPanel({
   }, [filePath, storedFile, workspaceReadQuery])
 
   const hasTarget = Boolean(filePath || storedFile)
+  const storedDisplaySize = storedFile ? (storedFile.size ?? storedBlob?.size ?? 0) : 0
 
   return (
-    <div className="flex min-h-0 flex-1 overflow-hidden bg-page" data-file-preview-panel="">
+    <div
+      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-page"
+      data-file-preview-panel=""
+    >
       {hasTarget ? (
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <div
-            className="flex h-10 min-h-10 shrink-0 items-center justify-between gap-2 border-b border-hairline bg-page px-2.5"
-            data-surface-subheader=""
-          >
-            <div className="flex min-w-0 flex-1 items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {filePath ? (
+        <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader="">
+          {filePath ? (
+            <ScrollArea
+              hideScrollbars
+              scrollFade
+              className="min-w-0 flex-1"
+              contentClassName="h-full"
+              data-file-breadcrumbs=""
+            >
+              <div className="flex h-full w-max min-w-full items-center text-caption">
                 <FileBreadcrumbs
                   rootLabel="workspace"
                   relativePath={relativePath}
@@ -403,200 +418,215 @@ export function FilePreviewPanel({
                     onOpenFile({ source: "workspace", path: fromTreePath(nextRel) }, "kept")
                   }}
                 />
-              ) : (
-                <span className="truncate text-caption font-medium text-primary">
-                  {storedFile?.name}
+              </div>
+            </ScrollArea>
+          ) : (
+            <div className="flex min-w-0 flex-1 items-center text-caption">
+              <PierreEntryIcon
+                pathValue={storedFile!.name}
+                kind="file"
+                mimeType={storedFile!.mime}
+                className="me-1.5 size-4 shrink-0"
+              />
+              <span aria-current="page" className="min-w-0 truncate px-0.5 font-medium text-primary">
+                {storedFile!.name}
+              </span>
+              {storedDisplaySize > 0 ? (
+                <span className="ms-2 shrink-0 text-secondary tabular-nums">
+                  {formatAttachmentSize(storedDisplaySize)}
                 </span>
-              )}
+              ) : null}
             </div>
+          )}
 
-            <div className="flex shrink-0 items-center gap-0.5">
-              {isWorkspaceFile && pendingSave ? (
-                <span
-                  className="mr-1 text-2xs text-secondary"
-                  role="status"
-                  aria-live="polite"
-                >
-                  Saving…
-                </span>
-              ) : null}
-              {isWorkspaceFile && saveError ? (
-                <button
-                  type="button"
-                  onClick={() => coordinatorRef.current?.flush()}
-                  className="mr-1 cursor-pointer text-2xs text-danger hover:underline"
-                >
-                  Save failed · Retry
-                </button>
-              ) : null}
+          {isWorkspaceFile && pendingSave ? (
+            <span
+              className="shrink-0 text-2xs text-secondary"
+              role="status"
+              aria-live="polite"
+            >
+              Saving…
+            </span>
+          ) : null}
+          {isWorkspaceFile && saveError ? (
+            <button
+              type="button"
+              onClick={() => coordinatorRef.current?.flush()}
+              className="shrink-0 cursor-pointer text-2xs text-danger hover:underline"
+            >
+              Save failed · Retry
+            </button>
+          ) : null}
 
-              {isWorkspaceFile ? (
+          {isWorkspaceFile && workspaceReadQuery.data !== undefined ? (
+            <Button
+              type="button"
+              variant={editing ? "secondary" : "ghost-muted"}
+              size="xs"
+              onClick={handleToggleEdit}
+              className="h-7 shrink-0 px-2 text-caption"
+            >
+              {editing ? (
                 <>
-                  {editing ? (
-                    <IconButton
-                      label={wordWrap ? "Disable word wrap" : "Enable word wrap"}
-                      variant="ghost-muted"
-                      size="icon-xs"
-                      aria-pressed={wordWrap}
-                      onClick={() => setWordWrap((prev) => !prev)}
-                    >
-                      <WrapText className="size-3.5" />
-                    </IconButton>
-                  ) : null}
-                  <Button
-                    type="button"
-                    variant={editing ? "secondary" : "ghost-muted"}
-                    size="xs"
-                    onClick={handleToggleEdit}
-                    className="h-6 px-2 text-caption"
-                  >
-                    {editing ? (
-                      <>
-                        <Eye className="size-3.5" />
-                        <span>Done</span>
-                      </>
-                    ) : (
-                      <>
-                        <Pencil className="size-3.5" />
-                        <span>Edit</span>
-                      </>
-                    )}
-                  </Button>
-                  <IconButton
-                    label={copied ? "Copied" : "Copy contents"}
-                    variant="ghost-muted"
-                    size="icon-xs"
-                    onClick={handleCopyContents}
-                  >
-                    {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
-                  </IconButton>
+                  <Eye className="size-3.5" />
+                  <span>Done</span>
                 </>
-              ) : null}
-
-              <IconButton
-                label="Download file"
-                variant="ghost-muted"
-                size="icon-xs"
-                onClick={handleDownload}
-              >
-                <Download className="size-3.5" />
-              </IconButton>
-
-              <IconButton
-                label={explorerOpen ? "Hide file explorer" : "Show file explorer"}
-                variant="ghost-muted"
-                size="icon-xs"
-                aria-pressed={explorerOpen}
-                onClick={toggleExplorer}
-              >
-                <FolderTree className="size-3.5" />
-              </IconButton>
-            </div>
-          </div>
-
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            {filePath ? (
-              workspaceReadQuery.isPending && workspaceReadQuery.data === undefined ? (
-                <div className="flex flex-1 items-center justify-center p-6 text-caption text-secondary">
-                  Loading {fileName}…
-                </div>
-              ) : workspaceReadQuery.error && workspaceReadQuery.data === undefined ? (
-                <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-                  <p className="text-body text-danger">
-                    {errorMessage(workspaceReadQuery.error, `Could not read ${fileName}.`)}
-                  </p>
-                  <Button variant="secondary" size="sm" onClick={handleRefresh}>
-                    <RefreshCw className="size-3.5" />
-                    <span>Retry</span>
-                  </Button>
-                </div>
-              ) : editing ? (
-                <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-page">
-                  <textarea
-                    value={draft}
-                    aria-label={`Edit ${fileName}`}
-                    spellCheck={false}
-                    onChange={(event) => handleDraftChange(event.target.value)}
-                    onKeyDown={(event) => {
-                      const isMod = event.metaKey || event.ctrlKey
-                      if (isMod && event.key.toLowerCase() === "s") {
-                        event.preventDefault()
-                        coordinatorRef.current?.flush()
-                        return
-                      }
-                      if (event.key === "Tab" && !event.shiftKey && !event.altKey && !isMod) {
-                        event.preventDefault()
-                        const target = event.currentTarget
-                        const start = target.selectionStart
-                        const end = target.selectionEnd
-                        const next = `${draft.slice(0, start)}  ${draft.slice(end)}`
-                        handleDraftChange(next)
-                        requestAnimationFrame(() => {
-                          target.selectionStart = start + 2
-                          target.selectionEnd = start + 2
-                        })
-                      }
-                    }}
-                    className={cn(
-                      "min-h-0 flex-1 resize-none bg-page p-4 font-mono text-caption leading-relaxed text-primary outline-none tk-scroll",
-                      wordWrap ? "whitespace-pre-wrap break-words" : "whitespace-pre overflow-x-auto",
-                    )}
-                  />
-                </div>
-              ) : workspaceBlob ? (
-                <AttachmentFilePreview
-                  name={fileName}
-                  mimeType={workspaceMime}
-                  sizeBytes={workspaceReadQuery.data?.size ?? workspaceBlob.size}
-                  blob={workspaceBlob}
-                  url={workspaceRawUrl}
-                />
-              ) : null
-            ) : storedFile ? (
-              storedLoading ? (
-                <div className="flex flex-1 items-center justify-center p-6 text-caption text-secondary">
-                  Loading {storedFile.name}…
-                </div>
-              ) : storedError || !storedBlob ? (
-                <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-                  <p className="text-body text-danger">
-                    {storedError ?? `Could not load ${storedFile.name}.`}
-                  </p>
-                  <Button variant="secondary" size="sm" onClick={handleRefresh}>
-                    <RefreshCw className="size-3.5" />
-                    <span>Retry</span>
-                  </Button>
-                </div>
               ) : (
-                <AttachmentFilePreview
-                  name={storedFile.name}
-                  mimeType={storedFile.mime}
-                  sizeBytes={storedFile.size ?? storedBlob.size}
-                  blob={storedBlob}
-                  url={storedUrl!}
-                />
-              )
-            ) : null}
-          </div>
+                <>
+                  <Pencil className="size-3.5" />
+                  <span>Edit</span>
+                </>
+              )}
+            </Button>
+          ) : null}
+
+          {editing ? (
+            <>
+              <FileSurfaceAction
+                label={wordWrap ? "Disable word wrap" : "Enable word wrap"}
+                pressed={wordWrap}
+                onPress={() => setWordWrap((prev) => !prev)}
+              >
+                <WrapText className="size-3.5" />
+              </FileSurfaceAction>
+              <FileSurfaceAction
+                label={copied ? "Copied" : "Copy contents"}
+                onPress={handleCopyContents}
+              >
+                {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
+              </FileSurfaceAction>
+              <FileSurfaceAction label="Save file" onPress={handleDownload}>
+                <Download className="size-3.5" />
+              </FileSurfaceAction>
+            </>
+          ) : (
+            <div ref={setPreviewActionsSlot} className="contents" />
+          )}
+
+          <FileSurfaceAction
+            label={explorerOpen ? "Hide file explorer" : "Show file explorer"}
+            pressed={explorerOpen}
+            onPress={toggleExplorer}
+          >
+            <FolderTree className="size-3.5" />
+          </FileSurfaceAction>
         </div>
       ) : null}
 
-      {!hasTarget || explorerOpen ? (
-        <FileExplorerPane resizable={hasTarget}>
-          <FileBrowserPanel
-            currentChannelId={currentChannelId}
-            selectedPath={revealedFolderPath ?? filePath}
-            selectedPathRevealId={revealId}
-            defaultOpenMode={hasTarget ? "preview" : "kept"}
-            onOpenFile={onOpenFile}
-            onQuickPeek={onQuickPeek}
-            onOpenFilePreview={onOpenFilePreview}
-            onRefreshSelectedFile={handleRefresh}
-            onPathsMoved={onPathsMoved}
-            onPathDeleted={onPathDeleted}
-          />
-        </FileExplorerPane>
-      ) : null}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div
+          className={cn(
+            "min-w-0 flex-1 flex-col overflow-hidden",
+            hasTarget ? "flex" : "hidden",
+          )}
+        >
+          {filePath ? (
+            workspaceReadQuery.isPending && workspaceReadQuery.data === undefined ? (
+              <div className="flex flex-1 items-center justify-center p-6 text-caption text-secondary">
+                Loading {fileName}…
+              </div>
+            ) : workspaceReadQuery.error && workspaceReadQuery.data === undefined ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+                <p className="text-body text-danger">
+                  {errorMessage(workspaceReadQuery.error, `Could not read ${fileName}.`)}
+                </p>
+                <Button variant="secondary" size="sm" onClick={handleRefresh}>
+                  <RefreshCw className="size-3.5" />
+                  <span>Retry</span>
+                </Button>
+              </div>
+            ) : editing ? (
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-page">
+                <textarea
+                  value={draft}
+                  aria-label={`Edit ${fileName}`}
+                  spellCheck={false}
+                  onChange={(event) => handleDraftChange(event.target.value)}
+                  onKeyDown={(event) => {
+                    const isMod = event.metaKey || event.ctrlKey
+                    if (isMod && event.key.toLowerCase() === "s") {
+                      event.preventDefault()
+                      coordinatorRef.current?.flush()
+                      return
+                    }
+                    if (event.key === "Tab" && !event.shiftKey && !event.altKey && !isMod) {
+                      event.preventDefault()
+                      const target = event.currentTarget
+                      const start = target.selectionStart
+                      const end = target.selectionEnd
+                      const next = `${draft.slice(0, start)}  ${draft.slice(end)}`
+                      handleDraftChange(next)
+                      requestAnimationFrame(() => {
+                        target.selectionStart = start + 2
+                        target.selectionEnd = start + 2
+                      })
+                    }
+                  }}
+                  className={cn(
+                    "min-h-0 flex-1 resize-none bg-page px-3 py-2 font-mono text-code leading-5 text-primary outline-none tk-scroll",
+                    wordWrap ? "whitespace-pre-wrap break-words" : "whitespace-pre overflow-x-auto",
+                  )}
+                />
+              </div>
+            ) : workspaceBlob ? (
+              <AttachmentFilePreview
+                name={fileName}
+                mimeType={workspaceMime}
+                sizeBytes={workspaceReadQuery.data?.size ?? workspaceBlob.size}
+                blob={workspaceBlob}
+                url={workspaceRawUrl}
+                actionsTarget={previewActionsSlot}
+                wordWrap={wordWrap}
+                onWordWrapChange={setWordWrap}
+              />
+            ) : null
+          ) : storedFile ? (
+            storedLoading ? (
+              <div className="flex flex-1 items-center justify-center p-6 text-caption text-secondary">
+                Loading {storedFile.name}…
+              </div>
+            ) : storedError || !storedBlob ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+                <p className="text-body text-danger">
+                  {storedError ?? `Could not load ${storedFile.name}.`}
+                </p>
+                <Button variant="secondary" size="sm" onClick={handleRefresh}>
+                  <RefreshCw className="size-3.5" />
+                  <span>Retry</span>
+                </Button>
+              </div>
+            ) : (
+              <AttachmentFilePreview
+                name={storedFile.name}
+                mimeType={storedFile.mime}
+                sizeBytes={storedFile.size ?? storedBlob.size}
+                blob={storedBlob}
+                url={storedUrl!}
+                actionsTarget={previewActionsSlot}
+                wordWrap={wordWrap}
+                onWordWrapChange={setWordWrap}
+              />
+            )
+          ) : null}
+        </div>
+
+        {!hasTarget || explorerOpen ? (
+          <FileExplorerPane resizable={hasTarget}>
+            <FileBrowserPanel
+              currentChannelId={currentChannelId}
+              selectedPath={revealedFolderPath ?? filePath}
+              selectedPathRevealId={revealId}
+              defaultOpenMode={hasTarget ? "preview" : "kept"}
+              onOpenFile={onOpenFile}
+              onQuickPeek={onQuickPeek}
+              onOpenFilePreview={onOpenFilePreview}
+              onRefreshSelectedFile={handleRefresh}
+              onPathsMoved={onPathsMoved}
+              onPathDeleted={onPathDeleted}
+            />
+          </FileExplorerPane>
+        ) : null}
+      </div>
     </div>
   )
 }

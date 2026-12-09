@@ -279,7 +279,7 @@ function RightPanelTab(props: {
       ref={setNodeRef}
       style={{ transform: translation, transition }}
       className={cn(
-        "group/tab relative isolate flex h-6 max-w-40 shrink-0 cursor-pointer items-center gap-0.5 rounded-md pr-2 pl-1.5 text-caption",
+        "group/tab relative isolate flex h-6 max-w-36 shrink-0 cursor-pointer items-center gap-0.5 rounded-md pr-2 pl-1.5 text-caption",
         props.active
           ? "bg-fill-secondary text-primary"
           : "text-secondary hover:bg-fill-ghost-hover hover:text-primary",
@@ -625,7 +625,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       {...(props.inlineSize ? { inlineSize: props.inlineSize } : {})}
     >
       <div
-        className="flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 border-b border-hairline pr-2 pl-2"
+        className="flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 pr-3 pl-2"
         data-right-panel-tabbar=""
       >
         <div ref={attachTabStrip} className="flex h-full min-w-0 flex-1 items-center gap-1">

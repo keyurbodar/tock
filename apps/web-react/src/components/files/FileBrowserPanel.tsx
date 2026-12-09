@@ -1207,7 +1207,7 @@ export function FileBrowserPanel({
       }}
     >
       <div
-        className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-hairline bg-page px-2"
+        className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-hairline bg-page px-2 in-data-[preview-panel-mode=inline]:mb-1 in-data-[preview-panel-mode=inline]:h-9 in-data-[preview-panel-mode=inline]:min-h-9 in-data-[preview-panel-mode=inline]:border-b-transparent"
         data-surface-subheader=""
       >
         <IconButton

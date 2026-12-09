@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react"
+import { createPortal } from "react-dom"
 import { formatAttachmentSize } from "@tock/client/chat/attachmentFormat"
 import {
   AlertCircle,
@@ -71,9 +72,9 @@ function isOfficeDocumentKind(kind: PreviewKind): kind is OfficeDocumentKind {
 }
 
 export const FILE_SURFACE_SUBHEADER_CLASS =
-  "flex h-10 min-h-10 shrink-0 items-center gap-2 border-b border-hairline bg-page px-3"
+  "flex h-10 min-h-10 shrink-0 items-center gap-2 border-b border-hairline bg-page px-3 in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent"
 
-function FileSurfaceAction({
+export function FileSurfaceAction({
   label,
   pressed,
   disabled,
@@ -185,7 +186,7 @@ function FileFailureBand({
   )
 }
 
-const VIRTUAL_LINE_HEIGHT = 24
+const VIRTUAL_LINE_HEIGHT = 20
 const VIRTUAL_OVERSCAN = 30
 const LARGE_TEXT_LINE_THRESHOLD = 1000
 
@@ -213,21 +214,27 @@ function LargeTextViewer({
     return () => observer.disconnect()
   }, [])
 
+  const gutterCh = Math.max(3, String(lines.length).length)
+
   if (wrap) {
     return (
       <div
         dir="ltr"
         data-preview-code=""
         data-language={language}
-        className="tk-scroll [scrollbar-gutter:stable_both-edges] flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-page font-mono text-caption leading-6"
+        className="tk-scroll [scrollbar-gutter:stable] flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-page font-mono text-code leading-5"
       >
-        <p className="sticky top-0 z-10 border-b border-hairline bg-fill-card px-4 py-1.5 font-sans text-caption text-secondary">
+        <p className="sticky top-0 z-10 border-b border-hairline bg-fill-card px-3 py-1.5 font-sans text-caption text-secondary">
           {lines.length.toLocaleString()} lines · Plain text mode
         </p>
-        <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 p-4">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 py-2 pl-3 pr-4">
           {lines.map((line, idx) => (
             <div key={idx} className="contents">
-              <span aria-hidden="true" className="select-none text-right text-muted tabular-nums">
+              <span
+                aria-hidden="true"
+                className="select-none text-right text-muted tabular-nums"
+                style={{ minWidth: `${gutterCh}ch` }}
+              >
                 {idx + 1}
               </span>
               <span className="whitespace-pre-wrap break-words text-primary">
@@ -247,11 +254,10 @@ function LargeTextViewer({
     Math.ceil((scrollTop + viewHeight) / VIRTUAL_LINE_HEIGHT) + VIRTUAL_OVERSCAN,
   )
   const visible = lines.slice(start, end)
-  const gutterCh = Math.max(3, String(lines.length).length)
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-page">
-      <p className="shrink-0 border-b border-hairline bg-fill-card px-4 py-1.5 text-caption text-secondary">
+      <p className="shrink-0 border-b border-hairline bg-fill-card px-3 py-1.5 text-caption text-secondary">
         {lines.length.toLocaleString()} lines · Virtualized large text view
       </p>
       <div
@@ -260,7 +266,7 @@ function LargeTextViewer({
         data-preview-code=""
         data-language={language}
         onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
-        className="tk-scroll [scrollbar-gutter:stable_both-edges] relative min-h-0 min-w-0 flex-1 overflow-auto p-4 font-mono text-caption leading-6"
+        className="tk-scroll [scrollbar-gutter:stable] relative min-h-0 min-w-0 flex-1 overflow-auto py-2 pl-3 pr-4 font-mono text-code leading-5"
       >
         <div className="relative" style={{ height: totalHeight }}>
           <div
@@ -272,7 +278,7 @@ function LargeTextViewer({
               return (
                 <div
                   key={lineNumber}
-                  className="flex h-6 items-baseline gap-4 whitespace-pre"
+                  className="flex h-5 items-baseline gap-3 whitespace-pre"
                 >
                   <span
                     aria-hidden="true"
@@ -305,6 +311,7 @@ function HighlightedCodeSurface({
   const normalized = useMemo(() => code.replace(/\r\n?/g, "\n"), [code])
   const lines = useMemo(() => normalized.split("\n"), [normalized])
   const isLarge = lines.length > LARGE_TEXT_LINE_THRESHOLD
+  const gutterCh = Math.max(3, String(lines.length).length)
 
   const highlighted = useMemo(() => {
     if (isLarge || normalized.length > limits["code-highlight"]) return null
@@ -326,12 +333,16 @@ function HighlightedCodeSurface({
         dir="ltr"
         data-preview-code=""
         data-language={language}
-        className="tk-scroll [scrollbar-gutter:stable_both-edges] min-h-0 min-w-0 flex-1 overflow-auto bg-page p-4 font-mono text-caption leading-6"
+        className="tk-scroll [scrollbar-gutter:stable] min-h-0 min-w-0 flex-1 overflow-auto bg-page py-2 pl-3 pr-4 font-mono text-code leading-5"
       >
-        <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
           {lines.map((line, idx) => (
             <div key={idx} className="contents">
-              <span aria-hidden="true" className="select-none text-right text-muted tabular-nums">
+              <span
+                aria-hidden="true"
+                className="select-none text-right text-muted tabular-nums"
+                style={{ minWidth: `${gutterCh}ch` }}
+              >
                 {idx + 1}
               </span>
               {highlightedLines !== null ? (
@@ -356,27 +367,28 @@ function HighlightedCodeSurface({
       dir="ltr"
       data-preview-code=""
       data-language={language}
-      className="tk-scroll [scrollbar-gutter:stable_both-edges] flex min-h-0 min-w-0 flex-1 overflow-auto bg-page p-4 font-mono text-caption leading-6"
+      className="tk-scroll [scrollbar-gutter:stable] flex min-h-0 min-w-0 flex-1 overflow-auto bg-page py-2 pl-3 pr-4 font-mono text-code leading-5"
     >
       <div
         aria-hidden="true"
-        className="me-4 flex shrink-0 select-none flex-col text-right text-muted tabular-nums"
+        className="flex shrink-0 select-none flex-col pr-3 text-right text-muted tabular-nums"
+        style={{ minWidth: `calc(${gutterCh}ch + 0.75rem)` }}
       >
         {lines.map((_, idx) => (
-          <span key={idx} className="leading-6">
+          <span key={idx} className="leading-5">
             {idx + 1}
           </span>
         ))}
       </div>
       {highlighted !== null ? (
-        <pre className="m-0 min-w-0 flex-1 overflow-visible bg-transparent p-0 font-mono text-caption leading-6">
+        <pre className="m-0 min-w-0 flex-1 overflow-visible bg-transparent p-0 font-mono text-code leading-5">
           <code
             className={cn("block whitespace-pre", SUGAR_HIGH)}
             dangerouslySetInnerHTML={{ __html: highlighted }}
           />
         </pre>
       ) : (
-        <pre className="m-0 min-w-0 flex-1 overflow-visible bg-transparent p-0 font-mono text-caption leading-6 text-primary">
+        <pre className="m-0 min-w-0 flex-1 overflow-visible bg-transparent p-0 font-mono text-code leading-5 text-primary">
           <code className="block whitespace-pre">{normalized}</code>
         </pre>
       )}
@@ -1014,6 +1026,9 @@ export interface AttachmentFilePreviewProps {
   readonly blob: Blob
   readonly url: string
   readonly origin?: string
+  readonly actionsTarget?: HTMLElement | null | undefined
+  readonly wordWrap?: boolean
+  readonly onWordWrapChange?: (wrap: boolean) => void
   readonly onRemove?: () => void
   readonly onClose?: () => void
   readonly onText?: (text: string, truncated: boolean) => void
@@ -1033,17 +1048,27 @@ export function AttachmentFilePreview({
   blob,
   url,
   origin,
+  actionsTarget,
+  wordWrap: controlledWordWrap,
+  onWordWrapChange,
   onRemove,
   onClose,
   onText,
   onPages,
 }: AttachmentFilePreviewProps) {
+  const embedded = actionsTarget !== undefined
   const kind = useMemo(() => previewKind(name, mimeType ?? blob.type), [name, mimeType, blob.type])
   const delimiter = useMemo(() => previewDelimiter(name, mimeType ?? blob.type), [name, mimeType, blob.type])
   const mode = useMemo(() => renderedMode(kind, delimiter), [kind, delimiter])
 
   const [rendered, setRendered] = useState(true)
-  const [wrap, setWrap] = useState(false)
+  const [uncontrolledWrap, setUncontrolledWrap] = useState(false)
+  const wrap = controlledWordWrap ?? uncontrolledWrap
+  const toggleWrap = () => {
+    const next = !wrap
+    if (onWordWrapChange) onWordWrapChange(next)
+    else setUncontrolledWrap(next)
+  }
   const [failure, setFailure] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [content, setContent] = useState<string | null>(null)
@@ -1123,69 +1148,81 @@ export function AttachmentFilePreview({
   const showingCodeSurface = isTextBacked && (!hasToggle || !rendered)
   const displaySize = sizeBytes ?? blob.size
 
+  const actions = (
+    <>
+      {!failure && hasToggle ? (
+        <FileSurfaceAction
+          label={renderedToggleLabel()}
+          pressed={rendered}
+          onPress={() => setRendered((value) => !value)}
+        >
+          {rendered ? (
+            <Code2 className="size-3.5" aria-hidden="true" />
+          ) : mode === "table" ? (
+            <Table2 className="size-3.5" aria-hidden="true" />
+          ) : (
+            <Eye className="size-3.5" aria-hidden="true" />
+          )}
+        </FileSurfaceAction>
+      ) : null}
+      {!failure && showingCodeSurface ? (
+        <FileSurfaceAction
+          label={wrap ? "Disable word wrap" : "Enable word wrap"}
+          pressed={wrap}
+          onPress={toggleWrap}
+        >
+          <WrapText className="size-3.5" aria-hidden="true" />
+        </FileSurfaceAction>
+      ) : null}
+      {!failure && content !== null ? (
+        <FileSurfaceAction label={copied ? "Copied" : "Copy contents"} onPress={handleCopy}>
+          {copied ? (
+            <Check className="size-3.5 text-success" aria-hidden="true" />
+          ) : (
+            <Copy className="size-3.5" aria-hidden="true" />
+          )}
+        </FileSurfaceAction>
+      ) : null}
+      <FileSurfaceAction label={saving ? "Preparing file…" : "Save file"} disabled={saving} onPress={handleSave}>
+        <Download className="size-3.5" aria-hidden="true" />
+      </FileSurfaceAction>
+      {onRemove ? (
+        <FileSurfaceAction label="Remove from draft" onPress={onRemove}>
+          <Trash2 className="size-3.5" aria-hidden="true" />
+        </FileSurfaceAction>
+      ) : null}
+      {onClose ? (
+        <FileSurfaceAction label="Close" onPress={onClose}>
+          <X className="size-3.5" aria-hidden="true" />
+        </FileSurfaceAction>
+      ) : null}
+    </>
+  )
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-page">
-      <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader="">
-        <div className="flex min-w-0 flex-1 items-center gap-1 text-caption">
-          <PierreEntryIcon pathValue={name} kind="file" className="me-1 size-4 shrink-0" />
-          <span className="shrink-0 px-0.5 text-secondary">{origin ?? "Attachment"}</span>
-          <ChevronRight className="mx-0.5 size-3.5 shrink-0 text-secondary" aria-hidden="true" />
-          <span aria-current="page" className="min-w-0 truncate px-0.5 font-medium text-primary">
-            {name}
-          </span>
-          {displaySize > 0 ? (
-            <span className="ms-2 shrink-0 text-secondary tabular-nums">
-              {formatAttachmentSize(displaySize)}
+      {embedded ? (
+        actionsTarget ? (
+          createPortal(actions, actionsTarget)
+        ) : null
+      ) : (
+        <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader="">
+          <div className="flex min-w-0 flex-1 items-center gap-1 text-caption">
+            <PierreEntryIcon pathValue={name} kind="file" className="me-1 size-4 shrink-0" />
+            <span className="shrink-0 px-0.5 text-secondary">{origin ?? "Attachment"}</span>
+            <ChevronRight className="mx-0.5 size-3.5 shrink-0 text-secondary" aria-hidden="true" />
+            <span aria-current="page" className="min-w-0 truncate px-0.5 font-medium text-primary">
+              {name}
             </span>
-          ) : null}
+            {displaySize > 0 ? (
+              <span className="ms-2 shrink-0 text-secondary tabular-nums">
+                {formatAttachmentSize(displaySize)}
+              </span>
+            ) : null}
+          </div>
+          {actions}
         </div>
-        {!failure && showingCodeSurface ? (
-          <FileSurfaceAction
-            label={wrap ? "Disable word wrap" : "Enable word wrap"}
-            pressed={wrap}
-            onPress={() => setWrap((value) => !value)}
-          >
-            <WrapText className="size-3.5" aria-hidden="true" />
-          </FileSurfaceAction>
-        ) : null}
-        {!failure && hasToggle ? (
-          <FileSurfaceAction
-            label={renderedToggleLabel()}
-            pressed={rendered}
-            onPress={() => setRendered((value) => !value)}
-          >
-            {rendered ? (
-              <Code2 className="size-3.5" aria-hidden="true" />
-            ) : mode === "table" ? (
-              <Table2 className="size-3.5" aria-hidden="true" />
-            ) : (
-              <Eye className="size-3.5" aria-hidden="true" />
-            )}
-          </FileSurfaceAction>
-        ) : null}
-        {!failure && content !== null ? (
-          <FileSurfaceAction label={copied ? "Copied" : "Copy contents"} onPress={handleCopy}>
-            {copied ? (
-              <Check className="size-3.5 text-success" aria-hidden="true" />
-            ) : (
-              <Copy className="size-3.5" aria-hidden="true" />
-            )}
-          </FileSurfaceAction>
-        ) : null}
-        <FileSurfaceAction label={saving ? "Preparing file…" : "Save file"} disabled={saving} onPress={handleSave}>
-          <Download className="size-3.5" aria-hidden="true" />
-        </FileSurfaceAction>
-        {onRemove ? (
-          <FileSurfaceAction label="Remove from draft" onPress={onRemove}>
-            <Trash2 className="size-3.5" aria-hidden="true" />
-          </FileSurfaceAction>
-        ) : null}
-        {onClose ? (
-          <FileSurfaceAction label="Close" onPress={onClose}>
-            <X className="size-3.5" aria-hidden="true" />
-          </FileSurfaceAction>
-        ) : null}
-      </div>
+      )}
 
       {failure ? (
         <FileFailureBand
