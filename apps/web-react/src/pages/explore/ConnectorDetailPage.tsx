@@ -217,11 +217,24 @@ export function ConnectorDetailPage(): ReactElement {
 
   useEffect(() => {
     if (!awaitingToolkitAuth || !isComposioToolkit || !isHubConnected) return
-    const onFocus = () => {
+    let checks = 0
+    const check = () => {
+      checks += 1
+      if (checks > 40) return
       void runComposioToolkitAction("status", true)
     }
+    const onFocus = () => check()
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") check()
+    }
     window.addEventListener("focus", onFocus)
-    return () => window.removeEventListener("focus", onFocus)
+    document.addEventListener("visibilitychange", onVisibility)
+    const timer = window.setInterval(check, 3000)
+    return () => {
+      window.removeEventListener("focus", onFocus)
+      document.removeEventListener("visibilitychange", onVisibility)
+      window.clearInterval(timer)
+    }
   }, [awaitingToolkitAuth, isComposioToolkit, isHubConnected, runComposioToolkitAction])
 
   const openConnect = () => {

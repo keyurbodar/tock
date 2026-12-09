@@ -786,13 +786,27 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function findToolkitEntry(obj: Record<string, unknown>, slug: string): Record<string, unknown> | null {
-  const candidates = [
-    asRecord(asRecord(obj.data)?.results),
+  const dataRec = asRecord(obj.data);
+  const arrayCandidates = [dataRec?.results, obj.results, dataRec?.connections, obj.connections];
+  for (const arr of arrayCandidates) {
+    if (!Array.isArray(arr)) continue;
+    for (const item of arr) {
+      const rec = asRecord(item);
+      if (!rec) continue;
+      const key = String(rec.toolkit ?? rec.slug ?? rec.app ?? rec.appName ?? "").toLowerCase();
+      if (key === slug) return rec;
+    }
+  }
+
+  const mapCandidates = [
+    asRecord(dataRec?.results),
     asRecord(obj.results),
-    asRecord(obj.data),
+    asRecord(dataRec?.connections),
+    asRecord(obj.connections),
+    dataRec,
     obj,
   ];
-  for (const map of candidates) {
+  for (const map of mapCandidates) {
     if (!map) continue;
     for (const [k, v] of Object.entries(map)) {
       if (k.toLowerCase() === slug) {
@@ -804,8 +818,8 @@ function findToolkitEntry(obj: Record<string, unknown>, slug: string): Record<st
   return null;
 }
 
-function extractFirstUrl(text: string): string | undefined {
-  const match = text.match(/https:\/\/(?:connect|backend|app)\.composio\.dev\/[^\s"'<>)\]]+/i);
+function extractConnectLinkUrl(text: string): string | undefined {
+  const match = text.match(/https:\/\/(?:connect|dashboard|backend)\.composio\.dev\/link\/[^\s"'<>)\]]+/i);
   return match?.[0];
 }
 
@@ -838,31 +852,55 @@ function parseComposioManageResult(
 
   const entry = payload ? findToolkitEntry(payload, slug) : null;
   const target = entry ?? payload;
+  const nestedConn = asRecord(target?.connection) ?? asRecord(target?.active_connection);
   const rawStatus =
     typeof target?.status === "string"
       ? target.status
-      : typeof asRecord(target?.connection)?.status === "string"
-        ? String(asRecord(target?.connection)?.status)
+      : typeof nestedConn?.status === "string"
+        ? nestedConn.status
         : "";
-  const redirectUrl =
+  const explicitRedirect =
     (typeof target?.redirect_url === "string" && target.redirect_url) ||
     (typeof target?.redirectUrl === "string" && target.redirectUrl) ||
     (typeof target?.auth_url === "string" && target.auth_url) ||
-    (typeof target?.url === "string" && target.url.startsWith("https://") && target.url) ||
-    (combinedText ? extractFirstUrl(combinedText) : undefined) ||
+    (typeof target?.authUrl === "string" && target.authUrl) ||
+    (typeof target?.connect_url === "string" && target.connect_url) ||
+    (typeof target?.connectUrl === "string" && target.connectUrl) ||
     undefined;
+  const redirectUrl = explicitRedirect || (combinedText ? extractConnectLinkUrl(combinedText) : undefined);
   const message =
     (typeof target?.message === "string" && target.message) ||
     (typeof payload?.message === "string" && payload.message) ||
     undefined;
 
   const upperStatus = rawStatus.toUpperCase();
+  const isPendingStatus =
+    upperStatus === "INITIATED" ||
+    upperStatus === "INITIALIZING" ||
+    upperStatus === "PENDING" ||
+    upperStatus === "EXPIRED" ||
+    upperStatus === "FAILED" ||
+    upperStatus === "INACTIVE";
+  const hasActiveConnectionObj = asRecord(target?.active_connection) !== null;
+  const hasConnectedAccountId =
+    typeof target?.connected_account_id === "string" && target.connected_account_id.trim().length > 0;
+  const textSaysActive =
+    !explicitRedirect &&
+    !redirectUrl &&
+    /\b(already\s+connected|active\s+connection|status["']?\s*[:=]\s*["']?active)\b/i.test(combinedText);
+
   const activeFlag =
     upperStatus === "ACTIVE" ||
     upperStatus === "CONNECTED" ||
+    upperStatus === "ALREADY_CONNECTED" ||
     target?.active_connection === true ||
-    target?.connected === true;
-  const connected = activeFlag && !redirectUrl;
+    hasActiveConnectionObj ||
+    target?.connected === true ||
+    target?.is_active === true ||
+    target?.has_active_connection === true ||
+    (!isPendingStatus && hasConnectedAccountId) ||
+    textSaysActive;
+  const connected = activeFlag && !explicitRedirect;
   const status = rawStatus || (connected ? "ACTIVE" : redirectUrl ? "INITIATED" : "NOT_CONNECTED");
 
   return { connected, status, ...(redirectUrl ? { redirectUrl } : {}), ...(message ? { message } : {}) };
