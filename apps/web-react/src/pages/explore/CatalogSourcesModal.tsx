@@ -1,5 +1,13 @@
-import { AlertCircle, Plus, RefreshCw, Trash2 } from "lucide-react"
-import { type FormEvent, type ReactElement, useEffect, useState } from "react"
+import {
+  AlertCircle,
+  AlertTriangle,
+  Check,
+  Power,
+  RefreshCw,
+  Store,
+  Trash2,
+} from "lucide-react"
+import { type ReactElement, useState } from "react"
 import {
   Badge,
   Dialog,
@@ -9,16 +17,18 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
-  Input,
-  Select,
-  Switch,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
   toast,
 } from "~/components/ui"
+import { MoreDotsIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 import {
-  type CatalogSourceKind,
+  type CatalogSourceRecord,
   useCatalogRefreshMutation,
-  useCatalogSourceAddMutation,
   useCatalogSourceRemoveMutation,
   useCatalogSourceToggleMutation,
   useCatalogSourcesQuery,
@@ -30,30 +40,23 @@ import {
   formatRelativeTime,
 } from "./explore-shared"
 
-const SOURCE_KIND_OPTIONS = [
-  { value: "mcp-registry", label: "MCP Registry" },
-  { value: "composio-toolkits", label: "Composio Toolkits" },
-  { value: "github-marketplace", label: "GitHub Marketplace" },
-  { value: "github-skills", label: "GitHub Skills" },
-  { value: "manifest-url", label: "Manifest URL" },
-] as const
-
-const SOURCE_KIND_LABELS: Readonly<Record<CatalogSourceKind, string>> = {
-  "mcp-registry": "MCP Registry",
-  "composio-toolkits": "Composio Toolkits",
-  "github-marketplace": "GitHub Marketplace",
-  "github-skills": "GitHub Skills",
-  "manifest-url": "Manifest URL",
-}
-
 export interface CatalogSourcesModalProps {
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
+  readonly onAddMarketplace?: () => void
+}
+
+function getWarningCount(src: CatalogSourceRecord): number {
+  if (typeof src.warningCount === "number" && src.warningCount > 0) {
+    return src.warningCount
+  }
+  return src.lastError ? 1 : 0
 }
 
 export function CatalogSourcesModal({
   open,
   onOpenChange,
+  onAddMarketplace,
 }: CatalogSourcesModalProps): ReactElement {
   const {
     data: sources = [],
@@ -62,47 +65,17 @@ export function CatalogSourcesModal({
     error,
     refetch,
   } = useCatalogSourcesQuery()
-  const addSource = useCatalogSourceAddMutation()
   const toggleSource = useCatalogSourceToggleMutation()
   const removeSource = useCatalogSourceRemoveMutation()
   const refreshCatalog = useCatalogRefreshMutation()
 
-  const [kind, setKind] = useState<CatalogSourceKind>("github-marketplace")
-  const [label, setLabel] = useState("")
-  const [url, setUrl] = useState("")
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [refreshingId, setRefreshingId] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (open) setErrorMessage(null)
-  }, [open])
-
-  const handleAdd = async (e: FormEvent) => {
-    e.preventDefault()
-    setErrorMessage(null)
-    if (!label.trim() || !url.trim()) {
-      setErrorMessage("Provide both a label and a URL.")
-      return
-    }
-    try {
-      await addSource.mutateAsync({
-        kind,
-        label: label.trim(),
-        url: url.trim(),
-      })
-      setLabel("")
-      setUrl("")
-      toast.success(`Added source ${label.trim()}`)
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Failed to add catalog source.")
-    }
-  }
-
-  const handleRefreshOne = async (sourceId?: string) => {
+  const handleRefresh = async (sourceId?: string) => {
     setRefreshingId(sourceId ?? "__all__")
     try {
       await refreshCatalog.mutateAsync(sourceId ? { sourceId } : {})
-      toast.success(sourceId ? "Catalog source refreshed" : "All catalogs refreshed")
+      toast.success(sourceId ? "Marketplace updated" : "All marketplaces refreshed")
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Refresh failed")
     } finally {
@@ -115,204 +88,263 @@ export function CatalogSourcesModal({
       <DialogPopup className="max-h-[calc(100dvh-2rem)] max-w-[540px]">
         <DialogHeader>
           <DialogTitle className="font-title font-normal text-title">
-            Catalog sources
+            Manage marketplaces
           </DialogTitle>
           <DialogDescription>
-            Manage the live registries and repositories powering Explore. Default sources can be
-            disabled or removed at any time.
+            Marketplaces you&apos;ve added. Removing one also uninstalls its plugins.
           </DialogDescription>
         </DialogHeader>
 
-        <DialogPanel className="space-y-4">
-          <div className="divide-y divide-hairline rounded-[12px] bg-fill-ghost-hover">
-            {isLoading ? (
-              <div className="px-3.5 py-6 text-center text-footnote text-secondary">
-                Loading sources…
-              </div>
-            ) : isError ? (
-              <div className="px-3.5 py-6 text-center">
-                <div className="text-footnote text-danger">
-                  {error instanceof Error ? error.message : "Failed to load catalog sources."}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void refetch()}
-                  className={cn(SECONDARY_PILL_BUTTON_CLASS, "mt-3")}
-                >
-                  Retry
-                </button>
-              </div>
-            ) : sources.length === 0 ? (
-              <div className="px-3.5 py-6 text-center text-footnote text-secondary">
-                No catalog sources configured. Add one below to populate Explore.
-              </div>
-            ) : (
-              sources.map((src) => (
-                <div key={src.id} className="flex items-start gap-3 px-3.5 py-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-body text-primary">{src.label}</span>
-                      <Badge variant="secondary">
-                        {SOURCE_KIND_LABELS[src.kind] ?? src.kind}
-                      </Badge>
-                    </div>
-                    <div className="mt-0.5 truncate font-mono text-caption text-muted">
-                      {src.url}
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-caption text-secondary">
-                      <span>Synced {formatRelativeTime(src.fetchedAt)}</span>
-                      {src.lastError ? (
-                        <span className="inline-flex items-center gap-1 text-danger">
-                          <AlertCircle className="size-3" />
-                          <span className="truncate">{src.lastError}</span>
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-1">
-                    <Switch
-                      checked={src.enabled}
-                      label={`Toggle ${src.label}`}
-                      onCheckedChange={(checked) => {
-                        void toggleSource
-                          .mutateAsync({ id: src.id, enabled: checked })
-                          .catch((err) =>
-                            toast.error(
-                              err instanceof Error
-                                ? err.message
-                                : `Failed to update ${src.label}`,
-                            ),
-                          )
-                      }}
-                    />
-                    <button
-                      type="button"
-                      title="Refresh source"
-                      aria-label={`Refresh ${src.label}`}
-                      disabled={refreshingId === src.id}
-                      onClick={() => void handleRefreshOne(src.id)}
-                      className={ICON_BUTTON_CLASS}
-                    >
-                      <RefreshCw
-                        className={cn("size-3.5", refreshingId === src.id && "animate-spin")}
-                      />
-                    </button>
-                    <button
-                      type="button"
-                      title="Remove source"
-                      aria-label={`Remove ${src.label}`}
-                      disabled={removeSource.isPending}
-                      onClick={() => {
-                        void removeSource
-                          .mutateAsync({ id: src.id })
-                          .then(() => toast.success(`Removed ${src.label}`))
-                          .catch((err) =>
-                            toast.error(
-                              err instanceof Error
-                                ? err.message
-                                : `Failed to remove ${src.label}`,
-                            ),
-                          )
-                      }}
-                      className={cn(ICON_BUTTON_CLASS, "hover:text-danger")}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-
-          <form
-            noValidate
-            onSubmit={(e) => void handleAdd(e)}
-            className="space-y-3 rounded-[12px] bg-fill-ghost-hover p-3.5"
-          >
-            <div className="text-body font-medium text-primary">Add source</div>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-caption text-secondary">Kind</label>
-                <Select
-                  value={kind}
-                  onValueChange={(v) => {
-                    setKind(v as CatalogSourceKind)
-                    setErrorMessage(null)
-                  }}
-                  options={[...SOURCE_KIND_OPTIONS]}
-                  label="Catalog source kind"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-caption text-secondary" htmlFor="source-label">
-                  Label
-                </label>
-                <Input
-                  id="source-label"
-                  value={label}
-                  onChange={(e) => {
-                    setLabel(e.target.value)
-                    setErrorMessage(null)
-                  }}
-                  placeholder="My Team Plugins"
-                  className="text-base pointer-fine:text-body"
-                />
-              </div>
+        <DialogPanel className="space-y-3">
+          {isLoading ? (
+            <div className="rounded-[12px] bg-fill-ghost-hover px-4 py-8 text-center text-footnote text-secondary">
+              Loading marketplaces…
             </div>
-            <div>
-              <label className="mb-1 block text-caption text-secondary" htmlFor="source-url">
-                URL
-              </label>
-              <Input
-                id="source-url"
-                type="url"
-                value={url}
-                onChange={(e) => {
-                  setUrl(e.target.value)
-                  setErrorMessage(null)
-                }}
-                placeholder="https://github.com/org/plugins-repo"
-                className="text-base pointer-fine:text-body"
-              />
-            </div>
-
-            {errorMessage ? (
-              <div className="rounded-[8px] bg-danger px-3 py-2 text-footnote text-danger">
-                {errorMessage}
+          ) : isError ? (
+            <div className="rounded-[12px] bg-fill-ghost-hover px-4 py-8 text-center">
+              <div className="text-footnote text-danger">
+                {error instanceof Error ? error.message : "Failed to load marketplaces."}
               </div>
-            ) : null}
-
-            <div className="flex justify-end">
               <button
-                type="submit"
-                disabled={addSource.isPending}
-                className={PRIMARY_PILL_BUTTON_CLASS}
+                type="button"
+                onClick={() => void refetch()}
+                className={cn(SECONDARY_PILL_BUTTON_CLASS, "mt-3")}
               >
-                <Plus className="size-3.5" />
-                <span>{addSource.isPending ? "Adding…" : "Add source"}</span>
+                Retry
               </button>
             </div>
-          </form>
+          ) : sources.length === 0 ? (
+            <div className="rounded-[12px] bg-fill-ghost-hover px-4 py-8 text-center">
+              <div className="text-body text-primary">No marketplaces added yet</div>
+              <div className="mt-1 text-footnote text-secondary">
+                Add a curated marketplace or GitHub repository to discover plugins and skills.
+              </div>
+              {onAddMarketplace ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenChange(false)
+                    onAddMarketplace()
+                  }}
+                  className={cn(PRIMARY_PILL_BUTTON_CLASS, "mt-4")}
+                >
+                  <Store className="size-3.5" />
+                  <span>Add marketplace</span>
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {sources.map((src) => {
+                const warnings = getWarningCount(src)
+                const isRefreshingThis = refreshingId === src.id
+                const shortSha = src.commitSha ? src.commitSha.slice(0, 7) : null
+
+                return (
+                  <div
+                    key={src.id}
+                    className={cn(
+                      "rounded-[12px] bg-fill-ghost-hover px-3.5 py-3 transition-opacity duration-fast",
+                      !src.enabled && "opacity-70",
+                    )}
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate text-body font-medium text-primary">
+                            {src.label}
+                          </span>
+                          {!src.enabled ? (
+                            <Badge variant="secondary">Disabled</Badge>
+                          ) : warnings > 0 ? (
+                            <Badge variant="warning" title={src.lastError ?? undefined}>
+                              <AlertTriangle className="size-3" />
+                              <span>{warnings} with warnings</span>
+                            </Badge>
+                          ) : src.fetchedAt ? (
+                            <Badge variant="success">Synced</Badge>
+                          ) : (
+                            <Badge variant="secondary">Pending</Badge>
+                          )}
+                        </div>
+
+                        <div className="mt-0.5 truncate font-mono text-caption text-muted">
+                          {src.url}
+                        </div>
+
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-secondary">
+                          {shortSha ? (
+                            <span className="font-mono">Synced commit: {shortSha}</span>
+                          ) : (
+                            <span>Synced {formatRelativeTime(src.fetchedAt)}</span>
+                          )}
+                          {shortSha && src.fetchedAt ? (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>{formatRelativeTime(src.fetchedAt)}</span>
+                            </>
+                          ) : null}
+                          {src.autoSync ? (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>Auto-sync</span>
+                            </>
+                          ) : null}
+                        </div>
+
+                        {src.lastError ? (
+                          <div className="mt-1.5 flex items-start gap-1.5 text-caption text-danger">
+                            <AlertCircle className="mt-0.5 size-3 shrink-0" />
+                            <span className="break-words">{src.lastError}</span>
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <Menu>
+                        <MenuTrigger
+                          className={ICON_BUTTON_CLASS}
+                          aria-label={`Actions for ${src.label}`}
+                        >
+                          <MoreDotsIcon size={17} />
+                        </MenuTrigger>
+                        <MenuContent align="end" width="content">
+                          <MenuItem
+                            disabled={isRefreshingThis}
+                            onClick={() => void handleRefresh(src.id)}
+                          >
+                            <RefreshCw
+                              className={cn("size-4", isRefreshingThis && "animate-spin")}
+                            />
+                            <span>
+                              {isRefreshingThis ? "Checking for updates…" : "Check for updates"}
+                            </span>
+                          </MenuItem>
+
+                          <MenuItem
+                            onClick={() => {
+                              const nextAutoSync = !src.autoSync
+                              void toggleSource
+                                .mutateAsync({ id: src.id, autoSync: nextAutoSync })
+                                .then(() =>
+                                  toast.success(
+                                    nextAutoSync
+                                      ? `Auto-sync enabled for ${src.label}`
+                                      : `Auto-sync disabled for ${src.label}`,
+                                  ),
+                                )
+                                .catch((err) =>
+                                  toast.error(
+                                    err instanceof Error
+                                      ? err.message
+                                      : `Failed to update ${src.label}`,
+                                  ),
+                                )
+                            }}
+                          >
+                            <span className="grid size-4 shrink-0 place-items-center">
+                              {src.autoSync ? <Check className="size-4" /> : null}
+                            </span>
+                            <span className="flex flex-col leading-snug">
+                              <span>Sync automatically</span>
+                              <span className="text-caption font-normal text-muted">
+                                Re-syncs on GitHub changes
+                              </span>
+                            </span>
+                          </MenuItem>
+
+                          <MenuItem
+                            onClick={() => {
+                              const nextEnabled = !src.enabled
+                              void toggleSource
+                                .mutateAsync({ id: src.id, enabled: nextEnabled })
+                                .then(() =>
+                                  toast.success(
+                                    nextEnabled
+                                      ? `Enabled ${src.label}`
+                                      : `Disabled ${src.label}`,
+                                  ),
+                                )
+                                .catch((err) =>
+                                  toast.error(
+                                    err instanceof Error
+                                      ? err.message
+                                      : `Failed to update ${src.label}`,
+                                  ),
+                                )
+                            }}
+                          >
+                            <Power className="size-4" />
+                            <span>{src.enabled ? "Disable" : "Enable"}</span>
+                          </MenuItem>
+
+                          <MenuSeparator />
+
+                          <MenuItem
+                            variant="danger"
+                            disabled={removeSource.isPending}
+                            onClick={() => {
+                              void removeSource
+                                .mutateAsync({ id: src.id, uninstallPlugins: true })
+                                .then(() => toast.success(`Removed ${src.label}`))
+                                .catch((err) =>
+                                  toast.error(
+                                    err instanceof Error
+                                      ? err.message
+                                      : `Failed to remove ${src.label}`,
+                                  ),
+                                )
+                            }}
+                          >
+                            <Trash2 className="size-4" />
+                            <span>Remove</span>
+                          </MenuItem>
+                        </MenuContent>
+                      </Menu>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </DialogPanel>
 
-        <DialogFooter>
-          <button
-            type="button"
-            disabled={refreshingId === "__all__"}
-            onClick={() => void handleRefreshOne()}
-            className={SECONDARY_PILL_BUTTON_CLASS}
-          >
-            <RefreshCw className={cn("size-3.5", refreshingId === "__all__" && "animate-spin")} />
-            <span>Refresh all</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onOpenChange(false)}
-            className={PRIMARY_PILL_BUTTON_CLASS}
-          >
-            Done
-          </button>
+        <DialogFooter className="sm:items-center sm:justify-between">
+          {onAddMarketplace ? (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenChange(false)
+                onAddMarketplace()
+              }}
+              className={SECONDARY_PILL_BUTTON_CLASS}
+            >
+              <Store className="size-3.5" />
+              <span>Add marketplace</span>
+            </button>
+          ) : (
+            <span />
+          )}
+
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={refreshingId === "__all__"}
+              onClick={() => void handleRefresh()}
+              className={SECONDARY_PILL_BUTTON_CLASS}
+            >
+              <RefreshCw
+                className={cn("size-3.5", refreshingId === "__all__" && "animate-spin")}
+              />
+              <span>Refresh all</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              className={PRIMARY_PILL_BUTTON_CLASS}
+            >
+              Done
+            </button>
+          </div>
         </DialogFooter>
       </DialogPopup>
     </Dialog>

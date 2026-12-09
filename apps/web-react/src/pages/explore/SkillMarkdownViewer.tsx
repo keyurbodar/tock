@@ -11,6 +11,7 @@ import {
 import { type ReactElement, useEffect, useMemo, useState } from "react"
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
+import { Skeleton } from "~/components/ui"
 import { cn } from "~/lib/utils"
 import { ICON_BUTTON_CLASS, formatShortDate } from "./explore-shared"
 
@@ -44,8 +45,8 @@ function buildFileTree(paths: readonly string[]): TreeNode[] {
       const currentPath = parts.slice(0, i + 1).join("/")
       const isFile = i === parts.length - 1
       if (isFile) {
-        if (!cursor.children.some((c) => c.kind === "file" && c.path === currentPath)) {
-          cursor.children.push({ kind: "file", name: part, path: currentPath })
+        if (!cursor.children.some((c) => c.kind === "file" && c.path === rawPath)) {
+          cursor.children.push({ kind: "file", name: part, path: rawPath })
         }
       } else {
         let folder = cursor.children.find(
@@ -112,8 +113,12 @@ function renderHighlightedRawLine(line: string, inFrontmatter: boolean): ReactEl
 
 export interface SkillMarkdownViewerProps {
   readonly files: Readonly<Record<string, string>>
+  readonly filePaths?: readonly string[]
+  readonly onReadFile?: (path: string) => Promise<string>
   readonly title: string
   readonly version?: string
+  readonly commitSha?: string | null
+  readonly syncedFromRepo?: boolean
   readonly syncedAt?: number | null
   readonly selectedFile?: string
   readonly onSelectFile?: (path: string) => void
@@ -126,8 +131,12 @@ export interface SkillMarkdownViewerProps {
 
 export function SkillMarkdownViewer({
   files,
+  filePaths: externalFilePaths,
+  onReadFile,
   title,
   version,
+  commitSha,
+  syncedFromRepo = false,
   syncedAt,
   selectedFile: controlledFile,
   onSelectFile,
@@ -137,23 +146,82 @@ export function SkillMarkdownViewer({
   isRefreshing = false,
   className,
 }: SkillMarkdownViewerProps): ReactElement {
-  const filePaths = useMemo(() => Object.keys(files).sort(), [files])
+  const allFilePaths = useMemo(() => {
+    const merged = new Set<string>(Object.keys(files))
+    if (externalFilePaths) {
+      for (const path of externalFilePaths) {
+        if (path) merged.add(path)
+      }
+    }
+    return [...merged].sort((a, b) => a.localeCompare(b))
+  }, [files, externalFilePaths])
+
+  const allFilePathSet = useMemo(() => new Set(allFilePaths), [allFilePaths])
+
   const defaultFile = useMemo(() => {
-    const skillMd = filePaths.find((p) => p.endsWith("SKILL.md"))
-    return skillMd ?? filePaths[0] ?? ""
-  }, [filePaths])
+    const skillMd = allFilePaths.find((p) => p.endsWith("SKILL.md"))
+    const readmeMd = allFilePaths.find((p) => /^readme\.md$/i.test(p.replace(/^\/+/, "")))
+    return skillMd ?? readmeMd ?? allFilePaths[0] ?? ""
+  }, [allFilePaths])
 
   const [internalFile, setInternalFile] = useState(defaultFile)
   const [internalView, setInternalView] = useState<SkillViewMode>("md")
   const [copied, setCopied] = useState(false)
+  const [loadedFiles, setLoadedFiles] = useState<Readonly<Record<string, string>>>({})
+  const [loadingPath, setLoadingPath] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<{
+    readonly path: string
+    readonly message: string
+  } | null>(null)
+  const [retryNonce, setRetryNonce] = useState(0)
 
   const activeFile =
-    controlledFile && files[controlledFile] !== undefined
+    controlledFile && (allFilePathSet.has(controlledFile) || Boolean(onReadFile))
       ? controlledFile
-      : files[internalFile] !== undefined
+      : internalFile && allFilePathSet.has(internalFile)
         ? internalFile
         : defaultFile
   const viewMode = controlledView ?? internalView
+
+  useEffect(() => {
+    setLoadedFiles({})
+    setLoadingPath(null)
+    setLoadError(null)
+  }, [title, commitSha, syncedAt])
+
+  const hasInlineContent = activeFile !== "" && files[activeFile] !== undefined
+  const hasCachedContent = activeFile !== "" && loadedFiles[activeFile] !== undefined
+
+  useEffect(() => {
+    if (!activeFile || hasInlineContent || hasCachedContent || !onReadFile) {
+      setLoadingPath(null)
+      setLoadError((prev) => (prev?.path === activeFile ? null : prev))
+      return
+    }
+
+    let cancelled = false
+    setLoadingPath(activeFile)
+    setLoadError(null)
+
+    void onReadFile(activeFile)
+      .then((content) => {
+        if (cancelled) return
+        setLoadedFiles((prev) => ({ ...prev, [activeFile]: content }))
+        setLoadingPath((prev) => (prev === activeFile ? null : prev))
+      })
+      .catch((err) => {
+        if (cancelled) return
+        setLoadError({
+          path: activeFile,
+          message: err instanceof Error ? err.message : "Failed to load file contents.",
+        })
+        setLoadingPath((prev) => (prev === activeFile ? null : prev))
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [activeFile, hasInlineContent, hasCachedContent, onReadFile, retryNonce])
 
   const [openFolders, setOpenFolders] = useState<ReadonlySet<string>>(
     () => new Set(collectAncestorFolders(activeFile)),
@@ -176,9 +244,19 @@ export function SkillMarkdownViewer({
     })
   }, [activeFile])
 
-  const tree = useMemo(() => buildFileTree(filePaths), [filePaths])
-  const activeContent = files[activeFile] ?? ""
+  const tree = useMemo(() => buildFileTree(allFilePaths), [allFilePaths])
+  const activeContent = files[activeFile] ?? loadedFiles[activeFile] ?? ""
+  const activeLoadError = loadError?.path === activeFile ? loadError.message : null
+  const isLoadingActive =
+    loadingPath === activeFile ||
+    (Boolean(activeFile) &&
+      !hasInlineContent &&
+      !hasCachedContent &&
+      Boolean(onReadFile) &&
+      !activeLoadError)
   const isMarkdownFile = activeFile.toLowerCase().endsWith(".md")
+  const shortSha = commitSha?.trim() ? commitSha.trim().slice(0, 7) : null
+  const showRepoReadOnly = syncedFromRepo || Boolean(shortSha)
 
   const handleSelectFile = (path: string) => {
     setInternalFile(path)
@@ -200,7 +278,7 @@ export function SkillMarkdownViewer({
   }
 
   const handleCopy = () => {
-    if (!activeContent) return
+    if (isLoadingActive || !activeContent) return
     void navigator.clipboard.writeText(activeContent).then(() => {
       setCopied(true)
     })
@@ -266,7 +344,7 @@ export function SkillMarkdownViewer({
       )
     })
 
-  if (filePaths.length === 0) {
+  if (allFilePaths.length === 0) {
     return (
       <div
         className={cn(
@@ -282,28 +360,42 @@ export function SkillMarkdownViewer({
   return (
     <div className={className}>
       <div className="-mt-1.5 mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex h-[26px] items-center rounded-[7px] bg-fill-ghost-hover px-2 text-footnote text-primary">
-          <span>{title}</span>
-          {version ? (
-            <>
-              <span className="px-1 text-secondary">·</span>
-              <span className="text-secondary">{version}</span>
-            </>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex h-[26px] items-center rounded-[7px] bg-fill-ghost-hover px-2 text-footnote text-primary">
+            <span>{title}</span>
+            {version ? (
+              <>
+                <span className="px-1 text-secondary">·</span>
+                <span className="text-secondary">{version}</span>
+              </>
+            ) : null}
+            {shortSha && shortSha !== version ? (
+              <>
+                <span className="px-1 text-secondary">·</span>
+                <span className="font-mono text-caption text-secondary">{shortSha}</span>
+              </>
+            ) : null}
+            {syncedAt ? (
+              <>
+                <span className="px-1 text-secondary">·</span>
+                <span className="text-secondary">synced {formatShortDate(syncedAt)}</span>
+              </>
+            ) : null}
+            <span className="px-1 text-secondary">·</span>
+            <span className="text-secondary">current</span>
+          </div>
+          {showRepoReadOnly ? (
+            <span className="text-caption text-secondary">
+              Synced from a repository · read-only
+            </span>
           ) : null}
-          {syncedAt ? (
-            <>
-              <span className="px-1 text-secondary">·</span>
-              <span className="text-secondary">synced {formatShortDate(syncedAt)}</span>
-            </>
-          ) : null}
-          <span className="px-1 text-secondary">·</span>
-          <span className="text-secondary">current</span>
         </div>
 
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={handleCopy}
+            disabled={isLoadingActive || !activeContent}
             title="Copy file contents"
             aria-label="Copy file contents"
             className={ICON_BUTTON_CLASS}
@@ -364,7 +456,31 @@ export function SkillMarkdownViewer({
           </div>
 
           <div className="flex-1 overflow-auto px-[15px] pt-0.5 pb-5 tk-scroll">
-            {viewMode === "md" && isMarkdownFile ? (
+            {isLoadingActive ? (
+              <div className="space-y-2.5 pt-2" aria-busy="true" aria-label="Loading file contents">
+                <Skeleton className="h-5 w-48 rounded-[6px]" />
+                <Skeleton className="h-3.5 w-full rounded-[6px]" />
+                <Skeleton className="h-3.5 w-11/12 rounded-[6px]" />
+                <Skeleton className="h-3.5 w-4/5 rounded-[6px]" />
+                <Skeleton className="mt-4 h-24 w-full rounded-[9px]" />
+                <Skeleton className="h-3.5 w-5/6 rounded-[6px]" />
+                <Skeleton className="h-3.5 w-2/3 rounded-[6px]" />
+              </div>
+            ) : activeLoadError ? (
+              <div className="mt-2 rounded-[10px] bg-fill-ghost-hover px-3.5 py-3 text-footnote text-secondary">
+                <p className="m-0 text-primary">Could not load this file.</p>
+                <p className="mt-1 mb-0 text-caption text-secondary">{activeLoadError}</p>
+                {onReadFile ? (
+                  <button
+                    type="button"
+                    onClick={() => setRetryNonce((n) => n + 1)}
+                    className="mt-2.5 inline-flex h-6 cursor-pointer items-center rounded-[6px] bg-fill-ghost-selected px-2.5 text-caption text-primary transition-colors duration-fast ease-out hover:bg-fill-secondary-hover"
+                  >
+                    Retry
+                  </button>
+                ) : null}
+              </div>
+            ) : viewMode === "md" && isMarkdownFile ? (
               <div className="text-footnote text-primary">
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm]}
@@ -461,7 +577,7 @@ export function SkillMarkdownViewer({
                   const inFm = frontmatterEndLine > 0 && index > 0 && index < frontmatterEndLine
                   return (
                     <div key={index} className="flex gap-3">
-                      <span className="w-5 shrink-0 select-none text-right text-muted">
+                      <span className="min-w-7 shrink-0 select-none text-right tabular-nums text-muted">
                         {index + 1}
                       </span>
                       <span className="min-w-0 break-words whitespace-pre-wrap">

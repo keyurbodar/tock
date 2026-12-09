@@ -117,7 +117,13 @@ import {
   useThreadRunActive,
   useThreadSubagents,
 } from "~/state/app-store"
-import { useSkillsQuery, useStoredFilesQuery, useWorkspaceFilesQuery } from "~/state/queries"
+import {
+  type PluginRecord,
+  usePluginsQuery,
+  useSkillsQuery,
+  useStoredFilesQuery,
+  useWorkspaceFilesQuery,
+} from "~/state/queries"
 import { useWorkspaceStore } from "~/state/workspace-store"
 import {
   exceedsPastedTextByteThreshold,
@@ -239,6 +245,30 @@ const commands: readonly {
   { key: "paste", label: "paste", hint: "Paste from clipboard", icon: "clipboard-text" },
   { key: "shortcuts", label: "shortcuts", hint: "Keyboard shortcuts", icon: "keyboard" },
 ]
+
+function expandPluginSlashCommand(body: string, plugins: readonly PluginRecord[]): string {
+  const match = body.match(/^\/([^\s/]+)(?:\s+([\s\S]*))?$/)
+  if (!match) return body
+  const cmdName = match[1]!.toLowerCase()
+  const args = (match[2] ?? "").trim()
+  for (const plugin of plugins) {
+    if (!plugin.enabled || !plugin.commands?.length) continue
+    const cmd = plugin.commands.find(
+      (entry) => entry.name.replace(/^\/+/, "").toLowerCase() === cmdName,
+    )
+    if (!cmd) continue
+    const rawBody = cmd.bodyMd?.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n*/, "").trim()
+    if (!rawBody) return body
+    const expanded = rawBody.includes("$ARGUMENTS")
+      ? rawBody.replace(/\$ARGUMENTS/g, args).trim()
+      : args
+        ? `${rawBody}\n\n${args}`
+        : rawBody
+    const normalized = cmd.name.replace(/^\/+/, "")
+    return `/${normalized}${args ? ` ${args}` : ""}\n\n${expanded}`
+  }
+  return body
+}
 
 /** Each chat's draft as document JSON, newest last (evicted drafts stay in IndexedDB). */
 const drafts = new Map<string, JSONContent>()
@@ -701,6 +731,7 @@ export function Composer({
   const { data: storedFiles = [] } = useStoredFilesQuery()
   const { data: workspaceFiles = [] } = useWorkspaceFilesQuery()
   const { data: skillsData = [] } = useSkillsQuery()
+  const { data: pluginsData = [] } = usePluginsQuery()
   const pierreLoaded = usePierreIcons()
 
   useEffect(() => {
@@ -1306,7 +1337,8 @@ export function Composer({
     const inline = scanInlineFiles(false)
     const uploadedFiles = currentAttachments.files()
     const unreferenced = uploadedFiles.filter((file) => !inline.has(file.id) || isMedia(file.name))
-    const bodyText = withFiles(body, unreferenced)
+    const expandedBody = expandPluginSlashCommand(body, pluginsData)
+    const bodyText = withFiles(expandedBody, unreferenced)
     const withPageData = pageDataAttachment
       ? `[Page data]\n${formatPageDataForPrompt(pageDataAttachment)}\n\n${bodyText}`.trimEnd()
       : bodyText
@@ -1330,7 +1362,7 @@ export function Composer({
     saveDraft(sessionIdRef.current)
     if (sheetRef.current) setSheet(false)
     ed.view.focus()
-  }, [loadDraftDoc, readMarkdown, saveDraft, scanInlineFiles])
+  }, [loadDraftDoc, pluginsData, readMarkdown, saveDraft, scanInlineFiles])
   submitRef.current = submit
 
   useEffect(() => {
@@ -1552,6 +1584,18 @@ export function Composer({
     },
     [navigate, openShortcuts, pasteClipboard, stashDraft],
   )
+
+  const insertPluginSlashCommand = useCallback((commandName: string) => {
+    const ed = editorRef.current
+    if (!ed) return
+    const normalized = commandName.replace(/^\/+/, "")
+    if (!normalized) return
+    ed.chain()
+      .setMeta(PROGRAM_EDIT, true)
+      .focus()
+      .insertContent({ type: "text", text: `/${normalized} ` })
+      .run()
+  }, [])
 
   // Mount TipTap v3 editor once using the lazy editor-kit chunk.
   useEffect(() => {
@@ -1980,6 +2024,24 @@ export function Composer({
         .filter((skill) => hit(skill.name))
         .slice(0, limit)
         .map((skill) => item("skill", skill.name, skill.description || "skill"))
+      const pluginCommands: ComposerCommandItem[] = []
+      for (const plugin of pluginsData) {
+        if (!plugin.enabled || !plugin.commands?.length) continue
+        for (const cmd of plugin.commands) {
+          const normalized = cmd.name.replace(/^\/+/, "")
+          if (!normalized) continue
+          if (query && !hit(normalized) && !hit(cmd.description) && !hit(plugin.name)) continue
+          pluginCommands.push({
+            id: `plugin-command:${plugin.slug}:${normalized}`,
+            kind: "slash-command",
+            group: plugin.name,
+            label: `/${normalized}`,
+            description: cmd.description || `${plugin.name} command`,
+            icon: "command",
+            run: () => insertPluginSlashCommand(normalized),
+          })
+        }
+      }
       const runs = trigger.lineStart
         ? commands
             .filter((command) => command.label.startsWith(query))
@@ -1995,7 +2057,7 @@ export function Composer({
               }),
             )
         : []
-      return [...skills, ...runs]
+      return [...skills, ...pluginCommands.slice(0, limit), ...runs]
     }
     if (trigger.char === "#") {
       return sessions
@@ -2030,7 +2092,17 @@ export function Composer({
         .filter(([key, entry]) => hit(entry.label) || hit(key))
         .map(([key]) => item("app", key, "app")),
     ]
-  }, [runCommand, sessionId, sessions, skillsData, storedFiles, trigger, workspaceFiles])
+  }, [
+    insertPluginSlashCommand,
+    pluginsData,
+    runCommand,
+    sessionId,
+    sessions,
+    skillsData,
+    storedFiles,
+    trigger,
+    workspaceFiles,
+  ])
 
   const mediaList = useMemo(() => mediaAttachments(attachmentItems), [attachmentItems])
   const videoList = useMemo(() => videoAttachments(attachmentItems), [attachmentItems])

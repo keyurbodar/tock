@@ -37,10 +37,13 @@ import {
   useSkillDeleteMutation,
   useSkillsDetailQuery,
 } from "~/state/queries"
+import { AddMarketplaceModal } from "./AddMarketplaceModal"
 import { CatalogSourcesModal } from "./CatalogSourcesModal"
 import { ConnectModal, type ConnectModalMode } from "./ConnectModal"
+import { UploadPluginModal } from "./UploadPluginModal"
 import {
   BackToPluginsLink,
+  CREATE_WITH_YUKI_PROMPT,
   EXPLORE_PAGE_INNER_CLASS,
   EXPLORE_PAGE_SHELL_CLASS,
   type ExploreSegment,
@@ -77,6 +80,8 @@ export function YourPluginsPage(): ReactElement {
   const [segment, setSegment] = useState<ExploreSegment>("all")
   const [expandedPlugins, setExpandedPlugins] = useState<ReadonlySet<string>>(() => new Set())
   const [sourcesOpen, setSourcesOpen] = useState(false)
+  const [uploadOpen, setUploadOpen] = useState(false)
+  const [addMarketplaceOpen, setAddMarketplaceOpen] = useState(false)
   const [connectState, setConnectState] = useState<{
     readonly open: boolean
     readonly mode: ConnectModalMode
@@ -274,6 +279,11 @@ export function YourPluginsPage(): ReactElement {
         : `Use the ${entry.name} ${entry.kind} to help me get started.`
     void navigate({ to: "/" })
     void sendMessage(MAIN_THREAD_ID, prompt)
+  }
+
+  const handleCreateWithYuki = () => {
+    void navigate({ to: "/" })
+    void sendMessage(MAIN_THREAD_ID, CREATE_WITH_YUKI_PROMPT)
   }
 
   const togglePluginIncluded = (slug: string) => {
@@ -539,6 +549,9 @@ export function YourPluginsPage(): ReactElement {
           onSegmentChange={setSegment}
           onOpenConnect={(mode = "oauth") => setConnectState({ open: true, mode })}
           onOpenSources={() => setSourcesOpen(true)}
+          onUploadPlugin={() => setUploadOpen(true)}
+          onAddMarketplace={() => setAddMarketplaceOpen(true)}
+          onCreateWithYuki={handleCreateWithYuki}
           onRefresh={() =>
             void refreshCatalog
               .mutateAsync({})
@@ -631,7 +644,13 @@ export function YourPluginsPage(): ReactElement {
         initialName={connectState.name}
         initialUrl={connectState.url}
       />
-      <CatalogSourcesModal open={sourcesOpen} onOpenChange={setSourcesOpen} />
+      <CatalogSourcesModal
+        open={sourcesOpen}
+        onOpenChange={setSourcesOpen}
+        onAddMarketplace={() => setAddMarketplaceOpen(true)}
+      />
+      <UploadPluginModal open={uploadOpen} onOpenChange={setUploadOpen} />
+      <AddMarketplaceModal open={addMarketplaceOpen} onOpenChange={setAddMarketplaceOpen} />
     </div>
   )
 }

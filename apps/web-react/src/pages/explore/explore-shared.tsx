@@ -14,6 +14,7 @@ import {
   FolderGit2,
   Globe,
   Layers,
+  Link2,
   MessageSquare,
   Palette,
   Plug,
@@ -22,8 +23,10 @@ import {
   Shield,
   SlidersHorizontal,
   Sparkles,
+  Store,
   Terminal,
   TrendingUp,
+  Upload,
   Users,
   Wrench,
 } from "lucide-react"
@@ -432,6 +435,9 @@ export function SectionHeader({
   )
 }
 
+export const CREATE_WITH_YUKI_PROMPT =
+  "Help me create a new custom plugin or skill for my workspace. Ask what workflow I want to automate, then scaffold the manifest, skills, and slash commands."
+
 export function SearchFilterBar({
   query,
   onQueryChange,
@@ -439,6 +445,9 @@ export function SearchFilterBar({
   onSegmentChange,
   onOpenConnect,
   onOpenSources,
+  onUploadPlugin,
+  onAddMarketplace,
+  onCreateWithYuki,
   onRefresh,
   isRefreshing,
   onImportSkill,
@@ -449,6 +458,9 @@ export function SearchFilterBar({
   readonly onSegmentChange: (segment: ExploreSegment) => void
   readonly onOpenConnect: (mode?: "oauth" | "headers" | "hub") => void
   readonly onOpenSources: () => void
+  readonly onUploadPlugin?: () => void
+  readonly onAddMarketplace?: () => void
+  readonly onCreateWithYuki?: () => void
   readonly onRefresh?: () => void
   readonly isRefreshing?: boolean
   readonly onImportSkill?: () => void
@@ -495,8 +507,8 @@ export function SearchFilterBar({
       <button
         type="button"
         onClick={onOpenSources}
-        title="Manage catalog sources"
-        aria-label="Manage catalog sources"
+        title="Manage marketplaces"
+        aria-label="Manage marketplaces"
         className={ICON_BUTTON_CLASS}
       >
         <SlidersHorizontal className="size-[17px]" />
@@ -508,26 +520,43 @@ export function SearchFilterBar({
           <ChevronDown className="size-[13px] opacity-80" />
         </MenuTrigger>
         <MenuContent align="end" width="content">
+          {onUploadPlugin ? (
+            <MenuItem onClick={onUploadPlugin}>
+              <Upload className="size-4" />
+              <span>Upload plugin</span>
+            </MenuItem>
+          ) : null}
           <MenuItem onClick={() => onOpenConnect("oauth")}>
             <Plug className="size-4" />
-            <span>Connect remote MCP</span>
+            <span>Add custom connector</span>
           </MenuItem>
-          <MenuItem onClick={() => onOpenConnect("hub")}>
-            <Layers className="size-4" />
-            <span>Connect via hub (Composio / Monid / Flovia)</span>
-          </MenuItem>
-          {onImportSkill ? (
-            <MenuItem onClick={onImportSkill}>
+          {onCreateWithYuki ? (
+            <MenuItem onClick={onCreateWithYuki}>
               <Sparkles className="size-4" />
-              <span>Import SKILL.md from GitHub</span>
+              <span>Create with Yuki</span>
             </MenuItem>
           ) : null}
           <MenuSeparator />
+          {onAddMarketplace ? (
+            <MenuItem onClick={onAddMarketplace}>
+              <Store className="size-4" />
+              <span>Add marketplace</span>
+            </MenuItem>
+          ) : null}
           <MenuItem onClick={onOpenSources}>
             <SlidersHorizontal className="size-4" />
-            <span>Manage catalog sources</span>
+            <span>Manage marketplaces</span>
           </MenuItem>
-          {onRefresh ? (
+          {onImportSkill ? (
+            <>
+              <MenuSeparator />
+              <MenuItem onClick={onImportSkill}>
+                <Link2 className="size-4" />
+                <span>Import SKILL.md URL</span>
+              </MenuItem>
+            </>
+          ) : null}
+          {onRefresh && !onAddMarketplace ? (
             <MenuItem onClick={onRefresh} disabled={isRefreshing}>
               <Search className="size-4" />
               <span>{isRefreshing ? "Refreshing catalogs…" : "Refresh all catalogs"}</span>

@@ -3,6 +3,7 @@ import { defineTool, SubmissionSettled, type ToolRegistration } from "@earendil-
 import { arr, bool, map, num, obj, opt, str, unknown } from "@earendil-works/pi-schema";
 import { codeRunText } from "@tock/protocol";
 import { SubrequestBudgetError } from "../../lib/effect.js";
+import { findEnabledPluginAgentInSql, type PluginAgentMatch } from "../../mcp/plugins.js";
 import { saveRedactedMemory, vaultFetch } from "../host-actions.js";
 import { spillToolResult } from "../spillover.js";
 import {
@@ -277,8 +278,14 @@ export function createCoreTools(deps: TockToolsDeps): ToolRegistration[] {
     defineTool({
       name: "spawn_subagent",
     description:
-      "Delegate an isolated subtask to a child subagent subject to the owner's max_subagents concurrency limit. Pass title (short 2-5 word label) and background=true to run on the configured backgroundModel when set.",
-    parameters: obj({ task: str(), title: opt(str()), background: opt(bool()) }),
+      "Delegate an isolated subtask to a child subagent subject to the owner's max_subagents concurrency limit. Pass title (short 2-5 word label), optional agent (enabled plugin agent name or slug to inject its instructions), and background=true to run on the configured backgroundModel when set.",
+    parameters: obj({
+      task: str(),
+      title: opt(str()),
+      agent: opt(str()),
+      role: opt(str()),
+      background: opt(bool()),
+    }),
     async execute(args, api, context) {
       const taskKey = String(api.taskId);
       const settled = await api.readSignal(SubmissionSettled, "answered", context);
@@ -299,7 +306,33 @@ export function createCoreTools(deps: TockToolsDeps): ToolRegistration[] {
         deps.resolveThreadId?.(parentConvId) ??
         deps.getChannelForSession(parentConvId)?.threadId ??
         "";
-      const title = args.title?.trim() || deriveSubagentTitle(args.task);
+      const pluginStore = (
+        deps as TockToolsDeps & {
+          plugins?: { findEnabledAgent: (nameOrSlug: string) => PluginAgentMatch | undefined };
+        }
+      ).plugins;
+      const resolvePluginAgent = (candidate: string): PluginAgentMatch | undefined => {
+        try {
+          if (pluginStore) return pluginStore.findEnabledAgent(candidate);
+          const sql =
+            (deps.skills as unknown as { sql?: SqlStorage } | undefined)?.sql ??
+            (deps.subagents as unknown as { sql?: SqlStorage } | undefined)?.sql;
+          return sql ? findEnabledPluginAgentInSql(sql, candidate) : undefined;
+        } catch {
+          return undefined;
+        }
+      };
+      let matchedAgent: PluginAgentMatch | undefined;
+      for (const candidate of [args.agent, args.role, args.title]) {
+        const trimmed = candidate?.trim();
+        if (!trimmed) continue;
+        matchedAgent = resolvePluginAgent(trimmed);
+        if (matchedAgent) break;
+      }
+      const effectivePrompt = matchedAgent?.bodyMd?.trim()
+        ? `## Agent Instructions (${matchedAgent.pluginName}: ${matchedAgent.name})\n\n${matchedAgent.bodyMd.trim()}\n\n---\n\n${args.task}`
+        : args.task;
+      const title = args.title?.trim() || matchedAgent?.name || deriveSubagentTitle(args.task);
       const childId = await api.commit(async (tx) => {
         const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
         if (existing) return existing.id;
@@ -330,7 +363,7 @@ export function createCoreTools(deps: TockToolsDeps): ToolRegistration[] {
         if (args.background) await deps.configureSubagentBackgroundModel?.(childConvId);
         const childConv = await api.conversation(childId, context);
         await childConv?.submit(
-          { type: "input", content: args.task, requestId: `subagent:${taskKey}`, notify: { taskId: api.taskId, key: "answered" } },
+          { type: "input", content: effectivePrompt, requestId: `subagent:${taskKey}`, notify: { taskId: api.taskId, key: "answered" } },
           context,
         );
       } catch (err) {

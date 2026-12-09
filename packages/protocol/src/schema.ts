@@ -472,6 +472,9 @@ export const CatalogSourceRecord = Open({
   etag: Fallback(Schema.NullOr(Schema.String), null),
   fetchedAt: Fallback(Schema.NullOr(Schema.Number), null),
   lastError: Fallback(Schema.NullOr(Schema.String), null),
+  commitSha: LenientOptional(Schema.NullOr(Schema.String)),
+  autoSync: LenientOptional(Schema.Boolean),
+  warningCount: LenientOptional(Schema.Int),
 })
 export type CatalogSourceRecord = typeof CatalogSourceRecord.Type
 export const CatalogSourceRecords = LenientArray(CatalogSourceRecord)
@@ -560,6 +563,32 @@ export const CatalogExploreResponse = Open({
 })
 export type CatalogExploreResponse = typeof CatalogExploreResponse.Type
 
+export const PluginCommandSpec = Open({
+  name: Schema.String,
+  description: Fallback(Schema.String, ""),
+  path: Fallback(Schema.String, ""),
+  bodyMd: LenientOptional(Schema.String),
+})
+export type PluginCommandSpec = typeof PluginCommandSpec.Type
+
+export const PluginAgentSpec = Open({
+  name: Schema.String,
+  description: Fallback(Schema.String, ""),
+  path: Fallback(Schema.String, ""),
+  model: LenientOptional(Schema.String),
+  bodyMd: LenientOptional(Schema.String),
+})
+export type PluginAgentSpec = typeof PluginAgentSpec.Type
+
+export const PluginHookSpec = Open({
+  event: Schema.String,
+  kind: Fallback(Schema.Literals(["command", "prompt", "other"]), "command"),
+  description: Fallback(Schema.String, ""),
+  command: LenientOptional(Schema.String),
+  supported: Fallback(Schema.Boolean, false),
+})
+export type PluginHookSpec = typeof PluginHookSpec.Type
+
 export const PluginRecord = Open({
   slug: Schema.String,
   name: Schema.String,
@@ -569,8 +598,14 @@ export const PluginRecord = Open({
   repoUrl: Schema.String,
   commitSha: Fallback(Schema.NullOr(Schema.String), null),
   files: Fallback(Schema.Record(Schema.String, Schema.String), {}),
+  filePaths: LenientOptional(Schema.Array(Schema.String)),
   connectors: Fallback(LenientArray(CatalogConnectorSpec), []),
   skills: Fallback(LenientArray(CatalogSkillSpec), []),
+  commands: LenientOptional(LenientArray(PluginCommandSpec)),
+  agents: LenientOptional(LenientArray(PluginAgentSpec)),
+  hooks: LenientOptional(LenientArray(PluginHookSpec)),
+  categories: LenientOptional(Schema.Array(Schema.String)),
+  author: LenientOptional(Schema.String),
   enabled: Fallback(Schema.Boolean, true),
   installedAt: Fallback(Schema.Number, 0),
   updatedAt: Fallback(Schema.Number, 0),

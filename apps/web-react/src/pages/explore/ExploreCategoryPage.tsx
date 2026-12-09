@@ -1,4 +1,5 @@
 import { useNavigate, useParams } from "@tanstack/react-router"
+import { MAIN_THREAD_ID } from "@tock/protocol"
 import { type FormEvent, type ReactElement, useMemo, useState } from "react"
 import {
   Dialog,
@@ -13,6 +14,7 @@ import {
   toast,
 } from "~/components/ui"
 import { cn } from "~/lib/utils"
+import { sendMessage } from "~/state/app-store"
 import {
   type CatalogItem,
   useCatalogExploreQuery,
@@ -22,11 +24,14 @@ import {
   usePluginInstallMutation,
   useSkillImportMutation,
 } from "~/state/queries"
+import { AddMarketplaceModal } from "./AddMarketplaceModal"
 import { CatalogSourcesModal } from "./CatalogSourcesModal"
 import { ConnectModal, type ConnectModalMode, type ConnectorAuth, toConnectorAuth } from "./ConnectModal"
+import { UploadPluginModal } from "./UploadPluginModal"
 import {
   BackToPluginsLink,
   COMPOSIO_CONNECT_MCP_URL,
+  CREATE_WITH_YUKI_PROMPT,
   CatalogGrid,
   EXPLORE_PAGE_INNER_CLASS,
   EXPLORE_PAGE_SHELL_CLASS,
@@ -49,6 +54,8 @@ export function ExploreCategoryPage(): ReactElement {
   const [query, setQuery] = useState("")
   const [segment, setSegment] = useState<ExploreSegment>("all")
   const [sourcesOpen, setSourcesOpen] = useState(false)
+  const [uploadOpen, setUploadOpen] = useState(false)
+  const [addMarketplaceOpen, setAddMarketplaceOpen] = useState(false)
   const [connectState, setConnectState] = useState<{
     readonly open: boolean
     readonly mode: ConnectModalMode
@@ -210,6 +217,11 @@ export function ExploreCategoryPage(): ReactElement {
       .catch((err) => toast.error(err instanceof Error ? err.message : "Refresh failed"))
   }
 
+  const handleCreateWithYuki = () => {
+    void navigate({ to: "/" })
+    void sendMessage(MAIN_THREAD_ID, CREATE_WITH_YUKI_PROMPT)
+  }
+
   const handleImportSkillSubmit = async (e: FormEvent) => {
     e.preventDefault()
     if (!skillSourceUrl.trim()) return
@@ -238,6 +250,9 @@ export function ExploreCategoryPage(): ReactElement {
           onSegmentChange={setSegment}
           onOpenConnect={(mode = "oauth") => setConnectState({ open: true, mode })}
           onOpenSources={() => setSourcesOpen(true)}
+          onUploadPlugin={() => setUploadOpen(true)}
+          onAddMarketplace={() => setAddMarketplaceOpen(true)}
+          onCreateWithYuki={handleCreateWithYuki}
           onRefresh={handleRefreshAll}
           isRefreshing={refreshCatalog.isPending}
           onImportSkill={() => setImportSkillOpen(true)}
@@ -301,7 +316,15 @@ export function ExploreCategoryPage(): ReactElement {
         initialDocsUrl={connectState.docsUrl}
       />
 
-      <CatalogSourcesModal open={sourcesOpen} onOpenChange={setSourcesOpen} />
+      <CatalogSourcesModal
+        open={sourcesOpen}
+        onOpenChange={setSourcesOpen}
+        onAddMarketplace={() => setAddMarketplaceOpen(true)}
+      />
+
+      <UploadPluginModal open={uploadOpen} onOpenChange={setUploadOpen} />
+
+      <AddMarketplaceModal open={addMarketplaceOpen} onOpenChange={setAddMarketplaceOpen} />
 
       <Dialog open={importSkillOpen} onOpenChange={setImportSkillOpen}>
         <DialogPopup className="max-w-[460px]">

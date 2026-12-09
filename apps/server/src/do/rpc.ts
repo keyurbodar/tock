@@ -353,9 +353,18 @@ export async function dispatchRpcRequest(
     case "catalog.sources.add":
       return ctx.catalog.addSource({ kind: frame.kind, label: frame.label, url: frame.url });
     case "catalog.sources.toggle":
-      return ctx.catalog.toggleSource(frame.id, frame.enabled);
-    case "catalog.sources.remove":
-      return { deleted: ctx.catalog.removeSource(frame.id) };
+      return ctx.catalog.toggleSource(frame.id, { enabled: frame.enabled, autoSync: frame.autoSync });
+    case "catalog.sources.remove": {
+      const deleted = ctx.catalog.removeSource(frame.id);
+      if (deleted && frame.uninstallPlugins !== false) {
+        const removedCount = ctx.plugins.uninstallBySource(frame.id);
+        if (removedCount > 0) {
+          ctx.announce("domain.changed", { domain: "plugins", action: "delete", id: frame.id });
+          ctx.announce("domain.changed", { domain: "skills", action: "refresh" });
+        }
+      }
+      return { deleted };
+    }
     case "catalog.explore":
       return await ctx.catalog.explore({
         query: frame.query,
@@ -381,6 +390,10 @@ export async function dispatchRpcRequest(
       return { deleted: ctx.plugins.uninstall(frame.slug) };
     case "plugin.refresh":
       return await ctx.plugins.refresh(frame.slug);
+    case "plugin.readFile":
+      return await ctx.plugins.readFile(frame.slug, frame.path);
+    case "plugin.upload":
+      return await ctx.plugins.uploadArchive(frame.filename, frame.contentBase64);
     case "routine.list":
       return await ctx.routines.listViews(ctx.settingsStore.get().timezone);
     case "routine.runs":

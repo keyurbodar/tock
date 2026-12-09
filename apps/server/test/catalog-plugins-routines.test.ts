@@ -5,6 +5,7 @@ import type { AppEvent, DomainChangedPayload } from "@tock/protocol";
 import { executeRoutine, type RoutineRunnerDeps } from "../src/automation/routine-runner.js";
 import { RoutineStore, type RoutineSchedulerLike } from "../src/automation/routines.js";
 import type { TockDO } from "../src/do/index.js";
+import { zipEntries } from "../src/files/zip.js";
 import { ExecutionGuards } from "../src/lib/guards.js";
 import { CANONICAL_CATEGORIES, CatalogStore, canonicalizeCategory } from "../src/mcp/catalog-store.js";
 import {
@@ -14,6 +15,9 @@ import {
 } from "../src/mcp/hub.js";
 import { PluginStore } from "../src/mcp/plugins.js";
 import { SkillStore } from "../src/memory/skills.js";
+import { SubagentPool } from "../src/runtime/subagents.js";
+import { createCoreTools } from "../src/runtime/tools/core.js";
+import type { TockToolsDeps } from "../src/runtime/tools/helpers.js";
 import { Vault } from "../src/security/vault.js";
 import { ensureSchema } from "../src/storage/schema.js";
 import { SettingsStore } from "../src/storage/settings.js";
@@ -1323,6 +1327,379 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         },
         "mcp domain.changed emitted for connectOAuth and freshSignIn",
       );
+    } finally {
+      client.close();
+    }
+  });
+
+  it("indexes full Git Trees, parses commands/agents/hooks, lazy-reads files, uploads .md/.zip/.skill archives, and injects plugin agents into spawn_subagent", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("plugins-claude-parity@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const sql = state.storage.sql;
+      ensureSchema(sql);
+
+      const guards = new ExecutionGuards();
+      const skills = new SkillStore(sql, guards, "ghp_tree_token");
+      const rawFetches: string[] = [];
+
+      const extraTreeEntries = Array.from({ length: 50 }, (_, idx) => ({
+        path: `plugins/pstack/docs/guide-${idx}.md`,
+        type: "blob",
+      }));
+
+      const mockFetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "https://api.github.com/repos/acme/suite/commits/main") {
+          return jsonResponse({ sha: "deadbeef1234567890" });
+        }
+        if (url === "https://api.github.com/repos/acme/suite/git/trees/deadbeef1234567890?recursive=1") {
+          return jsonResponse({
+            sha: "deadbeef1234567890",
+            tree: [
+              { path: "README.md", type: "blob" },
+              { path: "plugins/pstack/.claude-plugin/plugin.json", type: "blob" },
+              { path: "plugins/pstack/.mcp.json", type: "blob" },
+              { path: "plugins/pstack/hooks/hooks.json", type: "blob" },
+              { path: "plugins/pstack/skills/deploy/SKILL.md", type: "blob" },
+              { path: "plugins/pstack/commands/standup.md", type: "blob" },
+              { path: "plugins/pstack/agents/reviewer.md", type: "blob" },
+              ...extraTreeEntries,
+            ],
+          });
+        }
+        rawFetches.push(url);
+        if (url.endsWith("/plugins/pstack/.claude-plugin/plugin.json")) {
+          return jsonResponse({
+            name: "PStack",
+            description: "Engineering workflow suite",
+            version: "2.1.0",
+            author: { name: "Acme Engineering" },
+            categories: ["Developer tools", "Productivity"],
+          });
+        }
+        if (url.endsWith("/plugins/pstack/.mcp.json")) {
+          return jsonResponse({
+            mcpServers: {
+              linear: { url: "https://mcp.linear.app/mcp", description: "Linear issues" },
+            },
+          });
+        }
+        if (url.endsWith("/plugins/pstack/hooks/hooks.json")) {
+          return jsonResponse({
+            hooks: {
+              PreToolUse: [
+                {
+                  matcher: "Write",
+                  hooks: [
+                    { type: "command", command: "bash ./scripts/lint.sh", description: "Run linter" },
+                    { type: "prompt", prompt: "Verify unit tests accompany changes." },
+                  ],
+                },
+              ],
+            },
+          });
+        }
+        if (url.endsWith("/plugins/pstack/skills/deploy/SKILL.md")) {
+          return new Response("---\nname: deploy\ndescription: Ship safely\n---\n# Deploy\nCheck CI first.");
+        }
+        if (url.endsWith("/plugins/pstack/commands/standup.md")) {
+          return new Response("---\ndescription: Draft daily standup update\n---\nSummarize yesterday and today.");
+        }
+        if (url.endsWith("/plugins/pstack/agents/reviewer.md")) {
+          return new Response(
+            "---\nname: code-reviewer\ndescription: Rigorous code reviewer\nmodel: claude-opus-4\n---\nAlways check edge cases and error boundaries first.",
+          );
+        }
+        if (url.endsWith("/plugins/pstack/docs/guide-42.md")) {
+          return new Response("# Guide 42\nLazy loaded content.");
+        }
+        return new Response("not found", { status: 404 });
+      }) as typeof fetch;
+
+      const plugins = new PluginStore(sql, skills, guards, { GITHUB_TOKEN: "ghp_tree_token" }, mockFetch);
+      const installed = await plugins.install({
+        slug: "pstack",
+        repoUrl: "https://github.com/acme/suite/tree/main/plugins/pstack",
+      });
+
+      // Full scoped Git Tree indexed without fetching all 50 guide files upfront
+      expect(installed.filePaths).toHaveLength(56);
+      expect(installed.filePaths).toContain("docs/guide-42.md");
+      expect(installed.filePaths).not.toContain("README.md");
+      expect(installed.files["docs/guide-42.md"]).toBeUndefined();
+      expect(installed.author).toBe("Acme Engineering");
+      expect(installed.categories).toEqual(["Developer tools", "Productivity"]);
+      expect(installed.connectors).toHaveLength(1);
+      expect(installed.skills.map((s) => s.name)).toEqual(["deploy"]);
+      expect(skills.get("deploy")?.source).toBe("plugin:pstack");
+
+      expect(installed.commands).toEqual([
+        {
+          name: "standup",
+          description: "Draft daily standup update",
+          path: "commands/standup.md",
+          bodyMd: "Summarize yesterday and today.",
+        },
+      ]);
+      expect(installed.agents).toEqual([
+        {
+          name: "code-reviewer",
+          description: "Rigorous code reviewer",
+          path: "agents/reviewer.md",
+          model: "claude-opus-4",
+          bodyMd: "Always check edge cases and error boundaries first.",
+        },
+      ]);
+      expect(installed.hooks).toEqual([
+        {
+          event: "PreToolUse",
+          kind: "command",
+          description: "Run linter",
+          command: "bash ./scripts/lint.sh",
+          supported: false,
+        },
+        {
+          event: "PreToolUse",
+          kind: "prompt",
+          description: "Verify unit tests accompany changes.",
+          supported: true,
+        },
+      ]);
+
+      // Lazy readFile fetches once, caches in DB, and rejects traversal paths
+      await expect(plugins.readFile("pstack", "../secret.txt")).rejects.toThrow("invalid_plugin_file_path");
+      await expect(plugins.readFile("pstack", "/etc/passwd")).rejects.toThrow("invalid_plugin_file_path");
+
+      const fetchesBefore = rawFetches.length;
+      const lazy1 = await plugins.readFile("pstack", "docs/guide-42.md");
+      expect(lazy1).toEqual({ path: "docs/guide-42.md", content: "# Guide 42\nLazy loaded content." });
+      expect(rawFetches.length).toBe(fetchesBefore + 1);
+
+      const lazy2 = await plugins.readFile("pstack", "docs/guide-42.md");
+      expect(lazy2).toEqual(lazy1);
+      expect(rawFetches.length).toBe(fetchesBefore + 1);
+
+      // spawn_subagent prepends enabled plugin agent instructions
+      const settings = new SettingsStore(sql);
+      const subagents = new SubagentPool(sql, settings);
+      const tools = createCoreTools({
+        skills,
+        subagents,
+        settings,
+        getChannelForSession: () => undefined,
+      } as unknown as TockToolsDeps);
+      const spawnTool = tools.find((t) => t.name === "spawn_subagent")!;
+      const submittedPrompts: string[] = [];
+
+      await spawnTool.execute(
+        { task: "Audit auth.ts for token leaks", agent: "code-reviewer" } as never,
+        {
+          taskId: "sub-agent-1",
+          conversationId: "root",
+          readSignal: async () => undefined,
+          commit: async () => 501,
+          conversation: async () => ({
+            submit: async (payload: { content: string }) => {
+              submittedPrompts.push(payload.content);
+              return {};
+            },
+          }),
+        } as never,
+        { abortSignal: new AbortController().signal } as never,
+      );
+      expect(submittedPrompts[0]).toContain("Always check edge cases and error boundaries first.");
+      expect(submittedPrompts[0]).toContain("Audit auth.ts for token leaks");
+      subagents.release("sub-agent-1", { status: "completed", summary: "done" });
+
+      // Disabling plugin prevents agent resolution
+      plugins.toggle("pstack", false);
+      expect(plugins.findEnabledAgent("code-reviewer")).toBeUndefined();
+
+      // Upload standalone .md skill
+      const toBase64 = (bytes: Uint8Array): string => {
+        let bin = "";
+        for (const b of bytes) bin += String.fromCharCode(b);
+        return btoa(bin);
+      };
+      const mdBytes = new TextEncoder().encode(
+        "---\nname: daily-triage\ndescription: Triage inbox items\n---\n# Daily Triage\nSort by priority.",
+      );
+      const uploadedMd = await plugins.uploadArchive("daily-triage.md", toBase64(mdBytes));
+      expect(uploadedMd).toEqual({ kind: "skill", slug: "daily-triage", name: "daily-triage" });
+      expect(skills.get("daily-triage")?.source).toBe("upload");
+
+      // Upload .zip plugin archive with common top-level wrapper folder
+      const pluginZip = await zipEntries({
+        "my-kit-main/.claude-plugin/plugin.json": JSON.stringify({
+          name: "Local Kit",
+          version: "0.2.0",
+          author: "Local Dev",
+          categories: ["Productivity"],
+        }),
+        "my-kit-main/commands/release.md": "---\ndescription: Prepare release notes\n---\nDraft changelog.",
+        "my-kit-main/agents/auditor.md": "---\nname: auditor\ndescription: Security auditor\n---\nCheck OWASP Top 10.",
+        "my-kit-main/skills/lint-check/SKILL.md": "---\nname: lint-check\ndescription: Lint helper\n---\n# Lint",
+      });
+      const uploadedPlugin = await plugins.uploadArchive("local-kit.zip", toBase64(pluginZip));
+      expect(uploadedPlugin).toEqual({ kind: "plugin", slug: "local-kit", name: "Local Kit" });
+      const storedUploaded = plugins.get("local-kit");
+      expect(storedUploaded?.repoUrl).toBe("upload://local-kit.zip");
+      expect(storedUploaded?.filePaths).toContain("commands/release.md");
+      expect(storedUploaded?.commands?.[0]?.name).toBe("release");
+      expect(storedUploaded?.agents?.[0]?.name).toBe("auditor");
+      expect(skills.get("lint-check")?.source).toBe("plugin:local-kit");
+
+      // Upload .skill archive with single SKILL.md + companion file
+      const skillZip = await zipEntries({
+        "wrapped/SKILL.md": "---\nname: sql-helper\ndescription: Write SQL\n---\n# SQL Helper",
+        "wrapped/cheatsheet.txt": "SELECT 1;",
+      });
+      const uploadedSkillZip = await plugins.uploadArchive("sql-helper.skill", toBase64(skillZip));
+      expect(uploadedSkillZip).toEqual({ kind: "skill", slug: "sql-helper", name: "sql-helper" });
+      expect(skills.readFile("sql-helper", "cheatsheet.txt")).toBe("SELECT 1;");
+
+      // Reject .zip archive missing plugin or skill manifest
+      const emptyZip = await zipEntries({ "notes.txt": "just a note" });
+      await expect(plugins.uploadArchive("empty.zip", toBase64(emptyZip))).rejects.toThrow(
+        "archive_missing_plugin_or_skill_manifest",
+      );
+    });
+  });
+
+  it("supports owner/repo shorthand, commitSha/warningCount/autoSync metadata, and cascade plugin uninstall on marketplace removal", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("marketplace-parity@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const sql = state.storage.sql;
+      ensureSchema(sql);
+      const guards = new ExecutionGuards();
+      const skills = new SkillStore(sql, guards);
+
+      const mockFetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "https://api.github.com/repos/anthropics/financial-services/commits/main") {
+          return jsonResponse({ sha: "cafebabe9999" });
+        }
+        if (url === "https://raw.githubusercontent.com/anthropics/financial-services/main/.claude-plugin/marketplace.json") {
+          return jsonResponse({
+            plugins: [
+              { name: "fin-analysis", description: "Financial modeling", source: "./fin-analysis" },
+              { description: "Missing name triggers warning" },
+            ],
+          });
+        }
+        if (url === "https://api.github.com/repos/anthropics/financial-services/git/trees/cafebabe9999?recursive=1") {
+          return jsonResponse({
+            tree: [
+              { path: "fin-analysis/.claude-plugin/plugin.json", type: "blob" },
+              { path: "fin-analysis/skills/dcf/SKILL.md", type: "blob" },
+            ],
+          });
+        }
+        if (url.endsWith("/fin-analysis/.claude-plugin/plugin.json")) {
+          return jsonResponse({ name: "Fin Analysis", version: "1.0.0" });
+        }
+        if (url.endsWith("/fin-analysis/skills/dcf/SKILL.md")) {
+          return new Response("---\nname: dcf\ndescription: DCF valuation\n---\n# DCF");
+        }
+        return new Response("not found", { status: 404 });
+      }) as typeof fetch;
+
+      const plugins = new PluginStore(sql, skills, guards, {}, mockFetch);
+      const catalog = new CatalogStore(
+        sql,
+        guards,
+        {},
+        {
+          listMcpViews: () => [],
+          listPlugins: () => plugins.list(),
+          listSkills: () => skills.list(),
+          uninstallPluginsBySource: (sourceId) => plugins.uninstallBySource(sourceId),
+        },
+        mockFetch,
+      );
+
+      // owner/repo shorthand expands to https://github.com/<owner>/<repo>
+      const src = catalog.addSource({
+        kind: "github-marketplace",
+        label: "Financial Services",
+        url: "anthropics/financial-services",
+      });
+      expect(src.url).toBe("https://github.com/anthropics/financial-services");
+      expect(src.autoSync).toBe(false);
+
+      // Refresh persists commitSha and warningCount
+      await catalog.refresh(src.id);
+      const updatedSrc = catalog.listSources().find((s) => s.id === src.id)!;
+      expect(updatedSrc.commitSha).toBe("cafebabe9999");
+      expect(updatedSrc.warningCount).toBe(1);
+
+      // toggleSource supports autoSync independently of enabled
+      const synced = catalog.toggleSource(src.id, { autoSync: true });
+      expect(synced.enabled).toBe(true);
+      expect(synced.autoSync).toBe(true);
+      const disabled = catalog.toggleSource(src.id, { enabled: false });
+      expect(disabled.enabled).toBe(false);
+      expect(disabled.autoSync).toBe(true);
+
+      // Install a plugin from that marketplace and verify cascade uninstall
+      await plugins.install({
+        slug: "fin-analysis",
+        repoUrl: "https://github.com/anthropics/financial-services/tree/main/fin-analysis",
+        sourceId: src.id,
+      });
+      expect(plugins.get("fin-analysis")).toBeDefined();
+      expect(skills.get("dcf")?.source).toBe("plugin:fin-analysis");
+
+      expect(catalog.removeSource(src.id, true)).toBe(true);
+      expect(plugins.get("fin-analysis")).toBeUndefined();
+      expect(skills.get("dcf")).toBeUndefined();
+    });
+
+    // End-to-end WS RPC: plugin.upload, plugin.readFile, catalog.sources.add shorthand, toggle autoSync, cascade remove
+    const client = await connect("marketplace-rpc-parity@test");
+    try {
+      const toBase64 = (bytes: Uint8Array): string => {
+        let bin = "";
+        for (const b of bytes) bin += String.fromCharCode(b);
+        return btoa(bin);
+      };
+      const zip = await zipEntries({
+        "plugin.json": JSON.stringify({ name: "RPC Kit", version: "1.0.0" }),
+        "README.md": "# RPC Kit Docs",
+      });
+      const uploaded = await client.call("plugin.upload", {
+        filename: "rpc-kit.zip",
+        contentBase64: toBase64(zip),
+      });
+      expect(uploaded).toEqual({ kind: "plugin", slug: "rpc-kit", name: "RPC Kit" });
+
+      const readRes = await client.call("plugin.readFile", { slug: "rpc-kit", path: "README.md" });
+      expect(readRes).toEqual({ path: "README.md", content: "# RPC Kit Docs" });
+
+      const added = await client.call("catalog.sources.add", {
+        kind: "github-marketplace",
+        label: "Shorthand Repo",
+        url: "acme/shorthand-plugins",
+      });
+      expect(added.url).toBe("https://github.com/acme/shorthand-plugins");
+      expect(added.autoSync).toBe(false);
+
+      const toggled = await client.call("catalog.sources.toggle", {
+        id: added.id,
+        autoSync: true,
+      });
+      expect(toggled.enabled).toBe(true);
+      expect(toggled.autoSync).toBe(true);
+
+      // Link rpc-kit to added.id and verify catalog.sources.remove cascades by default
+      await runInDurableObject(client.stub, (_instance, state) => {
+        state.storage.sql.exec(`UPDATE tock_plugins SET source_id = ? WHERE slug = 'rpc-kit'`, added.id);
+      });
+      const removed = await client.call("catalog.sources.remove", { id: added.id });
+      expect(removed).toEqual({ deleted: true });
+
+      const remainingPlugins = await client.call("plugin.list");
+      expect(remainingPlugins.find((p) => p.slug === "rpc-kit")).toBeUndefined();
     } finally {
       client.close();
     }

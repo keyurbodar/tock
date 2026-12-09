@@ -2,6 +2,7 @@ import { useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import {
   ArrowUpRight,
+  Bot,
   Check,
   ChevronDown,
   Copy,
@@ -9,9 +10,11 @@ import {
   Plus,
   RefreshCw,
   Sparkles,
+  Terminal,
   Trash2,
+  Zap,
 } from "lucide-react"
-import { type ReactElement, useEffect, useMemo, useState } from "react"
+import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react"
 import {
   Dialog,
   DialogDescription,
@@ -28,11 +31,15 @@ import {
   toast,
 } from "~/components/ui"
 import { MoreDotsIcon } from "~/components/ui/huge-icon"
+import { rpc } from "~/lib/rpc"
 import { cn } from "~/lib/utils"
 import { sendMessage } from "~/state/app-store"
 import {
   type CatalogConnectorSpec,
   type CatalogSkillSpec,
+  type PluginAgentSpec,
+  type PluginCommandSpec,
+  type PluginHookSpec,
   useCatalogExploreQuery,
   useMcpServersQuery,
   usePluginInstallMutation,
@@ -58,6 +65,19 @@ import {
   isMcpServerConnected,
 } from "./explore-shared"
 
+function toggleSetKey(prev: ReadonlySet<string>, key: string): ReadonlySet<string> {
+  const next = new Set(prev)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  return next
+}
+
+function hookKindLabel(kind: PluginHookSpec["kind"]): string {
+  if (kind === "prompt") return "Prompt hook"
+  if (kind === "command") return "Command hook"
+  return "Hook"
+}
+
 export function PluginDetailPage(): ReactElement {
   const navigate = useNavigate()
   const params = useParams({ strict: false }) as { readonly slug?: string }
@@ -76,6 +96,14 @@ export function PluginDetailPage(): ReactElement {
     search.view === "raw" ? "raw" : "md",
   )
   const [disableConfirmOpen, setDisableConfirmOpen] = useState(false)
+  const [expandedConnectors, setExpandedConnectors] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  )
+  const [expandedCommands, setExpandedCommands] = useState<ReadonlySet<string>>(() => new Set())
+  const [expandedSkills, setExpandedSkills] = useState<ReadonlySet<string>>(() => new Set())
+  const [expandedAgents, setExpandedAgents] = useState<ReadonlySet<string>>(() => new Set())
+  const [expandedHooks, setExpandedHooks] = useState<ReadonlySet<string>>(() => new Set())
+  const [showAllSkills, setShowAllSkills] = useState(false)
 
   useEffect(() => {
     setActiveTab(search.tab === "files" ? "files" : "overview")
@@ -84,11 +112,15 @@ export function PluginDetailPage(): ReactElement {
       setViewMode(search.view)
     }
   }, [slug, search.tab, search.file, search.view])
-  const [expandedConnectors, setExpandedConnectors] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  )
-  const [expandedSkills, setExpandedSkills] = useState<ReadonlySet<string>>(() => new Set())
-  const [showAllSkills, setShowAllSkills] = useState(false)
+
+  useEffect(() => {
+    setExpandedConnectors(new Set())
+    setExpandedCommands(new Set())
+    setExpandedSkills(new Set())
+    setExpandedAgents(new Set())
+    setExpandedHooks(new Set())
+    setShowAllSkills(false)
+  }, [slug])
   const [connectState, setConnectState] = useState<{
     readonly open: boolean
     readonly mode: ConnectModalMode
@@ -139,6 +171,21 @@ export function PluginDetailPage(): ReactElement {
       ? installedPlugin.skills
       : catalogItem?.skills ?? []
 
+  const commands: readonly PluginCommandSpec[] = installedPlugin?.commands ?? []
+  const agents: readonly PluginAgentSpec[] = installedPlugin?.agents ?? []
+  const hooks: readonly PluginHookSpec[] = installedPlugin?.hooks ?? []
+
+  const categories = useMemo<readonly string[]>(() => {
+    const merged = new Set<string>()
+    for (const cat of installedPlugin?.categories ?? []) {
+      if (cat) merged.add(cat)
+    }
+    for (const cat of catalogItem?.categories ?? []) {
+      if (cat) merged.add(cat)
+    }
+    return [...merged]
+  }, [installedPlugin?.categories, catalogItem?.categories])
+
   const filesMap = useMemo<Readonly<Record<string, string>>>(() => {
     const out: Record<string, string> = {}
     if (installedPlugin?.files) {
@@ -162,10 +209,31 @@ export function PluginDetailPage(): ReactElement {
         }
       }
     }
+    for (const cmd of commands) {
+      const cleanName = cmd.name.replace(/^\/+/, "")
+      const cmdPath = cmd.path || `commands/${cleanName}.md`
+      if (out[cmdPath] === undefined && cmd.bodyMd) {
+        out[cmdPath] = cmd.bodyMd
+      }
+    }
+    for (const agent of agents) {
+      const agentPath = agent.path || `agents/${agent.name}.md`
+      if (out[agentPath] === undefined && agent.bodyMd) {
+        out[agentPath] = agent.bodyMd
+      }
+    }
     return out
-  }, [installedPlugin?.files, catalogItem?.files, skills])
+  }, [installedPlugin?.files, catalogItem?.files, skills, commands, agents])
 
-  const fileCount = Object.keys(filesMap).length
+  const allFilePaths = useMemo<readonly string[]>(() => {
+    const merged = new Set<string>(Object.keys(filesMap))
+    for (const path of installedPlugin?.filePaths ?? []) {
+      if (path) merged.add(path)
+    }
+    return [...merged].sort((a, b) => a.localeCompare(b))
+  }, [filesMap, installedPlugin?.filePaths])
+
+  const fileCount = allFilePaths.length
 
   const mcpByNameOrUrl = useMemo(() => {
     const servers = mcpQuery.data ?? []
@@ -177,17 +245,22 @@ export function PluginDetailPage(): ReactElement {
       )
   }, [mcpQuery.data])
 
-  const visibleSkills = showAllSkills ? skills : skills.slice(0, 4)
+  const visibleSkills = showAllSkills ? skills : skills.slice(0, 5)
 
   const tryPrompts = useMemo<readonly string[]>(() => {
     if (catalogItem?.tryPrompts && catalogItem.tryPrompts.length > 0) {
       return catalogItem.tryPrompts
     }
+    if (commands.length > 0) {
+      return commands
+        .slice(0, 3)
+        .map((c) => `Run /${c.name.replace(/^\/+/, "")} on my current project`)
+    }
     if (skills.length > 0) {
       return skills.slice(0, 3).map((s) => `Run /${s.name} on my current project`)
     }
     return [`Help me get started with ${name}`]
-  }, [catalogItem?.tryPrompts, skills, name])
+  }, [catalogItem?.tryPrompts, commands, skills, name])
 
   const connectorHosts = useMemo(() => {
     const hosts = new Set<string>()
@@ -197,6 +270,19 @@ export function PluginDetailPage(): ReactElement {
     }
     return [...hosts]
   }, [connectors])
+
+  const installedSlug = installedPlugin?.slug
+  const handleReadFile = useCallback(
+    async (path: string): Promise<string> => {
+      if (!installedSlug) return ""
+      const res = (await rpc.call("plugin.readFile", {
+        slug: installedSlug,
+        path,
+      })) as { readonly content: string }
+      return res.content
+    },
+    [installedSlug],
+  )
 
   const handleInstall = async () => {
     if (!repoUrl) {
@@ -215,9 +301,12 @@ export function PluginDetailPage(): ReactElement {
     }
   }
 
-  const openSkillInFilesTab = (skill: CatalogSkillSpec) => {
-    const targetPath = skill.path || `skills/${skill.name}/SKILL.md`
-    setSelectedFile(targetPath)
+  const openPathInFilesTab = (rawPath: string) => {
+    const clean = rawPath.replace(/^\/+/, "")
+    const exact = allFilePaths.find((p) => p === rawPath || p.replace(/^\/+/, "") === clean)
+    const matched =
+      exact ?? allFilePaths.find((p) => p.replace(/^\/+/, "").endsWith(`/${clean}`))
+    setSelectedFile(matched ?? rawPath)
     setActiveTab("files")
   }
 
@@ -246,7 +335,7 @@ export function PluginDetailPage(): ReactElement {
               {catalogItem?.verified ? <VerifiedBadge /> : null}
             </h1>
             <div className="truncate text-footnote text-secondary">
-              {repoSlug ?? catalogItem?.publisher ?? "Plugin"}
+              {repoSlug ?? installedPlugin?.author ?? catalogItem?.publisher ?? "Plugin"}
               {version ? ` · v${version}` : ""}
             </div>
           </div>
@@ -382,15 +471,19 @@ export function PluginDetailPage(): ReactElement {
           >
             <span>Files</span>
             <span className="px-1 text-secondary">·</span>
-            <span className="text-secondary">{fileCount}</span>
+            <span className="tabular-nums text-secondary">{fileCount}</span>
           </button>
         </div>
 
         {activeTab === "files" ? (
           <SkillMarkdownViewer
             files={filesMap}
+            filePaths={allFilePaths}
+            onReadFile={installedSlug ? handleReadFile : undefined}
             title={name}
             version={`v${version}`}
+            commitSha={installedPlugin?.commitSha}
+            syncedFromRepo={Boolean(installedPlugin?.repoUrl || installedPlugin?.commitSha)}
             syncedAt={installedPlugin?.updatedAt}
             selectedFile={selectedFile}
             onSelectFile={setSelectedFile}
@@ -534,6 +627,67 @@ export function PluginDetailPage(): ReactElement {
               </>
             ) : null}
 
+            {commands.length > 0 ? (
+              <>
+                <h2 className="mt-[34px] mb-3.5 text-heading font-medium text-primary">
+                  Commands
+                </h2>
+                <div className="divide-y divide-hairline rounded-[12px] bg-fill-ghost-hover py-0.5">
+                  {commands.map((cmd) => {
+                    const cleanName = cmd.name.replace(/^\/+/, "")
+                    const key = cmd.path || cleanName
+                    const isOpen = expandedCommands.has(key)
+                    const filePath = cmd.path || `commands/${cleanName}.md`
+                    return (
+                      <div key={key}>
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          onClick={() =>
+                            setExpandedCommands((prev) => toggleSetKey(prev, key))
+                          }
+                          className="flex min-h-[33px] w-full cursor-pointer items-start gap-[11px] px-3 py-2 text-left text-body text-primary focus-visible:shadow-focus focus-visible:outline-none"
+                        >
+                          <Terminal className="mt-0.5 size-4 shrink-0 text-secondary" />
+                          <span className="w-[160px] shrink-0 truncate font-mono text-caption text-primary max-sm:w-[110px]">
+                            /{cleanName}
+                          </span>
+                          <span
+                            className={cn(
+                              "min-w-0 flex-1 text-footnote text-secondary",
+                              !isOpen && "truncate",
+                            )}
+                          >
+                            {cmd.description || "Slash command"}
+                          </span>
+                          <ChevronDown
+                            className={cn(
+                              "mt-0.5 size-[15px] shrink-0 text-secondary transition-transform duration-fast ease-out",
+                              isOpen && "rotate-180",
+                            )}
+                          />
+                        </button>
+                        {isOpen ? (
+                          <div className="flex items-center gap-0 px-3 pt-0.5 pb-2.5 pl-[39px] text-footnote">
+                            <span className="w-[160px] shrink-0 text-secondary max-sm:w-[110px]">
+                              File
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => openPathInFilesTab(filePath)}
+                              className="cursor-pointer truncate font-mono text-caption text-tint-blue underline underline-offset-2"
+                            >
+                              {filePath}
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    )
+                  })}
+                </div>
+              </>
+            ) : null}
+
             {skills.length > 0 ? (
               <>
                 <h2 className="mt-[34px] mb-3.5 text-heading font-medium text-primary">
@@ -541,33 +695,18 @@ export function PluginDetailPage(): ReactElement {
                 </h2>
                 <div className="divide-y divide-hairline rounded-[12px] bg-fill-ghost-hover py-0.5">
                   {visibleSkills.map((skill) => {
-                    const isOpen = expandedSkills.has(skill.name)
+                    const key = skill.path || skill.name
+                    const isOpen = expandedSkills.has(key)
                     const filePath = skill.path || `skills/${skill.name}/SKILL.md`
                     return (
-                      <div key={skill.name}>
-                        <div
-                          role="button"
-                          tabIndex={0}
+                      <div key={key}>
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
                           onClick={() =>
-                            setExpandedSkills((prev) => {
-                              const next = new Set(prev)
-                              if (next.has(skill.name)) next.delete(skill.name)
-                              else next.add(skill.name)
-                              return next
-                            })
+                            setExpandedSkills((prev) => toggleSetKey(prev, key))
                           }
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault()
-                              setExpandedSkills((prev) => {
-                                const next = new Set(prev)
-                                if (next.has(skill.name)) next.delete(skill.name)
-                                else next.add(skill.name)
-                                return next
-                              })
-                            }
-                          }}
-                          className="flex min-h-[33px] cursor-pointer items-start gap-[11px] px-3 py-2 text-body text-primary"
+                          className="flex min-h-[33px] w-full cursor-pointer items-start gap-[11px] px-3 py-2 text-left text-body text-primary focus-visible:shadow-focus focus-visible:outline-none"
                         >
                           <FileText className="mt-0.5 size-4 shrink-0 text-secondary" />
                           <span className="w-[160px] shrink-0 truncate text-body text-primary max-sm:w-[110px]">
@@ -587,7 +726,7 @@ export function PluginDetailPage(): ReactElement {
                               isOpen && "rotate-180",
                             )}
                           />
-                        </div>
+                        </button>
                         {isOpen ? (
                           <div className="flex items-center gap-0 px-3 pt-0.5 pb-2.5 pl-[39px] text-footnote">
                             <span className="w-[160px] shrink-0 text-secondary max-sm:w-[110px]">
@@ -595,8 +734,8 @@ export function PluginDetailPage(): ReactElement {
                             </span>
                             <button
                               type="button"
-                              onClick={() => openSkillInFilesTab(skill)}
-                              className="cursor-pointer font-mono text-caption text-tint-blue underline underline-offset-2"
+                              onClick={() => openPathInFilesTab(filePath)}
+                              className="cursor-pointer truncate font-mono text-caption text-tint-blue underline underline-offset-2"
                             >
                               {filePath}
                             </button>
@@ -606,7 +745,7 @@ export function PluginDetailPage(): ReactElement {
                     )
                   })}
                 </div>
-                {skills.length > 4 ? (
+                {skills.length > 5 ? (
                   <button
                     type="button"
                     onClick={() => setShowAllSkills((v) => !v)}
@@ -623,6 +762,170 @@ export function PluginDetailPage(): ReactElement {
                     />
                   </button>
                 ) : null}
+              </>
+            ) : null}
+
+            {agents.length > 0 ? (
+              <>
+                <h2 className="mt-[34px] mb-3.5 text-heading font-medium text-primary">
+                  Agents
+                </h2>
+                <div className="divide-y divide-hairline rounded-[12px] bg-fill-ghost-hover py-0.5">
+                  {agents.map((agent) => {
+                    const key = agent.path || agent.name
+                    const isOpen = expandedAgents.has(key)
+                    const filePath = agent.path || `agents/${agent.name}.md`
+                    return (
+                      <div key={key}>
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          onClick={() =>
+                            setExpandedAgents((prev) => toggleSetKey(prev, key))
+                          }
+                          className="flex min-h-[33px] w-full cursor-pointer items-start gap-[11px] px-3 py-2 text-left text-body text-primary focus-visible:shadow-focus focus-visible:outline-none"
+                        >
+                          <Bot className="mt-0.5 size-4 shrink-0 text-secondary" />
+                          <span className="w-[160px] shrink-0 truncate text-body text-primary max-sm:w-[110px]">
+                            {agent.name}
+                          </span>
+                          <span
+                            className={cn(
+                              "min-w-0 flex-1 text-footnote text-secondary",
+                              !isOpen && "truncate",
+                            )}
+                          >
+                            {agent.description || "Agent definition"}
+                          </span>
+                          <ChevronDown
+                            className={cn(
+                              "mt-0.5 size-[15px] shrink-0 text-secondary transition-transform duration-fast ease-out",
+                              isOpen && "rotate-180",
+                            )}
+                          />
+                        </button>
+                        {isOpen ? (
+                          <div className="space-y-1.5 px-3 pt-0.5 pb-2.5 pl-[39px] text-footnote">
+                            {agent.model ? (
+                              <div className="flex items-center gap-0">
+                                <span className="w-[160px] shrink-0 text-secondary max-sm:w-[110px]">
+                                  Model
+                                </span>
+                                <span className="truncate font-mono text-caption text-primary">
+                                  {agent.model}
+                                </span>
+                              </div>
+                            ) : null}
+                            <div className="flex items-center gap-0">
+                              <span className="w-[160px] shrink-0 text-secondary max-sm:w-[110px]">
+                                File
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => openPathInFilesTab(filePath)}
+                                className="cursor-pointer truncate font-mono text-caption text-tint-blue underline underline-offset-2"
+                              >
+                                {filePath}
+                              </button>
+                            </div>
+                          </div>
+                        ) : null}
+                      </div>
+                    )
+                  })}
+                </div>
+              </>
+            ) : null}
+
+            {hooks.length > 0 ? (
+              <>
+                <h2 className="mt-[34px] mb-3.5 text-heading font-medium text-primary">
+                  Hooks
+                </h2>
+                <div className="divide-y divide-hairline rounded-[12px] bg-fill-ghost-hover py-0.5">
+                  {hooks.map((hook, index) => {
+                    const key = `${hook.event}:${hook.kind}:${hook.command ?? index}`
+                    const isExpandable = Boolean(hook.event || hook.command)
+                    const isOpen = isExpandable && expandedHooks.has(key)
+                    const label = hookKindLabel(hook.kind)
+                    const desc =
+                      hook.description ||
+                      (hook.event ? `Runs on ${hook.event}` : "Lifecycle hook")
+                    const rowInner = (
+                      <>
+                        <Zap className="mt-0.5 size-4 shrink-0 text-secondary" />
+                        <span className="w-[160px] shrink-0 truncate text-body text-primary max-sm:w-[110px]">
+                          {label}
+                        </span>
+                        <span
+                          className={cn(
+                            "min-w-0 flex-1 text-footnote text-secondary",
+                            !isOpen && "truncate",
+                          )}
+                        >
+                          {desc}
+                        </span>
+                        {!hook.supported ? (
+                          <span className="shrink-0 rounded-[6px] bg-fill-ghost-selected px-2 py-0.5 text-caption text-secondary">
+                            Local CLI only
+                          </span>
+                        ) : null}
+                        {isExpandable ? (
+                          <ChevronDown
+                            className={cn(
+                              "mt-0.5 size-[15px] shrink-0 text-secondary transition-transform duration-fast ease-out",
+                              isOpen && "rotate-180",
+                            )}
+                          />
+                        ) : null}
+                      </>
+                    )
+                    return (
+                      <div key={key}>
+                        {isExpandable ? (
+                          <button
+                            type="button"
+                            aria-expanded={isOpen}
+                            onClick={() =>
+                              setExpandedHooks((prev) => toggleSetKey(prev, key))
+                            }
+                            className="flex min-h-[33px] w-full cursor-pointer items-start gap-[11px] px-3 py-2 text-left text-body text-primary focus-visible:shadow-focus focus-visible:outline-none"
+                          >
+                            {rowInner}
+                          </button>
+                        ) : (
+                          <div className="flex min-h-[33px] items-start gap-[11px] px-3 py-2 text-body text-primary">
+                            {rowInner}
+                          </div>
+                        )}
+                        {isOpen ? (
+                          <div className="space-y-1.5 px-3 pt-0.5 pb-2.5 pl-[39px] text-footnote">
+                            {hook.event ? (
+                              <div className="flex items-center gap-0">
+                                <span className="w-[160px] shrink-0 text-secondary max-sm:w-[110px]">
+                                  Event
+                                </span>
+                                <span className="font-mono text-caption text-primary">
+                                  {hook.event}
+                                </span>
+                              </div>
+                            ) : null}
+                            {hook.command ? (
+                              <div className="flex items-start gap-0">
+                                <span className="w-[160px] shrink-0 text-secondary max-sm:w-[110px]">
+                                  Command
+                                </span>
+                                <span className="min-w-0 flex-1 break-all font-mono text-caption text-primary">
+                                  {hook.command}
+                                </span>
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    )
+                  })}
+                </div>
               </>
             ) : null}
 
@@ -647,7 +950,9 @@ export function PluginDetailPage(): ReactElement {
               <div>
                 <div className="mb-1 text-footnote text-secondary">Developer tier</div>
                 <div className="mb-[22px] flex items-center gap-2 text-body text-primary">
-                  <span>{catalogItem?.publisher ?? repoSlug ?? "Community"}</span>
+                  <span>
+                    {installedPlugin?.author ?? catalogItem?.publisher ?? repoSlug ?? "Community"}
+                  </span>
                   {catalogItem?.verified ? <VerifiedBadge pill /> : null}
                 </div>
 
@@ -683,11 +988,11 @@ export function PluginDetailPage(): ReactElement {
               </div>
 
               <div>
-                {catalogItem?.categories && catalogItem.categories.length > 0 ? (
+                {categories.length > 0 ? (
                   <>
                     <div className="mb-1 text-footnote text-secondary">Categories</div>
                     <div className="mb-[22px] flex flex-wrap gap-1.5">
-                      {catalogItem.categories.map((cat) => (
+                      {categories.map((cat) => (
                         <span
                           key={cat}
                           className="inline-grid h-6 place-items-center rounded-[7px] bg-fill-ghost-selected px-2 text-footnote text-primary"
@@ -700,12 +1005,74 @@ export function PluginDetailPage(): ReactElement {
                 ) : null}
 
                 <div className="mb-1 text-footnote text-secondary">Version</div>
-                <div className="mb-[22px] text-body text-primary">v{version}</div>
+                <div className="mb-[22px] flex flex-wrap items-baseline gap-2 text-body text-primary">
+                  <span>v{version}</span>
+                  {installedPlugin?.updatedAt ? (
+                    <span className="text-footnote text-secondary">
+                      Synced {formatShortDate(installedPlugin.updatedAt)}
+                    </span>
+                  ) : null}
+                </div>
 
                 <div className="mb-1 text-footnote text-secondary">Listed</div>
                 <div className="mb-[22px] text-body text-primary">
                   {formatShortDate(installedPlugin?.installedAt ?? catalogItem?.listedAt)}
                 </div>
+
+                {catalogItem?.websiteUrl ||
+                catalogItem?.docsUrl ||
+                catalogItem?.supportUrl ||
+                catalogItem?.privacyUrl ? (
+                  <>
+                    <div className="mb-1 text-footnote text-secondary">More info</div>
+                    <div className="mb-[22px] flex flex-wrap items-center gap-3 text-body">
+                      {catalogItem.websiteUrl ? (
+                        <a
+                          href={catalogItem.websiteUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
+                        >
+                          <span>Developer website</span>
+                          <ArrowUpRight className="size-3.5" />
+                        </a>
+                      ) : null}
+                      {catalogItem.docsUrl ? (
+                        <a
+                          href={catalogItem.docsUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
+                        >
+                          <span>Documentation</span>
+                          <ArrowUpRight className="size-3.5" />
+                        </a>
+                      ) : null}
+                      {catalogItem.supportUrl ? (
+                        <a
+                          href={catalogItem.supportUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
+                        >
+                          <span>Support</span>
+                          <ArrowUpRight className="size-3.5" />
+                        </a>
+                      ) : null}
+                      {catalogItem.privacyUrl ? (
+                        <a
+                          href={catalogItem.privacyUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
+                        >
+                          <span>Privacy policy</span>
+                          <ArrowUpRight className="size-3.5" />
+                        </a>
+                      ) : null}
+                    </div>
+                  </>
+                ) : null}
               </div>
             </div>
           </>

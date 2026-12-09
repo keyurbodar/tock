@@ -1,4 +1,5 @@
 import { useNavigate } from "@tanstack/react-router"
+import { MAIN_THREAD_ID } from "@tock/protocol"
 import {
   Clock,
   Layers,
@@ -7,6 +8,8 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
+  Store,
+  Upload,
 } from "lucide-react"
 import { type FormEvent, type ReactElement, useMemo, useState } from "react"
 import {
@@ -28,6 +31,7 @@ import {
 } from "~/components/ui"
 import { MoreDotsIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
+import { sendMessage } from "~/state/app-store"
 import {
   type CatalogItem,
   type ManagedHubSpec,
@@ -40,10 +44,13 @@ import {
   useSkillImportMutation,
   useSkillsDetailQuery,
 } from "~/state/queries"
+import { AddMarketplaceModal } from "./AddMarketplaceModal"
 import { CatalogSourcesModal } from "./CatalogSourcesModal"
 import { ConnectModal, type ConnectModalMode, type ConnectorAuth, toConnectorAuth } from "./ConnectModal"
+import { UploadPluginModal } from "./UploadPluginModal"
 import {
   COMPOSIO_CONNECT_MCP_URL,
+  CREATE_WITH_YUKI_PROMPT,
   CatalogGrid,
   CategoryIcon,
   EXPLORE_PAGE_INNER_CLASS,
@@ -93,6 +100,8 @@ export function ExplorePage(): ReactElement {
   const [query, setQuery] = useState("")
   const [segment, setSegment] = useState<ExploreSegment>("all")
   const [sourcesOpen, setSourcesOpen] = useState(false)
+  const [uploadOpen, setUploadOpen] = useState(false)
+  const [addMarketplaceOpen, setAddMarketplaceOpen] = useState(false)
   const [connectState, setConnectState] = useState<{
     readonly open: boolean
     readonly mode: ConnectModalMode
@@ -368,6 +377,11 @@ export function ExplorePage(): ReactElement {
       .catch((err) => toast.error(err instanceof Error ? err.message : "Refresh failed"))
   }
 
+  const handleCreateWithYuki = () => {
+    void navigate({ to: "/" })
+    void sendMessage(MAIN_THREAD_ID, CREATE_WITH_YUKI_PROMPT)
+  }
+
   const handleImportSkillSubmit = async (e: FormEvent) => {
     e.preventDefault()
     if (!skillSourceUrl.trim()) return
@@ -473,24 +487,32 @@ export function ExplorePage(): ReactElement {
                 <MoreDotsIcon size={17} />
               </MenuTrigger>
               <MenuContent align="end" width="content">
+                <MenuItem onClick={() => setAddMarketplaceOpen(true)}>
+                  <Store className="size-4" />
+                  <span>Add marketplace</span>
+                </MenuItem>
                 <MenuItem onClick={() => setSourcesOpen(true)}>
                   <SlidersHorizontal className="size-4" />
-                  <span>Manage catalog sources</span>
+                  <span>Manage marketplaces</span>
                 </MenuItem>
                 <MenuItem onClick={handleRefreshAll} disabled={refreshCatalog.isPending}>
                   <RefreshCw className="size-4" />
                   <span>
-                    {refreshCatalog.isPending ? "Refreshing…" : "Refresh all catalogs"}
+                    {refreshCatalog.isPending ? "Refreshing…" : "Refresh all marketplaces"}
                   </span>
                 </MenuItem>
                 <MenuSeparator />
+                <MenuItem onClick={() => setUploadOpen(true)}>
+                  <Upload className="size-4" />
+                  <span>Upload plugin</span>
+                </MenuItem>
                 <MenuItem onClick={() => setConnectState({ open: true, mode: "oauth" })}>
                   <Plug className="size-4" />
-                  <span>Connect remote MCP</span>
+                  <span>Add custom connector</span>
                 </MenuItem>
                 <MenuItem onClick={() => setImportSkillOpen(true)}>
                   <Sparkles className="size-4" />
-                  <span>Import custom SKILL.md</span>
+                  <span>Import SKILL.md URL</span>
                 </MenuItem>
               </MenuContent>
             </Menu>
@@ -504,6 +526,9 @@ export function ExplorePage(): ReactElement {
           onSegmentChange={setSegment}
           onOpenConnect={(mode = "oauth") => setConnectState({ open: true, mode })}
           onOpenSources={() => setSourcesOpen(true)}
+          onUploadPlugin={() => setUploadOpen(true)}
+          onAddMarketplace={() => setAddMarketplaceOpen(true)}
+          onCreateWithYuki={handleCreateWithYuki}
           onRefresh={handleRefreshAll}
           isRefreshing={refreshCatalog.isPending}
           onImportSkill={() => setImportSkillOpen(true)}
@@ -728,10 +753,10 @@ export function ExplorePage(): ReactElement {
             </button>
             <button
               type="button"
-              onClick={() => setSourcesOpen(true)}
+              onClick={() => setAddMarketplaceOpen(true)}
               className={PRIMARY_PILL_BUTTON_CLASS}
             >
-              Add source
+              Add marketplace
             </button>
           </div>
         </div>
@@ -750,7 +775,15 @@ export function ExplorePage(): ReactElement {
         initialDocsUrl={connectState.docsUrl}
       />
 
-      <CatalogSourcesModal open={sourcesOpen} onOpenChange={setSourcesOpen} />
+      <CatalogSourcesModal
+        open={sourcesOpen}
+        onOpenChange={setSourcesOpen}
+        onAddMarketplace={() => setAddMarketplaceOpen(true)}
+      />
+
+      <UploadPluginModal open={uploadOpen} onOpenChange={setUploadOpen} />
+
+      <AddMarketplaceModal open={addMarketplaceOpen} onOpenChange={setAddMarketplaceOpen} />
 
       <Dialog open={importSkillOpen} onOpenChange={setImportSkillOpen}>
         <DialogPopup className="max-w-[460px]">

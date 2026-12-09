@@ -22,7 +22,8 @@ import {
   sameEndpoint,
 } from "./catalog.js";
 
-const SOURCE_COLUMNS = "id, kind, label, url, enabled, etag, cached_json, fetched_at, last_error";
+const SOURCE_COLUMNS =
+  "id, kind, label, url, enabled, etag, cached_json, fetched_at, last_error, commit_sha, auto_sync, warning_count";
 export const CATALOG_TTL_MS = 15 * 60_000;
 const UPSTREAM_FETCH_TIMEOUT_MS = 12_000;
 const COMPOSIO_CONNECT_MCP_URL = "https://connect.composio.dev/mcp";
@@ -30,8 +31,15 @@ const COMPOSIO_DOCS_URL = "https://docs.composio.dev";
 const COMPOSIO_MAX_PAGES = 2;
 
 type FetchSourceResult =
-  | { notModified: true; etag: string | null }
-  | { notModified: false; items: CatalogItem[]; etag: string | null; note?: string | null };
+  | { notModified: true; etag: string | null; commitSha?: string | null; warningCount?: number }
+  | {
+      notModified: false;
+      items: CatalogItem[];
+      etag: string | null;
+      note?: string | null;
+      commitSha?: string | null;
+      warningCount?: number;
+    };
 
 interface ComposioToolkitApiItem {
   name?: unknown;
@@ -649,13 +657,34 @@ interface CatalogStoreDeps {
   readonly syncComposioConnectedToolkits?: (candidateSlugs: readonly string[]) => Promise<readonly string[]>;
   readonly listPlugins: () => PluginRecord[];
   readonly listSkills: () => SkillRecord[];
+  readonly uninstallPluginsBySource?: (sourceId: string) => number;
+}
+
+const GITHUB_SHORTHAND_RE = /^([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,38}))\/([a-zA-Z0-9_.-]+?)(?:\.git)?$/;
+
+function normalizeSourceUrlInput(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed.includes("://")) {
+    const short = trimmed.match(GITHUB_SHORTHAND_RE);
+    if (short) {
+      const owner = short[1]!;
+      const repo = short[2]!;
+      if (owner.toLowerCase() !== "localhost" && repo !== "." && repo !== "..") {
+        return `https://github.com/${owner}/${repo}`;
+      }
+    }
+    if (trimmed.startsWith("github.com/")) {
+      return `https://${trimmed.replace(/\.git$/, "")}`;
+    }
+  }
+  return trimmed;
 }
 
 function validateSourceUrl(url: string): string {
-  const trimmed = url.trim();
+  const normalized = normalizeSourceUrlInput(url);
   let parsed: URL;
   try {
-    parsed = new URL(trimmed);
+    parsed = new URL(normalized);
   } catch {
     throw new Error("invalid_catalog_source_url");
   }
@@ -663,7 +692,7 @@ function validateSourceUrl(url: string): string {
   if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLocal)) {
     throw new Error("catalog_source_url_must_be_https");
   }
-  return trimmed;
+  return normalized;
 }
 
 function slugify(value: string): string {
@@ -737,18 +766,25 @@ function normalizeMarketplacePlugins(
   source: CatalogSourceRecord,
   ownerRepoUrl: string,
   body: Record<string, unknown>,
-): CatalogItem[] {
+): { items: CatalogItem[]; warningCount: number } {
   const list = Array.isArray(body.plugins)
     ? body.plugins
     : Array.isArray(body.items)
       ? body.items
       : [];
   const items: CatalogItem[] = [];
+  let warningCount = 0;
   for (const raw of list) {
-    if (!raw || typeof raw !== "object") continue;
+    if (!raw || typeof raw !== "object") {
+      warningCount += 1;
+      continue;
+    }
     const rec = raw as Record<string, unknown>;
     const rawName = typeof rec.name === "string" ? rec.name.trim() : "";
-    if (!rawName) continue;
+    if (!rawName) {
+      warningCount += 1;
+      continue;
+    }
     const slug = slugify(typeof rec.slug === "string" && rec.slug ? rec.slug : rawName);
     const name = humanizePluginName(rawName, slug);
     const relSource = typeof rec.source === "string" ? rec.source.replace(/^\.\/+/, "").replace(/^\/+|\/+$/g, "") : "";
@@ -789,7 +825,7 @@ function normalizeMarketplacePlugins(
       ...(Array.isArray(rec.tryPrompts) ? { tryPrompts: rec.tryPrompts.filter((p): p is string => typeof p === "string") } : {}),
     });
   }
-  return items;
+  return { items, warningCount };
 }
 
 export class CatalogStore {
@@ -857,18 +893,34 @@ export class CatalogStore {
     return rec;
   }
 
-  toggleSource(id: string, enabled: boolean): CatalogSourceRecord {
+  toggleSource(
+    id: string,
+    opts: boolean | { enabled?: boolean; autoSync?: boolean },
+  ): CatalogSourceRecord {
     const existing = this.getSourceRow(id);
     if (!existing) throw new Error(`catalog_source_not_found:${id}`);
-    this.sql.exec(`UPDATE tock_catalog_sources SET enabled = ? WHERE id = ?`, enabled ? 1 : 0, id);
+    const patch = typeof opts === "boolean" ? { enabled: opts } : opts;
+    const nextEnabled = patch.enabled !== undefined ? patch.enabled : existing.enabled;
+    const nextAutoSync = patch.autoSync !== undefined ? patch.autoSync : Boolean(existing.autoSync);
+    this.sql.exec(
+      `UPDATE tock_catalog_sources SET enabled = ?, auto_sync = ? WHERE id = ?`,
+      nextEnabled ? 1 : 0,
+      nextAutoSync ? 1 : 0,
+      id,
+    );
     this.onChange?.({ action: "upsert", id });
     const { cachedJson: _cached, ...rec } = this.getSourceRow(id)!;
     return rec;
   }
 
-  removeSource(id: string): boolean {
+  removeSource(id: string, uninstallPlugins = false): boolean {
     const deleted = deleteReturningChanged(this.sql, `DELETE FROM tock_catalog_sources WHERE id = ?`, id);
-    if (deleted) this.onChange?.({ action: "delete", id });
+    if (deleted) {
+      if (uninstallPlugins && this.deps.uninstallPluginsBySource) {
+        this.deps.uninstallPluginsBySource(id);
+      }
+      this.onChange?.({ action: "delete", id });
+    }
     return deleted;
   }
 
@@ -1057,18 +1109,26 @@ export class CatalogStore {
       }
       if (result.notModified) {
         this.sql.exec(
-          `UPDATE tock_catalog_sources SET fetched_at = ?, last_error = NULL, etag = COALESCE(?, etag) WHERE id = ?`,
+          `UPDATE tock_catalog_sources
+           SET fetched_at = ?, last_error = NULL, etag = COALESCE(?, etag), commit_sha = COALESCE(?, commit_sha), warning_count = COALESCE(?, warning_count)
+           WHERE id = ?`,
           now,
           result.etag,
+          result.commitSha ?? null,
+          result.warningCount ?? null,
           source.id,
         );
       } else {
         this.sql.exec(
-          `UPDATE tock_catalog_sources SET etag = ?, cached_json = ?, fetched_at = ?, last_error = ? WHERE id = ?`,
+          `UPDATE tock_catalog_sources
+           SET etag = ?, cached_json = ?, fetched_at = ?, last_error = ?, commit_sha = COALESCE(?, commit_sha), warning_count = ?
+           WHERE id = ?`,
           result.etag,
           JSON.stringify(result.items),
           now,
           result.note ?? null,
+          result.commitSha ?? null,
+          result.warningCount ?? 0,
           source.id,
         );
       }
@@ -1076,7 +1136,7 @@ export class CatalogStore {
       const rawMsg = err instanceof Error ? err.message : String(err);
       const safeMsg = redactSecrets(rawMsg, [this.env.COMPOSIO_API_KEY, this.env.GITHUB_TOKEN]);
       this.sql.exec(
-        `UPDATE tock_catalog_sources SET last_error = ? WHERE id = ?`,
+        `UPDATE tock_catalog_sources SET last_error = ?, warning_count = MAX(1, warning_count) WHERE id = ?`,
         safeMsg.slice(0, 500),
         source.id,
       );
@@ -1104,12 +1164,31 @@ export class CatalogStore {
     return { notModified: false, items: normalizeRegistryServers(source, body), etag: res.headers.get("etag") };
   }
 
+  private async fetchGitHubCommitSha(owner: string, repo: string, ref: string): Promise<string | null> {
+    if (!this.guards.recordSubrequest(1).allowed) return null;
+    try {
+      const res = await this.fetcher(
+        `https://api.github.com/repos/${owner}/${repo}/commits/${ref}`,
+        {
+          headers: githubHeaders(this.env),
+          signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
+        },
+      );
+      if (!res.ok) return null;
+      const body = (await res.json()) as { sha?: unknown };
+      return typeof body.sha === "string" && body.sha.trim() ? body.sha.trim() : null;
+    } catch {
+      return null;
+    }
+  }
+
   private async fetchGitHubMarketplace(
     source: SourceRow,
     etag: string | null,
-  ): Promise<{ notModified: true; etag: string | null } | { notModified: false; items: CatalogItem[]; etag: string | null }> {
+  ): Promise<FetchSourceResult> {
     const gh = parseGitHubRepoUrl(source.url);
     if (!gh) throw new Error("invalid_github_marketplace_url");
+    const commitSha = await this.fetchGitHubCommitSha(gh.owner, gh.repo, gh.ref);
     if (!this.guards.recordSubrequest(1).allowed) throw new Error("subrequest_budget_exceeded");
     const rawUrl = `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${gh.ref}/.claude-plugin/marketplace.json`;
     const res = await this.fetcher(rawUrl, {
@@ -1120,13 +1199,16 @@ export class CatalogStore {
       },
       signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
     });
-    if (res.status === 304) return { notModified: true, etag: res.headers.get("etag") };
+    if (res.status === 304) return { notModified: true, etag: res.headers.get("etag"), commitSha };
     if (res.ok) {
       const body = (await res.json()) as Record<string, unknown>;
+      const normalized = normalizeMarketplacePlugins(source, source.url, body);
       return {
         notModified: false,
-        items: normalizeMarketplacePlugins(source, source.url, body),
+        items: normalized.items,
         etag: res.headers.get("etag"),
+        commitSha,
+        warningCount: normalized.warningCount,
       };
     }
     if (res.status !== 404) {
@@ -1140,13 +1222,14 @@ export class CatalogStore {
         signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
       },
     );
-    if (apiRes.status === 304) return { notModified: true, etag: apiRes.headers.get("etag") };
+    if (apiRes.status === 304) return { notModified: true, etag: apiRes.headers.get("etag"), commitSha };
     if (!apiRes.ok) throw new Error(`github_marketplace_http_${apiRes.status}`);
     const entries = (await apiRes.json()) as Array<{ name: string; type: string }>;
     const dirs = Array.isArray(entries)
       ? entries.filter((e) => e.type === "dir" && !e.name.startsWith(".")).slice(0, 12)
       : [];
     const items: CatalogItem[] = [];
+    let warningCount = 0;
     const fetched = await runBounded(dirs, 4, async (dir) => {
       for (const candidate of [".claude-plugin/plugin.json", ".yuki-plugin/plugin.json", "plugin.json"]) {
         if (!this.guards.recordSubrequest(1).allowed) {
@@ -1161,8 +1244,13 @@ export class CatalogStore {
         );
         if (pRes.status === 404) continue;
         if (!pRes.ok) throw new Error(`github_marketplace_plugin_http_${pRes.status}`);
-        const manifest = (await pRes.json()) as Record<string, unknown>;
-        return { dir: dir.name, manifest };
+        try {
+          const manifest = (await pRes.json()) as Record<string, unknown>;
+          return { dir: dir.name, manifest };
+        } catch {
+          warningCount += 1;
+          return null;
+        }
       }
       return null;
     });
@@ -1186,25 +1274,27 @@ export class CatalogStore {
         ...(typeof hit.manifest.version === "string" ? { version: hit.manifest.version } : {}),
       });
     }
-    return { notModified: false, items, etag: apiRes.headers.get("etag") };
+    return { notModified: false, items, etag: apiRes.headers.get("etag"), commitSha, warningCount };
   }
 
   private async fetchGitHubSkills(
     source: SourceRow,
     etag: string | null,
-  ): Promise<{ notModified: true; etag: string | null } | { notModified: false; items: CatalogItem[]; etag: string | null }> {
+  ): Promise<FetchSourceResult> {
     const gh = parseGitHubRepoUrl(source.url);
     if (!gh) throw new Error("invalid_github_skills_url");
+    const commitSha = await this.fetchGitHubCommitSha(gh.owner, gh.repo, gh.ref);
     if (!this.guards.recordSubrequest(1).allowed) throw new Error("subrequest_budget_exceeded");
     const listUrl = `https://api.github.com/repos/${gh.owner}/${gh.repo}/contents/${gh.subpath || "skills"}?ref=${gh.ref}`;
     const listRes = await this.fetcher(listUrl, {
       headers: githubHeaders(this.env, etag),
       signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
     });
-    if (listRes.status === 304) return { notModified: true, etag: listRes.headers.get("etag") };
+    if (listRes.status === 304) return { notModified: true, etag: listRes.headers.get("etag"), commitSha };
     if (!listRes.ok) throw new Error(`github_skills_http_${listRes.status}`);
     const entries = (await listRes.json()) as Array<{ name: string; type: string; path: string }>;
     const dirs = Array.isArray(entries) ? entries.filter((e) => e.type === "dir").slice(0, 16) : [];
+    let warningCount = 0;
     const loaded = await runBounded(dirs, 4, async (dir) => {
       if (!this.guards.recordSubrequest(1).allowed) {
         throw new Error("subrequest_budget_exceeded");
@@ -1214,7 +1304,10 @@ export class CatalogStore {
         headers: { "user-agent": "tock-agent" },
         signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
       });
-      if (res.status === 404) return null;
+      if (res.status === 404) {
+        warningCount += 1;
+        return null;
+      }
       if (!res.ok) throw new Error(`github_skills_file_http_${res.status}`);
       const bodyMd = await res.text();
       let name = dir.name;
@@ -1226,7 +1319,7 @@ export class CatalogStore {
         if (fm.description) description = fm.description;
         rawCategory = fm.fields.categories ?? fm.fields.category;
       } catch {
-        // fallback to dir name
+        warningCount += 1;
       }
       const slug = slugify(name);
       const item: CatalogItem = {
@@ -1250,13 +1343,15 @@ export class CatalogStore {
       notModified: false,
       items: loaded.filter((x): x is CatalogItem => x !== null),
       etag: listRes.headers.get("etag"),
+      commitSha,
+      warningCount,
     };
   }
 
   private async fetchManifestUrl(
     source: SourceRow,
     etag: string | null,
-  ): Promise<{ notModified: true; etag: string | null } | { notModified: false; items: CatalogItem[]; etag: string | null }> {
+  ): Promise<FetchSourceResult> {
     if (!this.guards.recordSubrequest(1).allowed) throw new Error("subrequest_budget_exceeded");
     const res = await this.fetcher(source.url, {
       headers: {
@@ -1269,10 +1364,12 @@ export class CatalogStore {
     if (res.status === 304) return { notModified: true, etag: res.headers.get("etag") };
     if (!res.ok) throw new Error(`manifest_http_${res.status}`);
     const body = (await res.json()) as Record<string, unknown>;
+    const normalized = normalizeMarketplacePlugins(source, source.url, body);
     return {
       notModified: false,
-      items: normalizeMarketplacePlugins(source, source.url, body),
+      items: normalized.items,
       etag: res.headers.get("etag"),
+      warningCount: normalized.warningCount,
     };
   }
 
@@ -1416,6 +1513,9 @@ export class CatalogStore {
       etag: r.etag ? String(r.etag) : null,
       fetchedAt: r.fetched_at === null || r.fetched_at === undefined ? null : Number(r.fetched_at),
       lastError: r.last_error ? String(r.last_error) : null,
+      commitSha: r.commit_sha ? String(r.commit_sha) : null,
+      autoSync: Number(r.auto_sync ?? 0) === 1,
+      warningCount: Number(r.warning_count ?? 0),
       cachedJson: r.cached_json ? String(r.cached_json) : null,
     };
   }

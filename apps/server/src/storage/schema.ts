@@ -471,7 +471,10 @@ const V1_STATEMENTS: readonly string[] = [
     etag TEXT,
     cached_json TEXT,
     fetched_at INTEGER,
-    last_error TEXT
+    last_error TEXT,
+    commit_sha TEXT,
+    auto_sync INTEGER NOT NULL DEFAULT 0,
+    warning_count INTEGER NOT NULL DEFAULT 0
   )`,
   `CREATE TABLE IF NOT EXISTS tock_plugins (
     slug TEXT PRIMARY KEY,
@@ -483,8 +486,14 @@ const V1_STATEMENTS: readonly string[] = [
     commit_sha TEXT,
     manifest_json TEXT NOT NULL DEFAULT '{}',
     files_json TEXT NOT NULL DEFAULT '{}',
+    file_paths_json TEXT NOT NULL DEFAULT '[]',
     connectors_json TEXT NOT NULL DEFAULT '[]',
     skills_json TEXT NOT NULL DEFAULT '[]',
+    commands_json TEXT NOT NULL DEFAULT '[]',
+    agents_json TEXT NOT NULL DEFAULT '[]',
+    hooks_json TEXT NOT NULL DEFAULT '[]',
+    categories_json TEXT NOT NULL DEFAULT '[]',
+    author TEXT,
     enabled INTEGER NOT NULL DEFAULT 1,
     installed_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
@@ -527,6 +536,18 @@ const INDEX_STATEMENTS: readonly string[] = [
   WORKSPACE_REVISIONS_STATEMENTS[1]!,
 ];
 
+const PLUGIN_PARITY_COLUMNS: readonly (readonly [table: string, column: string, definition: string])[] = [
+  ["tock_catalog_sources", "commit_sha", "TEXT"],
+  ["tock_catalog_sources", "auto_sync", "INTEGER NOT NULL DEFAULT 0"],
+  ["tock_catalog_sources", "warning_count", "INTEGER NOT NULL DEFAULT 0"],
+  ["tock_plugins", "file_paths_json", "TEXT NOT NULL DEFAULT '[]'"],
+  ["tock_plugins", "commands_json", "TEXT NOT NULL DEFAULT '[]'"],
+  ["tock_plugins", "agents_json", "TEXT NOT NULL DEFAULT '[]'"],
+  ["tock_plugins", "hooks_json", "TEXT NOT NULL DEFAULT '[]'"],
+  ["tock_plugins", "categories_json", "TEXT NOT NULL DEFAULT '[]'"],
+  ["tock_plugins", "author", "TEXT"],
+];
+
 const ADDITIVE_COLUMNS: readonly (readonly [table: string, column: string, definition: string])[] = [
   ["tock_memory_items", "keywords", "TEXT NOT NULL DEFAULT ''"],
   ["tock_memory_items", "embedding", "BLOB"],
@@ -558,13 +579,17 @@ const ADDITIVE_COLUMNS: readonly (readonly [table: string, column: string, defin
   ["tock_subagents", "result", "TEXT"],
   ["tock_subagents", "ended_at", "INTEGER"],
   ["tock_subagents", "updated_at", "INTEGER NOT NULL DEFAULT 0"],
+  ...PLUGIN_PARITY_COLUMNS,
 ];
 
-function applyAdditiveColumns(sql: SqlStorage): void {
+function applyColumnList(
+  sql: SqlStorage,
+  entries: readonly (readonly [table: string, column: string, definition: string])[],
+): boolean {
   const columnsByTable = new Map<string, Set<string>>();
   let addedMemoryKeywords = false;
 
-  for (const [table, column, definition] of ADDITIVE_COLUMNS) {
+  for (const [table, column, definition] of entries) {
     let cols = columnsByTable.get(table);
     if (!cols) {
       cols = new Set(
@@ -582,6 +607,11 @@ function applyAdditiveColumns(sql: SqlStorage): void {
       addedMemoryKeywords = true;
     }
   }
+  return addedMemoryKeywords;
+}
+
+function applyAdditiveColumns(sql: SqlStorage): void {
+  const addedMemoryKeywords = applyColumnList(sql, ADDITIVE_COLUMNS);
 
   if (addedMemoryKeywords) {
     sql.exec(`DROP TABLE IF EXISTS tock_memory_fts`);
@@ -722,6 +752,7 @@ export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
     .toArray();
   const previousVersion = rows[0]?.value;
   if (previousVersion === SCHEMA_VERSION) {
+    applyColumnList(sql, PLUGIN_PARITY_COLUMNS);
     seedComposioSource(sql);
     return;
   }

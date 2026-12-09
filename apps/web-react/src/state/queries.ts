@@ -7,10 +7,14 @@ import {
 import type {
   ArtifactRefreshPolicy,
   ArtifactTheme,
+  PluginAgentSpec,
+  PluginCommandSpec,
+  PluginHookSpec,
   SubagentRecord,
   ThreadRow,
   WorkspaceFolderEntry,
 } from "@tock/protocol"
+export type { PluginAgentSpec, PluginCommandSpec, PluginHookSpec }
 import { rpc } from "~/lib/rpc"
 import type {
   ArtifactSummary,
@@ -98,6 +102,9 @@ export interface CatalogSourceRecord {
   readonly etag: string | null
   readonly fetchedAt: number | null
   readonly lastError: string | null
+  readonly commitSha?: string | null
+  readonly autoSync?: boolean
+  readonly warningCount?: number
 }
 
 export type CatalogItemKind = "connector" | "plugin" | "skill"
@@ -191,8 +198,14 @@ export interface PluginRecord {
   readonly repoUrl: string
   readonly commitSha: string | null
   readonly files: Readonly<Record<string, string>>
+  readonly filePaths?: readonly string[]
   readonly connectors: readonly CatalogConnectorSpec[]
   readonly skills: readonly CatalogSkillSpec[]
+  readonly commands?: readonly PluginCommandSpec[]
+  readonly agents?: readonly PluginAgentSpec[]
+  readonly hooks?: readonly PluginHookSpec[]
+  readonly categories?: readonly string[]
+  readonly author?: string
   readonly enabled: boolean
   readonly installedAt: number
   readonly updatedAt: number
@@ -674,8 +687,16 @@ export function useCatalogSourceAddMutation() {
 export function useCatalogSourceToggleMutation() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: { readonly id: string; readonly enabled: boolean }) =>
-      callDynamicRpc<CatalogSourceRecord>("catalog.sources.toggle", input),
+    mutationFn: (input: {
+      readonly id: string
+      readonly enabled?: boolean
+      readonly autoSync?: boolean
+    }) =>
+      callDynamicRpc<CatalogSourceRecord>("catalog.sources.toggle", {
+        id: input.id,
+        ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+        ...(input.autoSync !== undefined ? { autoSync: input.autoSync } : {}),
+      }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["catalog"] })
     },
@@ -685,10 +706,17 @@ export function useCatalogSourceToggleMutation() {
 export function useCatalogSourceRemoveMutation() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: { readonly id: string }) =>
-      callDynamicRpc<{ readonly deleted: boolean }>("catalog.sources.remove", input),
+    mutationFn: (input: { readonly id: string; readonly uninstallPlugins?: boolean }) =>
+      callDynamicRpc<{ readonly deleted: boolean }>("catalog.sources.remove", {
+        id: input.id,
+        ...(input.uninstallPlugins !== undefined
+          ? { uninstallPlugins: input.uninstallPlugins }
+          : {}),
+      }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["catalog"] })
+      void qc.invalidateQueries({ queryKey: queryKeys.plugins })
+      void qc.invalidateQueries({ queryKey: queryKeys.skills })
     },
   })
 }
@@ -745,6 +773,43 @@ export function usePluginRefreshMutation() {
   return useMutation({
     mutationFn: (input: { readonly slug: string }) =>
       callDynamicRpc<PluginRecord>("plugin.refresh", input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.plugins })
+      void qc.invalidateQueries({ queryKey: queryKeys.skills })
+      void qc.invalidateQueries({ queryKey: ["catalog"] })
+    },
+  })
+}
+
+export interface PluginReadFileResult {
+  readonly path: string
+  readonly content: string
+}
+
+export function readPluginFile(slug: string, path: string): Promise<PluginReadFileResult> {
+  return rpc.call("plugin.readFile", { slug, path })
+}
+
+export function usePluginReadFileMutation() {
+  return useMutation({
+    mutationFn: (input: { readonly slug: string; readonly path: string }) =>
+      readPluginFile(input.slug, input.path),
+  })
+}
+
+export interface PluginUploadResult {
+  readonly kind: "plugin" | "skill"
+  readonly slug: string
+  readonly name: string
+}
+
+export function usePluginUploadMutation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: {
+      readonly filename: string
+      readonly contentBase64: string
+    }): Promise<PluginUploadResult> => rpc.call("plugin.upload", input),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.plugins })
       void qc.invalidateQueries({ queryKey: queryKeys.skills })

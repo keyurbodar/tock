@@ -138,6 +138,12 @@ const ResponseSchemas = {
   "plugin.toggle": PluginRecord,
   "plugin.uninstall": Schema.Struct({ deleted: Schema.Boolean }),
   "plugin.refresh": PluginRecord,
+  "plugin.readFile": Schema.Struct({ path: Schema.String, content: Schema.String }),
+  "plugin.upload": Schema.Struct({
+    kind: Schema.Literals(["plugin", "skill"]),
+    slug: Schema.String,
+    name: Schema.String,
+  }),
   "routine.list": RoutineRecords,
   "routine.upsert": RoutineRecordSchema,
   "routine.runNow": Schema.Struct({ started: Schema.Boolean, routineId: Schema.String }),
