@@ -579,7 +579,7 @@ export function RoutineDetailPage(): ReactElement {
   const isBuiltin = Boolean(routine?.id.startsWith("builtin:"))
 
   const openEdit = (focus?: ScheduledTaskFocusSection) => {
-    if (!routine || isBuiltin) return
+    if (!routine) return
     setEditDraft(routineToDraft(routine))
     setEditFocus(focus)
     setEditOpen(true)
@@ -986,16 +986,10 @@ export function RoutineDetailPage(): ReactElement {
                   <button
                     type="button"
                     onClick={() => openEdit("instructions")}
-                    className="group mb-4 block w-full cursor-pointer border-b border-hairline pb-4 text-left"
+                    className="mb-4 block w-full cursor-pointer border-b border-hairline pb-4 text-left"
                   >
-                    <div className="mb-1.5 flex items-center justify-between gap-2">
-                      <span className="text-heading font-medium text-primary">Instructions</span>
-                      <span className="inline-flex items-center gap-1 text-caption text-secondary opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100">
-                        <Pencil className="size-3" />
-                        Edit
-                      </span>
-                    </div>
-                    <p className="m-0 line-clamp-3 text-footnote text-secondary transition-colors duration-fast ease-out group-hover:text-primary">
+                    <div className="mb-2 text-heading font-medium text-primary">Instructions</div>
+                    <p className="m-0 line-clamp-2 text-body text-secondary transition-colors duration-fast ease-out hover:text-primary">
                       {routine.prompt}
                     </p>
                   </button>
@@ -1003,16 +997,10 @@ export function RoutineDetailPage(): ReactElement {
                   <button
                     type="button"
                     onClick={() => openEdit("trigger")}
-                    className="group mb-4 block w-full cursor-pointer border-b border-hairline pb-4 text-left"
+                    className="mb-4 block w-full cursor-pointer border-b border-hairline pb-4 text-left"
                   >
-                    <div className="mb-1.5 flex items-center justify-between gap-2">
-                      <span className="text-heading font-medium text-primary">Repeats</span>
-                      <span className="inline-flex items-center gap-1 text-caption text-secondary opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100">
-                        <Pencil className="size-3" />
-                        Edit
-                      </span>
-                    </div>
-                    <div className="text-footnote text-primary">
+                    <div className="mb-2 text-heading font-medium text-primary">Repeats</div>
+                    <div className="text-body text-primary">
                       {formatScheduleSummary(routine.scheduleType, routine.schedule)}
                     </div>
                   </button>
@@ -1031,8 +1019,8 @@ export function RoutineDetailPage(): ReactElement {
                     >
                       <FastForward className="mt-0.5 size-4 shrink-0 text-secondary" />
                       <div className="min-w-0">
-                        <div className="text-footnote text-primary">Auto</div>
-                        <div className="text-caption text-secondary">Runs without asking.</div>
+                        <div className="text-body text-primary">Auto</div>
+                        <div className="text-footnote text-secondary">Runs without asking.</div>
                       </div>
                     </button>
                   </div>
@@ -1041,16 +1029,10 @@ export function RoutineDetailPage(): ReactElement {
                     <button
                       type="button"
                       onClick={() => openEdit("advanced")}
-                      className="group block w-full cursor-pointer text-left"
+                      className="block w-full cursor-pointer text-left"
                     >
-                      <div className="mb-1.5 flex items-center justify-between gap-2">
-                        <span className="text-heading font-medium text-primary">Watch</span>
-                        <span className="inline-flex items-center gap-1 text-caption text-secondary opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100">
-                          <Pencil className="size-3" />
-                          Edit
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 text-footnote text-secondary transition-colors duration-fast ease-out group-hover:text-primary">
+                      <div className="mb-2 text-heading font-medium text-primary">Watch</div>
+                      <div className="flex items-center gap-2 text-body text-secondary transition-colors duration-fast ease-out hover:text-primary">
                         <Eye className="size-3.5 shrink-0 text-muted" />
                         <span className="truncate">
                           Zero-token pre-check · {routine.watchKind ?? "script"}
