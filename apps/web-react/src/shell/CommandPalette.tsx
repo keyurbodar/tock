@@ -13,6 +13,7 @@ import {
 } from "~/components/ui"
 import { MAIN_CHAT_NAME, getChatDisplayTitle, isEmptyDraftChat } from "~/lib/chat-identity"
 import { dirOf } from "~/lib/dir"
+import { glyphOf } from "~/lib/glyph"
 import { shortTime } from "~/lib/time"
 import {
   createChannel,
@@ -193,6 +194,14 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
             ]}
             onSelect={() => navigateChannel(MAIN_THREAD_ID)}
           >
+            <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
+              <img
+                src="/brand/yuki-avatar.svg"
+                alt=""
+                aria-hidden="true"
+                className="size-4.5 select-none"
+              />
+            </span>
             <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
               <span className="truncate">{getChatDisplayTitle(MAIN_THREAD_ID)}</span>
             </span>
@@ -209,6 +218,9 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
 
           {channelItems.map((session) => {
             const label = getChatDisplayTitle(session.id, titleOf(session))
+            const isPinned = Boolean(session.meta?.pinned)
+            const g = isPinned ? glyphOf(session) : null
+            const GlyphIcon = g?.Icon ?? null
             const keywords = [
               plainText(session.preview ?? ""),
               ...(matchedIds.has(session.id) && typed ? [trimmedQuery] : []),
@@ -220,6 +232,14 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
                 keywords={keywords}
                 onSelect={() => navigateChannel(session.id)}
               >
+                {GlyphIcon ? (
+                  <span
+                    className="flex h-5 shrink-0 items-center self-start pt-0.5"
+                    aria-hidden="true"
+                  >
+                    <GlyphIcon size={16} className="size-4" />
+                  </span>
+                ) : null}
                 <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
                   <span className="truncate" dir={dirOf(label)}>
                     {label}

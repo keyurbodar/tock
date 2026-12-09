@@ -39,6 +39,7 @@ import {
 } from "~/components/ui/menu"
 import { MAIN_CHAT_NAME, getChatDisplayTitle, isMainChat } from "~/lib/chat-identity"
 import { dirOf } from "~/lib/dir"
+import { glyphOf } from "~/lib/glyph"
 import { STATUS_LABEL } from "~/lib/status"
 import { cn } from "~/lib/utils"
 import { useSidebarPeekControl } from "~/shell/AppShell"
@@ -440,9 +441,15 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
             <span
               className={cn(
                 buttonClass("ghost", "sm"),
-                "pointer-events-none max-w-full",
+                "pointer-events-none max-w-full gap-1.5",
               )}
             >
+              <img
+                src="/brand/yuki-avatar.svg"
+                alt=""
+                aria-hidden="true"
+                className="size-5 shrink-0 select-none"
+              />
               <span className="min-w-0 truncate" dir={dirOf(title)} title={title}>
                 {title}
               </span>
@@ -451,8 +458,22 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
             <Menu>
               <MenuTrigger
                 aria-label={`${title}, chat options`}
-                className={cn(buttonClass("ghost", "sm"), "max-w-full gap-1")}
+                className={cn(buttonClass("ghost", "sm"), "max-w-full gap-1.5")}
               >
+                {session.meta?.pinned ? (
+                  (() => {
+                    const g = glyphOf(session)
+                    const GlyphIcon = g.Icon
+                    return (
+                      <span
+                        className="inline-flex size-4 shrink-0 items-center justify-center"
+                        aria-hidden="true"
+                      >
+                        <GlyphIcon size={16} className="size-4" />
+                      </span>
+                    )
+                  })()
+                ) : null}
                 <span className="min-w-0 truncate" dir={dirOf(title)} title={title}>
                   {title}
                 </span>

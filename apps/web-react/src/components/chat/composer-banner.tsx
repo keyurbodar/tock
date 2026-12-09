@@ -403,7 +403,7 @@ export function ComposerReplyBanner({
         title="Cancel reply (Esc)"
         className="tk-composer-quote-dismiss focus-visible:outline-none focus-visible:shadow-focus"
       >
-        <X className="size-2.5" strokeWidth={2.25} aria-hidden="true" />
+        <X className="size-[9px]" strokeWidth={2.4} aria-hidden="true" />
       </button>
     </div>
   )
