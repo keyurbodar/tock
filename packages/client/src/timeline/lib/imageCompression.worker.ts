@@ -1,4 +1,4 @@
-// Ported from t3code:apps/web/src/lib/imageCompression.worker.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:apps/web/src/lib/imageCompression.worker.ts (declarations Kiko reaches; bodies verbatim).
 import { encodeCanvasOnThisThread, fitImageToMaxEdge, type ImageSize, renderThumbnail } from "./imageCanvas";
 
 export type ImageWorkerTask =

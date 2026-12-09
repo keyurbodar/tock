@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/markdownLinks.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/markdownLinks.ts (declarations Kiko reaches; bodies verbatim).
 import { isNetworkPath, isWindowsAbsolutePath, stripSlashPrefixedWindowsDrive, workspaceRelativeFilePath } from "./path";
 import { type FilePathPosition, parseFileUrlHref, splitFilePathPosition } from "./fileLinks";
 

@@ -5,7 +5,7 @@ import { cn } from "~/lib/utils"
 
 /**
  * Ported from t3code:apps/web/src/components/chat/PierreEntryIcon.tsx: a file's Pierre icon from the shared sprite,
- * coloured by its token. Loads the resolver and the sprite (@tock/client/timeline/pierre-icons) as one chunk when
+ * coloured by its token. Loads the resolver and the sprite (@kiko/client/timeline/pierre-icons) as one chunk when
  * a file icon, code block title or chip first renders.
  */
 type Pierre = typeof import("./pierreIcons")

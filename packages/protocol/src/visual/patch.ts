@@ -45,18 +45,7 @@ export function isVisualSpec(value: unknown): value is VisualSpec {
   )
 }
 
-export function isVisualDocument(value: unknown): value is VisualDocument {
-  return (
-    isRecord(value) &&
-    typeof value.id === "string" &&
-    value.id.length > 0 &&
-    typeof value.version === "number" &&
-    isVisualSpec(value.spec) &&
-    (value.status === "open" || value.status === "closed")
-  )
-}
-
-export function parseVisualPointer(rawPath: string): string[] | null {
+function parseVisualPointer(rawPath: string): string[] | null {
   const parts = (rawPath.startsWith("/") ? rawPath.slice(1).split("/") : rawPath.split("."))
     .filter((seg) => seg.length > 0)
     .map((seg) => seg.replace(/~1/g, "/").replace(/~0/g, "~"))

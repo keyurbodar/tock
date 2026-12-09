@@ -1,7 +1,7 @@
 import { evictDurableObject, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { fauxAssistantMessage, fauxText, fauxToolCall, type MutableModels, fauxProvider } from "@earendil-works/pi-ai";
-import type { ChatEvent } from "@tock/protocol";
+import type { ChatEvent } from "@kiko/protocol";
 import type { TockDO } from "../src/do/index.js";
 import { readAttachment, writeAttachment } from "../src/do/ws-codec.js";
 import { connect, pendingAsk, until } from "./support/rpc.js";
@@ -14,15 +14,15 @@ const askTool = () =>
 describe("DO hibernation, eviction, and watch recovery", () => {
   it("persists pi.live across DO eviction so busySessions() stays true and ask.answer resumes via harness.signal", async () => {
     const owner = "hibernation-live@test";
-    const tock = await connect(owner, [askTool()]);
+    const kiko = await connect(owner, [askTool()]);
     const threadId = crypto.randomUUID();
-    await tock.chat(threadId);
-    await tock.call("chat.send", { sessionId: threadId, text: "start task", operationId: "op-live-1" });
-    await until(() => tock.messages(threadId).then(pendingAsk), "pending ask before eviction");
-    tock.close();
+    await kiko.chat(threadId);
+    await kiko.call("chat.send", { sessionId: threadId, text: "start task", operationId: "op-live-1" });
+    await until(() => kiko.messages(threadId).then(pendingAsk), "pending ask before eviction");
+    kiko.close();
 
     // Evict the Durable Object completely (wipes all RAM including #convCache and activeWatches).
-    await evictDurableObject(tock.stub);
+    await evictDurableObject(kiko.stub);
 
     // Reconnect a fresh client with a scripted reply for after the ask is answered.
     const again = await connect(owner, [fauxAssistantMessage(fauxText("Completed after eviction."))]);
@@ -58,12 +58,12 @@ describe("DO hibernation, eviction, and watch recovery", () => {
 
   it("reconciles a hibernated WebSocket after DO wake without requiring reconnect or refresh", async () => {
     const owner = "hibernation-ws-reconcile@test";
-    const tock = await connect(owner, [fauxAssistantMessage(fauxText("First reply.")), fauxAssistantMessage(fauxText("Second reply."))]);
+    const kiko = await connect(owner, [fauxAssistantMessage(fauxText("First reply.")), fauxAssistantMessage(fauxText("Second reply."))]);
     const threadId = crypto.randomUUID();
-    const feed = await tock.chat(threadId);
+    const feed = await kiko.chat(threadId);
 
     // Run turn 1 normally so the WebSocket attachment has chatSubs with seenSeq > 0.
-    await tock.call("chat.send", { sessionId: threadId, text: "hello 1", operationId: "op-rec-1" });
+    await kiko.call("chat.send", { sessionId: threadId, text: "hello 1", operationId: "op-rec-1" });
     await feed.until(
       () =>
         feed.events.find(
@@ -76,7 +76,7 @@ describe("DO hibernation, eviction, and watch recovery", () => {
 
     // Simulate DO hibernation/watch loss: drop in-memory watches, advance pi while unwatched,
     // then invoke restoreSubscribedWatches() (as onStart() does on DO wake).
-    await runInDurableObject(tock.stub, async (instance: TockDO) => {
+    await runInDurableObject(kiko.stub, async (instance: TockDO) => {
       const inner = instance as unknown as {
         stream: {
           activeWatches: Map<string, { stop(): Promise<void> }>;
@@ -110,15 +110,15 @@ describe("DO hibernation, eviction, and watch recovery", () => {
         ),
       "missed reply reconciled onto existing hibernated WebSocket",
     );
-    tock.close();
+    kiko.close();
   }, 30_000);
 
   it("forces a fresh snapshot instead of stale synced when resuming a cursor after DO eviction", async () => {
     const owner = "hibernation-stale-resume@test";
-    const tock = await connect(owner, [fauxAssistantMessage(fauxText("Before evict.")), fauxAssistantMessage(fauxText("While unwatched."))]);
+    const kiko = await connect(owner, [fauxAssistantMessage(fauxText("Before evict.")), fauxAssistantMessage(fauxText("While unwatched."))]);
     const threadId = crypto.randomUUID();
-    const feed = await tock.chat(threadId);
-    await tock.call("chat.send", { sessionId: threadId, text: "turn 1", operationId: "op-sr-1" });
+    const feed = await kiko.chat(threadId);
+    await kiko.call("chat.send", { sessionId: threadId, text: "turn 1", operationId: "op-sr-1" });
     await feed.until(
       () =>
         feed.events.find(
@@ -130,11 +130,11 @@ describe("DO hibernation, eviction, and watch recovery", () => {
     );
     const snap = feed.last("snapshot")!;
     const lastUpdate = feed.last("update")!;
-    tock.close();
+    kiko.close();
 
     // Evict DO, run a turn unwatched, then reconnect with the OLD (streamId, seq) cursor.
-    await evictDurableObject(tock.stub);
-    await runInDurableObject(tock.stub, async (instance: TockDO) => {
+    await evictDurableObject(kiko.stub);
+    await runInDurableObject(kiko.stub, async (instance: TockDO) => {
       const faux = fauxProvider();
       (instance as unknown as { models: MutableModels }).models.setProvider(faux.provider);
       faux.setResponses([fauxAssistantMessage(fauxText("While unwatched."))]);
@@ -145,8 +145,8 @@ describe("DO hibernation, eviction, and watch recovery", () => {
     });
 
     // Raw WS subscribe passing the OLD streamId + seq cursor: server MUST send a fresh snapshot (not just `synced`)!
-    const res = await SELF.fetch("https://tock.local/ws", {
-      headers: { upgrade: "websocket", "x-tock-owner": owner },
+    const res = await SELF.fetch("https://kiko.local/ws", {
+      headers: { upgrade: "websocket", "x-kiko-owner": owner },
     });
     const ws = res.webSocket!;
     ws.accept();

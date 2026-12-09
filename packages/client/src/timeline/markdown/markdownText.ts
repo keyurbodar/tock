@@ -1,4 +1,4 @@
-// Ported from t3code:apps/web/src/markdown/markdownText.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:apps/web/src/markdown/markdownText.ts (declarations Kiko reaches; bodies verbatim).
 import { codexArtifactTemplatePresentationLabel, resolveCodexArtifactTemplate } from "../../shared/codexArtifactTemplates";
 import { codexFileCitationMarkdown, resolveCodexFileCitationLink } from "../../shared/codexFileCitations";
 

@@ -1,10 +1,12 @@
 {
-  "name": "@tock/client",
+  "name": "@kiko/client",
   "version": "0.2.0",
   "private": true,
   "type": "module",
   "sideEffects": false,
   "exports": {
+    "./kiko/*": "./src/tock/*.ts",
+    "./tock/*": "./src/tock/*.ts",
     "./*": "./src/*.ts"
   },
   "scripts": {
@@ -14,7 +16,7 @@
   "dependencies": {
     "@pierre/trees": "1.0.0",
     "@pierre/words": "file:deps/pierre-words-0.2.2-t3.4-7c04b7f1.tgz",
-    "@tock/protocol": "workspace:*",
+    "@kiko/protocol": "workspace:*",
     "effect": "4.2.0",
     "entities": "8.1.0",
     "hast-util-sanitize": "5.0.2",

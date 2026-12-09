@@ -48,7 +48,7 @@ const TextBlock = Open({ type: Schema.Literal("text"), text: Schema.String })
 export type TextBlock = typeof TextBlock.Type
 const ThinkingBlock = Open({ type: Schema.Literal("thinking"), thinking: Schema.String })
 export type ThinkingBlock = typeof ThinkingBlock.Type
-export const ImageBlock = Open({ type: Schema.Literal("image"), data: Schema.String, mimeType: Schema.String })
+const ImageBlock = Open({ type: Schema.Literal("image"), data: Schema.String, mimeType: Schema.String })
 export type ImageBlock = typeof ImageBlock.Type
 const ToolCallBlock = Open({
   type: Schema.Literal("toolCall"),
@@ -88,7 +88,7 @@ export type ToolResultMessage = typeof ToolResultMessage.Type
 export const Message = Schema.Union([UserMessage, AssistantMessage, ToolResultMessage])
 export type Message = typeof Message.Type
 
-/** One transcript entry as pi records it. Its messages decode one by one, so a message of a kind Tock does not know is left out, not the entry. */
+/** One transcript entry as pi records it. Its messages decode one by one, so a message of a kind Kiko does not know is left out, not the entry. */
 export const EntryRecord = Open({
   id: Schema.String,
   kind: Schema.String,
@@ -233,7 +233,7 @@ export type ThreadRow = typeof ThreadRow.Type
 const ThreadRows = LenientArray(ThreadRow)
 
 /** t3code's OrchestrationV2OlderSettledThreads: where session.list cut settled chats, and how many are older. */
-export const OlderSettled = Schema.Struct({
+const OlderSettled = Schema.Struct({
   /** Settle time of the cut: settled chats strictly older are left out and read with session.settled. */
   before: Schema.Number,
   count: Schema.Number,
@@ -275,7 +275,7 @@ export const WorkspaceFolderEntry = Schema.Struct({
 export type WorkspaceFolderEntry = typeof WorkspaceFolderEntry.Type
 export const WorkspaceFolderEntries = LenientArray(WorkspaceFolderEntry)
 
-export const WorkspaceMoveItem = Schema.Struct({
+const WorkspaceMoveItem = Schema.Struct({
   from: Schema.String,
   to: Schema.String,
   size: Schema.Number,
@@ -290,7 +290,7 @@ export const WorkspaceMoveResult = Schema.Struct({
 })
 export type WorkspaceMoveResult = typeof WorkspaceMoveResult.Type
 
-export const WorkspaceRevision = Schema.Struct({
+const WorkspaceRevision = Schema.Struct({
   id: Schema.Number,
   path: Schema.String,
   createdAt: Schema.Number,
@@ -337,12 +337,12 @@ export const WorkspaceUpdatedPayload = Open({
 })
 export type WorkspaceUpdatedPayload = typeof WorkspaceUpdatedPayload.Type
 
-export const ARTIFACT_KINDS = ["data", "webpage", "markdown", "document", "dashboard", "presentation", "design"] as const
-export const ArtifactKind = Schema.Literals(ARTIFACT_KINDS)
+const ARTIFACT_KINDS = ["data", "webpage", "markdown", "document", "dashboard", "presentation", "design"] as const
+const ArtifactKind = Schema.Literals(ARTIFACT_KINDS)
 export type ArtifactKind = typeof ArtifactKind.Type
 
-export const ARTIFACT_FORMATS = ["html", "markdown", "json"] as const
-export const ArtifactFormat = Schema.Literals(ARTIFACT_FORMATS)
+const ARTIFACT_FORMATS = ["html", "markdown", "json"] as const
+const ArtifactFormat = Schema.Literals(ARTIFACT_FORMATS)
 export type ArtifactFormat = typeof ArtifactFormat.Type
 
 export const ARTIFACT_REFRESH_POLICIES = ["on-visit", "5m", "1h", "1d", "1w", "manual"] as const
@@ -433,7 +433,7 @@ export const ArtifactUpdatedPayload = Open({
 })
 export type ArtifactUpdatedPayload = typeof ArtifactUpdatedPayload.Type
 
-export const SYNC_DOMAINS = [
+const SYNC_DOMAINS = [
   "threads",
   "tasks",
   "schedules",
@@ -613,7 +613,7 @@ export const PluginRecord = Open({
 export type PluginRecord = typeof PluginRecord.Type
 export const PluginRecords = LenientArray(PluginRecord)
 
-export const RoutineRunStatus = Schema.Literals(["running", "done", "skipped", "failed"])
+const RoutineRunStatus = Schema.Literals(["running", "done", "skipped", "failed"])
 export type RoutineRunStatus = typeof RoutineRunStatus.Type
 
 export const RoutineRecordSchema = Open({
@@ -643,24 +643,7 @@ export const RoutineRecordSchema = Open({
 export type RoutineView = typeof RoutineRecordSchema.Type
 export const RoutineRecords = LenientArray(RoutineRecordSchema)
 
-export const RoutineRunRecordSchema = Open({
-  id: Schema.String,
-  routineId: Schema.String,
-  status: RoutineRunStatus,
-  startedAt: Schema.Number,
-  endedAt: Fallback(Schema.NullOr(Schema.Number), null),
-  changed: Fallback(Schema.Boolean, false),
-  wokeModel: Fallback(Schema.Boolean, false),
-  error: Fallback(Schema.NullOr(Schema.String), null),
-  summary: Fallback(Schema.NullOr(Schema.String), null),
-  sessionId: Fallback(Schema.NullOr(Schema.String), null),
-  operationId: Fallback(Schema.NullOr(Schema.String), null),
-  threadId: LenientOptionalNullOr(Schema.String, null),
-})
-export type RoutineRunView = typeof RoutineRunRecordSchema.Type
-export const RoutineRunRecords = LenientArray(RoutineRunRecordSchema)
-
-export const SkillRecordSchema = Open({
+const SkillRecordSchema = Open({
   name: Schema.String,
   description: Fallback(Schema.String, ""),
   source: Fallback(Schema.String, "manual"),
@@ -673,7 +656,7 @@ export const SkillRecordSchema = Open({
 })
 export const SkillRecords = LenientArray(SkillRecordSchema)
 
-export const McpServerViewSchema = Open({
+const McpServerViewSchema = Open({
   id: Schema.String,
   name: Schema.String,
   url: Schema.String,

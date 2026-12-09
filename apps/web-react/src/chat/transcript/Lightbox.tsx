@@ -2,14 +2,13 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
-  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react"
 import { flushSync } from "react-dom"
 import { Dialog as BaseDialog } from "@base-ui/react/dialog"
-import { formatAttachmentSize } from "@tock/client/chat/attachmentFormat"
+import { formatAttachmentSize } from "@kiko/client/chat/attachmentFormat"
 import {
   Check,
   ChevronLeft,
@@ -45,18 +44,6 @@ import { behavior } from "~/lib/behavior"
 import { writeBlobToClipboard, writeTextToClipboard } from "~/lib/clipboard"
 import { downloadMedia, readMediaBlob, readMediaPng } from "~/lib/mediaContent"
 import { cn } from "~/lib/utils"
-
-export interface LightboxImage {
-  readonly src: string
-  readonly alt?: string
-}
-
-export interface LightboxProps {
-  readonly images: readonly LightboxImage[]
-  readonly index: number
-  readonly onClose: () => void
-  readonly onIndexChange: (next: number) => void
-}
 
 /** Work that waits for the viewer to be on screen (neighbour preloads), two frames on. */
 const whenIdleOpen = (fn: () => void) =>
@@ -251,22 +238,13 @@ function DocumentSlide({
 interface LightboxViewerProps {
   readonly items: readonly LightboxItem[]
   readonly initialIndex: number
-  readonly controlledIndex?: number
-  readonly onIndexChange?: (next: number) => void
   readonly from: HTMLElement | null
   readonly onClose: () => void
 }
 
-function LightboxViewer({
-  items,
-  initialIndex,
-  controlledIndex,
-  onIndexChange,
-  from,
-  onClose,
-}: LightboxViewerProps) {
+function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerProps) {
   const [internalIndex, setInternalIndex] = useState(initialIndex)
-  const rawIndex = controlledIndex !== undefined ? controlledIndex : internalIndex
+  const rawIndex = internalIndex
   const count = items.length
   const safeIndex = count > 0 ? (((rawIndex % count) + count) % count) : 0
 
@@ -387,12 +365,11 @@ function LightboxViewer({
       }
       const next = ((targetIndex % count) + count) % count
       if (next === safeIndex) return
-      if (onIndexChange) onIndexChange(next)
-      else setInternalIndex(next)
+      setInternalIndex(next)
       const lookahead = ((next + direction) % count + count) % count
       preload(items[lookahead])
     },
-    [count, editing, editStatus.dirty, exitEdit, items, onIndexChange, safeIndex],
+    [count, editing, editStatus.dirty, exitEdit, items, safeIndex],
   )
 
   const navigateImage = useCallback(
@@ -1040,32 +1017,6 @@ export function LightboxHost() {
       initialIndex={opening.index}
       from={opening.from}
       onClose={closeLightbox}
-    />
-  )
-}
-
-/** Backwards-compatible controlled Lightbox export. */
-export function Lightbox({ images, index, onClose, onIndexChange }: LightboxProps) {
-  const items = useMemo<readonly LightboxItem[]>(
-    () =>
-      images.map((image, idx) => ({
-        id: `${image.src}:${idx}`,
-        name: image.alt || "image.png",
-        src: image.src,
-        mime: "image/*",
-      })),
-    [images],
-  )
-  if (items.length === 0) return null
-  const safeIndex = ((index % items.length) + items.length) % items.length
-  return (
-    <LightboxViewer
-      items={items}
-      initialIndex={safeIndex}
-      controlledIndex={safeIndex}
-      onIndexChange={onIndexChange}
-      from={null}
-      onClose={onClose}
     />
   )
 }

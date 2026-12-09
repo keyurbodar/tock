@@ -139,7 +139,7 @@ export const ARTIFACT_RUNTIME_CSS = `
     transition: border-color var(--art-transition-fast), background-color var(--art-transition-base);
   }
 
-  :where(.tock-card art-chart, .card art-chart, [data-card] art-chart) {
+  :where(.kiko-card art-chart, .tock-card art-chart, .card art-chart, [data-card] art-chart) {
     background: transparent;
     border: none;
     padding: 0;
@@ -205,7 +205,7 @@ export const ARTIFACT_RUNTIME_CSS = `
     transition: border-color var(--art-transition-fast), background-color var(--art-transition-base);
   }
 
-  :where(.tock-card art-chart, .card art-chart, [data-card] art-chart) {
+  :where(.kiko-card art-chart, .tock-card art-chart, .card art-chart, [data-card] art-chart) {
     background: transparent;
     border: none;
     padding: 0;
@@ -486,7 +486,7 @@ export const ARTIFACT_RUNTIME_CSS = `
   margin: 0 2px;
 }
 
-.art-ask-tock {
+.art-ask-kiko {
   position: fixed;
   z-index: 2147483640;
   display: inline-flex;
@@ -509,17 +509,17 @@ export const ARTIFACT_RUNTIME_CSS = `
   transition: opacity var(--art-transition-fast), transform var(--art-transition-fast);
 }
 
-.art-ask-tock[data-visible="true"] {
+.art-ask-kiko[data-visible="true"] {
   opacity: 1;
   transform: translateY(0) scale(1);
   pointer-events: auto;
 }
 
-.art-ask-tock:hover {
+.art-ask-kiko:hover {
   filter: brightness(1.06);
 }
 
-.art-ask-tock:focus-visible {
+.art-ask-kiko:focus-visible {
   outline: 2px solid var(--art-ring);
   outline-offset: 2px;
 }
@@ -534,13 +534,16 @@ export const ARTIFACT_RUNTIME_CSS = `
 
 export const ARTIFACT_RUNTIME_SCRIPT = `
 (() => {
-  if (window.__TOCK_ARTIFACT_RUNTIME_LOADED__) return;
-  window.__TOCK_ARTIFACT_RUNTIME_LOADED__ = true;
+  if (window.__KIKO_ARTIFACT_RUNTIME_LOADED__) return;
+  window.__KIKO_ARTIFACT_RUNTIME_LOADED__ = true;
 
   const root = document.documentElement;
-  window.__TOCK_DATA__ = window.__TOCK_DATA__ && typeof window.__TOCK_DATA__ === "object"
-    ? window.__TOCK_DATA__
-    : {};
+  // Legacy fallback: HTML generated before the rename seeds window.__TOCK_DATA__.
+  window.__KIKO_DATA__ = window.__KIKO_DATA__ && typeof window.__KIKO_DATA__ === "object"
+    ? window.__KIKO_DATA__
+    : window.__TOCK_DATA__ && typeof window.__TOCK_DATA__ === "object"
+      ? window.__TOCK_DATA__
+      : {};
 
   const dataSubscribers = new Set();
   const themeSubscribers = new Set();
@@ -632,7 +635,7 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
 
   function lookupCell(sourceId, rowIndex, colName) {
     if (!sourceId || !colName) return undefined;
-    const raw = window.__TOCK_DATA__[sourceId];
+    const raw = window.__KIKO_DATA__[sourceId];
     if (!raw) return undefined;
     const table = normalizeTable(raw);
     if (!Array.isArray(table.rows) || table.rows.length === 0) return undefined;
@@ -1022,7 +1025,7 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
         const sourceId = this.getAttribute("source") || "";
         const title = this.getAttribute("title") || "";
         const heightPx = Math.max(120, Number.parseInt(this.getAttribute("height") || "280", 10) || 280);
-        const table = normalizeTable(window.__TOCK_DATA__[sourceId]);
+        const table = normalizeTable(window.__KIKO_DATA__[sourceId]);
 
         let stage = this.querySelector(".art-chart-stage");
         if (!stage) {
@@ -1113,7 +1116,7 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
       }
       render() {
         const sourceId = this.getAttribute("source") || "";
-        const table = normalizeTable(window.__TOCK_DATA__[sourceId]);
+        const table = normalizeTable(window.__KIKO_DATA__[sourceId]);
         const rawRows = table && Array.isArray(table.rows) ? table.rows : [];
         const colsAttr = this.getAttribute("columns");
         const columns = colsAttr
@@ -1250,7 +1253,7 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
   function isRuntimeUiElement(el) {
     if (!el || typeof el.closest !== "function") return false;
     return Boolean(
-      el.closest(".art-ask-tock, .art-picker-bar, .art-hover-overlay, .art-pinned-overlay, .art-hover-badge")
+      el.closest(".art-ask-kiko, .art-picker-bar, .art-hover-overlay, .art-pinned-overlay, .art-hover-badge")
     );
   }
 
@@ -1373,9 +1376,11 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
   }
 
   function readArtifactMeta() {
-    const raw = window.__TOCK_ARTIFACT__ && typeof window.__TOCK_ARTIFACT__ === "object"
-      ? window.__TOCK_ARTIFACT__
-      : {};
+    const raw = window.__KIKO_ARTIFACT__ && typeof window.__KIKO_ARTIFACT__ === "object"
+      ? window.__KIKO_ARTIFACT__
+      : window.__TOCK_ARTIFACT__ && typeof window.__TOCK_ARTIFACT__ === "object"
+        ? window.__TOCK_ARTIFACT__
+        : {};
     const theme = raw.theme && typeof raw.theme === "object" ? raw.theme : null;
     const designSystem =
       (theme && typeof theme.palette === "string" && theme.palette) ||
@@ -1488,8 +1493,8 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
     if (askButton) return askButton;
     askButton = document.createElement("button");
     askButton.type = "button";
-    askButton.className = "art-ask-tock";
-    askButton.textContent = "Ask Tock";
+    askButton.className = "art-ask-kiko";
+    askButton.textContent = "Ask Kiko";
     askButton.addEventListener("mousedown", (event) => {
       event.preventDefault();
     });
@@ -1599,7 +1604,7 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
 
     const editBtn = makeBtn(
       "select",
-      "Pick element to ask Tock",
+      "Pick element to ask Kiko",
       '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2.5" y="2.5" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2 1.5"/><path d="M8.5 8.5L13.5 10.6L11.2 11.4L10.4 13.7L8.5 8.5Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
       ""
     );
@@ -1867,7 +1872,7 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
       applyTheme(msg.vars, msg.appearance);
     } else if (msg.type === "artifact:data") {
       if (msg.provenance && typeof msg.provenance === "object") {
-        window.__TOCK_DATA__ = Object.assign({}, window.__TOCK_DATA__, msg.provenance);
+        window.__KIKO_DATA__ = Object.assign({}, window.__KIKO_DATA__, msg.provenance);
         notifyDataUpdate();
       }
     } else if (msg.type === "artifact:mode") {
@@ -1926,7 +1931,7 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
     window.addEventListener("load", scheduleResizeReport, { once: true });
   }
 
-  window.tockArtifact = {
+  window.kikoArtifact = {
     requestAgent(payload) {
       const p = payload && typeof payload === "object" ? payload : {};
       postToHost({
@@ -1957,9 +1962,9 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
     },
     getData(sourceId) {
       if (typeof sourceId === "string" && sourceId.length > 0) {
-        return window.__TOCK_DATA__[sourceId];
+        return window.__KIKO_DATA__[sourceId];
       }
-      return window.__TOCK_DATA__;
+      return window.__KIKO_DATA__;
     },
     setTheme(vars, appearance) {
       applyTheme(vars, appearance);
@@ -1987,6 +1992,8 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
       return () => themeSubscribers.delete(listener);
     },
   };
+  // Legacy alias for artifact code written against the pre-rename global.
+  window.tockArtifact = window.kikoArtifact;
 })();
 `.trim();
 

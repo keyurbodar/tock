@@ -1,4 +1,4 @@
-// Ported from t3code:apps/web/src/lib/imageCanvas.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:apps/web/src/lib/imageCanvas.ts (declarations Kiko reaches; bodies verbatim).
 import { fitImageAttachmentSize } from "../../imageAttachmentSize";
 import { IMAGE_DIMENSIONS_HEADER_BYTES, readImageDimensions } from "../../shared/imageDimensions";
 

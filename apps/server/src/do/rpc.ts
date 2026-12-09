@@ -1,5 +1,5 @@
 import { ROOT_SESSION } from "agents/harness/pi";
-import { MAIN_THREAD_ID, type RequestTag, type WorkspaceSearchHit } from "@tock/protocol";
+import { MAIN_THREAD_ID, type RequestTag, type WorkspaceSearchHit } from "@kiko/protocol";
 import { executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
 import { executeRoutine } from "../automation/routine-runner.js";
 import { summarizeSend } from "../channels/summary.js";
@@ -13,7 +13,7 @@ import {
 import { searchMcpRegistry } from "../mcp/catalog.js";
 import { mcpServerView } from "../mcp/hub.js";
 import type { ClientFrame } from "../types.js";
-import { cancelSubagentTask, refreshArtifactWithBroadcast, type TockContext } from "./context.js";
+import { cancelSubagentTask, refreshArtifactWithBroadcast, type KikoContext } from "./context.js";
 import { ANSWER_SEND_WINDOW_MS } from "./run-state.js";
 import * as ops from "./session-ops.js";
 import { publicEntries } from "./stream.js";
@@ -26,7 +26,7 @@ export function publicPayload(threads: ThreadIds, payload: unknown): unknown {
 }
 
 async function resolveThread(
-  ctx: TockContext,
+  ctx: KikoContext,
   frame: ClientFrame,
 ): Promise<{ frame: ClientFrame; draft?: string }> {
   if (!("sessionId" in frame) || typeof frame.sessionId !== "string" || !isThreadId(frame.sessionId)) {
@@ -73,7 +73,7 @@ function draftFrame(frame: ClientFrame): unknown {
 }
 
 async function takeOverAndFoldBacklog(
-  ctx: TockContext,
+  ctx: KikoContext,
   sessionId: string,
   text: string,
   opts: { readonly answeredAsk: boolean },
@@ -124,7 +124,7 @@ function sanitizeVisualContext(visualContext: string | undefined): string {
  * so the tag picks the work and nothing is re-validated here.
  */
 export async function dispatchRpcRequest(
-  ctx: TockContext,
+  ctx: KikoContext,
   tag: RequestTag,
   body: Record<string, unknown>,
 ): Promise<unknown> {
@@ -150,7 +150,7 @@ export async function dispatchRpcRequest(
       const ask = ctx.runState.getPendingAsk(sessionId);
       const justAnswered = ask?.answered === true && Date.now() - (ask.answeredAt ?? 0) < ANSWER_SEND_WINDOW_MS;
       ctx.beginWake(sessionId);
-      let receipt: Awaited<ReturnType<TockContext["wakeSession"]>>;
+      let receipt: Awaited<ReturnType<KikoContext["wakeSession"]>>;
       try {
         const text = await takeOverAndFoldBacklog(ctx, sessionId, frame.text, { answeredAsk: justAnswered });
         receipt = await ctx.wakeSession({
@@ -195,7 +195,7 @@ export async function dispatchRpcRequest(
       const target = queued.find((q) => q.operationId === frame.operationId);
       if (!target) return { accepted: false, queued };
       ctx.beginWake(sessionId);
-      let receipt: Awaited<ReturnType<TockContext["wakeSession"]>>;
+      let receipt: Awaited<ReturnType<KikoContext["wakeSession"]>>;
       try {
         await ctx.harness.abort({ session: sessionId, operationId: frame.operationId });
         await ctx.harness.abort({ session: sessionId });

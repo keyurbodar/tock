@@ -123,7 +123,7 @@ function PeekStatus({ label, danger }: { readonly label: string; readonly danger
 }
 
 /**
- * Ported from Tock's previous `shell/PreviewDialog.tsx` (the Spacebar / "Quick peek"
+ * Ported from Kiko's previous `shell/PreviewDialog.tsx` (the Spacebar / "Quick peek"
  * popup) onto the T3 Code right-panel store: Base UI `Dialog`, arrow-key stepping,
  * and "Open in tab" promotion. Preview bodies reuse `AttachmentFilePreview`.
  */

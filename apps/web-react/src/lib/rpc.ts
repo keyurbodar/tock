@@ -17,7 +17,7 @@ import * as Scope from "effect/Scope"
 import * as Socket from "effect/socket/Socket"
 import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
-import { RpcProtocol, type AppEvent, type ChatEvent, type PayloadOf, type RequestTag, type ResponseOf } from "@tock/protocol"
+import { RpcProtocol, type AppEvent, type ChatEvent, type PayloadOf, type RequestTag, type ResponseOf } from "@kiko/protocol"
 
 export type ConnectionState = "connecting" | "open" | "closed" | "unauthorized"
 
@@ -603,4 +603,4 @@ export const rpc: RpcTransport = facade
 export const setRpcTransport = (transport: RpcTransport): void => facade.setTransport(transport)
 
 /** Dev-only handle for journeys that probe the live connection (tabhide). */
-if (import.meta.env.DEV && typeof window !== "undefined") Object.assign(window, { __tockRpc: rpc })
+if (import.meta.env.DEV && typeof window !== "undefined") Object.assign(window, { __kikoRpc: rpc })

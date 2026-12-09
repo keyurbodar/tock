@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import type { EntryRecord } from "@tock/protocol"
-import type { OrchestrationV2TurnItem, RunId } from "@tock/client/contracts/index"
+import type { EntryRecord } from "@kiko/protocol"
+import type { OrchestrationV2TurnItem, RunId } from "@kiko/client/contracts/index"
 import { authorOf, parseQuote, withQuote } from "~/chat/quote"
 import { QUICK_REACTIONS, reactionKey, toggleMessageReaction, useReactionStore } from "~/chat/reactions"
 import {
@@ -65,7 +65,7 @@ function makeRowCtx(overrides: Partial<TimelineRowContextValue> = {}): TimelineR
   }
 }
 
-describe("T3 Code @tock/client projection pipeline", () => {
+describe("T3 Code @kiko/client projection pipeline", () => {
   test("produces turn-fold, work-toggle, work, message, and assistant-meta rows from multi-turn fixtures", () => {
     const projector = createTimelineProjector()
     const entries = fixtureEntries[WORKLOG_THREAD_ID]!
@@ -616,6 +616,7 @@ describe("quoted replies (parseQuote / withQuote / authorOf)", () => {
     expect(authorOf(parsedUser!.ref)).toBe("You")
     expect(parsedUser!.excerpt).toBe("Check [this] item please")
     expect(parsedUser!.body).toBe("Will do right away")
+    expect(parsedUser!.body).not.toContain("kiko-quote:")
     expect(parsedUser!.body).not.toContain("tock-quote:")
 
     const agentQuoted = withQuote(
@@ -663,7 +664,9 @@ describe("zero-leak plainText & T3 Code interactive cards", () => {
       '> [Old message](tock-quote:e1:0)\n\n[Page data]\nWriteTo: artifacts/metrics\nFrom the viewer\'s page:\nKind: Selected element\nSource page: dashboard\nIn the page: Latency Chart\n\nCheck @file:f-123/report.pdf and [report \\[v2\\].pdf](tock-file:f-456) plus [Docs](https://example.com)!'
     const clean = plainText(raw)
     expect(clean).not.toContain("@file:")
+    expect(clean).not.toContain("kiko-file:")
     expect(clean).not.toContain("tock-file:")
+    expect(clean).not.toContain("kiko-quote:")
     expect(clean).not.toContain("tock-quote:")
     expect(clean).not.toContain("[Page data]")
     expect(clean).not.toContain("https://example.com")
@@ -706,7 +709,7 @@ describe("zero-leak plainText & T3 Code interactive cards", () => {
     const draftHtml = renderToStaticMarkup(
       createElement(DraftCard, {
         sessionId: "s1",
-        to: "team@tock.dev",
+        to: "team@kiko.dev",
         subject: "Weekly digest",
         body: "All checks green.",
       }),
@@ -740,14 +743,14 @@ describe("zero-leak plainText & T3 Code interactive cards", () => {
 })
 
 describe("resolveMessageAttachments (4->8 image dedup, Image notes stripping, inline files)", () => {
-  test("deduplicates 4 tock-file image links against 4 server image attachments", () => {
+  test("deduplicates 4 kiko-file image links against 4 server image attachments", () => {
     const rawText = [
       "Look at these screenshots",
       "",
-      "[img1.png](tock-file:id1)",
-      "[img2.jpg](tock-file:id2)",
-      "[img3.webp](tock-file:id3)",
-      "[img4.heic](tock-file:id4)",
+      "[img1.png](kiko-file:id1)",
+      "[img2.jpg](kiko-file:id2)",
+      "[img3.webp](kiko-file:id3)",
+      "[img4.heic](kiko-file:id4)",
     ].join("\n")
 
     const serverAttachments = [
@@ -768,12 +771,12 @@ describe("resolveMessageAttachments (4->8 image dedup, Image notes stripping, in
     ])
   })
 
-  test("strips server-appended [Image notes: ...] before extracting tail tock-file images", () => {
+  test("strips server-appended [Image notes: ...] before extracting tail kiko-file images", () => {
     const rawText = [
-      "[img1.png](tock-file:id1)",
-      "[img2.bmp](tock-file:id2)",
-      "[img3.heif](tock-file:id3)",
-      "[img4.tiff](tock-file:id4)",
+      "[img1.png](kiko-file:id1)",
+      "[img2.bmp](kiko-file:id2)",
+      "[img3.heif](kiko-file:id3)",
+      "[img4.tiff](kiko-file:id4)",
       "",
       "[Image notes: downscaled img1.png to 2000px; re-encoded img2.bmp]",
     ].join("\n")
@@ -796,7 +799,7 @@ describe("resolveMessageAttachments (4->8 image dedup, Image notes stripping, in
     ])
   })
 
-  test("falls back to raw msg.attachments when there are no tock-file or inline @file image refs", () => {
+  test("falls back to raw msg.attachments when there are no kiko-file or inline @file image refs", () => {
     const urlMap = new Map([["img-raw-2", "data:image/png;base64,RAW2"]])
     const resolved = resolveMessageAttachments(
       "Direct image blocks only",
@@ -817,9 +820,9 @@ describe("resolveMessageAttachments (4->8 image dedup, Image notes stripping, in
     const rawText = [
       "Please summarize @file:doc-1/doc.pdf and check the clip",
       "",
-      "[doc.pdf](tock-file:doc-1)",
-      "[extra.csv](tock-file:csv-2)",
-      "[demo.mp4](tock-file:vid-3)",
+      "[doc.pdf](kiko-file:doc-1)",
+      "[extra.csv](kiko-file:csv-2)",
+      "[demo.mp4](kiko-file:vid-3)",
     ].join("\n")
 
     const resolved = resolveMessageAttachments(rawText, [])
@@ -950,12 +953,12 @@ describe("MessageBubble collage grid, mobile MuseActionBar, assistant-meta & blo
       revokeExpandedImagePreview({
         index: 0,
         images: [
-          { id: "v1", src: "blob:https://tock.local/video-1", name: "clip.mp4", type: "video", ownsSrc: true },
-          { id: "i1", src: "blob:https://tock.local/img-1", name: "photo.png", ownsSrc: false },
+          { id: "v1", src: "blob:https://kiko.local/video-1", name: "clip.mp4", type: "video", ownsSrc: true },
+          { id: "i1", src: "blob:https://kiko.local/img-1", name: "photo.png", ownsSrc: false },
           { id: "i2", src: "/api/files/i2", name: "remote.png", ownsSrc: true },
         ],
       })
-      expect(revoked).toEqual(["blob:https://tock.local/video-1"])
+      expect(revoked).toEqual(["blob:https://kiko.local/video-1"])
     } finally {
       URL.revokeObjectURL = originalRevoke
     }

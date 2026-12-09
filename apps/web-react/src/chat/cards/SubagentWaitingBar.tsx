@@ -1,11 +1,11 @@
 import { useState } from "react"
-import type { SubagentRecord } from "@tock/protocol"
+import type { SubagentRecord } from "@kiko/protocol"
 import {
   formatModelShortLabel,
   isActiveSubagentDisplayStatus,
   subagentCardDetail,
   subagentDetailPreview,
-} from "@tock/client/state/subagentDisplay"
+} from "@kiko/client/state/subagentDisplay"
 import { CircleDashed, Terminal } from "lucide-react"
 import {
   SubagentElapsed,

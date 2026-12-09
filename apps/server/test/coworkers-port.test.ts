@@ -151,19 +151,19 @@ describe("Coworkers port: Phases 1–5", () => {
     });
 
     const runRes = await stub.runCodemode(
-      `await tock.fsWrite("/workspace/notes/hello.txt", "world"); return await tock.fsRead("/workspace/notes/hello.txt");`,
+      `await kiko.fsWrite("/workspace/notes/hello.txt", "world"); return await kiko.fsRead("/workspace/notes/hello.txt");`,
     );
     expect(runRes.ok).toBe(true);
     expect(runRes.valueJson).toBe(JSON.stringify("world"));
   });
 
   it("serves OAuth 2.1 + PKCE and scoped /mcp JSON-RPC inside TockDO", async () => {
-    const metaRes = await SELF.fetch("https://tock.local/.well-known/oauth-authorization-server");
+    const metaRes = await SELF.fetch("https://kiko.local/.well-known/oauth-authorization-server");
     expect(metaRes.status).toBe(200);
     const meta = (await metaRes.json()) as { token_endpoint: string };
-    expect(meta.token_endpoint).toBe("https://tock.local/oauth/token");
+    expect(meta.token_endpoint).toBe("https://kiko.local/oauth/token");
 
-    const regRes = await SELF.fetch("https://tock.local/oauth/register", {
+    const regRes = await SELF.fetch("https://kiko.local/oauth/register", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -184,9 +184,9 @@ describe("Coworkers port: Phases 1–5", () => {
     form.set("scope", "read");
     form.set("decision", "approve");
 
-    const authRes = await SELF.fetch("https://tock.local/oauth/authorize", {
+    const authRes = await SELF.fetch("https://kiko.local/oauth/authorize", {
       method: "POST",
-      headers: { "x-tock-owner": "mcp-inbound@test" },
+      headers: { "x-kiko-owner": "mcp-inbound@test" },
       body: form,
       redirect: "manual",
     });
@@ -195,7 +195,7 @@ describe("Coworkers port: Phases 1–5", () => {
     const code = loc.searchParams.get("code")!;
     expect(code).toBeTruthy();
 
-    const tokRes = await SELF.fetch("https://tock.local/oauth/token", {
+    const tokRes = await SELF.fetch("https://kiko.local/oauth/token", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -209,7 +209,7 @@ describe("Coworkers port: Phases 1–5", () => {
     expect(tokRes.status).toBe(200);
     const { access_token } = (await tokRes.json()) as { access_token: string };
 
-    const listRes = await SELF.fetch("https://tock.local/mcp", {
+    const listRes = await SELF.fetch("https://kiko.local/mcp", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -224,7 +224,7 @@ describe("Coworkers port: Phases 1–5", () => {
     expect(toolNames).toContain("search_memory");
     expect(toolNames).not.toContain("send_channel_message");
 
-    const callRes = await SELF.fetch("https://tock.local/mcp", {
+    const callRes = await SELF.fetch("https://kiko.local/mcp", {
       method: "POST",
       headers: {
         "content-type": "application/json",

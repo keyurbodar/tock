@@ -1,5 +1,5 @@
 import { useNavigate, useParams } from "@tanstack/react-router"
-import { MAIN_THREAD_ID } from "@tock/protocol"
+import { MAIN_THREAD_ID } from "@kiko/protocol"
 import {
   ArrowUpRight,
   Check,
@@ -375,7 +375,7 @@ export function ConnectorDetailPage(): ReactElement {
           setToolkitConnectedOverride(false)
           if (!silent) {
             toast.success(
-              `Disconnected ${name} in Tock. You can also revoke upstream access in Composio Connect.`,
+              `Disconnected ${name} in Kiko. You can also revoke upstream access in Composio Connect.`,
             )
           }
           return

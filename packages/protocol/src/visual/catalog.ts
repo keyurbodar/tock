@@ -1,7 +1,7 @@
 import { defineCatalog, defineSchema } from "@json-render/core"
 import { z } from "zod"
 
-export const visualSchema = defineSchema(
+const visualSchema = defineSchema(
   (s) => ({
     spec: s.object({
       root: s.string(),
@@ -480,7 +480,7 @@ export const visualCatalog = defineCatalog(visualSchema, {
       }),
     },
     Text: {
-      description: "Typography block respecting Tock's scale and semantic tones.",
+      description: "Typography block respecting Kiko's scale and semantic tones.",
       slots: [],
       props: z.object({
         text: z.string(),
@@ -1002,7 +1002,7 @@ export const visualCatalog = defineCatalog(visualSchema, {
       }),
     },
     open_artifact: {
-      description: "Open a Tock Artifact in the workspace right sidebar.",
+      description: "Open a Kiko Artifact in the workspace right sidebar.",
       params: z.object({
         artifactId: z.string().min(1),
         title: z.string().optional(),

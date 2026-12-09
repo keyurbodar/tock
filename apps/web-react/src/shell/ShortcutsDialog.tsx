@@ -52,7 +52,7 @@ export function ShortcutsDialog() {
           </div>
 
           <Dialog.Description className="sr-only">
-            Reference of global keyboard shortcuts available in Tock.
+            Reference of global keyboard shortcuts available in Kiko.
           </Dialog.Description>
 
           <div className="flex flex-col gap-4">

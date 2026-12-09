@@ -8,7 +8,7 @@ import {
   resolveTimelineMinimapNavigationInteractive,
   resolveTimelineMinimapTopPercent,
   TIMELINE_MINIMAP_MIN_ITEMS,
-} from "@tock/client/timeline/MessagesTimeline.logic"
+} from "@kiko/client/timeline/MessagesTimeline.logic"
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
 import { cn } from "~/lib/utils"
 import { resolveTimelineMinimapPreview, type TimelineMinimapItem } from "./timelineMinimapItems"

@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/codexArtifactTemplates.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/codexArtifactTemplates.ts (declarations Kiko reaches; bodies verbatim).
 const CODEX_ARTIFACT_TEMPLATE_KINDS = [
   "document",
   "presentation",

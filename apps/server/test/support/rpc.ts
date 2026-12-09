@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
-import { RpcProtocol, type AppEvent, type ChatEvent, type PayloadOf, type RequestTag, type ResponseOf } from "@tock/protocol";
+import { RpcProtocol, type AppEvent, type ChatEvent, type PayloadOf, type RequestTag, type ResponseOf } from "@kiko/protocol";
 import type { TockDO } from "../../src/do/index.js";
 import type { WorkerEnv as Env } from "../../src/worker-env.js";
 
@@ -25,7 +25,7 @@ export interface ChatFeed {
   last<Type extends ChatEvent["type"]>(type: Type): Extract<ChatEvent, { type: Type }> | undefined;
 }
 
-export interface Tock {
+export interface Kiko {
   readonly ws: WebSocket;
   readonly stub: DurableObjectStub<TockDO>;
   /** One unary method, as the app calls it. */
@@ -95,9 +95,9 @@ async function script(owner: string, responses: ReturnType<typeof fauxAssistantM
  * A socket that speaks the RPC group the way the web app does: `RpcClient.makeProtocolSocket` over the accepted
  * websocket, JSON frames, and every method callable by its tag. The template is `writes.test.ts`.
  */
-export async function connect(owner: string, responses?: ReturnType<typeof fauxAssistantMessage>[]): Promise<Tock> {
+export async function connect(owner: string, responses?: ReturnType<typeof fauxAssistantMessage>[]): Promise<Kiko> {
   const stub = responses === undefined ? undefined : await script(owner, responses);
-  const res = await SELF.fetch("https://tock.local/ws", { headers: { upgrade: "websocket", "x-tock-owner": owner } });
+  const res = await SELF.fetch("https://kiko.local/ws", { headers: { upgrade: "websocket", "x-kiko-owner": owner } });
   const ws = res.webSocket!;
   ws.accept();
 
@@ -146,7 +146,7 @@ export async function connect(owner: string, responses?: ReturnType<typeof fauxA
     return entries.flatMap((entry) => entry.model ?? []);
   };
 
-  const tock: Tock = {
+  const kiko: Kiko = {
     ws,
     stub: stub ?? (testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner)) as DurableObjectStub<TockDO>),
     events,
@@ -188,5 +188,5 @@ export async function connect(owner: string, responses?: ReturnType<typeof fauxA
       ws.close();
     },
   };
-  return tock;
+  return kiko;
 }

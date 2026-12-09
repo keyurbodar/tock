@@ -1,5 +1,5 @@
 import type { InputEntry } from "@earendil-works/pi-durable";
-import type { MemoryTopic, QueuedSend, Requests, RequestTag, ThinkingLevel } from "@tock/protocol";
+import type { MemoryTopic, QueuedSend, Requests, RequestTag, ThinkingLevel } from "@kiko/protocol";
 import type * as Schema from "effect/Schema";
 
 type Payload<K extends RequestTag> = Schema.Struct<(typeof Requests)[K]>["Type"];

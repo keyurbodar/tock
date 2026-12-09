@@ -336,7 +336,7 @@ describe("ChatMarkdown & AiryStreamingText rendering", () => {
     expect(html).not.toContain("tk-fog-slot")
   })
 
-  it("renders GFM tables, code blocks, safe links, Tock chips, citations, and OpenUI slots", () => {
+  it("renders GFM tables, code blocks, safe links, Kiko chips, citations, and OpenUI slots", () => {
     const citationHref =
       "t3-citation://v1/env-1/thr-42/msg-7?text=quoted+fact&start=0&end=11&prefix=&suffix="
     const markdown = [

@@ -4,7 +4,7 @@ import {
   shownDelayedStatus,
   stepDelayedStatus,
   type DelayedStatusState,
-} from "@tock/client/delayedStatus"
+} from "@kiko/client/delayedStatus"
 
 /**
  * Ported from t3code:apps/web/src/hooks/useDelayedStatus.ts / apps/web/src/lib/delayed-status.ts:

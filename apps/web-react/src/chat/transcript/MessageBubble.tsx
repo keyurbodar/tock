@@ -9,14 +9,14 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react"
-import { m } from "@tock/client/i18n"
+import { m } from "@kiko/client/i18n"
 import {
   formatChatTimestampTooltip,
   formatDayAwareTimestamp,
   formatShortTimestamp,
-} from "@tock/client/timeline/timestampFormat"
-import { videoMimeType } from "@tock/client/shared/video"
-import { fileParts, splitMentions } from "@tock/protocol"
+} from "@kiko/client/timeline/timestampFormat"
+import { videoMimeType } from "@kiko/client/shared/video"
+import { fileParts, splitMentions } from "@kiko/protocol"
 import {
   Add01Icon,
   ArrowTurnBackwardIcon,
@@ -404,7 +404,7 @@ function MuseActionBar({
                 aria-label={`React with ${emoji}`}
                 onClick={() => handleToggleReaction(emoji)}
                 className={cn(
-                  "flex size-9 cursor-pointer items-center justify-center rounded-full text-reaction text-primary transition-[scale,background-color] duration-snap ease-out hover:bg-fill-ghost-hover active:scale-(--tock-scale-press)",
+                  "flex size-9 cursor-pointer items-center justify-center rounded-full text-reaction text-primary transition-[scale,background-color] duration-snap ease-out hover:bg-fill-ghost-hover active:scale-(--kiko-scale-press)",
                   selectedEmoji === emoji && "bg-fill-ghost-selected",
                 )}
               >
@@ -418,7 +418,7 @@ function MuseActionBar({
               aria-expanded={gridOpen}
               onClick={() => setGridOpen((open) => !open)}
               className={cn(
-                "flex size-9 cursor-pointer items-center justify-center rounded-full text-secondary transition-[scale,background-color,color] duration-snap ease-out hover:bg-fill-ghost-hover hover:text-primary active:scale-(--tock-scale-press)",
+                "flex size-9 cursor-pointer items-center justify-center rounded-full text-secondary transition-[scale,background-color,color] duration-snap ease-out hover:bg-fill-ghost-hover hover:text-primary active:scale-(--kiko-scale-press)",
                 gridOpen && "bg-fill-ghost-selected text-primary",
               )}
             >

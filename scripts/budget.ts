@@ -7,16 +7,16 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { gzipSync } from "node:zlib"
 
-const DIST = join(import.meta.dir, "../apps/web/dist")
+const DIST = join(import.meta.dir, "../apps/web-react/dist")
 const KB = 1024
 /** Today's numbers with a little headroom (initial JS 368.1, CSS 40.2 at the boot work: the static shell, the app CSS with its chunk, the sprite in the document, the icon engine gone and the chat engine lazy). The editor chunk (TipTap, ProseMirror) loads right after first paint under the composer's static shell, so it has its own budget; it took @tiptap/markdown's marked copy when the content chunk group went (bundle.md F3). */
 // CSS 38 → 40 KB (Nov 29): in-place feedback (undo strips, ack rings, t3 toasts) replaced layers with states on the
 // controls themselves; Keyur is fine with a little more size for a faster, smoother app.
-// JS 340 → 365 KB (Nov 30): ui-sdk beta.20 everywhere (the ui chunk grows while hand-built primitives leave the index chunk); lower it as each surface moves onto @tock/ui.
-// CSS 40 → 46 KB (Nov 30): t3code's theme vendored whole (packages/tokens/t3); falls as Tock's legacy app stylesheets leave.
+// JS 340 → 365 KB (Nov 30): ui-sdk beta.20 everywhere (the ui chunk grows while hand-built primitives leave the index chunk); lower it as each surface moves onto @kiko/ui.
+// CSS 40 → 46 KB (Nov 30): t3code's theme vendored whole (packages/tokens/t3); falls as Kiko's legacy app stylesheets leave.
 // JS 365 → 370 KB (Nov 30): ui-sdk ScrollArea (t3code's scroll areas) joins the first load; drops back when the hand-rolled
-// overlay scrollbar (@tock/motion scrollbar.ts) leaves after the transcript moves onto ScrollArea.
-// JS 370 → 380 KB, CSS 46 → 48 KB (Nov 30): the t3code port lands alongside Tock's legacy app code while the two run side by
+// overlay scrollbar (@kiko/motion scrollbar.ts) leaves after the transcript moves onto ScrollArea.
+// JS 370 → 380 KB, CSS 46 → 48 KB (Nov 30): the t3code port lands alongside Kiko's legacy app code while the two run side by
 // side; both come back down as the legacy stylesheets, overlay scrollbar and hand-rolled chat code leave.
 // CSS 48 → 49 KB (Nov 30, port/sends): t3code's composer notice (glass surface, seam mask) and error rows, verbatim.
 // JS 380 → 390 KB (Nov 30): tailwind-merge for t3code's cn().
@@ -35,7 +35,7 @@ const KB = 1024
 // provider-retry items, new-turn anchoring, all at 424.0) and t3code's timeline minimap (TimelineMinimap, its items and wheel
 // forwarding) is the next port; the raise is for those, not headroom to spend elsewhere.
 // JS 432 -> 376 KB, CSS 50 -> 42 KB, editor 135 -> 145 KB (Dec 2, P4 boot): the static boot shell and the app CSS travelling with its
-// chunk moved the first content to ~190 ms; the `content` group, the sprite leaving JS and the TockIcon engine leaving took 60 KB gz
+// chunk moved the first content to ~190 ms; the `content` group, the sprite leaving JS and the KikoIcon engine leaving took 60 KB gz
 // off the initial graph (373.5 measured with the sidebar, transcript and cleanup work merged). The editor chunk took
 // @tiptap/markdown's marked copy when the content group went (bundle.md F3); pinning one marked version would give it back.
 // JS 376 -> 412 KB (Dec 2, W7 effect-state): the Effect v4 central-state work (plans/effect-state.md: ~+47 KB for the
@@ -92,8 +92,8 @@ const blown: string[] = [
   css > BUDGET.css && `CSS is ${kb(css)} gz, over ${kb(BUDGET.css)}`,
   ...fat.map((row) => `lazy chunk ${row.file} is ${kb(row.gz)} gz, over ${kb(chunkBudget(row.file))}`),
 ].filter((line): line is string => Boolean(line))
-/** With TOCK_URL set (a running app), also budget Core Web Vitals as the app reports them through web-vitals (window.__tockVitals). */
-const url = process.env.TOCK_URL
+/** With KIKO_URL set (a running app), also budget Core Web Vitals as the app reports them through web-vitals (window.__kikoVitals). */
+const url = process.env.KIKO_URL
 if (url) {
   const ab = (...args: string[]) => Bun.spawnSync(["agent-browser", ...args]).stdout.toString().trim()
   ab("open", url)
@@ -102,7 +102,7 @@ if (url) {
   Bun.sleepSync(1000)
   ab("open", url)
   Bun.sleepSync(1500)
-  const vitals = JSON.parse(JSON.parse(ab("eval", "JSON.stringify(window.__tockVitals ?? {})") || '"{}"')) as Record<string, { value: number }>
+  const vitals = JSON.parse(JSON.parse(ab("eval", "JSON.stringify(window.__kikoVitals ?? {})") || '"{}"')) as Record<string, { value: number }>
   const limits: Record<string, number> = { LCP: 2500, CLS: 0.1, INP: 200 }
   for (const [name, limit] of Object.entries(limits)) {
     const value = vitals[name]?.value

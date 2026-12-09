@@ -1,4 +1,4 @@
-import { CLOCK_TIME_RE } from "@tock/protocol";
+import { CLOCK_TIME_RE } from "@kiko/protocol";
 import type { StoreChangeListener } from "../lib/sql.js";
 import type { OwnerSettings } from "../types.js";
 

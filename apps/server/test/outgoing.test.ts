@@ -23,7 +23,7 @@ describe("outgoing actions", () => {
       return new Response("received", { status: 202 });
     });
     const body = "Card 4532 0151 1283 0366, SSN 123-45-6789";
-    const tock = await connect("outgoing-http@test", [
+    const kiko = await connect("outgoing-http@test", [
       fauxAssistantMessage(
         [
           fauxToolCall("http_request", {
@@ -37,18 +37,18 @@ describe("outgoing actions", () => {
       fauxAssistantMessage(fauxText("Posted.")),
     ]);
     const sessionId = crypto.randomUUID();
-    await tock.chat(sessionId);
-    await tock.call("chat.send", { sessionId, text: "post the record to the hook" });
-    const done = await tock.reply(sessionId, "Posted.");
+    await kiko.chat(sessionId);
+    await kiko.call("chat.send", { sessionId, text: "post the record to the hook" });
+    const done = await kiko.reply(sessionId, "Posted.");
     const result = resultText(toolResult(done, "http_request"));
     expect(result).not.toContain("safety_");
     expect(result).toContain("202");
     expect(sent).toEqual([{ url: "https://hooks.example.test/inbox", method: "POST", body }]);
-    tock.close();
+    kiko.close();
   }, 20_000);
 
   it("runs an mcp_call without a gate in front of it", async () => {
-    const tock = await connect("outgoing-mcp@test", [
+    const kiko = await connect("outgoing-mcp@test", [
       fauxAssistantMessage(
         [
           fauxToolCall("mcp_call", {
@@ -62,13 +62,13 @@ describe("outgoing actions", () => {
       fauxAssistantMessage(fauxText("Filed.")),
     ]);
     const sessionId = crypto.randomUUID();
-    await tock.chat(sessionId);
-    await tock.call("chat.send", { sessionId, text: "file the issue" });
-    const done = await tock.reply(sessionId, "Filed.");
+    await kiko.chat(sessionId);
+    await kiko.call("chat.send", { sessionId, text: "file the issue" });
+    const done = await kiko.reply(sessionId, "Filed.");
     const result = toolResult(done, "mcp_call");
     expect(result).toBeDefined();
     expect(resultText(result)).not.toContain("safety_");
-    tock.close();
+    kiko.close();
   }, 20_000);
 });
 

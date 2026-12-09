@@ -1,7 +1,7 @@
 import { QueryClientContext } from "@tanstack/react-query"
-import { assistantCitationLabel, parseAssistantCitationHref } from "@tock/client/shared/assistantCitations"
-import { parseMarkdownFileLink, safeDecodeURIComponent } from "@tock/client/shared/markdownLinks"
-import { fileParts, type MentionKind } from "@tock/protocol"
+import { assistantCitationLabel, parseAssistantCitationHref } from "@kiko/client/shared/assistantCitations"
+import { parseMarkdownFileLink, safeDecodeURIComponent } from "@kiko/client/shared/markdownLinks"
+import { fileParts, type MentionKind } from "@kiko/protocol"
 import { ChevronDown, ChevronRight, Globe, Sparkles } from "lucide-react"
 import {
   Children,
@@ -143,7 +143,7 @@ const MENTION_SIGIL: Readonly<Record<MentionKind, "@" | "#" | "/">> = {
   skill: "/",
 }
 
-const TOCK_ENTITY_TO_MENTION_KIND: Readonly<Record<string, MentionKind>> = {
+const KIKO_ENTITY_TO_MENTION_KIND: Readonly<Record<string, MentionKind>> = {
   file: "file",
   thread: "channel",
   skill: "skill",
@@ -151,7 +151,7 @@ const TOCK_ENTITY_TO_MENTION_KIND: Readonly<Record<string, MentionKind>> = {
 }
 
 const MARKDOWN_MENTION_RE =
-  /(?:(?<=^|[\s([{"'“‘«<:,;—–-])(?:([@#])(helper|person|file|folder|app|date|channel|task):(?:"((?:\\.|[^"\\\n])*)"|([^\s"]+))|(?:tock-(file|thread|skill|plugin):|\/tock-(file|thread|skill|plugin)\/)([\w.-]+)(?![\w/.-]))|(?<=^|[\s(])\/([a-z0-9][a-z0-9_-]{0,63})(?![\w/.-]))/g
+  /(?:(?<=^|[\s([{"'“‘«<:,;—–-])(?:([@#])(helper|person|file|folder|app|date|channel|task):(?:"((?:\\.|[^"\\\n])*)"|([^\s"]+))|(?:(?:kiko|tock)-(file|thread|skill|plugin):|\/(?:kiko|tock)-(file|thread|skill|plugin)\/)([\w.-]+)(?![\w/.-]))|(?<=^|[\s(])\/([a-z0-9][a-z0-9_-]{0,63})(?![\w/.-]))/g
 const TRAILING_MENTION_PUNCT_RE = /[.,;:!?)\]}'"”’»>]+$/
 const TRAILING_DOT_RE = /\.+$/
 
@@ -180,7 +180,7 @@ function splitMarkdownMentions(text: string): (string | ParsedMarkdownMention)[]
       value = match[8]
     } else if (match[7] !== undefined) {
       const entity = (match[5] ?? match[6] ?? "").toLowerCase()
-      const mapped = TOCK_ENTITY_TO_MENTION_KIND[entity]
+      const mapped = KIKO_ENTITY_TO_MENTION_KIND[entity]
       if (!mapped) continue
       const trail = TRAILING_DOT_RE.exec(match[7])?.[0].length ?? 0
       value = match[7].slice(0, match[7].length - trail)
@@ -232,6 +232,7 @@ function rehypeMentions() {
           (child.value.includes("@") ||
             child.value.includes("#") ||
             child.value.includes("/") ||
+            child.value.includes("kiko-") ||
             child.value.includes("tock-"))
         ) {
           const parts = splitMarkdownMentions(child.value)
@@ -387,10 +388,10 @@ const FOG_BREAKS_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
   rehypeFogText as never,
 ]
 
-const TOCK_FILE_HREF = /^(?:tock-file:|\/tock-file\/)([\w.-]+)$/i
-const TOCK_THREAD_HREF = /^(?:tock-thread:|\/tock-thread\/)([\w.-]+)$/i
-const TOCK_SKILL_HREF = /^(?:tock-skill:|\/tock-skill\/)([\w.-]+)$/i
-const TOCK_PLUGIN_HREF = /^(?:tock-plugin:|\/tock-plugin\/)([\w.-]+)$/i
+const KIKO_FILE_HREF = /^(?:(?:kiko|tock)-file:|\/(?:kiko|tock)-file\/)([\w.-]+)$/i
+const KIKO_THREAD_HREF = /^(?:(?:kiko|tock)-thread:|\/(?:kiko|tock)-thread\/)([\w.-]+)$/i
+const KIKO_SKILL_HREF = /^(?:(?:kiko|tock)-skill:|\/(?:kiko|tock)-skill\/)([\w.-]+)$/i
+const KIKO_PLUGIN_HREF = /^(?:(?:kiko|tock)-plugin:|\/(?:kiko|tock)-plugin\/)([\w.-]+)$/i
 const T3_THREAD_HREF = /^t3-thread:\/\/(?:v1\/([^/?#]+)|v2\/[^/?#]+\/([^/?#]+))(?:\?[^#]*)?(?:#.*)?$/i
 const T3_CONTEXT_HREF = /^t3-context:\/\/v1\/([^/?#]+)\/([^?#]+?)(?:\?[^#]*)?(?:#.*)?$/i
 const STORED_FILE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -430,7 +431,7 @@ function webHostname(href: string): string | null {
   }
 }
 
-function tockUrlTransform(url: string): string {
+function kikoUrlTransform(url: string): string {
   const trimmed = url.trim()
   if (!trimmed) return ""
   if (
@@ -438,10 +439,10 @@ function tockUrlTransform(url: string): string {
     trimmed.startsWith("t3-citation://") ||
     T3_THREAD_HREF.test(trimmed) ||
     T3_CONTEXT_HREF.test(trimmed) ||
-    TOCK_FILE_HREF.test(trimmed) ||
-    TOCK_THREAD_HREF.test(trimmed) ||
-    TOCK_SKILL_HREF.test(trimmed) ||
-    TOCK_PLUGIN_HREF.test(trimmed) ||
+    KIKO_FILE_HREF.test(trimmed) ||
+    KIKO_THREAD_HREF.test(trimmed) ||
+    KIKO_SKILL_HREF.test(trimmed) ||
+    KIKO_PLUGIN_HREF.test(trimmed) ||
     trimmed.startsWith("/api/files/") ||
     MAILTO_RE.test(trimmed)
   ) {
@@ -633,7 +634,7 @@ function MarkdownAnchor({
     )
   }
 
-  const fileMatch = TOCK_FILE_HREF.exec(rawHref)
+  const fileMatch = KIKO_FILE_HREF.exec(rawHref)
   if (fileMatch) {
     const fileId = fileMatch[1]!
     const matchedFile = storedFiles.find((f) => f.id === fileId)
@@ -655,7 +656,7 @@ function MarkdownAnchor({
     )
   }
 
-  const threadMatch = TOCK_THREAD_HREF.exec(rawHref)
+  const threadMatch = KIKO_THREAD_HREF.exec(rawHref)
   const t3ThreadId = threadMatch ? threadMatch[1]! : parseT3ThreadHref(rawHref)
   if (t3ThreadId) {
     const session = sessions.find((s) => s.id === t3ThreadId)
@@ -672,7 +673,7 @@ function MarkdownAnchor({
     )
   }
 
-  const skillMatch = TOCK_SKILL_HREF.exec(rawHref)
+  const skillMatch = KIKO_SKILL_HREF.exec(rawHref)
   if (skillMatch) {
     const skillId = skillMatch[1]!
     const skill = skills.find((s) => s.name === skillId)
@@ -687,7 +688,7 @@ function MarkdownAnchor({
     )
   }
 
-  const pluginMatch = TOCK_PLUGIN_HREF.exec(rawHref)
+  const pluginMatch = KIKO_PLUGIN_HREF.exec(rawHref)
   if (pluginMatch) {
     const pluginId = pluginMatch[1]!
     const rawLabel = hastPlainText(node).trim()
@@ -855,7 +856,7 @@ function extractFileOnlyParagraph(
     if (isIgnorableFileParagraphChild(child)) continue
     if (!isHastElementNode(child) || child.tagName !== "a") return null
     const href = typeof child.properties?.href === "string" ? child.properties.href.trim() : ""
-    const match = TOCK_FILE_HREF.exec(href)
+    const match = KIKO_FILE_HREF.exec(href)
     if (!match?.[1]) return null
     const id = match[1]
     files.push({ id, name: hastPlainText(child).trim() || id })
@@ -1104,8 +1105,8 @@ function MarkdownImage({ src, alt, title }: ComponentPropsWithoutRef<"img"> & Ex
     )
   }
 
-  const tockFile = TOCK_FILE_HREF.exec(raw)
-  const resolved = tockFile ? `/api/files/${encodeURIComponent(tockFile[1]!)}` : safeHref(raw)
+  const kikoFile = KIKO_FILE_HREF.exec(raw)
+  const resolved = kikoFile ? `/api/files/${encodeURIComponent(kikoFile[1]!)}` : safeHref(raw)
   if (!resolved) return null
   return (
     <img
@@ -1203,7 +1204,7 @@ const SealedMarkdownBlock = memo(function SealedMarkdownBlock({
       remarkPlugins={REMARK_PLUGINS}
       rehypePlugins={lineBreaks ? SETTLED_BREAKS_REHYPE_PLUGINS : SETTLED_REHYPE_PLUGINS}
       components={SETTLED_COMPONENTS}
-      urlTransform={tockUrlTransform}
+      urlTransform={kikoUrlTransform}
     >
       {content}
     </Markdown>
@@ -1227,7 +1228,7 @@ function TrailingMarkdownBlock({
             remarkPlugins={REMARK_PLUGINS}
             rehypePlugins={lineBreaks ? FOG_BREAKS_REHYPE_PLUGINS : FOG_REHYPE_PLUGINS}
             components={isStreaming ? STREAMING_FOG_COMPONENTS : DRAINING_FOG_COMPONENTS}
-            urlTransform={tockUrlTransform}
+            urlTransform={kikoUrlTransform}
           >
             {content}
           </Markdown>

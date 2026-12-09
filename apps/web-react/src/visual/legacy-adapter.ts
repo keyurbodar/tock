@@ -4,8 +4,8 @@ import {
   type SurfaceDocument,
   type SurfaceNode,
   type SurfaceTone,
-} from "@tock/protocol/surface"
-import type { VisualElement, VisualSpec } from "@tock/protocol/visual"
+} from "@kiko/protocol/surface"
+import type { VisualElement, VisualSpec } from "@kiko/protocol/visual"
 
 export const MAX_DEPTH = 32
 
@@ -38,7 +38,7 @@ function mapDeltaTone(tone: SurfaceTone | undefined): "up" | "down" | "neutral" 
 
 /**
  * Converts any legacy stored `SurfaceDocument` (`layout: SurfaceNode[]`) into a first-class
- * `@tock/protocol/visual` `VisualSpec` so historical conversations render cleanly with zero crashes.
+ * `@kiko/protocol/visual` `VisualSpec` so historical conversations render cleanly with zero crashes.
  */
 export function surfaceToVisualSpec(surface: SurfaceDocument): VisualSpec {
   if (!surface || typeof surface !== "object") {

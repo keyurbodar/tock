@@ -2,7 +2,7 @@ import { Extension, Node } from "@tiptap/core"
 import { DOMSerializer } from "@tiptap/pm/model"
 import { NodeSelection, Plugin, PluginKey, Selection, type EditorState as State } from "@tiptap/pm/state"
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
-import { formatMention, parseMentions, type MentionKind } from "@tock/protocol"
+import { formatMention, parseMentions, type MentionKind } from "@kiko/protocol"
 import { loadPierreIcons } from "~/components/chat/PierreEntryIcon"
 import { mentionSpec, skillList, viewOf } from "./mention"
 

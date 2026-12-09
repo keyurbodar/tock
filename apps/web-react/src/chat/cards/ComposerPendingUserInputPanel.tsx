@@ -8,17 +8,17 @@ import {
   type PointerEventHandler,
 } from "react"
 import { ChevronLeft } from "lucide-react"
-import type { PendingQuestion } from "@tock/client/tock/turnItems"
+import type { PendingQuestion } from "@kiko/client/tock/turnItems"
 import {
   derivePendingUserInputProgress,
   type PendingUserInputProgress,
-} from "@tock/client/timeline/pendingUserInput"
+} from "@kiko/client/timeline/pendingUserInput"
 import {
   buildPendingUserInputAnswers,
   togglePendingUserInputOptionSelection,
   type PendingUserInputDraftAnswer,
-} from "@tock/client/state/pendingUserInput"
-import { markdownProseDirection, textDirection } from "@tock/client/timeline/textDirection"
+} from "@kiko/client/state/pendingUserInput"
+import { markdownProseDirection, textDirection } from "@kiko/client/timeline/textDirection"
 import { ChatMarkdown } from "~/chat/markdown/ChatMarkdown"
 import {
   ComposerBannerActions,
@@ -59,13 +59,13 @@ const isEditableFocused = (target: EventTarget | null): boolean =>
   (target.isContentEditable ||
     target.closest("input, textarea, select, [contenteditable=true]") !== null)
 
-/** Tock focuses the composer on open, so an empty composer still takes 1-9 as picks; one holding a draft types them. */
+/** Kiko focuses the composer on open, so an empty composer still takes 1-9 as picks; one holding a draft types them. */
 const isEmptyComposer = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
   target.closest("[data-chat-composer-form]") !== null &&
   (target.textContent ?? "").trim() === ""
 
-/** Tock's ask_owner reads one answer, or one "question: answer" line per question when several were asked. */
+/** Kiko's ask_owner reads one answer, or one "question: answer" line per question when several were asked. */
 export function askAnswerText(ask: PendingQuestion, answers: Record<string, unknown>): string {
   return ask.questions.length === 1
     ? [answers[ask.questions[0]!.id]].flat().join(", ")
@@ -689,7 +689,7 @@ export const PendingQuestionPrimaryActions = memo(function PendingQuestionPrimar
         onClick={onSubmit}
         disabled={submitDisabled}
         className={cn(
-          "inline-grid h-8 shrink-0 cursor-pointer place-items-center whitespace-nowrap rounded-full bg-fill-accent text-base font-medium text-on-accent shadow-sm outline-none transition-[scale,background-color] duration-snap ease-out hover:bg-fill-accent-hover active:scale-(--tock-scale-press) focus-visible:shadow-focus disabled:pointer-events-none disabled:opacity-64 disabled:shadow-none sm:h-7 sm:text-body",
+          "inline-grid h-8 shrink-0 cursor-pointer place-items-center whitespace-nowrap rounded-full bg-fill-accent text-base font-medium text-on-accent shadow-sm outline-none transition-[scale,background-color] duration-snap ease-out hover:bg-fill-accent-hover active:scale-(--kiko-scale-press) focus-visible:shadow-focus disabled:pointer-events-none disabled:opacity-64 disabled:shadow-none sm:h-7 sm:text-body",
           compact ? "px-3" : "px-4",
         )}
       >

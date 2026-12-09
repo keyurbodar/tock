@@ -1,7 +1,7 @@
 import { VISUAL_ACTION_NAMES, VISUAL_COMPONENT_NAMES } from "./catalog"
 
 /**
- * Concise, token-efficient system prompt describing Tock's unified React-native Visual system.
+ * Concise, token-efficient system prompt describing Kiko's unified React-native Visual system.
  * Replaces legacy OPENUI_CATALOG_PROMPT, SURFACE_CATALOG_PROMPT, and HTML_RENDER_PROMPT.
  */
 export function describeVisualCatalog(): string {

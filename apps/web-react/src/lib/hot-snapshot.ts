@@ -1,6 +1,6 @@
 import { CACHE_SCHEMA_VERSION } from "./idb"
 
-export const HOT_SNAPSHOT_KEY = "tock:l0:v2"
+export const HOT_SNAPSHOT_KEY = "kiko:l0:v2"
 export const HOT_SNAPSHOT_VERSION = 1
 export const HOT_SNAPSHOT_MAX_BYTES = 32 * 1024
 export const HOT_SNAPSHOT_MAX_SESSIONS = 25

@@ -1,5 +1,5 @@
 import { SystemEntry } from "@earendil-works/pi-durable";
-import type { AssistantMessage, EntryRecord, LiveState } from "@tock/protocol";
+import type { AssistantMessage, EntryRecord, LiveState } from "@kiko/protocol";
 
 export const publicEntries = (entries: readonly { readonly id: unknown }[]): readonly EntryRecord[] =>
   entries

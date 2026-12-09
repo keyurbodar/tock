@@ -1,5 +1,5 @@
 /**
- * Sidebar width math, ported from Tock's pre-Duet SolidJS client
+ * Sidebar width math, ported from Kiko's pre-Duet SolidJS client
  * (`packages/client/src/threadSidebarWidth.ts`, originally
  * `t3code:apps/web/src/components/threadSidebarWidth.ts` verbatim).
  *
@@ -7,7 +7,7 @@
  * viewport never destroys a wide preference. The default is Yuki's 285px sidebar
  * (`--spacing-nav: 17.8125rem`), not t3code's 256px.
  */
-export const THREAD_SIDEBAR_WIDTH_STORAGE_KEY = "tock.sidebar.width"
+export const THREAD_SIDEBAR_WIDTH_STORAGE_KEY = "kiko.sidebar.width"
 
 const THREAD_SIDEBAR_DEFAULT_WIDTH = 285
 const THREAD_SIDEBAR_MIN_WIDTH = 13 * 16

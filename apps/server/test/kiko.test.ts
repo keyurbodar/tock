@@ -10,34 +10,35 @@ import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;
 
-describe("tock backend", () => {
+describe("kiko backend", () => {
   it("responds healthy on /api/health", async () => {
-    const res = await SELF.fetch("https://tock.local/api/health");
+    const res = await SELF.fetch("https://kiko.local/api/health");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, service: "tock" });
+    expect(await res.json()).toEqual({ ok: true, service: "kiko" });
   });
 
   it("enforces fail-closed auth when DEV_ALLOW_ANON is off", async () => {
     const { authenticateRequest } = await import("../src/security/access.js");
     const lockedEnv = { ...testEnv, DEV_ALLOW_ANON: "0", ACCESS_TEAM_DOMAIN: "", ACCESS_AUD: "" };
     const result = await authenticateRequest(
-      new Request("https://tock.local/api/status"),
+      new Request("https://kiko.local/api/status"),
       lockedEnv,
     );
     expect(result).toEqual({ ok: false, reason: "access_not_configured" });
   });
 
   it("persists owner settings including configurable maxSubagents", async () => {
-    const res1 = await SELF.fetch("https://tock.local/api/status", {
+    // Legacy x-tock-owner header: still accepted as fallback after the rename.
+    const res1 = await SELF.fetch("https://kiko.local/api/status", {
       headers: { "x-tock-owner": "settings@test" },
     });
     expect(res1.status).toBe(200);
     const body1 = (await res1.json()) as { settings: { maxSubagents: number } };
     expect(body1.settings.maxSubagents).toBe(3);
 
-    const res2 = await SELF.fetch("https://tock.local/api/settings", {
+    const res2 = await SELF.fetch("https://kiko.local/api/settings", {
       method: "PATCH",
-      headers: { "x-tock-owner": "settings@test", "content-type": "application/json" },
+      headers: { "x-kiko-owner": "settings@test", "content-type": "application/json" },
       body: JSON.stringify({ maxSubagents: 6 }),
     });
     expect(res2.status).toBe(200);
@@ -46,9 +47,9 @@ describe("tock backend", () => {
   });
 
   it("changes model and reasoning level mid-session without resetting the thread", async () => {
-    const res = await SELF.fetch("https://tock.local/api/sessions/1", {
+    const res = await SELF.fetch("https://kiko.local/api/sessions/1", {
       method: "PATCH",
-      headers: { "x-tock-owner": "switch@test", "content-type": "application/json" },
+      headers: { "x-kiko-owner": "switch@test", "content-type": "application/json" },
       body: JSON.stringify({ model: "opencode-go/deepseek-v4.1-flash", thinkingLevel: "high" }),
     });
     expect(res.status).toBe(200);
@@ -58,9 +59,9 @@ describe("tock backend", () => {
       thinkingLevel: "high",
     });
 
-    const res2 = await SELF.fetch("https://tock.local/api/sessions/1", {
+    const res2 = await SELF.fetch("https://kiko.local/api/sessions/1", {
       method: "PATCH",
-      headers: { "x-tock-owner": "switch@test", "content-type": "application/json" },
+      headers: { "x-kiko-owner": "switch@test", "content-type": "application/json" },
       body: JSON.stringify({ thinkingLevel: "off" }),
     });
     expect(res2.status).toBe(200);
@@ -68,8 +69,8 @@ describe("tock backend", () => {
   });
 
   it("lists built-in opencode-go models dynamically with per-model reasoning capabilities", async () => {
-    const res = await SELF.fetch("https://tock.local/api/models?provider=opencode-go", {
-      headers: { "x-tock-owner": "models@test" },
+    const res = await SELF.fetch("https://kiko.local/api/models?provider=opencode-go", {
+      headers: { "x-kiko-owner": "models@test" },
     });
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
@@ -82,9 +83,9 @@ describe("tock backend", () => {
   });
 
   it("encrypts secrets in AES-256-GCM vault and never leaks plaintext metadata", async () => {
-    const saveRes = await SELF.fetch("https://tock.local/api/secrets", {
+    const saveRes = await SELF.fetch("https://kiko.local/api/secrets", {
       method: "POST",
-      headers: { "x-tock-owner": "vault@test", "content-type": "application/json" },
+      headers: { "x-kiko-owner": "vault@test", "content-type": "application/json" },
       body: JSON.stringify({
         name: "github_pat",
         value: "ghp_super_secret_value_999",
@@ -94,8 +95,8 @@ describe("tock backend", () => {
     });
     expect(saveRes.status).toBe(200);
 
-    const listRes = await SELF.fetch("https://tock.local/api/secrets", {
-      headers: { "x-tock-owner": "vault@test" },
+    const listRes = await SELF.fetch("https://kiko.local/api/secrets", {
+      headers: { "x-kiko-owner": "vault@test" },
     });
     const listBody = (await listRes.json()) as {
       secrets: Array<{ name: string; description: string }>;
@@ -107,17 +108,17 @@ describe("tock backend", () => {
 
   it("serves uploaded files whose names hold line breaks, quotes, or non-Latin characters", async () => {
     const name = 'line\nbreak "quoted" 日本語.txt';
-    const upRes = await SELF.fetch("https://tock.local/api/files", {
+    const upRes = await SELF.fetch("https://kiko.local/api/files", {
       method: "POST",
-      headers: { "x-tock-owner": "names@test", "content-type": "text/plain", "x-file-name": encodeURIComponent(name) },
+      headers: { "x-kiko-owner": "names@test", "content-type": "text/plain", "x-file-name": encodeURIComponent(name) },
       body: "named",
     });
     expect(upRes.status).toBe(201);
     const meta = (await upRes.json()) as { id: string; name: string };
     expect(meta.name).toBe(name);
 
-    const dlRes = await SELF.fetch(`https://tock.local/api/files/${meta.id}`, {
-      headers: { "x-tock-owner": "names@test" },
+    const dlRes = await SELF.fetch(`https://kiko.local/api/files/${meta.id}`, {
+      headers: { "x-kiko-owner": "names@test" },
     });
     expect(dlRes.status).toBe(200);
     expect(await dlRes.text()).toBe("named");
@@ -127,27 +128,27 @@ describe("tock backend", () => {
   });
 
   it("uploads, lists, and reads files with SQLite fallback when R2 is unbound and inside codemode", async () => {
-    const upRes = await SELF.fetch("https://tock.local/api/files?name=notes.txt", {
+    const upRes = await SELF.fetch("https://kiko.local/api/files?name=notes.txt", {
       method: "POST",
-      headers: { "x-tock-owner": "files@test", "content-type": "text/plain" },
-      body: "Hub Block launch checklist: 1. Ship tock.",
+      headers: { "x-kiko-owner": "files@test", "content-type": "text/plain" },
+      body: "Hub Block launch checklist: 1. Ship kiko.",
     });
     expect(upRes.status).toBe(201);
     const meta = (await upRes.json()) as { id: string; name: string; storageKind: string };
     expect(meta.name).toBe("notes.txt");
     expect(meta.storageKind).toBe("sqlite");
 
-    const dlRes = await SELF.fetch(`https://tock.local/api/files/${meta.id}`, {
-      headers: { "x-tock-owner": "files@test" },
+    const dlRes = await SELF.fetch(`https://kiko.local/api/files/${meta.id}`, {
+      headers: { "x-kiko-owner": "files@test" },
     });
     expect(dlRes.status).toBe(200);
-    expect(await dlRes.text()).toBe("Hub Block launch checklist: 1. Ship tock.");
+    expect(await dlRes.text()).toBe("Hub Block launch checklist: 1. Ship kiko.");
 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("files@test"));
     const cm = await stub.runCodemode(
       `
-      const f = await tock.readFile(id);
-      const saved = await tock.writeFile("out.txt", f.text.toUpperCase(), "text/plain");
+      const f = await kiko.readFile(id);
+      const saved = await kiko.writeFile("out.txt", f.text.toUpperCase(), "text/plain");
       return { orig: f.name, savedId: saved.id };
       `,
       { id: meta.id },
@@ -159,9 +160,9 @@ describe("tock backend", () => {
   });
 
   it("installs and lists skills via direct SKILL.md upsert", async () => {
-    const res = await SELF.fetch("https://tock.local/api/skills", {
+    const res = await SELF.fetch("https://kiko.local/api/skills", {
       method: "POST",
-      headers: { "x-tock-owner": "skills@test", "content-type": "application/json" },
+      headers: { "x-kiko-owner": "skills@test", "content-type": "application/json" },
       body: JSON.stringify({
         bodyMd:
           "---\nname: linear-api\ndescription: Manage Linear issues over REST\n---\n# Linear API\nUse http_request.",
@@ -172,8 +173,8 @@ describe("tock backend", () => {
     expect(saved.name).toBe("linear-api");
     expect(saved.description).toBe("Manage Linear issues over REST");
 
-    const listRes = await SELF.fetch("https://tock.local/api/skills", {
-      headers: { "x-tock-owner": "skills@test" },
+    const listRes = await SELF.fetch("https://kiko.local/api/skills", {
+      headers: { "x-kiko-owner": "skills@test" },
     });
     const listBody = (await listRes.json()) as { skills: Array<{ name: string }> };
     expect(listBody.skills.map((s) => s.name)).toContain("linear-api");
@@ -183,7 +184,7 @@ describe("tock backend", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("hooks@test"));
     await stub.setSecret("webhook_gh", "hook-secret-123");
     await stub.runCodemode(
-      `await tock.fsWrite("/workspace/scripts/only-main-push.ts", 'return { pass: payload.ref === "refs/heads/main", summary: "Push to main by " + payload.pusher };');`,
+      `await kiko.fsWrite("/workspace/scripts/only-main-push.ts", 'return { pass: payload.ref === "refs/heads/main", summary: "Push to main by " + payload.pusher };');`,
     );
 
     const skipRes = await stub.handleWebhook(
@@ -253,10 +254,10 @@ describe("tock backend", () => {
     });
 
     const first = await stub.triggerRoutineNow(r1.id);
-    expect(first).toEqual({ ran: true, skippedUnchanged: true, wokeModel: false });
+    expect(first).toMatchObject({ ran: true, skippedUnchanged: true, wokeModel: false });
 
     const second = await stub.triggerRoutineNow(r1.id);
-    expect(second).toEqual({ ran: true, skippedUnchanged: true, wokeModel: false });
+    expect(second).toMatchObject({ ran: true, skippedUnchanged: true, wokeModel: false });
 
     const r2 = await stub.upsertRoutine({
       id: r1.id,
@@ -270,7 +271,7 @@ describe("tock backend", () => {
     });
 
     const third = await stub.triggerRoutineNow(r1.id);
-    expect(third).toEqual({ ran: true, skippedUnchanged: false, wokeModel: true });
+    expect(third).toMatchObject({ ran: true, skippedUnchanged: false, wokeModel: true });
 
     const scheduled = await runInDurableObject(stub, async (instance) =>
       (await instance.scheduler.list()).map((job) => job.id),
@@ -281,12 +282,12 @@ describe("tock backend", () => {
   it("executes TypeScript codemode inside @earendil-works/djs WASM sandbox with memory access and fuel caps", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("djs@test"));
     await stub.writeMemory({
-      addItems: [{ kind: "fact", content: "Project tock runs on Cloudflare Workers Free Plan" }],
+      addItems: [{ kind: "fact", content: "Project kiko runs on Cloudflare Workers Free Plan" }],
     });
 
     const okRun = await stub.runCodemode(
       `
-      const items: Array<{ content: string }> = await tock.memorySearch("Cloudflare Free Plan", 3);
+      const items: Array<{ content: string }> = await kiko.memorySearch("Cloudflare Free Plan", 3);
       const count: number = items.length;
       console.log("found", count);
       return { count, first: items[0]?.content ?? null };

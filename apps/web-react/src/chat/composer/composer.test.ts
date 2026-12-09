@@ -4,9 +4,9 @@ import { getSchema, type AnyExtension, type JSONContent } from "@tiptap/core"
 import { MarkdownManager } from "@tiptap/markdown"
 import { EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state"
 import type { EditorView } from "@tiptap/pm/view"
-import { formatAttachmentSize, formatAttachmentUploadProgress, middleTruncateAttachmentName } from "@tock/client/chat/attachmentFormat"
-import { stepComposerPromptHistory } from "@tock/client/chat/composerPromptHistory"
-import { parseMentions, type EntryRecord, type FileMeta } from "@tock/protocol"
+import { formatAttachmentSize, formatAttachmentUploadProgress, middleTruncateAttachmentName } from "@kiko/client/chat/attachmentFormat"
+import { stepComposerPromptHistory } from "@kiko/client/chat/composerPromptHistory"
+import { parseMentions, type EntryRecord, type FileMeta } from "@kiko/protocol"
 import { parseQuote, withQuote, type Quote } from "~/chat/quote"
 import { ICON_COLORS, resolvePierreIconForEntry, documentChipKindForFileName } from "~/components/chat/pierreIcons"
 import { loadPierreIcons } from "~/components/chat/PierreEntryIcon"
@@ -488,7 +488,7 @@ describe("Prompt history extraction, quotes & sourceContent", () => {
       {
         id: "e2",
         kind: "message",
-        model: [{ role: "user", content: "> [Reply 1](tock-quote:e1:1:0)\n\nSecond prompt with @helper:claude" }],
+        model: [{ role: "user", content: "> [Reply 1](kiko-quote:e1:1:0)\n\nSecond prompt with @helper:claude" }],
       },
     ]
 

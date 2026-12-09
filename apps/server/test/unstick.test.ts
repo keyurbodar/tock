@@ -11,15 +11,15 @@ const said = (list: readonly Message[], text: string) => list.filter((m) => m.ro
 describe("a send always takes over the chat", () => {
   it("ends a run pi still holds after a restart, even when this object forgot it (no stored ask, no running flag)", async () => {
     const owner = "unstick-forgot@test";
-    const tock = await connect(owner, [ask()]);
+    const kiko = await connect(owner, [ask()]);
     const sessionId = crypto.randomUUID();
-    await tock.chat(sessionId);
-    await tock.call("chat.send", { sessionId, text: "ask me", operationId: "op-ask" });
-    await until(() => tock.messages(sessionId).then(pendingAsk), "the pending ask");
-    tock.close();
+    await kiko.chat(sessionId);
+    await kiko.call("chat.send", { sessionId, text: "ask me", operationId: "op-ask" });
+    await until(() => kiko.messages(sessionId).then(pendingAsk), "the pending ask");
+    kiko.close();
     // The state the wedged prod chat was in: pi keeps the parked run, but the ask was never stored (older build).
-    await runInDurableObject(tock.stub, (_instance, state) => void state.storage.sql.exec("DELETE FROM pending_asks"));
-    await evictDurableObject(tock.stub);
+    await runInDurableObject(kiko.stub, (_instance, state) => void state.storage.sql.exec("DELETE FROM pending_asks"));
+    await evictDurableObject(kiko.stub);
 
     const again = await connect(owner, [fauxAssistantMessage(fauxText("Back again."))]);
     await again.chat(sessionId);
@@ -34,56 +34,56 @@ describe("a send always takes over the chat", () => {
 
   it("folds sends a stuck run left queued into the next turn instead of replaying a turn per message", async () => {
     const owner = "unstick-backlog@test";
-    const tock = await connect(owner, [ask(), fauxAssistantMessage(fauxText("All of it, at once.")), fauxAssistantMessage(fauxText("never"))]);
+    const kiko = await connect(owner, [ask(), fauxAssistantMessage(fauxText("All of it, at once.")), fauxAssistantMessage(fauxText("never"))]);
     const sessionId = crypto.randomUUID();
-    await tock.chat(sessionId);
-    const first = (await tock.call("chat.send", { sessionId, text: "ask me", operationId: "op-ask" })) as { session: string };
-    await until(() => tock.messages(sessionId).then(pendingAsk), "the pending ask");
+    await kiko.chat(sessionId);
+    const first = (await kiko.call("chat.send", { sessionId, text: "ask me", operationId: "op-ask" })) as { session: string };
+    await until(() => kiko.messages(sessionId).then(pendingAsk), "the pending ask");
     // Sends an older build queued behind the run it never ended.
-    await runInDurableObject(tock.stub, async (instance: TockDO) => {
+    await runInDurableObject(kiko.stub, async (instance: TockDO) => {
       const harness = (instance as unknown as { harness: { submit(text: string, options: object): Promise<unknown> } }).harness;
       for (const text of ["tete", "etete", "tetet"]) await harness.submit(text, { session: first.session, operationId: `op-${text}`, onAbort: "keep" });
     });
-    const before = await tock.call("chat.send", { sessionId, text: "close", operationId: "op-close" });
+    const before = await kiko.call("chat.send", { sessionId, text: "close", operationId: "op-close" });
     expect((before as { queued: unknown[] }).queued).toEqual([]);
-    const list = await tock.reply(sessionId, "All of it, at once.");
+    const list = await kiko.reply(sessionId, "All of it, at once.");
     const turns = list.filter((m) => m.role === "user" && !JSON.stringify(m.content).includes("ask me"));
     expect(turns).toHaveLength(1);
     expect(JSON.stringify(turns[0]?.content)).toMatch(/tete[\s\S]*etete[\s\S]*tetet[\s\S]*close/);
     expect(said(list, "All of it, at once.")).toBe(1);
     expect(said(list, "never")).toBe(0);
-    tock.close();
+    kiko.close();
   }, 30_000);
   it("an ask answered long ago whose run never resumed does not shield that run from a new send", async () => {
     const owner = "unstick-answered@test";
-    const tock = await connect(owner, [ask(), fauxAssistantMessage(fauxText("Unstuck."))]);
+    const kiko = await connect(owner, [ask(), fauxAssistantMessage(fauxText("Unstuck."))]);
     const sessionId = crypto.randomUUID();
-    await tock.chat(sessionId);
-    await tock.call("chat.send", { sessionId, text: "ask me", operationId: "op-ask" });
-    await until(() => tock.messages(sessionId).then(pendingAsk), "the pending ask");
+    await kiko.chat(sessionId);
+    await kiko.call("chat.send", { sessionId, text: "ask me", operationId: "op-ask" });
+    await until(() => kiko.messages(sessionId).then(pendingAsk), "the pending ask");
     // The answer was marked delivered but the run never took it (the prod chat on "Thinking 11h" with "Waiting on you").
-    await runInDurableObject(tock.stub, (_instance: TockDO, state) => {
+    await runInDurableObject(kiko.stub, (_instance: TockDO, state) => {
       state.storage.sql.exec("UPDATE pending_asks SET answered = 1, answered_at = ?", Date.now() - 60_000);
     });
-    await tock.call("chat.send", { sessionId, text: "stop", operationId: "op-stop" });
-    const list = await tock.reply(sessionId, "Unstuck.");
+    await kiko.call("chat.send", { sessionId, text: "stop", operationId: "op-stop" });
+    const list = await kiko.reply(sessionId, "Unstuck.");
     expect(said(list, "Unstuck.")).toBe(1);
-    tock.close();
+    kiko.close();
   }, 30_000);
   it("the sweep ends a run that never took a delivered answer, with no send needed", async () => {
     const owner = "unstick-sweep@test";
-    const tock = await connect(owner, [ask()]);
+    const kiko = await connect(owner, [ask()]);
     const sessionId = crypto.randomUUID();
-    await tock.chat(sessionId);
-    await tock.call("chat.send", { sessionId, text: "ask me", operationId: "op-ask" });
-    await until(() => tock.messages(sessionId).then(pendingAsk), "the pending ask");
-    await runInDurableObject(tock.stub, async (instance: TockDO, state) => {
+    await kiko.chat(sessionId);
+    await kiko.call("chat.send", { sessionId, text: "ask me", operationId: "op-ask" });
+    await until(() => kiko.messages(sessionId).then(pendingAsk), "the pending ask");
+    await runInDurableObject(kiko.stub, async (instance: TockDO, state) => {
       state.storage.sql.exec("UPDATE pending_asks SET answered = 1, answered_at = ?", Date.now() - 120_000);
       const inner = instance as unknown as { runState: { sweepStuck(): Promise<void> } };
       await inner.runState.sweepStuck();
     });
-    await until(() => tock.events.find((event) => event.event === "session.needs" && (event.payload as { needs: unknown }).needs === null), "session.needs cleared");
-    await until(async () => ((await tock.call("session.list")).threads.find((row) => row.id === sessionId)?.busy === false ? true : undefined), "the chat idle");
-    tock.close();
+    await until(() => kiko.events.find((event) => event.event === "session.needs" && (event.payload as { needs: unknown }).needs === null), "session.needs cleared");
+    await until(async () => ((await kiko.call("session.list")).threads.find((row) => row.id === sessionId)?.busy === false ? true : undefined), "the chat idle");
+    kiko.close();
   }, 30_000);
 });

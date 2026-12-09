@@ -10,7 +10,7 @@
  * 4. Typing https://example.com<space> converts into a styled ContextChip
  * 5. Typing @ opens ComposerCommandMenu with grouped mentions
  * 6. 2-step Backspace selects (.ProseMirror-selectednode) then removes the inline chip AND removes its attachment tile
- * 7. Captures screenshot at /tmp/tock-parity/composer-t3code.png
+ * 7. Captures screenshot at /tmp/kiko-parity/composer-t3code.png
  */
 import { spawn } from "node:child_process"
 import { mkdir } from "node:fs/promises"
@@ -19,7 +19,7 @@ import process from "node:process"
 import { chromium } from "playwright"
 
 const ROOT = process.cwd()
-const OUT_DIR = "/tmp/tock-parity"
+const OUT_DIR = "/tmp/kiko-parity"
 const SCREENSHOT_PATH = path.join(OUT_DIR, "composer-t3code.png")
 const PORT = 4176
 const BASE_URL = `http://127.0.0.1:${PORT}`

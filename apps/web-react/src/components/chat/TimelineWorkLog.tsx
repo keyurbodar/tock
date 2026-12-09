@@ -7,10 +7,10 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react"
-import type { ToolActivityIcon } from "@tock/client/contracts/index"
-import type { WorkEntryIconName } from "@tock/client/timeline/TimelineToolActivityIcon"
-import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "@tock/client/timeline/timestampFormat"
-import { m } from "@tock/client/i18n"
+import type { ToolActivityIcon } from "@kiko/client/contracts/index"
+import type { WorkEntryIconName } from "@kiko/client/timeline/TimelineToolActivityIcon"
+import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "@kiko/client/timeline/timestampFormat"
+import { m } from "@kiko/client/i18n"
 import {
   AlertCircle,
   Brain,
@@ -287,7 +287,7 @@ export function ActivityShimmerOverlay({ children }: { readonly children: ReactN
 
 // ---- TimelineRowParts.tsx ----
 
-/** Tock has no timestamp-format setting, so rows use t3code's default ("locale"). */
+/** Kiko has no timestamp-format setting, so rows use t3code's default ("locale"). */
 export function TimelineRowTimestamp({
   createdAt,
   className,

@@ -13,16 +13,16 @@ import {
 } from "react"
 import { LegendList, useSyncLayout, type LegendListRef } from "@legendapp/list/react"
 import { ArrowRight, Minimize2, Square } from "lucide-react"
-import type { SubagentRecord } from "@tock/protocol"
-import { m, msg } from "@tock/client/i18n"
-import type { OrchestrationV2TurnItem, RunId } from "@tock/client/contracts/index"
-import type { ThreadPendingApproval } from "@tock/client/state/threadRequests"
+import type { SubagentRecord } from "@kiko/protocol"
+import { m, msg } from "@kiko/client/i18n"
+import type { OrchestrationV2TurnItem, RunId } from "@kiko/client/contracts/index"
+import type { ThreadPendingApproval } from "@kiko/client/state/threadRequests"
 import {
   workEntryDisplayIndicatesToolFailure,
   workEntrySignalsSevereFailure,
   workLogEntryIsToolLike,
   type WorkLogEntry,
-} from "@tock/client/timeline/session-logic"
+} from "@kiko/client/timeline/session-logic"
 import {
   liveWorkEntryLabel,
   resolveWorkGroupScrollIndex,
@@ -32,8 +32,8 @@ import {
   workEntryReadOutput,
   type MessagesTimelineRow,
   type WorkGroupScrollAnchor,
-} from "@tock/client/timeline/MessagesTimeline.logic"
-import { resolveWorkGroupScrollAnchor } from "@tock/client/timeline/scrollAnchor"
+} from "@kiko/client/timeline/MessagesTimeline.logic"
+import { resolveWorkGroupScrollAnchor } from "@kiko/client/timeline/scrollAnchor"
 import {
   buildToolCallExpandedBody,
   sliceThoughtPreviewSource,
@@ -42,20 +42,20 @@ import {
   workEntryIconName,
   workEntryRawCommand,
   workToneIcon,
-} from "@tock/client/timeline/TimelineWorkEntryRow.logic"
-import type { WorkEntryIconName } from "@tock/client/timeline/TimelineToolActivityIcon"
-import { escapeAsterisksOutsideMath, type MarkdownExtensions } from "@tock/client/timeline/markdown/wordsHast"
-import { liveThoughtLine, toolGroupAction } from "@tock/client/work-log/presentation"
+} from "@kiko/client/timeline/TimelineWorkEntryRow.logic"
+import type { WorkEntryIconName } from "@kiko/client/timeline/TimelineToolActivityIcon"
+import { escapeAsterisksOutsideMath, type MarkdownExtensions } from "@kiko/client/timeline/markdown/wordsHast"
+import { liveThoughtLine, toolGroupAction } from "@kiko/client/work-log/presentation"
 import {
   isJsonToolText,
   toolCallLines,
   turnItemHasDetail,
   turnItemOutputText,
-} from "@tock/client/work-log/itemDetail"
-import { presentToolText } from "@tock/client/tock/toolText"
-import { toolOutputImages } from "@tock/client/shared/toolOutput"
-import { claudeSkillInvocation, isJavaScriptReplTool } from "@tock/client/shared/toolActivity"
-import { formatDuration } from "@tock/client/shared/orchestrationTimingCopy"
+} from "@kiko/client/work-log/itemDetail"
+import { presentToolText } from "@kiko/client/tock/toolText"
+import { toolOutputImages } from "@kiko/client/shared/toolOutput"
+import { claudeSkillInvocation, isJavaScriptReplTool } from "@kiko/client/shared/toolActivity"
+import { formatDuration } from "@kiko/client/shared/orchestrationTimingCopy"
 import { getVirtualizedScrollFadeClassName } from "~/components/ui/scroll-area"
 import { highlightCode, SUGAR_HIGH } from "~/lib/code-highlight"
 import { cn } from "~/lib/utils"
@@ -83,7 +83,7 @@ import {
 
 /**
  * t3code's timeline rows (ported verbatim from apps/web/src/components/chat/timeline.tsx)
- * in React 19, preserving exact DOM structure, class strings, data attributes, and @tock/client logic.
+ * in React 19, preserving exact DOM structure, class strings, data attributes, and @kiko/client logic.
  */
 
 export type TimelineRow = MessagesTimelineRow
@@ -1302,7 +1302,7 @@ export function WorkEntryDetailRow({
   )
 }
 
-// ---- V2ItemInspector.tsx (the item types Tock records) ----
+// ---- V2ItemInspector.tsx (the item types Kiko records) ----
 
 const monoClassName =
   "font-mono text-(length:--font-size-code,var(--text-2xs)) leading-relaxed whitespace-pre-wrap break-words select-text"
@@ -1338,7 +1338,7 @@ function StructuredValue({
   )
 }
 
-/** Tock's tool results carry their images inline, so t3code's asset fetch is the data URL itself. */
+/** Kiko's tool results carry their images inline, so t3code's asset fetch is the data URL itself. */
 function ToolOutputImages({ item }: { readonly item: OrchestrationV2TurnItem }) {
   const images =
     item.type === "dynamic_tool"
@@ -1361,14 +1361,14 @@ function ToolOutputImages({ item }: { readonly item: OrchestrationV2TurnItem }) 
   )
 }
 
-/** t3code's ToolOutput: Tock's items hold their whole output (turnItemNeedsDetailFetch is false). */
+/** t3code's ToolOutput: Kiko's items hold their whole output (turnItemNeedsDetailFetch is false). */
 export function ToolOutput({ item }: { readonly item: OrchestrationV2TurnItem }) {
   const output = turnItemOutputText(item)
   if (!output) return null
   return <StructuredValue value={presentToolText(output)} highlightJson />
 }
 
-/** Tock's codemode runs JavaScript, as t3code's js and node_repl.js tools do. */
+/** Kiko's codemode runs JavaScript, as t3code's js and node_repl.js tools do. */
 const CODEMODE_TOOL = "codemode"
 
 export function ToolCallBody({
@@ -1405,7 +1405,7 @@ export function ToolCallBody({
   )
 }
 
-/** t3code's ToolCallBody for a command: the command (Tock's run tools carry their code under it), its output, and a non-zero exit. */
+/** t3code's ToolCallBody for a command: the command (Kiko's run tools carry their code under it), its output, and a non-zero exit. */
 function CommandCallBody({
   item,
 }: {

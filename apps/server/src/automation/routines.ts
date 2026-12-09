@@ -467,7 +467,7 @@ export class RoutineStore {
         schedule: "0 */3 * * *",
         scheduleType: "cron",
         prompt:
-          'Proactive triage check (Notice -> Decide -> Prepare -> Propose): inspect active tasks, memory, recent inbound emails, and connected read-only MCP tools. Check tock.wasReported via codemode before flagging anything. If nothing genuinely needs attention, stay silent. Otherwise prepare first steps (drafts, /workspace notes, or deliverables via codemode tock.publishDeliverable with sources), propose actionable work via task_write (action: "propose"), record via codemode tock.markReported, and notify_owner only when warranted.',
+          'Proactive triage check (Notice -> Decide -> Prepare -> Propose): inspect active tasks, memory, recent inbound emails, and connected read-only MCP tools. Check kiko.wasReported via codemode before flagging anything. If nothing genuinely needs attention, stay silent. Otherwise prepare first steps (drafts, /workspace notes, or deliverables via codemode kiko.publishDeliverable with sources), propose actionable work via task_write (action: "propose"), record via codemode kiko.markReported, and notify_owner only when warranted.',
         checkScript: null,
         quietIfUnchanged: false,
         enabled: settings.proactiveHeartbeat,
@@ -482,7 +482,7 @@ export class RoutineStore {
         schedule: settings.morningBriefTime ?? "08:00",
         scheduleType: "daily",
         prompt:
-          'Compile a concise morning brief: include overnight queued notifications, review active tasks and deadlines, check connected read-only MCP workspace tools if available, prepare first steps or drafts via task_write (action: "propose"), publish the brief as a deliverable with sources via codemode (tock.publishDeliverable), and send one clean summary via notify_owner with urgency \'normal\'.',
+          'Compile a concise morning brief: include overnight queued notifications, review active tasks and deadlines, check connected read-only MCP workspace tools if available, prepare first steps or drafts via task_write (action: "propose"), publish the brief as a deliverable with sources via codemode (kiko.publishDeliverable), and send one clean summary via notify_owner with urgency \'normal\'.',
         checkScript: null,
         quietIfUnchanged: false,
         enabled: settings.proactiveHeartbeat && Boolean(settings.morningBriefTime),

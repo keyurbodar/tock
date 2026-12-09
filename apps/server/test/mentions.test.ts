@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fileParts, formatMention, parseMentions, splitMentions } from "@tock/protocol";
+import { fileParts, formatMention, parseMentions, splitMentions } from "@kiko/protocol";
 
 describe("mentions on the wire", () => {
   it("parses every kind the composer sends and leaves look-alikes as text", () => {

@@ -15,45 +15,45 @@ describe("ask_owner", () => {
       fauxAssistantMessage([fauxToolCall("ask_owner", { kind: "approval", question: "Deploy?", summary: "Ships the fix" })], { stopReason: "toolUse" }),
       fauxAssistantMessage(fauxText("Deployed.")),
     ];
-    const tock = await connect("ask-owner@test", rows);
+    const kiko = await connect("ask-owner@test", rows);
     const sessionId = crypto.randomUUID();
-    const feed = await tock.chat(sessionId);
+    const feed = await kiko.chat(sessionId);
     await until(() => feed.last("snapshot"), "the chat's snapshot");
 
-    expect(await tock.call("chat.send", { sessionId, text: "ship it" })).toMatchObject({ operationId: expect.any(String) });
+    expect(await kiko.call("chat.send", { sessionId, text: "ship it" })).toMatchObject({ operationId: expect.any(String) });
 
     const pending = await until(
-      () => tock.messages(sessionId).then((list) => (askCall(list) && !toolResult(list) ? list : undefined)),
+      () => kiko.messages(sessionId).then((list) => (askCall(list) && !toolResult(list) ? list : undefined)),
       "the pending ask",
     );
     expect(askCall(pending)?.arguments).toMatchObject({ kind: "approval", question: "Deploy?" });
 
     const needs = await until(
-      () => tock.events.find((event) => event.event === "session.needs" && (event.payload as { needs?: unknown }).needs),
+      () => kiko.events.find((event) => event.event === "session.needs" && (event.payload as { needs?: unknown }).needs),
       "session.needs",
     );
     expect(needs.payload).toEqual({ sessionId, needs: "Deploy?", needsKind: "approval" });
-    const listed = (await tock.call("session.list")).threads;
+    const listed = (await kiko.call("session.list")).threads;
     expect(listed.find((row) => row.id === sessionId)?.needs).toBe("Deploy?");
 
     // A fresh subscription (a reload) reads the ask back out of the transcript, and never sees pi's own bookkeeping.
-    const reload = await tock.chat(sessionId);
+    const reload = await kiko.chat(sessionId);
     const snapshot = await until(() => reload.last("snapshot"), "the reloaded snapshot");
     expect(JSON.stringify(snapshot.entries)).toContain("ask_owner");
     expect(JSON.stringify(snapshot.entries)).not.toContain("pi.tool-result");
 
-    expect(await tock.call("ask.answer", { sessionId, answer: "Approve" })).toEqual({ answered: true });
+    expect(await kiko.call("ask.answer", { sessionId, answer: "Approve" })).toEqual({ answered: true });
     const settled = await until(
-      () => tock.events.find((event) => event.event === "session.needs" && (event.payload as { needs?: unknown }).needs === null),
+      () => kiko.events.find((event) => event.event === "session.needs" && (event.payload as { needs?: unknown }).needs === null),
       "session.needs cleared",
     );
     expect(settled.payload).toEqual({ sessionId, needs: null, needsKind: null });
-    expect((await tock.call("session.list")).threads.find((row) => row.id === sessionId)?.needs).toBeNull();
+    expect((await kiko.call("session.list")).threads.find((row) => row.id === sessionId)?.needs).toBeNull();
 
-    const done = await tock.reply(sessionId, "Deployed.");
+    const done = await kiko.reply(sessionId, "Deployed.");
     expect(JSON.stringify(toolResult(done)?.content)).toContain('{\\"answer\\":\\"Approve\\"}');
-    expect((await tock.fails("ask.answer", { sessionId, answer: "Approve" })).code).toBeTruthy();
-    tock.close();
+    expect((await kiko.fails("ask.answer", { sessionId, answer: "Approve" })).code).toBeTruthy();
+    kiko.close();
   }, 20_000);
 
   it("carries several questions in one ask and keeps single-question asks unchanged", async () => {
@@ -61,20 +61,20 @@ describe("ask_owner", () => {
       { question: "Which branch?", options: ["main", "release/2.4"] },
       { question: "Open a pull request?", options: ["Yes", "No"] },
     ];
-    const tock = await connect("ask-owner-many@test", [
+    const kiko = await connect("ask-owner-many@test", [
       fauxAssistantMessage([fauxToolCall("ask_owner", { kind: "question", question: "Two choices", questions })], { stopReason: "toolUse" }),
       fauxAssistantMessage(fauxText("Done.")),
     ]);
     const sessionId = crypto.randomUUID();
-    await tock.chat(sessionId);
-    await tock.call("chat.send", { sessionId, text: "two questions" });
+    await kiko.chat(sessionId);
+    await kiko.call("chat.send", { sessionId, text: "two questions" });
     const pending = await until(
-      () => tock.messages(sessionId).then((list) => (askCall(list) && !toolResult(list) ? list : undefined)),
+      () => kiko.messages(sessionId).then((list) => (askCall(list) && !toolResult(list) ? list : undefined)),
       "the pending ask",
     );
     expect(askCall(pending)?.arguments).toMatchObject({ kind: "question", question: "Two choices", questions });
     const needs = await until(
-      () => tock.events.find((event) => event.event === "session.needs" && (event.payload as { needs?: unknown }).needs),
+      () => kiko.events.find((event) => event.event === "session.needs" && (event.payload as { needs?: unknown }).needs),
       "session.needs",
     );
     expect(needs.payload).toMatchObject({ sessionId, needs: "Two choices", needsKind: "question" });
@@ -85,10 +85,10 @@ describe("ask_owner", () => {
     expect(await row()).toMatchObject({ needs: "Two choices", needsKind: "question" });
 
     const answer = "Which branch?: main\nOpen a pull request?: Yes";
-    expect(await tock.call("ask.answer", { sessionId, answer })).toEqual({ answered: true });
-    await until(() => tock.events.find((event) => event.event === "session.needs" && (event.payload as { needs?: unknown }).needs === null), "session.needs cleared");
+    expect(await kiko.call("ask.answer", { sessionId, answer })).toEqual({ answered: true });
+    await until(() => kiko.events.find((event) => event.event === "session.needs" && (event.payload as { needs?: unknown }).needs === null), "session.needs cleared");
     expect(await row()).toMatchObject({ needs: null, needsKind: null });
     reload.close();
-    tock.close();
+    kiko.close();
   }, 20_000);
 });

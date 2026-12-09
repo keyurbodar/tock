@@ -1,5 +1,5 @@
 // Ported from t3code:apps/web/src/components/chat/composerSubmission.ts. The limit is an argument here: t3code reads
-// PROVIDER_SEND_TURN_MAX_INPUT_CHARS (120,000) from its contracts, and Tock's server limit is its own (~/lib/limits).
+// PROVIDER_SEND_TURN_MAX_INPUT_CHARS (120,000) from its contracts, and Kiko's server limit is its own (~/lib/limits).
 import { expandAssistantCitationsForProvider } from "../shared/assistantCitations"
 import { msg, getActiveLocale, m, type MessageResolver } from "../i18n"
 

@@ -211,17 +211,17 @@ describe("Wave 3 document ingestion", () => {
     const ics = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//Tock//Calendar Test//EN",
+      "PRODID:-//Kiko//Calendar Test//EN",
       "BEGIN:VEVENT",
-      "UID:wave3-review-001@tock.local",
+      "UID:wave3-review-001@kiko.local",
       "DTSTAMP:20261206T050000Z",
       "DTSTART:20261210T170000Z",
       "DTEND:20261210T180000Z",
       "SUMMARY:Wave 3 Launch Readiness Review",
       "LOCATION:Conference Room Nebula",
-      "ORGANIZER;CN=Keyur Patel:mailto:keyur@tock.local",
-      "ATTENDEE;CN=Maya Lin;PARTSTAT=ACCEPTED:mailto:maya@tock.local",
-      "ATTENDEE;CN=Samir Rao;PARTSTAT=TENTATIVE:mailto:samir@tock.local",
+      "ORGANIZER;CN=Keyur Patel:mailto:keyur@kiko.local",
+      "ATTENDEE;CN=Maya Lin;PARTSTAT=ACCEPTED:mailto:maya@kiko.local",
+      "ATTENDEE;CN=Samir Rao;PARTSTAT=TENTATIVE:mailto:samir@kiko.local",
       "DESCRIPTION:Walk through document ingestion and backup verification.",
       "END:VEVENT",
       "END:VCALENDAR",
@@ -233,9 +233,9 @@ describe("Wave 3 document ingestion", () => {
     expect(extracted.text).toContain("Start: 2026-12-10T17:00:00Z");
     expect(extracted.text).toContain("End: 2026-12-10T18:00:00Z");
     expect(extracted.text).toContain("Location: Conference Room Nebula");
-    expect(extracted.text).toContain("Organizer: Keyur Patel <keyur@tock.local>");
-    expect(extracted.text).toContain("Maya Lin <maya@tock.local> (ACCEPTED)");
-    expect(extracted.text).toContain("Samir Rao <samir@tock.local> (TENTATIVE)");
+    expect(extracted.text).toContain("Organizer: Keyur Patel <keyur@kiko.local>");
+    expect(extracted.text).toContain("Maya Lin <maya@kiko.local> (ACCEPTED)");
+    expect(extracted.text).toContain("Samir Rao <samir@kiko.local> (TENTATIVE)");
     expect(extracted.metadata?.eventCount).toBe(1);
   });
 
@@ -457,13 +457,13 @@ describe("Wave 3 portable ZIP backup and restore", () => {
       return { secretCiphertext: String(secRow.ciphertext_b64), routineCount };
     });
 
-    const exportRes = await SELF.fetch("https://tock.local/api/export", {
+    const exportRes = await SELF.fetch("https://kiko.local/api/export", {
       method: "GET",
-      headers: { "x-tock-owner": sourceOwner },
+      headers: { "x-kiko-owner": sourceOwner },
     });
     expect(exportRes.status).toBe(200);
     expect(exportRes.headers.get("content-type")).toBe("application/zip");
-    expect(exportRes.headers.get("content-disposition")).toBe('attachment; filename="tock-backup.zip"');
+    expect(exportRes.headers.get("content-disposition")).toBe('attachment; filename="kiko-backup.zip"');
 
     const zipBytes = new Uint8Array(await exportRes.arrayBuffer());
     const unzipped = await unzipFiltered(zipBytes, { maxTotalBytes: 20 * 1024 * 1024 });
@@ -503,10 +503,10 @@ describe("Wave 3 portable ZIP backup and restore", () => {
       webhooks: 1,
     });
 
-    const importRes = await SELF.fetch("https://tock.local/api/import", {
+    const importRes = await SELF.fetch("https://kiko.local/api/import", {
       method: "POST",
       headers: {
-        "x-tock-owner": targetOwner,
+        "x-kiko-owner": targetOwner,
         "content-type": "application/zip",
       },
       body: zipBytes,
@@ -525,10 +525,10 @@ describe("Wave 3 portable ZIP backup and restore", () => {
       webhooks: 1,
     });
 
-    const secondImportRes = await SELF.fetch("https://tock.local/api/import", {
+    const secondImportRes = await SELF.fetch("https://kiko.local/api/import", {
       method: "POST",
       headers: {
-        "x-tock-owner": targetOwner,
+        "x-kiko-owner": targetOwner,
         "content-type": "application/zip",
       },
       body: zipBytes,
@@ -602,9 +602,9 @@ describe("Wave 3 portable ZIP backup and restore", () => {
   it("fails loudly on corrupt ZIP, invalid manifest, and >10 MB payload", async () => {
     const owner = "w10-export-errors@test";
 
-    const corruptRes = await SELF.fetch("https://tock.local/api/import", {
+    const corruptRes = await SELF.fetch("https://kiko.local/api/import", {
       method: "POST",
-      headers: { "x-tock-owner": owner, "content-type": "application/zip" },
+      headers: { "x-kiko-owner": owner, "content-type": "application/zip" },
       body: strToU8("not-a-valid-zip-archive"),
     });
     expect(corruptRes.status).toBe(400);
@@ -613,9 +613,9 @@ describe("Wave 3 portable ZIP backup and restore", () => {
     expect(corruptBody.error).toContain("invalid_backup_zip");
 
     const badManifestZip = await zipEntries({ "manifest.json": JSON.stringify({ version: 99 }) });
-    const badManifestRes = await SELF.fetch("https://tock.local/api/import", {
+    const badManifestRes = await SELF.fetch("https://kiko.local/api/import", {
       method: "POST",
-      headers: { "x-tock-owner": owner, "content-type": "application/zip" },
+      headers: { "x-kiko-owner": owner, "content-type": "application/zip" },
       body: badManifestZip,
     });
     expect(badManifestRes.status).toBe(400);
@@ -658,10 +658,10 @@ describe("Wave 3 portable ZIP backup and restore", () => {
       expect(String(coreAfterFail.content)).toBe("untouched core");
     });
 
-    const tooLargeRes = await SELF.fetch("https://tock.local/api/import", {
+    const tooLargeRes = await SELF.fetch("https://kiko.local/api/import", {
       method: "POST",
       headers: {
-        "x-tock-owner": owner,
+        "x-kiko-owner": owner,
         "content-type": "application/zip",
         "content-length": String(11 * 1024 * 1024),
       },

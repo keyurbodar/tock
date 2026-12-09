@@ -110,7 +110,7 @@ export function coalesceReentrantCalls(run: () => void): () => void {
   }
 }
 
-const EXPANDED_DIRECTORIES_STORAGE_KEY = "tock.fileTreeExpandedDirectories"
+const EXPANDED_DIRECTORIES_STORAGE_KEY = "kiko.fileTreeExpandedDirectories"
 const MAX_STORED_ROOTS = 20
 const MAX_STORED_PATHS_PER_ROOT = 100
 

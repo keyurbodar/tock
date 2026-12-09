@@ -31,7 +31,7 @@ const SPEED_FALLBACK: Record<Speed, number> = { instant: 0, fast: 60, snap: 120,
 
 /** A Duet duration (--cds-dur-*) in milliseconds; "instant" is none. */
 export function speed(name: Speed): number {
-  const value = token(name === "instant" ? "--tock-dur-instant" : "--cds-dur-" + name)
+  const value = token(name === "instant" ? "--kiko-dur-instant" : "--cds-dur-" + name)
   const parsed = value.endsWith("ms") ? Number.parseFloat(value) : Number.parseFloat(value) * 1000
   return Number.isFinite(parsed) ? parsed : SPEED_FALLBACK[name]
 }

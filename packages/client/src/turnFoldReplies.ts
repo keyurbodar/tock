@@ -1,7 +1,7 @@
 // Ported from t3code:packages/client-runtime/src/turnFoldReplies.ts, from a later t3code than the f0a25747 pin:
 // it lands with pingdotgg/t3code#47146 (head b0e8b913aa6b88a5f0aafaf1a2db75ea1d1d40f0), which keeps real replies out
-// of collapsed turn folds. Bodies verbatim; only the imports point at Tock, and the housekeeping tool list also
-// names Tock's chore-only tools (schedule_followup, notify_owner, suggest_followups) beside t3code's, which Tock
+// of collapsed turn folds. Bodies verbatim; only the imports point at Kiko, and the housekeeping tool list also
+// names Kiko's chore-only tools (schedule_followup, notify_owner, suggest_followups) beside t3code's, which Kiko
 // never emits but the ported cases still exercise.
 import type { OrchestrationV2TurnItem } from "./contracts";
 import { looksLikeInterimNarration } from "./shared/orchestrationV2Timeline";
@@ -115,7 +115,7 @@ function onlyHousekeepingToolsBetween(
 }
 
 /**
- * Deliberate Tock deviation from t3code PR #47146 (owner decision, 2 Dec 2026): a file write that
+ * Deliberate Kiko deviation from t3code PR #47146 (owner decision, 2 Dec 2026): a file write that
  * saves the answer just given is housekeeping for this rule, so the substantive reply it holds
  * stays visible above the thin wrap-up. t3code counts only its own housekeeping tools here and
  * folds such a reply; everything else about the rule is unchanged.

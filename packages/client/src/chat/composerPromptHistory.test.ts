@@ -1,5 +1,5 @@
 // Ported from t3code:apps/web/src/components/chat/composerPromptHistory.test.ts. The cases that assert draft records
-// (t3-context references, thread and machine mentions) are Tock's quote line and self-describing chips instead.
+// (t3-context references, thread and machine mentions) are Kiko's quote line and self-describing chips instead.
 import { describe, expect, it } from "vitest"
 
 import {
@@ -63,7 +63,11 @@ describe("recallableComposerPrompt", () => {
     expect(recallableComposerPrompt(midPrompt + "\n\n" + block)).toBe(midPrompt)
   })
 
-  it("strips Tock's quoted reply and a files-only message", () => {
+  it("strips Kiko's quoted reply and a files-only message", () => {
+    expect(recallableComposerPrompt('> [Ann](kiko-quote:abc-123)\nWhat did you mean?')).toBe("What did you mean?")
+    expect(recallableComposerPrompt("[report.pdf](kiko-file:abc-123)")).toBe("")
+    expect(recallableComposerPrompt("[report.pdf](kiko-file:abc-123)\n\nSummarise this")).toBe("[report.pdf](kiko-file:abc-123)\n\nSummarise this")
+    // Legacy pre-rename wire forms still parse so existing messages recall cleanly.
     expect(recallableComposerPrompt('> [Ann](tock-quote:abc-123)\nWhat did you mean?')).toBe("What did you mean?")
     expect(recallableComposerPrompt("[report.pdf](tock-file:abc-123)")).toBe("")
     expect(recallableComposerPrompt("[report.pdf](tock-file:abc-123)\n\nSummarise this")).toBe("[report.pdf](tock-file:abc-123)\n\nSummarise this")

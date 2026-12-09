@@ -8,7 +8,6 @@ import {
 import {
   applyVisualSpecPatches,
   applyVisualStatePatches,
-  isVisualDocument,
   isVisualSpec,
   type VisualDocument,
   type VisualElement,
@@ -20,7 +19,6 @@ import {
 export {
   applyVisualSpecPatches,
   applyVisualStatePatches,
-  isVisualDocument,
   isVisualSpec,
   type VisualDocument,
   type VisualElement,

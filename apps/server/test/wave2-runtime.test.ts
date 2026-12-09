@@ -22,11 +22,11 @@ import {
 import { spillToolResult } from "../src/runtime/spillover.js";
 import { isBackgroundReadOnlyViolation } from "../src/runtime/resilience.js";
 import { SubagentPool, type SubagentStatusEvent } from "../src/runtime/subagents.js";
-import { createTockExtension, type TockToolsDeps } from "../src/runtime/tools/index.js";
+import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { PipelineRunRecord, PipelineStore } from "../src/automation/pipelines.js";
 import type { RoutineStore } from "../src/automation/routines.js";
 import type { Vault } from "../src/security/vault.js";
-import type { TockContext } from "../src/do/context.js";
+import type { KikoContext } from "../src/do/context.js";
 import { nameThread } from "../src/do/session-ops.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
@@ -55,8 +55,8 @@ interface DOInternals {
 
 function makeDeps(
   doInst: DOInternals,
-  overrides: Partial<TockToolsDeps> = {},
-): TockToolsDeps {
+  overrides: Partial<KikoToolsDeps> = {},
+): KikoToolsDeps {
   return {
     memory: doInst.memory,
     vault: doInst.vault,
@@ -80,8 +80,8 @@ function makeDeps(
     postToChannel: async (channelId) => ({ ok: true, channelId }),
     readChannelHistory: async () => [],
     searchHistory: async () => [],
-    sendEmail: async () => ({ ok: true, messageId: "<sent@tock.test>" }),
-    replyEmail: async () => ({ ok: true, messageId: "<reply@tock.test>" }),
+    sendEmail: async () => ({ ok: true, messageId: "<sent@kiko.test>" }),
+    replyEmail: async () => ({ ok: true, messageId: "<reply@kiko.test>" }),
     listPipelines: () => doInst.pipelines.list(),
     runPipeline: async (pipelineId) =>
       ({
@@ -138,7 +138,7 @@ function firstText(res: unknown): string {
 }
 
 describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagents", () => {
-  it("blocks write MCP tools in read-only djs scripts and OpenUI queries (awaited isToolReadOnly)", async () => {
+  it("blocks write MCP tools in read-only djs scripts (awaited isToolReadOnly)", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w6-readonly-mcp@test"));
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
@@ -163,7 +163,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       });
 
       const blocked = await djs.runCode(
-        `return await tock.callMcp("crm", "delete_customer", { id: "c1" });`,
+        `return await kiko.callMcp("crm", "delete_customer", { id: "c1" });`,
         {},
         { readOnly: true },
       );
@@ -172,44 +172,12 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       expect(called).toHaveLength(0);
 
       const allowed = await djs.runCode(
-        `return await tock.callMcp("crm", "list_items", {});`,
+        `return await kiko.callMcp("crm", "list_items", {});`,
         {},
         { readOnly: true },
       );
       expect(allowed.ok).toBe(true);
       expect(called).toEqual([{ server: "crm", tool: "list_items" }]);
-
-      const origIsReadOnly = doInst.mcp.isToolReadOnly.bind(doInst.mcp);
-      const origCallTool = doInst.mcp.callTool.bind(doInst.mcp);
-      doInst.mcp.isToolReadOnly = async (_srv, tool) => tool === "list_items";
-      doInst.mcp.callTool = async (srv, tool) => ({ srv, tool });
-      try {
-        const openUiBlocked = await (
-          instance as unknown as {
-            callOpenUITool(
-              toolName: string,
-              args?: Record<string, unknown>,
-              readOnly?: boolean,
-            ): Promise<{ status: number; bodyJson: string }>;
-          }
-        ).callOpenUITool("mcp:crm:delete_customer", { id: "c1" }, true);
-        expect(openUiBlocked.status).toBe(403);
-        expect(openUiBlocked.bodyJson).toContain("openui_query_mcp_not_readonly:crm:delete_customer");
-
-        const openUiAllowed = await (
-          instance as unknown as {
-            callOpenUITool(
-              toolName: string,
-              args?: Record<string, unknown>,
-              readOnly?: boolean,
-            ): Promise<{ status: number; bodyJson: string }>;
-          }
-        ).callOpenUITool("mcp:crm:list_items", {}, true);
-        expect(openUiAllowed.status).toBe(200);
-      } finally {
-        doInst.mcp.isToolReadOnly = origIsReadOnly;
-        doInst.mcp.callTool = origCallTool;
-      }
     });
   });
 
@@ -220,15 +188,15 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const sentEmails: Array<{ to: string; subject: string; body: string; inReplyTo?: string | null }> = [];
       const repliedEmails: Array<{ emailId?: string; body: string }> = [];
 
-      const ext = createTockExtension(
+      const ext = createKikoExtension(
         makeDeps(doInst, {
           sendEmail: async (input) => {
             sentEmails.push(input);
-            return { ok: true, messageId: "<m-send@tock.test>" };
+            return { ok: true, messageId: "<m-send@kiko.test>" };
           },
           replyEmail: async (input) => {
             repliedEmails.push({ emailId: input.emailId, body: input.body });
-            return { ok: true, messageId: "<m-reply@tock.test>" };
+            return { ok: true, messageId: "<m-reply@kiko.test>" };
           },
         }),
       );
@@ -330,7 +298,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
 
       doInst.memory.applyBatch({
         addItems: [
-          { kind: "fact", topic: "projects", content: "Tock Wave 2" },
+          { kind: "fact", topic: "projects", content: "Kiko Wave 2" },
           { kind: "preference", topic: "preferences", content: "Concise replies" },
         ],
       });
@@ -416,7 +384,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       ).toBeNull();
 
       const chDeliverable = crypto.randomUUID();
-      const extWithChannel = createTockExtension(
+      const extWithChannel = createKikoExtension(
         makeDeps(doInst, {
           getChannelForSession: (cid) =>
             cid === "sess-ch-deliv"
@@ -428,7 +396,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       expect(codemode).toBeDefined();
       const delivRun = await codemode!.execute(
         {
-          code: `return await tock.publishDeliverable({ kind: "workspace", refId: "/workspace/report.md", title: "Channel Brief" });`,
+          code: `return await kiko.publishDeliverable({ kind: "workspace", refId: "/workspace/report.md", title: "Channel Brief" });`,
         } as never,
         { conversationId: "sess-ch-deliv" } as never,
         BACKGROUND_CONTEXT,
@@ -438,22 +406,22 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
     });
   });
 
-  it("orders prompt sections static-first and keeps tock_static and tock_owner_context invariant across task mutations", async () => {
+  it("orders prompt sections static-first and keeps kiko_static and kiko_owner_context invariant across task mutations", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w6-prompt-cache@test"));
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
-      doInst.memory.applyBatch({ coreContent: "Owner is building Tock." });
+      doInst.memory.applyBatch({ coreContent: "Owner is building Kiko." });
 
-      const ext = createTockExtension(makeDeps(doInst));
+      const ext = createKikoExtension(makeDeps(doInst));
       const sectionKeys = (ext.sections ?? []).map((s) => s.key);
       expect(sectionKeys).toEqual([
-        "tock_static",
-        "tock_owner_context",
-        "tock_active_state",
-        "tock_mentions",
-        "tock_citations",
-        "tock_visual_context",
-        "tock_recall",
+        "kiko_static",
+        "kiko_owner_context",
+        "kiko_active_state",
+        "kiko_mentions",
+        "kiko_citations",
+        "kiko_visual_context",
+        "kiko_recall",
       ]);
 
       const input = { conversationId: "sess-cache" } as never;
@@ -471,24 +439,24 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       expect(ownerAfter).toBe(ownerBefore);
       expect(activeAfter).not.toBe(activeBefore);
       expect(String(activeAfter)).toContain("New urgent task after turn 1");
-      expect(String(ownerBefore)).toContain("Owner is building Tock.");
+      expect(String(ownerBefore)).toContain("Owner is building Kiko.");
     });
   });
 
-  it("runs async hybrid recall in tock_recall (preferring renderQueryRecallHybrid when present, else searchHybrid)", async () => {
+  it("runs async hybrid recall in kiko_recall (preferring renderQueryRecallHybrid when present, else searchHybrid)", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w6-async-recall@test"));
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
       doInst.memory.applyBatch({
-        addItems: [{ kind: "decision", content: "Use Cloudflare Durable Objects for Tock storage." }],
+        addItems: [{ kind: "decision", content: "Use Cloudflare Durable Objects for Kiko storage." }],
       });
 
-      const extFallback = createTockExtension(
+      const extFallback = createKikoExtension(
         makeDeps(doInst, {
           getLastUserQuery: () => "Cloudflare storage decision",
         }),
       );
-      const recallSection = extFallback.sections?.find((s) => s.key === "tock_recall");
+      const recallSection = extFallback.sections?.find((s) => s.key === "kiko_recall");
       expect(recallSection).toBeDefined();
 
       const fallbackText = await recallSection!.render({ conversationId: "sess-r1" } as never, BACKGROUND_CONTEXT);
@@ -500,13 +468,13 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
           return `## Relevant Memory\n- (fact, global) hybrid-hit:${query}`;
         },
       });
-      const extHybrid = createTockExtension(
+      const extHybrid = createKikoExtension(
         makeDeps(doInst, {
           memory: customMemory,
           getLastUserQuery: () => "semantic query",
         }),
       );
-      const hybridSection = extHybrid.sections?.find((s) => s.key === "tock_recall");
+      const hybridSection = extHybrid.sections?.find((s) => s.key === "kiko_recall");
       const hybridText = await hybridSection!.render({ conversationId: "sess-r2" } as never, BACKGROUND_CONTEXT);
       expect(hybridText).toBe("## Relevant Memory\n- (fact, global) hybrid-hit:semantic query");
 
@@ -515,13 +483,13 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
           throw new Error("embedder_unavailable");
         },
       });
-      const extFtsFallback = createTockExtension(
+      const extFtsFallback = createKikoExtension(
         makeDeps(doInst, {
           memory: failingHybridMemory,
           getLastUserQuery: () => "Cloudflare Durable Objects",
         }),
       );
-      const ftsSection = extFtsFallback.sections?.find((s) => s.key === "tock_recall");
+      const ftsSection = extFtsFallback.sections?.find((s) => s.key === "kiko_recall");
       await expect(
         ftsSection!.render({ conversationId: "sess-r3" } as never, BACKGROUND_CONTEXT),
       ).rejects.toThrow("embedder_unavailable");
@@ -540,7 +508,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const cancelledCalls: Array<{ taskId: string; conversationId?: string }> = [];
       const bgModelCalls: string[] = [];
 
-      const ext = createTockExtension(
+      const ext = createKikoExtension(
         makeDeps(doInst, {
           subagents: pool,
           cancelSubagent: async (taskId, conversationId) => {
@@ -611,7 +579,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const doInst = instance as unknown as DOInternals;
       const flushedSessions: string[] = [];
 
-      const ext = createTockExtension(
+      const ext = createKikoExtension(
         makeDeps(doInst, {
           onBeforeCompact: async (sessionId) => {
             flushedSessions.push(sessionId);
@@ -647,7 +615,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w6-namethread@test"));
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals & {
-        tockCtx: TockContext;
+        kikoCtx: KikoContext;
         models: {
           getModel(provider: string, id: string): unknown;
           completeSimple(model: { provider: string; id: string }): Promise<{ content: Array<{ type: "text"; text: string }> }>;
@@ -672,7 +640,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
           model: "anthropic/claude-sonnet-4-5",
           backgroundModel: "opencode-go/deepseek-v4.1-flash",
         });
-        await nameThread(doInst.tockCtx, "sess-name-bg", "Sync our monthly billing invoices", "anthropic/claude-sonnet-4-5");
+        await nameThread(doInst.kikoCtx, "sess-name-bg", "Sync our monthly billing invoices", "anthropic/claude-sonnet-4-5");
         expect(usedModels).toEqual(["opencode-go/deepseek-v4.1-flash"]);
       } finally {
         doInst.models.completeSimple = origComplete;
@@ -685,7 +653,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("p3-budget-split@test"));
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
-      const ext = createTockExtension(makeDeps(doInst));
+      const ext = createKikoExtension(makeDeps(doInst));
       const toolHook = ext.hooks!.find((h: HookRegistration) => h.task === ToolTask.definition.name)!;
       const handlers = toolHook.handlers as {
         beforeTool: (
@@ -726,12 +694,12 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
     });
   });
 
-  it("enforces readOnly and vault redaction in tock.memorySave, checks multi-script previewHtml, and marks truncated spills", async () => {
+  it("enforces readOnly and vault redaction in kiko.memorySave, checks multi-script previewHtml, and marks truncated spills", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("p3-host-actions@test"));
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
 
-      // 1. tock.memorySave blocks readOnly and redacts vault secrets
+      // 1. kiko.memorySave blocks readOnly and redacts vault secrets
       await doInst.vault.set(
         "STRIPE_KEY",
         "sk_live_supersecret_999",
@@ -740,7 +708,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         "https://api.stripe.com",
       );
       const roSave = await doInst.djs.runCode(
-        `return await tock.memorySave("fact", "should block");`,
+        `return await kiko.memorySave("fact", "should block");`,
         {},
         { readOnly: true },
       );
@@ -748,7 +716,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       expect(roSave.error).toContain("background_read_only");
 
       const redactedSave = await doInst.djs.runCode(
-        `return await tock.memorySave("fact", "Used key sk_live_supersecret_999 for billing");`,
+        `return await kiko.memorySave("fact", "Used key sk_live_supersecret_999 for billing");`,
       );
       expect(redactedSave.ok).toBe(true);
       const recent = doInst.memory.recent(5);

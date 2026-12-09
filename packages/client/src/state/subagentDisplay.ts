@@ -1,8 +1,8 @@
 // Ported from t3code packages/client-runtime/src/state/subagentDisplay.ts and
 // apps/web/src/components/chat/TimelineV2EventRow.logic.ts, flattened to structural
-// inputs so @tock/client does not depend on the protocol schemas.
+// inputs so @kiko/client does not depend on the protocol schemas.
 
-/** Tock's subagent statuses plus the T3 turn-item statuses this module was ported from. */
+/** Kiko's subagent statuses plus the T3 turn-item statuses this module was ported from. */
 export type SubagentDisplayStatus =
   | "queued"
   | "pending"

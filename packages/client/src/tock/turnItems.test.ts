@@ -1,10 +1,10 @@
-import type { AssistantMessage, EntryRecord, LiveState } from "@tock/protocol";
+import type { AssistantMessage, EntryRecord, LiveState } from "@kiko/protocol";
 import { describe, expect, it } from "vitest";
 
 import { deriveMessagesTimelineRows } from "../timeline/MessagesTimeline.logic";
 import { deriveTimelineEntriesFromVisibleTurnItems } from "../timeline/session-logic";
 import { turnItemOutputImages, turnItemOutputText } from "../work-log/itemDetail";
-import { tockTimelineInput, type TockTimelineSource } from "./turnItems";
+import { kikoTimelineInput, type KikoTimelineSource } from "./turnItems";
 
 const T0 = Date.UTC(2026, 10, 30, 9, 0, 0);
 const at = (second: number) => T0 + second * 1000;
@@ -32,7 +32,7 @@ const turn: EntryRecord[] = [
   },
 ];
 
-const source = (overrides: Partial<TockTimelineSource> = {}): TockTimelineSource => ({
+const source = (overrides: Partial<KikoTimelineSource> = {}): KikoTimelineSource => ({
   threadId: "thread-1",
   entries: turn,
   live: null,
@@ -41,7 +41,7 @@ const source = (overrides: Partial<TockTimelineSource> = {}): TockTimelineSource
   ...overrides,
 });
 
-const rowsOf = (input: ReturnType<typeof tockTimelineInput>) =>
+const rowsOf = (input: ReturnType<typeof kikoTimelineInput>) =>
   deriveMessagesTimelineRows({
     pendingApprovalRequestIds: new Set(input.pendingApprovals.map((approval) => approval.requestId)),
     timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({ visibleTurnItems: input.visibleTurnItems, optimisticMessages: [] }),
@@ -53,9 +53,9 @@ const rowsOf = (input: ReturnType<typeof tockTimelineInput>) =>
     supportsConversationRollback: false,
   });
 
-describe("tockTimelineInput", () => {
+describe("kikoTimelineInput", () => {
   it("records a turn as t3code's turn items, in order, under one run", () => {
-    const input = tockTimelineInput(source());
+    const input = kikoTimelineInput(source());
     expect(input.visibleTurnItems.map(({ item }) => [item.type, item.id, item.status])).toEqual([
       ["user_message", "e1:0", "completed"],
       ["reasoning", `${at(1)}:0`, "completed"],
@@ -69,7 +69,7 @@ describe("tockTimelineInput", () => {
   });
 
   it("folds a finished turn into t3code's 'Worked for' row above the answer", () => {
-    const rows = rowsOf(tockTimelineInput(source()));
+    const rows = rowsOf(kikoTimelineInput(source()));
     expect(rows.map((row) => row.kind)).toEqual(["message", "turn-fold", "message"]);
     const fold = rows[1];
     expect(fold?.kind === "turn-fold" && fold.label).toBe("Worked for 5s");
@@ -91,7 +91,7 @@ describe("tockTimelineInput", () => {
       },
       tools: [{ callId: "call-3", name: "codemode", status: "running", output: "deploying…" }],
     };
-    const input = tockTimelineInput(source({ live }));
+    const input = kikoTimelineInput(source({ live }));
     const tail = input.visibleTurnItems.slice(-2).map(({ item }) => [item.type, item.status]);
     expect(tail).toEqual([
       ["reasoning", "completed"],
@@ -120,7 +120,7 @@ describe("tockTimelineInput", () => {
         ],
       },
     ];
-    const input = tockTimelineInput(source({ entries: stopped }));
+    const input = kikoTimelineInput(source({ entries: stopped }));
     expect(input.visibleTurnItems.map(({ item }) => [item.type, item.status])).toEqual([
       ["user_message", "completed"],
       ["command_execution", "interrupted"],
@@ -130,9 +130,12 @@ describe("tockTimelineInput", () => {
   });
 
   it("names a routine's run as a scheduled task and drops its tag from the text", () => {
-    const routine: EntryRecord = { id: "r1", kind: "tock.routine", data: { name: "standup" }, model: [{ role: "user", content: "[routine:standup] Post the standup", timestamp: at(0) }] };
-    const [row] = tockTimelineInput(source({ entries: [routine] })).visibleTurnItems;
-    expect(row?.item).toMatchObject({ type: "user_message", text: "Post the standup", scheduledTaskId: "standup", createdBy: "system" });
+    // Both the renamed `kiko.routine` kind and the legacy `tock.routine` stored entries are recognised.
+    for (const kind of ["kiko.routine", "tock.routine"] as const) {
+      const routine: EntryRecord = { id: "r1", kind, data: { name: "standup" }, model: [{ role: "user", content: "[routine:standup] Post the standup", timestamp: at(0) }] };
+      const [row] = kikoTimelineInput(source({ entries: [routine] })).visibleTurnItems;
+      expect(row?.item).toMatchObject({ type: "user_message", text: "Post the standup", scheduledTaskId: "standup", createdBy: "system" });
+    }
   });
 
   it("hands image blocks to t3code as image attachments with data URLs", () => {
@@ -141,7 +144,7 @@ describe("tockTimelineInput", () => {
       kind: "message",
       model: [{ role: "user", timestamp: at(0), content: [{ type: "text", text: "Look" }, { type: "image", data: "AAAA", mimeType: "image/png" }] }],
     };
-    const input = tockTimelineInput(source({ entries: [withImage] }));
+    const input = kikoTimelineInput(source({ entries: [withImage] }));
     expect(input.visibleTurnItems[0]?.item).toMatchObject({ type: "user_message", text: "Look", attachments: [{ type: "image", id: "i1:0:image:1", mimeType: "image/png" }] });
     expect(input.attachmentUrlById.get("i1:0:image:1")).toBe("data:image/png;base64,AAAA");
   });
@@ -161,11 +164,11 @@ describe("tockTimelineInput", () => {
       kind: "message",
       model: [{ role: "assistant", timestamp: at(second), stopReason: "error", errorMessage: "overloaded (529)", content: [] } as AssistantMessage],
     });
-    const errorItems = (input: ReturnType<typeof tockTimelineInput>) => input.visibleTurnItems.flatMap(({ item }) => (item.type === "error" ? [item] : []));
+    const errorItems = (input: ReturnType<typeof kikoTimelineInput>) => input.visibleTurnItems.flatMap(({ item }) => (item.type === "error" ? [item] : []));
     const running: LiveState = { run: { taskId: "task-1", turns: 2 }, generation: { attempt: 2, retry: { at: at(9), error: "overloaded (529)" } } };
 
     it("keeps one retrying error item while the provider retries, never one per try", () => {
-      const input = tockTimelineInput(source({ entries: [toolTurn, failure("f1", 3), failure("f2", 4)], live: running, now: at(7) }));
+      const input = kikoTimelineInput(source({ entries: [toolTurn, failure("f1", 3), failure("f2", 4)], live: running, now: at(7) }));
       expect(errorItems(input)).toEqual([expect.objectContaining({ id: "f1:0:error", status: "running", retry: { attempt: 2, maxAttempts: null, retryDelayMs: 2000 } })]);
       const labels = rowsOf(input).flatMap((row) => (row.kind === "work" || row.kind === "work-live" ? (row.kind === "work" ? row.groupedEntries : [row.entry]) : [])).map((entry) => entry.label);
       expect(labels.filter((label) => label.startsWith("Provider error"))).toEqual([]);
@@ -173,7 +176,7 @@ describe("tockTimelineInput", () => {
     });
 
     it("settles the retries as one failed item: Provider error after n retries", () => {
-      const input = tockTimelineInput(source({ entries: [toolTurn, failure("f1", 3), failure("f2", 4), failure("f3", 5), failure("f4", 6)], now: at(10) }));
+      const input = kikoTimelineInput(source({ entries: [toolTurn, failure("f1", 3), failure("f2", 4), failure("f3", 5), failure("f4", 6)], now: at(10) }));
       expect(errorItems(input)).toEqual([expect.objectContaining({ id: "f1:0:error", status: "failed", retry: { attempt: 3, maxAttempts: null, retryDelayMs: null } })]);
       const failed = rowsOf(input).filter((row) => row.kind === "work" && row.groupedEntries.some((entry) => entry.itemType === "error"));
       expect(failed).toHaveLength(1);
@@ -182,19 +185,19 @@ describe("tockTimelineInput", () => {
 
     it("marks the item recovered when a later try answers", () => {
       const answer: EntryRecord = { id: "ok", kind: "message", model: [{ role: "assistant", timestamp: at(8), stopReason: "stop", content: [{ type: "text", text: "Done." }] }] };
-      const input = tockTimelineInput(source({ entries: [toolTurn, failure("f1", 3), failure("f2", 4), answer], now: at(10) }));
+      const input = kikoTimelineInput(source({ entries: [toolTurn, failure("f1", 3), failure("f2", 4), answer], now: at(10) }));
       expect(errorItems(input)).toEqual([expect.objectContaining({ status: "completed", retry: { attempt: 2, maxAttempts: null, retryDelayMs: null } })]);
       expect(input.latestRun?.status).toBe("completed");
     });
 
     it("keeps a single failure without retries as t3code's plain Provider error", () => {
-      const input = tockTimelineInput(source({ entries: [toolTurn, failure("f1", 3)], now: at(10) }));
+      const input = kikoTimelineInput(source({ entries: [toolTurn, failure("f1", 3)], now: at(10) }));
       expect(errorItems(input)).toEqual([expect.not.objectContaining({ retry: expect.anything() })]);
       expect(input.latestRun?.status).toBe("failed");
     });
 
     it("itemizes a failed run's work like t3code (itemizedFailedRunIds): loose rows, no Worked for fold", () => {
-      const rows = rowsOf(tockTimelineInput(source({ entries: [toolTurn, failure("f1", 3)], now: at(10) })));
+      const rows = rowsOf(kikoTimelineInput(source({ entries: [toolTurn, failure("f1", 3)], now: at(10) })));
       expect(rows.map((row) => row.kind)).toEqual(["message", "work", "work"]);
       expect(rows.some((row) => row.kind === "turn-fold")).toBe(false);
     });
@@ -216,14 +219,14 @@ describe("tockTimelineInput", () => {
     const approval = { kind: "approval", question: "Ship the staged change?", summary: "Publishes it." };
 
     it("records an approval ask as t3code's approval_request and lists it as pending", () => {
-      const input = tockTimelineInput(source({ entries: [askTurn("ask_owner", approval)], live: waiting }));
+      const input = kikoTimelineInput(source({ entries: [askTurn("ask_owner", approval)], live: waiting }));
       const item = input.visibleTurnItems.at(-1)?.item;
       expect(item).toMatchObject({ type: "approval_request", status: "waiting", requestId: "call-ask", requestKind: "permission", prompt: "Ship the staged change?", reason: "Publishes it." });
       expect(input.pendingApprovals).toEqual([expect.objectContaining({ requestId: "call-ask", detail: "Ship the staged change?", responseCapability: "live" })]);
     });
 
     it("pauses the live work row while an approval waits: the approval is its own row", () => {
-      const rows = rowsOf(tockTimelineInput(source({ entries: [askTurn("ask_owner", approval)], live: waiting })));
+      const rows = rowsOf(kikoTimelineInput(source({ entries: [askTurn("ask_owner", approval)], live: waiting })));
       expect(rows.some((row) => row.kind === "work-live" && row.active)).toBe(false);
       const approvalRow = rows.find((row) => row.kind === "work" && row.groupedEntries.some((entry) => entry.projectedItem?.item.type === "approval_request"));
       expect(approvalRow?.kind === "work" && approvalRow.groupedEntries).toHaveLength(1);
@@ -234,42 +237,42 @@ describe("tockTimelineInput", () => {
       const partial = (args: Record<string, unknown>): AssistantMessage =>
         ({ role: "assistant", timestamp: at(1), stopReason: "toolUse", content: [{ type: "toolCall", id: "call-ask", name: "ask_owner", arguments: args }] }) as AssistantMessage;
       const streaming = (args: Record<string, unknown>, tools: LiveState["tools"] = []): LiveState => ({ run: { taskId: "task-1", turns: 1 }, generation: { attempt: 1, message: partial(args) }, tools });
-      const writing = tockTimelineInput(source({ entries: [user], live: streaming({ kind: "question", question: "Which bra" }) }));
+      const writing = kikoTimelineInput(source({ entries: [user], live: streaming({ kind: "question", question: "Which bra" }) }));
       expect(writing.pendingQuestions).toEqual([]);
       expect(writing.visibleTurnItems.some(({ item }) => item.type === "user_input_request")).toBe(false);
-      const held = tockTimelineInput(source({ entries: [user], live: streaming({ kind: "question", question: "Which branch?", options: ["main", "dev"] }, [{ callId: "call-ask", name: "ask_owner", status: "sleeping" }]) }));
+      const held = kikoTimelineInput(source({ entries: [user], live: streaming({ kind: "question", question: "Which branch?", options: ["main", "dev"] }, [{ callId: "call-ask", name: "ask_owner", status: "sleeping" }]) }));
       expect(held.pendingQuestions.map((ask) => ask.questions[0]?.options.length)).toEqual([2]);
       expect(held.isWorking).toBe(false);
       expect(held.activeTurnStartedAt).toBeNull();
     });
 
     it("times a run that resumed after an answer from the answer, not from the send that asked", () => {
-      const resumed = tockTimelineInput(source({ entries: [askTurn("ask_owner", approval, '{"answer":"Approve"}')], live: waiting, now: at(8 * 3600) }));
+      const resumed = kikoTimelineInput(source({ entries: [askTurn("ask_owner", approval, '{"answer":"Approve"}')], live: waiting, now: at(8 * 3600) }));
       expect(resumed.isWorking).toBe(true);
       expect(resumed.activeTurnStartedAt).toBe(new Date(at(5)).toISOString());
     });
 
     it("drops the approval from pending once answered", () => {
-      const input = tockTimelineInput(source({ entries: [askTurn("ask_owner", approval, '{"answer":"Approve"}')], live: waiting }));
+      const input = kikoTimelineInput(source({ entries: [askTurn("ask_owner", approval, '{"answer":"Approve"}')], live: waiting }));
       expect(input.pendingApprovals).toEqual([]);
       expect(input.visibleTurnItems.at(-1)?.item).toMatchObject({ type: "approval_request", status: "completed" });
     });
 
     it("parks the run while a secret waits: not working and no live timer, then working again once it is saved", () => {
-      const waitingSecret = tockTimelineInput(source({ entries: [askTurn("request_secret", { name: "KEY", purpose: "For forecasts" })], live: waiting }));
+      const waitingSecret = kikoTimelineInput(source({ entries: [askTurn("request_secret", { name: "KEY", purpose: "For forecasts" })], live: waiting }));
       expect(waitingSecret.isWorking).toBe(false);
       expect(waitingSecret.activeTurnStartedAt).toBeNull();
-      const saved = tockTimelineInput(source({ entries: [askTurn("request_secret", { name: "KEY", purpose: "For forecasts" }, '{"stored":true}')], live: waiting }));
+      const saved = kikoTimelineInput(source({ entries: [askTurn("request_secret", { name: "KEY", purpose: "For forecasts" }, '{"stored":true}')], live: waiting }));
       expect(saved.isWorking).toBe(true);
     });
 
     it("records questions as user_input_request and secrets as secret_request", () => {
-      const question = tockTimelineInput(source({ entries: [askTurn("ask_owner", { kind: "question", question: "Which branch?", options: ["main", "dev"] })], live: waiting }));
+      const question = kikoTimelineInput(source({ entries: [askTurn("ask_owner", { kind: "question", question: "Which branch?", options: ["main", "dev"] })], live: waiting }));
       expect(question.visibleTurnItems.at(-1)?.item).toMatchObject({ type: "user_input_request", status: "waiting", questions: [{ question: "Which branch?", options: [{ label: "main" }, { label: "dev" }] }] });
       expect(question.pendingApprovals).toEqual([]);
-      const secret = tockTimelineInput(source({ entries: [askTurn("request_secret", { name: "KEY", purpose: "For forecasts" }, '{"stored":true}')] }));
+      const secret = kikoTimelineInput(source({ entries: [askTurn("request_secret", { name: "KEY", purpose: "For forecasts" }, '{"stored":true}')] }));
       expect(secret.visibleTurnItems.at(-1)?.item).toMatchObject({ type: "secret_request", label: "KEY", vaultName: "KEY", reason: "For forecasts", secretStatus: "saved" });
-      const richSecret = tockTimelineInput(source({
+      const richSecret = kikoTimelineInput(source({
         entries: [askTurn("request_secret", {
           name: "NPM_TOKEN",
           label: "npm Access Token (Publish)",
@@ -293,15 +296,15 @@ describe("tockTimelineInput", () => {
     });
 
     it("docks every waiting question and feedback request for the composer, approvals as approvals, and none once answered", () => {
-      const question = tockTimelineInput(source({ entries: [askTurn("ask_owner", { kind: "question", question: "Which branch?", options: ["main", "dev"] })], live: waiting }));
+      const question = kikoTimelineInput(source({ entries: [askTurn("ask_owner", { kind: "question", question: "Which branch?", options: ["main", "dev"] })], live: waiting }));
       expect(question.pendingQuestions).toEqual([{ requestId: "call-ask", questions: [{ id: "q0", header: "Question", question: "Which branch?", options: [{ label: "main", description: "" }, { label: "dev", description: "" }], multiSelect: false }], dismissible: true }]);
-      const asked = tockTimelineInput(source({ entries: [askTurn("ask_owner", approval)], live: waiting }));
+      const asked = kikoTimelineInput(source({ entries: [askTurn("ask_owner", approval)], live: waiting }));
       expect(asked.pendingQuestions).toEqual([]);
       expect(asked.pendingApprovals).toHaveLength(1);
       expect(asked.isWorking).toBe(false);
-      const feedback = tockTimelineInput(source({ entries: [askTurn("request_feedback", { question: "How was it?" })], live: waiting }));
+      const feedback = kikoTimelineInput(source({ entries: [askTurn("request_feedback", { question: "How was it?" })], live: waiting }));
       expect(feedback.pendingQuestions[0]?.questions[0]?.options.map((option) => option.label)).toEqual(["Good", "Needs work"]);
-      const answered = tockTimelineInput(source({ entries: [askTurn("ask_owner", approval, '{"answer":"Approve"}')], live: waiting }));
+      const answered = kikoTimelineInput(source({ entries: [askTurn("ask_owner", approval, '{"answer":"Approve"}')], live: waiting }));
       expect(answered.pendingQuestions).toEqual([]);
     });
   });
@@ -316,7 +319,7 @@ describe("tockTimelineInput", () => {
         { role: "toolResult", toolCallId: "call-shot", toolName: "codemode", content: [{ type: "text", text: "shot taken" }, { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }], isError: false, timestamp: at(2) },
       ],
     };
-    const item = tockTimelineInput(source({ entries: [shot] })).visibleTurnItems.at(-1)!.item;
+    const item = kikoTimelineInput(source({ entries: [shot] })).visibleTurnItems.at(-1)!.item;
     expect(turnItemOutputText(item)).toBe("shot taken");
     expect(turnItemOutputImages(item)).toHaveLength(1);
   });
@@ -335,17 +338,17 @@ describe("a provider that reuses tool call ids across turns", () => {
       ],
     },
   ];
-  const reads = (input: ReturnType<typeof tockTimelineInput>) => input.visibleTurnItems.filter(({ item }) => item.type === "dynamic_tool" && item.toolName === "Read").map(({ item }) => item);
+  const reads = (input: ReturnType<typeof kikoTimelineInput>) => input.visibleTurnItems.filter(({ item }) => item.type === "dynamic_tool" && item.toolName === "Read").map(({ item }) => item);
 
   it("gives each call its own result and a unique item id", () => {
-    const [first, second] = reads(tockTimelineInput(source({ entries: reused })));
+    const [first, second] = reads(kikoTimelineInput(source({ entries: reused })));
     expect([first?.id, second?.id]).toEqual(["call-1", "call-1#1"]);
     expect([turnItemOutputText(first!), turnItemOutputText(second!)]).toEqual(["ok", "second"]);
   });
 
   it("times a call by its own message, not by an earlier call's step record", () => {
     const steps = { "call-1": { id: "call-1", kind: "tool" as const, startedAt: at(2), endedAt: at(3), status: "done" as const } };
-    const [first, second] = reads(tockTimelineInput(source({ entries: reused, steps })));
+    const [first, second] = reads(kikoTimelineInput(source({ entries: reused, steps })));
     expect(first?.startedAt?.epochMilliseconds).toBe(at(2));
     expect(second?.startedAt?.epochMilliseconds).toBe(at(61));
   });
@@ -370,7 +373,7 @@ describe("burst summaries, counted the way t3code counts them", () => {
     { id: "end", kind: "message", model: [{ role: "assistant", timestamp: at(40), stopReason: "stop", content: [{ type: "text", text: "Done." }] }] },
   ];
   it("labels each burst between narration by its commands, reads, edits and tools", () => {
-    const input = tockTimelineInput(source({ entries, steps: {} }));
+    const input = kikoTimelineInput(source({ entries, steps: {} }));
     const rows = deriveMessagesTimelineRows({
       pendingApprovalRequestIds: new Set(),
       timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({ visibleTurnItems: input.visibleTurnItems, optimisticMessages: [] }),
@@ -415,7 +418,7 @@ describe("surface probes and html_render timeline projection", () => {
         ],
       },
     ];
-    const input = tockTimelineInput(source({ entries, steps: {} }));
+    const input = kikoTimelineInput(source({ entries, steps: {} }));
     expect(input.cardsById.size).toBe(0);
     expect(input.visibleTurnItems.map(({ item }) => item.ordinal)).toEqual(input.visibleTurnItems.map((_, i) => i));
   });
@@ -451,7 +454,7 @@ describe("surface probes and html_render timeline projection", () => {
         ],
       },
     ];
-    const steeredOut = tockTimelineInput(source({ entries: steered, steps: {} }));
+    const steeredOut = kikoTimelineInput(source({ entries: steered, steps: {} }));
     expect(steeredOut.cardsById.size).toBe(1);
     const card = [...steeredOut.cardsById.values()][0];
     expect(card?.type === "surface" && card.surface.status).toBe("closed");
@@ -474,7 +477,7 @@ describe("surface probes and html_render timeline projection", () => {
         ],
       },
     ];
-    expect(tockTimelineInput(source({ entries: nullRun, steps: {} })).cardsById.size).toBe(1);
+    expect(kikoTimelineInput(source({ entries: nullRun, steps: {} })).cardsById.size).toBe(1);
   });
 
   it("updates html_render metadata in place across versions", () => {
@@ -491,7 +494,7 @@ describe("surface probes and html_render timeline projection", () => {
         ],
       },
     ];
-    const out = tockTimelineInput(source({ entries, steps: {} }));
+    const out = kikoTimelineInput(source({ entries, steps: {} }));
     const htmlItems = out.visibleTurnItems.filter(({ item }) => item.type === "dynamic_tool" && item.toolName === "t3-code.html_render");
     expect(htmlItems).toHaveLength(1);
     expect(htmlItems[0]?.item.title).toBe("V2");
@@ -540,7 +543,7 @@ describe("surface probes and html_render timeline projection", () => {
         attempt: 1,
       },
     };
-    const out = tockTimelineInput(source({ entries: streamingEntries, live, steps: {} }));
+    const out = kikoTimelineInput(source({ entries: streamingEntries, live, steps: {} }));
     const userItem = out.visibleTurnItems.find(({ item }) => item.type === "user_message")?.item;
     expect(userItem?.type === "user_message" && userItem.text).toBe("Edge Runtime Observatory · Edge budget saved");
     const liveCard = [...out.cardsById.values()].find((c) => c.type === "surface");
@@ -557,7 +560,7 @@ describe("O(1) append-only projection and canonical keys", () => {
       { id: "a1", kind: "message", model: [{ role: "assistant", timestamp: at(1), stopReason: "stop", content: [{ type: "text", text: "Hi!" }] }] },
     ];
     const sharedSteps = {};
-    const tick1 = tockTimelineInput(
+    const tick1 = kikoTimelineInput(
       source({
         entries: sharedEntries,
         steps: sharedSteps,
@@ -570,7 +573,7 @@ describe("O(1) append-only projection and canonical keys", () => {
         },
       }),
     );
-    const tick2 = tockTimelineInput(
+    const tick2 = kikoTimelineInput(
       source({
         entries: sharedEntries,
         steps: sharedSteps,
@@ -596,7 +599,7 @@ describe("O(1) append-only projection and canonical keys", () => {
   it("aliases placed user entries to canonical operationId and keeps turnWorkId stable across live -> settled", () => {
     const placed = { "op-client-42": "entry-server-9" };
     const userEntry: EntryRecord = { id: "entry-server-9", kind: "message", model: [{ role: "user", content: "Deploy", timestamp: at(0) }] };
-    const live = tockTimelineInput(
+    const live = kikoTimelineInput(
       source({
         entries: [userEntry],
         steps: {},
@@ -610,7 +613,7 @@ describe("O(1) append-only projection and canonical keys", () => {
         },
       }),
     );
-    const settled = tockTimelineInput(
+    const settled = kikoTimelineInput(
       source({
         entries: [
           userEntry,
@@ -646,7 +649,7 @@ describe("orphaned tool calls and orphaned asks from crashed earlier turns", () 
       },
       { id: "u2", kind: "message", model: [{ role: "user", content: "Try again", timestamp: at(20) }] },
     ];
-    const input = tockTimelineInput(source({ entries, steps: {}, live: { run: { taskId: "task-2", turns: 1 } } }));
+    const input = kikoTimelineInput(source({ entries, steps: {}, live: { run: { taskId: "task-2", turns: 1 } } }));
     const orphanItem = input.visibleTurnItems.find(({ item }) => item.id === "orphan-call")?.item;
     expect(orphanItem?.type).toBe("command_execution");
     expect(orphanItem?.status).not.toBe("running");
@@ -669,7 +672,7 @@ describe("orphaned tool calls and orphaned asks from crashed earlier turns", () 
         ],
       },
     ];
-    const input = tockTimelineInput(source({ entries, steps: {}, live: { run: { taskId: "task-1", turns: 1 } } }));
+    const input = kikoTimelineInput(source({ entries, steps: {}, live: { run: { taskId: "task-1", turns: 1 } } }));
     const activeItem = input.visibleTurnItems.find(({ item }) => item.id === "active-call")?.item;
     expect(activeItem?.status).toBe("running");
   });
@@ -703,7 +706,7 @@ describe("orphaned tool calls and orphaned asks from crashed earlier turns", () 
         ],
       },
     ];
-    const input = tockTimelineInput(
+    const input = kikoTimelineInput(
       source({
         entries,
         steps: {},
@@ -738,7 +741,7 @@ describe("orphaned tool calls and orphaned asks from crashed earlier turns", () 
       },
       { id: "u2", kind: "message", model: [{ role: "user", content: "Never mind, do something else", timestamp: at(30) }] },
     ];
-    const input = tockTimelineInput(source({ entries, steps: {}, live: { run: { taskId: "task-2", turns: 1 } } }));
+    const input = kikoTimelineInput(source({ entries, steps: {}, live: { run: { taskId: "task-2", turns: 1 } } }));
     expect(input.pendingApprovals).toEqual([]);
     expect(input.pendingQuestions).toEqual([]);
     expect(input.isWorking).toBe(true);
@@ -769,12 +772,12 @@ describe("orphaned tool calls and orphaned asks from crashed earlier turns", () 
     };
 
     // Idle with stopReason: "toolUse" and no runFailure and no subsequent messages -> still waiting
-    const idleWaiting = tockTimelineInput(source({ entries: [askEntry], steps: {}, live: null }));
+    const idleWaiting = kikoTimelineInput(source({ entries: [askEntry], steps: {}, live: null }));
     expect(idleWaiting.pendingQuestions).toHaveLength(1);
     expect(idleWaiting.visibleTurnItems.at(-1)?.item.status).toBe("waiting");
 
     // Idle with runFailure -> interrupted, not waiting
-    const failedAsk = tockTimelineInput(
+    const failedAsk = kikoTimelineInput(
       source({ entries: [askEntry], steps: {}, live: { runFailure: { reason: "error", detail: "crashed" } } }),
     );
     expect(failedAsk.pendingQuestions).toEqual([]);
@@ -786,7 +789,7 @@ describe("orphaned tool calls and orphaned asks from crashed earlier turns", () 
       kind: "message",
       model: [{ role: "assistant", timestamp: at(5), stopReason: "stop", content: [{ type: "text", text: "Moved on." }] }],
     };
-    const superseded = tockTimelineInput(source({ entries: [askEntry, laterAssistant], steps: {}, live: null }));
+    const superseded = kikoTimelineInput(source({ entries: [askEntry, laterAssistant], steps: {}, live: null }));
     expect(superseded.pendingQuestions).toEqual([]);
     expect(superseded.visibleTurnItems.find(({ item }) => item.id === "call-ask")?.item.status).toBe("interrupted");
   });

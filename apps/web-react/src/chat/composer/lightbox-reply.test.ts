@@ -43,11 +43,11 @@ describe("lightbox-state shared store", () => {
 
     try {
       const items = [
-        { id: "img-1", name: "hero.png", src: "blob:https://tock.local/1", size: 4096, mime: "image/png" },
+        { id: "img-1", name: "hero.png", src: "blob:https://kiko.local/1", size: 4096, mime: "image/png" },
         {
           id: "vid-1",
           name: "clip.mp4",
-          src: "blob:https://tock.local/2",
+          src: "blob:https://kiko.local/2",
           size: 8192,
           mime: "video/mp4",
           revokeOnClose: true,
@@ -67,7 +67,7 @@ describe("lightbox-state shared store", () => {
       expect(isLightboxOpen()).toBe(false)
       expect(getLightboxOpening()).toBeUndefined()
       // Only items marked revokeOnClose with blob: URLs are revoked
-      expect(revoked).toEqual(["blob:https://tock.local/2"])
+      expect(revoked).toEqual(["blob:https://kiko.local/2"])
     } finally {
       URL.revokeObjectURL = originalRevoke
     }

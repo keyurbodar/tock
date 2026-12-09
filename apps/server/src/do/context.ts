@@ -7,7 +7,7 @@ import {
   type TaskId,
 } from "@earendil-works/pi-durable";
 import { ROOT_SESSION, type PiHarness, type PiReceipt } from "agents/harness/pi";
-import { fileParts, type ArtifactRefreshResult, type Mention, type ThreadMeta } from "@tock/protocol";
+import { fileParts, type ArtifactRefreshResult, type Mention, type ThreadMeta } from "@kiko/protocol";
 import { executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
 import type { PipelineStore } from "../automation/pipelines.js";
 import type { PushNotifier } from "../automation/push.js";
@@ -37,7 +37,7 @@ import type { UnifiedMemory } from "../memory/store.js";
 import { DjsRuntime } from "../runtime/djs.js";
 import { allowedSpec, parseModelSpec } from "../runtime/models.js";
 import type { SubagentPool } from "../runtime/subagents.js";
-import { createTockExtension } from "../runtime/tools/index.js";
+import { createKikoExtension } from "../runtime/tools/index.js";
 import type { Vault } from "../security/vault.js";
 import type { ArtifactFormulaRunner, ArtifactStore } from "../storage/artifacts.js";
 import { ConversationSqliteStorage } from "../storage/conversation-storage.js";
@@ -50,7 +50,7 @@ import type { NotificationUrgency, NotifyResult, WakeSessionOptions } from "../t
 import type { PendingAskRecord, RunStateStore } from "./run-state.js";
 import { inputText, type SessionStreamHub } from "./stream.js";
 
-export interface TockScheduler extends FollowupSchedulerLike {
+export interface KikoScheduler extends FollowupSchedulerLike {
   set(
     when: Date | string | number,
     callback: "runFollowup",
@@ -69,11 +69,11 @@ export interface TockScheduler extends FollowupSchedulerLike {
 }
 
 /** Single immutable dependency context constructed once per TockDO instance. */
-export interface TockContext {
+export interface KikoContext {
   readonly ctx: DurableObjectState;
   readonly env: Env;
   readonly harness: PiHarness;
-  readonly scheduler: TockScheduler;
+  readonly scheduler: KikoScheduler;
   readonly settingsStore: SettingsStore;
   readonly vault: Vault;
   readonly memory: UnifiedMemory;
@@ -164,7 +164,7 @@ export function openPiStorage(
 
 export function createDjsRuntime(
   stores: Pick<
-    TockContext,
+    KikoContext,
     "vault" | "memory" | "guards" | "files" | "workspace" | "reports" | "deliverables" | "stream" | "mcp" | "settingsStore"
   >,
   callbacks: {
@@ -190,7 +190,7 @@ export function createDjsRuntime(
 }
 
 async function createChannelByAgent(
-  ctx: TockContext,
+  ctx: KikoContext,
   input: { title: string; folder?: string | null; brief?: string | null; emailAlias?: string | null },
 ) {
   const session = await ctx.harness.sessions.create();
@@ -204,7 +204,7 @@ async function createChannelByAgent(
   return { channelId, title: input.title };
 }
 
-async function postToChannel(ctx: TockContext, channelId: string, text: string) {
+async function postToChannel(ctx: KikoContext, channelId: string, text: string) {
   const targetSession = ctx.threads.session(channelId);
   if (!targetSession) throw new Error(`unknown_channel:${channelId}`);
   await ctx.wakeSession({
@@ -212,12 +212,12 @@ async function postToChannel(ctx: TockContext, channelId: string, text: string) 
     text: `[channel-handoff] ${text}`,
     runContextQuery: text,
     background: true,
-    entry: { kind: "tock.handoff", data: { channelId } },
+    entry: { kind: "kiko.handoff", data: { channelId } },
   });
   return { ok: true, channelId };
 }
 
-async function readChannelHistory(ctx: TockContext, channelId: string, limit = 15) {
+async function readChannelHistory(ctx: KikoContext, channelId: string, limit = 15) {
   const session = channelId ? ctx.threads.session(channelId) : ROOT_SESSION;
   if (!session) return [];
   const clamped = Math.max(1, Math.min(50, limit));
@@ -244,7 +244,7 @@ async function readChannelHistory(ctx: TockContext, channelId: string, limit = 1
   return out.slice(-clamped);
 }
 
-export function searchHistory(ctx: TockContext, query: string, channelId?: string, limit = 10) {
+export function searchHistory(ctx: KikoContext, query: string, channelId?: string, limit = 10) {
   const needle = query.trim();
   if (!needle) return [];
   const piStorage = ctx.getPiStorage();
@@ -257,7 +257,7 @@ export function searchHistory(ctx: TockContext, query: string, channelId?: strin
   }));
 }
 
-function describeMention(ctx: Pick<TockContext, "threads" | "skills">, mention: Mention): string | null {
+function describeMention(ctx: Pick<KikoContext, "threads" | "skills">, mention: Mention): string | null {
   switch (mention.kind) {
     case "channel": {
       const meta = ctx.threads.meta(mention.value);
@@ -283,7 +283,7 @@ function describeMention(ctx: Pick<TockContext, "threads" | "skills">, mention: 
 }
 
 export async function cancelSubagentTask(
-  ctx: TockContext,
+  ctx: KikoContext,
   taskId: string,
   conversationId?: string,
 ): Promise<boolean> {
@@ -304,13 +304,13 @@ export async function cancelSubagentTask(
   return cancelled;
 }
 
-async function configureSubagentBackgroundModel(ctx: TockContext, conversationId: string): Promise<void> {
+async function configureSubagentBackgroundModel(ctx: KikoContext, conversationId: string): Promise<void> {
   const parsed = parseModelSpec(allowedSpec(ctx.env, ctx.settingsStore.get().backgroundModel || ctx.env.BACKGROUND_MODEL));
   if (parsed) await ctx.harness.session(conversationId).setModel(parsed);
 }
 
-export function buildTockExtension(ctx: TockContext) {
-  return createTockExtension({
+export function buildKikoExtension(ctx: KikoContext) {
+  return createKikoExtension({
     memory: ctx.memory,
     vault: ctx.vault,
     guards: ctx.guards,
@@ -386,7 +386,7 @@ export function buildTockExtension(ctx: TockContext) {
   });
 }
 
-export function createArtifactFormulaRunner(djs: DjsRuntime): ArtifactFormulaRunner {
+function createArtifactFormulaRunner(djs: DjsRuntime): ArtifactFormulaRunner {
   return async (code, params) => {
     const res = await djs.runCode(code, { ...params, params });
     if (!res.ok) {
@@ -402,7 +402,7 @@ export function createArtifactFormulaRunner(djs: DjsRuntime): ArtifactFormulaRun
 }
 
 export async function refreshArtifactWithBroadcast(
-  ctx: TockContext,
+  ctx: KikoContext,
   artifactId: string,
 ): Promise<ArtifactRefreshResult> {
   const result = await ctx.artifacts.refresh(artifactId, createArtifactFormulaRunner(ctx.djs));
@@ -420,7 +420,7 @@ export async function refreshArtifactWithBroadcast(
 }
 
 export async function renderArtifactForHttp(
-  ctx: TockContext,
+  ctx: KikoContext,
   artifactId: string,
   version?: number,
 ): Promise<{ readonly html: string; readonly version: number; readonly manifestHash: string } | null> {

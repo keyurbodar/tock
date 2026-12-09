@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
-import { followupsOf } from "@tock/protocol";
+import { followupsOf } from "@kiko/protocol";
 import { connect, toolResult } from "./support/rpc.js";
 
 const suggestions = [
@@ -13,17 +13,17 @@ const suggestions = [
 
 describe("suggest_followups", () => {
   it("keeps the turn's follow-ups in its transcript, so a fresh subscribe (a reload) reads them back", async () => {
-    const tock = await connect("followups@test", [
+    const kiko = await connect("followups@test", [
       fauxAssistantMessage([fauxToolCall("suggest_followups", { suggestions })], { stopReason: "toolUse" }),
       fauxAssistantMessage(fauxText("Fixed.")),
     ]);
     const sessionId = crypto.randomUUID();
-    await tock.chat(sessionId);
-    expect(await tock.call("chat.send", { sessionId, text: "fix the login loop" })).toMatchObject({ accepted: true });
-    await tock.reply(sessionId, "Fixed.");
+    await kiko.chat(sessionId);
+    expect(await kiko.call("chat.send", { sessionId, text: "fix the login loop" })).toMatchObject({ accepted: true });
+    await kiko.reply(sessionId, "Fixed.");
 
     // A fresh subscription (a reload) reads the turn back from the transcript, follow-up call included.
-    const reload = await tock.chat(sessionId);
+    const reload = await kiko.chat(sessionId);
     const snapshot = reload.last("snapshot")!;
     const list = snapshot.entries.flatMap((entry) => entry.model ?? []);
     const call = list
@@ -32,7 +32,7 @@ describe("suggest_followups", () => {
     expect(call).toBeDefined();
     expect(followupsOf(call!.arguments!)).toEqual(suggestions.slice(0, 3));
     expect(JSON.stringify(toolResult(list, "suggest_followups")?.content)).toContain('\\"shown\\":3');
-    expect(tock.events.some((event) => event.event.includes("followup"))).toBe(false);
-    tock.close();
+    expect(kiko.events.some((event) => event.event.includes("followup"))).toBe(false);
+    kiko.close();
   }, 20_000);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AssistantMessage, ChatEvent } from "@tock/protocol";
+import type { AssistantMessage, ChatEvent } from "@kiko/protocol";
 import { computeStreamingDiff, SessionStreamHub } from "../src/do/stream.js";
 
 describe("streaming append deltas", () => {

@@ -1,8 +1,8 @@
 // Ported 1:1 from t3code:apps/web/src/components/chat/ImageAnnotationOverlay.tsx (@29426f3f).
 import { Toggle as BaseToggle } from "@base-ui/react/toggle"
 import { ToggleGroup as BaseToggleGroup } from "@base-ui/react/toggle-group"
-import { createCanvas, readImageColorSpace } from "@tock/client/timeline/lib/imageCanvas"
-import { encodeCanvas } from "@tock/client/timeline/lib/imageCompression"
+import { createCanvas, readImageColorSpace } from "@kiko/client/timeline/lib/imageCanvas"
+import { encodeCanvas } from "@kiko/client/timeline/lib/imageCompression"
 import { EraserIcon, MoveUpRightIcon, PencilIcon, TypeIcon, Undo2Icon } from "lucide-react"
 import { use, useEffect, useEffectEvent, useRef, useState, type PointerEvent } from "react"
 import type { EditedImage, ImageAnnotationTarget } from "~/chat/lightbox-state"

@@ -1,6 +1,6 @@
 import { contentText, type Api, type Model, type Models } from "@earendil-works/pi-ai";
 import { arr, compile, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
-import { MEMORY_TOPICS, type MemoryTopic } from "@tock/protocol";
+import { MEMORY_TOPICS, type MemoryTopic } from "@kiko/protocol";
 import { pruneByCutoff } from "../lib/sql.js";
 import type { MemoryItem } from "../types.js";
 
@@ -153,7 +153,7 @@ export async function consolidateMemoryWithModel(
   const msg = await models.completeSimple(
     model,
     { systemPrompt, messages: [{ role: "user", content: userPrompt, timestamp: Date.now() }] },
-    { sessionId: `tock-mem-${sessionId}` },
+    { sessionId: `kiko-mem-${sessionId}` },
   );
   const raw = contentText(msg.content).trim();
   const jsonMatch = raw.match(/\{[\s\S]*\}/);

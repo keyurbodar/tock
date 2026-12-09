@@ -8,8 +8,8 @@ export const SPILLOVER_SCRATCH_TTL_MS = 24 * 60 * 60 * 1000;
 export const SPILLOVER_PRUNE_EVERY = 32;
 
 const SPILLOVER_HINT =
-  "Full payload saved to path. Use codemode (djs) with tock.fsRead(path) to filter, slice, or aggregate without data loss.";
-const SPILLOVER_TRUNCATED_HINT = `Payload exceeded the workspace file limit; the saved file at path is capped to ${MAX_WORKSPACE_FILE_BYTES} UTF-8 bytes (trailing bytes omitted). Use codemode (djs) with tock.fsRead(path) to inspect the saved prefix or re-fetch with tighter filters.`;
+  "Full payload saved to path. Use codemode (djs) with kiko.fsRead(path) to filter, slice, or aggregate without data loss.";
+const SPILLOVER_TRUNCATED_HINT = `Payload exceeded the workspace file limit; the saved file at path is capped to ${MAX_WORKSPACE_FILE_BYTES} UTF-8 bytes (trailing bytes omitted). Use codemode (djs) with kiko.fsRead(path) to inspect the saved prefix or re-fetch with tighter filters.`;
 
 const MAX_PREVIEW_STRING_CHARS = 240;
 const MAX_PREVIEW_NESTED_ARRAY = 6;

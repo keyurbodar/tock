@@ -201,7 +201,7 @@ async function fetchPublic(start: URL, fetcher: Fetcher, accept: string, parentS
     const response = await fetcher(url.href, {
       redirect: "manual",
       signal,
-      headers: { accept, "user-agent": "TockLinkPreview/1.0" },
+      headers: { accept, "user-agent": "KikoLinkPreview/1.0" },
     });
     if (response.status >= 300 && response.status < 400) {
       await response.body?.cancel();
@@ -302,7 +302,7 @@ async function cached(
   make: () => Promise<Response>,
   waitUntil?: (p: Promise<unknown>) => void,
 ): Promise<Response> {
-  const request = new Request(`https://tock-link.cache/${encodeURIComponent(key)}`);
+  const request = new Request(`https://kiko-link.cache/${encodeURIComponent(key)}`);
   const hit = await cache?.match(request);
   if (hit) return withPrivateCacheControl(hit);
   const response = await make();

@@ -4,7 +4,7 @@ import {
   HTML_RENDER_DEFAULT_HEIGHT,
   HTML_RENDER_MAX_HEIGHT,
   HTML_RENDER_MIN_HEIGHT,
-} from "@tock/protocol/html-render"
+} from "@kiko/protocol/html-render"
 import {
   Button,
   Dialog,
@@ -19,7 +19,7 @@ import {
 const FIRST_HEIGHT_WAIT_MS = 600
 const WIDTH_BUCKET_PX = 4
 const PERSIST_DELAY_MS = 400
-const STORAGE_KEY = "tock:heights:visual"
+const STORAGE_KEY = "kiko:heights:visual"
 const MAX_HEIGHT_ENTRIES = 200
 
 const THEME_KEYS = [
@@ -109,7 +109,8 @@ const dropThemePayload = () => {
 }
 
 function buildFrameUrl(id: string, version: number, containScroll: boolean): string {
-  const hash = `tock-theme=${encodeURIComponent(JSON.stringify(readThemePayload()))}${containScroll ? "&tock-contain-scroll" : ""}`
+  const theme = encodeURIComponent(JSON.stringify(readThemePayload()))
+  const hash = `kiko-theme=${theme}${containScroll ? "&kiko-contain-scroll" : ""}&tock-theme=${theme}${containScroll ? "&tock-contain-scroll" : ""}`
   return `/api/visuals/${encodeURIComponent(id)}?v=${version}&r=${VISUAL_BOOTSTRAP_REV}#${hash}`
 }
 
@@ -222,7 +223,7 @@ export interface HtmlRenderFrameProps {
 
 /**
  * 1:1 React port of T3 Code's `HtmlRenderFrame` + `apps/web/src/chat/cards/html-render-frame.tsx`.
- * Frameless sandboxed iframe served from `/api/visuals/:id?v=:version#tock-theme=...` with pre-paint
+ * Frameless sandboxed iframe served from `/api/visuals/:id?v=:version#kiko-theme=...` with pre-paint
  * theme bootstrap, live postMessage theme sync, height reporting + LRU cache, double-buffered updates,
  * streaming skeleton, and fullscreen dialog preview.
  */
@@ -259,7 +260,7 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
 
   const postThemeTo = useCallback((target: HTMLIFrameElement | null | undefined) => {
     target?.contentWindow?.postMessage(
-      { tockHtml: 1, type: "theme", theme: readThemePayload() },
+      { kikoHtml: 1, tockHtml: 1, type: "theme", theme: readThemePayload() },
       "*",
     )
   }, [])
@@ -330,12 +331,13 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
       const raw: unknown = event.data
       if (typeof raw !== "object" || raw === null) return
       const data = raw as {
+        readonly kikoHtml?: unknown
         readonly tockHtml?: unknown
         readonly type?: unknown
         readonly height?: unknown
         readonly key?: unknown
       }
-      if (data.tockHtml !== 1) return
+      if (data.kikoHtml !== 1 && data.tockHtml !== 1) return
 
       if (data.type === "ready") {
         if (fromModal) postThemeTo(modalFrameRef.current)

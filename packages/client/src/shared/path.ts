@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/path.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/path.ts (declarations Kiko reaches; bodies verbatim).
 export function isWindowsDrivePath(value: string): boolean {
   return /^[a-zA-Z]:([/\\]|$)/.test(value);
 }

@@ -1,4 +1,4 @@
-import { MAIN_THREAD_ID, type EntryRecord, type ThreadRow } from "@tock/protocol"
+import { MAIN_THREAD_ID, type EntryRecord, type ThreadRow } from "@kiko/protocol"
 
 export const DESIGN_THREAD_ID = "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5"
 export const WORKLOG_THREAD_ID = "7a2b3c4d-5e6f-4a8b-9c0d-112233445566"

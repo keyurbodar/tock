@@ -1,4 +1,4 @@
-import type { PageDataPayload } from "@tock/artifact-runtime"
+import type { PageDataPayload } from "@kiko/artifact-runtime"
 
 export interface PageDataAttachment extends PageDataPayload {
   readonly id: string

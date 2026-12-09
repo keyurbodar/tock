@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/markdownHast.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/markdownHast.ts (declarations Kiko reaches; bodies verbatim).
 import { isLocalEditorFileUrl, LOCAL_FILE_LINK_SCHEMES } from "../contracts";
 import type { Root } from "hast";
 import { defaultSchema, sanitize, type Schema } from "hast-util-sanitize";

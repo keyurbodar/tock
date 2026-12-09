@@ -1,4 +1,4 @@
-import { videoMimeType } from "@tock/client/shared/video"
+import { videoMimeType } from "@kiko/client/shared/video"
 import type { Attachment } from "./attachments"
 
 /**

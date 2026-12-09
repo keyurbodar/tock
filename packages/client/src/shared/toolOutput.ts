@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/toolOutput.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/toolOutput.ts (declarations Kiko reaches; bodies verbatim).
 import { isProviderSendTurnSupportedImageMimeType } from "../contracts";
 import * as Predicate from "effect/Predicate";
 
@@ -7,13 +7,13 @@ import { claudeMcpToolName, MCP_APP_OUTPUT_KEY, readMcpAppReference, type McpApp
 
 export const SEND_TO_USER_TOOL_NAME = "send_to_user";
 const PREVIEW_RECORDING_STOP_TOOL_NAME = "preview_recording_stop";
-const TOCK_CARD_TOOLS = new Set([HTML_RENDER_TOOL_NAME, SEND_TO_USER_TOOL_NAME, PREVIEW_RECORDING_STOP_TOOL_NAME]);
+const KIKO_CARD_TOOLS = new Set([HTML_RENDER_TOOL_NAME, SEND_TO_USER_TOOL_NAME, PREVIEW_RECORDING_STOP_TOOL_NAME]);
 
 function resolveKnownToolId(toolName: string | null | undefined): string | null {
   if (!toolName) return null;
   const trimmed = toolName.trim();
   const stripped = /^(?:(?:mcp[-_]{1,2})?t3[-_ ]?code(?:__|[-_.:/ ])|t3[-_]code[-_]direct[.:/])(?<tool>.+)$/i.exec(trimmed)?.groups?.tool ?? trimmed;
-  return TOCK_CARD_TOOLS.has(stripped) ? stripped : null;
+  return KIKO_CARD_TOOLS.has(stripped) ? stripped : null;
 }
 // 4,000 UTF-16 units stay inside MAX_PARSED_BYTES even as 3-byte characters.
 export const SEND_TO_USER_MAX_LENGTH = 4_000;

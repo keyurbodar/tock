@@ -1,4 +1,4 @@
-// Ported from t3code:apps/web/src/components/chat/composerAttachmentFiles.ts (bodies verbatim). What Tock has no
+// Ported from t3code:apps/web/src/components/chat/composerAttachmentFiles.ts (bodies verbatim). What Kiko has no
 // equivalent of is left out and named in the report: the upload-capability budget (fileAttachmentStagingLimit,
 // fileAttachmentCapabilityBlockReason, attachmentsToReleaseOnUploadCapabilityLoss) needs t3code's attachment upload
 // store, and previewable-video helpers need its ComposerFileAttachment upload fields.
@@ -10,7 +10,7 @@ import { isWorkspaceImagePreviewPath } from "../shared/mediaPreview"
 
 type ComposerAttachmentFileKind = "image" | "file" | "unsupported-image"
 
-/** The image half of t3code's ComposerImageAttachment that dedupe reads (t3code's draft store has no Tock twin). */
+/** The image half of t3code's ComposerImageAttachment that dedupe reads (t3code's draft store has no Kiko twin). */
 export interface ComposerImageLike {
   readonly mimeType: string
   readonly sizeBytes: number

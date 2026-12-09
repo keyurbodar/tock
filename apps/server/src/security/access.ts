@@ -152,7 +152,7 @@ export const DEFAULT_LOCAL_OWNER = "owner@local";
 
 export function resolveRequestOwner(request: Request, env: Env): string {
   if (env.DEV_ALLOW_ANON === "1") {
-    return request.headers.get("x-tock-owner")?.trim() || DEFAULT_LOCAL_OWNER;
+    return (request.headers.get("x-kiko-owner") ?? request.headers.get("x-tock-owner"))?.trim() || DEFAULT_LOCAL_OWNER;
   }
   return env.EMAIL_OWNER?.trim() || DEFAULT_LOCAL_OWNER;
 }
@@ -165,10 +165,14 @@ export async function authenticateRequest(
     return { ok: true, owner: resolveRequestOwner(request, env) };
   }
 
-  const accessKey = env.TOCK_ACCESS_KEY?.trim();
+  const accessKey = env.KIKO_ACCESS_KEY?.trim() || env.TOCK_ACCESS_KEY?.trim();
   if (accessKey) {
     const presented = presentedKeyDigest(request);
-    if (presented && constantTimeEqual(presented, await accessKeyDigest(accessKey))) {
+    if (
+      presented &&
+      (constantTimeEqual(presented, await accessKeyDigest(accessKey)) ||
+        constantTimeEqual(presented, await legacyAccessKeyDigest(accessKey)))
+    ) {
       return { ok: true, owner: env.EMAIL_OWNER?.trim() || DEFAULT_LOCAL_OWNER };
     }
     if (!env.ACCESS_TEAM_DOMAIN) return { ok: false, reason: "invalid_access_key" };
@@ -215,17 +219,22 @@ export async function authenticateRequest(
   return { ok: true, owner };
 }
 
-const ACCESS_COOKIE = "tock_key";
+const ACCESS_COOKIE = "kiko_key";
+/** Pre-rename cookie name: still accepted so existing sign-ins keep working. */
+const LEGACY_ACCESS_COOKIE = "tock_key";
 
 export async function accessKeyDigest(key: string): Promise<string> {
-  return sha256Hex(`tock-access:${key}`);
+  return sha256Hex(`kiko-access:${key}`);
 }
+
+/** Pre-rename digest domain: accepted on read so cookies minted before the rename still validate. */
+const legacyAccessKeyDigest = (key: string): Promise<string> => sha256Hex(`tock-access:${key}`);
 
 function presentedKeyDigest(request: Request): string | null {
   const header = request.headers.get("cookie");
   if (!header) return null;
   const parsed = Cookies.parseHeader(header);
-  return parsed[ACCESS_COOKIE] ?? null;
+  return parsed[ACCESS_COOKIE] ?? parsed[LEGACY_ACCESS_COOKIE] ?? null;
 }
 
 export function accessCookie(digest: string, maxAgeSeconds: number): string {

@@ -36,8 +36,8 @@ interface PreviewPanelShellProps {
 /**
  * Ported from t3code:apps/web/src/components/preview/PreviewPanelShell.tsx.
  * Adaptations: `gt-react` and the workspace-area focus attributes are stripped;
- * `canReturnFocusTo` is inlined for Tock (no workspace areas); the collapse
- * animation is unconditional because Tock has no `data-panel-animations` flag.
+ * `canReturnFocusTo` is inlined for Kiko (no workspace areas); the collapse
+ * animation is unconditional because Kiko has no `data-panel-animations` flag.
  */
 export function PreviewPanelShell(props: PreviewPanelShellProps) {
   if (props.inlineSize) {

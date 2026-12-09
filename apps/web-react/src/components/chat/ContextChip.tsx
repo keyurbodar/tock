@@ -1,5 +1,5 @@
-import { formatAttachmentSize, middleTruncateAttachmentName } from "@tock/client/chat/attachmentFormat"
-import { fileParts, type MentionKind } from "@tock/protocol"
+import { formatAttachmentSize, middleTruncateAttachmentName } from "@kiko/client/chat/attachmentFormat"
+import { fileParts, type MentionKind } from "@kiko/protocol"
 import {
   CheckCircle2,
   CircleDashed,
@@ -19,7 +19,7 @@ import { cn } from "~/lib/utils"
 
 /**
  * Exact t3code ContextChip class strings (`apps/web/src/components/chat/context-chip.tsx`),
- * driven by `--context-chip-*` variables from `@tock/client/contextChipPalette`.
+ * driven by `--context-chip-*` variables from `@kiko/client/contextChipPalette`.
  */
 const CONTEXT_CHIP_BASE =
   "inline-flex max-w-full items-center gap-[0.2em] font-medium leading-normal text-(--context-chip-ink) [--context-chip-ink:var(--context-chip-message-ink,var(--context-chip-accent))] [--document-icon-stroke:var(--context-chip-ink)] [&_svg]:block [&_svg]:size-[1em] [&_svg]:shrink-0 [&_svg]:self-center [button&,a&,[data-open]&,[data-mention]&]:cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current rounded-sm disabled:cursor-default"
@@ -54,7 +54,7 @@ export const CONTEXT_CHIP_STATE_CLASS =
 export const contextChipStateClass = CONTEXT_CHIP_STATE_CLASS
 
 /**
- * Tock's chip leads, sized to the chip's 1em icon box and selected as t3code's composer chips are.
+ * Kiko's chip leads, sized to the chip's 1em icon box and selected as t3code's composer chips are.
  */
 export const chipLead = {
   slot: "inline-grid size-[1em] flex-none place-items-center self-center",
@@ -134,7 +134,7 @@ export function chipKindForMention(
 
 export const KNOWN_APPS: Readonly<Record<string, { readonly label: string; readonly note: string; readonly href: string }>> = {
   github: { label: "GitHub", note: "Can read repositories and open pull requests.", href: "https://github.com" },
-  notion: { label: "Notion", note: "Can read and write pages you share with Tock.", href: "https://www.notion.so" },
+  notion: { label: "Notion", note: "Can read and write pages you share with Kiko.", href: "https://www.notion.so" },
   drive: { label: "Google Drive", note: "Can read the files you pick.", href: "https://drive.google.com" },
 }
 

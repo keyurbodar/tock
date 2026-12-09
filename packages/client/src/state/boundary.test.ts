@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Schema from "effect/Schema"
-import { decodeEach, Entries, SessionList, ThreadRow } from "@tock/protocol"
+import { decodeEach, Entries, SessionList, ThreadRow } from "@kiko/protocol"
 
 const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: "Plan the offsite", preview: "you: hi", messageCount: 2, updatedAt: 10, busy: false, meta: { title: null, readAt: 0, pinned: false }, ...extra })
 

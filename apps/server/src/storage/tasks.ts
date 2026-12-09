@@ -1,4 +1,4 @@
-import { TASK_STATUSES, type TaskStatus } from "@tock/protocol";
+import { TASK_STATUSES, type TaskStatus } from "@kiko/protocol";
 import { deleteReturningChanged, type StoreChangeListener } from "../lib/sql.js";
 
 export type { TaskStatus };

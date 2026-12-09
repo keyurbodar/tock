@@ -1,4 +1,4 @@
-import type { StepRecord, StepsById } from "@tock/protocol"
+import type { StepRecord, StepsById } from "@kiko/protocol"
 
 type Block = { readonly type: string; readonly id?: string }
 type Live =

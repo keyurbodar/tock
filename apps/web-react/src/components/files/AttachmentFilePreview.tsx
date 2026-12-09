@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react"
 import { createPortal } from "react-dom"
-import { formatAttachmentSize } from "@tock/client/chat/attachmentFormat"
+import { formatAttachmentSize } from "@kiko/client/chat/attachmentFormat"
 import {
   AlertCircle,
   Check,
@@ -623,7 +623,7 @@ function FontPreview({
 
     void (async () => {
       if (blob.size > limits["font-bytes"]) throw new Error("Font previews are limited to 10 MB.")
-      await new FontFace("tock-file-preview", await blob.arrayBuffer()).load()
+      await new FontFace("kiko-file-preview", await blob.arrayBuffer()).load()
       const data = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(String(reader.result))

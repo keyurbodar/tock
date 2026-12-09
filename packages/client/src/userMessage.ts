@@ -1,4 +1,4 @@
-// Ported from t3code:packages/client-runtime/src/userMessage.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/client-runtime/src/userMessage.ts (declarations Kiko reaches; bodies verbatim).
 import { type GuestMessageAttribution, type OrchestrationV2Actor, type OrchestrationV2CreationSource, type OrchestrationV2IdleCompaction, ScheduledTaskId } from "./contracts";
 import { isAttachmentOnlyBootstrapPrompt } from "./shared/composerContextReferences";
 import { msg } from "./i18n";

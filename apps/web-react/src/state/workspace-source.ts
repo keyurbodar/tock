@@ -1,4 +1,4 @@
-import type { ArtifactRefreshPolicy, ArtifactTheme } from "@tock/protocol"
+import type { ArtifactRefreshPolicy, ArtifactTheme } from "@kiko/protocol"
 
 export type FileKind = "doc" | "pdf" | "image" | "video" | "code" | "table" | "other"
 

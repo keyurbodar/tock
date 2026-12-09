@@ -1,4 +1,4 @@
-import { CLOCK_TIME_RE } from "@tock/protocol";
+import { CLOCK_TIME_RE } from "@kiko/protocol";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Signature from "effect/crypto/Signature";
@@ -267,7 +267,7 @@ export class PushNotifier {
   private async signVapidJwt(audience: string): Promise<string | null> {
     if (!this.vapid.publicKey || !this.vapid.privateKey) return null;
     const privateKey = this.vapid.privateKey;
-    const subject = this.vapid.subject || "mailto:tock@local";
+    const subject = this.vapid.subject || "mailto:kiko@local";
     try {
       const pubBytes = base64UrlToBytes(this.vapid.publicKey);
       if (pubBytes.length !== 65 || pubBytes[0] !== 4) return null;

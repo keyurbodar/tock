@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHANNEL_ICONS, CHANNEL_TONES } from "@tock/protocol";
+import { CHANNEL_ICONS, CHANNEL_TONES } from "@kiko/protocol";
 import { CHARS as TITLE_CHARS, WORDS as TITLE_WORDS } from "../src/channels/namer.js";
 import { clampTitle, classify, nameChannel, parseNaming } from "../src/channels/namer.js";
 import { chatModelSpec, DEFAULT_MODEL, defaultModelSpec } from "../src/runtime/models.js";
@@ -48,10 +48,10 @@ describe("model resolution", () => {
   const dev = { DEV_ALLOW_ANON: "1" };
   it("never routes production to the demo model", () => {
     expect(defaultModelSpec(prod)).toBe(DEFAULT_MODEL);
-    expect(chatModelSpec(prod, "tock/demo")).toBe(DEFAULT_MODEL);
-    expect(chatModelSpec({ TOCK_MODEL: "tock/demo" }, null)).toBe(DEFAULT_MODEL);
-    expect(chatModelSpec({ TOCK_MODEL: "tock/demo" }, "tock/demo")).toBe(DEFAULT_MODEL);
-    expect(chatModelSpec({ DEV_ALLOW_ANON: "0" }, "tock/demo")).toBe(DEFAULT_MODEL);
+    expect(chatModelSpec(prod, "kiko/demo")).toBe(DEFAULT_MODEL);
+    expect(chatModelSpec({ TOCK_MODEL: "kiko/demo" }, null)).toBe(DEFAULT_MODEL);
+    expect(chatModelSpec({ TOCK_MODEL: "kiko/demo" }, "kiko/demo")).toBe(DEFAULT_MODEL);
+    expect(chatModelSpec({ DEV_ALLOW_ANON: "0" }, "kiko/demo")).toBe(DEFAULT_MODEL);
   });
   it("takes TOCK_MODEL, then the owner's pick", () => {
     expect(defaultModelSpec({ TOCK_MODEL: "anthropic/claude-x" })).toBe("anthropic/claude-x");
@@ -59,8 +59,8 @@ describe("model resolution", () => {
     expect(chatModelSpec(prod, "not a spec")).toBe(DEFAULT_MODEL);
   });
   it("keeps the scripted demo in dev unless TOCK_MODEL names a real model", () => {
-    expect(defaultModelSpec(dev)).toBe("tock/demo");
+    expect(defaultModelSpec(dev)).toBe("kiko/demo");
     expect(defaultModelSpec({ ...dev, TOCK_MODEL: DEFAULT_MODEL })).toBe(DEFAULT_MODEL);
-    expect(chatModelSpec(dev, "tock/demo")).toBe("tock/demo");
+    expect(chatModelSpec(dev, "kiko/demo")).toBe("kiko/demo");
   });
 });

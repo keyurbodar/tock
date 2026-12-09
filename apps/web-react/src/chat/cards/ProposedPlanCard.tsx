@@ -47,7 +47,7 @@ export interface ProposedPlanCardProps {
 
 /**
  * Port of T3 Code's `ProposedPlanCard` + `apps/web/src/chat/cards/plan-card.tsx`
- * styled with Tock's semantic tokens.
+ * styled with Kiko's semantic tokens.
  */
 export const ProposedPlanCard = memo(function ProposedPlanCard({
   title,

@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router"
-import { MAIN_THREAD_ID } from "@tock/protocol"
+import { MAIN_THREAD_ID } from "@kiko/protocol"
 import {
   ChevronDown,
   ChevronRight,
@@ -234,7 +234,7 @@ export function YourPluginsPage(): ReactElement {
         action: "disconnect",
       })
       toast.success(
-        `Disconnected ${entry.name} in Tock. You can also revoke upstream access in Composio Connect.`,
+        `Disconnected ${entry.name} in Kiko. You can also revoke upstream access in Composio Connect.`,
       )
     } catch (err) {
       toast.error(err instanceof Error ? err.message : `Failed to disconnect ${entry.name}`)

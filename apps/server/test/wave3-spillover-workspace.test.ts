@@ -3,7 +3,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ToolTask, type Extension, type HookRegistration } from "@earendil-works/pi-durable";
 import { compile, type JsonSchema } from "@earendil-works/pi-schema";
 import { describe, expect, it } from "vitest";
-import { TOOL_SENTENCES } from "@tock/protocol/work-log/sentences";
+import { TOOL_SENTENCES } from "@kiko/protocol/work-log/sentences";
 import type { ThreadIds } from "../src/channels/threads.js";
 import type { DjsRuntime } from "../src/runtime/djs.js";
 import type { TaskStore } from "../src/storage/tasks.js";
@@ -25,7 +25,7 @@ import {
   type SpilledToolEnvelope,
 } from "../src/runtime/spillover.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
-import { createTockExtension, type TockToolsDeps } from "../src/runtime/tools/index.js";
+import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { PipelineStore } from "../src/automation/pipelines.js";
 import type { RoutineStore } from "../src/automation/routines.js";
 import type { Vault } from "../src/security/vault.js";
@@ -56,8 +56,8 @@ interface DOInternals {
 
 function makeDeps(
   instance: TockDO,
-  overrides: Partial<TockToolsDeps> = {},
-): TockToolsDeps {
+  overrides: Partial<KikoToolsDeps> = {},
+): KikoToolsDeps {
   const doInst = instance as unknown as DOInternals;
   return {
     memory: doInst.memory,
@@ -82,8 +82,8 @@ function makeDeps(
     postToChannel: async (channelId) => ({ ok: true, channelId }),
     readChannelHistory: async () => [],
     searchHistory: async () => [],
-    sendEmail: async () => ({ ok: true, messageId: "<sent@tock.test>" }),
-    replyEmail: async () => ({ ok: true, messageId: "<reply@tock.test>" }),
+    sendEmail: async () => ({ ok: true, messageId: "<sent@kiko.test>" }),
+    replyEmail: async () => ({ ok: true, messageId: "<reply@kiko.test>" }),
     listPipelines: () => doInst.pipelines.list(),
     runPipeline: async () => {
       throw new Error("unused");
@@ -157,7 +157,7 @@ describe("Wave 3 W11: tool spillover, webhook/followup tools, and workspace upgr
       };
 
       try {
-        const ext = createTockExtension(makeDeps(instance));
+        const ext = createKikoExtension(makeDeps(instance));
 
         mode = "small";
         const smallRes = await callTool(ext, "mcp_call", { server: "crm", tool: "list_small", args: {} }, "sess-spill");
@@ -176,14 +176,14 @@ describe("Wave 3 W11: tool spillover, webhook/followup tools, and workspace upgr
         expect(envJson.shape).toContain("amount");
         expect(Array.isArray(envJson.preview)).toBe(true);
         expect((envJson.preview as unknown[]).length).toBe(8);
-        expect(envJson.hint).toContain("tock.fsRead(path)");
+        expect(envJson.hint).toContain("kiko.fsRead(path)");
 
         const djsRun = await callTool(
           ext,
           "codemode",
           {
             code: `
-              const raw = await tock.fsRead(path);
+              const raw = await kiko.fsRead(path);
               const rows = JSON.parse(raw);
               const infra = rows.filter((r) => r.category === "infra");
               const total = rows.reduce((sum, r) => sum + r.amount, 0);
@@ -256,7 +256,7 @@ describe("Wave 3 W11: tool spillover, webhook/followup tools, and workspace upgr
       }) as typeof fetch;
 
       try {
-        const ext = createTockExtension(makeDeps(instance));
+        const ext = createKikoExtension(makeDeps(instance));
 
         const smallRes = await callTool(
           ext,
@@ -327,7 +327,7 @@ describe("Wave 3 W11: tool spillover, webhook/followup tools, and workspace upgr
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
       const bgSessions = new Set<string>(["sess-bg"]);
-      const ext = createTockExtension(
+      const ext = createKikoExtension(
         makeDeps(instance, {
           isBackgroundSession: (cid) => bgSessions.has(cid),
         }),
@@ -410,7 +410,7 @@ describe("Wave 3 W11: tool spillover, webhook/followup tools, and workspace upgr
   it("supports schedule_followup with runAt, delaySeconds, list, and cancel", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w11-followup-tool@test")) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (instance) => {
-      const ext = createTockExtension(makeDeps(instance));
+      const ext = createKikoExtension(makeDeps(instance));
 
       const futureIso = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
       const scheduledByRunAt = await callTool(
@@ -474,7 +474,7 @@ describe("Wave 3 W11: tool spillover, webhook/followup tools, and workspace upgr
       ws.edit("/workspace/src/dup.ts", "foo\nbar", "baz\nqux", true);
       expect(ws.read("/workspace/src/dup.ts")).toBe("baz\nqux\nbaz\nqux\n");
 
-      ws.write("/workspace/docs/guide.md", "# Tock Guide\nNeedle alpha\nNeedle beta\n");
+      ws.write("/workspace/docs/guide.md", "# Kiko Guide\nNeedle alpha\nNeedle beta\n");
       const grepHits = ws.grep("Needle (alpha|beta)", "/workspace/docs");
       expect(grepHits).toEqual([
         { path: "/workspace/docs/guide.md", line: 2, text: "Needle alpha" },
@@ -485,7 +485,7 @@ describe("Wave 3 W11: tool spillover, webhook/followup tools, and workspace upgr
         "/workspace/src/dup.ts",
       ]);
 
-      const ext = createTockExtension(makeDeps(instance));
+      const ext = createKikoExtension(makeDeps(instance));
 
       await callTool(ext, "file_write", { path: "/workspace/rev.txt", content: "v1\nline-a\n" }, "sess-ws");
       await callTool(ext, "file_write", { path: "/workspace/rev.txt", content: "v2\nline-b\n" }, "sess-ws");
@@ -535,7 +535,7 @@ describe("Wave 3 W11: tool spillover, webhook/followup tools, and workspace upgr
   it("keeps total tool count <= 32 while preserving propose_plan, draft_message, and routine_upsert", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w11-tool-budget@test")) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (instance) => {
-      const ext = createTockExtension(makeDeps(instance));
+      const ext = createKikoExtension(makeDeps(instance));
       const names = (ext.tools ?? []).map((t) => t.name);
       expect(names.length).toBeLessThanOrEqual(32);
       for (const required of [

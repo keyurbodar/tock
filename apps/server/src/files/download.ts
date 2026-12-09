@@ -4,12 +4,12 @@ import { toStoredFileSummary, type FileStore, type StoredFileSummary } from "./s
 import { unzipFiltered } from "./zip.js";
 import type { WorkspaceStore } from "./workspace.js";
 
-export const MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024;
+const MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 const MAX_EXTRACT_FILES = 250;
 const MAX_EXTRACT_TOTAL_BYTES = 16 * 1024 * 1024;
 const MAX_EXTRACT_ENTRY_BYTES = 2 * 1024 * 1024;
-const USER_AGENT = "Tock/0.2 (+https://github.com/cloudflare/agents)";
+const USER_AGENT = "Kiko/0.2 (+https://github.com/cloudflare/agents)";
 
 const MIME_TO_EXT: Readonly<Record<string, string>> = {
   "application/pdf": ".pdf",
@@ -289,7 +289,7 @@ function stripSingleTopFolder(paths: readonly string[]): string | null {
   return `${first}/`;
 }
 
-export async function downloadUrlToTock(
+export async function downloadUrlToKiko(
   deps: DownloadUrlDeps,
   input: DownloadUrlInput,
 ): Promise<DownloadUrlResult> {

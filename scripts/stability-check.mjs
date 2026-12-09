@@ -127,7 +127,7 @@ const directionChanges = (values) => {
 }
 
 const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] })
-const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, extraHTTPHeaders: { "x-tock-owner": "stability-" + Date.now() + "@ci" } })
+const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, extraHTTPHeaders: { "x-kiko-owner": "stability-" + Date.now() + "@ci" } })
 const page = await context.newPage()
 const errors = []
 page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)))

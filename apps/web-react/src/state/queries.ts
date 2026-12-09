@@ -13,7 +13,7 @@ import type {
   SubagentRecord,
   ThreadRow,
   WorkspaceFolderEntry,
-} from "@tock/protocol"
+} from "@kiko/protocol"
 export type { PluginAgentSpec, PluginCommandSpec, PluginHookSpec }
 import { rpc } from "~/lib/rpc"
 import type {

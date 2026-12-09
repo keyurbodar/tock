@@ -1,4 +1,4 @@
-import { CLOCK_TIME_RE } from "@tock/protocol";
+import { CLOCK_TIME_RE } from "@kiko/protocol";
 import { ROOT_SESSION } from "agents/harness/pi";
 import * as Cron from "effect/Cron";
 import * as DateTime from "effect/DateTime";

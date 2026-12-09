@@ -163,10 +163,10 @@ const quoteTag = (quote: Quote) =>
 
 export const withQuote = (quote: Quote | undefined, body: string): string =>
   quote
-    ? `> [${escapeQuote(excerpt(quote.text))}](tock-quote:${quote.ref}${quoteTag(quote) ? `#${quoteTag(quote)}` : ""})\n\n${body}`
+    ? `> [${escapeQuote(excerpt(quote.text))}](kiko-quote:${quote.ref}${quoteTag(quote) ? `#${quoteTag(quote)}` : ""})\n\n${body}`
     : body
 
-const QUOTE_LEAD = /^> \[((?:\\.|[^\]\\\n])*)\]\(tock-quote:([^)\s]+)\)[ \t]*(?:\n+|$)/
+const QUOTE_LEAD = /^> \[((?:\\.|[^\]\\\n])*)\]\((?:kiko|tock)-quote:([^)\s]+)\)[ \t]*(?:\n+|$)/
 
 export interface ParsedQuote {
   readonly ref: string

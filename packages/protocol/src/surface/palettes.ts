@@ -7,7 +7,7 @@ export interface VizPalettePreset {
 
 /**
  * Curated data-visualization palettes (light + dark tuned).
- * Gruvbox is the default because its warm hues pair naturally with Tock's warm stone canvas.
+ * Gruvbox is the default because its warm hues pair naturally with Kiko's warm stone canvas.
  * Agents can also pass any custom hex array on demand (e.g. "regenerate in Rose Pine").
  */
 export const VIZ_PALETTE_PRESETS: Readonly<Record<string, VizPalettePreset>> = {

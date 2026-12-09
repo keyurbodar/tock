@@ -2,7 +2,7 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Extension } from "@earendil-works/pi-durable";
 import { compile, type JsonSchema } from "@earendil-works/pi-schema";
-import { MAIN_THREAD_ID } from "@tock/protocol";
+import { MAIN_THREAD_ID } from "@kiko/protocol";
 import { describe, expect, it } from "vitest";
 import type { PipelineStore } from "../src/automation/pipelines.js";
 import type { RoutineStore } from "../src/automation/routines.js";
@@ -17,7 +17,7 @@ import type { SkillStore } from "../src/memory/skills.js";
 import type { UnifiedMemory } from "../src/memory/store.js";
 import type { DjsRuntime } from "../src/runtime/djs.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
-import { createTockExtension, type TockToolsDeps } from "../src/runtime/tools/index.js";
+import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { WorkspaceUpdatedEvent } from "../src/runtime/tools/helpers.js";
 import type { Vault } from "../src/security/vault.js";
 import type { SettingsStore } from "../src/storage/settings.js";
@@ -49,7 +49,7 @@ interface DOInternals {
   webhooks: WebhookStore;
 }
 
-function makeDeps(instance: TockDO, overrides: Partial<TockToolsDeps> = {}): TockToolsDeps {
+function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): KikoToolsDeps {
   const doInst = instance as unknown as DOInternals;
   return {
     memory: doInst.memory,
@@ -74,8 +74,8 @@ function makeDeps(instance: TockDO, overrides: Partial<TockToolsDeps> = {}): Toc
     postToChannel: async (channelId) => ({ ok: true, channelId }),
     readChannelHistory: async () => [],
     searchHistory: async () => [],
-    sendEmail: async () => ({ ok: true, messageId: "<sent@tock.test>" }),
-    replyEmail: async () => ({ ok: true, messageId: "<reply@tock.test>" }),
+    sendEmail: async () => ({ ok: true, messageId: "<sent@kiko.test>" }),
+    replyEmail: async () => ({ ok: true, messageId: "<reply@kiko.test>" }),
     listPipelines: () => doInst.pipelines.list(),
     runPipeline: async () => {
       throw new Error("unused");
@@ -200,7 +200,7 @@ describe("Structured workspace tree filesystem", () => {
         ["sess-a", "ch-alpha"],
         ["sess-b", "ch-beta"],
       ]);
-      const ext = createTockExtension(
+      const ext = createKikoExtension(
         makeDeps(instance, {
           getChannelForSession: (cid) => {
             const threadId = channels.get(cid);
@@ -256,7 +256,7 @@ describe("Structured workspace tree filesystem", () => {
       );
 
       // Prompt active state section injects current channel mini-tree + layout note
-      const activeSection = ext.sections?.find((s) => s.key === "tock_active_state");
+      const activeSection = ext.sections?.find((s) => s.key === "kiko_active_state");
       expect(activeSection).toBeDefined();
       const promptText = await activeSection!.render(
         { conversationId: "sess-a" } as unknown as Parameters<NonNullable<typeof activeSection>["render"]>[0],
@@ -283,27 +283,27 @@ describe("Structured workspace tree filesystem", () => {
   });
 
   it("handles workspace.list, workspace.read, workspace.rollback, workspace.delete, workspace.search, and workspace.updated over RPC", async () => {
-    const tock = await connect("ws-tree-rpc@test");
+    const kiko = await connect("ws-tree-rpc@test");
     try {
-      const created = await tock.call("session.create", { title: "Research" });
+      const created = await kiko.call("session.create", { title: "Research" });
       const channelId = created.id;
 
       // Write two revisions via workspace.write RPC
-      await tock.call("workspace.write", {
+      await kiko.call("workspace.write", {
         path: `/workspace/channels/${channelId}/notes/spec.md`,
         content: "# Spec v1\nQuantum telescope design",
       });
-      await tock.call("workspace.write", {
+      await kiko.call("workspace.write", {
         path: `/workspace/channels/${channelId}/notes/spec.md`,
         content: "# Spec v2\nQuantum telescope design updated",
       });
-      await tock.call("workspace.write", {
+      await kiko.call("workspace.write", {
         path: "/workspace/shared/glossary.md",
         content: "Glossary: photonics and interferometry",
       });
 
       // Seed a scratch file and stored files (one duplicate name in same channel, one unique PDF/text)
-      await runInDurableObject(tock.stub, async (instance) => {
+      await runInDurableObject(kiko.stub, async (instance) => {
         const doInst = instance as unknown as DOInternals;
         doInst.workspace.writeScratch("/workspace/.scratch/temp.json", '{"quantum": true}');
         await doInst.files.put(
@@ -321,16 +321,16 @@ describe("Structured workspace tree filesystem", () => {
       });
 
       // workspace.list hides .scratch by default, includes with includeScratch: true
-      const listed = await tock.call("workspace.list", {});
+      const listed = await kiko.call("workspace.list", {});
       expect(listed.files.map((f) => f.path)).toEqual([
         `/workspace/channels/${channelId}/notes/spec.md`,
         "/workspace/shared/glossary.md",
       ]);
-      const withScratch = await tock.call("workspace.list", { includeScratch: true });
+      const withScratch = await kiko.call("workspace.list", { includeScratch: true });
       expect(withScratch.files.some((f) => f.path === "/workspace/.scratch/temp.json")).toBe(true);
 
       // workspace.read with includeHistory returns metadata + revisions
-      const readRes = await tock.call("workspace.read", {
+      const readRes = await kiko.call("workspace.read", {
         path: `/workspace/channels/${channelId}/notes/spec.md`,
         includeHistory: true,
       });
@@ -340,7 +340,7 @@ describe("Structured workspace tree filesystem", () => {
       expect(readRes.revisions).toHaveLength(1);
 
       // workspace.search returns deduplicated hits across BOTH workspace & tock_files_fts
-      const searched = await tock.call("workspace.search", { query: "Quantum", limit: 20 });
+      const searched = await kiko.call("workspace.search", { query: "Quantum", limit: 20 });
       const specHits = searched.hits.filter((h) => h.name === "spec.md");
       expect(specHits).toHaveLength(1);
       expect(specHits[0]?.source).toBe("workspace");
@@ -353,19 +353,19 @@ describe("Structured workspace tree filesystem", () => {
       expect(fileHit?.channelId).toBe(channelId);
 
       // workspace.rollback restores v1 and emits workspace.updated
-      const rolled = await tock.call("workspace.rollback", {
+      const rolled = await kiko.call("workspace.rollback", {
         path: `/workspace/channels/${channelId}/notes/spec.md`,
         revisionId: readRes.revisions![0]!.id,
       });
       expect(rolled.content).toContain("Spec v1");
 
       // workspace.delete removes file and emits workspace.updated
-      const del = await tock.call("workspace.delete", { path: "/workspace/shared/glossary.md" });
+      const del = await kiko.call("workspace.delete", { path: "/workspace/shared/glossary.md" });
       expect(del.deleted).toBe(true);
 
-      const deleteEvent = await tock.until(
+      const deleteEvent = await kiko.until(
         () =>
-          tock.events.find(
+          kiko.events.find(
             (ev) =>
               ev.event === "workspace.updated" &&
               ev.payload.action === "delete" &&
@@ -375,7 +375,7 @@ describe("Structured workspace tree filesystem", () => {
       );
       expect(deleteEvent.event).toBe("workspace.updated");
     } finally {
-      tock.close();
+      kiko.close();
     }
   });
 });

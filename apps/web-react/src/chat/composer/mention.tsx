@@ -1,5 +1,5 @@
-import { formatAttachmentSize, middleTruncateAttachmentName } from "@tock/client/chat/attachmentFormat"
-import { fileParts, type MentionKind } from "@tock/protocol"
+import { formatAttachmentSize, middleTruncateAttachmentName } from "@kiko/client/chat/attachmentFormat"
+import { fileParts, type MentionKind } from "@kiko/protocol"
 import {
   CheckCircle2,
   Clock,
@@ -30,7 +30,7 @@ import { fileUrl, isImage } from "./attachments"
 /**
  * Ported from t3code / apps/web/src/chat/mention.tsx:
  * Chips and tokens (TDS ChipSystem): one shape for everything you can drop into a message that stands for
- * something bigger. On the wire every chip is plain text (@tock/protocol mentions.ts), so the editor and the
+ * something bigger. On the wire every chip is plain text (@kiko/protocol mentions.ts), so the editor and the
  * bubbles rebuild the same chip from the same text.
  */
 export type Look = MentionKind | "image" | "code" | "link"
@@ -66,10 +66,10 @@ export interface View {
   readonly value: string
 }
 
-/** Connected apps Tock knows by name. */
+/** Connected apps Kiko knows by name. */
 export const APPS: Record<string, { label: string; icon: MentionIconKey; href: string; note: string }> = {
   github: { label: "GitHub", icon: "github-logo", href: "https://github.com", note: "Can read repositories and open pull requests." },
-  notion: { label: "Notion", icon: "notion-logo", href: "https://www.notion.so", note: "Can read and write pages you share with Tock." },
+  notion: { label: "Notion", icon: "notion-logo", href: "https://www.notion.so", note: "Can read and write pages you share with Kiko." },
   drive: { label: "Google Drive", icon: "google-drive-logo", href: "https://drive.google.com", note: "Can read the files you pick." },
 }
 
@@ -117,7 +117,7 @@ export const skillsLoaded = () => cachedSkills !== undefined
 export const webHost = (href: string | undefined): string | null => {
   if (!href) return null
   try {
-    const base = typeof location !== "undefined" ? location.href : "https://tock.local"
+    const base = typeof location !== "undefined" ? location.href : "https://kiko.local"
     const url = new URL(href, base)
     return url.protocol === "http:" || url.protocol === "https:" ? url.hostname : null
   } catch {
@@ -273,7 +273,7 @@ export function tipOf(view: Pick<View, "kind" | "value" | "label" | "gone">): st
   }
 }
 
-/** t3code's ContextChip kind for each of Tock's chips. */
+/** t3code's ContextChip kind for each of Kiko's chips. */
 export const chipKind = (view: Pick<View, "kind" | "label">): ContextChipKind => {
   switch (view.kind) {
     case "file":

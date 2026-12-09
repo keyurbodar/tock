@@ -23,7 +23,7 @@ export interface FileExplorerPaneProps {
 export function FileExplorerPane({
   resizable,
   children,
-  storageKey = "tock.fileExplorerWidth",
+  storageKey = "kiko.fileExplorerWidth",
   defaultWidth = 256,
   defaultWidthFraction,
   minWidth = MIN_WIDTH,

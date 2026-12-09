@@ -1,6 +1,6 @@
 import { type ComponentType, type LazyExoticComponent, lazy } from "react"
 
-const CHUNK_RELOAD_KEY = "tock:chunk-reload-ts"
+const CHUNK_RELOAD_KEY = "kiko:chunk-reload-ts"
 const CHUNK_RELOAD_WINDOW_MS = 20_000
 
 const CHUNK_ERROR_PATTERNS = [
@@ -83,7 +83,7 @@ export function installGlobalChunkRecovery(onShellUpdated?: () => void): void {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("message", (event) => {
       const data = event.data as { type?: string } | null
-      if (data?.type === "tock:shell-updated") {
+      if (data?.type === "kiko:shell-updated" || data?.type === "tock:shell-updated") {
         onShellUpdated?.()
       }
     })

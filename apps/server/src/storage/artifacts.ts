@@ -7,7 +7,7 @@ import {
   type ArtifactTheme,
   type ArtifactThemePatch,
   type ArtifactVersion,
-} from "@tock/protocol";
+} from "@kiko/protocol";
 import { sha256Hex } from "../lib/crypto.js";
 import { publicUrl, readCapped } from "../lib/http.js";
 import { deleteReturningChanged, type StoreChangeListener } from "../lib/sql.js";
@@ -15,7 +15,7 @@ import { compileArtifactHtml, DEFAULT_ARTIFACT_PALETTE, resolveArtifactTheme } f
 
 export type { ArtifactRecord, ArtifactRefreshPolicy, ArtifactRefreshResult, ArtifactTheme, ArtifactThemePatch, ArtifactVersion };
 
-export const ARTIFACT_REFRESH_INTERVAL_SECONDS: Readonly<Partial<Record<ArtifactRefreshPolicy, number>>> = {
+const ARTIFACT_REFRESH_INTERVAL_SECONDS: Readonly<Partial<Record<ArtifactRefreshPolicy, number>>> = {
   "5m": 5 * 60,
   "1h": 60 * 60,
   "1d": 24 * 60 * 60,
@@ -125,7 +125,7 @@ function canonicalize(value: unknown): unknown {
   return out;
 }
 
-export async function computeArtifactHash(input: {
+async function computeArtifactHash(input: {
   readonly title: string;
   readonly kind: string;
   readonly format: string;

@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/orchestrationTimingCopy.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/orchestrationTimingCopy.ts (declarations Kiko reaches; bodies verbatim).
 import { mFallback, msg } from "../i18n";
 import type { MFunctionType } from "../i18n";
 

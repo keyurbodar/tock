@@ -1,5 +1,5 @@
 // Ported from t3code:packages/client-runtime/src/work-log/commandLabel.ts, from a later t3code than the f0a25747 pin:
-// it carries the shell option-bundle and PowerShell parameter rules Tock had ported ahead of it (roots.json keeps this
+// it carries the shell option-bundle and PowerShell parameter rules Kiko had ported ahead of it (roots.json keeps this
 // file out of the sync so a re-run cannot drop them).
 type CommandWrapper = "env" | "sudo";
 type CommandProgramContext = "exec" | "shell";

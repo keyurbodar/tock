@@ -8,11 +8,11 @@ import {
   VISUAL_ACTION_NAMES,
   VISUAL_COMPONENT_NAMES,
   type VisualSpec,
-} from "@tock/protocol/visual";
+} from "@kiko/protocol/visual";
 import { createUiTools } from "../src/runtime/tools/ui.js";
-import type { TockToolsDeps } from "../src/runtime/tools/helpers.js";
+import type { KikoToolsDeps } from "../src/runtime/tools/helpers.js";
 
-describe("@tock/protocol/visual catalog & backend tool cutover", () => {
+describe("@kiko/protocol/visual catalog & backend tool cutover", () => {
   it("validates a live status + pipeline + chart VisualSpec and patches it in place", () => {
     const spec: VisualSpec = {
       root: "card",
@@ -122,7 +122,7 @@ describe("@tock/protocol/visual catalog & backend tool cutover", () => {
   });
 
   it("exposes show_visual and update_visual in createUiTools and removes html_render / html_preview", () => {
-    const tools = createUiTools({} as TockToolsDeps);
+    const tools = createUiTools({} as KikoToolsDeps);
     const names = tools.map((t) => t.name);
     expect(names).toContain("show_visual");
     expect(names).toContain("update_visual");

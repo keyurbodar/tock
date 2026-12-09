@@ -1,4 +1,4 @@
-import { isChannelIcon, MAIN_THREAD_ID, type ChannelIcon, type ChannelTone, type ThreadMeta } from "@tock/protocol"
+import { isChannelIcon, MAIN_THREAD_ID, type ChannelIcon, type ChannelTone, type ThreadMeta } from "@kiko/protocol"
 import { DuetoIcon, type DuetoIconName, type DuetoTintName } from "duetoicons/react"
 import { createElement, type ComponentType, type SVGProps } from "react"
 

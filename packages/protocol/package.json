@@ -1,5 +1,5 @@
 {
-  "name": "@tock/protocol",
+  "name": "@kiko/protocol",
   "version": "0.2.0",
   "private": true,
   "type": "module",
@@ -7,7 +7,6 @@
     ".": "./src/index.ts",
     "./work-log/*": "./src/work-log/*.ts",
     "./surface": "./src/surface/index.ts",
-    "./openui": "./src/openui/index.ts",
     "./html-render": "./src/html-render.ts",
     "./visual": "./src/visual/index.ts",
     "./visual/patch": "./src/visual/patch.ts"
@@ -17,7 +16,6 @@
   },
   "dependencies": {
     "@json-render/core": "^0.23.2",
-    "@openuidev/lang-core": "^1.2.1",
     "effect": "4.2.0",
     "zod": "^4.6.7"
   }

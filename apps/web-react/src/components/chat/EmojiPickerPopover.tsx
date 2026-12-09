@@ -19,7 +19,7 @@ function readEmojiUnicode(event: Event): string | undefined {
 
 /**
  * Lazy-loaded native Web Component emoji picker (`emoji-picker-element`),
- * styled with Tock + Duet semantic CSS tokens.
+ * styled with Kiko + Duet semantic CSS tokens.
  */
 export function EmojiPickerGrid({ onSelect }: EmojiPickerGridProps) {
   const hostRef = useRef<HTMLDivElement>(null)

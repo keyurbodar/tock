@@ -2,7 +2,7 @@ import type { Fetcher } from "./links.js";
 
 /**
  * Canned pages for the link resolver, so the verify journeys run offline. Dev only: the worker uses it when
- * DEV_ALLOW_ANON is set and the page carries the tock-link-fixture cookie. Icons answer late, so a journey can watch
+ * DEV_ALLOW_ANON is set and the page carries the kiko-link-fixture cookie. Icons answer late, so a journey can watch
  * the favicon fade in over its fallback without the line moving.
  */
 const ICON_DELAY_MS = 1000;
@@ -11,8 +11,8 @@ const svg = (fill: string, letter: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="${fill}"/><text x="8" y="12" font-size="11" font-family="sans-serif" font-weight="700" text-anchor="middle" fill="#fff">${letter}</text></svg>`;
 
 const pages: Record<string, string> = {
-  "https://github.com/keyurbodar/tock":
-    '<html><head><title>GitHub - keyurbodar/tock</title><meta property="og:title" content="keyurbodar/tock"><meta property="og:site_name" content="GitHub"><link rel="icon" href="/fixture-icon.svg"></head><body></body></html>',
+  "https://github.com/keyurbodar/kiko":
+    '<html><head><title>GitHub - keyurbodar/kiko</title><meta property="og:title" content="keyurbodar/kiko"><meta property="og:site_name" content="GitHub"><link rel="icon" href="/fixture-icon.svg"></head><body></body></html>',
   "https://example.com/docs":
     '<html><head><title>Example Docs &amp; Guides</title><link rel="shortcut icon" href="/fixture-icon.svg"></head><body></body></html>',
 };

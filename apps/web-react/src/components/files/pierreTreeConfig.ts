@@ -45,7 +45,7 @@ export function titleClippedPierreTreeRow(event: PointerEvent<HTMLElement>): voi
   else row.removeAttribute("title")
 }
 
-const TOCK_TREE_CUSTOM_SPRITE = `
+const KIKO_TREE_CUSTOM_SPRITE = `
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true">
   <symbol id="t3-file-icon-video" viewBox="0 0 24 24">
     <g fill="none" stroke="var(--cds-text-tint-violet, currentColor)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -103,7 +103,7 @@ const TOCK_TREE_CUSTOM_SPRITE = `
 export const T3_PIERRE_TREE_ICONS: FileTreeIcons = {
   set: "complete",
   colored: true,
-  spriteSheet: TOCK_TREE_CUSTOM_SPRITE,
+  spriteSheet: KIKO_TREE_CUSTOM_SPRITE,
   byFileExtension: {
     mp4: "t3-file-icon-video",
     m4v: "t3-file-icon-video",

@@ -11,15 +11,15 @@ import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { Env } from "../env.js";
 import type { Vault } from "../security/vault.js";
 /** The scripted demo model's spec (apps/server/.dev.vars DEV_ALLOW_ANON=1); never allowed outside dev. */
-const DEMO_MODEL = "tock/demo";
+const DEMO_MODEL = "kiko/demo";
 
-/** The real model a chat runs on when neither TOCK_MODEL nor the owner's settings name one. */
+/** The real model a chat runs on when neither KIKO_MODEL (legacy TOCK_MODEL) nor the owner's settings name one. */
 export const DEFAULT_MODEL = "opencode-go/deepseek-v4.1-flash";
 
 /** The provider the boot seed writes OPENCODE_API_KEY under (vault secret `llm:opencode-go`). */
 export const OPENCODE_PROVIDER = "opencode-go";
 
-type ModelEnv = Pick<Env, "DEV_ALLOW_ANON" | "TOCK_MODEL">;
+type ModelEnv = Pick<Env, "DEV_ALLOW_ANON" | "KIKO_MODEL" | "TOCK_MODEL">;
 
 /** The dev flag (apps/server/.dev.vars, never deployed) is the only thing that unlocks the demo model and fixtures. */
 const isDev = (env: Pick<Env, "DEV_ALLOW_ANON">): boolean => env.DEV_ALLOW_ANON === "1";
@@ -33,8 +33,9 @@ export const allowedSpec = (env: ModelEnv, spec: string | null | undefined): str
   return isDemoSpec(trimmed) && !isDev(env) ? null : trimmed;
 };
 
-/** The deployment's default: TOCK_MODEL, else the real default. Dev without TOCK_MODEL keeps the scripted demo so verify journeys stay deterministic. */
-export const defaultModelSpec = (env: ModelEnv): string => allowedSpec(env, env.TOCK_MODEL) ?? (isDev(env) ? DEMO_MODEL : DEFAULT_MODEL);
+/** The deployment's default: KIKO_MODEL (legacy TOCK_MODEL), else the real default. Dev without TOCK_MODEL keeps the scripted demo so verify journeys stay deterministic. */
+export const defaultModelSpec = (env: ModelEnv): string =>
+  allowedSpec(env, env.KIKO_MODEL ?? env.TOCK_MODEL) ?? (isDev(env) ? DEMO_MODEL : DEFAULT_MODEL);
 
 /** The model a chat runs on: the owner's pick when this deployment allows it, else the default. */
 export const chatModelSpec = (env: ModelEnv, chosen: string | null | undefined): string => allowedSpec(env, chosen) ?? defaultModelSpec(env);

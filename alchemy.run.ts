@@ -11,7 +11,7 @@ const OPTIONAL_VARS = [
   "DEV_ALLOW_ANON",
   "ACCESS_TEAM_DOMAIN",
   "ACCESS_AUD",
-  "TOCK_MODEL",
+  "KIKO_MODEL",
   "BACKGROUND_MODEL",
   "EMBEDDING_MODEL",
   "EMBEDDING_URL",
@@ -21,7 +21,7 @@ const OPTIONAL_VARS = [
 ] as const;
 
 const OPTIONAL_SECRETS = [
-  "TOCK_ACCESS_KEY",
+  "KIKO_ACCESS_KEY",
   "OPENCODE_API_KEY",
   "VAPID_PRIVATE_KEY",
   "WEBHOOK_EDGE_SECRET",
@@ -29,6 +29,7 @@ const OPTIONAL_SECRETS = [
   "FILES_S3",
 ] as const;
 
+// Logical IDs ("Tock" stack/worker, TOCK_DO binding, TockDO class) stay as-is: renaming them would orphan Alchemy state and the production Durable Object.
 export default Alchemy.Stack(
   "Tock",
   {
@@ -37,7 +38,7 @@ export default Alchemy.Stack(
   },
   Effect.gen(function* () {
     const files = yield* Cloudflare.R2.Bucket("Files");
-    const workerName = yield* Config.String("TOCK_WORKER_NAME").pipe(Config.withDefault("tock"));
+    const workerName = yield* Config.String("KIKO_WORKER_NAME").pipe(Config.withDefault("kiko"));
     const defaultTimezone = yield* Config.String("DEFAULT_TIMEZONE").pipe(Config.withDefault("UTC"));
     const vaultMasterKey = yield* Config.Redacted("VAULT_MASTER_KEY");
 
@@ -67,7 +68,7 @@ export default Alchemy.Stack(
         logs: { enabled: true, invocationLogs: true },
       },
       assets: {
-        directory: "./apps/web/dist",
+        directory: "./apps/web-react/dist",
         htmlHandling: "auto-trailing-slash",
         notFoundHandling: "single-page-application",
         runWorkerFirst: [

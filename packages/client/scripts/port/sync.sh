@@ -9,7 +9,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CLIENT="$(cd "$HERE/../.." && pwd)"
 T3CODE="${T3CODE:-$HOME/t3code}"
-WORK="${TMPDIR:-/tmp}/tock-t3-port"
+WORK="${TMPDIR:-/tmp}/kiko-t3-port"
 [ "$(git -C "$T3CODE" rev-parse --short=8 HEAD)" = "f0a25747" ] || { echo "t3code must be at f0a25747"; exit 1; }
 mkdir -p "$WORK"
 [ -d "$WORK/node_modules/typescript" ] || (cd "$WORK" && echo '{"private":true,"type":"module","dependencies":{"effect":"4.1.5","typescript":"5.9.3"}}' > package.json && npm install --silent)

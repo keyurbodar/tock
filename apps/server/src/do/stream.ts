@@ -8,7 +8,7 @@ import type {
   ChatUpdate,
   EntryRecord,
   LiveState,
-} from "@tock/protocol";
+} from "@kiko/protocol";
 import { isThreadId, type ThreadIds } from "../channels/threads.js";
 import type { ChatLog, ChatPatch } from "../runtime/chatlog.js";
 import type { ExecutionGuards } from "../lib/guards.js";

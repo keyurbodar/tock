@@ -21,7 +21,7 @@ import type { WorkspaceStore } from "../src/files/workspace.js";
 import { unzipFiltered } from "../src/files/zip.js";
 import type { ExecutionGuards } from "../src/lib/guards.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
-import { createTockExtension, type TockToolsDeps } from "../src/runtime/tools/index.js";
+import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { PipelineStore } from "../src/automation/pipelines.js";
 import type { RoutineStore } from "../src/automation/routines.js";
 import type { Vault } from "../src/security/vault.js";
@@ -50,7 +50,7 @@ interface DOInternals {
   webhooks: WebhookStore;
 }
 
-function makeDeps(instance: TockDO, overrides: Partial<TockToolsDeps> = {}): TockToolsDeps {
+function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): KikoToolsDeps {
   const doInst = instance as unknown as DOInternals;
   return {
     memory: doInst.memory,
@@ -75,8 +75,8 @@ function makeDeps(instance: TockDO, overrides: Partial<TockToolsDeps> = {}): Toc
     postToChannel: async (channelId) => ({ ok: true, channelId }),
     readChannelHistory: async () => [],
     searchHistory: async () => [],
-    sendEmail: async () => ({ ok: true, messageId: "<sent@tock.test>" }),
-    replyEmail: async () => ({ ok: true, messageId: "<reply@tock.test>" }),
+    sendEmail: async () => ({ ok: true, messageId: "<sent@kiko.test>" }),
+    replyEmail: async () => ({ ok: true, messageId: "<reply@kiko.test>" }),
     listPipelines: () => doInst.pipelines.list(),
     runPipeline: async () => {
       throw new Error("unused");
@@ -158,7 +158,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w12-fast-text@test")) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
-      const ext = createTockExtension(makeDeps(instance));
+      const ext = createKikoExtension(makeDeps(instance));
 
       const t0 = Date.now();
       const jsonRes = await callTool(
@@ -216,7 +216,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w12-pdf@test")) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
-      const ext = createTockExtension(makeDeps(instance));
+      const ext = createKikoExtension(makeDeps(instance));
 
       const longParagraphs = Array.from(
         { length: 28 },
@@ -281,7 +281,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w12-docx@test")) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
-      const ext = createTockExtension(makeDeps(instance));
+      const ext = createKikoExtension(makeDeps(instance));
 
       const writeRes = await callTool(
         ext,
@@ -335,7 +335,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w12-xlsx@test")) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
-      const ext = createTockExtension(makeDeps(instance));
+      const ext = createKikoExtension(makeDeps(instance));
 
       const writeRes = await callTool(
         ext,
@@ -387,7 +387,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w12-zip@test")) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
-      const ext = createTockExtension(makeDeps(instance));
+      const ext = createKikoExtension(makeDeps(instance));
 
       const pngBytes = makeTestPng(800, 600);
       const pngMeta = await doInst.files.put("diagram.png", "image/png", pngBytes, "sess-zip");
@@ -427,7 +427,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w12-batch@test")) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
-      const ext = createTockExtension(makeDeps(instance));
+      const ext = createKikoExtension(makeDeps(instance));
 
       const t0 = Date.now();
       const batchRes = await callTool(
@@ -497,7 +497,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
 
     const { pngId, mp4Id } = await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
-      const ext = createTockExtension(makeDeps(instance));
+      const ext = createKikoExtension(makeDeps(instance));
 
       const pngMeta = await doInst.files.put("hero screenshot.png", "image/png", pngBytes, "sess-media");
       const mp4Meta = await doInst.files.put("product-demo.mp4", "video/mp4", mp4Bytes, "sess-media");
@@ -560,18 +560,18 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       return { pngId: pngMeta.id, mp4Id: mp4Meta.id };
     });
 
-    const headRes = await SELF.fetch(`https://tock.local/api/files/${mp4Id}`, {
+    const headRes = await SELF.fetch(`https://kiko.local/api/files/${mp4Id}`, {
       method: "HEAD",
-      headers: { "x-tock-owner": owner },
+      headers: { "x-kiko-owner": owner },
     });
     expect(headRes.status).toBe(200);
     expect(headRes.headers.get("accept-ranges")).toBe("bytes");
     expect(headRes.headers.get("content-length")).toBe("256");
     expect(headRes.headers.get("content-disposition")).toContain('inline; filename="product-demo.mp4"');
 
-    const rangeRes = await SELF.fetch(`https://tock.local/api/files/${mp4Id}`, {
+    const rangeRes = await SELF.fetch(`https://kiko.local/api/files/${mp4Id}`, {
       method: "GET",
-      headers: { "x-tock-owner": owner, range: "bytes=0-15" },
+      headers: { "x-kiko-owner": owner, range: "bytes=0-15" },
     });
     expect(rangeRes.status).toBe(206);
     expect(rangeRes.headers.get("accept-ranges")).toBe("bytes");
@@ -579,25 +579,25 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
     expect(rangeRes.headers.get("content-length")).toBe("16");
     expect(Array.from(new Uint8Array(await rangeRes.arrayBuffer()))).toEqual(Array.from(mp4Bytes.subarray(0, 16)));
 
-    const suffixRes = await SELF.fetch(`https://tock.local/api/files/${mp4Id}`, {
+    const suffixRes = await SELF.fetch(`https://kiko.local/api/files/${mp4Id}`, {
       method: "GET",
-      headers: { "x-tock-owner": owner, range: "bytes=-16" },
+      headers: { "x-kiko-owner": owner, range: "bytes=-16" },
     });
     expect(suffixRes.status).toBe(206);
     expect(suffixRes.headers.get("content-range")).toBe("bytes 240-255/256");
     expect(Array.from(new Uint8Array(await suffixRes.arrayBuffer()))).toEqual(Array.from(mp4Bytes.subarray(240, 256)));
 
-    const oobRes = await SELF.fetch(`https://tock.local/api/files/${mp4Id}`, {
+    const oobRes = await SELF.fetch(`https://kiko.local/api/files/${mp4Id}`, {
       method: "GET",
-      headers: { "x-tock-owner": owner, range: "bytes=300-400" },
+      headers: { "x-kiko-owner": owner, range: "bytes=300-400" },
     });
     expect(oobRes.status).toBe(416);
     expect(oobRes.headers.get("accept-ranges")).toBe("bytes");
     expect(oobRes.headers.get("content-range")).toBe("bytes */256");
 
-    const fullPngRes = await SELF.fetch(`https://tock.local/api/files/${pngId}`, {
+    const fullPngRes = await SELF.fetch(`https://kiko.local/api/files/${pngId}`, {
       method: "GET",
-      headers: { "x-tock-owner": owner },
+      headers: { "x-kiko-owner": owner },
     });
     expect(fullPngRes.status).toBe(200);
     expect(fullPngRes.headers.get("accept-ranges")).toBe("bytes");
@@ -611,18 +611,18 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       doInst.workspace.write("/workspace/draft.md", "# Codemode Draft\nShared via djs.");
 
       const run = await doInst.djs.runCode(`
-        const single = await tock.createFile({
+        const single = await kiko.createFile({
           name: "single.json",
           format: "json",
           data: { source: "djs", items: [1, 2, 3] },
         });
-        const batch = await tock.createFiles([
+        const batch = await kiko.createFiles([
           { name: "b1.md", format: "md", content: "# Batch One" },
           { name: "b2.csv", format: "csv", rows: [["a", "b"], [1, 2]] },
         ]);
-        const sharedExisting = await tock.shareFile(single.id);
-        const sharedWs = await tock.shareFile("/workspace/draft.md");
-        const hits = await tock.searchFiles("Codemode");
+        const sharedExisting = await kiko.shareFile(single.id);
+        const sharedWs = await kiko.shareFile("/workspace/draft.md");
+        const hits = await kiko.searchFiles("Codemode");
         return { single, batch, sharedExisting, sharedWs, hits };
       `);
       expect(run.ok, run.error).toBe(true);
@@ -641,7 +641,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       expect(val.hits.some((h) => h.id === val.sharedWs.id)).toBe(true);
 
       const blockedCreate = await doInst.djs.runCode(
-        `return await tock.createFile({ name: "nope.txt", content: "blocked" });`,
+        `return await kiko.createFile({ name: "nope.txt", content: "blocked" });`,
         {},
         { readOnly: true },
       );
@@ -649,7 +649,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       expect(blockedCreate.error).toContain("background_read_only");
 
       const blockedBatch = await doInst.djs.runCode(
-        `return await tock.createFiles([{ name: "nope.txt", content: "blocked" }]);`,
+        `return await kiko.createFiles([{ name: "nope.txt", content: "blocked" }]);`,
         {},
         { readOnly: true },
       );
@@ -657,7 +657,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       expect(blockedBatch.error).toContain("background_read_only");
 
       const blockedShareWs = await doInst.djs.runCode(
-        `return await tock.shareFile("/workspace/draft.md");`,
+        `return await kiko.shareFile("/workspace/draft.md");`,
         {},
         { readOnly: true },
       );
@@ -666,7 +666,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
     });
   });
 
-  it("supports base64 binary artifacts and keeps tool count <= 32 with @file guidance in tock_static", async () => {
+  it("supports base64 binary artifacts and keeps tool count <= 32 with @file guidance in kiko_static", async () => {
     const bin = await generateArtifact({
       name: "pixel.png",
       format: "binary",
@@ -677,11 +677,11 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w12-budget@test")) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (instance) => {
-      const ext = createTockExtension(makeDeps(instance));
+      const ext = createKikoExtension(makeDeps(instance));
       expect((ext.tools ?? []).length).toBeLessThanOrEqual(32);
 
-      const staticSection = ext.sections?.find((s) => s.key === "tock_static");
-      if (!staticSection) throw new Error("missing_tock_static");
+      const staticSection = ext.sections?.find((s) => s.key === "kiko_static");
+      if (!staticSection) throw new Error("missing_kiko_static");
       const rendered = await staticSection.render(
         { conversationId: "sess-static" } as unknown as Parameters<typeof staticSection.render>[0],
         BACKGROUND_CONTEXT,
@@ -705,8 +705,8 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       });
       expect(vis.ok).toBe(true);
       doInst.visuals.setShareToken("vis-render-helper", "nonce-abc");
-      expect(doInst.visuals.renderDocument("vis-render-helper", "https://tock.local", "wrong")).toBeNull();
-      const renderedDoc = doInst.visuals.renderDocument("vis-render-helper", "https://tock.local", "nonce-abc");
+      expect(doInst.visuals.renderDocument("vis-render-helper", "https://kiko.local", "wrong")).toBeNull();
+      const renderedDoc = doInst.visuals.renderDocument("vis-render-helper", "https://kiko.local", "nonce-abc");
       expect(renderedDoc?.document).toContain("<title>Helper &lt;Test&gt;</title>");
     });
   });

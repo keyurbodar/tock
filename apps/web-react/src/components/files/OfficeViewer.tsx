@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react"
-import { formatAttachmentSize } from "@tock/client/chat/attachmentFormat"
+import { formatAttachmentSize } from "@kiko/client/chat/attachmentFormat"
 import {
   AlertCircle,
   BookOpen,

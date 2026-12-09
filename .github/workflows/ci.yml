@@ -27,7 +27,7 @@ jobs:
           node-version: 24
       - run: bun install --frozen-lockfile
       - run: bunx playwright install --with-deps chromium
-      - run: bun run --cwd apps/web build
+      - run: bun run --cwd apps/web-react build
       - name: Start the server on the demo model
         run: |
           printf 'DEV_ALLOW_ANON=1\nVAULT_MASTER_KEY=ci-%s\n' "$RANDOM$RANDOM$RANDOM" > apps/server/.dev.vars

@@ -1,5 +1,5 @@
-import { formatMention, parseMentions } from "@tock/protocol";
-import { assistantCitationsToPlainText } from "@tock/client/shared/assistantCitations";
+import { formatMention, parseMentions } from "@kiko/protocol";
+import { assistantCitationsToPlainText } from "@kiko/client/shared/assistantCitations";
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -278,15 +278,15 @@ const scripted: FauxResponseFactory = (context) => {
     return fauxAssistantMessage([
       fauxThinking(approval ? "This touches production, so I want the owner's go-ahead before I run anything." : "There are two reasonable ways to do this; the owner should pick."),
       approval
-        ? fauxToolCall("ask_owner", { kind: "approval", question: "Deploy the fix to production?", summary: "Ships fix/login-loop to the tock worker; takes about a minute and can be rolled back." })
+        ? fauxToolCall("ask_owner", { kind: "approval", question: "Deploy the fix to production?", summary: "Ships fix/login-loop to the kiko worker; takes about a minute and can be rolled back." })
         : fauxToolCall("ask_owner", { kind: "question", question: "Which branch should I base the fix on?", options: ["main", "release/2.4", "fix/login-loop"] }),
     ], { stopReason: "toolUse" })
   const decision = answered ? /answer\\?":\\?"(Approve|Deny)/.exec(JSON.stringify(answered.content))?.[1] : undefined
   if (decision === "Deny")
     return fauxAssistantMessage(fauxText("Understood, I won't deploy. The branch stays as it is, ready whenever you want to ship it."))
   if (decision === "Approve" && /deploy/i.test(asked))
-    return fauxAssistantMessage(fauxText("Deployed fix/login-loop to the tock worker. It went live in 52 seconds, health checks pass, and the previous version is kept for a one-step rollback."))
-  const quoted = /^> \[((?:\\.|[^\]\\\n])*)\]\(tock-quote:[^)\s]+\)\s*([\s\S]*)$/.exec(asked)
+    return fauxAssistantMessage(fauxText("Deployed fix/login-loop to the kiko worker. It went live in 52 seconds, health checks pass, and the previous version is kept for a one-step rollback."))
+  const quoted = /^> \[((?:\\.|[^\]\\\n])*)\]\((?:kiko|tock)-quote:[^)\s]+\)\s*([\s\S]*)$/.exec(asked)
   if (!done.size && quoted) return fauxAssistantMessage(fauxText(`On “${quoted[1]!.replace(/\\([\\[\]])/g, "$1")}”: ${quoted[2] || "noted"}. Got it, I'll work from that line.`))
   if (!done.size) {
     // A short, quotable answer for the citation journeys: select a sentence, Cite, and the composer carries the chip.
@@ -296,7 +296,7 @@ const scripted: FauxResponseFactory = (context) => {
     if (asked.startsWith("Stream a long answer")) return fauxAssistantMessage(fauxText(STORY))
     if (asked.startsWith("Write one long paragraph")) return fauxAssistantMessage(fauxText(SPRAWL))
     if (asked.startsWith("Send the files back")) {
-      const files = asked.match(/\[[^\]\n]+\]\(tock-file:[\w-]+\)/g) ?? []
+      const files = asked.match(/\[[^\]\n]+\]\((?:kiko|tock)-file:[\w-]+\)/g) ?? []
       return fauxAssistantMessage(fauxText(files.length ? `Here they are, cleaned up and ready.\n\n${files.join("\n")}\n\nI also tidied ${files[0]} while I was there. Shout if any of them needs another pass.` : "There were no files to send back."))
     }
     if (asked.length < 12) return fauxAssistantMessage(fauxText(`On it. Tell me a little more about ${asked ? `"${asked}"` : "what you need"} and I'll start.`))
@@ -333,8 +333,8 @@ const scripted: FauxResponseFactory = (context) => {
 
 export function installDemoModel(models: MutableModels): void {
   const faux = fauxProvider({
-    provider: "tock",
-    models: [{ id: "demo", name: "Tock demo", reasoning: true, input: ["text", "image"], contextWindow: 200_000, maxTokens: 8_000 }],
+    provider: "kiko",
+    models: [{ id: "demo", name: "Kiko demo", reasoning: true, input: ["text", "image"], contextWindow: 200_000, maxTokens: 8_000 }],
     tokensPerSecond: 90,
     tokenSize: { min: 2, max: 5 },
   })

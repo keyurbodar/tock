@@ -11,9 +11,9 @@ const WORDS_WASM_FILE = fileURLToPath(new URL("../../packages/client/node_module
  * `words.wasm.mjs` wrapper, enabling zero-blocking `WebAssembly.instantiateStreaming(fetch(url))`.
  */
 function wordsWasmUrl(): Plugin {
-  const virtualId = "\0tock:words-wasm-url"
+  const virtualId = "\0kiko:words-wasm-url"
   return {
-    name: "tock-words-wasm-url",
+    name: "kiko-words-wasm-url",
     enforce: "pre",
     resolveId(id) {
       if (id === "@pierre/words/wasm") return virtualId
@@ -26,7 +26,7 @@ function wordsWasmUrl(): Plugin {
 
 function preloadFonts(): Plugin {
   return {
-    name: "tock-preload-fonts",
+    name: "kiko-preload-fonts",
     transformIndexHtml: {
       order: "post",
       handler(html, ctx) {
@@ -59,7 +59,7 @@ export default defineConfig({
     ...(process.env.VITE_FIXTURES
       ? [
           {
-            name: "tock-fixtures-preload-stub",
+            name: "kiko-fixtures-preload-stub",
             configureServer(server: {
               middlewares: {
                 use: (

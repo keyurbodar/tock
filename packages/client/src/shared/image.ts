@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/image.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/image.ts (declarations Kiko reaches; bodies verbatim).
 // Match PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES so unsupported images remain sendable as files.
 const IMAGE_MIME_TYPE_BY_EXTENSION = new Map([
   ["gif", "image/gif"],
@@ -39,7 +39,7 @@ export function imageMimeType(attachment: {
       ) ?? null);
 }
 
-/** Ported from t3code:packages/shared/src/image.ts (isSvgAttachment); Tock's composer intake reaches it. */
+/** Ported from t3code:packages/shared/src/image.ts (isSvgAttachment); Kiko's composer intake reaches it. */
 export function isSvgAttachment(attachment: {
   readonly name: string
   readonly mimeType: string

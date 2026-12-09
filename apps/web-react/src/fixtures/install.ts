@@ -14,14 +14,14 @@ import {
   type ResponseOf,
   type SurfaceDocument,
   type SyncDomain,
-} from "@tock/protocol"
+} from "@kiko/protocol"
 import {
   applyVisualSpecPatches,
   applyVisualStatePatches,
   type VisualSpec,
   type VisualSpecPatch,
   type VisualStatePatch,
-} from "@tock/protocol/visual/patch"
+} from "@kiko/protocol/visual/patch"
 import { setRpcTransport, type ConnectionState, type EventOf, type RpcTransport } from "~/lib/rpc"
 import {
   DESIGN_THREAD_ID,
@@ -125,7 +125,7 @@ class FixtureRpcTransport implements RpcTransport {
       case "session.settled":
         return answer({ threads: [] })
       case "owner.get":
-        return answer({ email: "keyur@tock.app", name: "Owner" })
+        return answer({ email: "keyur@kiko.app", name: "Owner" })
       case "task.list":
         return answer({ tasks: [...fixtureServerTasks] })
       case "task.decide": {
@@ -372,7 +372,7 @@ export interface LiveVisualPatchPayload {
   readonly specPatches?: readonly VisualSpecPatch[]
 }
 
-export interface TockVerifyHandle {
+export interface KikoVerifyHandle {
   emitStreamingTurn: (
     sessionId: string,
     fullText: string,
@@ -442,7 +442,7 @@ export function installFixtures(): void {
     const liveVisuals = new Map<string, SurfaceDocument>()
     let verifySeq = 0
 
-    const verifyHandle: TockVerifyHandle = {
+    const verifyHandle: KikoVerifyHandle = {
       emitStreamingTurn: (sessionId, fullText, chunks = 60, intervalMs = 16) =>
         transport.emitStreamingTurn(resolveSessionId(sessionId), fullText, chunks, intervalMs),
       injectMentionMessage: (sessionId) => {
@@ -625,7 +625,7 @@ export function installFixtures(): void {
                       arguments: {
                         kind: "approval",
                         question: "Deploy updated worker bundle to production?",
-                        summary: "Runs wrangler deploy for tock.keyurbodar18.workers.dev",
+                        summary: "Runs wrangler deploy for kiko.keyurbodar18.workers.dev",
                       },
                     },
                   ],
@@ -684,7 +684,7 @@ export function installFixtures(): void {
               model: [
                 {
                   role: "user",
-                  content: `> [${safeExcerpt}](tock-quote:${targetRef})\n\n${body}`,
+                  content: `> [${safeExcerpt}](kiko-quote:${targetRef})\n\n${body}`,
                   timestamp: now,
                 },
               ],
@@ -818,7 +818,7 @@ export function installFixtures(): void {
               props: {
                 status: { $state: "/status" },
                 title: "Global Edge Rollout",
-                subtitle: "Tock Production · v0.2.0",
+                subtitle: "Kiko Production · v0.2.0",
                 phase: { $state: "/phase" },
                 detail: { $state: "/detail" },
                 startedAt: now - 14_000,
@@ -1113,6 +1113,6 @@ export function installFixtures(): void {
       },
     }
 
-    Object.assign(window, { __tockVerify: verifyHandle })
+    Object.assign(window, { __kikoVerify: verifyHandle })
   }
 }

@@ -1,4 +1,4 @@
-// Ported from t3code:apps/web/src/lib/contextChipAccents.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:apps/web/src/lib/contextChipAccents.ts (declarations Kiko reaches; bodies verbatim).
 export const CONTEXT_CHIP_ACCENTS = {
   image: "oklch(0.62 0.136 237)",
   video: "oklch(0.62 0.16 48)",

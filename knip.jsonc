@@ -7,26 +7,11 @@
   "ignoreDependencies": ["@typescript/native-preview", "@effect/platform-bun"],
   "workspaces": {
     ".": {
-      "entry": ["alchemy.run.ts", "scripts/verify-frontend.mjs", "scripts/verify-composer-parity.mjs", "scripts/verify-fix-lightbox-reply.mjs"]
+      "entry": ["alchemy.run.ts", "scripts/verify-composer-parity.mjs", "scripts/verify-fix-lightbox-reply.mjs"]
     },
     "apps/server": {
       // The Worker entry, and the miniflare suite (the Cloudflare vitest plugin hides tests from knip).
       "entry": ["src/index.ts", "test/**/*.test.ts"]
-    },
-    "apps/web": {
-      // The Duet token generator's theme layer, read by scripts/duet-tokens.py (Python, which knip cannot see).
-      "ignore": ["scripts/duet-theme.css"],
-      // The page entry; the service worker the browser registers by URL; the vendored icon declarations; and the
-      // generators run by hand (`bun scripts/icons.ts`, `bun scripts/tock-vendor.ts`).
-      "entry": ["src/main.tsx", "src/**/*.test.ts", "public/sw.js", "public/vendor/rough.js", "public/vendor/echarts.min.js", "vendor/tock-icons/index.d.ts", "scripts/tock-vendor.ts"],
-      "ignoreDependencies": [
-        // Vite loads ui-sdk's browser build by path for the visual frames (vite.config.ts createRequire).
-        "@ui-sdk/web",
-        // The transcript's virtualizer: declared for the transcript workstream (t3code's LegendList equivalent).
-        "virtua",
-        // scripts/sprite.ts reads Lucide's SVG files from node_modules by path.
-        "lucide-static"
-      ]
     },
     "apps/web-react": {
       "entry": ["src/main.tsx", "src/**/*.test.ts", "public/sw.js", "public/vendor/rough.js", "public/vendor/echarts.min.js"],

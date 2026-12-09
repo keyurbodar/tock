@@ -35,7 +35,7 @@ import {
 
 /**
  * Thread-aware toast payload, ported 1:1 from T3 Code's `ThreadToastData`.
- * Tock's thread scope is the active thread id (a plain string), so `threadId`
+ * Kiko's thread scope is the active thread id (a plain string), so `threadId`
  * replaces T3 Code's `ScopedThreadRef`.
  */
 export type ThreadToastData = {
@@ -58,7 +58,7 @@ export type ThreadToastData = {
   expandableDescriptionTrigger?: boolean
   actionLayout?: "inline" | "stacked-end"
   actionVariant?: ButtonVariant
-  /** Legacy Tock field kept for backward-compatible callers; not rendered on its own. */
+  /** Legacy Kiko field kept for backward-compatible callers; not rendered on its own. */
   detail?: string
 }
 
@@ -817,12 +817,12 @@ function AnchoredToasts() {
 }
 
 // ---------------------------------------------------------------------------
-// Backward-compatible imperative API (Tock's pre-port surface).
+// Backward-compatible imperative API (Kiko's pre-port surface).
 // ---------------------------------------------------------------------------
 
 export type ToastType = "info" | "success" | "warning" | "error"
 
-/** Legacy alias kept so older Tock callers keep compiling. */
+/** Legacy alias kept so older Kiko callers keep compiling. */
 export type ToastExtraData = ThreadToastData
 
 export interface ToastInput {

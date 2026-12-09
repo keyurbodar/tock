@@ -40,7 +40,7 @@ function validateMimeAddresses(input: RawMimeInput): { from: string; to: string;
   const to = sanitizeHeader(input.to);
   if (!EMAIL_RE.test(from)) throw new Error(`invalid_from_address:${from}`);
   if (!EMAIL_RE.test(to)) throw new Error(`invalid_to_address:${to}`);
-  const domain = from.split("@")[1] ?? "tock.local";
+  const domain = from.split("@")[1] ?? "kiko.local";
   return {
     from,
     to,

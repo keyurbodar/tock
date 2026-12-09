@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { codeRunText } from "@tock/protocol"
+import { codeRunText } from "@kiko/protocol"
 
 const printed = 'latest=1.32.2\n  express latest=5.3.0\\\n  say "hi" \\n stays literal'
 

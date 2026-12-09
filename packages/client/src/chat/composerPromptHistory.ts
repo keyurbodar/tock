@@ -1,5 +1,5 @@
 // Ported from t3code:apps/web/src/components/chat/composerPromptHistory.ts (bodies verbatim; the mention adapter at the
-// end is Tock's, since Tock's chips carry their own ids in the text instead of draft records).
+// end is Kiko's, since Kiko's chips carry their own ids in the text instead of draft records).
 import type { OrchestrationV2Actor, OrchestrationV2CreationSource, ScheduledTaskId } from "../contracts"
 import { resolveUserMessagePresentation } from "../userMessage"
 
@@ -71,11 +71,11 @@ function stripInlineTerminalLabels(prompt: string, headers: ReadonlyArray<string
 }
 
 /**
- * Tock's quoted reply leads the sent text as a markdown quote (apps/web/src/chat/quote.ts writes it, apps/web/src/chat/
+ * Kiko's quoted reply leads the sent text as a markdown quote (apps/web/src/chat/quote.ts writes it, apps/web/src/chat/
  * attachments.ts strips it back): t3code keeps its reply in a draft record, so its recallable prompt has no such line.
  */
-const TOCK_QUOTE_PREFIX = /^> \[[^\n]*\]\(tock-quote:[^)]*\)\s*/
-const TOCK_ATTACHMENT_ONLY = /^\s*(\[(?:\\.|[^\]\\\n])+\]\(tock-file:[\w-]+\)\s*)+$/
+const KIKO_QUOTE_PREFIX = /^> \[[^\n]*\]\((?:kiko|tock)-quote:[^)]*\)\s*/
+const KIKO_ATTACHMENT_ONLY = /^\s*(\[(?:\\.|[^\]\\\n])+\]\((?:kiko|tock)-file:[\w-]+\)\s*)+$/
 
 export function recallableComposerPrompt(messageText: string): string {
   let prompt = messageText.trim()
@@ -106,12 +106,12 @@ export function recallableComposerPrompt(messageText: string): string {
     break
   }
 
-  // t3code drops the chips whose records the draft can no longer hold. Tock's chips name themselves in the text (a
-  // chat id, a file id), so recall keeps them; the quoted reply and a files-only message are what Tock's text adds.
-  prompt = prompt.replace(TOCK_QUOTE_PREFIX, "")
+  // t3code drops the chips whose records the draft can no longer hold. Kiko's chips name themselves in the text (a
+  // chat id, a file id), so recall keeps them; the quoted reply and a files-only message are what Kiko's text adds.
+  prompt = prompt.replace(KIKO_QUOTE_PREFIX, "")
 
   const trimmed = prompt.trim()
-  if (trimmed === "" || TOCK_ATTACHMENT_ONLY.test(trimmed)) return ""
+  if (trimmed === "" || KIKO_ATTACHMENT_ONLY.test(trimmed)) return ""
   return trimmed
 }
 

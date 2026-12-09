@@ -12,7 +12,7 @@ import { decodeEntities } from "../../lib/text.js";
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
-const USER_AGENT = "Tock/0.2 (+https://github.com/cloudflare/agents)";
+const USER_AGENT = "Kiko/0.2 (+https://github.com/cloudflare/agents)";
 const KEPT_HEADERS = new Set([
   "content-type",
   "content-length",
@@ -146,7 +146,7 @@ export function createWebFetchExtension(): Extension {
     timeoutMs: 30_000,
   }) as unknown as ToolRegistration;
   return defineExtension({
-    name: "tock.web",
+    name: "kiko.web",
     tools: [tool],
   });
 }

@@ -1,4 +1,4 @@
-import { CONTEXT_CHIP_VARIABLES } from "@tock/client/contextChipPalette"
+import { CONTEXT_CHIP_VARIABLES } from "@kiko/client/contextChipPalette"
 
 /**
  * Applies t3code's per-kind `--context-chip-*` CSS variables to `:root` for the active appearance

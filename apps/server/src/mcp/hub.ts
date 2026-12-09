@@ -62,7 +62,7 @@ export class McpHub {
     this.vault = vault;
     this.guards = guards;
     this.index = new McpToolIndex(storage.sql);
-    this.manager = manager ?? new MCPClientManager("tock", "0.1.0");
+    this.manager = manager ?? new MCPClientManager("kiko", "0.1.0");
     this.onFailure = onFailure;
   }
 
@@ -185,7 +185,7 @@ export class McpHub {
     callbackUrl: string,
     clientId?: string,
   ): DurableObjectOAuthClientProvider {
-    const authProvider = new DurableObjectOAuthClientProvider(this.storage, "tock", callbackUrl);
+    const authProvider = new DurableObjectOAuthClientProvider(this.storage, "kiko", callbackUrl);
     authProvider.serverId = serverId;
     if (clientId) authProvider.clientId = clientId;
     return authProvider;
@@ -482,7 +482,7 @@ export class McpHub {
 
   private async restoreOAuthConnection(server: McpServerRecord, serverId: string): Promise<void> {
     if (this.manager.mcpConnections[serverId]) return;
-    await this.manager.restoreConnectionsFromStorage?.("tock").catch((err) => {
+    await this.manager.restoreConnectionsFromStorage?.("kiko").catch((err) => {
       console.warn(`mcp.ensureConnected restoreConnectionsFromStorage(${serverId}) failed:`, err);
     });
     if (this.manager.mcpConnections[serverId]) {
@@ -816,7 +816,7 @@ export class McpHub {
         status: "DISCONNECTED",
         accounts: [],
         manageUrl: COMPOSIO_MANAGE_DASHBOARD_URL,
-        message: "Disconnected in Tock. To revoke upstream OAuth tokens, open Composio Connect.",
+        message: "Disconnected in Kiko. To revoke upstream OAuth tokens, open Composio Connect.",
       };
     }
     if (!server) {

@@ -1,4 +1,4 @@
-import type { AssistantMessage, ChatEvent, EntryRecord, LiveState, QueuedSend, StepRecord } from "@tock/protocol"
+import type { AssistantMessage, ChatEvent, EntryRecord, LiveState, QueuedSend, StepRecord } from "@kiko/protocol"
 
 /** A send this client made that the transcript does not show yet, keyed by the operationId it minted. */
 export interface LocalSend {

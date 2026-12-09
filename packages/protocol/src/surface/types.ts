@@ -282,7 +282,7 @@ export interface SurfaceDocument {
   readonly palette?: SurfacePalette
   readonly layout: readonly SurfaceNode[]
   readonly data: Readonly<Record<string, unknown>>
-  /** Present when backed by Tock's unified @json-render VisualSpec catalog. */
+  /** Present when backed by Kiko's unified @json-render VisualSpec catalog. */
   readonly visualSpec?: VisualSpec
   readonly status: "open" | "closed"
   readonly updatedAt: number

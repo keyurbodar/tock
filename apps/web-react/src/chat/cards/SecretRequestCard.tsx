@@ -1,6 +1,6 @@
 import { memo, useId, useMemo, useRef, useState, type FormEvent } from "react"
 import { Check, ExternalLink, Eye, EyeOff, Minus, ShieldCheck } from "lucide-react"
-import type { OrchestrationV2TurnItem } from "@tock/client/contracts/index"
+import type { OrchestrationV2TurnItem } from "@kiko/client/contracts/index"
 import { WorkLogRow } from "~/components/chat/TimelineWorkLog"
 import { Button, buttonClass } from "~/components/ui"
 import { rpc } from "~/lib/rpc"

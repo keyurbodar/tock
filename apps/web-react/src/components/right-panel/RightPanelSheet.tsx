@@ -5,7 +5,7 @@ import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "~/components/ui/shee
 /**
  * Ported from t3code:apps/web/src/components/RightPanelSheet.tsx.
  * Adaptations: `gt-react` copy replaced with plain English, and the `wco:`
- * window-controls-overlay classes are dropped (Tock has no WCO titlebar).
+ * window-controls-overlay classes are dropped (Kiko has no WCO titlebar).
  */
 export function RightPanelSheet(props: {
   animationDurationMs: number

@@ -15,8 +15,8 @@ import {
   type LegendListRef,
   type MaintainScrollAtEndOptions,
 } from "@legendapp/list/react"
-import type { SubagentRecord } from "@tock/protocol"
-import type { RunAttemptId, RunId } from "@tock/client/contracts/index"
+import type { SubagentRecord } from "@kiko/protocol"
+import type { RunAttemptId, RunId } from "@kiko/client/contracts/index"
 import {
   isTimelineMinimapTurnVisible,
   resolveTimelineMinimapCurrentIndex,
@@ -25,8 +25,8 @@ import {
   resolveTimelineMinimapVisibleRange,
   TIMELINE_MINIMAP_TARGET_OFFSET,
   type MessagesTimelineRow,
-} from "@tock/client/timeline/MessagesTimeline.logic"
-import type { Pending } from "@tock/client/tock/pending"
+} from "@kiko/client/timeline/MessagesTimeline.logic"
+import type { Pending } from "@kiko/client/tock/pending"
 import {
   TimelineRowContent,
   TimelineRowCtx,
@@ -658,8 +658,8 @@ export const CommittedList = memo(function CommittedList({
         behavior: prefersReducedMotion() ? "auto" : "smooth",
       })
     }
-    window.addEventListener("tock:composer-page-scroll", onPageScroll)
-    return () => window.removeEventListener("tock:composer-page-scroll", onPageScroll)
+    window.addEventListener("kiko:composer-page-scroll", onPageScroll)
+    return () => window.removeEventListener("kiko:composer-page-scroll", onPageScroll)
   }, [])
 
   const handleMinimapWheel = useCallback((event: WheelEvent) => {

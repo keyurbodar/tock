@@ -1,6 +1,6 @@
-import { expandAssistantCitationsForProvider } from "@tock/client/shared/assistantCitations";
-import { formatMention, parseMentions } from "@tock/protocol";
-import { describeVisualCatalog } from "@tock/protocol/visual";
+import { expandAssistantCitationsForProvider } from "@kiko/client/shared/assistantCitations";
+import { formatMention, parseMentions } from "@kiko/protocol";
+import { describeVisualCatalog } from "@kiko/protocol/visual";
 import {
   CompactionTask,
   hook,
@@ -10,15 +10,15 @@ import {
   type PromptSection,
 } from "@earendil-works/pi-durable";
 import { workspaceChannelKey } from "../../files/workspace.js";
-import { TOCK_CODEMODE_DTS } from "../djs.js";
+import { KIKO_CODEMODE_DTS } from "../djs.js";
 import { isBackgroundReadOnlyViolation } from "../resilience.js";
-import type { TockToolsDeps } from "./helpers.js";
+import type { KikoToolsDeps } from "./helpers.js";
 
 const MENTIONS_PROMPT =
   '## Mentions\nThe owner\'s messages carry chips as plain text: @helper:<name>, @person:<name>, @file:<file id>/<name>, @folder:<path>, @app:<github|notion|drive>, @date:<ISO time>, #channel:<chat id>, #task:<id> and /<skill>. A value with spaces is quoted, as @file:"<id>/March numbers.pdf". When your reply names one of these, write it the same way so it shows as a chip: a chat as #channel:<id>, a file you were given as @file:<id>/<name>, a skill as /<name>, toast as @helper:toast. Only use ids you were given; never invent one. Whenever you create or return any downloadable or media file (JSON, CSV, MD, PDF, DOCX, XLSX, ZIP, PNG, MP4), include the returned @file:<id>/<name> ref in your reply so the owner gets a direct preview/download card. Wrap code symbols in backticks.';
 
 const QUOTED_REPLIES_PROMPT =
-  "## Quoted replies\nA user message that starts with a line like `> [excerpt](tock-quote:<ref>)` is a reply to an earlier message in this chat: the excerpt is the part they are pointing at (yours when the ref has three parts, theirs when it has two). Answer the rest of the message about that excerpt, and never echo the tock-quote link.";
+  "## Quoted replies\nA user message that starts with a line like `> [excerpt](kiko-quote:<ref>)` is a reply to an earlier message in this chat: the excerpt is the part they are pointing at (yours when the ref has three parts, theirs when it has two). Answer the rest of the message about that excerpt, and never echo the kiko-quote link.";
 
 const ASKING_OWNER_PROMPT =
   '## Asking the owner\nNever ask the owner a question in prose when it has a short set of answers: call ask_owner, which shows the question as a card docked on their composer. Use kind "question" with 2 to 4 options whenever you need them to choose (a branch, an approach, which file, yes or no), and kind "approval" with a one-line summary before anything risky or irreversible (deploying, deleting, sending, spending). Ask for a key or token with request_secret (pass a clear human label, placeholder hint, and token/sign-in url when helpful), never in chat. Open-ended questions with no sensible options may stay in prose.';
@@ -30,7 +30,7 @@ const WORKSPACE_FILES_PROMPT =
   "## Workspace files and artifacts\nWhen the owner asks you to build a document, dashboard, web app, report, dataset, or standalone artifact, write real workspace files (such as `.html`, `.md`, `.csv`, `.json`, or source code) using `file_write` in the current channel's workspace folder. The owner can view, edit, and render workspace files directly in the Right Sidebar Files viewer. To download files, images, PDFs, videos, `.zip` archives, GitHub repo zips, or npm `.tgz` tarballs from the internet, use `download_url` (omit `workspacePath`/`extractTo` for binary files so they save to Files and return `@file:<id>/<name>`, or pass `extractTo` to unpack `.zip`/`.tgz` directly into `/workspace`). Reference created workspace paths or `@file:<id>/<name>` refs clearly in your reply so the owner can preview and download them.";
 
 const VISUAL_CATALOG_PROMPT = describeVisualCatalog();
-const CODEMODE_API_PROMPT = `## Codemode Runtime API\n\`\`\`ts\n${TOCK_CODEMODE_DTS}\n\`\`\``;
+const CODEMODE_API_PROMPT = `## Codemode Runtime API\n\`\`\`ts\n${KIKO_CODEMODE_DTS}\n\`\`\``;
 
 const STATIC_INTERACTIVE_PROMPT = [
   MENTIONS_PROMPT,
@@ -48,10 +48,10 @@ const STATIC_BACKGROUND_PROMPT = [
   CODEMODE_API_PROMPT,
 ].join("\n\n");
 
-export function createPromptSections(deps: TockToolsDeps): PromptSection[] {
+export function createPromptSections(deps: KikoToolsDeps): PromptSection[] {
   const channelByInput = new WeakMap<
     object,
-    { readonly value: ReturnType<TockToolsDeps["getChannelForSession"]> }
+    { readonly value: ReturnType<KikoToolsDeps["getChannelForSession"]> }
   >();
 
   const getChannel = (api: { readonly conversationId: unknown }) => {
@@ -62,14 +62,14 @@ export function createPromptSections(deps: TockToolsDeps): PromptSection[] {
     return value;
   };
 
-  const staticSection = section("tock_static", (api) => {
+  const staticSection = section("kiko_static", (api) => {
     const convId = String(api.conversationId);
     const isScopedBackground =
       deps.isBackgroundSession(convId) || deps.subagents.isSubagentConversation(convId);
     return isScopedBackground ? STATIC_BACKGROUND_PROMPT : STATIC_INTERACTIVE_PROMPT;
   });
 
-  const ownerContextSection = section("tock_owner_context", (api) => {
+  const ownerContextSection = section("kiko_owner_context", (api) => {
     const sections: string[] = [];
     const cfg = deps.settings.get();
     const channelInfo = getChannel(api);
@@ -107,7 +107,7 @@ export function createPromptSections(deps: TockToolsDeps): PromptSection[] {
     return sections.join("\n\n");
   });
 
-  const activeStateSection = section("tock_active_state", (api) => {
+  const activeStateSection = section("kiko_active_state", (api) => {
     const sections: string[] = [];
     const channelId = getChannel(api)?.threadId ?? null;
     const activeTasks = deps.tasks.renderActiveSummary(channelId);
@@ -132,19 +132,19 @@ export function createPromptSections(deps: TockToolsDeps): PromptSection[] {
     return sections.join("\n\n");
   });
 
-  const mentionSection = section("tock_mentions", (api) => {
+  const mentionSection = section("kiko_mentions", (api) => {
     const seen = new Set<string>();
     const lines: string[] = [];
     for (const mention of parseMentions(deps.getLastUserQuery(String(api.conversationId)))) {
       const source = formatMention(mention.kind, mention.value);
       if (seen.has(source)) continue;
       seen.add(source);
-      lines.push(`- ${source}: ${deps.describeMention(mention) ?? "not found in Tock"}`);
+      lines.push(`- ${source}: ${deps.describeMention(mention) ?? "not found in Kiko"}`);
     }
     return lines.length ? `## Mentions in the owner's latest message\n${lines.join("\n")}` : "";
   });
 
-  const citationSection = section("tock_citations", (api) => {
+  const citationSection = section("kiko_citations", (api) => {
     const expanded = expandAssistantCitationsForProvider(
       deps.getLastUserQuery(String(api.conversationId)),
     );
@@ -154,7 +154,7 @@ export function createPromptSections(deps: TockToolsDeps): PromptSection[] {
       : `## Citations in the owner's latest message\nEach [Assistant quote](t3-citation://...) link in that message is the citation with the same position below.${expanded.slice(at)}`;
   });
 
-  const visualContextSection = section("tock_visual_context", (api) => {
+  const visualContextSection = section("kiko_visual_context", (api) => {
     const convId = String(api.conversationId);
     if (deps.isBackgroundSession(convId)) return "";
     const ctx = deps.getVisualContext?.(convId)?.replace(/<\/?visual_state>/gi, "").trim() ?? "";
@@ -163,7 +163,7 @@ export function createPromptSections(deps: TockToolsDeps): PromptSection[] {
       : "";
   });
 
-  const dynamicRecallSection = section("tock_recall", async (api) => {
+  const dynamicRecallSection = section("kiko_recall", async (api) => {
     if (deps.settings.get().memoryPaused) return "";
     const convId = String(api.conversationId);
     const query = deps.getLastUserQuery(convId).trim();
@@ -183,7 +183,7 @@ export function createPromptSections(deps: TockToolsDeps): PromptSection[] {
   ];
 }
 
-export function createRuntimeHooks(deps: TockToolsDeps): HookRegistration[] {
+export function createRuntimeHooks(deps: KikoToolsDeps): HookRegistration[] {
   const guardHooks = hook(ToolTask, {
     async beforeTool(call, api) {
       const convId = String(api.conversationId);

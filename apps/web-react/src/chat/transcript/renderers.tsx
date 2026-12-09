@@ -1,9 +1,9 @@
 import type { ReactNode } from "react"
-import { videoMimeType } from "@tock/client/shared/video"
-import type { MessagesTimelineRow } from "@tock/client/timeline/MessagesTimeline.logic"
-import type { Pending } from "@tock/client/tock/pending"
-import type { TockTimelineCard, TockTimelineInput } from "@tock/client/tock/turnItems"
-import { fileParts, splitMentions } from "@tock/protocol"
+import { videoMimeType } from "@kiko/client/shared/video"
+import type { MessagesTimelineRow } from "@kiko/client/timeline/MessagesTimeline.logic"
+import type { Pending } from "@kiko/client/tock/pending"
+import type { TockTimelineCard as KikoTimelineCard, TockTimelineInput as KikoTimelineInput } from "@kiko/client/tock/turnItems"
+import { fileParts, splitMentions } from "@kiko/protocol"
 import type { TimelineMarkdownProps } from "~/components/chat/Timeline"
 import {
   DraftCard,
@@ -118,7 +118,7 @@ function parseIsoTimestamp(iso: string | undefined): number | undefined {
   return Number.isFinite(ms) ? ms : undefined
 }
 
-/** Flattens inline thought preview markdown into compact single-line text matching t3code's thoughtPreviewMarkdown while resolving Tock mentions & citations. */
+/** Flattens inline thought preview markdown into compact single-line text matching t3code's thoughtPreviewMarkdown while resolving Kiko mentions & citations. */
 function flattenThoughtPreview(text: string, fallback: string, maxLength: number): string {
   const noCode = text.replace(/```[\s\S]*?```/g, " ")
   const collapsed = plainText(noCode)
@@ -128,7 +128,7 @@ function flattenThoughtPreview(text: string, fallback: string, maxLength: number
 
 export interface TimelineRendererCallbacks {
   readonly sessionId: string
-  readonly timelineInput: TockTimelineInput
+  readonly timelineInput: KikoTimelineInput
   readonly pendingById?: ReadonlyMap<string, Pending>
   readonly renderMarkdown?: (props: MarkdownRenderProps) => ReactNode
   readonly renderSurface?: (props: SurfaceRenderProps) => ReactNode
@@ -312,7 +312,7 @@ function CardView({
   sessionId,
   renderSurface,
 }: {
-  readonly card: TockTimelineCard
+  readonly card: KikoTimelineCard
   readonly sessionId: string
   readonly renderSurface?: (props: SurfaceRenderProps) => ReactNode
 }) {
@@ -376,11 +376,14 @@ export function renderTimelineSentMessage(
   row: Row<"sent-message">,
   callbacks: Pick<TimelineRendererCallbacks, "sessionId" | "timelineInput" | "renderSurface">,
 ): ReactNode {
+  const cardKey = row.text.startsWith("kiko-card:")
+    ? row.text.slice("kiko-card:".length)
+    : row.text.startsWith("tock-card:")
+      ? row.text.slice("tock-card:".length)
+      : undefined
   const card =
     callbacks.timelineInput.cardsById.get(row.id) ??
-    (row.text.startsWith("tock-card:")
-      ? callbacks.timelineInput.cardsById.get(row.text.slice("tock-card:".length))
-      : undefined)
+    (cardKey !== undefined ? callbacks.timelineInput.cardsById.get(cardKey) : undefined)
   if (!card) return null
   return (
     <div className="min-w-0 px-1 py-0.5">

@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { ChevronDown, ChevronRight, FileText, X } from "lucide-react"
-import type { PageDataPayload } from "@tock/artifact-runtime"
+import type { PageDataPayload } from "@kiko/artifact-runtime"
 import { formatPageDataForPrompt, resolvePageDataWriteTo } from "~/lib/page-data-codec"
 import { useWorkspaceStore } from "~/state/workspace-store"
 

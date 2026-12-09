@@ -6,7 +6,7 @@ import {
   getThreadErrorBannerMessage,
   isThreadErrorBannerDismissedForSession,
   shouldShowThreadErrorBanner,
-} from "@tock/client/chat/ThreadErrorBanner"
+} from "@kiko/client/chat/ThreadErrorBanner"
 import { IconButton } from "~/components/ui"
 import { cn } from "~/lib/utils"
 import { clearError, useThreadCommitted } from "~/state/app-store"

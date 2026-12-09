@@ -1,7 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { MCPClientManager } from "agents/mcp/client";
-import type { AppEvent, DomainChangedPayload } from "@tock/protocol";
+import type { AppEvent, DomainChangedPayload } from "@kiko/protocol";
 import { executeRoutine, type RoutineRunnerDeps } from "../src/automation/routine-runner.js";
 import { RoutineStore, type RoutineSchedulerLike } from "../src/automation/routines.js";
 import type { TockDO } from "../src/do/index.js";
@@ -17,7 +17,7 @@ import { PluginStore } from "../src/mcp/plugins.js";
 import { SkillStore } from "../src/memory/skills.js";
 import { SubagentPool } from "../src/runtime/subagents.js";
 import { createCoreTools } from "../src/runtime/tools/core.js";
-import type { TockToolsDeps } from "../src/runtime/tools/helpers.js";
+import type { KikoToolsDeps } from "../src/runtime/tools/helpers.js";
 import { Vault } from "../src/security/vault.js";
 import { ensureSchema } from "../src/storage/schema.js";
 import { SettingsStore } from "../src/storage/settings.js";
@@ -336,8 +336,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     });
 
     // End-to-end WS RPC: routine.upsert -> routine.list (with nextRunAt) -> routine.runNow
-    const tock = await connect("routine-rpc@test");
-    const created = (await tock.call("routine.upsert", {
+    const kiko = await connect("routine-rpc@test");
+    const created = (await kiko.call("routine.upsert", {
       routine: {
         name: "Silent Check",
         schedule: "0 9 * * *",
@@ -351,20 +351,20 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     expect(created.id).toBeTruthy();
     expect(typeof created.nextRunAt).toBe("number");
 
-    const listed = await tock.call("routine.list");
+    const listed = await kiko.call("routine.list");
     const found = listed.find((r) => r.id === created.id);
     expect(found).toBeDefined();
     expect(typeof found?.nextRunAt).toBe("number");
 
-    const ran = await tock.call("routine.runNow", { routineId: created.id });
+    const ran = await kiko.call("routine.runNow", { routineId: created.id });
     expect(ran).toEqual({ started: true, routineId: created.id });
 
-    const sources = await tock.call("catalog.sources.list");
+    const sources = await kiko.call("catalog.sources.list");
     expect(sources.length).toBe(4);
 
-    const pluginList = await tock.call("plugin.list");
+    const pluginList = await kiko.call("plugin.list");
     expect(pluginList).toEqual([]);
-    tock.close();
+    kiko.close();
   });
 
   it("discovers Composio Toolkits with x-api-key, live search pass-through, and zero secret leakage", async () => {
@@ -903,9 +903,9 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       await fakeManager.registerServer(oauthId, {
         url: oauthRec.url,
         name: oauthRec.name,
-        callbackUrl: "https://tock.example.com/mcp/oauth/callback",
+        callbackUrl: "https://kiko.example.com/mcp/oauth/callback",
       });
-      const signInRes = await hub.freshSignIn("linear-oauth", "https://tock.example.com");
+      const signInRes = await hub.freshSignIn("linear-oauth", "https://kiko.example.com");
       expect(invalidatedTokensCount).toBe(1);
       expect(connectAttempts).toBe(2);
       expect(signInRes).toEqual({
@@ -916,7 +916,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
 
       // 2b. handleOAuthCallback restores/registers an evicted target connection before handleCallbackRequest
       delete mcpConnections[oauthId];
-      const cbReq = new Request(`https://tock.example.com/mcp/oauth/callback?code=abc&state=nonce123.${oauthId}`, {
+      const cbReq = new Request(`https://kiko.example.com/mcp/oauth/callback?code=abc&state=nonce123.${oauthId}`, {
         headers: { accept: "application/json" },
       });
       const cbRes = await hub.handleOAuthCallback(cbReq);
@@ -1310,11 +1310,11 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       await client.call("mcp.connectOAuth", {
         name: "demo-oauth",
         url: "https://demo.example.com/mcp",
-        callbackHost: "https://tock.example.com",
+        callbackHost: "https://kiko.example.com",
       });
       await client.call("mcp.freshSignIn", {
         idOrName: "demo-oauth",
-        callbackHost: "https://tock.example.com",
+        callbackHost: "https://kiko.example.com",
       });
 
       const domainChanges = (events: readonly AppEvent[]) =>
@@ -1493,7 +1493,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         subagents,
         settings,
         getChannelForSession: () => undefined,
-      } as unknown as TockToolsDeps);
+      } as unknown as KikoToolsDeps);
       const spawnTool = tools.find((t) => t.name === "spawn_subagent")!;
       const submittedPrompts: string[] = [];
 

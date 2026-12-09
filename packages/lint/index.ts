@@ -1,7 +1,7 @@
 import { definePlugin, defineRule } from "@oxlint/plugins"
 
 /**
- * Tock's architecture as AST lint rules:
+ * Kiko's architecture as AST lint rules:
  * - Only ~/components/ui talks to @ui-sdk/* or renders raw HTML primitives / hand-built ARIA roles.
  * - No nested interactive controls, no trigger prop clobbering, no raw global key/pointer listeners.
  * - Solid 2 discipline: no prop destructuring, no onCleanup inside createEffect's 2nd callback,
@@ -16,40 +16,14 @@ import { definePlugin, defineRule } from "@oxlint/plugins"
  * enforces at 100% strictness.
  */
 export const TRANSITIONAL_ALLOWLIST: Readonly<Record<string, readonly string[]>> = {
-  "no-raw-primitive": [
-    "apps/web/src/chat/cards/question-dock.tsx",
-    "apps/web/src/chat/composer.tsx",
-    "apps/web/src/chat/diagram.tsx",
-    "apps/web/src/chat/fold.tsx",
-    "apps/web/src/chat/header.tsx",
-    "apps/web/src/chat/lightbox.tsx",
-    "apps/web/src/components/chat/MarkdownCodeBlock.tsx",
-    "apps/web/src/components/chat/message.tsx",
-    "apps/web/src/components/chat/scroll-pill.tsx",
-    "apps/web/src/components/chat/timeline-work-log.tsx",
-    "apps/web/src/components/chat/timeline.tsx",
-    "apps/web/src/components/files/fileSurfaceChrome.tsx",
-    "apps/web/src/surface/chart.tsx",
-  ],
+  "no-raw-primitive": [],
   "no-ui-sdk": [],
   "no-nested-interactive": [],
   "no-trigger-prop-clobber": [],
-  "no-global-listener": [
-    "apps/web/src/chat/cards/question-dock.tsx",
-    "apps/web/src/chat/composer.tsx",
-    "apps/web/src/chat/lightbox.tsx",
-    "apps/web/src/lib/modality.ts",
-  ],
+  "no-global-listener": [],
   "no-props-destructure": [],
   "no-solid2-effect-oncleanup": [],
-  "no-jsx-children-closure": [
-    "apps/web/src/chat/header.tsx",
-    "apps/web/src/chat/mention.tsx",
-    "apps/web/src/chat/message.tsx",
-    "apps/web/src/components/chat/markdownRenderer.tsx",
-    "apps/web/src/components/chat/message.tsx",
-    "apps/web/src/surface/chart.tsx",
-  ],
+  "no-jsx-children-closure": [],
 }
 
 const normalizeFilename = (filename: string) => filename.replace(/\\/g, "/")
@@ -230,7 +204,7 @@ const noCssImport = defineRule({
         const source = String(node.source.value)
         if (
           source.endsWith(".css") &&
-          !source.startsWith("@tock/") &&
+          !source.startsWith("@kiko/") &&
           !source.startsWith("~/components/") &&
           !source.startsWith("@fontsource") &&
           source !== "./index.css"
@@ -576,7 +550,7 @@ const noJsxChildrenClosure = defineRule({
 })
 
 export default definePlugin({
-  meta: { name: "tock" },
+  meta: { name: "kiko" },
   rules: {
     "no-raw-primitive": noRawPrimitive,
     "no-ui-sdk": noUiSdk,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { formatAttachmentSize } from "@tock/client/chat/attachmentFormat"
+import { formatAttachmentSize } from "@kiko/client/chat/attachmentFormat"
 import type { Database } from "sql.js"
 import {
   AlertCircle,

@@ -261,7 +261,7 @@ describe("createHostBridge", () => {
     const bridge = createHostBridge(
       env.iframe,
       { onReady: (msg) => readyHeights.push(msg.height) },
-      { expectedOrigin: "https://artifacts.tock.dev", windowTarget: env.windowTarget },
+      { expectedOrigin: "https://artifacts.kiko.dev", windowTarget: env.windowTarget },
     );
 
     env.dispatch(
@@ -272,7 +272,7 @@ describe("createHostBridge", () => {
     env.dispatch(
       { type: "artifact:ready", height: 350 },
       env.contentWindow,
-      "https://artifacts.tock.dev",
+      "https://artifacts.kiko.dev",
     );
     expect(readyHeights).toEqual([350]);
     bridge.destroy();
@@ -293,7 +293,7 @@ describe("elements runtime, CSS, formatting, and headless table model", () => {
       expect(ARTIFACT_RUNTIME_CSS).toContain(color);
     }
     expect(ARTIFACT_RUNTIME_CSS).toContain('[data-art-mode="inspect"] [data-art-source]');
-    expect(ARTIFACT_RUNTIME_CSS).toContain(".art-ask-tock");
+    expect(ARTIFACT_RUNTIME_CSS).toContain(".art-ask-kiko");
     expect(ARTIFACT_RUNTIME_CSS).toContain("@layer art-base");
 
     // Verify the injected browser runtime parses cleanly as JavaScript.
@@ -303,7 +303,7 @@ describe("elements runtime, CSS, formatting, and headless table model", () => {
     expect(ARTIFACT_RUNTIME_SCRIPT).toContain("art-kpi");
     expect(ARTIFACT_RUNTIME_SCRIPT).toContain("art-chart");
     expect(ARTIFACT_RUNTIME_SCRIPT).toContain("art-table");
-    expect(ARTIFACT_RUNTIME_SCRIPT).toContain("window.tockArtifact");
+    expect(ARTIFACT_RUNTIME_SCRIPT).toContain("window.kikoArtifact");
   });
 
   it("executes ARTIFACT_RUNTIME_SCRIPT end-to-end against simulated browser globals", () => {
@@ -345,7 +345,7 @@ describe("elements runtime, CSS, formatting, and headless table model", () => {
 
     const mockWindow: Record<string, unknown> = {
       parent: mockParent,
-      __TOCK_DATA__: {
+      __KIKO_DATA__: {
         kpis: { columns: ["arr"], rows: [{ arr: 500 }] },
       },
       addEventListener(type: string, fn: (event: unknown) => void) {
@@ -400,7 +400,7 @@ describe("elements runtime, CSS, formatting, and headless table model", () => {
 
     expect([...definedElements.keys()]).toEqual(["art-val", "art-kpi", "art-chart", "art-table"]);
 
-    const api = mockWindow["tockArtifact"] as {
+    const api = mockWindow["kikoArtifact"] as {
       requestAgent: (payload: Record<string, unknown>) => void;
       getData: (sourceId?: string) => unknown;
       setTheme: (vars: Record<string, string>, appearance?: string) => void;
@@ -440,7 +440,7 @@ describe("elements runtime, CSS, formatting, and headless table model", () => {
     expect(rootEl.dataset["artAppearance"]).toBe("light");
     expect(chartUpdates.length).toBe(1);
 
-    // Live data push updates __TOCK_DATA__ and notifies subscribers without reload.
+    // Live data push updates __KIKO_DATA__ and notifies subscribers without reload.
     for (const listener of onMessage) {
       listener({
         data: {
@@ -657,12 +657,12 @@ describe("agent reference specs", () => {
     expect(getArtifactReferenceSpec("visual-short.md")).toContain("<art-kpi>");
     expect(getArtifactReferenceSpec("visual-analysis.md")).toContain("<art-table");
     expect(getArtifactReferenceSpec("markdown-report.md")).toContain("{{source.field | format}}");
-    expect(getArtifactReferenceSpec("web-page.md")).toContain("window.tockArtifact.requestAgent");
+    expect(getArtifactReferenceSpec("web-page.md")).toContain("window.kikoArtifact.requestAgent");
     expect(getArtifactReferenceSpec("web-page.md")).toContain("/api/files/:id");
   });
 });
 
-describe("PageDataPayload validation, selector generation, and Ask Tock roundtrip", () => {
+describe("PageDataPayload validation, selector generation, and Ask Kiko roundtrip", () => {
   it("validates well-formed and malformed PageDataPayload objects", () => {
     const valid: PageDataPayload = {
       artifactId: "art_123",
@@ -842,8 +842,8 @@ describe("PageDataPayload validation, selector generation, and Ask Tock roundtri
               return cur;
             }
             if (
-              selector.includes(".art-ask-tock") &&
-              (cur.className.includes("art-ask-tock") ||
+              selector.includes(".art-ask-kiko") &&
+              (cur.className.includes("art-ask-kiko") ||
                 cur.className.includes("art-picker-bar") ||
                 cur.className.includes("art-hover-overlay") ||
                 cur.className.includes("art-pinned-overlay") ||
@@ -940,7 +940,7 @@ describe("PageDataPayload validation, selector generation, and Ask Tock roundtri
           posted.push(payload);
         },
       },
-      __TOCK_ARTIFACT__: {
+      __KIKO_ARTIFACT__: {
         id: "art_hub_1",
         slug: "hub-block-x-pulse",
         title: "Hub Block X Pulse",
@@ -949,7 +949,7 @@ describe("PageDataPayload validation, selector generation, and Ask Tock roundtri
         writeTo: "artifacts/hub-block-x-pulse/index.html",
         theme: { palette: "sunset-dark" },
       },
-      __TOCK_DATA__: {
+      __KIKO_DATA__: {
         kpis: { columns: ["arr"], rows: [{ arr: 42800 }] },
       },
       addEventListener(type: string, fn: (event: unknown) => void) {
@@ -987,7 +987,7 @@ describe("PageDataPayload validation, selector generation, and Ask Tock roundtri
       },
     );
 
-    const api = mockWindow["tockArtifact"] as {
+    const api = mockWindow["kikoArtifact"] as {
       computeSelector: (el: unknown) => string;
       setMode: (mode: string) => void;
       togglePauseAnimations: () => boolean;
@@ -1034,11 +1034,11 @@ describe("PageDataPayload validation, selector generation, and Ask Tock roundtri
     };
     for (const fn of docListeners.get("mouseup") ?? []) fn({});
 
-    const askBtn = createdNodes.find((n) => n.className === "art-ask-tock");
+    const askBtn = createdNodes.find((n) => n.className === "art-ask-kiko");
     expect(askBtn).toBeDefined();
     expect(askBtn!.dataset["visible"]).toBe("true");
 
-    // Click Ask Tock button -> emits artifact:request-agent with structured PageDataPayload.
+    // Click Ask Kiko button -> emits artifact:request-agent with structured PageDataPayload.
     for (const fn of askBtn!.listeners.get("click") ?? []) fn({ stopPropagation() {} });
     const textMsg = posted.find(
       (m) =>
@@ -1074,7 +1074,7 @@ describe("PageDataPayload validation, selector generation, and Ask Tock roundtri
       });
     }
 
-    // 2) Element Picker mode pins a [data-art-source] element, emits artifact:inspect AND Ask Tock sends selectionKind: "element".
+    // 2) Element Picker mode pins a [data-art-source] element, emits artifact:inspect AND Ask Kiko sends selectionKind: "element".
     activeSelection = null;
     posted.length = 0;
     api.setMode("select");

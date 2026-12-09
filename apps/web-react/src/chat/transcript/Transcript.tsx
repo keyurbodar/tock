@@ -6,12 +6,12 @@ import {
   useState,
 } from "react"
 import type { LegendListRef } from "@legendapp/list/react"
-import type { RunAttemptId, RunId } from "@tock/client/contracts/index"
-import { preserveReadingPosition } from "@tock/client/lib/preserveReadingPosition"
+import type { RunAttemptId, RunId } from "@kiko/client/contracts/index"
+import { preserveReadingPosition } from "@kiko/client/lib/preserveReadingPosition"
 import {
   CHAT_TIMELINE_ANCHOR_OFFSET,
   resolveDisclosureRevealScrollDelta,
-} from "@tock/client/timeline/timelineScrollAnchoring"
+} from "@kiko/client/timeline/timelineScrollAnchoring"
 import { SubagentEdgeRail } from "~/components/chat/SubagentEdgeRail"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
 import {

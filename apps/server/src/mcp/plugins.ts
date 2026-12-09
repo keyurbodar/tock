@@ -5,7 +5,7 @@ import type {
   PluginCommandSpec,
   PluginHookSpec,
   PluginRecord,
-} from "@tock/protocol";
+} from "@kiko/protocol";
 import type { Env } from "../env.js";
 import { unzipFiltered } from "../files/zip.js";
 import { runBounded } from "../lib/effect.js";
@@ -503,7 +503,7 @@ export class PluginStore {
   private rawGitHubHeaders(): Record<string, string> {
     const token = this.env.GITHUB_TOKEN?.trim();
     return {
-      "user-agent": "tock-agent",
+      "user-agent": "kiko-agent",
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     };
   }
@@ -1001,7 +1001,7 @@ export class PluginStore {
     if (!this.guards.recordSubrequest(1).allowed) {
       throw new Error("subrequest_budget_exceeded");
     }
-    const res = await this.fetcher(rawUrl, { headers: { "user-agent": "tock-agent" } });
+    const res = await this.fetcher(rawUrl, { headers: { "user-agent": "kiko-agent" } });
     if (res.status === 404) {
       throw new Error(`plugin_file_not_found:${cleanPath}`);
     }

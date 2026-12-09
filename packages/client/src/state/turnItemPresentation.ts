@@ -1,4 +1,4 @@
-// Ported from t3code:packages/client-runtime/src/state/turnItemPresentation.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/client-runtime/src/state/turnItemPresentation.ts (declarations Kiko reaches; bodies verbatim).
 import { ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE, type OrchestrationV2TurnItem } from "../contracts";
 
 const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";

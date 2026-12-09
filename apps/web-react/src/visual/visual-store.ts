@@ -1,4 +1,4 @@
-import type { SurfaceDocument } from "@tock/protocol/surface"
+import type { SurfaceDocument } from "@kiko/protocol/surface"
 import {
   applyVisualSpecPatches,
   applyVisualStatePatches,
@@ -6,7 +6,7 @@ import {
   type VisualSpec,
   type VisualSpecPatch,
   type VisualStatePatch,
-} from "@tock/protocol/visual/patch"
+} from "@kiko/protocol/visual/patch"
 import { create } from "zustand"
 import { onDomainChange } from "~/lib/live-sync"
 import { rpc } from "~/lib/rpc"

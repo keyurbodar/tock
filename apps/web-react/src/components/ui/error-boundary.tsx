@@ -55,7 +55,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         ? `Couldn't render ${label}`
         : "Something went wrong"
     const detail = chunkError
-      ? "A newer version of Tock was deployed. Reload to load the latest bundle."
+      ? "A newer version of Kiko was deployed. Reload to load the latest bundle."
       : error.message || "An unexpected error occurred."
 
     if (variant === "page") {

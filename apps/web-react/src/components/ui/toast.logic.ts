@@ -3,7 +3,7 @@
  * `apps/web/src/components/ui/toast.logic.ts`. Kept free of React and Base UI
  * imports so it is cheap to unit test.
  *
- * Tock's thread scope is a plain `activeThreadId` from `useAppStore` instead of
+ * Kiko's thread scope is a plain `activeThreadId` from `useAppStore` instead of
  * T3 Code's `ScopedThreadRef`, so `shouldRenderThreadScopedToast` takes the
  * thread id directly.
  */

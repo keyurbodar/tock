@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { downloadUrlToTock } from "../src/files/download.js";
+import { downloadUrlToKiko } from "../src/files/download.js";
 import { zipEntries } from "../src/files/zip.js";
 import type { FileStore } from "../src/files/store.js";
 type StoredFileRecord = Awaited<ReturnType<FileStore["put"]>>;
@@ -101,11 +101,11 @@ async function gzipBytes(bytes: Uint8Array): Promise<Uint8Array> {
   return out;
 }
 
-describe("downloadUrlToTock", () => {
+describe("downloadUrlToKiko", () => {
   it("stores binary files in FileStore with inferred name, mime, and @file ref", async () => {
     const deps = makeMemoryDeps();
     const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-    const res = await downloadUrlToTock(
+    const res = await downloadUrlToKiko(
       {
         ...deps,
         fetcher: (async () =>
@@ -127,7 +127,7 @@ describe("downloadUrlToTock", () => {
 
   it("writes text files directly to /workspace when workspacePath is provided", async () => {
     const deps = makeMemoryDeps();
-    const res = await downloadUrlToTock(
+    const res = await downloadUrlToKiko(
       {
         ...deps,
         fetcher: (async () =>
@@ -153,7 +153,7 @@ describe("downloadUrlToTock", () => {
       "my-repo-main/.git/HEAD": "ref: refs/heads/main\n",
     });
 
-    const res = await downloadUrlToTock(
+    const res = await downloadUrlToKiko(
       {
         ...deps,
         fetcher: (async () =>
@@ -182,7 +182,7 @@ describe("downloadUrlToTock", () => {
       }),
     );
 
-    const res = await downloadUrlToTock(
+    const res = await downloadUrlToKiko(
       {
         ...deps,
         fetcher: (async () =>
@@ -203,7 +203,7 @@ describe("downloadUrlToTock", () => {
 
   it("blocks private/loopback SSRF URLs", async () => {
     const deps = makeMemoryDeps();
-    const res = await downloadUrlToTock(deps, { url: "http://127.0.0.1:8787/secret" });
+    const res = await downloadUrlToKiko(deps, { url: "http://127.0.0.1:8787/secret" });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error).toBe("disallowed_or_invalid_url");
   });

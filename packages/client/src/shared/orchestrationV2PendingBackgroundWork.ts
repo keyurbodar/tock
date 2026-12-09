@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/orchestrationV2PendingBackgroundWork.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/orchestrationV2PendingBackgroundWork.ts (declarations Kiko reaches; bodies verbatim).
 import type { OrchestrationV2PendingBackgroundTask, OrchestrationV2Run } from "../contracts";
 
 const TERMINAL_RUN_STATUSES = new Set<OrchestrationV2Run["status"]>([

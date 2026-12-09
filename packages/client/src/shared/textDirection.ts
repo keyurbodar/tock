@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/textDirection.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/textDirection.ts (declarations Kiko reaches; bodies verbatim).
 export type TextDirection = "ltr" | "rtl";
 
 // Hebrew through Arabic Extended-A, their presentation forms, and the

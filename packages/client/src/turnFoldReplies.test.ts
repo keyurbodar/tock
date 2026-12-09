@@ -234,7 +234,7 @@ describe("turnFoldReplies", () => {
   });
 
   it("keeps a headed, code-blocked answer when a file write saves it before the thin wrap-up", () => {
-    // t3code #47146 folds this; Tock treats the file write that holds the answer as housekeeping
+    // t3code #47146 folds this; Kiko treats the file write that holds the answer as housekeeping
     // (owner decision, 2 Dec 2026).
     // The "Formatting test content" turn: four headed sections with code blocks and notes, then
     // the file the notes describe is written, then a thin closing line.
@@ -260,7 +260,7 @@ describe("turnFoldReplies", () => {
     expect([...selectRetainedTurnFoldAssistantIds(twoWrites, "wrap2")]).toEqual([]);
   });
 
-  it("keeps an overshadowed answer when only Tock's housekeeping tools ran in between", () => {
+  it("keeps an overshadowed answer when only Kiko's housekeeping tools ran in between", () => {
     const trailingFollowUp: TurnFoldReplyEntry[] = [
       {
         kind: "assistant",

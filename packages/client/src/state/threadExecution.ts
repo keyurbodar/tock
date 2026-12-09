@@ -1,4 +1,4 @@
-// Ported from t3code:packages/client-runtime/src/state/threadExecution.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/client-runtime/src/state/threadExecution.ts (declarations Kiko reaches; bodies verbatim).
 import { threadRuntimeIsActive, type ThreadStructureRuntime } from "./models";
 
 export function threadRuntimeHasInterruptibleRun(

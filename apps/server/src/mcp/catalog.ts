@@ -1,4 +1,4 @@
-import type { CatalogAuthMode, CatalogConnectorSpec, ManagedHubSpec } from "@tock/protocol";
+import type { CatalogAuthMode, CatalogConnectorSpec, ManagedHubSpec } from "@kiko/protocol";
 import type { Env } from "../env.js";
 
 export type IntegrationCategory =
@@ -46,7 +46,7 @@ export function githubHeaders(
   const token = env.GITHUB_TOKEN?.trim();
   return {
     accept: "application/vnd.github+json",
-    "user-agent": "tock-agent",
+    "user-agent": "kiko-agent",
     ...(token ? { authorization: `Bearer ${token}` } : {}),
     ...(etag ? { "if-none-match": etag } : {}),
   };

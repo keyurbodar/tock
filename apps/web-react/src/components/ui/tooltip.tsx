@@ -60,7 +60,7 @@ export function TooltipContent({
         <BaseTooltip.Popup
           data-slot="tooltip-content"
           className={cn(
-            "relative flex origin-(--transform-origin) rounded-md px-2 py-1 text-caption leading-snug text-primary transition-[opacity,transform] duration-fast ease-out data-instant:duration-(--tock-dur-instant) data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95",
+            "relative flex origin-(--transform-origin) rounded-md px-2 py-1 text-caption leading-snug text-primary transition-[opacity,transform] duration-fast ease-out data-instant:duration-(--kiko-dur-instant) data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95",
             variant === "code" ? tooltipVariants.code : cn("max-w-80 wrap-anywhere whitespace-normal", tooltipVariants[variant]),
             className,
           )}

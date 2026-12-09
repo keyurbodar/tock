@@ -483,7 +483,7 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
         channelId: null,
         messageId: "<m-brief-1@example.com>",
         fromAddr: "ops@example.com",
-        toAddr: "owner@tock.local",
+        toAddr: "owner@kiko.local",
         subject: "Nightly backup report",
       });
       doInst.webhooks.recordError({

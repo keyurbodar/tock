@@ -12,7 +12,7 @@ import { openPiSessionStore } from "agents/harness/pi";
 import type { McpHub } from "../src/mcp/hub.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import * as Schema from "effect/Schema";
-import { Requests, SettingsPatch } from "@tock/protocol";
+import { Requests, SettingsPatch } from "@kiko/protocol";
 import { Vault } from "../src/security/vault.js";
 import { encryptWebPushPayload, fitPushPayload } from "../src/automation/push.js";
 import { ensureSchema } from "../src/storage/schema.js";
@@ -29,7 +29,7 @@ function base64UrlEncode(bytes: Uint8Array): string {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-describe("tock production hardening", () => {
+describe("kiko production hardening", () => {
   it("validates proactive frames and rejects malformed quiet-hour settings", () => {
     for (const type of ["proactive.sync", "notifications.list", "notifications.flush"]) {
       expect(Object.hasOwn(Requests, type)).toBe(true);
@@ -147,9 +147,9 @@ describe("tock production hardening", () => {
   });
 
   it("validates HTTP bodies with Effect Schema and enforces 256KB webhook body cap", async () => {
-    const badSettings = await SELF.fetch("https://tock.local/api/settings", {
+    const badSettings = await SELF.fetch("https://kiko.local/api/settings", {
       method: "PATCH",
-      headers: { "x-tock-owner": "schema@test", "content-type": "application/json" },
+      headers: { "x-kiko-owner": "schema@test", "content-type": "application/json" },
       body: JSON.stringify({ maxSubagents: 999 }),
     });
     expect(badSettings.status).toBe(400);
@@ -157,15 +157,15 @@ describe("tock production hardening", () => {
     expect(badBody.ok).toBe(false);
     expect(badBody.error).toBe("invalid_body");
 
-    const badChat = await SELF.fetch("https://tock.local/api/chat", {
+    const badChat = await SELF.fetch("https://kiko.local/api/chat", {
       method: "POST",
-      headers: { "x-tock-owner": "schema@test", "content-type": "application/json" },
+      headers: { "x-kiko-owner": "schema@test", "content-type": "application/json" },
       body: JSON.stringify({ text: "" }),
     });
     expect(badChat.status).toBe(400);
 
     const bigPayload = JSON.stringify({ data: "x".repeat(270 * 1024) });
-    const bigHook = await SELF.fetch("https://tock.local/api/hooks/test?owner=schema@test", {
+    const bigHook = await SELF.fetch("https://kiko.local/api/hooks/test?owner=schema@test", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: bigPayload,
@@ -232,7 +232,7 @@ describe("tock production hardening", () => {
     const auth = crypto.getRandomValues(new Uint8Array(16));
 
     const plaintext = new TextEncoder().encode(
-      JSON.stringify({ title: "Tock", body: "Deploy ready" }),
+      JSON.stringify({ title: "Kiko", body: "Deploy ready" }),
     );
     const body = await encryptWebPushPayload(
       { p256dh: base64UrlEncode(rawPub), auth: base64UrlEncode(auth) },
@@ -303,25 +303,25 @@ describe("tock production hardening", () => {
 
   it("validates WS frames, replays events by cursor, and persists state across DO eviction", async () => {
     const owner = "ws-evict@test";
-    const tock = await connect(owner);
+    const kiko = await connect(owner);
 
     // A payload the group's schema refuses changes nothing, and the socket keeps serving the next request.
-    expect((await tock.fails("settings.update", { patch: { maxSubagents: 999 } })).message).toBeTruthy();
-    const settings = () => tock.call("settings.get") as Promise<{ maxSubagents: number }>;
+    expect((await kiko.fails("settings.update", { patch: { maxSubagents: 999 } })).message).toBeTruthy();
+    const settings = () => kiko.call("settings.get") as Promise<{ maxSubagents: number }>;
     expect((await settings()).maxSubagents).not.toBe(999);
-    await tock.call("settings.update", { patch: { maxSubagents: 5 } });
+    await kiko.call("settings.update", { patch: { maxSubagents: 5 } });
     expect((await settings()).maxSubagents).toBe(5);
 
     // The transport's own control frame still answers on the same socket.
     const pong = new Promise<boolean>((resolve) => {
-      tock.ws.addEventListener("message", (event) => {
+      kiko.ws.addEventListener("message", (event) => {
         const frame = JSON.parse(String(event.data)) as { _tag?: string };
         if (frame._tag === "Pong") resolve(true);
       });
     });
-    tock.ws.send(JSON.stringify({ _tag: "Ping" }));
+    kiko.ws.send(JSON.stringify({ _tag: "Ping" }));
     expect(await pong).toBe(true);
-    tock.close();
+    kiko.close();
 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner));
     await stub.writeMemory({
@@ -404,23 +404,23 @@ describe("tock production hardening", () => {
   });
 
   it("manages provider credentials dynamically via pi-ai CredentialStore without hardcoded provider maps", async () => {
-    const save = await SELF.fetch("https://tock.local/api/providers/opencode-go/credential", {
+    const save = await SELF.fetch("https://kiko.local/api/providers/opencode-go/credential", {
       method: "POST",
-      headers: { "x-tock-owner": "creds@test", "content-type": "application/json" },
+      headers: { "x-kiko-owner": "creds@test", "content-type": "application/json" },
       body: JSON.stringify({ apiKey: "test-key-123" }),
     });
     expect(save.status).toBe(200);
 
-    const list = await SELF.fetch("https://tock.local/api/providers", {
-      headers: { "x-tock-owner": "creds@test" },
+    const list = await SELF.fetch("https://kiko.local/api/providers", {
+      headers: { "x-kiko-owner": "creds@test" },
     });
     expect(list.status).toBe(200);
     const body = (await list.json()) as { providers: Array<{ id: string; configured: boolean }> };
     expect(body.providers.find((p) => p.id === "opencode-go")?.configured).toBe(true);
 
-    const del = await SELF.fetch("https://tock.local/api/providers/opencode-go/credential", {
+    const del = await SELF.fetch("https://kiko.local/api/providers/opencode-go/credential", {
       method: "DELETE",
-      headers: { "x-tock-owner": "creds@test" },
+      headers: { "x-kiko-owner": "creds@test" },
     });
     expect(del.status).toBe(200);
   });
@@ -464,11 +464,11 @@ describe("tock production hardening", () => {
   });
 
   it("lists push devices with their label and without their keys", async () => {
-    const tock = await connect("push-devices@test");
-    await tock.call("push.subscribe", { endpoint: "https://push.test/a", p256dh: "key", auth: "auth", label: "Chrome on Linux" });
-    await tock.call("push.subscribe", { endpoint: "https://push.test/b", p256dh: "key", auth: "auth" });
-    await tock.call("push.unsubscribe", { endpoint: "https://push.test/b" });
-    const listed = (await tock.call("push.list")) as { devices: Record<string, unknown>[] };
+    const kiko = await connect("push-devices@test");
+    await kiko.call("push.subscribe", { endpoint: "https://push.test/a", p256dh: "key", auth: "auth", label: "Chrome on Linux" });
+    await kiko.call("push.subscribe", { endpoint: "https://push.test/b", p256dh: "key", auth: "auth" });
+    await kiko.call("push.unsubscribe", { endpoint: "https://push.test/b" });
+    const listed = (await kiko.call("push.list")) as { devices: Record<string, unknown>[] };
     expect(listed.devices).toHaveLength(1);
     expect(listed.devices[0]).toMatchObject({
       endpoint: "https://push.test/a",
@@ -479,36 +479,36 @@ describe("tock production hardening", () => {
     expect(listed.devices[0]?.lastSeenAt).toBeTypeOf("number");
     expect(listed.devices[0]).not.toHaveProperty("p256dh");
     expect(listed.devices[0]).not.toHaveProperty("auth");
-    const seen = (await tock.call("push.list", { endpoint: "https://push.test/a" })) as { devices: { lastSeenAt: number }[] };
+    const seen = (await kiko.call("push.list", { endpoint: "https://push.test/a" })) as { devices: { lastSeenAt: number }[] };
     expect(seen.devices[0]?.lastSeenAt).toBeGreaterThan(Number(listed.devices[0]?.lastSeenAt));
-    const stranger = (await tock.call("push.list", { endpoint: "https://push.test/b" })) as { devices: unknown[] };
+    const stranger = (await kiko.call("push.list", { endpoint: "https://push.test/b" })) as { devices: unknown[] };
     expect(stranger.devices).toHaveLength(1);
-    tock.close();
+    kiko.close();
   });
 
   it("lists MCP servers without header values and records a failed check", async () => {
-    const tock = await connect("mcp-view@test");
+    const kiko = await connect("mcp-view@test");
     const server = { name: "local", url: "http://localhost:9/mcp" };
-    const added = (await tock.call("mcp.upsert", { ...server, headers: { Authorization: "Bearer hidden" } })) as Record<string, unknown>;
+    const added = (await kiko.call("mcp.upsert", { ...server, headers: { Authorization: "Bearer hidden" } })) as Record<string, unknown>;
     expect(added).toMatchObject({ name: "local", enabled: true, headerNames: ["Authorization"] });
     expect(added).toMatchObject({ toolCount: null, checkedAt: null, lastError: null });
     expect(JSON.stringify(added)).not.toContain("hidden");
 
-    expect(((await tock.call("mcp.upsert", { ...server, url: "http://localhost:9/other" })) as { headerNames: string[] }).headerNames).toEqual(["Authorization"]);
-    expect(((await tock.call("mcp.upsert", { ...server, headers: {} })) as { headerNames: string[] }).headerNames).toEqual([]);
+    expect(((await kiko.call("mcp.upsert", { ...server, url: "http://localhost:9/other" })) as { headerNames: string[] }).headerNames).toEqual(["Authorization"]);
+    expect(((await kiko.call("mcp.upsert", { ...server, headers: {} })) as { headerNames: string[] }).headerNames).toEqual([]);
 
-    const tested = (await tock.call("mcp.test", { idOrName: "local" })) as Record<string, unknown>;
+    const tested = (await kiko.call("mcp.test", { idOrName: "local" })) as Record<string, unknown>;
     expect(tested.toolCount).toBeNull();
     expect(tested.checkedAt).toBeTypeOf("number");
     expect(tested.lastError).toBeTypeOf("string");
 
-    expect(((await tock.call("mcp.enable", { idOrName: "local", enabled: false })) as { enabled: boolean }).enabled).toBe(false);
-    expect((await tock.fails("mcp.test", { idOrName: "local" })).message).toContain("mcp_server_disabled");
-    expect(await tock.call("mcp.upsert", { ...server, url: "http://localhost:9/edited" })).toMatchObject({ url: "http://localhost:9/edited", enabled: false });
-    const listed = await tock.call("mcp.list");
+    expect(((await kiko.call("mcp.enable", { idOrName: "local", enabled: false })) as { enabled: boolean }).enabled).toBe(false);
+    expect((await kiko.fails("mcp.test", { idOrName: "local" })).message).toContain("mcp_server_disabled");
+    expect(await kiko.call("mcp.upsert", { ...server, url: "http://localhost:9/edited" })).toMatchObject({ url: "http://localhost:9/edited", enabled: false });
+    const listed = await kiko.call("mcp.list");
     expect(listed).toHaveLength(1);
     expect(listed[0]).not.toHaveProperty("headersJson");
-    tock.close();
+    kiko.close();
   });
 
   it("leaves provider keys out of the secrets list", async () => {
@@ -518,11 +518,11 @@ describe("tock production hardening", () => {
       await vault.set("llm:provider", "sk-provider", "provider API key", "llm");
       await vault.set("gh", "ghp_value", "GitHub", "", "https://api.github.com");
     });
-    const tock = await connect("vault-list@test");
-    const listed = (await tock.call("vault.list")) as Record<string, unknown>[];
+    const kiko = await connect("vault-list@test");
+    const listed = (await kiko.call("vault.list")) as Record<string, unknown>[];
     expect(listed.map((meta) => meta.name)).toEqual(["gh"]);
     expect(listed[0]).not.toHaveProperty("value");
-    tock.close();
+    kiko.close();
   });
 
   it("edits a skill's description and instructions without losing where it came from", async () => {
@@ -538,8 +538,8 @@ describe("tock production hardening", () => {
         files: { "notes.md": "kept" },
       });
     });
-    const tock = await connect("skill-update@test");
-    expect(await tock.call("skill.update", { name: "release-check", description: "new", bodyMd: "new body" })).toMatchObject({
+    const kiko = await connect("skill-update@test");
+    expect(await kiko.call("skill.update", { name: "release-check", description: "new", bodyMd: "new body" })).toMatchObject({
       name: "release-check",
       description: "new",
       bodyMd: "new body",
@@ -547,8 +547,8 @@ describe("tock production hardening", () => {
       commitSha: "abc1234",
       filesJson: JSON.stringify({ "notes.md": "kept" }),
     });
-    expect((await tock.fails("skill.update", { name: "nope", description: "x", bodyMd: "y" })).code).toBeTruthy();
-    tock.close();
+    expect((await kiko.fails("skill.update", { name: "nope", description: "x", bodyMd: "y" })).code).toBeTruthy();
+    kiko.close();
   });
 
   it("refuses secret names that requests cannot reference or that belong to a provider", async () => {
@@ -558,13 +558,13 @@ describe("tock production hardening", () => {
       await vault.set("provider_key", "sk-provider", "provider API key", "llm");
       await vault.set("gh", "ghp_value", "GitHub", "", "https://api.github.com");
     });
-    const tock = await connect("vault-names@test");
+    const kiko = await connect("vault-names@test");
     // A name a request could never reference is refused by the payload schema itself.
-    await tock.fails("vault.set", { name: "my key", value: "v" });
-    await tock.fails("vault.update", { name: "gh", rename: "git hub" });
+    await kiko.fails("vault.set", { name: "my key", value: "v" });
+    await kiko.fails("vault.update", { name: "gh", rename: "git hub" });
     // A provider's own key is refused by the store, with the code the old frame carried.
-    expect((await tock.fails("vault.set", { name: "provider_key", value: "mine" })).code).toBeTruthy();
-    tock.close();
+    expect((await kiko.fails("vault.set", { name: "provider_key", value: "mine" })).code).toBeTruthy();
+    kiko.close();
     await runInDurableObject(stub, async (instance) => {
       const { vault } = instance as unknown as { vault: Vault };
       expect(await vault.resolve("provider_key")).toBe("sk-provider");
@@ -586,10 +586,10 @@ describe("tock production hardening", () => {
       await mcp.manager.registerServer(id, {
         url: server.url,
         name: server.name,
-        callbackUrl: "https://tock.local/mcp/oauth/callback",
+        callbackUrl: "https://kiko.local/mcp/oauth/callback",
         transport: { type: "auto" },
       });
-      const approval = new Request(`https://tock.local/mcp/oauth/callback?code=c&state=n.${id}`);
+      const approval = new Request(`https://kiko.local/mcp/oauth/callback?code=c&state=n.${id}`);
       expect(mcp.manager.isCallbackRequest(approval)).toBe(true);
 
       const checked = await mcp.checkServer("signin");
@@ -607,14 +607,14 @@ describe("tock production hardening", () => {
     } as unknown as Env;
 
     const withState = await worker.fetch(
-      new Request("https://tock.local/mcp/oauth/callback?state=forged.missing&code=abc"),
+      new Request("https://kiko.local/mcp/oauth/callback?state=forged.missing&code=abc"),
       lockedEnv,
     );
     expect(withState.status).toBe(400);
     expect(await withState.json()).toEqual({ ok: false, error: "invalid_oauth_state" });
 
     const withoutState = await worker.fetch(
-      new Request("https://tock.local/mcp/oauth/callback?code=abc"),
+      new Request("https://kiko.local/mcp/oauth/callback?code=abc"),
       lockedEnv,
     );
     expect(withoutState.status).toBe(401);
@@ -647,8 +647,8 @@ describe("tock production hardening", () => {
     const r1 = await stub.writeMemory({
       coreContent: "Version one dossier",
       addItems: [
-        { kind: "fact", content: "Keyur deploys Tock on Cloudflare Workers." },
-        { kind: "fact", content: "keyur deploys tock on cloudflare workers!" },
+        { kind: "fact", content: "Keyur deploys Kiko on Cloudflare Workers." },
+        { kind: "fact", content: "keyur deploys kiko on cloudflare workers!" },
         { kind: "fact", content: "会議は毎週火曜日の東京時間に行います" },
         { kind: "fact", content: "Café résumé naïve notes" },
       ],
@@ -656,7 +656,7 @@ describe("tock production hardening", () => {
     expect(r1.addedIds).toHaveLength(3);
 
     const stemmedHits = await stub.searchMemory("deploying");
-    expect(stemmedHits.some((h) => h.content.includes("deploys Tock"))).toBe(true);
+    expect(stemmedHits.some((h) => h.content.includes("deploys Kiko"))).toBe(true);
 
     const accentedHits = await stub.searchMemory("café");
     expect(accentedHits.some((h) => h.content.includes("Café"))).toBe(true);
@@ -666,8 +666,8 @@ describe("tock production hardening", () => {
 
     await stub.writeMemory({ coreContent: "Version two bad overwrite" });
 
-    const revRes = await SELF.fetch("https://tock.local/api/memory/revisions", {
-      headers: { "x-tock-owner": owner },
+    const revRes = await SELF.fetch("https://kiko.local/api/memory/revisions", {
+      headers: { "x-kiko-owner": owner },
     });
     expect(revRes.status).toBe(200);
     const { revisions } = (await revRes.json()) as {
@@ -678,10 +678,10 @@ describe("tock production hardening", () => {
     expect(v1).toBeDefined();
 
     const restoreRes = await SELF.fetch(
-      `https://tock.local/api/memory/revisions/${v1.id}/restore`,
+      `https://kiko.local/api/memory/revisions/${v1.id}/restore`,
       {
         method: "POST",
-        headers: { "x-tock-owner": owner },
+        headers: { "x-kiko-owner": owner },
       },
     );
     expect(restoreRes.status).toBe(200);

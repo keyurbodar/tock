@@ -1,5 +1,5 @@
 /**
- * t3code's tools never return bytes as text; Tock's history holds some that did (file_read of an image before it learnt
+ * t3code's tools never return bytes as text; Kiko's history holds some that did (file_read of an image before it learnt
  * to return metadata). Such a string shows as its size, never as escaped bytes, also inside a JSON result.
  */
 const looksBinary = (text: string) => {

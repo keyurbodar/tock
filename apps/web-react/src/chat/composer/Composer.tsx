@@ -16,19 +16,19 @@ import {
   clipboardHtmlImageContent,
   imagesToAttachBesidePastedText,
   shouldHandleComposerAttachmentPaste,
-} from "@tock/client/chat/composerAttachmentFiles"
+} from "@kiko/client/chat/composerAttachmentFiles"
 import {
   buildComposerPromptHistoryEntries,
   stepComposerPromptHistory,
   type ComposerPromptHistoryEntry,
   type ComposerPromptHistoryMessage,
   type ComposerPromptHistoryPosition,
-} from "@tock/client/chat/composerPromptHistory"
-import { getComposerPromptLengthValidationMessage } from "@tock/client/chat/composerSubmission"
-import { loadStash, pushStash, removeStash, type PromptStashEntry } from "@tock/client/chat/promptStash"
-import { pasteTextToFocusComposer, shouldTypeToFocusComposer } from "@tock/client/timeline/composerFocusRedirect"
-import { getTimelinePageScrollKey } from "@tock/client/timeline/pageScrollController"
-import { fileParts, MAIN_THREAD_ID, parseMentions, type EntryRecord, type MentionKind } from "@tock/protocol"
+} from "@kiko/client/chat/composerPromptHistory"
+import { getComposerPromptLengthValidationMessage } from "@kiko/client/chat/composerSubmission"
+import { loadStash, pushStash, removeStash, type PromptStashEntry } from "@kiko/client/chat/promptStash"
+import { pasteTextToFocusComposer, shouldTypeToFocusComposer } from "@kiko/client/timeline/composerFocusRedirect"
+import { getTimelinePageScrollKey } from "@kiko/client/timeline/pageScrollController"
+import { fileParts, MAIN_THREAD_ID, parseMentions, type EntryRecord, type MentionKind } from "@kiko/protocol"
 import { ArrowUp01Icon, StopIcon } from "@hugeicons/core-free-icons"
 import { AppIcon } from "~/components/ui/huge-icon"
 import {
@@ -190,7 +190,7 @@ interface PendingChipInsertion {
   readonly wasEmpty: boolean
 }
 
-const CHIP_INSERTION_META = "tock:chip-insertion"
+const CHIP_INSERTION_META = "kiko:chip-insertion"
 
 function isPasteAsTextKey(event: KeyboardEvent): boolean {
   const key = event.key.toLowerCase()
@@ -336,7 +336,7 @@ export function extractSentPromptHistory(entries: readonly EntryRecord[]): Compo
 }
 
 const COMPOSER_MENTION_DRAG_TYPE = "application/x-t3code-composer-mention"
-const TOCK_TREE_DRAG_TYPE = "application/x-tock-tree-item"
+const KIKO_TREE_DRAG_TYPE = "application/x-kiko-tree-item"
 
 interface TreeDragItemPayload {
   readonly source: "workspace" | "file"
@@ -355,7 +355,7 @@ interface TreeDragPayload {
 function hasTreeMention(dataTransfer: DataTransfer | null | undefined): boolean {
   if (!dataTransfer) return false
   const types = Array.from(dataTransfer.types)
-  return types.includes(TOCK_TREE_DRAG_TYPE) || types.includes(COMPOSER_MENTION_DRAG_TYPE)
+  return types.includes(KIKO_TREE_DRAG_TYPE) || types.includes(COMPOSER_MENTION_DRAG_TYPE)
 }
 
 function treeBasename(value: string): string {
@@ -366,7 +366,7 @@ function treeBasename(value: string): string {
 
 function parseTreeDragPayload(dataTransfer: DataTransfer | null | undefined): TreeDragItemPayload[] {
   if (!dataTransfer) return []
-  const rawJson = dataTransfer.getData(TOCK_TREE_DRAG_TYPE)
+  const rawJson = dataTransfer.getData(KIKO_TREE_DRAG_TYPE)
   if (rawJson) {
     try {
       const parsed = JSON.parse(rawJson) as Partial<TreeDragPayload> | null
@@ -564,7 +564,7 @@ const ConnectionNotice = memo(function ConnectionNotice() {
       <ComposerNotice
         variant="warning"
         icon={<WifiOff className="size-3.5" aria-hidden="true" />}
-        title={phase === "offline" ? "Tock is offline" : "Tock is reconnecting"}
+        title={phase === "offline" ? "Kiko is offline" : "Kiko is reconnecting"}
         actions={
           <Button type="button" size="xs" variant="ghost" onClick={() => rpc.reconnectNow()}>
             {phase === "offline" ? "Reconnect" : "Retry now"}
@@ -1570,7 +1570,7 @@ export function Composer({
       }
       if (files.length > 0) addFiles(files)
     } catch {
-      noteComposer("Tock couldn’t read the clipboard. Paste with the keyboard instead.", "mono")
+      noteComposer("Kiko couldn’t read the clipboard. Paste with the keyboard instead.", "mono")
     }
     ed.commands.focus("end")
   }, [addFiles, longPaste, noteComposer, pasteMarkdown])
@@ -1687,7 +1687,7 @@ export function Composer({
             if (longPaste(value)) return true
             if (!html) return pasteMarkdown(value)
             if (!STRUCTURED_HTML.test(html)) return false
-            void import("@tock/client/timeline/markdown-clipboard").then(
+            void import("@kiko/client/timeline/markdown-clipboard").then(
               (module) =>
                 pasteMarkdown(
                   module.serializeRenderedMarkdownFragment(new DOMParser().parseFromString(html, "text/html").body),
@@ -1960,7 +1960,7 @@ export function Composer({
       })
       if (!key) return
       event.preventDefault()
-      window.dispatchEvent(new CustomEvent("tock:composer-page-scroll", { detail: { phase: "down", key } }))
+      window.dispatchEvent(new CustomEvent("kiko:composer-page-scroll", { detail: { phase: "down", key } }))
     }
 
     const onStashHotkey = (event: KeyboardEvent) => {
@@ -1988,14 +1988,14 @@ export function Composer({
     window.addEventListener("paste", onPasteToFocus, true)
     window.addEventListener("keydown", onPageKeyDown, true)
     window.addEventListener("keydown", onStashHotkey)
-    window.addEventListener("tock:composer-fill", onFill)
+    window.addEventListener("kiko:composer-fill", onFill)
     return () => {
       window.removeEventListener("keydown", onPasteAsTextShortcut, true)
       window.removeEventListener("keydown", onTypeToFocus, true)
       window.removeEventListener("paste", onPasteToFocus, true)
       window.removeEventListener("keydown", onPageKeyDown, true)
       window.removeEventListener("keydown", onStashHotkey)
-      window.removeEventListener("tock:composer-fill", onFill)
+      window.removeEventListener("kiko:composer-fill", onFill)
     }
   }, [blank, setText, stashDraft, stashOpen, stashed.length])
 

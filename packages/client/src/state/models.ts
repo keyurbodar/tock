@@ -1,4 +1,4 @@
-// Ported from t3code:packages/client-runtime/src/state/models.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/client-runtime/src/state/models.ts (declarations Kiko reaches; bodies verbatim).
 import { backgroundWorkHoldsCompletion } from "../shared/orchestrationV2PendingBackgroundWork";
 import type { ThreadLinkedPullRequest, EnvironmentId, MessageId, OrchestrationProjectShell, OrchestrationV2ProviderGoal, OrchestrationV2RunStatus, OrchestrationV2ProviderFailureClass, OrchestrationV2ThreadShell, PlanId, ProjectId, ProviderDriverKind, ProviderInstanceId, RunId, ThreadId } from "../contracts";
 import * as DateTime from "effect/DateTime";

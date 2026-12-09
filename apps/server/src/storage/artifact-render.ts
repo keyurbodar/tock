@@ -4,13 +4,13 @@ import {
   DEFAULT_PALETTE_ID,
   type ProvenanceMap as CoreProvenanceMap,
   type ThemeSpec,
-} from "@tock/artifacts";
+} from "@kiko/artifacts";
 import {
   compileArtifactHtml as compileRuntimeHtml,
   type ArtifactKind as RuntimeArtifactKind,
   type ProvenanceMap as RuntimeProvenanceMap,
-} from "@tock/artifact-runtime";
-import type { ArtifactTheme, ArtifactThemePatch } from "@tock/protocol";
+} from "@kiko/artifact-runtime";
+import type { ArtifactTheme, ArtifactThemePatch } from "@kiko/protocol";
 import { escapeHtml } from "../lib/text.js";
 
 export const DEFAULT_ARTIFACT_PALETTE = DEFAULT_PALETTE_ID;
@@ -65,7 +65,7 @@ function toCoreThemeSpec(theme: ArtifactTheme): ThemeSpec {
   };
 }
 
-export function buildArtifactThemeCss(theme: ArtifactTheme): string {
+function buildArtifactThemeCss(theme: ArtifactTheme): string {
   const coreCss = buildCoreThemeCss(toCoreThemeSpec(theme));
   const overrides: string[] = [];
   if (theme.background) overrides.push(`--art-bg:${sanitizeCssValue(theme.background)};--artifact-bg:${sanitizeCssValue(theme.background)}`);
@@ -85,18 +85,18 @@ export function buildArtifactThemeCss(theme: ArtifactTheme): string {
   const compatAliases = [
     `:root{--artifact-bg:var(--art-bg);--artifact-surface:var(--art-surface);--artifact-fg:var(--art-text);--artifact-fg-muted:var(--art-muted);--artifact-border:var(--art-border);--artifact-accent:var(--art-accent);--artifact-radius:var(--art-radius);--artifact-font-sans:var(--art-font-sans);--artifact-font-mono:var(--art-font-mono);--artifact-chart-1:var(--art-chart-1);--artifact-chart-2:var(--art-chart-2);--artifact-chart-3:var(--art-chart-3);--artifact-chart-4:var(--art-chart-4);--artifact-chart-5:var(--art-chart-5);--artifact-pad:${theme.density === "compact" ? "14px" : theme.density === "spacious" ? "32px" : "22px"};${overrides.join(";")}}`,
     `html,body{max-width:100%;overflow-x:hidden}`,
-    `main.tock-artifact{width:100%;max-width:960px;min-width:0;margin:0 auto;padding:var(--artifact-pad);overflow-x:hidden}`,
-    `.tock-artifact-header{margin-bottom:20px;padding-bottom:14px;border-bottom:1px solid var(--art-border)}`,
-    `.tock-artifact-header h1{margin:0;font-size:1.5rem;letter-spacing:-0.02em;overflow-wrap:anywhere}`,
-    `.tock-artifact-meta{margin-top:4px;font-size:0.8125rem;color:var(--art-muted)}`,
-    `.tock-card{min-width:0;max-width:100%;overflow-x:auto;background:var(--art-surface);border:1px solid var(--art-border);border-radius:var(--art-radius);padding:16px;margin-bottom:16px}`,
-    `.tock-table{width:100%;border-collapse:collapse;font-size:0.875rem}`,
-    `.tock-table th,.tock-table td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--art-border)}`,
-    `.tock-table th{color:var(--art-muted);font-weight:600;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.04em}`,
-    `.tock-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:12px;margin-bottom:16px}`,
-    `.tock-kpi{background:var(--art-surface);border:1px solid var(--art-border);border-radius:var(--art-radius);padding:14px}`,
-    `.tock-kpi-label{font-size:0.75rem;color:var(--art-muted)}`,
-    `.tock-kpi-value{margin-top:4px;font-size:1.35rem;font-weight:700;color:var(--art-accent)}`,
+    `main.kiko-artifact{width:100%;max-width:960px;min-width:0;margin:0 auto;padding:var(--artifact-pad);overflow-x:hidden}`,
+    `.kiko-artifact-header{margin-bottom:20px;padding-bottom:14px;border-bottom:1px solid var(--art-border)}`,
+    `.kiko-artifact-header h1{margin:0;font-size:1.5rem;letter-spacing:-0.02em;overflow-wrap:anywhere}`,
+    `.kiko-artifact-meta{margin-top:4px;font-size:0.8125rem;color:var(--art-muted)}`,
+    `.kiko-card{min-width:0;max-width:100%;overflow-x:auto;background:var(--art-surface);border:1px solid var(--art-border);border-radius:var(--art-radius);padding:16px;margin-bottom:16px}`,
+    `.kiko-table{width:100%;border-collapse:collapse;font-size:0.875rem}`,
+    `.kiko-table th,.kiko-table td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--art-border)}`,
+    `.kiko-table th{color:var(--art-muted);font-weight:600;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.04em}`,
+    `.kiko-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:12px;margin-bottom:16px}`,
+    `.kiko-kpi{background:var(--art-surface);border:1px solid var(--art-border);border-radius:var(--art-radius);padding:14px}`,
+    `.kiko-kpi-label{font-size:0.75rem;color:var(--art-muted)}`,
+    `.kiko-kpi-value{margin-top:4px;font-size:1.35rem;font-weight:700;color:var(--art-accent)}`,
   ].join("\n");
 
   return `${coreCss}\n${compatAliases}`;
@@ -159,21 +159,21 @@ function renderDataSection(data: Record<string, unknown>): string {
         .map((r) => `<tr>${cols.map((c) => `<td>${escapeHtml(String(r[c] ?? ""))}</td>`).join("")}</tr>`)
         .join("");
       blocks.push(
-        `<section class="tock-card"><h2>${escapeHtml(key)}</h2><table class="tock-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></section>`,
+        `<section class="kiko-card"><h2>${escapeHtml(key)}</h2><table class="kiko-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></section>`,
       );
       continue;
     }
     blocks.push(
-      `<section class="tock-card"><h2>${escapeHtml(key)}</h2><pre><code>${escapeHtml(JSON.stringify(value, null, 2))}</code></pre></section>`,
+      `<section class="kiko-card"><h2>${escapeHtml(key)}</h2><pre><code>${escapeHtml(JSON.stringify(value, null, 2))}</code></pre></section>`,
     );
   }
 
   const kpiHtml =
     scalars.length > 0
-      ? `<div class="tock-kpi-grid">${scalars
+      ? `<div class="kiko-kpi-grid">${scalars
           .map(
             ([label, val]) =>
-              `<div class="tock-kpi"><div class="tock-kpi-label">${escapeHtml(label)}</div><div class="tock-kpi-value">${escapeHtml(val)}</div></div>`,
+              `<div class="kiko-kpi"><div class="kiko-kpi-label">${escapeHtml(label)}</div><div class="kiko-kpi-value">${escapeHtml(val)}</div></div>`,
           )
           .join("")}</div>`
       : "";
@@ -202,30 +202,6 @@ function mergeInlineSourcesAndData(manifest: Record<string, unknown>): Record<st
     Object.assign(merged, manifest.data as Record<string, unknown>);
   }
   return merged;
-}
-
-export function validateArtifactBindings(
-  html: string,
-  data: Record<string, unknown>,
-): string[] {
-  const warnings: string[] = [];
-  const referenced = new Map<string, number>();
-  const re = /<(?:art-val|art-kpi|art-chart|art-table)\b[^>]*\bsource=["']([^"']+)["']/gi;
-  for (const m of html.matchAll(re)) {
-    const id = m[1]?.trim();
-    if (id) referenced.set(id, (referenced.get(id) ?? 0) + 1);
-  }
-  for (const [id, count] of referenced) {
-    const raw = data[id];
-    if (raw === undefined) {
-      warnings.push(`${count} element(s) reference source "${id}", which is missing from resolved data.`);
-    } else if (Array.isArray(raw) && raw.length === 0) {
-      warnings.push(`${count} element(s) reference source "${id}", which resolved to 0 rows.`);
-    } else if (raw && typeof raw === "object" && Array.isArray((raw as { rows?: unknown }).rows) && (raw as { rows: unknown[] }).rows.length === 0) {
-      warnings.push(`${count} element(s) reference source "${id}", which resolved to 0 rows.`);
-    }
-  }
-  return warnings;
 }
 
 export function compileArtifactHtml(input: {
@@ -257,9 +233,9 @@ export function compileArtifactHtml(input: {
     const headMatch = /<head(?:\s[^>]*)?>/i.exec(bodyHtml);
     if (headMatch) {
       const at = headMatch.index + headMatch[0].length;
-      return `${bodyHtml.slice(0, at)}<style id="tock-artifact-theme">${css}</style><script data-art-data>window.__TOCK_DATA__=${provenanceJson};</script><script>window.__TOCK_ARTIFACT__=${embeddedState};</script>${bodyHtml.slice(at)}`;
+      return `${bodyHtml.slice(0, at)}<style id="kiko-artifact-theme">${css}</style><script data-art-data>window.__KIKO_DATA__=${provenanceJson};</script><script>window.__KIKO_ARTIFACT__=${embeddedState};</script>${bodyHtml.slice(at)}`;
     }
-    return `<!doctype html><html data-artifact-palette="${escapeHtml(theme.palette)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle}</title><style id="tock-artifact-theme">${css}</style><script data-art-data>window.__TOCK_DATA__=${provenanceJson};</script><script>window.__TOCK_ARTIFACT__=${embeddedState};</script></head><body>${bodyHtml}</body></html>`;
+    return `<!doctype html><html data-artifact-palette="${escapeHtml(theme.palette)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle}</title><style id="kiko-artifact-theme">${css}</style><script data-art-data>window.__KIKO_DATA__=${provenanceJson};</script><script>window.__KIKO_ARTIFACT__=${embeddedState};</script></head><body>${bodyHtml}</body></html>`;
   }
 
   const provenance = buildProvenanceFromData(dataObj);
@@ -270,28 +246,28 @@ export function compileArtifactHtml(input: {
   }
   if (markdown) {
     const compiledMd = compileDataMarkdown(markdown, provenance.core);
-    sections.push(`<article class="tock-card">${compiledMd.html}</article>`);
+    sections.push(`<article class="kiko-card">${compiledMd.html}</article>`);
   }
   const dataHtml = renderDataSection(dataObj);
   if (dataHtml && !bodyHtml) {
     sections.push(dataHtml);
   }
   if (sections.length === 0) {
-    sections.push(`<div class="tock-card"><p>${safeTitle}</p></div>`);
+    sections.push(`<div class="kiko-card"><p>${safeTitle}</p></div>`);
   }
 
   const hasOwnHeader = /<(?:header|h1)\b/i.test(bodyHtml);
   const hostHeader = hasOwnHeader
     ? ""
-    : `<header class="tock-artifact-header"><h1>${safeTitle}</h1><div class="tock-artifact-meta">${escapeHtml(input.kind)} · ${escapeHtml(theme.palette)}</div></header>`;
-  const mainBody = `<main class="tock-artifact" data-artifact-palette="${escapeHtml(theme.palette)}">${hostHeader}${sections.join("\n")}</main>`;
+    : `<header class="kiko-artifact-header"><h1>${safeTitle}</h1><div class="kiko-artifact-meta">${escapeHtml(input.kind)} · ${escapeHtml(theme.palette)}</div></header>`;
+  const mainBody = `<main class="kiko-artifact" data-artifact-palette="${escapeHtml(theme.palette)}">${hostHeader}${sections.join("\n")}</main>`;
 
   return compileRuntimeHtml({
     title: input.title,
     kind: toRuntimeKind(input.kind),
     bodyHtml: mainBody,
     themeCss: css,
-    customScript: `window.__TOCK_ARTIFACT__=${embeddedState};`,
+    customScript: `window.__KIKO_ARTIFACT__=${embeddedState};`,
     provenance: provenance.runtime,
     appearance: theme.mode === "light" ? "light" : "dark",
     includeEchartsCdn: bodyHtml.includes("<art-chart") || markdown.includes("<art-chart"),

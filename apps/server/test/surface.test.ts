@@ -10,8 +10,8 @@ import {
   resolveBindable,
   resolveVizPalette,
   validateSurface,
-} from "@tock/protocol/surface";
-import { auditHtmlRender, findViewportHeightUnit, htmlRenderPrompt, validateHtmlRender } from "@tock/protocol/html-render";
+} from "@kiko/protocol/surface";
+import { auditHtmlRender, findViewportHeightUnit, htmlRenderPrompt, validateHtmlRender } from "@kiko/protocol/html-render";
 import { wrapHtmlVisualDocument } from "../src/storage/visuals.js";
 
 describe("surface protocol", () => {
@@ -70,10 +70,10 @@ describe("surface protocol", () => {
   it("applies JSON Pointer data patches and resolves bindings", () => {
     const patched = applyDataPatches({ a: { count: 1 } }, [
       { path: "/a/count", value: 42 },
-      { path: "b.name", value: "Tock" },
+      { path: "b.name", value: "Kiko" },
     ]);
     expect(resolveBindable({ $bind: "/a/count" }, patched)).toBe(42);
-    expect(resolveBindable({ $bind: "/b/name" }, patched)).toBe("Tock");
+    expect(resolveBindable({ $bind: "/b/name" }, patched)).toBe("Kiko");
   });
 
   it("tolerates partial streaming surface arguments", () => {
@@ -213,31 +213,31 @@ describe("html visual render", () => {
   });
 
   it("wraps body fragments with pre-paint theme bootstrap, scroll containment, and conditional local rough.js", () => {
-    const doc = wrapHtmlVisualDocument("Sim <1>", "<div id='app'></div>", { roughUrl: "https://tock.example/vendor/rough.js" });
+    const doc = wrapHtmlVisualDocument("Sim <1>", "<div id='app'></div>", { roughUrl: "https://kiko.example/vendor/rough.js" });
     expect(doc).toContain("<!doctype html>");
     expect(doc).toContain("<title>Sim &lt;1&gt;</title>");
-    expect(doc).toContain("tockHtml:1");
-    expect(doc).toContain("tock-theme=");
+    expect(doc).toContain("kikoHtml:1");
+    expect(doc).toContain("kiko-theme=");
     expect(doc).toContain("scrollIntoView");
     expect(doc).not.toContain("/vendor/rough.js");
 
     const roughDoc = wrapHtmlVisualDocument(
       "Sketch",
       "<svg id='s'></svg><script>const rs = rough.svg(document.getElementById('s'));</script>",
-      { roughUrl: "https://tock.example/vendor/rough.js" },
+      { roughUrl: "https://kiko.example/vendor/rough.js" },
     );
-    expect(roughDoc).toContain('<script src="https://tock.example/vendor/rough.js"></script>');
+    expect(roughDoc).toContain('<script src="https://kiko.example/vendor/rough.js"></script>');
 
     // Prose mentioning "rough." does not inject the script, and malicious roughUrl is rejected.
     const proseOnly = wrapHtmlVisualDocument("Note", "<p>We drew rough. lines</p>", {
-      roughUrl: "https://tock.example/vendor/rough.js",
+      roughUrl: "https://kiko.example/vendor/rough.js",
     });
     expect(proseOnly).not.toContain("/vendor/rough.js");
 
     const unsafeUrl = wrapHtmlVisualDocument(
       "Sketch",
       "<script>rough['svg'](el)</script>",
-      { roughUrl: 'https://tock.example/x.js" onload="alert(1)' },
+      { roughUrl: 'https://kiko.example/x.js" onload="alert(1)' },
     );
     expect(unsafeUrl).not.toContain("onload=");
   });

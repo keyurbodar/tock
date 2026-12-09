@@ -30,36 +30,36 @@ async function addOrphan(stub: DurableObjectStub<TockDO>, threadId: string, sess
 
 describe("a thread whose pi session is gone", () => {
   it("never fails session.list: the orphan keeps its stored meta and the real chats still show", async () => {
-    const tock = await connect("orphan-list@test", replies());
-    const real = (await tock.call("session.create")).id;
-    await tock.call("chat.send", { sessionId: real, text: "remember this chat" });
+    const kiko = await connect("orphan-list@test", replies());
+    const real = (await kiko.call("session.create")).id;
+    await kiko.call("chat.send", { sessionId: real, text: "remember this chat" });
     await new Promise((r) => setTimeout(r, 200));
     const orphan = "11111111-1111-4111-8111-111111111111";
-    await addOrphan(tock.stub, orphan, "999999999", "A chat pi forgot");
+    await addOrphan(kiko.stub, orphan, "999999999", "A chat pi forgot");
 
-    const list = await tock.call("session.list");
+    const list = await kiko.call("session.list");
     const ids = list.threads.map((row) => row.id);
     expect(ids).toContain(orphan);
     expect(ids).toContain(real);
     const kept = list.threads.find((row) => row.id === orphan);
     expect(kept?.title).toBe("A chat pi forgot");
     expect(kept?.messageCount).toBe(4);
-    tock.close();
+    kiko.close();
   }, 20_000);
 
   it("never fails session.search or session.settled either", async () => {
-    const tock = await connect("orphan-search@test", replies());
-    const real = (await tock.call("session.create")).id;
+    const kiko = await connect("orphan-search@test", replies());
+    const real = (await kiko.call("session.create")).id;
     await new Promise((r) => setTimeout(r, 100));
-    await addOrphan(tock.stub, "22222222-2222-4222-8222-222222222222", "888888888", "Searchable orphan");
+    await addOrphan(kiko.stub, "22222222-2222-4222-8222-222222222222", "888888888", "Searchable orphan");
 
-    const search = (await tock.call("session.search", { query: "orphan" })).threads;
+    const search = (await kiko.call("session.search", { query: "orphan" })).threads;
     expect(search.map((row: Row) => row.id)).toContain("22222222-2222-4222-8222-222222222222");
 
-    const settled = (await tock.call("session.settled", { before: { settledAt: Date.now() }, limit: 10 })).threads;
+    const settled = (await kiko.call("session.settled", { before: { settledAt: Date.now() }, limit: 10 })).threads;
     expect(settled.map((row: Row) => row.id)).not.toContain("22222222-2222-4222-8222-222222222222");
-    const again = await tock.call("session.list");
+    const again = await kiko.call("session.list");
     expect(again.threads.map((row) => row.id)).toContain(real);
-    tock.close();
+    kiko.close();
   }, 20_000);
 });

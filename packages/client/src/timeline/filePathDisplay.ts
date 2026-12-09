@@ -1,4 +1,4 @@
-// Ported from t3code:apps/web/src/filePathDisplay.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:apps/web/src/filePathDisplay.ts (declarations Kiko reaches; bodies verbatim).
 import { pipe } from "effect/Function";
 import { fileBasename, stripSlashPrefixedWindowsDrive, isHostPath, isWindowsAbsolutePath } from "../shared/path";
 import { formatFilePathPosition, splitFilePathPosition } from "../shared/fileLinks";

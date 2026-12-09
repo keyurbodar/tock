@@ -15,11 +15,11 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
     expect("OAUTH_STORE" in (env as Record<string, unknown>)).toBe(false);
 
     const owner = "w8-single-do-oauth@test";
-    const regRes = await SELF.fetch("https://tock.local/oauth/register", {
+    const regRes = await SELF.fetch("https://kiko.local/oauth/register", {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "x-tock-owner": owner,
+        "x-kiko-owner": owner,
       },
       body: JSON.stringify({
         client_name: "Wave2 Local Client",
@@ -33,8 +33,8 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
     const challenge = await sha256Base64Url(verifier);
 
     const consentRes = await SELF.fetch(
-      `https://tock.local/oauth/authorize?client_id=${encodeURIComponent(client_id)}&redirect_uri=${encodeURIComponent("https://client.example/cb")}&code_challenge=${encodeURIComponent(challenge)}&scope=read&state=st1`,
-      { headers: { "x-tock-owner": owner } },
+      `https://kiko.local/oauth/authorize?client_id=${encodeURIComponent(client_id)}&redirect_uri=${encodeURIComponent("https://client.example/cb")}&code_challenge=${encodeURIComponent(challenge)}&scope=read&state=st1`,
+      { headers: { "x-kiko-owner": owner } },
     );
     expect(consentRes.status).toBe(200);
     expect(await consentRes.text()).toContain("Wave2 Local Client");
@@ -47,9 +47,9 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
     form.set("scope", "read");
     form.set("decision", "approve");
 
-    const authRes = await SELF.fetch("https://tock.local/oauth/authorize", {
+    const authRes = await SELF.fetch("https://kiko.local/oauth/authorize", {
       method: "POST",
-      headers: { "x-tock-owner": owner },
+      headers: { "x-kiko-owner": owner },
       body: form,
       redirect: "manual",
     });
@@ -57,7 +57,7 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
     const code = new URL(authRes.headers.get("location")!).searchParams.get("code")!;
     expect(code).toBeTruthy();
 
-    const tokRes = await SELF.fetch("https://tock.local/oauth/token", {
+    const tokRes = await SELF.fetch("https://kiko.local/oauth/token", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -75,7 +75,7 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
     };
     expect(scope).toBe("read");
 
-    const mcpRes = await SELF.fetch("https://tock.local/mcp", {
+    const mcpRes = await SELF.fetch("https://kiko.local/mcp", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -103,8 +103,8 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
       expect(tokenRow.client_id).toBe(clientRow.client_id);
     });
 
-    const grantsRes = await SELF.fetch("https://tock.local/api/mcp/grants", {
-      headers: { "x-tock-owner": owner },
+    const grantsRes = await SELF.fetch("https://kiko.local/api/mcp/grants", {
+      headers: { "x-kiko-owner": owner },
     });
     expect(grantsRes.status).toBe(200);
     const { grants } = (await grantsRes.json()) as {
@@ -118,26 +118,26 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
     });
 
     const shortPrefixRes = await SELF.fetch(
-      `https://tock.local/api/mcp/grants/${encodeURIComponent(grants[0]!.id.slice(0, 4))}`,
+      `https://kiko.local/api/mcp/grants/${encodeURIComponent(grants[0]!.id.slice(0, 4))}`,
       {
         method: "DELETE",
-        headers: { "x-tock-owner": owner },
+        headers: { "x-kiko-owner": owner },
       },
     );
     expect(shortPrefixRes.status).toBe(200);
     expect(await shortPrefixRes.json()).toEqual({ revoked: false });
 
     const revokeRes = await SELF.fetch(
-      `https://tock.local/api/mcp/grants/${encodeURIComponent(grants[0]!.id)}`,
+      `https://kiko.local/api/mcp/grants/${encodeURIComponent(grants[0]!.id)}`,
       {
         method: "DELETE",
-        headers: { "x-tock-owner": owner },
+        headers: { "x-kiko-owner": owner },
       },
     );
     expect(revokeRes.status).toBe(200);
     expect(await revokeRes.json()).toEqual({ revoked: true });
 
-    const afterRevokeRes = await SELF.fetch("https://tock.local/mcp", {
+    const afterRevokeRes = await SELF.fetch("https://kiko.local/mcp", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -147,11 +147,11 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
     });
     expect(afterRevokeRes.status).toBe(401);
 
-    const tamperedRes = await SELF.fetch("https://tock.local/mcp", {
+    const tamperedRes = await SELF.fetch("https://kiko.local/mcp", {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        authorization: "Bearer tock_t_ZmFrZQ.invalidsig",
+        authorization: "Bearer kiko_t_ZmFrZQ.invalidsig",
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/list" }),
     });
@@ -168,13 +168,13 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
     const defaultChannelId = channels[0]!.id;
 
     await stub.runCodemode(
-      `await tock.fsWrite("/workspace/scripts/stripe-paid.ts", ${JSON.stringify(
+      `await kiko.fsWrite("/workspace/scripts/stripe-paid.ts", ${JSON.stringify(
         `if (payload.type !== "invoice.paid") return { pass: false };
          return { pass: true, summary: "Paid $" + payload.amount };`,
       )});`,
     );
     await stub.runCodemode(
-      `await tock.fsWrite("/workspace/scripts/override-pass.ts", 'return { pass: true, summary: "Overridden" };');`,
+      `await kiko.fsWrite("/workspace/scripts/override-pass.ts", 'return { pass: true, summary: "Overridden" };');`,
     );
 
     const created = await stub.upsertWebhook({
@@ -238,7 +238,7 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
     const httpBody = JSON.stringify({ type: "invoice.paid", amount: 150 });
     const httpSig = `t=1700000000,v1=${await signHmacSha256(customSecret, `1700000000.${httpBody}`, "hex")}`;
     const httpRes = await SELF.fetch(
-      `https://tock.local/api/hooks/stripe-billing?owner=${encodeURIComponent(owner)}`,
+      `https://kiko.local/api/hooks/stripe-billing?owner=${encodeURIComponent(owner)}`,
       {
         method: "POST",
         headers: {
@@ -279,7 +279,7 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
     });
 
     const disabledHttp = await SELF.fetch(
-      `https://tock.local/api/hooks/stripe-billing?owner=${encodeURIComponent(owner)}`,
+      `https://kiko.local/api/hooks/stripe-billing?owner=${encodeURIComponent(owner)}`,
       {
         method: "POST",
         headers: {

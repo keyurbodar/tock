@@ -1,4 +1,4 @@
-import { HttpBodies } from "@tock/protocol";
+import { HttpBodies } from "@kiko/protocol";
 import * as Cookies from "effect/http/Cookies";
 import {
   accessCookie,
@@ -26,7 +26,6 @@ export { TockDO } from "./do/index.js";
 
 const MAX_WEBHOOK_BYTES = 256 * 1024;
 const MAX_BACKUP_IMPORT_BYTES = 10 * 1024 * 1024;
-const MAX_OPENUI_TOOL_BYTES = 64 * 1024;
 
 function withCacheControl(response: Response, cacheControl: string, onlyIfUnset = false): Response {
   if (onlyIfUnset && response.headers.has("cache-control")) return response;
@@ -88,7 +87,7 @@ export default {
     if (inboundMcp) return inboundMcp;
 
     if (url.pathname === "/api/health") {
-      return Response.json({ ok: true, service: "tock" });
+      return Response.json({ ok: true, service: "kiko" });
     }
 
     if (url.pathname.startsWith("/p/") && request.method === "GET") {
@@ -121,7 +120,11 @@ export default {
       const hookId = url.pathname.slice("/api/hooks/".length);
       const queryOwner = env.DEV_ALLOW_ANON === "1" ? url.searchParams.get("owner")?.trim() : undefined;
       const owner = queryOwner || env.EMAIL_OWNER?.trim() || DEFAULT_LOCAL_OWNER;
-      const token = request.headers.get("x-tock-hook-token") ?? url.searchParams.get("token") ?? "";
+      const token =
+        request.headers.get("x-kiko-hook-token") ??
+        request.headers.get("x-tock-hook-token") ??
+        url.searchParams.get("token") ??
+        "";
       const filterPlugin = url.searchParams.get("filter") ?? undefined;
       const channelId = url.searchParams.get("channel") ?? undefined;
       const capped = await readCappedOr413(request, MAX_WEBHOOK_BYTES);
@@ -158,7 +161,7 @@ export default {
     }
 
     if (url.pathname === "/api/auth" && request.method === "POST") {
-      const expected = env.TOCK_ACCESS_KEY?.trim();
+      const expected = env.KIKO_ACCESS_KEY?.trim() || env.TOCK_ACCESS_KEY?.trim();
       const body = (await request.json().catch(() => null)) as { key?: unknown } | null;
       const key = typeof body?.key === "string" ? body.key.trim() : "";
       if (!expected || !key || !constantTimeEqual(await accessKeyDigest(key), await accessKeyDigest(expected))) {
@@ -191,7 +194,7 @@ export default {
       const fixture =
         env.DEV_ALLOW_ANON === "1" &&
         cookieHeader !== null &&
-        Cookies.parseHeader(cookieHeader)["tock-link-fixture"] === "1";
+        Cookies.parseHeader(cookieHeader)["kiko-link-fixture"] === "1";
       if (!fixture) {
         return handleLink(
           url,
@@ -214,7 +217,7 @@ export default {
 
     if (url.pathname === "/ws" && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
       const headers = new Headers(request.headers);
-      headers.set("x-tock-owner", auth.owner);
+      headers.set("x-kiko-owner", auth.owner);
       return stub.fetch(new Request(request.url, { method: request.method, headers }));
     }
 
@@ -227,7 +230,7 @@ export default {
         headers: {
           "content-type": "application/zip",
           "content-length": String(zipBytes.byteLength),
-          "content-disposition": 'attachment; filename="tock-backup.zip"',
+          "content-disposition": 'attachment; filename="kiko-backup.zip"',
           "cache-control": "no-store",
           "x-content-type-options": "nosniff",
         },
@@ -406,21 +409,6 @@ export default {
         return Response.json({ ok: false, error: "invalid_grant_id" }, { status: 400 });
       }
       return Response.json({ revoked: await stub.oauthRevokeGrant(auth.owner, grantId) });
-    }
-
-    if (url.pathname === "/api/openui/tool" && request.method === "POST") {
-      const capped = await readCappedOr413(request, MAX_OPENUI_TOOL_BYTES);
-      if (!capped.ok) return capped.response;
-      const parsed = await parseJsonBody(
-        new Request(request.url, { method: "POST", body: capped.bytes, headers: { "content-type": "application/json" } }),
-        HttpBodies.openuiTool,
-      );
-      if (!parsed.ok) return parsed.response;
-      const result = await stub.callOpenUITool(parsed.value.tool, parsed.value.args ?? {}, parsed.value.readOnly === true);
-      return new Response(result.bodyJson, {
-        status: result.status,
-        headers: { "content-type": "application/json", "cache-control": "no-store" },
-      });
     }
 
     if (url.pathname.startsWith("/api/sessions/") && request.method === "PATCH") {

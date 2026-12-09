@@ -1,4 +1,4 @@
-import { CHANNEL_ICONS, type ChannelIcon, type ChannelTone } from "@tock/protocol"
+import { CHANNEL_ICONS, type ChannelIcon, type ChannelTone } from "@kiko/protocol"
 import { useEffect, useState } from "react"
 import {
   Button,
@@ -24,7 +24,7 @@ import { cn } from "~/lib/utils"
 import { pushAppToast, updateThread, type Session } from "~/state/app-store"
 
 /**
- * Duet's ten channel colours in the picker's order, each with the Tock tone it is saved as.
+ * Duet's ten channel colours in the picker's order, each with the Kiko tone it is saved as.
  * Clay is the absence of a tone, as in the pre-Duet `icon-picker.tsx` this ports.
  */
 const COLORS: readonly {

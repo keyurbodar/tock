@@ -20,7 +20,7 @@ interface ToolDef {
 const MCP_TOOLS: readonly ToolDef[] = [
   {
     name: "list_channels",
-    description: "List the owner's Tock channels with titles, previews, and unread status.",
+    description: "List the owner's Kiko channels with titles, previews, and unread status.",
     scope: "read",
     inputSchema: { type: "object", properties: {} },
   },
@@ -50,7 +50,7 @@ const MCP_TOOLS: readonly ToolDef[] = [
   },
   {
     name: "send_channel_message",
-    description: "Send a message to a Tock channel and return the assistant reply.",
+    description: "Send a message to a Kiko channel and return the assistant reply.",
     scope: "write",
     inputSchema: {
       type: "object",
@@ -63,7 +63,7 @@ const MCP_TOOLS: readonly ToolDef[] = [
   },
   {
     name: "trigger_routine",
-    description: "Trigger a saved Tock routine immediately.",
+    description: "Trigger a saved Kiko routine immediately.",
     scope: "write",
     inputSchema: {
       type: "object",
@@ -73,7 +73,7 @@ const MCP_TOOLS: readonly ToolDef[] = [
   },
 ];
 
-function tockStub(env: Env, owner: string) {
+function kikoStub(env: Env, owner: string) {
   return env.TOCK_DO.get(env.TOCK_DO.idFromName(owner));
 }
 
@@ -129,7 +129,7 @@ export async function handleInboundMcpRequest(
     }
     const owner = resolveRequestOwner(request, env);
     try {
-      const client = await tockStub(env, owner).oauthRegisterClient({
+      const client = await kikoStub(env, owner).oauthRegisterClient({
         clientName: body.client_name ?? "MCP Client",
         redirectUris: body.redirect_uris,
       });
@@ -172,14 +172,14 @@ export async function handleInboundMcpRequest(
         : "read";
       const clientRef = await verifyOAuthEnvelope("client", clientId, signingKey);
       const client = clientRef
-        ? await tockStub(env, clientRef.owner).oauthGetClient(clientRef.value)
+        ? await kikoStub(env, clientRef.owner).oauthGetClient(clientRef.value)
         : null;
       if (!client || !client.redirectUris.includes(redirectUri) || !codeChallenge) {
         return new Response("Invalid OAuth authorization request", { status: 400 });
       }
       const html = `<!doctype html><html><body style="font-family:system-ui;max-width:420px;margin:48px auto;padding:16px">
         <h2>Authorize ${escapeHtml(client.clientName)}</h2>
-        <p>Grant <strong>${escapeHtml(scope)}</strong> access to your Tock workspace (${escapeHtml(auth.owner)})?</p>
+        <p>Grant <strong>${escapeHtml(scope)}</strong> access to your Kiko workspace (${escapeHtml(auth.owner)})?</p>
         <form method="POST" action="/oauth/authorize">
           <input type="hidden" name="client_id" value="${escapeHtml(clientId)}" />
           <input type="hidden" name="redirect_uri" value="${escapeHtml(redirectUri)}" />
@@ -201,7 +201,7 @@ export async function handleInboundMcpRequest(
       const decision = String(form.get("decision") ?? "deny");
       const clientRef = await verifyOAuthEnvelope("client", clientId, signingKey);
       const client = clientRef
-        ? await tockStub(env, clientRef.owner).oauthGetClient(clientRef.value)
+        ? await kikoStub(env, clientRef.owner).oauthGetClient(clientRef.value)
         : null;
       if (!client || !clientRef || !client.redirectUris.includes(redirectUri)) {
         return new Response("Invalid client or redirect_uri", { status: 400 });
@@ -212,7 +212,7 @@ export async function handleInboundMcpRequest(
         if (state) target.searchParams.set("state", state);
         return Response.redirect(target.toString(), 302);
       }
-      const rawCode = await tockStub(env, auth.owner).oauthIssueCode({
+      const rawCode = await kikoStub(env, auth.owner).oauthIssueCode({
         clientId: clientRef.value,
         owner: auth.owner,
         redirectUri,
@@ -251,7 +251,7 @@ export async function handleInboundMcpRequest(
     if (!codeRef || !clientRef) {
       return Response.json({ error: "invalid_grant" }, { status: 400 });
     }
-    const res = await tockStub(env, codeRef.owner).oauthExchangeCode({
+    const res = await kikoStub(env, codeRef.owner).oauthExchangeCode({
       code: codeRef.value,
       clientId: clientRef.value,
       redirectUri: params.redirect_uri ?? "",
@@ -276,7 +276,7 @@ export async function handleInboundMcpRequest(
     const authHeader = request.headers.get("authorization") ?? "";
     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
     const tokenRef = token ? await verifyOAuthEnvelope("token", token, signingKey) : null;
-    const stub = tokenRef ? tockStub(env, tokenRef.owner) : null;
+    const stub = tokenRef ? kikoStub(env, tokenRef.owner) : null;
     const grant = stub && tokenRef ? await stub.oauthVerifyToken(tokenRef.value) : null;
     if (!grant || !stub || !tokenRef || grant.owner !== tokenRef.owner) {
       return new Response(JSON.stringify({ error: "unauthorized" }), {
@@ -298,7 +298,7 @@ export async function handleInboundMcpRequest(
       return rpcOk(body.id, {
         protocolVersion: "2025-03-26",
         capabilities: { tools: {} },
-        serverInfo: { name: "tock", version: "0.2.0" },
+        serverInfo: { name: "kiko", version: "0.2.0" },
       });
     }
     if (body.method === "notifications/initialized") {

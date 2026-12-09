@@ -2,7 +2,7 @@ import "./index.css"
 import "./lib/live-sync"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider } from "@tanstack/react-router"
-import { ChannelIcon, ChannelTone, MAIN_THREAD_ID, type NeedsKind } from "@tock/protocol"
+import { ChannelIcon, ChannelTone, MAIN_THREAD_ID, type NeedsKind } from "@kiko/protocol"
 import * as Schema from "effect/Schema"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
@@ -25,14 +25,14 @@ import { router } from "~/router"
 import { installLiveResize } from "~/shell/resize"
 import { bootApp, noMeta, useAppStore, type Session } from "~/state/app-store"
 
-interface TockPreload {
+interface KikoPreload {
   readonly at: number
   readonly sessions: Promise<unknown>
 }
 
 declare global {
   interface Window {
-    __tockPreload?: TockPreload
+    __kikoPreload?: KikoPreload
   }
 }
 
@@ -68,7 +68,7 @@ function hydrateFromHotSnapshot(): void {
 }
 
 function installPreloadHandoff(): void {
-  const preload = window.__tockPreload
+  const preload = window.__kikoPreload
   if (!preload || typeof window.fetch !== "function") return
   const nativeFetch = window.fetch.bind(window)
   let consumed = false
@@ -77,7 +77,7 @@ function installPreloadHandoff(): void {
     if (!consumed && url === "/api/sessions" && Date.now() - preload.at < 15_000) {
       consumed = true
       window.fetch = nativeFetch
-      delete window.__tockPreload
+      delete window.__kikoPreload
       return preload.sessions.then((data) => {
         if (data === null || data === undefined) return nativeFetch(input, init)
         return new Response(JSON.stringify(data), {
@@ -127,7 +127,7 @@ function installHotSnapshotSync(): void {
 
 async function start(): Promise<void> {
   installGlobalChunkRecovery(() => {
-    toast.info("A new version of Tock is ready. Reload to update.")
+    toast.info("A new version of Kiko is ready. Reload to update.")
   })
   installContextChipPalette()
   installKeyboardFocusModality()
@@ -156,7 +156,7 @@ async function start(): Promise<void> {
     createRoot(rootEl).render(
       <StrictMode>
         <QueryClientProvider client={queryClient}>
-          <ErrorBoundary variant="page" label="Tock">
+          <ErrorBoundary variant="page" label="Kiko">
             <RouterProvider router={router} />
           </ErrorBoundary>
         </QueryClientProvider>

@@ -27,7 +27,7 @@ import {
   type SubagentRecord,
   type ThreadMeta,
   type ThreadSubagentBadge,
-} from "@tock/protocol"
+} from "@kiko/protocol"
 import {
   applyLocalEvent,
   applyServerEvent,
@@ -36,12 +36,12 @@ import {
   partingAnswer,
   pendingSends,
   type ChatState,
-} from "@tock/client/state/chat"
-import type { ThreadPendingApproval } from "@tock/client/state/threadRequests"
-import type { Pending as PendingSend } from "@tock/client/tock/pending"
-import type { PendingQuestion as TockPendingQuestion } from "@tock/client/tock/turnItems"
-import { chatStatus, isWorking as workingNow } from "@tock/client/tock/status"
-import { assistantCitationsToPlainText } from "@tock/client/shared/assistantCitations"
+} from "@kiko/client/state/chat"
+import type { ThreadPendingApproval } from "@kiko/client/state/threadRequests"
+import type { Pending as PendingSend } from "@kiko/client/tock/pending"
+import type { PendingQuestion as KikoPendingQuestion } from "@kiko/client/tock/turnItems"
+import { chatStatus, isWorking as workingNow } from "@kiko/client/tock/status"
+import { assistantCitationsToPlainText } from "@kiko/client/shared/assistantCitations"
 import { idb } from "~/lib/idb"
 import { limits } from "~/lib/limits"
 import { splitPageData } from "~/lib/page-data-codec"
@@ -103,7 +103,7 @@ export interface ThreadLiveStructure {
 }
 
 export interface ThreadDockState {
-  readonly pendingQuestions?: readonly TockPendingQuestion[]
+  readonly pendingQuestions?: readonly KikoPendingQuestion[]
   readonly pendingApprovals?: readonly ThreadPendingApproval[]
 }
 
@@ -256,7 +256,7 @@ export function extractLiveReasoningText(
 }
 
 const EMPTY_DOCK: ThreadDockState = {}
-const EMPTY_PENDING_QUESTIONS: readonly TockPendingQuestion[] = []
+const EMPTY_PENDING_QUESTIONS: readonly KikoPendingQuestion[] = []
 const EMPTY_PENDING_APPROVALS: readonly ThreadPendingApproval[] = []
 const EMPTY_SUBAGENTS: readonly SubagentRecord[] = []
 const EMPTY_SIDEBAR_SUBAGENTS: readonly ThreadSubagentBadge[] = []
@@ -378,7 +378,7 @@ export function pushAppToast(input: {
 
 export function setThreadPendingCards(
   sessionId: string,
-  pendingQuestions: readonly TockPendingQuestion[],
+  pendingQuestions: readonly KikoPendingQuestion[],
   pendingApprovals: readonly ThreadPendingApproval[],
 ): void {
   useAppStore.setState((s) => {
@@ -411,12 +411,12 @@ export function clearThreadDock(sessionId: string): void {
 // Pure text helpers (plainText / plainTitle / titleOf)
 // ============================================================================
 
-const FILE_LINK = /\[((?:\\.|[^\]\\\n])+)\]\(tock-file:[\w-]+\)/g
-const TOCK_ENTITY_LINK = /\[((?:\\.|[^\]\\\n])+)\]\(tock-(?:thread|skill|plugin):[\w-]+\)/g
+const FILE_LINK = /\[((?:\\.|[^\]\\\n])+)\]\((?:kiko|tock)-file:[\w-]+\)/g
+const KIKO_ENTITY_LINK = /\[((?:\\.|[^\]\\\n])+)\]\((?:kiko|tock)-(?:thread|skill|plugin):[\w-]+\)/g
 const T3_THREAD_LINK = /\[((?:\\.|[^\]\\\n])+)\]\(t3-thread:\/\/[^)\s]+\)/g
 const MD_IMAGE = /!\[((?:\\.|[^\]\\\n])*)\]\([^)\n]+\)/g
 const MD_LINK = /\[((?:\\.|[^\]\\\n])+)\]\([^)\n]+\)/g
-const QUOTE_LEAD = /^> \[(?:\\.|[^\]\\\n])*\]\(tock-quote:[^)\s]+\)[ \t]*(?:\n+|$)/
+const QUOTE_LEAD = /^> \[(?:\\.|[^\]\\\n])*\]\((?:kiko|tock)-quote:[^)\s]+\)[ \t]*(?:\n+|$)/
 const ROUTINE_LEAD = /^\[routine:[^\]]*\]\s*/
 
 function unescapeLinkLabel(label: string): string {
@@ -459,12 +459,12 @@ export function plainText(text: string): string {
     })
     .join("")
     .replace(FILE_LINK, "")
-    .replace(TOCK_ENTITY_LINK, (_m, label: string) => unescapeLinkLabel(label))
+    .replace(KIKO_ENTITY_LINK, (_m, label: string) => unescapeLinkLabel(label))
     .replace(T3_THREAD_LINK, (_m, label: string) => unescapeLinkLabel(label))
     .replace(MD_IMAGE, (_m, alt: string) => unescapeLinkLabel(alt))
     .replace(MD_LINK, (_m, label: string) => unescapeLinkLabel(label))
     .replace(/\[(@[^\]\n]*)(\]\([^)\s]*)?…?$/, "$1")
-    .replace(/\[[^\]\n]*(\]\(tock-file:[\w-]*)?…?$/, "")
+    .replace(/\[[^\]\n]*(\]\((?:kiko|tock)-file:[\w-]*)?…?$/, "")
     .replace(/[*_`~#>]+/g, " ")
     .replace(/\uE000/g, "#")
     .replace(/\s+/g, " ")

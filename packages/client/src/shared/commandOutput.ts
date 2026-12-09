@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/commandOutput.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/commandOutput.ts (declarations Kiko reaches; bodies verbatim).
 import type { OrchestrationV2TurnItem } from "../contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";

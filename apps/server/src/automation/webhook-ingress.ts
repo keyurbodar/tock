@@ -176,7 +176,7 @@ export async function processWebhookDelivery(
     background: true,
     useBackgroundModel: true,
     entry: {
-      kind: "tock.webhook",
+      kind: "kiko.webhook",
       data: {
         hookId: input.hookId,
         deliveryId: input.deliveryId,

@@ -4,7 +4,7 @@ import {
   isHeicImageFile,
   MAX_COMPRESSIBLE_SOURCE_BYTES,
   readComposerImageThumbnail,
-} from "@tock/client/timeline/lib/imageCompression"
+} from "@kiko/client/timeline/lib/imageCompression"
 import { cn } from "~/lib/utils"
 
 /**

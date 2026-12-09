@@ -1,4 +1,4 @@
-// Ported from t3code:packages/client-runtime/src/markdownImages.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/client-runtime/src/markdownImages.ts (declarations Kiko reaches; bodies verbatim).
 import { normalizeMarkdownLinkDestination, splitMarkdownLinkSearchAndHash } from "./shared/markdownLinks";
 
 export { classifyMarkdownImageSource, type MarkdownImageSource } from "./shared/markdownLinks";

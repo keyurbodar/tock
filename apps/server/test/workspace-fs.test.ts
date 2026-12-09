@@ -13,43 +13,43 @@ interface DOInternals {
 
 describe("workspace filesystem RPCs and raw HTTP serving", () => {
   it("supports workspace.mkdir, workspace.list folders, workspace.move (file, folder, empty folder), and recursive workspace.delete", async () => {
-    const tock = await connect("ws-fs-rpc@test");
+    const kiko = await connect("ws-fs-rpc@test");
     try {
-      const created = await tock.call("session.create", { title: "FS Lab" });
+      const created = await kiko.call("session.create", { title: "FS Lab" });
       const ch = created.id;
 
       // 1. mkdir creates nested folders and returns WorkspaceFolderEntry
-      const dir = await tock.call("workspace.mkdir", {
+      const dir = await kiko.call("workspace.mkdir", {
         path: `/workspace/channels/${ch}/docs/specs`,
       });
       expect(dir.path).toBe(`/workspace/channels/${ch}/docs/specs`);
       expect(dir.createdAt).toBeGreaterThan(0);
 
       // Creating a scratch folder should be hidden by default
-      await tock.call("workspace.mkdir", { path: "/workspace/.scratch/tmp-dir" });
+      await kiko.call("workspace.mkdir", { path: "/workspace/.scratch/tmp-dir" });
 
       // 2. workspace.list returns folders alongside files
-      const listed = await tock.call("workspace.list", {});
+      const listed = await kiko.call("workspace.list", {});
       const folderPaths = (listed.folders ?? []).map((f) => f.path);
       expect(folderPaths).toContain(`/workspace/channels/${ch}/docs`);
       expect(folderPaths).toContain(`/workspace/channels/${ch}/docs/specs`);
       expect(folderPaths).not.toContain("/workspace/.scratch/tmp-dir");
 
-      const withScratch = await tock.call("workspace.list", { includeScratch: true });
+      const withScratch = await kiko.call("workspace.list", { includeScratch: true });
       expect((withScratch.folders ?? []).map((f) => f.path)).toContain("/workspace/.scratch/tmp-dir");
 
       // 3. mkdir fails when a file already exists at that path
-      await tock.call("workspace.write", {
+      await kiko.call("workspace.write", {
         path: `/workspace/channels/${ch}/docs/readme.md`,
         content: "# Readme",
       });
       await expect(
-        tock.call("workspace.mkdir", { path: `/workspace/channels/${ch}/docs/readme.md` }),
+        kiko.call("workspace.mkdir", { path: `/workspace/channels/${ch}/docs/readme.md` }),
       ).rejects.toThrow("workspace_path_is_file");
 
       // 4. move an empty folder succeeds and emits workspace.updated (action: "move")
-      await tock.call("workspace.mkdir", { path: `/workspace/channels/${ch}/empty-src` });
-      const movedEmpty = await tock.call("workspace.move", {
+      await kiko.call("workspace.mkdir", { path: `/workspace/channels/${ch}/empty-src` });
+      const movedEmpty = await kiko.call("workspace.move", {
         fromPath: `/workspace/channels/${ch}/empty-src`,
         toPath: `/workspace/channels/${ch}/empty-dst`,
       });
@@ -57,14 +57,14 @@ describe("workspace filesystem RPCs and raw HTTP serving", () => {
       expect(movedEmpty.to).toBe(`/workspace/channels/${ch}/empty-dst`);
       expect(movedEmpty.moved).toEqual([]);
 
-      const afterEmptyMove = await tock.call("workspace.list", {});
+      const afterEmptyMove = await kiko.call("workspace.list", {});
       const afterEmptyFolders = (afterEmptyMove.folders ?? []).map((f) => f.path);
       expect(afterEmptyFolders).not.toContain(`/workspace/channels/${ch}/empty-src`);
       expect(afterEmptyFolders).toContain(`/workspace/channels/${ch}/empty-dst`);
 
-      const moveEv = await tock.until(
+      const moveEv = await kiko.until(
         () =>
-          tock.events.find(
+          kiko.events.find(
             (ev) =>
               ev.event === "workspace.updated" &&
               ev.payload.action === "move" &&
@@ -76,11 +76,11 @@ describe("workspace filesystem RPCs and raw HTTP serving", () => {
       expect(moveEv.event).toBe("workspace.updated");
 
       // 5. move a non-empty folder subtree moves both files and nested folders
-      await tock.call("workspace.write", {
+      await kiko.call("workspace.write", {
         path: `/workspace/channels/${ch}/docs/specs/v1.md`,
         content: "spec v1",
       });
-      const movedDir = await tock.call("workspace.move", {
+      const movedDir = await kiko.call("workspace.move", {
         fromPath: `/workspace/channels/${ch}/docs`,
         toPath: `/workspace/channels/${ch}/archive`,
       });
@@ -88,7 +88,7 @@ describe("workspace filesystem RPCs and raw HTTP serving", () => {
         `/workspace/channels/${ch}/archive/readme.md`,
         `/workspace/channels/${ch}/archive/specs/v1.md`,
       ]);
-      const afterDirMove = await tock.call("workspace.list", {});
+      const afterDirMove = await kiko.call("workspace.list", {});
       expect(afterDirMove.files.map((f) => f.path)).toContain(
         `/workspace/channels/${ch}/archive/specs/v1.md`,
       );
@@ -98,24 +98,24 @@ describe("workspace filesystem RPCs and raw HTTP serving", () => {
 
       // 6. non-recursive delete on non-empty folder fails with workspace_folder_not_empty
       await expect(
-        tock.call("workspace.delete", { path: `/workspace/channels/${ch}/archive` }),
+        kiko.call("workspace.delete", { path: `/workspace/channels/${ch}/archive` }),
       ).rejects.toThrow("workspace_folder_not_empty");
 
       // 7. non-recursive delete on empty folder succeeds
-      const delEmpty = await tock.call("workspace.delete", {
+      const delEmpty = await kiko.call("workspace.delete", {
         path: `/workspace/channels/${ch}/empty-dst`,
       });
       expect(delEmpty).toEqual({ deleted: true, deletedCount: 1 });
 
       // 8. recursive delete removes folder + nested files + nested folders
-      const delRecursive = await tock.call("workspace.delete", {
+      const delRecursive = await kiko.call("workspace.delete", {
         path: `/workspace/channels/${ch}/archive`,
         recursive: true,
       });
       expect(delRecursive.deleted).toBe(true);
       expect(delRecursive.deletedCount).toBe(4); // 2 files + 2 folders (archive, archive/specs)
 
-      const afterDelete = await tock.call("workspace.list", {});
+      const afterDelete = await kiko.call("workspace.list", {});
       expect(
         afterDelete.files.some((f) => f.path.startsWith(`/workspace/channels/${ch}/archive`)),
       ).toBe(false);
@@ -123,7 +123,7 @@ describe("workspace filesystem RPCs and raw HTTP serving", () => {
         (afterDelete.folders ?? []).some((f) => f.path.startsWith(`/workspace/channels/${ch}/archive`)),
       ).toBe(false);
     } finally {
-      tock.close();
+      kiko.close();
     }
   });
 

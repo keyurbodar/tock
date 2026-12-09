@@ -1,4 +1,4 @@
-// Ported from t3code:packages/client-runtime/src/imageAttachmentSize.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/client-runtime/src/imageAttachmentSize.ts (declarations Kiko reaches; bodies verbatim).
 /**
  * Anthropic rejects an image over 2000px on a side once a request holds more than 20 images, and
  * Claude Code forwards images sent into a running turn unchanged, so one large paste breaks

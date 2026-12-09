@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/codexFileCitations.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/codexFileCitations.ts (declarations Kiko reaches; bodies verbatim).
 import { parseMarkdownFileLink } from "./markdownLinks";
 
 export interface CodexFileCitationLink {

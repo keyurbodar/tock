@@ -1,5 +1,5 @@
 import { ROOT_SESSION, type PiReceipt } from "agents/harness/pi";
-import type { SurfaceDataPatch } from "@tock/protocol/surface";
+import type { SurfaceDataPatch } from "@kiko/protocol/surface";
 import { clipOneLine } from "../lib/text.js";
 import type { EmailThreadRecord, EmailStore } from "../channels/email.js";
 import type { ThreadIds } from "../channels/threads.js";
@@ -359,7 +359,7 @@ export async function executeRoutine(
       runContextQuery: routine.prompt,
       background: true,
       useBackgroundModel: true,
-      entry: { kind: "tock.routine", data: { routineId: routine.id, name: routine.name, runId } },
+      entry: { kind: "kiko.routine", data: { routineId: routine.id, name: routine.name, runId } },
     });
     const liveSessionId = (receipt as { sessionId?: string }).sessionId ?? targetSession;
     deps.routines.attachOperation(runId, liveSessionId, String(receipt.operationId));

@@ -1,5 +1,5 @@
 {
-  "name": "@tock/lint",
+  "name": "@kiko/lint",
   "private": true,
   "type": "module",
   "exports": { ".": "./index.ts" },

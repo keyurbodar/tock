@@ -1,5 +1,5 @@
 /**
- * Whole sentences for every Tock tool, one per lifecycle status, the way t3code's t3ToolSentences keys a row's
+ * Whole sentences for every Kiko tool, one per lifecycle status, the way t3code's t3ToolSentences keys a row's
  * sentence by status (`{status, select, inProgress {…} completed {…} failed {…} declined {…} stopped {…}}`).
  * A part in [brackets] holds the call's object and drops out when the call has none, so "Searched memory[ for {object}]"
  * reads "Searched memory for rain" or "Searched memory".

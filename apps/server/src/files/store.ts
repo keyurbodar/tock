@@ -1,4 +1,4 @@
-import { formatMention } from "@tock/protocol";
+import { formatMention } from "@kiko/protocol";
 import { FileTooLargeError } from "../lib/effect.js";
 import { sanitizeFtsQuery, type StoreChangeListener } from "../lib/sql.js";
 import { capUtf8Bytes } from "../lib/text.js";

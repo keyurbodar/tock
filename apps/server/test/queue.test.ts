@@ -8,99 +8,99 @@ const userTexts = (list: Message[]) => list.filter((message) => message.role ===
 
 describe("queued sends", () => {
   it("acks by operationId, dedupes a resend, and lists queued sends by id", async () => {
-    const tock = await connect("queue-ack@test", [askBranch(), fauxAssistantMessage(fauxText("Queued handled."))]);
+    const kiko = await connect("queue-ack@test", [askBranch(), fauxAssistantMessage(fauxText("Queued handled."))]);
     const sessionId = crypto.randomUUID();
-    const feed = await tock.chat(sessionId);
-    await tock.call("chat.send", { sessionId, text: "pick a branch", operationId: "op-first" });
-    await until(() => tock.messages(sessionId).then(pendingAsk), "ask.pending");
+    const feed = await kiko.chat(sessionId);
+    await kiko.call("chat.send", { sessionId, text: "pick a branch", operationId: "op-first" });
+    await until(() => kiko.messages(sessionId).then(pendingAsk), "ask.pending");
 
     // A send while the ask waits ends that run (Keyur: sending terminates it) and goes out as the next turn.
-    const first = await tock.call("chat.send", { sessionId, text: "queued behind the ask", operationId: "op-queued" });
+    const first = await kiko.call("chat.send", { sessionId, text: "queued behind the ask", operationId: "op-queued" });
     expect(first).toMatchObject({ operationId: "op-queued", accepted: true });
-    const again = await tock.call("chat.send", { sessionId, text: "queued behind the ask", operationId: "op-queued" });
+    const again = await kiko.call("chat.send", { sessionId, text: "queued behind the ask", operationId: "op-queued" });
     expect(again).toMatchObject({ operationId: "op-queued", accepted: false });
 
-    const list = await tock.reply(sessionId, "Queued handled.");
+    const list = await kiko.reply(sessionId, "Queued handled.");
     expect(pendingAsk(list)).toBeUndefined();
     expect(userTexts(list).filter((text) => text.includes("queued behind the ask"))).toHaveLength(1);
-    const empty = await tock.chat(sessionId);
+    const empty = await kiko.chat(sessionId);
     expect((await until(() => empty.last("snapshot"), "the drained snapshot")).queued).toEqual([]);
     expect(feed.last("update")).toBeDefined();
-    tock.close();
+    kiko.close();
   }, 30_000);
 
   it("a send while the run waits on an ask ends that run, clears the ask and runs the message as the next turn", async () => {
-    const tock = await connect("queue-ends-ask@test", [askBranch(), fauxAssistantMessage(fauxText("Stopped, as you asked."))]);
+    const kiko = await connect("queue-ends-ask@test", [askBranch(), fauxAssistantMessage(fauxText("Stopped, as you asked."))]);
     const sessionId = crypto.randomUUID();
-    await tock.chat(sessionId);
-    await tock.call("chat.send", { sessionId, text: "help me pick a branch", operationId: "op-ask" });
-    await until(() => tock.messages(sessionId).then(pendingAsk), "ask.pending");
+    await kiko.chat(sessionId);
+    await kiko.call("chat.send", { sessionId, text: "help me pick a branch", operationId: "op-ask" });
+    await until(() => kiko.messages(sessionId).then(pendingAsk), "ask.pending");
 
-    await tock.call("chat.send", { sessionId, text: "let's stop", operationId: "op-stop" });
+    await kiko.call("chat.send", { sessionId, text: "let's stop", operationId: "op-stop" });
     // The ask is cleared for every surface the moment the send lands, not when the next turn ends.
-    await until(() => tock.events.find((event) => event.event === "session.needs" && (event.payload as { needs: unknown }).needs === null), "session.needs cleared");
-    const list = await tock.reply(sessionId, "Stopped, as you asked.");
+    await until(() => kiko.events.find((event) => event.event === "session.needs" && (event.payload as { needs: unknown }).needs === null), "session.needs cleared");
+    const list = await kiko.reply(sessionId, "Stopped, as you asked.");
     // The old run never read the message as an answer: its ask carries no owner answer.
     const result = list.find((message) => message.role === "toolResult" && message.toolName === "ask_owner");
     expect(JSON.stringify(result?.content ?? "")).not.toContain("answer\\\":");
     expect(list.filter((message) => message.role === "assistant" && JSON.stringify(message.content).includes("Stopped, as you asked."))).toHaveLength(1);
-    expect((await tock.call("session.list")).threads.find((row) => row.id === sessionId)?.needs ?? null).toBeNull();
-    expect((await tock.fails("ask.answer", { sessionId, answer: "main" })).message).toContain("no_pending_ask");
-    tock.close();
+    expect((await kiko.call("session.list")).threads.find((row) => row.id === sessionId)?.needs ?? null).toBeNull();
+    expect((await kiko.fails("ask.answer", { sessionId, answer: "main" })).message).toContain("no_pending_ask");
+    kiko.close();
   }, 30_000);
 
   it("answers the ask first when the picks and a message go together, and keeps the message", async () => {
-    const tock = await connect("queue-ask@test", [askBranch(), fauxAssistantMessage(fauxText("Based on main.")), fauxAssistantMessage(fauxText("Running the long job."))]);
+    const kiko = await connect("queue-ask@test", [askBranch(), fauxAssistantMessage(fauxText("Based on main.")), fauxAssistantMessage(fauxText("Running the long job."))]);
     const sessionId = crypto.randomUUID();
-    const feed = await tock.chat(sessionId);
-    await tock.call("chat.send", { sessionId, text: "help me pick a branch", operationId: "op-ask" });
-    await until(() => tock.messages(sessionId).then(pendingAsk), "ask.pending");
+    const feed = await kiko.chat(sessionId);
+    await kiko.call("chat.send", { sessionId, text: "help me pick a branch", operationId: "op-ask" });
+    await until(() => kiko.messages(sessionId).then(pendingAsk), "ask.pending");
     // The client answers the picks, then sends the message in the same moment.
-    expect(await tock.call("ask.answer", { sessionId, answer: "main" })).toEqual({ answered: true });
-    await tock.call("chat.send", { sessionId, text: "run the long job", operationId: "op-long" });
+    expect(await kiko.call("ask.answer", { sessionId, answer: "main" })).toEqual({ answered: true });
+    await kiko.call("chat.send", { sessionId, text: "run the long job", operationId: "op-long" });
 
-    const list = await tock.reply(sessionId, "Running the long job.");
+    const list = await kiko.reply(sessionId, "Running the long job.");
     const result = list.find((message) => message.role === "toolResult" && message.toolName === "ask_owner");
     expect(JSON.stringify(result?.content)).toContain("main");
     expect(list.some((message) => message.role === "assistant" && JSON.stringify(message.content).includes("Based on main."))).toBe(true);
     expect(userTexts(list).some((text) => text.includes("run the long job"))).toBe(true);
     expect(feed.last("synced")).toBeDefined();
-    tock.close();
+    kiko.close();
   }, 30_000);
 
   it("Stop aborts the run but keeps the queued send, which then runs", async () => {
-    const tock = await connect("queue-abort@test", [askBranch(), fauxAssistantMessage(fauxText("Second answered."))]);
+    const kiko = await connect("queue-abort@test", [askBranch(), fauxAssistantMessage(fauxText("Second answered."))]);
     const sessionId = crypto.randomUUID();
-    await tock.chat(sessionId);
-    await tock.call("chat.send", { sessionId, text: "help me pick a branch", operationId: "op-run" });
-    await until(() => tock.messages(sessionId).then(pendingAsk), "ask.pending");
-    await tock.call("chat.send", { sessionId, text: "second message queued", operationId: "op-second" });
+    await kiko.chat(sessionId);
+    await kiko.call("chat.send", { sessionId, text: "help me pick a branch", operationId: "op-run" });
+    await until(() => kiko.messages(sessionId).then(pendingAsk), "ask.pending");
+    await kiko.call("chat.send", { sessionId, text: "second message queued", operationId: "op-second" });
 
-    expect(await tock.call("chat.abort", { sessionId })).toMatchObject({ aborted: true });
-    const list = await tock.reply(sessionId, "Second answered.");
+    expect(await kiko.call("chat.abort", { sessionId })).toMatchObject({ aborted: true });
+    const list = await kiko.reply(sessionId, "Second answered.");
     expect(userTexts(list).some((text) => text.includes("second message queued"))).toBe(true);
-    tock.close();
+    kiko.close();
   }, 30_000);
 
   it("Stop on a chat waiting on an ask settles the ask for every surface", async () => {
-    const tock = await connect("queue-abort-ask@test", [askBranch()]);
+    const kiko = await connect("queue-abort-ask@test", [askBranch()]);
     const sessionId = crypto.randomUUID();
-    const feed = await tock.chat(sessionId);
-    await tock.call("chat.send", { sessionId, text: "help me pick a branch", operationId: "op-ask" });
-    await until(() => tock.messages(sessionId).then(pendingAsk), "ask.pending");
+    const feed = await kiko.chat(sessionId);
+    await kiko.call("chat.send", { sessionId, text: "help me pick a branch", operationId: "op-ask" });
+    await until(() => kiko.messages(sessionId).then(pendingAsk), "ask.pending");
 
-    await tock.call("chat.abort", { sessionId });
+    await kiko.call("chat.abort", { sessionId });
     await until(
-      () => tock.events.find((event) => event.event === "session.needs" && (event.payload as { needs: unknown }).needs === null),
+      () => kiko.events.find((event) => event.event === "session.needs" && (event.payload as { needs: unknown }).needs === null),
       "session.needs cleared",
     );
-    const reload = await tock.chat(sessionId);
+    const reload = await kiko.chat(sessionId);
     expect(pendingAsk((await until(() => reload.last("snapshot"), "the reloaded snapshot")).entries.flatMap((entry) => entry.model ?? []))).toBeUndefined();
-    const row = (await tock.call("session.list")).threads.find((session) => session.id === sessionId);
+    const row = (await kiko.call("session.list")).threads.find((session) => session.id === sessionId);
     expect(row).toBeDefined();
     expect(row?.needs ?? null).toBeNull();
-    expect((await tock.fails("ask.answer", { sessionId, answer: "main" })).message).toContain("no_pending_ask");
+    expect((await kiko.fails("ask.answer", { sessionId, answer: "main" })).message).toContain("no_pending_ask");
     expect(feed.last("update")).toBeDefined();
-    tock.close();
+    kiko.close();
   }, 30_000);
 });

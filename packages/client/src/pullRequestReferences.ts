@@ -1,4 +1,4 @@
-// Ported from t3code:packages/client-runtime/src/pullRequestReferences.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/client-runtime/src/pullRequestReferences.ts (declarations Kiko reaches; bodies verbatim).
 /**
  * Forges link uploads root-relative, as GitCafe's `/api/attachments/<id>`. In a change request
  * body that always means the forge's origin, never a path on the machine rendering it.

@@ -1,4 +1,4 @@
-import { isChannelIcon, isChannelTone, MAIN_THREAD_ID, type ChannelIcon, type ChannelTone, type ThreadMeta } from "@tock/protocol";
+import { isChannelIcon, isChannelTone, MAIN_THREAD_ID, type ChannelIcon, type ChannelTone, type ThreadMeta } from "@kiko/protocol";
 import { parseJsonStringList, type StoreChangeListener } from "../lib/sql.js";
 import { isTriageSession } from "../lib/text.js";
 import type { SessionSummary } from "./summary.js";

@@ -1,5 +1,5 @@
 export const ARTIFACT_REFERENCE_SPECS = {
-  "design-system.md": `# Tock Artifact Design System
+  "design-system.md": `# Kiko Artifact Design System
 
 Use the \`--art-*\` token layer so artifacts harmonize with dark and light host themes and respond to 0ms \`artifact:theme\` hot-swaps.
 
@@ -47,7 +47,7 @@ Build live, provenance-backed dashboards backed by a Reactive Data DAG (\`source
 
 1. **Sources**: Declare raw data pulls (SQL, CSV, API, or workspace JSON) keyed by stable source IDs (e.g. \`revenue_monthly\`, \`kpis\`).
 2. **Formulas**: Derive totals, rolling averages, rankings, and deltas using \`d3\` helpers (\`d3-array\`, \`d3-format\`, \`d3-time-format\`) so every rendered number traces to a deterministic source cell.
-3. **Live Updates**: When the host sends \`artifact:data\` via \`postMessage\`, \`window.__TOCK_DATA__\` merges and every mounted \`<art-val>\`, \`<art-kpi>\`, \`<art-chart>\`, and \`<art-table>\` re-renders reactively without a page reload.
+3. **Live Updates**: When the host sends \`artifact:data\` via \`postMessage\`, \`window.__KIKO_DATA__\` merges and every mounted \`<art-val>\`, \`<art-kpi>\`, \`<art-chart>\`, and \`<art-table>\` re-renders reactively without a page reload.
 
 ## Provenance-Bound Custom Elements
 
@@ -94,7 +94,7 @@ Design a tight, single-screen card that communicates one decision-ready takeaway
 1. **One Headline Takeaway**: Lead with a declarative finding, not a generic label (e.g. "APAC drove 62% of Q4 expansion" instead of "Q4 Revenue").
 2. **2–4 Key Metrics**: Use a compact row of \`<art-kpi>\` elements with clear deltas.
 3. **One Focal Visual**: Include at most one \`<art-chart>\` (height \`220px–260px\`) or custom SVG comparison that proves the headline.
-4. **Zero Scroll Clutter**: Omit deep appendices, multi-tab chrome, and dense raw tables; link deeper follow-ups via \`window.tockArtifact.requestAgent\`.
+4. **Zero Scroll Clutter**: Omit deep appendices, multi-tab chrome, and dense raw tables; link deeper follow-ups via \`window.kikoArtifact.requestAgent\`.
 
 ## Styling Guardrails
 
@@ -146,12 +146,12 @@ When compiled to HTML, bindings render as \`<art-val source="..." col="..." row=
 
 You have 100% creative freedom over HTML structure, CSS layouts, animations, SVG, Canvas, and JavaScript. The artifact runtime stays in \`@layer art-base\` so your custom styles always win cleanly.
 
-## Runtime Globals (\`window.tockArtifact\`)
+## Runtime Globals (\`window.kikoArtifact\`)
 
-- \`window.tockArtifact.getData(sourceId?)\` — read live provenance data (or all sources when omitted).
-- \`window.tockArtifact.setTheme(vars, appearance?)\` — hot-swap CSS custom properties and re-theme live ECharts instances in 0ms.
-- \`window.tockArtifact.attachUrl(fileId)\` — resolve workspace attachments to \`/api/files/:id\` URLs for \`<img>\`, \`<video>\`, \`<audio>\`, or download links.
-- \`window.tockArtifact.requestAgent({ title, selectedText, request, draftPath, referenceSpec, rawData })\` — hand off interactive user actions or follow-up prompts back to the Tock agent.
+- \`window.kikoArtifact.getData(sourceId?)\` — read live provenance data (or all sources when omitted).
+- \`window.kikoArtifact.setTheme(vars, appearance?)\` — hot-swap CSS custom properties and re-theme live ECharts instances in 0ms.
+- \`window.kikoArtifact.attachUrl(fileId)\` — resolve workspace attachments to \`/api/files/:id\` URLs for \`<img>\`, \`<video>\`, \`<audio>\`, or download links.
+- \`window.kikoArtifact.requestAgent({ title, selectedText, request, draftPath, referenceSpec, rawData })\` — hand off interactive user actions or follow-up prompts back to the Kiko agent.
 
 ## Interactive Primitives & Motion
 

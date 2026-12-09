@@ -1,14 +1,14 @@
-import { splitMentions } from "@tock/protocol"
+import { splitMentions } from "@kiko/protocol"
 import {
   assistantCitationsToPlainText,
   splitsSurrogatePair,
-} from "@tock/client/shared/assistantCitations"
+} from "@kiko/client/shared/assistantCitations"
 import {
   composerContextProviderTextForDisplay,
   isAttachmentOnlyBootstrapPrompt,
-} from "@tock/client/shared/composerContextReferences"
-import type { MessagesTimelineRow } from "@tock/client/timeline/MessagesTimeline.logic"
-import { markdownTree } from "@tock/client/timeline/markdown/wordsHast"
+} from "@kiko/client/shared/composerContextReferences"
+import type { MessagesTimelineRow } from "@kiko/client/timeline/MessagesTimeline.logic"
+import { markdownTree } from "@kiko/client/timeline/markdown/wordsHast"
 import { splitPageData } from "~/lib/page-data-codec"
 
 type HastRoot = ReturnType<typeof markdownTree>
@@ -21,7 +21,7 @@ export interface TimelineMinimapItem {
   readonly assistantText: string | null
 }
 
-/** Port of t3code:apps/web/src/components/chat/timelineMinimapItems.ts with Tock wire-token normalization. */
+/** Port of t3code:apps/web/src/components/chat/timelineMinimapItems.ts with Kiko wire-token normalization. */
 export function deriveTimelineMinimapItems(
   rows: ReadonlyArray<MessagesTimelineRow>,
 ): TimelineMinimapItem[] {
@@ -99,19 +99,19 @@ function markdownNodeText(node: HastNode): string {
   return node.children.map(markdownNodeText).join(separator)
 }
 
-const TOCK_QUOTE_PREFIX = /^(?:>\s*[^\n]*\n)+\n?/
-const TOCK_FILE_TAIL_LINE = /^\[([^\]]+)\]\(tock-file:[^)\s]+\)$/
+const KIKO_QUOTE_PREFIX = /^(?:>\s*[^\n]*\n)+\n?/
+const KIKO_FILE_TAIL_LINE = /^\[([^\]]+)\]\((?:kiko|tock)-file:[^)\s]+\)$/
 const IMAGE_NOTES_TAIL = /\n\n\[Image notes:[^\]]*\]\s*$/
 
-/** Replaces Tock wire tokens (`@file:`, `@channel:`, `tock-file:`, page data) with readable labels. */
-function normalizeTockMinimapText(raw: string): string {
+/** Replaces Kiko wire tokens (`@file:`, `@channel:`, `kiko-file:`, page data) with readable labels. */
+function normalizeKikoMinimapText(raw: string): string {
   const split = splitPageData(raw.replace(IMAGE_NOTES_TAIL, ""))
-  let text = split.text.replace(TOCK_QUOTE_PREFIX, "").trim()
+  let text = split.text.replace(KIKO_QUOTE_PREFIX, "").trim()
 
   const lines = text.split("\n")
   const attachedNames: string[] = []
   while (lines.length > 0) {
-    const match = TOCK_FILE_TAIL_LINE.exec(lines[lines.length - 1]!.trim())
+    const match = KIKO_FILE_TAIL_LINE.exec(lines[lines.length - 1]!.trim())
     if (!match) break
     attachedNames.unshift(match[1]!)
     lines.pop()
@@ -125,7 +125,7 @@ function normalizeTockMinimapText(raw: string): string {
     return split.pageData.title || split.pageData.kindLabel || "Page data"
   }
 
-  // Replace inline Tock `@kind:value` tokens with their readable label.
+  // Replace inline Kiko `@kind:value` tokens with their readable label.
   const parts = splitMentions(text)
   if (parts.length > 1 || (parts.length === 1 && typeof parts[0] !== "string")) {
     text = parts
@@ -175,13 +175,13 @@ export function resolveTimelineMinimapPreview(
             ? null
             : assistantCitationsToPlainText(
                 composerContextProviderTextForDisplay(
-                  normalizeTockMinimapText(item.userText).replace(T3_CONTEXT_LINK, "$1"),
+                  normalizeKikoMinimapText(item.userText).replace(T3_CONTEXT_LINK, "$1"),
                 ),
               ),
           { singleTilde: false },
         ),
         assistantText: markdownMinimapPreview(
-          item.assistantText === null ? null : normalizeTockMinimapText(item.assistantText),
+          item.assistantText === null ? null : normalizeKikoMinimapText(item.assistantText),
         ),
       }
 }

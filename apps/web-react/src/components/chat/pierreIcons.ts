@@ -1,5 +1,5 @@
 // The chunk PierreEntryIcon loads after start: t3code's resolver and sprite (apps/web/src/pierre-icons.ts) and its icon colours as Linear hue tokens.
-export * from "@tock/client/timeline/pierre-icons"
+export * from "@kiko/client/timeline/pierre-icons"
 
 export const ICON_COLORS: Record<string, string> = {
   astro: "var(--cds-text-tint-violet)",

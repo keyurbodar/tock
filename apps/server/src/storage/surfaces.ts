@@ -7,7 +7,7 @@ import {
   type SurfaceDocument,
   type SurfaceNode,
   type SurfacePalette,
-} from "@tock/protocol/surface";
+} from "@kiko/protocol/surface";
 import {
   applyVisualSpecPatches,
   applyVisualStatePatches,
@@ -16,7 +16,7 @@ import {
   type VisualSpec,
   type VisualSpecPatch,
   type VisualStatePatch,
-} from "@tock/protocol/visual";
+} from "@kiko/protocol/visual";
 import { deleteReturningChanged, pruneByCutoff, type StoreChangeListener } from "../lib/sql.js";
 
 const MAX_OPEN_SURFACES = 50;

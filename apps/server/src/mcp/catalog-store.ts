@@ -5,7 +5,7 @@ import type {
   CatalogSourceKind,
   CatalogSourceRecord,
   PluginRecord,
-} from "@tock/protocol";
+} from "@kiko/protocol";
 import type { Env } from "../env.js";
 import { runBounded, runSettledBounded } from "../lib/effect.js";
 import type { ExecutionGuards } from "../lib/guards.js";
@@ -24,7 +24,7 @@ import {
 
 const SOURCE_COLUMNS =
   "id, kind, label, url, enabled, etag, cached_json, fetched_at, last_error, commit_sha, auto_sync, warning_count";
-export const CATALOG_TTL_MS = 15 * 60_000;
+const CATALOG_TTL_MS = 15 * 60_000;
 const UPSTREAM_FETCH_TIMEOUT_MS = 12_000;
 const COMPOSIO_CONNECT_MCP_URL = "https://connect.composio.dev/mcp";
 const COMPOSIO_DOCS_URL = "https://docs.composio.dev";
@@ -1275,7 +1275,7 @@ export class CatalogStore {
     const res = await this.fetcher(`${source.url}${sep}limit=50`, {
       headers: {
         accept: "application/json",
-        "user-agent": "tock-agent",
+        "user-agent": "kiko-agent",
         ...(etag ? { "if-none-match": etag } : {}),
       },
       signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
@@ -1322,7 +1322,7 @@ export class CatalogStore {
       const res = await this.fetcher(`${rawRoot}${candidate}`, {
         headers: {
           accept: "application/json",
-          "user-agent": "tock-agent",
+          "user-agent": "kiko-agent",
           ...(etag ? { "if-none-match": etag } : {}),
         },
         signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
@@ -1357,7 +1357,7 @@ export class CatalogStore {
       const pRes = await this.fetcher(`${rawRoot}${candidate}`, {
         headers: {
           accept: "application/json",
-          "user-agent": "tock-agent",
+          "user-agent": "kiko-agent",
           ...(etag ? { "if-none-match": etag } : {}),
         },
         signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
@@ -1429,7 +1429,7 @@ export class CatalogStore {
           throw new Error("subrequest_budget_exceeded");
         }
         const pRes = await this.fetcher(`${rawRoot}${dir.name}/${candidate}`, {
-          headers: { "user-agent": "tock-agent" },
+          headers: { "user-agent": "kiko-agent" },
           signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
         });
         if (pRes.status === 404) continue;
@@ -1491,7 +1491,7 @@ export class CatalogStore {
       }
       const rawUrl = `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${gh.ref}/${dir.path}/SKILL.md`;
       const res = await this.fetcher(rawUrl, {
-        headers: { "user-agent": "tock-agent" },
+        headers: { "user-agent": "kiko-agent" },
         signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
       });
       if (res.status === 404) {
@@ -1546,7 +1546,7 @@ export class CatalogStore {
     const res = await this.fetcher(source.url, {
       headers: {
         accept: "application/json",
-        "user-agent": "tock-agent",
+        "user-agent": "kiko-agent",
         ...(etag ? { "if-none-match": etag } : {}),
       },
       signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
@@ -1589,7 +1589,7 @@ export class CatalogStore {
       const res = await this.fetcher(pageUrl, {
         headers: {
           accept: "application/json",
-          "user-agent": "tock-agent",
+          "user-agent": "kiko-agent",
           "x-api-key": apiKey,
         },
         signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
@@ -1634,7 +1634,7 @@ export class CatalogStore {
       const res = await this.fetcher(url, {
         headers: {
           accept: "application/json",
-          "user-agent": "tock-agent",
+          "user-agent": "kiko-agent",
           "x-api-key": apiKey,
         },
         signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
@@ -1674,7 +1674,7 @@ export class CatalogStore {
     const res = await this.fetcher(searchUrl, {
       headers: {
         accept: "application/json",
-        "user-agent": "tock-agent",
+        "user-agent": "kiko-agent",
         "x-api-key": apiKey,
       },
       signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),

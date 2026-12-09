@@ -7,16 +7,16 @@ import {
   OwnerAnswer,
   type HistoryExcerpt,
   type OwnerAsk,
-  type TockToolsDeps,
+  type KikoToolsDeps,
 } from "./helpers.js";
 import { createPromptSections, createRuntimeHooks } from "./prompts.js";
 import { createUiTools } from "./ui.js";
 
-export { OwnerAnswer, type HistoryExcerpt, type OwnerAsk, type TockToolsDeps };
+export { OwnerAnswer, type HistoryExcerpt, type OwnerAsk, type KikoToolsDeps };
 
-export function createTockExtension(deps: TockToolsDeps): Extension {
+export function createKikoExtension(deps: KikoToolsDeps): Extension {
   return defineExtension({
-    name: "tock.core",
+    name: "kiko.core",
     tools: [
       ...createCoreTools(deps),
       ...createFileTools(deps),

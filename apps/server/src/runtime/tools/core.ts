@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { defineTool, SubmissionSettled, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, bool, map, num, obj, opt, str, unknown } from "@earendil-works/pi-schema";
-import { codeRunText } from "@tock/protocol";
+import { codeRunText } from "@kiko/protocol";
 import { SubrequestBudgetError } from "../../lib/effect.js";
 import { findEnabledPluginAgentInSql, type PluginAgentMatch } from "../../mcp/plugins.js";
 import { saveRedactedMemory, vaultFetch } from "../host-actions.js";
@@ -14,7 +14,7 @@ import {
   okText,
   OwnerAnswer,
   strEnum,
-  type TockToolsDeps,
+  type KikoToolsDeps,
 } from "./helpers.js";
 
 const TaskWriteParams = obj({
@@ -62,7 +62,7 @@ function deriveSubagentTitle(task: string): string {
   return compact.length > 48 ? `${compact.slice(0, 47).trimEnd()}…` : compact;
 }
 
-export function createCoreTools(deps: TockToolsDeps): ToolRegistration[] {
+export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
   return [
     defineTool({
       name: "memory_search",
@@ -307,7 +307,7 @@ export function createCoreTools(deps: TockToolsDeps): ToolRegistration[] {
         deps.getChannelForSession(parentConvId)?.threadId ??
         "";
       const pluginStore = (
-        deps as TockToolsDeps & {
+        deps as KikoToolsDeps & {
           plugins?: { findEnabledAgent: (nameOrSlug: string) => PluginAgentMatch | undefined };
         }
       ).plugins;
@@ -401,7 +401,7 @@ export function createCoreTools(deps: TockToolsDeps): ToolRegistration[] {
     defineTool({
       name: "codemode",
     description:
-      'Execute TypeScript in the @earendil-works/djs WASM sandbox with tock.* APIs (fetch, callMcp, memory, files, scheduleFollowup, notify). Pass description: a few words on what this run does (for example "Fetch a month of stories"); the owner sees it in the work log.',
+      'Execute TypeScript in the @earendil-works/djs WASM sandbox with kiko.* APIs (fetch, callMcp, memory, files, scheduleFollowup, notify). Pass description: a few words on what this run does (for example "Fetch a month of stories"); the owner sees it in the work log.',
     parameters: obj({ code: str(), params: opt(map(unknown())), description: opt(str()) }),
     async execute(args, api) {
       const convId = String(api.conversationId);

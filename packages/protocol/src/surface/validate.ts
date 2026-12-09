@@ -263,11 +263,6 @@ function normalizeSketchElement(raw: unknown): SketchElement | undefined {
   }
 }
 
-export function toSketchElements(raw: unknown): readonly SketchElement[] {
-  if (!Array.isArray(raw)) return []
-  return raw.slice(0, 80).map(normalizeSketchElement).filter((el): el is SketchElement => el !== undefined)
-}
-
 function normalizeCondition(raw: unknown): SurfaceCondition | undefined {
   if (!isRecord(raw) || typeof raw.path !== "string" || !raw.path.trim()) return undefined
   const path = normalizePointer(raw.path)
@@ -1143,7 +1138,7 @@ export function formatSurfaceActionMessage(raw: string): string {
   }
 }
 
-export function collectFieldPointers(nodes: readonly SurfaceNode[]): string[] {
+function collectFieldPointers(nodes: readonly SurfaceNode[]): string[] {
   const out: string[] = []
   const visit = (node: SurfaceNode) => {
     switch (node.type) {
@@ -1237,7 +1232,7 @@ export function resolveActionTarget(
 export function describeSurfaceCatalog(): string {
   return [
     "## Structured Server Forms (`show_surface` / `update_surface`)",
-    "Prefer ` ```openui ` fenced blocks for dashboards, charts, reactive calculators, comparisons, scoreboards, diagrams, sketches, tabs, modals, tables, and checklists. Use `show_surface` ONLY when you need a persistent server-side form whose typed values are posted back to you via `surface.action` and patched in place via `update_surface`.",
+    "Prefer `show_visual` cards for dashboards, charts, reactive calculators, comparisons, scoreboards, diagrams, sketches, tabs, modals, tables, and checklists. Use `show_surface` ONLY when you need a persistent server-side form whose typed values are posted back to you via `surface.action` and patched in place via `update_surface`.",
     "Write a nested `layout` array and optional `data` object. Any bindable prop accepts a literal or `{ \"$bind\": \"/pointer\" }`. Pass a readable slug `id` (e.g. \"deploy-config\") so `update_surface` can patch `data` or replace `layout` in place. Note: `show_surface` replaces the full layout and data; use `update_surface` to patch specific pointers or change `palette` in place.",
     "Never use `show_surface` for approvals, secrets, or permissions; use `ask_owner` and `request_secret`. When a `Steps` checklist with `tick` fires an event, call `update_surface` to reflect the ticked state.",
     "Chart, Breakdown, Sketch, and Diagram colors default to a rich Gruvbox palette. Pass `palette` on any chart/sketch/diagram or top-level surface to harmonize the entire card: preset names (`\"gruvbox\"`, `\"rose-pine\"`, `\"catppuccin\"`, `\"vivid\"`, `\"nord\"`, `\"tokyo-night\"`, `\"dracula\"`, `\"solarized\"`, `\"monochrome\"`) or a custom array of 1-10 `#rrggbb` hex colors. Bind `palette` to `/palette` for instant palette swaps via `update_surface`.",

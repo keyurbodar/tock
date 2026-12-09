@@ -8,7 +8,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry } from "@earendil-works/pi-durable";
-import { searchHistory, type TockContext } from "../src/do/context.js";
+import { searchHistory, type KikoContext } from "../src/do/context.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import {
   cosineSimilarity,
@@ -31,7 +31,7 @@ import type { FileStore } from "../src/files/store.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import type { ExecutionGuards } from "../src/lib/guards.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
-import { createTockExtension } from "../src/runtime/tools/index.js";
+import { createKikoExtension } from "../src/runtime/tools/index.js";
 import { DEFAULT_OWNER, type TockDO } from "../src/do/index.js";
 
 const testEnv = env as unknown as Env;
@@ -92,7 +92,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       expect(failures[0]?.error).toBe("consolidation_no_json_object");
 
       doInst.settingsStore.update({ memoryPaused: true });
-      const djsPaused = await doInst.runCodemode(`return await tock.memorySave("fact", "should not save");`);
+      const djsPaused = await doInst.runCodemode(`return await kiko.memorySave("fact", "should not save");`);
       expect(djsPaused.ok).toBe(true);
       expect(JSON.parse(djsPaused.valueJson!)).toEqual({ paused: true, addedIds: [] });
 
@@ -198,13 +198,13 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     await stub.chatPrompt("PagerDuty escalation policy updated for weekend shifts.", opsSession);
 
     await runInDurableObject(stub, async (instance) => {
-      const doInst = instance as unknown as { tockCtx: TockContext };
-      const hits = searchHistory(doInst.tockCtx, "billing queues");
+      const doInst = instance as unknown as { kikoCtx: KikoContext };
+      const hits = searchHistory(doInst.kikoCtx, "billing queues");
       expect(hits.length).toBeGreaterThanOrEqual(1);
       expect(hits[0]?.channelId).toBe(engId);
       expect(hits[0]?.text).toContain("durable queues");
 
-      const scoped = searchHistory(doInst.tockCtx, "billing", opsId);
+      const scoped = searchHistory(doInst.kikoCtx, "billing", opsId);
       expect(scoped).toHaveLength(0);
     });
   });
@@ -275,7 +275,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     const pngB64 = btoa(String.fromCharCode(...pngBytes));
     const rawMultipart = [
       "From: Alice <alice@example.com>",
-      "To: finance@tock.local",
+      "To: finance@kiko.local",
       "Subject: =?UTF-8?B?UTQgUmVwb3J0?=",
       'Content-Type: multipart/mixed; boundary="outer-bound"',
       "",
@@ -324,7 +324,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w5-mime-email@test"));
     const res = await stub.handleEmail(
       "alice@example.com",
-      "owner@tock.local",
+      "owner@kiko.local",
       "Fallback Subject",
       rawMultipart,
       "<msg-1@example.com>",
@@ -413,17 +413,17 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     });
     const shared = await ownerStub.createVisualShareToken("public-report", 3600);
     expect(shared.urlPath).toMatch(/^\/p\//);
-    const okPage = await SELF.fetch(`https://tock.local${shared.urlPath}`);
+    const okPage = await SELF.fetch(`https://kiko.local${shared.urlPath}`);
     expect(okPage.status).toBe(200);
     expect(okPage.headers.get("content-security-policy")).toContain("sandbox allow-scripts");
     expect(okPage.headers.get("content-security-policy")).not.toContain("allow-same-origin");
     expect(await okPage.text()).toContain("Public Snapshot");
 
-    const tampered = await SELF.fetch(`https://tock.local${shared.urlPath}x`);
+    const tampered = await SELF.fetch(`https://kiko.local${shared.urlPath}x`);
     expect(tampered.status).toBe(404);
 
     expect(await ownerStub.revokeVisualShareToken("public-report")).toBe(true);
-    const revokedPage = await SELF.fetch(`https://tock.local${shared.urlPath}`);
+    const revokedPage = await SELF.fetch(`https://kiko.local${shared.urlPath}`);
     expect(revokedPage.status).toBe(404);
   });
 
@@ -511,7 +511,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
 
       const isBg = new Set<string>(["bg-session"]);
 
-      const ext = createTockExtension({
+      const ext = createKikoExtension({
         memory: (instance as unknown as { memory: UnifiedMemory }).memory,
         vault: (instance as unknown as { vault: never }).vault,
         guards: doInst.guards,

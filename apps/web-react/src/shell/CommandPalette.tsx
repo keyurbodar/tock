@@ -1,4 +1,4 @@
-import { MAIN_THREAD_ID } from "@tock/protocol"
+import { MAIN_THREAD_ID } from "@kiko/protocol"
 import { Keyboard, Layers, Search, Settings, SquarePen } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import {

@@ -1,5 +1,5 @@
 /**
- * Stillness, ported from Tock's pre-Duet SolidJS client (`apps/web/src/shell/resize.ts`).
+ * Stillness, ported from Kiko's pre-Duet SolidJS client (`apps/web/src/shell/resize.ts`).
  *
  * While a pane edge or the window is being dragged, while a chat switch lands and while a hotkey's
  * change paints, nothing animates. `html[data-still]` is the one switch: CSS transitions and

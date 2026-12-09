@@ -1,6 +1,6 @@
 import { create } from "zustand"
 
-const STORAGE_KEY = "tock.reactions.v1"
+const STORAGE_KEY = "kiko.reactions.v1"
 
 /** Default quick tapback emojis shown in the reaction bar (matching apps/web). */
 export const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"] as const

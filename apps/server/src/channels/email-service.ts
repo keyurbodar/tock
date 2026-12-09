@@ -74,7 +74,7 @@ export async function handleInboundEmail(
     background: true,
     skipModelSync: true,
     entry: {
-      kind: "tock.email",
+      kind: "kiko.email",
       data: {
         emailId: recorded.id,
         from,
@@ -105,7 +105,7 @@ function resolveFromAddress(
     if (alias) return `${alias}@${domain}`;
   }
   if (env.EMAIL_OWNER?.trim()) return env.EMAIL_OWNER.trim();
-  if (domain) return `tock@${domain}`;
+  if (domain) return `kiko@${domain}`;
   throw new Error("email_from_not_configured");
 }
 

@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/fileLinks.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/fileLinks.ts (declarations Kiko reaches; bodies verbatim).
 import { stripSlashPrefixedWindowsDrive } from "./path";
 
 const POSITION_SUFFIX_CAPTURE_PATTERN = /:(\d+)(?::(\d+)|-(\d+))?$/;

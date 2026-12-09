@@ -1,9 +1,9 @@
 import { useMemo, useState, type ReactNode } from "react"
-import type { SubagentRecord } from "@tock/protocol"
+import type { SubagentRecord } from "@kiko/protocol"
 import {
   isActiveSubagentDisplayStatus,
   subagentCardDetail,
-} from "@tock/client/state/subagentDisplay"
+} from "@kiko/client/state/subagentDisplay"
 import { Brain, Terminal, X } from "lucide-react"
 import {
   SubagentElapsed,

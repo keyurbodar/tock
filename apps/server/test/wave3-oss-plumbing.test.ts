@@ -21,7 +21,7 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
     const attachmentB64 = btoa(String.fromCharCode(...attachmentBytes));
     const rawEmail = [
       "From: Claire <claire@example.com>",
-      "To: ops@tock.example",
+      "To: ops@kiko.example",
       "Subject: =?ISO-8859-1?Q?Caf=E9_Budget?=",
       'Content-Type: multipart/mixed; boundary="outer"',
       "",
@@ -49,21 +49,21 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
     expect(Array.from(parsed.attachments[0]!.bytes)).toEqual(Array.from(attachmentBytes));
 
     const built = buildRawMime({
-      from: "tock@tock.example",
+      from: "kiko@kiko.example",
       to: "claire@example.com",
       subject: "Re: Café Budget",
-      body: "Approved €500.\nBest,\nTock",
+      body: "Approved €500.\nBest,\nKiko",
       inReplyTo: "<orig-1@example.com>",
       references: "<orig-1@example.com>",
     });
     const roundTripped = await parseMimeEmail(built.raw);
     expect(roundTripped.subject).toBe("Re: Café Budget");
-    expect(roundTripped.text).toBe("Approved €500.\nBest,\nTock");
+    expect(roundTripped.text).toBe("Approved €500.\nBest,\nKiko");
     expect(roundTripped.isAutoReply).toBe(false);
 
     const oooRaw = [
       "From: claire@example.com",
-      "To: ops@tock.example",
+      "To: ops@kiko.example",
       "Subject: Automatic reply: Out of Office",
       "Auto-Submitted: auto-replied",
       "Content-Type: text/plain; charset=utf-8",
@@ -74,7 +74,7 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
 
     const suppressRaw = [
       "From: bot@example.com",
-      "To: ops@tock.example",
+      "To: ops@kiko.example",
       "Subject: Auto-response",
       "X-Auto-Response-Suppress: All",
       "",
@@ -84,7 +84,7 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
 
     const explicitNoRaw = [
       "From: claire@example.com",
-      "To: ops@tock.example",
+      "To: ops@kiko.example",
       "Subject: Normal mail",
       "Auto-Submitted: no",
       "",
@@ -95,7 +95,7 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w9-auto-reply@test"));
     const skipped = await stub.handleEmail(
       "claire@example.com",
-      "owner@tock.example",
+      "owner@kiko.example",
       "Out of Office",
       oooRaw,
       "<ooo-1@example.com>",
@@ -117,7 +117,7 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
 
     const multiAttRaw = [
       "From: claire@example.com",
-      "To: owner@tock.example",
+      "To: owner@kiko.example",
       "Subject: Two files",
       'Content-Type: multipart/mixed; boundary="m2"',
       "",
@@ -142,7 +142,7 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
 
     const multiRes = await stub.handleEmail(
       "claire@example.com",
-      "owner@tock.example",
+      "owner@kiko.example",
       "Two files",
       multiAttRaw,
       "<multi-1@example.com>",

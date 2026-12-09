@@ -1,4 +1,4 @@
-// Ported from t3code:packages/client-runtime/src/mediaReference.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/client-runtime/src/mediaReference.ts (declarations Kiko reaches; bodies verbatim).
 import { isWindowsAbsolutePath } from "./shared/path";
 
 import { safeDecodeURIComponent } from "./shared/markdownLinks";

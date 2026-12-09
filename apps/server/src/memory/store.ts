@@ -1,5 +1,5 @@
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
-import { MEMORY_TOPICS, type MemoryTopic } from "@tock/protocol";
+import { MEMORY_TOPICS, type MemoryTopic } from "@kiko/protocol";
 import { createSingleFlightCache, type SingleFlightCache } from "../lib/effect.js";
 import { pruneByCutoff, sanitizeFtsQuery } from "../lib/sql.js";
 import type { MemoryItem } from "../types.js";
@@ -14,7 +14,7 @@ import { encodeEmbedding, rankEmbeddedRows, reciprocalRankFusion, type Embedding
 
 export { cosineSimilarity, createProviderEmbedder, reciprocalRankFusion, type EmbeddingFn } from "./embeddings.js";
 export type { MemoryBatchInput, MemoryConsolidationFailure } from "./consolidate.js";
-export type { MemoryTopic } from "@tock/protocol";
+export type { MemoryTopic } from "@kiko/protocol";
 
 const MAX_REVISIONS = 50;
 const MAX_RECALL_CACHE_ENTRIES = 64;

@@ -1,7 +1,7 @@
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import type { ChatUpdate } from "@tock/protocol"
-import { ChatUpdate as ChatUpdateSchema } from "@tock/protocol"
+import type { ChatUpdate } from "@kiko/protocol"
+import { ChatUpdate as ChatUpdateSchema } from "@kiko/protocol"
 import { PRUNE_EVERY, pruneByCutoff } from "../lib/sql.js"
 
 const KEEP = 512

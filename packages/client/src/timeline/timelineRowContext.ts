@@ -1,4 +1,4 @@
-// Ported from t3code:apps/web/src/components/chat/timelineRowContext.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:apps/web/src/components/chat/timelineRowContext.ts (declarations Kiko reaches; bodies verbatim).
 import { type MessagesTimelineRow } from "./MessagesTimeline.logic";
 
 export type TimelineWorkEntry = Extract<

@@ -9,8 +9,6 @@ const DEFAULT_MAX_COMPRESSION_RATIO = 100;
 const DEFAULT_RATIO_CHECK_MIN_BYTES = 1024 * 1024;
 const MIN_ARCHIVE_DECOMPRESSED_CEILING = 64 * 1024 * 1024;
 
-export type ZipLimitCode = "entry_too_large" | "total_too_large" | "compression_ratio_exceeded";
-
 export class ZipLimitError extends Schema.TaggedError<
   ZipLimitError,
   { readonly brand: unique symbol }

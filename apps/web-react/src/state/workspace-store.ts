@@ -1,6 +1,6 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
-import type { PageDataPayload } from "@tock/artifact-runtime"
+import type { PageDataPayload } from "@kiko/artifact-runtime"
 import { relativeBasename, stripTrailingSlash } from "~/components/files/filePath"
 import {
   resolveInitialThreadSidebarWidth,
@@ -847,7 +847,7 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
         }),
     }),
     {
-      name: "tock.react.workspace.v1",
+      name: "kiko.react.workspace.v1",
       version: 1,
       partialize: partializeWorkspaceState,
       merge: mergePersistedWorkspaceState,

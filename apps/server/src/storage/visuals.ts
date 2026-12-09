@@ -4,7 +4,7 @@ import {
   HTML_RENDER_MIN_HEIGHT,
   validateHtmlRender,
   type HtmlRenderMeta,
-} from "@tock/protocol/html-render";
+} from "@kiko/protocol/html-render";
 import { constantTimeEqual, createHmacTokenCodec } from "../lib/crypto.js";
 import { escapeHtml } from "../lib/text.js";
 
@@ -49,6 +49,12 @@ function validateShareTokenPayload(value: unknown): ShareTokenPayload | null {
 }
 
 const shareTokenCodec = createHmacTokenCodec<ShareTokenPayload>({
+  domain: "kiko-share-page-v1",
+  validate: validateShareTokenPayload,
+});
+
+/** Pre-rename domain: share links minted before the rename stay valid until they expire. */
+const legacyShareTokenCodec = createHmacTokenCodec<ShareTokenPayload>({
   domain: "tock-share-page-v1",
   validate: validateShareTokenPayload,
 });
@@ -66,7 +72,7 @@ export async function verifyShareToken(
   nowMs = Date.now(),
 ): Promise<ShareTokenPayload | null> {
   if (!secret.trim()) return null;
-  const parsed = await shareTokenCodec.verify(token, secret);
+  const parsed = (await shareTokenCodec.verify(token, secret)) ?? (await legacyShareTokenCodec.verify(token, secret));
   if (!parsed) return null;
   if (parsed.exp !== undefined && nowMs > parsed.exp) {
     return null;
@@ -85,17 +91,17 @@ const CONTAINED_SCROLL_INTO_VIEW = `Element.prototype.scrollIntoView=function(v)
 
 /**
  * Bootstrap injected into served HTML visuals, modeled 1:1 on t3code's HtmlRenderDocument:
- * - synchronously parses #tock-theme=<json> before <body> paints (zero 1-frame light/dark flash)
+ * - synchronously parses #kiko-theme=<json> before <body> paints (zero 1-frame light/dark flash)
  * - strips the theme hash cleanly via replaceState
  * - applies live theme updates via postMessage
- * - contains scrollIntoView when #tock-contain-scroll is present
+ * - contains scrollIntoView when #kiko-contain-scroll is present
  * - opens external https links safely in a new tab (noopener)
  * - reports exact content height via ResizeObserver
  * - forwards Escape and Cmd/Ctrl chords to host
  */
-const BRIDGE_SCRIPT = `<style id="tock-theme">${BASE_CSS}</style><script>(function(){
-var s=document.getElementById("tock-theme"),base=${JSON.stringify(BASE_CSS)};
-var containScroll=/[#&]tock-contain-scroll(?:&|$)/.test(location.hash);
+const BRIDGE_SCRIPT = `<style id="kiko-theme">${BASE_CSS}</style><script>(function(){
+var s=document.getElementById("kiko-theme"),base=${JSON.stringify(BASE_CSS)};
+var containScroll=/[#&](?:kiko|tock)-contain-scroll(?:&|$)/.test(location.hash);
 function applyTheme(t){
   if(!t||typeof t!=="object"||!s)return;
   var scheme=t.scheme==="light"?"light":"dark";
@@ -110,7 +116,7 @@ function applyTheme(t){
   window.dispatchEvent(new CustomEvent("themechange",{detail:t}));
 }
 try{
-  var m=/[#&]tock-theme=([^&]*)/.exec(location.hash);
+  var m=/[#&](?:kiko|tock)-theme=([^&]*)/.exec(location.hash);
   if(m){
     applyTheme(JSON.parse(decodeURIComponent(m[1])));
     try{history.replaceState(history.state,"",location.pathname+location.search);}catch(e){}
@@ -129,16 +135,16 @@ var lastH=0;
 function report(){
   var r=document.documentElement,b=document.body;if(!b)return;
   var h=Math.ceil(Math.max(b.scrollHeight,b.offsetHeight,r.scrollHeight>r.clientHeight?r.scrollHeight:r.getBoundingClientRect().height));
-  if(h>0&&h!==lastH){lastH=h;parent.postMessage({tockHtml:1,type:"height",height:h},"*");}
+  if(h>0&&h!==lastH){lastH=h;parent.postMessage({kikoHtml:1,tockHtml:1,type:"height",height:h},"*");}
 }
 window.addEventListener("message",function(e){
-  var d=e.data;if(!d||d.tockHtml!==1)return;
+  var d=e.data;if(!d||(d.kikoHtml!==1&&d.tockHtml!==1))return;
   if(d.type==="theme")applyTheme(d.theme);
   if(d.type==="measure")report();
 });
 window.addEventListener("keydown",function(e){
   if(e.key==="Escape"||e.metaKey||e.ctrlKey){
-    parent.postMessage({tockHtml:1,type:"key",key:e.key,code:e.code,metaKey:e.metaKey,ctrlKey:e.ctrlKey,shiftKey:e.shiftKey,altKey:e.altKey},"*");
+    parent.postMessage({kikoHtml:1,tockHtml:1,type:"key",key:e.key,code:e.code,metaKey:e.metaKey,ctrlKey:e.ctrlKey,shiftKey:e.shiftKey,altKey:e.altKey},"*");
   }
 });
 if(typeof ResizeObserver!=="undefined"){
@@ -147,7 +153,7 @@ if(typeof ResizeObserver!=="undefined"){
   window.addEventListener("DOMContentLoaded",function(){if(document.body)ro.observe(document.body);report();});
 }
 window.addEventListener("load",report);
-parent.postMessage({tockHtml:1,type:"ready"},"*");
+parent.postMessage({kikoHtml:1,tockHtml:1,type:"ready"},"*");
 })();</script>`;
 
 // 1:1 port of t3code's blankNonMarkup (packages/shared/src/htmlRender.ts:497-521 @66526def):

@@ -1,6 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from "react"
-import type { PromptStashEntry } from "@tock/client/chat/promptStash"
-import { stashSnippet } from "@tock/client/chat/promptStash"
+import type { PromptStashEntry } from "@kiko/client/chat/promptStash"
+import { stashSnippet } from "@kiko/client/chat/promptStash"
 import { Bookmark, FileText, X } from "lucide-react"
 import { buttonClass } from "~/components/ui/button"
 import { menuItemClass, menuPopupClass, menuViewportClass } from "~/components/ui/menu"

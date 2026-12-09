@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/mediaPreview.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/mediaPreview.ts (declarations Kiko reaches; bodies verbatim).
 import { videoMimeType } from "./video";
 
 const ICON_EXTENSION_BY_MIME_TYPE: Readonly<Record<string, string>> = {

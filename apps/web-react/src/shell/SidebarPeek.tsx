@@ -1,5 +1,5 @@
 import { Popover as BasePopover } from "@base-ui/react/popover"
-import type { ChannelTone } from "@tock/protocol"
+import type { ChannelTone } from "@kiko/protocol"
 import { useSyncExternalStore } from "react"
 import { Orb } from "~/components/ui"
 import { dirOf } from "~/lib/dir"

@@ -1,5 +1,5 @@
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router"
-import { MAIN_THREAD_ID } from "@tock/protocol"
+import { MAIN_THREAD_ID } from "@kiko/protocol"
 import {
   ArrowUpRight,
   Bot,

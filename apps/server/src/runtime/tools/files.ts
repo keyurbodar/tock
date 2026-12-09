@@ -1,6 +1,6 @@
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, bool, lit, map, num, obj, opt, str, union, unknown } from "@earendil-works/pi-schema";
-import { downloadUrlToTock } from "../../files/download.js";
+import { downloadUrlToKiko } from "../../files/download.js";
 import { ARTIFACT_FORMATS } from "../../files/mime.js";
 import { searchStoredFiles, toStoredFileSummary } from "../../files/store.js";
 import { bytesToBase64 } from "../../lib/crypto.js";
@@ -10,7 +10,7 @@ import {
   resolveWorkspacePath,
 } from "../../files/workspace.js";
 import { createArtifacts, shareFile } from "../host-actions.js";
-import { channelIdOf, errJson, okJson, okText, type TockToolsDeps } from "./helpers.js";
+import { channelIdOf, errJson, okJson, okText, type KikoToolsDeps } from "./helpers.js";
 
 const ArtifactFormatParam = union(ARTIFACT_FORMATS.map((f) => lit(f)));
 const ArtifactTableParam = obj({
@@ -95,7 +95,7 @@ export function isVisionImageMime(mime: string): boolean {
   return VISION_IMAGE_MIMES.has(mime.toLowerCase().split(";")[0]!.trim());
 }
 
-export function createFileTools(deps: TockToolsDeps): ToolRegistration[] {
+export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
   const fileReadTool = defineTool({
     name: "file_read",
     description:
@@ -336,7 +336,7 @@ export function createFileTools(deps: TockToolsDeps): ToolRegistration[] {
       const extractTo = args.extractTo
         ? resolveWorkspacePath(args.extractTo, channelId)
         : undefined;
-      const result = await downloadUrlToTock(deps, {
+      const result = await downloadUrlToKiko(deps, {
         url: args.url,
         headers: args.headers,
         name: args.name,

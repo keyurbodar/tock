@@ -1,6 +1,9 @@
 import * as Schema from "effect/Schema"
 
-export const PROMPT_STASH_STORAGE_KEY = "tock:prompt-stash:v1"
+export const PROMPT_STASH_STORAGE_KEY = "kiko:prompt-stash:v1"
+
+/** Pre-rename storage key; read as a fallback so existing stashes survive the rename. Writes use the new key. */
+const LEGACY_PROMPT_STASH_STORAGE_KEY = "tock:prompt-stash:v1"
 export const MAX_STASH_ENTRIES = 100
 const SNIPPET_MAX_CHARS = 90
 
@@ -39,7 +42,7 @@ function defaultStorage(): StashStorage {
 
 export function loadStash(storage: StashStorage = defaultStorage()): readonly PromptStashEntry[] {
   try {
-    const raw = storage.getItem(PROMPT_STASH_STORAGE_KEY)
+    const raw = storage.getItem(PROMPT_STASH_STORAGE_KEY) ?? storage.getItem(LEGACY_PROMPT_STASH_STORAGE_KEY)
     if (!raw) return []
     const decoded = decodeStore(raw)
     return decoded._tag === "Some" ? decoded.value.entries : []

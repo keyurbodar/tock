@@ -1,5 +1,5 @@
 import { useNavigate, useParams } from "@tanstack/react-router"
-import { MAIN_THREAD_ID } from "@tock/protocol"
+import { MAIN_THREAD_ID } from "@kiko/protocol"
 import { ArrowUpRight, Check, Plus, Sparkles, Trash2 } from "lucide-react"
 import { type ReactElement, useMemo, useState } from "react"
 import {

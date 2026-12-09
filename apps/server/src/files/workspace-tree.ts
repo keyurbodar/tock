@@ -1,4 +1,4 @@
-import { MAIN_THREAD_ID } from "@tock/protocol";
+import { MAIN_THREAD_ID } from "@kiko/protocol";
 
 export const SCRATCH_PREFIX = "/workspace/.scratch/";
 
@@ -105,7 +105,7 @@ export function folderFromWorkspacePath(path: string): string {
   return idx > 0 ? rel.slice(0, idx) : "";
 }
 
-export function formatCompactBytes(size: number): string {
+function formatCompactBytes(size: number): string {
   if (!Number.isFinite(size) || size <= 0) return "0 B";
   if (size < 1024) return `${Math.round(size)} B`;
   const kb = size / 1024;
@@ -223,7 +223,7 @@ export function renderWorkspaceTree(
   return lines.join("\n");
 }
 
-export function extractWorkspaceSnippet(content: string, tokens: readonly string[]): string | undefined {
+function extractWorkspaceSnippet(content: string, tokens: readonly string[]): string | undefined {
   const trimmed = content.trim();
   if (!trimmed) return undefined;
   const lower = content.toLowerCase();

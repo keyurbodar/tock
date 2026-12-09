@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query"
 
 /**
- * Singleton TanStack QueryClient tuned for Tock's push-invalidated DO architecture:
+ * Singleton TanStack QueryClient tuned for Kiko's push-invalidated DO architecture:
  * - `staleTime: Infinity`: zero speculative refetch storms while WebSocket is open,
  *   because every SQLite store mutation pushes `domain.changed` immediately.
  * - `refetchOnReconnect`: handled centrally by `live-sync.ts` on `rpc.stateRef -> "open"`.

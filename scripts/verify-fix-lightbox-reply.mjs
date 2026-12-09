@@ -6,11 +6,11 @@
  * Boots apps/web-react on port 4177 with VITE_FIXTURES=1 and verifies:
  * 1. Clicking Reply on a message bubble opens [data-reply-bar] above composer AND focuses .ProseMirror
  * 2. Clicking the [data-reply-bar] preview button scrolls to & applies highlight flash (ring-fill-accent) on target [data-ref] bubble
- * 3. Captures /tmp/tock-parity/fix-reply-bar.png
+ * 3. Captures /tmp/kiko-parity/fix-reply-bar.png
  * 4. Pressing Escape cancels the reply bar and keeps focus in .ProseMirror
  * 5. Dropping a .png onto #main and clicking its 64x64 thumbnail opens [data-slot="lightbox"] with
  *    PierreEntryIcon, filename, size, Copy button, Download button, Zoom toggle (cursor-zoom-in -> zoomed state)
- * 6. Captures /tmp/tock-parity/fix-lightbox.png
+ * 6. Captures /tmp/kiko-parity/fix-lightbox.png
  * 7. Pressing Escape closes the Lightbox cleanly and restores focus to the triggering thumbnail
  */
 import { spawn } from "node:child_process"
@@ -20,7 +20,7 @@ import process from "node:process"
 import { chromium } from "playwright"
 
 const ROOT = process.cwd()
-const OUT_DIR = "/tmp/tock-parity"
+const OUT_DIR = "/tmp/kiko-parity"
 const REPLY_SCREENSHOT = path.join(OUT_DIR, "fix-reply-bar.png")
 const LIGHTBOX_SCREENSHOT = path.join(OUT_DIR, "fix-lightbox.png")
 const PORT = 4177
@@ -219,7 +219,7 @@ async function main() {
       ctx.fillRect(0, 0, 480, 320)
       ctx.fillStyle = "rgba(255,255,255,0.92)"
       ctx.font = "bold 42px sans-serif"
-      ctx.fillText("Tock Lightbox", 92, 174)
+      ctx.fillText("Kiko Lightbox", 92, 174)
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"))
       const file = new File([blob], "architecture-diagram.png", { type: "image/png" })
       const dt = new DataTransfer()

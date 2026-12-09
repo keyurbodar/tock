@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/usageFormat.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/usageFormat.ts (declarations Kiko reaches; bodies verbatim).
 const INTEGER = new Intl.NumberFormat("en-US");
 
 const TOKEN_SUFFIXES = ["K", "M", "B", "T"] as const;

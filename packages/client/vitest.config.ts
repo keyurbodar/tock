@@ -11,7 +11,7 @@ export default defineConfig({
   },
   test: {
     include: ["src/**/*.test.ts"],
-    // t3code's change-request naming reads its source-control host registry, which Tock does not port
+    // t3code's change-request naming reads its source-control host registry, which Kiko does not port
     // (packages/client/src/stubs/sourceControlClients.ts); that one case stays out, the rest run as written.
     testNamePattern: /^(?!.*names a linked change request with its host's term)/,
   },

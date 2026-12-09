@@ -1,4 +1,4 @@
-// Ported from t3code:apps/web/src/markdown/wordsHast.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:apps/web/src/markdown/wordsHast.ts (declarations Kiko reaches; bodies verbatim).
 import type { Element, ElementContent, Root, Text } from "hast";
 import { init as initWords, renderToHtml as wordsRenderToHtml, type RenderOptions as WordsRenderOptions } from "@pierre/words/core";
 import wordsWasm from "@pierre/words/wasm";

@@ -1,4 +1,4 @@
-import { formatAttachmentSize } from "@tock/client/chat/attachmentFormat"
+import { formatAttachmentSize } from "@kiko/client/chat/attachmentFormat"
 import {
   Check,
   Copy,
@@ -42,7 +42,7 @@ import {
   useWorkspaceWriteMutation,
 } from "./workspaceRpc"
 
-const FILE_EXPLORER_OPEN_STORAGE_KEY = "tock.fileExplorerOpen"
+const FILE_EXPLORER_OPEN_STORAGE_KEY = "kiko.fileExplorerOpen"
 const AUTOSAVE_DEBOUNCE_MS = 500
 
 export interface StoredFileTarget {

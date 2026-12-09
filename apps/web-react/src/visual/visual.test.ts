@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test"
-import type { SurfaceDocument } from "@tock/protocol/surface"
+import type { SurfaceDocument } from "@kiko/protocol/surface"
 import {
   applyVisualSpecPatches,
   applyVisualStatePatches,
@@ -8,7 +8,7 @@ import {
   validateVisualSpec,
   VISUAL_COMPONENT_NAMES,
   type VisualSpec,
-} from "@tock/protocol/visual"
+} from "@kiko/protocol/visual"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { z } from "zod"
@@ -19,7 +19,7 @@ import { receiveVisualUpdate, useVisualStore } from "./visual-store"
 import { InlineVisualBlock, VisualRenderer } from "./VisualRenderer"
 
 describe("visual catalog & registry parity", () => {
-  it("registers a React component for every catalog component in @tock/protocol/visual", () => {
+  it("registers a React component for every catalog component in @kiko/protocol/visual", () => {
     const NameSchema = z.string().min(1)
     for (const name of VISUAL_COMPONENT_NAMES) {
       expect(NameSchema.safeParse(name).success).toBe(true)
@@ -159,7 +159,7 @@ describe("visual catalog & registry parity", () => {
         },
         kv: { type: "KeyValueList", props: { items: [{ label: "Region", value: "Global", copyable: true }] }, children: [] },
         callout: { type: "Callout", props: { title: "Zero regression", text: "All checks green.", tone: "success" }, children: [] },
-        entity: { type: "EntityCard", props: { name: "Tock Runtime", subtitle: "Cloudflare DO", status: "Online", statusTone: "success" }, children: [] },
+        entity: { type: "EntityCard", props: { name: "Kiko Runtime", subtitle: "Cloudflare DO", status: "Online", statusTone: "success" }, children: [] },
         link: { type: "LinkCard", props: { title: "Docs", url: "https://example.com/docs" }, children: [] },
         avatars: { type: "AvatarGroup", props: { items: [{ name: "Alice", status: "online" }, { name: "Bob" }] }, children: [] },
         tags: { type: "TagList", props: { items: ["React 19", { label: "D3", tone: "accent" }] }, children: [] },

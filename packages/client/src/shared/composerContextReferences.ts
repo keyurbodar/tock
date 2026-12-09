@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/composerContextReferences.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/composerContextReferences.ts (declarations Kiko reaches; bodies verbatim).
 export const ATTACHMENT_ONLY_BOOTSTRAP_PROMPT =
   "[User attached one or more files without additional text. Respond using the conversation context and the attached files.]";
 

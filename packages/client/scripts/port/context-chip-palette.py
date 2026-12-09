@@ -1,5 +1,5 @@
 # Builds a runnable gen.ts from t3code's own contextChipVariables (apps/web/src/themePalette.ts) and its standard theme
-# colours, so the chip accents Tock applies are the ones t3code computes. Usage:
+# colours, so the chip accents Kiko applies are the ones t3code computes. Usage:
 #   python3 context-chip-palette.py <t3code checkout> <out dir> && (cd <out dir> && bun add culori@4 && bun gen.ts)
 # and paste the printed JSON into packages/client/src/contextChipPalette.ts.
 import re, sys, os

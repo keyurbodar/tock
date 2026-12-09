@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type Ref, type SyntheticEvent } from "react"
-import { isHeicImageFile } from "@tock/client/timeline/lib/imageCompression"
+import { isHeicImageFile } from "@kiko/client/timeline/lib/imageCompression"
 import { lazyModule } from "~/lib/lazy"
 
-const loadDecodePreview = lazyModule(() => import("@tock/client/lib/decodeImagePreview"))
+const loadDecodePreview = lazyModule(() => import("@kiko/client/lib/decodeImagePreview"))
 
 /**
  * Ported from t3code:apps/web/src/components/media/AttachmentImage.tsx: the browser cannot show HEIC or TIFF itself,

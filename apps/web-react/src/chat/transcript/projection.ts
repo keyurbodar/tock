@@ -1,7 +1,7 @@
 import { useMemo, useRef } from "react"
-import type { AssistantMessage, EntryRecord, LiveState, StepsById, SubagentRecord } from "@tock/protocol"
-import { MessageId, type RunAttemptId, type RunId } from "@tock/client/contracts/index"
-import type { ThreadPendingApproval } from "@tock/client/state/threadRequests"
+import type { AssistantMessage, EntryRecord, LiveState, StepsById, SubagentRecord } from "@kiko/protocol"
+import { MessageId, type RunAttemptId, type RunId } from "@kiko/client/contracts/index"
+import type { ThreadPendingApproval } from "@kiko/client/state/threadRequests"
 import {
   computeStableMessagesTimelineRows,
   deriveMessagesTimelineRowsWithState,
@@ -10,15 +10,15 @@ import {
   type MessagesTimelineRow,
   type MessagesTimelineRowsInput,
   type StableMessagesTimelineRowsState,
-} from "@tock/client/timeline/MessagesTimeline.logic"
+} from "@kiko/client/timeline/MessagesTimeline.logic"
 import {
   deriveTimelineEntriesFromVisibleTurnItemsWithState,
   type TimelineEntriesProjection,
   type TimelineEntry,
-} from "@tock/client/timeline/session-logic"
-import type { ChatMessage } from "@tock/client/timeline/types"
-import type { Pending } from "@tock/client/tock/pending"
-import { tockTimelineInput, type TockTimelineInput } from "@tock/client/tock/turnItems"
+} from "@kiko/client/timeline/session-logic"
+import type { ChatMessage } from "@kiko/client/timeline/types"
+import type { Pending } from "@kiko/client/tock/pending"
+import { tockTimelineInput as kikoTimelineInput, type TockTimelineInput as KikoTimelineInput } from "@kiko/client/tock/turnItems"
 
 const NO_OPTIMISTIC_MESSAGES: readonly ChatMessage[] = []
 
@@ -85,7 +85,7 @@ export interface TimelineProjectionInput {
 }
 
 export interface TimelineProjectionResult {
-  readonly input: TockTimelineInput
+  readonly input: KikoTimelineInput
   readonly timelineEntries: readonly TimelineEntry[]
   readonly rows: readonly MessagesTimelineRow[]
   readonly hasLiveWork: boolean
@@ -95,7 +95,7 @@ export interface TimelineProjectionResult {
 }
 
 /**
- * Stateful incremental T3 Code projection pipeline (`tockTimelineInput` ->
+ * Stateful incremental T3 Code projection pipeline (`kikoTimelineInput` ->
  * `deriveTimelineEntriesFromVisibleTurnItemsWithState` ->
  * `deriveMessagesTimelineRowsWithState` -> `computeStableMessagesTimelineRows`),
  * ported verbatim from `apps/web/src/chat/transcript.tsx`.
@@ -107,7 +107,7 @@ export interface TimelineProjector {
 
 export function createTimelineProjector(): TimelineProjector {
   let stableTurnItems = keepUnchanged(
-    (item: TockTimelineInput["visibleTurnItems"][number]) => item.sourceItemId,
+    (item: KikoTimelineInput["visibleTurnItems"][number]) => item.sourceItemId,
   )
   const optimisticTimes = new Map<string, number>()
   let entriesProjection: TimelineEntriesProjection | null = null
@@ -123,7 +123,7 @@ export function createTimelineProjector(): TimelineProjector {
   return {
     reset() {
       stableTurnItems = keepUnchanged(
-        (item: TockTimelineInput["visibleTurnItems"][number]) => item.sourceItemId,
+        (item: KikoTimelineInput["visibleTurnItems"][number]) => item.sourceItemId,
       )
       optimisticTimes.clear()
       entriesProjection = null
@@ -132,7 +132,7 @@ export function createTimelineProjector(): TimelineProjector {
     },
     project(source: TimelineProjectionInput): TimelineProjectionResult {
       const now = source.now ?? Date.now()
-      const rawInput = tockTimelineInput({
+      const rawInput = kikoTimelineInput({
         threadId: source.sessionId,
         entries: source.entries,
         live: source.live,
@@ -142,7 +142,7 @@ export function createTimelineProjector(): TimelineProjector {
         subagentsByCallId: source.subagentsByCallId,
         now,
       })
-      const input: TockTimelineInput = {
+      const input: KikoTimelineInput = {
         ...rawInput,
         visibleTurnItems: stableTurnItems(rawInput.visibleTurnItems),
       }
@@ -232,7 +232,7 @@ export function createTimelineProjector(): TimelineProjector {
   }
 }
 
-const EMPTY_TIMELINE_INPUT: TockTimelineInput = {
+const EMPTY_TIMELINE_INPUT: KikoTimelineInput = {
   visibleTurnItems: [],
   attempts: [],
   attachmentUrlById: new Map(),

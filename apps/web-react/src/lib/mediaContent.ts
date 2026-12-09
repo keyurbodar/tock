@@ -2,7 +2,7 @@
 import { lazyModule } from "~/lib/lazy"
 
 const MAX_COPY_IMAGE_PIXELS = 64_000_000
-const loadDecodePreview = lazyModule(() => import("@tock/client/lib/decodeImagePreview"))
+const loadDecodePreview = lazyModule(() => import("@kiko/client/lib/decodeImagePreview"))
 
 export type AttachPreviewFile = (readFile: () => Promise<File>) => Promise<void>
 

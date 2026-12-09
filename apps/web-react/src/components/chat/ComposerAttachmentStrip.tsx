@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react"
-import { formatAttachmentSize, formatAttachmentUploadProgress } from "@tock/client/chat/attachmentFormat"
-import { prepareVideoFirstFrame } from "@tock/client/lib/videoFirstFrame"
-import { isHeicImageFile } from "@tock/client/timeline/lib/imageCompression"
+import { formatAttachmentSize, formatAttachmentUploadProgress } from "@kiko/client/chat/attachmentFormat"
+import { prepareVideoFirstFrame } from "@kiko/client/lib/videoFirstFrame"
+import { isHeicImageFile } from "@kiko/client/timeline/lib/imageCompression"
 import { Image as ImageIcon, Play, RotateCw, X } from "lucide-react"
 import { isImage, isVideo, type Attachment } from "~/chat/composer/attachments"
 import {
@@ -324,7 +324,7 @@ export function ComposerAttachmentFileList({
   )
 }
 
-/** t3code splits the draft's attachments into images, videos and files at creation; Tock's Attachment keeps one list. */
+/** t3code splits the draft's attachments into images, videos and files at creation; Kiko's Attachment keeps one list. */
 export const mediaAttachments = (items: ReadonlyArray<Attachment>) => items.filter((item) => isImage(item.name, item.mime))
 export const videoAttachments = (items: ReadonlyArray<Attachment>) =>
   items.filter((item) => !isImage(item.name, item.mime) && isVideo(item.name, item.mime))

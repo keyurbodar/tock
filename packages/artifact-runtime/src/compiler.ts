@@ -72,7 +72,7 @@ export function compileArtifactHtml(options: CompileArtifactOptions): string {
     headParts.push(`<script src="${DEFAULT_ECHARTS_CDN_URL}"></script>`);
   }
 
-  headParts.push(`<script data-art-data>window.__TOCK_DATA__ = ${provenanceJson};</script>`);
+  headParts.push(`<script data-art-data>window.__KIKO_DATA__ = ${provenanceJson};</script>`);
   headParts.push(
     `<script data-art-runtime>\n${escapeInlineScriptContent(ARTIFACT_RUNTIME_SCRIPT)}\n</script>`,
   );

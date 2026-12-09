@@ -1,4 +1,4 @@
-/* Tock React stylesheet: exact 1:1 Duet CSS from apps/web/src/index.css + cheap GPU backdrop blur & 4-slot fog streaming. */
+/* Kiko React stylesheet: exact 1:1 Duet CSS from apps/web/src/index.css + cheap GPU backdrop blur & 4-slot fog streaming. */
 @layer theme, base, components, utilities;
 @import "allo-font/allo.css";
 @import "@fontsource-variable/source-serif-4";
@@ -1082,7 +1082,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   background-image: linear-gradient(var(--cds-bg-accent-layer) 0 0);
 }
 
-/* Your bubble takes the channel's colour (the thread sets data-tone, Tock's tone named for Duet's colour); Everything keeps clay. */
+/* Your bubble takes the channel's colour (the thread sets data-tone, Kiko's tone named for Duet's colour); Everything keeps clay. */
 [data-tone="clay"] { --bubble: var(--color-channel-clay-bubble); }
 [data-tone="sky"] { --bubble: var(--color-channel-cornflower-bubble); }
 [data-tone="rose"] { --bubble: var(--color-channel-rose-bubble); }
@@ -1219,7 +1219,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   }
 }
 .tk-react-badge:active {
-  scale: var(--tock-scale-press);
+  scale: var(--kiko-scale-press);
 }
 .tk-react-burst {
   position: absolute;

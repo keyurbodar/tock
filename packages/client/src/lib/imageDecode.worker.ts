@@ -1,5 +1,5 @@
 // Ported from t3code:apps/web/src/components/files/imageDecode.worker.ts (bodies verbatim; fault codes become the
-// text Tock shows, since Tock has no message catalogue).
+// text Kiko shows, since Kiko has no message catalogue).
 const MAX_PIXELS = 32_000_000;
 
 // @effect-diagnostics extendsNativeError:off

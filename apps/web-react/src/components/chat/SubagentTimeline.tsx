@@ -1,6 +1,6 @@
 import { useContext, useMemo, useState } from "react"
-import type { OrchestrationV2TurnItem } from "@tock/client/contracts/index"
-import type { MessagesTimelineRow } from "@tock/client/timeline/MessagesTimeline.logic"
+import type { OrchestrationV2TurnItem } from "@kiko/client/contracts/index"
+import type { MessagesTimelineRow } from "@kiko/client/timeline/MessagesTimeline.logic"
 import {
   formatModelShortLabel,
   formatSubagentDisplayTitle,
@@ -10,8 +10,8 @@ import {
   subagentGroupSummary,
   subagentGroupTiming,
   summarizeSubagentStatuses,
-} from "@tock/client/state/subagentDisplay"
-import type { SubagentRecord } from "@tock/protocol"
+} from "@kiko/client/state/subagentDisplay"
+import type { SubagentRecord } from "@kiko/protocol"
 import { Check, CircleDashed, CircleX, Cpu, Square, Terminal } from "lucide-react"
 import {
   SubagentElapsed,

@@ -1,9 +1,7 @@
 export const HTML_RENDER_TOOL_NAME = "html_render"
-export const HTML_PREVIEW_TOOL_NAME = "html_preview"
 const HTML_RENDER_MAX_BYTES = 160_000
 export const HTML_RENDER_MIN_HEIGHT = 80
 export const HTML_RENDER_MAX_HEIGHT = 2000
-export const HTML_RENDER_MAX_FIT_HEIGHT = 20_000
 export const HTML_RENDER_DEFAULT_HEIGHT = 360
 const HTML_RENDER_COLUMN_WIDTH = 728
 const HTML_RENDER_MAX_TITLE_LENGTH = 120
@@ -252,7 +250,7 @@ export function validateHtmlRender(title: string, html: string): string[] {
   return problems
 }
 
-export const HTML_RENDER_LAYOUT_GUIDE = [
+const HTML_RENDER_LAYOUT_GUIDE = [
   `Frame width is reply width (${HTML_RENDER_COLUMN_WIDTH}px desktop, about 360px phones), on the thread background.`,
   "Leave html, body, and the outer element with no background color, no outer card, border, banner title, or side padding.",
   "Aim for bespoke editorial clarity (Linear/Stripe/t3code craft): generous whitespace, crisp typography hierarchy, interactive hover/click readouts, fluid responsive grids, and subtle tonal surfaces rather than heavy generic boxes.",
@@ -260,7 +258,7 @@ export const HTML_RENDER_LAYOUT_GUIDE = [
   "Let content set the height. Do not use vh units or height:100% on html or body; both are rejected.",
 ].join(" ")
 
-export const HTML_RENDER_THEME_GUIDE = [
+const HTML_RENDER_THEME_GUIDE = [
   "Use theme CSS variables on :root (--background, --foreground, --muted, --muted-foreground, --card, --border, --ring, --accent, --success, --warning, --danger, --chart-1 to --chart-8, --radius, --font-sans, --font-mono).",
   "For data colors and expressive themes (e.g. Gruvbox, Rose Pine, Catppuccin, Solarized) you may also define palette colors that stay legible on both dark and light grounds.",
 ].join(" ")

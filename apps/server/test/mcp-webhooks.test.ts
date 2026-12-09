@@ -10,7 +10,7 @@ import {
   verifyWebhookAuth,
 } from "../src/security/webhook-auth.js";
 import { WebhookStore } from "../src/automation/webhooks.js";
-import { createTockExtension } from "../src/runtime/tools/index.js";
+import { createKikoExtension } from "../src/runtime/tools/index.js";
 
 const testEnv = env as unknown as Env;
 
@@ -46,7 +46,7 @@ function makeTool(serverName: string, name: string, description: string, readOnl
 }
 
 async function createWriteMcpToken(owner: string): Promise<string> {
-  const regRes = await SELF.fetch("https://tock.local/oauth/register", {
+  const regRes = await SELF.fetch("https://kiko.local/oauth/register", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -71,16 +71,16 @@ async function createWriteMcpToken(owner: string): Promise<string> {
   form.set("scope", "write");
   form.set("decision", "approve");
 
-  const authRes = await SELF.fetch("https://tock.local/oauth/authorize", {
+  const authRes = await SELF.fetch("https://kiko.local/oauth/authorize", {
     method: "POST",
-    headers: { "x-tock-owner": owner },
+    headers: { "x-kiko-owner": owner },
     body: form,
     redirect: "manual",
   });
   expect(authRes.status).toBe(302);
   const code = new URL(authRes.headers.get("location")!).searchParams.get("code")!;
 
-  const tokRes = await SELF.fetch("https://tock.local/oauth/token", {
+  const tokRes = await SELF.fetch("https://kiko.local/oauth/token", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -165,13 +165,13 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     expect(searchBilling.matches.map((m) => m.name)).not.toContain("billing_charge");
 
     const blockedDelete = await stub.runCodemode(
-      `return await tock.callMcp("tracker", "issue_delete", {});`,
+      `return await kiko.callMcp("tracker", "issue_delete", {});`,
     );
     expect(blockedDelete.ok).toBe(false);
     expect(blockedDelete.error).toContain("mcp_tool_blocked:tracker/issue_delete");
 
     const blockedBilling = await stub.runCodemode(
-      `return await tock.callMcp("tracker", "billing_charge", {});`,
+      `return await kiko.callMcp("tracker", "billing_charge", {});`,
     );
     expect(blockedBilling.ok).toBe(false);
     expect(blockedBilling.error).toContain("mcp_tool_blocked:tracker/billing_charge");
@@ -183,7 +183,7 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     const afterNarrow = await stub.searchMcpTools("search workspace documentation", { serverName: "tracker" });
     expect(afterNarrow.matches).toHaveLength(0);
     const blockedCreate = await stub.runCodemode(
-      `return await tock.callMcp("tracker", "issue_create", {});`,
+      `return await kiko.callMcp("tracker", "issue_create", {});`,
     );
     expect(blockedCreate.ok).toBe(false);
     expect(blockedCreate.error).toContain("mcp_tool_blocked:tracker/issue_create");
@@ -228,10 +228,10 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
       },
     };
 
-    const ext = createTockExtension({
+    const ext = createKikoExtension({
       mcp: fakeMcp as unknown as McpHub,
       getChannelForSession: () => undefined,
-    } as unknown as Parameters<typeof createTockExtension>[0]);
+    } as unknown as Parameters<typeof createKikoExtension>[0]);
 
     const discover = ext.tools?.find((t) => t.name === "mcp_discover");
     expect(discover).toBeDefined();
@@ -271,14 +271,14 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
 
   it("auto-deletes zero-token async watchers on state change when autoDeleteOnMatch is true", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("routine-autodelete@test"));
-    await stub.runCodemode(`await tock.fsWrite("/workspace/job-state.txt", "pending");`);
+    await stub.runCodemode(`await kiko.fsWrite("/workspace/job-state.txt", "pending");`);
 
     const routine = await stub.upsertRoutine({
       name: "Async Job Watcher",
       schedule: "300",
       scheduleType: "interval",
       prompt: "Report completed async job to the user.",
-      checkScript: `return await tock.fsRead("/workspace/job-state.txt");`,
+      checkScript: `return await kiko.fsRead("/workspace/job-state.txt");`,
       quietIfUnchanged: true,
       enabled: true,
       autoDeleteOnMatch: true,
@@ -293,7 +293,7 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     expect(r2).toEqual({ ran: true, skippedUnchanged: true, wokeModel: false });
     expect((await stub.listRoutines()).some((r) => r.id === routine.id)).toBe(true);
 
-    await stub.runCodemode(`await tock.fsWrite("/workspace/job-state.txt", "completed:ok");`);
+    await stub.runCodemode(`await kiko.fsWrite("/workspace/job-state.txt", "completed:ok");`);
     const r3 = await stub.triggerRoutineNow(routine.id);
     expect(r3).toEqual({ ran: true, skippedUnchanged: false, wokeModel: true });
     expect((await stub.listRoutines()).some((r) => r.id === routine.id)).toBe(false);
@@ -303,7 +303,7 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     const owner = "mcp-channel-fix@test";
     const token = await createWriteMcpToken(owner);
 
-    const badRes = await SELF.fetch("https://tock.local/mcp", {
+    const badRes = await SELF.fetch("https://kiko.local/mcp", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -331,7 +331,7 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     expect(channelsBefore.some((c) => c.id === "nonexistent-channel-xyz")).toBe(false);
 
     const mainChannelId = channelsBefore[0]!.id;
-    const okRes = await SELF.fetch("https://tock.local/mcp", {
+    const okRes = await SELF.fetch("https://kiko.local/mcp", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -437,7 +437,7 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
       } as unknown as Env["TOCK_DO"],
     };
 
-    const badEdgeReq = new Request("https://tock.local/api/hooks/github?owner=edge@test", {
+    const badEdgeReq = new Request("https://kiko.local/api/hooks/github?owner=edge@test", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -449,7 +449,7 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     expect(badEdgeRes.status).toBe(401);
     expect(doGetCalls).toBe(0);
 
-    const goodEdgeReq = new Request("https://tock.local/api/hooks/github?owner=edge@test", {
+    const goodEdgeReq = new Request("https://kiko.local/api/hooks/github?owner=edge@test", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -481,14 +481,14 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     const channels = await stub.listChannelsForMcp();
     const targetChannel = channels[0]!.id;
     await stub.runCodemode(
-      `await tock.fsWrite("/workspace/scripts/route-linear.ts", ${JSON.stringify(
+      `await kiko.fsWrite("/workspace/scripts/route-linear.ts", ${JSON.stringify(
         `const ev = headers["x-linear-event"] || "";
          if (ev !== "Issue") return { pass: false };
          return { pass: true, summary: "Linear issue: " + payload.title, channelId: ${JSON.stringify(targetChannel)} };`,
       )});`,
     );
     await stub.runCodemode(
-      `await tock.fsWrite("/workspace/scripts/broken-filter.ts", 'throw new Error("filter_boom_123");');`,
+      `await kiko.fsWrite("/workspace/scripts/broken-filter.ts", 'throw new Error("filter_boom_123");');`,
     );
 
     const payloadObj = { title: "Fix edge webhook dedupe" };
@@ -496,7 +496,7 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     const sig = await signHmacSha256(secret, bodyStr, "hex");
 
     const res1 = await SELF.fetch(
-      `https://tock.local/api/hooks/linear?owner=${encodeURIComponent(owner)}&filter=route-linear`,
+      `https://kiko.local/api/hooks/linear?owner=${encodeURIComponent(owner)}&filter=route-linear`,
       {
         method: "POST",
         headers: {
@@ -513,7 +513,7 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     expect(body1).toEqual({ accepted: true, queued: true, deliveryId: "lin-deliv-001" });
 
     const resDup = await SELF.fetch(
-      `https://tock.local/api/hooks/linear?owner=${encodeURIComponent(owner)}&filter=route-linear`,
+      `https://kiko.local/api/hooks/linear?owner=${encodeURIComponent(owner)}&filter=route-linear`,
       {
         method: "POST",
         headers: {

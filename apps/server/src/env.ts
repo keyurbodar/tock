@@ -13,12 +13,16 @@ export interface ServerEnv {
   EMBEDDING_MODEL?: string;
   EMBEDDING_URL?: string;
   VAULT_MASTER_KEY: string;
+  KIKO_ACCESS_KEY?: string;
+  /** Legacy name for KIKO_ACCESS_KEY; still accepted so existing Cloudflare secrets keep working. */
   TOCK_ACCESS_KEY?: string;
   ASSETS?: Fetcher;
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
   DEV_ALLOW_ANON?: string;
-  /** Default chat model as provider/id; unset means opencode-go/deepseek-v4.1-flash (tock/demo only under DEV_ALLOW_ANON). */
+  /** Default chat model as provider/id; unset means opencode-go/deepseek-v4.1-flash (kiko/demo only under DEV_ALLOW_ANON). */
+  KIKO_MODEL?: string;
+  /** Legacy name for KIKO_MODEL; still accepted so existing deployment config keep working. */
   TOCK_MODEL?: string;
   BACKGROUND_MODEL?: string;
   /** Seeded on boot into the vault as llm:opencode-go when that credential is absent. */

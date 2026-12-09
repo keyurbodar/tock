@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/mcpApp.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/mcpApp.ts (declarations Kiko reaches; bodies verbatim).
 import * as Predicate from "effect/Predicate";
 export const MCP_APP_RESOURCE_SCHEME = "ui://";
 export const MCP_APP_OUTPUT_KEY = "t3McpApp";

@@ -9,7 +9,7 @@ import {
   okText,
   resultJson,
   strEnum,
-  type TockToolsDeps,
+  type KikoToolsDeps,
 } from "./helpers.js";
 
 const ScheduleFollowupParams = obj({
@@ -71,7 +71,7 @@ const SendEmailParams = obj({
   replyToLatest: opt(bool()),
 });
 
-export function createAutomationTools(deps: TockToolsDeps): ToolRegistration[] {
+export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
   return [
     defineTool({
       name: "schedule_followup",

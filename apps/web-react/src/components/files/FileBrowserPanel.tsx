@@ -915,7 +915,7 @@ export function FileBrowserPanel({
     search.setValue(value)
   }
 
-  const expansionRoot = `tock:workspace:${defaultChannelSlug}`
+  const expansionRoot = `kiko:workspace:${defaultChannelSlug}`
   const expandedPathsRef = useRef(new Set<string>())
   const [pendingExpandedPaths] = useState(() => {
     const saved = readExpandedDirectories(expansionRoot)

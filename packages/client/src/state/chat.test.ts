@@ -1,9 +1,9 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as DateTime from "effect/DateTime"
 import * as Schema from "effect/Schema"
-import { AppEvent, ChatEvent, type AssistantMessage, type EntryRecord, type LiveState, type StepRecord } from "@tock/protocol"
+import { AppEvent, ChatEvent, type AssistantMessage, type EntryRecord, type LiveState, type StepRecord } from "@kiko/protocol"
 import { applyLocalEvent, applyServerEvent, initialChatState, isWorking, liveView, partingAnswer, pendingSends, saved, snapshotOf, type ChatState, type LocalEvent } from "./chat"
-import { tockTimelineInput } from "../tock/turnItems"
+import { kikoTimelineInput } from "../tock/turnItems"
 
 type Event = ChatEvent | LocalEvent
 const isLocal = (event: Event): event is LocalEvent => event.type === "send" || event.type === "acked" || event.type === "failed" || event.type === "missing" || event.type === "dismiss"
@@ -200,7 +200,7 @@ describe("the bugs this reducer makes impossible", () => {
       { type: "update", seq: 3, entries: [result("call", 1_260)], live: null },
     ])
     expect(state.steps.call).toEqual(step)
-    const row = tockTimelineInput({ threadId: "t", entries: state.entries, live: liveView(state), steps: state.steps, now: 2_000 }).visibleTurnItems.find(({ item }) => item.type === "command_execution")?.item
+    const row = kikoTimelineInput({ threadId: "t", entries: state.entries, live: liveView(state), steps: state.steps, now: 2_000 }).visibleTurnItems.find(({ item }) => item.type === "command_execution")?.item
     expect(row).toMatchObject({ type: "command_execution", status: "completed" })
     if (row?.type !== "command_execution") throw new Error("the timeline read no command row")
     if (row.startedAt === null || row.completedAt === null) throw new Error("the timeline read no step times")

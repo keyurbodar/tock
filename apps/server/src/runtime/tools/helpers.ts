@@ -1,6 +1,6 @@
 import { defineSignal, type TaskId } from "@earendil-works/pi-durable";
 import { lit, obj, str, union } from "@earendil-works/pi-schema";
-import { MEMORY_TOPICS, type Mention } from "@tock/protocol";
+import { MEMORY_TOPICS, type Mention } from "@kiko/protocol";
 import type { ChannelConfig, ThreadRow } from "../../channels/threads.js";
 import type { DjsRuntime } from "../djs.js";
 import type { TaskRecord, TaskStore } from "../../storage/tasks.js";
@@ -44,12 +44,12 @@ export interface OwnerAsk {
 }
 
 export const OwnerAnswer = defineSignal({
-  name: "tock.owner-answer",
+  name: "kiko.owner-answer",
   version: 1,
   schema: obj({ answer: str() }),
 });
 
-export interface TockToolsDeps {
+export interface KikoToolsDeps {
   memory: UnifiedMemory;
   vault: Vault;
   guards: ExecutionGuards;
@@ -137,7 +137,7 @@ export function strEnum<const T extends readonly string[]>(values: T) {
 export const MemoryTopicParam = strEnum(MEMORY_TOPICS);
 
 export function channelIdOf(
-  deps: Pick<TockToolsDeps, "getChannelForSession">,
+  deps: Pick<KikoToolsDeps, "getChannelForSession">,
   api: { readonly conversationId: unknown },
 ): string | null {
   return deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;

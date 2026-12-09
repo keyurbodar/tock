@@ -73,10 +73,10 @@ describe("link resolver", () => {
     let calls = 0;
     const counting: Fetcher = async (input, init) => (calls++, fixtureFetch(input, init));
     const cache = await caches.open("links-test");
-    const first = await handleLink(new URL("http://x/api/link?url=https://github.com/keyurbodar/tock"), counting, cache);
-    expect(await first.json()).toMatchObject({ title: "keyurbodar/tock", site: "GitHub", favicon: "https://github.com/fixture-icon.svg" });
-    const again = await handleLink(new URL("http://x/api/link?url=https://github.com/keyurbodar/tock"), counting, cache);
-    expect(await again.json()).toMatchObject({ title: "keyurbodar/tock" });
+    const first = await handleLink(new URL("http://x/api/link?url=https://github.com/keyurbodar/kiko"), counting, cache);
+    expect(await first.json()).toMatchObject({ title: "keyurbodar/kiko", site: "GitHub", favicon: "https://github.com/fixture-icon.svg" });
+    const again = await handleLink(new URL("http://x/api/link?url=https://github.com/keyurbodar/kiko"), counting, cache);
+    expect(await again.json()).toMatchObject({ title: "keyurbodar/kiko" });
     expect(calls).toBe(1);
     const icon = await handleLink(new URL("http://x/api/link/icon?host=example.com"), fixtureFetch, null);
     expect(icon.headers.get("content-type")).toBe("image/svg+xml");
@@ -84,8 +84,8 @@ describe("link resolver", () => {
   });
 
   it("refuses private targets at the route without fetching", async () => {
-    const response = await SELF.fetch("http://tock.local/api/link?url=http://169.254.169.254/");
+    const response = await SELF.fetch("http://kiko.local/api/link?url=http://169.254.169.254/");
     expect(response.status).toBe(400);
-    expect((await SELF.fetch("http://tock.local/api/link/icon?host=a/b")).status).toBe(400);
+    expect((await SELF.fetch("http://kiko.local/api/link/icon?host=a/b")).status).toBe(400);
   });
 });

@@ -1,9 +1,9 @@
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, bool, lit, map, num, obj, opt, str, union, unknown } from "@earendil-works/pi-schema";
-import { FOLLOWUPS_TOOL, followupsOf } from "@tock/protocol";
-import { HTML_RENDER_DEFAULT_HEIGHT, HTML_RENDER_TOOL_NAME } from "@tock/protocol/html-render";
-import type { VisualSpecPatch } from "@tock/protocol/visual";
-import { errText, okJson, type TockToolsDeps } from "./helpers.js";
+import { FOLLOWUPS_TOOL, followupsOf } from "@kiko/protocol";
+import { HTML_RENDER_DEFAULT_HEIGHT, HTML_RENDER_TOOL_NAME } from "@kiko/protocol/html-render";
+import type { VisualSpecPatch } from "@kiko/protocol/visual";
+import { errText, okJson, type KikoToolsDeps } from "./helpers.js";
 
 const ProposePlanParams = obj({
   title: str({ minLength: 1 }),
@@ -77,7 +77,7 @@ const HtmlRenderParams = obj({
   height: opt(num()),
 });
 
-export function createUiTools(deps: TockToolsDeps): ToolRegistration[] {
+export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
   const proposePlanTool = defineTool({
     name: "propose_plan",
     description:
@@ -116,7 +116,7 @@ export function createUiTools(deps: TockToolsDeps): ToolRegistration[] {
   const showVisualTool = defineTool({
     name: "show_visual",
     description:
-      "Render a live-updating React-native visual card (charts, KPIs, animated status/pipeline trackers, tables, interactive controls) inline in chat using the @tock/protocol/visual json-render catalog. For custom HTML/CSS/SVG mockups or bespoke inline widgets, use html_render; for full standalone documents, dashboards, apps, or artifacts, write real workspace files with file_write.",
+      "Render a live-updating React-native visual card (charts, KPIs, animated status/pipeline trackers, tables, interactive controls) inline in chat using the @kiko/protocol/visual json-render catalog. For custom HTML/CSS/SVG mockups or bespoke inline widgets, use html_render; for full standalone documents, dashboards, apps, or artifacts, write real workspace files with file_write.",
     parameters: ShowVisualParams,
     async execute(args, api) {
       const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;

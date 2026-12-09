@@ -1,4 +1,4 @@
-// Ported from t3code:apps/web/src/components/chat/TimelineToolActivityIcon.tsx (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:apps/web/src/components/chat/TimelineToolActivityIcon.tsx (declarations Kiko reaches; bodies verbatim).
 export type WorkEntryIconName =
   | "bot"
   | "brain"

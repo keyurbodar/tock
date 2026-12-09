@@ -2,7 +2,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { getSupportedThinkingLevels, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import { ROOT_SESSION } from "agents/harness/pi";
-import { fileParts, MAIN_THREAD_ID, splitMentions } from "@tock/protocol";
+import { fileParts, MAIN_THREAD_ID, splitMentions } from "@kiko/protocol";
 import { isWithinQuietHours } from "../automation/push.js";
 import { nameChannel } from "../channels/namer.js";
 import { importPortableZip } from "../files/backup-import.js";
@@ -24,14 +24,14 @@ import type {
 import { createCloudflarePhotonImages } from "@earendil-works/pi-durable/images/cloudflare";
 import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { isVisionImageMime } from "../runtime/tools/files.js";
-import type { TockContext } from "./context.js";
+import type { KikoContext } from "./context.js";
 
 const USER_IMAGE_LIMITS = { maxWidth: 2000, maxHeight: 2000, maxBytes: Math.floor(4.5 * 1024 * 1024) } as const;
 const MAX_RAW_USER_IMAGE_BYTES = 20 * 1024 * 1024;
 const photonImages = createCloudflarePhotonImages();
 
 export async function buildUserInput(
-  ctx: TockContext,
+  ctx: KikoContext,
   text: string,
 ): Promise<string | Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }>> {
   const fileIds: string[] = [];
@@ -41,7 +41,7 @@ export async function buildUserInput(
     seen.add(id);
     fileIds.push(id);
   };
-  for (const m of text.matchAll(/\(tock-file:([\w-]+)\)/g)) addId(m[1]);
+  for (const m of text.matchAll(/\((?:kiko|tock)-file:([\w-]+)\)/g)) addId(m[1]);
   for (const m of text.matchAll(/@file:"?([\w-]+)\//g)) addId(m[1]);
   if (fileIds.length === 0) return text;
 
@@ -66,7 +66,7 @@ export async function buildUserInput(
 
 const VALID_THINKING_LEVELS = new Set<ThinkingLevelOption>(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
-export async function syncSessionModel(ctx: TockContext, sessionId: string): Promise<void> {
+export async function syncSessionModel(ctx: KikoContext, sessionId: string): Promise<void> {
   await ctx.modelsReadyNow();
   const chCfg = ctx.threads.channelConfigBySession(sessionId)?.config;
   const candidate = chatModelSpec(ctx.env, chCfg?.model ?? ctx.settingsStore.get().model);
@@ -92,7 +92,7 @@ export async function syncSessionModel(ctx: TockContext, sessionId: string): Pro
 }
 
 export async function nameThread(
-  ctx: TockContext,
+  ctx: KikoContext,
   sessionId: string,
   text: string,
   preferredModel?: string,
@@ -116,7 +116,7 @@ export async function nameThread(
             const reply = await ctx.models.completeSimple(
               model,
               { systemPrompt, messages: [{ role: "user", content: prompt, timestamp: Date.now() }] },
-              { sessionId: `tock-name-${sessionId}`, signal },
+              { sessionId: `kiko-name-${sessionId}`, signal },
             );
             return reply.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
           }
@@ -130,7 +130,7 @@ export async function nameThread(
 }
 
 export async function consolidateSessionMemory(
-  ctx: TockContext,
+  ctx: KikoContext,
   sessionId: string,
   preloadedEntries?: readonly EntryRecord[],
 ): Promise<void> {
@@ -162,7 +162,7 @@ export async function consolidateSessionMemory(
 }
 
 export async function notifyOwner(
-  ctx: TockContext,
+  ctx: KikoContext,
   title: string,
   body: string,
   urgency: NotificationUrgency = "normal",
@@ -182,19 +182,19 @@ export async function notifyOwner(
 }
 
 export async function flushQueuedNotifications(
-  ctx: TockContext,
+  ctx: KikoContext,
 ): Promise<{ flushed: number; items: QueuedNotificationRecord[] }> {
   const items = ctx.push.drainQueued();
   if (items.length > 0) {
     const summary = items.map((n) => `- [${n.urgency}] ${n.title}: ${n.body}`).join("\n");
     ctx.announce("notification.digest", { count: items.length, items, ts: Date.now() });
-    await ctx.push.deliverOffline(`Tock Digest (${items.length})`, summary, "normal");
+    await ctx.push.deliverOffline(`Kiko Digest (${items.length})`, summary, "normal");
   }
   return { flushed: items.length, items };
 }
 
 export async function importBackupAndSync(
-  ctx: TockContext,
+  ctx: KikoContext,
   bytes: Uint8Array,
 ): Promise<{ restored: Record<string, number> }> {
   const result = await importPortableZip(ctx.ctx.storage, bytes);
@@ -204,7 +204,7 @@ export async function importBackupAndSync(
 }
 
 export async function listAvailableModels(
-  ctx: TockContext,
+  ctx: KikoContext,
   provider?: string,
 ): Promise<Array<{ provider: string; id: string; name: string; reasoning: boolean; thinkingLevels: ModelThinkingLevel[]; contextWindow: number; cost: { input: number; output: number } }>> {
   await ctx.modelsReadyNow();
@@ -223,7 +223,7 @@ export async function listAvailableModels(
 }
 
 export async function configureSession(
-  ctx: TockContext,
+  ctx: KikoContext,
   sessionId: string,
   opts: { model?: string; thinkingLevel?: ThinkingLevelOption },
 ) {
@@ -241,7 +241,7 @@ export async function configureSession(
 }
 
 export async function updateSettings(
-  ctx: TockContext,
+  ctx: KikoContext,
   patch: Partial<Omit<OwnerSettings, "updatedAt">>,
 ): Promise<OwnerSettings> {
   for (const k of ["model", "backgroundModel"] as const) {

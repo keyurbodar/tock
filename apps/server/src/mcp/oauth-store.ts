@@ -38,7 +38,9 @@ export type OAuthExchangeResult =
     }
   | { readonly ok: false; readonly error: string };
 
-const OAUTH_ROUTE_KEY_DOMAIN = "tock-oauth-route-v1";
+const OAUTH_ROUTE_KEY_DOMAIN = "kiko-oauth-route-v1";
+/** Pre-rename domain: envelopes signed before the rename stay verifiable until they expire. */
+const LEGACY_OAUTH_ROUTE_KEY_DOMAIN = "tock-oauth-route-v1";
 
 function validateEnvelopePair(parsed: unknown): readonly [string, string] | null {
   if (
@@ -54,10 +56,14 @@ function validateEnvelopePair(parsed: unknown): readonly [string, string] | null
   return [parsed[0], parsed[1]];
 }
 
-function makeEnvelopeCodec(tag: string): HmacTokenCodec<readonly [string, string]> {
+function makeEnvelopeCodec(
+  tag: string,
+  domain: string = OAUTH_ROUTE_KEY_DOMAIN,
+  prefix: string = "kiko",
+): HmacTokenCodec<readonly [string, string]> {
   return createHmacTokenCodec({
-    domain: OAUTH_ROUTE_KEY_DOMAIN,
-    tokenPrefix: `tock_${tag}_`,
+    domain,
+    tokenPrefix: `${prefix}_${tag}_`,
     signingPrefix: `${tag}:`,
     validate: validateEnvelopePair,
   });
@@ -67,6 +73,12 @@ const ENVELOPE_CODECS: Record<OAuthEnvelopeKind, HmacTokenCodec<readonly [string
   client: makeEnvelopeCodec("k"),
   code: makeEnvelopeCodec("c"),
   token: makeEnvelopeCodec("t"),
+};
+
+const LEGACY_ENVELOPE_CODECS: Record<OAuthEnvelopeKind, HmacTokenCodec<readonly [string, string]>> = {
+  client: makeEnvelopeCodec("k", LEGACY_OAUTH_ROUTE_KEY_DOMAIN, "tock"),
+  code: makeEnvelopeCodec("c", LEGACY_OAUTH_ROUTE_KEY_DOMAIN, "tock"),
+  token: makeEnvelopeCodec("t", LEGACY_OAUTH_ROUTE_KEY_DOMAIN, "tock"),
 };
 
 export async function signOAuthEnvelope(
@@ -87,7 +99,9 @@ export async function verifyOAuthEnvelope(
   secret: string,
 ): Promise<{ readonly owner: string; readonly value: string } | null> {
   if (!secret.trim()) return null;
-  const pair = await ENVELOPE_CODECS[expectedKind].verify(token, secret);
+  const pair =
+    (await ENVELOPE_CODECS[expectedKind].verify(token, secret)) ??
+    (await LEGACY_ENVELOPE_CODECS[expectedKind].verify(token, secret));
   return pair ? { owner: pair[0], value: pair[1] } : null;
 }
 
@@ -113,7 +127,7 @@ export class McpOAuthStore {
         throw new Error(`invalid_redirect_uri:${uri}`);
       }
     }
-    const clientId = `tock_${randomToken(12)}`;
+    const clientId = `kiko_${randomToken(12)}`;
     const now = Date.now();
     const clientName = input.clientName.trim().slice(0, 80) || "MCP Client";
     this.sql.exec(
@@ -205,7 +219,7 @@ export class McpOAuthStore {
     if (computedChallenge !== String(row.code_challenge)) {
       return { ok: false, error: "invalid_grant" };
     }
-    const accessToken = `tock_at_${randomToken(32)}`;
+    const accessToken = `kiko_at_${randomToken(32)}`;
     const tokenHash = await sha256Base64Url(accessToken);
     const now = Date.now();
     const ttlMs = 30 * 86_400_000;

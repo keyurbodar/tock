@@ -1,5 +1,5 @@
 // Stands in for gt-react / gt-i18n in the ported t3code files, which keep their msg() and m() calls verbatim.
-// Tock is English only, so a message resolves to its English source with ICU arguments filled in, which is
+// Kiko is English only, so a message resolves to its English source with ICU arguments filled in, which is
 // what t3code renders when its locale is English (t3code:apps/web/src/i18n/messages.ts).
 
 type Variables = Readonly<Record<string, unknown>>;
@@ -8,7 +8,7 @@ export type MessageResolver = MFunctionType;
 
 const ENCODED = "\u2063";
 
-/** t3code:apps/web/src/i18n/locales.ts and messages.ts: Tock's UI language is always t3code's default. */
+/** t3code:apps/web/src/i18n/locales.ts and messages.ts: Kiko's UI language is always t3code's default. */
 export const DEFAULT_LOCALE = "en";
 export const getActiveLocale = (): string => DEFAULT_LOCALE;
 

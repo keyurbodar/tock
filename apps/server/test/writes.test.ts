@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
-import { RpcProtocol } from "@tock/protocol";
+import { RpcProtocol } from "@kiko/protocol";
 import type { TockDO } from "../src/do/index.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
@@ -85,8 +85,8 @@ describe("Free Plan write budget", () => {
     await setupFaux(stub, owner);
     await stub.chatPrompt("first turn warms the conversation");
 
-    const res = await SELF.fetch("https://tock.local/ws", {
-      headers: { upgrade: "websocket", "x-tock-owner": owner },
+    const res = await SELF.fetch("https://kiko.local/ws", {
+      headers: { upgrade: "websocket", "x-kiko-owner": owner },
     });
     const ws = res.webSocket!;
     ws.accept();

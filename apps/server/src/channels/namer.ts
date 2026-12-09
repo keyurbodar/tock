@@ -1,4 +1,4 @@
-import { CHANNEL_ICONS, CHANNEL_TONES, isChannelIcon, isChannelTone, type ChannelIcon, type ChannelTone } from "@tock/protocol";
+import { CHANNEL_ICONS, CHANNEL_TONES, isChannelIcon, isChannelTone, type ChannelIcon, type ChannelTone } from "@kiko/protocol";
 import { withTimeoutOption } from "../lib/effect.js";
 import { plainMarkdown } from "../lib/text.js";
 

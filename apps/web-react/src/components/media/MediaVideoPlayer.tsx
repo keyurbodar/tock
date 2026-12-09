@@ -1,5 +1,5 @@
 // Ported 1:1 from t3code:apps/web/src/components/media/MediaVideoPlayer.tsx (@29426f3f).
-import { prepareVideoFirstFrame } from "@tock/client/lib/videoFirstFrame"
+import { prepareVideoFirstFrame } from "@kiko/client/lib/videoFirstFrame"
 import { DownloadIcon, ExternalLinkIcon, PlayIcon, RotateCwIcon, TriangleAlertIcon } from "lucide-react"
 import { useState, type CSSProperties } from "react"
 import { Button } from "~/components/ui/button"

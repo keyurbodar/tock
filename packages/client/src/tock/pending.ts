@@ -1,4 +1,4 @@
-import type { QueuedSend } from "@tock/protocol";
+import type { QueuedSend } from "@kiko/protocol";
 
 /**
  * A send the transcript does not hold yet, keyed by the operationId the composer minted. `sending`: in the outbox, not

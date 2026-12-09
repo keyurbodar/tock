@@ -1,7 +1,7 @@
-import { formatMention } from "@tock/protocol"
+import { formatMention } from "@kiko/protocol"
 
 export const COMPOSER_MENTION_DRAG_TYPE = "application/x-t3code-composer-mention"
-export const TOCK_TREE_DRAG_TYPE = "application/x-tock-tree-item"
+export const KIKO_TREE_DRAG_TYPE = "application/x-kiko-tree-item"
 
 export interface TreeDragItemPayload {
   readonly source: "workspace" | "file"
@@ -121,7 +121,7 @@ export function createFileTreeDragMentionController(
         event.dataTransfer.setData(COMPOSER_MENTION_DRAG_TYPE, mentions.join(" "))
       }
       const payload: TreeDragPayload = { items }
-      event.dataTransfer.setData(TOCK_TREE_DRAG_TYPE, JSON.stringify(payload))
+      event.dataTransfer.setData(KIKO_TREE_DRAG_TYPE, JSON.stringify(payload))
     },
     handleDragEnd(deselect) {
       if (draggedPaths.length === 0) return

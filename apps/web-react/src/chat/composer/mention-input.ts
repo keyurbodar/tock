@@ -60,7 +60,7 @@ export function opensLine(view: EditorView, pos: number): boolean {
 }
 
 /** Marks a transaction the program made (a restored draft, a recalled prompt), so it never opens the suggestions. */
-export const PROGRAM_EDIT = "tock:program-edit"
+export const PROGRAM_EDIT = "kiko:program-edit"
 
 /**
  * Finds the active @, # or / trigger at the caret using TRIGGER_RULES (same word-boundary and per-trigger character rules

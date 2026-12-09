@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/video.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/video.ts (declarations Kiko reaches; bodies verbatim).
 import { GENERIC_MIME_TYPES } from "./image";
 
 const VIDEO_MIME_TYPE_BY_EXTENSION = new Map([

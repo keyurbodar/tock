@@ -1,8 +1,6 @@
 export {
   VISUAL_ACTION_NAMES,
   VISUAL_COMPONENT_NAMES,
-  visualCatalog,
-  visualSchema,
   type VisualActionName,
   type VisualCatalog,
   type VisualComponentName,
@@ -11,7 +9,6 @@ export { describeVisualCatalog } from "./prompt"
 export {
   applyVisualSpecPatches,
   applyVisualStatePatches,
-  isVisualDocument,
   isVisualSpec,
   parseInlineVisualBlock,
   validateVisualSpec,

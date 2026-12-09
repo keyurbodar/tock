@@ -199,14 +199,14 @@ describe("Server Artifact Engine", () => {
 
   it("serves immutable edge-cached HTTP /api/artifacts/:id/v/:version, latest /api/artifacts/:id, WS RPCs, and broadcasts", async () => {
     const owner = "artifact-http-rpc@test";
-    const tock = await connect(owner);
+    const kiko = await connect(owner);
 
-    const createdId = await runInDurableObject(tock.stub as DurableObjectStub<TockDO>, async (instance) => {
+    const createdId = await runInDurableObject(kiko.stub as DurableObjectStub<TockDO>, async (instance) => {
       const ctx = (instance as unknown as {
-        tockCtx: {
+        kikoCtx: {
           artifacts: ArtifactStore;
         };
-      }).tockCtx;
+      }).kikoCtx;
 
       const artifact = await ctx.artifacts.createOrUpdateDraft({
         id: "kpi-page",
@@ -223,32 +223,32 @@ describe("Server Artifact Engine", () => {
     expect(createdId).toBe("kpi-page");
 
     // Verify WS RPC: artifact.list & artifact.get
-    const listed = await tock.call("artifact.list", {});
+    const listed = await kiko.call("artifact.list", {});
     expect(listed.artifacts.map((a) => a.id)).toContain("kpi-page");
 
-    const fetched = await tock.call("artifact.get", { artifactId: "kpi-page" });
+    const fetched = await kiko.call("artifact.get", { artifactId: "kpi-page" });
     expect(fetched.artifact?.title).toBe("Launch KPI Page");
     expect(fetched.artifact?.theme.palette).toBe("sunset");
 
     // Draft-only returns 404 on HTTP until published
-    const unpublishedHttp = await SELF.fetch("https://tock.local/api/artifacts/kpi-page", {
-      headers: { "x-tock-owner": owner },
+    const unpublishedHttp = await SELF.fetch("https://kiko.local/api/artifacts/kpi-page", {
+      headers: { "x-kiko-owner": owner },
     });
     expect(unpublishedHttp.status).toBe(404);
 
     // Publish via WS RPC and verify artifact.updated broadcast
-    const published = await tock.call("artifact.publish", { artifactId: "kpi-page", summary: "v1 launch" });
+    const published = await kiko.call("artifact.publish", { artifactId: "kpi-page", summary: "v1 launch" });
     expect(published.version.version).toBe(1);
     expect(published.artifact.publishedVersion).toBe(1);
 
-    await tock.until(
-      () => tock.events.find((e) => e.event === "artifact.updated" && e.payload.artifactId === "kpi-page" && e.payload.action === "publish"),
+    await kiko.until(
+      () => kiko.events.find((e) => e.event === "artifact.updated" && e.payload.artifactId === "kpi-page" && e.payload.action === "publish"),
       "artifact.updated publish broadcast",
     );
 
     // HTTP GET /api/artifacts/:id/v/1 -> immutable headers + ETag + 304 Not Modified
-    const v1Res = await SELF.fetch("https://tock.local/api/artifacts/kpi-page/v/1", {
-      headers: { "x-tock-owner": owner },
+    const v1Res = await SELF.fetch("https://kiko.local/api/artifacts/kpi-page/v/1", {
+      headers: { "x-kiko-owner": owner },
     });
     expect(v1Res.status).toBe(200);
     expect(v1Res.headers.get("content-type")).toBe("text/html; charset=utf-8");
@@ -259,40 +259,40 @@ describe("Server Artifact Engine", () => {
     expect(v1Html).toContain("Launch KPI Page");
     expect(v1Html).toContain('data-artifact-palette="sunset"');
 
-    const v1NotModified = await SELF.fetch("https://tock.local/api/artifacts/kpi-page/v/1", {
-      headers: { "x-tock-owner": owner, "if-none-match": v1Etag! },
+    const v1NotModified = await SELF.fetch("https://kiko.local/api/artifacts/kpi-page/v/1", {
+      headers: { "x-kiko-owner": owner, "if-none-match": v1Etag! },
     });
     expect(v1NotModified.status).toBe(304);
     expect(v1NotModified.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
 
     // HTTP GET /api/artifacts/:id -> current published version with private, no-cache
-    const latestRes = await SELF.fetch("https://tock.local/api/artifacts/kpi-page", {
-      headers: { "x-tock-owner": owner },
+    const latestRes = await SELF.fetch("https://kiko.local/api/artifacts/kpi-page", {
+      headers: { "x-kiko-owner": owner },
     });
     expect(latestRes.status).toBe(200);
     expect(latestRes.headers.get("cache-control")).toBe("private, no-cache");
     expect(latestRes.headers.get("etag")).toBe(v1Etag);
 
     // Zero-LLM refresh via WS RPC (executes djs WASM formula!)
-    const refreshed = await tock.call("artifact.refresh", { artifactId: "kpi-page" });
+    const refreshed = await kiko.call("artifact.refresh", { artifactId: "kpi-page" });
     expect(refreshed.changed).toBe(true);
     expect(refreshed.skipped).toBe(false);
     expect(refreshed.version).toBe(2);
 
-    const skippedRefresh = await tock.call("artifact.refresh", { artifactId: "kpi-page" });
+    const skippedRefresh = await kiko.call("artifact.refresh", { artifactId: "kpi-page" });
     expect(skippedRefresh.changed).toBe(false);
     expect(skippedRefresh.skipped).toBe(true);
     expect(skippedRefresh.version).toBe(2);
 
     // Verify v2 HTML contains computed formula value (67)
-    const v2Res = await SELF.fetch("https://tock.local/api/artifacts/kpi-page/v/2", {
-      headers: { "x-tock-owner": owner },
+    const v2Res = await SELF.fetch("https://kiko.local/api/artifacts/kpi-page/v/2", {
+      headers: { "x-kiko-owner": owner },
     });
     expect(v2Res.status).toBe(200);
     expect(await v2Res.text()).toContain("67");
 
     // Patch theme via WS RPC -> updates in-place (still v2, zero version churn!)
-    const themed = await tock.call("artifact.theme.update", {
+    const themed = await kiko.call("artifact.theme.update", {
       artifactId: "kpi-page",
       theme: { palette: "forest", density: "compact" },
     });
@@ -300,25 +300,25 @@ describe("Server Artifact Engine", () => {
     expect(themed.artifact.publishedVersion).toBe(2);
 
     // List versions & rollback to v1 -> v3
-    const versions = await tock.call("artifact.versions", { artifactId: "kpi-page" });
+    const versions = await kiko.call("artifact.versions", { artifactId: "kpi-page" });
     expect(versions.versions.map((v) => v.version)).toEqual([2, 1]);
 
-    const rolled = await tock.call("artifact.rollback", { artifactId: "kpi-page", version: 1 });
+    const rolled = await kiko.call("artifact.rollback", { artifactId: "kpi-page", version: 1 });
     expect(rolled.version.version).toBe(3);
     expect(rolled.artifact.theme.palette).toBe("sunset");
 
     // Delete via WS RPC and verify broadcast + 404
-    const deleted = await tock.call("artifact.delete", { artifactId: "kpi-page" });
+    const deleted = await kiko.call("artifact.delete", { artifactId: "kpi-page" });
     expect(deleted.deleted).toBe(true);
-    await tock.until(
-      () => tock.events.find((e) => e.event === "artifact.updated" && e.payload.artifactId === "kpi-page" && e.payload.action === "delete"),
+    await kiko.until(
+      () => kiko.events.find((e) => e.event === "artifact.updated" && e.payload.artifactId === "kpi-page" && e.payload.action === "delete"),
       "artifact.updated delete broadcast",
     );
 
-    const afterDelete = await SELF.fetch("https://tock.local/api/artifacts/kpi-page", {
-      headers: { "x-tock-owner": owner },
+    const afterDelete = await SELF.fetch("https://kiko.local/api/artifacts/kpi-page", {
+      headers: { "x-kiko-owner": owner },
     });
     expect(afterDelete.status).toBe(404);
-    tock.close();
+    kiko.close();
   });
 });

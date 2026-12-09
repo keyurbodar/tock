@@ -1,4 +1,4 @@
-// Ported from t3code:apps/web/src/components/chat/markdownTextDirection.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:apps/web/src/components/chat/markdownTextDirection.ts (declarations Kiko reaches; bodies verbatim).
 import { LETTER, RTL_LETTER, textDirection } from "./textDirection";
 
 type HastNode = {

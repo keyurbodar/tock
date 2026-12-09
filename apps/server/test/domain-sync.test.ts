@@ -1,6 +1,6 @@
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import type { AppEvent, DomainChangedPayload } from "@tock/protocol";
+import type { AppEvent, DomainChangedPayload } from "@kiko/protocol";
 import type { TockDO } from "../src/do/index.js";
 import { connect } from "./support/rpc.js";
 

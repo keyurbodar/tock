@@ -1,5 +1,5 @@
 {
-  "name": "tock",
+  "name": "kiko",
   "version": "0.2.0",
   "private": true,
   "type": "module",
@@ -8,12 +8,9 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "bun run --filter @tock/server dev & bun run --filter @tock/web dev",
+    "dev": "bun run --filter @kiko/server dev & bun run --filter @kiko/web-react dev",
     "dev:server": "bun run --cwd apps/server dev",
-    "dev:web": "bun run --cwd apps/web dev",
-    "dev:react": "bun run --cwd apps/web-react dev",
-    "build": "bun run --cwd apps/web build",
-    "build:react": "bun run --cwd apps/web-react build",
+    "build": "bun run --cwd apps/web-react build",
     "deploy": "bun run check && bun run --cwd apps/server deploy",
     "alchemy:dev": "alchemy dev",
     "alchemy:plan": "alchemy plan",
@@ -29,10 +26,7 @@
     "budget": "bun scripts/budget.ts",
     "scroll-check": "bun scripts/scroll-drift.ts",
     "stability-check": "node scripts/stability-check.mjs",
-    "verify:parity": "node scripts/verify-parity.mjs",
-    "verify:worklog-parity": "node scripts/verify-worklog-parity.mjs",
-    "verify:bubbles-scroll": "node scripts/verify-fix-bubbles-scroll.mjs",
-    "check": "bun test apps/web/src && bun run typecheck && bun run lint && bun run knip:check:files && bun run test && bun run build && bun run budget",
+    "check": "bun test apps/web-react/src && bun run typecheck && bun run lint && bun run knip:check:files && bun run test && bun run build && bun run budget",
     "prepare": "git config core.hooksPath .githooks"
   },
   "devDependencies": {

@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/markdownListIndentation.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/markdownListIndentation.ts (declarations Kiko reaches; bodies verbatim).
 /**
  * Indented code in an item starts five columns past the marker, so its tabs reach tab stops
  * measured from there. Expands the leading tabs up to the first line's content as the source

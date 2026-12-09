@@ -94,14 +94,14 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
   });
 
   it("hides subagent threads from session.list/search, attaches ThreadRow.subagents badges, and handles subagent.list/stop/stopAll over RPC", async () => {
-    const tock = await connect("subagent-rpc@test");
+    const kiko = await connect("subagent-rpc@test");
     try {
-      const parent = await tock.call("session.create", { title: "Main Research" });
+      const parent = await kiko.call("session.create", { title: "Main Research" });
       const parentId = parent.id;
       const child1Id = crypto.randomUUID();
       const child2Id = crypto.randomUUID();
 
-      await runInDurableObject(tock.stub, async (instance) => {
+      await runInDurableObject(kiko.stub, async (instance) => {
         const doInst = instance as unknown as DOInternals;
         doInst.threads.bindSubagent(child1Id, "901", parentId, "Worker One");
         doInst.threads.bindSubagent(child2Id, "902", parentId, "Worker Two");
@@ -128,9 +128,9 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
       });
 
       // subagent.updated AppEvent should be emitted over WebSocket
-      const updatedEv = await tock.until(
+      const updatedEv = await kiko.until(
         () =>
-          tock.events.find(
+          kiko.events.find(
             (ev) => ev.event === "subagent.updated" && ev.payload.taskId === "sub-rpc-1",
           ),
         "subagent.updated event",
@@ -138,7 +138,7 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
       expect(updatedEv.event).toBe("subagent.updated");
 
       // session.list hides subagent child threads and populates parent's subagents badges
-      const listed = await tock.call("session.list", {});
+      const listed = await kiko.call("session.list", {});
       const ids = listed.threads.map((t) => t.id);
       expect(ids).toContain(parentId);
       expect(ids).not.toContain(child1Id);
@@ -150,36 +150,36 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
       expect(parentRow?.subagents?.[1]?.hue).toBe(AGENT_HUES[1]);
 
       // session.search also excludes subagent child threads
-      const searchRes = await tock.call("session.search", { query: "Worker" });
+      const searchRes = await kiko.call("session.search", { query: "Worker" });
       expect(searchRes.threads.map((t) => t.id)).not.toContain(child1Id);
 
       // subagent.list by parentThreadId
-      const byParent = await tock.call("subagent.list", { parentThreadId: parentId });
+      const byParent = await kiko.call("subagent.list", { parentThreadId: parentId });
       expect(byParent.subagents).toHaveLength(2);
       expect(byParent.subagents[0]?.childThreadId).toBe(child1Id);
 
       // subagent.list by childThreadId resolves parent metadata + sibling list
-      const byChild = await tock.call("subagent.list", { childThreadId: child1Id });
+      const byChild = await kiko.call("subagent.list", { childThreadId: child1Id });
       expect(byChild.parent).toEqual({ id: parentId, title: "Main Research" });
       expect(byChild.subagents).toHaveLength(2);
 
       // subagent.stop stops a single running subagent
-      const stopOne = await tock.call("subagent.stop", { taskId: "sub-rpc-1" });
+      const stopOne = await kiko.call("subagent.stop", { taskId: "sub-rpc-1" });
       expect(stopOne).toEqual({ stopped: true, taskId: "sub-rpc-1" });
 
       // Stopping an already stopped subagent returns stopped: false
-      const stopAgain = await tock.call("subagent.stop", { taskId: "sub-rpc-1" });
+      const stopAgain = await kiko.call("subagent.stop", { taskId: "sub-rpc-1" });
       expect(stopAgain).toEqual({ stopped: false, taskId: "sub-rpc-1" });
 
       // subagent.stopAll stops remaining active subagents for parent
-      const stopAll = await tock.call("subagent.stopAll", { parentThreadId: parentId });
+      const stopAll = await kiko.call("subagent.stopAll", { parentThreadId: parentId });
       expect(stopAll).toEqual({ stoppedIds: ["sub-rpc-2"] });
 
       // Both subagents remain persisted with status === "cancelled"
-      const afterStop = await tock.call("subagent.list", { parentThreadId: parentId });
+      const afterStop = await kiko.call("subagent.list", { parentThreadId: parentId });
       expect(afterStop.subagents.map((s) => s.status)).toEqual(["cancelled", "cancelled"]);
     } finally {
-      tock.close();
+      kiko.close();
     }
   });
 });

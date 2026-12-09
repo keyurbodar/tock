@@ -1,13 +1,13 @@
-/* Tock React v35 Service Worker:
- * - Bumps cache version (v35: tock-shell-v35, tock-assets-v35) so activate() immediately deletes stale v34 caches.
+/* Kiko React v36 Service Worker:
+ * - Bumps cache version (v36: kiko-shell-v36, kiko-assets-v36, kiko-visuals-v36) so activate() immediately deletes stale v35 caches, including legacy tock-* caches.
  * - Navigations use Network-First (falling back to cached shell offline), so every new deploy
  *   appears on the very first page load instead of serving a stale shell.
  * - Hashed /assets/* and immutable /api/visuals/* remain Cache-First, but /assets/* responses
  *   with a text/html content-type are never cached (SPA fallback HTML would poison the asset
  *   cache during deploy skew). */
-const SHELL = "tock-shell-v35"
-const ASSETS = "tock-assets-v35"
-const VISUALS = "tock-visuals-v35"
+const SHELL = "kiko-shell-v36"
+const ASSETS = "kiko-assets-v36"
+const VISUALS = "kiko-visuals-v36"
 const KEEP_DAYS = 7
 const MAX_VISUALS = 200
 const live = /^\/(api|ws|mcp|oauth|\.well-known)(\/|$)/
@@ -42,7 +42,7 @@ async function pruneVisuals(cache) {
 async function notifyShellUpdated() {
   const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
   for (const client of clients) {
-    client.postMessage({ type: "tock:shell-updated" })
+    client.postMessage({ type: "kiko:shell-updated" })
   }
 }
 
@@ -62,7 +62,13 @@ self.addEventListener("activate", (event) => {
       .then((names) =>
         Promise.all(
           names
-            .filter((name) => name.startsWith("tock-") && name !== SHELL && name !== ASSETS && name !== VISUALS)
+            .filter(
+              (name) =>
+                (name.startsWith("kiko-") || name.startsWith("tock-")) &&
+                name !== SHELL &&
+                name !== ASSETS &&
+                name !== VISUALS,
+            )
             .map((name) => caches.delete(name)),
         ),
       )

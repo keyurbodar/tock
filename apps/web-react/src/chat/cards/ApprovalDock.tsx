@@ -3,9 +3,9 @@ import { AlertTriangle, Shield } from "lucide-react"
 import type {
   ProviderApprovalDecision,
   ProviderApprovalOption,
-} from "@tock/client/contracts/index"
-import type { ThreadPendingApproval } from "@tock/client/state/threadRequests"
-import type { WorkEntryIconName } from "@tock/client/timeline/TimelineToolActivityIcon"
+} from "@kiko/client/contracts/index"
+import type { ThreadPendingApproval } from "@kiko/client/state/threadRequests"
+import type { WorkEntryIconName } from "@kiko/client/timeline/TimelineToolActivityIcon"
 import {
   ComposerBannerActions,
   ComposerBannerAttachment,
@@ -24,7 +24,7 @@ const DEFAULT_OPTIONS: readonly ProviderApprovalOption[] = [
   { decision: "accept", label: "Approve" },
 ]
 
-/** Tock's ask_owner reads "Approve" or "Deny"; the decision becomes that answer only here. */
+/** Kiko's ask_owner reads "Approve" or "Deny"; the decision becomes that answer only here. */
 const ANSWER: Partial<Record<ProviderApprovalDecision, string>> = {
   accept: "Approve",
   decline: "Deny",

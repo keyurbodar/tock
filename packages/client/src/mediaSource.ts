@@ -1,4 +1,4 @@
-// Ported from t3code:packages/client-runtime/src/mediaSource.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/client-runtime/src/mediaSource.ts (declarations Kiko reaches; bodies verbatim).
 import type { AssetResource, ThreadId } from "./contracts";
 import { audioMimeTypeFromExtension, mediaMimeType, mediaMimeTypeFromExtension } from "./shared/mediaPreview";
 

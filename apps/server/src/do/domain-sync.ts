@@ -1,4 +1,4 @@
-import type { DomainChangedPayload, SyncDomain } from "@tock/protocol";
+import type { DomainChangedPayload, SyncDomain } from "@kiko/protocol";
 import type { StoreChange, StoreChangeListener } from "../lib/sql.js";
 
 export interface SyncableStore {

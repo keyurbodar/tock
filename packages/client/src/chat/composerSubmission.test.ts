@@ -1,4 +1,4 @@
-// Ported from t3code:apps/web/src/components/chat/composerSubmission.test.ts. The limit is passed in, as Tock's server
+// Ported from t3code:apps/web/src/components/chat/composerSubmission.test.ts. The limit is passed in, as Kiko's server
 // sets its own; these cases keep t3code's 120,000 so the messages match its test byte for byte.
 import { describe, expect, it, vi } from "vitest"
 

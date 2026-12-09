@@ -30,7 +30,7 @@ export const decodeEach = <S extends Schema.Codec<any, any, never, never>>(item:
   }
 }
 
-/** An object whose unknown keys survive decoding: transcript data is pi's, and Tock reads only the fields it names. */
+/** An object whose unknown keys survive decoding: transcript data is pi's, and Kiko reads only the fields it names. */
 export const Open = <const Fields extends Schema.Struct.Fields>(fields: Fields) =>
   Schema.StructWithRest(Schema.Struct(fields), [Schema.Record(Schema.String, Schema.Unknown)])
 

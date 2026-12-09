@@ -26,7 +26,7 @@ const TYPE_TO_FOCUS_INTERACTIVE_SELECTOR = [
 ].join(",");
 // Closed popups can stay mounted; match only open or closing layers.
 export const TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR = [
-  // Tock's ui-sdk dialogs and floating layers stay mounted when closed and carry data-open while open (t3code's unmount).
+  // Kiko's ui-sdk dialogs and floating layers stay mounted when closed and carry data-open while open (t3code's unmount).
   '[role="dialog"][aria-modal="true"]:is([data-open],[data-ending-style])',
   '[data-slot="menu-content"]:is([data-open],[data-ending-style])',
   '[data-slot="popover-content"]:is([data-open],[data-ending-style])',

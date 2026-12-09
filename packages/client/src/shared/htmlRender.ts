@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/htmlRender.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/htmlRender.ts (declarations Kiko reaches; bodies verbatim).
 export const HTML_RENDER_TOOL_NAME = "html_render";
 export const HTML_RENDER_MIN_HEIGHT = 80;
 export const HTML_RENDER_MAX_HEIGHT = 2000;

@@ -298,7 +298,7 @@ export class SkillStore {
     const token = this.githubToken?.trim();
     const headers: Record<string, string> = {
       accept: "application/vnd.github+json",
-      "user-agent": "tock-agent",
+      "user-agent": "kiko-agent",
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     };
     const commitRes = await fetch(
@@ -311,7 +311,7 @@ export class SkillStore {
 
     const skillPath = target.path ? `${target.path}/SKILL.md` : "SKILL.md";
     const rawUrl = `https://raw.githubusercontent.com/${target.owner}/${target.repo}/${commitSha}/${skillPath}`;
-    const skillRes = await fetch(rawUrl, { headers: { "user-agent": "tock-agent" } });
+    const skillRes = await fetch(rawUrl, { headers: { "user-agent": "kiko-agent" } });
     if (!skillRes.ok) {
       throw new Error(`github_skill_fetch_failed_${skillRes.status}`);
     }
@@ -340,7 +340,7 @@ export class SkillStore {
           const count = this.reserveUpTo(candidates.length);
           const fetched = await runBounded(candidates.slice(0, count), 6, async (entry) => {
             const fileRes = await fetch(entry.download_url, {
-              headers: { "user-agent": "tock-agent" },
+              headers: { "user-agent": "kiko-agent" },
             });
             if (!fileRes.ok) return null;
             const ct = (fileRes.headers.get("content-type") ?? "").toLowerCase();

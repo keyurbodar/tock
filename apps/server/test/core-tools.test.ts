@@ -13,15 +13,15 @@ const testEnv = env as unknown as Env;
 describe("Core tools: reports, surfaces, email, learned skills, history", () => {
   it("builds valid RFC 5322 MIME with threading headers and rejects bad addresses", () => {
     const built = buildRawMime({
-      from: "finance@tock.example",
+      from: "finance@kiko.example",
       to: "vendor@acme.example",
       subject: "Re: Invoice #42",
       body: "Paid today.\nThanks!",
       inReplyTo: "<msg-42@acme.example>",
       references: "<msg-42@acme.example>",
     });
-    expect(built.messageId).toMatch(/^<.+@tock\.example>$/);
-    expect(built.raw).toContain("From: <finance@tock.example>\r\n");
+    expect(built.messageId).toMatch(/^<.+@kiko\.example>$/);
+    expect(built.raw).toContain("From: <finance@kiko.example>\r\n");
     expect(built.raw).toContain("In-Reply-To: <msg-42@acme.example>\r\n");
     expect(built.raw).toContain("References: <msg-42@acme.example>\r\n");
     expect(built.raw).toContain("\r\n\r\nPaid today.\r\nThanks!");
@@ -83,7 +83,7 @@ describe("Core tools: reports, surfaces, email, learned skills, history", () => 
         channelId: chId,
         messageId: "<abc@sender.example>",
         fromAddr: "sender@sender.example",
-        toAddr: "finance@tock.example",
+        toAddr: "finance@kiko.example",
         subject: "Invoice Q4",
       });
       expect(emails.latestForChannel(chId)?.id).toBe(rec.id);

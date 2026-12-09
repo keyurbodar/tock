@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import type { SurfaceDocument } from "@tock/protocol"
+import type { SurfaceDocument } from "@kiko/protocol"
 
 export interface OpenFileTarget {
   readonly id?: string

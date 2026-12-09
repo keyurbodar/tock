@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema"
-import { RpcProtocol, type AppEvent, type ChatEvent, type RequestTag } from "@tock/protocol"
+import { RpcProtocol, type AppEvent, type ChatEvent, type RequestTag } from "@kiko/protocol"
 
-export const OWNER_WS_TAG = "tock-owner"
+export const OWNER_WS_TAG = "kiko-owner"
 
 export type RpcRequestId = string | number
 
@@ -105,7 +105,7 @@ export const encodeChunkPreSerialized = (requestId: RpcRequestId, valuesJson: st
 const encodePong = (): string => JSON.stringify({ _tag: "Pong" })
 
 const encodeRefused = (requestId: RpcRequestId): string =>
-  encodeFailure(requestId, "invalid_frame", "Not a Tock RPC frame")
+  encodeFailure(requestId, "invalid_frame", "Not a Kiko RPC frame")
 
 export const safeSend = (ws: WebSocket, data: string): boolean => {
   if (ws.readyState !== 1) return false

@@ -1,4 +1,4 @@
-// Ported from t3code:packages/client-runtime/src/state/threadRepositories.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/client-runtime/src/state/threadRepositories.ts (declarations Kiko reaches; bodies verbatim).
 import type { CheckpointScopeId, OrchestrationV2Checkpoint, OrchestrationV2CheckpointFileTotals, OrchestrationV2CheckpointScope } from "../contracts";
 
 type ChangedFiles = OrchestrationV2Checkpoint["files"];

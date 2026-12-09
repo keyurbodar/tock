@@ -1,4 +1,4 @@
-// Ported from t3code packages/client-runtime/src/state/subagentDisplay.ts (tests written for Tock).
+// Ported from t3code packages/client-runtime/src/state/subagentDisplay.ts (tests written for Kiko).
 import { describe, expect, it } from "vitest"
 import {
   formatModelShortLabel,

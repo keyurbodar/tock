@@ -1,14 +1,14 @@
 import { useSyncExternalStore } from "react"
-import { formatAttachmentSize } from "@tock/client/chat/attachmentFormat"
+import { formatAttachmentSize } from "@kiko/client/chat/attachmentFormat"
 import {
   classifyComposerAttachmentFile,
   composerImageDedupKey,
   readComposerImageBytes,
-} from "@tock/client/chat/composerAttachmentFiles"
-import { isSvgAttachment } from "@tock/client/shared/image"
-import { videoMimeType } from "@tock/client/shared/video"
-import { isHeicImageFile, prepareImageForAttachment } from "@tock/client/timeline/lib/imageCompression"
-import type { FileMeta } from "@tock/protocol"
+} from "@kiko/client/chat/composerAttachmentFiles"
+import { isSvgAttachment } from "@kiko/client/shared/image"
+import { videoMimeType } from "@kiko/client/shared/video"
+import { isHeicImageFile, prepareImageForAttachment } from "@kiko/client/timeline/lib/imageCompression"
+import type { FileMeta } from "@kiko/protocol"
 import { limits } from "~/lib/limits"
 import { previewKind } from "./preview-kind"
 
@@ -70,8 +70,8 @@ export interface Rejection {
   readonly hint: string
 }
 
-/** A tock-file link; its name escapes Markdown's [ ] * _ ` and \ (withFiles), so a name keeps every character it had. */
-const LINK = /\[((?:\\.|[^\]\\\n])+)\]\(tock-file:([\w-]+)\)/g
+/** A kiko-file link (legacy messages may carry `tock-file:`; parsers accept both); its name escapes Markdown's [ ] * _ ` and \ (withFiles), so a name keeps every character it had. */
+const LINK = /\[((?:\\.|[^\]\\\n])+)\]\((?:kiko|tock)-file:([\w-]+)\)/g
 const MB = 1024 * 1024
 /** HEIC is a kind of its own here: attachments converts it to JPEG before upload (heic-to), and preview-kind's table predates it. */
 const HEIC = /\.(heic|heif)$/i
@@ -90,16 +90,16 @@ export const isMedia = (name: string, mime = "") => isImage(name, mime) || isVid
 export const extension = (name: string) => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? "file").toUpperCase()
 export const fileUrl = (id: string) => `/api/files/${encodeURIComponent(id)}`
 
-/** Files ride in the message text as tock-file links, so the model sees the id it can read with file_read. */
+/** Files ride in the message text as kiko-file links, so the model sees the id it can read with file_read. */
 export const withFiles = (text: string, files: readonly { name: string; id: string }[]) =>
   [
     text.trim(),
-    files.map((file) => `[${file.name.replace(/[[\]*_`\\]/g, "\\$&")}](tock-file:${file.id})`).join("\n"),
+    files.map((file) => `[${file.name.replace(/[[\]*_`\\]/g, "\\$&")}](kiko-file:${file.id})`).join("\n"),
   ]
     .filter(Boolean)
     .join("\n\n")
 
-const FILE_LINE = /^\s*(\[(?:\\.|[^\]\\\n])+\]\(tock-file:[\w-]+\)\s*)+$/
+const FILE_LINE = /^\s*(\[(?:\\.|[^\]\\\n])+\]\((?:kiko|tock)-file:[\w-]+\)\s*)+$/
 
 export function splitFiles(text: string) {
   const lines = text.split("\n")

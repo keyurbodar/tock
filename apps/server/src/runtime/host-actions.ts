@@ -1,4 +1,4 @@
-import type { MemoryTopic } from "@tock/protocol";
+import type { MemoryTopic } from "@kiko/protocol";
 import { SubrequestBudgetError } from "../lib/effect.js";
 import type { UnifiedMemory } from "../memory/store.js";
 import { inferMimeFromName } from "../files/mime.js";

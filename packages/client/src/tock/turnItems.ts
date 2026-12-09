@@ -1,4 +1,4 @@
-import { fillSentence, TOOL_SENTENCES } from "@tock/protocol/work-log/sentences";
+import { fillSentence, TOOL_SENTENCES } from "@kiko/protocol/work-log/sentences";
 import {
   FOLLOWUPS_TOOL,
   type AssistantMessage,
@@ -9,8 +9,8 @@ import {
   type SubagentRecord,
   type ToolResultMessage,
   type ToolSlot,
-} from "@tock/protocol";
-import { HTML_RENDER_DEFAULT_HEIGHT } from "@tock/protocol/html-render";
+} from "@kiko/protocol";
+import { HTML_RENDER_DEFAULT_HEIGHT } from "@kiko/protocol/html-render";
 import {
   applyDataPatches,
   formatSurfaceActionMessage,
@@ -19,14 +19,14 @@ import {
   validateSurface,
   type SurfaceDataPatch,
   type SurfaceDocument,
-} from "@tock/protocol/surface";
+} from "@kiko/protocol/surface";
 import {
   applyVisualSpecPatches,
   applyVisualStatePatches,
   isVisualSpec,
   type VisualSpecPatch,
   type VisualStatePatch,
-} from "@tock/protocol/visual/patch";
+} from "@kiko/protocol/visual/patch";
 import * as DateTime from "effect/DateTime";
 
 import {
@@ -50,8 +50,8 @@ import {
 import type { ThreadPendingApproval } from "../state/threadRequests";
 import type { TimelineLatestRun } from "../timeline/MessagesTimeline.logic";
 
-/** What Tock's server sends for one chat: the stored entries, the live run and the recorded step times. */
-export interface TockTimelineSource {
+/** What Kiko's server sends for one chat: the stored entries, the live run and the recorded step times. */
+export interface KikoTimelineSource {
   readonly threadId: string;
   readonly entries: ReadonlyArray<EntryRecord>;
   readonly live: LiveState | null;
@@ -64,18 +64,24 @@ export interface TockTimelineSource {
   readonly now: number;
 }
 
-export type TockTimelineCard =
+/** @deprecated Alias kept so existing `@kiko/client/tock/turnItems` (formerly `@tock/client`) imports keep working. */
+export type TockTimelineSource = KikoTimelineSource;
+
+export type KikoTimelineCard =
   | { readonly type: "surface"; readonly surface: SurfaceDocument }
   | { readonly type: "routine"; readonly routineId?: string; readonly name: string; readonly scheduleType: string; readonly schedule: string; readonly prompt: string; readonly enabled?: boolean }
   | { readonly type: "skill"; readonly name: string; readonly description?: string; readonly channels?: readonly string[] }
   | { readonly type: "draft"; readonly to?: string; readonly subject?: string; readonly body: string; readonly channel?: string };
 
+/** @deprecated Alias kept so existing `@kiko/client/tock/turnItems` (formerly `@tock/client`) imports keep working. */
+export type TockTimelineCard = KikoTimelineCard;
+
 /** t3code's own inputs: the projected turn items session-logic turns into timeline entries, and the run state. */
-export interface TockTimelineInput {
+export interface KikoTimelineInput {
   readonly visibleTurnItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
   readonly attempts: ReadonlyArray<OrchestrationV2RunAttempt>;
   readonly attachmentUrlById: ReadonlyMap<string, string>;
-  readonly cardsById: ReadonlyMap<string, TockTimelineCard>;
+  readonly cardsById: ReadonlyMap<string, KikoTimelineCard>;
   readonly latestRun: TimelineLatestRun | null;
   readonly runningRunId: RunId | null;
   /** Stable work-group key (`turn-work:${runId}`) invariant across live -> settled transitions. */
@@ -91,6 +97,9 @@ export interface TockTimelineInput {
   readonly pendingQuestions: ReadonlyArray<PendingQuestion>;
 }
 
+/** @deprecated Alias kept so existing `@kiko/client/tock/turnItems` (formerly `@tock/client`) imports keep working. */
+export type TockTimelineInput = KikoTimelineInput;
+
 export interface PendingQuestion {
   readonly requestId: string;
   /** t3code's UserInputQuestion, as its ComposerPendingUserInputPanel reads it. */
@@ -105,7 +114,7 @@ export const turnWorkKey = (runId: RunId | null): string | null => (runId === nu
 /** The tools that pause for the owner; t3code records them as approval, user input and secret requests. */
 export const ASK_TOOLS = new Set(["ask_owner", "request_secret", "request_feedback"]);
 
-/** What Tock's ask_owner offers, in t3code's approval options (Tock's run reads "Approve" or "Deny"). */
+/** What Kiko's ask_owner offers, in t3code's approval options (Kiko's run reads "Approve" or "Deny"). */
 export const ASK_APPROVAL_OPTIONS: ReadonlyArray<ProviderApprovalOption> = [
   { decision: "decline", label: "Decline" },
   { decision: "accept", label: "Approve" },
@@ -158,7 +167,7 @@ type ItemBase = Pick<
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 /**
- * How t3code would have recorded a Tock tool, by the kind Tock's step sentences give it: its run tools execute (a shell
+ * How t3code would have recorded a Kiko tool, by the kind Kiko's step sentences give it: its run tools execute (a shell
  * command item), its file reads read (the provider's Read tool, which classifyToolActivity counts as a read) and its file
  * writes edit (a file change item). The rest stay dynamic tools, counted as tools.
  */
@@ -229,7 +238,7 @@ interface PrefixSnapshot {
   readonly visiblePrefix: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
   readonly attempts: ReadonlyArray<OrchestrationV2RunAttempt>;
   readonly attachmentUrlById: ReadonlyMap<string, string>;
-  readonly cardsById: ReadonlyMap<string, TockTimelineCard>;
+  readonly cardsById: ReadonlyMap<string, KikoTimelineCard>;
   readonly surfaceCardBySurfaceId: ReadonlyMap<string, SurfaceRef>;
   readonly htmlItemIdByVisualId: ReadonlyMap<string, TurnItemId>;
   readonly usedIds: ReadonlyMap<string, number>;
@@ -258,12 +267,12 @@ const isEmptyRecord = (record: Readonly<Record<string, unknown>> | undefined): b
 };
 
 /**
- * Maps Tock's protocol onto t3code's OrchestrationV2 turn items, one item per thing t3code would record:
+ * Maps Kiko's protocol onto t3code's OrchestrationV2 turn items, one item per thing t3code would record:
  * a user message starts a run, an assistant text block is an assistant_message, a thinking block is a
  * reasoning item and a tool call (with its result, live output slot and step times) is a dynamic_tool.
  * Everything after this is t3code's code.
  */
-export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput {
+export function kikoTimelineInput(source: KikoTimelineSource): KikoTimelineInput {
   const threadId = ThreadId.make(source.threadId);
   const stepsEmpty = isEmptyRecord(source.steps);
   const placedEmpty = isEmptyRecord(source.placed);
@@ -310,9 +319,9 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
     attachmentUrlById.set(id, url);
   };
 
-  let cardsById: Map<string, TockTimelineCard> = cacheHit ? (cachedPrefix.cardsById as Map<string, TockTimelineCard>) : new Map();
+  let cardsById: Map<string, KikoTimelineCard> = cacheHit ? (cachedPrefix.cardsById as Map<string, KikoTimelineCard>) : new Map();
   let cardsOwned = !cacheHit;
-  const setCard = (id: string, card: TockTimelineCard) => {
+  const setCard = (id: string, card: KikoTimelineCard) => {
     if (!cardsOwned) {
       cardsById = new Map(cardsById);
       cardsOwned = true;
@@ -444,7 +453,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
 
   /**
    * t3code keeps one error item per provider turn and updates it while the provider retries (ClaudeAdapterV2 api_retry):
-   * "Retrying provider (n)", then "Provider recovered (n retries)" or "Provider error after n retries". Tock saves each
+   * "Retrying provider (n)", then "Provider recovered (n retries)" or "Provider error after n retries". Kiko saves each
    * failed try as its own message, so a run of them is one item.
    */
   let errorChain: ErrorChainState | null = cacheHit && cachedPrefix.errorChain ? { ...cachedPrefix.errorChain } : null;
@@ -731,8 +740,8 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
           origin: "app_owned",
           subagentId: NodeId.make(sub?.taskId ?? block.id),
           childThreadId: sub?.childThreadId ? ThreadId.make(sub.childThreadId) : null,
-          providerInstanceId: "tock" as never,
-          driver: "tock" as never,
+          providerInstanceId: "kiko" as never,
+          driver: "kiko" as never,
           title: subTitle,
           prompt: sub?.prompt ?? taskText,
           ...(sub?.progress ? { progress: sub.progress } : {}),
@@ -770,7 +779,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
             output: {},
           });
           const cardId = String(itemId);
-          replaceLastItem((lastItem) => ({ ...lastItem, output: { sentMessage: `tock-card:${cardId}` } }) as OrchestrationV2TurnItem);
+          replaceLastItem((lastItem) => ({ ...lastItem, output: { sentMessage: `kiko-card:${cardId}` } }) as OrchestrationV2TurnItem);
           setCard(cardId, { type: "surface", surface });
           setSurfaceCard(surface.id, { cardId, createdInRunId: runId, createdInTurn: turnKey });
           return;
@@ -890,7 +899,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
               output: {},
             });
             const cardId = String(itemId);
-            replaceLastItem((lastItem) => ({ ...lastItem, output: { sentMessage: `tock-card:${cardId}` } }) as OrchestrationV2TurnItem);
+            replaceLastItem((lastItem) => ({ ...lastItem, output: { sentMessage: `kiko-card:${cardId}` } }) as OrchestrationV2TurnItem);
             setCard(cardId, { type: "surface", surface });
             setSurfaceCard(surface.id, { cardId, createdInRunId: runId, createdInTurn: turnKey });
             return;
@@ -916,14 +925,16 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
               existing.createdInTurn === turnKey
             ) {
               ensureItemsOwned();
-              const marker = `tock-card:${existing.cardId}`;
+              const marker = `kiko-card:${existing.cardId}`;
               const idx = items.findIndex(
                 (item) =>
                   item.type === "dynamic_tool" &&
                   item.toolName === "t3-code.send_to_user" &&
                   typeof item.output === "object" &&
                   item.output !== null &&
-                  (item.output as { sentMessage?: unknown }).sentMessage === marker,
+                  // Also match the legacy pre-rename marker so a closed surface still removes its item.
+                  ((item.output as { sentMessage?: unknown }).sentMessage === marker ||
+                    (item.output as { sentMessage?: unknown }).sentMessage === `tock-card:${existing.cardId}`),
               );
               if (idx >= 0) {
                 items.splice(idx, 1);
@@ -1006,7 +1017,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
               output: {},
             });
             const cardId = String(itemId);
-            replaceLastItem((lastItem) => ({ ...lastItem, output: { sentMessage: `tock-card:${cardId}` } }) as OrchestrationV2TurnItem);
+            replaceLastItem((lastItem) => ({ ...lastItem, output: { sentMessage: `kiko-card:${cardId}` } }) as OrchestrationV2TurnItem);
             setCard(cardId, { type: "surface", surface });
             setSurfaceCard(surface.id, { cardId, createdInRunId: runId, createdInTurn: turnKey });
             return;
@@ -1030,14 +1041,16 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
               existing.createdInTurn === turnKey
             ) {
               ensureItemsOwned();
-              const marker = `tock-card:${existing.cardId}`;
+              const marker = `kiko-card:${existing.cardId}`;
               const idx = items.findIndex(
                 (item) =>
                   item.type === "dynamic_tool" &&
                   item.toolName === "t3-code.send_to_user" &&
                   typeof item.output === "object" &&
                   item.output !== null &&
-                  (item.output as { sentMessage?: unknown }).sentMessage === marker,
+                  // Also match the legacy pre-rename marker so a closed surface still removes its item.
+                  ((item.output as { sentMessage?: unknown }).sentMessage === marker ||
+                    (item.output as { sentMessage?: unknown }).sentMessage === `tock-card:${existing.cardId}`),
               );
               if (idx >= 0) {
                 items.splice(idx, 1);
@@ -1101,7 +1114,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
               title: strArg(args.subject) || "Draft",
               toolName: "t3-code.send_to_user",
               input: {},
-              output: { sentMessage: `tock-card:${block.id}` },
+              output: { sentMessage: `kiko-card:${block.id}` },
             });
             return;
           }
@@ -1125,7 +1138,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
               title: name,
               toolName: "t3-code.send_to_user",
               input: {},
-              output: { sentMessage: `tock-card:${block.id}` },
+              output: { sentMessage: `kiko-card:${block.id}` },
             });
             return;
           }
@@ -1146,7 +1159,7 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
               title: name,
               toolName: "t3-code.send_to_user",
               input: {},
-              output: { sentMessage: `tock-card:${block.id}` },
+              output: { sentMessage: `kiko-card:${block.id}` },
             });
             return;
           }
@@ -1398,6 +1411,9 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
   };
 }
 
+/** @deprecated Alias kept so existing `@kiko/client/tock/turnItems` (formerly `@tock/client`) imports keep working. */
+export const tockTimelineInput = kikoTimelineInput;
+
 const resultText = (message: ToolResultMessage) => message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
 
 const parseResultObject = (message: ToolResultMessage | undefined): Record<string, unknown> | undefined => {
@@ -1413,7 +1429,8 @@ const parseResultObject = (message: ToolResultMessage | undefined): Record<strin
 };
 
 const routineName = (entry: EntryRecord) => {
-  if (entry.kind !== "tock.routine") return undefined;
+  // Accept both the renamed `kiko.routine` kind and the legacy `tock.routine` stored entries.
+  if (entry.kind !== "kiko.routine" && entry.kind !== "tock.routine") return undefined;
   const data = entry.data;
   return typeof data === "object" && data !== null && "name" in data && typeof data.name === "string" ? data.name : undefined;
 };

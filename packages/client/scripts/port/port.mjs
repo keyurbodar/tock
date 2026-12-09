@@ -216,7 +216,7 @@ for (const abs of wanted.keys()) {
     }
   }
   let result = out.join("").replace(/^\n+/, "");
-  if (!p.all) result = "// Ported from t3code:" + path.relative(T3, abs) + " (declarations Tock reaches; bodies verbatim).\n" + result;
+  if (!p.all) result = "// Ported from t3code:" + path.relative(T3, abs) + " (declarations Kiko reaches; bodies verbatim).\n" + result;
   const finalDest = !p.all && dest.endsWith(".tsx") && !/<[A-Za-z]/.test(result.replace(/<[A-Za-z]+(\[\])?>/g, "")) ? dest.slice(0, -1) : dest;
   fs.mkdirSync(path.dirname(finalDest), { recursive: true });
   fs.writeFileSync(finalDest, result.trimEnd() + "\n");

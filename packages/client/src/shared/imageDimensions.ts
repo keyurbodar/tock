@@ -1,4 +1,4 @@
-// Ported from t3code:packages/shared/src/imageDimensions.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:packages/shared/src/imageDimensions.ts (declarations Kiko reaches; bodies verbatim).
 export interface ImageDimensions {
   readonly width: number;
   readonly height: number;

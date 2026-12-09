@@ -2,7 +2,7 @@ import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
-import type { AppEvent, SyncDomain } from "@tock/protocol"
+import type { AppEvent, SyncDomain } from "@kiko/protocol"
 import { queryClient } from "./query-client"
 import { rpc } from "./rpc"
 

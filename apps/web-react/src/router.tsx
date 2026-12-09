@@ -10,7 +10,7 @@ import {
   useParams,
   type ErrorComponentProps,
 } from "@tanstack/react-router"
-import { MAIN_THREAD_ID } from "@tock/protocol"
+import { MAIN_THREAD_ID } from "@kiko/protocol"
 import { RefreshCw, RotateCcw } from "lucide-react"
 import { Suspense, useCallback, useEffect, type ReactNode } from "react"
 import { Composer } from "~/chat/composer"
@@ -446,7 +446,7 @@ function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
   const chunkError = isChunkLoadError(error)
   const title = chunkError ? "App updated in the background" : "Something went wrong"
   const detail = chunkError
-    ? "A newer version of Tock was deployed. Reload to load the latest bundle."
+    ? "A newer version of Kiko was deployed. Reload to load the latest bundle."
     : error instanceof Error && error.message
       ? error.message
       : "An unexpected error occurred."

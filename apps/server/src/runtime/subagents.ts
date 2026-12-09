@@ -2,7 +2,7 @@ import type {
   SubagentRecord,
   SubagentStatus as ProtocolSubagentStatus,
   ThreadSubagentBadge,
-} from "@tock/protocol";
+} from "@kiko/protocol";
 import type { SettingsStore } from "../storage/settings.js";
 
 const STALE_SLOT_MS = 15 * 60_000;
@@ -21,7 +21,7 @@ export const AGENT_HUES = [
   "#818CF8",
 ] as const;
 
-export function agentHue(launchIndex: number): string {
+function agentHue(launchIndex: number): string {
   const idx = ((Math.trunc(launchIndex) % AGENT_HUES.length) + AGENT_HUES.length) % AGENT_HUES.length;
   return AGENT_HUES[idx]!;
 }
@@ -545,4 +545,3 @@ export class SubagentPool {
   }
 }
 
-export { SubagentPool as SubagentStore };

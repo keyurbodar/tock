@@ -1,4 +1,4 @@
-// Ported from t3code:apps/web/src/components/chat/markdownChipPunctuation.ts (declarations Tock reaches; bodies verbatim).
+// Ported from t3code:apps/web/src/components/chat/markdownChipPunctuation.ts (declarations Kiko reaches; bodies verbatim).
 type HastNode = {
   type?: string;
   tagName?: string;
