@@ -730,21 +730,34 @@ export class McpHub {
 
   async manageComposioToolkit(
     slug: string,
-    action: "status" | "connect" | "reconnect" = "connect",
+    action: "status" | "connect" | "reconnect" | "disconnect" = "connect",
   ): Promise<{
     hubConnected: boolean;
     connected: boolean;
     status: string;
     redirectUrl?: string;
+    accountId?: string;
+    manageUrl?: string;
     message?: string;
   }> {
     const normalized = slug.trim().toLowerCase();
     const server = this.findComposioServer();
+    if (action === "disconnect") {
+      this.setComposioToolkitConnected(normalized, false);
+      return {
+        hubConnected: Boolean(server),
+        connected: false,
+        status: "DISCONNECTED",
+        manageUrl: COMPOSIO_MANAGE_DASHBOARD_URL,
+        message: "Disconnected in Tock. To revoke upstream OAuth tokens, open Composio Connect.",
+      };
+    }
     if (!server) {
       return {
         hubConnected: false,
         connected: false,
         status: "hub_disconnected",
+        manageUrl: COMPOSIO_MANAGE_DASHBOARD_URL,
         message: "Connect Composio first to authorize individual apps.",
       };
     }
@@ -762,13 +775,16 @@ export class McpHub {
       hubConnected: true,
       connected,
       status: parsed.status,
+      manageUrl: COMPOSIO_MANAGE_DASHBOARD_URL,
       ...(parsed.redirectUrl ? { redirectUrl: parsed.redirectUrl } : {}),
+      ...(parsed.accountId ? { accountId: parsed.accountId } : {}),
       ...(parsed.message ? { message: parsed.message } : {}),
     };
   }
 }
 
 const COMPOSIO_CONNECTED_TOOLKITS_META_KEY = "composio_connected_toolkits";
+const COMPOSIO_MANAGE_DASHBOARD_URL = "https://connect.composio.dev";
 
 function isComposioEndpoint(url: string): boolean {
   try {
@@ -826,7 +842,7 @@ function extractConnectLinkUrl(text: string): string | undefined {
 function parseComposioManageResult(
   raw: unknown,
   slug: string,
-): { connected: boolean; status: string; redirectUrl?: string; message?: string } {
+): { connected: boolean; status: string; redirectUrl?: string; accountId?: string; message?: string } {
   const textChunks: string[] = [];
   const root = asRecord(raw);
   if (root && Array.isArray(root.content)) {
@@ -900,8 +916,18 @@ function parseComposioManageResult(
     target?.has_active_connection === true ||
     (!isPendingStatus && hasConnectedAccountId) ||
     textSaysActive;
+  const accountId =
+    (typeof target?.connected_account_id === "string" && target.connected_account_id.trim()) ||
+    (typeof nestedConn?.id === "string" && nestedConn.id.trim()) ||
+    undefined;
   const connected = activeFlag && !explicitRedirect;
   const status = rawStatus || (connected ? "ACTIVE" : redirectUrl ? "INITIATED" : "NOT_CONNECTED");
 
-  return { connected, status, ...(redirectUrl ? { redirectUrl } : {}), ...(message ? { message } : {}) };
+  return {
+    connected,
+    status,
+    ...(redirectUrl ? { redirectUrl } : {}),
+    ...(accountId ? { accountId } : {}),
+    ...(message ? { message } : {}),
+  };
 }

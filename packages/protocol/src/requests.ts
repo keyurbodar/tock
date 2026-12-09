@@ -132,7 +132,7 @@ export const Requests = {
   "mcp.tools": { serverName: NonEmpty, force: optional(Schema.Boolean) },
   "mcp.composioToolkit": {
     slug: NonEmpty,
-    action: optional(Schema.Literals(["status", "connect", "reconnect"])),
+    action: optional(Schema.Literals(["status", "connect", "reconnect", "disconnect"])),
   },
   "mcp.registrySearch": { query: Schema.String, cursor: optional(Schema.String) },
   "catalog.sources.list": {},

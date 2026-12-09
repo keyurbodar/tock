@@ -524,6 +524,7 @@ export const CatalogItem = Open({
   privacyUrl: LenientOptional(Schema.String),
   connectorUrl: LenientOptional(Schema.String),
   authMode: LenientOptional(CatalogAuthMode),
+  authSchemes: LenientOptional(Schema.Array(Schema.String)),
   logoUrl: LenientOptional(Schema.String),
   toolCount: LenientOptional(Schema.Number),
   tools: LenientOptional(Schema.Array(Schema.String)),

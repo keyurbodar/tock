@@ -139,6 +139,8 @@ const ResponseSchemas = {
     connected: Schema.Boolean,
     status: Schema.String,
     redirectUrl: Schema.optionalKey(Schema.String),
+    accountId: Schema.optionalKey(Schema.String),
+    manageUrl: Schema.optionalKey(Schema.String),
     message: Schema.optionalKey(Schema.String),
   }),
 } as const

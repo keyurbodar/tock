@@ -35,6 +35,9 @@ type FetchSourceResult =
 interface ComposioToolkitApiItem {
   name?: unknown;
   slug?: unknown;
+  no_auth?: unknown;
+  auth_schemes?: unknown;
+  composio_managed_auth_schemes?: unknown;
   meta?: {
     tools_count?: unknown;
     description?: unknown;
@@ -161,6 +164,20 @@ function normalizeComposioToolkits(
       typeof meta?.tools_count === "number" && Number.isFinite(meta.tools_count)
         ? meta.tools_count
         : undefined;
+    const rawSchemes = Array.isArray(raw.auth_schemes)
+      ? raw.auth_schemes.filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+      : Array.isArray(raw.composio_managed_auth_schemes)
+        ? raw.composio_managed_auth_schemes.filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+        : [];
+    const authSchemes = [...new Set(rawSchemes.map((s) => s.trim().toUpperCase()))];
+    const isNoAuth =
+      raw.no_auth === true ||
+      (authSchemes.length > 0 && authSchemes.every((s) => s === "NO_AUTH" || s === "NONE"));
+    const hasOAuth = authSchemes.some((s) => s === "OAUTH2" || s === "OAUTH1");
+    const hasKeyAuth = authSchemes.some(
+      (s) => s === "API_KEY" || s === "BEARER_TOKEN" || s === "BASIC" || s === "BASIC_WITH_JWT",
+    );
+    const authMode = isNoAuth ? "none" : hasOAuth ? "oauth" : hasKeyAuth ? "headers" : "oauth";
 
     items.push({
       id,
@@ -175,7 +192,8 @@ function normalizeComposioToolkits(
       sourceId: source.id,
       sourceLabel: source.label,
       connectorUrl: COMPOSIO_CONNECT_MCP_URL,
-      authMode: "oauth",
+      authMode,
+      ...(authSchemes.length > 0 ? { authSchemes } : {}),
       docsUrl: COMPOSIO_DOCS_URL,
       ...(websiteUrl ? { websiteUrl } : {}),
       ...(logoUrl ? { logoUrl } : {}),

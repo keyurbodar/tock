@@ -8,6 +8,7 @@ import {
   Plug,
   RefreshCw,
   Trash2,
+  UserPlus,
 } from "lucide-react"
 import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react"
 import {
@@ -47,6 +48,30 @@ import {
   isComposioCatalogItem,
   isMcpServerConnected,
 } from "./explore-shared"
+
+const COMPOSIO_DASHBOARD_URL = "https://connect.composio.dev"
+
+function formatAuthScheme(scheme: string): string {
+  switch (scheme.toUpperCase()) {
+    case "OAUTH2":
+      return "OAuth 2.0"
+    case "OAUTH1":
+      return "OAuth 1.0"
+    case "API_KEY":
+      return "API Key"
+    case "BEARER_TOKEN":
+      return "Bearer Token"
+    case "BASIC":
+      return "Basic Auth"
+    case "BASIC_WITH_JWT":
+      return "Basic / JWT"
+    case "NO_AUTH":
+    case "NONE":
+      return "No auth"
+    default:
+      return scheme.replace(/_/g, " ")
+  }
+}
 
 export function ConnectorDetailPage(): ReactElement {
   const navigate = useNavigate()
@@ -139,8 +164,15 @@ export function ConnectorDetailPage(): ReactElement {
   })
   const host = extractHost(connectorUrl)
   const authMode = catalogItem?.authMode ?? liveServer?.authMode ?? "oauth"
+  const authSchemes = catalogItem?.authSchemes ?? []
   const signInLabel =
-    authMode === "oauth" ? "Required (OAuth)" : authMode === "headers" ? "API Key" : "None"
+    authSchemes.length > 0
+      ? authSchemes.map(formatAuthScheme).join(" · ")
+      : authMode === "oauth"
+        ? "Required (OAuth)"
+        : authMode === "headers"
+          ? "API Key"
+          : "No authentication required"
 
   const discoveredTools = useMemo<readonly string[]>(() => {
     if (toolsQuery.data && toolsQuery.data.length > 0) {
@@ -183,9 +215,19 @@ export function ConnectorDetailPage(): ReactElement {
   }, [rawId])
 
   const runComposioToolkitAction = useCallback(
-    async (action: "status" | "connect" | "reconnect", silent = false) => {
+    async (action: "status" | "connect" | "reconnect" | "disconnect", silent = false) => {
       try {
         const res = await composioToolkit.mutateAsync({ slug, action })
+        if (action === "disconnect") {
+          setAwaitingToolkitAuth(false)
+          setToolkitConnectedOverride(false)
+          if (!silent) {
+            toast.success(
+              `Disconnected ${name} in Tock. You can also revoke upstream access in Composio Connect.`,
+            )
+          }
+          return
+        }
         if (!res.hubConnected) {
           setConnectMode("hub")
           setConnectOpen(true)
@@ -200,7 +242,11 @@ export function ConnectorDetailPage(): ReactElement {
         if (action !== "status" && res.redirectUrl) {
           window.open(res.redirectUrl, "_blank", "noopener,noreferrer")
           setAwaitingToolkitAuth(true)
-          toast.info(`Finish authorizing ${name} in the opened Composio tab.`)
+          toast.info(
+            action === "reconnect"
+              ? `Link another ${name} account in the opened Composio tab.`
+              : `Finish authorizing ${name} in the opened Composio tab.`,
+          )
           return
         }
         if (!silent) {
@@ -299,12 +345,36 @@ export function ConnectorDetailPage(): ReactElement {
                   </MenuItem>
                 ) : null}
                 {isComposioToolkit && isHubConnected ? (
-                  <MenuItem
-                    onClick={() => void runComposioToolkitAction("reconnect")}
-                  >
-                    <RefreshCw className="size-4" />
-                    <span>{isConnected ? "Reconnect in Composio" : "Connect in Composio"}</span>
-                  </MenuItem>
+                  <>
+                    <MenuItem onClick={() => void runComposioToolkitAction("reconnect")}>
+                      <UserPlus className="size-4" />
+                      <span>{isConnected ? "Add another account" : "Connect in Composio"}</span>
+                    </MenuItem>
+                    <MenuItem onClick={() => void runComposioToolkitAction("status")}>
+                      <RefreshCw className="size-4" />
+                      <span>Check connection status</span>
+                    </MenuItem>
+                    <MenuItem
+                      onClick={() =>
+                        window.open(COMPOSIO_DASHBOARD_URL, "_blank", "noopener,noreferrer")
+                      }
+                    >
+                      <ArrowUpRight className="size-4" />
+                      <span>Manage &amp; revoke in Composio</span>
+                    </MenuItem>
+                    {isConnected ? (
+                      <>
+                        <MenuSeparator />
+                        <MenuItem
+                          variant="danger"
+                          onClick={() => void runComposioToolkitAction("disconnect")}
+                        >
+                          <Trash2 className="size-4" />
+                          <span>Disconnect</span>
+                        </MenuItem>
+                      </>
+                    ) : null}
+                  </>
                 ) : null}
                 {liveServer ? (
                   <>
@@ -441,7 +511,9 @@ export function ConnectorDetailPage(): ReactElement {
               {composioToolkit.isPending
                 ? "Connecting…"
                 : isConnected
-                  ? "Reconnect"
+                  ? isComposioToolkit
+                    ? "Add account"
+                    : "Reconnect"
                   : isComposioToolkit && awaitingToolkitAuth
                     ? "Verify"
                     : "Connect"}
@@ -513,6 +585,41 @@ export function ConnectorDetailPage(): ReactElement {
 
                 <dt className="text-secondary">Sign-in</dt>
                 <dd className="m-0 text-primary">{signInLabel}</dd>
+
+                {isComposioToolkit && isConnected ? (
+                  <>
+                    <dt className="text-secondary">Accounts</dt>
+                    <dd className="m-0 flex flex-wrap items-center gap-2 text-primary">
+                      <button
+                        type="button"
+                        disabled={composioToolkit.isPending}
+                        onClick={() => void runComposioToolkitAction("reconnect")}
+                        className={cn(SECONDARY_PILL_BUTTON_CLASS, "h-6 text-caption")}
+                      >
+                        <UserPlus className="size-3" />
+                        <span>Add another account</span>
+                      </button>
+                      <a
+                        href={COMPOSIO_DASHBOARD_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={cn(SECONDARY_PILL_BUTTON_CLASS, "h-6 text-caption no-underline")}
+                      >
+                        <span>Manage in Composio</span>
+                        <ArrowUpRight className="size-3" />
+                      </a>
+                      <button
+                        type="button"
+                        disabled={composioToolkit.isPending}
+                        onClick={() => void runComposioToolkitAction("disconnect")}
+                        className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-[7px] px-2 text-caption text-danger transition-colors duration-fast ease-out hover:bg-fill-ghost-selected disabled:opacity-50"
+                      >
+                        <Trash2 className="size-3" />
+                        <span>Disconnect</span>
+                      </button>
+                    </dd>
+                  </>
+                ) : null}
               </dl>
             </div>
           ) : null}

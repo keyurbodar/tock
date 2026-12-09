@@ -141,7 +141,8 @@ export interface CatalogItem {
   readonly supportUrl?: string
   readonly privacyUrl?: string
   readonly connectorUrl?: string
-  readonly authMode?: "headers" | "oauth" | "sse"
+  readonly authMode?: "headers" | "oauth" | "sse" | "none"
+  readonly authSchemes?: readonly string[]
   readonly logoUrl?: string
   readonly toolCount?: number
   readonly tools?: readonly string[]
@@ -760,6 +761,8 @@ export interface ComposioToolkitResult {
   readonly connected: boolean
   readonly status: string
   readonly redirectUrl?: string
+  readonly accountId?: string
+  readonly manageUrl?: string
   readonly message?: string
 }
 
@@ -768,7 +771,7 @@ export function useComposioToolkitMutation() {
   return useMutation({
     mutationFn: async (input: {
       readonly slug: string
-      readonly action?: "status" | "connect" | "reconnect"
+      readonly action?: "status" | "connect" | "reconnect" | "disconnect"
     }): Promise<ComposioToolkitResult> => {
       const res = await rpc.call("mcp.composioToolkit", {
         slug: input.slug,
