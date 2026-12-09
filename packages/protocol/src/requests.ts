@@ -146,6 +146,7 @@ export const Requests = {
     forceRefresh: optional(Schema.Boolean),
   },
   "catalog.refresh": { sourceId: optional(NonEmpty) },
+  "catalog.tools": { itemId: NonEmpty },
   "plugin.list": {},
   "plugin.install": { slug: NonEmptyText(120), repoUrl: NonEmptyText(500), sourceId: optional(NonEmpty) },
   "plugin.toggle": { slug: NonEmpty, enabled: Schema.Boolean },

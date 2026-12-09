@@ -26,6 +26,7 @@ import { sendMessage } from "~/state/app-store"
 import {
   type CatalogItem,
   useCatalogExploreQuery,
+  useCatalogToolsQuery,
   useComposioToolkitMutation,
   useMcpDeleteMutation,
   useMcpReconnectMutation,
@@ -82,6 +83,7 @@ export function ConnectorDetailPage(): ReactElement {
   const [connectOpen, setConnectOpen] = useState(false)
   const [connectMode, setConnectMode] = useState<ConnectModalMode>("oauth")
   const [copiedUrl, setCopiedUrl] = useState(false)
+  const [showAllTools, setShowAllTools] = useState(false)
   const [awaitingToolkitAuth, setAwaitingToolkitAuth] = useState(false)
   const [toolkitConnectedOverride, setToolkitConnectedOverride] = useState<boolean | null>(null)
 
@@ -146,6 +148,8 @@ export function ConnectorDetailPage(): ReactElement {
     liveServer?.name ?? "",
     Boolean(!isComposioToolkit && liveServer?.name && isConnected),
   )
+  const catalogToolsItemId = isComposioToolkit ? (catalogItem?.id ?? rawId) : ""
+  const catalogToolsQuery = useCatalogToolsQuery(catalogToolsItemId, isComposioToolkit)
 
   const name = catalogItem?.name ?? liveServer?.name ?? (isComposioToolkit ? composioLookupSlug : rawId)
   const slug = catalogItem?.slug ?? (isComposioToolkit ? composioLookupSlug : liveServer?.name ?? rawId)
@@ -174,12 +178,29 @@ export function ConnectorDetailPage(): ReactElement {
           ? "API Key"
           : "No authentication required"
 
-  const discoveredTools = useMemo<readonly string[]>(() => {
-    if (toolsQuery.data && toolsQuery.data.length > 0) {
-      return toolsQuery.data.map((t) => (typeof t === "string" ? t : t.name))
+  interface ToolDisplayItem {
+    readonly key: string
+    readonly name: string
+    readonly description?: string
+  }
+
+  const discoveredTools = useMemo<readonly ToolDisplayItem[]>(() => {
+    if (isComposioToolkit && catalogToolsQuery.data && catalogToolsQuery.data.length > 0) {
+      return catalogToolsQuery.data.map((t) => ({
+        key: t.slug ?? t.name,
+        name: t.name,
+        ...(t.description ? { description: t.description } : {}),
+      }))
     }
-    return catalogItem?.tools ?? []
-  }, [toolsQuery.data, catalogItem?.tools])
+    if (toolsQuery.data && toolsQuery.data.length > 0) {
+      return toolsQuery.data.map((t) =>
+        typeof t === "string"
+          ? { key: t, name: t }
+          : { key: t.name, name: t.name, ...(t.description ? { description: t.description } : {}) },
+      )
+    }
+    return (catalogItem?.tools ?? []).map((t) => ({ key: t, name: t }))
+  }, [isComposioToolkit, catalogToolsQuery.data, toolsQuery.data, catalogItem?.tools])
 
   const tryPrompts = useMemo<readonly string[]>(() => {
     if (catalogItem?.tryPrompts && catalogItem.tryPrompts.length > 0) {
@@ -212,6 +233,7 @@ export function ConnectorDetailPage(): ReactElement {
   useEffect(() => {
     setAwaitingToolkitAuth(false)
     setToolkitConnectedOverride(null)
+    setShowAllTools(false)
   }, [rawId])
 
   const runComposioToolkitAction = useCallback(
@@ -260,6 +282,22 @@ export function ConnectorDetailPage(): ReactElement {
     },
     [composioToolkit, name, slug],
   )
+
+  useEffect(() => {
+    if (!isComposioToolkit || !isHubConnected || !slug || catalogItem?.connected) return
+    let cancelled = false
+    void composioToolkit
+      .mutateAsync({ slug, action: "status" })
+      .then((res) => {
+        if (!cancelled && res.hubConnected) {
+          setToolkitConnectedOverride(res.connected)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [isComposioToolkit, isHubConnected, slug, catalogItem?.connected])
 
   useEffect(() => {
     if (!awaitingToolkitAuth || !isComposioToolkit || !isHubConnected) return
@@ -553,21 +591,36 @@ export function ConnectorDetailPage(): ReactElement {
                 <dt className="text-secondary">Tools</dt>
                 <dd className="m-0 text-primary">
                   {discoveredTools.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {discoveredTools.slice(0, 12).map((tool) => (
-                        <span
-                          key={tool}
-                          className="rounded-[6px] bg-fill-ghost-selected px-2 py-0.5 font-mono text-caption text-primary"
+                    <div className="space-y-1.5">
+                      <ul className="m-0 list-none space-y-1.5 p-0">
+                        {(showAllTools ? discoveredTools : discoveredTools.slice(0, 8)).map((tool) => (
+                          <li
+                            key={tool.key}
+                            className="rounded-[8px] bg-fill-ghost-selected px-2.5 py-1.5"
+                          >
+                            <div className="font-mono text-caption text-primary">{tool.name}</div>
+                            {tool.description ? (
+                              <div className="mt-0.5 line-clamp-2 text-caption text-secondary">
+                                {tool.description}
+                              </div>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                      {discoveredTools.length > 8 ? (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllTools((v) => !v)}
+                          className="cursor-pointer bg-transparent p-0 text-caption text-secondary underline-offset-2 hover:text-primary hover:underline"
                         >
-                          {tool}
-                        </span>
-                      ))}
-                      {discoveredTools.length > 12 ? (
-                        <span className="text-caption text-secondary">
-                          +{discoveredTools.length - 12} more
-                        </span>
+                          {showAllTools
+                            ? "Show fewer tools"
+                            : `Show all ${discoveredTools.length} tools`}
+                        </button>
                       ) : null}
                     </div>
+                  ) : catalogToolsQuery.isLoading || toolsQuery.isLoading ? (
+                    <span className="text-secondary">Loading available tools…</span>
                   ) : (
                     <span className="text-secondary">
                       {isComposioToolkit

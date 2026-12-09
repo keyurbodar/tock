@@ -562,6 +562,27 @@ export function useMcpServersQuery() {
   })
 }
 
+export interface CatalogToolItem {
+  readonly name: string
+  readonly slug?: string
+  readonly description?: string
+}
+
+export function useCatalogToolsQuery(itemId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["catalog", "tools", itemId] as const,
+    queryFn: async (): Promise<readonly CatalogToolItem[]> => {
+      if (!itemId) return []
+      const res = (await rpc.call("catalog.tools", { itemId })) as {
+        readonly tools?: readonly CatalogToolItem[]
+      }
+      return Array.isArray(res?.tools) ? res.tools : []
+    },
+    enabled: Boolean(itemId) && enabled,
+    staleTime: 10 * 60_000,
+  })
+}
+
 export function useMcpToolsQuery(serverName: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.mcpTools(serverName),

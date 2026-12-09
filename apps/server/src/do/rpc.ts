@@ -359,6 +359,8 @@ export async function dispatchRpcRequest(
       });
     case "catalog.refresh":
       return await ctx.catalog.refresh(frame.sourceId);
+    case "catalog.tools":
+      return { tools: await ctx.catalog.fetchItemTools(frame.itemId) };
     case "plugin.list":
       return ctx.plugins.list();
     case "plugin.install":

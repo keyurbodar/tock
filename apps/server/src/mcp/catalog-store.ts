@@ -376,6 +376,10 @@ export class CatalogStore {
   private readonly deps: CatalogStoreDeps;
   private readonly fetcher: typeof fetch;
   private onChange?: StoreChangeListener;
+  private readonly toolkitToolsCache = new Map<
+    string,
+    { fetchedAt: number; tools: Array<{ name: string; slug?: string; description?: string }> }
+  >();
 
   constructor(
     sql: SqlStorage,
@@ -849,6 +853,54 @@ export class CatalogStore {
       items,
       etag: null,
     };
+  }
+
+  async fetchItemTools(
+    itemId: string,
+  ): Promise<Array<{ name: string; slug?: string; description?: string }>> {
+    if (!itemId.startsWith("composio:")) return [];
+    const slug = itemId.slice("composio:".length).trim().toLowerCase();
+    if (!slug) return [];
+
+    const now = Date.now();
+    const cached = this.toolkitToolsCache.get(slug);
+    if (cached && now - cached.fetchedAt < CATALOG_TTL_MS) {
+      return cached.tools;
+    }
+
+    const apiKey = this.env.COMPOSIO_API_KEY?.trim();
+    if (!apiKey) return [];
+    if (!this.guards.recordSubrequest(1).allowed) return cached?.tools ?? [];
+
+    const url = `https://backend.composio.dev/api/v3.1/tools?toolkit_slug=${encodeURIComponent(slug)}&limit=60`;
+    const res = await this.fetcher(url, {
+      headers: {
+        accept: "application/json",
+        "user-agent": "tock-agent",
+        "x-api-key": apiKey,
+      },
+    });
+    if (!res.ok) return cached?.tools ?? [];
+
+    const body = (await res.json()) as { items?: unknown };
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    const tools: Array<{ name: string; slug?: string; description?: string }> = [];
+    for (const raw of rawItems) {
+      if (!raw || typeof raw !== "object") continue;
+      const rec = raw as Record<string, unknown>;
+      const toolSlug = typeof rec.slug === "string" ? rec.slug.trim() : "";
+      const toolName = typeof rec.name === "string" ? rec.name.trim() : "";
+      const description =
+        typeof rec.description === "string" ? rec.description.trim().slice(0, 260) : "";
+      if (!toolName && !toolSlug) continue;
+      tools.push({
+        name: toolName || toolSlug,
+        ...(toolSlug ? { slug: toolSlug } : {}),
+        ...(description ? { description } : {}),
+      });
+    }
+    this.toolkitToolsCache.set(slug, { fetchedAt: now, tools });
+    return tools;
   }
 
   private async searchComposioToolkits(source: SourceRow, query: string): Promise<CatalogItem[]> {

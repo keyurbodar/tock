@@ -124,6 +124,15 @@ const ResponseSchemas = {
   "catalog.sources.remove": Schema.Struct({ deleted: Schema.Boolean }),
   "catalog.explore": CatalogExploreResponse,
   "catalog.refresh": Schema.Struct({ refreshed: Schema.Int, sources: CatalogSourceRecords }),
+  "catalog.tools": Schema.Struct({
+    tools: Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        slug: Schema.optionalKey(Schema.String),
+        description: Schema.optionalKey(Schema.String),
+      }),
+    ),
+  }),
   "plugin.list": PluginRecords,
   "plugin.install": PluginRecord,
   "plugin.toggle": PluginRecord,
