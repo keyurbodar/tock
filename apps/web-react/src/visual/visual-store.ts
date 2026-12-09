@@ -1,12 +1,5 @@
 import type { SurfaceDocument } from "@kiko/protocol/surface"
-import {
-  applyVisualSpecPatches,
-  applyVisualStatePatches,
-  isVisualSpec,
-  type VisualSpec,
-  type VisualSpecPatch,
-  type VisualStatePatch,
-} from "@kiko/protocol/visual/patch"
+import { isOpenUICode, isVisualSpec, mergeOpenUI } from "@kiko/protocol/visual/patch"
 import { create } from "zustand"
 import { onDomainChange } from "~/lib/live-sync"
 import { rpc } from "~/lib/rpc"
@@ -22,7 +15,12 @@ function isSurfaceOrVisualDoc(value: unknown): value is SurfaceDocument {
   if (typeof value.id !== "string" || value.id.length === 0) return false
   if (typeof value.version !== "number") return false
   if (value.status !== "open" && value.status !== "closed") return false
-  return Array.isArray(value.layout) || isVisualSpec(value.visualSpec) || isVisualSpec(value.spec)
+  return (
+    isOpenUICode(value.openui) ||
+    Array.isArray(value.layout) ||
+    isVisualSpec(value.visualSpec) ||
+    isVisualSpec(value.spec)
+  )
 }
 
 function normalizeIncomingDoc(raw: unknown): SurfaceDocument | null {
@@ -37,19 +35,26 @@ function normalizeIncomingDoc(raw: unknown): SurfaceDocument | null {
   if (!candidate) return null
 
   const rawRec = candidate as unknown as Record<string, unknown>
+  const openui = isOpenUICode(rawRec.openui) ? rawRec.openui : undefined
   const spec = isVisualSpec(rawRec.visualSpec)
     ? rawRec.visualSpec
     : isVisualSpec(rawRec.spec)
       ? rawRec.spec
       : undefined
+  const state = isRecord(rawRec.state)
+    ? rawRec.state
+    : isRecord(candidate.data)
+      ? candidate.data
+      : (spec?.state ?? {})
 
   return {
     id: candidate.id,
     version: candidate.version,
     ...(candidate.title ? { title: candidate.title } : {}),
     ...(candidate.palette !== undefined ? { palette: candidate.palette } : {}),
+    ...(openui ? { openui } : {}),
     layout: Array.isArray(candidate.layout) ? candidate.layout : [],
-    data: isRecord(candidate.data) ? candidate.data : (spec?.state ?? {}),
+    data: state,
     ...(spec ? { visualSpec: spec } : {}),
     status: candidate.status,
     updatedAt: typeof candidate.updatedAt === "number" ? candidate.updatedAt : Date.now(),
@@ -74,9 +79,12 @@ function pruneVisuals(
 export interface LiveVisualPatchInput {
   readonly title?: string
   readonly status?: "open" | "closed"
-  readonly spec?: VisualSpec
-  readonly statePatches?: readonly VisualStatePatch[]
-  readonly specPatches?: readonly VisualSpecPatch[]
+  /** Replace the full OpenUI Lang program. */
+  readonly code?: string
+  /** Partial OpenUI Lang statements merged into existing program via mergeStatements. */
+  readonly patch?: string
+  /** Shallow-merged reactive $state / form state values. */
+  readonly state?: Record<string, unknown>
 }
 
 interface VisualStoreState {
@@ -105,19 +113,21 @@ export const useVisualStore = create<VisualStoreState>((set, get) => ({
     const existing = get().visuals[id]
     if (!existing) return null
 
-    let nextSpec = patch.spec ?? existing.visualSpec
-    if (nextSpec && patch.statePatches?.length) {
-      nextSpec = applyVisualStatePatches(nextSpec, patch.statePatches)
+    let nextOpenUI = existing.openui
+    if (typeof patch.code === "string" && patch.code.trim()) {
+      nextOpenUI = patch.code.trim()
+    } else if (typeof patch.patch === "string" && patch.patch.trim()) {
+      nextOpenUI = mergeOpenUI(existing.openui ?? "", patch.patch)
     }
-    if (nextSpec && patch.specPatches?.length) {
-      nextSpec = applyVisualSpecPatches(nextSpec, patch.specPatches)
-    }
+
+    const nextData = patch.state ? { ...existing.data, ...patch.state } : existing.data
 
     const updated: SurfaceDocument = {
       ...existing,
       ...(patch.title !== undefined ? { title: patch.title } : {}),
       ...(patch.status !== undefined ? { status: patch.status } : {}),
-      ...(nextSpec ? { visualSpec: nextSpec, data: nextSpec.state ?? existing.data } : {}),
+      ...(nextOpenUI ? { openui: nextOpenUI } : {}),
+      data: nextData,
       version: existing.version + 1,
       updatedAt: Date.now(),
     }

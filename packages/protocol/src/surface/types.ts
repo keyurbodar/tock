@@ -282,7 +282,9 @@ export interface SurfaceDocument {
   readonly palette?: SurfacePalette
   readonly layout: readonly SurfaceNode[]
   readonly data: Readonly<Record<string, unknown>>
-  /** Present when backed by Kiko's unified @json-render VisualSpec catalog. */
+  /** Present when backed by Kiko's OpenUI Lang visual catalog. */
+  readonly openui?: string
+  /** Historical JSON visual spec (read-only fallback for pre-OpenUI threads). */
   readonly visualSpec?: VisualSpec
   readonly status: "open" | "closed"
   readonly updatedAt: number

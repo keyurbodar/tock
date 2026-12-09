@@ -1,4 +1,3 @@
-import { useBoundProp } from "@json-render/react"
 import { Check, Loader2 } from "lucide-react"
 import { motion } from "motion/react"
 import { useId, useState, type ReactNode } from "react"
@@ -9,27 +8,23 @@ export function VisualSegmentedControl({
   value,
   options,
   size = "sm",
-  bindingPath,
+  onValueChange,
   onChange,
 }: {
   readonly label?: string
   readonly value?: string
   readonly options: readonly { readonly label: string; readonly value: string; readonly badge?: string }[]
   readonly size?: "sm" | "md"
-  readonly bindingPath?: string
+  readonly onValueChange?: (next: string) => void
   readonly onChange?: () => void
 }) {
   const uid = useId()
-  const [boundValue, setBoundValue] = useBoundProp<string>(value, bindingPath)
   const [localValue, setLocalValue] = useState(value ?? options[0]?.value ?? "")
-  const active =
-    (typeof boundValue === "string" ? boundValue : undefined) ??
-    (value !== undefined && !bindingPath ? value : undefined) ??
-    localValue
+  const active = value !== undefined ? value : localValue
 
   const select = (next: string) => {
     setLocalValue(next)
-    if (bindingPath) setBoundValue(next)
+    onValueChange?.(next)
     onChange?.()
   }
 
@@ -82,22 +77,18 @@ export function VisualSelect({
   value,
   placeholder = "Select…",
   options,
-  bindingPath,
+  onValueChange,
   onChange,
 }: {
   readonly label?: string
   readonly value?: string
   readonly placeholder?: string
   readonly options: readonly { readonly label: string; readonly value: string; readonly description?: string }[]
-  readonly bindingPath?: string
+  readonly onValueChange?: (next: string) => void
   readonly onChange?: () => void
 }) {
-  const [boundValue, setBoundValue] = useBoundProp<string>(value, bindingPath)
   const [localValue, setLocalValue] = useState(value ?? "")
-  const current =
-    (typeof boundValue === "string" ? boundValue : undefined) ??
-    (value !== undefined && !bindingPath ? value : undefined) ??
-    localValue
+  const current = value !== undefined ? value : localValue
 
   return (
     <label className="flex flex-col gap-1.5">
@@ -106,7 +97,7 @@ export function VisualSelect({
         value={current}
         onChange={(e) => {
           setLocalValue(e.target.value)
-          if (bindingPath) setBoundValue(e.target.value)
+          onValueChange?.(e.target.value)
           onChange?.()
         }}
         className="h-8 rounded-lg border border-line bg-fill-field px-2.5 text-footnote text-primary focus:outline-none focus-visible:shadow-focus"
@@ -134,7 +125,7 @@ export function VisualSlider({
   step = 1,
   unit,
   showValue = true,
-  bindingPath,
+  onValueChange,
   onChange,
 }: {
   readonly label?: string
@@ -144,15 +135,11 @@ export function VisualSlider({
   readonly step?: number
   readonly unit?: string
   readonly showValue?: boolean
-  readonly bindingPath?: string
+  readonly onValueChange?: (next: number) => void
   readonly onChange?: () => void
 }) {
-  const [boundValue, setBoundValue] = useBoundProp<number>(value, bindingPath)
   const [localValue, setLocalValue] = useState(value ?? min)
-  const current =
-    (typeof boundValue === "number" ? boundValue : undefined) ??
-    (value !== undefined && !bindingPath ? value : undefined) ??
-    localValue
+  const current = value !== undefined ? value : localValue
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -177,7 +164,7 @@ export function VisualSlider({
         onChange={(e) => {
           const next = Number(e.target.value)
           setLocalValue(next)
-          if (bindingPath) setBoundValue(next)
+          onValueChange?.(next)
           onChange?.()
         }}
         className="h-1.5 w-full cursor-pointer accent-[var(--cds-fill-accent)]"
@@ -190,26 +177,22 @@ export function VisualSwitch({
   label,
   description,
   checked,
-  bindingPath,
+  onValueChange,
   onChange,
 }: {
   readonly label: string
   readonly description?: string
   readonly checked?: boolean
-  readonly bindingPath?: string
+  readonly onValueChange?: (next: boolean) => void
   readonly onChange?: () => void
 }) {
-  const [boundChecked, setBoundChecked] = useBoundProp<boolean>(checked, bindingPath)
   const [localChecked, setLocalChecked] = useState(Boolean(checked))
-  const isOn =
-    (typeof boundChecked === "boolean" ? boundChecked : undefined) ??
-    (checked !== undefined && !bindingPath ? checked : undefined) ??
-    localChecked
+  const isOn = checked !== undefined ? checked : localChecked
 
   const toggle = () => {
     const next = !isOn
     setLocalChecked(next)
-    if (bindingPath) setBoundChecked(next)
+    onValueChange?.(next)
     onChange?.()
   }
 
@@ -253,34 +236,33 @@ export function VisualChecklist({
   title,
   items,
   showProgress = true,
-  bindingPath,
+  selectedIds,
+  onValueChange,
   onChange,
 }: {
   readonly title?: string
   readonly items: readonly ChecklistItem[]
   readonly showProgress?: boolean
-  readonly bindingPath?: string
+  readonly selectedIds?: readonly string[]
+  readonly onValueChange?: (checkedIds: string[]) => void
   readonly onChange?: () => void
 }) {
-  const [boundItems, setBoundItems] = useBoundProp<ChecklistItem[]>(
-    items as ChecklistItem[],
-    bindingPath,
-  )
   const [localChecked, setLocalChecked] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(items.map((item) => [item.id, Boolean(item.checked)])),
   )
 
-  const list = Array.isArray(boundItems) ? boundItems : items
+  const list = items
   const isItemChecked = (item: ChecklistItem) =>
-    bindingPath ? Boolean(item.checked) : (localChecked[item.id] ?? Boolean(item.checked))
+    selectedIds !== undefined
+      ? selectedIds.includes(item.id)
+      : (localChecked[item.id] ?? Boolean(item.checked))
 
   const toggleItem = (id: string) => {
-    if (bindingPath) {
-      const next = list.map((item) => (item.id === id ? { ...item, checked: !item.checked } : item))
-      setBoundItems(next)
-    } else {
-      setLocalChecked((prev) => ({ ...prev, [id]: !(prev[id] ?? false) }))
-    }
+    const nextIds = list
+      .filter((item) => (item.id === id ? !isItemChecked(item) : isItemChecked(item)))
+      .map((item) => item.id)
+    setLocalChecked((prev) => ({ ...prev, [id]: !isItemChecked(list.find((i) => i.id === id) ?? { id, label: "" }) }))
+    onValueChange?.(nextIds)
     onChange?.()
   }
 
@@ -373,27 +355,23 @@ export function VisualTextInput({
   placeholder,
   multiline = false,
   inputType = "text",
-  bindingPath,
+  onValueChange,
   onChange,
 }: {
   readonly label?: string
   readonly value?: string
   readonly placeholder?: string
   readonly multiline?: boolean
-  readonly inputType?: "text" | "number" | "email" | "url"
-  readonly bindingPath?: string
+  readonly inputType?: "text" | "number" | "email" | "url" | "search"
+  readonly onValueChange?: (next: string) => void
   readonly onChange?: () => void
 }) {
-  const [boundValue, setBoundValue] = useBoundProp<string>(value, bindingPath)
   const [localValue, setLocalValue] = useState(value ?? "")
-  const current =
-    (typeof boundValue === "string" ? boundValue : undefined) ??
-    (value !== undefined && !bindingPath ? value : undefined) ??
-    localValue
+  const current = value !== undefined ? value : localValue
 
   const handleChange = (next: string) => {
     setLocalValue(next)
-    if (bindingPath) setBoundValue(next)
+    onValueChange?.(next)
     onChange?.()
   }
 

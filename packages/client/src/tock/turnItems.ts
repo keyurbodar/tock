@@ -21,11 +21,9 @@ import {
   type SurfaceDocument,
 } from "@kiko/protocol/surface";
 import {
-  applyVisualSpecPatches,
-  applyVisualStatePatches,
+  isOpenUICode,
   isVisualSpec,
-  type VisualSpecPatch,
-  type VisualStatePatch,
+  mergeOpenUI,
 } from "@kiko/protocol/visual/patch";
 import * as DateTime from "effect/DateTime";
 
@@ -872,17 +870,30 @@ export function kikoTimelineInput(source: KikoTimelineSource): KikoTimelineInput
           return;
         }
 
-        if (block.name === "show_visual" || (block.name === "show_surface" && isVisualSpec(args.spec))) {
+        if (
+          block.name === "show_visual" ||
+          (block.name === "show_surface" && (isOpenUICode(args.code) || isVisualSpec(args.spec)))
+        ) {
+          const openui = isOpenUICode(args.code)
+            ? args.code.trim()
+            : isOpenUICode(parsed?.openui)
+              ? parsed.openui.trim()
+              : undefined;
           const spec = isVisualSpec(args.spec) ? args.spec : undefined;
-          if (spec) {
+          const state =
+            typeof args.state === "object" && args.state !== null && !Array.isArray(args.state)
+              ? (args.state as Record<string, unknown>)
+              : undefined;
+          if (openui || spec) {
             const visualTitle = strArg(args.title);
             const surface: SurfaceDocument = {
               id: strArg(parsed?.id) || strArg(args.id) || block.id,
               version: typeof parsed?.version === "number" ? parsed.version : 1,
               ...(visualTitle ? { title: visualTitle } : {}),
+              ...(openui ? { openui } : {}),
               layout: [],
-              data: spec.state ?? {},
-              visualSpec: spec,
+              data: state ?? spec?.state ?? {},
+              ...(spec ? { visualSpec: spec } : {}),
               status: parsed?.status === "closed" ? "closed" : "open",
               updatedAt: typeof parsed?.updatedAt === "number" ? parsed.updatedAt : (endAt ?? Date.now()),
             };
@@ -948,29 +959,26 @@ export function kikoTimelineInput(source: KikoTimelineSource): KikoTimelineInput
               return;
             }
 
-            let nextSpec = isVisualSpec(args.spec) ? args.spec : cur.visualSpec;
-            if (nextSpec && Array.isArray(args.statePatches)) {
-              const statePatches = args.statePatches.filter(
-                (p): p is VisualStatePatch =>
-                  typeof p === "object" && p !== null && typeof (p as { path?: unknown }).path === "string",
-              );
-              if (statePatches.length > 0) nextSpec = applyVisualStatePatches(nextSpec, statePatches);
+            let nextOpenUI = cur.openui;
+            if (isOpenUICode(args.code)) {
+              nextOpenUI = args.code.trim();
+            } else if (isOpenUICode(args.patch)) {
+              nextOpenUI = mergeOpenUI(cur.openui ?? "", args.patch);
             }
-            if (nextSpec && Array.isArray(args.specPatches)) {
-              const specPatches = args.specPatches.filter(
-                (p): p is VisualSpecPatch =>
-                  typeof p === "object" && p !== null && typeof (p as { path?: unknown }).path === "string",
-              );
-              if (specPatches.length > 0) nextSpec = applyVisualSpecPatches(nextSpec, specPatches);
-            }
+            const nextSpec = isVisualSpec(args.spec) ? args.spec : cur.visualSpec;
+            const nextData =
+              typeof args.state === "object" && args.state !== null && !Array.isArray(args.state)
+                ? { ...cur.data, ...(args.state as Record<string, unknown>) }
+                : (nextSpec?.state ?? cur.data);
             const nextTitle = typeof args.title === "string" ? args.title.trim().slice(0, 120) : cur.title;
             const nextVersion = typeof parsed?.version === "number" ? parsed.version : cur.version + 1;
             const updatedSurface: SurfaceDocument = {
               id: cur.id,
               version: nextVersion,
               ...(nextTitle ? { title: nextTitle } : {}),
+              ...(nextOpenUI ? { openui: nextOpenUI } : {}),
               layout: cur.layout,
-              data: nextSpec?.state ?? cur.data,
+              data: nextData,
               ...(nextSpec ? { visualSpec: nextSpec } : {}),
               status: nextStatus,
               updatedAt: typeof parsed?.updatedAt === "number" ? parsed.updatedAt : (endAt ?? Date.now()),

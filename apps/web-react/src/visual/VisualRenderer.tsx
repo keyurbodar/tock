@@ -1,11 +1,11 @@
-import { createStateStore } from "@json-render/core"
-import { JSONUIProvider, Renderer } from "@json-render/react"
 import type { SurfaceDocument } from "@kiko/protocol/surface"
-import { parseInlineVisualBlock, type VisualSpec } from "@kiko/protocol/visual"
-import { Component, useEffect, useMemo, useRef, type ErrorInfo, type ReactNode } from "react"
+import { isOpenUICode, parseInlineVisualBlock } from "@kiko/protocol/visual"
+import { Renderer, type LibraryActionEvent } from "@openuidev/react-lang"
+import { Component, useCallback, useMemo, useRef, type ErrorInfo, type ReactNode } from "react"
+import { toast } from "~/components/ui"
 import { cn } from "~/lib/utils"
-import { surfaceToVisualSpec } from "./legacy-adapter"
-import { visualRegistry } from "./registry"
+import { kikoOpenUILibrary } from "./registry"
+import { createKikoToolProvider } from "./tool-provider"
 import { useVisualById } from "./visual-store"
 
 export interface VisualActionCallbacks {
@@ -71,110 +71,124 @@ class VisualErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySta
   }
 }
 
-function VisualRenderErrorCard({ message }: { readonly message?: string }) {
-  return (
-    <div className="rounded-card border border-line bg-surface-panel p-4 text-caption text-secondary shadow-panel-sm">
-      <div className="font-medium text-primary">Couldn&apos;t render visual</div>
-      {message ? <div className="mt-1">{message}</div> : null}
-    </div>
-  )
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Failed to render visual."
+function formatFormStateSummary(
+  formState: Record<string, unknown> | undefined,
+  formName?: string,
+): string {
+  if (!formState || typeof formState !== "object") return ""
+  const target =
+    formName && typeof formState[formName] === "object" && formState[formName] !== null
+      ? (formState[formName] as Record<string, unknown>)
+      : formState
+  const entries: string[] = []
+  for (const [key, raw] of Object.entries(target)) {
+    if (key.startsWith("$")) continue
+    const value =
+      typeof raw === "object" && raw !== null && "value" in raw
+        ? (raw as { value: unknown }).value
+        : raw
+    if (value === undefined || value === null || value === "") continue
+    const formatted = Array.isArray(value)
+      ? value.join(", ")
+      : typeof value === "object"
+        ? JSON.stringify(value)
+        : String(value)
+    entries.push(`${key}: ${formatted}`)
+  }
+  return entries.join("\n")
 }
 
 export interface VisualRendererProps extends VisualActionCallbacks {
-  readonly spec: VisualSpec
+  /** OpenUI Lang program source. */
+  readonly code: string
+  /** Optional initial reactive $state / form state map. */
+  readonly initialState?: Record<string, unknown>
   readonly specVersion?: string | number
   readonly visualId?: string
-  readonly loading?: boolean
+  readonly isStreaming?: boolean
   readonly className?: string
 }
 
-function flattenStatePatches(
-  obj: Record<string, unknown>,
-  prefix = "",
-): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(obj)) {
-    const ptr = `${prefix}/${k}`
-    out[ptr] = v
-  }
-  return out
-}
-
 export function VisualRenderer({
-  spec,
+  code,
+  initialState,
   specVersion,
   visualId,
-  loading = false,
+  isStreaming = false,
   onSend,
   onOpenArtifact,
   onOpenFile,
   className,
 }: VisualRendererProps) {
-  const storeRef = useRef(createStateStore(spec?.state ?? {}))
   const callbacksRef = useRef({ onSend, onOpenArtifact, onOpenFile })
   callbacksRef.current = { onSend, onOpenArtifact, onOpenFile }
 
-  // Sync incoming live spec.state updates into the controlled json-render store
-  // so live patches (progress, status, chart data, metrics) animate smoothly in place!
-  useEffect(() => {
-    if (!spec?.state) return
-    storeRef.current.update(flattenStatePatches(spec.state))
-  }, [spec?.state])
+  const toolProvider = useMemo(() => createKikoToolProvider(), [])
 
-  const handlers = useMemo(
-    () => ({
-      send_message: async (params: Record<string, unknown>) => {
-        const text = typeof params.text === "string" ? params.text.trim() : ""
-        if (text) callbacksRef.current.onSend?.(text)
-      },
-      open_artifact: async (params: Record<string, unknown>) => {
-        const artifactId = typeof params.artifactId === "string" ? params.artifactId.trim() : ""
-        const title = typeof params.title === "string" ? params.title : undefined
-        if (artifactId) callbacksRef.current.onOpenArtifact?.(artifactId, title)
-      },
-      open_file: async (params: Record<string, unknown>) => {
-        const path = typeof params.path === "string" ? params.path : undefined
-        const fileId = typeof params.fileId === "string" ? params.fileId : undefined
-        const title = typeof params.title === "string" ? params.title : undefined
-        if (path || fileId) {
-          callbacksRef.current.onOpenFile?.({ id: fileId, path, title })
+  const handleAction = useCallback(
+    (event: LibraryActionEvent<typeof kikoOpenUILibrary>) => {
+      const params = (event.params ?? {}) as Record<string, unknown>
+      switch (event.type) {
+        case "continue_conversation": {
+          const base =
+            (typeof params.message === "string" && params.message.trim()) ||
+            (typeof event.humanFriendlyMessage === "string" && event.humanFriendlyMessage.trim()) ||
+            ""
+          const formSummary = formatFormStateSummary(
+            event.formState as Record<string, unknown> | undefined,
+            event.formName,
+          )
+          const text =
+            base && formSummary
+              ? `${base}\n\n${formSummary}`
+              : base || formSummary
+          if (text) callbacksRef.current.onSend?.(text)
+          break
         }
-      },
-      set_state: async (params: Record<string, unknown>) => {
-        const rawPath = typeof params.path === "string" ? params.path : ""
-        if (!rawPath) return
-        const ptr = rawPath.startsWith("/") ? rawPath : `/${rawPath}`
-        storeRef.current.set(ptr, params.value)
-      },
-      copy: async (params: Record<string, unknown>) => {
-        const text = typeof params.text === "string" ? params.text : ""
-        if (text && typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(text)
+        case "open_url": {
+          const url = typeof params.url === "string" ? params.url.trim() : ""
+          if (/^https?:\/\//i.test(url)) {
+            window.open(url, "_blank", "noopener,noreferrer")
+          }
+          break
         }
-      },
-    }),
+        case "OpenFile": {
+          const path = typeof params.path === "string" ? params.path : undefined
+          const fileId = typeof params.fileId === "string" ? params.fileId : undefined
+          const title = typeof params.title === "string" ? params.title : undefined
+          if (path || fileId) {
+            callbacksRef.current.onOpenFile?.({ id: fileId, path, title })
+          }
+          break
+        }
+        case "OpenArtifact": {
+          const artifactId = typeof params.artifactId === "string" ? params.artifactId.trim() : ""
+          const title = typeof params.title === "string" ? params.title : undefined
+          if (artifactId) {
+            callbacksRef.current.onOpenArtifact?.(artifactId, title)
+          }
+          break
+        }
+        case "Copy": {
+          const text = typeof params.text === "string" ? params.text : ""
+          if (text && typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+            void navigator.clipboard
+              .writeText(text)
+              .then(() => toast.success("Copied to clipboard"))
+              .catch(() => toast.error("Failed to copy"))
+          }
+          break
+        }
+        default:
+          break
+      }
+    },
     [],
   )
 
-  const specVersionValue =
-    specVersion ?? (spec as unknown as { readonly version?: unknown } | null | undefined)?.version
-  const specVersionPart =
-    typeof specVersionValue === "string" || typeof specVersionValue === "number"
-      ? String(specVersionValue)
-      : ""
-  const elementCount = spec?.elements ? Object.keys(spec.elements).length : 0
-  const specLength = (() => {
-    try {
-      return JSON.stringify(spec)?.length ?? elementCount
-    } catch {
-      return elementCount
-    }
-  })()
-  const resetKey = `${visualId ?? "inline"}:${specVersionPart}:${spec?.root ?? ""}:${elementCount}:${specLength}`
+  const versionPart =
+    typeof specVersion === "string" || typeof specVersion === "number" ? String(specVersion) : ""
+  const resetKey = `${visualId ?? "inline"}:${versionPart}:${code.length}`
 
   return (
     <VisualErrorBoundary resetKey={resetKey}>
@@ -182,15 +196,63 @@ export function VisualRenderer({
         data-visual-root={visualId ?? "inline"}
         className={cn("tk-viz-in my-2 max-w-[min(100%,44rem)]", className)}
       >
-        <JSONUIProvider
-          registry={visualRegistry}
-          store={storeRef.current}
-          handlers={handlers}
+        <Renderer
+          response={code}
+          library={kikoOpenUILibrary}
+          isStreaming={isStreaming}
+          toolProvider={toolProvider}
+          initialState={initialState}
+          onAction={handleAction}
         >
-          <Renderer spec={spec} registry={visualRegistry} loading={loading} />
-        </JSONUIProvider>
+          <Renderer.QueryLoading>
+            <div className="mb-2 flex items-center gap-2 rounded-lg bg-surface-1/80 px-3 py-1.5 text-caption text-secondary">
+              <span className="size-2 animate-pulse rounded-full bg-accent-500" />
+              <span>Loading live data…</span>
+            </div>
+          </Renderer.QueryLoading>
+          <Renderer.QueryError>
+            <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-line bg-surface-panel px-3 py-2 text-caption text-secondary">
+              <span>Couldn&apos;t load live data.</span>
+              <Renderer.Retry className="inline-flex h-6 cursor-pointer items-center rounded-md bg-fill-ghost-selected px-2.5 text-caption text-primary hover:bg-fill-control">
+                Retry
+              </Renderer.Retry>
+            </div>
+          </Renderer.QueryError>
+          <Renderer.Content />
+        </Renderer>
       </div>
     </VisualErrorBoundary>
+  )
+}
+
+function LegacyVisualFallback({
+  title,
+  source,
+  label = "Legacy visual",
+  className,
+}: {
+  readonly title?: string
+  readonly source: string
+  readonly label?: string
+  readonly className?: string
+}) {
+  return (
+    <div
+      className={cn(
+        "my-2 max-w-[min(100%,44rem)] overflow-hidden rounded-card border border-hairline bg-surface-panel p-3.5 text-caption text-secondary shadow-panel-sm",
+        className,
+      )}
+    >
+      <div className="font-medium text-primary">{title || label}</div>
+      <details className="mt-1.5">
+        <summary className="cursor-pointer select-none text-caption text-secondary hover:text-primary">
+          View specification
+        </summary>
+        <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-surface-0/80 p-2.5 font-mono text-2xs text-secondary tk-scroll">
+          {source}
+        </pre>
+      </details>
+    </div>
   )
 }
 
@@ -214,28 +276,36 @@ export function LiveVisualCard({
   const liveDoc = useVisualById(surface.id)
   const effective = liveDoc && liveDoc.version >= surface.version ? liveDoc : surface
 
-  const converted = useMemo(() => {
+  if (isOpenUICode(effective.openui)) {
+    return (
+      <VisualRenderer
+        code={effective.openui}
+        initialState={effective.data}
+        specVersion={effective.version}
+        visualId={effective.id}
+        isStreaming={Boolean(effective.streaming)}
+        onSend={onSend}
+        onOpenArtifact={onOpenArtifact}
+        onOpenFile={onOpenFile}
+        className={className}
+      />
+    )
+  }
+
+  // Graceful read-only fallback for pre-OpenUI historical visualSpec / surface documents
+  const fallbackSource = useMemo(() => {
     try {
-      return { spec: surfaceToVisualSpec(effective), message: "" }
-    } catch (error) {
-      console.error("[LiveVisualCard] Failed to convert surface to visual spec", error)
-      return { spec: null as VisualSpec | null, message: errorMessage(error) }
+      return JSON.stringify(effective.visualSpec ?? { layout: effective.layout, data: effective.data }, null, 2)
+    } catch {
+      return ""
     }
   }, [effective])
 
-  if (!converted.spec) {
-    return <VisualRenderErrorCard message={converted.message} />
-  }
-
   return (
-    <VisualRenderer
-      spec={converted.spec}
-      specVersion={effective.version}
-      visualId={effective.id}
-      loading={Boolean(effective.streaming)}
-      onSend={onSend}
-      onOpenArtifact={onOpenArtifact}
-      onOpenFile={onOpenFile}
+    <LegacyVisualFallback
+      title={effective.title}
+      source={fallbackSource}
+      label="Historical visual"
       className={className}
     />
   )
@@ -248,41 +318,27 @@ export interface InlineVisualBlockProps extends VisualActionCallbacks {
 }
 
 /**
- * Renders inline ```visual and ```json-render fenced blocks (and gracefully degrades legacy
- * ```openui blocks in historical transcripts).
+ * Renders inline ```openui / ```openui-lang fenced blocks with true token-by-token
+ * progressive streaming via @openuidev/react-lang, and gracefully degrades historical
+ * JSON ```visual / ```json-render blocks in old transcripts.
  */
 export function InlineVisualBlock({
   code,
-  language = "visual",
+  language = "openui",
   isStreaming = false,
   onSend,
   onOpenArtifact,
   onOpenFile,
 }: InlineVisualBlockProps) {
-  const converted = useMemo(() => {
-    try {
-      return { parsed: parseInlineVisualBlock(code), message: "" }
-    } catch (error) {
-      console.error("[InlineVisualBlock] Failed to parse inline visual block", error)
-      return {
-        parsed: null as ReturnType<typeof parseInlineVisualBlock> | null,
-        message: errorMessage(error),
-      }
-    }
-  }, [code])
+  const trimmed = code.trim()
+  const looksLikeLegacyJson = trimmed.startsWith("{")
 
-  if (!converted.parsed) {
-    return <VisualRenderErrorCard message={converted.message} />
-  }
-
-  const parsed = converted.parsed
-
-  if (parsed.spec) {
+  if (!looksLikeLegacyJson && (isStreaming || isOpenUICode(trimmed))) {
     return (
       <VisualRenderer
-        spec={parsed.spec}
+        code={code}
         specVersion={code.length}
-        loading={isStreaming}
+        isStreaming={isStreaming}
         onSend={onSend}
         onOpenArtifact={onOpenArtifact}
         onOpenFile={onOpenFile}
@@ -298,21 +354,32 @@ export function InlineVisualBlock({
     )
   }
 
-  // Graceful fallback for historical ```openui or malformed JSON blocks
+  const parsed = useMemo(() => {
+    try {
+      return parseInlineVisualBlock(code, language)
+    } catch {
+      return {}
+    }
+  }, [code, language])
+
+  if (parsed.openui) {
+    return (
+      <VisualRenderer
+        code={parsed.openui}
+        specVersion={parsed.openui.length}
+        isStreaming={false}
+        onSend={onSend}
+        onOpenArtifact={onOpenArtifact}
+        onOpenFile={onOpenFile}
+      />
+    )
+  }
+
   return (
-    <div className="my-2 max-w-[min(100%,44rem)] overflow-hidden rounded-card border border-hairline bg-surface-panel p-3.5 text-caption text-secondary shadow-panel-sm">
-      <div className="font-medium text-primary">
-        {language.startsWith("openui") ? "Legacy OpenUI block" : "Visual source"}
-      </div>
-      <details className="mt-1.5">
-        <summary className="cursor-pointer select-none text-caption text-secondary hover:text-primary">
-          View specification
-        </summary>
-        <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-surface-0/80 p-2.5 font-mono text-2xs text-secondary tk-scroll">
-          {code}
-        </pre>
-      </details>
-    </div>
+    <LegacyVisualFallback
+      label={language.startsWith("openui") ? "Visual source" : "Historical JSON visual"}
+      source={code}
+    />
   )
 }
 

@@ -9,13 +9,10 @@ import {
   type SurfacePalette,
 } from "@kiko/protocol/surface";
 import {
-  applyVisualSpecPatches,
-  applyVisualStatePatches,
   isVisualSpec,
-  validateVisualSpec,
+  mergeOpenUI,
+  validateOpenUI,
   type VisualSpec,
-  type VisualSpecPatch,
-  type VisualStatePatch,
 } from "@kiko/protocol/visual";
 import { deleteReturningChanged, pruneByCutoff, type StoreChangeListener } from "../lib/sql.js";
 
@@ -30,6 +27,7 @@ interface StoredSpec {
   readonly layout: readonly SurfaceNode[];
   readonly data: Readonly<Record<string, unknown>>;
   readonly palette?: SurfacePalette;
+  readonly openui?: string;
   readonly visualSpec?: VisualSpec;
 }
 
@@ -42,8 +40,16 @@ function parseStoredSpec(raw: string): StoredSpec {
     layout?: unknown;
     data?: unknown;
     palette?: unknown;
+    openui?: unknown;
     visualSpec?: unknown;
   };
+  if (typeof rec.openui === "string" && rec.openui.trim().length > 0) {
+    return {
+      layout: [],
+      data: typeof rec.data === "object" && rec.data !== null ? (rec.data as Record<string, unknown>) : {},
+      openui: rec.openui,
+    };
+  }
   if (isVisualSpec(rec.visualSpec)) {
     return {
       layout: [],
@@ -206,14 +212,15 @@ export class SurfaceStore {
     id?: string;
     channelId?: string | null;
     title?: string;
-    spec: unknown;
+    code: string;
+    state?: Readonly<Record<string, unknown>>;
   }):
     | { readonly ok: true; readonly surface: SurfaceRecord; readonly warnings: readonly string[] }
     | {
         readonly ok: false;
         readonly problems: readonly { readonly path: string; readonly message: string }[];
       } {
-    const checked = validateVisualSpec(input.spec);
+    const checked = validateOpenUI(input.code);
     if (!checked.ok) return { ok: false, problems: checked.problems };
 
     const id = (input.id?.trim().replace(/[^a-zA-Z0-9._-]/g, "-") || crypto.randomUUID()).slice(
@@ -234,11 +241,11 @@ export class SurfaceStore {
     const now = Date.now();
     const version = (existing?.version ?? 0) + 1;
     const channelId = input.channelId !== undefined ? input.channelId : (existing?.channelId ?? null);
-    const data = checked.spec.state ?? {};
+    const data = input.state ?? existing?.data ?? {};
     const specJson = JSON.stringify({
       layout: [],
       data,
-      visualSpec: checked.spec,
+      openui: checked.code,
     });
 
     this.sql.exec(
@@ -265,7 +272,7 @@ export class SurfaceStore {
       ...(title ? { title } : {}),
       layout: [],
       data,
-      visualSpec: checked.spec,
+      openui: checked.code,
       status: "open",
       version,
       updatedAt: now,
@@ -296,9 +303,9 @@ export class SurfaceStore {
   updateVisual(input: {
     id: string;
     title?: string;
-    spec?: unknown;
-    statePatches?: readonly VisualStatePatch[];
-    specPatches?: readonly VisualSpecPatch[];
+    code?: string;
+    patch?: string;
+    state?: Readonly<Record<string, unknown>>;
     status?: "open" | "closed";
     close?: boolean;
   }):
@@ -310,30 +317,26 @@ export class SurfaceStore {
       } {
     const existing = this.get(input.id);
     if (!existing) return { ok: false, error: `Visual "${input.id}" not found.` };
-    if (!existing.visualSpec && input.spec === undefined) {
-      return { ok: false, error: `Surface "${input.id}" is a legacy surface; pass full spec to upgrade it.` };
+    if (!existing.openui && input.code === undefined) {
+      return { ok: false, error: `Surface "${input.id}" is a legacy surface; pass full OpenUI code to upgrade it.` };
     }
 
-    let nextSpec: VisualSpec = existing.visualSpec!;
+    let nextCode = existing.openui ?? "";
     let warnings: readonly string[] = [];
 
-    if (input.spec !== undefined) {
-      const checked = validateVisualSpec(input.spec);
-      if (!checked.ok) return { ok: false, error: "Invalid visual spec.", problems: checked.problems };
-      nextSpec = checked.spec;
+    if (input.code !== undefined) {
+      const checked = validateOpenUI(input.code);
+      if (!checked.ok) return { ok: false, error: "Invalid OpenUI program.", problems: checked.problems };
+      nextCode = checked.code;
       warnings = checked.warnings;
-    }
-    if (input.statePatches?.length) {
-      nextSpec = applyVisualStatePatches(nextSpec, input.statePatches);
-    }
-    if (input.specPatches?.length) {
-      nextSpec = applyVisualSpecPatches(nextSpec, input.specPatches);
-      const rechecked = validateVisualSpec(nextSpec);
-      if (!rechecked.ok) {
-        return { ok: false, error: "Spec patch produced an invalid visual spec.", problems: rechecked.problems };
+    } else if (input.patch !== undefined && input.patch.trim().length > 0) {
+      const merged = mergeOpenUI(nextCode, input.patch);
+      const checked = validateOpenUI(merged);
+      if (!checked.ok) {
+        return { ok: false, error: "Patch produced an invalid OpenUI program.", problems: checked.problems };
       }
-      nextSpec = rechecked.spec;
-      warnings = rechecked.warnings;
+      nextCode = checked.code;
+      warnings = checked.warnings;
     }
 
     const title =
@@ -346,11 +349,11 @@ export class SurfaceStore {
           : existing.status;
     const now = Date.now();
     const version = existing.version + 1;
-    const data = nextSpec.state ?? {};
+    const data = input.state ? { ...existing.data, ...input.state } : existing.data;
     const specJson = JSON.stringify({
       layout: [],
       data,
-      visualSpec: nextSpec,
+      openui: nextCode,
     });
 
     this.sql.exec(
@@ -369,7 +372,7 @@ export class SurfaceStore {
       ...(title ? { title } : {}),
       layout: [],
       data,
-      visualSpec: nextSpec,
+      openui: nextCode,
       status,
       version,
       updatedAt: now,
@@ -395,11 +398,10 @@ export class SurfaceStore {
     const existing = this.get(input.id);
     if (!existing) return { ok: false, error: `Surface "${input.id}" not found.` };
 
-    if (existing.visualSpec && input.layout === undefined) {
+    if (existing.openui && input.layout === undefined) {
       return this.updateVisual({
         id: input.id,
         title: input.title,
-        statePatches: input.dataPatches,
         close: input.close,
       });
     }
@@ -534,6 +536,7 @@ export class SurfaceStore {
       ...(spec.palette !== undefined ? { palette: spec.palette } : {}),
       layout: spec.layout,
       data: spec.data,
+      ...(spec.openui !== undefined ? { openui: spec.openui } : {}),
       ...(spec.visualSpec !== undefined ? { visualSpec: spec.visualSpec } : {}),
       status: r.status === "closed" ? "closed" : "open",
       version: Number(r.version ?? 1),

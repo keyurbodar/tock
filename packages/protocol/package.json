@@ -15,7 +15,7 @@
     "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
-    "@json-render/core": "^0.23.2",
+    "@openuidev/lang-core": "^1.3.0",
     "effect": "4.2.0",
     "zod": "^4.6.7"
   }

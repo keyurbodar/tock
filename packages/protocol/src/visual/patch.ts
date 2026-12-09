@@ -1,8 +1,13 @@
-import type { Spec, UIElement } from "@json-render/core"
+import { mergeStatements } from "@openuidev/lang-core"
 
-export type VisualElement = UIElement<string, Record<string, unknown>>
+export interface VisualElement {
+  readonly type: string
+  readonly props: Record<string, unknown>
+  readonly children?: readonly string[]
+}
 
-export interface VisualSpec extends Spec {
+/** Legacy JSON spec shape retained purely for graceful read-only fallback on historical threads. */
+export interface VisualSpec {
   readonly root: string
   readonly elements: Record<string, VisualElement>
   readonly state?: Record<string, unknown>
@@ -12,7 +17,12 @@ export interface VisualDocument {
   readonly id: string
   readonly version: number
   readonly title?: string
-  readonly spec: VisualSpec
+  /** OpenUI Lang program source (primary format). */
+  readonly openui?: string
+  /** Optional initial reactive $state / form state map. */
+  readonly state?: Record<string, unknown>
+  /** Historical JSON spec (for pre-OpenUI transcripts only). */
+  readonly spec?: VisualSpec
   readonly status: "open" | "closed"
   readonly updatedAt: number
   readonly channelId?: string | null
@@ -30,100 +40,28 @@ export interface VisualSpecPatch {
   readonly value?: unknown
 }
 
-const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"])
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
+export function isOpenUICode(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0 && value.includes("=")
 }
 
 export function isVisualSpec(value: unknown): value is VisualSpec {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false
+  const rec = value as Record<string, unknown>
   return (
-    isRecord(value) &&
-    typeof value.root === "string" &&
-    value.root.length > 0 &&
-    isRecord(value.elements)
+    typeof rec.root === "string" &&
+    rec.root.length > 0 &&
+    typeof rec.elements === "object" &&
+    rec.elements !== null &&
+    !Array.isArray(rec.elements)
   )
 }
 
-function parseVisualPointer(rawPath: string): string[] | null {
-  const parts = (rawPath.startsWith("/") ? rawPath.slice(1).split("/") : rawPath.split("."))
-    .filter((seg) => seg.length > 0)
-    .map((seg) => seg.replace(/~1/g, "/").replace(/~0/g, "~"))
-  if (parts.length === 0 || parts.some((seg) => FORBIDDEN_KEYS.has(seg))) return null
-  return parts
-}
-
-function setNestedValue(
-  target: Record<string, unknown>,
-  segments: readonly string[],
-  value: unknown,
-): Record<string, unknown> {
-  const root: Record<string, unknown> = { ...target }
-  let cursor: Record<string, unknown> = root
-  for (let i = 0; i < segments.length - 1; i++) {
-    const seg = segments[i]!
-    const existing = cursor[seg]
-    const next: Record<string, unknown> = isRecord(existing) ? { ...existing } : {}
-    cursor[seg] = next
-    cursor = next
-  }
-  cursor[segments[segments.length - 1]!] = value
-  return root
-}
-
-function deleteNestedValue(
-  target: Record<string, unknown>,
-  segments: readonly string[],
-): Record<string, unknown> {
-  const root: Record<string, unknown> = { ...target }
-  let cursor: Record<string, unknown> = root
-  for (let i = 0; i < segments.length - 1; i++) {
-    const seg = segments[i]!
-    const existing = cursor[seg]
-    if (!isRecord(existing)) return root
-    const next: Record<string, unknown> = { ...existing }
-    cursor[seg] = next
-    cursor = next
-  }
-  delete cursor[segments[segments.length - 1]!]
-  return root
-}
-
-export function applyVisualStatePatches(
-  spec: VisualSpec,
-  patches: readonly VisualStatePatch[],
-): VisualSpec {
-  let nextState: Record<string, unknown> = isRecord(spec.state) ? { ...spec.state } : {}
-  for (const patch of patches) {
-    if (!patch || typeof patch.path !== "string") continue
-    const segments = parseVisualPointer(patch.path)
-    if (!segments) continue
-    nextState = setNestedValue(nextState, segments, patch.value)
-  }
-  return {
-    ...spec,
-    state: nextState,
-  }
-}
-
-export function applyVisualSpecPatches(
-  spec: VisualSpec,
-  patches: readonly VisualSpecPatch[],
-): VisualSpec {
-  let next: Record<string, unknown> = {
-    root: spec.root,
-    elements: { ...spec.elements },
-    ...(spec.state ? { state: { ...spec.state } } : {}),
-  }
-  for (const patch of patches) {
-    if (!patch || typeof patch.path !== "string") continue
-    const segments = parseVisualPointer(patch.path)
-    if (!segments) continue
-    if (patch.op === "remove") {
-      next = deleteNestedValue(next, segments)
-    } else if (patch.op === "add" || patch.op === "replace") {
-      next = setNestedValue(next, segments, patch.value)
-    }
-  }
-  return next as unknown as VisualSpec
+/**
+ * Merge a partial OpenUI Lang patch into an existing program by statement name,
+ * garbage-collecting unreachable statements via @openuidev/lang-core.
+ */
+export function mergeOpenUI(existing: string, patch: string, rootId = "root"): string {
+  if (!existing.trim()) return patch.trim()
+  if (!patch.trim()) return existing.trim()
+  return mergeStatements(existing, patch, rootId)
 }

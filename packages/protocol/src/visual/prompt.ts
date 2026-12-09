@@ -1,44 +1,72 @@
-import { VISUAL_ACTION_NAMES, VISUAL_COMPONENT_NAMES } from "./catalog"
+import { KIKO_OPENUI_TOOLS, kikoProtocolLibrary } from "./catalog"
+
+let cachedPrompt: string | null = null
+
+const STATIC_EXAMPLES = [
+  `\`\`\`openui
+$tab = "overview"
+root = Card([header, tabs, overview, details], "Weekly Rollout", "Live metrics")
+header = StatusBanner("running", "Deploying edge worker", "Step 2 of 3", 68)
+tabs = Tabs([{id: "overview", label: "Overview"}, {id: "details", label: "Breakdown"}], [overview, details], $tab)
+overview = TabPanel("overview", [stats, chart])
+stats = StatGrid([{label: "p50 Latency", value: "24 ms", delta: "-12%", deltaTone: "good"}, {label: "Error Rate", value: "0.02%", deltaTone: "good"}], 2)
+chart = AreaChart([{t: "10:00", p50: 28, p95: 72}, {t: "10:05", p50: 24, p95: 64}], "t", [{key: "p50", label: "p50"}, {key: "p95", label: "p95"}], "Latency (ms)")
+details = TabPanel("details", [steps])
+steps = StepPipeline([{label: "Build", status: "completed", duration: "4.1s"}, {label: "Deploy", status: "running"}])
+\`\`\``,
+  `\`\`\`openui
+$status = "all"
+rows = [{name: "Daily briefing", status: "active", runs: 14}, {name: "PR triage", status: "paused", runs: 6}]
+filtered = $status == "all" ? rows : @Filter(rows, "status", "==", $status)
+root = Stack([filterBar, countMetric, table, followups], "vertical", "md")
+filterBar = SegmentedControl([{value: "all", label: "All"}, {value: "active", label: "Active"}, {value: "paused", label: "Paused"}], $status)
+countMetric = AnimatedMetric("Matching items", @Count(filtered))
+table = DataTable([{key: "name", label: "Name"}, {key: "status", label: "Status", format: "badge"}, {key: "runs", label: "Runs", align: "right", format: "number"}], filtered)
+followups = FollowUpBlock(["Pause all inactive routines", "Show run history"])
+\`\`\``,
+]
+
+const TOOL_EXAMPLES = [
+  `\`\`\`openui
+$filter = "all"
+routines = Query("list_routines", {}, {rows: []})
+active = @Filter(routines.rows, "enabled", "==", true)
+shown = $filter == "all" ? routines.rows : active
+root = Card([seg, stats, table], "Scheduled Routines", "Live from workspace")
+seg = SegmentedControl([{value: "all", label: "All"}, {value: "active", label: "Active only"}], $filter)
+stats = StatGrid([{label: "Total", value: @Count(routines.rows)}, {label: "Active", value: @Count(active)}], 2)
+table = DataTable([{key: "name", label: "Routine"}, {key: "schedule", label: "Schedule"}, {key: "lastStatus", label: "Last run", format: "badge"}], shown)
+\`\`\``,
+]
 
 /**
- * Concise, token-efficient system prompt describing Kiko's unified React-native Visual system.
- * Replaces legacy OPENUI_CATALOG_PROMPT, SURFACE_CATALOG_PROMPT, and HTML_RENDER_PROMPT.
+ * Auto-generated OpenUI Lang system prompt built directly from Kiko's Zod component catalog,
+ * custom functions, custom actions, and live workspace Query/Mutation tools.
  */
 export function describeVisualCatalog(): string {
-  return `## Native In-Chat Visuals (show_visual / update_visual / \`\`\`visual)
-Use native React visuals in chat for dashboards, charts, KPI summaries, comparisons, tables, interactive controls, and live-updating status/pipeline trackers. Never emit inline HTML in chat — full standalone HTML pages or bespoke multi-screen web apps belong strictly in Artifacts (\`artifact_*\` tools) or workspace \`.html\` files.
-
-### Tools
-- \`show_visual({ id?, title?, spec })\`: Render a live native visual card inline in the thread. Returns \`{ id, version, status }\`.
-- \`update_visual({ id, title?, statePatches?, specPatches?, spec?, close? })\`: Update an existing visual card **in place** without duplicating it (ideal for live progress, step transitions, streaming metrics, or refreshing charts mid-turn or from routines/subagents). \`statePatches\` is \`[{ path: "/progress", value: 75 }]\`; \`specPatches\` accepts RFC 6902 JSON Patch ops.
-- Inline \`\`\`visual fenced JSON blocks are also supported for lightweight static cards when you do not need live in-place updates.
-
-### Spec Format (json-render flat tree)
-\`\`\`json
-{
-  "root": "card",
-  "state": { "status": "running", "progress": 45, "tab": "overview" },
-  "elements": {
-    "card": { "type": "Card", "props": { "title": "Deploy Pipeline" }, "children": ["status", "steps", "chart"] },
-    "status": { "type": "StatusBanner", "props": { "status": { "$state": "/status" }, "title": "Deploying edge worker", "progress": { "$state": "/progress" } } },
-    "steps": { "type": "StepPipeline", "props": { "steps": [{ "label": "Build", "status": "completed", "duration": "4.2s" }, { "label": "Deploy", "status": "running" }] } },
-    "chart": { "type": "AreaChart", "props": { "title": "Latency (ms)", "data": [{ "t": "10:00", "p50": 24, "p95": 68 }], "xKey": "t", "series": [{ "key": "p50", "label": "p50" }, { "key": "p95", "label": "p95" }], "unit": "ms" } }
-  }
-}
-\`\`\`
-- Bind dynamic values with \`{ "$state": "/path" }\`, two-way interactive controls with \`{ "$bindState": "/path" }\`, and conditional visibility with \`visible: { "$state": "/tab", "eq": "details" }\`.
-- Bind button clicks via \`on: { "press": { "action": "...", "params": { ... } } }\`.
-
-### Components (${VISUAL_COMPONENT_NAMES.length})
-- **Layout:** \`Card\`, \`Stack\`, \`Grid\`, \`Tabs\`, \`TabPanel\`, \`Accordion\`, \`Split\`, \`SectionHeader\`, \`Divider\`
-- **Live Status & Motion:** \`StatusBanner\`, \`StatusCard\`, \`StepPipeline\`, \`Timeline\`, \`AnimatedMetric\`, \`StatGrid\`, \`ProgressBar\`, \`ProgressRing\`, \`Meter\`
-- **Data & Content:** \`DataTable\`, \`ComparisonCard\`, \`KeyValueList\`, \`Callout\`, \`EntityCard\`, \`LinkCard\`, \`AvatarGroup\`, \`TagList\`, \`Badge\`, \`CodeSnippet\`, \`DiffView\`, \`Text\`, \`MarkdownText\`
-- **Interactive Controls:** \`SegmentedControl\`, \`Select\`, \`Slider\`, \`Switch\`, \`Checklist\`, \`TextInput\`, \`ActionBar\`, \`Button\`
-- **Charts (D3 + Motion):**
-  - Cartesian: \`LineChart\`, \`AreaChart\`, \`BarChart\`, \`ComposedChart\`, \`ScatterChart\`, \`CandlestickChart\`, \`LiveLineChart\`
-  - Radial: \`PieChart\`, \`DonutChart\`, \`RadarChart\`, \`RadialChart\`, \`RingChart\`, \`Gauge\`, \`SunburstChart\`
-  - Flow / Time: \`FunnelChart\`, \`HeatmapChart\`, \`SankeyChart\`, \`GanttChart\`, \`Sparkline\`
-
-### Actions (${VISUAL_ACTION_NAMES.join(", ")})
-- \`send_message({ text })\`, \`open_artifact({ artifactId, title? })\`, \`open_file({ path?, fileId?, title? })\`, \`set_state({ path, value })\`, \`copy({ text, label? })\` (plus built-in \`setState\`, \`pushState\`, \`removeState\`).`
+  if (cachedPrompt) return cachedPrompt
+  cachedPrompt = kikoProtocolLibrary.prompt({
+    preamble: [
+      "## Interactive In-Chat Visuals (OpenUI Lang)",
+      "Use OpenUI Lang for rich interactive dashboards, charts, KPI cards, comparisons, forms, tables, carousels, and live-updating status trackers inside chat.",
+      "- For streaming visuals inline in your reply, emit a fenced ```openui code block — it renders progressively line-by-line as tokens stream.",
+      "- For live cards that you will update in place across multiple tool steps or routines, call `show_visual({ id?, title?, code })` and update it with `update_visual({ id, patch })` (which merges statements by identifier).",
+      "- Full standalone multi-page HTML/web apps still belong in workspace `.html` files or `html_render`.",
+    ].join("\n"),
+    inlineMode: true,
+    editMode: true,
+    toolCalls: true,
+    bindings: true,
+    builtinFunctions: true,
+    tools: KIKO_OPENUI_TOOLS,
+    examples: STATIC_EXAMPLES,
+    toolExamples: TOOL_EXAMPLES,
+    additionalRules: [
+      "Prefer inline ```openui fenced blocks for normal in-chat visualizations so the user sees elements stream progressively.",
+      "Use $variables with reactive controls (Tabs, SegmentedControl, Select, Slider, Switch, TextInput, RadioGroup, CheckBoxGroup) and built-ins (@Filter, @Sort, @Count, @Sum, @Avg, @Percent) so interactions update instantaneously on the client.",
+      "Use Query(toolName, args, defaultValue) for live workspace dashboards, and Mutation + @Run(ref) on Button actions for explicit user-triggered mutations.",
+      "Use @ToAssistant(\"message\") on Button or FollowUpBlock for follow-up actions, @OpenFile(path) to open workspace files, @OpenArtifact(id) to open artifacts, and @Copy(text) to copy.",
+    ],
+  })
+  return cachedPrompt
 }

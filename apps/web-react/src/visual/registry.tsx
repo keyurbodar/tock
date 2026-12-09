@@ -1,4 +1,21 @@
-import type { ComponentRegistry, ComponentRenderProps } from "@json-render/react"
+import {
+  KIKO_COMPONENT_DESCRIPTIONS,
+  KIKO_COMPONENT_SCHEMAS,
+  KIKO_OPENUI_ACTIONS,
+  KIKO_OPENUI_COMPONENT_GROUPS,
+  KIKO_OPENUI_FUNCTIONS,
+  type VisualComponentName,
+} from "@kiko/protocol/visual"
+import {
+  createLibrary,
+  defineComponent,
+  useFormName,
+  useSetFieldValue,
+  useStateField,
+  useTriggerAction,
+  type ComponentRenderProps,
+} from "@openuidev/react-lang"
+import { Fragment, type ReactNode } from "react"
 import {
   LazyAreaChart,
   LazyBarChart,
@@ -57,6 +74,19 @@ import {
   VisualTabs,
 } from "./components/layout"
 import {
+  VisualCardHeader,
+  VisualCarousel,
+  VisualCheckBoxGroup,
+  VisualDatePicker,
+  VisualFollowUpBlock,
+  VisualForm,
+  VisualFormControl,
+  VisualImageCard,
+  VisualListBlock,
+  VisualRadioGroup,
+  VisualTextArea,
+} from "./components/openui-extras"
+import {
   VisualAnimatedMetric,
   VisualMeter,
   VisualProgressBar,
@@ -68,96 +98,326 @@ import {
   VisualTimeline,
 } from "./components/status"
 
-type AnyProps = ComponentRenderProps<any>
-
-export const visualRegistry: ComponentRegistry = {
-  // ── Layout & Composition ───────────────────────────────────────────────
-  Card: ({ element, children }: AnyProps) => <VisualCard {...element.props}>{children}</VisualCard>,
-  Stack: ({ element, children }: AnyProps) => <VisualStack {...element.props}>{children}</VisualStack>,
-  Grid: ({ element, children }: AnyProps) => <VisualGrid {...element.props}>{children}</VisualGrid>,
-  Tabs: ({ element, bindings, children }: AnyProps) => (
-    <VisualTabs {...element.props} bindingPath={bindings?.value}>
-      {children}
-    </VisualTabs>
-  ),
-  TabPanel: ({ element, children }: AnyProps) => <VisualTabPanel {...element.props}>{children}</VisualTabPanel>,
-  Accordion: ({ element, children }: AnyProps) => <VisualAccordion {...element.props}>{children}</VisualAccordion>,
-  Split: ({ element, children }: AnyProps) => <VisualSplit {...element.props}>{children}</VisualSplit>,
-  SectionHeader: ({ element }: AnyProps) => <VisualSectionHeader {...element.props} />,
-  Divider: ({ element }: AnyProps) => <VisualDivider {...element.props} />,
-
-  // ── Live Status & Motion Primitives ────────────────────────────────────
-  StatusBanner: ({ element, emit }: AnyProps) => (
-    <VisualStatusBanner {...element.props} onAction={() => emit("press")} />
-  ),
-  StatusCard: ({ element, emit, children }: AnyProps) => (
-    <VisualStatusCard {...element.props} onAction={() => emit("press")}>
-      {children}
-    </VisualStatusCard>
-  ),
-  StepPipeline: ({ element }: AnyProps) => <VisualStepPipeline {...element.props} />,
-  Timeline: ({ element }: AnyProps) => <VisualTimeline {...element.props} />,
-  AnimatedMetric: ({ element }: AnyProps) => <VisualAnimatedMetric {...element.props} />,
-  StatGrid: ({ element }: AnyProps) => <VisualStatGrid {...element.props} />,
-  ProgressBar: ({ element }: AnyProps) => <VisualProgressBar {...element.props} />,
-  ProgressRing: ({ element }: AnyProps) => <VisualProgressRing {...element.props} />,
-  Meter: ({ element }: AnyProps) => <VisualMeter {...element.props} />,
-
-  // ── Rich Data & Content Cards ──────────────────────────────────────────
-  DataTable: ({ element }: AnyProps) => <VisualDataTable {...element.props} />,
-  ComparisonCard: ({ element }: AnyProps) => <VisualComparisonCard {...element.props} />,
-  KeyValueList: ({ element }: AnyProps) => <VisualKeyValueList {...element.props} />,
-  Callout: ({ element }: AnyProps) => <VisualCallout {...element.props} />,
-  EntityCard: ({ element }: AnyProps) => <VisualEntityCard {...element.props} />,
-  LinkCard: ({ element }: AnyProps) => <VisualLinkCard {...element.props} />,
-  AvatarGroup: ({ element }: AnyProps) => <VisualAvatarGroup {...element.props} />,
-  TagList: ({ element }: AnyProps) => <VisualTagList {...element.props} />,
-  Badge: ({ element }: AnyProps) => <VisualBadge {...element.props} />,
-  CodeSnippet: ({ element }: AnyProps) => <VisualCodeSnippet {...element.props} />,
-  DiffView: ({ element }: AnyProps) => <VisualDiffView {...element.props} />,
-  Text: ({ element }: AnyProps) => <VisualText {...element.props} />,
-  MarkdownText: ({ element }: AnyProps) => <VisualMarkdownText {...element.props} />,
-
-  // ── Interactive Dynamic Controls ───────────────────────────────────────
-  SegmentedControl: ({ element, bindings, emit }: AnyProps) => (
-    <VisualSegmentedControl {...element.props} bindingPath={bindings?.value} onChange={() => emit("change")} />
-  ),
-  Select: ({ element, bindings, emit }: AnyProps) => (
-    <VisualSelect {...element.props} bindingPath={bindings?.value} onChange={() => emit("change")} />
-  ),
-  Slider: ({ element, bindings, emit }: AnyProps) => (
-    <VisualSlider {...element.props} bindingPath={bindings?.value} onChange={() => emit("change")} />
-  ),
-  Switch: ({ element, bindings, emit }: AnyProps) => (
-    <VisualSwitch {...element.props} bindingPath={bindings?.checked} onChange={() => emit("change")} />
-  ),
-  Checklist: ({ element, bindings, emit }: AnyProps) => (
-    <VisualChecklist {...element.props} bindingPath={bindings?.items} onChange={() => emit("change")} />
-  ),
-  TextInput: ({ element, bindings, emit }: AnyProps) => (
-    <VisualTextInput {...element.props} bindingPath={bindings?.value} onChange={() => emit("change")} />
-  ),
-  ActionBar: ({ element, children }: AnyProps) => <VisualActionBar {...element.props}>{children}</VisualActionBar>,
-  Button: ({ element, emit }: AnyProps) => <VisualButton {...element.props} onPress={() => emit("press")} />,
-
-  // ── Bklit-Inspired Lazy D3 + Motion Charts ─────────────────────────────
-  LineChart: ({ element }: AnyProps) => <LazyLineChart {...element.props} />,
-  AreaChart: ({ element }: AnyProps) => <LazyAreaChart {...element.props} />,
-  BarChart: ({ element }: AnyProps) => <LazyBarChart {...element.props} />,
-  ComposedChart: ({ element }: AnyProps) => <LazyComposedChart {...element.props} />,
-  ScatterChart: ({ element }: AnyProps) => <LazyScatterChart {...element.props} />,
-  CandlestickChart: ({ element }: AnyProps) => <LazyCandlestickChart {...element.props} />,
-  LiveLineChart: ({ element }: AnyProps) => <LazyLiveLineChart {...element.props} />,
-  PieChart: ({ element }: AnyProps) => <LazyPieChart {...element.props} />,
-  DonutChart: ({ element }: AnyProps) => <LazyDonutChart {...element.props} />,
-  RadarChart: ({ element }: AnyProps) => <LazyRadarChart {...element.props} />,
-  RadialChart: ({ element }: AnyProps) => <LazyRadialChart {...element.props} />,
-  RingChart: ({ element }: AnyProps) => <LazyRingChart {...element.props} />,
-  Gauge: ({ element }: AnyProps) => <LazyGauge {...element.props} />,
-  SunburstChart: ({ element }: AnyProps) => <LazySunburstChart {...element.props} />,
-  FunnelChart: ({ element }: AnyProps) => <LazyFunnelChart {...element.props} />,
-  HeatmapChart: ({ element }: AnyProps) => <LazyHeatmapChart {...element.props} />,
-  SankeyChart: ({ element }: AnyProps) => <LazySankeyChart {...element.props} />,
-  GanttChart: ({ element }: AnyProps) => <LazyGanttChart {...element.props} />,
-  Sparkline: ({ element }: AnyProps) => <LazySparkline {...element.props} />,
+function renderChildren(
+  items: unknown,
+  renderNode: (value: unknown) => ReactNode,
+): ReactNode {
+  if (!Array.isArray(items)) return items !== undefined ? renderNode(items) : null
+  return items.map((child, idx) => <Fragment key={idx}>{renderNode(child)}</Fragment>)
 }
+
+type RenderFn = (arg: ComponentRenderProps<any>) => ReactNode
+
+function makeComponent(name: VisualComponentName, component: RenderFn) {
+  return defineComponent({
+    name,
+    props: KIKO_COMPONENT_SCHEMAS[name],
+    description: KIKO_COMPONENT_DESCRIPTIONS[name],
+    component,
+  })
+}
+
+const components = [
+  // ── 1. Layout & Structure ──────────────────────────────────────────────────
+  makeComponent("Card", ({ props, renderNode }) => (
+    <VisualCard
+      title={props.title}
+      subtitle={props.subtitle}
+      badge={props.badge}
+      badgeTone={props.badgeTone}
+      footer={props.footer}
+      padding={props.padding}
+      interactive={props.interactive}
+    >
+      {renderChildren(props.children, renderNode)}
+    </VisualCard>
+  )),
+  makeComponent("CardHeader", ({ props }) => <VisualCardHeader {...props} />),
+  makeComponent("Stack", ({ props, renderNode }) => (
+    <VisualStack
+      direction={props.direction}
+      gap={props.gap}
+      align={props.align}
+      justify={props.justify}
+      wrap={props.wrap}
+    >
+      {renderChildren(props.children, renderNode)}
+    </VisualStack>
+  )),
+  makeComponent("Grid", ({ props, renderNode }) => (
+    <VisualGrid columns={props.columns} gap={props.gap}>
+      {renderChildren(props.children, renderNode)}
+    </VisualGrid>
+  )),
+  makeComponent("Tabs", ({ props, renderNode }) => {
+    const field = useStateField<string>("activeTab", props.activeTab)
+    return (
+      <VisualTabs
+        tabs={Array.isArray(props.tabs) ? props.tabs : []}
+        defaultTab={props.defaultTab}
+        value={typeof field.value === "string" ? field.value : undefined}
+        onValueChange={(next) => field.setValue(next)}
+      >
+        {renderChildren(props.children, renderNode)}
+      </VisualTabs>
+    )
+  }),
+  makeComponent("TabPanel", ({ props, renderNode }) => (
+    <VisualTabPanel tabId={props.tabId}>{renderChildren(props.children, renderNode)}</VisualTabPanel>
+  )),
+  makeComponent("Accordion", ({ props, renderNode }) => (
+    <VisualAccordion title={props.title} subtitle={props.subtitle} defaultOpen={props.defaultOpen}>
+      {renderChildren(props.children, renderNode)}
+    </VisualAccordion>
+  )),
+  makeComponent("Split", ({ props, renderNode }) => (
+    <VisualSplit ratio={props.ratio} gap={props.gap}>
+      {renderChildren(props.children, renderNode)}
+    </VisualSplit>
+  )),
+  makeComponent("Carousel", ({ props, renderNode }) => (
+    <VisualCarousel title={props.title} itemWidth={props.itemWidth}>
+      {renderChildren(props.children, renderNode)}
+    </VisualCarousel>
+  )),
+  makeComponent("SectionHeader", ({ props }) => <VisualSectionHeader {...props} />),
+  makeComponent("Divider", ({ props }) => <VisualDivider {...props} />),
+  makeComponent("ListBlock", ({ props }) => <VisualListBlock {...props} />),
+
+  // ── 2. Live Status & Motion ────────────────────────────────────────────────
+  makeComponent("StatusBanner", ({ props }) => <VisualStatusBanner {...props} />),
+  makeComponent("StatusCard", ({ props, renderNode }) => (
+    <VisualStatusCard
+      status={props.status}
+      title={props.title}
+      subtitle={props.subtitle}
+      progress={props.progress}
+      meta={props.meta}
+    >
+      {renderChildren(props.children, renderNode)}
+    </VisualStatusCard>
+  )),
+  makeComponent("StepPipeline", ({ props }) => <VisualStepPipeline {...props} />),
+  makeComponent("Timeline", ({ props }) => <VisualTimeline {...props} />),
+  makeComponent("AnimatedMetric", ({ props }) => <VisualAnimatedMetric {...props} />),
+  makeComponent("StatGrid", ({ props }) => <VisualStatGrid {...props} />),
+  makeComponent("ProgressBar", ({ props }) => <VisualProgressBar {...props} />),
+  makeComponent("ProgressRing", ({ props }) => <VisualProgressRing {...props} />),
+  makeComponent("Meter", ({ props }) => <VisualMeter {...props} />),
+
+  // ── 3. Data & Content ──────────────────────────────────────────────────────
+  makeComponent("DataTable", ({ props }) => <VisualDataTable {...props} />),
+  makeComponent("ComparisonCard", ({ props }) => <VisualComparisonCard {...props} />),
+  makeComponent("KeyValueList", ({ props }) => <VisualKeyValueList {...props} />),
+  makeComponent("Callout", ({ props }) => <VisualCallout {...props} />),
+  makeComponent("EntityCard", ({ props }) => <VisualEntityCard {...props} />),
+  makeComponent("LinkCard", ({ props }) => <VisualLinkCard {...props} />),
+  makeComponent("ImageCard", ({ props }) => <VisualImageCard {...props} />),
+  makeComponent("AvatarGroup", ({ props }) => <VisualAvatarGroup {...props} />),
+  makeComponent("TagList", ({ props }) => <VisualTagList {...props} />),
+  makeComponent("Badge", ({ props }) => <VisualBadge {...props} />),
+  makeComponent("CodeSnippet", ({ props }) => <VisualCodeSnippet {...props} />),
+  makeComponent("DiffView", ({ props }) => <VisualDiffView {...props} />),
+  makeComponent("Text", ({ props }) => <VisualText {...props} />),
+  makeComponent("MarkdownText", ({ props }) => <VisualMarkdownText {...props} />),
+
+  // ── 4. Forms, Interactive Controls & Chat Flow ─────────────────────────────
+  makeComponent("Form", ({ props, renderNode }) => (
+    <VisualForm
+      name={props.name}
+      title={props.title}
+      description={props.description}
+      submitLabel={props.submitLabel}
+      action={props.action}
+    >
+      {renderChildren(props.children, renderNode)}
+    </VisualForm>
+  )),
+  makeComponent("FormControl", ({ props, renderNode }) => (
+    <VisualFormControl label={props.label} hint={props.hint} required={props.required}>
+      {renderNode(props.child)}
+    </VisualFormControl>
+  )),
+  makeComponent("TextInput", ({ props }) => {
+    const field = useStateField<string>(props.name || props.label || "value", props.value)
+    const formName = useFormName()
+    const setFieldValue = useSetFieldValue()
+    return (
+      <VisualTextInput
+        label={props.label}
+        placeholder={props.placeholder}
+        inputType={props.type}
+        value={typeof field.value === "string" ? field.value : undefined}
+        onValueChange={(next) => {
+          field.setValue(next)
+          if (formName && (props.name || props.label)) {
+            setFieldValue(formName, "TextInput", props.name || props.label || "input", next, false)
+          }
+        }}
+      />
+    )
+  }),
+  makeComponent("TextArea", ({ props }) => {
+    const field = useStateField<string>(props.name || props.label || "value", props.value)
+    return (
+      <VisualTextArea
+        name={props.name}
+        label={props.label}
+        placeholder={props.placeholder}
+        rows={props.rows}
+        value={typeof field.value === "string" ? field.value : undefined}
+        onValueChange={(next) => field.setValue(next)}
+      />
+    )
+  }),
+  makeComponent("Select", ({ props }) => {
+    const field = useStateField<string>(props.name || props.label || "value", props.value)
+    const formName = useFormName()
+    const setFieldValue = useSetFieldValue()
+    return (
+      <VisualSelect
+        label={props.label}
+        placeholder={props.placeholder}
+        options={Array.isArray(props.options) ? props.options : []}
+        value={typeof field.value === "string" ? field.value : undefined}
+        onValueChange={(next) => {
+          field.setValue(next)
+          if (formName && (props.name || props.label)) {
+            setFieldValue(formName, "Select", props.name || props.label || "select", next, false)
+          }
+        }}
+      />
+    )
+  }),
+  makeComponent("DatePicker", ({ props }) => {
+    const field = useStateField<string>(props.name || props.label || "value", props.value)
+    return (
+      <VisualDatePicker
+        name={props.name}
+        label={props.label}
+        min={props.min}
+        max={props.max}
+        value={typeof field.value === "string" ? field.value : undefined}
+        onValueChange={(next) => field.setValue(next)}
+      />
+    )
+  }),
+  makeComponent("RadioGroup", ({ props }) => {
+    const field = useStateField<string>(props.name || props.label || "value", props.value)
+    return (
+      <VisualRadioGroup
+        name={props.name}
+        label={props.label}
+        options={Array.isArray(props.options) ? props.options : []}
+        value={typeof field.value === "string" ? field.value : undefined}
+        onValueChange={(next) => field.setValue(next)}
+      />
+    )
+  }),
+  makeComponent("CheckBoxGroup", ({ props }) => {
+    const field = useStateField<string[]>(props.name || props.label || "value", props.value)
+    return (
+      <VisualCheckBoxGroup
+        name={props.name}
+        label={props.label}
+        options={Array.isArray(props.options) ? props.options : []}
+        value={Array.isArray(field.value) ? field.value : undefined}
+        onValueChange={(next) => field.setValue(next)}
+      />
+    )
+  }),
+  makeComponent("SegmentedControl", ({ props }) => {
+    const field = useStateField<string>(props.label || "value", props.value)
+    return (
+      <VisualSegmentedControl
+        label={props.label}
+        options={Array.isArray(props.options) ? props.options : []}
+        value={typeof field.value === "string" ? field.value : undefined}
+        onValueChange={(next) => field.setValue(next)}
+      />
+    )
+  }),
+  makeComponent("Slider", ({ props }) => {
+    const field = useStateField<number>(props.label || "value", props.value)
+    return (
+      <VisualSlider
+        label={props.label}
+        min={props.min ?? 0}
+        max={props.max ?? 100}
+        step={props.step}
+        unit={props.unit}
+        value={typeof field.value === "number" ? field.value : undefined}
+        onValueChange={(next) => field.setValue(next)}
+      />
+    )
+  }),
+  makeComponent("Switch", ({ props }) => {
+    const field = useStateField<boolean>(props.label || "checked", props.checked)
+    return (
+      <VisualSwitch
+        label={props.label}
+        description={props.description}
+        checked={typeof field.value === "boolean" ? field.value : undefined}
+        onValueChange={(next) => field.setValue(next)}
+      />
+    )
+  }),
+  makeComponent("Checklist", ({ props }) => {
+    const field = useStateField<string[]>(props.title || "value", props.value)
+    return (
+      <VisualChecklist
+        title={props.title}
+        items={Array.isArray(props.items) ? props.items : []}
+        selectedIds={Array.isArray(field.value) ? field.value : undefined}
+        onValueChange={(next) => field.setValue(next)}
+      />
+    )
+  }),
+  makeComponent("Button", ({ props }) => {
+    const triggerAction = useTriggerAction()
+    const formName = useFormName()
+    return (
+      <VisualButton
+        label={props.label}
+        variant={props.variant}
+        size={props.size}
+        disabled={props.disabled}
+        onPress={() => void triggerAction(props.label, formName, props.action)}
+      />
+    )
+  }),
+  makeComponent("ActionBar", ({ props, renderNode }) => (
+    <VisualActionBar align={props.align}>{renderChildren(props.children, renderNode)}</VisualActionBar>
+  )),
+  makeComponent("FollowUpBlock", ({ props }) => <VisualFollowUpBlock {...props} />),
+
+  // ── 5. Charts (Lazy D3 + Motion) ───────────────────────────────────────────
+  makeComponent("LineChart", ({ props }) => <LazyLineChart {...props} />),
+  makeComponent("AreaChart", ({ props }) => <LazyAreaChart {...props} />),
+  makeComponent("BarChart", ({ props }) => <LazyBarChart {...props} />),
+  makeComponent("ComposedChart", ({ props }) => <LazyComposedChart {...props} />),
+  makeComponent("ScatterChart", ({ props }) => <LazyScatterChart {...props} />),
+  makeComponent("CandlestickChart", ({ props }) => <LazyCandlestickChart {...props} />),
+  makeComponent("LiveLineChart", ({ props }) => <LazyLiveLineChart {...props} />),
+  makeComponent("PieChart", ({ props }) => <LazyPieChart {...props} />),
+  makeComponent("DonutChart", ({ props }) => <LazyDonutChart {...props} />),
+  makeComponent("RadarChart", ({ props }) => <LazyRadarChart {...props} />),
+  makeComponent("RadialChart", ({ props }) => <LazyRadialChart {...props} />),
+  makeComponent("RingChart", ({ props }) => <LazyRingChart {...props} />),
+  makeComponent("Gauge", ({ props }) => <LazyGauge {...props} />),
+  makeComponent("SunburstChart", ({ props }) => <LazySunburstChart {...props} />),
+  makeComponent("FunnelChart", ({ props }) => <LazyFunnelChart {...props} />),
+  makeComponent("HeatmapChart", ({ props }) => <LazyHeatmapChart {...props} />),
+  makeComponent("SankeyChart", ({ props }) => <LazySankeyChart {...props} />),
+  makeComponent("GanttChart", ({ props }) => <LazyGanttChart {...props} />),
+  makeComponent("Sparkline", ({ props }) => <LazySparkline {...props} />),
+]
+
+export const kikoOpenUILibrary = createLibrary({
+  id: "kiko-openui",
+  root: "Stack",
+  components,
+  componentGroups: KIKO_OPENUI_COMPONENT_GROUPS,
+  actions: [...KIKO_OPENUI_ACTIONS],
+  functions: [...KIKO_OPENUI_FUNCTIONS],
+})

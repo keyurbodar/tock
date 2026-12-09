@@ -1,4 +1,3 @@
-import { useBoundProp } from "@json-render/react"
 import { ChevronDown } from "lucide-react"
 import { AnimatePresence, motion } from "motion/react"
 import {
@@ -190,29 +189,27 @@ export function VisualTabs({
   defaultTab,
   value,
   variant = "pill",
-  bindingPath,
+  onValueChange,
   children,
 }: {
   readonly tabs: readonly { readonly id: string; readonly label: string; readonly badge?: string }[]
   readonly defaultTab?: string
   readonly value?: string
   readonly variant?: "pill" | "underline"
-  readonly bindingPath?: string
+  readonly onValueChange?: (next: string) => void
   readonly children?: ReactNode
 }) {
   const uid = useId()
-  const [boundValue, setBoundValue] = useBoundProp<string>(value, bindingPath)
   const fallbackFirst = defaultTab ?? tabs[0]?.id ?? ""
   const [localTab, setLocalTab] = useState(fallbackFirst)
 
   const activeTab =
-    (typeof boundValue === "string" && boundValue.length > 0 ? boundValue : undefined) ??
-    (typeof value === "string" && value.length > 0 && !bindingPath ? value : undefined) ??
+    (typeof value === "string" && value.length > 0 ? value : undefined) ??
     localTab
 
   const selectTab = (nextId: string) => {
     setLocalTab(nextId)
-    if (bindingPath) setBoundValue(nextId)
+    onValueChange?.(nextId)
   }
 
   const childList = Children.toArray(children)

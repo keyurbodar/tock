@@ -2,7 +2,6 @@ import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, bool, lit, map, num, obj, opt, str, union, unknown } from "@earendil-works/pi-schema";
 import { FOLLOWUPS_TOOL, followupsOf } from "@kiko/protocol";
 import { HTML_RENDER_DEFAULT_HEIGHT, HTML_RENDER_TOOL_NAME } from "@kiko/protocol/html-render";
-import type { VisualSpecPatch } from "@kiko/protocol/visual";
 import { errText, okJson, type KikoToolsDeps } from "./helpers.js";
 
 const ProposePlanParams = obj({
@@ -20,22 +19,15 @@ const DraftMessageParams = obj({
 const ShowVisualParams = obj({
   id: opt(str()),
   title: opt(str()),
-  spec: map(unknown()),
+  code: str({ minLength: 1 }),
+  state: opt(map(unknown())),
 });
 const UpdateVisualParams = obj({
   id: str({ minLength: 1 }),
   title: opt(str()),
-  spec: opt(map(unknown())),
-  statePatches: opt(arr(obj({ path: str({ minLength: 1 }), value: unknown() }))),
-  specPatches: opt(
-    arr(
-      obj({
-        op: union([lit("add"), lit("replace"), lit("remove")]),
-        path: str({ minLength: 1 }),
-        value: opt(unknown()),
-      }),
-    ),
-  ),
+  code: opt(str()),
+  patch: opt(str()),
+  state: opt(map(unknown())),
   status: opt(union([lit("open"), lit("closed")])),
   close: opt(bool()),
 });
@@ -43,7 +35,7 @@ const ShowSurfaceParams = obj({
   id: opt(str()),
   title: opt(str()),
   palette: opt(union([str(), arr(str())])),
-  spec: opt(map(unknown())),
+  code: opt(str()),
   layout: opt(arr(unknown())),
   data: opt(map(unknown())),
 });
@@ -51,19 +43,10 @@ const UpdateSurfaceParams = obj({
   id: str({ minLength: 1 }),
   title: opt(str()),
   palette: opt(union([str(), arr(str())])),
-  spec: opt(map(unknown())),
+  code: opt(str()),
+  patch: opt(str()),
   layout: opt(arr(unknown())),
   data: opt(arr(obj({ path: str({ minLength: 1 }), value: unknown() }))),
-  statePatches: opt(arr(obj({ path: str({ minLength: 1 }), value: unknown() }))),
-  specPatches: opt(
-    arr(
-      obj({
-        op: union([lit("add"), lit("replace"), lit("remove")]),
-        path: str({ minLength: 1 }),
-        value: opt(unknown()),
-      }),
-    ),
-  ),
   status: opt(union([lit("open"), lit("closed")])),
   close: opt(bool()),
 });
@@ -116,7 +99,7 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
   const showVisualTool = defineTool({
     name: "show_visual",
     description:
-      "Render a live-updating React-native visual card (charts, KPIs, animated status/pipeline trackers, tables, interactive controls) inline in chat using the @kiko/protocol/visual json-render catalog. For custom HTML/CSS/SVG mockups or bespoke inline widgets, use html_render; for full standalone documents, dashboards, apps, or artifacts, write real workspace files with file_write.",
+      "Render a live-updating OpenUI Lang visual card (charts, KPIs, forms, pipelines, tables, interactive controls, Query/Mutation dashboards) inline in chat. For streaming inline visuals that don't need later in-place updates, emit an ```openui fenced block directly in your message.",
     parameters: ShowVisualParams,
     async execute(args, api) {
       const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
@@ -124,11 +107,12 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
         id: args.id,
         channelId,
         title: args.title,
-        spec: args.spec,
+        code: args.code,
+        state: args.state,
       });
       if (!saved.ok) {
         return errText(
-          "Visual not shown. Fix these validation errors and call show_visual again:\n" +
+          "Visual not shown. Fix these OpenUI validation errors and call show_visual again:\n" +
             saved.problems.map((p) => `- ${p.path}: ${p.message}`).join("\n"),
         );
       }
@@ -147,15 +131,15 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
   const updateVisualTool = defineTool({
     name: "update_visual",
     description:
-      "Update an existing live visual card in place by id without duplicating it: patch reactive state values (statePatches), apply RFC 6902 JSON Patches (specPatches), replace the full spec, or close it.",
+      "Update an existing live OpenUI visual card in place by id without duplicating it: pass `patch` (partial OpenUI Lang statements merged by identifier), `code` (full replacement), `state` (initial $state overrides), or `close: true`.",
     parameters: UpdateVisualParams,
     async execute(args) {
       const updated = deps.surfaces.updateVisual({
         id: args.id,
         title: args.title,
-        spec: args.spec,
-        statePatches: args.statePatches,
-        specPatches: args.specPatches as readonly VisualSpecPatch[] | undefined,
+        code: args.code,
+        patch: args.patch,
+        state: args.state,
         status: args.status,
         close: args.close,
       });
@@ -178,16 +162,16 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
   const showSurfaceTool = defineTool({
     name: "show_surface",
     description:
-      "Show a native interactive generative visual card inline in chat. Prefer show_visual with { spec }, or pass legacy { layout, data }.",
+      "Show a live interactive visual card inline in chat. Prefer show_visual with OpenUI Lang `code`, or pass legacy { layout, data }.",
     parameters: ShowSurfaceParams,
     async execute(args, api) {
       const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      if (args.spec !== undefined) {
+      if (args.code !== undefined) {
         const saved = deps.surfaces.upsertVisual({
           id: args.id,
           channelId,
           title: args.title,
-          spec: args.spec,
+          code: args.code,
         });
         if (!saved.ok) {
           return errText(
@@ -237,13 +221,12 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
       "Update an existing visual or surface card in place by id: patch state/data values by JSON Pointer, apply specPatches, replace spec/layout, or close it.",
     parameters: UpdateSurfaceParams,
     async execute(args) {
-      if (args.spec !== undefined || args.statePatches !== undefined || args.specPatches !== undefined) {
+      if (args.code !== undefined || args.patch !== undefined) {
         const updated = deps.surfaces.updateVisual({
           id: args.id,
           title: args.title,
-          spec: args.spec,
-          statePatches: args.statePatches ?? args.data,
-          specPatches: args.specPatches as readonly VisualSpecPatch[] | undefined,
+          code: args.code,
+          patch: args.patch,
           status: args.status,
           close: args.close,
         });
