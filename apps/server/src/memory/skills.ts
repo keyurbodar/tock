@@ -94,11 +94,13 @@ const SKILL_COLUMNS =
 export class SkillStore {
   private readonly sql: SqlStorage;
   private readonly guards: ExecutionGuards;
+  private readonly githubToken?: string;
   private onChange?: StoreChangeListener;
 
-  constructor(sql: SqlStorage, guards: ExecutionGuards) {
+  constructor(sql: SqlStorage, guards: ExecutionGuards, githubToken?: string) {
     this.sql = sql;
     this.guards = guards;
+    this.githubToken = githubToken;
   }
 
   setOnChange(listener: StoreChangeListener | undefined): void {
@@ -233,6 +235,37 @@ export class SkillStore {
     return deleted;
   }
 
+  setEnabledBySource(source: string, enabled: boolean): number {
+    const names = this.sql
+      .exec<{ name: string }>(`SELECT name FROM tock_skills WHERE source = ?`, source)
+      .toArray()
+      .map((r) => r.name);
+    if (names.length === 0) return 0;
+    this.sql.exec(
+      `UPDATE tock_skills SET enabled = ?, updated_at = ? WHERE source = ?`,
+      enabled ? 1 : 0,
+      Date.now(),
+      source,
+    );
+    for (const name of names) {
+      this.onChange?.({ action: "upsert", id: name });
+    }
+    return names.length;
+  }
+
+  deleteBySource(source: string): number {
+    const names = this.sql
+      .exec<{ name: string }>(`SELECT name FROM tock_skills WHERE source = ?`, source)
+      .toArray()
+      .map((r) => r.name);
+    if (names.length === 0) return 0;
+    this.sql.exec(`DELETE FROM tock_skills WHERE source = ?`, source);
+    for (const name of names) {
+      this.onChange?.({ action: "delete", id: name });
+    }
+    return names.length;
+  }
+
   async importSource(source: string): Promise<SkillRecord[]> {
     const gh = parseGitHubSkillTarget(source);
     if (gh) {
@@ -257,7 +290,12 @@ export class SkillStore {
     const check = this.guards.recordSubrequest(2);
     if (!check.allowed) throw new Error(`subrequest_budget_exceeded_${check.limit}`);
 
-    const headers = { accept: "application/vnd.github+json", "user-agent": "tock-agent" };
+    const token = this.githubToken?.trim();
+    const headers: Record<string, string> = {
+      accept: "application/vnd.github+json",
+      "user-agent": "tock-agent",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    };
     const commitRes = await fetch(
       `https://api.github.com/repos/${target.owner}/${target.repo}/commits/${target.ref}`,
       { headers },

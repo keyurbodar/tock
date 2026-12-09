@@ -338,6 +338,7 @@
   --cds-white-a4: #ffffff0a;
   --cds-white-a5: #ffffff0d;
   --cds-white-a7: #ffffff13;
+  --cds-white-a8: #ffffff14;
   --cds-white-a15: #ffffff26;
   --cds-white-a22: #ffffff37;
   --cds-white-a40: #ffffff66;
@@ -588,6 +589,12 @@
   --cds-font-size-title: calc(1.375rem * var(--cds-rem-scale));
   --cds-font-system: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --cds-font-voice: "Source Serif 4 Variable", "Source Serif 4", ui-serif, Georgia, "Times New Roman", serif;
+  --cds-font-title: "Faculty Glyphic", var(--cds-font-voice);
+  --cds-surface-card: var(--cds-white-a5);
+  --cds-surface-card-hover: var(--cds-white-a8);
+  --cds-surface-modal: var(--cds-gray-750);
+  --cds-fill-primary-cta: var(--cds-neutral-900);
+  --cds-on-primary-cta: var(--cds-neutral-100);
   --cds-font-weight-badge: 500;
   --cds-font-weight-body: 400;
   --cds-font-weight-bold: 600;
@@ -957,6 +964,10 @@
   --background-color-surface-panel: var(--cds-surface-panel);
   --background-color-surface-popover: var(--cds-surface-popover);
   --background-color-surface-sidebar: var(--cds-surface-sidebar);
+  --background-color-surface-card: var(--cds-surface-card);
+  --background-color-surface-card-hover: var(--cds-surface-card-hover);
+  --background-color-surface-modal: var(--cds-surface-modal);
+  --background-color-fill-primary-cta: var(--cds-fill-primary-cta);
   --background-color-neutral: var(--cds-bg-neutral);
   --background-color-neutral-hover: var(--cds-bg-neutral-hover);
   --background-color-accent: var(--cds-bg-accent);
@@ -1050,6 +1061,7 @@
   --text-color-on-accent: var(--cds-on-accent);
   --text-color-on-danger: var(--cds-on-danger);
   --text-color-on-primary: var(--cds-on-primary);
+  --text-color-on-primary-cta: var(--cds-on-primary-cta);
   --text-color-on-success: var(--cds-on-success);
   --text-color-on-warning: var(--cds-on-warning);
   --text-color-on-pro: var(--cds-on-pro);
@@ -1213,6 +1225,7 @@
   --font-*: initial;
   --font-sans: var(--cds-font-sans);
   --font-voice: var(--cds-font-voice);
+  --font-title: var(--cds-font-title);
   --font-serif: var(--cds-font-voice);
   --font-mono: var(--cds-font-mono);
   --font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";

@@ -446,6 +446,8 @@ export const SYNC_DOMAINS = [
   "mcp",
   "memory",
   "settings",
+  "plugins",
+  "catalog",
 ] as const
 export const SyncDomain = Schema.Literals(SYNC_DOMAINS)
 export type SyncDomain = typeof SyncDomain.Type
@@ -457,3 +459,173 @@ export const DomainChangedPayload = Open({
   channelId: LenientOptionalNullOr(Schema.String, null),
 })
 export type DomainChangedPayload = typeof DomainChangedPayload.Type
+
+export const CatalogSourceKind = Schema.Literals(["mcp-registry", "github-marketplace", "github-skills", "manifest-url"])
+export type CatalogSourceKind = typeof CatalogSourceKind.Type
+
+export const CatalogSourceRecord = Open({
+  id: Schema.String,
+  kind: CatalogSourceKind,
+  label: Schema.String,
+  url: Schema.String,
+  enabled: Fallback(Schema.Boolean, true),
+  etag: Fallback(Schema.NullOr(Schema.String), null),
+  fetchedAt: Fallback(Schema.NullOr(Schema.Number), null),
+  lastError: Fallback(Schema.NullOr(Schema.String), null),
+})
+export type CatalogSourceRecord = typeof CatalogSourceRecord.Type
+export const CatalogSourceRecords = LenientArray(CatalogSourceRecord)
+
+export const CatalogItemKind = Schema.Literals(["connector", "plugin", "skill"])
+export type CatalogItemKind = typeof CatalogItemKind.Type
+
+export const CatalogAuthMode = Schema.Literals(["oauth", "headers", "sse", "none"])
+export type CatalogAuthMode = typeof CatalogAuthMode.Type
+
+export const CatalogConnectorSpec = Open({
+  name: Schema.String,
+  url: Schema.String,
+  authMode: Fallback(CatalogAuthMode, "oauth"),
+  description: Fallback(Schema.String, ""),
+  tools: Fallback(Schema.Array(Schema.String), []),
+  capabilities: Fallback(Schema.Array(Schema.String), []),
+  verified: Fallback(Schema.Boolean, false),
+  host: Fallback(Schema.String, ""),
+})
+export type CatalogConnectorSpec = typeof CatalogConnectorSpec.Type
+
+export const CatalogSkillSpec = Open({
+  name: Schema.String,
+  description: Fallback(Schema.String, ""),
+  path: Fallback(Schema.String, ""),
+  bodyMd: LenientOptional(Schema.String),
+  files: LenientOptional(Schema.Record(Schema.String, Schema.String)),
+})
+export type CatalogSkillSpec = typeof CatalogSkillSpec.Type
+
+export const CatalogItem = Open({
+  id: Schema.String,
+  slug: Schema.String,
+  kind: CatalogItemKind,
+  name: Schema.String,
+  description: Fallback(Schema.String, ""),
+  longDescription: LenientOptional(Schema.String),
+  publisher: Fallback(Schema.String, ""),
+  verified: Fallback(Schema.Boolean, false),
+  official: Fallback(Schema.Boolean, false),
+  beta: LenientOptional(Schema.Boolean),
+  categories: Fallback(Schema.Array(Schema.String), []),
+  sourceId: Schema.String,
+  sourceLabel: Fallback(Schema.String, ""),
+  repoUrl: LenientOptional(Schema.String),
+  docsUrl: LenientOptional(Schema.String),
+  websiteUrl: LenientOptional(Schema.String),
+  supportUrl: LenientOptional(Schema.String),
+  privacyUrl: LenientOptional(Schema.String),
+  connectorUrl: LenientOptional(Schema.String),
+  authMode: LenientOptional(CatalogAuthMode),
+  tools: LenientOptional(Schema.Array(Schema.String)),
+  capabilities: LenientOptional(Schema.Array(Schema.String)),
+  tryPrompts: LenientOptional(Schema.Array(Schema.String)),
+  version: LenientOptional(Schema.String),
+  listedAt: LenientOptional(Schema.String),
+  connectors: LenientOptional(LenientArray(CatalogConnectorSpec)),
+  skills: LenientOptional(LenientArray(CatalogSkillSpec)),
+  files: LenientOptional(Schema.Record(Schema.String, Schema.String)),
+  installed: LenientOptional(Schema.Boolean),
+  connected: LenientOptional(Schema.Boolean),
+  enabled: LenientOptional(Schema.Boolean),
+})
+export type CatalogItem = typeof CatalogItem.Type
+
+export const ManagedHubSpec = Open({
+  id: Schema.String,
+  name: Schema.String,
+  description: Schema.String,
+  docsUrl: Schema.String,
+  urlPlaceholder: Schema.String,
+  authMode: Schema.Literals(["oauth", "headers"]),
+})
+export type ManagedHubSpec = typeof ManagedHubSpec.Type
+
+export const CatalogExploreResponse = Open({
+  items: Fallback(LenientArray(CatalogItem), []),
+  categories: Fallback(Schema.Array(Schema.String), []),
+  sources: Fallback(LenientArray(CatalogSourceRecord), []),
+  managedHubs: Fallback(LenientArray(ManagedHubSpec), []),
+  fetchedAt: Fallback(Schema.Number, 0),
+})
+export type CatalogExploreResponse = typeof CatalogExploreResponse.Type
+
+export const PluginRecord = Open({
+  slug: Schema.String,
+  name: Schema.String,
+  description: Fallback(Schema.String, ""),
+  version: Fallback(Schema.String, "0.0.0"),
+  sourceId: Fallback(Schema.NullOr(Schema.String), null),
+  repoUrl: Schema.String,
+  commitSha: Fallback(Schema.NullOr(Schema.String), null),
+  files: Fallback(Schema.Record(Schema.String, Schema.String), {}),
+  connectors: Fallback(LenientArray(CatalogConnectorSpec), []),
+  skills: Fallback(LenientArray(CatalogSkillSpec), []),
+  enabled: Fallback(Schema.Boolean, true),
+  installedAt: Fallback(Schema.Number, 0),
+  updatedAt: Fallback(Schema.Number, 0),
+})
+export type PluginRecord = typeof PluginRecord.Type
+export const PluginRecords = LenientArray(PluginRecord)
+
+export const RoutineRecordSchema = Open({
+  id: Schema.String,
+  name: Schema.String,
+  schedule: Schema.String,
+  scheduleType: Schema.Literals(["cron", "interval", "delayed", "daily", "rrule"]),
+  prompt: Schema.String,
+  checkScript: Fallback(Schema.NullOr(Schema.String), null),
+  quietIfUnchanged: Fallback(Schema.Boolean, true),
+  lastHash: Fallback(Schema.NullOr(Schema.String), null),
+  enabled: Fallback(Schema.Boolean, true),
+  schedulerJobId: Fallback(Schema.NullOr(Schema.String), null),
+  lastRunAt: Fallback(Schema.NullOr(Schema.Number), null),
+  updatedAt: Fallback(Schema.Number, 0),
+  channelId: LenientOptionalNullOr(Schema.String, null),
+  watchKind: LenientOptionalNullOr(Schema.Literals(["script", "url", "mcp"]), null),
+  watchTarget: LenientOptionalNullOr(Schema.String, null),
+  autoDeleteOnMatch: LenientOptional(Schema.Boolean),
+  surfaceId: LenientOptionalNullOr(Schema.String, null),
+  nextRunAt: Fallback(Schema.NullOr(Schema.Number), null),
+})
+export type RoutineView = typeof RoutineRecordSchema.Type
+export const RoutineRecords = LenientArray(RoutineRecordSchema)
+
+export const SkillRecordSchema = Open({
+  name: Schema.String,
+  description: Fallback(Schema.String, ""),
+  source: Fallback(Schema.String, "manual"),
+  commitSha: Fallback(Schema.NullOr(Schema.String), null),
+  bodyMd: Schema.String,
+  filesJson: Fallback(Schema.String, "{}"),
+  enabled: Fallback(Schema.Boolean, true),
+  updatedAt: Fallback(Schema.Number, 0),
+  channels: LenientOptionalNullOr(Schema.Array(Schema.String), null),
+})
+export const SkillRecords = LenientArray(SkillRecordSchema)
+
+export const McpServerViewSchema = Open({
+  id: Schema.String,
+  name: Schema.String,
+  url: Schema.String,
+  authMode: Fallback(Schema.Literals(["headers", "oauth", "sse"]), "headers"),
+  enabled: Fallback(Schema.Boolean, true),
+  updatedAt: Fallback(Schema.Number, 0),
+  toolCount: Fallback(Schema.NullOr(Schema.Number), null),
+  checkedAt: Fallback(Schema.NullOr(Schema.Number), null),
+  lastError: Fallback(Schema.NullOr(Schema.String), null),
+  lastFailureKind: LenientOptionalNullOr(Schema.Literals(["auth", "rate_limited", "unreachable", "tool"]), null),
+  allowTools: LenientOptionalNullOr(Schema.Array(Schema.String), null),
+  denyTools: LenientOptionalNullOr(Schema.Array(Schema.String), null),
+  headerNames: Fallback(Schema.Array(Schema.String), []),
+  connectionState: LenientOptional(Schema.String),
+  authUrl: LenientOptional(Schema.String),
+})
+export const McpServerViews = LenientArray(McpServerViewSchema)

@@ -1,3 +1,6 @@
+import type { CatalogAuthMode, CatalogConnectorSpec, ManagedHubSpec } from "@tock/protocol";
+import type { Env } from "../env.js";
+
 export type IntegrationCategory =
   | "Search and web"
   | "Productivity"
@@ -8,6 +11,123 @@ export type IntegrationCategory =
   | "Data and analytics"
   | "AI and media"
   | "MCP Registry";
+
+export const MANAGED_HUBS: readonly ManagedHubSpec[] = [
+  {
+    id: "composio",
+    name: "Composio",
+    description: "Managed OAuth & 250+ app connectors via a single MCP endpoint",
+    docsUrl: "https://docs.composio.dev",
+    urlPlaceholder: "https://mcp.composio.dev/...",
+    authMode: "headers",
+  },
+  {
+    id: "monid",
+    name: "Monid",
+    description: "Unified MCP hub for enterprise SaaS & workspace tools",
+    docsUrl: "https://monid.ai",
+    urlPlaceholder: "https://mcp.monid.ai/...",
+    authMode: "oauth",
+  },
+  {
+    id: "flovia",
+    name: "Flovia",
+    description: "Managed connector hub with automatic token refresh",
+    docsUrl: "https://flovia.io",
+    urlPlaceholder: "https://mcp.flovia.io/...",
+    authMode: "oauth",
+  },
+];
+
+export function githubHeaders(
+  env: Pick<Env, "GITHUB_TOKEN">,
+  etag?: string | null,
+): Record<string, string> {
+  const token = env.GITHUB_TOKEN?.trim();
+  return {
+    accept: "application/vnd.github+json",
+    "user-agent": "tock-agent",
+    ...(token ? { authorization: `Bearer ${token}` } : {}),
+    ...(etag ? { "if-none-match": etag } : {}),
+  };
+}
+
+export interface ParsedGitHubRepo {
+  readonly owner: string;
+  readonly repo: string;
+  readonly ref: string;
+  readonly subpath: string;
+}
+
+export function parseGitHubRepoUrl(url: string): ParsedGitHubRepo | null {
+  const m = url
+    .trim()
+    .match(/github\.com\/([^/\s]+)\/([^/\s#?]+)(?:\/tree\/([^/\s]+)(?:\/([^\s#?]+))?)?/);
+  if (!m) return null;
+  return {
+    owner: m[1]!,
+    repo: m[2]!.replace(/\.git$/, ""),
+    ref: m[3] || "main",
+    subpath: (m[4] || "").replace(/^\/+|\/+$/g, ""),
+  };
+}
+
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+export function parseMcpJsonConnectors(raw: unknown): CatalogConnectorSpec[] {
+  let obj: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!obj || typeof obj !== "object") return [];
+  const root = obj as Record<string, unknown>;
+  const servers =
+    root.mcpServers && typeof root.mcpServers === "object"
+      ? (root.mcpServers as Record<string, unknown>)
+      : root;
+  const out: CatalogConnectorSpec[] = [];
+  for (const [name, entry] of Object.entries(servers)) {
+    if (!entry || typeof entry !== "object") continue;
+    const rec = entry as Record<string, unknown>;
+    const url = typeof rec.url === "string" ? rec.url.trim() : "";
+    if (!url || (!url.startsWith("https://") && !url.startsWith("http://"))) continue;
+    const typeStr = typeof rec.type === "string" ? rec.type.toLowerCase() : "";
+    const hasHeaders = Boolean(
+      rec.headers && typeof rec.headers === "object" && Object.keys(rec.headers as object).length > 0,
+    );
+    const authMode: CatalogAuthMode =
+      typeStr === "sse"
+        ? "sse"
+        : hasHeaders
+          ? "headers"
+          : rec.authMode === "none" || rec.authMode === "headers" || rec.authMode === "sse" || rec.authMode === "oauth"
+            ? rec.authMode
+            : "oauth";
+    out.push({
+      name,
+      url,
+      authMode,
+      description: typeof rec.description === "string" ? rec.description : "",
+      tools: Array.isArray(rec.tools) ? rec.tools.filter((t): t is string => typeof t === "string") : [],
+      capabilities: Array.isArray(rec.capabilities)
+        ? rec.capabilities.filter((c): c is string => typeof c === "string")
+        : [],
+      verified: Boolean(rec.verified),
+      host: hostOf(url),
+    });
+  }
+  return out;
+}
 
 export interface IntegrationEntry {
   readonly id: string;

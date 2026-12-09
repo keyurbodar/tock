@@ -27,7 +27,9 @@ import type { Env } from "../env.js";
 import type { FileStore } from "../files/store.js";
 import type { WorkspaceStore } from "../files/workspace.js";
 import type { ExecutionGuards } from "../lib/guards.js";
+import type { CatalogStore } from "../mcp/catalog-store.js";
 import type { McpHub } from "../mcp/hub.js";
+import type { PluginStore } from "../mcp/plugins.js";
 import type { NoteStore } from "../memory/notes.js";
 import type { ReportLedger } from "../memory/reports.js";
 import type { SkillStore } from "../memory/skills.js";
@@ -77,6 +79,8 @@ export interface TockContext {
   readonly memory: UnifiedMemory;
   readonly guards: ExecutionGuards;
   readonly mcp: McpHub;
+  readonly catalog: CatalogStore;
+  readonly plugins: PluginStore;
   readonly subagents: SubagentPool;
   readonly files: FileStore;
   readonly skills: SkillStore;

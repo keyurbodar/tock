@@ -34,6 +34,8 @@ export interface ServerEnv {
   WEBHOOK_SECRETS_JSON?: string;
   /** Optional R2 S3 credentials JSON minted by Alchemy for direct browser presigned uploads/downloads. */
   FILES_S3?: string;
+  /** Optional GitHub PAT for higher rate limits on GitHub API catalog/plugin/skill fetches. */
+  GITHUB_TOKEN?: string;
 }
 
 export type Env = ServerEnv;

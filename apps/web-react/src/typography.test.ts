@@ -251,6 +251,7 @@ describe("tailwind-merge themeScales parity", () => {
     expect(cn("text-caption", "text-body")).toBe("text-body")
     expect(cn("text-footnote", "text-secondary")).toBe("text-footnote text-secondary")
     expect(cn("tracking-tight", "tracking-wide")).toBe("tracking-wide")
+    expect(cn("font-sans", "font-title")).toBe("font-title")
   })
 })
 

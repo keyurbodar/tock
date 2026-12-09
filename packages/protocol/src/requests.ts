@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema"
-import { ArtifactThemePatch, ChannelIcon, ChannelTone, ThinkingLevel } from "./schema"
+import { ArtifactThemePatch, CatalogSourceKind, ChannelIcon, ChannelTone, ThinkingLevel } from "./schema"
 
 const NonEmpty = Schema.String.check(Schema.isMinLength(1))
 const Text = (max: number) => Schema.String.check(Schema.isMaxLength(max))
@@ -131,10 +131,27 @@ export const Requests = {
   "mcp.reconnect": { idOrName: NonEmpty, callbackHost: optional(NonEmpty) },
   "mcp.tools": { serverName: NonEmpty, force: optional(Schema.Boolean) },
   "mcp.registrySearch": { query: Schema.String, cursor: optional(Schema.String) },
+  "catalog.sources.list": {},
+  "catalog.sources.add": { kind: CatalogSourceKind, label: NonEmptyText(120), url: NonEmptyText(500) },
+  "catalog.sources.toggle": { id: NonEmpty, enabled: Schema.Boolean },
+  "catalog.sources.remove": { id: NonEmpty },
+  "catalog.explore": {
+    query: optional(Text(200)),
+    kind: optional(Schema.Literals(["all", "connector", "plugin", "skill"])),
+    category: optional(Text(100)),
+    forceRefresh: optional(Schema.Boolean),
+  },
+  "catalog.refresh": { sourceId: optional(NonEmpty) },
+  "plugin.list": {},
+  "plugin.install": { slug: NonEmptyText(120), repoUrl: NonEmptyText(500), sourceId: optional(NonEmpty) },
+  "plugin.toggle": { slug: NonEmpty, enabled: Schema.Boolean },
+  "plugin.uninstall": { slug: NonEmpty },
+  "plugin.refresh": { slug: NonEmpty },
   "routine.list": {},
   "routine.runs": { routineId: optional(NonEmpty), limit: optional(IntIn(1, 100)) },
   "routine.upsert": { routine: RoutineInput },
   "routine.delete": { routineId: NonEmpty },
+  "routine.runNow": { routineId: NonEmpty },
   "pipeline.list": {},
   "pipeline.upsert": { pipeline: PipelineInput },
   "pipeline.delete": { pipelineId: NonEmpty },

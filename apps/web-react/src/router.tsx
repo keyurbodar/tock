@@ -8,7 +8,7 @@ import {
   useParams,
 } from "@tanstack/react-router"
 import { MAIN_THREAD_ID } from "@tock/protocol"
-import { lazy, Suspense, useCallback, useEffect } from "react"
+import { lazy, Suspense, useCallback, useEffect, type ReactNode } from "react"
 import { Composer } from "~/chat/composer"
 import { ChatMarkdown } from "~/chat/markdown"
 import {
@@ -34,6 +34,42 @@ const LazyInlineVisualBlock = lazy(() =>
 const LazyLiveVisualCard = lazy(() =>
   import("~/visual/VisualRenderer").then((m) => ({ default: m.LiveVisualCard })),
 )
+
+const LazyExplorePage = lazy(() =>
+  import("~/pages/explore").then((m) => ({ default: m.ExplorePage })),
+)
+const LazyExploreCategoryPage = lazy(() =>
+  import("~/pages/explore").then((m) => ({ default: m.ExploreCategoryPage })),
+)
+const LazyYourPluginsPage = lazy(() =>
+  import("~/pages/explore").then((m) => ({ default: m.YourPluginsPage })),
+)
+const LazyConnectorDetailPage = lazy(() =>
+  import("~/pages/explore").then((m) => ({ default: m.ConnectorDetailPage })),
+)
+const LazyPluginDetailPage = lazy(() =>
+  import("~/pages/explore").then((m) => ({ default: m.PluginDetailPage })),
+)
+const LazySkillDetailPage = lazy(() =>
+  import("~/pages/explore").then((m) => ({ default: m.SkillDetailPage })),
+)
+const LazyScheduledTasksPage = lazy(() =>
+  import("~/pages/scheduled").then((m) => ({ default: m.ScheduledTasksPage })),
+)
+
+function PageSuspense({ children }: { readonly children: ReactNode }) {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex h-full items-center justify-center text-footnote text-secondary">
+          Loading…
+        </div>
+      }
+    >
+      {children}
+    </Suspense>
+  )
+}
 
 function AppRootLayout() {
   const navigate = useNavigate()
@@ -252,13 +288,94 @@ const threadRoute = createRoute({
   component: ChannelThreadRoute,
 })
 
+const exploreRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/explore",
+  component: () => (
+    <PageSuspense>
+      <LazyExplorePage />
+    </PageSuspense>
+  ),
+})
+
+const exploreCategoryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/explore/category/$slug",
+  component: () => (
+    <PageSuspense>
+      <LazyExploreCategoryPage />
+    </PageSuspense>
+  ),
+})
+
+const explorePluginsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/explore/plugins",
+  component: () => (
+    <PageSuspense>
+      <LazyYourPluginsPage />
+    </PageSuspense>
+  ),
+})
+
+const exploreConnectorRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/explore/connector/$id",
+  component: () => (
+    <PageSuspense>
+      <LazyConnectorDetailPage />
+    </PageSuspense>
+  ),
+})
+
+const explorePluginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/explore/plugin/$slug",
+  component: () => (
+    <PageSuspense>
+      <LazyPluginDetailPage />
+    </PageSuspense>
+  ),
+})
+
+const exploreSkillRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/explore/skill/$name",
+  component: () => (
+    <PageSuspense>
+      <LazySkillDetailPage />
+    </PageSuspense>
+  ),
+})
+
+const scheduledRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/scheduled",
+  component: () => (
+    <PageSuspense>
+      <LazyScheduledTasksPage />
+    </PageSuspense>
+  ),
+})
+
 const fallbackRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "$",
   component: MainThreadRoute,
 })
 
-const routeTree = rootRoute.addChildren([indexRoute, threadRoute, fallbackRoute])
+const routeTree = rootRoute.addChildren([
+  indexRoute,
+  threadRoute,
+  exploreRoute,
+  exploreCategoryRoute,
+  explorePluginsRoute,
+  exploreConnectorRoute,
+  explorePluginRoute,
+  exploreSkillRoute,
+  scheduledRoute,
+  fallbackRoute,
+])
 
 export const router = createRouter({
   routeTree,

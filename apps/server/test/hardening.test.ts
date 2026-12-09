@@ -71,6 +71,8 @@ describe("tock production hardening", () => {
         "oauth_clients",
         "oauth_codes",
         "oauth_tokens",
+        "tock_catalog_sources",
+        "tock_plugins",
       ]) {
         expect(tables.has(required)).toBe(true);
       }
@@ -78,7 +80,7 @@ describe("tock production hardening", () => {
         expect(tables.has(dead)).toBe(false);
       }
       const version = sql.exec<{ value: string }>("SELECT value FROM tock_meta WHERE key = 'schema_version'").one();
-      expect(version.value).toBe("6");
+      expect(version.value).toBe("7");
       const askCols = new Set(sql.exec<{ name: string }>("PRAGMA table_info(pending_asks)").toArray().map((r) => r.name));
       expect(askCols.has("reminded")).toBe(true);
       expect(askCols.has("answered")).toBe(true);
@@ -128,18 +130,18 @@ describe("tock production hardening", () => {
       expect(settings.proactive_heartbeat).toBe(0);
       expect(
         sql.exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'schema_version'`).one().value,
-      ).toBe("6");
+      ).toBe("7");
 
-      // Upgrading from v4/v5 to v6 preserves existing data without wiping.
+      // Upgrading from v4/v5/v6 to v7 preserves existing data without wiping.
       sql.exec(
         `INSERT INTO tock_workspace_files (path, content, size, updated_at) VALUES ('fresh.md', 'keep', 4, 2)`,
       );
-      sql.exec(`UPDATE tock_meta SET value = '5' WHERE key = 'schema_version'`);
+      sql.exec(`UPDATE tock_meta SET value = '6' WHERE key = 'schema_version'`);
       ensureSchema(sql);
       expect(sql.exec(`SELECT path FROM tock_workspace_files`).toArray()).toHaveLength(1);
       expect(
         sql.exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'schema_version'`).one().value,
-      ).toBe("6");
+      ).toBe("7");
     });
   });
 
@@ -502,7 +504,7 @@ describe("tock production hardening", () => {
     expect(((await tock.call("mcp.enable", { idOrName: "local", enabled: false })) as { enabled: boolean }).enabled).toBe(false);
     expect((await tock.fails("mcp.test", { idOrName: "local" })).message).toContain("mcp_server_disabled");
     expect(await tock.call("mcp.upsert", { ...server, url: "http://localhost:9/edited" })).toMatchObject({ url: "http://localhost:9/edited", enabled: false });
-    const listed = (await tock.call("mcp.list")) as Record<string, unknown>[];
+    const listed = await tock.call("mcp.list");
     expect(listed).toHaveLength(1);
     expect(listed[0]).not.toHaveProperty("headersJson");
     tock.close();

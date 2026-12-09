@@ -1,9 +1,12 @@
 import { MAIN_THREAD_ID } from "@tock/protocol"
+import { useNavigate, useRouterState } from "@tanstack/react-router"
 import {
   Add01Icon,
   Archive01Icon,
   ArrowDown01Icon,
   ArrowRight01Icon,
+  Clock01Icon,
+  DashboardSquare01Icon,
   Delete02Icon,
   Globe02Icon,
   HelpCircleIcon,
@@ -880,7 +883,14 @@ export function LeftSidebar({
   const sessions = useSessions()
   const activeThreadId = useActiveThreadId()
   const activeSubagent = useSubagentByChildThread(activeThreadId)
-  const effectiveActiveThreadId = activeSubagent?.parentThreadId ?? activeThreadId
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const navigate = useNavigate()
+  const isScheduledRoute = pathname.startsWith("/scheduled")
+  const isExploreRoute = pathname.startsWith("/explore")
+  const isNonThreadRoute = isScheduledRoute || isExploreRoute
+  const effectiveActiveThreadId = isNonThreadRoute
+    ? null
+    : (activeSubagent?.parentThreadId ?? activeThreadId)
   const owner = useOwner()
 
   const sidebarOpen = useWorkspaceStore((s) => s.sidebarOpen)
@@ -993,7 +1003,25 @@ export function LeftSidebar({
     return active ? [...head, active] : head
   }, [effectiveActiveThreadId, showAllRecents, unpinnedChannels])
 
-  const isEverything = !effectiveActiveThreadId || effectiveActiveThreadId === MAIN_THREAD_ID
+  const isEverything =
+    !isNonThreadRoute && (!effectiveActiveThreadId || effectiveActiveThreadId === MAIN_THREAD_ID)
+
+  const handleNavigatePath = useCallback(
+    (to: "/scheduled" | "/explore") => {
+      hidePeek()
+      void navigate({ to })
+      if (peek) {
+        onPeekClose?.()
+      } else if (
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(max-width: 767px)").matches
+      ) {
+        toggleSidebar(false)
+      }
+    },
+    [navigate, onPeekClose, peek, toggleSidebar],
+  )
 
   const handleSelectThread = useCallback(
     (id: string) => {
@@ -1450,6 +1478,43 @@ export function LeftSidebar({
               </section>
             </div>
           </ScrollArea>
+
+          <div className="flex shrink-0 flex-col gap-0 px-2.5 pt-1 pb-0.5">
+            <a
+              href="/scheduled"
+              aria-current={isScheduledRoute ? "page" : undefined}
+              onClick={(e) => {
+                e.preventDefault()
+                handleNavigatePath("/scheduled")
+              }}
+              className={cn(
+                "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-3 rounded-[9px] px-2.5 text-body text-primary no-underline outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
+                isScheduledRoute ? "bg-fill-control" : "hover:bg-fill-ghost-hover",
+              )}
+            >
+              <span className="grid size-5 flex-none place-items-center text-secondary">
+                <AppIcon icon={Clock01Icon} size={18} />
+              </span>
+              <span className="min-w-0 flex-1 truncate">Scheduled</span>
+            </a>
+            <a
+              href="/explore"
+              aria-current={isExploreRoute ? "page" : undefined}
+              onClick={(e) => {
+                e.preventDefault()
+                handleNavigatePath("/explore")
+              }}
+              className={cn(
+                "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-3 rounded-[9px] px-2.5 text-body text-primary no-underline outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
+                isExploreRoute ? "bg-fill-control" : "hover:bg-fill-ghost-hover",
+              )}
+            >
+              <span className="grid size-5 flex-none place-items-center text-secondary">
+                <AppIcon icon={DashboardSquare01Icon} size={18} />
+              </span>
+              <span className="min-w-0 flex-1 truncate">Explore</span>
+            </a>
+          </div>
 
           {/* Borderless bottom footer: [avatar] [name] [optional Undo] [gear] */}
           <div className="flex shrink-0 items-center gap-2.5 px-3.5 py-3">

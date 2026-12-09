@@ -16,6 +16,8 @@ export interface DomainSyncStores {
   readonly surfaces: SyncableStore;
   readonly skills: SyncableStore;
   readonly settingsStore: SyncableStore;
+  readonly catalog: SyncableStore;
+  readonly plugins: SyncableStore;
 }
 
 type AnnounceDomainChanged = (event: "domain.changed", payload: DomainChangedPayload) => void;
@@ -31,6 +33,8 @@ const STORE_DOMAINS: readonly (readonly [keyof DomainSyncStores, SyncDomain])[] 
   ["surfaces", "surfaces"],
   ["skills", "skills"],
   ["settingsStore", "settings"],
+  ["catalog", "catalog"],
+  ["plugins", "plugins"],
 ];
 
 function resolveChannelId(

@@ -1,0 +1,648 @@
+import { useNavigate } from "@tanstack/react-router"
+import {
+  Clock,
+  Layers,
+  Pin,
+  Plug,
+  RefreshCw,
+  SlidersHorizontal,
+  Sparkles,
+} from "lucide-react"
+import { type FormEvent, type ReactElement, useMemo, useState } from "react"
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+  Input,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+  Skeleton,
+  toast,
+} from "~/components/ui"
+import { MoreDotsIcon } from "~/components/ui/huge-icon"
+import {
+  type CatalogItem,
+  type ManagedHubSpec,
+  useCatalogExploreQuery,
+  useCatalogRefreshMutation,
+  useMcpServersQuery,
+  usePluginInstallMutation,
+  usePluginsQuery,
+  useSkillImportMutation,
+  useSkillsDetailQuery,
+} from "~/state/queries"
+import { CatalogSourcesModal } from "./CatalogSourcesModal"
+import { ConnectModal, type ConnectModalMode } from "./ConnectModal"
+import {
+  CatalogGrid,
+  CategoryIcon,
+  EXPLORE_PAGE_INNER_CLASS,
+  EXPLORE_PAGE_SHELL_CLASS,
+  type ExploreSegment,
+  ICON_BUTTON_CLASS,
+  ItemIcon,
+  PRIMARY_PILL_BUTTON_CLASS,
+  SECONDARY_PILL_BUTTON_CLASS,
+  SearchFilterBar,
+  SectionHeader,
+  isMcpServerConnected,
+  slugifyCategory,
+} from "./explore-shared"
+
+const FALLBACK_HUBS: readonly ManagedHubSpec[] = [
+  {
+    id: "composio",
+    name: "Composio",
+    description: "250+ app connectors",
+    docsUrl: "https://docs.composio.dev",
+    urlPlaceholder: "https://mcp.composio.dev/...",
+    authMode: "headers",
+  },
+  {
+    id: "monid",
+    name: "Monid",
+    description: "Unified SaaS MCP hub",
+    docsUrl: "https://monid.ai",
+    urlPlaceholder: "https://mcp.monid.ai/...",
+    authMode: "oauth",
+  },
+  {
+    id: "flovia",
+    name: "Flovia",
+    description: "Managed OAuth hub",
+    docsUrl: "https://flovia.io",
+    urlPlaceholder: "https://mcp.flovia.io/...",
+    authMode: "oauth",
+  },
+]
+
+export function ExplorePage(): ReactElement {
+  const navigate = useNavigate()
+  const [query, setQuery] = useState("")
+  const [segment, setSegment] = useState<ExploreSegment>("all")
+  const [sourcesOpen, setSourcesOpen] = useState(false)
+  const [connectState, setConnectState] = useState<{
+    readonly open: boolean
+    readonly mode: ConnectModalMode
+    readonly hubId?: string
+    readonly name?: string
+    readonly url?: string
+  }>({ open: false, mode: "oauth" })
+  const [importSkillOpen, setImportSkillOpen] = useState(false)
+  const [skillSourceUrl, setSkillSourceUrl] = useState("")
+  const [pendingQuickId, setPendingQuickId] = useState<string | null>(null)
+
+  const exploreQuery = useCatalogExploreQuery({
+    query: query.trim() || undefined,
+    kind: segment === "all" ? "all" : segment,
+  })
+  const pluginsQuery = usePluginsQuery()
+  const mcpQuery = useMcpServersQuery()
+  const skillsQuery = useSkillsDetailQuery()
+
+  const refreshCatalog = useCatalogRefreshMutation()
+  const installPlugin = usePluginInstallMutation()
+  const importSkill = useSkillImportMutation()
+
+  const items = exploreQuery.data?.items ?? []
+  const categories = exploreQuery.data?.categories ?? []
+  const managedHubs =
+    exploreQuery.data?.managedHubs && exploreQuery.data.managedHubs.length > 0
+      ? exploreQuery.data.managedHubs
+      : FALLBACK_HUBS
+
+  const activePlugins = useMemo(
+    () => (pluginsQuery.data ?? []).filter((p) => p.enabled),
+    [pluginsQuery.data],
+  )
+  const activeConnectors = useMemo(
+    () => (mcpQuery.data ?? []).filter((s) => isMcpServerConnected(s)),
+    [mcpQuery.data],
+  )
+  const activeStandaloneSkills = useMemo(
+    () => (skillsQuery.data ?? []).filter((s) => s.enabled && !s.source?.startsWith("plugin:")),
+    [skillsQuery.data],
+  )
+  const totalActiveCount =
+    activePlugins.length + activeConnectors.length + activeStandaloneSkills.length
+
+  const previewItems = useMemo(() => {
+    const out: {
+      readonly key: string
+      readonly name: string
+      readonly slug: string
+      readonly kind: "plugin" | "connector"
+      readonly subtitle: string
+      readonly to: string
+    }[] = []
+    for (const p of activePlugins.slice(0, 2)) {
+      out.push({
+        key: `plugin:${p.slug}`,
+        name: p.name,
+        slug: p.slug,
+        kind: "plugin",
+        subtitle: `${p.skills.length} skills · v${p.version}`,
+        to: `/explore/plugin/${encodeURIComponent(p.slug)}`,
+      })
+    }
+    if (out.length < 2) {
+      for (const c of activeConnectors.slice(0, 2 - out.length)) {
+        out.push({
+          key: `connector:${c.name}`,
+          name: c.name,
+          slug: c.name,
+          kind: "connector",
+          subtitle: "Connector · Connected",
+          to: `/explore/connector/${encodeURIComponent(c.name)}`,
+        })
+      }
+    }
+    return out
+  }, [activePlugins, activeConnectors])
+
+  const connectorItems = useMemo(
+    () => items.filter((item) => item.kind === "connector"),
+    [items],
+  )
+  const pluginItems = useMemo(() => items.filter((item) => item.kind === "plugin"), [items])
+  const skillItems = useMemo(() => items.filter((item) => item.kind === "skill"), [items])
+
+  const isSearching = query.trim().length > 0
+
+  const handleSelectItem = (item: CatalogItem) => {
+    if (item.kind === "connector") {
+      void navigate({ to: `/explore/connector/${encodeURIComponent(item.id)}` as never })
+    } else if (item.kind === "plugin") {
+      void navigate({ to: `/explore/plugin/${encodeURIComponent(item.slug)}` as never })
+    } else {
+      void navigate({ to: `/explore/skill/${encodeURIComponent(item.slug)}` as never })
+    }
+  }
+
+  const handleQuickAction = async (item: CatalogItem) => {
+    if (item.kind === "connector") {
+      setConnectState({
+        open: true,
+        mode: item.authMode === "headers" ? "headers" : "oauth",
+        name: item.name,
+        url: item.connectorUrl ?? "",
+      })
+      return
+    }
+
+    if (item.kind === "plugin") {
+      if (item.installed) {
+        void navigate({ to: `/explore/plugin/${encodeURIComponent(item.slug)}` as never })
+        return
+      }
+      if (!item.repoUrl) {
+        toast.error("This plugin does not have a repository URL to install from.")
+        return
+      }
+      setPendingQuickId(item.id)
+      try {
+        await installPlugin.mutateAsync({
+          slug: item.slug,
+          repoUrl: item.repoUrl,
+          sourceId: item.sourceId,
+        })
+        toast.success(`Installed ${item.name}`)
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : `Failed to install ${item.name}`)
+      } finally {
+        setPendingQuickId(null)
+      }
+      return
+    }
+
+    if (item.kind === "skill") {
+      if (item.installed) {
+        void navigate({ to: `/explore/skill/${encodeURIComponent(item.slug)}` as never })
+        return
+      }
+      if (!item.repoUrl) {
+        void navigate({ to: `/explore/skill/${encodeURIComponent(item.slug)}` as never })
+        return
+      }
+      setPendingQuickId(item.id)
+      try {
+        await importSkill.mutateAsync({ source: item.repoUrl })
+        toast.success(`Imported skill ${item.name}`)
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : `Failed to import ${item.name}`)
+      } finally {
+        setPendingQuickId(null)
+      }
+    }
+  }
+
+  const handleRefreshAll = () => {
+    void refreshCatalog
+      .mutateAsync({})
+      .then(() => toast.success("Catalogs refreshed"))
+      .catch((err) => toast.error(err instanceof Error ? err.message : "Refresh failed"))
+  }
+
+  const handleImportSkillSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!skillSourceUrl.trim()) return
+    try {
+      await importSkill.mutateAsync({ source: skillSourceUrl.trim() })
+      toast.success("Skill imported")
+      setSkillSourceUrl("")
+      setImportSkillOpen(false)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to import skill")
+    }
+  }
+
+  return (
+    <div className={EXPLORE_PAGE_SHELL_CLASS}>
+      <div className={EXPLORE_PAGE_INNER_CLASS}>
+        <h1 className="mt-0.5 mb-[26px] font-title text-display font-normal tracking-tight text-primary">
+          Explore
+        </h1>
+
+        <div className="flex flex-wrap gap-[22px]">
+          <div>
+            <div className="mb-3 text-footnote text-secondary">Yuki features</div>
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => void navigate({ to: "/scheduled" as never })}
+                className="relative h-[90px] w-[150px] cursor-pointer rounded-[12px] bg-fill-ghost-hover px-[11px] pt-3.5 pb-2.5 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-selected"
+              >
+                <div className="mb-[15px] flex h-5 items-center text-primary">
+                  <Clock className="size-[17px]" />
+                </div>
+                <span className="absolute top-3 right-[11px] grid size-3.5 place-items-center text-primary">
+                  <Pin className="size-3.5 fill-current" />
+                </span>
+                <div className="text-body text-primary">Scheduled</div>
+                <div className="truncate text-caption text-secondary">Run it at a set time</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void navigate({ to: "/explore/plugins" as never })}
+                className="relative h-[90px] w-[150px] cursor-pointer rounded-[12px] bg-fill-ghost-hover px-[11px] pt-3.5 pb-2.5 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-selected"
+              >
+                <div className="mb-[15px] flex h-5 items-center">
+                  <img
+                    src="/brand/yuki-avatar.svg"
+                    alt=""
+                    className="size-[22px] object-contain"
+                  />
+                </div>
+                <div className="text-body text-primary">Your plugins</div>
+                <div className="truncate text-caption text-secondary">
+                  {totalActiveCount === 0
+                    ? "Manage installed"
+                    : `${totalActiveCount} active`}
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-3 text-footnote text-secondary">Connector hubs</div>
+            <div className="flex flex-wrap gap-3">
+              {managedHubs.slice(0, 3).map((hub) => (
+                <button
+                  key={hub.id}
+                  type="button"
+                  onClick={() =>
+                    setConnectState({
+                      open: true,
+                      mode: "hub",
+                      hubId: hub.id,
+                      name: hub.name,
+                      url: "",
+                    })
+                  }
+                  className="relative h-[90px] w-[150px] cursor-pointer rounded-[12px] bg-fill-ghost-hover px-[11px] pt-3.5 pb-2.5 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-selected"
+                >
+                  <div className="mb-[15px] flex h-5 items-center">
+                    <ItemIcon name={hub.name} slug={hub.id} kind="connector" size="sm" />
+                  </div>
+                  <div className="truncate text-body text-primary">{hub.name}</div>
+                  <div className="truncate text-caption text-secondary">{hub.description}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <SectionHeader
+          title="Plugins"
+          className="mt-[38px] mb-3.5"
+          rightSlot={
+            <Menu>
+              <MenuTrigger className={ICON_BUTTON_CLASS} aria-label="Catalog options">
+                <MoreDotsIcon size={17} />
+              </MenuTrigger>
+              <MenuContent align="end" width="content">
+                <MenuItem onClick={() => setSourcesOpen(true)}>
+                  <SlidersHorizontal className="size-4" />
+                  <span>Manage catalog sources</span>
+                </MenuItem>
+                <MenuItem onClick={handleRefreshAll} disabled={refreshCatalog.isPending}>
+                  <RefreshCw className="size-4" />
+                  <span>
+                    {refreshCatalog.isPending ? "Refreshing…" : "Refresh all catalogs"}
+                  </span>
+                </MenuItem>
+                <MenuSeparator />
+                <MenuItem onClick={() => setConnectState({ open: true, mode: "oauth" })}>
+                  <Plug className="size-4" />
+                  <span>Connect remote MCP</span>
+                </MenuItem>
+                <MenuItem onClick={() => setImportSkillOpen(true)}>
+                  <Sparkles className="size-4" />
+                  <span>Import custom SKILL.md</span>
+                </MenuItem>
+              </MenuContent>
+            </Menu>
+          }
+        />
+
+        <SearchFilterBar
+          query={query}
+          onQueryChange={setQuery}
+          segment={segment}
+          onSegmentChange={setSegment}
+          onOpenConnect={(mode = "oauth") => setConnectState({ open: true, mode })}
+          onOpenSources={() => setSourcesOpen(true)}
+          onRefresh={handleRefreshAll}
+          isRefreshing={refreshCatalog.isPending}
+          onImportSkill={() => setImportSkillOpen(true)}
+        />
+
+        {!isSearching ? (
+          <>
+            <SectionHeader
+              title="Your plugins"
+              actionLabel="Show all"
+              onAction={() => void navigate({ to: "/explore/plugins" as never })}
+            />
+            {previewItems.length > 0 ? (
+              <div className="space-y-1">
+                {previewItems.map((entry) => (
+                  <div
+                    key={entry.key}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => void navigate({ to: entry.to as never })}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault()
+                        void navigate({ to: entry.to as never })
+                      }
+                    }}
+                    className="-mx-2 flex cursor-pointer items-center gap-[15px] rounded-[10px] px-2 py-2 transition-colors duration-fast ease-out hover:bg-fill-ghost-hover"
+                  >
+                    <ItemIcon name={entry.name} slug={entry.slug} kind={entry.kind} size="md" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-body text-primary">{entry.name}</div>
+                      <div className="mt-px truncate text-footnote text-secondary">
+                        {entry.subtitle}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Manage ${entry.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void navigate({ to: "/explore/plugins" as never })
+                      }}
+                      className={ICON_BUTTON_CLASS}
+                    >
+                      <MoreDotsIcon size={17} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-3 rounded-[10px] bg-fill-ghost-hover px-3.5 py-2.5 text-footnote text-secondary">
+                <span>No plugins or connectors active yet.</span>
+                <button
+                  type="button"
+                  onClick={() => setConnectState({ open: true, mode: "oauth" })}
+                  className={SECONDARY_PILL_BUTTON_CLASS}
+                >
+                  Connect MCP
+                </button>
+              </div>
+            )}
+          </>
+        ) : null}
+
+        {exploreQuery.isLoading ? (
+          <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <Skeleton key={idx} className="h-[72px] rounded-[10px]" />
+            ))}
+          </div>
+        ) : isSearching ? (
+          <>
+            <SectionHeader title={`Results (${items.length})`} />
+            {items.length > 0 ? (
+              <CatalogGrid
+                items={items}
+                onSelect={handleSelectItem}
+                onQuickAction={(item) => void handleQuickAction(item)}
+                pendingId={pendingQuickId}
+              />
+            ) : (
+              <div className="rounded-[12px] bg-fill-ghost-hover px-4 py-8 text-center text-footnote text-secondary">
+                No matching connectors, plugins, or skills found for “{query.trim()}”.
+              </div>
+            )}
+          </>
+        ) : items.length === 0 ? (
+          <div className="mt-8 rounded-[12px] bg-fill-ghost-hover px-5 py-8 text-center">
+            <div className="text-body text-primary">No catalog items loaded</div>
+            <div className="mt-1 text-footnote text-secondary">
+              Enable or add a live catalog source to discover connectors, plugins, and skills.
+            </div>
+            <div className="mt-4 flex justify-center gap-2">
+              <button
+                type="button"
+                onClick={handleRefreshAll}
+                className={SECONDARY_PILL_BUTTON_CLASS}
+              >
+                Refresh catalogs
+              </button>
+              <button
+                type="button"
+                onClick={() => setSourcesOpen(true)}
+                className={PRIMARY_PILL_BUTTON_CLASS}
+              >
+                Manage sources
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {segment !== "skill" && connectorItems.length > 0 ? (
+              <>
+                <SectionHeader
+                  title="Most used"
+                  actionLabel={connectorItems.length > 8 ? "Show all" : undefined}
+                  onAction={
+                    connectorItems.length > 8 ? () => setSegment("connector") : undefined
+                  }
+                />
+                <CatalogGrid
+                  items={segment === "connector" ? connectorItems : connectorItems.slice(0, 8)}
+                  onSelect={handleSelectItem}
+                  onQuickAction={(item) => void handleQuickAction(item)}
+                  pendingId={pendingQuickId}
+                />
+              </>
+            ) : null}
+
+            {segment === "all" && pluginItems.length > 0 ? (
+              <>
+                <SectionHeader title="Plugins & workflows" />
+                <CatalogGrid
+                  items={pluginItems.slice(0, 8)}
+                  onSelect={handleSelectItem}
+                  onQuickAction={(item) => void handleQuickAction(item)}
+                  pendingId={pendingQuickId}
+                />
+              </>
+            ) : null}
+
+            {segment !== "connector" && skillItems.length > 0 ? (
+              <>
+                <SectionHeader
+                  title="Skills"
+                  actionLabel={skillItems.length > 8 ? "Show all" : undefined}
+                  onAction={skillItems.length > 8 ? () => setSegment("skill") : undefined}
+                />
+                <CatalogGrid
+                  items={segment === "skill" ? skillItems : skillItems.slice(0, 8)}
+                  onSelect={handleSelectItem}
+                  onQuickAction={(item) => void handleQuickAction(item)}
+                  pendingId={pendingQuickId}
+                />
+              </>
+            ) : null}
+          </>
+        )}
+
+        {categories.length > 0 && !isSearching ? (
+          <>
+            <SectionHeader title="Categories" />
+            <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 sm:grid-cols-3">
+              {categories.map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  onClick={() =>
+                    void navigate({
+                      to: `/explore/category/${encodeURIComponent(slugifyCategory(category))}` as never,
+                    })
+                  }
+                  className="-mx-2 flex h-[26px] cursor-pointer items-center gap-2.5 rounded-[7px] px-2 text-left text-body text-primary transition-colors duration-fast ease-out hover:bg-fill-ghost-hover"
+                >
+                  <CategoryIcon category={category} />
+                  <span className="truncate">{category}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        ) : null}
+
+        <div className="mt-[54px] flex flex-wrap items-center justify-between gap-4 rounded-[12px] bg-fill-ghost-hover px-4 py-[18px]">
+          <div>
+            <div className="text-body text-primary">Add a catalog source</div>
+            <div className="mt-1 text-footnote text-secondary">
+              Connect any MCP registry, GitHub marketplace, or custom manifest URL.
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSourcesOpen(true)}
+              className={SECONDARY_PILL_BUTTON_CLASS}
+            >
+              <Layers className="size-[15px]" />
+              <span>Manage sources</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSourcesOpen(true)}
+              className={PRIMARY_PILL_BUTTON_CLASS}
+            >
+              Add source
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <ConnectModal
+        open={connectState.open}
+        onOpenChange={(open) => setConnectState((prev) => ({ ...prev, open }))}
+        managedHubs={managedHubs}
+        initialMode={connectState.mode}
+        initialHubId={connectState.hubId}
+        initialName={connectState.name}
+        initialUrl={connectState.url}
+      />
+
+      <CatalogSourcesModal open={sourcesOpen} onOpenChange={setSourcesOpen} />
+
+      <Dialog open={importSkillOpen} onOpenChange={setImportSkillOpen}>
+        <DialogPopup className="max-w-[460px]">
+          <DialogHeader>
+            <DialogTitle className="font-title font-normal text-title">
+              Import SKILL.md
+            </DialogTitle>
+            <DialogDescription>
+              Paste a GitHub repository or direct path to a skill folder containing SKILL.md.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={(e) => void handleImportSkillSubmit(e)}>
+            <DialogPanel>
+              <label className="mb-1.5 block text-footnote text-secondary" htmlFor="skill-source">
+                GitHub URL or owner/repo/path
+              </label>
+              <Input
+                id="skill-source"
+                value={skillSourceUrl}
+                onChange={(e) => setSkillSourceUrl(e.target.value)}
+                placeholder="https://github.com/anthropics/skills/tree/main/skills/..."
+                className="text-base pointer-fine:text-body"
+              />
+            </DialogPanel>
+            <DialogFooter>
+              <button
+                type="button"
+                onClick={() => setImportSkillOpen(false)}
+                className={SECONDARY_PILL_BUTTON_CLASS}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={importSkill.isPending || !skillSourceUrl.trim()}
+                className={PRIMARY_PILL_BUTTON_CLASS}
+              >
+                {importSkill.isPending ? "Importing…" : "Import"}
+              </button>
+            </DialogFooter>
+          </form>
+        </DialogPopup>
+      </Dialog>
+    </div>
+  )
+}

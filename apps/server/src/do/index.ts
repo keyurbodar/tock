@@ -34,8 +34,10 @@ import { exportPortableZip } from "../files/backup-export.js";
 import { FileStore } from "../files/store.js";
 import { WorkspaceStore } from "../files/workspace.js";
 import { ExecutionGuards } from "../lib/guards.js";
+import { CatalogStore } from "../mcp/catalog-store.js";
 import { McpHub, type McpToolPolicy } from "../mcp/hub.js";
 import { McpOAuthStore, type McpScope } from "../mcp/oauth-store.js";
+import { PluginStore } from "../mcp/plugins.js";
 import { NoteStore } from "../memory/notes.js";
 import { ReportLedger } from "../memory/reports.js";
 import { SkillStore } from "../memory/skills.js";
@@ -93,6 +95,8 @@ export class TockDO extends DurableObject<Env> {
   private readonly memory: UnifiedMemory;
   private readonly guards: ExecutionGuards;
   private readonly mcp: McpHub;
+  private readonly catalog: CatalogStore;
+  private readonly plugins: PluginStore;
   private readonly oauth: McpOAuthStore;
   private readonly subagents: SubagentPool;
   private readonly files: FileStore;
@@ -218,7 +222,13 @@ export class TockDO extends DurableObject<Env> {
       (rec) => this.stream.announce("subagent.updated", rec),
     );
     this.files = new FileStore(ctx.storage.sql, env.FILES);
-    this.skills = new SkillStore(ctx.storage.sql, this.guards);
+    this.skills = new SkillStore(ctx.storage.sql, this.guards, env.GITHUB_TOKEN);
+    this.plugins = new PluginStore(ctx.storage.sql, this.skills, this.guards, env);
+    this.catalog = new CatalogStore(ctx.storage.sql, this.guards, env, {
+      listMcpViews: () => this.mcp.listServerViews(),
+      listPlugins: () => this.plugins.list(),
+      listSkills: () => this.skills.list(),
+    });
     this.workspace = new WorkspaceStore(ctx.storage.sql, ctx.storage);
     this.routines = new RoutineStore(ctx.storage.sql, this.scheduler);
     this.pipelines = new PipelineStore(ctx.storage.sql, this.scheduler);
@@ -249,7 +259,7 @@ export class TockDO extends DurableObject<Env> {
     this.tockCtx = {
       ctx: this.ctx, env: this.env, harness: this.harness, scheduler: this.scheduler,
       settingsStore: this.settingsStore, vault: this.vault, memory: this.memory, guards: this.guards,
-      mcp: this.mcp, subagents: this.subagents, files: this.files, skills: this.skills,
+      mcp: this.mcp, catalog: this.catalog, plugins: this.plugins, subagents: this.subagents, files: this.files, skills: this.skills,
       workspace: this.workspace, routines: this.routines, pipelines: this.pipelines, reports: this.reports,
       surfaces: this.surfaces, visuals: this.visuals, artifacts: this.artifacts, emails: this.emails, webhooks: this.webhooks,
       tasks: this.tasks, deliverables: this.deliverables, push: this.push, notes: this.notes,

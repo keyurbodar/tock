@@ -97,6 +97,10 @@ export interface RoutineRecord {
   surfaceId?: string | null;
 }
 
+export type RoutineView = RoutineRecord & {
+  nextRunAt: number | null;
+};
+
 export interface McpServerRecord {
   id: string;
   name: string;

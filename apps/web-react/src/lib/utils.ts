@@ -7,7 +7,7 @@ export const themeScales = {
   radius: ["xs", "sm", "md", "lg", "xl", "2xl", "3xl", "4xl", "full", "card", "composer", "dialog", "chip", "checkbox", "bubble"],
   shadow: ["xs", "sm", "md", "lg", "popover", "focus", "focus-danger", "panel", "panel-sm", "panel-md", "panel-lg", "card-ring", "composer", "composer-focus", "field-ring", "field-hover", "field-invalid", "field-drop"],
   ease: ["out", "snap", "overshoot", "fade", "in", "in-out"],
-  font: ["sans", "voice", "serif", "mono", "emoji"],
+  font: ["sans", "voice", "title", "serif", "mono", "emoji"],
   "font-weight": ["normal", "body", "control", "medium", "header", "badge", "semibold", "bold"],
   tracking: ["tight", "wide", "wider"],
 }

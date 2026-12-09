@@ -1,6 +1,7 @@
 import { ROOT_SESSION } from "agents/harness/pi";
 import { MAIN_THREAD_ID, type RequestTag, type WorkspaceSearchHit } from "@tock/protocol";
 import { executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
+import { executeRoutine } from "../automation/routine-runner.js";
 import { summarizeSend } from "../channels/summary.js";
 import { isThreadId, type SettledCursor, type ThreadIds } from "../channels/threads.js";
 import { searchStoredFiles } from "../files/store.js";
@@ -298,37 +299,90 @@ export async function dispatchRpcRequest(
     }
     case "mcp.list":
       return ctx.mcp.listServerViews();
-    case "mcp.upsert":
-      return mcpServerView(
+    case "mcp.upsert": {
+      const view = mcpServerView(
         await ctx.mcp.upsertServer(frame.name, frame.url, frame.headers, frame.authMode, {
           allowTools: frame.allowTools,
           denyTools: frame.denyTools,
         }),
       );
-    case "mcp.test":
-      return mcpServerView(await ctx.mcp.checkServer(frame.idOrName));
-    case "mcp.enable":
-      return mcpServerView(await ctx.mcp.setEnabled(frame.idOrName, frame.enabled));
-    case "mcp.delete":
-      return { deleted: await ctx.mcp.deleteServer(frame.idOrName) };
+      ctx.announce("domain.changed", { domain: "mcp", action: "upsert", id: view.name });
+      return view;
+    }
+    case "mcp.test": {
+      const view = mcpServerView(await ctx.mcp.checkServer(frame.idOrName));
+      ctx.announce("domain.changed", { domain: "mcp", action: "refresh", id: view.name });
+      return view;
+    }
+    case "mcp.enable": {
+      const view = mcpServerView(await ctx.mcp.setEnabled(frame.idOrName, frame.enabled));
+      ctx.announce("domain.changed", { domain: "mcp", action: "upsert", id: view.name });
+      return view;
+    }
+    case "mcp.delete": {
+      const deleted = await ctx.mcp.deleteServer(frame.idOrName);
+      if (deleted) ctx.announce("domain.changed", { domain: "mcp", action: "delete", id: frame.idOrName });
+      return { deleted };
+    }
     case "mcp.connectOAuth":
       return await ctx.mcp.connectOAuth(frame.name, frame.url, frame.callbackHost);
     case "mcp.freshSignIn":
       return await ctx.mcp.freshSignIn(frame.idOrName, frame.callbackHost);
-    case "mcp.reconnect":
-      return await ctx.mcp.reconnect(frame.idOrName, frame.callbackHost);
+    case "mcp.reconnect": {
+      const res = await ctx.mcp.reconnect(frame.idOrName, frame.callbackHost);
+      ctx.announce("domain.changed", { domain: "mcp", action: "refresh", id: frame.idOrName });
+      return res;
+    }
     case "mcp.tools":
       return { tools: await ctx.mcp.discoverTools(frame.serverName, frame.force ?? false) };
     case "mcp.registrySearch":
       return await searchMcpRegistry(frame.query, frame.cursor);
+    case "catalog.sources.list":
+      return ctx.catalog.listSources();
+    case "catalog.sources.add":
+      return ctx.catalog.addSource({ kind: frame.kind, label: frame.label, url: frame.url });
+    case "catalog.sources.toggle":
+      return ctx.catalog.toggleSource(frame.id, frame.enabled);
+    case "catalog.sources.remove":
+      return { deleted: ctx.catalog.removeSource(frame.id) };
+    case "catalog.explore":
+      return await ctx.catalog.explore({
+        query: frame.query,
+        kind: frame.kind,
+        category: frame.category,
+        forceRefresh: frame.forceRefresh,
+      });
+    case "catalog.refresh":
+      return await ctx.catalog.refresh(frame.sourceId);
+    case "plugin.list":
+      return ctx.plugins.list();
+    case "plugin.install":
+      return await ctx.plugins.install({
+        slug: frame.slug,
+        repoUrl: frame.repoUrl,
+        sourceId: frame.sourceId,
+      });
+    case "plugin.toggle":
+      return ctx.plugins.toggle(frame.slug, frame.enabled);
+    case "plugin.uninstall":
+      return { deleted: ctx.plugins.uninstall(frame.slug) };
+    case "plugin.refresh":
+      return await ctx.plugins.refresh(frame.slug);
     case "routine.list":
-      return ctx.routines.list();
+      return await ctx.routines.listViews(ctx.settingsStore.get().timezone);
     case "routine.runs":
       return ctx.routines.listRuns(frame.routineId, frame.limit ?? 25);
-    case "routine.upsert":
-      return await ctx.routines.upsert(frame.routine, ctx.settingsStore.get().timezone);
+    case "routine.upsert": {
+      const tz = ctx.settingsStore.get().timezone;
+      const saved = await ctx.routines.upsert(frame.routine, tz);
+      return await ctx.routines.toView(saved, tz);
+    }
     case "routine.delete":
       return { deleted: await ctx.routines.delete(frame.routineId) };
+    case "routine.runNow":
+      await executeRoutine(ctx, frame.routineId, false);
+      ctx.announce("domain.changed", { domain: "schedules", action: "refresh", id: frame.routineId });
+      return { started: true, routineId: frame.routineId };
     case "pipeline.list":
       return ctx.pipelines.list();
     case "pipeline.upsert":

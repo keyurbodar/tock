@@ -1,4 +1,4 @@
-const SCHEMA_VERSION = "6";
+const SCHEMA_VERSION = "7";
 
 const WORKSPACE_REVISIONS_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS tock_workspace_revisions (
@@ -462,6 +462,33 @@ const V1_STATEMENTS: readonly string[] = [
     created_at INTEGER NOT NULL,
     PRIMARY KEY (artifact_id, version)
   ) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS tock_catalog_sources (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    label TEXT NOT NULL,
+    url TEXT NOT NULL UNIQUE,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    etag TEXT,
+    cached_json TEXT,
+    fetched_at INTEGER,
+    last_error TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS tock_plugins (
+    slug TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    version TEXT NOT NULL DEFAULT '0.0.0',
+    source_id TEXT,
+    repo_url TEXT NOT NULL,
+    commit_sha TEXT,
+    manifest_json TEXT NOT NULL DEFAULT '{}',
+    files_json TEXT NOT NULL DEFAULT '{}',
+    connectors_json TEXT NOT NULL DEFAULT '[]',
+    skills_json TEXT NOT NULL DEFAULT '[]',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    installed_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
   WORKSPACE_REVISIONS_STATEMENTS[0]!,
 ];
 
@@ -496,6 +523,7 @@ const INDEX_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_subagents_child ON tock_subagents(child_thread_id)`,
   `CREATE INDEX IF NOT EXISTS idx_subagents_conv ON tock_subagents(conversation_id)`,
   `CREATE INDEX IF NOT EXISTS idx_threads_parent ON tock_threads(parent_thread_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_plugins_updated ON tock_plugins(updated_at DESC)`,
   WORKSPACE_REVISIONS_STATEMENTS[1]!,
 ];
 
@@ -628,6 +656,8 @@ const RESET_DATA_TABLES: readonly string[] = [
   "tock_mcp_servers",
   "tock_mcp_tools",
   "tock_mcp_tools_fts",
+  "tock_catalog_sources",
+  "tock_plugins",
 ];
 
 const AGENT_JOB_TABLES: readonly string[] = [
@@ -696,6 +726,7 @@ export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
   const now = Date.now();
   if (needsLegacyReset) {
     resetLegacyState(sql, now);
+    sql.exec(`DELETE FROM tock_meta WHERE key = 'catalog_sources_seeded'`);
   }
 
   sql.exec(
@@ -707,6 +738,29 @@ export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
     `INSERT OR IGNORE INTO tock_memory_core (id, content, version, updated_at) VALUES (1, '', 1, ?)`,
     now,
   );
+  const seeded = sql
+    .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'catalog_sources_seeded'`)
+    .toArray()[0]?.value;
+  if (seeded !== "1") {
+    const defaults: readonly (readonly [string, string, string, string])[] = [
+      ["default:mcp-registry", "mcp-registry", "Official MCP Registry", "https://registry.modelcontextprotocol.io/v0/servers"],
+      ["default:anthropic-plugins", "github-marketplace", "Anthropic Knowledge Work Plugins", "https://github.com/anthropics/knowledge-work-plugins"],
+      ["default:anthropic-skills", "github-skills", "Anthropic Skills", "https://github.com/anthropics/skills"],
+    ];
+    for (const [id, kind, label, url] of defaults) {
+      sql.exec(
+        `INSERT OR IGNORE INTO tock_catalog_sources (id, kind, label, url, enabled) VALUES (?, ?, ?, ?, 1)`,
+        id,
+        kind,
+        label,
+        url,
+      );
+    }
+    sql.exec(
+      `INSERT INTO tock_meta (key, value) VALUES ('catalog_sources_seeded', '1')
+       ON CONFLICT(key) DO UPDATE SET value = '1'`,
+    );
+  }
   sql.exec(
     `INSERT INTO tock_meta (key, value) VALUES ('schema_version', ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,

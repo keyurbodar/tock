@@ -1,0 +1,487 @@
+import { useNavigate, useParams } from "@tanstack/react-router"
+import { MAIN_THREAD_ID } from "@tock/protocol"
+import {
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  Copy,
+  Plug,
+  RefreshCw,
+  Trash2,
+} from "lucide-react"
+import { type ReactElement, useMemo, useState } from "react"
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+  Skeleton,
+  toast,
+} from "~/components/ui"
+import { MoreDotsIcon } from "~/components/ui/huge-icon"
+import { cn } from "~/lib/utils"
+import { sendMessage } from "~/state/app-store"
+import {
+  type CatalogItem,
+  useCatalogExploreQuery,
+  useMcpDeleteMutation,
+  useMcpReconnectMutation,
+  useMcpServersQuery,
+  useMcpToolsQuery,
+} from "~/state/queries"
+import { ConnectModal, type ConnectModalMode } from "./ConnectModal"
+import {
+  BackToPluginsLink,
+  CatalogGrid,
+  EXPLORE_PAGE_INNER_CLASS,
+  EXPLORE_PAGE_SHELL_CLASS,
+  ICON_BUTTON_CLASS,
+  ItemIcon,
+  PRIMARY_PILL_BUTTON_CLASS,
+  SECONDARY_PILL_BUTTON_CLASS,
+  VerifiedBadge,
+  extractHost,
+  isMcpServerConnected,
+} from "./explore-shared"
+
+export function ConnectorDetailPage(): ReactElement {
+  const navigate = useNavigate()
+  const params = useParams({ strict: false }) as { readonly id?: string }
+  const rawId = decodeURIComponent(params.id ?? "")
+
+  const [connectorExpanded, setConnectorExpanded] = useState(true)
+  const [connectOpen, setConnectOpen] = useState(false)
+  const [connectMode, setConnectMode] = useState<ConnectModalMode>("oauth")
+  const [copiedUrl, setCopiedUrl] = useState(false)
+
+  const exploreQuery = useCatalogExploreQuery({})
+  const mcpQuery = useMcpServersQuery()
+  const reconnectMcp = useMcpReconnectMutation()
+  const deleteMcp = useMcpDeleteMutation()
+
+  const catalogItem = useMemo<CatalogItem | undefined>(() => {
+    const items = exploreQuery.data?.items ?? []
+    return items.find(
+      (i) =>
+        i.kind === "connector" &&
+        (i.id === rawId ||
+          i.slug === rawId ||
+          i.name.toLowerCase() === rawId.toLowerCase()),
+    )
+  }, [exploreQuery.data?.items, rawId])
+
+  const liveServer = useMemo(() => {
+    const servers = mcpQuery.data ?? []
+    return servers.find(
+      (s) =>
+        s.name.toLowerCase() === rawId.toLowerCase() ||
+        (catalogItem && s.name.toLowerCase() === catalogItem.name.toLowerCase()) ||
+        (catalogItem?.connectorUrl && s.url === catalogItem.connectorUrl),
+    )
+  }, [mcpQuery.data, rawId, catalogItem])
+
+  const isConnected = isMcpServerConnected(liveServer)
+
+  const toolsQuery = useMcpToolsQuery(liveServer?.name ?? "", Boolean(liveServer?.name && isConnected))
+
+  const name = catalogItem?.name ?? liveServer?.name ?? rawId
+  const slug = catalogItem?.slug ?? liveServer?.name ?? rawId
+  const publisher = catalogItem?.publisher ?? extractHost(liveServer?.url) ?? "Custom MCP"
+  const description =
+    catalogItem?.longDescription ??
+    catalogItem?.description ??
+    "Remote MCP connector registered with Yuki."
+  const connectorUrl = catalogItem?.connectorUrl ?? liveServer?.url ?? ""
+  const host = extractHost(connectorUrl)
+  const authMode = catalogItem?.authMode ?? liveServer?.authMode ?? "oauth"
+  const signInLabel =
+    authMode === "oauth" ? "Required (OAuth)" : authMode === "headers" ? "API Key" : "None"
+
+  const discoveredTools = useMemo<readonly string[]>(() => {
+    if (toolsQuery.data && toolsQuery.data.length > 0) {
+      return toolsQuery.data.map((t) => (typeof t === "string" ? t : t.name))
+    }
+    return catalogItem?.tools ?? []
+  }, [toolsQuery.data, catalogItem?.tools])
+
+  const tryPrompts = useMemo<readonly string[]>(() => {
+    if (catalogItem?.tryPrompts && catalogItem.tryPrompts.length > 0) {
+      return catalogItem.tryPrompts
+    }
+    return [
+      `List available actions in ${name}`,
+      `Summarize recent activity from ${name}`,
+      `Search ${name} for my latest items`,
+    ]
+  }, [catalogItem?.tryPrompts, name])
+
+  const relatedItems = useMemo(() => {
+    const all = exploreQuery.data?.items ?? []
+    const cats = new Set(catalogItem?.categories ?? [])
+    return all
+      .filter((i) => i.id !== catalogItem?.id && i.slug !== slug)
+      .filter((i) => cats.size === 0 || i.categories.some((c) => cats.has(c)))
+      .slice(0, 4)
+  }, [exploreQuery.data?.items, catalogItem, slug])
+
+  const handleCopyUrl = () => {
+    if (!connectorUrl) return
+    void navigator.clipboard.writeText(connectorUrl).then(() => {
+      setCopiedUrl(true)
+      toast.success("Connector URL copied")
+    })
+  }
+
+  const openConnect = () => {
+    setConnectMode(authMode === "headers" ? "headers" : "oauth")
+    setConnectOpen(true)
+  }
+
+  const handleTryPrompt = (prompt: string) => {
+    void navigate({ to: "/" })
+    void sendMessage(MAIN_THREAD_ID, prompt)
+  }
+
+  if (exploreQuery.isLoading && mcpQuery.isLoading) {
+    return (
+      <div className={EXPLORE_PAGE_SHELL_CLASS}>
+        <div className={EXPLORE_PAGE_INNER_CLASS}>
+          <Skeleton className="h-6 w-24 rounded-[7px]" />
+          <Skeleton className="mt-4 h-12 w-72 rounded-[10px]" />
+          <Skeleton className="mt-8 h-32 w-full rounded-[12px]" />
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className={EXPLORE_PAGE_SHELL_CLASS}>
+      <div className={EXPLORE_PAGE_INNER_CLASS}>
+        <BackToPluginsLink onClick={() => void navigate({ to: "/explore" as never })} />
+
+        <div className="mt-3.5 flex items-start gap-[15px]">
+          <ItemIcon name={name} slug={slug} kind="connector" size="lg" />
+          <div className="min-w-0 flex-1">
+            <h1 className="-mt-px mb-0.5 flex items-center gap-2 font-title text-title font-normal text-primary">
+              <span className="truncate">{name}</span>
+              {catalogItem?.verified ? <VerifiedBadge /> : null}
+            </h1>
+            <div className="truncate text-footnote text-secondary">
+              By {publisher}
+              {catalogItem?.description ? ` · ${catalogItem.description}` : ""}
+            </div>
+          </div>
+
+          <div className="mt-1.5 flex shrink-0 items-center gap-1.5">
+            <Menu>
+              <MenuTrigger className={ICON_BUTTON_CLASS} aria-label="Connector options">
+                <MoreDotsIcon size={17} />
+              </MenuTrigger>
+              <MenuContent align="end" width="content">
+                {connectorUrl ? (
+                  <MenuItem onClick={handleCopyUrl}>
+                    <Copy className="size-4" />
+                    <span>Copy connector URL</span>
+                  </MenuItem>
+                ) : null}
+                {liveServer ? (
+                  <>
+                    <MenuItem
+                      onClick={() =>
+                        void reconnectMcp
+                          .mutateAsync({
+                            idOrName: liveServer.name,
+                            callbackHost: window.location.origin,
+                          })
+                          .then(() => toast.success(`Reconnecting ${liveServer.name}…`))
+                      }
+                    >
+                      <RefreshCw className="size-4" />
+                      <span>Reconnect</span>
+                    </MenuItem>
+                    <MenuSeparator />
+                    <MenuItem
+                      variant="danger"
+                      onClick={() =>
+                        void deleteMcp
+                          .mutateAsync({ idOrName: liveServer.name })
+                          .then(() => toast.success(`Disconnected ${liveServer.name}`))
+                      }
+                    >
+                      <Trash2 className="size-4" />
+                      <span>Disconnect</span>
+                    </MenuItem>
+                  </>
+                ) : null}
+              </MenuContent>
+            </Menu>
+
+            <button
+              type="button"
+              onClick={openConnect}
+              className={
+                isConnected ? SECONDARY_PILL_BUTTON_CLASS : PRIMARY_PILL_BUTTON_CLASS
+              }
+            >
+              {isConnected ? (
+                <>
+                  <Check className="size-3.5 text-tint-green" />
+                  <span>Connected</span>
+                </>
+              ) : (
+                <>
+                  <Plug className="size-3.5" />
+                  <span>Connect</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        <hr className="my-7 h-px border-0 bg-hairline" />
+
+        <p className="m-0 text-body text-primary">{description}</p>
+
+        <h2 className="mt-[34px] mb-3.5 text-heading font-medium text-primary">Connectors</h2>
+        <div className="rounded-[12px] bg-fill-ghost-hover py-1">
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setConnectorExpanded((v) => !v)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault()
+                setConnectorExpanded((v) => !v)
+              }
+            }}
+            className="flex h-9 cursor-pointer items-center gap-[11px] px-3 text-body text-primary"
+          >
+            <ItemIcon name={name} slug={slug} kind="connector" size="sm" />
+            <span className="shrink-0 text-body text-primary">{name}</span>
+            {host ? (
+              <span className="hidden truncate text-footnote text-secondary sm:inline">
+                {host}
+              </span>
+            ) : null}
+            <span
+              className={cn(
+                "ml-auto mr-1.5 text-footnote",
+                isConnected ? "text-tint-green" : "text-muted",
+              )}
+            >
+              {isConnected ? "Connected" : "Not connected"}
+            </span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                if (liveServer) {
+                  void reconnectMcp
+                    .mutateAsync({
+                      idOrName: liveServer.name,
+                      callbackHost: window.location.origin,
+                    })
+                    .then(() => toast.success(`Reconnecting ${liveServer.name}…`))
+                } else {
+                  openConnect()
+                }
+              }}
+              className={cn(SECONDARY_PILL_BUTTON_CLASS, "h-6 text-footnote")}
+            >
+              {isConnected ? "Reconnect" : "Connect"}
+            </button>
+            <ChevronDown
+              className={cn(
+                "size-[15px] shrink-0 text-secondary transition-transform duration-fast ease-out",
+                connectorExpanded && "rotate-180",
+              )}
+            />
+          </div>
+
+          {connectorExpanded ? (
+            <div className="px-3 pt-0.5 pb-2.5 pl-[39px]">
+              <dl className="m-0 grid grid-cols-1 gap-x-6 gap-y-2.5 text-footnote sm:grid-cols-[110px_1fr]">
+                <dt className="text-secondary">Connector URL</dt>
+                <dd className="m-0 flex flex-wrap items-center gap-1.5 text-primary">
+                  <span className="break-all font-mono text-caption">
+                    {connectorUrl || "Configure on connect"}
+                  </span>
+                  {connectorUrl ? (
+                    <button
+                      type="button"
+                      onClick={handleCopyUrl}
+                      aria-label="Copy connector URL"
+                      className="grid size-4 cursor-pointer place-items-center text-secondary hover:text-primary"
+                    >
+                      {copiedUrl ? (
+                        <Check className="size-3 text-tint-green" />
+                      ) : (
+                        <Copy className="size-3" />
+                      )}
+                    </button>
+                  ) : null}
+                </dd>
+
+                <dt className="text-secondary">Tools</dt>
+                <dd className="m-0 text-primary">
+                  {discoveredTools.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {discoveredTools.slice(0, 12).map((tool) => (
+                        <span
+                          key={tool}
+                          className="rounded-[6px] bg-fill-ghost-selected px-2 py-0.5 font-mono text-caption text-primary"
+                        >
+                          {tool}
+                        </span>
+                      ))}
+                      {discoveredTools.length > 12 ? (
+                        <span className="text-caption text-secondary">
+                          +{discoveredTools.length - 12} more
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <span className="text-secondary">
+                      {isConnected
+                        ? "No tools advertised yet"
+                        : "Connect to discover available tools"}
+                    </span>
+                  )}
+                </dd>
+
+                <dt className="text-secondary">Sign-in</dt>
+                <dd className="m-0 text-primary">{signInLabel}</dd>
+              </dl>
+            </div>
+          ) : null}
+        </div>
+
+        <h2 className="mt-[34px] mb-3.5 text-heading font-medium text-primary">Try it</h2>
+        <div className="flex flex-wrap gap-2">
+          {tryPrompts.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              onClick={() => handleTryPrompt(prompt)}
+              className="grid h-[26px] cursor-pointer place-items-center rounded-[7px] bg-fill-ghost-hover px-2.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:bg-fill-ghost-selected hover:text-primary"
+            >
+              {prompt}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-9 grid grid-cols-1 gap-x-[38px] md:grid-cols-2">
+          <div>
+            <div className="mb-1 text-footnote text-secondary">Developer</div>
+            <div className="mb-[22px] flex flex-wrap items-center gap-2 text-body text-primary">
+              <span>{publisher}</span>
+              {catalogItem?.verified ? <VerifiedBadge pill /> : null}
+            </div>
+
+            <div className="mb-1 text-footnote text-secondary">Safety and access</div>
+            <div className="mb-[22px] text-body text-primary">
+              {host ? `Can send data to ${host}` : "Remote MCP server access"}
+            </div>
+
+            <div className="mb-1 text-footnote text-secondary">Authorization</div>
+            <div className="mb-[22px] text-body text-primary">{signInLabel}</div>
+          </div>
+
+          <div>
+            {catalogItem?.categories && catalogItem.categories.length > 0 ? (
+              <>
+                <div className="mb-1 text-footnote text-secondary">Category</div>
+                <div className="mb-[22px] flex flex-wrap gap-1.5">
+                  {catalogItem.categories.map((cat) => (
+                    <span
+                      key={cat}
+                      className="inline-grid h-6 place-items-center rounded-[7px] bg-fill-ghost-selected px-2 text-footnote text-primary"
+                    >
+                      {cat}
+                    </span>
+                  ))}
+                </div>
+              </>
+            ) : null}
+
+            <div className="mb-1 text-footnote text-secondary">Source</div>
+            <div className="mb-[22px] text-body text-primary">
+              {catalogItem?.sourceLabel ?? "User configured"}
+            </div>
+
+            {catalogItem?.websiteUrl || catalogItem?.docsUrl || catalogItem?.privacyUrl ? (
+              <>
+                <div className="mb-1 text-footnote text-secondary">More info</div>
+                <div className="mb-[22px] flex flex-wrap items-center gap-3 text-body">
+                  {catalogItem.websiteUrl ? (
+                    <a
+                      href={catalogItem.websiteUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
+                    >
+                      <span>Developer website</span>
+                      <ArrowUpRight className="size-3.5" />
+                    </a>
+                  ) : null}
+                  {catalogItem.docsUrl ? (
+                    <a
+                      href={catalogItem.docsUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
+                    >
+                      <span>Documentation</span>
+                      <ArrowUpRight className="size-3.5" />
+                    </a>
+                  ) : null}
+                  {catalogItem.privacyUrl ? (
+                    <a
+                      href={catalogItem.privacyUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
+                    >
+                      <span>Privacy policy</span>
+                      <ArrowUpRight className="size-3.5" />
+                    </a>
+                  ) : null}
+                </div>
+              </>
+            ) : null}
+          </div>
+        </div>
+
+        {relatedItems.length > 0 ? (
+          <>
+            <h2 className="mt-[34px] mb-3.5 text-heading font-medium text-primary">
+              Related plugins
+            </h2>
+            <CatalogGrid
+              items={relatedItems}
+              onSelect={(item) => {
+                if (item.kind === "connector") {
+                  void navigate({ to: `/explore/connector/${encodeURIComponent(item.id)}` as never })
+                } else if (item.kind === "plugin") {
+                  void navigate({ to: `/explore/plugin/${encodeURIComponent(item.slug)}` as never })
+                } else {
+                  void navigate({ to: `/explore/skill/${encodeURIComponent(item.slug)}` as never })
+                }
+              }}
+            />
+          </>
+        ) : null}
+      </div>
+
+      <ConnectModal
+        open={connectOpen}
+        onOpenChange={setConnectOpen}
+        managedHubs={exploreQuery.data?.managedHubs}
+        initialMode={connectMode}
+        initialName={name}
+        initialUrl={connectorUrl}
+      />
+    </div>
+  )
+}

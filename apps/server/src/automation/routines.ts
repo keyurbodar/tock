@@ -1,5 +1,9 @@
+import * as Cron from "effect/Cron";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import { pruneByCutoff, type StoreChangeListener } from "../lib/sql.js";
-import type { OwnerSettings, RoutineRecord } from "../types.js";
+import type { OwnerSettings, RoutineRecord, RoutineView } from "../types.js";
 import {
   DTSTART_LINE_RE,
   formatDtstart,
@@ -60,6 +64,7 @@ export interface RoutineSchedulerLike {
     callback: "runRoutine",
     payload: { routineId: string },
   ): Promise<{ id: string }>;
+  get?(id: string): Promise<{ time?: number } | undefined>;
   cancel(id: string): Promise<boolean>;
 }
 
@@ -105,6 +110,59 @@ export class RoutineStore {
       .exec(`SELECT ${COLUMNS} FROM tock_routines ORDER BY name ASC`)
       .toArray()
       .map((r) => this.mapRow(r));
+  }
+
+  async computeNextRunAt(
+    routine: RoutineRecord,
+    timezone = "UTC",
+    now = new Date(),
+  ): Promise<number | null> {
+    if (!routine.enabled) return null;
+    try {
+      switch (routine.scheduleType) {
+        case "daily":
+          return nextLocalOccurrence(routine.schedule, timezone, now).getTime();
+        case "rrule":
+          return (await nextRruleOccurrence(routine.schedule, timezone, now))?.getTime() ?? null;
+        case "cron": {
+          const zone = DateTime.zoneFromString(timezone);
+          if (Option.isNone(zone)) return null;
+          const parsed = Cron.parse(routine.schedule, zone.value);
+          if (Result.isFailure(parsed)) return null;
+          return Cron.next(parsed.success, now).getTime();
+        }
+        case "interval": {
+          const secs = Math.max(10, Number(routine.schedule));
+          if (!Number.isFinite(secs)) return null;
+          return (routine.lastRunAt ?? routine.updatedAt) + secs * 1000;
+        }
+        case "delayed": {
+          if (routine.schedulerJobId && this.scheduler.get) {
+            const job = await this.scheduler.get(routine.schedulerJobId);
+            if (job && typeof job.time === "number" && Number.isFinite(job.time)) {
+              return job.time > 1e12 ? job.time : job.time * 1000;
+            }
+          }
+          const secs = Math.max(1, Number(routine.schedule));
+          if (!Number.isFinite(secs)) return null;
+          return routine.updatedAt + secs * 1000;
+        }
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  async toView(routine: RoutineRecord, timezone = "UTC", now = new Date()): Promise<RoutineView> {
+    return {
+      ...routine,
+      nextRunAt: await this.computeNextRunAt(routine, timezone, now),
+    };
+  }
+
+  async listViews(timezone = "UTC", now = new Date()): Promise<RoutineView[]> {
+    const items = this.list();
+    return Promise.all(items.map((r) => this.toView(r, timezone, now)));
   }
 
   get(id: string): RoutineRecord | undefined {
