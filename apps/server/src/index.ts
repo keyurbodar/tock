@@ -5,6 +5,7 @@ import {
   accessKeyDigest,
   authenticateRequest,
   DEFAULT_LOCAL_OWNER,
+  resolveRequestOwner,
 } from "./security/access.js";
 import { handleLink } from "./http/links.js";
 import { fixtureFetch } from "./http/link-fixtures.js";
@@ -145,6 +146,12 @@ export default {
     const auth = await authenticateRequest(request, env);
     if (url.pathname === "/api/auth" && request.method === "GET") {
       return Response.json({ ok: auth.ok }, { status: auth.ok ? 200 : 401, headers: { "cache-control": "no-store" } });
+    }
+    if (url.pathname === "/mcp/oauth/callback" && request.method === "GET" && url.searchParams.has("state")) {
+      const owner = auth.ok ? auth.owner : resolveRequestOwner(request, env);
+      const hint = locationHintFor(request);
+      const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(owner), hint ? { locationHint: hint } : undefined);
+      return stub.fetch(request);
     }
     if (!auth.ok) return Response.json({ ok: false, error: auth.reason }, { status: 401 });
 

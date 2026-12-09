@@ -18,6 +18,7 @@ import { encryptWebPushPayload, fitPushPayload } from "../src/automation/push.js
 import { ensureSchema } from "../src/storage/schema.js";
 import { isBackgroundReadOnlyViolation, needsRetry } from "../src/runtime/resilience.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
+import worker from "../src/index.js";
 import { connect } from "./support/rpc.js";
 
 const testEnv = env as unknown as Env;
@@ -595,6 +596,29 @@ describe("tock production hardening", () => {
       expect(checked.lastError).toBe("mcp_signin_sign_in_required");
       expect(mcp.manager.isCallbackRequest(approval)).toBe(true);
     });
+  });
+
+  it("forwards GET /mcp/oauth/callback?state=... without a session cookie and rejects unknown state in the DO", async () => {
+    const lockedEnv = {
+      ...testEnv,
+      DEV_ALLOW_ANON: "0",
+      TOCK_ACCESS_KEY: "test-secret-key",
+      EMAIL_OWNER: "oauth-callback-cookie@test",
+    } as unknown as Env;
+
+    const withState = await worker.fetch(
+      new Request("https://tock.local/mcp/oauth/callback?state=forged.missing&code=abc"),
+      lockedEnv,
+    );
+    expect(withState.status).toBe(400);
+    expect(await withState.json()).toEqual({ ok: false, error: "invalid_oauth_state" });
+
+    const withoutState = await worker.fetch(
+      new Request("https://tock.local/mcp/oauth/callback?code=abc"),
+      lockedEnv,
+    );
+    expect(withoutState.status).toBe(401);
+    expect(await withoutState.json()).toEqual({ ok: false, error: "invalid_access_key" });
   });
 
   it("fits long multibyte push notifications inside one aes128gcm record", async () => {

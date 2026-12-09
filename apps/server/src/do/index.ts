@@ -315,7 +315,17 @@ export class TockDO extends DurableObject<Env> {
 
   async onRequest(request: Request): Promise<Response> {
     this.guards.resetSlice();
-    if (this.mcp.isOAuthCallback(request)) return this.mcp.handleOAuthCallback(request);
+    if (this.mcp.isOAuthCallback(request)) {
+      const response = await this.mcp.handleOAuthCallback(request);
+      this.stream.announce("domain.changed", { domain: "mcp", action: "refresh" });
+      return response;
+    }
+    if (new URL(request.url).pathname === "/mcp/oauth/callback") {
+      return Response.json(
+        { ok: false, error: "invalid_oauth_state" },
+        { status: 400, headers: { "cache-control": "no-store" } },
+      );
+    }
     if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
       const owner = request.headers.get("x-tock-owner") ?? this.owner;
       this.owner = owner;
