@@ -148,7 +148,7 @@ const SORT_OPTIONS: readonly { readonly value: SortBy; readonly label: string }[
 ]
 
 function renderTemplateIcon(icon: RoutineTemplate["icon"]): ReactElement {
-  const cls = "size-[17px]"
+  const cls = "size-4"
   switch (icon) {
     case "sun":
       return <Sun className={cls} />
@@ -194,14 +194,14 @@ function TemplateCard({
     <button
       type="button"
       onClick={() => onSelect(template)}
-      className="group relative flex min-h-[116px] w-full cursor-pointer gap-3.5 overflow-hidden rounded-[10px] p-2.5 pb-3 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-hover focus-visible:shadow-focus focus-visible:outline-none"
+      className="group relative flex min-h-[100px] w-full cursor-pointer gap-4 overflow-hidden rounded-lg p-2 pb-2.5 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-hover focus-visible:shadow-focus focus-visible:outline-none"
     >
-      <span className="relative grid size-[34px] shrink-0 place-items-center rounded-[9px] bg-surface-card text-secondary transition-colors duration-fast ease-out group-hover:bg-fill-ghost-selected">
-        <span className="absolute inset-0 grid place-items-center transition-opacity duration-fast ease-out group-hover:opacity-0">
+      <span className="relative flex size-9 shrink-0 items-center justify-center rounded-lg bg-fill-ghost-hover text-secondary transition-colors duration-fast ease-out group-hover:bg-surface-card-hover">
+        <span className="absolute inset-0 flex items-center justify-center transition-opacity duration-fast ease-out group-hover:opacity-0">
           {renderTemplateIcon(template.icon)}
         </span>
-        <span className="absolute inset-0 grid place-items-center text-primary opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100">
-          <Plus className="size-[17px]" />
+        <span className="absolute inset-0 flex items-center justify-center text-primary opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100">
+          <Plus className="size-4" />
         </span>
       </span>
 
@@ -210,39 +210,39 @@ function TemplateCard({
         <div className="mt-0.5 line-clamp-2 text-footnote text-secondary">
           {template.description}
         </div>
-        <div className="mt-1.5 flex items-center gap-1.5 text-caption text-secondary">
-          <Clock className="size-3.5 shrink-0 text-muted" />
+        <div className="mt-1.5 flex items-center gap-2 text-caption text-secondary">
+          <Clock className="size-3.5 shrink-0" />
           <span className="truncate">{template.scheduleLabel}</span>
         </div>
       </div>
 
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute right-2.5 -bottom-[34px] h-[72px] w-[132px] translate-y-[18px] rotate-2 rounded-[9px] bg-surface-2 px-2.5 py-2 opacity-0 shadow-panel transition-[transform,opacity] duration-base ease-out group-hover:translate-y-0 group-hover:opacity-100"
+        className="pointer-events-none absolute right-2.5 -bottom-8 h-18 w-32 translate-y-4 rotate-2 rounded-lg border border-hairline bg-surface-modal p-2.5 opacity-0 shadow-lg transition-all duration-base ease-out group-hover:translate-y-0 group-hover:opacity-100"
       >
         <div className="mb-1.5 truncate text-2xs text-primary">{template.peekTitle}</div>
         {template.peekVariant === "checklist" ? (
           <>
             <div className="mb-1.5 flex items-center gap-1.5">
-              <span className="grid size-2.5 shrink-0 place-items-center rounded-[3px] bg-tint-blue text-tint-blue">
+              <span className="flex size-2.5 shrink-0 items-center justify-center rounded-xs bg-fill-accent text-on-accent">
                 <Check className="size-2" />
               </span>
-              <span className="block h-[5px] flex-1 rounded-[3px] bg-fill-secondary-hover" />
+              <span className="block h-1.5 flex-1 rounded-xs bg-fill-ghost-hover" />
             </div>
             <div className="flex items-center gap-1.5">
-              <span className="size-2.5 shrink-0 rounded-[3px] shadow-card-ring" />
-              <span className="block h-[5px] flex-1 rounded-[3px] bg-fill-secondary" />
+              <span className="size-2.5 shrink-0 rounded-xs border border-strong" />
+              <span className="block h-1.5 flex-1 rounded-xs bg-fill-ghost-hover" />
             </div>
           </>
         ) : template.peekVariant === "dots" ? (
           <>
             <div className="mb-1.5 flex items-center gap-1.5">
               <span className="size-1.5 shrink-0 rounded-full bg-fill-danger" />
-              <span className="block h-[5px] w-3/5 rounded-[3px] bg-fill-secondary-hover" />
+              <span className="block h-1.5 w-3/5 rounded-xs bg-fill-ghost-hover" />
             </div>
             <div className="flex items-center gap-1.5">
-              <span className="size-1.5 shrink-0 rounded-full bg-fill-success" />
-              <span className="block h-[5px] flex-1 rounded-[3px] bg-fill-secondary" />
+              <span className="size-1.5 shrink-0 rounded-full bg-fill-warning" />
+              <span className="block h-1.5 flex-1 rounded-xs bg-fill-ghost-hover" />
             </div>
           </>
         ) : template.peekVariant === "avatars" ? (
@@ -252,25 +252,25 @@ function TemplateCard({
             ) : null}
             <div className="flex items-center gap-2">
               <div className="flex">
-                <span className="-mr-1 size-3.5 rounded-full bg-tint-blue shadow-card-ring" />
-                <span className="-mr-1 size-3.5 rounded-full bg-tint-orange shadow-card-ring" />
-                <span className="size-3.5 rounded-full bg-tint-aqua shadow-card-ring" />
+                <span className="-mr-1 size-3.5 rounded-full border border-hairline bg-fill-accent" />
+                <span className="-mr-1 size-3.5 rounded-full border border-hairline bg-fill-brand" />
+                <span className="size-3.5 rounded-full border border-hairline bg-fill-success" />
               </div>
-              <span className="block h-[5px] flex-1 rounded-[3px] bg-fill-secondary-hover" />
+              <span className="block h-1.5 flex-1 rounded-xs bg-fill-ghost-hover" />
             </div>
           </div>
         ) : template.peekVariant === "ring" ? (
           <div className="flex items-center gap-2">
             <span className="size-3 shrink-0 rounded-full border-2 border-fill-success" />
-            <span className="block h-[5px] w-1/2 rounded-[3px] bg-fill-secondary-hover" />
+            <span className="block h-1.5 w-1/2 rounded-xs bg-fill-ghost-hover" />
           </div>
         ) : (
           <>
             <div className="mb-1.5">
-              <span className="block h-[5px] w-full rounded-[3px] bg-fill-secondary-hover" />
+              <span className="block h-1.5 w-full rounded-xs bg-fill-ghost-hover" />
             </div>
             <div>
-              <span className="block h-[5px] w-3/5 rounded-[3px] bg-fill-secondary" />
+              <span className="block h-1.5 w-3/5 rounded-xs bg-fill-ghost-hover" />
             </div>
           </>
         )}
@@ -303,19 +303,19 @@ function RoutineRow({
           onOpen()
         }
       }}
-      className="group -mx-2 flex cursor-pointer items-center gap-3.5 rounded-[10px] px-2 py-2.5 transition-colors duration-fast ease-out hover:bg-fill-ghost-hover focus-visible:shadow-focus focus-visible:outline-none"
+      className="group -mx-2 flex cursor-pointer items-center gap-3.5 rounded-lg px-2 py-2.5 transition-colors duration-fast ease-out hover:bg-fill-ghost-hover focus-visible:shadow-focus focus-visible:outline-none"
     >
-      <span className="grid size-[34px] shrink-0 place-items-center rounded-[9px] bg-surface-card text-secondary">
-        <Clock className="size-[17px]" />
+      <span className="flex size-8.5 shrink-0 items-center justify-center rounded-lg bg-fill-ghost-hover text-secondary">
+        <Clock className="size-4" />
       </span>
 
       <div className="min-w-0 flex-1">
         <div className="truncate text-body text-primary">{routine.name}</div>
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-footnote text-secondary">
+        <div className="mt-0.5 truncate text-footnote text-secondary">
           <span>{formatScheduleSummary(routine.scheduleType, routine.schedule)}</span>
           {runCount > 0 ? (
             <>
-              <span className="text-muted" aria-hidden="true">
+              <span className="px-1.5 text-muted" aria-hidden="true">
                 ·
               </span>
               <span>
@@ -325,28 +325,28 @@ function RoutineRow({
           ) : null}
           {hasActiveRun ? (
             <>
-              <span className="text-muted" aria-hidden="true">
+              <span className="px-1.5 text-muted" aria-hidden="true">
                 ·
               </span>
               <span className="text-primary">Running now</span>
             </>
           ) : !routine.enabled ? (
             <>
-              <span className="text-muted" aria-hidden="true">
+              <span className="px-1.5 text-muted" aria-hidden="true">
                 ·
               </span>
               <span className="text-muted">Paused</span>
             </>
           ) : lastFailed ? (
             <>
-              <span className="text-muted" aria-hidden="true">
+              <span className="px-1.5 text-muted" aria-hidden="true">
                 ·
               </span>
               <span className="text-danger">Last run failed</span>
             </>
           ) : routine.nextRunAt ? (
             <>
-              <span className="text-muted" aria-hidden="true">
+              <span className="px-1.5 text-muted" aria-hidden="true">
                 ·
               </span>
               <span>Next {formatNextRunShort(routine.nextRunAt)}</span>
@@ -355,7 +355,7 @@ function RoutineRow({
         </div>
       </div>
 
-      <span className="hidden shrink-0 text-caption text-muted sm:inline">Auto</span>
+      <span className="shrink-0 text-caption text-muted">Auto</span>
 
       <div
         className="shrink-0"
@@ -607,7 +607,7 @@ export function ScheduledTasksPage(): ReactElement {
         </div>
 
         {activeTab === "templates" ? (
-          <div className="-mx-2.5 grid grid-cols-1 gap-x-5 gap-y-3 pt-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="-mx-2 grid grid-cols-1 gap-x-7 gap-y-3 pt-7 md:grid-cols-2">
             {filteredTemplates.length === 0 ? (
               <div className="col-span-full py-12 text-center text-footnote text-secondary">
                 No templates match “{searchQuery}”.
@@ -695,7 +695,7 @@ export function ScheduledTasksPage(): ReactElement {
                 ) : null}
               </div>
             ) : (
-              <div className="mt-4 space-y-0.5">
+              <div className="mt-5 flex flex-col gap-0.5">
                 {filteredRoutines.map((routine) => (
                   <RoutineRow
                     key={routine.id}
@@ -712,20 +712,11 @@ export function ScheduledTasksPage(): ReactElement {
               </div>
             )}
 
-            <section className="mt-10">
-              <div className="mb-3.5 flex items-center justify-between">
-                <h2 className="font-title text-heading font-normal text-primary">
-                  Start from a template
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("templates")}
-                  className="cursor-pointer text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary"
-                >
-                  See all
-                </button>
-              </div>
-              <div className="-mx-2.5 grid grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+            <section>
+              <h2 className="mt-10 mb-4 font-title text-heading font-normal text-primary">
+                Start from a template
+              </h2>
+              <div className="-mx-2 grid grid-cols-1 gap-x-7 gap-y-3 md:grid-cols-2">
                 {ROUTINE_TEMPLATES.map((tpl) => (
                   <TemplateCard key={tpl.id} template={tpl} onSelect={handleTemplateSelect} />
                 ))}

@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router"
 import { MAIN_THREAD_ID } from "@tock/protocol"
-import { CalendarClock, ChevronDown, ChevronRight, Cloud, Zap } from "lucide-react"
+import { CalendarClock, ChevronDown, ChevronRight, Cloud, FastForward, ShieldCheck } from "lucide-react"
 import { type FormEvent, type ReactElement, useEffect, useRef, useState } from "react"
 import {
   Checkbox,
@@ -11,6 +11,9 @@ import {
   DialogPopup,
   DialogTitle,
   Input,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   Select,
   Textarea,
   toast,
@@ -50,10 +53,18 @@ export interface ScheduledTaskDraft {
   readonly surfaceId?: string | null
 }
 
+export type ScheduledTaskFocusSection =
+  | "name"
+  | "instructions"
+  | "trigger"
+  | "permissions"
+  | "advanced"
+
 export interface ScheduledTaskModalProps {
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
   readonly initialDraft?: ScheduledTaskDraft | null
+  readonly initialFocus?: ScheduledTaskFocusSection
 }
 
 const FREQUENCY_OPTIONS = [
@@ -289,6 +300,7 @@ export function ScheduledTaskModal({
   open,
   onOpenChange,
   initialDraft,
+  initialFocus,
 }: ScheduledTaskModalProps): ReactElement {
   const navigate = useNavigate()
   const sessions = useSessions()
@@ -312,6 +324,10 @@ export function ScheduledTaskModal({
   const [autoDeleteOnMatch, setAutoDeleteOnMatch] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const wasOpenRef = useRef(false)
+  const formRef = useRef<HTMLFormElement | null>(null)
+  const triggerRef = useRef<HTMLDivElement | null>(null)
+  const permissionsRef = useRef<HTMLButtonElement | null>(null)
+  const advancedRef = useRef<HTMLButtonElement | null>(null)
 
   const isEditing = Boolean(initialDraft?.id)
 
@@ -335,15 +351,37 @@ export function ScheduledTaskModal({
     setWatchTarget(initialDraft?.watchTarget ?? "")
     setAutoDeleteOnMatch(Boolean(initialDraft?.autoDeleteOnMatch))
     setAdvancedOpen(
-      Boolean(
-        initialDraft?.quietIfUnchanged ||
-          initialDraft?.channelId ||
-          initialDraft?.checkScript ||
-          initialDraft?.watchKind,
-      ),
+      initialFocus === "advanced" ||
+        Boolean(
+          initialDraft?.quietIfUnchanged ||
+            initialDraft?.channelId ||
+            initialDraft?.checkScript ||
+            initialDraft?.watchKind,
+        ),
     )
     setErrorMessage(null)
-  }, [open, initialDraft])
+
+    if (!initialFocus) return
+    const rafId = window.requestAnimationFrame(() => {
+      if (initialFocus === "name") {
+        formRef.current?.querySelector<HTMLInputElement>("#routine-name")?.focus()
+      } else if (initialFocus === "instructions") {
+        const el = formRef.current?.querySelector<HTMLTextAreaElement>("#routine-prompt")
+        if (el) {
+          el.focus()
+          el.setSelectionRange(el.value.length, el.value.length)
+        }
+      } else if (initialFocus === "trigger") {
+        triggerRef.current?.scrollIntoView({ block: "nearest" })
+        triggerRef.current?.querySelector<HTMLElement>("button")?.focus()
+      } else if (initialFocus === "permissions") {
+        permissionsRef.current?.focus()
+      } else if (initialFocus === "advanced") {
+        advancedRef.current?.scrollIntoView({ block: "nearest" })
+      }
+    })
+    return () => window.cancelAnimationFrame(rafId)
+  }, [open, initialDraft, initialFocus])
 
   const channelOptions = [
     { value: "__main__", label: "Main Yuki chat" },
@@ -426,7 +464,11 @@ export function ScheduledTaskModal({
           ) : null}
         </DialogHeader>
 
-        <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => void handleSubmit(e)}>
+        <form
+          ref={formRef}
+          className="flex min-h-0 flex-1 flex-col"
+          onSubmit={(e) => void handleSubmit(e)}
+        >
           <DialogPanel className="space-y-4">
             <div>
               <label className="mb-2 block text-body text-primary" htmlFor="routine-name">
@@ -456,19 +498,66 @@ export function ScheduledTaskModal({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex h-7 items-center gap-1.5 rounded-[7px] bg-fill-ghost-hover px-2.5 text-footnote text-primary">
-                <Zap className="size-3.5 text-secondary" />
-                <span>Auto</span>
-              </span>
-              <span className="text-caption text-muted">Runs without asking</span>
+              <Popover>
+                <PopoverTrigger
+                  ref={permissionsRef}
+                  type="button"
+                  aria-label="Routine permissions: Auto"
+                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-ghost-hover px-2.5 text-footnote text-primary transition-colors duration-fast ease-out hover:bg-fill-ghost-selected focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
+                >
+                  <FastForward className="size-3.5 text-secondary" />
+                  <span>Auto</span>
+                  <ChevronDown className="size-3.5 text-muted" />
+                </PopoverTrigger>
+                <PopoverContent align="start" width="md" padding="default">
+                  <div className="space-y-2.5">
+                    <div className="flex items-start gap-2.5">
+                      <FastForward className="mt-0.5 size-4 shrink-0 text-secondary" />
+                      <div className="min-w-0">
+                        <div className="text-footnote font-medium text-primary">
+                          Auto — Runs without asking
+                        </div>
+                        <p className="mt-1 mb-0 text-caption text-secondary">
+                          Yuki executes scheduled routines in the background and uses enabled
+                          connectors without pausing for per-step approval.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2 rounded-lg bg-surface-card p-2.5 text-caption text-secondary">
+                      <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-muted" />
+                      <span>
+                        Safe use: keep instructions specific, add a watch pre-check when polling
+                        external sources, and review run logs regularly. Tools that always require
+                        approval may pause or be skipped.
+                      </span>
+                    </div>
+                  </div>
+                </PopoverContent>
+              </Popover>
+
+              <Popover>
+                <PopoverTrigger
+                  type="button"
+                  aria-label="Routine model: Default model"
+                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-ghost-hover px-2.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:bg-fill-ghost-selected hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
+                >
+                  <span>Default model</span>
+                  <ChevronDown className="size-3.5 text-muted" />
+                </PopoverTrigger>
+                <PopoverContent align="start" width="sm" padding="compact">
+                  <div className="text-caption text-secondary">
+                    Runs with your workspace default model. Change it anytime in Settings.
+                  </div>
+                </PopoverContent>
+              </Popover>
             </div>
 
             <div className="rounded-[12px] bg-surface-card px-3.5 py-2.5 text-footnote text-secondary">
               For this routine, Yuki will work and use connectors without pausing for approval,
-              posting results to your chosen chat.
+              though a tool that always needs approval can pause the routine or be unavailable.
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <div ref={triggerRef} className="flex flex-wrap items-center gap-2 pt-0.5">
               <span className="mr-1.5 text-body text-primary">Trigger</span>
               <span className="inline-flex h-[28px] items-center gap-1.5 rounded-[7px] bg-fill-ghost-selected px-2.5 text-footnote text-primary">
                 <CalendarClock className="size-3.5" />
@@ -566,6 +655,7 @@ export function ScheduledTaskModal({
 
             <div className="border-t border-hairline pt-3">
               <button
+                ref={advancedRef}
                 type="button"
                 aria-expanded={advancedOpen}
                 onClick={() => setAdvancedOpen((v) => !v)}
