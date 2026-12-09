@@ -1,6 +1,8 @@
-import { useSearch } from "@tanstack/react-router"
+import { useNavigate, useSearch } from "@tanstack/react-router"
+import { MAIN_THREAD_ID } from "@tock/protocol"
 import {
   Activity,
+  ArrowUpRight,
   Check,
   ChevronDown,
   ChevronRight,
@@ -39,6 +41,7 @@ import {
   formatRelativeTime,
 } from "~/pages/explore/explore-shared"
 import {
+  type RoutineView,
   useRoutineDeleteMutation,
   useRoutineRunNowMutation,
   useRoutineRunsQuery,
@@ -188,10 +191,27 @@ function formatScheduleSummary(scheduleType: string, schedule: string): string {
     const sec = Number(schedule)
     if (!Number.isFinite(sec) || sec <= 0) return `Every ${schedule}s`
     if (sec >= 3600) {
-      const hrs = Math.round((sec / 3600) * 10) / 10
+      const hrs = Number((sec / 3600).toFixed(2))
       return `Every ${hrs}h`
     }
-    return `Every ${Math.max(1, Math.round(sec / 60))}m`
+    if (sec >= 60) {
+      const mins = Number((sec / 60).toFixed(1))
+      return `Every ${mins}m`
+    }
+    return `Every ${Math.round(sec)}s`
+  }
+  if (scheduleType === "delayed") {
+    const sec = Number(schedule)
+    if (!Number.isFinite(sec) || sec <= 0) return `Once (${schedule})`
+    if (sec >= 3600) {
+      const hrs = Number((sec / 3600).toFixed(2))
+      return `Once in ${hrs}h`
+    }
+    if (sec >= 60) {
+      const mins = Number((sec / 60).toFixed(1))
+      return `Once in ${mins}m`
+    }
+    return `Once in ${Math.round(sec)}s`
   }
   if (scheduleType === "rrule") {
     const upper = schedule.toUpperCase()
@@ -213,21 +233,12 @@ function formatScheduleSummary(scheduleType: string, schedule: string): string {
   return schedule
 }
 
-function routineToDraft(routine: {
-  readonly id: string
-  readonly name: string
-  readonly prompt: string
-  readonly schedule: string
-  readonly scheduleType: string
-  readonly quietIfUnchanged: boolean
-  readonly channelId?: string | null
-  readonly checkScript?: string | null
-  readonly enabled: boolean
-}): ScheduledTaskDraft {
+function routineToDraft(routine: RoutineView): ScheduledTaskDraft {
   let frequency: ScheduleFrequency = "cron"
   let time = "08:00"
   let weekday = "MO"
   let intervalHours = "3"
+  let delaySeconds = "300"
   let cronExpr = routine.schedule
 
   if (routine.scheduleType === "daily") {
@@ -236,7 +247,11 @@ function routineToDraft(routine: {
   } else if (routine.scheduleType === "interval") {
     frequency = "interval"
     const sec = Number(routine.schedule)
-    intervalHours = Number.isFinite(sec) && sec > 0 ? String(Math.round((sec / 3600) * 10) / 10) : "3"
+    intervalHours =
+      Number.isFinite(sec) && sec > 0 ? String(Number((sec / 3600).toFixed(4))) : "3"
+  } else if (routine.scheduleType === "delayed") {
+    frequency = "delayed"
+    delaySeconds = routine.schedule
   } else if (routine.scheduleType === "rrule") {
     const upper = routine.schedule.toUpperCase()
     const h = /BYHOUR=(\d+)/.exec(upper)?.[1]
@@ -262,15 +277,23 @@ function routineToDraft(routine: {
     time,
     weekday,
     intervalHours,
+    delaySeconds,
     cronExpr,
+    rawSchedule: routine.schedule,
+    rawScheduleType: routine.scheduleType,
     quietIfUnchanged: routine.quietIfUnchanged,
     channelId: routine.channelId ?? null,
     checkScript: routine.checkScript ?? null,
     enabled: routine.enabled,
+    watchKind: routine.watchKind ?? null,
+    watchTarget: routine.watchTarget ?? null,
+    autoDeleteOnMatch: routine.autoDeleteOnMatch,
+    surfaceId: routine.surfaceId ?? null,
   }
 }
 
 function RoutineRunsDrawer({ routineId }: { readonly routineId: string }): ReactElement {
+  const navigate = useNavigate()
   const { data: runs = [], isLoading } = useRoutineRunsQuery(routineId)
 
   if (isLoading) {
@@ -287,32 +310,66 @@ function RoutineRunsDrawer({ routineId }: { readonly routineId: string }): React
 
   return (
     <div className="mt-2.5 space-y-1.5 pl-7">
-      {runs.slice(0, 5).map((run, idx) => (
-        <div
-          key={run.id ?? idx}
-          className="flex items-center justify-between gap-3 rounded-[8px] bg-fill-ghost-hover px-3 py-1.5 text-caption"
-        >
-          <div className="flex min-w-0 items-center gap-2">
-            <Badge
-              variant={
-                run.status === "done"
-                  ? "success"
-                  : run.status === "failed"
-                    ? "danger"
-                    : "secondary"
-              }
-            >
-              {run.status}
-            </Badge>
-            <span className="truncate text-secondary">
-              {run.summary || run.error || "Completed"}
+      {runs.slice(0, 5).map((run, idx) => {
+        const content = (
+          <>
+            <div className="flex min-w-0 items-center gap-2">
+              <Badge
+                variant={
+                  run.status === "done"
+                    ? "success"
+                    : run.status === "failed"
+                      ? "danger"
+                      : "secondary"
+                }
+              >
+                {run.status}
+              </Badge>
+              <span className="truncate text-secondary">
+                {run.summary || run.error || "Completed"}
+              </span>
+            </div>
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-muted">
+              <span>{formatRelativeTime(run.endedAt ?? run.startedAt)}</span>
+              {run.sessionId ? <ArrowUpRight className="size-3.5" /> : null}
             </span>
+          </>
+        )
+
+        if (run.sessionId) {
+          const targetSessionId = run.sessionId
+          const href =
+            targetSessionId === MAIN_THREAD_ID
+              ? "/"
+              : `/t/${encodeURIComponent(targetSessionId)}`
+          return (
+            <a
+              key={run.id ?? idx}
+              href={href}
+              onClick={(e) => {
+                e.preventDefault()
+                if (targetSessionId === MAIN_THREAD_ID) {
+                  void navigate({ to: "/" })
+                } else {
+                  void navigate({ to: "/t/$id", params: { id: targetSessionId } })
+                }
+              }}
+              className="flex items-center justify-between gap-3 rounded-[8px] bg-fill-ghost-hover px-3 py-1.5 text-caption no-underline outline-hidden transition-colors duration-fast ease-out hover:bg-fill-ghost-selected focus-visible:shadow-focus"
+            >
+              {content}
+            </a>
+          )
+        }
+
+        return (
+          <div
+            key={run.id ?? idx}
+            className="flex items-center justify-between gap-3 rounded-[8px] bg-fill-ghost-hover px-3 py-1.5 text-caption"
+          >
+            {content}
           </div>
-          <span className="shrink-0 text-muted">
-            {formatRelativeTime(run.endedAt ?? run.startedAt)}
-          </span>
-        </div>
-      ))}
+        )
+      })}
     </div>
   )
 }
@@ -446,9 +503,11 @@ export function ScheduledTasksPage(): ReactElement {
         </h1>
 
         <div className="-mt-2 mb-4 flex items-end justify-between border-b border-hairline">
-          <div className="flex gap-6 text-body">
+          <div role="tablist" className="flex gap-6 text-body">
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === "yours"}
               onClick={() => setActiveTab("yours")}
               className={cn(
                 "-mb-px cursor-pointer border-b-2 pb-1.5 transition-colors duration-fast ease-out",
@@ -461,6 +520,8 @@ export function ScheduledTasksPage(): ReactElement {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === "templates"}
               onClick={() => setActiveTab("templates")}
               className={cn(
                 "-mb-px cursor-pointer border-b-2 pb-1.5 transition-colors duration-fast ease-out",
@@ -508,6 +569,26 @@ export function ScheduledTasksPage(): ReactElement {
             {Array.from({ length: 3 }).map((_, idx) => (
               <Skeleton key={idx} className="h-[72px] rounded-[12px]" />
             ))}
+          </div>
+        ) : routinesQuery.isError ? (
+          <div className="mt-8 flex flex-col items-center rounded-[12px] bg-fill-ghost-hover px-6 py-10 text-center">
+            <div className="text-body text-primary">Couldn’t load scheduled tasks.</div>
+            <div className="mt-1 text-footnote text-secondary">
+              {routinesQuery.error instanceof Error
+                ? routinesQuery.error.message
+                : "Please try again."}
+            </div>
+            <button
+              type="button"
+              onClick={() => void routinesQuery.refetch()}
+              disabled={routinesQuery.isFetching}
+              className={cn(SECONDARY_PILL_BUTTON_CLASS, "mt-4")}
+            >
+              <RefreshCw
+                className={cn("size-3.5", routinesQuery.isFetching && "animate-spin")}
+              />
+              <span>Retry</span>
+            </button>
           </div>
         ) : routines.length === 0 ? (
           <>
@@ -578,11 +659,13 @@ export function ScheduledTasksPage(): ReactElement {
           <div className="mt-5 divide-y divide-hairline">
             {routines.map((routine) => {
               const isRunsOpen = expandedRuns.has(routine.id)
+              const isBuiltin = routine.id.startsWith("builtin:")
               return (
                 <div key={routine.id} className="py-3.5">
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="button"
+                      aria-expanded={isRunsOpen}
                       onClick={() =>
                         setExpandedRuns((prev) => {
                           const next = new Set(prev)
@@ -604,6 +687,7 @@ export function ScheduledTasksPage(): ReactElement {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="truncate text-body text-primary">{routine.name}</span>
+                        {isBuiltin ? <Badge variant="secondary">Built-in</Badge> : null}
                         {!routine.enabled ? (
                           <Badge variant="secondary">Paused</Badge>
                         ) : (
@@ -617,6 +701,9 @@ export function ScheduledTasksPage(): ReactElement {
                             {formatScheduleSummary(routine.scheduleType, routine.schedule)}
                           </span>
                         </span>
+                        {isBuiltin ? (
+                          <span className="text-muted">Manage in Settings</span>
+                        ) : null}
                         {routine.enabled && routine.nextRunAt ? (
                           <span className="text-muted">
                             Next: {formatRelativeTime(routine.nextRunAt)}
@@ -645,19 +732,31 @@ export function ScheduledTasksPage(): ReactElement {
                         checked={routine.enabled}
                         label={`Toggle ${routine.name}`}
                         onCheckedChange={(checked) =>
-                          void upsertRoutine.mutateAsync({
-                            routine: {
-                              id: routine.id,
-                              name: routine.name,
-                              schedule: routine.schedule,
-                              scheduleType: routine.scheduleType,
-                              prompt: routine.prompt,
-                              checkScript: routine.checkScript ?? null,
-                              quietIfUnchanged: routine.quietIfUnchanged,
-                              enabled: checked,
-                              channelId: routine.channelId ?? null,
-                            },
-                          })
+                          void upsertRoutine
+                            .mutateAsync({
+                              routine: {
+                                id: routine.id,
+                                name: routine.name,
+                                schedule: routine.schedule,
+                                scheduleType: routine.scheduleType,
+                                prompt: routine.prompt,
+                                checkScript: routine.checkScript ?? null,
+                                quietIfUnchanged: routine.quietIfUnchanged,
+                                enabled: checked,
+                                channelId: routine.channelId ?? null,
+                                watchKind: routine.watchKind ?? null,
+                                watchTarget: routine.watchTarget ?? null,
+                                autoDeleteOnMatch: routine.autoDeleteOnMatch,
+                                surfaceId: routine.surfaceId ?? null,
+                              },
+                            })
+                            .catch((err) => {
+                              toast.error(
+                                err instanceof Error
+                                  ? err.message
+                                  : `Failed to update "${routine.name}"`,
+                              )
+                            })
                         }
                       />
 
@@ -669,9 +768,15 @@ export function ScheduledTasksPage(): ReactElement {
                           <MoreDotsIcon size={17} />
                         </MenuTrigger>
                         <MenuContent align="end" width="content">
-                          <MenuItem onClick={() => openNewModal(routineToDraft(routine))}>
+                          <MenuItem
+                            disabled={isBuiltin}
+                            onClick={() => {
+                              if (isBuiltin) return
+                              openNewModal(routineToDraft(routine))
+                            }}
+                          >
                             <Pencil className="size-4" />
-                            <span>Edit task</span>
+                            <span>{isBuiltin ? "Edit in Settings" : "Edit task"}</span>
                           </MenuItem>
                           <MenuItem
                             onClick={() => void handleRunNow(routine.id, routine.name)}
@@ -682,14 +787,23 @@ export function ScheduledTasksPage(): ReactElement {
                           <MenuSeparator />
                           <MenuItem
                             variant="danger"
-                            onClick={() =>
+                            disabled={isBuiltin}
+                            onClick={() => {
+                              if (isBuiltin) return
                               void deleteRoutine
                                 .mutateAsync({ routineId: routine.id })
                                 .then(() => toast.success(`Deleted "${routine.name}"`))
-                            }
+                                .catch((err) => {
+                                  toast.error(
+                                    err instanceof Error
+                                      ? err.message
+                                      : `Failed to delete "${routine.name}"`,
+                                  )
+                                })
+                            }}
                           >
                             <Trash2 className="size-4" />
-                            <span>Delete</span>
+                            <span>{isBuiltin ? "Managed in Settings" : "Delete"}</span>
                           </MenuItem>
                         </MenuContent>
                       </Menu>

@@ -118,6 +118,22 @@ export function nextLocalOccurrence(hhmm: string, timezone: string, now = new Da
   return Cron.next(parsed.success, now);
 }
 
+export function nextCronOccurrence(expr: string, timezone: string, now = new Date()): Date {
+  const trimmed = expr.trim();
+  if (!trimmed) {
+    throw new Error(`invalid_cron:${expr}`);
+  }
+  const zone = DateTime.zoneFromString(timezone);
+  if (Option.isNone(zone)) {
+    throw new RangeError(`invalid_timezone:${timezone}`);
+  }
+  const parsed = Cron.parse(trimmed, zone.value);
+  if (Result.isFailure(parsed)) {
+    throw new Error(`invalid_cron:${expr}`);
+  }
+  return Cron.next(parsed.success, now);
+}
+
 export async function nextRruleOccurrence(
   rruleStr: string,
   timezone: string,

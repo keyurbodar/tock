@@ -324,10 +324,16 @@ export async function dispatchRpcRequest(
       if (deleted) ctx.announce("domain.changed", { domain: "mcp", action: "delete", id: frame.idOrName });
       return { deleted };
     }
-    case "mcp.connectOAuth":
-      return await ctx.mcp.connectOAuth(frame.name, frame.url, frame.callbackHost);
-    case "mcp.freshSignIn":
-      return await ctx.mcp.freshSignIn(frame.idOrName, frame.callbackHost);
+    case "mcp.connectOAuth": {
+      const res = await ctx.mcp.connectOAuth(frame.name, frame.url, frame.callbackHost);
+      ctx.announce("domain.changed", { domain: "mcp", action: "upsert", id: frame.name });
+      return res;
+    }
+    case "mcp.freshSignIn": {
+      const res = await ctx.mcp.freshSignIn(frame.idOrName, frame.callbackHost);
+      ctx.announce("domain.changed", { domain: "mcp", action: "refresh", id: frame.idOrName });
+      return res;
+    }
     case "mcp.reconnect": {
       const res = await ctx.mcp.reconnect(frame.idOrName, frame.callbackHost);
       ctx.announce("domain.changed", { domain: "mcp", action: "refresh", id: frame.idOrName });
@@ -386,10 +392,13 @@ export async function dispatchRpcRequest(
     }
     case "routine.delete":
       return { deleted: await ctx.routines.delete(frame.routineId) };
-    case "routine.runNow":
-      await executeRoutine(ctx, frame.routineId, false);
-      ctx.announce("domain.changed", { domain: "schedules", action: "refresh", id: frame.routineId });
-      return { started: true, routineId: frame.routineId };
+    case "routine.runNow": {
+      const res = await executeRoutine(ctx, frame.routineId, false);
+      if (res.ran) {
+        ctx.announce("domain.changed", { domain: "schedules", action: "refresh", id: frame.routineId });
+      }
+      return { started: res.ran, routineId: frame.routineId };
+    }
     case "pipeline.list":
       return ctx.pipelines.list();
     case "pipeline.upsert":

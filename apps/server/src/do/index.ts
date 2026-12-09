@@ -542,11 +542,14 @@ export class TockDO extends DurableObject<Env> {
     const at = failure?.reason === "aborted" ? 0 : typeof reply?.timestamp === "number" ? reply.timestamp : Date.now();
     const meta = this.threads.replied(threadId, at, summary);
     if (meta) this.broadcastMeta(threadId, meta);
-    this.routines.settleByOperationOrSession(
+    const settledRun = this.routines.settleByOperationOrSession(
       this.lastOperationId.get(sessionId),
       sessionId,
       failure ? { status: "failed", error: failure.detail ?? failure.reason } : { status: "done", summary: summary.preview || null },
     );
+    if (settledRun) {
+      this.stream.announce("domain.changed", { domain: "schedules", action: "refresh", id: settledRun.routineId });
+    }
     if (this.canStopSessionWatch(sessionId)) {
       await this.stream.stopSessionWatch(sessionId);
     }
@@ -573,13 +576,30 @@ export class TockDO extends DurableObject<Env> {
     if (this.mcpIdleTimer !== undefined) { clearTimeout(this.mcpIdleTimer); this.mcpIdleTimer = undefined; }
   }
 
+  private closeIdleMcpConnections(): Promise<void> {
+    const closable = Object.entries(this.mcpManager.mcpConnections)
+      .filter(([, conn]) => conn.connectionState !== "authenticating")
+      .map(([id]) => id);
+    if (closable.length === 0) return Promise.resolve();
+    return Promise.allSettled(
+      closable.map((id) =>
+        this.mcpManager
+          .closeConnection(id)
+          .catch((c) => this.warn("mcp:idle-close", `closeConnection(${id}) failed`, c)),
+      ),
+    ).then(() => undefined);
+  }
+
   private scheduleMcpIdleDisconnect(): void {
-    if (this.runningSessions.size > 0 || Object.keys(this.mcpManager.mcpConnections).length === 0) return;
+    const hasClosable = Object.values(this.mcpManager.mcpConnections).some(
+      (conn) => conn.connectionState !== "authenticating",
+    );
+    if (this.runningSessions.size > 0 || !hasClosable) return;
     this.cancelMcpIdleDisconnect();
     this.mcpIdleTimer = setTimeout(() => {
       this.mcpIdleTimer = undefined;
       if (this.runningSessions.size === 0) {
-        void this.mcpManager.closeAllConnections().catch((c) => this.warn("mcp:idle-close", "closeAllConnections failed", c));
+        void this.closeIdleMcpConnections();
       }
     }, MCP_IDLE_GRACE_MS);
   }

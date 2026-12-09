@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router"
 import { MAIN_THREAD_ID } from "@tock/protocol"
 import { CalendarClock, ChevronDown, ChevronRight, Cloud } from "lucide-react"
-import { type FormEvent, type ReactElement, useEffect, useState } from "react"
+import { type FormEvent, type ReactElement, useEffect, useRef, useState } from "react"
 import {
   Checkbox,
   Dialog,
@@ -20,9 +20,9 @@ import {
   SECONDARY_PILL_BUTTON_CLASS,
 } from "~/pages/explore/explore-shared"
 import { sendMessage, useSessions } from "~/state/app-store"
-import { useRoutineUpsertMutation } from "~/state/queries"
+import { type RoutineUpsertInput, useRoutineUpsertMutation } from "~/state/queries"
 
-export type ScheduleFrequency = "daily" | "weekdays" | "weekly" | "interval" | "cron"
+export type ScheduleFrequency = "daily" | "weekdays" | "weekly" | "interval" | "delayed" | "cron"
 
 export interface ScheduledTaskDraft {
   readonly id?: string
@@ -32,11 +32,18 @@ export interface ScheduledTaskDraft {
   readonly time: string
   readonly weekday?: string
   readonly intervalHours?: string
+  readonly delaySeconds?: string
   readonly cronExpr?: string
+  readonly rawSchedule?: string
+  readonly rawScheduleType?: RoutineUpsertInput["scheduleType"]
   readonly quietIfUnchanged?: boolean
   readonly channelId?: string | null
   readonly checkScript?: string | null
   readonly enabled?: boolean
+  readonly watchKind?: "script" | "url" | "mcp" | null
+  readonly watchTarget?: string | null
+  readonly autoDeleteOnMatch?: boolean
+  readonly surfaceId?: string | null
 }
 
 export interface ScheduledTaskModalProps {
@@ -50,6 +57,7 @@ const FREQUENCY_OPTIONS = [
   { value: "weekdays", label: "Weekdays" },
   { value: "weekly", label: "Weekly" },
   { value: "interval", label: "Every N hours" },
+  { value: "delayed", label: "One-time delay" },
   { value: "cron", label: "Custom cron" },
 ] as const
 
@@ -76,8 +84,12 @@ function buildScheduleSpec(
   time: string,
   weekday: string,
   intervalHours: string,
+  delaySeconds: string,
   cronExpr: string,
-): { readonly scheduleType: "daily" | "rrule" | "interval" | "cron"; readonly schedule: string } {
+): {
+  readonly scheduleType: RoutineUpsertInput["scheduleType"]
+  readonly schedule: string
+} {
   const { hour, minute } = parseClockTime(time)
   const hh = String(hour).padStart(2, "0")
   const mm = String(minute).padStart(2, "0")
@@ -96,8 +108,14 @@ function buildScheduleSpec(
         schedule: `FREQ=WEEKLY;BYDAY=${weekday || "MO"};BYHOUR=${hour};BYMINUTE=${minute}`,
       }
     case "interval": {
-      const hrs = Math.max(0.25, Number(intervalHours) || 3)
-      return { scheduleType: "interval", schedule: String(Math.round(hrs * 3600)) }
+      const hrs = Number(intervalHours)
+      const secs = Number.isFinite(hrs) && hrs > 0 ? Math.max(10, Math.round(hrs * 3600)) : 10800
+      return { scheduleType: "interval", schedule: String(secs) }
+    }
+    case "delayed": {
+      const secs = Number(delaySeconds)
+      const resolved = Number.isFinite(secs) && secs > 0 ? Math.max(1, Math.round(secs)) : 60
+      return { scheduleType: "delayed", schedule: String(resolved) }
     }
     case "cron":
       return { scheduleType: "cron", schedule: cronExpr.trim() || "0 8 * * 1-5" }
@@ -119,24 +137,31 @@ export function ScheduledTaskModal({
   const [time, setTime] = useState("08:00")
   const [weekday, setWeekday] = useState("MO")
   const [intervalHours, setIntervalHours] = useState("3")
+  const [delaySeconds, setDelaySeconds] = useState("300")
   const [cronExpr, setCronExpr] = useState("0 8 * * 1-5")
+  const [scheduleTouched, setScheduleTouched] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [quietIfUnchanged, setQuietIfUnchanged] = useState(false)
   const [channelId, setChannelId] = useState<string>("__main__")
   const [checkScript, setCheckScript] = useState("")
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const wasOpenRef = useRef(false)
 
   const isEditing = Boolean(initialDraft?.id)
 
   useEffect(() => {
-    if (!open) return
+    const wasOpen = wasOpenRef.current
+    wasOpenRef.current = open
+    if (!open || wasOpen) return
     setName(initialDraft?.name ?? "")
     setPrompt(initialDraft?.prompt ?? "")
     setFrequency(initialDraft?.frequency ?? "weekdays")
     setTime(initialDraft?.time ?? "08:00")
     setWeekday(initialDraft?.weekday ?? "MO")
     setIntervalHours(initialDraft?.intervalHours ?? "3")
+    setDelaySeconds(initialDraft?.delaySeconds ?? "300")
     setCronExpr(initialDraft?.cronExpr ?? "0 8 * * 1-5")
+    setScheduleTouched(false)
     setQuietIfUnchanged(Boolean(initialDraft?.quietIfUnchanged))
     setChannelId(initialDraft?.channelId ?? "__main__")
     setCheckScript(initialDraft?.checkScript ?? "")
@@ -170,7 +195,13 @@ export function ScheduledTaskModal({
       return
     }
 
-    const spec = buildScheduleSpec(frequency, time, weekday, intervalHours, cronExpr)
+    const spec =
+      !scheduleTouched && initialDraft?.rawSchedule && initialDraft?.rawScheduleType
+        ? {
+            scheduleType: initialDraft.rawScheduleType,
+            schedule: initialDraft.rawSchedule,
+          }
+        : buildScheduleSpec(frequency, time, weekday, intervalHours, delaySeconds, cronExpr)
 
     try {
       await upsertRoutine.mutateAsync({
@@ -184,6 +215,14 @@ export function ScheduledTaskModal({
           quietIfUnchanged,
           enabled: initialDraft?.enabled ?? true,
           channelId: channelId === "__main__" ? null : channelId,
+          ...(initialDraft?.watchKind !== undefined ? { watchKind: initialDraft.watchKind } : {}),
+          ...(initialDraft?.watchTarget !== undefined
+            ? { watchTarget: initialDraft.watchTarget }
+            : {}),
+          ...(initialDraft?.autoDeleteOnMatch !== undefined
+            ? { autoDeleteOnMatch: initialDraft.autoDeleteOnMatch }
+            : {}),
+          ...(initialDraft?.surfaceId !== undefined ? { surfaceId: initialDraft.surfaceId } : {}),
         },
       })
       toast.success(isEditing ? `Updated "${name.trim()}"` : `Created "${name.trim()}"`)
@@ -254,7 +293,10 @@ export function ScheduledTaskModal({
               <div className="w-[140px]">
                 <Select
                   value={frequency}
-                  onValueChange={(v) => setFrequency(v as ScheduleFrequency)}
+                  onValueChange={(v) => {
+                    setFrequency(v as ScheduleFrequency)
+                    setScheduleTouched(true)
+                  }}
                   options={[...FREQUENCY_OPTIONS]}
                   label="Schedule frequency"
                 />
@@ -264,7 +306,10 @@ export function ScheduledTaskModal({
                 <div className="w-[126px]">
                   <Select
                     value={weekday}
-                    onValueChange={setWeekday}
+                    onValueChange={(v) => {
+                      setWeekday(v)
+                      setScheduleTouched(true)
+                    }}
                     options={[...WEEKDAY_OPTIONS]}
                     label="Day of week"
                   />
@@ -275,7 +320,10 @@ export function ScheduledTaskModal({
                 <Input
                   type="time"
                   value={time}
-                  onChange={(e) => setTime(e.target.value)}
+                  onChange={(e) => {
+                    setTime(e.target.value)
+                    setScheduleTouched(true)
+                  }}
                   aria-label="Run time"
                   className="w-[124px] text-base pointer-fine:text-body"
                 />
@@ -285,10 +333,13 @@ export function ScheduledTaskModal({
                 <div className="flex items-center gap-1.5">
                   <Input
                     type="number"
-                    min="0.5"
-                    step="0.5"
+                    min="0.01"
+                    step="any"
                     value={intervalHours}
-                    onChange={(e) => setIntervalHours(e.target.value)}
+                    onChange={(e) => {
+                      setIntervalHours(e.target.value)
+                      setScheduleTouched(true)
+                    }}
                     aria-label="Interval hours"
                     className="w-[84px] text-base pointer-fine:text-body"
                   />
@@ -296,10 +347,31 @@ export function ScheduledTaskModal({
                 </div>
               ) : null}
 
+              {frequency === "delayed" ? (
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={delaySeconds}
+                    onChange={(e) => {
+                      setDelaySeconds(e.target.value)
+                      setScheduleTouched(true)
+                    }}
+                    aria-label="Delay seconds"
+                    className="w-[96px] text-base pointer-fine:text-body"
+                  />
+                  <span className="text-footnote text-secondary">seconds</span>
+                </div>
+              ) : null}
+
               {frequency === "cron" ? (
                 <Input
                   value={cronExpr}
-                  onChange={(e) => setCronExpr(e.target.value)}
+                  onChange={(e) => {
+                    setCronExpr(e.target.value)
+                    setScheduleTouched(true)
+                  }}
                   placeholder="0 8 * * 1-5"
                   aria-label="Cron expression"
                   className="w-[168px] font-mono text-base pointer-fine:text-body"
@@ -315,6 +387,7 @@ export function ScheduledTaskModal({
             <div>
               <button
                 type="button"
+                aria-expanded={advancedOpen}
                 onClick={() => setAdvancedOpen((v) => !v)}
                 className="flex cursor-pointer items-center gap-1.5 text-body text-primary"
               >

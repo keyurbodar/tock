@@ -1,5 +1,5 @@
-import { ArrowLeft, ArrowUpRight, KeyRound, Plug } from "lucide-react"
-import { type FormEvent, type ReactElement, useEffect, useState } from "react"
+import { ArrowLeft, ArrowUpRight, Globe, KeyRound, Plug } from "lucide-react"
+import { type FormEvent, type ReactElement, useEffect, useRef, useState } from "react"
 import {
   Dialog,
   DialogDescription,
@@ -47,7 +47,7 @@ export interface ConnectModalProps {
   readonly initialDocsUrl?: string
 }
 
-interface HubPreset {
+export interface HubPreset {
   readonly id: string
   readonly name: string
   readonly description: string
@@ -61,7 +61,7 @@ interface HubPreset {
   readonly keyPlaceholder: string
 }
 
-const KNOWN_HUB_PRESETS: Readonly<Record<string, HubPreset>> = {
+export const KNOWN_HUB_PRESETS: Readonly<Record<string, HubPreset>> = {
   composio: {
     id: "composio",
     name: "Composio",
@@ -109,7 +109,7 @@ const DEFAULT_HUB_LIST: readonly HubPreset[] = [
   KNOWN_HUB_PRESETS.flovia!,
 ]
 
-function resolveHubPreset(hubId: string, managedHubs?: readonly ManagedHubSpec[]): HubPreset | null {
+export function resolveHubPreset(hubId: string, managedHubs?: readonly ManagedHubSpec[]): HubPreset | null {
   const known = KNOWN_HUB_PRESETS[hubId.toLowerCase()]
   if (known) return known
   const spec = managedHubs?.find((h) => h.id === hubId)
@@ -129,13 +129,25 @@ function resolveHubPreset(hubId: string, managedHubs?: readonly ManagedHubSpec[]
   }
 }
 
-function toSecretKeyName(serverName: string): string {
-  const slug = serverName
-    .trim()
+function shortHashHex(input: string): string {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0").slice(0, 6).toUpperCase()
+}
+
+function toSecretKeyName(serverName: string, endpointUrl = ""): string {
+  const trimmedName = serverName.trim()
+  const trimmedUrl = endpointUrl.trim()
+  const slug = trimmedName
     .toUpperCase()
     .replace(/[^A-Z0-9]+/g, "_")
     .replace(/^_|_$/g, "")
-  return `MCP_${slug || "CUSTOM"}_API_KEY`
+    .slice(0, 80)
+  const suffix = shortHashHex(`${trimmedName}\0${trimmedUrl}`)
+  return `MCP_${slug || "CUSTOM"}_${suffix}_API_KEY`
 }
 
 export function ConnectModal({
@@ -151,8 +163,8 @@ export function ConnectModal({
   initialDocsUrl,
 }: ConnectModalProps): ReactElement {
   const [selectedHubId, setSelectedHubId] = useState<string | null>(initialHubId ?? null)
-  const [customAuth, setCustomAuth] = useState<"oauth" | "headers">(
-    initialMode === "headers" ? "headers" : "oauth",
+  const [customAuth, setCustomAuth] = useState<"oauth" | "headers" | "none">(
+    initialAuth === "none" ? "none" : initialMode === "headers" || initialAuth === "key" ? "headers" : "oauth",
   )
   const [useConsumerKey, setUseConsumerKey] = useState(false)
   const [name, setName] = useState(initialName)
@@ -161,15 +173,24 @@ export function ConnectModal({
   const [headerPrefix, setHeaderPrefix] = useState("Bearer ")
   const [secretValue, setSecretValue] = useState("")
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const wasOpenRef = useRef(false)
 
   const connectOAuth = useMcpConnectOAuthMutation()
   const upsertMcp = useMcpUpsertMutation()
   const vaultSet = useVaultSetMutation()
 
   useEffect(() => {
-    if (!open) return
+    const wasOpen = wasOpenRef.current
+    wasOpenRef.current = open
+    if (!open || wasOpen) return
     setSelectedHubId(initialHubId ?? null)
-    setCustomAuth(initialMode === "headers" ? "headers" : "oauth")
+    setCustomAuth(
+      initialAuth === "none"
+        ? "none"
+        : initialMode === "headers" || initialAuth === "key"
+          ? "headers"
+          : "oauth",
+    )
     setUseConsumerKey(false)
     setName(initialName)
     setUrl(initialUrl)
@@ -231,7 +252,7 @@ export function ConnectModal({
     const headers: Record<string, string> = {}
     const trimmedSecret = secret.trim()
     if (trimmedSecret) {
-      const secretKey = toSecretKeyName(serverName)
+      const secretKey = toSecretKeyName(serverName, endpointUrl)
       await vaultSet.mutateAsync({
         name: secretKey,
         value: trimmedSecret,
@@ -333,6 +354,17 @@ export function ConnectModal({
         return
       }
 
+      if (customAuth === "none") {
+        await upsertMcp.mutateAsync({
+          name: resolvedName,
+          url: resolvedUrl,
+          authMode: "headers",
+        })
+        toast.success(`Connected ${resolvedName}`)
+        onOpenChange(false)
+        return
+      }
+
       await runHeaderConnect({
         serverName: resolvedName,
         endpointUrl: resolvedUrl,
@@ -429,7 +461,7 @@ export function ConnectModal({
           Connect remote MCP
         </DialogTitle>
         <DialogDescription>
-          Connect a custom remote MCP server using OAuth (DCR) or an API key.
+          Connect a custom remote MCP server using OAuth (DCR), an API key, or no authentication.
         </DialogDescription>
       </DialogHeader>
     )
@@ -450,7 +482,7 @@ export function ConnectModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup className="max-w-[464px]">
+      <DialogPopup className="max-h-[calc(100dvh-2rem)] max-w-[464px]">
         {renderHeader()}
 
         {isHubPicker ? (
@@ -622,11 +654,12 @@ export function ConnectModal({
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-cols-2 rounded-[8px] bg-fill-ghost-hover p-0.5 text-footnote">
+                  <div className="grid grid-cols-3 rounded-[8px] bg-fill-ghost-hover p-0.5 text-footnote">
                     {(
                       [
                         { id: "oauth", label: "OAuth (DCR)", icon: Plug },
                         { id: "headers", label: "API Key", icon: KeyRound },
+                        { id: "none", label: "No auth", icon: Globe },
                       ] as const
                     ).map(({ id, label, icon: Icon }) => (
                       <button

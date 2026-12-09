@@ -1,5 +1,5 @@
 import { AlertCircle, Plus, RefreshCw, Trash2 } from "lucide-react"
-import { type FormEvent, type ReactElement, useState } from "react"
+import { type FormEvent, type ReactElement, useEffect, useState } from "react"
 import {
   Badge,
   Dialog,
@@ -55,7 +55,13 @@ export function CatalogSourcesModal({
   open,
   onOpenChange,
 }: CatalogSourcesModalProps): ReactElement {
-  const { data: sources = [], isLoading } = useCatalogSourcesQuery()
+  const {
+    data: sources = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useCatalogSourcesQuery()
   const addSource = useCatalogSourceAddMutation()
   const toggleSource = useCatalogSourceToggleMutation()
   const removeSource = useCatalogSourceRemoveMutation()
@@ -66,6 +72,10 @@ export function CatalogSourcesModal({
   const [url, setUrl] = useState("")
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [refreshingId, setRefreshingId] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (open) setErrorMessage(null)
+  }, [open])
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault()
@@ -102,7 +112,7 @@ export function CatalogSourcesModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup className="max-w-[540px]">
+      <DialogPopup className="max-h-[calc(100dvh-2rem)] max-w-[540px]">
         <DialogHeader>
           <DialogTitle className="font-title font-normal text-title">
             Catalog sources
@@ -118,6 +128,19 @@ export function CatalogSourcesModal({
             {isLoading ? (
               <div className="px-3.5 py-6 text-center text-footnote text-secondary">
                 Loading sources…
+              </div>
+            ) : isError ? (
+              <div className="px-3.5 py-6 text-center">
+                <div className="text-footnote text-danger">
+                  {error instanceof Error ? error.message : "Failed to load catalog sources."}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void refetch()}
+                  className={cn(SECONDARY_PILL_BUTTON_CLASS, "mt-3")}
+                >
+                  Retry
+                </button>
               </div>
             ) : sources.length === 0 ? (
               <div className="px-3.5 py-6 text-center text-footnote text-secondary">
@@ -152,7 +175,15 @@ export function CatalogSourcesModal({
                       checked={src.enabled}
                       label={`Toggle ${src.label}`}
                       onCheckedChange={(checked) => {
-                        void toggleSource.mutateAsync({ id: src.id, enabled: checked })
+                        void toggleSource
+                          .mutateAsync({ id: src.id, enabled: checked })
+                          .catch((err) =>
+                            toast.error(
+                              err instanceof Error
+                                ? err.message
+                                : `Failed to update ${src.label}`,
+                            ),
+                          )
                       }}
                     />
                     <button
@@ -176,6 +207,13 @@ export function CatalogSourcesModal({
                         void removeSource
                           .mutateAsync({ id: src.id })
                           .then(() => toast.success(`Removed ${src.label}`))
+                          .catch((err) =>
+                            toast.error(
+                              err instanceof Error
+                                ? err.message
+                                : `Failed to remove ${src.label}`,
+                            ),
+                          )
                       }}
                       className={cn(ICON_BUTTON_CLASS, "hover:text-danger")}
                     >
@@ -188,6 +226,7 @@ export function CatalogSourcesModal({
           </div>
 
           <form
+            noValidate
             onSubmit={(e) => void handleAdd(e)}
             className="space-y-3 rounded-[12px] bg-fill-ghost-hover p-3.5"
           >
@@ -197,7 +236,10 @@ export function CatalogSourcesModal({
                 <label className="mb-1 block text-caption text-secondary">Kind</label>
                 <Select
                   value={kind}
-                  onValueChange={(v) => setKind(v as CatalogSourceKind)}
+                  onValueChange={(v) => {
+                    setKind(v as CatalogSourceKind)
+                    setErrorMessage(null)
+                  }}
                   options={[...SOURCE_KIND_OPTIONS]}
                   label="Catalog source kind"
                 />
@@ -209,7 +251,10 @@ export function CatalogSourcesModal({
                 <Input
                   id="source-label"
                   value={label}
-                  onChange={(e) => setLabel(e.target.value)}
+                  onChange={(e) => {
+                    setLabel(e.target.value)
+                    setErrorMessage(null)
+                  }}
                   placeholder="My Team Plugins"
                   className="text-base pointer-fine:text-body"
                 />
@@ -223,7 +268,10 @@ export function CatalogSourcesModal({
                 id="source-url"
                 type="url"
                 value={url}
-                onChange={(e) => setUrl(e.target.value)}
+                onChange={(e) => {
+                  setUrl(e.target.value)
+                  setErrorMessage(null)
+                }}
                 placeholder="https://github.com/org/plugins-repo"
                 className="text-base pointer-fine:text-body"
               />

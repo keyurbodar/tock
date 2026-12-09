@@ -191,6 +191,15 @@ export class McpHub {
     return authProvider;
   }
 
+  private async connectWithTokenRetry(serverId: string) {
+    let result = await this.manager.connectToServer(serverId);
+    if (result.state === "failed") {
+      await this.manager.mcpConnections[serverId]?.options.transport.authProvider?.invalidateCredentials?.("tokens");
+      result = await this.manager.connectToServer(serverId);
+    }
+    return result;
+  }
+
   async connectOAuth(
     name: string,
     url: string,
@@ -206,7 +215,7 @@ export class McpHub {
       transport: { authProvider: this.createOAuthProvider(serverId, callbackUrl), type: "auto" },
     });
     try {
-      const res = await this.manager.connectToServer(serverId);
+      const res = await this.connectWithTokenRetry(serverId);
       if (res.state === "authenticating") {
         return { id: serverId, state: res.state, authUrl: res.authUrl, clientId: res.clientId };
       }
@@ -232,11 +241,7 @@ export class McpHub {
       const res = await this.connectOAuth(server.name, server.url, callbackHost);
       return { id: serverId, state: res.state, authUrl: res.authUrl ?? null };
     }
-    let result = await this.manager.connectToServer(serverId);
-    if (result.state === "failed" && /missing authUrl/i.test(result.error ?? "")) {
-      await this.manager.mcpConnections[serverId]?.options.transport.authProvider?.invalidateCredentials?.("tokens");
-      result = await this.manager.connectToServer(serverId);
-    }
+    const result = await this.connectWithTokenRetry(serverId);
     if (result.state === "connected") {
       await this.manager.discoverIfConnected(serverId);
       this.toolCache.delete(server.name);
@@ -254,7 +259,7 @@ export class McpHub {
     this.toolCache.delete(server.name);
     if (server.authMode === "oauth") {
       if (this.manager.mcpConnections[serverId]) {
-        const res = await this.manager.connectToServer(serverId);
+        const res = await this.connectWithTokenRetry(serverId);
         if (res.state === "connected") {
           await this.manager.discoverIfConnected(serverId);
         }
@@ -278,6 +283,32 @@ export class McpHub {
   }
 
   async handleOAuthCallback(request: Request): Promise<Response> {
+    const state = new URL(request.url).searchParams.get("state");
+    const stateParts = state ? state.split(".") : [];
+    const targetServerId = stateParts.length === 2 ? stateParts[1] : null;
+    if (targetServerId && !this.manager.mcpConnections[targetServerId]) {
+      const server = this.listServers().find(
+        (s) => (s.managerServerId ?? s.id) === targetServerId || s.id === targetServerId,
+      );
+      if (server) {
+        await this.restoreOAuthConnection(server, targetServerId);
+      } else {
+        const stored = this.manager.listServers?.().find((s) => s.id === targetServerId);
+        if (stored?.callback_url) {
+          await this.manager.registerServer(targetServerId, {
+            url: stored.server_url,
+            name: stored.name,
+            callbackUrl: stored.callback_url,
+            clientId: stored.client_id ?? undefined,
+            authUrl: stored.auth_url ?? undefined,
+            transport: {
+              authProvider: this.createOAuthProvider(targetServerId, stored.callback_url, stored.client_id ?? undefined),
+              type: "auto",
+            },
+          });
+        }
+      }
+    }
     const result = await this.manager.handleCallbackRequest(request);
     if (result.authSuccess && result.serverId) {
       await this.manager.establishConnection(result.serverId).catch((err) => {
@@ -444,6 +475,7 @@ export class McpHub {
       name: server.name,
       callbackUrl: stored.callback_url,
       clientId: stored.client_id ?? undefined,
+      authUrl: stored.auth_url ?? undefined,
       transport: {
         authProvider: this.createOAuthProvider(serverId, stored.callback_url, stored.client_id ?? undefined),
         type: "auto",
@@ -480,6 +512,9 @@ export class McpHub {
     const rawHeaders = JSON.parse(server.headersJson || "{}") as Record<string, string>;
     const secretRefs = referencedSecrets(server.headersJson);
     const resolvedHeaders = await this.vault.injectRecordForUrl(server.url, rawHeaders);
+    if (secretRefs.length > 0 && this.manager.mcpConnections[serverId] && !this.isConnectionReady(serverId)) {
+      await this.evictConnection(server);
+    }
     await this.manager.registerServer(serverId, {
       url: server.url,
       name: server.name,
@@ -631,9 +666,13 @@ export class McpHub {
     const kind = classifyAppFailure(message);
     if (evict || kind === "auth") {
       await this.evictConnection(server);
+      if (kind === "auth") {
+        this.toolCache.delete(server.name);
+        this.index.clear(server.name);
+      }
     }
     const clipped = message.slice(0, 300);
-    this.recordCheck(server.name, server.toolCount, clipped, kind);
+    this.recordCheck(server.name, kind === "auth" ? null : server.toolCount, clipped, kind);
     this.onFailure?.({ serverName: server.name, kind, message: clipped, authMode: server.authMode });
     if (kind !== "tool") {
       throw new McpCallError({
@@ -791,7 +830,9 @@ export class McpHub {
 
     const parsed = parseComposioManageResult(raw, normalized);
     const connected = action !== "reconnect" && parsed.connected;
-    this.setComposioToolkitConnected(normalized, connected);
+    if (parsed.recognized) {
+      this.setComposioToolkitConnected(normalized, connected);
+    }
 
     return {
       hubConnected: true,
@@ -832,11 +873,6 @@ export class McpHub {
     if (Number.isFinite(lastSync) && now - lastSync < COMPOSIO_SYNC_TTL_MS) {
       return this.listConnectedComposioToolkits();
     }
-    this.sql.exec(
-      `INSERT OR REPLACE INTO tock_meta (key, value) VALUES (?, ?)`,
-      COMPOSIO_LAST_SYNC_META_KEY,
-      String(now),
-    );
     const top = candidateSlugs
       .map((s) => s.trim().toLowerCase())
       .filter((s) => s && s !== "composio")
@@ -850,6 +886,11 @@ export class McpHub {
       for (const [k, active] of statuses.entries()) {
         this.setComposioToolkitConnected(k, active);
       }
+      this.sql.exec(
+        `INSERT OR REPLACE INTO tock_meta (key, value) VALUES (?, ?)`,
+        COMPOSIO_LAST_SYNC_META_KEY,
+        String(Date.now()),
+      );
     } catch {
       // non-fatal; keep existing tracked set
     }
@@ -862,7 +903,66 @@ const COMPOSIO_LAST_SYNC_META_KEY = "composio_last_sync_at";
 const COMPOSIO_SYNC_TTL_MS = 10 * 60_000;
 const COMPOSIO_MANAGE_DASHBOARD_URL = "https://connect.composio.dev";
 
-function parseComposioSearchConnectionStatuses(raw: unknown): Map<string, boolean> {
+const INACTIVE_COMPOSIO_STATUSES = new Set([
+  "INITIATED",
+  "INITIALIZING",
+  "PENDING",
+  "EXPIRED",
+  "FAILED",
+  "INACTIVE",
+  "DISCONNECTED",
+  "NOT_CONNECTED",
+  "REVOKED",
+  "ERROR",
+]);
+
+const ACTIVE_COMPOSIO_STATUSES = new Set(["ACTIVE", "CONNECTED", "ALREADY_CONNECTED"]);
+
+function isComposioEntryActive(entry: Record<string, unknown>): boolean {
+  const entryStatus = typeof entry.status === "string" ? entry.status.trim().toUpperCase() : "";
+  if (INACTIVE_COMPOSIO_STATUSES.has(entryStatus)) return false;
+
+  const activeConn = asRecord(entry.active_connection);
+  const nestedConn = asRecord(entry.connection);
+  const activeConnStatus =
+    typeof activeConn?.status === "string" ? activeConn.status.trim().toUpperCase() : "";
+  if (INACTIVE_COMPOSIO_STATUSES.has(activeConnStatus)) return false;
+
+  const nestedConnStatus =
+    typeof nestedConn?.status === "string" ? nestedConn.status.trim().toUpperCase() : "";
+  if (INACTIVE_COMPOSIO_STATUSES.has(nestedConnStatus)) return false;
+
+  const hasConnectedAccountId =
+    typeof entry.connected_account_id === "string" && entry.connected_account_id.trim().length > 0;
+
+  return (
+    ACTIVE_COMPOSIO_STATUSES.has(entryStatus) ||
+    entry.has_active_connection === true ||
+    entry.active_connection === true ||
+    activeConn !== null ||
+    entry.connected === true ||
+    entry.is_active === true ||
+    hasConnectedAccountId
+  );
+}
+
+function textIndicatesActiveConnection(text: string): boolean {
+  if (!text) return false;
+  if (
+    /\b(?:no|not|without|never|lacks?|missing|zero)\s+(?:an?\s+)?(?:active\s+connection|already\s+connected|connected\s+account)\b/i.test(
+      text,
+    ) ||
+    /\b(?:does\s+not|doesn't|do\s+not|don't)\s+have\s+(?:an?\s+)?active\s+connection\b/i.test(text) ||
+    /\bstatus["']?\s*[:=]\s*["']?(?:inactive|expired|failed|initiated|pending|not_connected|disconnected|revoked)\b/i.test(
+      text,
+    )
+  ) {
+    return false;
+  }
+  return /\b(?:already\s+connected|active\s+connection|status["']?\s*[:=]\s*["']?active)\b/i.test(text);
+}
+
+export function parseComposioSearchConnectionStatuses(raw: unknown): Map<string, boolean> {
   const out = new Map<string, boolean>();
   const textChunks: string[] = [];
   const root = asRecord(raw);
@@ -886,6 +986,7 @@ function parseComposioSearchConnectionStatuses(raw: unknown): Map<string, boolea
     }
   }
   if (!payload) return out;
+  if (payload.isError === true || payload.success === false || payload.ok === false) return out;
 
   const visit = (node: unknown) => {
     const rec = asRecord(node);
@@ -903,13 +1004,7 @@ function parseComposioSearchConnectionStatuses(raw: unknown): Map<string, boolea
           if (!entry) continue;
           const slug = String(entry.toolkit ?? entry.slug ?? entry.app ?? "").trim().toLowerCase();
           if (!slug) continue;
-          const active =
-            entry.has_active_connection === true ||
-            entry.active_connection === true ||
-            asRecord(entry.active_connection) !== null ||
-            entry.connected === true ||
-            String(entry.status ?? "").toUpperCase() === "ACTIVE";
-          out.set(slug, active);
+          out.set(slug, isComposioEntryActive(entry));
         }
       } else {
         const map = asRecord(list);
@@ -922,13 +1017,7 @@ function parseComposioSearchConnectionStatuses(raw: unknown): Map<string, boolea
             } else {
               const entry = asRecord(v);
               if (!entry) continue;
-              const active =
-                entry.has_active_connection === true ||
-                entry.active_connection === true ||
-                asRecord(entry.active_connection) !== null ||
-                entry.connected === true ||
-                String(entry.status ?? "").toUpperCase() === "ACTIVE";
-              out.set(slug, active);
+              out.set(slug, isComposioEntryActive(entry));
             }
           }
         }
@@ -1036,10 +1125,11 @@ function extractComposioAccounts(
   return out;
 }
 
-function parseComposioManageResult(
+export function parseComposioManageResult(
   raw: unknown,
   slug: string,
 ): {
+  recognized: boolean;
   connected: boolean;
   status: string;
   redirectUrl?: string;
@@ -1091,35 +1181,30 @@ function parseComposioManageResult(
   const message =
     (typeof target?.message === "string" && target.message) ||
     (typeof payload?.message === "string" && payload.message) ||
+    (typeof target?.error === "string" && target.error) ||
+    (typeof payload?.error === "string" && payload.error) ||
     undefined;
 
-  const upperStatus = rawStatus.toUpperCase();
-  const isPendingStatus =
-    upperStatus === "INITIATED" ||
-    upperStatus === "INITIALIZING" ||
-    upperStatus === "PENDING" ||
-    upperStatus === "EXPIRED" ||
-    upperStatus === "FAILED" ||
-    upperStatus === "INACTIVE";
-  const hasActiveConnectionObj = asRecord(target?.active_connection) !== null;
-  const hasConnectedAccountId =
-    typeof target?.connected_account_id === "string" && target.connected_account_id.trim().length > 0;
+  const upperStatus = rawStatus.trim().toUpperCase();
+  const isErrorEnvelope =
+    Boolean(payload?.error) ||
+    Boolean(target?.error) ||
+    payload?.success === false ||
+    target?.success === false ||
+    payload?.ok === false ||
+    payload?.isError === true ||
+    upperStatus === "ERROR";
+
+  const structuredActive = target ? isComposioEntryActive(target) : false;
+  const isInactiveStatus = INACTIVE_COMPOSIO_STATUSES.has(upperStatus);
   const textSaysActive =
+    !isErrorEnvelope &&
+    !isInactiveStatus &&
     !explicitRedirect &&
     !redirectUrl &&
-    /\b(already\s+connected|active\s+connection|status["']?\s*[:=]\s*["']?active)\b/i.test(combinedText);
+    textIndicatesActiveConnection(combinedText);
 
-  const activeFlag =
-    upperStatus === "ACTIVE" ||
-    upperStatus === "CONNECTED" ||
-    upperStatus === "ALREADY_CONNECTED" ||
-    target?.active_connection === true ||
-    hasActiveConnectionObj ||
-    target?.connected === true ||
-    target?.is_active === true ||
-    target?.has_active_connection === true ||
-    (!isPendingStatus && hasConnectedAccountId) ||
-    textSaysActive;
+  const activeFlag = !isErrorEnvelope && !isInactiveStatus && (structuredActive || textSaysActive);
   const accounts = extractComposioAccounts(target, nestedConn);
   const accountId =
     accounts[0]?.id ||
@@ -1127,9 +1212,33 @@ function parseComposioManageResult(
     (typeof nestedConn?.id === "string" && nestedConn.id.trim()) ||
     undefined;
   const connected = activeFlag && !explicitRedirect;
-  const status = rawStatus || (connected ? "ACTIVE" : redirectUrl ? "INITIATED" : "NOT_CONNECTED");
+
+  const hasExplicitBool =
+    typeof target?.connected === "boolean" ||
+    typeof target?.is_active === "boolean" ||
+    typeof target?.has_active_connection === "boolean" ||
+    typeof target?.active_connection === "boolean";
+  const hasExplicitStatus = Boolean(upperStatus) && upperStatus !== "ERROR" && upperStatus !== "UNKNOWN";
+  const hasNegationText =
+    !explicitRedirect &&
+    !redirectUrl &&
+    /\b(?:no|not|without|never|lacks?|missing|zero)\s+(?:an?\s+)?(?:active\s+connection|connected\s+account)\b|\b(?:does\s+not|doesn't|do\s+not|don't)\s+have\s+(?:an?\s+)?active\s+connection\b/i.test(
+      combinedText,
+    );
+  const recognized =
+    !isErrorEnvelope &&
+    (Boolean(entry) ||
+      Boolean(redirectUrl) ||
+      hasExplicitStatus ||
+      hasExplicitBool ||
+      textSaysActive ||
+      hasNegationText);
+
+  const status =
+    rawStatus || (isErrorEnvelope ? "ERROR" : connected ? "ACTIVE" : redirectUrl ? "INITIATED" : recognized ? "NOT_CONNECTED" : "UNKNOWN");
 
   return {
+    recognized,
     connected,
     status,
     ...(redirectUrl ? { redirectUrl } : {}),

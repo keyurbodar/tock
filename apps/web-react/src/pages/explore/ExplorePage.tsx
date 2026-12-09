@@ -27,6 +27,7 @@ import {
   toast,
 } from "~/components/ui"
 import { MoreDotsIcon } from "~/components/ui/huge-icon"
+import { cn } from "~/lib/utils"
 import {
   type CatalogItem,
   type ManagedHubSpec,
@@ -57,6 +58,7 @@ import {
   isComposioCatalogItem,
   isMcpServerConnected,
   slugifyCategory,
+  useDebouncedValue,
 } from "./explore-shared"
 
 const FALLBACK_HUBS: readonly ManagedHubSpec[] = [
@@ -103,12 +105,14 @@ export function ExplorePage(): ReactElement {
   }>({ open: false, mode: "oauth" })
   const [importSkillOpen, setImportSkillOpen] = useState(false)
   const [skillSourceUrl, setSkillSourceUrl] = useState("")
-  const [pendingQuickId, setPendingQuickId] = useState<string | null>(null)
+  const [pendingQuickIds, setPendingQuickIds] = useState<ReadonlySet<string>>(() => new Set())
 
+  const debouncedQuery = useDebouncedValue(query, 250)
   const exploreQuery = useCatalogExploreQuery({
-    query: query.trim() || undefined,
+    query: debouncedQuery.trim() || undefined,
     kind: segment === "all" ? "all" : segment,
   })
+  const connectorsCatalogQuery = useCatalogExploreQuery({ kind: "connector" })
   const pluginsQuery = usePluginsQuery()
   const mcpQuery = useMcpServersQuery()
   const skillsQuery = useSkillsDetailQuery()
@@ -117,6 +121,22 @@ export function ExplorePage(): ReactElement {
   const installPlugin = usePluginInstallMutation()
   const importSkill = useSkillImportMutation()
   const composioToolkit = useComposioToolkitMutation()
+
+  const addPendingQuickId = (id: string) => {
+    setPendingQuickIds((prev) => {
+      const next = new Set(prev)
+      next.add(id)
+      return next
+    })
+  }
+
+  const removePendingQuickId = (id: string) => {
+    setPendingQuickIds((prev) => {
+      const next = new Set(prev)
+      next.delete(id)
+      return next
+    })
+  }
 
   const items = exploreQuery.data?.items ?? []
   const categories = exploreQuery.data?.categories ?? []
@@ -134,8 +154,14 @@ export function ExplorePage(): ReactElement {
     [mcpQuery.data],
   )
   const connectedComposioApps = useMemo(
-    () => items.filter((item) => item.id.startsWith("composio:") && Boolean(item.connected)),
-    [items],
+    () =>
+      (connectorsCatalogQuery.data?.items ?? []).filter(
+        (item) =>
+          item.id.startsWith("composio:") &&
+          item.id !== "composio:composio" &&
+          Boolean(item.connected),
+      ),
+    [connectorsCatalogQuery.data?.items],
   )
   const activeStandaloneSkills = useMemo(
     () => (skillsQuery.data ?? []).filter((s) => s.enabled && !s.source?.startsWith("plugin:")),
@@ -153,7 +179,7 @@ export function ExplorePage(): ReactElement {
       readonly name: string
       readonly slug: string
       readonly logoUrl?: string
-      readonly kind: "plugin" | "connector"
+      readonly kind: "plugin" | "connector" | "skill"
       readonly subtitle: string
       readonly to: string
     }[] = []
@@ -190,8 +216,30 @@ export function ExplorePage(): ReactElement {
         to: `/explore/connector/${encodeURIComponent(c.name)}`,
       })
     }
+    for (const s of activeStandaloneSkills) {
+      if (out.length >= 4) break
+      out.push({
+        key: `skill:${s.name}`,
+        name: s.name,
+        slug: s.name,
+        kind: "skill",
+        subtitle: `Skill · ${s.description || "Installed skill"}`,
+        to: `/explore/skill/${encodeURIComponent(s.name)}`,
+      })
+    }
+    for (const p of activePlugins.slice(2)) {
+      if (out.length >= 4) break
+      out.push({
+        key: `plugin:${p.slug}`,
+        name: p.name,
+        slug: p.slug,
+        kind: "plugin",
+        subtitle: `${p.skills.length} skills · v${p.version}`,
+        to: `/explore/plugin/${encodeURIComponent(p.slug)}`,
+      })
+    }
     return out
-  }, [activePlugins, connectedComposioApps, activeConnectors])
+  }, [activePlugins, connectedComposioApps, activeConnectors, activeStandaloneSkills])
 
   const connectorItems = useMemo(
     () => items.filter((item) => item.kind === "connector"),
@@ -200,7 +248,10 @@ export function ExplorePage(): ReactElement {
   const pluginItems = useMemo(() => items.filter((item) => item.kind === "plugin"), [items])
   const skillItems = useMemo(() => items.filter((item) => item.kind === "skill"), [items])
 
-  const isSearching = query.trim().length > 0
+  const isSearching = debouncedQuery.trim().length > 0
+  const isPendingDebounce = query.trim() !== debouncedQuery.trim()
+  const isStaleResults = exploreQuery.isPlaceholderData || isPendingDebounce
+  const isRefetching = exploreQuery.isFetching && !exploreQuery.isLoading && !isStaleResults
 
   const handleSelectItem = (item: CatalogItem) => {
     if (item.kind === "connector") {
@@ -213,6 +264,11 @@ export function ExplorePage(): ReactElement {
   }
 
   const handleQuickAction = async (item: CatalogItem) => {
+    if (item.installed || item.connected) {
+      handleSelectItem(item)
+      return
+    }
+
     if (item.kind === "connector") {
       if (isComposioCatalogItem(item)) {
         const composioHubConnected = (mcpQuery.data ?? []).some(
@@ -221,11 +277,11 @@ export function ExplorePage(): ReactElement {
             s.url.trim().replace(/\/+$/, "").toLowerCase() === COMPOSIO_CONNECT_MCP_URL,
         )
         if (composioHubConnected && item.id.startsWith("composio:")) {
-          setPendingQuickId(item.id)
+          addPendingQuickId(item.id)
           try {
             const res = await composioToolkit.mutateAsync({
               slug: item.slug,
-              action: item.connected ? "reconnect" : "connect",
+              action: "connect",
             })
             if (res.connected) {
               toast.success(`${item.name} is connected via Composio`)
@@ -238,7 +294,7 @@ export function ExplorePage(): ReactElement {
           } catch (err) {
             toast.error(err instanceof Error ? err.message : `Failed to connect ${item.name}`)
           } finally {
-            setPendingQuickId(null)
+            removePendingQuickId(item.id)
           }
           return
         }
@@ -268,15 +324,11 @@ export function ExplorePage(): ReactElement {
     }
 
     if (item.kind === "plugin") {
-      if (item.installed) {
-        void navigate({ to: `/explore/plugin/${encodeURIComponent(item.slug)}` as never })
-        return
-      }
       if (!item.repoUrl) {
         toast.error("This plugin does not have a repository URL to install from.")
         return
       }
-      setPendingQuickId(item.id)
+      addPendingQuickId(item.id)
       try {
         await installPlugin.mutateAsync({
           slug: item.slug,
@@ -287,28 +339,24 @@ export function ExplorePage(): ReactElement {
       } catch (err) {
         toast.error(err instanceof Error ? err.message : `Failed to install ${item.name}`)
       } finally {
-        setPendingQuickId(null)
+        removePendingQuickId(item.id)
       }
       return
     }
 
     if (item.kind === "skill") {
-      if (item.installed) {
-        void navigate({ to: `/explore/skill/${encodeURIComponent(item.slug)}` as never })
-        return
-      }
       if (!item.repoUrl) {
         void navigate({ to: `/explore/skill/${encodeURIComponent(item.slug)}` as never })
         return
       }
-      setPendingQuickId(item.id)
+      addPendingQuickId(item.id)
       try {
         await importSkill.mutateAsync({ source: item.repoUrl })
         toast.success(`Imported skill ${item.name}`)
       } catch (err) {
         toast.error(err instanceof Error ? err.message : `Failed to import ${item.name}`)
       } finally {
-        setPendingQuickId(null)
+        removePendingQuickId(item.id)
       }
     }
   }
@@ -461,7 +509,7 @@ export function ExplorePage(): ReactElement {
           onImportSkill={() => setImportSkillOpen(true)}
         />
 
-        {!isSearching ? (
+        {!isSearching && !isPendingDebounce ? (
           <>
             <SectionHeader
               title="Your plugins"
@@ -473,37 +521,31 @@ export function ExplorePage(): ReactElement {
                 {previewItems.map((entry) => (
                   <div
                     key={entry.key}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => void navigate({ to: entry.to as never })}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault()
-                        void navigate({ to: entry.to as never })
-                      }
-                    }}
-                    className="-mx-2 flex cursor-pointer items-center gap-[15px] rounded-[10px] px-2 py-2 transition-colors duration-fast ease-out hover:bg-fill-ghost-hover"
+                    className="-mx-2 flex items-center gap-2 rounded-[10px] px-2 py-2 transition-colors duration-fast ease-out hover:bg-fill-ghost-hover"
                   >
-                    <ItemIcon
-                      name={entry.name}
-                      slug={entry.slug}
-                      logoUrl={entry.logoUrl}
-                      kind={entry.kind}
-                      size="md"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-body text-primary">{entry.name}</div>
-                      <div className="mt-px truncate text-footnote text-secondary">
-                        {entry.subtitle}
+                    <button
+                      type="button"
+                      onClick={() => void navigate({ to: entry.to as never })}
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-[15px] rounded-[7px] text-left focus-visible:shadow-focus focus-visible:outline-none"
+                    >
+                      <ItemIcon
+                        name={entry.name}
+                        slug={entry.slug}
+                        logoUrl={entry.logoUrl}
+                        kind={entry.kind}
+                        size="md"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-body text-primary">{entry.name}</div>
+                        <div className="mt-px truncate text-footnote text-secondary">
+                          {entry.subtitle}
+                        </div>
                       </div>
-                    </div>
+                    </button>
                     <button
                       type="button"
                       aria-label={`Manage ${entry.name}`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        void navigate({ to: "/explore/plugins" as never })
-                      }}
+                      onClick={() => void navigate({ to: "/explore/plugins" as never })}
                       className={ICON_BUTTON_CLASS}
                     >
                       <MoreDotsIcon size={17} />
@@ -526,28 +568,49 @@ export function ExplorePage(): ReactElement {
           </>
         ) : null}
 
-        {exploreQuery.isLoading ? (
-          <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2">
+        {exploreQuery.isLoading || isStaleResults ? (
+          <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2" aria-busy="true">
             {Array.from({ length: 6 }).map((_, idx) => (
               <Skeleton key={idx} className="h-[72px] rounded-[10px]" />
             ))}
           </div>
+        ) : exploreQuery.isError ? (
+          <div className="mt-8 rounded-[12px] bg-fill-ghost-hover px-5 py-8 text-center">
+            <div className="text-body text-primary">Failed to load catalog</div>
+            <div className="mt-1 text-footnote text-secondary">
+              {exploreQuery.error instanceof Error
+                ? exploreQuery.error.message
+                : "Could not fetch catalog items right now."}
+            </div>
+            <div className="mt-4 flex justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => void exploreQuery.refetch()}
+                className={PRIMARY_PILL_BUTTON_CLASS}
+              >
+                Retry
+              </button>
+            </div>
+          </div>
         ) : isSearching ? (
-          <>
+          <div
+            className={cn(isRefetching && "opacity-60 transition-opacity duration-fast")}
+            aria-busy={isRefetching || undefined}
+          >
             <SectionHeader title={`Results (${items.length})`} />
             {items.length > 0 ? (
               <CatalogGrid
                 items={items}
                 onSelect={handleSelectItem}
                 onQuickAction={(item) => void handleQuickAction(item)}
-                pendingId={pendingQuickId}
+                pendingIds={pendingQuickIds}
               />
             ) : (
               <div className="rounded-[12px] bg-fill-ghost-hover px-4 py-8 text-center text-footnote text-secondary">
-                No matching connectors, plugins, or skills found for “{query.trim()}”.
+                No matching connectors, plugins, or skills found for “{debouncedQuery.trim()}”.
               </div>
             )}
-          </>
+          </div>
         ) : items.length === 0 ? (
           <div className="mt-8 rounded-[12px] bg-fill-ghost-hover px-5 py-8 text-center">
             <div className="text-body text-primary">No catalog items loaded</div>
@@ -572,7 +635,10 @@ export function ExplorePage(): ReactElement {
             </div>
           </div>
         ) : (
-          <>
+          <div
+            className={cn(isRefetching && "opacity-60 transition-opacity duration-fast")}
+            aria-busy={isRefetching || undefined}
+          >
             {segment !== "skill" && connectorItems.length > 0 ? (
               <>
                 <SectionHeader
@@ -586,7 +652,7 @@ export function ExplorePage(): ReactElement {
                   items={segment === "connector" ? connectorItems : connectorItems.slice(0, 8)}
                   onSelect={handleSelectItem}
                   onQuickAction={(item) => void handleQuickAction(item)}
-                  pendingId={pendingQuickId}
+                  pendingIds={pendingQuickIds}
                 />
               </>
             ) : null}
@@ -598,7 +664,7 @@ export function ExplorePage(): ReactElement {
                   items={pluginItems.slice(0, 8)}
                   onSelect={handleSelectItem}
                   onQuickAction={(item) => void handleQuickAction(item)}
-                  pendingId={pendingQuickId}
+                  pendingIds={pendingQuickIds}
                 />
               </>
             ) : null}
@@ -614,11 +680,11 @@ export function ExplorePage(): ReactElement {
                   items={segment === "skill" ? skillItems : skillItems.slice(0, 8)}
                   onSelect={handleSelectItem}
                   onQuickAction={(item) => void handleQuickAction(item)}
-                  pendingId={pendingQuickId}
+                  pendingIds={pendingQuickIds}
                 />
               </>
             ) : null}
-          </>
+          </div>
         )}
 
         {categories.length > 0 && !isSearching ? (

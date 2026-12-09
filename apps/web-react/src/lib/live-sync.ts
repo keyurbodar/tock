@@ -159,6 +159,13 @@ export function createLiveSyncHub(): LiveSyncHub {
   const dispatchDomain = (change: DomainChangeEvent): void => {
     // Central TanStack Query invalidation: every query keyed by [domain, ...] auto-refreshes.
     void queryClient.invalidateQueries({ queryKey: [change.domain] })
+    if (
+      change.domain === "mcp" ||
+      change.domain === "plugins" ||
+      change.domain === "skills"
+    ) {
+      void queryClient.invalidateQueries({ queryKey: ["catalog"] })
+    }
     const bucket = domainListeners.get(change.domain)
     if (!bucket || bucket.size === 0) return
     for (const listener of Array.from(bucket)) {

@@ -11,7 +11,7 @@ import {
   Trash2,
   UserPlus,
 } from "lucide-react"
-import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react"
+import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   Menu,
   MenuContent,
@@ -34,7 +34,7 @@ import {
   useMcpServersQuery,
   useMcpToolsQuery,
 } from "~/state/queries"
-import { ConnectModal, type ConnectModalMode, toConnectorAuth } from "./ConnectModal"
+import { ConnectModal, type ConnectModalMode, resolveHubPreset, toConnectorAuth } from "./ConnectModal"
 import {
   BackToPluginsLink,
   COMPOSIO_CONNECT_MCP_URL,
@@ -52,6 +52,13 @@ import {
 } from "./explore-shared"
 
 const COMPOSIO_DASHBOARD_URL = "https://connect.composio.dev"
+
+const HUB_ID_ALIASES: Readonly<Record<string, "composio" | "monid" | "flovia">> = {
+  composio: "composio",
+  "composio:composio": "composio",
+  monid: "monid",
+  flovia: "flovia",
+}
 
 function formatAuthScheme(scheme: string): string {
   switch (scheme.toUpperCase()) {
@@ -91,7 +98,11 @@ const TOOL_GROUP_ORDER: readonly ToolGroupName[] = [
 ]
 
 function classifyToolGroup(name: string, key: string): ToolGroupName {
-  const text = `${name} ${key}`.toLowerCase()
+  const text = `${name} ${key}`
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .toLowerCase()
   if (/\b(delete|remove|trash|purge|revoke|destroy|clear|cancel|drop|unassign|unsubscribe)\b/.test(text)) {
     return "Delete & Remove"
   }
@@ -110,7 +121,9 @@ function classifyToolGroup(name: string, key: string): ToolGroupName {
 export function ConnectorDetailPage(): ReactElement {
   const navigate = useNavigate()
   const params = useParams({ strict: false }) as { readonly id?: string }
-  const rawId = decodeURIComponent(params.id ?? "")
+  const rawId = params.id ?? ""
+  const normalizedHubId = HUB_ID_ALIASES[rawId.trim().toLowerCase()] ?? null
+  const isHubDetail = normalizedHubId !== null
 
   const [activeTab, setActiveTab] = useState<"overview" | "tools">("overview")
   const [toolSearch, setToolSearch] = useState("")
@@ -121,13 +134,32 @@ export function ConnectorDetailPage(): ReactElement {
   const [awaitingToolkitAuth, setAwaitingToolkitAuth] = useState(false)
   const [toolkitConnectedOverride, setToolkitConnectedOverride] = useState<boolean | null>(null)
 
+  const activeRouteIdRef = useRef(rawId)
+  activeRouteIdRef.current = rawId
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
   const exploreQuery = useCatalogExploreQuery({})
   const mcpQuery = useMcpServersQuery()
   const reconnectMcp = useMcpReconnectMutation()
   const deleteMcp = useMcpDeleteMutation()
   const composioToolkit = useComposioToolkitMutation()
 
+  const hubPreset = useMemo(
+    () =>
+      normalizedHubId
+        ? resolveHubPreset(normalizedHubId, exploreQuery.data?.managedHubs)
+        : null,
+    [normalizedHubId, exploreQuery.data?.managedHubs],
+  )
+
   const cachedCatalogItem = useMemo<CatalogItem | undefined>(() => {
+    if (isHubDetail) return undefined
     const items = exploreQuery.data?.items ?? []
     return items.find(
       (i) =>
@@ -136,24 +168,26 @@ export function ConnectorDetailPage(): ReactElement {
           i.slug === rawId ||
           i.name.toLowerCase() === rawId.toLowerCase()),
     )
-  }, [exploreQuery.data?.items, rawId])
+  }, [exploreQuery.data?.items, isHubDetail, rawId])
 
-  const composioLookupSlug = rawId.startsWith("composio:") ? rawId.slice("composio:".length) : ""
+  const composioLookupSlug =
+    !isHubDetail && rawId.startsWith("composio:") ? rawId.slice("composio:".length) : ""
   const composioLookupQuery = useCatalogExploreQuery(
     { query: composioLookupSlug, kind: "connector" },
-    Boolean(composioLookupSlug && !cachedCatalogItem && !exploreQuery.isLoading),
+    Boolean(!isHubDetail && composioLookupSlug && !cachedCatalogItem && !exploreQuery.isLoading),
   )
 
   const catalogItem = useMemo<CatalogItem | undefined>(() => {
+    if (isHubDetail) return undefined
     if (cachedCatalogItem) return cachedCatalogItem
     const items = composioLookupQuery.data?.items ?? []
     return items.find(
       (i) => i.kind === "connector" && (i.id === rawId || i.slug === composioLookupSlug),
     )
-  }, [cachedCatalogItem, composioLookupQuery.data?.items, rawId, composioLookupSlug])
+  }, [isHubDetail, cachedCatalogItem, composioLookupQuery.data?.items, rawId, composioLookupSlug])
 
   const isComposioToolkit =
-    rawId.startsWith("composio:") || Boolean(catalogItem?.id.startsWith("composio:"))
+    !isHubDetail && (rawId.startsWith("composio:") || Boolean(catalogItem?.id.startsWith("composio:")))
 
   const composioHubServer = useMemo(() => {
     const servers = mcpQuery.data ?? []
@@ -165,13 +199,23 @@ export function ConnectorDetailPage(): ReactElement {
   const liveServer = useMemo(() => {
     if (isComposioToolkit) return undefined
     const servers = mcpQuery.data ?? []
+    if (isHubDetail && hubPreset) {
+      const targetUrl = hubPreset.endpointUrl.trim().replace(/\/+$/, "").toLowerCase()
+      return servers.find(
+        (s) =>
+          s.name.toLowerCase() === hubPreset.name.toLowerCase() ||
+          s.name.toLowerCase() === hubPreset.id.toLowerCase() ||
+          (targetUrl.length > 0 &&
+            s.url.trim().replace(/\/+$/, "").toLowerCase() === targetUrl),
+      )
+    }
     return servers.find(
       (s) =>
         s.name.toLowerCase() === rawId.toLowerCase() ||
         (catalogItem && s.name.toLowerCase() === catalogItem.name.toLowerCase()) ||
         (catalogItem?.connectorUrl && s.url === catalogItem.connectorUrl),
     )
-  }, [isComposioToolkit, mcpQuery.data, rawId, catalogItem])
+  }, [isComposioToolkit, isHubDetail, hubPreset, mcpQuery.data, rawId, catalogItem])
 
   const isHubConnected = isMcpServerConnected(composioHubServer)
   const isConnected = isComposioToolkit
@@ -185,24 +229,46 @@ export function ConnectorDetailPage(): ReactElement {
   const catalogToolsItemId = isComposioToolkit ? (catalogItem?.id ?? rawId) : ""
   const catalogToolsQuery = useCatalogToolsQuery(catalogToolsItemId, isComposioToolkit)
 
-  const name = catalogItem?.name ?? liveServer?.name ?? (isComposioToolkit ? composioLookupSlug : rawId)
-  const slug = catalogItem?.slug ?? (isComposioToolkit ? composioLookupSlug : liveServer?.name ?? rawId)
-  const publisher = catalogItem?.publisher ?? extractHost(liveServer?.url) ?? "Custom MCP"
+  const name =
+    hubPreset?.name ??
+    catalogItem?.name ??
+    liveServer?.name ??
+    (isComposioToolkit ? composioLookupSlug : rawId)
+  const slug =
+    hubPreset?.id ??
+    catalogItem?.slug ??
+    (isComposioToolkit ? composioLookupSlug : liveServer?.name ?? rawId)
+  const publisher =
+    hubPreset?.name ?? catalogItem?.publisher ?? extractHost(liveServer?.url) ?? "Custom MCP"
   const description =
+    hubPreset?.description ??
     catalogItem?.longDescription ??
     catalogItem?.description ??
     "Remote MCP connector registered with Yuki."
+  const headerSummary = hubPreset?.description ?? catalogItem?.description
   const connectorUrl =
+    hubPreset?.endpointUrl ??
     catalogItem?.connectorUrl ??
     liveServer?.url ??
-    (rawId.startsWith("composio:") ? COMPOSIO_CONNECT_MCP_URL : "")
-  const isComposio = isComposioCatalogItem({
-    id: catalogItem?.id ?? rawId,
-    connectorUrl,
-  })
+    (isComposioToolkit ? COMPOSIO_CONNECT_MCP_URL : "")
+  const isComposio =
+    normalizedHubId === "composio" ||
+    isComposioCatalogItem({
+      id: catalogItem?.id ?? rawId,
+      connectorUrl,
+    })
   const host = extractHost(connectorUrl)
-  const authMode = catalogItem?.authMode ?? liveServer?.authMode ?? "oauth"
-  const authSchemes = catalogItem?.authSchemes ?? []
+  const authMode = hubPreset
+    ? hubPreset.authKind === "oauth-with-consumer-key"
+      ? "oauth"
+      : "headers"
+    : (catalogItem?.authMode ?? liveServer?.authMode ?? "oauth")
+  const authSchemes = hubPreset
+    ? hubPreset.authKind === "oauth-with-consumer-key"
+      ? ["OAUTH2", "API_KEY"]
+      : ["API_KEY"]
+    : (catalogItem?.authSchemes ?? [])
+  const docsUrl = hubPreset?.docsUrl ?? catalogItem?.docsUrl
   const signInLabel =
     authSchemes.length > 0
       ? authSchemes.map(formatAuthScheme).join(" · ")
@@ -293,14 +359,17 @@ export function ConnectorDetailPage(): ReactElement {
   useEffect(() => {
     setActiveTab("overview")
     setToolSearch("")
+    setCopiedUrl(false)
     setAwaitingToolkitAuth(false)
     setToolkitConnectedOverride(null)
   }, [rawId])
 
   const runComposioToolkitAction = useCallback(
     async (action: "status" | "connect" | "reconnect" | "disconnect", silent = false) => {
+      const startedRouteId = rawId
       try {
         const res = await composioToolkit.mutateAsync({ slug, action })
+        if (!mountedRef.current || activeRouteIdRef.current !== startedRouteId) return
         if (action === "disconnect") {
           setAwaitingToolkitAuth(false)
           setToolkitConnectedOverride(false)
@@ -336,21 +405,46 @@ export function ConnectorDetailPage(): ReactElement {
           toast.info(res.message ?? `${name} is not connected yet in Composio.`)
         }
       } catch (err) {
+        if (!mountedRef.current || activeRouteIdRef.current !== startedRouteId) return
         if (!silent) {
           toast.error(err instanceof Error ? err.message : `Failed to connect ${name}`)
         }
       }
     },
-    [composioToolkit, name, slug],
+    [composioToolkit, name, rawId, slug],
   )
+
+  const handleReconnectServer = useCallback(async () => {
+    if (!liveServer) return
+    try {
+      const res = await reconnectMcp.mutateAsync({
+        idOrName: liveServer.name,
+        callbackHost: window.location.origin,
+      })
+      if (res?.authUrl) {
+        window.open(res.authUrl, "_blank", "noopener,noreferrer")
+        toast.info(`Continue OAuth sign-in for ${liveServer.name} in the opened tab.`)
+      } else {
+        toast.success(`Reconnected ${liveServer.name}`)
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : `Failed to reconnect ${liveServer.name}`)
+    }
+  }, [liveServer, reconnectMcp])
 
   useEffect(() => {
     if (!isComposioToolkit || !isHubConnected || !slug) return
     let cancelled = false
+    const startedRouteId = rawId
     void composioToolkit
       .mutateAsync({ slug, action: "status" })
       .then((res) => {
-        if (!cancelled && res.hubConnected) {
+        if (
+          !cancelled &&
+          mountedRef.current &&
+          activeRouteIdRef.current === startedRouteId &&
+          res.hubConnected
+        ) {
           setToolkitConnectedOverride(res.connected)
         }
       })
@@ -358,7 +452,7 @@ export function ConnectorDetailPage(): ReactElement {
     return () => {
       cancelled = true
     }
-  }, [isComposioToolkit, isHubConnected, slug])
+  }, [isComposioToolkit, isHubConnected, rawId, slug])
 
   useEffect(() => {
     if (!awaitingToolkitAuth || !isComposioToolkit || !isHubConnected) return
@@ -381,6 +475,11 @@ export function ConnectorDetailPage(): ReactElement {
   }, [awaitingToolkitAuth, isComposioToolkit, isHubConnected, runComposioToolkitAction])
 
   const openConnect = () => {
+    if (isHubDetail) {
+      setConnectMode("hub")
+      setConnectOpen(true)
+      return
+    }
     if (isComposioToolkit) {
       if (!isHubConnected) {
         setConnectMode("hub")
@@ -399,13 +498,75 @@ export function ConnectorDetailPage(): ReactElement {
     void sendMessage(MAIN_THREAD_ID, prompt)
   }
 
-  if (exploreQuery.isLoading && mcpQuery.isLoading) {
+  const isResolvingDetail =
+    !isHubDetail &&
+    !catalogItem &&
+    !liveServer &&
+    (exploreQuery.isLoading || mcpQuery.isLoading || composioLookupQuery.isLoading)
+
+  if (isResolvingDetail || (exploreQuery.isLoading && mcpQuery.isLoading)) {
     return (
       <div className={EXPLORE_PAGE_SHELL_CLASS}>
         <div className={EXPLORE_PAGE_INNER_CLASS}>
           <Skeleton className="h-6 w-24 rounded-[7px]" />
           <Skeleton className="mt-4 h-12 w-72 rounded-[10px]" />
           <Skeleton className="mt-8 h-32 w-full rounded-[12px]" />
+        </div>
+      </div>
+    )
+  }
+
+  if (
+    !isHubDetail &&
+    !catalogItem &&
+    !liveServer &&
+    (exploreQuery.isError || mcpQuery.isError || composioLookupQuery.isError)
+  ) {
+    return (
+      <div className={EXPLORE_PAGE_SHELL_CLASS}>
+        <div className={EXPLORE_PAGE_INNER_CLASS}>
+          <BackToPluginsLink onClick={() => void navigate({ to: "/explore" as never })} />
+          <div className="mt-8 flex flex-col items-center rounded-[12px] bg-fill-ghost-hover px-6 py-10 text-center">
+            <div className="text-body text-primary">Couldn’t load connector details.</div>
+            <div className="mt-1 text-footnote text-secondary">
+              Please check your connection and try again.
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (exploreQuery.isError) void exploreQuery.refetch()
+                if (mcpQuery.isError) void mcpQuery.refetch()
+                if (composioLookupQuery.isError) void composioLookupQuery.refetch()
+              }}
+              className={cn(SECONDARY_PILL_BUTTON_CLASS, "mt-4")}
+            >
+              <RefreshCw className="size-3.5" />
+              <span>Retry</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (!rawId.trim() || (!isHubDetail && !catalogItem && !liveServer)) {
+    return (
+      <div className={EXPLORE_PAGE_SHELL_CLASS}>
+        <div className={EXPLORE_PAGE_INNER_CLASS}>
+          <BackToPluginsLink onClick={() => void navigate({ to: "/explore" as never })} />
+          <div className="mt-8 flex flex-col items-center rounded-[12px] bg-fill-ghost-hover px-6 py-10 text-center">
+            <div className="text-body text-primary">Connector not found</div>
+            <div className="mt-1 text-footnote text-secondary">
+              This connector may have been removed or the link is no longer valid.
+            </div>
+            <button
+              type="button"
+              onClick={() => void navigate({ to: "/explore" as never })}
+              className={cn(SECONDARY_PILL_BUTTON_CLASS, "mt-4")}
+            >
+              <span>Back to Explore</span>
+            </button>
+          </div>
         </div>
       </div>
     )
@@ -425,7 +586,7 @@ export function ConnectorDetailPage(): ReactElement {
             </h1>
             <div className="truncate text-footnote text-secondary">
               By {publisher}
-              {catalogItem?.description ? ` · ${catalogItem.description}` : ""}
+              {headerSummary ? ` · ${headerSummary}` : ""}
             </div>
           </div>
 
@@ -476,14 +637,8 @@ export function ConnectorDetailPage(): ReactElement {
                 {liveServer ? (
                   <>
                     <MenuItem
-                      onClick={() =>
-                        void reconnectMcp
-                          .mutateAsync({
-                            idOrName: liveServer.name,
-                            callbackHost: window.location.origin,
-                          })
-                          .then(() => toast.success(`Reconnecting ${liveServer.name}…`))
-                      }
+                      disabled={reconnectMcp.isPending}
+                      onClick={() => void handleReconnectServer()}
                     >
                       <RefreshCw className="size-4" />
                       <span>Reconnect</span>
@@ -495,6 +650,13 @@ export function ConnectorDetailPage(): ReactElement {
                         void deleteMcp
                           .mutateAsync({ idOrName: liveServer.name })
                           .then(() => toast.success(`Disconnected ${liveServer.name}`))
+                          .catch((err) =>
+                            toast.error(
+                              err instanceof Error
+                                ? err.message
+                                : `Failed to disconnect ${liveServer.name}`,
+                            ),
+                          )
                       }
                     >
                       <Trash2 className="size-4" />
@@ -539,9 +701,14 @@ export function ConnectorDetailPage(): ReactElement {
           </div>
         </div>
 
-        <div className="mt-6 mb-6 flex items-center gap-1 border-b border-hairline pb-2.5">
+        <div
+          role="tablist"
+          className="mt-6 mb-6 flex items-center gap-1 border-b border-hairline pb-2.5"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === "overview"}
             onClick={() => setActiveTab("overview")}
             className={cn(
               "h-7 cursor-pointer rounded-[7px] px-3 text-footnote transition-colors duration-fast ease-out",
@@ -554,6 +721,8 @@ export function ConnectorDetailPage(): ReactElement {
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === "tools"}
             onClick={() => setActiveTab("tools")}
             className={cn(
               "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[7px] px-3 text-footnote transition-colors duration-fast ease-out",
@@ -574,14 +743,14 @@ export function ConnectorDetailPage(): ReactElement {
         {activeTab === "tools" ? (
           <div>
             <div className="mb-4 flex items-center gap-2.5">
-              <div className="flex h-8 flex-1 items-center gap-2 rounded-[9px] bg-fill-ghost-hover px-3 text-body text-primary">
+              <div className="flex h-8 flex-1 items-center gap-2 rounded-[9px] bg-fill-ghost-hover px-3 text-body text-primary focus-within:shadow-focus">
                 <Search className="size-3.5 shrink-0 text-secondary" />
                 <input
                   type="text"
                   value={toolSearch}
                   onChange={(e) => setToolSearch(e.target.value)}
                   placeholder={`Search ${name} tools…`}
-                  className="w-full border-0 bg-transparent text-footnote text-primary outline-none placeholder:text-secondary"
+                  className="w-full border-0 bg-transparent text-base pointer-fine:text-footnote text-primary outline-none placeholder:text-secondary"
                 />
                 {toolSearch ? (
                   <button
@@ -609,7 +778,7 @@ export function ConnectorDetailPage(): ReactElement {
                 <Skeleton className="h-14 w-full rounded-[10px]" />
               </div>
             ) : groupedTools.length > 0 ? (
-              <div className="max-h-[min(560px,calc(100vh-300px))] space-y-5 overflow-y-auto pr-1">
+              <div className="max-h-[max(260px,min(560px,calc(100dvh-300px)))] space-y-5 overflow-y-auto pr-1">
                 {groupedTools.map(({ group, items: groupItems }) => (
                   <div key={group}>
                     <div className="mb-2 flex items-center justify-between px-0.5 text-caption font-medium text-secondary">
@@ -650,44 +819,45 @@ export function ConnectorDetailPage(): ReactElement {
 
         <h2 className="mt-[34px] mb-3.5 text-heading font-medium text-primary">Connectors</h2>
         <div className="rounded-[12px] bg-fill-ghost-hover py-1">
-          <div
-            role="button"
-            tabIndex={0}
-            onClick={() => setConnectorExpanded((v) => !v)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault()
-                setConnectorExpanded((v) => !v)
-              }
-            }}
-            className="flex h-9 cursor-pointer items-center gap-[11px] px-3 text-body text-primary"
-          >
-            <ItemIcon name={name} slug={slug} kind="connector" logoUrl={catalogItem?.logoUrl} size="sm" />
-            <span className="shrink-0 text-body text-primary">{name}</span>
-            {host ? (
-              <span className="hidden truncate text-footnote text-secondary sm:inline">
-                {host}
-              </span>
-            ) : null}
-            <span
-              className={cn(
-                "ml-auto mr-1.5 text-footnote",
-                isConnected ? "text-tint-green" : "text-muted",
-              )}
-            >
-              {isConnected
-                ? "Connected"
-                : isComposioToolkit && awaitingToolkitAuth
-                  ? "Awaiting sign-in"
-                  : isComposioToolkit && !isHubConnected
-                    ? "Connect Composio first"
-                    : "Not connected"}
-            </span>
+          <div className="flex h-9 items-center gap-2 px-3 text-body text-primary">
             <button
               type="button"
-              disabled={composioToolkit.isPending}
-              onClick={(e) => {
-                e.stopPropagation()
+              aria-expanded={connectorExpanded}
+              onClick={() => setConnectorExpanded((v) => !v)}
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-[11px] rounded-[6px] bg-transparent py-1 text-left text-body text-primary outline-hidden focus-visible:shadow-focus"
+            >
+              <ItemIcon name={name} slug={slug} kind="connector" logoUrl={catalogItem?.logoUrl} size="sm" />
+              <span className="shrink-0 text-body text-primary">{name}</span>
+              {host ? (
+                <span className="hidden truncate text-footnote text-secondary sm:inline">
+                  {host}
+                </span>
+              ) : null}
+              <span
+                className={cn(
+                  "ml-auto mr-1 text-footnote",
+                  isConnected ? "text-tint-green" : "text-muted",
+                )}
+              >
+                {isConnected
+                  ? "Connected"
+                  : isComposioToolkit && awaitingToolkitAuth
+                    ? "Awaiting sign-in"
+                    : isComposioToolkit && !isHubConnected
+                      ? "Connect Composio first"
+                      : "Not connected"}
+              </span>
+              <ChevronDown
+                className={cn(
+                  "size-[15px] shrink-0 text-secondary transition-transform duration-fast ease-out",
+                  connectorExpanded && "rotate-180",
+                )}
+              />
+            </button>
+            <button
+              type="button"
+              disabled={composioToolkit.isPending || reconnectMcp.isPending}
+              onClick={() => {
                 if (isComposioToolkit) {
                   if (!isHubConnected) {
                     setConnectMode("hub")
@@ -698,12 +868,7 @@ export function ConnectorDetailPage(): ReactElement {
                     void runComposioToolkitAction(isConnected ? "reconnect" : "connect")
                   }
                 } else if (liveServer) {
-                  void reconnectMcp
-                    .mutateAsync({
-                      idOrName: liveServer.name,
-                      callbackHost: window.location.origin,
-                    })
-                    .then(() => toast.success(`Reconnecting ${liveServer.name}…`))
+                  void handleReconnectServer()
                 } else {
                   openConnect()
                 }
@@ -712,20 +877,16 @@ export function ConnectorDetailPage(): ReactElement {
             >
               {composioToolkit.isPending
                 ? "Connecting…"
-                : isConnected
-                  ? isComposioToolkit
-                    ? "Add account"
-                    : "Reconnect"
-                  : isComposioToolkit && awaitingToolkitAuth
-                    ? "Verify"
-                    : "Connect"}
+                : reconnectMcp.isPending
+                  ? "Reconnecting…"
+                  : isConnected
+                    ? isComposioToolkit
+                      ? "Add account"
+                      : "Reconnect"
+                    : isComposioToolkit && awaitingToolkitAuth
+                      ? "Verify"
+                      : "Connect"}
             </button>
-            <ChevronDown
-              className={cn(
-                "size-[15px] shrink-0 text-secondary transition-transform duration-fast ease-out",
-                connectorExpanded && "rotate-180",
-              )}
-            />
           </div>
 
           {connectorExpanded ? (
@@ -741,12 +902,12 @@ export function ConnectorDetailPage(): ReactElement {
                       type="button"
                       onClick={handleCopyUrl}
                       aria-label="Copy connector URL"
-                      className="grid size-4 cursor-pointer place-items-center text-secondary hover:text-primary"
+                      className="grid size-6 cursor-pointer place-items-center rounded-[6px] text-secondary transition-colors duration-fast ease-out hover:bg-fill-ghost-selected hover:text-primary focus-visible:shadow-focus"
                     >
                       {copiedUrl ? (
-                        <Check className="size-3 text-tint-green" />
+                        <Check className="size-3.5 text-tint-green" />
                       ) : (
-                        <Copy className="size-3" />
+                        <Copy className="size-3.5" />
                       )}
                     </button>
                   ) : null}
@@ -826,14 +987,14 @@ export function ConnectorDetailPage(): ReactElement {
 
             <div className="mb-1 text-footnote text-secondary">Source</div>
             <div className="mb-[22px] text-body text-primary">
-              {catalogItem?.sourceLabel ?? "User configured"}
+              {hubPreset ? "Managed hub" : (catalogItem?.sourceLabel ?? "User configured")}
             </div>
 
-            {catalogItem?.websiteUrl || catalogItem?.docsUrl || catalogItem?.privacyUrl ? (
+            {catalogItem?.websiteUrl || docsUrl || catalogItem?.privacyUrl ? (
               <>
                 <div className="mb-1 text-footnote text-secondary">More info</div>
                 <div className="mb-[22px] flex flex-wrap items-center gap-3 text-body">
-                  {catalogItem.websiteUrl ? (
+                  {catalogItem?.websiteUrl ? (
                     <a
                       href={catalogItem.websiteUrl}
                       target="_blank"
@@ -844,9 +1005,9 @@ export function ConnectorDetailPage(): ReactElement {
                       <ArrowUpRight className="size-3.5" />
                     </a>
                   ) : null}
-                  {catalogItem.docsUrl ? (
+                  {docsUrl ? (
                     <a
-                      href={catalogItem.docsUrl}
+                      href={docsUrl}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
@@ -855,7 +1016,7 @@ export function ConnectorDetailPage(): ReactElement {
                       <ArrowUpRight className="size-3.5" />
                     </a>
                   ) : null}
-                  {catalogItem.privacyUrl ? (
+                  {catalogItem?.privacyUrl ? (
                     <a
                       href={catalogItem.privacyUrl}
                       target="_blank"
@@ -900,12 +1061,12 @@ export function ConnectorDetailPage(): ReactElement {
         onOpenChange={setConnectOpen}
         managedHubs={exploreQuery.data?.managedHubs}
         initialMode={connectMode}
-        initialHubId={isComposio ? "composio" : undefined}
+        initialHubId={isHubDetail ? normalizedHubId : isComposio ? "composio" : undefined}
         initialName={name}
         initialSlug={slug}
         initialUrl={connectorUrl}
         initialAuth={toConnectorAuth(authMode)}
-        initialDocsUrl={catalogItem?.docsUrl ?? catalogItem?.websiteUrl}
+        initialDocsUrl={docsUrl ?? catalogItem?.websiteUrl}
       />
     </div>
   )

@@ -325,12 +325,12 @@ export function SkillMarkdownViewer({
         </div>
       </div>
 
-      <div className="flex h-[428px] min-h-[360px] overflow-hidden rounded-[12px] shadow-card-ring">
-        <div className="w-[212px] shrink-0 overflow-auto border-r border-hairline p-1.5 tk-scroll max-sm:w-[152px]">
+      <div className="flex h-[428px] min-h-[360px] overflow-hidden rounded-[12px] shadow-card-ring max-sm:h-auto max-sm:flex-col">
+        <div className="w-[212px] shrink-0 overflow-auto border-r border-hairline p-1.5 tk-scroll max-sm:max-h-[140px] max-sm:w-full max-sm:border-r-0 max-sm:border-b">
           {renderTreeNodes(tree, 0)}
         </div>
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col max-sm:min-h-[300px] max-sm:max-h-[420px]">
           <div className="flex items-center justify-between gap-2 px-3 pt-2 pb-1">
             <span className="truncate font-mono text-caption text-muted">
               /{activeFile.replace(/^\/+/, "")}
@@ -342,11 +342,11 @@ export function SkillMarkdownViewer({
                 aria-pressed={viewMode === "md"}
                 onClick={() => handleViewChange("md")}
                 className={cn(
-                  "grid h-5 w-[22px] cursor-pointer place-items-center rounded-[7px] text-secondary transition-colors duration-fast ease-out hover:text-primary",
+                  "grid h-6 w-6 cursor-pointer place-items-center rounded-[7px] text-secondary transition-colors duration-fast ease-out hover:text-primary",
                   viewMode === "md" && "bg-fill-ghost-selected text-primary shadow-card-ring",
                 )}
               >
-                <Eye className="size-[13px]" />
+                <Eye className="size-3.5" />
               </button>
               <button
                 type="button"
@@ -354,11 +354,11 @@ export function SkillMarkdownViewer({
                 aria-pressed={viewMode === "raw"}
                 onClick={() => handleViewChange("raw")}
                 className={cn(
-                  "grid h-5 w-[22px] cursor-pointer place-items-center rounded-[7px] text-secondary transition-colors duration-fast ease-out hover:text-primary",
+                  "grid h-6 w-6 cursor-pointer place-items-center rounded-[7px] text-secondary transition-colors duration-fast ease-out hover:text-primary",
                   viewMode === "raw" && "bg-fill-ghost-selected text-primary shadow-card-ring",
                 )}
               >
-                <Code2 className="size-[13px]" />
+                <Code2 className="size-3.5" />
               </button>
             </div>
           </div>
@@ -401,7 +401,13 @@ export function SkillMarkdownViewer({
                     li: ({ children }) => <li className="my-0.5">{children}</li>,
                     strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
                     code: ({ className: codeClass, children }) => {
-                      const isBlock = Boolean(codeClass)
+                      const text =
+                        typeof children === "string"
+                          ? children
+                          : Array.isArray(children)
+                            ? children.map((c) => (typeof c === "string" ? c : "")).join("")
+                            : ""
+                      const isBlock = Boolean(codeClass) || text.includes("\n")
                       if (isBlock) {
                         return <code className="font-mono text-caption">{children}</code>
                       }
@@ -412,7 +418,7 @@ export function SkillMarkdownViewer({
                       )
                     },
                     pre: ({ children }) => (
-                      <pre className="mt-0 mb-2 overflow-x-auto rounded-[9px] px-3 py-3 font-mono text-caption text-primary shadow-card-ring">
+                      <pre className="mt-0 mb-2 overflow-x-auto rounded-[9px] px-3 py-3 font-mono text-caption text-primary shadow-card-ring [&>code]:rounded-none [&>code]:bg-transparent [&>code]:p-0">
                         {children}
                       </pre>
                     ),
@@ -431,16 +437,19 @@ export function SkillMarkdownViewer({
                         {children}
                       </td>
                     ),
-                    a: ({ href, children }) => (
-                      <a
-                        href={href}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-tint-blue underline underline-offset-2"
-                      >
-                        {children}
-                      </a>
-                    ),
+                    a: ({ href, children }) => {
+                      const isExternal = Boolean(href && /^https?:\/\//i.test(href))
+                      return (
+                        <a
+                          href={href}
+                          target={isExternal ? "_blank" : undefined}
+                          rel={isExternal ? "noopener noreferrer" : undefined}
+                          className="text-tint-blue underline underline-offset-2"
+                        >
+                          {children}
+                        </a>
+                      )
+                    },
                   }}
                 >
                   {stripYamlFrontmatter(activeContent)}

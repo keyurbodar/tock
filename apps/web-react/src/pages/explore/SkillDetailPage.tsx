@@ -29,7 +29,13 @@ import {
   SECONDARY_PILL_BUTTON_CLASS,
   VerifiedBadge,
   extractRepoSlug,
+  slugifyCategory,
 } from "./explore-shared"
+
+function isSkillMdPath(path: string): boolean {
+  const clean = path.replace(/^\/+/, "").toLowerCase()
+  return clean === "skill.md" || clean.endsWith("/skill.md")
+}
 
 function parseFilesJson(raw: string | null | undefined): Record<string, string> {
   if (!raw) return {}
@@ -49,7 +55,7 @@ function parseFilesJson(raw: string | null | undefined): Record<string, string> 
 export function SkillDetailPage(): ReactElement {
   const navigate = useNavigate()
   const params = useParams({ strict: false }) as { readonly name?: string }
-  const rawName = decodeURIComponent(params.name ?? "")
+  const rawName = params.name ?? ""
 
   const [viewMode, setViewMode] = useState<SkillViewMode>("md")
 
@@ -58,25 +64,42 @@ export function SkillDetailPage(): ReactElement {
   const importSkill = useSkillImportMutation()
   const deleteSkill = useSkillDeleteMutation()
 
-  const installedSkill = useMemo(
-    () =>
-      (skillsQuery.data ?? []).find(
-        (s) => s.name.toLowerCase() === rawName.toLowerCase(),
-      ),
-    [skillsQuery.data, rawName],
-  )
+  const catalogItem = useMemo(() => {
+    const lower = rawName.toLowerCase()
+    const normalized = slugifyCategory(rawName)
+    return (exploreQuery.data?.items ?? []).find(
+      (i) =>
+        i.kind === "skill" &&
+        (i.slug.toLowerCase() === lower ||
+          i.name.toLowerCase() === lower ||
+          slugifyCategory(i.slug) === normalized ||
+          slugifyCategory(i.name) === normalized ||
+          i.id === rawName),
+    )
+  }, [exploreQuery.data?.items, rawName])
 
-  const catalogItem = useMemo(
-    () =>
-      (exploreQuery.data?.items ?? []).find(
-        (i) =>
-          i.kind === "skill" &&
-          (i.slug.toLowerCase() === rawName.toLowerCase() ||
-            i.name.toLowerCase() === rawName.toLowerCase() ||
-            i.id === rawName),
-      ),
-    [exploreQuery.data?.items, rawName],
-  )
+  const installedSkill = useMemo(() => {
+    const lower = rawName.toLowerCase()
+    const normalized = slugifyCategory(rawName)
+    const catalogNameLower = catalogItem?.name.toLowerCase()
+    const catalogSlugLower = catalogItem?.slug.toLowerCase()
+    const catalogSlugNorm = catalogItem ? slugifyCategory(catalogItem.slug) : ""
+    const catalogSkillNames = new Set(
+      (catalogItem?.skills ?? []).map((cs) => cs.name.toLowerCase()),
+    )
+    return (skillsQuery.data ?? []).find((s) => {
+      const sLower = s.name.toLowerCase()
+      const sNorm = slugifyCategory(s.name)
+      return (
+        sLower === lower ||
+        sNorm === normalized ||
+        (catalogNameLower !== undefined && sLower === catalogNameLower) ||
+        (catalogSlugLower !== undefined && sLower === catalogSlugLower) ||
+        (catalogSlugNorm !== "" && sNorm === catalogSlugNorm) ||
+        catalogSkillNames.has(sLower)
+      )
+    })
+  }, [skillsQuery.data, rawName, catalogItem])
 
   const displayName = installedSkill?.name ?? catalogItem?.name ?? rawName
   const description =
@@ -94,17 +117,24 @@ export function SkillDetailPage(): ReactElement {
         out[path] = content
       }
       if (installedSkill.bodyMd) {
-        out[`skills/${installedSkill.name}/SKILL.md`] = installedSkill.bodyMd
+        const existingSkillMdKey = Object.keys(out).find(isSkillMdPath)
+        out[existingSkillMdKey ?? `skills/${installedSkill.name}/SKILL.md`] =
+          installedSkill.bodyMd
       }
     }
+    const hasInstalledSkillMd = Boolean(
+      installedSkill && Object.keys(out).some(isSkillMdPath),
+    )
     if (catalogItem?.files) {
       for (const [path, content] of Object.entries(catalogItem.files)) {
+        if (hasInstalledSkillMd && isSkillMdPath(path)) continue
         if (out[path] === undefined) out[path] = content
       }
     }
     if (catalogItem?.skills) {
       for (const s of catalogItem.skills) {
         const p = s.path || `skills/${s.name}/SKILL.md`
+        if (hasInstalledSkillMd && isSkillMdPath(p)) continue
         if (out[p] === undefined && s.bodyMd) out[p] = s.bodyMd
       }
     }
@@ -188,6 +218,13 @@ export function SkillDetailPage(): ReactElement {
                           toast.success(`Deleted ${installedSkill.name}`)
                           void navigate({ to: "/explore" as never })
                         })
+                        .catch((err) =>
+                          toast.error(
+                            err instanceof Error
+                              ? err.message
+                              : `Failed to delete ${installedSkill.name}`,
+                          ),
+                        )
                     }
                   >
                     <Trash2 className="size-4" />

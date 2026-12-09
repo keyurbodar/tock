@@ -215,7 +215,7 @@ function RenameField({
       }}
       onKeyDown={handleKeyDown}
       onBlur={(e) => commit(e.currentTarget.value)}
-      className="-mx-1 w-full rounded-sm bg-surface-2 px-1 text-primary caret-(--cds-fill-accent) outline-none"
+      className="-mx-1 w-full rounded-sm bg-surface-2 px-1 text-base pointer-fine:text-body text-primary caret-(--cds-fill-accent) outline-none focus-visible:shadow-focus"
     />
   )
 }
@@ -885,8 +885,8 @@ export function LeftSidebar({
   const activeSubagent = useSubagentByChildThread(activeThreadId)
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const navigate = useNavigate()
-  const isScheduledRoute = pathname.startsWith("/scheduled")
-  const isExploreRoute = pathname.startsWith("/explore")
+  const isScheduledRoute = pathname === "/scheduled" || pathname.startsWith("/scheduled/")
+  const isExploreRoute = pathname === "/explore" || pathname.startsWith("/explore/")
   const isNonThreadRoute = isScheduledRoute || isExploreRoute
   const effectiveActiveThreadId = isNonThreadRoute
     ? null
@@ -1489,7 +1489,7 @@ export function LeftSidebar({
               }}
               className={cn(
                 "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-3 rounded-[9px] px-2.5 text-body text-primary no-underline outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
-                isScheduledRoute ? "bg-fill-control" : "hover:bg-fill-ghost-hover",
+                isScheduledRoute ? "bg-(--yk-row-selected)" : "hover:bg-fill-ghost-hover",
               )}
             >
               <span className="grid size-5 flex-none place-items-center text-secondary">
@@ -1506,7 +1506,7 @@ export function LeftSidebar({
               }}
               className={cn(
                 "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-3 rounded-[9px] px-2.5 text-body text-primary no-underline outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
-                isExploreRoute ? "bg-fill-control" : "hover:bg-fill-ghost-hover",
+                isExploreRoute ? "bg-(--yk-row-selected)" : "hover:bg-fill-ghost-hover",
               )}
             >
               <span className="grid size-5 flex-none place-items-center text-secondary">

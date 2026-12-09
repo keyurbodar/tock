@@ -1,12 +1,9 @@
-import * as Cron from "effect/Cron";
-import * as DateTime from "effect/DateTime";
-import * as Option from "effect/Option";
-import * as Result from "effect/Result";
 import { pruneByCutoff, type StoreChangeListener } from "../lib/sql.js";
 import type { OwnerSettings, RoutineRecord, RoutineView } from "../types.js";
 import {
   DTSTART_LINE_RE,
   formatDtstart,
+  nextCronOccurrence,
   nextLocalOccurrence,
   nextRruleOccurrence,
 } from "./schedule.js";
@@ -124,13 +121,8 @@ export class RoutineStore {
           return nextLocalOccurrence(routine.schedule, timezone, now).getTime();
         case "rrule":
           return (await nextRruleOccurrence(routine.schedule, timezone, now))?.getTime() ?? null;
-        case "cron": {
-          const zone = DateTime.zoneFromString(timezone);
-          if (Option.isNone(zone)) return null;
-          const parsed = Cron.parse(routine.schedule, zone.value);
-          if (Result.isFailure(parsed)) return null;
-          return Cron.next(parsed.success, now).getTime();
-        }
+        case "cron":
+          return nextCronOccurrence(routine.schedule, timezone, now).getTime();
         case "interval": {
           const secs = Math.max(10, Number(routine.schedule));
           if (!Number.isFinite(secs)) return null;
@@ -215,7 +207,8 @@ export class RoutineStore {
           break;
         }
         case "cron": {
-          const job = await this.scheduler.set(input.schedule, "runRoutine", { routineId: id });
+          const when = nextCronOccurrence(input.schedule, timezone, now);
+          const job = await this.scheduler.set(when, "runRoutine", { routineId: id });
           schedulerJobId = job.id;
           break;
         }
@@ -229,6 +222,13 @@ export class RoutineStore {
     if (existing?.schedulerJobId && existing.schedulerJobId !== schedulerJobId) {
       await this.scheduler.cancel(existing.schedulerJobId);
     }
+
+    const channelId = input.channelId !== undefined ? input.channelId : (existing?.channelId ?? null);
+    const watchKind = input.watchKind !== undefined ? input.watchKind : (existing?.watchKind ?? null);
+    const watchTarget = input.watchTarget !== undefined ? input.watchTarget : (existing?.watchTarget ?? null);
+    const autoDeleteOnMatch =
+      input.autoDeleteOnMatch !== undefined ? input.autoDeleteOnMatch : (existing?.autoDeleteOnMatch ?? false);
+    const surfaceId = input.surfaceId !== undefined ? input.surfaceId : (existing?.surfaceId ?? null);
 
     const updatedAt = Date.now();
     this.sql.exec(
@@ -261,14 +261,14 @@ export class RoutineStore {
       schedulerJobId,
       existing?.lastRunAt ?? null,
       updatedAt,
-      input.channelId ?? null,
-      input.watchKind ?? null,
-      input.watchTarget ?? null,
-      input.autoDeleteOnMatch ? 1 : 0,
-      input.surfaceId ?? null,
+      channelId,
+      watchKind,
+      watchTarget,
+      autoDeleteOnMatch ? 1 : 0,
+      surfaceId,
     );
 
-    this.onChange?.({ action: "upsert", id, channelId: input.channelId ?? null });
+    this.onChange?.({ action: "upsert", id, channelId });
     return this.get(id)!;
   }
 
@@ -292,11 +292,19 @@ export class RoutineStore {
   ): Promise<RoutineRecord | undefined> {
     const routine = this.get(id);
     if (!routine || !routine.enabled) return routine;
-    if (routine.scheduleType !== "daily" && routine.scheduleType !== "rrule") return routine;
+    if (
+      routine.scheduleType !== "daily" &&
+      routine.scheduleType !== "rrule" &&
+      routine.scheduleType !== "cron"
+    ) {
+      return routine;
+    }
     const next =
       routine.scheduleType === "daily"
         ? nextLocalOccurrence(routine.schedule, timezone, now)
-        : await nextRruleOccurrence(routine.schedule, timezone, now);
+        : routine.scheduleType === "cron"
+          ? nextCronOccurrence(routine.schedule, timezone, now)
+          : await nextRruleOccurrence(routine.schedule, timezone, now);
     if (!next) {
       if (routine.schedulerJobId) {
         await this.scheduler.cancel(routine.schedulerJobId);
@@ -365,17 +373,20 @@ export class RoutineStore {
       }
       return this.upsert(input, settings.timezone);
     };
-    const heartbeat = await sync({
-      id: HEARTBEAT_ROUTINE_ID,
-      name: "Ambient Heartbeat",
-      schedule: "0 */3 * * *",
-      scheduleType: "cron",
-      prompt:
-        'Proactive triage check (Notice -> Decide -> Prepare -> Propose): inspect active tasks, memory, recent inbound emails, and connected read-only MCP tools. Check tock.wasReported via codemode before flagging anything. If nothing genuinely needs attention, stay silent. Otherwise prepare first steps (drafts, /workspace notes, or deliverables via codemode tock.publishDeliverable with sources), propose actionable work via task_write (action: "propose"), record via codemode tock.markReported, and notify_owner only when warranted.',
-      checkScript: null,
-      quietIfUnchanged: false,
-      enabled: settings.proactiveHeartbeat,
-    });
+    const heartbeat = await sync(
+      {
+        id: HEARTBEAT_ROUTINE_ID,
+        name: "Ambient Heartbeat",
+        schedule: "0 */3 * * *",
+        scheduleType: "cron",
+        prompt:
+          'Proactive triage check (Notice -> Decide -> Prepare -> Propose): inspect active tasks, memory, recent inbound emails, and connected read-only MCP tools. Check tock.wasReported via codemode before flagging anything. If nothing genuinely needs attention, stay silent. Otherwise prepare first steps (drafts, /workspace notes, or deliverables via codemode tock.publishDeliverable with sources), propose actionable work via task_write (action: "propose"), record via codemode tock.markReported, and notify_owner only when warranted.',
+        checkScript: null,
+        quietIfUnchanged: false,
+        enabled: settings.proactiveHeartbeat,
+      },
+      forceRescheduleDaily,
+    );
 
     const morningBrief = await sync(
       {

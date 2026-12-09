@@ -231,13 +231,22 @@ export async function executeRoutine(
   if (!routine || !routine.enabled) {
     return { ran: false, skippedUnchanged: false, wokeModel: false };
   }
+  const cfg = deps.settingsStore.get();
+  await deps.routines.reschedule(routine.id, cfg.timezone);
   if (deps.routines.hasActiveRun(routineId)) {
     return { ran: false, skippedUnchanged: false, wokeModel: false };
   }
-  const cfg = deps.settingsStore.get();
-  await deps.routines.reschedule(routine.id, cfg.timezone);
+
+  const announceSchedule = () =>
+    deps.announce("domain.changed", {
+      domain: "schedules",
+      action: "refresh",
+      id: routine.id,
+      ...(routine.channelId ? { channelId: routine.channelId } : {}),
+    });
 
   const runId = deps.routines.startRun(routineId);
+  announceSchedule();
   if (
     routine.id === HEARTBEAT_ROUTINE_ID &&
     isWithinQuietHours(new Date(), cfg.timezone, cfg.quietHoursStart, cfg.quietHoursEnd)
@@ -248,6 +257,7 @@ export async function executeRoutine(
       wokeModel: false,
       summary: "quiet_hours",
     });
+    announceSchedule();
     return { ran: true, skippedUnchanged: false, wokeModel: false };
   }
 
@@ -285,6 +295,7 @@ export async function executeRoutine(
           wokeModel: false,
           summary: "morning_brief_empty_skipped",
         });
+        announceSchedule();
         return { ran: true, skippedUnchanged: false, wokeModel: false };
       }
     }
@@ -294,6 +305,7 @@ export async function executeRoutine(
     const { changed, isFirstRun } = deps.routines.markRun(routine.id, hash);
     if (routine.quietIfUnchanged && (!changed || (isWatch && isFirstRun))) {
       deps.routines.finishRun(runId, { status: "skipped", changed: false, wokeModel: false });
+      announceSchedule();
       return { ran: true, skippedUnchanged: true, wokeModel: false };
     }
 
@@ -315,6 +327,7 @@ export async function executeRoutine(
             wokeModel: false,
             summary: `surface_patched:${routine.surfaceId}:v${updated.surface.version}`,
           });
+          announceSchedule();
           return { ran: true, skippedUnchanged: false, wokeModel: false };
         }
       }
@@ -347,10 +360,12 @@ export async function executeRoutine(
     if (routine.autoDeleteOnMatch) {
       await deps.routines.delete(routine.id);
     }
+    announceSchedule();
     return { ran: true, skippedUnchanged: false, wokeModel: true };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     deps.routines.finishRun(runId, { status: "failed", error: msg });
+    announceSchedule();
     if (!isRetry) {
       await deps.scheduler
         .set(ROUTINE_RETRY_DELAY_S, "retryRoutine", { routineId })

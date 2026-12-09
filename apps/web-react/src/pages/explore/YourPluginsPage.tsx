@@ -25,6 +25,7 @@ import { sendMessage } from "~/state/app-store"
 import {
   useCatalogExploreQuery,
   useCatalogRefreshMutation,
+  useComposioToolkitMutation,
   useMcpDeleteMutation,
   useMcpEnableMutation,
   useMcpReconnectMutation,
@@ -45,6 +46,7 @@ import {
   type ExploreSegment,
   ICON_BUTTON_CLASS,
   ItemIcon,
+  PRIMARY_PILL_BUTTON_CLASS,
   SECONDARY_PILL_BUTTON_CLASS,
   SearchFilterBar,
   isMcpServerConnected,
@@ -60,8 +62,13 @@ interface InstalledEntry {
   readonly detailId?: string
   readonly subtitle: string
   readonly active: boolean
+  readonly enabled?: boolean
   readonly includedSkills?: readonly string[]
   readonly url?: string
+}
+
+function isComposioEntry(entry: InstalledEntry): boolean {
+  return Boolean(entry.detailId?.startsWith("composio:"))
 }
 
 export function YourPluginsPage(): ReactElement {
@@ -88,6 +95,7 @@ export function YourPluginsPage(): ReactElement {
   const enableMcp = useMcpEnableMutation()
   const deleteMcp = useMcpDeleteMutation()
   const reconnectMcp = useMcpReconnectMutation()
+  const composioToolkit = useComposioToolkitMutation()
   const deleteSkill = useSkillDeleteMutation()
   const refreshCatalog = useCatalogRefreshMutation()
 
@@ -102,6 +110,7 @@ export function YourPluginsPage(): ReactElement {
         slug: plugin.slug,
         subtitle: `Plugin · ${plugin.skills.length} skill${plugin.skills.length === 1 ? "" : "s"} · v${plugin.version}`,
         active: plugin.enabled,
+        enabled: plugin.enabled,
         includedSkills: plugin.skills.map((s) => s.name),
       })
     }
@@ -123,12 +132,15 @@ export function YourPluginsPage(): ReactElement {
         slug: server.name,
         subtitle: `Connector · ${statusLabel}`,
         active: connected,
+        enabled: server.enabled,
         url: server.url,
       })
     }
 
     for (const item of catalogQuery.data?.items ?? []) {
-      if (!item.id.startsWith("composio:") || !item.connected) continue
+      if (!item.id.startsWith("composio:") || item.id === "composio:composio" || !item.connected) {
+        continue
+      }
       list.push({
         id: item.id,
         kind: "connector",
@@ -151,13 +163,14 @@ export function YourPluginsPage(): ReactElement {
         slug: skill.name,
         subtitle: `Skill · ${skill.description || "Installed skill"}`,
         active: skill.enabled,
+        enabled: skill.enabled,
       })
     }
 
     const needle = query.trim().toLowerCase()
     return list.filter((entry) => {
       if (segment === "connector" && entry.kind !== "connector") return false
-      if (segment === "skill" && entry.kind !== "skill" && entry.kind !== "plugin") return false
+      if (segment === "skill" && entry.kind !== "skill") return false
       if (!needle) return true
       return (
         entry.name.toLowerCase().includes(needle) ||
@@ -170,6 +183,77 @@ export function YourPluginsPage(): ReactElement {
   const inactiveEntries = useMemo(() => entries.filter((e) => !e.active), [entries])
 
   const isLoading = pluginsQuery.isLoading || mcpQuery.isLoading || skillsQuery.isLoading
+  const hasPrimaryError = pluginsQuery.isError || mcpQuery.isError || skillsQuery.isError
+  const hasAnyError = hasPrimaryError || catalogQuery.isError
+
+  const handleRetryFailed = () => {
+    if (pluginsQuery.isError) void pluginsQuery.refetch()
+    if (mcpQuery.isError) void mcpQuery.refetch()
+    if (skillsQuery.isError) void skillsQuery.refetch()
+    if (catalogQuery.isError) void catalogQuery.refetch()
+  }
+
+  const handleReconnectComposio = async (entry: InstalledEntry) => {
+    try {
+      const res = await composioToolkit.mutateAsync({
+        slug: entry.slug,
+        action: "reconnect",
+      })
+      if (res.redirectUrl) {
+        window.open(res.redirectUrl, "_blank", "noopener,noreferrer")
+        toast.info(`Finish authorizing ${entry.name} in the opened Composio tab.`)
+      } else if (res.connected) {
+        toast.success(`${entry.name} is connected via Composio`)
+      } else {
+        toast.info(res.message ?? `${entry.name} is not connected yet in Composio.`)
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : `Failed to reconnect ${entry.name}`)
+    }
+  }
+
+  const handleDisconnectComposio = async (entry: InstalledEntry) => {
+    try {
+      await composioToolkit.mutateAsync({
+        slug: entry.slug,
+        action: "disconnect",
+      })
+      toast.success(
+        `Disconnected ${entry.name} in Tock. You can also revoke upstream access in Composio Connect.`,
+      )
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : `Failed to disconnect ${entry.name}`)
+    }
+  }
+
+  const handleReconnectDirectMcp = async (entry: InstalledEntry, fallbackToModal: boolean) => {
+    try {
+      if (entry.enabled === false) {
+        await enableMcp.mutateAsync({ idOrName: entry.slug, enabled: true })
+      }
+      const res = await reconnectMcp.mutateAsync({
+        idOrName: entry.slug,
+        callbackHost: window.location.origin,
+      })
+      if (res?.authUrl) {
+        window.open(res.authUrl, "_blank", "noopener,noreferrer")
+        toast.info(`Continue OAuth sign-in for ${entry.name} in the opened tab.`)
+      } else {
+        toast.success(`Reconnected ${entry.name}`)
+      }
+    } catch (err) {
+      if (fallbackToModal) {
+        setConnectState({
+          open: true,
+          mode: "oauth",
+          name: entry.name,
+          url: entry.url ?? "",
+        })
+      } else {
+        toast.error(err instanceof Error ? err.message : `Failed to reconnect ${entry.name}`)
+      }
+    }
+  }
 
   const handleInspect = (entry: InstalledEntry) => {
     if (entry.kind === "plugin") {
@@ -240,20 +324,9 @@ export function YourPluginsPage(): ReactElement {
               <button
                 type="button"
                 onClick={() =>
-                  void reconnectMcp
-                    .mutateAsync({
-                      idOrName: entry.slug,
-                      callbackHost: window.location.origin,
-                    })
-                    .then(() => toast.success(`Reconnecting ${entry.name}…`))
-                    .catch(() =>
-                      setConnectState({
-                        open: true,
-                        mode: "oauth",
-                        name: entry.name,
-                        url: entry.url ?? "",
-                      }),
-                    )
+                  void (isComposioEntry(entry)
+                    ? handleReconnectComposio(entry)
+                    : handleReconnectDirectMcp(entry, true))
                 }
                 className={SECONDARY_PILL_BUTTON_CLASS}
               >
@@ -267,6 +340,11 @@ export function YourPluginsPage(): ReactElement {
                   void togglePlugin
                     .mutateAsync({ slug: entry.slug, enabled: true })
                     .then(() => toast.success(`Enabled ${entry.name}`))
+                    .catch((err) =>
+                      toast.error(
+                        err instanceof Error ? err.message : `Failed to enable ${entry.name}`,
+                      ),
+                    )
                 }
                 className={SECONDARY_PILL_BUTTON_CLASS}
               >
@@ -279,15 +357,27 @@ export function YourPluginsPage(): ReactElement {
                 checked={entry.active}
                 label={`Toggle ${entry.name}`}
                 onCheckedChange={(checked) =>
-                  void togglePlugin.mutateAsync({ slug: entry.slug, enabled: checked })
+                  void togglePlugin
+                    .mutateAsync({ slug: entry.slug, enabled: checked })
+                    .catch((err) =>
+                      toast.error(
+                        err instanceof Error ? err.message : `Failed to update ${entry.name}`,
+                      ),
+                    )
                 }
               />
-            ) : entry.kind === "connector" ? (
+            ) : entry.kind === "connector" && !isComposioEntry(entry) ? (
               <Switch
-                checked={entry.active}
+                checked={Boolean(entry.enabled)}
                 label={`Toggle ${entry.name}`}
                 onCheckedChange={(checked) =>
-                  void enableMcp.mutateAsync({ idOrName: entry.slug, enabled: checked })
+                  void enableMcp
+                    .mutateAsync({ idOrName: entry.slug, enabled: checked })
+                    .catch((err) =>
+                      toast.error(
+                        err instanceof Error ? err.message : `Failed to update ${entry.name}`,
+                      ),
+                    )
                 }
               />
             ) : null}
@@ -307,6 +397,13 @@ export function YourPluginsPage(): ReactElement {
                       void refreshPlugin
                         .mutateAsync({ slug: entry.slug })
                         .then(() => toast.success(`Refreshed ${entry.name}`))
+                        .catch((err) =>
+                          toast.error(
+                            err instanceof Error
+                              ? err.message
+                              : `Failed to refresh ${entry.name}`,
+                          ),
+                        )
                     }
                   >
                     <RefreshCw className="size-4" />
@@ -316,12 +413,9 @@ export function YourPluginsPage(): ReactElement {
                 {entry.kind === "connector" ? (
                   <MenuItem
                     onClick={() =>
-                      void reconnectMcp
-                        .mutateAsync({
-                          idOrName: entry.slug,
-                          callbackHost: window.location.origin,
-                        })
-                        .then(() => toast.success(`Reconnected ${entry.name}`))
+                      void (isComposioEntry(entry)
+                        ? handleReconnectComposio(entry)
+                        : handleReconnectDirectMcp(entry, false))
                     }
                   >
                     <RefreshCw className="size-4" />
@@ -336,14 +430,37 @@ export function YourPluginsPage(): ReactElement {
                       void uninstallPlugin
                         .mutateAsync({ slug: entry.slug })
                         .then(() => toast.success(`Uninstalled ${entry.name}`))
+                        .catch((err) =>
+                          toast.error(
+                            err instanceof Error
+                              ? err.message
+                              : `Failed to uninstall ${entry.name}`,
+                          ),
+                        )
                     } else if (entry.kind === "connector") {
-                      void deleteMcp
-                        .mutateAsync({ idOrName: entry.slug })
-                        .then(() => toast.success(`Disconnected ${entry.name}`))
+                      if (isComposioEntry(entry)) {
+                        void handleDisconnectComposio(entry)
+                      } else {
+                        void deleteMcp
+                          .mutateAsync({ idOrName: entry.slug })
+                          .then(() => toast.success(`Disconnected ${entry.name}`))
+                          .catch((err) =>
+                            toast.error(
+                              err instanceof Error
+                                ? err.message
+                                : `Failed to disconnect ${entry.name}`,
+                            ),
+                          )
+                      }
                     } else {
                       void deleteSkill
                         .mutateAsync({ name: entry.slug })
                         .then(() => toast.success(`Deleted ${entry.name}`))
+                        .catch((err) =>
+                          toast.error(
+                            err instanceof Error ? err.message : `Failed to delete ${entry.name}`,
+                          ),
+                        )
                     }
                   }}
                 >
@@ -422,7 +539,12 @@ export function YourPluginsPage(): ReactElement {
           onSegmentChange={setSegment}
           onOpenConnect={(mode = "oauth") => setConnectState({ open: true, mode })}
           onOpenSources={() => setSourcesOpen(true)}
-          onRefresh={() => void refreshCatalog.mutateAsync({})}
+          onRefresh={() =>
+            void refreshCatalog
+              .mutateAsync({})
+              .then(() => toast.success("Catalogs refreshed"))
+              .catch((err) => toast.error(err instanceof Error ? err.message : "Refresh failed"))
+          }
           isRefreshing={refreshCatalog.isPending}
         />
 
@@ -431,6 +553,22 @@ export function YourPluginsPage(): ReactElement {
             {Array.from({ length: 4 }).map((_, idx) => (
               <Skeleton key={idx} className="h-14 rounded-[10px]" />
             ))}
+          </div>
+        ) : hasPrimaryError && entries.length === 0 ? (
+          <div className="mt-9 rounded-[12px] bg-fill-ghost-hover px-5 py-8 text-center">
+            <div className="text-body text-primary">Failed to load your plugins</div>
+            <div className="mt-1 text-footnote text-secondary">
+              Could not fetch installed plugins, connectors, or skills right now.
+            </div>
+            <div className="mt-4 flex justify-center gap-2">
+              <button
+                type="button"
+                onClick={handleRetryFailed}
+                className={PRIMARY_PILL_BUTTON_CLASS}
+              >
+                Retry
+              </button>
+            </div>
           </div>
         ) : entries.length === 0 ? (
           <div className="mt-9 rounded-[12px] bg-fill-ghost-hover px-5 py-8 text-center">
@@ -450,6 +588,19 @@ export function YourPluginsPage(): ReactElement {
           </div>
         ) : (
           <>
+            {hasAnyError ? (
+              <div className="mt-6 flex items-center justify-between gap-3 rounded-[10px] bg-fill-ghost-hover px-3.5 py-2.5 text-footnote text-secondary">
+                <span>Some installed items failed to load.</span>
+                <button
+                  type="button"
+                  onClick={handleRetryFailed}
+                  className={SECONDARY_PILL_BUTTON_CLASS}
+                >
+                  Retry
+                </button>
+              </div>
+            ) : null}
+
             <h2 className="mt-9 mb-[18px] text-heading font-medium text-primary">
               Active ({activeEntries.length})
             </h2>

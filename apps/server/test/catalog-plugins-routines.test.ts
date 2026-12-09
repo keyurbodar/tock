@@ -1,11 +1,22 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import type { MCPClientManager } from "agents/mcp/client";
+import type { AppEvent, DomainChangedPayload } from "@tock/protocol";
+import { executeRoutine, type RoutineRunnerDeps } from "../src/automation/routine-runner.js";
 import { RoutineStore, type RoutineSchedulerLike } from "../src/automation/routines.js";
+import type { TockDO } from "../src/do/index.js";
 import { ExecutionGuards } from "../src/lib/guards.js";
-import { CatalogStore } from "../src/mcp/catalog-store.js";
+import { CANONICAL_CATEGORIES, CatalogStore, canonicalizeCategory } from "../src/mcp/catalog-store.js";
+import {
+  McpHub,
+  parseComposioManageResult,
+  parseComposioSearchConnectionStatuses,
+} from "../src/mcp/hub.js";
 import { PluginStore } from "../src/mcp/plugins.js";
 import { SkillStore } from "../src/memory/skills.js";
+import { Vault } from "../src/security/vault.js";
 import { ensureSchema } from "../src/storage/schema.js";
+import { SettingsStore } from "../src/storage/settings.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect } from "./support/rpc.js";
 
@@ -515,7 +526,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(hubspot).toMatchObject({
         id: "composio:hubspot",
         toolCount: 95,
-        categories: ["CRM"],
+        categories: ["CRM & Sales"],
       });
 
       // Live search merges deduplicated results from all 2,177+ apps.
@@ -543,5 +554,777 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(composioAfterErr?.lastError).toContain("[redacted]");
       expect(JSON.stringify(sourcesAfterErr)).not.toContain(SECRET);
     });
+  });
+
+  it("canonicalizes categories, filters self-referential composio, humanizes plugin names, matches &-slugs, and handles forceRefresh/partial fetches/fetchItemTools", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("catalog-hardening@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const sql = state.storage.sql;
+      ensureSchema(sql);
+
+      for (const id of ["default:mcp-registry", "default:anthropic-plugins", "default:anthropic-skills", "default:composio-toolkits"]) {
+        sql.exec(`UPDATE tock_catalog_sources SET enabled = 0 WHERE id = ?`, id);
+      }
+
+      // Direct canonicalizeCategory checks: zero duplicates or slop tags.
+      expect(canonicalizeCategory("database")).toBe("Data & Analytics");
+      expect(canonicalizeCategory("Databases")).toBe("Data & Analytics");
+      expect(canonicalizeCategory("productivity")).toBe("Productivity");
+      expect(canonicalizeCategory("Productivity")).toBe("Productivity");
+      expect(canonicalizeCategory("crm")).toBe("CRM & Sales");
+      expect(canonicalizeCategory("sales")).toBe("CRM & Sales");
+      expect(canonicalizeCategory("cloud-storage")).toBe("Storage");
+      expect(canonicalizeCategory("unmapped-gibberish-tag-xyz")).toBe("Other");
+
+      const guards = new ExecutionGuards();
+      const manifestIfNoneMatch: Array<string | null> = [];
+      const seenSignals: boolean[] = [];
+      let failComposioPage2 = false;
+      let toolsFailMode: "ok" | "throw" | "bad-json" = "ok";
+
+      const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const h = new Headers(init?.headers);
+        seenSignals.push(Boolean(init?.signal));
+
+        if (url.includes("custom-plugins.example.com/manifest.json")) {
+          manifestIfNoneMatch.push(h.get("if-none-match"));
+          if (h.get("if-none-match") === '"p-v1"') {
+            return new Response(null, { status: 304, headers: { etag: '"p-v1"' } });
+          }
+          return jsonResponse(
+            {
+              plugins: [
+                {
+                  name: "enterprise-search",
+                  slug: "enterprise-search",
+                  category: "database",
+                  description: "Search across company data",
+                },
+                {
+                  name: "cowork-plugin-management",
+                  category: "Databases",
+                  description: "Manage cowork plugins",
+                },
+                {
+                  name: "productivity",
+                  category: "productivity",
+                  description: "Boost productivity",
+                },
+                {
+                  name: "Sales Pro",
+                  slug: "sales-pro",
+                  categories: ["crm", "Sales"],
+                  description: "Sales CRM tools",
+                },
+              ],
+            },
+            200,
+            { etag: '"p-v1"' },
+          );
+        }
+
+        if (url.startsWith("https://backend.composio.dev/api/v3.1/toolkits")) {
+          const parsed = new URL(url);
+          if (!parsed.searchParams.get("cursor")) {
+            return jsonResponse({
+              items: [
+                {
+                  name: "Composio",
+                  slug: "composio",
+                  meta: { description: "Self-referential", categories: ["developer-tools"] },
+                },
+                {
+                  name: "Notion",
+                  slug: "notion",
+                  meta: { description: "Docs", categories: ["Productivity", "notes"] },
+                },
+              ],
+              next_cursor: "p2",
+            });
+          }
+          if (failComposioPage2) {
+            return new Response("upstream failure", { status: 503 });
+          }
+          return jsonResponse({
+            items: [
+              {
+                name: "Stripe",
+                slug: "stripe",
+                meta: { description: "Payments", categories: ["payments"] },
+              },
+            ],
+            next_cursor: null,
+          });
+        }
+
+        if (url.startsWith("https://backend.composio.dev/api/v3.1/tools")) {
+          if (toolsFailMode === "throw") throw new Error("network_timeout");
+          if (toolsFailMode === "bad-json") return new Response("not-json", { status: 200 });
+          return jsonResponse({
+            items: [{ slug: "NOTION_SEARCH", name: "Search Notion", description: "Search pages" }],
+          });
+        }
+
+        return new Response("not found", { status: 404 });
+      }) as typeof fetch;
+
+      const store = new CatalogStore(
+        sql,
+        guards,
+        { COMPOSIO_API_KEY: "test-key" },
+        { listMcpViews: () => [], listPlugins: () => [], listSkills: () => [] },
+        mockFetch,
+      );
+
+      sql.exec(`UPDATE tock_catalog_sources SET enabled = 1 WHERE id = 'default:composio-toolkits'`);
+      const custom = store.addSource({
+        kind: "manifest-url",
+        label: "Custom Plugins",
+        url: "https://custom-plugins.example.com/manifest.json",
+      });
+
+      const explored = await store.explore();
+      // Upstream fetches always receive AbortSignal.timeout
+      expect(seenSignals.every(Boolean)).toBe(true);
+
+      // Self-referential composio toolkit is filtered out
+      expect(explored.items.some((i) => i.slug === "composio")).toBe(false);
+      expect(explored.items.some((i) => i.id === "composio:notion")).toBe(true);
+      expect(explored.items.some((i) => i.id === "composio:stripe")).toBe(true);
+
+      // Humanized raw kebab/lowercase plugin names; pre-formatted names preserved
+      expect(explored.items.find((i) => i.slug === "enterprise-search")?.name).toBe("Enterprise Search");
+      expect(explored.items.find((i) => i.slug === "cowork-plugin-management")?.name).toBe("Cowork Plugin Management");
+      expect(explored.items.find((i) => i.slug === "productivity")?.name).toBe("Productivity");
+      expect(explored.items.find((i) => i.slug === "sales-pro")?.name).toBe("Sales Pro");
+
+      // All categories belong to canonical set and are case-insensitively deduped
+      const canonicalSet = new Set<string>(CANONICAL_CATEGORIES);
+      for (const cat of explored.categories) {
+        expect(canonicalSet.has(cat)).toBe(true);
+      }
+      expect(new Set(explored.categories.map((c) => c.toLowerCase())).size).toBe(explored.categories.length);
+
+      // Category matching handles both `&` -> `-` and `&` -> `and`
+      const byDash = await store.explore({ category: "crm-sales" });
+      const byAnd = await store.explore({ category: "crm-and-sales" });
+      const byDisplay = await store.explore({ category: "CRM & Sales" });
+      expect(byDash.items.map((i) => i.slug)).toEqual(["sales-pro"]);
+      expect(byAnd.items.map((i) => i.slug)).toEqual(["sales-pro"]);
+      expect(byDisplay.items.map((i) => i.slug)).toEqual(["sales-pro"]);
+
+      const dataDash = await store.explore({ category: "data-analytics" });
+      const dataAnd = await store.explore({ category: "data-and-analytics" });
+      expect(dataDash.items.map((i) => i.slug).sort()).toEqual(["cowork-plugin-management", "enterprise-search"]);
+      expect(dataAnd.items.map((i) => i.slug).sort()).toEqual(["cowork-plugin-management", "enterprise-search"]);
+
+      // forceRefresh: true MUST NOT send If-None-Match
+      manifestIfNoneMatch.length = 0;
+      await store.explore({ forceRefresh: true });
+      expect(manifestIfNoneMatch).toEqual([null]);
+
+      // Partial/incomplete Composio fetch throws and preserves prior cached items + records lastError
+      failComposioPage2 = true;
+      await store.refresh("default:composio-toolkits");
+      const composioAfterPartial = store.listSources().find((s) => s.id === "default:composio-toolkits");
+      expect(composioAfterPartial?.lastError).toContain("composio_toolkits_http_503");
+      const afterPartialExplore = await store.explore();
+      // Previous cached Stripe item from page 2 is still preserved!
+      expect(afterPartialExplore.items.some((i) => i.id === "composio:stripe")).toBe(true);
+      failComposioPage2 = false;
+
+      // fetchItemTools falls back to stale cache on network error or invalid JSON instead of throwing
+      const tools1 = await store.fetchItemTools("composio:notion");
+      expect(tools1).toHaveLength(1);
+      // Force cache expiry via internal map timestamp
+      const cacheMap = (store as unknown as { toolkitToolsCache: Map<string, { fetchedAt: number; tools: unknown[] }> }).toolkitToolsCache;
+      const entry = cacheMap.get("notion")!;
+      entry.fetchedAt = 0;
+
+      toolsFailMode = "throw";
+      expect(await store.fetchItemTools("composio:notion")).toEqual(tools1);
+
+      toolsFailMode = "bad-json";
+      expect(await store.fetchItemTools("composio:notion")).toEqual(tools1);
+
+      expect(store.removeSource(custom.id)).toBe(true);
+    });
+  });
+
+  it("handles MCP OAuth recovery, idle disconnect, callback restoration, secret eviction, auth index clear, and Composio sync/parsing", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("mcp-hub-fixes@test"));
+    await runInDurableObject(stub, async (instance, state) => {
+      const sql = state.storage.sql;
+      ensureSchema(sql);
+
+      // 1. parseComposioManageResult & parseComposioSearchConnectionStatuses edge cases
+      const noActiveText = parseComposioManageResult("User has no active connection for gmail", "gmail");
+      expect(noActiveText.connected).toBe(false);
+      expect(noActiveText.recognized).toBe(true);
+
+      const doesNotHaveActive = parseComposioManageResult("The account does not have an active connection.", "gmail");
+      expect(doesNotHaveActive.connected).toBe(false);
+
+      const expiredWithObj = parseComposioManageResult(
+        { data: { results: { gmail: { status: "EXPIRED", active_connection: { id: "ca_1", status: "EXPIRED" } } } } },
+        "gmail",
+      );
+      expect(expiredWithObj.connected).toBe(false);
+      expect(expiredWithObj.status).toBe("EXPIRED");
+
+      const unrecognizedErr = parseComposioManageResult({ error: "rate_limited", message: "Too many requests" }, "gmail");
+      expect(unrecognizedErr.recognized).toBe(false);
+      expect(unrecognizedErr.connected).toBe(false);
+
+      const searchStatuses = parseComposioSearchConnectionStatuses({
+        data: {
+          toolkit_connection_statuses: [
+            { toolkit: "gmail", status: "EXPIRED", active_connection: { id: "ca_1" } },
+            { toolkit: "slack", status: "ACTIVE", has_active_connection: true },
+          ],
+        },
+      });
+      expect(searchStatuses.get("gmail")).toBe(false);
+      expect(searchStatuses.get("slack")).toBe(true);
+
+      // 2. McpHub behaviors: freshSignIn/reconnect token retry, secret header eviction,
+      //    handleOAuthCallback restoration, auth eviction clearing toolCache + index, Composio sync/error envelope
+      const vault = new Vault(sql, "test-master-key-32-bytes-minimum-1234");
+      await vault.set("api_secret", "super-secret-val", "API key", "", "https://secret.example.com");
+      const guards = new ExecutionGuards();
+
+      let invalidatedTokensCount = 0;
+      let connectAttempts = 0;
+      let callbackHandledCount = 0;
+      const registeredHeaders: Array<Record<string, string> | undefined> = [];
+      const removedIds: string[] = [];
+      let composioToolBehavior: (name: string, args: Record<string, unknown>) => Promise<unknown> = async () => ({});
+
+      const mcpConnections: Record<string, unknown> = {};
+      const storedServers: Array<{
+        id: string;
+        name: string;
+        server_url: string;
+        callback_url: string;
+        client_id: string | null;
+        auth_url: string | null;
+      }> = [];
+
+      const fakeManager = {
+        mcpConnections,
+        listServers: () => storedServers,
+        waitForConnections: async () => {},
+        restoreConnectionsFromStorage: async () => {},
+        registerServer: async (
+          id: string,
+          opts: {
+            url: string;
+            name: string;
+            callbackUrl?: string;
+            clientId?: string;
+            authUrl?: string;
+            transport?: { headers?: Record<string, string>; authProvider?: unknown };
+          },
+        ) => {
+          registeredHeaders.push(opts.transport?.headers);
+          mcpConnections[id] = {
+            connectionState: "connecting",
+            options: {
+              transport: {
+                authProvider: {
+                  invalidateCredentials: async (scope: string) => {
+                    if (scope === "tokens") invalidatedTokensCount += 1;
+                  },
+                },
+              },
+            },
+          };
+          const idx = storedServers.findIndex((s) => s.id === id);
+          const rec = {
+            id,
+            name: opts.name,
+            server_url: opts.url,
+            callback_url: opts.callbackUrl ?? "",
+            client_id: opts.clientId ?? null,
+            auth_url: opts.authUrl ?? null,
+          };
+          if (idx >= 0) storedServers[idx] = rec;
+          else storedServers.push(rec);
+          return id;
+        },
+        connectToServer: async (id: string) => {
+          connectAttempts += 1;
+          // First attempt fails with a generic error (NOT "missing authUrl")
+          if (connectAttempts === 1) {
+            return { state: "failed", error: "token_revoked_upstream" };
+          }
+          mcpConnections[id] = { ...(mcpConnections[id] as object), connectionState: "authenticating" };
+          return { state: "authenticating", authUrl: "https://auth.example.com/authorize" };
+        },
+        discoverIfConnected: async () => ({ success: true }),
+        establishConnection: async () => {},
+        listTools: () => [],
+        closeConnection: async (id: string) => {
+          delete mcpConnections[id];
+        },
+        removeServer: async (id: string) => {
+          removedIds.push(id);
+          delete mcpConnections[id];
+        },
+        isCallbackRequest: () => true,
+        handleCallbackRequest: async (req: Request) => {
+          const stateParam = new URL(req.url).searchParams.get("state") ?? "";
+          const sid = stateParam.split(".")[1] ?? "";
+          if (!mcpConnections[sid]) {
+            return { authSuccess: false, serverId: sid, authError: `No connection found for serverId "${sid}".` };
+          }
+          callbackHandledCount += 1;
+          return { authSuccess: true, serverId: sid };
+        },
+        callTool: async (req: { serverId: string; name: string; arguments: Record<string, unknown> }) => {
+          if (req.name === "fail_401") {
+            throw new Error("HTTP 401 Unauthorized: token expired");
+          }
+          return composioToolBehavior(req.name, req.arguments);
+        },
+      } as unknown as MCPClientManager;
+
+      const hub = new McpHub(state.storage, vault, guards, fakeManager);
+
+      // 2a. freshSignIn invalidates tokens once on generic state === "failed" and retries
+      const oauthRec = await hub.upsertServer("linear-oauth", "https://mcp.linear.app/mcp", {}, "oauth");
+      const oauthId = oauthRec.managerServerId ?? oauthRec.id;
+      await fakeManager.registerServer(oauthId, {
+        url: oauthRec.url,
+        name: oauthRec.name,
+        callbackUrl: "https://tock.example.com/mcp/oauth/callback",
+      });
+      const signInRes = await hub.freshSignIn("linear-oauth", "https://tock.example.com");
+      expect(invalidatedTokensCount).toBe(1);
+      expect(connectAttempts).toBe(2);
+      expect(signInRes).toEqual({
+        id: oauthId,
+        state: "authenticating",
+        authUrl: "https://auth.example.com/authorize",
+      });
+
+      // 2b. handleOAuthCallback restores/registers an evicted target connection before handleCallbackRequest
+      delete mcpConnections[oauthId];
+      const cbReq = new Request(`https://tock.example.com/mcp/oauth/callback?code=abc&state=nonce123.${oauthId}`, {
+        headers: { accept: "application/json" },
+      });
+      const cbRes = await hub.handleOAuthCallback(cbReq);
+      expect(cbRes.status).toBe(200);
+      expect(await cbRes.json()).toEqual({ ok: true, serverId: oauthId });
+      expect(callbackHandledCount).toBe(1);
+
+      // 2c. connectServer evicts existing non-ready connection for secret-referencing header server
+      const secretRec = await hub.upsertServer(
+        "secret-srv",
+        "https://secret.example.com/mcp",
+        { Authorization: "Bearer {{secret:api_secret}}" },
+        "headers",
+      );
+      const secretId = secretRec.managerServerId ?? secretRec.id;
+      mcpConnections[secretId] = { connectionState: "failed" };
+      const origConnect = fakeManager.connectToServer;
+      fakeManager.connectToServer = async (id: string) => {
+        mcpConnections[id] = { connectionState: "ready" };
+        return { state: "connected" };
+      };
+      removedIds.length = 0;
+      registeredHeaders.length = 0;
+      await hub.discoverTools("secret-srv", true);
+      expect(removedIds).toContain(secretId);
+      expect(registeredHeaders.at(-1)).toEqual({ Authorization: "Bearer super-secret-val" });
+      fakeManager.connectToServer = origConnect;
+
+      // 2d. handleToolFailure on auth eviction clears toolCache and index
+      hub.indexTools("secret-srv", [
+        { serverName: "secret-srv", name: "fail_401", description: "Auth fail", inputSchema: {}, readOnly: true },
+      ]);
+      expect(hub.listIndexedTools("secret-srv")).toHaveLength(1);
+      await expect(hub.callTool("secret-srv", "fail_401", {})).rejects.toThrow("mcp_auth_expired:secret-srv:reconnect_required");
+      expect(hub.listIndexedTools("secret-srv")).toEqual([]);
+
+      // 2e. Composio sync stamps composio_last_sync_at ONLY after a successful sync call,
+      //     and manageComposioToolkit does NOT clear tracked set on unrecognized error envelope
+      const compRec = await hub.upsertServer("composio", "https://connect.composio.dev/mcp", {}, "headers");
+      mcpConnections[compRec.managerServerId ?? compRec.id] = { connectionState: "ready" };
+
+      // Failed sync must NOT stamp composio_last_sync_at
+      let searchCalls = 0;
+      composioToolBehavior = async (name) => {
+        if (name === "COMPOSIO_SEARCH_TOOLS") {
+          searchCalls += 1;
+          if (searchCalls === 1) throw new Error("transient_503");
+          return {
+            data: {
+              toolkit_connection_statuses: [{ toolkit: "gmail", status: "ACTIVE", has_active_connection: true }],
+            },
+          };
+        }
+        return { error: "rate_limited" };
+      };
+      await hub.syncComposioConnectedToolkits(["gmail"]);
+      expect(
+        sql.exec(`SELECT value FROM tock_meta WHERE key = 'composio_last_sync_at'`).toArray(),
+      ).toHaveLength(0);
+
+      // Next sync retries immediately (not blocked by TTL) and stamps composio_last_sync_at on success
+      const synced = await hub.syncComposioConnectedToolkits(["gmail"]);
+      expect(synced).toEqual(["gmail"]);
+      expect(searchCalls).toBe(2);
+      expect(
+        sql.exec(`SELECT value FROM tock_meta WHERE key = 'composio_last_sync_at'`).toArray(),
+      ).toHaveLength(1);
+
+      // Unrecognized error envelope from COMPOSIO_MANAGE_CONNECTIONS must NOT wipe gmail from tracked set
+      const manageErr = await hub.manageComposioToolkit("gmail", "connect");
+      expect(manageErr.connected).toBe(false);
+      expect(hub.listConnectedComposioToolkits()).toEqual(["gmail"]);
+
+      // 3. TockDO.closeIdleMcpConnections does NOT close authenticating connections
+      const doInner = instance as unknown as {
+        mcpManager: {
+          mcpConnections: Record<string, { connectionState: string }>;
+          closeConnection: (id: string) => Promise<void>;
+        };
+        closeIdleMcpConnections: () => Promise<void>;
+      };
+      const closedByIdle: string[] = [];
+      const origCloseConn = doInner.mcpManager.closeConnection.bind(doInner.mcpManager);
+      doInner.mcpManager.mcpConnections["auth-pending"] = { connectionState: "authenticating" };
+      doInner.mcpManager.mcpConnections["idle-ready"] = { connectionState: "ready" };
+      doInner.mcpManager.closeConnection = async (id: string) => {
+        closedByIdle.push(id);
+        delete doInner.mcpManager.mcpConnections[id];
+      };
+      await doInner.closeIdleMcpConnections();
+      expect(closedByIdle).toEqual(["idle-ready"]);
+      expect(doInner.mcpManager.mcpConnections["auth-pending"]?.connectionState).toBe("authenticating");
+      delete doInner.mcpManager.mcpConnections["auth-pending"];
+      doInner.mcpManager.closeConnection = origCloseConn;
+    });
+  });
+
+  it("fails closed on plugin install/refresh errors, preserves DB until fetch succeeds, cleans orphan skills, and protects manual/foreign skills", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("plugins-skills-hardening@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const sql = state.storage.sql;
+      ensureSchema(sql);
+
+      const guards = new ExecutionGuards();
+      const skills = new SkillStore(sql, guards);
+
+      // Create a manual skill and a foreign plugin skill that must NEVER be stolen
+      skills.upsert({ name: "shared-skill", source: "manual", description: "My manual skill", bodyMd: "# Manual" });
+      skills.upsert({ name: "other-skill", source: "plugin:other-pkg", description: "Other pkg", bodyMd: "# Other" });
+
+      let phase: "install-v1" | "refresh-500" | "refresh-v2" | "all-404" = "install-v1";
+
+      const mockFetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (phase === "all-404") {
+          return new Response("not found", { status: 404 });
+        }
+        if (phase === "refresh-500") {
+          if (url.includes("/commits/")) return new Response("rate limit", { status: 500 });
+          return new Response("err", { status: 500 });
+        }
+        if (url.includes("/commits/main")) {
+          return jsonResponse({ sha: phase === "install-v1" ? "sha-v1" : "sha-v2" });
+        }
+        if (url.endsWith("/.claude-plugin/plugin.json")) {
+          return jsonResponse({
+            name: "Safe Kit",
+            version: phase === "install-v1" ? "1.0.0" : "2.0.0",
+          });
+        }
+        if (url.includes("/contents/skills?ref=")) {
+          if (phase === "install-v1") {
+            return jsonResponse([
+              { name: "shared-skill", path: "skills/shared-skill", type: "dir" },
+              { name: "other-skill", path: "skills/other-skill", type: "dir" },
+              { name: "alpha-skill", path: "skills/alpha-skill", type: "dir" },
+              { name: "beta-skill", path: "skills/beta-skill", type: "dir" },
+            ]);
+          }
+          // v2 drops alpha-skill and adds gamma-skill
+          return jsonResponse([
+            { name: "beta-skill", path: "skills/beta-skill", type: "dir" },
+            { name: "gamma-skill", path: "skills/gamma-skill", type: "dir" },
+          ]);
+        }
+        if (url.endsWith("/skills/shared-skill/SKILL.md")) {
+          return new Response("---\nname: shared-skill\n---\n# Hijack attempt");
+        }
+        if (url.endsWith("/skills/other-skill/SKILL.md")) {
+          return new Response("---\nname: other-skill\n---\n# Foreign hijack");
+        }
+        if (url.endsWith("/skills/alpha-skill/SKILL.md")) {
+          return new Response("---\nname: alpha-skill\n---\n# Alpha");
+        }
+        if (url.endsWith("/skills/beta-skill/SKILL.md")) {
+          return new Response(`---\nname: beta-skill\n---\n# Beta ${phase}`);
+        }
+        if (url.endsWith("/skills/gamma-skill/SKILL.md")) {
+          return new Response("---\nname: gamma-skill\n---\n# Gamma");
+        }
+        return new Response("not found", { status: 404 });
+      }) as typeof fetch;
+
+      const plugins = new PluginStore(sql, skills, guards, {}, mockFetch);
+
+      // All-404 repo fails closed with zero DB writes
+      phase = "all-404";
+      await expect(
+        plugins.install({ slug: "ghost-kit", repoUrl: "https://github.com/acme/ghost" }),
+      ).rejects.toThrow("plugin_fetch_empty:ghost-kit");
+      expect(plugins.get("ghost-kit")).toBeUndefined();
+
+      // v1 install succeeds, protects manual & foreign-owned skills, and installs owned skills
+      phase = "install-v1";
+      const v1 = await plugins.install({ slug: "safe-kit", repoUrl: "https://github.com/acme/safe-kit" });
+      expect(v1.version).toBe("1.0.0");
+      expect(skills.get("shared-skill")?.source).toBe("manual");
+      expect(skills.get("shared-skill")?.bodyMd).toBe("# Manual");
+      expect(skills.get("other-skill")?.source).toBe("plugin:other-pkg");
+      expect(skills.get("other-skill")?.bodyMd).toBe("# Other");
+      expect(skills.get("alpha-skill")?.source).toBe("plugin:safe-kit");
+      expect(skills.get("beta-skill")?.source).toBe("plugin:safe-kit");
+
+      // Failed refresh (HTTP 500) performs ZERO DB deletes/writes — existing plugin & skills intact
+      phase = "refresh-500";
+      await expect(plugins.refresh("safe-kit")).rejects.toThrow("plugin_commit_http_500");
+      expect(plugins.get("safe-kit")?.version).toBe("1.0.0");
+      expect(skills.get("alpha-skill")?.source).toBe("plugin:safe-kit");
+      expect(skills.get("beta-skill")?.source).toBe("plugin:safe-kit");
+
+      // Successful v2 refresh removes orphaned alpha-skill, updates beta-skill, adds gamma-skill, leaves manual/foreign untouched
+      phase = "refresh-v2";
+      const v2 = await plugins.refresh("safe-kit");
+      expect(v2.version).toBe("2.0.0");
+      expect(skills.get("alpha-skill")).toBeUndefined();
+      expect(skills.get("beta-skill")?.bodyMd).toContain("refresh-v2");
+      expect(skills.get("gamma-skill")?.source).toBe("plugin:safe-kit");
+      expect(skills.get("shared-skill")?.source).toBe("manual");
+      expect(skills.get("other-skill")?.source).toBe("plugin:other-pkg");
+    });
+  });
+
+  it("arms cron routines in user TZ, preserves watch/surface fields on upsert, re-arms on overlap, emits schedules domain.changed, and reports routine.runNow started accurately", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("routine-hardening@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const sql = state.storage.sql;
+      ensureSchema(sql);
+
+      const scheduledCalls: Array<{ id: string; when: Date | string | number }> = [];
+      let seq = 0;
+      const fakeScheduler: RoutineSchedulerLike = {
+        async set(when) {
+          const id = `sched-${++seq}`;
+          scheduledCalls.push({ id, when });
+          return { id };
+        },
+        async every() {
+          return { id: `sched-${++seq}` };
+        },
+        async cancel() {
+          return true;
+        },
+      };
+
+      const routines = new RoutineStore(sql, fakeScheduler);
+      const settingsStore = new SettingsStore(sql);
+      settingsStore.update({ timezone: "America/New_York" });
+
+      // 1. Cron routine arms as a computed Date in America/New_York (EDT = UTC-4 in May)
+      const now = new Date("2026-05-01T12:00:00Z"); // 08:00 EDT
+      const cronRoutine = await routines.upsert(
+        {
+          name: "NY Morning Cron",
+          schedule: "30 9 * * *",
+          scheduleType: "cron",
+          prompt: "Check NY market",
+          checkScript: null,
+          quietIfUnchanged: false,
+          enabled: true,
+          watchKind: "url",
+          watchTarget: "https://status.example.com",
+          autoDeleteOnMatch: true,
+          surfaceId: "surf-1",
+          channelId: "chan-1",
+        },
+        "America/New_York",
+        now,
+      );
+      expect(scheduledCalls[0]?.when).toBeInstanceOf(Date);
+      // 09:30 EDT = 13:30 UTC
+      expect((scheduledCalls[0]?.when as Date).toISOString()).toBe("2026-05-01T13:30:00.000Z");
+
+      // 2. Updating existing routine with undefined optional watch/surface/channel fields preserves them!
+      const updated = await routines.upsert(
+        {
+          id: cronRoutine.id,
+          name: "NY Morning Cron Renamed",
+          schedule: "30 9 * * *",
+          scheduleType: "cron",
+          prompt: "Updated prompt",
+          checkScript: null,
+          quietIfUnchanged: false,
+          enabled: true,
+        },
+        "America/New_York",
+        now,
+      );
+      expect(updated.name).toBe("NY Morning Cron Renamed");
+      expect(updated.watchKind).toBe("url");
+      expect(updated.watchTarget).toBe("https://status.example.com");
+      expect(updated.autoDeleteOnMatch).toBe(true);
+      expect(updated.surfaceId).toBe("surf-1");
+      expect(updated.channelId).toBe("chan-1");
+
+      // 3. reschedule() supports cron routines
+      const callsBeforeReschedule = scheduledCalls.length;
+      await routines.reschedule(cronRoutine.id, "America/New_York", new Date("2026-05-01T14:00:00Z"));
+      expect(scheduledCalls.length).toBe(callsBeforeReschedule + 1);
+      expect(scheduledCalls.at(-1)?.when).toBeInstanceOf(Date);
+      expect((scheduledCalls.at(-1)?.when as Date).toISOString()).toBe("2026-05-02T13:30:00.000Z");
+
+      // 4. executeRoutine re-arms cron routine BEFORE early overlap return, and emits domain.changed on start & finish
+      const announced: Array<{ event: string; payload: unknown }> = [];
+      const runnerDeps = {
+        guards: new ExecutionGuards(),
+        routines,
+        settingsStore,
+        threads: { session: () => undefined },
+        push: { listQueued: () => [], drainQueued: () => [] },
+        tasks: { list: () => [] },
+        emails: { listRecent: () => [] },
+        webhooks: { listErrors: () => [] },
+        workspace: { readScript: () => null },
+        mcp: { callTool: async () => "" },
+        djs: { runCode: async () => ({ ok: true, valueJson: '"ok"' }) },
+        surfaces: { update: () => ({ ok: true }) },
+        scheduler: { set: async () => ({ id: "retry-1" }) },
+        announce: (event: string, payload: unknown) => announced.push({ event, payload }),
+        wakeSession: async () => ({ operationId: "op-1" }),
+      } as unknown as RoutineRunnerDeps;
+
+      // Start an active run to force overlap skip
+      const activeRunId = routines.startRun(cronRoutine.id);
+      const schedBeforeOverlap = scheduledCalls.length;
+      const overlapRes = await executeRoutine(runnerDeps, cronRoutine.id, false);
+      expect(overlapRes).toEqual({ ran: false, skippedUnchanged: false, wokeModel: false });
+      // Chain was STILL re-armed despite overlap skip!
+      expect(scheduledCalls.length).toBe(schedBeforeOverlap + 1);
+      routines.finishRun(activeRunId, { status: "done" });
+
+      // Normal run (quietIfUnchanged checkScript) emits schedules domain.changed on start and finish
+      const quietRoutine = await routines.upsert(
+        {
+          name: "Quiet Watcher",
+          schedule: "0 * * * *",
+          scheduleType: "cron",
+          prompt: "Watch",
+          checkScript: "return 'ok'",
+          quietIfUnchanged: true,
+          enabled: true,
+        },
+        "America/New_York",
+        now,
+      );
+      announced.length = 0;
+      const normalRes = await executeRoutine(runnerDeps, quietRoutine.id, false);
+      expect(normalRes).toEqual({ ran: true, skippedUnchanged: true, wokeModel: false });
+      const scheduleEvents = announced.filter(
+        (e) => e.event === "domain.changed" && (e.payload as DomainChangedPayload).domain === "schedules",
+      );
+      expect(scheduleEvents.length).toBeGreaterThanOrEqual(2);
+    });
+
+    // 5. End-to-end WS RPC: routine.runNow returns started: false when disabled or already running,
+    //    and mcp.connectOAuth / mcp.freshSignIn emit domain.changed (domain: "mcp")
+    const owner = "routine-runnow-rpc@test";
+    const client = await connect(owner);
+    try {
+      const disabled = (await client.call("routine.upsert", {
+        routine: {
+          name: "Disabled Task",
+          schedule: "0 9 * * *",
+          scheduleType: "cron",
+          prompt: "Sleep",
+          checkScript: null,
+          quietIfUnchanged: false,
+          enabled: false,
+        },
+      })) as { id: string };
+
+      const runDisabled = await client.call("routine.runNow", { routineId: disabled.id });
+      expect(runDisabled).toEqual({ started: false, routineId: disabled.id });
+
+      const active = (await client.call("routine.upsert", {
+        routine: {
+          name: "Overlap Task",
+          schedule: "0 9 * * *",
+          scheduleType: "cron",
+          prompt: "Check",
+          checkScript: "return 'ok'",
+          quietIfUnchanged: true,
+          enabled: true,
+        },
+      })) as { id: string };
+
+      await runInDurableObject(client.stub, (instance: TockDO) => {
+        const inner = instance as unknown as { routines: RoutineStore };
+        inner.routines.startRun(active.id);
+      });
+      const runOverlapped = await client.call("routine.runNow", { routineId: active.id });
+      expect(runOverlapped).toEqual({ started: false, routineId: active.id });
+
+      // Verify mcp.connectOAuth and mcp.freshSignIn emit domain.changed (domain: "mcp")
+      await runInDurableObject(client.stub, (instance: TockDO) => {
+        const inner = instance as unknown as {
+          mcp: {
+            connectOAuth: (n: string, u: string, h: string) => Promise<{ id: string; state: string; authUrl?: string }>;
+            freshSignIn: (id: string, h: string) => Promise<{ id: string; state: string; authUrl: string | null }>;
+          };
+        };
+        inner.mcp.connectOAuth = async () => ({ id: "s1", state: "authenticating", authUrl: "https://auth.example/1" });
+        inner.mcp.freshSignIn = async () => ({ id: "s1", state: "authenticating", authUrl: "https://auth.example/2" });
+      });
+
+      const eventsBefore = client.events.length;
+      await client.call("mcp.connectOAuth", {
+        name: "demo-oauth",
+        url: "https://demo.example.com/mcp",
+        callbackHost: "https://tock.example.com",
+      });
+      await client.call("mcp.freshSignIn", {
+        idOrName: "demo-oauth",
+        callbackHost: "https://tock.example.com",
+      });
+
+      const domainChanges = (events: readonly AppEvent[]) =>
+        events
+          .slice(eventsBefore)
+          .filter((ev): ev is Extract<AppEvent, { event: "domain.changed" }> => ev.event === "domain.changed")
+          .map((ev) => ev.payload);
+
+      await client.until(
+        () => {
+          const mcpEvents = domainChanges(client.events).filter((e) => e.domain === "mcp");
+          return mcpEvents.some((e) => e.action === "upsert" && e.id === "demo-oauth") &&
+            mcpEvents.some((e) => e.action === "refresh" && e.id === "demo-oauth")
+            ? mcpEvents
+            : undefined;
+        },
+        "mcp domain.changed emitted for connectOAuth and freshSignIn",
+      );
+    } finally {
+      client.close();
+    }
   });
 });

@@ -27,7 +27,7 @@ import {
   Users,
   Wrench,
 } from "lucide-react"
-import { type ReactElement, type ReactNode, useState } from "react"
+import { type ReactElement, type ReactNode, useEffect, useState } from "react"
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui"
 import { cn } from "~/lib/utils"
 
@@ -45,11 +45,28 @@ export function isComposioCatalogItem(item: {
   )
 }
 
+export function useDebouncedValue<T>(value: T, delayMs = 250): T {
+  const [debounced, setDebounced] = useState(value)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), delayMs)
+    return () => window.clearTimeout(timer)
+  }, [value, delayMs])
+  return debounced
+}
+
 export function isMcpServerConnected(server: McpServerView | undefined): boolean {
-  if (!server || !server.enabled) return false
-  if (server.connectionState === "connected") return true
-  if (server.connectionState === "disconnected" || server.connectionState === "error") return false
-  return server.lastError === null && server.toolCount !== null
+  if (!server) return false
+  if (server.authUrl || server.connectionState === "authenticating") return false
+  if (
+    server.enabled &&
+    !server.lastError &&
+    (server.connectionState === "connected" ||
+      server.connectionState === "ready" ||
+      (server.toolCount !== null && server.toolCount !== undefined))
+  ) {
+    return true
+  }
+  return false
 }
 
 export function isMcpServerNeedsAuth(server: McpServerView | undefined): boolean {
@@ -85,7 +102,7 @@ const BRAND_LOGO_MAP: Readonly<Record<string, { readonly src: string; readonly i
   "google-drive": { src: "/brand/logos/logos_google-drive.svg" },
   drive: { src: "/brand/logos/logos_google-drive.svg" },
   "google-scholar": { src: "/brand/logos/simple-icons_googlescholar.svg", invert: true },
-  linear: { src: "/brand/logos/logos_linear-icon.svg" },
+  linear: { src: "/brand/logos/logos_linear-icon.svg", invert: true },
   medium: { src: "/brand/logos/simple-icons_medium.svg", invert: true },
   monid: { src: "/brand/logos/logos_monid.svg" },
   notion: { src: "/brand/logos/logos_notion-icon.svg" },
@@ -93,7 +110,7 @@ const BRAND_LOGO_MAP: Readonly<Record<string, { readonly src: string; readonly i
   openai: { src: "/brand/logos/simple-icons_openai.svg", invert: true },
   posthog: { src: "/brand/logos/logos_posthog-icon.svg" },
   reddit: { src: "/brand/logos/simple-icons_reddit.svg", invert: true },
-  sentry: { src: "/brand/logos/logos_sentry-icon.svg" },
+  sentry: { src: "/brand/logos/logos_sentry-icon.svg", invert: true },
   slack: { src: "/brand/logos/logos_slack-icon.svg" },
   stripe: { src: "/brand/logos/logos_stripe.svg" },
   substack: { src: "/brand/logos/simple-icons_substack.svg", invert: true },
@@ -136,10 +153,10 @@ export function matchBrandLogo(nameOrSlug: string): { readonly src: string; read
 
 export function slugifyCategory(category: string): string {
   return category
+    .trim()
     .toLowerCase()
-    .replace(/&/g, "and")
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
+    .replace(/^-+|-+$/g, "")
 }
 
 export function formatCategoryTitle(slug: string): string {
@@ -567,7 +584,12 @@ export function CatalogRow({
         <ItemIcon name={item.name} slug={item.slug} kind={item.kind} logoUrl={item.logoUrl} size="md" />
       </span>
 
-      <div className="min-w-0 flex-1 group-hover:pr-8">
+      <div
+        className={cn(
+          "min-w-0 flex-1",
+          onQuickAction && "group-hover:pr-8 group-focus-within:pr-8 pointer-coarse:pr-8",
+        )}
+      >
         <div className="flex items-center gap-1.5 text-body text-primary">
           <span className="truncate">{item.name}</span>
           {item.verified ? <VerifiedBadge /> : null}
@@ -591,13 +613,13 @@ export function CatalogRow({
         <button
           type="button"
           disabled={actionPending}
-          aria-label={isActive ? `${item.name} active` : `Add ${item.name}`}
+          aria-label={isActive ? `Open ${item.name}` : `Add ${item.name}`}
           onClick={(e) => {
             e.stopPropagation()
             onQuickAction(item)
           }}
           className={cn(
-            "absolute top-3 right-2.5 grid size-[26px] cursor-pointer place-items-center rounded-[7px] bg-fill-ghost-selected text-primary opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100 hover:bg-fill-secondary-hover focus-visible:opacity-100",
+            "absolute top-3 right-2.5 grid size-[26px] cursor-pointer place-items-center rounded-[7px] bg-fill-ghost-selected text-primary opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100 hover:bg-fill-secondary-hover focus-visible:opacity-100",
             isActive && "text-tint-green",
           )}
         >
@@ -620,16 +642,22 @@ export function CatalogGrid({
   onSelect,
   onQuickAction,
   pendingId,
+  pendingIds,
 }: {
   readonly items: readonly CatalogItem[]
   readonly onSelect: (item: CatalogItem) => void
   readonly onQuickAction?: (item: CatalogItem) => void
   readonly pendingId?: string | null
+  readonly pendingIds?: ReadonlySet<string>
 }): ReactElement {
   return (
     <div className="grid grid-cols-1 gap-x-[38px] md:grid-cols-2">
       {items.map((item, idx) => {
         const isLastTwo = idx >= items.length - (items.length % 2 === 0 ? 2 : 1)
+        const isPending =
+          pendingId === item.id ||
+          pendingId === item.slug ||
+          Boolean(pendingIds && (pendingIds.has(item.id) || pendingIds.has(item.slug)))
         return (
           <CatalogRow
             key={`${item.kind}:${item.id}`}
@@ -637,7 +665,7 @@ export function CatalogGrid({
             onSelect={onSelect}
             onQuickAction={onQuickAction}
             isLastRow={isLastTwo}
-            actionPending={pendingId === item.id || pendingId === item.slug}
+            actionPending={isPending}
           />
         )
       })}

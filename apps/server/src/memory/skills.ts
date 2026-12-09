@@ -162,6 +162,11 @@ export class SkillStore {
     if (!name) {
       throw new Error("skill_name_required");
     }
+    const incomingSource = input.source ?? "manual";
+    const existing = this.get(name);
+    if (incomingSource.startsWith("plugin:") && existing && existing.source && existing.source !== incomingSource) {
+      return existing;
+    }
     const description = input.description ?? parsed.description ?? "";
     const channelsJson =
       input.channels === undefined
@@ -184,7 +189,7 @@ export class SkillStore {
          channels_json = COALESCE(excluded.channels_json, tock_skills.channels_json)`,
       name,
       description,
-      input.source ?? "manual",
+      incomingSource,
       input.commitSha ?? null,
       input.bodyMd,
       JSON.stringify(input.files ?? {}),

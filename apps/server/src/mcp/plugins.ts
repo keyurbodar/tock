@@ -68,18 +68,13 @@ export class PluginStore {
     this.onChange = listener;
   }
 
-  private reserveUpTo(wanted: number): number {
-    if (wanted <= 0) return 0;
-    const status = this.guards.recordSubrequest(0);
-    const affordable = Math.max(0, Math.min(wanted, status.limit - status.used));
-    if (affordable === 0) return 0;
-    return this.guards.recordSubrequest(affordable).allowed ? affordable : 0;
-  }
-
   private async fetchText(url: string, headers: Record<string, string>): Promise<string | null> {
-    if (!this.guards.recordSubrequest(1).allowed) return null;
+    if (!this.guards.recordSubrequest(1).allowed) {
+      throw new Error("subrequest_budget_exceeded");
+    }
     const res = await this.fetcher(url, { headers });
-    if (!res.ok) return null;
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`plugin_fetch_http_${res.status}`);
     const text = await res.text();
     if (text.includes("\u0000")) return null;
     return text.slice(0, MAX_FILE_CHARS);
@@ -116,15 +111,20 @@ export class PluginStore {
 
     const headers = githubHeaders(this.env);
     let commitSha: string | null = gh.ref;
-    if (this.guards.recordSubrequest(1).allowed) {
-      const commitRes = await this.fetcher(
-        `https://api.github.com/repos/${gh.owner}/${gh.repo}/commits/${gh.ref}`,
-        { headers },
-      );
-      if (commitRes.ok) {
-        const body = (await commitRes.json()) as { sha?: string };
-        if (body.sha) commitSha = body.sha;
-      }
+    let commitFetched = false;
+    if (!this.guards.recordSubrequest(1).allowed) {
+      throw new Error("subrequest_budget_exceeded");
+    }
+    const commitRes = await this.fetcher(
+      `https://api.github.com/repos/${gh.owner}/${gh.repo}/commits/${gh.ref}`,
+      { headers },
+    );
+    if (commitRes.ok) {
+      const body = (await commitRes.json()) as { sha?: string };
+      if (body.sha) commitSha = body.sha;
+      commitFetched = true;
+    } else if (commitRes.status !== 404) {
+      throw new Error(`plugin_commit_http_${commitRes.status}`);
     }
 
     const basePrefix = gh.subpath ? `${gh.subpath}/` : "";
@@ -133,11 +133,13 @@ export class PluginStore {
 
     const files: Record<string, string> = {};
     let manifest: PluginManifestShape = {};
+    let manifestFetched = false;
 
     for (const candidate of [".claude-plugin/plugin.json", ".yuki-plugin/plugin.json", "plugin.json"]) {
       const text = await this.fetchText(`${rawBase}${candidate}`, rawHeaders);
       if (text) {
         files[candidate] = text;
+        manifestFetched = true;
         try {
           manifest = JSON.parse(text) as PluginManifestShape;
         } catch {
@@ -155,6 +157,7 @@ export class PluginStore {
     if (mcpJsonText) files[".mcp.json"] = mcpJsonText;
     if (connectorsMd) files["CONNECTORS.md"] = connectorsMd;
     if (readmeMd) files["README.md"] = readmeMd;
+    const connectorsFetched = Boolean(mcpJsonText || connectorsMd);
 
     const connectors: CatalogConnectorSpec[] = [
       ...parseMcpJsonConnectors(mcpJsonText),
@@ -166,45 +169,56 @@ export class PluginStore {
 
     const pluginSkills: CatalogSkillSpec[] = [];
     const skillsDirPath = `${basePrefix}skills`;
-    if (this.guards.recordSubrequest(1).allowed) {
-      const listRes = await this.fetcher(
-        `https://api.github.com/repos/${gh.owner}/${gh.repo}/contents/${skillsDirPath}?ref=${commitSha}`,
-        { headers },
-      );
-      if (listRes.ok) {
-        const entries = (await listRes.json()) as GitHubContentEntry[];
-        if (Array.isArray(entries)) {
-          const dirs = entries.filter((e) => e.type === "dir").slice(0, 12);
-          const budget = this.reserveUpTo(dirs.length);
-          const loaded = await runBounded(dirs.slice(0, budget), 4, async (dir) => {
-            const relPath = `skills/${dir.name}/SKILL.md`;
-            const res = await this.fetcher(`${rawBase}${relPath}`, { headers: rawHeaders });
-            if (!res.ok) return null;
-            const bodyMd = (await res.text()).slice(0, MAX_FILE_CHARS);
-            if (bodyMd.includes("\u0000")) return null;
-            let parsedName = dir.name;
-            let parsedDesc = "";
-            try {
-              const fm = parseFrontmatter(bodyMd);
-              if (fm.name) parsedName = fm.name;
-              if (fm.description) parsedDesc = fm.description;
-            } catch {
-              // keep directory fallback
-            }
-            return { name: parsedName, description: parsedDesc, path: relPath, bodyMd };
-          });
-          for (const item of loaded) {
-            if (!item) continue;
-            files[item.path] = item.bodyMd;
-            pluginSkills.push({
-              name: item.name,
-              description: item.description,
-              path: item.path,
-              bodyMd: item.bodyMd,
-            });
+    if (!this.guards.recordSubrequest(1).allowed) {
+      throw new Error("subrequest_budget_exceeded");
+    }
+    const listRes = await this.fetcher(
+      `https://api.github.com/repos/${gh.owner}/${gh.repo}/contents/${skillsDirPath}?ref=${commitSha}`,
+      { headers },
+    );
+    if (!listRes.ok && listRes.status !== 404) {
+      throw new Error(`plugin_skills_list_http_${listRes.status}`);
+    }
+    if (listRes.ok) {
+      const entries = (await listRes.json()) as GitHubContentEntry[];
+      if (Array.isArray(entries)) {
+        const dirs = entries.filter((e) => e.type === "dir").slice(0, 12);
+        if (dirs.length > 0 && !this.guards.recordSubrequest(dirs.length).allowed) {
+          throw new Error("subrequest_budget_exceeded");
+        }
+        const loaded = await runBounded(dirs, 4, async (dir) => {
+          const relPath = `skills/${dir.name}/SKILL.md`;
+          const res = await this.fetcher(`${rawBase}${relPath}`, { headers: rawHeaders });
+          if (res.status === 404) return null;
+          if (!res.ok) throw new Error(`plugin_skill_http_${res.status}`);
+          const bodyMd = (await res.text()).slice(0, MAX_FILE_CHARS);
+          if (bodyMd.includes("\u0000")) return null;
+          let parsedName = dir.name;
+          let parsedDesc = "";
+          try {
+            const fm = parseFrontmatter(bodyMd);
+            if (fm.name) parsedName = fm.name;
+            if (fm.description) parsedDesc = fm.description;
+          } catch {
+            // keep directory fallback
           }
+          return { name: parsedName, description: parsedDesc, path: relPath, bodyMd };
+        });
+        for (const item of loaded) {
+          if (!item) continue;
+          files[item.path] = item.bodyMd;
+          pluginSkills.push({
+            name: item.name,
+            description: item.description,
+            path: item.path,
+            bodyMd: item.bodyMd,
+          });
         }
       }
+    }
+
+    if (!commitFetched && !manifestFetched && !connectorsFetched) {
+      throw new Error(`plugin_fetch_empty:${slug}`);
     }
 
     const now = Date.now();
@@ -249,9 +263,14 @@ export class PluginStore {
     );
 
     const pluginSource = `plugin:${slug}`;
+    const prevOwned = this.skills
+      .list()
+      .filter((s) => s.source === pluginSource)
+      .map((s) => s.name);
+    const syncedNames = new Set<string>();
     for (const sk of pluginSkills) {
       if (!sk.bodyMd) continue;
-      this.skills.upsert({
+      const saved = this.skills.upsert({
         name: sk.name,
         description: sk.description,
         source: pluginSource,
@@ -260,6 +279,14 @@ export class PluginStore {
         files: sk.files ?? {},
         enabled,
       });
+      if (saved.source === pluginSource) {
+        syncedNames.add(saved.name);
+      }
+    }
+    for (const oldName of prevOwned) {
+      if (!syncedNames.has(oldName)) {
+        this.skills.delete(oldName);
+      }
     }
 
     this.onChange?.({ action: "upsert", id: slug });
@@ -290,7 +317,6 @@ export class PluginStore {
   async refresh(slug: string): Promise<PluginRecord> {
     const existing = this.get(slug);
     if (!existing) throw new Error(`plugin_not_found:${slug}`);
-    this.skills.deleteBySource(`plugin:${slug}`);
     return this.install({
       slug: existing.slug,
       repoUrl: existing.repoUrl,

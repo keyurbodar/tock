@@ -105,7 +105,7 @@ export type CatalogItemKind = "connector" | "plugin" | "skill"
 export interface CatalogConnectorSpec {
   readonly name: string
   readonly url: string
-  readonly authMode: "headers" | "oauth" | "sse"
+  readonly authMode: "headers" | "oauth" | "sse" | "none"
   readonly description: string
   readonly tools: readonly string[]
   readonly capabilities: readonly string[]
@@ -760,7 +760,12 @@ export function useMcpConnectOAuthMutation() {
       readonly name: string
       readonly url: string
       readonly callbackHost?: string
-    }): Promise<McpServerView> => {
+    }): Promise<{
+      readonly id: string
+      readonly state: string
+      readonly authUrl?: string
+      readonly clientId?: string
+    }> => {
       const callbackHost =
         input.callbackHost ?? (typeof window !== "undefined" ? window.location.origin : "")
       const res = await rpc.call("mcp.connectOAuth", {
@@ -768,7 +773,12 @@ export function useMcpConnectOAuthMutation() {
         url: input.url,
         callbackHost,
       })
-      return res as McpServerView
+      return res as {
+        readonly id: string
+        readonly state: string
+        readonly authUrl?: string
+        readonly clientId?: string
+      }
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.mcp })

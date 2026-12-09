@@ -11,8 +11,14 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react"
-import { type ReactElement, useMemo, useState } from "react"
+import { type ReactElement, useEffect, useMemo, useState } from "react"
 import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPopup,
+  DialogTitle,
   Menu,
   MenuContent,
   MenuItem,
@@ -60,7 +66,7 @@ export function PluginDetailPage(): ReactElement {
     readonly file?: string
     readonly view?: string
   }
-  const slug = decodeURIComponent(params.slug ?? "")
+  const slug = params.slug ?? ""
 
   const [activeTab, setActiveTab] = useState<"overview" | "files">(
     search.tab === "files" ? "files" : "overview",
@@ -69,6 +75,15 @@ export function PluginDetailPage(): ReactElement {
   const [viewMode, setViewMode] = useState<SkillViewMode>(
     search.view === "raw" ? "raw" : "md",
   )
+  const [disableConfirmOpen, setDisableConfirmOpen] = useState(false)
+
+  useEffect(() => {
+    setActiveTab(search.tab === "files" ? "files" : "overview")
+    setSelectedFile(search.file)
+    if (search.view === "raw" || search.view === "md") {
+      setViewMode(search.view)
+    }
+  }, [slug, search.tab, search.file, search.view])
   const [expandedConnectors, setExpandedConnectors] = useState<ReadonlySet<string>>(
     () => new Set(),
   )
@@ -248,6 +263,11 @@ export function PluginDetailPage(): ReactElement {
                       void refreshPlugin
                         .mutateAsync({ slug })
                         .then(() => toast.success(`Refreshed ${name}`))
+                        .catch((err) =>
+                          toast.error(
+                            err instanceof Error ? err.message : `Failed to refresh ${name}`,
+                          ),
+                        )
                     }
                   >
                     <RefreshCw className="size-4" />
@@ -262,6 +282,11 @@ export function PluginDetailPage(): ReactElement {
                             installedPlugin.enabled ? `Disabled ${name}` : `Enabled ${name}`,
                           ),
                         )
+                        .catch((err) =>
+                          toast.error(
+                            err instanceof Error ? err.message : `Failed to update ${name}`,
+                          ),
+                        )
                     }
                   >
                     <Sparkles className="size-4" />
@@ -274,6 +299,11 @@ export function PluginDetailPage(): ReactElement {
                       void uninstallPlugin
                         .mutateAsync({ slug })
                         .then(() => toast.success(`Uninstalled ${name}`))
+                        .catch((err) =>
+                          toast.error(
+                            err instanceof Error ? err.message : `Failed to uninstall ${name}`,
+                          ),
+                        )
                     }
                   >
                     <Trash2 className="size-4" />
@@ -284,19 +314,35 @@ export function PluginDetailPage(): ReactElement {
             ) : null}
 
             {installedPlugin ? (
-              <button
-                type="button"
-                onClick={() =>
-                  void togglePlugin.mutateAsync({
-                    slug,
-                    enabled: !installedPlugin.enabled,
-                  })
-                }
-                className={SECONDARY_PILL_BUTTON_CLASS}
-              >
-                <Check className="size-3.5 text-tint-green" />
-                <span>{installedPlugin.enabled ? "Installed" : "Disabled"}</span>
-              </button>
+              installedPlugin.enabled ? (
+                <button
+                  type="button"
+                  disabled={togglePlugin.isPending}
+                  onClick={() => setDisableConfirmOpen(true)}
+                  className={SECONDARY_PILL_BUTTON_CLASS}
+                >
+                  <Check className="size-3.5 text-tint-green" />
+                  <span>Installed</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={togglePlugin.isPending}
+                  onClick={() =>
+                    void togglePlugin
+                      .mutateAsync({ slug, enabled: true })
+                      .then(() => toast.success(`Enabled ${name}`))
+                      .catch((err) =>
+                        toast.error(
+                          err instanceof Error ? err.message : `Failed to enable ${name}`,
+                        ),
+                      )
+                  }
+                  className={PRIMARY_PILL_BUTTON_CLASS}
+                >
+                  <span>{togglePlugin.isPending ? "Enabling…" : "Enable"}</span>
+                </button>
+              )
             ) : (
               <button
                 type="button"
@@ -356,6 +402,11 @@ export function PluginDetailPage(): ReactElement {
                     void refreshPlugin
                       .mutateAsync({ slug })
                       .then(() => toast.success("Plugin files refreshed"))
+                      .catch((err) =>
+                        toast.error(
+                          err instanceof Error ? err.message : "Failed to refresh plugin files",
+                        ),
+                      )
                 : undefined
             }
             isRefreshing={refreshPlugin.isPending}
@@ -377,20 +428,11 @@ export function PluginDetailPage(): ReactElement {
                     const host = conn.host || extractHost(conn.url)
                     return (
                       <div key={conn.name}>
-                        <div
-                          role="button"
-                          tabIndex={0}
-                          onClick={() =>
-                            setExpandedConnectors((prev) => {
-                              const next = new Set(prev)
-                              if (next.has(conn.name)) next.delete(conn.name)
-                              else next.add(conn.name)
-                              return next
-                            })
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault()
+                        <div className="flex h-9 items-center gap-2 px-3 text-body text-primary">
+                          <button
+                            type="button"
+                            aria-expanded={isOpen}
+                            onClick={() =>
                               setExpandedConnectors((prev) => {
                                 const next = new Set(prev)
                                 if (next.has(conn.name)) next.delete(conn.name)
@@ -398,28 +440,33 @@ export function PluginDetailPage(): ReactElement {
                                 return next
                               })
                             }
-                          }}
-                          className="flex h-9 cursor-pointer items-center gap-[11px] px-3 text-body text-primary"
-                        >
-                          <ItemIcon name={conn.name} kind="connector" size="sm" />
-                          <span className="shrink-0 text-body text-primary">{conn.name}</span>
-                          {host ? (
-                            <span className="hidden truncate text-footnote text-secondary sm:inline">
-                              {host}
-                            </span>
-                          ) : null}
-                          <span
-                            className={cn(
-                              "ml-auto mr-1.5 text-footnote",
-                              isConnConnected ? "text-tint-green" : "text-muted",
-                            )}
+                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-[11px] rounded-[6px] py-1 text-left focus-visible:shadow-focus focus-visible:outline-none"
                           >
-                            {isConnConnected ? "Connected" : "Not connected"}
-                          </span>
+                            <ItemIcon name={conn.name} kind="connector" size="sm" />
+                            <span className="shrink-0 text-body text-primary">{conn.name}</span>
+                            {host ? (
+                              <span className="hidden truncate text-footnote text-secondary sm:inline">
+                                {host}
+                              </span>
+                            ) : null}
+                            <span
+                              className={cn(
+                                "ml-auto text-footnote",
+                                isConnConnected ? "text-tint-green" : "text-muted",
+                              )}
+                            >
+                              {isConnConnected ? "Connected" : "Not connected"}
+                            </span>
+                            <ChevronDown
+                              className={cn(
+                                "size-[15px] shrink-0 text-secondary transition-transform duration-fast ease-out",
+                                isOpen && "rotate-180",
+                              )}
+                            />
+                          </button>
                           <button
                             type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
+                            onClick={() => {
                               const auth = toConnectorAuth(conn.authMode)
                               setConnectState({
                                 open: true,
@@ -433,12 +480,6 @@ export function PluginDetailPage(): ReactElement {
                           >
                             {isConnConnected ? "Reconnect" : "Connect"}
                           </button>
-                          <ChevronDown
-                            className={cn(
-                              "size-[15px] shrink-0 text-secondary transition-transform duration-fast ease-out",
-                              isOpen && "rotate-180",
-                            )}
-                          />
                         </div>
 
                         {isOpen ? (
@@ -680,6 +721,48 @@ export function PluginDetailPage(): ReactElement {
         initialName={connectState.name}
         initialUrl={connectState.url}
       />
+
+      <Dialog open={disableConfirmOpen} onOpenChange={setDisableConfirmOpen}>
+        <DialogPopup className="max-w-[420px]">
+          <DialogHeader>
+            <DialogTitle className="font-title font-normal text-title">
+              Disable {name}?
+            </DialogTitle>
+            <DialogDescription>
+              Skills bundled in {name} will be paused until you re-enable the plugin.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <button
+              type="button"
+              onClick={() => setDisableConfirmOpen(false)}
+              className={SECONDARY_PILL_BUTTON_CLASS}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={togglePlugin.isPending}
+              onClick={() =>
+                void togglePlugin
+                  .mutateAsync({ slug, enabled: false })
+                  .then(() => {
+                    toast.success(`Disabled ${name}`)
+                    setDisableConfirmOpen(false)
+                  })
+                  .catch((err) =>
+                    toast.error(
+                      err instanceof Error ? err.message : `Failed to disable ${name}`,
+                    ),
+                  )
+              }
+              className={PRIMARY_PILL_BUTTON_CLASS}
+            >
+              {togglePlugin.isPending ? "Disabling…" : "Disable"}
+            </button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
     </div>
   )
 }
