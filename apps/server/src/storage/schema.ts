@@ -697,6 +697,24 @@ function resetLegacyState(sql: SqlStorage, now: number): void {
   );
 }
 
+function seedComposioSource(sql: SqlStorage): void {
+  const composioSeeded = sql
+    .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'composio_source_seeded'`)
+    .toArray()[0]?.value;
+  if (composioSeeded === "1") return;
+  sql.exec(
+    `INSERT OR IGNORE INTO tock_catalog_sources (id, kind, label, url, enabled) VALUES (?, ?, ?, ?, 1)`,
+    "default:composio-toolkits",
+    "composio-toolkits",
+    "Composio Toolkits",
+    "https://backend.composio.dev/api/v3.1/toolkits",
+  );
+  sql.exec(
+    `INSERT INTO tock_meta (key, value) VALUES ('composio_source_seeded', '1')
+     ON CONFLICT(key) DO UPDATE SET value = '1'`,
+  );
+}
+
 export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
   sql.exec(`CREATE TABLE IF NOT EXISTS tock_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
   const rows = sql
@@ -704,6 +722,7 @@ export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
     .toArray();
   const previousVersion = rows[0]?.value;
   if (previousVersion === SCHEMA_VERSION) {
+    seedComposioSource(sql);
     return;
   }
 
@@ -726,7 +745,7 @@ export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
   const now = Date.now();
   if (needsLegacyReset) {
     resetLegacyState(sql, now);
-    sql.exec(`DELETE FROM tock_meta WHERE key = 'catalog_sources_seeded'`);
+    sql.exec(`DELETE FROM tock_meta WHERE key IN ('catalog_sources_seeded', 'composio_source_seeded')`);
   }
 
   sql.exec(
@@ -761,6 +780,7 @@ export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
        ON CONFLICT(key) DO UPDATE SET value = '1'`,
     );
   }
+  seedComposioSource(sql);
   sql.exec(
     `INSERT INTO tock_meta (key, value) VALUES ('schema_version', ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,

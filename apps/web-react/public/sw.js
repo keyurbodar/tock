@@ -3,9 +3,9 @@
  * - Navigations use Network-First (falling back to cached shell offline), so every new deploy
  *   appears on the very first page load instead of serving a stale shell.
  * - Hashed /assets/* and immutable /api/visuals/* remain Cache-First. */
-const SHELL = "tock-shell-v32"
-const ASSETS = "tock-assets-v32"
-const VISUALS = "tock-visuals-v32"
+const SHELL = "tock-shell-v33"
+const ASSETS = "tock-assets-v33"
+const VISUALS = "tock-visuals-v33"
 const KEEP_DAYS = 7
 const MAX_VISUALS = 200
 const live = /^\/(api|ws|mcp|oauth|\.well-known)(\/|$)/

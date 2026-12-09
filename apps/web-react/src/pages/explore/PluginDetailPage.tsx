@@ -35,7 +35,7 @@ import {
   usePluginUninstallMutation,
   usePluginsQuery,
 } from "~/state/queries"
-import { ConnectModal, type ConnectModalMode } from "./ConnectModal"
+import { ConnectModal, type ConnectModalMode, type ConnectorAuth, toConnectorAuth } from "./ConnectModal"
 import { SkillMarkdownViewer, type SkillViewMode } from "./SkillMarkdownViewer"
 import {
   BackToPluginsLink,
@@ -77,6 +77,7 @@ export function PluginDetailPage(): ReactElement {
   const [connectState, setConnectState] = useState<{
     readonly open: boolean
     readonly mode: ConnectModalMode
+    readonly auth?: ConnectorAuth
     readonly name?: string
     readonly url?: string
   }>({ open: false, mode: "oauth" })
@@ -419,9 +420,11 @@ export function PluginDetailPage(): ReactElement {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation()
+                              const auth = toConnectorAuth(conn.authMode)
                               setConnectState({
                                 open: true,
-                                mode: conn.authMode === "headers" ? "headers" : "oauth",
+                                mode: auth === "key" ? "headers" : "oauth",
+                                auth,
                                 name: conn.name,
                                 url: conn.url,
                               })
@@ -673,6 +676,7 @@ export function PluginDetailPage(): ReactElement {
         onOpenChange={(open) => setConnectState((prev) => ({ ...prev, open }))}
         managedHubs={exploreQuery.data?.managedHubs}
         initialMode={connectState.mode}
+        initialAuth={connectState.auth}
         initialName={connectState.name}
         initialUrl={connectState.url}
       />

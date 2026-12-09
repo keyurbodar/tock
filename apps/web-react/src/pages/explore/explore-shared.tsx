@@ -27,11 +27,23 @@ import {
   Users,
   Wrench,
 } from "lucide-react"
-import type { ReactElement, ReactNode } from "react"
+import { type ReactElement, type ReactNode, useState } from "react"
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui"
 import { cn } from "~/lib/utils"
 
 export type ExploreSegment = "all" | "connector" | "skill"
+
+export const COMPOSIO_CONNECT_MCP_URL = "https://connect.composio.dev/mcp"
+
+export function isComposioCatalogItem(item: {
+  readonly id?: string
+  readonly connectorUrl?: string
+}): boolean {
+  return Boolean(
+    item.id?.startsWith("composio:") ||
+      item.connectorUrl?.trim().replace(/\/+$/, "").toLowerCase() === COMPOSIO_CONNECT_MCP_URL,
+  )
+}
 
 export function isMcpServerConnected(server: McpServerView | undefined): boolean {
   if (!server || !server.enabled) return false
@@ -62,7 +74,9 @@ const BRAND_LOGO_MAP: Readonly<Record<string, { readonly src: string; readonly i
   anthropic: { src: "/brand/logos/simple-icons_anthropic.svg", invert: true },
   arxiv: { src: "/brand/logos/simple-icons_arxiv.svg", invert: true },
   cloudflare: { src: "/brand/logos/logos_cloudflare-icon.svg" },
+  composio: { src: "/brand/logos/logos_composio.svg" },
   figma: { src: "/brand/logos/logos_figma.svg" },
+  flovia: { src: "/brand/logos/logos_flovia.png" },
   github: { src: "/brand/logos/simple-icons_github.svg", invert: true },
   gmail: { src: "/brand/logos/logos_google-gmail.svg" },
   "google-calendar": { src: "/brand/logos/logos_google-calendar.svg" },
@@ -73,6 +87,7 @@ const BRAND_LOGO_MAP: Readonly<Record<string, { readonly src: string; readonly i
   "google-scholar": { src: "/brand/logos/simple-icons_googlescholar.svg", invert: true },
   linear: { src: "/brand/logos/logos_linear-icon.svg" },
   medium: { src: "/brand/logos/simple-icons_medium.svg", invert: true },
+  monid: { src: "/brand/logos/logos_monid.svg" },
   notion: { src: "/brand/logos/logos_notion-icon.svg" },
   npm: { src: "/brand/logos/logos_npm-icon.svg" },
   openai: { src: "/brand/logos/simple-icons_openai.svg", invert: true },
@@ -190,24 +205,49 @@ export function ItemIcon({
   name,
   slug,
   kind,
+  logoUrl,
   size = "md",
   className,
 }: {
   readonly name: string
   readonly slug?: string
   readonly kind?: CatalogItemKind
+  readonly logoUrl?: string
   readonly size?: "sm" | "md" | "lg"
   readonly className?: string
 }): ReactElement {
+  const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null)
   const brand = matchBrandLogo(slug ?? name) ?? matchBrandLogo(name)
   const dims = size === "sm" ? "size-4" : size === "lg" ? "size-[41px]" : "size-[26px]"
   const radius = size === "sm" ? "rounded-[4px]" : size === "lg" ? "rounded-[10px]" : "rounded-[7px]"
+
+  if (logoUrl && failedLogoUrl !== logoUrl) {
+    return (
+      <span
+        className={cn(
+          "grid shrink-0 place-items-center overflow-hidden",
+          dims,
+          size === "lg" && "bg-fill-ghost-hover p-2 shadow-card-ring",
+          radius,
+          className,
+        )}
+      >
+        <img
+          src={logoUrl}
+          alt=""
+          loading="lazy"
+          onError={() => setFailedLogoUrl(logoUrl)}
+          className="size-full object-contain"
+        />
+      </span>
+    )
+  }
 
   if (brand) {
     return (
       <span
         className={cn(
-          "grid shrink-0 place-items-center",
+          "grid shrink-0 place-items-center overflow-hidden",
           dims,
           size === "lg" && "bg-fill-ghost-hover p-2 shadow-card-ring",
           radius,
@@ -217,7 +257,11 @@ export function ItemIcon({
         <img
           src={brand.src}
           alt=""
-          className={cn("size-full object-contain", brand.invert && "invert")}
+          className={cn(
+            "size-full object-contain",
+            size === "lg" && brand.src.endsWith(".png") && "rounded-[4px]",
+            brand.invert && "invert",
+          )}
         />
       </span>
     )
@@ -497,7 +541,9 @@ export function CatalogRow({
   const repoSlug = extractRepoSlug(item.repoUrl)
   const metaTail =
     item.kind === "connector"
-      ? `By ${item.publisher}`
+      ? item.toolCount
+        ? `By ${item.publisher} · ${item.toolCount} tools`
+        : `By ${item.publisher}`
       : repoSlug
         ? repoSlug
         : item.sourceLabel || `By ${item.publisher}`
@@ -518,7 +564,7 @@ export function CatalogRow({
       )}
     >
       <span className="mt-1 shrink-0">
-        <ItemIcon name={item.name} slug={item.slug} kind={item.kind} size="md" />
+        <ItemIcon name={item.name} slug={item.slug} kind={item.kind} logoUrl={item.logoUrl} size="md" />
       </span>
 
       <div className="min-w-0 flex-1 group-hover:pr-8">

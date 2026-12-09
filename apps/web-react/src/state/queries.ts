@@ -87,6 +87,7 @@ export type CatalogSourceKind =
   | "github-marketplace"
   | "github-skills"
   | "manifest-url"
+  | "composio-toolkits"
 
 export interface CatalogSourceRecord {
   readonly id: string
@@ -141,6 +142,8 @@ export interface CatalogItem {
   readonly privacyUrl?: string
   readonly connectorUrl?: string
   readonly authMode?: "headers" | "oauth" | "sse"
+  readonly logoUrl?: string
+  readonly toolCount?: number
   readonly tools?: readonly string[]
   readonly capabilities?: readonly string[]
   readonly tryPrompts?: readonly string[]
@@ -500,9 +503,10 @@ export function useSessionSearchQuery(query: string, enabled: boolean) {
   })
 }
 
-export function useCatalogExploreQuery(params?: CatalogExploreParams) {
+export function useCatalogExploreQuery(params?: CatalogExploreParams, enabled = true) {
   return useQuery({
     queryKey: queryKeys.catalog(params),
+    enabled,
     placeholderData: keepPreviousData,
     queryFn: async (): Promise<CatalogExploreResponse> => {
       const res = await callDynamicRpc<CatalogExploreResponse>("catalog.explore", {

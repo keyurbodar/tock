@@ -55,7 +55,7 @@ export class PluginStore {
     skills: SkillStore,
     guards: ExecutionGuards,
     env: Pick<Env, "GITHUB_TOKEN">,
-    fetcher: typeof fetch = fetch,
+    fetcher: typeof fetch = (input, init) => globalThis.fetch(input, init),
   ) {
     this.sql = sql;
     this.skills = skills;

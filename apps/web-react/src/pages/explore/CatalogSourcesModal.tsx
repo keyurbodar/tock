@@ -32,6 +32,7 @@ import {
 
 const SOURCE_KIND_OPTIONS = [
   { value: "mcp-registry", label: "MCP Registry" },
+  { value: "composio-toolkits", label: "Composio Toolkits" },
   { value: "github-marketplace", label: "GitHub Marketplace" },
   { value: "github-skills", label: "GitHub Skills" },
   { value: "manifest-url", label: "Manifest URL" },
@@ -39,6 +40,7 @@ const SOURCE_KIND_OPTIONS = [
 
 const SOURCE_KIND_LABELS: Readonly<Record<CatalogSourceKind, string>> = {
   "mcp-registry": "MCP Registry",
+  "composio-toolkits": "Composio Toolkits",
   "github-marketplace": "GitHub Marketplace",
   "github-skills": "GitHub Skills",
   "manifest-url": "Manifest URL",

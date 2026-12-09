@@ -12,12 +12,14 @@ import { CatalogSourcesModal } from "./CatalogSourcesModal"
 import { ConnectModal, type ConnectModalMode } from "./ConnectModal"
 import {
   BackToPluginsLink,
+  COMPOSIO_CONNECT_MCP_URL,
   CatalogGrid,
   EXPLORE_PAGE_INNER_CLASS,
   EXPLORE_PAGE_SHELL_CLASS,
   type ExploreSegment,
   SearchFilterBar,
   formatCategoryTitle,
+  isComposioCatalogItem,
   slugifyCategory,
 } from "./explore-shared"
 
@@ -32,6 +34,7 @@ export function ExploreCategoryPage(): ReactElement {
   const [connectState, setConnectState] = useState<{
     readonly open: boolean
     readonly mode: ConnectModalMode
+    readonly hubId?: string
     readonly name?: string
     readonly url?: string
   }>({ open: false, mode: "oauth" })
@@ -67,6 +70,16 @@ export function ExploreCategoryPage(): ReactElement {
 
   const handleQuickAction = async (item: CatalogItem) => {
     if (item.kind === "connector") {
+      if (isComposioCatalogItem(item)) {
+        setConnectState({
+          open: true,
+          mode: "hub",
+          hubId: "composio",
+          name: item.name,
+          url: item.connectorUrl ?? COMPOSIO_CONNECT_MCP_URL,
+        })
+        return
+      }
       setConnectState({
         open: true,
         mode: item.authMode === "headers" ? "headers" : "oauth",
@@ -152,6 +165,7 @@ export function ExploreCategoryPage(): ReactElement {
         onOpenChange={(open) => setConnectState((prev) => ({ ...prev, open }))}
         managedHubs={exploreQuery.data?.managedHubs}
         initialMode={connectState.mode}
+        initialHubId={connectState.hubId}
         initialName={connectState.name}
         initialUrl={connectState.url}
       />

@@ -94,12 +94,14 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(initial.map((s) => s.id)).toEqual([
         "default:anthropic-plugins",
         "default:anthropic-skills",
+        "default:composio-toolkits",
         "default:mcp-registry",
       ]);
 
       // Removing a default source must never be re-seeded on subsequent schema checks.
       expect(store.removeSource("default:anthropic-plugins")).toBe(true);
       expect(store.removeSource("default:anthropic-skills")).toBe(true);
+      expect(store.removeSource("default:composio-toolkits")).toBe(true);
       sql.exec(`UPDATE tock_meta SET value = '6' WHERE key = 'schema_version'`);
       ensureSchema(sql);
       expect(store.listSources().map((s) => s.id)).toEqual(["default:mcp-registry"]);
@@ -342,10 +344,204 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     expect(ran).toEqual({ started: true, routineId: created.id });
 
     const sources = await tock.call("catalog.sources.list");
-    expect(sources.length).toBe(3);
+    expect(sources.length).toBe(4);
 
     const pluginList = await tock.call("plugin.list");
     expect(pluginList).toEqual([]);
     tock.close();
+  });
+
+  it("discovers Composio Toolkits with x-api-key, live search pass-through, and zero secret leakage", async () => {
+    const SECRET = "ak_composio_super_secret_do_not_leak_98765";
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("composio-catalog@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const sql = state.storage.sql;
+      ensureSchema(sql);
+
+      // Simulate an existing v7 DB that had not yet seeded composio_source_seeded.
+      sql.exec(`DELETE FROM tock_catalog_sources WHERE id = 'default:composio-toolkits'`);
+      sql.exec(`DELETE FROM tock_meta WHERE key = 'composio_source_seeded'`);
+      ensureSchema(sql);
+      expect(
+        sql
+          .exec<{ id: string }>(`SELECT id FROM tock_catalog_sources WHERE id = 'default:composio-toolkits'`)
+          .toArray(),
+      ).toHaveLength(1);
+
+      // Disable other default sources so mockFetch only needs Composio.
+      for (const id of ["default:mcp-registry", "default:anthropic-plugins", "default:anthropic-skills"]) {
+        sql.exec(`UPDATE tock_catalog_sources SET enabled = 0 WHERE id = ?`, id);
+      }
+
+      const guards = new ExecutionGuards();
+
+      // 1. Without COMPOSIO_API_KEY: non-fatal empty result with a clear note.
+      const storeWithoutKey = new CatalogStore(
+        sql,
+        guards,
+        {},
+        { listMcpViews: () => [], listPlugins: () => [], listSkills: () => [] },
+        (async () => {
+          throw new Error("should_not_fetch_without_key");
+        }) as typeof fetch,
+      );
+      const emptyExplore = await storeWithoutKey.explore();
+      expect(emptyExplore.items).toEqual([]);
+      const composioSourceNoKey = emptyExplore.sources.find((s) => s.id === "default:composio-toolkits");
+      expect(composioSourceNoKey?.lastError).toContain("COMPOSIO_API_KEY");
+
+      // 2. With COMPOSIO_API_KEY: fetches 2 pages, maps fields, and supports live search.
+      const requestedUrls: string[] = [];
+      const seenApiKeys: Array<string | null> = [];
+      let failWithSecret = false;
+
+      const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        const h = new Headers(init?.headers);
+        seenApiKeys.push(h.get("x-api-key"));
+
+        if (failWithSecret) {
+          throw new Error(`upstream rejected key ${SECRET}`);
+        }
+
+        const parsed = new URL(url);
+        const search = parsed.searchParams.get("search");
+        const cursor = parsed.searchParams.get("cursor");
+
+        if (search) {
+          return jsonResponse({
+            items: [
+              {
+                name: "Gmail",
+                slug: "gmail",
+                meta: {
+                  tools_count: 61,
+                  description: "Gmail is Google's email service",
+                  logo: "https://logos.composio.dev/api/gmail",
+                  app_url: "https://mail.google.com",
+                  categories: [{ id: "email", name: "email" }],
+                },
+              },
+              {
+                name: "Postmark",
+                slug: "postmark",
+                meta: {
+                  tools_count: 18,
+                  description: "Transactional email delivery API",
+                  logo: "https://logos.composio.dev/api/postmark",
+                  app_url: "https://postmarkapp.com",
+                  categories: [{ id: "email", name: "email" }],
+                },
+              },
+            ],
+            next_cursor: null,
+            total_items: 2,
+          });
+        }
+
+        if (!cursor) {
+          return jsonResponse({
+            items: [
+              {
+                name: "Gmail",
+                slug: "gmail",
+                meta: {
+                  tools_count: 61,
+                  description: "Gmail is Google's email service",
+                  logo: "https://logos.composio.dev/api/gmail",
+                  app_url: "https://mail.google.com",
+                  categories: [{ id: "email", name: "email" }],
+                },
+              },
+            ],
+            next_cursor: "page-2-cursor",
+            total_items: 2177,
+          });
+        }
+
+        return jsonResponse({
+          items: [
+            {
+              name: "HubSpot",
+              slug: "hubspot",
+              meta: {
+                tools_count: 95,
+                description: "CRM and marketing automation platform",
+                logo: "https://logos.composio.dev/api/hubspot",
+                app_url: "https://hubspot.com",
+                categories: [{ id: "crm", name: "crm" }],
+              },
+            },
+          ],
+          next_cursor: "page-3-cursor",
+          total_items: 2177,
+        });
+      }) as typeof fetch;
+
+      const store = new CatalogStore(
+        sql,
+        guards,
+        { COMPOSIO_API_KEY: SECRET },
+        { listMcpViews: () => [], listPlugins: () => [], listSkills: () => [] },
+        mockFetch,
+      );
+
+      const explored = await store.explore();
+      expect(requestedUrls).toEqual([
+        "https://backend.composio.dev/api/v3.1/toolkits?limit=100&sort_by=usage",
+        "https://backend.composio.dev/api/v3.1/toolkits?limit=100&sort_by=usage&cursor=page-2-cursor",
+      ]);
+      expect(seenApiKeys).toEqual([SECRET, SECRET]);
+
+      const gmail = explored.items.find((i) => i.id === "composio:gmail");
+      expect(gmail).toBeDefined();
+      expect(gmail).toMatchObject({
+        id: "composio:gmail",
+        slug: "gmail",
+        kind: "connector",
+        name: "Gmail",
+        publisher: "Composio",
+        verified: true,
+        connectorUrl: "https://connect.composio.dev/mcp",
+        authMode: "oauth",
+        logoUrl: "https://logos.composio.dev/api/gmail",
+        websiteUrl: "https://mail.google.com",
+        toolCount: 61,
+        categories: ["Email"],
+      });
+
+      const hubspot = explored.items.find((i) => i.id === "composio:hubspot");
+      expect(hubspot).toMatchObject({
+        id: "composio:hubspot",
+        toolCount: 95,
+        categories: ["CRM"],
+      });
+
+      // Live search merges deduplicated results from all 2,177+ apps.
+      const searched = await store.explore({ query: "postmark" });
+      expect(requestedUrls[2]).toBe(
+        "https://backend.composio.dev/api/v3.1/toolkits?search=postmark&limit=40&sort_by=usage",
+      );
+      expect(searched.items.filter((i) => i.id === "composio:gmail")).toHaveLength(1);
+      expect(searched.items.find((i) => i.id === "composio:postmark")).toMatchObject({
+        id: "composio:postmark",
+        name: "Postmark",
+        connectorUrl: "https://connect.composio.dev/mcp",
+        toolCount: 18,
+      });
+
+      // Zero key leakage in responses.
+      expect(JSON.stringify(explored)).not.toContain(SECRET);
+      expect(JSON.stringify(searched)).not.toContain(SECRET);
+
+      // Even if an upstream error includes the key, lastError and thrown error redact it.
+      failWithSecret = true;
+      await store.refresh("default:composio-toolkits");
+      const sourcesAfterErr = store.listSources();
+      const composioAfterErr = sourcesAfterErr.find((s) => s.id === "default:composio-toolkits");
+      expect(composioAfterErr?.lastError).toContain("[redacted]");
+      expect(JSON.stringify(sourcesAfterErr)).not.toContain(SECRET);
+    });
   });
 });

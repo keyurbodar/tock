@@ -460,7 +460,7 @@ export const DomainChangedPayload = Open({
 })
 export type DomainChangedPayload = typeof DomainChangedPayload.Type
 
-export const CatalogSourceKind = Schema.Literals(["mcp-registry", "github-marketplace", "github-skills", "manifest-url"])
+export const CatalogSourceKind = Schema.Literals(["mcp-registry", "github-marketplace", "github-skills", "manifest-url", "composio-toolkits"])
 export type CatalogSourceKind = typeof CatalogSourceKind.Type
 
 export const CatalogSourceRecord = Open({
@@ -524,6 +524,8 @@ export const CatalogItem = Open({
   privacyUrl: LenientOptional(Schema.String),
   connectorUrl: LenientOptional(Schema.String),
   authMode: LenientOptional(CatalogAuthMode),
+  logoUrl: LenientOptional(Schema.String),
+  toolCount: LenientOptional(Schema.Number),
   tools: LenientOptional(Schema.Array(Schema.String)),
   capabilities: LenientOptional(Schema.Array(Schema.String)),
   tryPrompts: LenientOptional(Schema.Array(Schema.String)),

@@ -36,6 +36,8 @@ export interface ServerEnv {
   FILES_S3?: string;
   /** Optional GitHub PAT for higher rate limits on GitHub API catalog/plugin/skill fetches. */
   GITHUB_TOKEN?: string;
+  /** Read-only server-side Composio toolkit catalog discovery only; never exposed to clients or used for user auth. */
+  COMPOSIO_API_KEY?: string;
 }
 
 export type Env = ServerEnv;

@@ -39,8 +39,9 @@ import {
   useSkillsDetailQuery,
 } from "~/state/queries"
 import { CatalogSourcesModal } from "./CatalogSourcesModal"
-import { ConnectModal, type ConnectModalMode } from "./ConnectModal"
+import { ConnectModal, type ConnectModalMode, type ConnectorAuth, toConnectorAuth } from "./ConnectModal"
 import {
+  COMPOSIO_CONNECT_MCP_URL,
   CatalogGrid,
   CategoryIcon,
   EXPLORE_PAGE_INNER_CLASS,
@@ -52,6 +53,7 @@ import {
   SECONDARY_PILL_BUTTON_CLASS,
   SearchFilterBar,
   SectionHeader,
+  isComposioCatalogItem,
   isMcpServerConnected,
   slugifyCategory,
 } from "./explore-shared"
@@ -62,24 +64,24 @@ const FALLBACK_HUBS: readonly ManagedHubSpec[] = [
     name: "Composio",
     description: "250+ app connectors",
     docsUrl: "https://docs.composio.dev",
-    urlPlaceholder: "https://mcp.composio.dev/...",
-    authMode: "headers",
+    urlPlaceholder: "https://connect.composio.dev/mcp",
+    authMode: "oauth",
   },
   {
     id: "monid",
     name: "Monid",
     description: "Unified SaaS MCP hub",
     docsUrl: "https://monid.ai",
-    urlPlaceholder: "https://mcp.monid.ai/...",
-    authMode: "oauth",
+    urlPlaceholder: "https://mcp.monid.ai/v1",
+    authMode: "headers",
   },
   {
     id: "flovia",
     name: "Flovia",
-    description: "Managed OAuth hub",
-    docsUrl: "https://flovia.io",
-    urlPlaceholder: "https://mcp.flovia.io/...",
-    authMode: "oauth",
+    description: "Managed connector hub",
+    docsUrl: "https://flovia.dev",
+    urlPlaceholder: "https://api.flovia.dev/mcp",
+    authMode: "headers",
   },
 ]
 
@@ -93,7 +95,10 @@ export function ExplorePage(): ReactElement {
     readonly mode: ConnectModalMode
     readonly hubId?: string
     readonly name?: string
+    readonly slug?: string
     readonly url?: string
+    readonly auth?: ConnectorAuth
+    readonly docsUrl?: string
   }>({ open: false, mode: "oauth" })
   const [importSkillOpen, setImportSkillOpen] = useState(false)
   const [skillSourceUrl, setSkillSourceUrl] = useState("")
@@ -188,11 +193,28 @@ export function ExplorePage(): ReactElement {
 
   const handleQuickAction = async (item: CatalogItem) => {
     if (item.kind === "connector") {
+      if (isComposioCatalogItem(item)) {
+        setConnectState({
+          open: true,
+          mode: "hub",
+          hubId: "composio",
+          name: item.name,
+          slug: item.slug,
+          url: item.connectorUrl ?? COMPOSIO_CONNECT_MCP_URL,
+          auth: "oauth",
+          docsUrl: item.docsUrl ?? item.websiteUrl,
+        })
+        return
+      }
+      const auth = toConnectorAuth(item.authMode)
       setConnectState({
         open: true,
-        mode: item.authMode === "headers" ? "headers" : "oauth",
+        mode: auth === "key" ? "headers" : "oauth",
         name: item.name,
+        slug: item.slug,
         url: item.connectorUrl ?? "",
+        auth,
+        docsUrl: item.docsUrl ?? item.websiteUrl,
       })
       return
     }
@@ -330,7 +352,13 @@ export function ExplorePage(): ReactElement {
                   className="relative h-[90px] w-[150px] cursor-pointer rounded-[12px] bg-fill-ghost-hover px-[11px] pt-3.5 pb-2.5 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-selected"
                 >
                   <div className="mb-[15px] flex h-5 items-center">
-                    <ItemIcon name={hub.name} slug={hub.id} kind="connector" size="sm" />
+                    <ItemIcon
+                      name={hub.name}
+                      slug={hub.id}
+                      kind="connector"
+                      size="sm"
+                      className="size-5 rounded-[5px]"
+                    />
                   </div>
                   <div className="truncate text-body text-primary">{hub.name}</div>
                   <div className="truncate text-caption text-secondary">{hub.description}</div>
@@ -596,7 +624,10 @@ export function ExplorePage(): ReactElement {
         initialMode={connectState.mode}
         initialHubId={connectState.hubId}
         initialName={connectState.name}
+        initialSlug={connectState.slug}
         initialUrl={connectState.url}
+        initialAuth={connectState.auth}
+        initialDocsUrl={connectState.docsUrl}
       />
 
       <CatalogSourcesModal open={sourcesOpen} onOpenChange={setSourcesOpen} />

@@ -24,6 +24,177 @@ import {
 
 const SOURCE_COLUMNS = "id, kind, label, url, enabled, etag, cached_json, fetched_at, last_error";
 export const CATALOG_TTL_MS = 15 * 60_000;
+const COMPOSIO_CONNECT_MCP_URL = "https://connect.composio.dev/mcp";
+const COMPOSIO_DOCS_URL = "https://docs.composio.dev";
+const COMPOSIO_MAX_PAGES = 2;
+
+type FetchSourceResult =
+  | { notModified: true; etag: string | null }
+  | { notModified: false; items: CatalogItem[]; etag: string | null; note?: string | null };
+
+interface ComposioToolkitApiItem {
+  name?: unknown;
+  slug?: unknown;
+  meta?: {
+    tools_count?: unknown;
+    description?: unknown;
+    logo?: unknown;
+    app_url?: unknown;
+    categories?: unknown;
+  };
+}
+
+interface ComposioToolkitsApiResponse {
+  items?: unknown;
+  next_cursor?: unknown;
+}
+
+const COMPOSIO_CATEGORY_MAP: Readonly<Record<string, string>> = {
+  ai: "AI",
+  analytics: "Data and analytics",
+  "data-analytics": "Data and analytics",
+  "data-and-analytics": "Data and analytics",
+  calendar: "Scheduling",
+  scheduling: "Scheduling",
+  "cloud-storage": "Cloud storage",
+  storage: "Cloud storage",
+  cms: "CMS",
+  communication: "Communication",
+  crm: "CRM",
+  "customer-support": "Customer support",
+  support: "Customer support",
+  design: "Design",
+  "developer-tools": "Developer tools",
+  development: "Developer tools",
+  devops: "DevOps",
+  ecommerce: "E-commerce",
+  "e-commerce": "E-commerce",
+  email: "Email",
+  erp: "ERP",
+  finance: "Finance",
+  hr: "HR",
+  marketing: "Marketing",
+  payments: "Payments",
+  productivity: "Productivity",
+  "project-management": "Project management",
+  sales: "Sales",
+  seo: "SEO",
+  social: "Social",
+  "social-media": "Social",
+};
+
+const UPPERCASE_WORDS = new Set(["ai", "api", "cms", "crm", "erp", "hr", "it", "seo", "sql"]);
+
+function normalizeComposioCategory(raw: string): string | null {
+  const cleaned = raw.trim().replace(/&/g, "and");
+  if (!cleaned) return null;
+  const key = slugify(cleaned);
+  if (COMPOSIO_CATEGORY_MAP[key]) return COMPOSIO_CATEGORY_MAP[key]!;
+  const words = cleaned
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((word, idx) => {
+      const lower = word.toLowerCase();
+      if (UPPERCASE_WORDS.has(lower)) return lower.toUpperCase();
+      if (idx === 0) return lower.charAt(0).toUpperCase() + lower.slice(1);
+      return lower;
+    });
+  return words.length > 0 ? words.join(" ") : null;
+}
+
+function normalizeComposioCategories(rawCategories: unknown): string[] {
+  if (!Array.isArray(rawCategories)) return ["Composio"];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of rawCategories) {
+    const rawName =
+      typeof entry === "string"
+        ? entry
+        : entry && typeof entry === "object"
+          ? typeof (entry as Record<string, unknown>).name === "string"
+            ? ((entry as Record<string, unknown>).name as string)
+            : typeof (entry as Record<string, unknown>).id === "string"
+              ? ((entry as Record<string, unknown>).id as string)
+              : ""
+          : "";
+    const label = normalizeComposioCategory(rawName);
+    if (!label) continue;
+    const key = label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(label);
+  }
+  return out.length > 0 ? out : ["Composio"];
+}
+
+function normalizeComposioToolkits(
+  source: CatalogSourceRecord,
+  body: ComposioToolkitsApiResponse,
+): CatalogItem[] {
+  const list = Array.isArray(body.items) ? (body.items as ComposioToolkitApiItem[]) : [];
+  const items: CatalogItem[] = [];
+  const seen = new Set<string>();
+  for (const raw of list) {
+    if (!raw || typeof raw !== "object") continue;
+    const rawSlug = typeof raw.slug === "string" ? raw.slug.trim() : "";
+    const rawName = typeof raw.name === "string" ? raw.name.trim() : "";
+    if (!rawSlug && !rawName) continue;
+    const slug = slugify(rawSlug || rawName);
+    if (!slug) continue;
+    const id = `composio:${slug}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const meta = raw.meta && typeof raw.meta === "object" ? raw.meta : undefined;
+    const description =
+      typeof meta?.description === "string" ? meta.description.trim().slice(0, 240) : "";
+    const logoUrl =
+      typeof meta?.logo === "string" && meta.logo.trim().startsWith("https://")
+        ? meta.logo.trim()
+        : undefined;
+    const websiteUrl =
+      typeof meta?.app_url === "string" &&
+      (meta.app_url.trim().startsWith("https://") || meta.app_url.trim().startsWith("http://"))
+        ? meta.app_url.trim()
+        : undefined;
+    const toolCount =
+      typeof meta?.tools_count === "number" && Number.isFinite(meta.tools_count)
+        ? meta.tools_count
+        : undefined;
+
+    items.push({
+      id,
+      slug,
+      kind: "connector",
+      name: rawName || rawSlug,
+      description,
+      publisher: "Composio",
+      verified: true,
+      official: true,
+      categories: normalizeComposioCategories(meta?.categories),
+      sourceId: source.id,
+      sourceLabel: source.label,
+      connectorUrl: COMPOSIO_CONNECT_MCP_URL,
+      authMode: "oauth",
+      docsUrl: COMPOSIO_DOCS_URL,
+      ...(websiteUrl ? { websiteUrl } : {}),
+      ...(logoUrl ? { logoUrl } : {}),
+      ...(toolCount !== undefined ? { toolCount } : {}),
+    });
+  }
+  return items;
+}
+
+function redactSecrets(text: string, secrets: readonly (string | undefined)[]): string {
+  let out = text;
+  for (const secret of secrets) {
+    const trimmed = secret?.trim();
+    if (trimmed) {
+      out = out.split(trimmed).join("[redacted]");
+    }
+  }
+  return out;
+}
 
 interface SourceRow extends CatalogSourceRecord {
   cachedJson: string | null;
@@ -182,7 +353,7 @@ function normalizeMarketplacePlugins(
 export class CatalogStore {
   private readonly sql: SqlStorage;
   private readonly guards: ExecutionGuards;
-  private readonly env: Pick<Env, "GITHUB_TOKEN">;
+  private readonly env: Pick<Env, "GITHUB_TOKEN" | "COMPOSIO_API_KEY">;
   private readonly deps: CatalogStoreDeps;
   private readonly fetcher: typeof fetch;
   private onChange?: StoreChangeListener;
@@ -190,9 +361,9 @@ export class CatalogStore {
   constructor(
     sql: SqlStorage,
     guards: ExecutionGuards,
-    env: Pick<Env, "GITHUB_TOKEN">,
+    env: Pick<Env, "GITHUB_TOKEN" | "COMPOSIO_API_KEY">,
     deps: CatalogStoreDeps,
-    fetcher: typeof fetch = fetch,
+    fetcher: typeof fetch = (input, init) => globalThis.fetch(input, init),
   ) {
     this.sql = sql;
     this.guards = guards;
@@ -275,9 +446,15 @@ export class CatalogStore {
     forceRefresh?: boolean;
   }): Promise<CatalogExploreResponse> {
     const now = Date.now();
+    const hasComposioKey = Boolean(this.env.COMPOSIO_API_KEY?.trim());
     const enabledSources = this.listSourceRows().filter((s) => s.enabled);
     const stale = enabledSources.filter(
-      (s) => opts?.forceRefresh || !s.cachedJson || !s.fetchedAt || now - s.fetchedAt > CATALOG_TTL_MS,
+      (s) =>
+        opts?.forceRefresh ||
+        !s.cachedJson ||
+        !s.fetchedAt ||
+        now - s.fetchedAt > CATALOG_TTL_MS ||
+        (s.kind === "composio-toolkits" && hasComposioKey && Boolean(s.lastError)),
     );
     if (stale.length > 0) {
       await runSettledBounded(stale, 4, (source) => this.fetchSource(source, Boolean(opts?.forceRefresh)));
@@ -290,33 +467,65 @@ export class CatalogStore {
     const pluginBySlug = new Map(plugins.map((p) => [p.slug, p]));
     const skillByName = new Map(skills.map((s) => [s.name, s]));
 
+    const annotateItem = (item: CatalogItem): CatalogItem => {
+      if (item.kind === "connector" && item.connectorUrl) {
+        const match = mcpViews.find((v) => sameEndpoint(v.url, item.connectorUrl!));
+        return {
+          ...item,
+          connected: Boolean(match && match.enabled),
+          enabled: match?.enabled,
+        };
+      }
+      if (item.kind === "plugin") {
+        const match = pluginBySlug.get(item.slug);
+        return {
+          ...item,
+          installed: Boolean(match),
+          enabled: match?.enabled,
+        };
+      }
+      if (item.kind === "skill") {
+        const match = skillByName.get(item.slug) ?? skillByName.get(item.name);
+        return {
+          ...item,
+          installed: Boolean(match),
+          enabled: match?.enabled,
+        };
+      }
+      return item;
+    };
+
     const allItems: CatalogItem[] = [];
+    const seenItemIds = new Set<string>();
     for (const row of freshRows) {
       if (!row.enabled) continue;
       for (const item of parseCachedItems(row.cachedJson)) {
-        if (item.kind === "connector" && item.connectorUrl) {
-          const match = mcpViews.find((v) => sameEndpoint(v.url, item.connectorUrl!));
-          allItems.push({
-            ...item,
-            connected: Boolean(match && match.enabled),
-            enabled: match?.enabled,
-          });
-        } else if (item.kind === "plugin") {
-          const match = pluginBySlug.get(item.slug);
-          allItems.push({
-            ...item,
-            installed: Boolean(match),
-            enabled: match?.enabled,
-          });
-        } else if (item.kind === "skill") {
-          const match = skillByName.get(item.slug) ?? skillByName.get(item.name);
-          allItems.push({
-            ...item,
-            installed: Boolean(match),
-            enabled: match?.enabled,
-          });
-        } else {
-          allItems.push(item);
+        if (seenItemIds.has(item.id)) continue;
+        seenItemIds.add(item.id);
+        allItems.push(annotateItem(item));
+      }
+    }
+
+    const trimmedQuery = opts?.query?.trim() ?? "";
+    const q = trimmedQuery.toLowerCase();
+    const kindFilter = opts?.kind && opts.kind !== "all" ? opts.kind : null;
+    const categoryFilter = opts?.category?.trim().toLowerCase() ?? "";
+
+    const liveMatchedIds = new Set<string>();
+    if (trimmedQuery && (!kindFilter || kindFilter === "connector") && hasComposioKey) {
+      const composioSources = freshRows.filter((r) => r.enabled && r.kind === "composio-toolkits");
+      if (composioSources.length > 0) {
+        const liveLists = await runSettledBounded(composioSources, 2, (source) =>
+          this.searchComposioToolkits(source, trimmedQuery),
+        );
+        for (const res of liveLists) {
+          if (!res.ok) continue;
+          for (const item of res.value) {
+            liveMatchedIds.add(item.id);
+            if (seenItemIds.has(item.id)) continue;
+            seenItemIds.add(item.id);
+            allItems.push(annotateItem(item));
+          }
         }
       }
     }
@@ -326,17 +535,13 @@ export class CatalogStore {
       for (const cat of item.categories) categorySet.add(cat);
     }
 
-    const q = opts?.query?.trim().toLowerCase() ?? "";
-    const kindFilter = opts?.kind && opts.kind !== "all" ? opts.kind : null;
-    const categoryFilter = opts?.category?.trim().toLowerCase() ?? "";
-
     const filtered = allItems.filter((item) => {
       if (kindFilter && item.kind !== kindFilter) return false;
       if (categoryFilter && !item.categories.some((c) => c.toLowerCase() === categoryFilter || slugify(c) === categoryFilter)) {
         return false;
       }
-      if (q) {
-        const hay = `${item.name} ${item.description} ${item.publisher} ${item.categories.join(" ")}`.toLowerCase();
+      if (q && !liveMatchedIds.has(item.id)) {
+        const hay = `${item.name} ${item.slug} ${item.description} ${item.publisher} ${item.categories.join(" ")}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -355,7 +560,7 @@ export class CatalogStore {
     const now = Date.now();
     try {
       const etagToSend = useEtag ? source.etag : source.etag;
-      let result: { notModified: true; etag: string | null } | { notModified: false; items: CatalogItem[]; etag: string | null };
+      let result: FetchSourceResult;
       switch (source.kind) {
         case "mcp-registry":
           result = await this.fetchMcpRegistry(source, etagToSend);
@@ -369,6 +574,9 @@ export class CatalogStore {
         case "manifest-url":
           result = await this.fetchManifestUrl(source, etagToSend);
           break;
+        case "composio-toolkits":
+          result = await this.fetchComposioToolkits(source);
+          break;
       }
       if (result.notModified) {
         this.sql.exec(
@@ -379,21 +587,23 @@ export class CatalogStore {
         );
       } else {
         this.sql.exec(
-          `UPDATE tock_catalog_sources SET etag = ?, cached_json = ?, fetched_at = ?, last_error = NULL WHERE id = ?`,
+          `UPDATE tock_catalog_sources SET etag = ?, cached_json = ?, fetched_at = ?, last_error = ? WHERE id = ?`,
           result.etag,
           JSON.stringify(result.items),
           now,
+          result.note ?? null,
           source.id,
         );
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      const safeMsg = redactSecrets(rawMsg, [this.env.COMPOSIO_API_KEY, this.env.GITHUB_TOKEN]);
       this.sql.exec(
         `UPDATE tock_catalog_sources SET last_error = ? WHERE id = ?`,
-        msg.slice(0, 500),
+        safeMsg.slice(0, 500),
         source.id,
       );
-      throw err;
+      throw safeMsg === rawMsg ? err : new Error(safeMsg);
     }
   }
 
@@ -562,13 +772,81 @@ export class CatalogStore {
     };
   }
 
+  private async fetchComposioToolkits(source: SourceRow): Promise<FetchSourceResult> {
+    const apiKey = this.env.COMPOSIO_API_KEY?.trim();
+    if (!apiKey) {
+      return {
+        notModified: false,
+        items: [],
+        etag: null,
+        note: "COMPOSIO_API_KEY not configured; set it in Worker secrets to browse Composio Toolkits.",
+      };
+    }
+
+    const items: CatalogItem[] = [];
+    const seenIds = new Set<string>();
+    let cursor: string | null = null;
+    const sep = source.url.includes("?") ? "&" : "?";
+
+    for (let page = 0; page < COMPOSIO_MAX_PAGES; page += 1) {
+      if (!this.guards.recordSubrequest(1).allowed) {
+        if (page === 0) throw new Error("subrequest_budget_exceeded");
+        break;
+      }
+      const pageUrl = cursor
+        ? `${source.url}${sep}limit=100&sort_by=usage&cursor=${encodeURIComponent(cursor)}`
+        : `${source.url}${sep}limit=100&sort_by=usage`;
+      const res = await this.fetcher(pageUrl, {
+        headers: {
+          accept: "application/json",
+          "user-agent": "tock-agent",
+          "x-api-key": apiKey,
+        },
+      });
+      if (!res.ok) throw new Error(`composio_toolkits_http_${res.status}`);
+      const body = (await res.json()) as ComposioToolkitsApiResponse;
+      for (const item of normalizeComposioToolkits(source, body)) {
+        if (seenIds.has(item.id)) continue;
+        seenIds.add(item.id);
+        items.push(item);
+      }
+      cursor = typeof body.next_cursor === "string" && body.next_cursor.trim() ? body.next_cursor.trim() : null;
+      if (!cursor) break;
+    }
+
+    return {
+      notModified: false,
+      items,
+      etag: null,
+    };
+  }
+
+  private async searchComposioToolkits(source: SourceRow, query: string): Promise<CatalogItem[]> {
+    const apiKey = this.env.COMPOSIO_API_KEY?.trim();
+    if (!apiKey) return [];
+    if (!this.guards.recordSubrequest(1).allowed) return [];
+    const sep = source.url.includes("?") ? "&" : "?";
+    const searchUrl = `${source.url}${sep}search=${encodeURIComponent(query)}&limit=40&sort_by=usage`;
+    const res = await this.fetcher(searchUrl, {
+      headers: {
+        accept: "application/json",
+        "user-agent": "tock-agent",
+        "x-api-key": apiKey,
+      },
+    });
+    if (!res.ok) return [];
+    const body = (await res.json()) as ComposioToolkitsApiResponse;
+    return normalizeComposioToolkits(source, body);
+  }
+
   private mapRow(r: Record<string, SqlStorageValue>): SourceRow {
     const rawKind = String(r.kind);
     const kind: CatalogSourceKind =
       rawKind === "mcp-registry" ||
       rawKind === "github-marketplace" ||
       rawKind === "github-skills" ||
-      rawKind === "manifest-url"
+      rawKind === "manifest-url" ||
+      rawKind === "composio-toolkits"
         ? rawKind
         : "manifest-url";
     return {

@@ -30,9 +30,10 @@ import {
   useMcpServersQuery,
   useMcpToolsQuery,
 } from "~/state/queries"
-import { ConnectModal, type ConnectModalMode } from "./ConnectModal"
+import { ConnectModal, type ConnectModalMode, toConnectorAuth } from "./ConnectModal"
 import {
   BackToPluginsLink,
+  COMPOSIO_CONNECT_MCP_URL,
   CatalogGrid,
   EXPLORE_PAGE_INNER_CLASS,
   EXPLORE_PAGE_SHELL_CLASS,
@@ -42,6 +43,7 @@ import {
   SECONDARY_PILL_BUTTON_CLASS,
   VerifiedBadge,
   extractHost,
+  isComposioCatalogItem,
   isMcpServerConnected,
 } from "./explore-shared"
 
@@ -60,7 +62,7 @@ export function ConnectorDetailPage(): ReactElement {
   const reconnectMcp = useMcpReconnectMutation()
   const deleteMcp = useMcpDeleteMutation()
 
-  const catalogItem = useMemo<CatalogItem | undefined>(() => {
+  const cachedCatalogItem = useMemo<CatalogItem | undefined>(() => {
     const items = exploreQuery.data?.items ?? []
     return items.find(
       (i) =>
@@ -70,6 +72,20 @@ export function ConnectorDetailPage(): ReactElement {
           i.name.toLowerCase() === rawId.toLowerCase()),
     )
   }, [exploreQuery.data?.items, rawId])
+
+  const composioLookupSlug = rawId.startsWith("composio:") ? rawId.slice("composio:".length) : ""
+  const composioLookupQuery = useCatalogExploreQuery(
+    { query: composioLookupSlug, kind: "connector" },
+    Boolean(composioLookupSlug && !cachedCatalogItem && !exploreQuery.isLoading),
+  )
+
+  const catalogItem = useMemo<CatalogItem | undefined>(() => {
+    if (cachedCatalogItem) return cachedCatalogItem
+    const items = composioLookupQuery.data?.items ?? []
+    return items.find(
+      (i) => i.kind === "connector" && (i.id === rawId || i.slug === composioLookupSlug),
+    )
+  }, [cachedCatalogItem, composioLookupQuery.data?.items, rawId, composioLookupSlug])
 
   const liveServer = useMemo(() => {
     const servers = mcpQuery.data ?? []
@@ -92,7 +108,14 @@ export function ConnectorDetailPage(): ReactElement {
     catalogItem?.longDescription ??
     catalogItem?.description ??
     "Remote MCP connector registered with Yuki."
-  const connectorUrl = catalogItem?.connectorUrl ?? liveServer?.url ?? ""
+  const connectorUrl =
+    catalogItem?.connectorUrl ??
+    liveServer?.url ??
+    (rawId.startsWith("composio:") ? COMPOSIO_CONNECT_MCP_URL : "")
+  const isComposio = isComposioCatalogItem({
+    id: catalogItem?.id ?? rawId,
+    connectorUrl,
+  })
   const host = extractHost(connectorUrl)
   const authMode = catalogItem?.authMode ?? liveServer?.authMode ?? "oauth"
   const signInLabel =
@@ -134,7 +157,7 @@ export function ConnectorDetailPage(): ReactElement {
   }
 
   const openConnect = () => {
-    setConnectMode(authMode === "headers" ? "headers" : "oauth")
+    setConnectMode(isComposio ? "hub" : authMode === "headers" ? "headers" : "oauth")
     setConnectOpen(true)
   }
 
@@ -161,7 +184,7 @@ export function ConnectorDetailPage(): ReactElement {
         <BackToPluginsLink onClick={() => void navigate({ to: "/explore" as never })} />
 
         <div className="mt-3.5 flex items-start gap-[15px]">
-          <ItemIcon name={name} slug={slug} kind="connector" size="lg" />
+          <ItemIcon name={name} slug={slug} kind="connector" logoUrl={catalogItem?.logoUrl} size="lg" />
           <div className="min-w-0 flex-1">
             <h1 className="-mt-px mb-0.5 flex items-center gap-2 font-title text-title font-normal text-primary">
               <span className="truncate">{name}</span>
@@ -257,7 +280,7 @@ export function ConnectorDetailPage(): ReactElement {
             }}
             className="flex h-9 cursor-pointer items-center gap-[11px] px-3 text-body text-primary"
           >
-            <ItemIcon name={name} slug={slug} kind="connector" size="sm" />
+            <ItemIcon name={name} slug={slug} kind="connector" logoUrl={catalogItem?.logoUrl} size="sm" />
             <span className="shrink-0 text-body text-primary">{name}</span>
             {host ? (
               <span className="hidden truncate text-footnote text-secondary sm:inline">
@@ -345,7 +368,9 @@ export function ConnectorDetailPage(): ReactElement {
                     <span className="text-secondary">
                       {isConnected
                         ? "No tools advertised yet"
-                        : "Connect to discover available tools"}
+                        : catalogItem?.toolCount
+                          ? `${catalogItem.toolCount} tools available — connect to discover`
+                          : "Connect to discover available tools"}
                     </span>
                   )}
                 </dd>
@@ -479,8 +504,12 @@ export function ConnectorDetailPage(): ReactElement {
         onOpenChange={setConnectOpen}
         managedHubs={exploreQuery.data?.managedHubs}
         initialMode={connectMode}
+        initialHubId={isComposio ? "composio" : undefined}
         initialName={name}
+        initialSlug={slug}
         initialUrl={connectorUrl}
+        initialAuth={toConnectorAuth(authMode)}
+        initialDocsUrl={catalogItem?.docsUrl ?? catalogItem?.websiteUrl}
       />
     </div>
   )
