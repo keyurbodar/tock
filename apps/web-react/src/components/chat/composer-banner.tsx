@@ -378,14 +378,7 @@ export function ComposerReplyBanner({
   readonly className?: string
 }) {
   return (
-    <div
-      data-reply-bar=""
-      className={cn(
-        "relative z-1 flex min-w-0 items-center gap-2.5 rounded-xl bg-fill-ghost-hover px-3 py-2",
-        className,
-      )}
-    >
-      <span className="w-[3px] shrink-0 self-stretch rounded-full bg-fill-accent/80" aria-hidden="true" />
+    <div data-reply-bar="" className={cn("tk-composer-quote relative z-1", className)}>
       {onJump ? (
         <button
           type="button"
@@ -394,13 +387,13 @@ export function ComposerReplyBanner({
           onClick={onJump}
           className="flex min-w-0 flex-1 cursor-pointer flex-col border-0 bg-transparent p-0 text-left outline-none focus-visible:shadow-focus"
         >
-          <span className="truncate text-caption font-medium text-secondary">{author}</span>
-          <span className="truncate text-body text-primary">{excerpt}</span>
+          <span className="tk-composer-quote-author truncate">{author}</span>
+          <span className="tk-composer-quote-text truncate">{excerpt}</span>
         </button>
       ) : (
         <div className="flex min-w-0 flex-1 flex-col text-left">
-          <span className="truncate text-caption font-medium text-secondary">{author}</span>
-          <span className="truncate text-body text-primary">{excerpt}</span>
+          <span className="tk-composer-quote-author truncate">{author}</span>
+          <span className="tk-composer-quote-text truncate">{excerpt}</span>
         </div>
       )}
       <button
@@ -408,9 +401,9 @@ export function ComposerReplyBanner({
         onClick={onDismiss}
         aria-label="Cancel reply"
         title="Cancel reply (Esc)"
-        className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-fill-ghost-selected text-secondary transition-colors duration-fast hover:bg-fill-control-hover hover:text-primary focus-visible:outline-none focus-visible:shadow-focus"
+        className="tk-composer-quote-dismiss focus-visible:outline-none focus-visible:shadow-focus"
       >
-        <X className="size-3" aria-hidden="true" />
+        <X className="size-2.5" strokeWidth={2.25} aria-hidden="true" />
       </button>
     </div>
   )

@@ -600,7 +600,7 @@ export const ReplyBar = memo(function ReplyBar({
   if (!quote) return null
 
   return (
-    <div className="relative z-1 min-w-0 px-2 pt-2 [grid-area:reply]">
+    <div className="relative z-1 min-w-0 px-1.5 pt-1.5 pb-0.5 [grid-area:reply]">
       <ComposerReplyBanner
         author={quote.author ?? authorOf(quote.ref)}
         excerpt={excerpt(quote.text)}

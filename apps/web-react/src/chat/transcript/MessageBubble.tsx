@@ -177,29 +177,16 @@ function ReplyQuoteBlock({
     <button
       type="button"
       data-quote-card=""
+      data-side={side}
       onClick={(event) => {
         event.stopPropagation()
         scrollToQuotedMessage(quote.ref, sessionId)
       }}
       aria-label={`Jump to quoted message from ${author}`}
-      className={cn(
-        "mb-1.5 block w-full cursor-pointer rounded-xl border-0 px-3 py-2 text-left outline-none transition-colors duration-snap focus-visible:shadow-focus",
-        side === "agent"
-          ? "bg-fill-ghost-hover hover:bg-fill-ghost-selected"
-          : "bg-white/12 hover:bg-white/18",
-      )}
+      className="tk-quote-card"
     >
-      <div className="truncate text-caption font-semibold leading-tight text-primary">
-        {author}
-      </div>
-      <div
-        className={cn(
-          "mt-0.5 line-clamp-2 text-caption",
-          side === "me" ? "text-primary/80" : "text-secondary",
-        )}
-      >
-        {excerptText}
-      </div>
+      <span className="tk-quote-author truncate">{author}</span>
+      <span className="tk-quote-text">{excerptText}</span>
     </button>
   )
 }

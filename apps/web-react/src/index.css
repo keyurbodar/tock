@@ -1142,57 +1142,160 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
 .tk-bubble-agent {
   background: var(--cds-fill-control);
 }
-@keyframes tk-quote-flash-agent {
-  0% {
-    background-color: var(--cds-fill-control);
-  }
-  18% {
-    background-color: color-mix(in srgb, var(--cds-text-primary) 16%, var(--cds-fill-control));
-  }
-  50% {
-    background-color: color-mix(in srgb, var(--cds-text-primary) 12%, var(--cds-fill-control));
-  }
-  100% {
-    background-color: var(--cds-fill-control);
-  }
+/* Reply quote card inside a message bubble (1:1 Kat prototype) */
+.tk-quote-card {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0 -6px 6px;
+  padding: 6px 10px 7px 13px;
+  border: 0;
+  border-radius: 12px;
+  text-align: left;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  min-width: min(220px, 100%);
+  width: calc(100% + 12px);
+  outline: none;
+  transition: filter var(--cds-dur-snap) var(--cds-ease-out);
 }
-@keyframes tk-quote-flash-me {
-  0% {
-    background-color: var(--bubble);
-  }
-  18% {
-    background-color: color-mix(in srgb, var(--cds-text-primary) 22%, var(--bubble));
-  }
-  50% {
-    background-color: color-mix(in srgb, var(--cds-text-primary) 16%, var(--bubble));
+.tk-quote-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+}
+.tk-quote-card[data-side="me"] {
+  background: color-mix(in srgb, var(--cds-text-primary) 9%, transparent);
+}
+.tk-quote-card[data-side="me"]::before {
+  background: color-mix(in srgb, var(--cds-text-primary) 38%, transparent);
+}
+.tk-quote-card[data-side="me"] .tk-quote-author {
+  color: var(--cds-text-primary);
+}
+.tk-quote-card[data-side="me"] .tk-quote-text {
+  color: color-mix(in srgb, var(--cds-text-primary) 72%, transparent);
+}
+.tk-quote-card[data-side="agent"] {
+  background: color-mix(in srgb, var(--cds-text-primary) 5%, transparent);
+}
+.tk-quote-card[data-side="agent"]::before {
+  background: var(--cds-fill-accent);
+}
+.tk-quote-card[data-side="agent"] .tk-quote-author {
+  color: var(--cds-text-accent);
+}
+.tk-quote-card[data-side="agent"] .tk-quote-text {
+  color: color-mix(in srgb, var(--cds-text-primary) 78%, transparent);
+}
+.tk-quote-card:hover {
+  filter: brightness(1.12);
+}
+.tk-quote-card:focus-visible {
+  box-shadow: var(--shadow-focus);
+}
+.tk-quote-author {
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  font-weight: var(--font-weight-semibold);
+}
+.tk-quote-text {
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Reply bar inside the composer (1:1 Kat prototype) */
+.tk-composer-quote {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px 7px 14px;
+  border-radius: 14px;
+  background: var(--cds-fill-control);
+}
+.tk-composer-quote::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--cds-fill-accent);
+}
+.tk-composer-quote-author {
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  font-weight: var(--font-weight-semibold);
+  color: color-mix(in srgb, var(--cds-text-primary) 82%, transparent);
+}
+.tk-composer-quote-text {
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  color: var(--cds-text-primary);
+}
+.tk-composer-quote-dismiss {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--cds-text-primary) 70%, transparent);
+  color: var(--cds-page-bg);
+  cursor: pointer;
+  transition: background-color var(--cds-dur-fast) var(--cds-ease-out);
+}
+.tk-composer-quote-dismiss:hover {
+  background: color-mix(in srgb, var(--cds-text-primary) 88%, transparent);
+}
+
+/* Jump highlight: the bubble itself lights up from inside and fades, zero border or outline (1:1 Kat prototype) */
+@keyframes tk-quote-flash-fill {
+  0%, 25% {
+    opacity: 1;
   }
   100% {
-    background-color: var(--bubble);
+    opacity: 0;
   }
 }
 @keyframes tk-quote-flash-generic {
-  0% {
-    filter: brightness(1);
-  }
-  18% {
-    filter: brightness(1.3);
-  }
-  50% {
-    filter: brightness(1.18);
+  0%, 25% {
+    filter: brightness(1.22);
   }
   100% {
     filter: brightness(1);
   }
 }
 .tk-quote-flash {
-  animation: tk-quote-flash-generic 1400ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+  animation: tk-quote-flash-generic 1.4s ease-out 1;
 }
-.tk-bubble-agent.tk-quote-flash {
-  animation: tk-quote-flash-agent 1400ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+.tk-bubble-agent.tk-quote-flash,
+.tk-bubble-me.tk-quote-flash {
+  animation: none;
 }
-.tk-bubble-me.tk-quote-flash,
-.tk-bubble-me.tk-quote-flash[data-tail="true"]::after {
-  animation: tk-quote-flash-me 1400ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+.tk-bubble-agent.tk-quote-flash::before,
+.tk-bubble-me.tk-quote-flash::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--cds-text-primary) 16%, transparent);
+  animation: tk-quote-flash-fill 1.4s ease-out forwards;
 }
 /* A streamed reply whose first whole word has not arrived yet draws no bubble: an empty grey shell read as a glitch. */
 .tk-bubble-agent:has(> [data-thread-find-text] > .chat-markdown[data-empty]:only-child) {
