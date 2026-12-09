@@ -293,7 +293,7 @@ export function ConnectorDetailPage(): ReactElement {
   )
 
   useEffect(() => {
-    if (!isComposioToolkit || !isHubConnected || !slug) return
+    if (!isComposioToolkit || !isHubConnected || !slug || !catalogItem?.connected) return
     let cancelled = false
     void composioToolkit
       .mutateAsync({ slug, action: "status" })
@@ -307,27 +307,25 @@ export function ConnectorDetailPage(): ReactElement {
     return () => {
       cancelled = true
     }
-  }, [isComposioToolkit, isHubConnected, slug])
+  }, [isComposioToolkit, isHubConnected, slug, catalogItem?.connected])
 
   useEffect(() => {
     if (!awaitingToolkitAuth || !isComposioToolkit || !isHubConnected) return
-    let checks = 0
-    const check = () => {
-      checks += 1
-      if (checks > 40) return
+    let checked = false
+    const checkOnceOnReturn = () => {
+      if (checked) return
+      checked = true
       void runComposioToolkitAction("status", true)
     }
-    const onFocus = () => check()
+    const onFocus = () => checkOnceOnReturn()
     const onVisibility = () => {
-      if (document.visibilityState === "visible") check()
+      if (document.visibilityState === "visible") checkOnceOnReturn()
     }
     window.addEventListener("focus", onFocus)
     document.addEventListener("visibilitychange", onVisibility)
-    const timer = window.setInterval(check, 3000)
     return () => {
       window.removeEventListener("focus", onFocus)
       document.removeEventListener("visibilitychange", onVisibility)
-      window.clearInterval(timer)
     }
   }, [awaitingToolkitAuth, isComposioToolkit, isHubConnected, runComposioToolkitAction])
 

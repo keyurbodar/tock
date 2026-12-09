@@ -866,6 +866,8 @@ function extractComposioAccounts(
       (typeof rec.username === "string" && rec.username.trim()) ||
       undefined;
     const status = typeof rec.status === "string" && rec.status.trim() ? rec.status.trim() : undefined;
+    const upper = status?.toUpperCase() ?? "";
+    if (upper && upper !== "ACTIVE" && upper !== "CONNECTED") return;
     out.push({ id, ...(label ? { label } : {}), ...(status ? { status } : {}) });
   };
 
