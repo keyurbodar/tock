@@ -221,6 +221,7 @@ interface SourceRow extends CatalogSourceRecord {
 interface CatalogStoreDeps {
   readonly listMcpViews: () => McpServerView[];
   readonly listConnectedComposioToolkits?: () => readonly string[];
+  readonly syncComposioConnectedToolkits?: (candidateSlugs: readonly string[]) => Promise<readonly string[]>;
   readonly listPlugins: () => PluginRecord[];
   readonly listSkills: () => SkillRecord[];
 }
@@ -485,9 +486,21 @@ export class CatalogStore {
 
     const freshRows = this.listSourceRows();
     const mcpViews = this.deps.listMcpViews();
-    const composioConnected = new Set(
-      (this.deps.listConnectedComposioToolkits?.() ?? []).map((s) => s.toLowerCase()),
-    );
+    const composioCandidateSlugs: string[] = [];
+    for (const row of freshRows) {
+      if (!row.enabled || row.kind !== "composio-toolkits") continue;
+      for (const item of parseCachedItems(row.cachedJson)) {
+        if (item.id.startsWith("composio:")) composioCandidateSlugs.push(item.slug);
+        if (composioCandidateSlugs.length >= 12) break;
+      }
+    }
+    const syncedComposio =
+      composioCandidateSlugs.length > 0 && this.deps.syncComposioConnectedToolkits
+        ? await this.deps.syncComposioConnectedToolkits(composioCandidateSlugs).catch(() =>
+            this.deps.listConnectedComposioToolkits?.() ?? [],
+          )
+        : (this.deps.listConnectedComposioToolkits?.() ?? []);
+    const composioConnected = new Set(syncedComposio.map((s) => s.toLowerCase()));
     const plugins = this.deps.listPlugins();
     const skills = this.deps.listSkills();
     const pluginBySlug = new Map(plugins.map((p) => [p.slug, p]));

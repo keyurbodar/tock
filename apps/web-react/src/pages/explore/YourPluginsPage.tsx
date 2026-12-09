@@ -23,6 +23,7 @@ import {
 import { MoreDotsIcon } from "~/components/ui/huge-icon"
 import { sendMessage } from "~/state/app-store"
 import {
+  useCatalogExploreQuery,
   useCatalogRefreshMutation,
   useMcpDeleteMutation,
   useMcpEnableMutation,
@@ -55,6 +56,8 @@ interface InstalledEntry {
   readonly kind: "plugin" | "connector" | "skill"
   readonly name: string
   readonly slug: string
+  readonly logoUrl?: string
+  readonly detailId?: string
   readonly subtitle: string
   readonly active: boolean
   readonly includedSkills?: readonly string[]
@@ -77,6 +80,7 @@ export function YourPluginsPage(): ReactElement {
   const pluginsQuery = usePluginsQuery()
   const mcpQuery = useMcpServersQuery()
   const skillsQuery = useSkillsDetailQuery()
+  const catalogQuery = useCatalogExploreQuery({ kind: "connector" })
 
   const togglePlugin = usePluginToggleMutation()
   const uninstallPlugin = usePluginUninstallMutation()
@@ -123,6 +127,21 @@ export function YourPluginsPage(): ReactElement {
       })
     }
 
+    for (const item of catalogQuery.data?.items ?? []) {
+      if (!item.id.startsWith("composio:") || !item.connected) continue
+      list.push({
+        id: item.id,
+        kind: "connector",
+        name: item.name,
+        slug: item.slug,
+        ...(item.logoUrl ? { logoUrl: item.logoUrl } : {}),
+        detailId: item.id,
+        subtitle: "Connector · Connected via Composio",
+        active: true,
+        url: item.connectorUrl,
+      })
+    }
+
     for (const skill of skillsQuery.data ?? []) {
       if (skill.source?.startsWith("plugin:")) continue
       list.push({
@@ -145,7 +164,7 @@ export function YourPluginsPage(): ReactElement {
         entry.subtitle.toLowerCase().includes(needle)
       )
     })
-  }, [pluginsQuery.data, mcpQuery.data, skillsQuery.data, query, segment])
+  }, [pluginsQuery.data, mcpQuery.data, catalogQuery.data?.items, skillsQuery.data, query, segment])
 
   const activeEntries = useMemo(() => entries.filter((e) => e.active), [entries])
   const inactiveEntries = useMemo(() => entries.filter((e) => !e.active), [entries])
@@ -156,7 +175,9 @@ export function YourPluginsPage(): ReactElement {
     if (entry.kind === "plugin") {
       void navigate({ to: `/explore/plugin/${encodeURIComponent(entry.slug)}` as never })
     } else if (entry.kind === "connector") {
-      void navigate({ to: `/explore/connector/${encodeURIComponent(entry.slug)}` as never })
+      void navigate({
+        to: `/explore/connector/${encodeURIComponent(entry.detailId ?? entry.slug)}` as never,
+      })
     } else {
       void navigate({ to: `/explore/skill/${encodeURIComponent(entry.slug)}` as never })
     }
@@ -192,7 +213,13 @@ export function YourPluginsPage(): ReactElement {
             onClick={() => handleInspect(entry)}
             className="flex min-w-0 flex-1 cursor-pointer items-center gap-[15px] text-left"
           >
-            <ItemIcon name={entry.name} slug={entry.slug} kind={entry.kind} size="md" />
+            <ItemIcon
+              name={entry.name}
+              slug={entry.slug}
+              logoUrl={entry.logoUrl}
+              kind={entry.kind}
+              size="md"
+            />
             <div className="min-w-0 flex-1">
               <div className="truncate text-body text-primary">{entry.name}</div>
               <div className="mt-px truncate text-footnote text-secondary">{entry.subtitle}</div>

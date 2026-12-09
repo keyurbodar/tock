@@ -227,6 +227,7 @@ export class TockDO extends DurableObject<Env> {
     this.catalog = new CatalogStore(ctx.storage.sql, this.guards, env, {
       listMcpViews: () => this.mcp.listServerViews(),
       listConnectedComposioToolkits: () => this.mcp.listConnectedComposioToolkits(),
+      syncComposioConnectedToolkits: (slugs) => this.mcp.syncComposioConnectedToolkits(slugs),
       listPlugins: () => this.plugins.list(),
       listSkills: () => this.skills.list(),
     });

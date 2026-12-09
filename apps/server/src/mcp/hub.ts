@@ -764,6 +764,26 @@ export class McpHub {
       };
     }
 
+    if (action === "status") {
+      const checked = await this.checkComposioToolkitReadOnly(server.name, normalized);
+      if (checked !== null) {
+        this.setComposioToolkitConnected(normalized, checked);
+        return {
+          hubConnected: true,
+          connected: checked,
+          status: checked ? "ACTIVE" : "NOT_CONNECTED",
+          manageUrl: COMPOSIO_MANAGE_DASHBOARD_URL,
+        };
+      }
+      const alreadyKnown = this.listConnectedComposioToolkits().includes(normalized);
+      return {
+        hubConnected: true,
+        connected: alreadyKnown,
+        status: alreadyKnown ? "ACTIVE" : "NOT_CONNECTED",
+        manageUrl: COMPOSIO_MANAGE_DASHBOARD_URL,
+      };
+    }
+
     const raw = await this.callTool(server.name, "COMPOSIO_MANAGE_CONNECTIONS", {
       toolkits: [normalized],
       reinitiate_all: action === "reconnect",
@@ -784,10 +804,144 @@ export class McpHub {
       ...(parsed.message ? { message: parsed.message } : {}),
     };
   }
+
+  private async checkComposioToolkitReadOnly(serverName: string, slug: string): Promise<boolean | null> {
+    try {
+      const raw = await this.callTool(serverName, "COMPOSIO_SEARCH_TOOLS", {
+        queries: [{ use_case: `list actions in ${slug}` }],
+      });
+      const statuses = parseComposioSearchConnectionStatuses(raw);
+      for (const [k, active] of statuses.entries()) {
+        this.setComposioToolkitConnected(k, active);
+      }
+      if (statuses.has(slug)) return statuses.get(slug)!;
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  async syncComposioConnectedToolkits(candidateSlugs: readonly string[]): Promise<string[]> {
+    const server = this.findComposioServer();
+    if (!server) return [];
+    const lastSyncRow = this.sql
+      .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = ?`, COMPOSIO_LAST_SYNC_META_KEY)
+      .toArray()[0];
+    const lastSync = lastSyncRow?.value ? Number(lastSyncRow.value) : 0;
+    const now = Date.now();
+    if (Number.isFinite(lastSync) && now - lastSync < COMPOSIO_SYNC_TTL_MS) {
+      return this.listConnectedComposioToolkits();
+    }
+    this.sql.exec(
+      `INSERT OR REPLACE INTO tock_meta (key, value) VALUES (?, ?)`,
+      COMPOSIO_LAST_SYNC_META_KEY,
+      String(now),
+    );
+    const top = candidateSlugs
+      .map((s) => s.trim().toLowerCase())
+      .filter((s) => s && s !== "composio")
+      .slice(0, 12);
+    if (top.length === 0) return this.listConnectedComposioToolkits();
+    try {
+      const raw = await this.callTool(server.name, "COMPOSIO_SEARCH_TOOLS", {
+        queries: top.map((slug) => ({ use_case: `use ${slug}` })),
+      });
+      const statuses = parseComposioSearchConnectionStatuses(raw);
+      for (const [k, active] of statuses.entries()) {
+        this.setComposioToolkitConnected(k, active);
+      }
+    } catch {
+      // non-fatal; keep existing tracked set
+    }
+    return this.listConnectedComposioToolkits();
+  }
 }
 
 const COMPOSIO_CONNECTED_TOOLKITS_META_KEY = "composio_connected_toolkits";
+const COMPOSIO_LAST_SYNC_META_KEY = "composio_last_sync_at";
+const COMPOSIO_SYNC_TTL_MS = 10 * 60_000;
 const COMPOSIO_MANAGE_DASHBOARD_URL = "https://connect.composio.dev";
+
+function parseComposioSearchConnectionStatuses(raw: unknown): Map<string, boolean> {
+  const out = new Map<string, boolean>();
+  const textChunks: string[] = [];
+  const root = asRecord(raw);
+  if (root && Array.isArray(root.content)) {
+    for (const block of root.content) {
+      const rec = asRecord(block);
+      if (rec && typeof rec.text === "string") textChunks.push(rec.text);
+    }
+  } else if (typeof raw === "string") {
+    textChunks.push(raw);
+  }
+  let payload: Record<string, unknown> | null = root;
+  const combinedText = textChunks.join("\n").trim();
+  if (combinedText) {
+    try {
+      const parsed = JSON.parse(combinedText);
+      const parsedRec = asRecord(parsed);
+      if (parsedRec) payload = parsedRec;
+    } catch {
+      // ignore non-JSON
+    }
+  }
+  if (!payload) return out;
+
+  const visit = (node: unknown) => {
+    const rec = asRecord(node);
+    if (!rec) return;
+    const statusLists = [
+      rec.toolkit_connection_statuses,
+      rec.connection_statuses,
+      asRecord(rec.data)?.toolkit_connection_statuses,
+      asRecord(rec.data)?.connection_statuses,
+    ];
+    for (const list of statusLists) {
+      if (Array.isArray(list)) {
+        for (const item of list) {
+          const entry = asRecord(item);
+          if (!entry) continue;
+          const slug = String(entry.toolkit ?? entry.slug ?? entry.app ?? "").trim().toLowerCase();
+          if (!slug) continue;
+          const active =
+            entry.has_active_connection === true ||
+            entry.active_connection === true ||
+            asRecord(entry.active_connection) !== null ||
+            entry.connected === true ||
+            String(entry.status ?? "").toUpperCase() === "ACTIVE";
+          out.set(slug, active);
+        }
+      } else {
+        const map = asRecord(list);
+        if (map) {
+          for (const [k, v] of Object.entries(map)) {
+            const slug = k.trim().toLowerCase();
+            if (!slug) continue;
+            if (typeof v === "boolean") {
+              out.set(slug, v);
+            } else {
+              const entry = asRecord(v);
+              if (!entry) continue;
+              const active =
+                entry.has_active_connection === true ||
+                entry.active_connection === true ||
+                asRecord(entry.active_connection) !== null ||
+                entry.connected === true ||
+                String(entry.status ?? "").toUpperCase() === "ACTIVE";
+              out.set(slug, active);
+            }
+          }
+        }
+      }
+    }
+    const results = asRecord(rec.data)?.results ?? rec.results;
+    if (Array.isArray(results)) {
+      for (const r of results) visit(r);
+    }
+  };
+  visit(payload);
+  return out;
+}
 
 function isComposioEndpoint(url: string): boolean {
   try {

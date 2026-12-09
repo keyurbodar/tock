@@ -7,6 +7,7 @@ import {
   Copy,
   Plug,
   RefreshCw,
+  Search,
   Trash2,
   UserPlus,
 } from "lucide-react"
@@ -25,7 +26,6 @@ import { cn } from "~/lib/utils"
 import { sendMessage } from "~/state/app-store"
 import {
   type CatalogItem,
-  type ComposioConnectedAccount,
   useCatalogExploreQuery,
   useCatalogToolsQuery,
   useComposioToolkitMutation,
@@ -75,19 +75,51 @@ function formatAuthScheme(scheme: string): string {
   }
 }
 
+type ToolGroupName =
+  | "Read & Search"
+  | "Create & Send"
+  | "Update & Manage"
+  | "Delete & Remove"
+  | "Other"
+
+const TOOL_GROUP_ORDER: readonly ToolGroupName[] = [
+  "Read & Search",
+  "Create & Send",
+  "Update & Manage",
+  "Delete & Remove",
+  "Other",
+]
+
+function classifyToolGroup(name: string, key: string): ToolGroupName {
+  const text = `${name} ${key}`.toLowerCase()
+  if (/\b(delete|remove|trash|purge|revoke|destroy|clear|cancel|drop|unassign|unsubscribe)\b/.test(text)) {
+    return "Delete & Remove"
+  }
+  if (/\b(create|add|insert|send|post|append|upload|reply|draft|compose|duplicate|invite|publish|schedule|submit|start|run|execute)\b/.test(text)) {
+    return "Create & Send"
+  }
+  if (/\b(update|edit|modify|patch|set|move|archive|restore|mark|assign|rename|toggle|enable|disable|sync|batch|change|replace|configure)\b/.test(text)) {
+    return "Update & Manage"
+  }
+  if (/\b(get|list|fetch|search|find|read|query|retrieve|lookup|check|count|show|describe|inspect|download|export|view)\b/.test(text)) {
+    return "Read & Search"
+  }
+  return "Other"
+}
+
 export function ConnectorDetailPage(): ReactElement {
   const navigate = useNavigate()
   const params = useParams({ strict: false }) as { readonly id?: string }
   const rawId = decodeURIComponent(params.id ?? "")
 
+  const [activeTab, setActiveTab] = useState<"overview" | "tools">("overview")
+  const [toolSearch, setToolSearch] = useState("")
   const [connectorExpanded, setConnectorExpanded] = useState(true)
   const [connectOpen, setConnectOpen] = useState(false)
   const [connectMode, setConnectMode] = useState<ConnectModalMode>("oauth")
   const [copiedUrl, setCopiedUrl] = useState(false)
-  const [showAllTools, setShowAllTools] = useState(false)
   const [awaitingToolkitAuth, setAwaitingToolkitAuth] = useState(false)
   const [toolkitConnectedOverride, setToolkitConnectedOverride] = useState<boolean | null>(null)
-  const [toolkitAccounts, setToolkitAccounts] = useState<readonly ComposioConnectedAccount[]>([])
 
   const exploreQuery = useCatalogExploreQuery({})
   const mcpQuery = useMcpServersQuery()
@@ -204,6 +236,32 @@ export function ConnectorDetailPage(): ReactElement {
     return (catalogItem?.tools ?? []).map((t) => ({ key: t, name: t }))
   }, [isComposioToolkit, catalogToolsQuery.data, toolsQuery.data, catalogItem?.tools])
 
+  const filteredTools = useMemo(() => {
+    const q = toolSearch.trim().toLowerCase()
+    if (!q) return discoveredTools
+    return discoveredTools.filter(
+      (t) =>
+        t.name.toLowerCase().includes(q) ||
+        t.key.toLowerCase().includes(q) ||
+        (t.description?.toLowerCase().includes(q) ?? false),
+    )
+  }, [discoveredTools, toolSearch])
+
+  const groupedTools = useMemo(() => {
+    const buckets = new Map<ToolGroupName, ToolDisplayItem[]>()
+    for (const group of TOOL_GROUP_ORDER) buckets.set(group, [])
+    for (const tool of filteredTools) {
+      const group = classifyToolGroup(tool.name, tool.key)
+      buckets.get(group)!.push(tool)
+    }
+    return TOOL_GROUP_ORDER.map((group) => ({
+      group,
+      items: buckets.get(group) ?? [],
+    })).filter((entry) => entry.items.length > 0)
+  }, [filteredTools])
+
+  const toolBadgeCount = discoveredTools.length > 0 ? discoveredTools.length : (catalogItem?.toolCount ?? 0)
+
   const tryPrompts = useMemo<readonly string[]>(() => {
     if (catalogItem?.tryPrompts && catalogItem.tryPrompts.length > 0) {
       return catalogItem.tryPrompts
@@ -233,10 +291,10 @@ export function ConnectorDetailPage(): ReactElement {
   }
 
   useEffect(() => {
+    setActiveTab("overview")
+    setToolSearch("")
     setAwaitingToolkitAuth(false)
     setToolkitConnectedOverride(null)
-    setToolkitAccounts([])
-    setShowAllTools(false)
   }, [rawId])
 
   const runComposioToolkitAction = useCallback(
@@ -246,7 +304,6 @@ export function ConnectorDetailPage(): ReactElement {
         if (action === "disconnect") {
           setAwaitingToolkitAuth(false)
           setToolkitConnectedOverride(false)
-          setToolkitAccounts([])
           if (!silent) {
             toast.success(
               `Disconnected ${name} in Tock. You can also revoke upstream access in Composio Connect.`,
@@ -260,11 +317,6 @@ export function ConnectorDetailPage(): ReactElement {
           return
         }
         setToolkitConnectedOverride(res.connected)
-        if (res.accounts && res.accounts.length > 0) {
-          setToolkitAccounts(res.accounts)
-        } else if (!res.connected) {
-          setToolkitAccounts([])
-        }
         if (res.connected) {
           setAwaitingToolkitAuth(false)
           if (!silent) toast.success(`${name} is connected via Composio`)
@@ -293,21 +345,20 @@ export function ConnectorDetailPage(): ReactElement {
   )
 
   useEffect(() => {
-    if (!isComposioToolkit || !isHubConnected || !slug || !catalogItem?.connected) return
+    if (!isComposioToolkit || !isHubConnected || !slug) return
     let cancelled = false
     void composioToolkit
       .mutateAsync({ slug, action: "status" })
       .then((res) => {
         if (!cancelled && res.hubConnected) {
           setToolkitConnectedOverride(res.connected)
-          if (res.accounts) setToolkitAccounts(res.accounts)
         }
       })
       .catch(() => {})
     return () => {
       cancelled = true
     }
-  }, [isComposioToolkit, isHubConnected, slug, catalogItem?.connected])
+  }, [isComposioToolkit, isHubConnected, slug])
 
   useEffect(() => {
     if (!awaitingToolkitAuth || !isComposioToolkit || !isHubConnected) return
@@ -488,8 +539,113 @@ export function ConnectorDetailPage(): ReactElement {
           </div>
         </div>
 
-        <hr className="my-7 h-px border-0 bg-hairline" />
+        <div className="mt-6 mb-6 flex items-center gap-1 border-b border-hairline pb-2.5">
+          <button
+            type="button"
+            onClick={() => setActiveTab("overview")}
+            className={cn(
+              "h-7 cursor-pointer rounded-[7px] px-3 text-footnote transition-colors duration-fast ease-out",
+              activeTab === "overview"
+                ? "bg-fill-ghost-selected text-primary"
+                : "text-secondary hover:bg-fill-ghost-hover hover:text-primary",
+            )}
+          >
+            Overview
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("tools")}
+            className={cn(
+              "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[7px] px-3 text-footnote transition-colors duration-fast ease-out",
+              activeTab === "tools"
+                ? "bg-fill-ghost-selected text-primary"
+                : "text-secondary hover:bg-fill-ghost-hover hover:text-primary",
+            )}
+          >
+            <span>Tools</span>
+            {toolBadgeCount > 0 ? (
+              <span className="rounded-[5px] bg-fill-ghost-hover px-1.5 py-px text-2xs text-secondary">
+                {toolBadgeCount}
+              </span>
+            ) : null}
+          </button>
+        </div>
 
+        {activeTab === "tools" ? (
+          <div>
+            <div className="mb-4 flex items-center gap-2.5">
+              <div className="flex h-8 flex-1 items-center gap-2 rounded-[9px] bg-fill-ghost-hover px-3 text-body text-primary">
+                <Search className="size-3.5 shrink-0 text-secondary" />
+                <input
+                  type="text"
+                  value={toolSearch}
+                  onChange={(e) => setToolSearch(e.target.value)}
+                  placeholder={`Search ${name} tools…`}
+                  className="w-full border-0 bg-transparent text-footnote text-primary outline-none placeholder:text-secondary"
+                />
+                {toolSearch ? (
+                  <button
+                    type="button"
+                    onClick={() => setToolSearch("")}
+                    className="cursor-pointer bg-transparent p-0 text-caption text-secondary hover:text-primary"
+                  >
+                    Clear
+                  </button>
+                ) : null}
+              </div>
+              <span className="shrink-0 text-caption text-secondary">
+                {filteredTools.length}
+                {discoveredTools.length !== filteredTools.length
+                  ? ` of ${discoveredTools.length}`
+                  : ""}{" "}
+                tools
+              </span>
+            </div>
+
+            {catalogToolsQuery.isLoading || toolsQuery.isLoading ? (
+              <div className="space-y-2 py-4">
+                <Skeleton className="h-14 w-full rounded-[10px]" />
+                <Skeleton className="h-14 w-full rounded-[10px]" />
+                <Skeleton className="h-14 w-full rounded-[10px]" />
+              </div>
+            ) : groupedTools.length > 0 ? (
+              <div className="max-h-[min(560px,calc(100vh-300px))] space-y-5 overflow-y-auto pr-1">
+                {groupedTools.map(({ group, items: groupItems }) => (
+                  <div key={group}>
+                    <div className="mb-2 flex items-center justify-between px-0.5 text-caption font-medium text-secondary">
+                      <span>{group}</span>
+                      <span>{groupItems.length}</span>
+                    </div>
+                    <ul className="m-0 list-none space-y-1.5 p-0">
+                      {groupItems.map((tool) => (
+                        <li
+                          key={tool.key}
+                          className="rounded-[9px] bg-fill-ghost-hover px-3 py-2"
+                        >
+                          <div className="font-mono text-caption text-primary">{tool.name}</div>
+                          {tool.description ? (
+                            <div className="mt-0.5 text-caption text-secondary">
+                              {tool.description}
+                            </div>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-[10px] bg-fill-ghost-hover px-4 py-6 text-center text-footnote text-secondary">
+                {toolSearch
+                  ? `No tools matching "${toolSearch}".`
+                  : isConnected || isComposioToolkit
+                    ? "No tools advertised by upstream yet."
+                    : "Connect this connector to discover its live tools."}
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
         <p className="m-0 text-body text-primary">{description}</p>
 
         <h2 className="mt-[34px] mb-3.5 text-heading font-medium text-primary">Connectors</h2>
@@ -599,115 +755,19 @@ export function ConnectorDetailPage(): ReactElement {
                 <dt className="text-secondary">Sign-in</dt>
                 <dd className="m-0 text-primary">{signInLabel}</dd>
 
-                {isComposioToolkit && isConnected ? (
-                  <>
-                    <dt className="text-secondary">Accounts</dt>
-                    <dd className="m-0 space-y-2 text-primary">
-                      {toolkitAccounts.length > 0 ? (
-                        <ul className="m-0 list-none space-y-1 p-0">
-                          {toolkitAccounts.map((acc) => (
-                            <li
-                              key={acc.id}
-                              className="flex items-center justify-between gap-2 rounded-[8px] bg-fill-ghost-selected px-2.5 py-1.5 text-caption"
-                            >
-                              <div className="min-w-0 truncate">
-                                <span className="text-primary">{acc.label ?? acc.id}</span>
-                                {acc.label ? (
-                                  <span className="ml-2 font-mono text-2xs text-secondary">
-                                    {acc.id}
-                                  </span>
-                                ) : null}
-                              </div>
-                              {acc.status ? (
-                                <span className="shrink-0 text-2xs text-tint-green">
-                                  {acc.status}
-                                </span>
-                              ) : null}
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <div className="text-caption text-secondary">
-                          Active in your Composio account. Individual accounts and token revocation are managed in Composio Connect.
-                        </div>
-                      )}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={composioToolkit.isPending}
-                          onClick={() => void runComposioToolkitAction("reconnect")}
-                          className={cn(SECONDARY_PILL_BUTTON_CLASS, "h-6 text-caption")}
-                        >
-                          <UserPlus className="size-3" />
-                          <span>Add another account</span>
-                        </button>
-                        <a
-                          href={COMPOSIO_DASHBOARD_URL}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={cn(SECONDARY_PILL_BUTTON_CLASS, "h-6 text-caption no-underline")}
-                        >
-                          <span>Manage in Composio</span>
-                          <ArrowUpRight className="size-3" />
-                        </a>
-                        <button
-                          type="button"
-                          disabled={composioToolkit.isPending}
-                          onClick={() => void runComposioToolkitAction("disconnect")}
-                          className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-[7px] px-2 text-caption text-danger transition-colors duration-fast ease-out hover:bg-fill-ghost-selected disabled:opacity-50"
-                        >
-                          <Trash2 className="size-3" />
-                          <span>Disconnect</span>
-                        </button>
-                      </div>
-                    </dd>
-                  </>
-                ) : null}
-
                 <dt className="text-secondary">Tools</dt>
                 <dd className="m-0 text-primary">
-                  {discoveredTools.length > 0 ? (
-                    <div className="space-y-1.5">
-                      <ul className="m-0 list-none space-y-1.5 p-0">
-                        {(showAllTools ? discoveredTools : discoveredTools.slice(0, 8)).map((tool) => (
-                          <li
-                            key={tool.key}
-                            className="rounded-[8px] bg-fill-ghost-selected px-2.5 py-1.5"
-                          >
-                            <div className="font-mono text-caption text-primary">{tool.name}</div>
-                            {tool.description ? (
-                              <div className="mt-0.5 line-clamp-2 text-caption text-secondary">
-                                {tool.description}
-                              </div>
-                            ) : null}
-                          </li>
-                        ))}
-                      </ul>
-                      {discoveredTools.length > 8 ? (
-                        <button
-                          type="button"
-                          onClick={() => setShowAllTools((v) => !v)}
-                          className="cursor-pointer bg-transparent p-0 text-caption text-secondary underline-offset-2 hover:text-primary hover:underline"
-                        >
-                          {showAllTools
-                            ? "Show fewer tools"
-                            : `Show all ${discoveredTools.length} tools`}
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : catalogToolsQuery.isLoading || toolsQuery.isLoading ? (
-                    <span className="text-secondary">Loading available tools…</span>
+                  {toolBadgeCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("tools")}
+                      className="cursor-pointer bg-transparent p-0 text-footnote text-secondary underline-offset-2 hover:text-primary hover:underline"
+                    >
+                      Browse {toolBadgeCount} available tools →
+                    </button>
                   ) : (
                     <span className="text-secondary">
-                      {isComposioToolkit
-                        ? catalogItem?.toolCount
-                          ? `${catalogItem.toolCount} actions available via Composio`
-                          : "Actions exposed on demand via Composio"
-                        : isConnected
-                          ? "No tools advertised yet"
-                          : catalogItem?.toolCount
-                            ? `${catalogItem.toolCount} tools available — connect to discover`
-                            : "Connect to discover available tools"}
+                      {isConnected ? "No tools advertised yet" : "Connect to discover available tools"}
                     </span>
                   )}
                 </dd>
@@ -831,6 +891,8 @@ export function ConnectorDetailPage(): ReactElement {
             />
           </>
         ) : null}
+          </>
+        )}
       </div>
 
       <ConnectModal

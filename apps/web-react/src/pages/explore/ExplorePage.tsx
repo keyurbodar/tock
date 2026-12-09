@@ -133,18 +133,26 @@ export function ExplorePage(): ReactElement {
     () => (mcpQuery.data ?? []).filter((s) => isMcpServerConnected(s)),
     [mcpQuery.data],
   )
+  const connectedComposioApps = useMemo(
+    () => items.filter((item) => item.id.startsWith("composio:") && Boolean(item.connected)),
+    [items],
+  )
   const activeStandaloneSkills = useMemo(
     () => (skillsQuery.data ?? []).filter((s) => s.enabled && !s.source?.startsWith("plugin:")),
     [skillsQuery.data],
   )
   const totalActiveCount =
-    activePlugins.length + activeConnectors.length + activeStandaloneSkills.length
+    activePlugins.length +
+    activeConnectors.length +
+    connectedComposioApps.length +
+    activeStandaloneSkills.length
 
   const previewItems = useMemo(() => {
     const out: {
       readonly key: string
       readonly name: string
       readonly slug: string
+      readonly logoUrl?: string
       readonly kind: "plugin" | "connector"
       readonly subtitle: string
       readonly to: string
@@ -159,20 +167,31 @@ export function ExplorePage(): ReactElement {
         to: `/explore/plugin/${encodeURIComponent(p.slug)}`,
       })
     }
-    if (out.length < 2) {
-      for (const c of activeConnectors.slice(0, 2 - out.length)) {
-        out.push({
-          key: `connector:${c.name}`,
-          name: c.name,
-          slug: c.name,
-          kind: "connector",
-          subtitle: "Connector · Connected",
-          to: `/explore/connector/${encodeURIComponent(c.name)}`,
-        })
-      }
+    for (const app of connectedComposioApps) {
+      if (out.length >= 4) break
+      out.push({
+        key: app.id,
+        name: app.name,
+        slug: app.slug,
+        ...(app.logoUrl ? { logoUrl: app.logoUrl } : {}),
+        kind: "connector",
+        subtitle: "Connector · Connected via Composio",
+        to: `/explore/connector/${encodeURIComponent(app.id)}`,
+      })
+    }
+    for (const c of activeConnectors) {
+      if (out.length >= 4) break
+      out.push({
+        key: `connector:${c.name}`,
+        name: c.name,
+        slug: c.name,
+        kind: "connector",
+        subtitle: "Connector · Connected",
+        to: `/explore/connector/${encodeURIComponent(c.name)}`,
+      })
     }
     return out
-  }, [activePlugins, activeConnectors])
+  }, [activePlugins, connectedComposioApps, activeConnectors])
 
   const connectorItems = useMemo(
     () => items.filter((item) => item.kind === "connector"),
@@ -465,7 +484,13 @@ export function ExplorePage(): ReactElement {
                     }}
                     className="-mx-2 flex cursor-pointer items-center gap-[15px] rounded-[10px] px-2 py-2 transition-colors duration-fast ease-out hover:bg-fill-ghost-hover"
                   >
-                    <ItemIcon name={entry.name} slug={entry.slug} kind={entry.kind} size="md" />
+                    <ItemIcon
+                      name={entry.name}
+                      slug={entry.slug}
+                      logoUrl={entry.logoUrl}
+                      kind={entry.kind}
+                      size="md"
+                    />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-body text-primary">{entry.name}</div>
                       <div className="mt-px truncate text-footnote text-secondary">
