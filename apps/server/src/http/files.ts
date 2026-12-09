@@ -80,8 +80,6 @@ export async function handleFileDownload(
     "cache-control": "private, max-age=31536000, immutable",
     "x-file-size": String(total),
     "content-disposition": inlineDisposition(found.meta.name),
-    "content-security-policy":
-      "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
     "x-content-type-options": "nosniff",
   };
 
@@ -160,8 +158,6 @@ export async function handleWorkspaceFileDownload(
     "content-length": String(bytes.byteLength),
     "content-disposition": download ? attachmentDisposition(name) : inlineDisposition(name),
     "cache-control": "private, no-cache",
-    "content-security-policy":
-      "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
     "x-content-type-options": "nosniff",
   };
   if (request.method === "HEAD") {

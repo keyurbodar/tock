@@ -104,15 +104,6 @@ export function FileSurfaceAction({
   )
 }
 
-const PAGE_POLICY =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data: https:; media-src data: blob: https:; connect-src 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'"
-
-const withPolicy = (html: string, policy = PAGE_POLICY): string => {
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${policy}">`
-  const doctype = /^\s*<!doctype[^>]*>/i.exec(html)
-  return doctype ? doctype[0] + meta + html.slice(doctype[0].length) : meta + html
-}
-
 const escapeHtml = (text: string): string =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 
@@ -606,9 +597,9 @@ function HtmlPagePreview({ html, title }: { readonly html: string; readonly titl
     <iframe
       className="block h-full min-h-0 w-full flex-1 border-0 bg-paper"
       title={title}
-      sandbox="allow-scripts"
+      sandbox="allow-scripts allow-forms allow-popups allow-downloads"
       referrerPolicy="no-referrer"
-      srcDoc={withPolicy(html)}
+      srcDoc={html}
     />
   )
 }
@@ -672,10 +663,7 @@ function FontPreview({
       className="block h-full min-h-0 w-full flex-1 border-0 bg-paper"
       title={name}
       sandbox=""
-      srcDoc={withPolicy(
-        doc,
-        "default-src 'none'; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
-      )}
+      srcDoc={doc}
     />
   )
 }
@@ -812,7 +800,7 @@ function NotebookPreview({
                     className="box-content block h-40 w-full border-0 bg-paper"
                     sandbox=""
                     title="Cell output"
-                    srcDoc={withPolicy(out.html, "default-src 'none'; style-src 'unsafe-inline'; img-src data:")}
+                    srcDoc={out.html}
                   />
                 )
               }

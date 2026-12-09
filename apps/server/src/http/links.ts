@@ -349,7 +349,6 @@ export async function handleLink(
         headers: {
           "content-type": icon.type,
           "cache-control": `public, max-age=${TTL_S}`,
-          "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
           "x-content-type-options": "nosniff",
         },
       });

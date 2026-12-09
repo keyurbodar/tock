@@ -106,8 +106,6 @@ export default {
         headers: {
           "content-type": "text/html; charset=utf-8",
           "cache-control": "no-store",
-          "content-security-policy":
-            `sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' ${url.origin}/vendor/; img-src data: https:; font-src data: https:`,
           "referrer-policy": "no-referrer",
           "x-content-type-options": "nosniff",
         },
@@ -317,7 +315,6 @@ export default {
         headers: {
           "content-type": "text/html; charset=utf-8",
           "cache-control": "private, no-cache",
-          "content-security-policy": "sandbox allow-scripts allow-forms allow-popups allow-downloads",
           "x-content-type-options": "nosniff",
         },
       });
@@ -353,7 +350,6 @@ export default {
           "cache-control": "private, max-age=31536000, immutable",
           etag,
           "x-artifact-version": String(rendered.version),
-          "content-security-policy": "sandbox allow-scripts allow-forms allow-popups allow-downloads",
           "x-content-type-options": "nosniff",
         },
       });
@@ -385,7 +381,6 @@ export default {
           "cache-control": "private, no-cache",
           etag,
           "x-artifact-version": String(rendered.version),
-          "content-security-policy": "sandbox allow-scripts allow-forms allow-popups allow-downloads",
           "x-content-type-options": "nosniff",
         },
       });
