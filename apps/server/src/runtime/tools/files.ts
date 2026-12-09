@@ -1,5 +1,6 @@
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
-import { arr, bool, lit, num, obj, opt, str, union, unknown } from "@earendil-works/pi-schema";
+import { arr, bool, lit, map, num, obj, opt, str, union, unknown } from "@earendil-works/pi-schema";
+import { downloadUrlToTock } from "../../files/download.js";
 import { ARTIFACT_FORMATS } from "../../files/mime.js";
 import { searchStoredFiles, toStoredFileSummary } from "../../files/store.js";
 import { bytesToBase64 } from "../../lib/crypto.js";
@@ -71,6 +72,13 @@ const FileWriteParams = obj({
   rollbackRevisionId: opt(num()),
   moveTo: opt(str({ minLength: 1 })),
   delete: opt(bool()),
+});
+const DownloadUrlParams = obj({
+  url: str({ minLength: 1 }),
+  headers: opt(map(str())),
+  name: opt(str({ minLength: 1 })),
+  workspacePath: opt(str({ minLength: 1 })),
+  extractTo: opt(str({ minLength: 1 })),
 });
 const SkillReadParams = obj({ name: str(), file: opt(str()) });
 const SaveSkillParams = obj({
@@ -315,5 +323,32 @@ export function createFileTools(deps: TockToolsDeps): ToolRegistration[] {
     },
   });
 
-  return [fileReadTool, fileWriteTool, skillReadTool, saveSkillTool];
+  const downloadUrlTool = defineTool({
+    name: "download_url",
+    description:
+      "Download any public file, binary (image, PDF, video, audio, font, zip, release asset), text/code file, GitHub repo archive (.zip), or npm tarball (.tgz) from an https:// URL. Supports origin-locked {{secret:name}} placeholders in url/headers. Omit workspacePath and extractTo to store binaries directly in Files (returns @file:<id>/<name> for preview & download); pass workspacePath to save text/code into /workspace; pass extractTo on a .zip or .tgz/.tar.gz archive to unpack its files into /workspace/<extractTo>/.",
+    parameters: DownloadUrlParams,
+    async execute(args, api) {
+      const channelId = channelIdOf(deps, api);
+      const workspacePath = args.workspacePath
+        ? resolveWorkspacePath(args.workspacePath, channelId)
+        : undefined;
+      const extractTo = args.extractTo
+        ? resolveWorkspacePath(args.extractTo, channelId)
+        : undefined;
+      const result = await downloadUrlToTock(deps, {
+        url: args.url,
+        headers: args.headers,
+        name: args.name,
+        workspacePath,
+        extractTo,
+        sourceSessionId: String(api.conversationId),
+      });
+      return result.ok
+        ? okJson(result)
+        : errJson(result.error, result.status ? { status: result.status } : undefined);
+    },
+  });
+
+  return [fileReadTool, fileWriteTool, downloadUrlTool, skillReadTool, saveSkillTool];
 }

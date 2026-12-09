@@ -1,0 +1,210 @@
+import { describe, expect, it } from "vitest";
+import { downloadUrlToTock } from "../src/files/download.js";
+import { zipEntries } from "../src/files/zip.js";
+import type { FileStore } from "../src/files/store.js";
+type StoredFileRecord = Awaited<ReturnType<FileStore["put"]>>;
+import type { WorkspaceStore } from "../src/files/workspace.js";
+import type { Vault } from "../src/security/vault.js";
+
+function makeMemoryDeps() {
+  const storedFiles = new Map<string, { meta: StoredFileRecord; bytes: Uint8Array }>();
+  const workspaceFiles = new Map<string, string>();
+  let seq = 1;
+
+  const files = {
+    async put(name: string, mime: string, bytes: Uint8Array, sourceSessionId?: string | null) {
+      const id = `file-${seq++}`;
+      const meta: StoredFileRecord = {
+        id,
+        name,
+        mime,
+        size: bytes.byteLength,
+        storageKind: "sqlite",
+        sessionId: sourceSessionId ?? null,
+        createdAt: Date.now(),
+      };
+      storedFiles.set(id, { meta, bytes });
+      return meta;
+    },
+  } as unknown as FileStore;
+
+  const workspace = {
+    write(path: string, content: string) {
+      workspaceFiles.set(path, content);
+      return { path, size: content.length, updatedAt: Date.now() };
+    },
+  } as unknown as WorkspaceStore;
+
+  const vault = {
+    async injectForUrl(_targetUrl: string, value: string) {
+      return value;
+    },
+    async injectRecordForUrl(_targetUrl: string, record: Record<string, string>) {
+      return record;
+    },
+  } as unknown as Vault;
+
+  return { files, workspace, vault, storedFiles, workspaceFiles };
+}
+
+function makeTar(entries: Record<string, string>): Uint8Array {
+  const blocks: Uint8Array[] = [];
+  const enc = new TextEncoder();
+  for (const [name, content] of Object.entries(entries)) {
+    const body = enc.encode(content);
+    const header = new Uint8Array(512);
+    header.set(enc.encode(name).subarray(0, 100), 0);
+    header.set(enc.encode("0000644\0"), 100);
+    header.set(enc.encode("0000000\0"), 108);
+    header.set(enc.encode("0000000\0"), 116);
+    header.set(enc.encode(`${body.byteLength.toString(8).padStart(11, "0")}\0`), 124);
+    header.set(enc.encode("00000000000\0"), 136);
+    header[156] = 48; // '0' regular file
+    blocks.push(header);
+    const padded = new Uint8Array(Math.ceil(body.byteLength / 512) * 512);
+    padded.set(body);
+    blocks.push(padded);
+  }
+  blocks.push(new Uint8Array(1024));
+  const total = blocks.reduce((acc, b) => acc + b.byteLength, 0);
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const b of blocks) {
+    out.set(b, off);
+    off += b.byteLength;
+  }
+  return out;
+}
+
+async function gzipBytes(bytes: Uint8Array): Promise<Uint8Array> {
+  const cs = new CompressionStream("gzip");
+  const writer = cs.writable.getWriter();
+  const writePromise = writer.write(bytes as unknown as BufferSource).then(() => writer.close());
+  const reader = cs.readable.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  }
+  await writePromise;
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.byteLength;
+  }
+  return out;
+}
+
+describe("downloadUrlToTock", () => {
+  it("stores binary files in FileStore with inferred name, mime, and @file ref", async () => {
+    const deps = makeMemoryDeps();
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const res = await downloadUrlToTock(
+      {
+        ...deps,
+        fetcher: (async () =>
+          new Response(pngBytes, {
+            status: 200,
+            headers: { "content-type": "image/png" },
+          })) as typeof fetch,
+      },
+      { url: "https://example.com/assets/logo.png" },
+    );
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.file?.name).toBe("logo.png");
+    expect(res.file?.mime).toBe("image/png");
+    expect(res.file?.ref).toBe(`@file:${res.file?.id}/logo.png`);
+    expect(deps.storedFiles.get(res.file!.id)?.bytes).toEqual(pngBytes);
+  });
+
+  it("writes text files directly to /workspace when workspacePath is provided", async () => {
+    const deps = makeMemoryDeps();
+    const res = await downloadUrlToTock(
+      {
+        ...deps,
+        fetcher: (async () =>
+          new Response("# Hello", {
+            status: 200,
+            headers: { "content-type": "text/markdown" },
+          })) as typeof fetch,
+      },
+      { url: "https://example.com/README.md", workspacePath: "docs/README.md" },
+    );
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.workspacePath).toBe("docs/README.md");
+    expect(deps.workspaceFiles.get("docs/README.md")).toBe("# Hello");
+  });
+
+  it("extracts GitHub-style .zip archive into /workspace stripping single top-level folder", async () => {
+    const deps = makeMemoryDeps();
+    const zip = await zipEntries({
+      "my-repo-main/README.md": "# Repo",
+      "my-repo-main/src/index.ts": "export const ok = true;\n",
+      "my-repo-main/.git/HEAD": "ref: refs/heads/main\n",
+    });
+
+    const res = await downloadUrlToTock(
+      {
+        ...deps,
+        fetcher: (async () =>
+          new Response(zip, {
+            status: 200,
+            headers: { "content-type": "application/zip" },
+          })) as typeof fetch,
+      },
+      { url: "https://github.com/acme/my-repo/archive/refs/heads/main.zip", extractTo: "repos/my-repo" },
+    );
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.extracted?.count).toBe(2);
+    expect(deps.workspaceFiles.get("repos/my-repo/README.md")).toBe("# Repo");
+    expect(deps.workspaceFiles.get("repos/my-repo/src/index.ts")).toBe("export const ok = true;\n");
+    expect(deps.workspaceFiles.has("repos/my-repo/.git/HEAD")).toBe(false);
+  });
+
+  it("extracts npm-style .tgz tarball into /workspace stripping package/ folder", async () => {
+    const deps = makeMemoryDeps();
+    const tgz = await gzipBytes(
+      makeTar({
+        "package/package.json": '{"name":"ui-sdk"}',
+        "package/dist/index.js": "export default 1;",
+      }),
+    );
+
+    const res = await downloadUrlToTock(
+      {
+        ...deps,
+        fetcher: (async () =>
+          new Response(tgz, {
+            status: 200,
+            headers: { "content-type": "application/gzip" },
+          })) as typeof fetch,
+      },
+      { url: "https://registry.npmjs.org/ui-sdk/-/ui-sdk-1.0.0.tgz", extractTo: "vendor/ui-sdk" },
+    );
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.extracted?.count).toBe(2);
+    expect(deps.workspaceFiles.get("vendor/ui-sdk/package.json")).toBe('{"name":"ui-sdk"}');
+    expect(deps.workspaceFiles.get("vendor/ui-sdk/dist/index.js")).toBe("export default 1;");
+  });
+
+  it("blocks private/loopback SSRF URLs", async () => {
+    const deps = makeMemoryDeps();
+    const res = await downloadUrlToTock(deps, { url: "http://127.0.0.1:8787/secret" });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toBe("disallowed_or_invalid_url");
+  });
+});
