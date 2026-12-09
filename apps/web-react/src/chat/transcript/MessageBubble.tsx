@@ -940,7 +940,7 @@ export function MessageBubble(props: MessageBubbleProps) {
                 data-ref={messageRef}
                 onDoubleClick={handleDoubleClick}
                 className={cn(
-                  "tk-bubble-me min-w-0 max-w-full text-prose [--context-chip-message-ink:currentColor] transition-opacity duration-fast ease-out",
+                  "tk-bubble-me min-w-0 max-w-full text-body [--context-chip-message-ink:currentColor] transition-opacity duration-fast ease-out",
                   status === "sending" && "opacity-70",
                   status === "queued" && "opacity-85",
                 )}
@@ -1043,7 +1043,7 @@ export function MessageBubble(props: MessageBubbleProps) {
             data-group-next={groupedWithNext ? "true" : undefined}
             dir="auto"
             onDoubleClick={handleDoubleClick}
-            className="tk-bubble-agent min-w-0 max-w-full text-prose"
+            className="tk-bubble-agent min-w-0 max-w-full text-body"
           >
             {parsedQuote && (
               <ReplyQuoteBlock quote={parsedQuote} side="agent" sessionId={sessionId} />

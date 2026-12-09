@@ -1104,9 +1104,9 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   max-width: 100%;
   padding: --spacing(1.75) --spacing(3.5);
   border-radius: var(--radius-bubble);
-  font-size: var(--text-prose);
-  line-height: var(--text-prose--line-height);
-  letter-spacing: var(--text-prose--letter-spacing);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  letter-spacing: var(--text-body--letter-spacing);
   font-weight: var(--font-weight-normal);
   color: var(--cds-text-primary);
   overflow-wrap: anywhere;
