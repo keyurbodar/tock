@@ -159,6 +159,7 @@ export const Requests = {
   "routine.upsert": { routine: RoutineInput },
   "routine.delete": { routineId: NonEmpty },
   "routine.runNow": { routineId: NonEmpty },
+  "routine.stopRun": { routineId: NonEmpty, runId: optional(NonEmpty) },
   "pipeline.list": {},
   "pipeline.upsert": { pipeline: PipelineInput },
   "pipeline.delete": { pipelineId: NonEmpty },

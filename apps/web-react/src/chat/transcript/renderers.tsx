@@ -352,6 +352,7 @@ function CardView({
     case "routine":
       return (
         <RoutineCard
+          routineId={card.routineId}
           name={card.name}
           scheduleType={card.scheduleType}
           schedule={card.schedule}

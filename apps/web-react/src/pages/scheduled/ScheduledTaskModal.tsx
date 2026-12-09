@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router"
 import { MAIN_THREAD_ID } from "@tock/protocol"
-import { CalendarClock, ChevronDown, ChevronRight, Cloud } from "lucide-react"
+import { CalendarClock, ChevronDown, ChevronRight, Cloud, Zap } from "lucide-react"
 import { type FormEvent, type ReactElement, useEffect, useRef, useState } from "react"
 import {
   Checkbox,
@@ -19,8 +19,12 @@ import {
   PRIMARY_PILL_BUTTON_CLASS,
   SECONDARY_PILL_BUTTON_CLASS,
 } from "~/pages/explore/explore-shared"
-import { sendMessage, useSessions } from "~/state/app-store"
-import { type RoutineUpsertInput, useRoutineUpsertMutation } from "~/state/queries"
+import { createChannel, sendMessage, useSessions } from "~/state/app-store"
+import {
+  type RoutineUpsertInput,
+  type RoutineView,
+  useRoutineUpsertMutation,
+} from "~/state/queries"
 
 export type ScheduleFrequency = "daily" | "weekdays" | "weekly" | "interval" | "delayed" | "cron"
 
@@ -70,6 +74,160 @@ const WEEKDAY_OPTIONS = [
   { value: "SA", label: "Saturday" },
   { value: "SU", label: "Sunday" },
 ] as const
+
+const WEEKDAY_LABELS: Readonly<Record<string, string>> = {
+  MO: "Monday",
+  TU: "Tuesday",
+  WE: "Wednesday",
+  TH: "Thursday",
+  FR: "Friday",
+  SA: "Saturday",
+  SU: "Sunday",
+}
+
+const WATCH_KIND_OPTIONS = [
+  { value: "__none__", label: "None" },
+  { value: "script", label: "Script" },
+  { value: "url", label: "URL" },
+  { value: "mcp", label: "MCP" },
+] as const
+
+export const DEFAULT_YUKI_SETUP_PROMPT =
+  "Help me set up a new routine. Ask me a couple of quick clarifying questions about what it should do, how often it should run, and where to post results, then create it for me."
+
+export function startYukiRoutineSetup(
+  navigate: ReturnType<typeof useNavigate>,
+  prompt: string,
+  title = "New routine",
+): string {
+  const threadId = createChannel(title)
+  void sendMessage(threadId, prompt)
+  void navigate({ to: "/t/$id", params: { id: threadId } })
+  return threadId
+}
+
+function formatClock12h(raw: string): string {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(raw.trim())
+  if (!match) return raw
+  const hour24 = Number(match[1])
+  const minute = match[2]
+  if (!Number.isFinite(hour24)) return raw
+  const period = hour24 >= 12 ? "PM" : "AM"
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12
+  return `${hour12}:${minute} ${period}`
+}
+
+export function formatScheduleSummary(scheduleType: string, schedule: string): string {
+  if (scheduleType === "daily") return `Every day at ${formatClock12h(schedule)}`
+  if (scheduleType === "interval") {
+    const sec = Number(schedule)
+    if (!Number.isFinite(sec) || sec <= 0) return `Every ${schedule}s`
+    if (sec >= 3600) {
+      const hrs = Number((sec / 3600).toFixed(2))
+      return hrs === 1 ? "Every hour" : `Every ${hrs} hours`
+    }
+    if (sec >= 60) {
+      const mins = Number((sec / 60).toFixed(1))
+      return mins === 1 ? "Every minute" : `Every ${mins} minutes`
+    }
+    return `Every ${Math.round(sec)}s`
+  }
+  if (scheduleType === "delayed") {
+    const sec = Number(schedule)
+    if (!Number.isFinite(sec) || sec <= 0) return `Once (${schedule})`
+    if (sec >= 3600) {
+      const hrs = Number((sec / 3600).toFixed(2))
+      return `Once in ${hrs}h`
+    }
+    if (sec >= 60) {
+      const mins = Number((sec / 60).toFixed(1))
+      return `Once in ${mins}m`
+    }
+    return `Once in ${Math.round(sec)}s`
+  }
+  if (scheduleType === "rrule") {
+    const upper = schedule.toUpperCase()
+    const hourMatch = /BYHOUR=(\d+)/.exec(upper)
+    const minMatch = /BYMINUTE=(\d+)/.exec(upper)
+    const timeStr = hourMatch
+      ? formatClock12h(`${hourMatch[1]!.padStart(2, "0")}:${(minMatch?.[1] ?? "00").padStart(2, "0")}`)
+      : ""
+    if (upper.includes("BYDAY=MO,TU,WE,TH,FR")) {
+      return timeStr ? `Weekdays at ${timeStr}` : "Weekdays"
+    }
+    const dayMatch = /BYDAY=([A-Z,]+)/.exec(upper)
+    if (dayMatch) {
+      const days = dayMatch[1]!.split(",")
+      const dayLabel =
+        days.length === 1 && WEEKDAY_LABELS[days[0]!]
+          ? `Every ${WEEKDAY_LABELS[days[0]!]}`
+          : `Weekly (${dayMatch[1]})`
+      return timeStr ? `${dayLabel} at ${timeStr}` : dayLabel
+    }
+    return schedule
+  }
+  if (scheduleType === "cron") return `Cron · ${schedule}`
+  return schedule
+}
+
+export function routineToDraft(routine: RoutineView): ScheduledTaskDraft {
+  let frequency: ScheduleFrequency = "cron"
+  let time = "08:00"
+  let weekday = "MO"
+  let intervalHours = "3"
+  let delaySeconds = "300"
+  let cronExpr = routine.schedule
+
+  if (routine.scheduleType === "daily") {
+    frequency = "daily"
+    time = routine.schedule
+  } else if (routine.scheduleType === "interval") {
+    frequency = "interval"
+    const sec = Number(routine.schedule)
+    intervalHours =
+      Number.isFinite(sec) && sec > 0 ? String(Number((sec / 3600).toFixed(4))) : "3"
+  } else if (routine.scheduleType === "delayed") {
+    frequency = "delayed"
+    delaySeconds = routine.schedule
+  } else if (routine.scheduleType === "rrule") {
+    const upper = routine.schedule.toUpperCase()
+    const h = /BYHOUR=(\d+)/.exec(upper)?.[1]
+    const m = /BYMINUTE=(\d+)/.exec(upper)?.[1]
+    if (h) time = `${h.padStart(2, "0")}:${(m ?? "00").padStart(2, "0")}`
+    if (upper.includes("BYDAY=MO,TU,WE,TH,FR")) {
+      frequency = "weekdays"
+    } else {
+      frequency = "weekly"
+      const d = /BYDAY=([A-Z]{2})/.exec(upper)?.[1]
+      if (d) weekday = d
+    }
+  } else {
+    frequency = "cron"
+    cronExpr = routine.schedule
+  }
+
+  return {
+    id: routine.id,
+    name: routine.name,
+    prompt: routine.prompt,
+    frequency,
+    time,
+    weekday,
+    intervalHours,
+    delaySeconds,
+    cronExpr,
+    rawSchedule: routine.schedule,
+    rawScheduleType: routine.scheduleType,
+    quietIfUnchanged: routine.quietIfUnchanged,
+    channelId: routine.channelId ?? null,
+    checkScript: routine.checkScript ?? null,
+    enabled: routine.enabled,
+    watchKind: routine.watchKind ?? null,
+    watchTarget: routine.watchTarget ?? null,
+    autoDeleteOnMatch: routine.autoDeleteOnMatch,
+    surfaceId: routine.surfaceId ?? null,
+  }
+}
 
 function parseClockTime(raw: string): { readonly hour: number; readonly minute: number } {
   const match = /^(\d{1,2}):(\d{2})$/.exec(raw.trim())
@@ -122,6 +280,11 @@ function buildScheduleSpec(
   }
 }
 
+function parseWatchKind(value: string): "script" | "url" | "mcp" | null {
+  if (value === "script" || value === "url" || value === "mcp") return value
+  return null
+}
+
 export function ScheduledTaskModal({
   open,
   onOpenChange,
@@ -144,6 +307,9 @@ export function ScheduledTaskModal({
   const [quietIfUnchanged, setQuietIfUnchanged] = useState(false)
   const [channelId, setChannelId] = useState<string>("__main__")
   const [checkScript, setCheckScript] = useState("")
+  const [watchKind, setWatchKind] = useState<string>("__none__")
+  const [watchTarget, setWatchTarget] = useState("")
+  const [autoDeleteOnMatch, setAutoDeleteOnMatch] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const wasOpenRef = useRef(false)
 
@@ -165,8 +331,16 @@ export function ScheduledTaskModal({
     setQuietIfUnchanged(Boolean(initialDraft?.quietIfUnchanged))
     setChannelId(initialDraft?.channelId ?? "__main__")
     setCheckScript(initialDraft?.checkScript ?? "")
+    setWatchKind(initialDraft?.watchKind ?? "__none__")
+    setWatchTarget(initialDraft?.watchTarget ?? "")
+    setAutoDeleteOnMatch(Boolean(initialDraft?.autoDeleteOnMatch))
     setAdvancedOpen(
-      Boolean(initialDraft?.quietIfUnchanged || initialDraft?.channelId || initialDraft?.checkScript),
+      Boolean(
+        initialDraft?.quietIfUnchanged ||
+          initialDraft?.channelId ||
+          initialDraft?.checkScript ||
+          initialDraft?.watchKind,
+      ),
     )
     setErrorMessage(null)
   }, [open, initialDraft])
@@ -187,7 +361,7 @@ export function ScheduledTaskModal({
     setErrorMessage(null)
 
     if (!name.trim()) {
-      setErrorMessage("Enter a name for this scheduled task.")
+      setErrorMessage("Enter a name for this routine.")
       return
     }
     if (!prompt.trim()) {
@@ -203,6 +377,9 @@ export function ScheduledTaskModal({
           }
         : buildScheduleSpec(frequency, time, weekday, intervalHours, delaySeconds, cronExpr)
 
+    const resolvedWatchKind = parseWatchKind(watchKind)
+    const resolvedWatchTarget = resolvedWatchKind && watchTarget.trim() ? watchTarget.trim() : null
+
     try {
       await upsertRoutine.mutateAsync({
         routine: {
@@ -215,20 +392,16 @@ export function ScheduledTaskModal({
           quietIfUnchanged,
           enabled: initialDraft?.enabled ?? true,
           channelId: channelId === "__main__" ? null : channelId,
-          ...(initialDraft?.watchKind !== undefined ? { watchKind: initialDraft.watchKind } : {}),
-          ...(initialDraft?.watchTarget !== undefined
-            ? { watchTarget: initialDraft.watchTarget }
-            : {}),
-          ...(initialDraft?.autoDeleteOnMatch !== undefined
-            ? { autoDeleteOnMatch: initialDraft.autoDeleteOnMatch }
-            : {}),
-          ...(initialDraft?.surfaceId !== undefined ? { surfaceId: initialDraft.surfaceId } : {}),
+          watchKind: resolvedWatchKind,
+          watchTarget: resolvedWatchTarget,
+          autoDeleteOnMatch,
+          surfaceId: initialDraft?.surfaceId ?? null,
         },
       })
       toast.success(isEditing ? `Updated "${name.trim()}"` : `Created "${name.trim()}"`)
       onOpenChange(false)
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Failed to save scheduled task.")
+      setErrorMessage(err instanceof Error ? err.message : "Failed to save routine.")
     }
   }
 
@@ -236,18 +409,17 @@ export function ScheduledTaskModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup className="max-w-[671px]">
         <DialogHeader>
-          <DialogTitle className="font-title font-normal text-title">
-            {isEditing ? "Edit scheduled task" : "New scheduled task"}
+          <DialogTitle className="font-title font-normal text-title text-primary">
+            {isEditing ? "Edit routine" : "New routine"}
           </DialogTitle>
           {!isEditing ? (
             <button
               type="button"
               onClick={() => {
                 onOpenChange(false)
-                void navigate({ to: "/" })
-                void sendMessage(MAIN_THREAD_ID, "Help me set up a new scheduled task.")
+                startYukiRoutineSetup(navigate, DEFAULT_YUKI_SETUP_PROMPT, "New routine")
               }}
-              className="mt-1 inline-block w-fit cursor-pointer text-footnote text-secondary underline underline-offset-2 hover:text-primary"
+              className="mt-1 inline-block w-fit cursor-pointer text-footnote text-secondary underline underline-offset-2 transition-colors duration-fast ease-out hover:text-primary"
             >
               Set up with Yuki instead
             </button>
@@ -257,11 +429,11 @@ export function ScheduledTaskModal({
         <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => void handleSubmit(e)}>
           <DialogPanel className="space-y-4">
             <div>
-              <label className="mb-2 block text-body text-primary" htmlFor="sched-name">
+              <label className="mb-2 block text-body text-primary" htmlFor="routine-name">
                 Name
               </label>
               <Input
-                id="sched-name"
+                id="routine-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Daily briefing"
@@ -270,23 +442,36 @@ export function ScheduledTaskModal({
             </div>
 
             <div>
-              <label className="mb-2 block text-body text-primary" htmlFor="sched-prompt">
+              <label className="mb-2 block text-body text-primary" htmlFor="routine-prompt">
                 Instructions
               </label>
               <Textarea
-                id="sched-prompt"
+                id="routine-prompt"
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
-                placeholder="Describe what Yuki should check, summarize, or deliver on each run…"
+                placeholder="Give instructions for how you want this routine to run…"
                 rows={5}
                 className="min-h-[126px] text-base pointer-fine:text-body"
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="mr-2 text-body text-primary">Trigger</span>
-              <span className="inline-flex h-[26px] items-center gap-1.5 rounded-[7px] bg-fill-ghost-selected px-2.5 text-body text-primary">
-                <CalendarClock className="size-[15px]" />
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex h-7 items-center gap-1.5 rounded-[7px] bg-fill-ghost-hover px-2.5 text-footnote text-primary">
+                <Zap className="size-3.5 text-secondary" />
+                <span>Auto</span>
+              </span>
+              <span className="text-caption text-muted">Runs without asking</span>
+            </div>
+
+            <div className="rounded-[12px] bg-surface-card px-3.5 py-2.5 text-footnote text-secondary">
+              For this routine, Yuki will work and use connectors without pausing for approval,
+              posting results to your chosen chat.
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <span className="mr-1.5 text-body text-primary">Trigger</span>
+              <span className="inline-flex h-[28px] items-center gap-1.5 rounded-[7px] bg-fill-ghost-selected px-2.5 text-footnote text-primary">
+                <CalendarClock className="size-3.5" />
                 <span>Schedule</span>
               </span>
 
@@ -379,28 +564,23 @@ export function ScheduledTaskModal({
               ) : null}
             </div>
 
-            <div className="rounded-[14px] px-4 py-3 text-body text-secondary shadow-card-ring">
-              Yuki will run these instructions with your enabled connectors and skills and post
-              the result to your chosen chat.
-            </div>
-
-            <div>
+            <div className="border-t border-hairline pt-3">
               <button
                 type="button"
                 aria-expanded={advancedOpen}
                 onClick={() => setAdvancedOpen((v) => !v)}
-                className="flex cursor-pointer items-center gap-1.5 text-body text-primary"
+                className="flex w-full cursor-pointer items-center justify-between text-body text-primary"
               >
+                <span>Advanced settings</span>
                 {advancedOpen ? (
-                  <ChevronDown className="size-[15px] text-secondary" />
+                  <ChevronDown className="size-4 text-secondary" />
                 ) : (
-                  <ChevronRight className="size-[15px] text-secondary" />
+                  <ChevronRight className="size-4 text-secondary" />
                 )}
-                <span>Advanced</span>
               </button>
 
               {advancedOpen ? (
-                <div className="mt-3 space-y-3 rounded-[12px] bg-fill-ghost-hover p-3.5">
+                <div className="mt-3 space-y-3 rounded-[12px] bg-surface-card p-3.5">
                   <label className="flex cursor-pointer items-center gap-2.5 text-footnote text-primary">
                     <Checkbox
                       checked={quietIfUnchanged}
@@ -421,15 +601,62 @@ export function ScheduledTaskModal({
                     />
                   </div>
 
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-[140px_minmax(0,1fr)]">
+                    <div>
+                      <label className="mb-1 block text-caption text-secondary">
+                        Watch pre-check
+                      </label>
+                      <Select
+                        value={watchKind}
+                        onValueChange={setWatchKind}
+                        options={[...WATCH_KIND_OPTIONS]}
+                        label="Watch kind"
+                      />
+                    </div>
+                    {watchKind !== "__none__" ? (
+                      <div>
+                        <label
+                          className="mb-1 block text-caption text-secondary"
+                          htmlFor="routine-watch-target"
+                        >
+                          Watch target
+                        </label>
+                        <Input
+                          id="routine-watch-target"
+                          value={watchTarget}
+                          onChange={(e) => setWatchTarget(e.target.value)}
+                          placeholder={
+                            watchKind === "url"
+                              ? "https://example.com/status"
+                              : watchKind === "mcp"
+                                ? "server.toolName"
+                                : "Command or script target"
+                          }
+                          className="text-base pointer-fine:text-body"
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {watchKind !== "__none__" ? (
+                    <label className="flex cursor-pointer items-center gap-2.5 text-footnote text-primary">
+                      <Checkbox
+                        checked={autoDeleteOnMatch}
+                        onCheckedChange={(checked) => setAutoDeleteOnMatch(Boolean(checked))}
+                      />
+                      <span>Auto-delete routine after first match</span>
+                    </label>
+                  ) : null}
+
                   <div>
                     <label
                       className="mb-1 block text-caption text-secondary"
-                      htmlFor="sched-check-script"
+                      htmlFor="routine-check-script"
                     >
                       Optional pre-check script
                     </label>
                     <Textarea
-                      id="sched-check-script"
+                      id="routine-check-script"
                       value={checkScript}
                       onChange={(e) => setCheckScript(e.target.value)}
                       placeholder="Optional command or condition before running instructions"
@@ -441,12 +668,9 @@ export function ScheduledTaskModal({
               ) : null}
             </div>
 
-            <div className="flex items-start gap-2.5 pt-2 text-footnote text-secondary">
-              <Cloud className="mt-0.5 size-[15px] shrink-0" />
-              <span>
-                Scheduled tasks run automatically in the cloud on your timezone, even when your
-                browser is closed.
-              </span>
+            <div className="flex items-start gap-2.5 pt-1 text-footnote text-secondary">
+              <Cloud className="mt-0.5 size-4 shrink-0 text-muted" />
+              <span>Yuki runs this in the cloud even when your browser is closed.</span>
             </div>
 
             {errorMessage ? (

@@ -885,9 +885,10 @@ export function LeftSidebar({
   const activeSubagent = useSubagentByChildThread(activeThreadId)
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const navigate = useNavigate()
-  const isScheduledRoute = pathname === "/scheduled" || pathname.startsWith("/scheduled/")
+  const isRoutinesRoute =
+    pathname.startsWith("/routines") || pathname.startsWith("/scheduled")
   const isExploreRoute = pathname === "/explore" || pathname.startsWith("/explore/")
-  const isNonThreadRoute = isScheduledRoute || isExploreRoute
+  const isNonThreadRoute = isRoutinesRoute || isExploreRoute
   const effectiveActiveThreadId = isNonThreadRoute
     ? null
     : (activeSubagent?.parentThreadId ?? activeThreadId)
@@ -1007,7 +1008,7 @@ export function LeftSidebar({
     !isNonThreadRoute && (!effectiveActiveThreadId || effectiveActiveThreadId === MAIN_THREAD_ID)
 
   const handleNavigatePath = useCallback(
-    (to: "/scheduled" | "/explore") => {
+    (to: "/routines" | "/explore") => {
       hidePeek()
       void navigate({ to })
       if (peek) {
@@ -1481,21 +1482,21 @@ export function LeftSidebar({
 
           <div className="flex shrink-0 flex-col gap-0 px-2.5 pt-1 pb-0.5">
             <a
-              href="/scheduled"
-              aria-current={isScheduledRoute ? "page" : undefined}
+              href="/routines"
+              aria-current={isRoutinesRoute ? "page" : undefined}
               onClick={(e) => {
                 e.preventDefault()
-                handleNavigatePath("/scheduled")
+                handleNavigatePath("/routines")
               }}
               className={cn(
                 "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-3 rounded-[9px] px-2.5 text-body text-primary no-underline outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
-                isScheduledRoute ? "bg-(--yk-row-selected)" : "hover:bg-fill-ghost-hover",
+                isRoutinesRoute ? "bg-(--yk-row-selected)" : "hover:bg-fill-ghost-hover",
               )}
             >
               <span className="grid size-5 flex-none place-items-center text-secondary">
                 <AppIcon icon={Clock01Icon} size={18} />
               </span>
-              <span className="min-w-0 flex-1 truncate">Scheduled</span>
+              <span className="min-w-0 flex-1 truncate">Routines</span>
             </a>
             <a
               href="/explore"

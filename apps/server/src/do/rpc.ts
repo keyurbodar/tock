@@ -397,7 +397,10 @@ export async function dispatchRpcRequest(
     case "routine.list":
       return await ctx.routines.listViews(ctx.settingsStore.get().timezone);
     case "routine.runs":
-      return ctx.routines.listRuns(frame.routineId, frame.limit ?? 25);
+      return ctx.routines.listRuns(frame.routineId, frame.limit ?? 25).map((r) => ({
+        ...r,
+        threadId: r.sessionId ? ctx.threads.thread(r.sessionId) : null,
+      }));
     case "routine.upsert": {
       const tz = ctx.settingsStore.get().timezone;
       const saved = await ctx.routines.upsert(frame.routine, tz);
@@ -406,11 +409,32 @@ export async function dispatchRpcRequest(
     case "routine.delete":
       return { deleted: await ctx.routines.delete(frame.routineId) };
     case "routine.runNow": {
-      const res = await executeRoutine(ctx, frame.routineId, false);
+      const res = await executeRoutine(ctx, frame.routineId, false, { manual: true });
       if (res.ran) {
         ctx.announce("domain.changed", { domain: "schedules", action: "refresh", id: frame.routineId });
       }
-      return { started: res.ran, routineId: frame.routineId };
+      return {
+        started: res.ran,
+        routineId: frame.routineId,
+        ...(res.runId ? { runId: res.runId } : {}),
+      };
+    }
+    case "routine.stopRun": {
+      const run = ctx.routines.getActiveRun(frame.routineId, frame.runId);
+      if (!run) {
+        return { stopped: false, routineId: frame.routineId };
+      }
+      if (run.sessionId) {
+        const withdrawn = run.operationId
+          ? await ctx.harness.withdraw(run.sessionId, run.operationId).catch(() => false)
+          : false;
+        if (!withdrawn) {
+          await ctx.endRun(run.sessionId).catch(() => undefined);
+        }
+      }
+      ctx.routines.finishRun(run.id, { status: "skipped", summary: "Stopped by user" });
+      ctx.announce("domain.changed", { domain: "schedules", action: "refresh", id: frame.routineId });
+      return { stopped: true, routineId: frame.routineId, runId: run.id };
     }
     case "pipeline.list":
       return ctx.pipelines.list();

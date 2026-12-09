@@ -123,7 +123,7 @@ export interface RoutineRunnerDeps {
     ): Promise<unknown>;
   };
   readonly announce: (event: string, payload: unknown) => void;
-  readonly wakeSession: (opts: WakeSessionOptions) => Promise<PiReceipt>;
+  readonly wakeSession: (opts: WakeSessionOptions) => Promise<PiReceipt & { readonly sessionId?: string }>;
 }
 
 function extractSurfacePatches(
@@ -225,14 +225,18 @@ export async function executeRoutine(
   deps: RoutineRunnerDeps,
   routineId: string,
   isRetry = false,
-): Promise<{ ran: boolean; skippedUnchanged: boolean; wokeModel: boolean }> {
+  opts?: { readonly manual?: boolean },
+): Promise<{ ran: boolean; skippedUnchanged: boolean; wokeModel: boolean; runId?: string }> {
   deps.guards.resetSlice();
+  const manual = opts?.manual === true;
   const routine = deps.routines.get(routineId);
-  if (!routine || !routine.enabled) {
+  if (!routine || (!routine.enabled && !manual)) {
     return { ran: false, skippedUnchanged: false, wokeModel: false };
   }
   const cfg = deps.settingsStore.get();
-  await deps.routines.reschedule(routine.id, cfg.timezone);
+  if (routine.enabled) {
+    await deps.routines.reschedule(routine.id, cfg.timezone);
+  }
   if (deps.routines.hasActiveRun(routineId)) {
     return { ran: false, skippedUnchanged: false, wokeModel: false };
   }
@@ -258,7 +262,7 @@ export async function executeRoutine(
       summary: "quiet_hours",
     });
     announceSchedule();
-    return { ran: true, skippedUnchanged: false, wokeModel: false };
+    return { ran: true, skippedUnchanged: false, wokeModel: false, runId };
   }
 
   const targetSession =
@@ -296,17 +300,17 @@ export async function executeRoutine(
           summary: "morning_brief_empty_skipped",
         });
         announceSchedule();
-        return { ran: true, skippedUnchanged: false, wokeModel: false };
+        return { ran: true, skippedUnchanged: false, wokeModel: false, runId };
       }
     }
 
     const { checkPayload, hashInput, isWatch } = await collectWatchPayload(routine, deps);
     const hash = await sha256Hex(hashInput);
     const { changed, isFirstRun } = deps.routines.markRun(routine.id, hash);
-    if (routine.quietIfUnchanged && (!changed || (isWatch && isFirstRun))) {
+    if (!manual && routine.quietIfUnchanged && (!changed || (isWatch && isFirstRun))) {
       deps.routines.finishRun(runId, { status: "skipped", changed: false, wokeModel: false });
       announceSchedule();
-      return { ran: true, skippedUnchanged: true, wokeModel: false };
+      return { ran: true, skippedUnchanged: true, wokeModel: false, runId };
     }
 
     if (routine.surfaceId && checkPayload) {
@@ -328,7 +332,7 @@ export async function executeRoutine(
             summary: `surface_patched:${routine.surfaceId}:v${updated.surface.version}`,
           });
           announceSchedule();
-          return { ran: true, skippedUnchanged: false, wokeModel: false };
+          return { ran: true, skippedUnchanged: false, wokeModel: false, runId };
         }
       }
     }
@@ -350,18 +354,20 @@ export async function executeRoutine(
 
     const receipt = await deps.wakeSession({
       sessionId: targetSession,
+      threadId: routine.channelId,
       text: promptBody,
       runContextQuery: routine.prompt,
       background: true,
       useBackgroundModel: true,
       entry: { kind: "tock.routine", data: { routineId: routine.id, name: routine.name, runId } },
     });
-    deps.routines.attachOperation(runId, targetSession, String(receipt.operationId));
+    const liveSessionId = (receipt as { sessionId?: string }).sessionId ?? targetSession;
+    deps.routines.attachOperation(runId, liveSessionId, String(receipt.operationId));
     if (routine.autoDeleteOnMatch) {
       await deps.routines.delete(routine.id);
     }
     announceSchedule();
-    return { ran: true, skippedUnchanged: false, wokeModel: true };
+    return { ran: true, skippedUnchanged: false, wokeModel: true, runId };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     deps.routines.finishRun(runId, { status: "failed", error: msg });
@@ -373,6 +379,6 @@ export async function executeRoutine(
           console.warn(`executeRoutine retry schedule(${routineId}) failed:`, scheduleErr);
         });
     }
-    return { ran: true, skippedUnchanged: false, wokeModel: false };
+    return { ran: true, skippedUnchanged: false, wokeModel: false, runId };
   }
 }

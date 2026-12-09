@@ -62,6 +62,9 @@ const LazySkillDetailPage = lazyWithRetry(() =>
 const LazyScheduledTasksPage = lazyWithRetry(() =>
   import("~/pages/scheduled").then((m) => ({ default: m.ScheduledTasksPage })),
 )
+const LazyRoutineDetailPage = lazyWithRetry(() =>
+  import("~/pages/scheduled/RoutineDetailPage").then((m) => ({ default: m.RoutineDetailPage })),
+)
 
 function PageSuspense({ children }: { readonly children: ReactNode }) {
   const { pathname } = useLocation()
@@ -361,12 +364,58 @@ const exploreSkillRoute = createRoute({
   ),
 })
 
-const scheduledRoute = createRoute({
+interface RoutinesSearch {
+  readonly tab?: "yours" | "templates"
+  readonly new?: "1"
+}
+
+function validateRoutinesSearch(search: Record<string, unknown>): RoutinesSearch {
+  const tab = search.tab === "yours" || search.tab === "templates" ? search.tab : undefined
+  const isNew = search.new === "1" || search.new === 1 ? "1" : undefined
+  return {
+    ...(tab ? { tab } : {}),
+    ...(isNew ? { new: isNew } : {}),
+  }
+}
+
+const routinesRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/scheduled",
+  path: "/routines",
+  validateSearch: validateRoutinesSearch,
   component: () => (
     <PageSuspense>
       <LazyScheduledTasksPage />
+    </PageSuspense>
+  ),
+})
+
+const routineDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/routines/$id",
+  component: () => (
+    <PageSuspense>
+      <LazyRoutineDetailPage />
+    </PageSuspense>
+  ),
+})
+
+const scheduledRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/scheduled",
+  validateSearch: validateRoutinesSearch,
+  component: () => (
+    <PageSuspense>
+      <LazyScheduledTasksPage />
+    </PageSuspense>
+  ),
+})
+
+const scheduledDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/scheduled/$id",
+  component: () => (
+    <PageSuspense>
+      <LazyRoutineDetailPage />
     </PageSuspense>
   ),
 })
@@ -386,7 +435,10 @@ const routeTree = rootRoute.addChildren([
   exploreConnectorRoute,
   explorePluginRoute,
   exploreSkillRoute,
+  routinesRoute,
+  routineDetailRoute,
   scheduledRoute,
+  scheduledDetailRoute,
   fallbackRoute,
 ])
 

@@ -66,7 +66,7 @@ export interface TockTimelineSource {
 
 export type TockTimelineCard =
   | { readonly type: "surface"; readonly surface: SurfaceDocument }
-  | { readonly type: "routine"; readonly name: string; readonly scheduleType: string; readonly schedule: string; readonly prompt: string; readonly enabled?: boolean }
+  | { readonly type: "routine"; readonly routineId?: string; readonly name: string; readonly scheduleType: string; readonly schedule: string; readonly prompt: string; readonly enabled?: boolean }
   | { readonly type: "skill"; readonly name: string; readonly description?: string; readonly channels?: readonly string[] }
   | { readonly type: "draft"; readonly to?: string; readonly subject?: string; readonly body: string; readonly channel?: string };
 
@@ -1110,8 +1110,10 @@ export function tockTimelineInput(source: TockTimelineSource): TockTimelineInput
         if (block.name === "routine_upsert") {
           const name = strArg(args.name);
           if (name) {
+            const routineId = strArg(parsed?.id) || strArg(args.id) || undefined;
             setCard(block.id, {
               type: "routine",
+              ...(routineId ? { routineId } : {}),
               name,
               scheduleType: strArg(args.scheduleType) || "interval",
               schedule: strArg(args.schedule),

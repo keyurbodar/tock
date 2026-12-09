@@ -7,12 +7,12 @@ import { createRegistry, Harness, type ConversationView } from "@earendil-works/
 import { createCloudflarePhotonImages } from "@earendil-works/pi-durable/images/cloudflare";
 import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit";
 import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
-import { fillSentence, TOOL_SENTENCES, type RequestTag, type ThreadMeta } from "@tock/protocol";
+import { fillSentence, MAIN_THREAD_ID, TOOL_SENTENCES, type RequestTag, type ThreadMeta } from "@tock/protocol";
 import { advancePipelineRun, executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
 import { PipelineStore, type PipelineRunRecord } from "../automation/pipelines.js";
 import { PushNotifier } from "../automation/push.js";
 import { executeRoutine as runExecuteRoutine } from "../automation/routine-runner.js";
-import { RoutineStore, type RoutineInput } from "../automation/routines.js";
+import { HEARTBEAT_TRIAGE_SESSION, RoutineStore, type RoutineInput } from "../automation/routines.js";
 import {
   cancelFollowup,
   listFollowups,
@@ -85,7 +85,18 @@ import { dispatchWebSocketMessage, OWNER_WS_TAG, readAttachment, writeAttachment
 
 const MCP_IDLE_GRACE_MS = 60_000;
 const CONSOLIDATE_EVERY_MESSAGES = 10;
+const HEARTBEAT_SESSION_META_KEY = "heartbeat_session_id";
 const photonImages = createCloudflarePhotonImages();
+
+function isMissingPiSessionError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes("Unknown pi session") ||
+    msg.includes("Invalid pi session") ||
+    msg.includes("Unknown conversation") ||
+    msg.includes("not found")
+  );
+}
 
 export const DEFAULT_OWNER = DEFAULT_LOCAL_OWNER;
 
@@ -410,22 +421,67 @@ export class TockDO extends DurableObject<Env> {
     );
   }
 
-  private async wakeSession(opts: WakeSessionOptions): Promise<PiReceipt> {
-    this.wakingSessions.add(opts.sessionId);
+  private async ensureLiveSession(sessionId: string, threadId?: string | null): Promise<string> {
+    if (sessionId === ROOT_SESSION) {
+      return ROOT_SESSION;
+    }
+    if (sessionId === HEARTBEAT_TRIAGE_SESSION) {
+      const existing = this.ctx.storage.sql
+        .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = ?`, HEARTBEAT_SESSION_META_KEY)
+        .toArray()[0]?.value;
+      if (existing) {
+        try {
+          await this.harness.conversation(existing);
+          return existing;
+        } catch (err) {
+          if (!isMissingPiSessionError(err)) throw err;
+        }
+      }
+      const fresh = await this.harness.sessions.create();
+      const freshId = String(fresh.id);
+      this.ctx.storage.sql.exec(
+        `INSERT OR REPLACE INTO tock_meta (key, value) VALUES (?, ?)`,
+        HEARTBEAT_SESSION_META_KEY,
+        freshId,
+      );
+      return freshId;
+    }
+
     try {
-      await this.prepareWake(opts, true);
+      await this.harness.conversation(sessionId);
+      return sessionId;
+    } catch (err) {
+      if (!isMissingPiSessionError(err)) throw err;
+      const fresh = await this.harness.sessions.create();
+      const freshId = String(fresh.id);
+      if (threadId && threadId !== MAIN_THREAD_ID) {
+        if (this.threads.session(threadId)) {
+          this.threads.rebind(threadId, freshId);
+        } else {
+          this.threads.bind(threadId, freshId);
+        }
+      }
+      return freshId;
+    }
+  }
+
+  private async wakeSession(opts: WakeSessionOptions): Promise<PiReceipt & { readonly sessionId?: string }> {
+    const liveSessionId = await this.ensureLiveSession(opts.sessionId, opts.threadId);
+    this.wakingSessions.add(liveSessionId);
+    try {
+      await this.prepareWake({ ...opts, sessionId: liveSessionId }, true);
       const input = await ops.buildUserInput(this.tockCtx, opts.text);
       const receipt = await this.harness.submit(input, {
-        session: opts.sessionId,
+        session: liveSessionId,
         ...(opts.operationId ? { operationId: opts.operationId } : {}),
         ...(opts.onAbort ? { onAbort: opts.onAbort } : {}),
         ...(opts.entry ? { entry: opts.entry } : {}),
       });
-      this.lastOperationId.set(opts.sessionId, String(receipt.operationId));
-      await this.stream.ensureSessionWatch(opts.sessionId);
-      return receipt;
+      this.lastOperationId.set(liveSessionId, String(receipt.operationId));
+      await this.stream.ensureSessionWatch(liveSessionId);
+      return { ...receipt, sessionId: liveSessionId };
     } finally {
-      this.wakingSessions.delete(opts.sessionId);
+      this.wakingSessions.delete(liveSessionId);
     }
   }
 

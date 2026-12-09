@@ -266,6 +266,10 @@ export interface RoutineView {
   readonly watchTarget?: string | null
   readonly autoDeleteOnMatch?: boolean
   readonly surfaceId?: string | null
+  readonly runCount?: number
+  readonly lastRunStatus?: "running" | "done" | "skipped" | "failed" | null
+  readonly lastRunError?: string | null
+  readonly hasActiveRun?: boolean
 }
 
 export interface RoutineRunRecord {
@@ -279,6 +283,7 @@ export interface RoutineRunRecord {
   readonly error: string | null
   readonly summary: string | null
   readonly sessionId: string | null
+  readonly threadId?: string | null
   readonly operationId: string | null
 }
 
@@ -1026,6 +1031,24 @@ export function useRoutineRunNowMutation() {
       ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.routines })
+    },
+  })
+}
+
+export function useRoutineStopRunMutation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { readonly routineId: string; readonly runId?: string }) =>
+      callDynamicRpc<{ readonly stopped: boolean }>("routine.stopRun", {
+        routineId: input.routineId,
+        ...(input.runId !== undefined ? { runId: input.runId } : {}),
+      }),
+    onSuccess: (_data, input) => {
+      void qc.invalidateQueries({ queryKey: ["routines"] })
+      void qc.invalidateQueries({ queryKey: ["routine-runs", input.routineId] })
+      void qc.invalidateQueries({ queryKey: queryKeys.routines })
+      void qc.invalidateQueries({ queryKey: queryKeys.routineRuns(input.routineId) })
+      void qc.invalidateQueries({ queryKey: queryKeys.routineRuns() })
     },
   })
 }

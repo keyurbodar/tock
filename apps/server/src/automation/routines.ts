@@ -27,6 +27,7 @@ export interface RoutineRunRecord {
   readonly summary: string | null;
   readonly sessionId: string | null;
   readonly operationId: string | null;
+  readonly threadId?: string | null;
 }
 
 export type RoutineInput = Omit<
@@ -145,16 +146,102 @@ export class RoutineStore {
     }
   }
 
-  async toView(routine: RoutineRecord, timezone = "UTC", now = new Date()): Promise<RoutineView> {
+  private loadRunStats(
+    cutoff: number,
+    routineId?: string,
+  ): Map<
+    string,
+    {
+      runCount: number;
+      lastRunStatus: "running" | "done" | "skipped" | "failed" | null;
+      lastRunError: string | null;
+      hasActiveRun: boolean;
+    }
+  > {
+    const query = routineId
+      ? `SELECT
+           r.routine_id AS routine_id,
+           COUNT(*) AS run_count,
+           MAX(CASE WHEN r.status = 'running' AND r.started_at > ? THEN 1 ELSE 0 END) AS has_active_run,
+           (SELECT r2.status FROM tock_routine_runs r2 WHERE r2.routine_id = r.routine_id ORDER BY r2.started_at DESC, r2.rowid DESC LIMIT 1) AS last_status,
+           (SELECT r2.error FROM tock_routine_runs r2 WHERE r2.routine_id = r.routine_id ORDER BY r2.started_at DESC, r2.rowid DESC LIMIT 1) AS last_error
+         FROM tock_routine_runs r
+         WHERE r.routine_id = ?
+         GROUP BY r.routine_id`
+      : `SELECT
+           r.routine_id AS routine_id,
+           COUNT(*) AS run_count,
+           MAX(CASE WHEN r.status = 'running' AND r.started_at > ? THEN 1 ELSE 0 END) AS has_active_run,
+           (SELECT r2.status FROM tock_routine_runs r2 WHERE r2.routine_id = r.routine_id ORDER BY r2.started_at DESC, r2.rowid DESC LIMIT 1) AS last_status,
+           (SELECT r2.error FROM tock_routine_runs r2 WHERE r2.routine_id = r.routine_id ORDER BY r2.started_at DESC, r2.rowid DESC LIMIT 1) AS last_error
+         FROM tock_routine_runs r
+         GROUP BY r.routine_id`;
+    const rows = (
+      routineId ? this.sql.exec(query, cutoff, routineId) : this.sql.exec(query, cutoff)
+    ).toArray();
+    const out = new Map<
+      string,
+      {
+        runCount: number;
+        lastRunStatus: "running" | "done" | "skipped" | "failed" | null;
+        lastRunError: string | null;
+        hasActiveRun: boolean;
+      }
+    >();
+    for (const row of rows) {
+      const id = String(row.routine_id);
+      const st = row.last_status === null || row.last_status === undefined ? null : String(row.last_status);
+      const lastRunStatus =
+        st === "running" || st === "done" || st === "skipped" || st === "failed" ? st : null;
+      out.set(id, {
+        runCount: Number(row.run_count ?? 0),
+        lastRunStatus,
+        lastRunError: row.last_error === null || row.last_error === undefined ? null : String(row.last_error),
+        hasActiveRun: Number(row.has_active_run ?? 0) === 1,
+      });
+    }
+    return out;
+  }
+
+  async toView(
+    routine: RoutineRecord,
+    timezone = "UTC",
+    now = new Date(),
+    preloadedStats?: {
+      runCount: number;
+      lastRunStatus: "running" | "done" | "skipped" | "failed" | null;
+      lastRunError: string | null;
+      hasActiveRun: boolean;
+    },
+  ): Promise<RoutineView> {
+    const stats =
+      preloadedStats ??
+      this.loadRunStats(now.getTime() - ROUTINE_OVERLAP_TIMEOUT_MS, routine.id).get(routine.id) ?? {
+        runCount: 0,
+        lastRunStatus: null,
+        lastRunError: null,
+        hasActiveRun: false,
+      };
     return {
       ...routine,
       nextRunAt: await this.computeNextRunAt(routine, timezone, now),
+      ...stats,
     };
   }
 
   async listViews(timezone = "UTC", now = new Date()): Promise<RoutineView[]> {
     const items = this.list();
-    return Promise.all(items.map((r) => this.toView(r, timezone, now)));
+    if (items.length === 0) return [];
+    const statsByRoutine = this.loadRunStats(now.getTime() - ROUTINE_OVERLAP_TIMEOUT_MS);
+    const emptyStats = {
+      runCount: 0,
+      lastRunStatus: null,
+      lastRunError: null,
+      hasActiveRun: false,
+    };
+    return Promise.all(
+      items.map((r) => this.toView(r, timezone, now, statsByRoutine.get(r.id) ?? emptyStats)),
+    );
   }
 
   get(id: string): RoutineRecord | undefined {
@@ -445,6 +532,24 @@ export class RoutineStore {
       )
       .toArray()[0];
     return Boolean(row);
+  }
+
+  getActiveRun(routineId: string, runId?: string): RoutineRunRecord | null {
+    const row = runId
+      ? this.sql
+          .exec(
+            `SELECT * FROM tock_routine_runs WHERE routine_id = ? AND id = ? AND status = 'running' LIMIT 1`,
+            routineId,
+            runId,
+          )
+          .toArray()[0]
+      : this.sql
+          .exec(
+            `SELECT * FROM tock_routine_runs WHERE routine_id = ? AND status = 'running' ORDER BY started_at DESC, rowid DESC LIMIT 1`,
+            routineId,
+          )
+          .toArray()[0];
+    return row ? this.mapRunRow(row) : null;
   }
 
   startRun(routineId: string): string {

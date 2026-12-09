@@ -613,6 +613,9 @@ export const PluginRecord = Open({
 export type PluginRecord = typeof PluginRecord.Type
 export const PluginRecords = LenientArray(PluginRecord)
 
+export const RoutineRunStatus = Schema.Literals(["running", "done", "skipped", "failed"])
+export type RoutineRunStatus = typeof RoutineRunStatus.Type
+
 export const RoutineRecordSchema = Open({
   id: Schema.String,
   name: Schema.String,
@@ -632,9 +635,30 @@ export const RoutineRecordSchema = Open({
   autoDeleteOnMatch: LenientOptional(Schema.Boolean),
   surfaceId: LenientOptionalNullOr(Schema.String, null),
   nextRunAt: Fallback(Schema.NullOr(Schema.Number), null),
+  runCount: LenientOptional(Schema.Number),
+  lastRunStatus: LenientOptionalNullOr(RoutineRunStatus, null),
+  lastRunError: LenientOptionalNullOr(Schema.String, null),
+  hasActiveRun: LenientOptional(Schema.Boolean),
 })
 export type RoutineView = typeof RoutineRecordSchema.Type
 export const RoutineRecords = LenientArray(RoutineRecordSchema)
+
+export const RoutineRunRecordSchema = Open({
+  id: Schema.String,
+  routineId: Schema.String,
+  status: RoutineRunStatus,
+  startedAt: Schema.Number,
+  endedAt: Fallback(Schema.NullOr(Schema.Number), null),
+  changed: Fallback(Schema.Boolean, false),
+  wokeModel: Fallback(Schema.Boolean, false),
+  error: Fallback(Schema.NullOr(Schema.String), null),
+  summary: Fallback(Schema.NullOr(Schema.String), null),
+  sessionId: Fallback(Schema.NullOr(Schema.String), null),
+  operationId: Fallback(Schema.NullOr(Schema.String), null),
+  threadId: LenientOptionalNullOr(Schema.String, null),
+})
+export type RoutineRunView = typeof RoutineRunRecordSchema.Type
+export const RoutineRunRecords = LenientArray(RoutineRunRecordSchema)
 
 export const SkillRecordSchema = Open({
   name: Schema.String,

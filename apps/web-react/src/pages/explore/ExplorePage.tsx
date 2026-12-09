@@ -408,7 +408,7 @@ export function ExplorePage(): ReactElement {
             <div className="flex flex-wrap gap-3">
               <button
                 type="button"
-                onClick={() => void navigate({ to: "/scheduled" as never })}
+                onClick={() => void navigate({ to: "/routines" as never })}
                 className="relative h-[90px] w-[150px] cursor-pointer rounded-[12px] bg-fill-ghost-hover px-[11px] pt-3.5 pb-2.5 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-selected"
               >
                 <div className="mb-[15px] flex h-5 items-center text-primary">
@@ -417,7 +417,7 @@ export function ExplorePage(): ReactElement {
                 <span className="absolute top-3 right-[11px] grid size-3.5 place-items-center text-primary">
                   <Pin className="size-3.5 fill-current" />
                 </span>
-                <div className="text-body text-primary">Scheduled</div>
+                <div className="text-body text-primary">Routines</div>
                 <div className="truncate text-caption text-secondary">Run it at a set time</div>
               </button>
 

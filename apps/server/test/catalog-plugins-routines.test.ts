@@ -1246,7 +1246,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       );
       announced.length = 0;
       const normalRes = await executeRoutine(runnerDeps, quietRoutine.id, false);
-      expect(normalRes).toEqual({ ran: true, skippedUnchanged: true, wokeModel: false });
+      expect(normalRes).toMatchObject({ ran: true, skippedUnchanged: true, wokeModel: false });
+      expect(typeof normalRes.runId).toBe("string");
       const scheduleEvents = announced.filter(
         (e) => e.event === "domain.changed" && (e.payload as DomainChangedPayload).domain === "schedules",
       );
@@ -1271,7 +1272,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       })) as { id: string };
 
       const runDisabled = await client.call("routine.runNow", { routineId: disabled.id });
-      expect(runDisabled).toEqual({ started: false, routineId: disabled.id });
+      expect(runDisabled).toEqual({ started: true, routineId: disabled.id });
 
       const active = (await client.call("routine.upsert", {
         routine: {
@@ -1704,6 +1705,273 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
 
       const remainingPlugins = await client.call("plugin.list");
       expect(remainingPlugins.find((p) => p.slug === "rpc-kit")).toBeUndefined();
+    } finally {
+      client.close();
+    }
+  });
+
+  it("supports manual Run now on paused/quiet routines, enriched listViews stats, routine.stopRun, and missing Pi session auto-healing", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("routine-fixes-unit@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const sql = state.storage.sql;
+      ensureSchema(sql);
+      const scheduledCalls: Array<{ when: Date | string | number; callback: string }> = [];
+      let seq = 0;
+      const fakeScheduler: RoutineSchedulerLike = {
+        async set(when, callback) {
+          scheduledCalls.push({ when, callback });
+          return { id: `job-${++seq}` };
+        },
+        async every() {
+          return { id: `job-${++seq}` };
+        },
+        async cancel() {
+          return true;
+        },
+      };
+
+      const routines = new RoutineStore(sql, fakeScheduler);
+      const settingsStore = new SettingsStore(sql);
+      const now = new Date("2026-05-01T10:00:00Z");
+
+      // 1. Paused routine with quietIfUnchanged=true
+      const pausedQuiet = await routines.upsert(
+        {
+          name: "Paused Quiet Watch",
+          schedule: "0 9 * * *",
+          scheduleType: "cron",
+          prompt: "Check alerts",
+          checkScript: "return 'same'",
+          quietIfUnchanged: true,
+          enabled: false,
+          channelId: "chan-routine-1",
+        },
+        "UTC",
+        now,
+      );
+      const wakeCalls: Array<{ sessionId: string; threadId?: string | null }> = [];
+      const runnerDeps = {
+        guards: new ExecutionGuards(),
+        routines,
+        settingsStore,
+        threads: { session: (tid: string) => (tid === "chan-routine-1" ? "stale-session-1" : undefined) },
+        push: { listQueued: () => [], drainQueued: () => [] },
+        tasks: { list: () => [] },
+        emails: { listRecent: () => [] },
+        webhooks: { listErrors: () => [] },
+        workspace: { readScript: () => null },
+        mcp: { callTool: async () => "" },
+        djs: { runCode: async () => ({ ok: true, valueJson: '"same"' }) },
+        surfaces: { update: () => ({ ok: true }) },
+        scheduler: { set: async () => ({ id: "retry-1" }) },
+        announce: () => undefined,
+        wakeSession: async (opts: { sessionId: string; threadId?: string | null }) => {
+          wakeCalls.push({ sessionId: opts.sessionId, threadId: opts.threadId });
+          return { operationId: "op-manual-1", session: "healed-session-1", accepted: true, sessionId: "healed-session-1" };
+        },
+      } as unknown as RoutineRunnerDeps;
+
+      // Non-manual execution refuses paused routine
+      const nonManual = await executeRoutine(runnerDeps, pausedQuiet.id, false);
+      expect(nonManual).toEqual({ ran: false, skippedUnchanged: false, wokeModel: false });
+
+      // Manual execution runs paused routine, skips quietIfUnchanged, does NOT arm scheduler, and records live sessionId
+      const schedBeforeManual = scheduledCalls.length;
+      const manualRes = await executeRoutine(runnerDeps, pausedQuiet.id, false, { manual: true });
+      expect(manualRes.ran).toBe(true);
+      expect(manualRes.skippedUnchanged).toBe(false);
+      expect(manualRes.wokeModel).toBe(true);
+      expect(typeof manualRes.runId).toBe("string");
+      expect(scheduledCalls.length).toBe(schedBeforeManual);
+      expect(wakeCalls).toEqual([{ sessionId: "stale-session-1", threadId: "chan-routine-1" }]);
+
+      const runsAfterManual = routines.listRuns(pausedQuiet.id);
+      expect(runsAfterManual[0]?.sessionId).toBe("healed-session-1");
+      expect(runsAfterManual[0]?.operationId).toBe("op-manual-1");
+      expect(routines.getActiveRun(pausedQuiet.id)?.id).toBe(manualRes.runId);
+
+      // 2. listViews populates runCount, lastRunStatus, lastRunError, hasActiveRun in one batched query
+      const failedRoutine = await routines.upsert(
+        {
+          name: "Failing Routine",
+          schedule: "0 10 * * *",
+          scheduleType: "cron",
+          prompt: "Do work",
+          checkScript: null,
+          quietIfUnchanged: false,
+          enabled: true,
+        },
+        "UTC",
+        now,
+      );
+      const failRun1 = routines.startRun(failedRoutine.id);
+      routines.finishRun(failRun1, { status: "done", summary: "ok" });
+      const failRun2 = routines.startRun(failedRoutine.id);
+      routines.finishRun(failRun2, { status: "failed", error: "provider_timeout" });
+
+      const idleRoutine = await routines.upsert(
+        {
+          name: "Never Run Routine",
+          schedule: "0 11 * * *",
+          scheduleType: "cron",
+          prompt: "Idle",
+          checkScript: null,
+          quietIfUnchanged: false,
+          enabled: true,
+        },
+        "UTC",
+        now,
+      );
+
+      const views = await routines.listViews("UTC", new Date());
+      const pausedView = views.find((v) => v.id === pausedQuiet.id);
+      const failedView = views.find((v) => v.id === failedRoutine.id);
+      const idleView = views.find((v) => v.id === idleRoutine.id);
+
+      expect(pausedView).toMatchObject({
+        runCount: 1,
+        lastRunStatus: "running",
+        lastRunError: null,
+        hasActiveRun: true,
+      });
+      expect(failedView).toMatchObject({
+        runCount: 2,
+        lastRunStatus: "failed",
+        lastRunError: "provider_timeout",
+        hasActiveRun: false,
+      });
+      expect(idleView).toMatchObject({
+        runCount: 0,
+        lastRunStatus: null,
+        lastRunError: null,
+        hasActiveRun: false,
+      });
+    });
+
+    // 3. End-to-end WS RPC: routine.stopRun + routine.runs threadId + missing Pi session auto-healing
+    const client = await connect("routine-stop-and-heal@test");
+    try {
+      const created = (await client.call("routine.upsert", {
+        routine: {
+          name: "Stoppable Routine",
+          schedule: "0 8 * * *",
+          scheduleType: "cron",
+          prompt: "Run checks",
+          checkScript: null,
+          quietIfUnchanged: false,
+          enabled: true,
+        },
+      })) as { id: string };
+
+      // No active run -> stopped: false
+      const stopEmpty = await client.call("routine.stopRun", { routineId: created.id });
+      expect(stopEmpty).toEqual({ stopped: false, routineId: created.id });
+
+      // Seed an active run with a sessionId & operationId, then stop it via routine.stopRun
+      let activeRunId = "";
+      await runInDurableObject(client.stub, (instance: TockDO) => {
+        const inner = instance as unknown as { routines: RoutineStore };
+        activeRunId = inner.routines.startRun(created.id);
+        inner.routines.attachOperation(activeRunId, "1", "op-active-stop");
+      });
+
+      const runsBeforeStop = (await client.call("routine.runs", { routineId: created.id })) as Array<{
+        id: string;
+        status: string;
+        summary: string | null;
+        threadId?: string | null;
+      }>;
+      expect(runsBeforeStop[0]?.id).toBe(activeRunId);
+      expect(runsBeforeStop[0]?.status).toBe("running");
+      expect(typeof runsBeforeStop[0]?.threadId).toBe("string");
+
+      const eventsBeforeStop = client.events.length;
+      const stopped = await client.call("routine.stopRun", { routineId: created.id, runId: activeRunId });
+      expect(stopped).toEqual({ stopped: true, routineId: created.id, runId: activeRunId });
+
+      const runsAfterStop = (await client.call("routine.runs", { routineId: created.id })) as Array<{
+        id: string;
+        status: string;
+        summary: string | null;
+      }>;
+      expect(runsAfterStop[0]?.status).toBe("skipped");
+      expect(runsAfterStop[0]?.summary).toBe("Stopped by user");
+
+      await client.until(
+        () => {
+          const scheduleEvents = client.events
+            .slice(eventsBeforeStop)
+            .filter(
+              (e): e is Extract<AppEvent, { event: "domain.changed" }> =>
+                e.event === "domain.changed" &&
+                (e.payload as DomainChangedPayload).domain === "schedules" &&
+                (e.payload as DomainChangedPayload).id === created.id,
+            );
+          return scheduleEvents.length > 0 ? scheduleEvents : undefined;
+        },
+        "schedules domain.changed emitted for routine.stopRun",
+      );
+
+      // 4. Orphaned / missing Pi session auto-healing in TockDO.wakeSession
+      await runInDurableObject(client.stub, async (instance: TockDO, state) => {
+        const inner = instance as unknown as {
+          threads: { bind(tid: string, sid: string): void; session(tid: string): string | undefined };
+          wakeSession: (opts: {
+            sessionId: string;
+            threadId?: string | null;
+            text: string;
+            background?: boolean;
+          }) => Promise<{ operationId: string; sessionId?: string }>;
+          harness: { conversation(id: string): Promise<unknown> };
+        };
+        const orphanThreadId = "11111111-1111-4111-8111-111111111111";
+        inner.threads.bind(orphanThreadId, "999999");
+
+        const receipt = await inner.wakeSession({
+          sessionId: "999999",
+          threadId: orphanThreadId,
+          text: "Recover orphaned numeric session",
+          background: true,
+        });
+        expect(receipt.sessionId).toBeTruthy();
+        expect(receipt.sessionId).not.toBe("999999");
+        expect(inner.threads.session(orphanThreadId)).toBe(receipt.sessionId);
+        // The healed session actually exists in PiHarness
+        await expect(inner.harness.conversation(receipt.sessionId!)).resolves.toBeDefined();
+
+        // Also heals non-numeric legacy session IDs ("Invalid pi session")
+        const legacyThreadId = "22222222-2222-4222-8222-222222222222";
+        inner.threads.bind(legacyThreadId, "legacy-nonexistent-session");
+        const legacyReceipt = await inner.wakeSession({
+          sessionId: "legacy-nonexistent-session",
+          threadId: legacyThreadId,
+          text: "Recover legacy session",
+          background: true,
+        });
+        expect(legacyReceipt.sessionId).toBeTruthy();
+        expect(legacyReceipt.sessionId).not.toBe("legacy-nonexistent-session");
+        expect(inner.threads.session(legacyThreadId)).toBe(legacyReceipt.sessionId);
+
+        // HEARTBEAT_TRIAGE_SESSION heals to a real Pi session stored in tock_meta and reuses it
+        const hb1 = await inner.wakeSession({
+          sessionId: "triage:heartbeat",
+          text: "Heartbeat check 1",
+          background: true,
+        });
+        expect(hb1.sessionId).toBeTruthy();
+        expect(hb1.sessionId).not.toBe("triage:heartbeat");
+        const storedHb = state.storage.sql
+          .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'heartbeat_session_id'`)
+          .toArray()[0]?.value;
+        expect(storedHb).toBe(hb1.sessionId);
+
+        const hb2 = await inner.wakeSession({
+          sessionId: "triage:heartbeat",
+          text: "Heartbeat check 2",
+          background: true,
+        });
+        expect(hb2.sessionId).toBe(hb1.sessionId);
+      });
     } finally {
       client.close();
     }

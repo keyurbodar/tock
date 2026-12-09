@@ -17,6 +17,7 @@ export type McpFailureKind = "auth" | "rate_limited" | "unreachable" | "tool";
 
 export interface WakeSessionOptions {
   readonly sessionId: string;
+  readonly threadId?: string | null;
   readonly text: string;
   readonly runContextQuery?: string;
   readonly visualContext?: string;
@@ -99,6 +100,10 @@ export interface RoutineRecord {
 
 export type RoutineView = RoutineRecord & {
   nextRunAt: number | null;
+  runCount?: number;
+  lastRunStatus?: "running" | "done" | "skipped" | "failed" | null;
+  lastRunError?: string | null;
+  hasActiveRun?: boolean;
 };
 
 export interface McpServerRecord {
