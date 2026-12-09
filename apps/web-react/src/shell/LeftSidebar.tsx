@@ -111,7 +111,6 @@ interface UndoNotice {
   readonly previousArchived: boolean
 }
 
-const PINS_HEIGHT_STORAGE_KEY = "tock.pins.height"
 const INITIAL_RECENTS_COUNT = 5
 const DEFAULT_SIDEBAR_WIDTH = resolveInitialThreadSidebarWidth(null)
 
@@ -406,134 +405,11 @@ function InlineSubagentFaces({
   )
 }
 
-/** Compact Capy AI pinned tile: 36px tinted circle + circular cutout status badge + single-line label. */
-function PinnedTile({
-  session,
-  open,
-  renaming,
-  onStartRename,
-  onFinishRename,
-  onOpenIconPicker,
-  onToggleArchive,
-  onRequestDelete,
-  onSelect,
-}: {
-  readonly session: Session
-  readonly open: boolean
-  readonly renaming: boolean
-  readonly onStartRename: () => void
-  readonly onFinishRename: () => void
-  readonly onOpenIconPicker: () => void
-  readonly onToggleArchive: () => void
-  readonly onRequestDelete: () => void
-  readonly onSelect: () => void
-}) {
-  const g = glyphOf(session)
-  const GlyphIcon = g.Icon
-  const label = titleOf(session)
-  const unread = Boolean(session.meta?.unread)
-  const needsAttention = session.status === "needs" || unread
-  const working = session.status === "working" || session.busy
-  const tileStyle = { "--pin-tint": g.pinTintVar } as CSSProperties
-  const warmTimerRef = useRef<number | undefined>(undefined)
-
-  useEffect(() => () => clearTimeout(warmTimerRef.current), [])
-
-  return (
-    <div
-      data-pin-cell=""
-      data-id={session.id}
-      style={tileStyle}
-      className={cn(
-        "group/row relative flex min-w-0 flex-col items-center gap-1 rounded-[10px] px-1 pt-2 pb-1.5 transition-[background-color,scale] duration-fast active:scale-(--tock-scale-press)",
-        open
-          ? "bg-(--yk-row-selected) [--yk-pin-cutout:#2e2f2c]"
-          : "hover:bg-fill-ghost-hover hover:[--yk-pin-cutout:#252624]",
-      )}
-      onContextMenu={(e) => {
-        e.preventDefault()
-        hidePeek()
-        e.currentTarget.querySelector<HTMLElement>("[data-row-more]")?.click()
-      }}
-    >
-      <a
-        href={`/t/${session.id}`}
-        data-row=""
-        aria-current={open ? "page" : undefined}
-        aria-label={`${label} pinned channel`}
-        onPointerEnter={(e) => {
-          clearTimeout(warmTimerRef.current)
-          warmTimerRef.current = window.setTimeout(
-            () => warmThread(session.id),
-            limits["preload-intent-ms"],
-          )
-          peekEnter(session, e.currentTarget, "below")
-        }}
-        onPointerLeave={() => {
-          clearTimeout(warmTimerRef.current)
-          peekLeave()
-        }}
-        onClick={(e) => {
-          e.preventDefault()
-          hidePeek()
-          if (!renaming) onSelect()
-        }}
-        onDoubleClick={() => onStartRename()}
-        className="flex w-full min-w-0 cursor-pointer flex-col items-center gap-1 text-center no-underline outline-hidden focus-visible:shadow-focus"
-      >
-        <span
-          style={{
-            backgroundColor: open
-              ? `color-mix(in srgb, ${g.pinTintVar} 18%, var(--cds-surface-0))`
-              : `color-mix(in srgb, ${g.pinTintVar} 13%, var(--cds-surface-0))`,
-          }}
-          className="relative grid size-9 flex-none place-items-center rounded-full transition-colors duration-fast"
-        >
-          <GlyphIcon size={20} className="size-5" />
-          {needsAttention && !open ? (
-            <span
-              aria-label="Needs attention"
-              className="absolute -end-0.5 -top-0.5 size-[9px] rounded-full bg-(--yk-needs-you) shadow-[0_0_0_2.5px_var(--yk-pin-cutout)]"
-            />
-          ) : working ? (
-            <span
-              aria-label="Working"
-              className="absolute -end-0.5 -top-0.5 grid size-[13px] place-items-center rounded-full bg-(--yk-pin-cutout) shadow-[0_0_0_1.5px_var(--yk-pin-cutout)]"
-            >
-              <Orb status="working" size="sm" className="size-[11px]" />
-            </span>
-          ) : null}
-        </span>
-        <span
-          dir={dirOf(label)}
-          title={label}
-          className={cn(
-            "w-full truncate px-0.5 text-center text-2xs font-medium",
-            open || unread ? "text-primary" : "text-secondary group-hover/row:text-primary",
-          )}
-        >
-          {renaming ? <RenameField session={session} onClose={onFinishRename} /> : label}
-        </span>
-      </a>
-      <span className="absolute end-0.5 top-0.5 opacity-0 transition-opacity duration-fast group-hover/row:opacity-100 group-has-[[data-popup-open]]/row:opacity-100">
-        <ChannelActionMenu
-          session={session}
-          onStartRename={onStartRename}
-          onOpenIconPicker={onOpenIconPicker}
-          onToggleArchive={onToggleArchive}
-          onRequestDelete={onRequestDelete}
-          triggerClassName={buttonClass("ghost", "icon-xs", "size-5")}
-          iconSize={14}
-        />
-      </span>
-    </div>
-  )
-}
-
 function ChannelRow({
   session,
   open,
   renaming,
+  showIcon,
   draggableToPin,
   onStartRename,
   onFinishRename,
@@ -547,6 +423,7 @@ function ChannelRow({
   readonly session: Session
   readonly open: boolean
   readonly renaming: boolean
+  readonly showIcon: boolean
   readonly draggableToPin: boolean
   readonly onStartRename: () => void
   readonly onFinishRename: () => void
@@ -766,7 +643,7 @@ function ChannelRow({
       <a
         href={`/t/${session.id}`}
         data-row=""
-        className="flex h-[34px] w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-[9px] px-2.5 text-start text-body no-underline outline-hidden focus-visible:shadow-focus"
+        className="flex h-[34px] w-full min-w-0 cursor-pointer select-none items-center gap-3 rounded-[9px] px-2.5 text-start text-body no-underline outline-hidden focus-visible:shadow-focus"
         aria-current={open ? "page" : undefined}
         aria-label={`${label} channel`}
         onPointerDown={handlePointerDown}
@@ -790,9 +667,11 @@ function ChannelRow({
         }}
         onDoubleClick={() => onStartRename()}
       >
-        <span className="grid size-[18px] flex-none place-items-center">
-          <GlyphIcon size={18} className="size-[18px]" />
-        </span>
+        {showIcon && (
+          <span className="grid size-5 flex-none place-items-center">
+            <GlyphIcon size={20} className="size-5" />
+          </span>
+        )}
         <span
           dir={dirOf(label)}
           className={cn(
@@ -1019,9 +898,6 @@ export function LeftSidebar({
   const [showArchived, setShowArchived] = useState(false)
   const [droppingPin, setDroppingPin] = useState(false)
   const [undoNotice, setUndoNotice] = useState<UndoNotice | null>(null)
-  const [reservedPinsHeight, setReservedPinsHeight] = useState<number | null>(() =>
-    readStoredNumber(PINS_HEIGHT_STORAGE_KEY),
-  )
 
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window === "undefined" ? 1280 : window.innerWidth,
@@ -1031,7 +907,6 @@ export function LeftSidebar({
   )
 
   const asideRef = useRef<HTMLElement>(null)
-  const pinsGridRef = useRef<HTMLDivElement>(null)
   const undoTimerRef = useRef<number | undefined>(undefined)
   const mainWarmTimerRef = useRef<number | undefined>(undefined)
 
@@ -1117,20 +992,6 @@ export function LeftSidebar({
     const active = unpinnedChannels.find((s) => s.id === effectiveActiveThreadId)
     return active ? [...head, active] : head
   }, [effectiveActiveThreadId, showAllRecents, unpinnedChannels])
-
-  useEffect(() => {
-    const el = pinsGridRef.current
-    if (!el || pinnedChannels.length === 0 || typeof ResizeObserver === "undefined") return
-    const observer = new ResizeObserver(() => {
-      const h = el.offsetHeight
-      if (h > 0) {
-        writeStoredNumber(PINS_HEIGHT_STORAGE_KEY, h)
-        setReservedPinsHeight(h)
-      }
-    })
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [pinnedChannels.length])
 
   const isEverything = !effectiveActiveThreadId || effectiveActiveThreadId === MAIN_THREAD_ID
 
@@ -1470,50 +1331,47 @@ export function LeftSidebar({
                 ) : null}
               </a>
 
-              {/* 2. Pinned Section */}
+              {/* 2. Pinned Section (rows with colored icons) */}
               {(pinnedChannels.length > 0 || droppingPin) && (
                 <section aria-label="Pinned channels">
-                  <div className="mt-5 mb-2 px-2.5 text-footnote font-medium text-muted">
+                  <div className="mt-7 mb-2 px-2.5 text-footnote font-medium text-muted">
                     Pinned
                   </div>
-                  <div
-                    ref={pinsGridRef}
+                  <ul
                     data-pins=""
-                    data-pin-grid=""
                     data-drop={droppingPin ? "" : undefined}
-                    style={
-                      pinnedChannels.length > 0 && reservedPinsHeight
-                        ? { minHeight: reservedPinsHeight }
-                        : undefined
-                    }
-                    className="grid grid-cols-[repeat(auto-fill,minmax(--spacing(18),1fr))] gap-1.5 rounded-[10px] transition-colors data-drop:bg-accent-muted"
+                    className="m-0 flex shrink-0 list-none flex-col gap-0.5 rounded-[10px] p-0 transition-colors data-drop:bg-accent-muted"
                   >
                     {pinnedChannels.map((session) => (
-                      <PinnedTile
+                      <ChannelRow
                         key={session.id}
                         session={session}
                         open={effectiveActiveThreadId === session.id}
                         renaming={renamingId === session.id}
+                        showIcon={true}
+                        draggableToPin={false}
                         onStartRename={() => setRenamingId(session.id)}
                         onFinishRename={() => setRenamingId(null)}
                         onOpenIconPicker={() => setIconPickerSession(session)}
                         onToggleArchive={() => handleToggleArchive(session)}
                         onRequestDelete={() => setDeleteTarget(session)}
                         onSelect={() => handleSelectThread(session.id)}
+                        onDragPinState={setDroppingPin}
+                        onCommitPin={handleCommitPin}
                       />
                     ))}
                     {pinnedChannels.length === 0 && droppingPin && (
-                      <div className="col-span-full flex h-14 items-center justify-center rounded-[10px] text-caption text-secondary">
+                      <li className="flex h-[34px] items-center justify-center rounded-[9px] text-caption text-secondary">
                         Drop to pin
-                      </div>
+                      </li>
                     )}
-                  </div>
+                  </ul>
                 </section>
               )}
 
-              {/* 3. Recents Section */}
+              {/* 3. Recents Section (clean text rows, no icons) */}
               <section aria-label="Recents">
-                <div className="mt-6 mb-2 px-2.5 text-footnote font-medium text-muted">
+                <div className="mt-7 mb-2 px-2.5 text-footnote font-medium text-muted">
                   Recents
                 </div>
                 <ul className="m-0 flex shrink-0 list-none flex-col gap-0.5 p-0">
@@ -1523,6 +1381,7 @@ export function LeftSidebar({
                       session={session}
                       open={effectiveActiveThreadId === session.id}
                       renaming={renamingId === session.id}
+                      showIcon={false}
                       draggableToPin={!peek}
                       onStartRename={() => setRenamingId(session.id)}
                       onFinishRename={() => setRenamingId(null)}
@@ -1572,6 +1431,7 @@ export function LeftSidebar({
                             session={session}
                             open={effectiveActiveThreadId === session.id}
                             renaming={renamingId === session.id}
+                            showIcon={false}
                             draggableToPin={false}
                             onStartRename={() => setRenamingId(session.id)}
                             onFinishRename={() => setRenamingId(null)}
