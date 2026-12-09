@@ -12,6 +12,7 @@ import {
 } from "react"
 import { ChatRightPanel } from "~/components/right-panel/ChatRightPanel"
 import { QuickPeekDialog } from "~/components/right-panel/QuickPeekDialog"
+import type { RightPanelTabsHandle } from "~/components/right-panel/RightPanelTabs"
 import { cn } from "~/lib/utils"
 import { newThreadId, openThread, useActiveThreadId } from "~/state/app-store"
 import { useWorkspaceStore } from "~/state/workspace-store"
@@ -93,6 +94,7 @@ export function AppShell({
 
   const [sidebarPeeking, setSidebarPeeking] = useState(false)
   const [layoutEl, setLayoutEl] = useState<HTMLDivElement | null>(null)
+  const rightPanelTabsRef = useRef<RightPanelTabsHandle>(null)
   const openTimerRef = useRef<number | undefined>(undefined)
   const closeTimerRef = useRef<number | undefined>(undefined)
 
@@ -201,6 +203,17 @@ export function AppShell({
         e.preventDefault()
         holdFrame("hotkey")
         useWorkspaceStore.getState().openFilesExplorer?.()
+        return
+      }
+
+      if (key === "w" && !e.shiftKey && !e.altKey) {
+        const state = useWorkspaceStore.getState()
+        if (state.rightSidebarOpen && state.activeRightTabId) {
+          e.preventDefault()
+          if (!rightPanelTabsRef.current?.closeSelectedTabs()) {
+            state.closeRightTab(state.activeRightTabId)
+          }
+        }
         return
       }
 
@@ -313,6 +326,7 @@ export function AppShell({
         </main>
 
         <ChatRightPanel
+          ref={rightPanelTabsRef}
           currentChannelId={activeThreadId || null}
           workspaceLayoutElement={layoutEl}
         />

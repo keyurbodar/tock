@@ -508,7 +508,7 @@ function PinnedTile({
           dir={dirOf(label)}
           title={label}
           className={cn(
-            "w-full truncate px-0.5 text-center text-[11.5px] leading-[14px] font-medium",
+            "w-full truncate px-0.5 text-center text-2xs font-medium",
             open || unread ? "text-primary" : "text-secondary group-hover/row:text-primary",
           )}
         >
@@ -766,7 +766,7 @@ function ChannelRow({
       <a
         href={`/t/${session.id}`}
         data-row=""
-        className="flex h-[34px] w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-[9px] px-2.5 text-start text-[14px] no-underline outline-hidden focus-visible:shadow-focus"
+        className="flex h-[34px] w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-[9px] px-2.5 text-start text-body no-underline outline-hidden focus-visible:shadow-focus"
         aria-current={open ? "page" : undefined}
         aria-label={`${label} channel`}
         onPointerDown={handlePointerDown}
@@ -927,7 +927,7 @@ function SettingsMenu({
       <MenuContent side="top" align="end" className="w-65.5">
         <div className="flex items-center gap-2 px-2.5 pt-1.5 pb-2">
           <span
-            className="grid size-avatar-sm flex-none place-items-center rounded-full bg-(--cds-fill-warning) text-[0.6875rem] leading-none font-semibold text-[#1b1c1a]"
+            className="grid size-avatar-sm flex-none place-items-center rounded-full bg-(--cds-fill-warning) text-2xs leading-none font-semibold text-[#1b1c1a]"
             aria-hidden="true"
           >
             {initialOf(displayName) ?? "·"}
@@ -1386,7 +1386,7 @@ export function LeftSidebar({
                 if (peek) onPeekClose?.()
                 setPaletteOpen(true)
               }}
-              className="flex h-[34px] min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-[9px] px-2.5 text-start text-[14px] text-secondary outline-hidden transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus"
+              className="flex h-[34px] min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-[9px] px-2.5 text-start text-body text-secondary outline-hidden transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus"
             >
               <AppIcon icon={Search01Icon} size={16} className="shrink-0" />
               <span className="flex-1 truncate">Search</span>
@@ -1444,10 +1444,10 @@ export function LeftSidebar({
                   />
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-[14.5px] leading-5 font-semibold text-primary">
+                  <span className="truncate text-body font-semibold text-primary">
                     Yuki
                   </span>
-                  <span className="truncate text-[12.5px] leading-[17px] text-secondary">
+                  <span className="truncate text-footnote text-secondary">
                     {mainPreview}
                   </span>
                 </span>
@@ -1473,7 +1473,7 @@ export function LeftSidebar({
               {/* 2. Pinned Section */}
               {(pinnedChannels.length > 0 || droppingPin) && (
                 <section aria-label="Pinned channels">
-                  <div className="mt-5 mb-2 px-2.5 text-[12.5px] font-medium text-muted">
+                  <div className="mt-5 mb-2 px-2.5 text-footnote font-medium text-muted">
                     Pinned
                   </div>
                   <div
@@ -1503,7 +1503,7 @@ export function LeftSidebar({
                       />
                     ))}
                     {pinnedChannels.length === 0 && droppingPin && (
-                      <div className="col-span-full flex h-14 items-center justify-center rounded-[10px] text-[12px] text-secondary">
+                      <div className="col-span-full flex h-14 items-center justify-center rounded-[10px] text-caption text-secondary">
                         Drop to pin
                       </div>
                     )}
@@ -1513,7 +1513,7 @@ export function LeftSidebar({
 
               {/* 3. Recents Section */}
               <section aria-label="Recents">
-                <div className="mt-6 mb-2 px-2.5 text-[12.5px] font-medium text-muted">
+                <div className="mt-6 mb-2 px-2.5 text-footnote font-medium text-muted">
                   Recents
                 </div>
                 <ul className="m-0 flex shrink-0 list-none flex-col gap-0.5 p-0">
@@ -1540,7 +1540,7 @@ export function LeftSidebar({
                   <button
                     type="button"
                     onClick={() => setShowAllRecents((prev) => !prev)}
-                    className="mt-1 w-full cursor-pointer rounded-[8px] px-2.5 py-1.5 text-start text-[12.5px] font-medium text-muted outline-hidden transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus"
+                    className="mt-1 w-full cursor-pointer rounded-[8px] px-2.5 py-1.5 text-start text-footnote font-medium text-muted outline-hidden transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus"
                   >
                     {showAllRecents ? "Show less" : "Show all"}
                   </button>
@@ -1552,7 +1552,7 @@ export function LeftSidebar({
                       type="button"
                       aria-expanded={showArchived}
                       onClick={() => setShowArchived((prev) => !prev)}
-                      className="flex w-full cursor-pointer items-center gap-1.5 rounded-[8px] px-2.5 py-1.5 text-start text-[12px] font-medium text-muted outline-hidden transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus"
+                      className="flex w-full cursor-pointer items-center gap-1.5 rounded-[8px] px-2.5 py-1.5 text-start text-caption font-medium text-muted outline-hidden transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus"
                     >
                       <AppIcon
                         icon={ArrowDown01Icon}
@@ -1594,7 +1594,7 @@ export function LeftSidebar({
           {/* Borderless bottom footer: [avatar] [name] [optional Undo] [gear] */}
           <div className="flex shrink-0 items-center gap-2.5 px-3.5 py-3">
             {undoNotice ? (
-              <div className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-[8px] bg-fill-control px-2.5 py-1 text-[12.5px]">
+              <div className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-[8px] bg-fill-control px-2.5 py-1 text-footnote">
                 <span className="min-w-0 truncate text-secondary">
                   Archived {undoNotice.title}
                 </span>
@@ -1610,11 +1610,11 @@ export function LeftSidebar({
               <>
                 <span
                   aria-hidden="true"
-                  className="grid size-[26px] flex-none place-items-center rounded-full bg-(--cds-fill-warning) text-[12px] font-semibold text-[#1b1c1a]"
+                  className="grid size-[26px] flex-none place-items-center rounded-full bg-(--cds-fill-warning) text-caption font-semibold text-[#1b1c1a]"
                 >
                   {initialOf(displayName) ?? "·"}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-[14px] text-primary">
+                <span className="min-w-0 flex-1 truncate text-body text-primary">
                   {displayName}
                 </span>
               </>

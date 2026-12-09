@@ -258,11 +258,11 @@ export function SidebarPeek({ onOpenThread }: SidebarPeekProps) {
                 </span>
                 <span
                   dir={dirOf(title)}
-                  className="min-w-0 flex-1 truncate text-[15px] leading-5 font-medium text-primary"
+                  className="min-w-0 flex-1 truncate text-heading font-medium text-primary"
                 >
                   {title}
                 </span>
-                <span className="flex flex-none items-center gap-1.5 text-[11px] leading-4 text-secondary tabular-nums">
+                <span className="flex flex-none items-center gap-1.5 text-2xs text-secondary tabular-nums">
                   {working ? (
                     <>
                       <Orb status="working" size="sm" />
@@ -287,7 +287,7 @@ export function SidebarPeek({ onOpenThread }: SidebarPeekProps) {
                       dir={dirOf(line.text)}
                       data-me={line.me ? "" : undefined}
                       className={cn(
-                        "max-w-[86%] rounded-lg px-2.5 py-1.5 text-xs leading-[1.4] text-primary",
+                        "max-w-[86%] rounded-lg px-2.5 py-1.5 text-caption text-primary",
                         line.me
                           ? cn("self-end", BUBBLE_CLASS[g.tone])
                           : "self-start bg-fill-control",
@@ -297,7 +297,7 @@ export function SidebarPeek({ onOpenThread }: SidebarPeekProps) {
                     </div>
                   ))
                 ) : (
-                  <div className="text-xs text-secondary">No messages yet</div>
+                  <div className="text-caption text-secondary">No messages yet</div>
                 )}
               </div>
 

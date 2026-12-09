@@ -16,17 +16,6 @@
   }
 }
 
-/* Arial sized to Inter's metrics (measured from inter-latin-wght-normal.woff2 with @capsizecss/unpack), so the text laid
-   out before Inter lands does not move when it does. */
-@font-face {
-  font-family: "Inter Fallback";
-  src: local("Arial"), local("ArialMT");
-  size-adjust: 107.12%;
-  ascent-override: 90.44%;
-  descent-override: 22.52%;
-  line-gap-override: 0%;
-}
-
 :root {
   --sidebar-content-inset: 0.5rem;
   --sidebar-control-gap: 0.5rem;
@@ -913,7 +902,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   margin-top: 0;
 }
 
-.chat-markdown :not(pre) > code {
+:is(.chat-markdown, .composer-tiptap) :not(pre) > code {
   border: 1px solid transparent;
   border-radius: 0.25rem;
   box-decoration-break: clone;
@@ -921,7 +910,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   background: color-mix(in srgb, var(--cds-text-primary) 10%, transparent);
   padding: 0.1em 0.35em;
   color: var(--cds-text-primary);
-  font-size: 0.85em;
+  font-size: 0.85em; /* typography-ignore: inline code scales proportionally inside headings and prose */
 }
 
 .chat-markdown.user-message-markdown :not(pre) > code {
@@ -930,7 +919,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
 }
 
 .chat-markdown strong {
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .chat-markdown pre {
@@ -1035,7 +1024,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
 .chat-markdown thead th {
   border-bottom: 1px solid color-mix(in srgb, var(--cds-border-line) 60%, transparent);
   padding-block: 0.55rem;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .chat-markdown tbody td {
@@ -1054,7 +1043,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
 }
 
 .chat-markdown [data-markdown-math] > svg {
-  font-size: 1.21em;
+  font-size: 1.21em; /* typography-ignore: math SVG scales to surrounding prose x-height */
 }
 
 /* Formula cells keep their natural width and scroll with the table. */
@@ -1205,7 +1194,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   border-radius: var(--radius-full);
   background: var(--cds-surface-panel);
   box-shadow: var(--shadow-md), 0 0 0 2px var(--react-badge-ring);
-  font-size: 1.0625rem;
+  font-size: var(--text-reaction);
   line-height: 1;
   cursor: pointer;
   transition:

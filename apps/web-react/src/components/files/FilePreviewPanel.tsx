@@ -55,8 +55,9 @@ export interface FilePreviewPanelProps {
   readonly folderTrail?: string
   /** Optional initial mode: starts in edit mode when true (e.g. newly created workspace file). */
   readonly initialEditMode?: boolean
+  readonly onConsumeInitialEditMode?: () => void
   readonly onOpenFile: (target: FileOpenTarget, tabMode?: "preview" | "kept") => void
-  readonly onQuickPeek?: (target: FileOpenTarget) => void
+  readonly onQuickPeek?: (target: FileOpenTarget, siblings?: readonly FileOpenTarget[]) => void
   readonly onOpenFilePreview?: (wsPath: string) => void
   readonly onNavigateFolder?: (relativePath: string, folderTrail: string) => void
   readonly onKeepFile?: () => void
@@ -106,6 +107,7 @@ export function FilePreviewPanel({
   storedFile = null,
   folderTrail,
   initialEditMode = false,
+  onConsumeInitialEditMode,
   onOpenFile,
   onQuickPeek,
   onOpenFilePreview,
@@ -128,6 +130,7 @@ export function FilePreviewPanel({
   const [saveError, setSaveError] = useState<string | null>(null)
   const [copied, setCopied] = useState<boolean>(false)
   const [revealId, setRevealId] = useState<number>(0)
+  const [revealedFolderPath, setRevealedFolderPath] = useState<string | null>(null)
   const [storedBlob, setStoredBlob] = useState<Blob | null>(null)
   const [storedLoading, setStoredLoading] = useState<boolean>(false)
   const [storedError, setStoredError] = useState<string | null>(null)
@@ -141,12 +144,15 @@ export function FilePreviewPanel({
   onPendingChangeRef.current = onPendingChange
   const onKeepFileRef = useRef(onKeepFile)
   onKeepFileRef.current = onKeepFile
+  const onConsumeInitialEditModeRef = useRef(onConsumeInitialEditMode)
+  onConsumeInitialEditModeRef.current = onConsumeInitialEditMode
   const writeMutateRef = useRef(writeMutation.mutateAsync)
   writeMutateRef.current = writeMutation.mutateAsync
 
   // Dispose & flush the previous file's FileSaveCoordinator when switching files or unmounting.
   useEffect(() => {
-    setEditing(initialEditMode && Boolean(filePath))
+    setEditing(false)
+    setRevealedFolderPath(null)
     setSaveError(null)
     setPendingSave(false)
 
@@ -198,6 +204,12 @@ export function FilePreviewPanel({
         coordinatorRef.current = null
       }
     }
+  }, [filePath])
+
+  useEffect(() => {
+    if (!filePath || !initialEditMode) return
+    setEditing(true)
+    onConsumeInitialEditModeRef.current?.()
   }, [filePath, initialEditMode])
 
   // Sync loaded server contents into draft when there is no unconfirmed local edit.
@@ -375,7 +387,12 @@ export function FilePreviewPanel({
                   trail={resolvedTrail}
                   entries={breadcrumbEntries}
                   onNavigateFolder={(nextRel) => {
+                    if (nextRel === "") {
+                      onNavigateFolder?.("", resolvedTrail)
+                      return
+                    }
                     onNavigateFolder?.(nextRel, resolvedTrail)
+                    setRevealedFolderPath(fromTreePath(nextRel))
                     if (!explorerOpen) {
                       setExplorerOpen(true)
                       writeExplorerOpen(true)
@@ -568,8 +585,9 @@ export function FilePreviewPanel({
         <FileExplorerPane resizable={hasTarget}>
           <FileBrowserPanel
             currentChannelId={currentChannelId}
-            selectedPath={filePath}
+            selectedPath={revealedFolderPath ?? filePath}
             selectedPathRevealId={revealId}
+            defaultOpenMode={hasTarget ? "preview" : "kept"}
             onOpenFile={onOpenFile}
             onQuickPeek={onQuickPeek}
             onOpenFilePreview={onOpenFilePreview}

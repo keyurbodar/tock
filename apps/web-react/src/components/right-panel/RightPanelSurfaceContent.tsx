@@ -83,6 +83,7 @@ export function RightPanelSurfaceContent({
   const openFile = useWorkspaceStore((s) => s.openFile)
   const openQuickPeek = useWorkspaceStore((s) => s.openQuickPeek)
   const keepFile = useWorkspaceStore((s) => s.keepFile)
+  const consumeInitialEditMode = useWorkspaceStore((s) => s.consumeInitialEditMode)
   const navigateFolder = useWorkspaceStore((s) => s.navigateFolder)
   const setFilePending = useWorkspaceStore((s) => s.setFilePending)
   const reconcileMovedPaths = useWorkspaceStore((s) => s.reconcileMovedPaths)
@@ -109,7 +110,19 @@ export function RightPanelSurfaceContent({
         openFile(target, tabMode ?? "kept")
       }
 
-      const handleQuickPeek = (target: FileOpenTarget) => {
+      const handleQuickPeek = (
+        target: FileOpenTarget,
+        siblings?: readonly FileOpenTarget[],
+      ) => {
+        if (siblings && siblings.length > 0) {
+          const items = siblings.map(quickPeekTabFromTarget)
+          const targetTab = quickPeekTabFromTarget(target)
+          const index = items.findIndex((item) => item.id === targetTab.id)
+          if (index >= 0) {
+            openQuickPeek(items, index)
+            return
+          }
+        }
         openQuickPeek([quickPeekTabFromTarget(target)], 0)
       }
 
@@ -126,17 +139,18 @@ export function RightPanelSurfaceContent({
           }
         >
           <LazyFilePreviewPanel
-            key={tab.kind === "file" ? tab.id : "files-explorer"}
+            key={storedFile ? `stored-file:${storedFile.fileId}` : "workspace-files"}
             currentChannelId={currentChannelId}
             filePath={filePath}
             storedFile={storedFile}
             folderTrail={tab.folderTrail}
             initialEditMode={tab.initialEditMode}
+            onConsumeInitialEditMode={() => consumeInitialEditMode(tab.id)}
             onOpenFile={handleOpenFile}
             onQuickPeek={handleQuickPeek}
             onOpenFilePreview={handleOpenFilePreview}
             onNavigateFolder={(relativePath, trail) => {
-              navigateFolder(tab.id, relativePath, trail)
+              navigateFolder(tab.id, relativePath, trail, true)
             }}
             onKeepFile={() => {
               if (tab.kind === "file") keepFile(tab.id)

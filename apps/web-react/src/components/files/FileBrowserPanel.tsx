@@ -73,7 +73,7 @@ import {
 } from "./workspaceRpc"
 
 export type FileOpenTarget =
-  | { readonly source: "workspace"; readonly path: string }
+  | { readonly source: "workspace"; readonly path: string; readonly initialEditMode?: boolean }
   | {
       readonly source: "file"
       readonly fileId: string
@@ -86,8 +86,9 @@ export interface FileBrowserPanelProps {
   readonly currentChannelId: string | null
   readonly selectedPath: string | null
   readonly selectedPathRevealId: number
+  readonly defaultOpenMode?: "preview" | "kept"
   readonly onOpenFile: (target: FileOpenTarget, tabMode?: "preview" | "kept") => void
-  readonly onQuickPeek?: (target: FileOpenTarget) => void
+  readonly onQuickPeek?: (target: FileOpenTarget, siblings?: readonly FileOpenTarget[]) => void
   readonly onOpenFilePreview?: (wsPath: string) => void
   readonly onRefreshSelectedFile?: () => void
   readonly onPathsMoved?: (fromPath: string, toPath: string) => void
@@ -220,6 +221,7 @@ export function FileBrowserPanel({
   currentChannelId,
   selectedPath,
   selectedPathRevealId,
+  defaultOpenMode = "preview",
   onOpenFile,
   onQuickPeek,
   onOpenFilePreview,
@@ -317,10 +319,14 @@ export function FileBrowserPanel({
     }
   }, [defaultChannelSlug, storedFilesQuery.data, workspaceQuery.data])
 
+  const treePathsRef = useRef(treePaths)
+  treePathsRef.current = treePaths
   const metaByTreePathRef = useRef(metaByTreePath)
   metaByTreePathRef.current = metaByTreePath
   const existingRelPathsRef = useRef(existingRelPaths)
   existingRelPathsRef.current = existingRelPaths
+  const defaultOpenModeRef = useRef(defaultOpenMode)
+  defaultOpenModeRef.current = defaultOpenMode
   const onOpenFileRef = useRef(onOpenFile)
   onOpenFileRef.current = onOpenFile
   const onQuickPeekRef = useRef(onQuickPeek)
@@ -385,6 +391,24 @@ export function FileBrowserPanel({
     }
     return null
   }, [])
+
+  const siblingTargetsForRel = useCallback(
+    (rel: string): readonly FileOpenTarget[] => {
+      const parent = parentDirectoryOf(rel)
+      const siblings: FileOpenTarget[] = []
+      for (const raw of treePathsRef.current) {
+        if (raw.endsWith("/")) continue
+        const key = stripTrailingSlash(raw)
+        if (parentDirectoryOf(key) !== parent) continue
+        const item = metaByTreePathRef.current.get(key)
+        if (!item || item.kind !== "file") continue
+        const target = openTargetForMeta(item)
+        if (target) siblings.push(target)
+      }
+      return siblings
+    },
+    [openTargetForMeta],
+  )
 
   const dragMentionRef = useRef(
     createFileTreeDragMentionController({
@@ -456,7 +480,10 @@ export function FileBrowserPanel({
             await mkdirMutation.mutateAsync({ path: wsPath })
           } else {
             await writeMutation.mutateAsync({ path: wsPath, content: "" })
-            onOpenFileRef.current({ source: "workspace", path: wsPath }, "kept")
+            onOpenFileRef.current(
+              { source: "workspace", path: wsPath, initialEditMode: true },
+              "kept",
+            )
           }
         } catch (error) {
           toastManager.add({
@@ -610,7 +637,7 @@ export function FileBrowserPanel({
       const target = openTargetForMeta(entry)
       if (target) {
         treeSelectionPathRef.current = rel
-        onOpenFileRef.current(target, "preview")
+        onOpenFileRef.current(target, defaultOpenModeRef.current)
       }
     },
     paths: [],
@@ -647,6 +674,9 @@ export function FileBrowserPanel({
   }, [defaultChannelSlug, model])
 
   startCreateRef.current = (kind: "file" | "folder", explicitParentDir?: string) => {
+    if (pendingCreateRef.current && !model.getItem(pendingCreateRef.current.tempPath)) {
+      pendingCreateRef.current = null
+    }
     const parentDir = stripTrailingSlash(explicitParentDir ?? resolveDefaultCreateParent())
     const isFolder = kind === "folder"
     const tempPath = uniquePlaceholderPath(existingRelPathsRef.current, parentDir, isFolder)
@@ -769,7 +799,7 @@ export function FileBrowserPanel({
           }
           case "quick-peek": {
             const target = openTargetForMeta(entry)
-            if (target) onQuickPeekRef.current?.(target)
+            if (target) onQuickPeekRef.current?.(target, siblingTargetsForRel(rel))
             return
           }
           case "open-preview": {
@@ -898,6 +928,9 @@ export function FileBrowserPanel({
       if (!currentDirs.has(path)) expandedPathsRef.current.delete(path)
     }
     const syncExpanded = coalesceReentrantCalls(() => {
+      if (pendingCreateRef.current && !model.getItem(pendingCreateRef.current.tempPath)) {
+        pendingCreateRef.current = null
+      }
       if (model.isSearchOpen()) return
       let changed = false
       for (const path of directoryPaths) {
@@ -1054,6 +1087,55 @@ export function FileBrowserPanel({
           source: contextMenuSourceOf(event),
         }
       }}
+      onContextMenu={(event) => {
+        if (event.defaultPrevented) return
+        const hitItemOrHeader = event.nativeEvent
+          .composedPath()
+          .some(
+            (node) =>
+              node instanceof Element &&
+              (node.matches('button[data-type="item"]') || node.hasAttribute("data-surface-subheader")),
+          )
+        if (hitItemOrHeader) return
+        event.preventDefault()
+        const emptyMenuItems: ContextMenuItem<
+          "new-file" | "new-folder" | "refresh" | "toggle-expand"
+        >[] = [
+          { id: "new-file", label: "New file", icon: "file-plus" },
+          { id: "new-folder", label: "New folder", icon: "folder-plus" },
+          { id: "refresh", label: "Refresh", icon: "refresh-cw", separatorBefore: true },
+          ...(directoryPaths.length > 0
+            ? [
+                {
+                  id: "toggle-expand" as const,
+                  label: expandAll || allDirectoriesExpanded ? "Collapse all" : "Expand all",
+                },
+              ]
+            : []),
+        ]
+        void showContextMenu(
+          emptyMenuItems,
+          { x: event.clientX, y: event.clientY },
+          contextMenuSourceOf(event),
+        ).then((action) => {
+          switch (action) {
+            case "new-file":
+              startCreateRef.current("file", `channels/${defaultChannelSlug}`)
+              break
+            case "new-folder":
+              startCreateRef.current("folder", `channels/${defaultChannelSlug}`)
+              break
+            case "refresh":
+              refreshTree()
+              break
+            case "toggle-expand":
+              toggleAllDirectories()
+              break
+            case null:
+              break
+          }
+        })
+      }}
       onDragStartCapture={(event) => dragMentionRef.current.handleDragStart(event.nativeEvent)}
       onDragEnd={() =>
         dragMentionRef.current.handleDragEnd((path) => model.getItem(path)?.deselect())
@@ -1072,15 +1154,42 @@ export function FileBrowserPanel({
         if (isEditableEventTarget(event)) return
         if (event.altKey || event.ctrlKey || event.metaKey) return
 
+        if (event.key === "F2") {
+          const focused = model.getFocusedPath() ?? model.getSelectedPaths().at(-1)
+          if (!focused) return
+          const rel = stripTrailingSlash(focused)
+          const entry = metaByTreePathRef.current.get(rel)
+          if (!entry || entry.source !== "workspace" || isProtectedZoneRoot(rel)) return
+          event.preventDefault()
+          model.startRenaming(focused)
+          return
+        }
+
+        if (event.key === "Enter") {
+          const focused = model.getFocusedPath() ?? model.getSelectedPaths().at(-1)
+          if (!focused) return
+          const rel = stripTrailingSlash(focused)
+          const entry = metaByTreePathRef.current.get(rel)
+          if (!entry || entry.kind !== "file") return
+          const target = openTargetForMeta(entry)
+          if (target) {
+            event.preventDefault()
+            treeSelectionPathRef.current = rel
+            onOpenFileRef.current(target, "kept")
+          }
+          return
+        }
+
         if (event.key === " ") {
           const focused = model.getFocusedPath() ?? model.getSelectedPaths().at(-1)
           if (!focused) return
-          const entry = metaByTreePathRef.current.get(stripTrailingSlash(focused))
+          const rel = stripTrailingSlash(focused)
+          const entry = metaByTreePathRef.current.get(rel)
           if (!entry) return
           const target = openTargetForMeta(entry)
           if (target && onQuickPeekRef.current) {
             event.preventDefault()
-            onQuickPeekRef.current(target)
+            onQuickPeekRef.current(target, siblingTargetsForRel(rel))
           }
           return
         }
@@ -1234,7 +1343,7 @@ export function FileBrowserPanel({
             const target = openTargetForMeta(entry)
             if (!target) return
             treeSelectionPathRef.current = rel
-            onOpenFileRef.current(target, event.detail >= 2 ? "kept" : "preview")
+            onOpenFileRef.current(target, event.detail >= 2 ? "kept" : defaultOpenModeRef.current)
           }}
           style={pierreTreeStyle("dark")}
           onPointerOver={titleClippedPierreTreeRow}

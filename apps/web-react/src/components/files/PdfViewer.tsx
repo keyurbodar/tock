@@ -90,7 +90,7 @@ const PDF_TEXT_LAYER_CSS = `
   --font-height: 0;
   --scale-x: 1;
   --rotate: 0deg;
-  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  font-size: calc(var(--text-scale-factor) * var(--font-height)); /* typography-ignore: PDF.js text layer scales glyphs to PDF viewport */
   transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
 }
 [data-pdf-text-layer] .markedContent {

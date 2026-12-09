@@ -630,10 +630,10 @@ function FontPreview({
       const style = getComputedStyle(document.documentElement)
       const sample = "The quick brown fox jumps over the lazy dog."
       setDoc(
-        `<!doctype html><html><head><meta charset="utf-8"><style>@font-face{font-family:preview;src:url('${data}')}html{background:${style.getPropertyValue("--cds-surface-panel")};color:${style.getPropertyValue("--cds-text-primary")}}body{margin:0;padding:32px;font-family:preview;overflow-wrap:anywhere}h1{font-size:40px;font-weight:normal}p{line-height:1.4}small{font:12px monospace;display:block;opacity:.6;margin-bottom:8px}</style></head><body><h1>Font preview</h1><p style="font-size:24px">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz<br>0123456789 !?&amp;@#%(){}[]</p>${[
+        `<!doctype html><html><head><meta charset="utf-8"><style>@font-face{font-family:preview;src:url('${data}')}html{background:${style.getPropertyValue("--cds-surface-panel")};color:${style.getPropertyValue("--cds-text-primary")}}body{margin:0;padding:32px;font-family:preview;overflow-wrap:anywhere}h1{font-size:40px;font-weight:normal}p{line-height:1.4}small{font:12px monospace;display:block;opacity:.6;margin-bottom:8px}</style></head><body><h1>Font preview</h1><p style="font-size:24px">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz<br>0123456789 !?&amp;@#%(){}[]</p>${[ // typography-ignore: sandboxed iframe preview of uploaded font file
           12, 16, 24, 40, 64,
         ]
-          .map((sz) => `<p style="font-size:${sz}px"><small>${sz} px</small>${escapeHtml(sample)}</p>`)
+          .map((sz) => `<p style="font-size:${sz}px"><small>${sz} px</small>${escapeHtml(sample)}</p>`) // typography-ignore: sandboxed iframe preview of uploaded font file sizes
           .join("")}</body></html>`,
       )
       window.clearTimeout(timer)

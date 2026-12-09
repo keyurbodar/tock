@@ -279,7 +279,7 @@ function RightPanelTab(props: {
       ref={setNodeRef}
       style={{ transform: translation, transition }}
       className={cn(
-        "group/tab relative isolate flex h-6 max-w-40 shrink-0 cursor-pointer items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs",
+        "group/tab relative isolate flex h-6 max-w-40 shrink-0 cursor-pointer items-center gap-0.5 rounded-md pr-2 pl-1.5 text-caption",
         props.active
           ? "bg-fill-secondary text-primary"
           : "text-secondary hover:bg-fill-ghost-hover hover:text-primary",
@@ -369,7 +369,7 @@ function RightPanelEmptyState(props: {
       className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-6 pb-[var(--workspace-topbar-height)] outline-none"
     >
       <div className="w-full max-w-xs py-6">
-        <h3 className="mb-3 text-center text-sm font-medium text-primary">Open a surface</h3>
+        <h3 className="mb-3 text-center text-body font-medium text-primary">Open a surface</h3>
         <div className="flex flex-col gap-0.5">
           <button
             type="button"
@@ -377,7 +377,7 @@ function RightPanelEmptyState(props: {
             onMouseLeave={() => setHighlighted(false)}
             onClick={props.onAddFiles}
             className={cn(
-              "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-primary transition-colors hover:bg-fill-ghost-hover",
+              "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-body text-primary transition-colors hover:bg-fill-ghost-hover",
               highlighted && "bg-fill-ghost-hover",
             )}
           >

@@ -22,7 +22,7 @@ import { cn } from "~/lib/utils"
  * driven by `--context-chip-*` variables from `@tock/client/contextChipPalette`.
  */
 const CONTEXT_CHIP_BASE =
-  "inline-flex max-w-full items-center gap-[0.2em] font-medium leading-[normal] text-(--context-chip-ink) [--context-chip-ink:var(--context-chip-message-ink,var(--context-chip-accent))] [--document-icon-stroke:var(--context-chip-ink)] [&_svg]:block [&_svg]:size-[1em] [&_svg]:shrink-0 [&_svg]:self-center [button&,a&,[data-open]&,[data-mention]&]:cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current rounded-sm disabled:cursor-default"
+  "inline-flex max-w-full items-center gap-[0.2em] font-medium leading-normal text-(--context-chip-ink) [--context-chip-ink:var(--context-chip-message-ink,var(--context-chip-accent))] [--document-icon-stroke:var(--context-chip-ink)] [&_svg]:block [&_svg]:size-[1em] [&_svg]:shrink-0 [&_svg]:self-center [button&,a&,[data-open]&,[data-mention]&]:cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current rounded-sm disabled:cursor-default"
 
 const CONTEXT_CHIP_KIND = {
   neutral: "[--context-chip-accent:currentColor]",
@@ -58,7 +58,7 @@ export const contextChipStateClass = CONTEXT_CHIP_STATE_CLASS
  */
 export const chipLead = {
   slot: "inline-grid size-[1em] flex-none place-items-center self-center",
-  avatar: "rounded-full bg-context-chip text-[0.6em] font-semibold",
+  avatar: "rounded-full bg-context-chip text-3xs font-semibold",
   thumb: "rounded-sm object-cover",
   slash: "text-secondary",
   favicon: "relative [&>img]:absolute [&>img]:inset-0 [&>img]:size-full [&>img]:rounded-sm [&>svg]:absolute [&>svg]:inset-0",

@@ -213,9 +213,9 @@ function ImageTextLabel({ label }: { readonly label: TextLabel }) {
       fill={label.color}
       stroke={label.outline}
       strokeWidth={labelOutlineWidth(label.size)}
-      fontFamily={LABEL_FONT_FAMILY}
+      fontFamily={LABEL_FONT_FAMILY} // typography-ignore: SVG text annotation rasterizes onto user image
       fontWeight={LABEL_FONT_WEIGHT}
-      fontSize={label.size}
+      fontSize={label.size} // typography-ignore: SVG text annotation scales to image natural pixels
       direction="ltr"
       className="whitespace-pre [paint-order:stroke]"
     >

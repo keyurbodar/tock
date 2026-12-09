@@ -132,7 +132,7 @@ export function SubagentParentDivider({
   className,
 }: SubagentParentDividerProps) {
   return (
-    <div className={cn("flex items-center gap-2 py-2 text-[11px] text-muted", className)}>
+    <div className={cn("flex items-center gap-2 py-2 text-2xs text-muted", className)}>
       <span
         aria-hidden="true"
         className="h-px flex-1 bg-[color-mix(in_srgb,var(--cds-text-primary)_7%,transparent)]"
@@ -184,7 +184,7 @@ export function SubagentBriefPill({ parentTitle, prompt, className }: SubagentBr
             type="button"
             aria-label={`Delegated brief: ${brief}`}
             className={cn(
-              "mx-auto my-1.5 flex max-w-[520px] cursor-pointer items-center gap-2 rounded-full bg-fill-control px-3 py-1.5 text-left text-[12px] text-secondary transition-colors hover:text-primary focus-visible:shadow-focus",
+              "mx-auto my-1.5 flex max-w-[520px] cursor-pointer items-center gap-2 rounded-full bg-fill-control px-3 py-1.5 text-left text-caption text-secondary transition-colors hover:text-primary focus-visible:shadow-focus",
               className,
             )}
           />
@@ -196,10 +196,10 @@ export function SubagentBriefPill({ parentTitle, prompt, className }: SubagentBr
       </PopoverTrigger>
       <PopoverContent side="bottom" align="center" sideOffset={6} width="lg" className="p-0">
         <div className="flex max-h-72 flex-col gap-2 overflow-y-auto p-4">
-          <span className="text-[11px] font-medium tracking-wide text-muted uppercase">
+          <span className="text-2xs font-medium tracking-wide text-muted uppercase">
             Delegated brief
           </span>
-          <p className="whitespace-pre-wrap text-[12.5px] leading-5 text-primary select-text">
+          <p className="whitespace-pre-wrap text-footnote leading-5 text-primary select-text">
             {brief}
           </p>
         </div>
@@ -242,7 +242,7 @@ export function SubagentReadOnlyFooter({
         className,
       )}
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl bg-fill-control px-3 py-2 text-[12px] text-secondary shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--cds-text-primary)_7%,transparent)]">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl bg-fill-control px-3 py-2 text-caption text-secondary shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--cds-text-primary)_7%,transparent)]">
         <YukiMonoFace
           name={subagentMeta.title}
           hue={subagentMeta.hue}

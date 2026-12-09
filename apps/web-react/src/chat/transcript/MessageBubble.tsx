@@ -403,7 +403,7 @@ function MuseActionBar({
                 aria-label={`React with ${emoji}`}
                 onClick={() => handleToggleReaction(emoji)}
                 className={cn(
-                  "flex size-9 cursor-pointer items-center justify-center rounded-full text-[1.125rem] leading-none text-primary transition-[scale,background-color] duration-snap ease-out hover:bg-fill-ghost-hover active:scale-(--tock-scale-press)",
+                  "flex size-9 cursor-pointer items-center justify-center rounded-full text-reaction text-primary transition-[scale,background-color] duration-snap ease-out hover:bg-fill-ghost-hover active:scale-(--tock-scale-press)",
                   selectedEmoji === emoji && "bg-fill-ghost-selected",
                 )}
               >

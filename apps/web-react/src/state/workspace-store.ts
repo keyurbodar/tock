@@ -94,7 +94,7 @@ function writeStoredSidebarWidth(width: number): void {
 }
 
 export function isPreviewFileTab(tab: RightSidebarTab): boolean {
-  return tab.kind === "file" && tab.tabMode === "preview"
+  return tab.kind === "file" && tab.tabMode === "preview" && !tab.fileId && Boolean(tab.filePath)
 }
 
 function normalizeWorkspacePath(path: string): string {
@@ -133,7 +133,7 @@ function fileTabFromInput(input: OpenFileInput, tabMode: FileTabMode): RightSide
       fileUrl: input.url ?? `/api/files/${encodeURIComponent(input.fileId)}`,
       ...(input.mime !== undefined ? { mime: input.mime } : {}),
       ...(input.size !== undefined ? { size: input.size } : {}),
-      tabMode,
+      tabMode: "kept",
     }
   }
   if (input.filePath) {
@@ -162,7 +162,7 @@ function fileTabFromInput(input: OpenFileInput, tabMode: FileTabMode): RightSide
       ...(input.fileKind !== undefined ? { fileKind: input.fileKind } : {}),
       ...(input.mime !== undefined ? { mime: input.mime } : {}),
       ...(input.size !== undefined ? { size: input.size } : {}),
-      tabMode,
+      tabMode: "kept",
     }
   }
   const fallbackUrl = input.fileUrl ?? ""
@@ -228,7 +228,9 @@ function reorderTabs(
   const firstMovingIndex = tabs.findIndex((tab) => movingSet.has(tab.id))
   if (firstMovingIndex < 0) return tabs
 
-  const moving = tabs.filter((tab) => movingSet.has(tab.id))
+  const moving = tabs
+    .filter((tab) => movingSet.has(tab.id))
+    .map((tab) => (isPreviewFileTab(tab) ? { ...tab, tabMode: "kept" as const } : tab))
   const remaining = tabs.filter((tab) => !movingSet.has(tab.id))
   const targetRemainingIndex = remaining.findIndex((tab) => tab.id === targetId)
   if (targetRemainingIndex < 0) return tabs
@@ -306,6 +308,7 @@ export interface WorkspaceUIState {
   openFile: (input: OpenFileInput, tabMode?: FileTabMode) => void
   openStoredFile: (input: StoredFileOpenInput, tabMode?: FileTabMode) => void
   keepFile: (idOrPath: string) => void
+  consumeInitialEditMode: (tabId: string) => void
   navigateFolder: (
     surfaceId: string,
     relativePath: string,
@@ -322,6 +325,69 @@ export interface WorkspaceUIState {
   openQuickPeek: (items: readonly RightSidebarTab[], index?: number) => void
   closeQuickPeek: () => void
   stepQuickPeek: (delta: number) => void
+}
+
+export function partializeWorkspaceState(state: WorkspaceUIState) {
+  return {
+    sidebarOpen: state.sidebarOpen,
+    sidebarWidth: state.sidebarWidth,
+    rightSidebarOpen: state.rightSidebarOpen,
+    rightSidebarWidth: state.rightSidebarWidth,
+    rightTabs: state.rightTabs.map(({ initialEditMode: _initialEditMode, ...tab }) => tab),
+    activeRightTabId: state.activeRightTabId,
+  }
+}
+
+export function mergePersistedWorkspaceState(
+  persistedState: unknown,
+  currentState: WorkspaceUIState,
+): WorkspaceUIState {
+  const persisted = (persistedState ?? {}) as Partial<WorkspaceUIState>
+  const rawTabs = Array.isArray(persisted.rightTabs)
+    ? persisted.rightTabs
+    : currentState.rightTabs
+  const rawActiveId =
+    persisted.activeRightTabId !== undefined
+      ? persisted.activeRightTabId
+      : currentState.activeRightTabId
+
+  const normalizedTabs = rawTabs.map((tab) => {
+    const { initialEditMode: _initialEditMode, ...rest } = tab
+    if (rest.kind === "file" && rest.tabMode === "preview" && !isPreviewFileTab(rest)) {
+      return { ...rest, tabMode: "kept" as const }
+    }
+    return rest
+  })
+
+  const activePreviewId = normalizedTabs.find(
+    (tab) => tab.id === rawActiveId && isPreviewFileTab(tab),
+  )?.id
+  const survivingPreviewId =
+    activePreviewId ?? normalizedTabs.find((tab) => isPreviewFileTab(tab))?.id ?? null
+
+  const sanitizedTabs = normalizedTabs.map((tab) =>
+    isPreviewFileTab(tab) && tab.id !== survivingPreviewId
+      ? { ...tab, tabMode: "kept" as const }
+      : tab,
+  )
+
+  const activeRightTabId =
+    rawActiveId !== null && sanitizedTabs.some((tab) => tab.id === rawActiveId)
+      ? rawActiveId
+      : (sanitizedTabs[0]?.id ?? null)
+
+  const rightSidebarOpen =
+    sanitizedTabs.length === 0
+      ? false
+      : (persisted.rightSidebarOpen ?? currentState.rightSidebarOpen)
+
+  return {
+    ...currentState,
+    ...persisted,
+    rightTabs: sanitizedTabs,
+    activeRightTabId,
+    rightSidebarOpen,
+  }
 }
 
 export const useWorkspaceStore = create<WorkspaceUIState>()(
@@ -412,7 +478,9 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
           return {
             rightTabs: nextTabs,
             activeRightTabId,
-            ...(nextTabs.length === 0 ? { rightSidebarExpanded: false } : {}),
+            ...(nextTabs.length === 0
+              ? { rightSidebarOpen: false, rightSidebarExpanded: false }
+              : {}),
           }
         }),
 
@@ -429,7 +497,9 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
           return {
             rightTabs: nextTabs,
             activeRightTabId,
-            ...(nextTabs.length === 0 ? { rightSidebarExpanded: false } : {}),
+            ...(nextTabs.length === 0
+              ? { rightSidebarOpen: false, rightSidebarExpanded: false }
+              : {}),
           }
         }),
 
@@ -461,6 +531,7 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
         set({
           rightTabs: [],
           activeRightTabId: null,
+          rightSidebarOpen: false,
           rightSidebarExpanded: false,
         }),
 
@@ -518,7 +589,19 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
           return changed ? { rightTabs: nextTabs } : s
         }),
 
-      navigateFolder: (surfaceId, relativePath, folderTrail, keepSource) =>
+      consumeInitialEditMode: (tabId) =>
+        set((s) => {
+          let changed = false
+          const nextTabs = s.rightTabs.map((tab) => {
+            if (tab.id !== tabId || !tab.initialEditMode) return tab
+            changed = true
+            const { initialEditMode: _initialEditMode, ...rest } = tab
+            return rest
+          })
+          return changed ? { rightTabs: nextTabs } : s
+        }),
+
+      navigateFolder: (surfaceId, relativePath, folderTrail, keepSource = true) =>
         set((s) => {
           if (relativePath === "") {
             const explorer = filesExplorerTab(folderTrail)
@@ -640,7 +723,9 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
               ? {
                   rightTabs: nextTabs,
                   activeRightTabId,
-                  ...(nextTabs.length === 0 ? { rightSidebarExpanded: false } : {}),
+                  ...(nextTabs.length === 0
+                    ? { rightSidebarOpen: false, rightSidebarExpanded: false }
+                    : {}),
                 }
               : {}),
             ...(pendingChanged ? { pendingFilePaths: nextPending } : {}),
@@ -720,14 +805,8 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
     }),
     {
       name: "tock.react.workspace.v1",
-      partialize: (state) => ({
-        sidebarOpen: state.sidebarOpen,
-        sidebarWidth: state.sidebarWidth,
-        rightSidebarOpen: state.rightSidebarOpen,
-        rightSidebarWidth: state.rightSidebarWidth,
-        rightTabs: state.rightTabs,
-        activeRightTabId: state.activeRightTabId,
-      }),
+      partialize: partializeWorkspaceState,
+      merge: mergePersistedWorkspaceState,
     },
   ),
 )

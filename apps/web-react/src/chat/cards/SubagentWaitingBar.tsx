@@ -96,12 +96,12 @@ export function SubagentDetailsDialog({
                 />
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-primary">
+                    <span className="min-w-0 flex-1 truncate text-footnote font-medium text-primary">
                       {subagent.title}
                     </span>
                     <span
                       className={cn(
-                        "shrink-0 text-[12px] font-medium",
+                        "shrink-0 text-caption font-medium",
                         subagentStatusTone(subagent.status),
                       )}
                     >
@@ -111,12 +111,12 @@ export function SubagentDetailsDialog({
                       startedAt={subagent.startedAt}
                       endedAt={subagent.endedAt ?? null}
                       active={active}
-                      className="shrink-0 text-[12px] text-muted"
+                      className="shrink-0 text-caption text-muted"
                     />
                   </div>
 
                   {model || subagent.thinkingLevel ? (
-                    <div className="text-[12px] text-primary/75">
+                    <div className="text-caption text-primary/75">
                       {model}
                       {model && subagent.thinkingLevel ? " · " : null}
                       {subagent.thinkingLevel}
@@ -124,11 +124,11 @@ export function SubagentDetailsDialog({
                   ) : null}
 
                   {brief ? (
-                    <p className="line-clamp-2 text-[12px] leading-5 text-secondary">{brief}</p>
+                    <p className="line-clamp-2 text-caption leading-5 text-secondary">{brief}</p>
                   ) : null}
 
                   {progress ? (
-                    <div className="flex items-start gap-1.5 text-[12px] leading-5 text-muted">
+                    <div className="flex items-start gap-1.5 text-caption leading-5 text-muted">
                       <Terminal className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
                       <span className="line-clamp-2 min-w-0 flex-1">{progress}</span>
                     </div>
@@ -217,7 +217,7 @@ export function SubagentWaitingBar({
     <>
       <div
         className={cn(
-          "mx-auto flex w-full min-w-0 max-w-[var(--chat-content-max-width)] items-center gap-1.5 px-1 pb-2 text-[12px] whitespace-nowrap text-secondary",
+          "mx-auto flex w-full min-w-0 max-w-[var(--chat-content-max-width)] items-center gap-1.5 px-1 pb-2 text-caption whitespace-nowrap text-secondary",
           className,
         )}
       >

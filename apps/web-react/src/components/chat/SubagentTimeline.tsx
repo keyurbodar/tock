@@ -156,13 +156,13 @@ export function SubagentHoverCard({ subagent }: SubagentHoverCardProps) {
           bg="var(--cds-surface-popover)"
           showDot={false}
         />
-        <span className="min-w-0 flex-1 truncate text-xs font-medium text-primary">
+        <span className="min-w-0 flex-1 truncate text-caption font-medium text-primary">
           {subagent.title}
         </span>
       </div>
 
       {modelLabel || subagent.thinkingLevel ? (
-        <div className="flex items-center gap-1.5 text-xs text-primary/75">
+        <div className="flex items-center gap-1.5 text-caption text-primary/75">
           <Cpu className="size-3 shrink-0 text-muted" aria-hidden="true" />
           <span className="min-w-0 truncate">
             {modelLabel || "Subagent"}
@@ -171,7 +171,7 @@ export function SubagentHoverCard({ subagent }: SubagentHoverCardProps) {
         </div>
       ) : null}
 
-      <div className="flex items-center justify-between gap-4 text-xs">
+      <div className="flex items-center justify-between gap-4 text-caption">
         <span className={cn("inline-flex items-center gap-1.5 font-medium", subagentStatusTone(subagent.status))}>
           <HoverStatusIcon status={subagent.status} />
           <span>{subagentStatusLabel(subagent.status)}</span>
@@ -185,7 +185,7 @@ export function SubagentHoverCard({ subagent }: SubagentHoverCardProps) {
       </div>
 
       {preview ? (
-        <div className="flex items-start gap-1.5 text-xs text-secondary">
+        <div className="flex items-start gap-1.5 text-caption text-secondary">
           <Terminal className="mt-0.5 size-3 shrink-0 text-muted" aria-hidden="true" />
           <span className="line-clamp-2 min-w-0 flex-1">{preview}</span>
         </div>
@@ -244,12 +244,12 @@ export function SubagentTimelineRow({
           showDot
         />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[12px] leading-[16px] font-medium text-primary">
+          <span className="truncate text-caption font-medium text-primary">
             {subagent.title}
           </span>
           <span
             className={cn(
-              "truncate text-[11px] leading-[17px]",
+              "truncate text-2xs",
               subagent.status === "failed" ? "text-danger" : "text-muted",
             )}
           >
@@ -259,7 +259,7 @@ export function SubagentTimelineRow({
         {detail ? (
           <span
             className={cn(
-              "shrink-0 text-[12px]",
+              "shrink-0 text-caption",
               subagent.status === "failed" ? "text-danger" : "text-muted",
             )}
           >
@@ -270,7 +270,7 @@ export function SubagentTimelineRow({
           startedAt={subagent.startedAt}
           endedAt={subagent.endedAt}
           active={active}
-          className="shrink-0 text-[12px] text-muted tabular-nums"
+          className="shrink-0 text-caption text-muted tabular-nums"
         />
         {canOpen ? (
           <ChevronRightIcon className="size-3.5 shrink-0 text-muted/60 transition-colors group-hover/subagent:text-primary" />
@@ -379,19 +379,19 @@ export function SubagentGroupCard({ row }: SubagentGroupCardProps) {
             />
           ))}
           {overflowCount > 0 ? (
-            <span className="ps-0.5 text-[11px] font-medium text-muted tabular-nums">
+            <span className="ps-0.5 text-2xs font-medium text-muted tabular-nums">
               +{overflowCount}
             </span>
           ) : null}
         </span>
 
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-[12px] leading-[16px] font-semibold text-primary">
+          <span className="text-caption font-semibold text-primary">
             {summary.label}
           </span>
           <span
             className={cn(
-              "truncate text-[10px] leading-[14px]",
+              "truncate text-3xs",
               summary.active
                 ? "text-[#3B82F6]"
                 : summary.failed
@@ -407,7 +407,7 @@ export function SubagentGroupCard({ row }: SubagentGroupCardProps) {
           startedAt={timing.startedAt}
           endedAt={timing.endedAt}
           active={isActiveSubagentDisplayStatus(timing.status)}
-          className="shrink-0 text-[12px] text-muted tabular-nums"
+          className="shrink-0 text-caption text-muted tabular-nums"
         />
         <ChevronDownIcon
           className={cn(

@@ -628,6 +628,34 @@
   --cds-leading-page-title: calc(2rem * var(--cds-rem-scale));
   --cds-leading-prose: 1.3125rem;
   --cds-leading-title: calc(1.75rem * var(--cds-rem-scale));
+  /* Additional semantic font-size & leading tokens (fixed steps + reaction glyph) */
+  --cds-font-size-3xs: calc(.625rem * var(--cds-rem-scale));
+  --cds-font-size-2xs: calc(.6875rem * var(--cds-rem-scale));
+  --cds-font-size-base: 1rem;
+  --cds-font-size-wordmark: 1.1875rem;
+  --cds-font-size-reaction: 1.0625rem;
+
+  --cds-leading-3xs: calc(.875rem * var(--cds-rem-scale));
+  --cds-leading-2xs: calc(.875rem * var(--cds-rem-scale));
+  --cds-leading-base: 1.5rem;
+  --cds-leading-wordmark: 1;
+  --cds-leading-reaction: 1;
+
+  /* Optical per-size letter-spacing (tighter on display/titles, neutral on body, slightly open on micro/caps) */
+  --cds-tracking-3xs: 0.01em;
+  --cds-tracking-2xs: 0.005em;
+  --cds-tracking-caption: 0em;
+  --cds-tracking-footnote: 0em;
+  --cds-tracking-code: 0em;
+  --cds-tracking-body: 0em;
+  --cds-tracking-heading: -0.01em;
+  --cds-tracking-prose: 0em;
+  --cds-tracking-base: 0em;
+  --cds-tracking-title: -0.02em;
+  --cds-tracking-page-title: -0.02em;
+  --cds-tracking-display: -0.025em;
+  --cds-tracking-wordmark: -0.02em;
+  --cds-tracking-reaction: 0em;
   --cds-message-actions-opacity: 1;
   --cds-message-actions-reveal-in-delay: .1s;
   --cds-message-actions-reveal-in-duration: var(--cds-dur-snap);
@@ -1181,7 +1209,7 @@
   --shadow-field-invalid: inset 0 0 0 1px var(--cds-fill-danger);
   --shadow-field-drop: 0 1px 2px 0 color-mix(in srgb, var(--cds-black) 5%, transparent);
 
-  /* Type: Duet's roles. text-body is 14/20, text-footnote 13/17, text-caption 12/17, text-heading 15/20. */
+  /* Type: Duet's semantic roles. Every step pairs size, line-height, and optical letter-spacing. */
   --font-*: initial;
   --font-sans: var(--cds-font-sans);
   --font-voice: var(--cds-font-voice);
@@ -1190,6 +1218,7 @@
   --font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   --default-font-family: var(--cds-font-sans);
   --default-mono-font-family: var(--cds-font-mono);
+
   /* Duet's wght axis: body 360, control 395, medium 460, header and badge 480, semibold 540, bold 560. */
   --font-weight-*: initial;
   --font-weight-normal: 360;
@@ -1200,35 +1229,53 @@
   --font-weight-badge: 480;
   --font-weight-semibold: 540;
   --font-weight-bold: 560;
+
   --text-*: initial;
-  --text-3xs: 0.625rem;
-  --text-3xs--line-height: 0.875rem;
-  --text-2xs: 0.6875rem;
-  --text-2xs--line-height: 0.875rem;
+  --text-3xs: var(--cds-font-size-3xs);
+  --text-3xs--line-height: var(--cds-leading-3xs);
+  --text-3xs--letter-spacing: var(--cds-tracking-3xs);
+  --text-2xs: var(--cds-font-size-2xs);
+  --text-2xs--line-height: var(--cds-leading-2xs);
+  --text-2xs--letter-spacing: var(--cds-tracking-2xs);
   --text-caption: var(--cds-font-size-caption);
   --text-caption--line-height: var(--cds-leading-caption);
+  --text-caption--letter-spacing: var(--cds-tracking-caption);
   --text-footnote: var(--cds-font-size-footnote);
   --text-footnote--line-height: var(--cds-leading-footnote);
+  --text-footnote--letter-spacing: var(--cds-tracking-footnote);
   --text-code: var(--cds-font-size-code);
   --text-code--line-height: var(--cds-leading-code);
+  --text-code--letter-spacing: var(--cds-tracking-code);
   --text-body: var(--cds-font-size-body);
   --text-body--line-height: var(--cds-leading-body);
+  --text-body--letter-spacing: var(--cds-tracking-body);
   --text-heading: var(--cds-font-size-heading);
   --text-heading--line-height: var(--cds-leading-heading);
+  --text-heading--letter-spacing: var(--cds-tracking-heading);
   --text-prose: var(--cds-font-size-prose);
   --text-prose--line-height: var(--cds-leading-prose);
-  /* A text field on touch: 16px, so iOS never zooms. */
-  --text-base: 1rem;
-  --text-base--line-height: 1.5rem;
+  --text-prose--letter-spacing: var(--cds-tracking-prose);
+  /* Touch text-field floor: 16px, so iOS never zooms. */
+  --text-base: var(--cds-font-size-base);
+  --text-base--line-height: var(--cds-leading-base);
+  --text-base--letter-spacing: var(--cds-tracking-base);
   --text-title: var(--cds-font-size-title);
   --text-title--line-height: var(--cds-leading-title);
+  --text-title--letter-spacing: var(--cds-tracking-title);
   --text-page-title: var(--cds-font-size-page-title);
   --text-page-title--line-height: var(--cds-leading-page-title);
+  --text-page-title--letter-spacing: var(--cds-tracking-page-title);
   --text-display: var(--cds-font-size-display);
   --text-display--line-height: var(--cds-leading-display);
-  /* Tock's wordmark, set in the voice face at the height of Duet's. */
-  --text-wordmark: 1.1875rem;
-  --text-wordmark--line-height: 1;
+  --text-display--letter-spacing: var(--cds-tracking-display);
+  /* Tock's wordmark (19px voice serif) and reaction emoji glyph (17px). */
+  --text-wordmark: var(--cds-font-size-wordmark);
+  --text-wordmark--line-height: var(--cds-leading-wordmark);
+  --text-wordmark--letter-spacing: var(--cds-tracking-wordmark);
+  --text-reaction: var(--cds-font-size-reaction);
+  --text-reaction--line-height: var(--cds-leading-reaction);
+  --text-reaction--letter-spacing: var(--cds-tracking-reaction);
+
   --tracking-*: initial;
   --tracking-tight: -0.02em;
   --tracking-wide: 0.025em;

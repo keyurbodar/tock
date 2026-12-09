@@ -50,14 +50,14 @@ function RailPeekBody({ subagent }: { readonly subagent: SubagentRecord }) {
       {entries.map((entry, index) => (
         <div
           key={`${subagent.taskId}:${index}`}
-          className="flex items-start gap-2 text-[12px] leading-[17px] text-secondary"
+          className="flex items-start gap-2 text-caption text-secondary"
         >
           <Terminal className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden="true" />
           <span className="min-w-0 flex-1">{entry}</span>
         </div>
       ))}
       {showThinking ? (
-        <div className="flex items-start gap-2 text-[12px] leading-[17px] text-primary">
+        <div className="flex items-start gap-2 text-caption text-primary">
           <Brain className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden="true" />
           <span className="min-w-0 flex-1 animate-pulse [animation-duration:1.6s] motion-reduce:animate-none">
             Thinking
@@ -67,7 +67,7 @@ function RailPeekBody({ subagent }: { readonly subagent: SubagentRecord }) {
       {!active && entries.length === 0 ? (
         <div
           className={cn(
-            "flex items-start gap-2 text-[12px]",
+            "flex items-start gap-2 text-caption",
             subagent.status === "failed" ? "text-danger" : "text-muted",
           )}
         >
@@ -146,14 +146,14 @@ function SubagentRailItem({
             size={22}
             bg="var(--cds-surface-popover)"
           />
-          <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-primary">
+          <span className="min-w-0 flex-1 truncate text-footnote font-semibold text-primary">
             {subagent.title}
           </span>
           <SubagentElapsed
             startedAt={subagent.startedAt}
             endedAt={subagent.endedAt ?? null}
             active={active}
-            className="shrink-0 text-[12px] text-muted"
+            className="shrink-0 text-caption text-muted"
           />
           <PopoverClose
             aria-label="Close"
@@ -164,7 +164,7 @@ function SubagentRailItem({
         </div>
 
         <div className="px-3.5 pt-1.5 pb-0.5">
-          <div className="pb-2 text-[12px] text-muted">
+          <div className="pb-2 text-caption text-muted">
             {subagent.status === "running" ? (
               <>
                 Working for{" "}
@@ -202,7 +202,7 @@ function SubagentRailItem({
           <button
             type="button"
             onClick={openThread}
-            className="inline-grid h-7 cursor-pointer place-items-center rounded-[8px] bg-fill-secondary px-3 text-[12.5px] font-medium text-primary transition-colors hover:bg-fill-secondary-hover focus-visible:shadow-focus"
+            className="inline-grid h-7 cursor-pointer place-items-center rounded-[8px] bg-fill-secondary px-3 text-footnote font-medium text-primary transition-colors hover:bg-fill-secondary-hover focus-visible:shadow-focus"
           >
             Open
           </button>

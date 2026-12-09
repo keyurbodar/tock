@@ -737,7 +737,7 @@ export function showContextMenu<T extends string>(
 
         if (item.header === true) {
           const header = document.createElement("div")
-          header.className = "px-2 py-1.5 font-medium text-secondary text-xs"
+          header.className = "px-2 py-1.5 font-medium text-secondary text-caption"
           header.textContent = item.label
           inner.appendChild(header)
           continue
@@ -762,7 +762,7 @@ export function showContextMenu<T extends string>(
             ? `${rowBase} text-danger hover:bg-fill-danger/10`
             : `${rowBase} text-primary hover:bg-fill-ghost-hover`
         button.style.cssText =
-          "display:flex;width:100%;min-height:1.75rem;align-items:center;gap:0.5rem;border:0;border-radius:var(--cds-radius-sm,0.25rem);background:transparent;padding:0.25rem 0.5rem;color:var(--cds-text-primary);font-family:var(--font-sans,system-ui,sans-serif);font-size:0.8125rem;line-height:1.25rem;text-align:left;cursor:default;"
+          "display:flex;width:100%;min-height:1.75rem;align-items:center;gap:0.5rem;border:0;border-radius:var(--cds-radius-sm,0.25rem);background:transparent;padding:0.25rem 0.5rem;color:var(--cds-text-primary);font-family:var(--font-sans,system-ui,sans-serif);font-size:var(--text-footnote);line-height:var(--text-footnote--line-height);text-align:left;cursor:default;"
         if (isLeafDestructive) {
           button.style.color = "var(--cds-text-danger)"
         }
@@ -806,9 +806,9 @@ export function showContextMenu<T extends string>(
         if (item.detail) {
           button.setAttribute("aria-label", `${item.label}, ${item.detail}`)
           const detail = document.createElement("span")
-          detail.className = "ms-auto shrink-0 ps-4 text-secondary text-xs"
+          detail.className = "ms-auto shrink-0 ps-4 text-secondary text-caption"
           detail.style.cssText =
-            "margin-inline-start:auto;flex-shrink:0;padding-inline-start:1rem;color:var(--cds-text-secondary);font-size:0.75rem;"
+            "margin-inline-start:auto;flex-shrink:0;padding-inline-start:1rem;color:var(--cds-text-secondary);font-size:var(--text-caption);"
           detail.textContent = item.detail
           button.appendChild(detail)
         }
