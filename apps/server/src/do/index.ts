@@ -72,7 +72,7 @@ import type {
   WakeSessionOptions,
 } from "../types.js";
 import { createWebFetchExtension } from "../runtime/tools/webfetch.js";
-import { buildArtifactsExtension, buildTockExtension, createDjsRuntime, openPiStorage, refreshArtifactWithBroadcast, renderArtifactForHttp, type TockContext } from "./context.js";
+import { buildTockExtension, createDjsRuntime, openPiStorage, refreshArtifactWithBroadcast, renderArtifactForHttp, type TockContext } from "./context.js";
 import { attachDomainSync } from "./domain-sync.js";
 import { callOpenUITool as runOpenUITool } from "./openui.js";
 import { dispatchRpcRequest, publicPayload } from "./rpc.js";
@@ -167,7 +167,6 @@ export class TockDO extends DurableObject<Env> {
     harness: async ({ storage, context, onWake }) => {
       const registry = createRegistry();
       registry.install(buildTockExtension(this.tockCtx));
-      registry.install(buildArtifactsExtension(this.tockCtx));
       registry.install(createFitImagesExtension(photonImages));
       registry.install(createWebFetchExtension());
       await this.modelsReadyNow();

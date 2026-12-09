@@ -7,7 +7,7 @@ import {
   THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
 } from "~/lib/threadSidebarWidth"
 
-export type RightSidebarTabKind = "files" | "file" | "tasks" | "task" | "artifact"
+export type RightSidebarTabKind = "files" | "file"
 export type FileTabMode = "preview" | "kept"
 
 export interface RightSidebarTab {
@@ -21,8 +21,6 @@ export interface RightSidebarTab {
   readonly fileKind?: "image" | "text" | "binary" | "pdf" | "office" | "media"
   readonly mime?: string
   readonly size?: number
-  readonly artifactId?: string
-  readonly taskId?: string
   readonly tabMode?: FileTabMode
   readonly folderTrail?: string
   readonly initialEditMode?: boolean
@@ -320,8 +318,6 @@ export interface WorkspaceUIState {
   setFilePending: (path: string, pending: boolean) => void
 
   openFileTab: (input: OpenFileInput, tabMode?: FileTabMode) => void
-  openArtifactTab: (artifactId: string, title?: string) => void
-  openTaskTab: (taskId: string, title?: string) => void
   openQuickPeek: (items: readonly RightSidebarTab[], index?: number) => void
   closeQuickPeek: () => void
   stepQuickPeek: (delta: number) => void
@@ -351,13 +347,15 @@ export function mergePersistedWorkspaceState(
       ? persisted.activeRightTabId
       : currentState.activeRightTabId
 
-  const normalizedTabs = rawTabs.map((tab) => {
-    const { initialEditMode: _initialEditMode, ...rest } = tab
-    if (rest.kind === "file" && rest.tabMode === "preview" && !isPreviewFileTab(rest)) {
-      return { ...rest, tabMode: "kept" as const }
-    }
-    return rest
-  })
+  const normalizedTabs = rawTabs
+    .filter((tab) => tab.kind === "files" || tab.kind === "file")
+    .map((tab) => {
+      const { initialEditMode: _initialEditMode, ...rest } = tab
+      if (rest.kind === "file" && rest.tabMode === "preview" && !isPreviewFileTab(rest)) {
+        return { ...rest, tabMode: "kept" as const }
+      }
+      return rest
+    })
 
   const activePreviewId = normalizedTabs.find(
     (tab) => tab.id === rawActiveId && isPreviewFileTab(tab),
@@ -756,36 +754,6 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
           }
         }),
 
-      openArtifactTab: (artifactId, title) =>
-        set((s) => {
-          const tab: RightSidebarTab = {
-            id: `artifact:${artifactId}`,
-            kind: "artifact",
-            title: title?.trim() || "Artifact",
-            artifactId,
-          }
-          return {
-            rightSidebarOpen: true,
-            rightTabs: upsertTab(s.rightTabs, tab),
-            activeRightTabId: tab.id,
-          }
-        }),
-
-      openTaskTab: (taskId, title) =>
-        set((s) => {
-          const tab: RightSidebarTab = {
-            id: `task:${taskId}`,
-            kind: "task",
-            title: title?.trim() || "Task",
-            taskId,
-          }
-          return {
-            rightSidebarOpen: true,
-            rightTabs: upsertTab(s.rightTabs, tab),
-            activeRightTabId: tab.id,
-          }
-        }),
-
       openQuickPeek: (items, index = 0) =>
         set(() => {
           if (items.length === 0) return { quickPeek: null }
@@ -813,14 +781,6 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
 
 export function openFileTab(input: OpenFileInput, tabMode?: FileTabMode): void {
   useWorkspaceStore.getState().openFileTab(input, tabMode)
-}
-
-export function openArtifactTab(artifactId: string, title?: string): void {
-  useWorkspaceStore.getState().openArtifactTab(artifactId, title)
-}
-
-export function openTaskTab(taskId: string, title?: string): void {
-  useWorkspaceStore.getState().openTaskTab(taskId, title)
 }
 
 export function openQuickPeek(items: readonly RightSidebarTab[], index?: number): void {

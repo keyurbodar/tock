@@ -35,7 +35,6 @@ import type { UnifiedMemory } from "../memory/store.js";
 import { DjsRuntime } from "../runtime/djs.js";
 import { allowedSpec, parseModelSpec } from "../runtime/models.js";
 import type { SubagentPool } from "../runtime/subagents.js";
-import { createArtifactsExtension } from "../runtime/tools/artifacts.js";
 import { createTockExtension } from "../runtime/tools/index.js";
 import type { Vault } from "../security/vault.js";
 import type { ArtifactFormulaRunner, ArtifactStore } from "../storage/artifacts.js";
@@ -439,13 +438,4 @@ export async function renderArtifactForHttp(
   const latest = ctx.artifacts.getVersion(artifactId, artifact.publishedVersion);
   if (!latest) return null;
   return { html: latest.html, version: latest.version, manifestHash: latest.manifestHash };
-}
-
-export function buildArtifactsExtension(ctx: TockContext) {
-  return createArtifactsExtension({
-    artifacts: ctx.artifacts,
-    runFormula: createArtifactFormulaRunner(ctx.djs),
-    getChannelForSession: (cid) => ctx.threads.channelConfigBySession(cid),
-    onArtifactUpdated: (payload) => ctx.announce("artifact.updated", payload),
-  });
 }

@@ -68,7 +68,6 @@ function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
   const queryClient = useQueryClient()
   const openFile = useWorkspaceStore((s) => s.openFile)
   const openStoredFile = useWorkspaceStore((s) => s.openStoredFile)
-  const openArtifactTab = useWorkspaceStore((s) => s.openArtifactTab)
 
   useEffect(() => {
     openThread(sessionId)
@@ -161,13 +160,6 @@ function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
     [openFile, openStoredFile, queryClient],
   )
 
-  const handleOpenArtifact = useCallback(
-    (artifactId: string, title?: string) => {
-      openArtifactTab(artifactId, title)
-    },
-    [openArtifactTab],
-  )
-
   const renderMarkdown = useCallback(
     (props: MarkdownRenderProps) => (
       <ChatMarkdown
@@ -193,13 +185,12 @@ function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
               isStreaming={streaming}
               onSend={(msg) => void sendMessage(sessionId, msg)}
               onOpenFile={handleOpenFileTarget}
-              onOpenArtifact={handleOpenArtifact}
             />
           </Suspense>
         )}
       />
     ),
-    [handleOpenArtifact, handleOpenFileTarget, handleOpenMarkdownFile, handleOpenThread, sessionId],
+    [handleOpenFileTarget, handleOpenMarkdownFile, handleOpenThread, sessionId],
   )
 
   const renderComposer = useCallback(
@@ -218,11 +209,10 @@ function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
           surface={props.surface}
           onSend={(msg) => void sendMessage(props.sessionId, msg)}
           onOpenFile={handleOpenFileTarget}
-          onOpenArtifact={handleOpenArtifact}
         />
       </Suspense>
     ),
-    [handleOpenArtifact, handleOpenFileTarget],
+    [handleOpenFileTarget],
   )
 
   return (
@@ -232,7 +222,6 @@ function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
       renderComposer={renderComposer}
       renderSurface={renderSurface}
       onOpenFile={handleOpenFileTarget}
-      onOpenArtifact={handleOpenArtifact}
       onOpenThread={handleOpenThread}
     />
   )

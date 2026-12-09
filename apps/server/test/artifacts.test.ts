@@ -1,8 +1,6 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { describe, expect, it } from "vitest";
 import { WorkspaceStore } from "../src/files/workspace.js";
-import { createArtifactsExtension } from "../src/runtime/tools/artifacts.js";
 import {
   ArtifactStore,
   artifactDraftDir,
@@ -199,57 +197,27 @@ describe("Server Artifact Engine", () => {
     });
   });
 
-  it("serves immutable edge-cached HTTP /api/artifacts/:id/v/:version, latest /api/artifacts/:id, WS RPCs, broadcasts, and tock.artifacts Pi extension", async () => {
+  it("serves immutable edge-cached HTTP /api/artifacts/:id/v/:version, latest /api/artifacts/:id, WS RPCs, and broadcasts", async () => {
     const owner = "artifact-http-rpc@test";
     const tock = await connect(owner);
 
-    // Author & publish via the tock.artifacts Pi extension (using real djs formula execution inside DO)
     const createdId = await runInDurableObject(tock.stub as DurableObjectStub<TockDO>, async (instance) => {
       const ctx = (instance as unknown as {
         tockCtx: {
           artifacts: ArtifactStore;
-          djs: { runCode: (code: string, params: Record<string, unknown>) => Promise<{ ok: boolean; valueJson?: string; error?: string }> };
-          announce: (ev: string, p: unknown) => void;
         };
       }).tockCtx;
 
-      const ext = createArtifactsExtension({
-        artifacts: ctx.artifacts,
-        runFormula: async (code, params) => {
-          const res = await ctx.djs.runCode(code, { ...params, params });
-          if (!res.ok) throw new Error(res.error ?? "formula_error");
-          return res.valueJson ? JSON.parse(res.valueJson) : null;
-        },
-        getChannelForSession: () => ({ threadId: "ch-main" }),
-        onArtifactUpdated: (payload) => ctx.announce("artifact.updated", payload),
+      const artifact = await ctx.artifacts.createOrUpdateDraft({
+        id: "kpi-page",
+        title: "Launch KPI Page",
+        kind: "data",
+        channelId: "ch-main",
+        sources: [{ id: "stats", kind: "inline", data: { signups: 42, active: 28 } }],
+        formulas: [{ id: "activationPct", code: "return Math.round((params.sources.stats.active / params.sources.stats.signups) * 100);" }],
       });
-      expect(ext.name).toBe("tock.artifacts");
-      const tool = ext.tools?.[0];
-      expect(tool).toBeDefined();
-      expect(tool!.name).toBe("artifact_manage");
-
-      const fakeApi = { conversationId: "root" } as never;
-      const specRes = await tool!.execute({ action: "spec" } as never, fakeApi, BACKGROUND_CONTEXT);
-      const specText = ((specRes.output ?? [])[0] as { text: string }).text;
-      expect(specText).toContain("sunset");
-      expect(specText).toContain("on-visit");
-
-      const draftRes = await tool!.execute(
-        {
-          action: "draft",
-          id: "kpi-page",
-          title: "Launch KPI Page",
-          kind: "data",
-          sources: [{ id: "stats", kind: "inline", data: { signups: 42, active: 28 } }],
-          formulas: [{ id: "activationPct", code: "return Math.round((params.sources.stats.active / params.sources.stats.signups) * 100);" }],
-        } as never,
-        fakeApi,
-        BACKGROUND_CONTEXT,
-      );
-      const draftJson = JSON.parse(((draftRes.output ?? [])[0] as { text: string }).text) as { ok: boolean; artifact: { id: string; theme: { palette: string } } };
-      expect(draftJson.ok).toBe(true);
-      expect(draftJson.artifact.theme.palette).toBe("sunset");
-      return draftJson.artifact.id;
+      expect(artifact.theme.palette).toBe("sunset");
+      return artifact.id;
     });
 
     expect(createdId).toBe("kpi-page");

@@ -14,7 +14,7 @@ import {
   useSortable,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
-import { ChevronLeft, ChevronRight, Files, ListTodo, Plus, Sparkles } from "lucide-react"
+import { ChevronLeft, ChevronRight, Files, Plus } from "lucide-react"
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -132,11 +132,6 @@ function TabIcon({ tab }: { readonly tab: RightSidebarTab }) {
           className="size-3"
         />
       )
-    case "tasks":
-    case "task":
-      return <ListTodo className="size-3 shrink-0" />
-    case "artifact":
-      return <Sparkles className="size-3 shrink-0" />
   }
 }
 

@@ -116,7 +116,7 @@ export function createUiTools(deps: TockToolsDeps): ToolRegistration[] {
   const showVisualTool = defineTool({
     name: "show_visual",
     description:
-      "Render a live-updating React-native visual card (charts, KPIs, animated status/pipeline trackers, tables, interactive controls) inline in chat using the @tock/protocol/visual json-render catalog. For custom HTML/CSS/SVG mockups or bespoke inline widgets, use html_render; for full standalone pages or dashboards, use artifact_manage.",
+      "Render a live-updating React-native visual card (charts, KPIs, animated status/pipeline trackers, tables, interactive controls) inline in chat using the @tock/protocol/visual json-render catalog. For custom HTML/CSS/SVG mockups or bespoke inline widgets, use html_render; for full standalone documents, dashboards, apps, or artifacts, write real workspace files with file_write.",
     parameters: ShowVisualParams,
     async execute(args, api) {
       const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;

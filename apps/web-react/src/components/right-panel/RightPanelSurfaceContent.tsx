@@ -1,9 +1,7 @@
-import { ListTodo, Sparkles } from "lucide-react"
 import { lazy, Suspense } from "react"
 import type { FileOpenTarget } from "~/components/files/FileBrowserPanel"
 import type { StoredFileTarget } from "~/components/files/FilePreviewPanel"
 import { relativeBasename } from "~/components/files/filePath"
-import { useArtifactsQuery } from "~/state/queries"
 import {
   useWorkspaceStore,
   type FileTabMode,
@@ -39,41 +37,6 @@ function quickPeekTabFromTarget(target: FileOpenTarget): RightSidebarTab {
     ...(target.size !== undefined ? { size: target.size } : {}),
     tabMode: "kept",
   }
-}
-
-function ArtifactSurfacePane({ tab }: { readonly tab: RightSidebarTab }) {
-  const { data: artifacts = [] } = useArtifactsQuery()
-  const artifact = tab.artifactId
-    ? artifacts.find((entry) => entry.id === tab.artifactId)
-    : undefined
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
-      <span className="grid size-10 place-items-center rounded-xl bg-fill-secondary text-secondary">
-        <Sparkles className="size-5" />
-      </span>
-      <p className="m-0 text-body font-medium text-primary">{artifact?.title ?? tab.title}</p>
-      {artifact?.slug ? (
-        <p className="m-0 font-mono text-caption text-secondary">{artifact.slug}</p>
-      ) : tab.artifactId ? (
-        <p className="m-0 font-mono text-caption text-secondary">{tab.artifactId}</p>
-      ) : null}
-    </div>
-  )
-}
-
-function TaskSurfacePane({ tab }: { readonly tab: RightSidebarTab }) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
-      <span className="grid size-10 place-items-center rounded-xl bg-fill-secondary text-secondary">
-        <ListTodo className="size-5" />
-      </span>
-      <p className="m-0 text-body font-medium text-primary">{tab.title}</p>
-      {tab.taskId ? (
-        <p className="m-0 font-mono text-caption text-secondary">{tab.taskId}</p>
-      ) : null}
-    </div>
-  )
 }
 
 export function RightPanelSurfaceContent({
@@ -164,12 +127,5 @@ export function RightPanelSurfaceContent({
         </Suspense>
       )
     }
-
-    case "artifact":
-      return <ArtifactSurfacePane tab={tab} />
-
-    case "tasks":
-    case "task":
-      return <TaskSurfacePane tab={tab} />
   }
 }
