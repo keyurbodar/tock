@@ -29,18 +29,23 @@ const INLINE_HTML_PROMPT =
 const WORKSPACE_FILES_PROMPT =
   "## Workspace files and artifacts\nWhen the owner asks you to build a document, dashboard, web app, report, dataset, or standalone artifact, write real workspace files (such as `.html`, `.md`, `.csv`, `.json`, or source code) using `file_write` in the current channel's workspace folder. The owner can view, edit, and render workspace files directly in the Right Sidebar Files viewer. To download files, images, PDFs, videos, `.zip` archives, GitHub repo zips, or npm `.tgz` tarballs from the internet, use `download_url` (omit `workspacePath`/`extractTo` for binary files so they save to Files and return `@file:<id>/<name>`, or pass `extractTo` to unpack `.zip`/`.tgz` directly into `/workspace`). Reference created workspace paths or `@file:<id>/<name>` refs clearly in your reply so the owner can preview and download them.";
 
-const VISUAL_CATALOG_PROMPT = describeVisualCatalog();
 const CODEMODE_API_PROMPT = `## Codemode Runtime API\n\`\`\`ts\n${KIKO_CODEMODE_DTS}\n\`\`\``;
 
-const STATIC_INTERACTIVE_PROMPT = [
-  MENTIONS_PROMPT,
-  QUOTED_REPLIES_PROMPT,
-  ASKING_OWNER_PROMPT,
-  INLINE_HTML_PROMPT,
-  WORKSPACE_FILES_PROMPT,
-  VISUAL_CATALOG_PROMPT,
-  CODEMODE_API_PROMPT,
-].join("\n\n");
+let cachedStaticInteractivePrompt: string | null = null;
+function getStaticInteractivePrompt(): string {
+  if (!cachedStaticInteractivePrompt) {
+    cachedStaticInteractivePrompt = [
+      MENTIONS_PROMPT,
+      QUOTED_REPLIES_PROMPT,
+      ASKING_OWNER_PROMPT,
+      INLINE_HTML_PROMPT,
+      WORKSPACE_FILES_PROMPT,
+      describeVisualCatalog(),
+      CODEMODE_API_PROMPT,
+    ].join("\n\n");
+  }
+  return cachedStaticInteractivePrompt;
+}
 
 const STATIC_BACKGROUND_PROMPT = [
   MENTIONS_PROMPT,
@@ -66,7 +71,7 @@ export function createPromptSections(deps: KikoToolsDeps): PromptSection[] {
     const convId = String(api.conversationId);
     const isScopedBackground =
       deps.isBackgroundSession(convId) || deps.subagents.isSubagentConversation(convId);
-    return isScopedBackground ? STATIC_BACKGROUND_PROMPT : STATIC_INTERACTIVE_PROMPT;
+    return isScopedBackground ? STATIC_BACKGROUND_PROMPT : getStaticInteractivePrompt();
   });
 
   const ownerContextSection = section("kiko_owner_context", (api) => {
