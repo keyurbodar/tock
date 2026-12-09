@@ -14,7 +14,7 @@ import {
   useSortable,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
-import { ChevronLeft, ChevronRight, Files, Plus } from "lucide-react"
+import { ChevronLeft, ChevronRight, Files, MessageSquare, Plus } from "lucide-react"
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -74,6 +74,7 @@ export interface RightPanelTabsProps {
   readonly onMoveTabs?: (tabIds: readonly string[], targetId: string) => void
   readonly onCopyFilePath?: (filePath: string) => void
   readonly onAddFiles: () => void
+  readonly onRestoreChat?: () => void
   readonly children: ReactNode
 }
 
@@ -624,6 +625,23 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         className="flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 pr-3 pl-2"
         data-right-panel-tabbar=""
       >
+        {props.maximized && props.onRestoreChat ? (
+          <TooltipLabel
+            label="Restore split view"
+            render={
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost-muted"
+                onClick={props.onRestoreChat}
+                className="shrink-0 gap-1.5 px-2 text-caption font-medium text-secondary hover:text-primary"
+              >
+                <MessageSquare className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>Chat</span>
+              </Button>
+            }
+          />
+        ) : null}
         <div ref={attachTabStrip} className="flex h-full min-w-0 flex-1 items-center gap-1">
           <ScrollArea
             hideScrollbars

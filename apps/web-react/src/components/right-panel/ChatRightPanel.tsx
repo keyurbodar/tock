@@ -1,8 +1,11 @@
 import { Maximize2, Minimize2, X } from "lucide-react"
-import { type Ref, useEffect, useState } from "react"
+import { type Ref, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { IconButton } from "~/components/ui/button"
 import { toastManager } from "~/components/ui/toast"
-import { usePreviewPanelInlineSize } from "~/hooks/usePreviewPanelInlineSize"
+import {
+  type PreviewPanelInlineSize,
+  usePreviewPanelInlineSize,
+} from "~/hooks/usePreviewPanelInlineSize"
 import { writeTextToClipboard } from "~/lib/clipboard"
 import { useWorkspaceStore } from "~/state/workspace-store"
 
@@ -13,11 +16,14 @@ import { RightPanelTabs, type RightPanelTabsHandle } from "./RightPanelTabs"
 export const RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY = "(max-width: 980px)"
 const DEFAULT_WIDTH_STORAGE_KEY = "kiko:right-panel-width"
 const DEFAULT_SHEET_ANIMATION_MS = 200
+const CHAT_HIDE_THRESHOLD_PX = 300
 
 export interface ChatRightPanelProps {
   readonly ref?: Ref<RightPanelTabsHandle>
   readonly currentChannelId?: string | null
   readonly workspaceLayoutElement?: HTMLElement | null
+  readonly chatPaneElement?: HTMLElement | null
+  readonly onDragHideChatChange?: (willHide: boolean) => void
   readonly widthStorageKey?: string
   readonly sheetAnimationDurationMs?: number
 }
@@ -45,6 +51,8 @@ export function ChatRightPanel({
   ref,
   currentChannelId = null,
   workspaceLayoutElement = null,
+  chatPaneElement = null,
+  onDragHideChatChange,
   widthStorageKey = DEFAULT_WIDTH_STORAGE_KEY,
   sheetAnimationDurationMs = DEFAULT_SHEET_ANIMATION_MS,
 }: ChatRightPanelProps) {
@@ -67,11 +75,111 @@ export function ChatRightPanel({
   const toggleRightSidebarExpanded = useWorkspaceStore((s) => s.toggleRightSidebarExpanded)
 
   const isSheet = useNarrowRightPanelSheet()
-  const inlineSize = usePreviewPanelInlineSize({
+  const baseInlineSize = usePreviewPanelInlineSize({
     enabled: !isSheet && !maximized,
     container: workspaceLayoutElement,
     widthStorageKey,
   })
+
+  const toggleExpandedRef = useRef(toggleRightSidebarExpanded)
+  toggleExpandedRef.current = toggleRightSidebarExpanded
+  const onDragHideChatChangeRef = useRef(onDragHideChatChange)
+  onDragHideChatChangeRef.current = onDragHideChatChange
+  const chatPaneElementRef = useRef(chatPaneElement)
+  chatPaneElementRef.current = chatPaneElement
+  const dragHideStateRef = useRef<{
+    pointerId: number | null
+    mainLeft: number
+    willHide: boolean
+  }>({ pointerId: null, mainLeft: 0, willHide: false })
+
+  const clearDragHide = useCallback(() => {
+    const state = dragHideStateRef.current
+    if (state.willHide) {
+      state.willHide = false
+      onDragHideChatChangeRef.current?.(false)
+    }
+    state.pointerId = null
+  }, [])
+
+  const originalHandleRef = baseInlineSize.handlers.ref
+  const wrappedHandleRef = useCallback(
+    (node: HTMLElement | null) => {
+      const cleanupOriginal = originalHandleRef(node)
+      if (!node) return cleanupOriginal
+      const handleDoubleClick = () => {
+        clearDragHide()
+        toggleExpandedRef.current()
+      }
+      node.addEventListener("dblclick", handleDoubleClick)
+      return () => {
+        node.removeEventListener("dblclick", handleDoubleClick)
+        clearDragHide()
+        cleanupOriginal?.()
+      }
+    },
+    [clearDragHide, originalHandleRef],
+  )
+
+  const inlineSize = useMemo<PreviewPanelInlineSize>(
+    () => ({
+      ...baseInlineSize,
+      handlers: {
+        ...baseInlineSize.handlers,
+        ref: wrappedHandleRef,
+        onPointerDown: (event) => {
+          if (event.button === 0) {
+            const mainEl = chatPaneElementRef.current ?? document.getElementById("main")
+            const mainLeft = mainEl ? mainEl.getBoundingClientRect().left : 0
+            dragHideStateRef.current = {
+              pointerId: event.pointerId,
+              mainLeft,
+              willHide: false,
+            }
+          }
+          baseInlineSize.handlers.onPointerDown(event)
+        },
+        onPointerMove: (event) => {
+          const state = dragHideStateRef.current
+          if (state.pointerId === event.pointerId) {
+            const remainingChatWidth = event.clientX - state.mainLeft
+            const nextWillHide = remainingChatWidth < CHAT_HIDE_THRESHOLD_PX
+            if (nextWillHide !== state.willHide) {
+              state.willHide = nextWillHide
+              onDragHideChatChangeRef.current?.(nextWillHide)
+            }
+          }
+          baseInlineSize.handlers.onPointerMove(event)
+        },
+        onPointerUp: (event) => {
+          const state = dragHideStateRef.current
+          const shouldHide = state.pointerId === event.pointerId && state.willHide
+          if (state.pointerId === event.pointerId) {
+            clearDragHide()
+          }
+          if (shouldHide) {
+            baseInlineSize.handlers.onPointerCancel(event)
+            toggleExpandedRef.current(true)
+            return
+          }
+          baseInlineSize.handlers.onPointerUp(event)
+        },
+        onPointerCancel: (event) => {
+          if (dragHideStateRef.current.pointerId === event.pointerId) {
+            clearDragHide()
+          }
+          baseInlineSize.handlers.onPointerCancel(event)
+        },
+        onLostPointerCapture: (event) => {
+          if (dragHideStateRef.current.pointerId === event.pointerId) {
+            clearDragHide()
+          }
+          baseInlineSize.handlers.onLostPointerCapture(event)
+        },
+      },
+    }),
+    [baseInlineSize, clearDragHide, wrappedHandleRef],
+  )
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null
 
@@ -102,7 +210,7 @@ export function ChatRightPanel({
     <div className="flex shrink-0 items-center gap-0.5">
       {!isSheet ? (
         <IconButton
-          label={maximized ? "Restore panel width" : "Expand panel"}
+          label={maximized ? "Restore split view" : "Expand panel"}
           variant="ghost-muted"
           size="icon-xs"
           onClick={() => toggleRightSidebarExpanded()}
@@ -154,6 +262,7 @@ export function ChatRightPanel({
         mode="inline"
         maximized={maximized}
         inlineSize={inlineSize}
+        onRestoreChat={() => toggleRightSidebarExpanded(false)}
       >
         {content}
       </RightPanelTabs>

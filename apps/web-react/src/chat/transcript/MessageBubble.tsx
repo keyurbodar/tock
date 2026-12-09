@@ -1,5 +1,4 @@
 import {
-  Suspense,
   useEffect,
   useMemo,
   useRef,
@@ -18,7 +17,6 @@ import {
 import { videoMimeType } from "@kiko/client/shared/video"
 import { fileParts, splitMentions } from "@kiko/protocol"
 import {
-  Add01Icon,
   ArrowTurnBackwardIcon,
   Copy01Icon,
   SmilePlusIcon,
@@ -51,22 +49,14 @@ import {
   DialogPanel,
   DialogTitle,
 } from "~/components/ui/dialog"
-import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover"
 import { dirOf } from "~/lib/dir"
-import { lazyWithRetry } from "~/lib/lazyWithRetry"
 import { splitPageData, type ParsedPageData } from "~/lib/page-data-codec"
 import { cn } from "~/lib/utils"
 import { plainText, titleOf, useSessions } from "~/state/app-store"
 import { useStoredFilesQuery } from "~/state/queries"
 import type { MarkdownRenderProps, MessageAttachment, OpenFileTarget } from "./types"
-
-const LazyEmojiPickerGrid = lazyWithRetry(() =>
-  import("~/components/chat/EmojiPickerPopover").then((mod) => ({
-    default: mod.EmojiPickerGrid,
-  })),
-)
 
 export interface UserMessageBubbleProps {
   readonly role: "user"
@@ -171,41 +161,44 @@ function PlainMarkdownFallback({ content }: { readonly content: string }) {
   )
 }
 
-function QuotedMiniBubble({
+function ReplyQuoteBlock({
   quote,
   side,
   sessionId,
-  alignWithTail = false,
 }: {
   readonly quote: ParsedQuote
   readonly side: "me" | "agent"
   readonly sessionId?: string
-  readonly alignWithTail?: boolean
 }) {
   const author = authorOf(quote.ref)
   const excerptText = useMemo(() => plainText(quote.excerpt) || quote.excerpt, [quote.excerpt])
 
   return (
-    <div
+    <button
+      type="button"
+      data-quote-card=""
+      onClick={(event) => {
+        event.stopPropagation()
+        scrollToQuotedMessage(quote.ref, sessionId)
+      }}
+      aria-label={`Jump to quoted message from ${author}`}
       className={cn(
-        "mb-1 flex",
-        side === "me" ? "justify-end" : "justify-start",
-        side === "me" && alignWithTail && "me-1.5",
+        "mb-1.5 block w-full cursor-pointer rounded-[6px] border-0 border-l-[3px] px-2.5 py-1.5 text-left outline-none transition-colors duration-snap focus-visible:shadow-focus",
+        side === "agent"
+          ? "border-l-fill-accent bg-fill-ghost-hover hover:bg-fill-ghost-selected"
+          : "border-l-ink/70 bg-black/15 hover:bg-black/25",
       )}
     >
-      <button
-        type="button"
-        data-quote-card=""
-        onClick={(event) => {
-          event.stopPropagation()
-          scrollToQuotedMessage(quote.ref, sessionId)
-        }}
-        aria-label={`Jump to quoted message from ${author}`}
-        className="max-w-[min(85%,36rem)] cursor-pointer rounded-[16px] border-0 bg-fill-control px-3.5 py-2 text-left text-caption leading-snug text-secondary outline-none transition-colors duration-snap hover:bg-fill-control-hover hover:text-primary"
+      <div
+        className={cn(
+          "truncate text-caption font-semibold leading-tight",
+          side === "agent" ? "text-accent" : "text-primary",
+        )}
       >
-        <span className="line-clamp-2">{excerptText}</span>
-      </button>
-    </div>
+        {author}
+      </div>
+      <div className="mt-0.5 truncate text-caption text-secondary">{excerptText}</div>
+    </button>
   )
 }
 
@@ -300,7 +293,7 @@ function ReactionBadge({
 }
 
 const ACTION_ICON_BTN =
-  "relative inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-primary/85 transition-colors duration-snap ease-out hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:shadow-focus pointer-coarse:after:absolute pointer-coarse:after:inset-1/2 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-['']"
+  "relative inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-primary/85 transition-colors duration-snap ease-out hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:shadow-focus pointer-coarse:after:absolute pointer-coarse:after:inset-1/2 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-['']"
 
 function MuseActionBar({
   side,
@@ -322,7 +315,6 @@ function MuseActionBar({
   readonly onOpenChange?: (open: boolean) => void
 }) {
   const [reactOpen, setReactOpen] = useState(false)
-  const [gridOpen, setGridOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const [copied, setCopied] = useState(false)
 
@@ -358,19 +350,13 @@ function MuseActionBar({
       navigator.vibrate?.(8)
     }
     toggleMessageReaction(sessionId, messageRef, emoji)
-    setGridOpen(false)
     setReactOpen(false)
-  }
-
-  const handleReactOpenChange = (open: boolean) => {
-    setReactOpen(open)
-    if (!open) setGridOpen(false)
   }
 
   const align = side === "me" ? "end" : "start"
 
   const reactButton = canInteract ? (
-    <Popover open={reactOpen} onOpenChange={handleReactOpenChange}>
+    <Popover open={reactOpen} onOpenChange={setReactOpen}>
       <PopoverTrigger
         render={
           <button
@@ -381,57 +367,35 @@ function MuseActionBar({
           />
         }
       >
-        <AppIcon icon={SmilePlusIcon} size={17} />
+        <AppIcon icon={SmilePlusIcon} size={15} />
       </PopoverTrigger>
       <PopoverContent
         side="top"
         align={align}
         sideOffset={6}
         padding="none"
-        className={gridOpen ? "rounded-xl" : "rounded-full"}
+        className="rounded-full border border-hairline bg-surface-popover! shadow-md backdrop-blur-none!"
       >
-        <div className="flex flex-col gap-1.5 p-1">
-          <div
-            role="toolbar"
-            aria-label="Quick reactions"
-            onKeyDown={handleToolbarKeyDown}
-            className="flex items-center gap-0.5"
-          >
-            {QUICK_REACTIONS.map((emoji) => (
-              <button
-                key={emoji}
-                type="button"
-                aria-label={`React with ${emoji}`}
-                onClick={() => handleToggleReaction(emoji)}
-                className={cn(
-                  "flex size-9 cursor-pointer items-center justify-center rounded-full text-reaction text-primary transition-[scale,background-color] duration-snap ease-out hover:bg-fill-ghost-hover active:scale-(--kiko-scale-press)",
-                  selectedEmoji === emoji && "bg-fill-ghost-selected",
-                )}
-              >
-                {emoji}
-              </button>
-            ))}
+        <div
+          role="toolbar"
+          aria-label="Quick reactions"
+          onKeyDown={handleToolbarKeyDown}
+          className="flex items-center gap-0.5 p-1"
+        >
+          {QUICK_REACTIONS.map((emoji) => (
             <button
+              key={emoji}
               type="button"
-              aria-label="More emojis"
-              title="More emojis"
-              aria-expanded={gridOpen}
-              onClick={() => setGridOpen((open) => !open)}
+              aria-label={`React with ${emoji}`}
+              onClick={() => handleToggleReaction(emoji)}
               className={cn(
-                "flex size-9 cursor-pointer items-center justify-center rounded-full text-secondary transition-[scale,background-color,color] duration-snap ease-out hover:bg-fill-ghost-hover hover:text-primary active:scale-(--kiko-scale-press)",
-                gridOpen && "bg-fill-ghost-selected text-primary",
+                "flex size-8 cursor-pointer items-center justify-center rounded-full text-reaction text-primary transition-[scale,background-color] duration-snap ease-out hover:bg-fill-ghost-hover active:scale-(--kiko-scale-press)",
+                selectedEmoji === emoji && "bg-fill-ghost-selected",
               )}
             >
-              <AppIcon icon={Add01Icon} size={16} />
+              {emoji}
             </button>
-          </div>
-          {gridOpen && (
-            <ErrorBoundary variant="silent" label="emoji picker">
-              <Suspense fallback={<div className="h-[360px] w-[min(324px,calc(100vw-24px))]" />}>
-                <LazyEmojiPickerGrid selected={selectedEmoji} onSelect={handleToggleReaction} />
-              </Suspense>
-            </ErrorBoundary>
-          )}
+          ))}
         </div>
       </PopoverContent>
     </Popover>
@@ -445,7 +409,7 @@ function MuseActionBar({
       onClick={handleReply}
       className={ACTION_ICON_BTN}
     >
-      <AppIcon icon={ArrowTurnBackwardIcon} size={17} />
+      <AppIcon icon={ArrowTurnBackwardIcon} size={15} />
     </button>
   ) : null
 
@@ -461,7 +425,7 @@ function MuseActionBar({
           />
         }
       >
-        <MoreDotsIcon size={17} />
+        <MoreDotsIcon size={15} />
       </MenuTrigger>
       <MenuContent width="content" align={align} sideOffset={6}>
         <MenuItem closeOnClick={false} onClick={handleCopy}>
@@ -489,7 +453,7 @@ function MuseActionBar({
       role="toolbar"
       aria-label="Message actions"
       onKeyDown={handleToolbarKeyDown}
-      className="inline-flex h-9 items-center gap-0.5 rounded-full border-0 bg-(--yk-pill-bg) px-1.5 shadow-(--yk-pill-shadow)"
+      className="inline-flex h-7 items-center gap-0.5 rounded-full border border-hairline bg-surface-popover px-1 shadow-md"
     >
       {side === "me" ? (
         <>
@@ -925,7 +889,7 @@ export function MessageBubble(props: MessageBubbleProps) {
     const effectiveGroupNext = groupedWithNext ?? groupNext ?? false
     const effectiveTail = tail ?? !effectiveGroupNext
     const isPending = status === "sending" || status === "queued"
-    const showUserBubble = displayBody.length > 0 || Boolean(pageData)
+    const showUserBubble = displayBody.length > 0 || Boolean(pageData) || Boolean(parsedQuote)
     const cleanReplyText =
       plainText(displayBody) ||
       safeAttachments.map((att) => att.name).join(", ") ||
@@ -944,15 +908,6 @@ export function MessageBubble(props: MessageBubbleProps) {
         data-side="me"
         className={cn("group flex w-full flex-col", reaction && "pb-4", className)}
       >
-        {parsedQuote && (
-          <QuotedMiniBubble
-            quote={parsedQuote}
-            side="me"
-            sessionId={sessionId}
-            alignWithTail={showUserBubble && (effectiveTail || effectiveGroupNext)}
-          />
-        )}
-
         <div className="flex w-full items-center justify-end gap-sm max-md:flex-col-reverse max-md:items-end max-md:gap-1 @max-[500px]/timeline:flex-col-reverse @max-[500px]/timeline:items-end @max-[500px]/timeline:gap-1 pointer-coarse:flex-col-reverse pointer-coarse:items-end pointer-coarse:gap-1">
           {!isPending && (
             <div
@@ -996,7 +951,7 @@ export function MessageBubble(props: MessageBubbleProps) {
                 data-ref={messageRef}
                 onDoubleClick={handleDoubleClick}
                 className={cn(
-                  "tk-bubble-me min-w-0 max-w-full [--context-chip-message-ink:currentColor] transition-opacity duration-fast ease-out",
+                  "tk-bubble-me min-w-0 max-w-full text-prose [--context-chip-message-ink:currentColor] transition-opacity duration-fast ease-out",
                   status === "sending" && "opacity-70",
                   status === "queued" && "opacity-85",
                 )}
@@ -1005,6 +960,9 @@ export function MessageBubble(props: MessageBubbleProps) {
                 data-group-next={effectiveGroupNext ? "true" : undefined}
                 dir={dirOf(displayBody)}
               >
+                {parsedQuote && (
+                  <ReplyQuoteBlock quote={parsedQuote} side="me" sessionId={sessionId} />
+                )}
                 {isRoutine && (
                   <span className="mb-1 inline-block rounded-chip bg-fill-control px-1.5 py-0.5 text-3xs font-medium uppercase tracking-wide text-secondary">
                     Routine
@@ -1087,8 +1045,6 @@ export function MessageBubble(props: MessageBubbleProps) {
         className,
       )}
     >
-      {parsedQuote && <QuotedMiniBubble quote={parsedQuote} side="agent" sessionId={sessionId} />}
-
       <div className="flex w-full items-center justify-start gap-sm max-md:flex-col max-md:items-start max-md:gap-1 @max-[500px]/timeline:flex-col @max-[500px]/timeline:items-start @max-[500px]/timeline:gap-1 pointer-coarse:flex-col pointer-coarse:items-start pointer-coarse:gap-1">
         <div className={cn(BUBBLE_COLUMN_CLASS, "items-start")}>
           <div
@@ -1098,8 +1054,11 @@ export function MessageBubble(props: MessageBubbleProps) {
             data-group-next={groupedWithNext ? "true" : undefined}
             dir="auto"
             onDoubleClick={handleDoubleClick}
-            className="tk-bubble-agent min-w-0 max-w-full"
+            className="tk-bubble-agent min-w-0 max-w-full text-prose"
           >
+            {parsedQuote && (
+              <ReplyQuoteBlock quote={parsedQuote} side="agent" sessionId={sessionId} />
+            )}
             {pageData && <PageDataBubbleChip data={pageData} />}
             {renderMarkdown ? (
               renderMarkdown({

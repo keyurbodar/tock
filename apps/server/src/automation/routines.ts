@@ -1,3 +1,4 @@
+import { CLOCK_TIME_RE } from "@kiko/protocol";
 import { pruneByCutoff, type StoreChangeListener } from "../lib/sql.js";
 import type { OwnerSettings, RoutineRecord, RoutineView } from "../types.js";
 import {
@@ -252,57 +253,97 @@ export class RoutineStore {
   }
 
   async upsert(input: RoutineInput, timezone = "UTC", now = new Date()): Promise<RoutineRecord> {
+    const name = input.name.trim();
+    if (!name) {
+      throw new Error("Routine name is required");
+    }
+    const prompt = input.prompt.trim();
+    if (!prompt) {
+      throw new Error("Routine prompt is required");
+    }
+    const trimmedSchedule = input.schedule.trim();
+
     const id = input.id || crypto.randomUUID();
     const existing = this.get(id);
 
     let schedulerJobId: string | null = null;
     let enabled = input.enabled;
-    let schedule = input.schedule;
-    if (enabled) {
-      switch (input.scheduleType) {
-        case "interval": {
-          const secs = Math.max(10, Number(input.schedule));
+    let schedule = trimmedSchedule;
+
+    switch (input.scheduleType) {
+      case "interval": {
+        const rawSecs = trimmedSchedule.length > 0 ? Number(trimmedSchedule) : Number.NaN;
+        if (!Number.isFinite(rawSecs) || rawSecs <= 0) {
+          throw new Error(
+            `Invalid interval schedule "${input.schedule}": expected a positive finite number of seconds`,
+          );
+        }
+        if (enabled) {
+          const secs = Math.max(10, rawSecs);
           const job = await this.scheduler.every(secs, "runRoutine", { routineId: id });
           schedulerJobId = job.id;
-          break;
         }
-        case "delayed": {
-          const secs = Math.max(1, Number(input.schedule));
+        break;
+      }
+      case "delayed": {
+        const rawSecs = trimmedSchedule.length > 0 ? Number(trimmedSchedule) : Number.NaN;
+        if (!Number.isFinite(rawSecs) || rawSecs <= 0) {
+          throw new Error(
+            `Invalid delayed schedule "${input.schedule}": expected a positive finite number of seconds`,
+          );
+        }
+        if (enabled) {
+          const secs = Math.max(1, rawSecs);
           const job = await this.scheduler.set(secs, "runRoutine", { routineId: id });
           schedulerJobId = job.id;
-          break;
         }
-        case "daily": {
-          const when = nextLocalOccurrence(input.schedule, timezone, now);
+        break;
+      }
+      case "daily": {
+        if (!CLOCK_TIME_RE.test(trimmedSchedule)) {
+          throw new Error(
+            `Invalid daily schedule "${input.schedule}": expected HH:MM (00:00-23:59)`,
+          );
+        }
+        const when = nextLocalOccurrence(trimmedSchedule, timezone, now);
+        if (enabled) {
           const job = await this.scheduler.set(when, "runRoutine", { routineId: id });
           schedulerJobId = job.id;
-          break;
         }
-        case "rrule": {
-          const when = await nextRruleOccurrence(input.schedule, timezone, now);
+        break;
+      }
+      case "rrule": {
+        const when = await nextRruleOccurrence(trimmedSchedule, timezone, now);
+        if (enabled) {
           if (!when) {
             enabled = false;
             break;
           }
-          const trimmed = input.schedule.trim();
-          if (!DTSTART_LINE_RE.test(trimmed) && /\bCOUNT=\d+/i.test(trimmed)) {
-            const rruleLine = /^\s*RRULE:/im.test(trimmed) ? trimmed : `RRULE:${trimmed}`;
+          if (!DTSTART_LINE_RE.test(trimmedSchedule) && /\bCOUNT=\d+/i.test(trimmedSchedule)) {
+            const rruleLine = /^\s*RRULE:/im.test(trimmedSchedule)
+              ? trimmedSchedule
+              : `RRULE:${trimmedSchedule}`;
             schedule = `${formatDtstart(when, timezone)}\n${rruleLine}`;
           }
           const job = await this.scheduler.set(when, "runRoutine", { routineId: id });
           schedulerJobId = job.id;
-          break;
         }
-        case "cron": {
-          const when = nextCronOccurrence(input.schedule, timezone, now);
+        break;
+      }
+      case "cron": {
+        const when = nextCronOccurrence(trimmedSchedule, timezone, now);
+        if (!Number.isFinite(when.getTime())) {
+          throw new Error(`Invalid cron schedule "${input.schedule}"`);
+        }
+        if (enabled) {
           const job = await this.scheduler.set(when, "runRoutine", { routineId: id });
           schedulerJobId = job.id;
-          break;
         }
-        default: {
-          const _exhaustive: never = input.scheduleType;
-          throw new Error(`unsupported_schedule_type:${String(_exhaustive)}`);
-        }
+        break;
+      }
+      default: {
+        const _exhaustive: never = input.scheduleType;
+        throw new Error(`unsupported_schedule_type:${String(_exhaustive)}`);
       }
     }
 
@@ -337,10 +378,10 @@ export class RoutineStore {
          auto_delete_on_match = excluded.auto_delete_on_match,
          surface_id = excluded.surface_id`,
       id,
-      input.name,
+      name,
       schedule,
       input.scheduleType,
-      input.prompt,
+      prompt,
       input.checkScript ?? null,
       input.quietIfUnchanged ? 1 : 0,
       existing?.lastHash ?? null,

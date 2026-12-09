@@ -1,5 +1,5 @@
 import { MAIN_THREAD_ID } from "@kiko/protocol"
-import { Keyboard, Layers, Search, Settings, SquarePen } from "lucide-react"
+import { Keyboard, Search, Settings, SquarePen } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import {
   CommandDialog,
@@ -11,10 +11,9 @@ import {
   CommandShortcut,
   Orb,
 } from "~/components/ui"
+import { MAIN_CHAT_NAME, getChatDisplayTitle, isEmptyDraftChat } from "~/lib/chat-identity"
 import { dirOf } from "~/lib/dir"
-import { glyphOf } from "~/lib/glyph"
 import { shortTime } from "~/lib/time"
-import { cn } from "~/lib/utils"
 import {
   createChannel,
   openThread,
@@ -70,8 +69,15 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
     [sessionSearch.data],
   )
 
+  const mainSession = useMemo(
+    () => sessions.find((s) => s.id === MAIN_THREAD_ID),
+    [sessions],
+  )
+
   const channelItems = useMemo(() => {
-    const loaded = sessions.filter((s) => s.id !== MAIN_THREAD_ID && !s.meta?.archived)
+    const loaded = sessions.filter(
+      (s) => s.id !== MAIN_THREAD_ID && !s.meta?.archived && !isEmptyDraftChat(s),
+    )
     if (!typed) {
       const others = loaded.filter((s) => s.id !== activeThreadId)
       const list = others.length > 0 ? others : loaded
@@ -177,10 +183,32 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
         </CommandGroup>
 
         <CommandGroup heading={typed ? "Chats" : "Recent"}>
+          <CommandItem
+            value={`chat:${MAIN_THREAD_ID} ${MAIN_CHAT_NAME}`}
+            keywords={[
+              "yuki",
+              "main",
+              "chat",
+              ...(mainSession?.preview ? [plainText(mainSession.preview)] : []),
+            ]}
+            onSelect={() => navigateChannel(MAIN_THREAD_ID)}
+          >
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
+              <span className="truncate">{getChatDisplayTitle(MAIN_THREAD_ID)}</span>
+            </span>
+            {mainSession && (
+              <span className="min-w-12 shrink-0 text-right text-caption tabular-nums text-secondary">
+                {mainSession.busy ? (
+                  <Orb status="working" className="ms-auto" />
+                ) : (
+                  shortTime(mainSession.updatedAt, now)
+                )}
+              </span>
+            )}
+          </CommandItem>
+
           {channelItems.map((session) => {
-            const g = glyphOf(session)
-            const GlyphIcon = g.Icon
-            const label = titleOf(session)
+            const label = getChatDisplayTitle(session.id, titleOf(session))
             const keywords = [
               plainText(session.preview ?? ""),
               ...(matchedIds.has(session.id) && typed ? [trimmedQuery] : []),
@@ -192,9 +220,6 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
                 keywords={keywords}
                 onSelect={() => navigateChannel(session.id)}
               >
-                <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
-                  <GlyphIcon className={cn("size-4", g.hue)} />
-                </span>
                 <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
                   <span className="truncate" dir={dirOf(label)}>
                     {label}
@@ -210,19 +235,6 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
               </CommandItem>
             )
           })}
-
-          <CommandItem
-            value={`chat:${MAIN_THREAD_ID} Everything`}
-            keywords={["main", "chat", "channel", "everything"]}
-            onSelect={() => navigateChannel(MAIN_THREAD_ID)}
-          >
-            <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
-              <Layers className="size-4 text-channel-clay-ink" />
-            </span>
-            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
-              <span className="truncate">Everything</span>
-            </span>
-          </CommandItem>
         </CommandGroup>
       </CommandList>
 

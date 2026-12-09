@@ -37,8 +37,8 @@ import {
   MenuShortcut,
   MenuTrigger,
 } from "~/components/ui/menu"
+import { MAIN_CHAT_NAME, getChatDisplayTitle, isMainChat } from "~/lib/chat-identity"
 import { dirOf } from "~/lib/dir"
-import { glyphOf } from "~/lib/glyph"
 import { STATUS_LABEL } from "~/lib/status"
 import { cn } from "~/lib/utils"
 import { useSidebarPeekControl } from "~/shell/AppShell"
@@ -223,10 +223,10 @@ function RenameChannelDialog({
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
 }) {
-  const [name, setName] = useState(() => titleOf(session))
+  const [name, setName] = useState(() => getChatDisplayTitle(session.id, titleOf(session)))
 
   useEffect(() => {
-    if (open) setName(titleOf(session))
+    if (open) setName(getChatDisplayTitle(session.id, titleOf(session)))
   }, [open, session])
 
   const submit = (event: FormEvent) => {
@@ -305,19 +305,19 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [])
 
-  const isMain = sessionId === MAIN_THREAD_ID
-  const title = subagentMeta ? subagentMeta.title : isMain ? "Everything" : titleOf(session)
-  const parentTitle = parentInfo?.title || "Parent thread"
-  const glyph = glyphOf(session ?? { id: sessionId })
-  const GlyphIcon = glyph.Icon
+  const isMain = isMainChat(sessionId)
+  const title = subagentMeta
+    ? subagentMeta.title
+    : getChatDisplayTitle(sessionId, session ? titleOf(session) : undefined)
+  const parentTitle = isMainChat(subagentMeta?.parentThreadId)
+    ? MAIN_CHAT_NAME
+    : parentInfo?.title || "Parent thread"
   const status = session?.status && session.status !== "idle" ? session.status : undefined
   const hasActiveThreadSubagents = threadSubagents.some(
     (s) => s.status === "running" || s.status === "queued",
   )
   const isSubagentActive =
     subagentMeta?.status === "running" || subagentMeta?.status === "queued"
-
-  const glyphIcon = <GlyphIcon size={18} className="size-[18px] shrink-0" />
 
   const handleDelete = () => {
     if (!session || isMain) return
@@ -436,17 +436,25 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
                 </MenuContent>
               </Menu>
             </>
+          ) : isMain ? (
+            <span
+              className={cn(
+                buttonClass("ghost", "sm"),
+                "pointer-events-none max-w-full",
+              )}
+            >
+              <span className="min-w-0 truncate" dir={dirOf(title)} title={title}>
+                {title}
+              </span>
+            </span>
           ) : session ? (
             <Menu>
               <MenuTrigger
                 aria-label={`${title}, chat options`}
                 className={cn(buttonClass("ghost", "sm"), "max-w-full gap-1")}
               >
-                <span className="flex min-w-0 items-center gap-1.5">
-                  {glyphIcon}
-                  <span className="min-w-0 truncate" dir={dirOf(title)} title={title}>
-                    {title}
-                  </span>
+                <span className="min-w-0 truncate" dir={dirOf(title)} title={title}>
+                  {title}
                 </span>
                 <AppIcon icon={ArrowDown01Icon} size={13} className="shrink-0 opacity-60" />
               </MenuTrigger>
@@ -556,10 +564,9 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
             <span
               className={cn(
                 buttonClass("ghost", "sm"),
-                "pointer-events-none max-w-full gap-1.5",
+                "pointer-events-none max-w-full",
               )}
             >
-              {glyphIcon}
               <span className="min-w-0 truncate" dir={dirOf(title)} title={title}>
                 {title}
               </span>
@@ -589,7 +596,7 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
         </div>
       </header>
 
-      {session && !subagentMeta && (
+      {session && !subagentMeta && !isMain && (
         <RenameChannelDialog
           session={session}
           open={renaming}

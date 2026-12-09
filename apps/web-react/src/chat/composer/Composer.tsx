@@ -57,6 +57,7 @@ import {
   clearQuote,
   excerpt,
   focusComposer,
+  authorOf,
   quoteFor,
   scrollToQuotedMessage,
   useQuote,
@@ -72,13 +73,17 @@ import {
 } from "~/components/chat/ComposerAttachmentStrip"
 import {
   ComposerCommandMenu,
-  type ComposerCommandIcon,
   type ComposerCommandItem,
   type ComposerMenuController,
   type ComposerTriggerMatch,
 } from "~/components/chat/ComposerCommandMenu"
 import { ComposerStash } from "~/components/chat/ComposerStash"
-import { ComposerBannerAttachment, ComposerBannerDock, ComposerNotice } from "~/components/chat/composer-banner"
+import {
+  ComposerBannerAttachment,
+  ComposerBannerDock,
+  ComposerNotice,
+  ComposerReplyBanner,
+} from "~/components/chat/composer-banner"
 import { usePierreIcons } from "~/components/chat/PierreEntryIcon"
 import {
   AlertDialog,
@@ -123,7 +128,7 @@ import {
   usePluginsQuery,
   useSkillsQuery,
   useStoredFilesQuery,
-  useWorkspaceFilesQuery,
+  useWorkspaceTreeDataQuery,
 } from "~/state/queries"
 import { useWorkspaceStore } from "~/state/workspace-store"
 import {
@@ -158,7 +163,7 @@ import {
   upgradePendingPierreChips,
   viewOf,
 } from "./mention"
-import { editorAdapter, opensLine, PROGRAM_EDIT, type EditorAdapter } from "./mention-input"
+import { editorAdapter, PROGRAM_EDIT, type EditorAdapter } from "./mention-input"
 import { PageDataChip } from "./PageDataChip"
 import { QueueStrip } from "./QueueStrip"
 
@@ -232,20 +237,7 @@ const pressable = (el: Element | null) =>
  * unbroken input that wraps inside the field instead of running under Send.
  */
 const inputRich =
-  "composer-tiptap min-h-8 ps-0 py-[calc((--spacing(8)-1lh)/2)] text-base pointer-fine:text-prose text-primary caret-(--cds-text-accent) whitespace-pre-wrap outline-none [&_p]:m-0 [&_p+p]:mt-1.5 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-muted [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-sm [&_code]:bg-fill-secondary [&_code]:px-1 [&_code]:font-mono [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-primary [&_blockquote]:shadow-[inset_2px_0_0_var(--cds-fill-secondary)] [&_a]:text-primary [&_a]:underline [&_a]:decoration-(--cds-text-accent) [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-base [&_:is(h1,h2,h3)]:leading-(--text-body--line-height) [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-(--text-base--letter-spacing) [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-fill-secondary [&_hr.ProseMirror-selectednode]:bg-fill-accent [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-(--cds-fill-accent) [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-secondary [&_li[data-checked=true]>div]:line-through [&_[data-composer-chip-selected=true]]:relative [&_[data-composer-chip-selected=true]]:bg-context-chip [&_[data-composer-chip-selected=true]]:after:pointer-events-none [&_[data-composer-chip-selected=true]]:after:absolute [&_[data-composer-chip-selected=true]]:after:inset-0 [&_[data-composer-chip-selected=true]]:after:rounded-sm [&_[data-composer-chip-selected=true]]:after:bg-[Highlight] [&_[data-composer-chip-selected=true]]:after:opacity-30 [&_[data-composer-chip-selected=true]]:after:content-['']"
-
-const commands: readonly {
-  readonly key: "new" | "stash" | "files" | "paste" | "shortcuts"
-  readonly label: string
-  readonly hint: string
-  readonly icon: ComposerCommandIcon
-}[] = [
-  { key: "new", label: "new", hint: "Start a new chat", icon: "note-pencil" },
-  { key: "stash", label: "stash", hint: "Stash current draft for later", icon: "bookmark-simple" },
-  { key: "files", label: "files", hint: "Add photos and files", icon: "paperclip" },
-  { key: "paste", label: "paste", hint: "Paste from clipboard", icon: "clipboard-text" },
-  { key: "shortcuts", label: "shortcuts", hint: "Keyboard shortcuts", icon: "keyboard" },
-]
+  "composer-tiptap min-h-8 ps-0 py-[calc((--spacing(8)-1lh)/2)] text-prose text-primary caret-(--cds-text-accent) whitespace-pre-wrap outline-none [&_p]:m-0 [&_p+p]:mt-1.5 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-muted [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-sm [&_code]:bg-fill-secondary [&_code]:px-1 [&_code]:font-mono [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-primary [&_blockquote]:shadow-[inset_2px_0_0_var(--cds-fill-secondary)] [&_a]:text-primary [&_a]:underline [&_a]:decoration-(--cds-text-accent) [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-prose [&_:is(h1,h2,h3)]:leading-(--text-prose--line-height) [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-(--text-prose--letter-spacing) [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-fill-secondary [&_hr.ProseMirror-selectednode]:bg-fill-accent [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-(--cds-fill-accent) [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-secondary [&_li[data-checked=true]>div]:line-through [&_[data-composer-chip-selected=true]]:relative [&_[data-composer-chip-selected=true]]:bg-context-chip [&_[data-composer-chip-selected=true]]:after:pointer-events-none [&_[data-composer-chip-selected=true]]:after:absolute [&_[data-composer-chip-selected=true]]:after:inset-0 [&_[data-composer-chip-selected=true]]:after:rounded-sm [&_[data-composer-chip-selected=true]]:after:bg-[Highlight] [&_[data-composer-chip-selected=true]]:after:opacity-30 [&_[data-composer-chip-selected=true]]:after:content-['']"
 
 function expandPluginSlashCommand(body: string, plugins: readonly PluginRecord[]): string {
   const match = body.match(/^\/([^\s/]+)(?:\s+([\s\S]*))?$/)
@@ -609,30 +601,14 @@ export const ReplyBar = memo(function ReplyBar({
   return (
     <div
       data-reply-bar=""
-      className="relative z-1 flex min-w-0 items-center gap-2 rounded-t-composer bg-fill-field px-3.5 py-2 text-caption text-secondary [grid-area:reply]"
+      className="relative z-1 min-w-0 rounded-t-composer bg-fill-field px-3.5 py-2 [grid-area:reply]"
     >
-      <button
-        type="button"
-        data-reply-jump=""
-        aria-label="Jump to quoted message"
-        onClick={() => scrollToQuotedMessage(quote.ref, sessionId)}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-1 py-0.5 text-left text-inherit transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:shadow-focus"
-      >
-        <CornerUpLeft className="size-4 shrink-0 text-secondary" aria-hidden="true" />
-        <span className="shrink-0 text-secondary">Replying to:</span>
-        <span className="min-w-0 flex-1 truncate text-primary">
-          {excerpt(quote.text)}
-        </span>
-      </button>
-      <button
-        type="button"
-        onClick={onCancel}
-        aria-label="Cancel reply"
-        title="Cancel reply (Esc)"
-        className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:shadow-focus"
-      >
-        <X className="size-3.5" aria-hidden="true" />
-      </button>
+      <ComposerReplyBanner
+        author={quote.author ?? authorOf(quote.ref)}
+        excerpt={excerpt(quote.text)}
+        onJump={() => scrollToQuotedMessage(quote.ref, sessionId)}
+        onDismiss={onCancel}
+      />
     </div>
   )
 })
@@ -730,7 +706,9 @@ export function Composer({
   const hasPageData = useWorkspaceStore((s) => s.pageDataAttachment !== null)
   const openShortcuts = useWorkspaceStore((s) => s.setShortcutsOpen)
   const { data: storedFiles = [] } = useStoredFilesQuery()
-  const { data: workspaceFiles = [] } = useWorkspaceFilesQuery()
+  const { data: workspaceTree } = useWorkspaceTreeDataQuery()
+  const workspaceFiles = workspaceTree?.files ?? []
+  const workspaceFolders = workspaceTree?.folders ?? []
   const { data: skillsData = [] } = useSkillsQuery()
   const { data: pluginsData = [] } = usePluginsQuery()
   const pierreLoaded = usePierreIcons()
@@ -752,7 +730,7 @@ export function Composer({
   const [plusOpen, setPlusOpen] = useState(false)
   const [sheet, setSheet] = useState(false)
   const [adapter, setAdapter] = useState<EditorAdapter | undefined>(undefined)
-  const [trigger, setTrigger] = useState<(ComposerTriggerMatch & { readonly lineStart: boolean }) | null>(null)
+  const [trigger, setTrigger] = useState<ComposerTriggerMatch | null>(null)
   const [inlineFileIds, setInlineFileIds] = useState<ReadonlySet<string>>(() => new Set())
   const [stashed, setStashed] = useState<readonly PromptStashEntry[]>(() => loadStash())
   const [stashOpen, setStashOpen] = useState(false)
@@ -843,21 +821,26 @@ export function Composer({
   const questionControllerRef = useRef(questionController)
   questionControllerRef.current = questionController
 
-  const channelName =
-    channel ??
-    (sessionId !== MAIN_THREAD_ID &&
-    (session?.meta?.title || session?.plainTitle || session?.title)
-      ? titleOf(session)
-      : undefined)
+  const rawTitle =
+    sessionId === MAIN_THREAD_ID
+      ? undefined
+      : channel?.trim() ||
+        (session && (session.meta?.title || session.plainTitle || session.title)
+          ? titleOf(session).trim()
+          : undefined)
+  const chatName =
+    rawTitle && rawTitle !== "Everything" && rawTitle !== "Untitled"
+      ? rawTitle
+      : undefined
   const placeholderText =
     questionController.placeholder ??
     (activeApproval
       ? "Send a message to decline and redirect the agent"
       : activeQuote
         ? "Reply to this message"
-        : channelName
-          ? `Message #${channelName}`
-          : "Message Claude")
+        : chatName
+          ? `Message ${chatName}`
+          : "Message Yuki")
   const placeholderRef = useRef(placeholderText)
   placeholderRef.current = placeholderText
 
@@ -1555,37 +1538,6 @@ export function Composer({
     [pasteSource],
   )
 
-  const pasteClipboard = useCallback(async () => {
-    const ed = editorRef.current
-    if (!ed) return
-    try {
-      const files: File[] = []
-      for (const item of await navigator.clipboard.read()) {
-        const type = item.types.find((entry) => entry !== "text/plain" && entry !== "text/html")
-        if (type) files.push(new File([await item.getType(type)], `pasted.${type.split("/")[1] ?? "bin"}`, { type }))
-        else if (item.types.includes("text/plain")) {
-          const value = await (await item.getType("text/plain")).text()
-          if (!longPaste(value)) pasteMarkdown(value)
-        }
-      }
-      if (files.length > 0) addFiles(files)
-    } catch {
-      noteComposer("Kiko couldn’t read the clipboard. Paste with the keyboard instead.", "mono")
-    }
-    ed.commands.focus("end")
-  }, [addFiles, longPaste, noteComposer, pasteMarkdown])
-
-  const runCommand = useCallback(
-    (command: (typeof commands)[number]["key"]) => {
-      if (command === "new") void navigate({ to: "/t/$id", params: { id: crypto.randomUUID() } })
-      if (command === "stash") stashDraft()
-      if (command === "files") fileInputRef.current?.click()
-      if (command === "paste") void pasteClipboard()
-      if (command === "shortcuts") openShortcuts(true)
-    },
-    [navigate, openShortcuts, pasteClipboard, stashDraft],
-  )
-
   const insertPluginSlashCommand = useCallback((commandName: string) => {
     const ed = editorRef.current
     if (!ed) return
@@ -2000,8 +1952,7 @@ export function Composer({
   }, [blank, setText, stashDraft, stashOpen, stashed.length])
 
   const handleMatchChange = useCallback((match: ComposerTriggerMatch | null) => {
-    const ed = editorRef.current
-    setTrigger(match && ed ? { ...match, lineStart: opensLine(ed.view, match.start) } : null)
+    setTrigger(match)
   }, [])
 
   const suggestions = useMemo<ComposerCommandItem[]>(() => {
@@ -2013,11 +1964,11 @@ export function Composer({
       const label = kind === "skill" ? `/${view.label}` : view.label
       return {
         id: `${kind}:${value}`,
-        kind: kind === "file" ? "path" : kind === "channel" ? "thread" : kind === "skill" ? "slash-command" : "mention",
+        kind: kind === "file" || kind === "folder" ? "path" : kind === "channel" ? "thread" : kind === "skill" ? "slash-command" : "mention",
         group: GROUP_NAMES[kind],
         label,
         description: meta,
-        path: kind === "file" ? label : undefined,
+        path: kind === "file" || kind === "folder" ? label : undefined,
         view,
         mention: { kind, value, label: view.label },
       }
@@ -2025,9 +1976,9 @@ export function Composer({
     const limit = limits["mention-results"]
     if (trigger.char === "/") {
       const skills = (skillsData.length > 0 ? skillsData : skillList())
-        .filter((skill) => hit(skill.name))
+        .filter((skill) => hit(skill.name) || hit(skill.description))
         .slice(0, limit)
-        .map((skill) => item("skill", skill.name, skill.description || "skill"))
+        .map((skill) => item("skill", skill.name, skill.description))
       const pluginCommands: ComposerCommandItem[] = []
       for (const plugin of pluginsData) {
         if (!plugin.enabled || !plugin.commands?.length) continue
@@ -2046,26 +1997,15 @@ export function Composer({
           })
         }
       }
-      const runs = trigger.lineStart
-        ? commands
-            .filter((command) => command.label.startsWith(query))
-            .map(
-              (command): ComposerCommandItem => ({
-                id: command.key,
-                kind: "slash-command",
-                group: "Commands",
-                label: `/${command.label}`,
-                description: command.hint,
-                icon: command.icon,
-                run: () => runCommand(command.key),
-              }),
-            )
-        : []
-      return [...skills, ...pluginCommands.slice(0, limit), ...runs]
+      return [...skills, ...pluginCommands.slice(0, limit)]
     }
     if (trigger.char === "#") {
       return sessions
-        .filter((s) => s.id !== sessionId && !s.meta.archived && hit(titleOf(s)))
+        .filter((s) => {
+          if (s.id === sessionId || s.meta.archived) return false
+          const label = s.id === MAIN_THREAD_ID ? "Yuki" : titleOf(s)
+          return hit(label)
+        })
         .slice(0, limit)
         .map((s) =>
           item(
@@ -2086,12 +2026,29 @@ export function Composer({
       .filter((p) => hit(p))
       .slice(0, limit)
 
+    const folderSet = new Set<string>()
+    for (const entry of workspaceFolders) {
+      if (entry.path) folderSet.add(entry.path.replace(/\/+$/, ""))
+    }
+    for (const entry of workspaceFiles) {
+      const parts = entry.path.split("/").filter(Boolean)
+      for (let i = 1; i < parts.length; i += 1) {
+        const prefix = entry.path.startsWith("/") ? `/${parts.slice(0, i).join("/")}` : parts.slice(0, i).join("/")
+        folderSet.add(prefix)
+      }
+    }
+    const wsFolderPaths = Array.from(folderSet)
+      .sort((a, b) => a.localeCompare(b))
+      .filter((p) => hit(p))
+      .slice(0, limit)
+
     return [
       ...Object.keys(HELPERS)
         .filter(hit)
         .map((key) => item("helper", key, "helper")),
       ...storedEntries.slice(0, limit).map(([id, name]) => item("file", `${id}/${name}`, extension(name).toLowerCase())),
-      ...wsPaths.slice(0, Math.max(0, limit - storedEntries.length)).map((path) => item("file", path, extension(path).toLowerCase())),
+      ...wsPaths.slice(0, limit).map((path) => item("file", path, extension(path).toLowerCase())),
+      ...wsFolderPaths.map((path) => item("folder", path, "folder")),
       ...Object.entries(APPS)
         .filter(([key, entry]) => hit(entry.label) || hit(key))
         .map(([key]) => item("app", key, "app")),
@@ -2099,13 +2056,13 @@ export function Composer({
   }, [
     insertPluginSlashCommand,
     pluginsData,
-    runCommand,
     sessionId,
     sessions,
     skillsData,
     storedFiles,
     trigger,
     workspaceFiles,
+    workspaceFolders,
   ])
 
   const mediaList = useMemo(() => mediaAttachments(attachmentItems), [attachmentItems])

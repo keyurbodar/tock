@@ -637,9 +637,9 @@ describe("quoted replies (parseQuote / withQuote / authorOf)", () => {
 })
 
 describe("tapback reactions", () => {
-  test("exposes exact 6 quick tapback reactions matching apps/web", () => {
-    expect(QUICK_REACTIONS).toEqual(["👍", "❤️", "😂", "😮", "😢", "🙏"])
-    expect(QUICK_REACTIONS).toHaveLength(6)
+  test("exposes exact 5 quick tapback reactions", () => {
+    expect(QUICK_REACTIONS).toEqual(["👍", "❤️", "😂", "😮", "🙏"])
+    expect(QUICK_REACTIONS).toHaveLength(5)
   })
 
   test("toggles, switches, and clears message reactions per session and ref", () => {

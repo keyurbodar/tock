@@ -360,10 +360,11 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
         matchedAgent = resolvePluginAgent(trimmed);
         if (matchedAgent) break;
       }
-      const effectivePrompt = matchedAgent?.bodyMd?.trim()
-        ? `## Agent Instructions (${matchedAgent.pluginName}: ${matchedAgent.name})\n\n${matchedAgent.bodyMd.trim()}\n\n---\n\n${args.task}`
-        : args.task;
       const title = args.title?.trim() || matchedAgent?.name || deriveSubagentTitle(args.task);
+      const workerHeader = `[Subagent worker: ${title}] You are an isolated child subagent spawned by the parent assistant. Complete ONLY the task below and return your concise final answer directly.`;
+      const effectivePrompt = matchedAgent?.bodyMd?.trim()
+        ? `${workerHeader}\n\n## Agent Instructions (${matchedAgent.pluginName}: ${matchedAgent.name})\n\n${matchedAgent.bodyMd.trim()}\n\n---\n\n${args.task}`
+        : `${workerHeader}\n\n${args.task}`;
       const childId = await api.commit(async (tx) => {
         const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
         if (existing) return existing.id;

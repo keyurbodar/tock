@@ -36,6 +36,7 @@ export {
 
 const COLUMNS =
   "id, name, url, headers_json, auth_mode, manager_server_id, enabled, updated_at, tool_count, checked_at, last_error, last_failure_kind, allow_tools_json, deny_tools_json";
+const FAILURE_NOTIFY_COOLDOWN_MS = 60_000;
 
 export class McpHub {
   private readonly storage: DurableObjectStorage;
@@ -44,6 +45,7 @@ export class McpHub {
   private readonly guards: ExecutionGuards;
   private readonly index: McpToolIndex;
   private readonly onFailure?: (event: McpFailureEvent) => void;
+  private readonly lastFailureNotifiedAt = new Map<string, number>();
   private readonly toolCache = new Map<string, McpToolDef[]>();
   private readonly connecting = new Map<string, Promise<string>>();
   private serverCache: Map<string, McpServerRecord> | null = null;
@@ -337,6 +339,7 @@ export class McpHub {
     if (matches.length === 0) return false;
     for (const s of matches) {
       this.toolCache.delete(s.name);
+      this.clearFailureCooldown(s.id);
       await this.removeConnection(s.managerServerId ?? s.id, `deleteServer(${s.name})`);
       this.index.clear(s.name);
       if (isComposioEndpoint(s.url)) {
@@ -443,8 +446,20 @@ export class McpHub {
     return state === "ready" || state === "connected";
   }
 
+  private clearFailureCooldown(serverId: string): void {
+    const prefix = `${serverId}:`;
+    for (const key of this.lastFailureNotifiedAt.keys()) {
+      if (key.startsWith(prefix)) {
+        this.lastFailureNotifiedAt.delete(key);
+      }
+    }
+  }
+
   private clearLastError(name: string): void {
     const cached = this.serverCache?.get(name);
+    if (cached) {
+      this.clearFailureCooldown(cached.id);
+    }
     if (cached && cached.lastError === null && cached.lastFailureKind === null) {
       return;
     }
@@ -678,6 +693,48 @@ export class McpHub {
     return cached ? cached.readOnly : this.index.isReadOnly(serverName, toolName);
   }
 
+  private formatFailureNotification(
+    serverName: string,
+    kind: McpFailureKind,
+    rawMessage: string,
+  ): string {
+    switch (kind) {
+      case "auth":
+        return `${serverName} needs reconnection`;
+      case "rate_limited":
+        return `${serverName} is rate-limited; try again shortly`;
+      case "unreachable":
+        return `${serverName} is unreachable`;
+      case "tool":
+        return rawMessage.slice(0, 300);
+      default: {
+        const _exhaustive: never = kind;
+        return _exhaustive;
+      }
+    }
+  }
+
+  private emitFailureNotification(
+    server: McpServerRecord,
+    kind: McpFailureKind,
+    rawMessage: string,
+  ): void {
+    if (!this.onFailure) return;
+    const key = `${server.id}:${kind}`;
+    const now = Date.now();
+    const lastNotified = this.lastFailureNotifiedAt.get(key);
+    if (lastNotified !== undefined && now - lastNotified < FAILURE_NOTIFY_COOLDOWN_MS) {
+      return;
+    }
+    this.lastFailureNotifiedAt.set(key, now);
+    this.onFailure({
+      serverName: server.name,
+      kind,
+      message: this.formatFailureNotification(server.name, kind, rawMessage),
+      authMode: server.authMode,
+    });
+  }
+
   private async handleToolFailure(
     server: McpServerRecord,
     message: string,
@@ -696,7 +753,7 @@ export class McpHub {
     const clipped = message.slice(0, 300);
     this.recordCheck(server.name, kind === "auth" ? null : server.toolCount, clipped, kind);
     if (!silent) {
-      this.onFailure?.({ serverName: server.name, kind, message: clipped, authMode: server.authMode });
+      this.emitFailureNotification(server, kind, clipped);
     }
     if (kind !== "tool") {
       throw new McpCallError({

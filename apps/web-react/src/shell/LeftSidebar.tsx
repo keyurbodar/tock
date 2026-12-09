@@ -55,6 +55,7 @@ import {
 } from "~/components/ui"
 import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
 import { behavior } from "~/lib/behavior"
+import { MAIN_CHAT_NAME, getChatDisplayTitle, isEmptyDraftChat } from "~/lib/chat-identity"
 import { dirOf } from "~/lib/dir"
 import { lockAxis, rubberBand } from "~/lib/gesture"
 import { glyphOf } from "~/lib/glyph"
@@ -70,6 +71,7 @@ import { cn } from "~/lib/utils"
 import {
   createChannel,
   deleteThread,
+  noMeta,
   openThread,
   pushAppToast,
   titleOf,
@@ -153,7 +155,7 @@ function RenameField({
   readonly session: Session
   readonly onClose: () => void
 }) {
-  const label = titleOf(session)
+  const label = getChatDisplayTitle(session.id, titleOf(session))
   const [draft, setDraft] = useState(label)
   const inputRef = useRef<HTMLInputElement>(null)
   const doneRef = useRef(false)
@@ -221,7 +223,7 @@ function DeleteChannelConfirmDialog({
   readonly onOpenChange: (open: boolean) => void
   readonly onConfirm: (session: Session) => void
 }) {
-  const label = session ? titleOf(session) : "chat"
+  const label = session ? getChatDisplayTitle(session.id, titleOf(session)) : "chat"
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -268,7 +270,7 @@ function ChannelActionMenu({
   readonly triggerClassName: string
   readonly iconSize?: number
 }) {
-  const label = titleOf(session)
+  const label = getChatDisplayTitle(session.id, titleOf(session))
   const unread = Boolean(session.meta?.unread)
   const pinned = Boolean(session.meta?.pinned)
   const archived = Boolean(session.meta?.archived)
@@ -356,16 +358,18 @@ function ChannelActionMenu({
 function InlineSubagentFaces({
   threadId,
   hideOnHover = true,
+  activeOnly = false,
 }: {
   readonly threadId: string
   readonly hideOnHover?: boolean
+  readonly activeOnly?: boolean
 }) {
   const badges = useThreadSidebarSubagents(threadId)
   const sorted = useMemo(() => {
     const active = badges.filter((b) => b.status === "running" || b.status === "queued")
-    const list = active.length > 0 ? active : badges
+    const list = activeOnly ? active : active.length > 0 ? active : badges
     return list.slice(0, 3)
-  }, [badges])
+  }, [activeOnly, badges])
 
   if (sorted.length === 0) return null
 
@@ -429,7 +433,7 @@ function ChannelRow({
 }) {
   const g = glyphOf(session)
   const GlyphIcon = g.Icon
-  const label = titleOf(session)
+  const label = getChatDisplayTitle(session.id, titleOf(session))
   const unread = Boolean(session.meta?.unread)
   const subagents = useThreadSidebarSubagents(session.id)
   const hasActiveSubagents = subagents.some(
@@ -887,7 +891,27 @@ export function LeftSidebar({
     () => sessions.find((s) => s.id === MAIN_THREAD_ID) ?? null,
     [sessions],
   )
+  const mainPeekSession = useMemo<Session>(
+    () =>
+      mainSession ?? {
+        id: MAIN_THREAD_ID,
+        title: MAIN_CHAT_NAME,
+        preview: "",
+        messageCount: 0,
+        updatedAt: null,
+        busy: false,
+        status: "idle",
+        needs: null,
+        needsKind: null,
+        meta: noMeta,
+      },
+    [mainSession],
+  )
   const mainSubagents = useThreadSidebarSubagents(MAIN_THREAD_ID)
+  const activeMainSubagents = useMemo(
+    () => mainSubagents.filter((b) => b.status === "running" || b.status === "queued"),
+    [mainSubagents],
+  )
 
   const channels = useMemo(
     () =>
@@ -908,7 +932,7 @@ export function LeftSidebar({
     [channels],
   )
   const unpinnedChannels = useMemo(
-    () => channels.filter((s) => !s.meta?.pinned),
+    () => channels.filter((s) => !s.meta?.pinned && !isEmptyDraftChat(s)),
     [channels],
   )
 
@@ -1000,7 +1024,7 @@ export function LeftSidebar({
   const handleToggleArchive = useCallback(
     (session: Session) => {
       const nextArchived = !session.meta?.archived
-      const label = titleOf(session)
+      const label = getChatDisplayTitle(session.id, titleOf(session))
       void updateThread(session.id, {
         archived: nextArchived,
         ...(nextArchived ? { pinned: false } : {}),
@@ -1042,7 +1066,7 @@ export function LeftSidebar({
 
   const handleConfirmDelete = useCallback(
     (session: Session) => {
-      const label = titleOf(session)
+      const label = getChatDisplayTitle(session.id, titleOf(session))
       const attempt = () => {
         void deleteThread(session.id)
           .then(() => {
@@ -1221,14 +1245,18 @@ export function LeftSidebar({
                 href={`/t/${MAIN_THREAD_ID}`}
                 data-row=""
                 aria-current={isEverything ? "page" : undefined}
-                onPointerEnter={() => {
+                onPointerEnter={(e) => {
                   clearTimeout(mainWarmTimerRef.current)
                   mainWarmTimerRef.current = window.setTimeout(
                     () => warmThread(MAIN_THREAD_ID),
                     limits["preload-intent-ms"],
                   )
+                  peekEnter(mainPeekSession, e.currentTarget, "side")
                 }}
-                onPointerLeave={() => clearTimeout(mainWarmTimerRef.current)}
+                onPointerLeave={() => {
+                  clearTimeout(mainWarmTimerRef.current)
+                  peekLeave()
+                }}
                 onClick={(e) => {
                   e.preventDefault()
                   handleSelectThread(MAIN_THREAD_ID)
@@ -1250,7 +1278,7 @@ export function LeftSidebar({
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-body font-semibold text-primary">
-                    Yuki
+                    {MAIN_CHAT_NAME}
                   </span>
                   <span className="truncate text-footnote text-secondary">
                     {mainPreview}
@@ -1261,11 +1289,11 @@ export function LeftSidebar({
                     aria-label="Needs you"
                     className="size-[7px] flex-none rounded-full bg-(--yk-needs-you)"
                   />
-                ) : mainSubagents.length > 0 ? (
-                  <InlineSubagentFaces threadId={MAIN_THREAD_ID} hideOnHover={false} />
+                ) : activeMainSubagents.length > 0 ? (
+                  <InlineSubagentFaces threadId={MAIN_THREAD_ID} hideOnHover={false} activeOnly />
                 ) : mainSession?.busy ? (
                   <YukiMonoFace
-                    name="Yuki"
+                    name={MAIN_CHAT_NAME}
                     hue="#A78BFA"
                     status="running"
                     size={15}

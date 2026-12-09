@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { Bookmark, ClipboardList, Command, Hash, Keyboard, Paperclip, SquarePen } from "lucide-react"
+import { Command, Hash } from "lucide-react"
 import { LeadOnly, type View } from "~/chat/composer/mention"
 import {
   findTriggerMatch,
@@ -10,7 +10,6 @@ import {
   type TriggerChar,
 } from "~/chat/composer/mention-input"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
-import { menuItemClass, menuPopupClass, menuViewportClass } from "~/components/ui/menu"
 import { cn } from "~/lib/utils"
 
 /**
@@ -21,14 +20,7 @@ import { cn } from "~/lib/utils"
  */
 export type ComposerCommandKind = "path" | "thread" | "slash-command" | "mention"
 
-export type ComposerCommandIcon =
-  | "note-pencil"
-  | "bookmark-simple"
-  | "paperclip"
-  | "clipboard-text"
-  | "keyboard"
-  | "hash"
-  | "command"
+export type ComposerCommandIcon = "hash" | "command"
 
 export interface ComposerCommandItem {
   readonly id: string
@@ -62,26 +54,10 @@ export interface ComposerMenuController {
 }
 
 function CommandRowIcon({ icon, kind }: { readonly icon?: ComposerCommandIcon; readonly kind: ComposerCommandKind }) {
-  switch (icon) {
-    case "note-pencil":
-      return <SquarePen className="size-4" aria-hidden="true" />
-    case "bookmark-simple":
-      return <Bookmark className="size-4" aria-hidden="true" />
-    case "paperclip":
-      return <Paperclip className="size-4" aria-hidden="true" />
-    case "clipboard-text":
-      return <ClipboardList className="size-4" aria-hidden="true" />
-    case "keyboard":
-      return <Keyboard className="size-4" aria-hidden="true" />
-    case "hash":
-      return <Hash className="size-4" aria-hidden="true" />
-    default:
-      return kind === "thread" ? (
-        <Hash className="size-4" aria-hidden="true" />
-      ) : (
-        <Command className="size-4" aria-hidden="true" />
-      )
+  if (icon === "hash" || kind === "thread") {
+    return <Hash className="size-3.5" aria-hidden="true" />
   }
+  return <Command className="size-3.5" aria-hidden="true" />
 }
 
 export function ComposerCommandMenu({
@@ -103,7 +79,8 @@ export function ComposerCommandMenu({
   const [anchorRect, setAnchorRect] = useState<{ left: number; top: number } | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
 
-  const open = match !== null && dismissedStart !== match.start && items.length > 0
+  const showEmptySlash = match !== null && dismissedStart !== match.start && match.char === "/" && items.length === 0
+  const open = match !== null && dismissedStart !== match.start && (items.length > 0 || showEmptySlash)
 
   const matchRef = useRef(match)
   matchRef.current = match
@@ -197,8 +174,14 @@ export function ComposerCommandMenu({
     const el = editor?.element
     if (!el) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!openRef.current || itemsRef.current.length === 0) return
+      if (!openRef.current) return
       if (event.isComposing || event.keyCode === 229) return
+      if (event.key === "Escape") {
+        event.preventDefault()
+        closeMenu()
+        return
+      }
+      if (itemsRef.current.length === 0) return
       if (event.key === "ArrowDown") {
         event.preventDefault()
         setHighlightedIndex((i) => (i + 1) % itemsRef.current.length)
@@ -214,11 +197,6 @@ export function ComposerCommandMenu({
         if (!chosen) return
         event.preventDefault()
         selectItem(chosen)
-        return
-      }
-      if (event.key === "Escape") {
-        event.preventDefault()
-        closeMenu()
       }
     }
     el.addEventListener("keydown", onKeyDown, true)
@@ -267,58 +245,71 @@ export function ComposerCommandMenu({
       : 72
 
   const renderRows = (rows: { item: ComposerCommandItem; index: number }[]) =>
-    rows.map(({ item, index }) => (
-      <div
-        key={item.id}
-        role="option"
-        aria-selected={index === highlightedIndex}
-        data-highlighted={index === highlightedIndex ? "" : undefined}
-        onMouseEnter={() => setHighlightedIndex(index)}
-        onMouseDown={(event) => {
-          event.preventDefault()
-          selectItem(item)
-        }}
-        className={cn(menuItemClass, "cursor-default")}
-      >
-        <span className="mx-0.5 flex size-4 shrink-0 items-center justify-center text-secondary" aria-hidden="true">
-          {item.view ? (
-            <LeadOnly view={item.view} />
-          ) : item.path ? (
-            <PierreEntryIcon pathValue={item.path} kind="file" />
-          ) : (
-            <CommandRowIcon icon={item.icon} kind={item.kind} />
-          )}
-        </span>
-        <span className="min-w-0 max-w-[60%] shrink-0 truncate">{item.label}</span>
-        <span className="ms-auto min-w-0 truncate ps-3 text-footnote font-normal text-muted" title={item.description}>
-          {item.description}
-        </span>
-      </div>
-    ))
+    rows.map(({ item, index }) => {
+      const isSlash = item.kind === "slash-command"
+      return (
+        <div
+          key={item.id}
+          role="option"
+          aria-selected={index === highlightedIndex}
+          data-highlighted={index === highlightedIndex ? "" : undefined}
+          onMouseEnter={() => setHighlightedIndex(index)}
+          onMouseDown={(event) => {
+            event.preventDefault()
+            selectItem(item)
+          }}
+          className="flex h-8 w-full cursor-default select-none items-center gap-2 rounded-lg px-2 text-body font-control text-secondary outline-none transition-colors duration-fast data-highlighted:bg-fill-ghost-hover data-highlighted:text-primary"
+        >
+          {!isSlash ? (
+            <span className="flex size-4 shrink-0 items-center justify-center text-secondary" aria-hidden="true">
+              {item.view ? (
+                <LeadOnly view={item.view} />
+              ) : item.path ? (
+                <PierreEntryIcon pathValue={item.path} kind={item.mention?.kind === "folder" ? "directory" : "file"} />
+              ) : (
+                <CommandRowIcon icon={item.icon} kind={item.kind} />
+              )}
+            </span>
+          ) : null}
+          <span className={cn("min-w-0 max-w-[60%] shrink-0 truncate", isSlash && "font-medium text-primary")}>
+            {item.label}
+          </span>
+          {item.description ? (
+            <span className="ms-auto min-w-0 truncate ps-3 text-footnote font-normal text-muted" title={item.description}>
+              {item.description}
+            </span>
+          ) : null}
+        </div>
+      )
+    })
 
   return createPortal(
     <div
       ref={listRef}
       data-composer-suggestions=""
       style={{ position: "fixed", left: `${left}px`, bottom: `${bottom}px` }}
-      className={cn(menuPopupClass, "z-[130] w-80 max-w-[min(20rem,calc(100vw-2rem))]")}
+      className="z-[130] w-80 max-w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-hairline bg-surface-popover p-1.5 text-body font-normal text-primary shadow-lg outline-none select-none [-webkit-app-region:no-drag]"
     >
       <div
         role="listbox"
         aria-label={label}
-        className={cn(menuViewportClass, "max-h-[min(20rem,45dvh)] overscroll-y-contain scroll-py-1.5")}
+        className="tk-scroll max-h-[min(20rem,45dvh)] w-full overflow-x-hidden overflow-y-auto overscroll-y-contain scroll-py-1.5"
       >
-        {sections.map((section, sIdx) =>
-          section.group ? (
-            <div key={section.group} role="group" aria-label={section.group}>
-              <div className={cn("px-2.5 py-1 text-footnote font-medium text-muted", sIdx > 0 && "mt-1")}>
-                {section.group}
+        {showEmptySlash ? (
+          <div className="flex h-8 items-center px-2 text-footnote text-muted">No matching skills</div>
+        ) : (
+          sections.map((section, sIdx) =>
+            section.group ? (
+              <div key={section.group} role="group" aria-label={section.group}>
+                <div className={cn("px-2 py-1 text-footnote font-medium text-muted", sIdx > 0 && "mt-1")}>
+                  {section.group}
+                </div>
+                {renderRows(section.items)}
               </div>
-              {renderRows(section.items)}
-            </div>
-          ) : (
-            <div key={`ungrouped-${sIdx}`}>{renderRows(section.items)}</div>
-          ),
+            ) : (
+              <div key={`ungrouped-${sIdx}`}>{renderRows(section.items)}</div>
+            ),
+          )
         )}
       </div>
     </div>,

@@ -1094,7 +1094,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
 [data-tone="slate"] { --bubble: var(--color-channel-plum-bubble); }
 [data-tone="plum"] { --bubble: var(--color-channel-clover-bubble); }
 
-/* Chat bubbles, as Duet draws them: body text (14/20), 7px 14px padding (--spacing 1.75, 3.5), an 18px radius
+/* Chat bubbles, as Duet draws them: prose text matching the composer, 7px 14px padding (--spacing 1.75, 3.5), an 18px radius
    (--radius-bubble). Yours takes the channel's colour (--bubble) and, last in a run, squares its bottom-end corner and
    grows Duet's 6x11 tail; Claude's is the 10% control fill. */
 .tk-bubble-me,
@@ -1103,8 +1103,9 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   max-width: 100%;
   padding: --spacing(1.75) --spacing(3.5);
   border-radius: var(--radius-bubble);
-  font-size: var(--text-body);
-  line-height: var(--text-body--line-height);
+  font-size: var(--text-prose);
+  line-height: var(--text-prose--line-height);
+  letter-spacing: var(--text-prose--letter-spacing);
   font-weight: var(--font-weight-normal);
   color: var(--cds-text-primary);
   overflow-wrap: anywhere;
@@ -1187,7 +1188,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   }
 }
 
-/* Reactions: the borderless badge on the bubble's outer corner, which scales in within the feedback speed when the
+/* Reactions: the opaque badge on the bubble's outer corner, which scales in within the feedback speed when the
    reaction is new (data-new), and the particle burst that leaves as the badge lands (restored from 4b8ef0a). */
 .tk-react-badge {
   position: absolute;
@@ -1199,7 +1200,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   min-width: 2rem;
   height: 1.6875rem;
   padding: 0 0.5rem;
-  border: none;
+  border: 1px solid var(--cds-border);
   border-radius: var(--radius-full);
   background: var(--cds-surface-panel);
   box-shadow: var(--shadow-md), 0 0 0 2px var(--react-badge-ring);
@@ -1215,7 +1216,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
 }
 @media (hover: hover) and (pointer: fine) {
   .tk-react-badge:hover {
-    background: var(--cds-fill-ghost-hover);
+    background: color-mix(in srgb, var(--cds-surface-panel) 88%, var(--cds-text-primary));
   }
 }
 .tk-react-badge:active {
@@ -1254,27 +1255,6 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
     animation: none !important;
     opacity: 0;
   }
-}
-
-emoji-picker.tk-emoji-picker {
-  width: 100%;
-  height: 360px;
-  --background: var(--cds-surface-panel);
-  --border-color: transparent;
-  --border-size: 0px;
-  --border-radius: var(--radius-xl);
-  --button-hover-background: var(--cds-fill-ghost-hover);
-  --button-active-background: var(--cds-fill-ghost-selected);
-  --indicator-color: var(--cds-fill-accent);
-  --input-border-color: var(--cds-border-line);
-  --input-border-radius: var(--radius-lg);
-  --input-font-color: var(--cds-text-primary);
-  --input-placeholder-color: var(--cds-text-muted);
-  --category-font-color: var(--cds-text-secondary);
-  --outline-color: var(--cds-fill-accent);
-  --num-columns: 8;
-  --emoji-size: 1.35rem;
-  --emoji-padding: 0.35rem;
 }
 
 /* Pele Mermaid diagrams read colors through CSS custom properties on the wrapper so inline palette overrides cascade cleanly into Pele's inner <svg class="pele">. */

@@ -1,5 +1,5 @@
 import type { HTMLAttributes, ReactNode } from "react"
-import { ChevronDown, X } from "lucide-react"
+import { ChevronDown, Reply, X } from "lucide-react"
 import { buttonClass } from "~/components/ui/button"
 import { ScrollArea } from "~/components/ui/scroll-area"
 import { cn } from "~/lib/utils"
@@ -361,5 +361,58 @@ export function ComposerBannerDismiss({
     >
       <X className="size-3.5" aria-hidden="true" />
     </button>
+  )
+}
+
+export function ComposerReplyBanner({
+  author,
+  excerpt,
+  onJump,
+  onDismiss,
+  className,
+}: {
+  readonly author: string
+  readonly excerpt: string
+  readonly onJump?: () => void
+  readonly onDismiss: () => void
+  readonly className?: string
+}) {
+  return (
+    <div
+      data-reply-bar=""
+      className={cn(
+        "relative z-1 flex min-w-0 items-center gap-2.5 rounded-t-composer bg-fill-field px-3.5 py-2 [grid-area:reply]",
+        className,
+      )}
+    >
+      <Reply className="size-4 shrink-0 text-accent" aria-hidden="true" />
+      <span className="w-[2px] shrink-0 self-stretch rounded-full bg-fill-accent" aria-hidden="true" />
+      {onJump ? (
+        <button
+          type="button"
+          data-reply-jump=""
+          aria-label={`Jump to quoted message from ${author}`}
+          onClick={onJump}
+          className="flex min-w-0 flex-1 cursor-pointer flex-col rounded-sm border-0 bg-transparent px-1 py-0.5 text-left outline-none transition-colors duration-fast hover:bg-fill-ghost-hover focus-visible:shadow-focus"
+        >
+          <span className="truncate text-caption font-semibold text-accent">Reply to {author}</span>
+          <span className="truncate text-caption text-secondary">{excerpt}</span>
+        </button>
+      ) : (
+        <div className="flex min-w-0 flex-1 flex-col px-1 py-0.5 text-left">
+          <span className="truncate text-caption font-semibold text-accent">Reply to {author}</span>
+          <span className="truncate text-caption text-secondary">{excerpt}</span>
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Cancel reply"
+        title="Cancel reply (Esc)"
+        className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:shadow-focus"
+      >
+        <X className="size-3.5" aria-hidden="true" />
+      </button>
+    </div>
   )
 }

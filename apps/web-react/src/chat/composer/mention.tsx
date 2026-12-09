@@ -1,5 +1,5 @@
 import { formatAttachmentSize, middleTruncateAttachmentName } from "@kiko/client/chat/attachmentFormat"
-import { fileParts, type MentionKind } from "@kiko/protocol"
+import { fileParts, MAIN_THREAD_ID, type MentionKind } from "@kiko/protocol"
 import {
   CheckCircle2,
   Clock,
@@ -185,6 +185,15 @@ export function viewOf(kind: MentionKind | "code" | "link", value: string): View
     case "person":
       return { look: kind, kind, value, label: value, lead: { type: "avatar", text: initials(value).toUpperCase() } }
     case "channel": {
+      if (value === MAIN_THREAD_ID) {
+        return {
+          look: kind,
+          kind,
+          value,
+          label: "Yuki",
+          lead: { type: "icon", icon: "hash" },
+        }
+      }
       const sessions = useAppStore.getState().sessions
       const session = sessions.find((entry) => entry.id === value)
       return {
@@ -436,7 +445,7 @@ export function mentionSpec(
       : lead.type === "thumb"
         ? ["img", { class: `${chipLead.slot} ${chipLead.thumb}`, src: lead.src, alt: "", draggable: "false" }]
         : lead.type === "slash"
-          ? ["span", { class: `${chipLead.slot} ${chipLead.slash}`, "aria-hidden": "true" }, "/"]
+          ? ["span", { class: "inline-flex flex-none items-center text-secondary", "aria-hidden": "true" }, "/"]
           : lead.type === "favicon"
             ? [
                 "span",
@@ -456,8 +465,14 @@ export function mentionSpec(
   const tip = tipOf(view)
   const size = fileSizeLabel(view)
   const displayLabel = label || view.label
+  const chipPillClass = cn(
+    "rounded-md border border-hairline bg-fill-secondary px-1.5 align-baseline [--context-chip-ink:var(--cds-text-primary)]",
+    kind === "skill" ? "gap-0" : "gap-1",
+    contextChipStateClass,
+    chipLead.selected,
+  )
   const attrs: Record<string, string> = {
-    class: contextChipClass(chipKind({ kind, label: displayLabel }), `${contextChipStateClass} ${chipLead.selected}`),
+    class: contextChipClass(chipKind({ kind, label: displayLabel }), chipPillClass),
     "data-slot": "context-chip",
     ...(view.gone ? { "data-state": "unresolved" } : {}),
     "data-mention": "",
@@ -567,7 +582,7 @@ function LeadSlot({ lead }: { readonly lead: Lead }) {
       )
     case "slash":
       return (
-        <span className={cn(chipLead.slot, chipLead.slash)} aria-hidden="true">
+        <span className="inline-flex flex-none items-center text-secondary" aria-hidden="true">
           /
         </span>
       )

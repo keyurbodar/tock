@@ -89,6 +89,8 @@ export function AppShell({
 }: AppShellProps) {
   const activeThreadId = useActiveThreadId()
   const sidebarOpen = useWorkspaceStore((s) => s.sidebarOpen)
+  const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen)
+  const rightSidebarExpanded = useWorkspaceStore((s) => s.rightSidebarExpanded)
   const paletteOpen = useWorkspaceStore((s) => s.paletteOpen)
   const shortcutsOpen = useWorkspaceStore((s) => s.shortcutsOpen)
   const quickPeekOpen = useWorkspaceStore((s) => Boolean(s.quickPeek?.items.length))
@@ -96,6 +98,9 @@ export function AppShell({
 
   const [sidebarPeeking, setSidebarPeeking] = useState(false)
   const [layoutEl, setLayoutEl] = useState<HTMLDivElement | null>(null)
+  const [mainEl, setMainEl] = useState<HTMLElement | null>(null)
+  const [chatDragHidePreview, setChatDragHidePreview] = useState(false)
+  const showChatDragHideOverlay = chatDragHidePreview && rightSidebarOpen && !rightSidebarExpanded
   const rightPanelTabsRef = useRef<RightPanelTabsHandle>(null)
   const openTimerRef = useRef<number | undefined>(undefined)
   const closeTimerRef = useRef<number | undefined>(undefined)
@@ -316,9 +321,13 @@ export function AppShell({
         )}
 
         <main
+          ref={setMainEl}
           id="main"
           tabIndex={-1}
-          className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-page"
+          className={cn(
+            "relative flex min-w-0 flex-1 flex-col overflow-hidden bg-page",
+            rightSidebarOpen && rightSidebarExpanded && "min-[981px]:hidden",
+          )}
         >
           {header && (
             <div className="glass-header flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2 border-b border-hairline px-3">
@@ -335,6 +344,17 @@ export function AppShell({
               {children}
             </ErrorBoundary>
           </div>
+
+          {showChatDragHideOverlay && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-page/75 backdrop-blur-[1px]"
+            >
+              <span className="inline-flex items-center rounded-full bg-fill-danger px-3.5 py-1 text-footnote font-semibold text-on-danger shadow-md">
+                Hide
+              </span>
+            </div>
+          )}
         </main>
 
         <ErrorBoundary variant="panel" label="right panel">
@@ -342,6 +362,8 @@ export function AppShell({
             ref={rightPanelTabsRef}
             currentChannelId={activeThreadId || null}
             workspaceLayoutElement={layoutEl}
+            chatPaneElement={mainEl}
+            onDragHideChatChange={setChatDragHidePreview}
           />
         </ErrorBoundary>
 

@@ -212,8 +212,10 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
 
       const spawnTool = tools.find((t) => t.name === "spawn_subagent")!;
       const abortSignal = new AbortController().signal;
+      const submittedPrompts: string[] = [];
 
       // 1. Initial foreground spawn configures child model even when background is omitted
+      //    and prepends the worker identity header to the submitted prompt
       const sleepRes = await spawnTool.execute(
         { task: "Check auth middleware", title: "Audit auth" } as never,
         {
@@ -221,7 +223,12 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
           conversationId: "parent-conv-1",
           readSignal: async () => undefined,
           commit: async () => 701,
-          conversation: async () => ({ submit: async () => ({}) }),
+          conversation: async () => ({
+            submit: async (payload: { content: string }) => {
+              submittedPrompts.push(payload.content);
+              return {};
+            },
+          }),
         } as never,
         { abortSignal } as never,
       );
@@ -229,6 +236,10 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
       expect(modelCalls).toEqual([
         { childConvId: "701", parentConvId: "parent-conv-1", background: false },
       ]);
+      expect(submittedPrompts).toHaveLength(1);
+      expect(submittedPrompts[0]).toContain("[Subagent worker: Audit auth]");
+      expect(submittedPrompts[0]).toContain("isolated child subagent spawned by the parent assistant");
+      expect(submittedPrompts[0]).toContain("Check auth middleware");
 
       // 2. Resuming with SubmissionSettled { status: "done", conversationId, answer }
       //    marks the slot "completed" and returns the child's actual assistant text

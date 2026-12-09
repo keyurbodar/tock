@@ -241,7 +241,10 @@ export function SubagentEdgeRail({
   className,
 }: SubagentEdgeRailProps) {
   const ordered = useMemo(
-    () => [...(Array.isArray(subagents) ? subagents : [])].sort((a, b) => a.launchIndex - b.launchIndex),
+    () =>
+      (Array.isArray(subagents) ? subagents : [])
+        .filter((subagent) => isSubagentActive(subagent.status))
+        .sort((a, b) => a.launchIndex - b.launchIndex),
     [subagents],
   )
 

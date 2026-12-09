@@ -153,9 +153,13 @@ export function Transcript({
   }, [])
 
   const scrollToEndImmediate = useCallback(() => {
-    const el = scrollRef.current
-    if (!el) return
-    el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight)
+    const el = scrollRef.current ?? listRef.current?.getScrollableNode() ?? null
+    if (el) {
+      el.scrollTop = el.scrollHeight
+    }
+    if (listRef.current) {
+      void listRef.current.scrollToEnd({ animated: false })
+    }
     jumpingToBottomRef.current = false
     followingRef.current = true
     setFollowing(true)
@@ -173,20 +177,18 @@ export function Transcript({
       window.clearTimeout(showPillTimerRef.current)
       showPillTimerRef.current = undefined
     }
-    followingRef.current = true
-    setFollowing(true)
-    setScrolledUp(false)
-    if (listRef.current) {
-      jumpingToBottomRef.current = true
-      if (jumpTimerRef.current !== undefined) window.clearTimeout(jumpTimerRef.current)
-      jumpTimerRef.current = window.setTimeout(() => {
-        jumpingToBottomRef.current = false
-        jumpTimerRef.current = undefined
-      }, 800)
-      void listRef.current.scrollToEnd({ animated: true })
-    } else {
-      scrollToEndImmediate()
+    if (jumpTimerRef.current !== undefined) {
+      window.clearTimeout(jumpTimerRef.current)
+      jumpTimerRef.current = undefined
     }
+    scrollToEndImmediate()
+    requestAnimationFrame(() => {
+      if (!followingRef.current) return
+      const el = scrollRef.current ?? listRef.current?.getScrollableNode() ?? null
+      if (el) {
+        el.scrollTop = el.scrollHeight
+      }
+    })
   }, [scrollToEndImmediate])
 
   // Preserve reading line across container width changes when scrolled up (t3code preserveReadingPosition).
@@ -440,8 +442,12 @@ export function Transcript({
       ) : null}
 
       <div className="pointer-events-none relative z-30 flex justify-center">
-        <div className="pointer-events-auto absolute bottom-3">
-          <ScrollPill visible={scrolledUp} onClick={handleJumpToBottom} />
+        <div className="pointer-events-auto absolute bottom-4">
+          <ScrollPill
+            visible={scrolledUp}
+            onClick={handleJumpToBottom}
+            className="bg-surface-panel! border-hairline shadow-md! backdrop-blur-none! hover:bg-surface-card-hover!"
+          />
         </div>
       </div>
 

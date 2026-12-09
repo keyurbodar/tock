@@ -3,8 +3,11 @@ import * as Effect from "effect/Effect"
 import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
 import type { AppEvent, SyncDomain } from "@kiko/protocol"
+import { toastManager } from "~/components/ui/toast"
 import { queryClient } from "./query-client"
 import { rpc } from "./rpc"
+
+const MCP_FAILURE_DEDUPE_WINDOW_MS = 60_000
 
 export interface DomainChangeEvent {
   readonly domain: SyncDomain
@@ -106,6 +109,20 @@ export function normalizeAppEvent(ev: AppEvent): DomainChangeEvent | null {
         payload: ev.payload,
       }
     }
+    case "mcp.failure": {
+      const rec = isRecord(ev.payload) ? ev.payload : null
+      return {
+        domain: "mcp",
+        action: "refresh",
+        id: rec
+          ? (readString(rec, "serverId") ??
+            readString(rec, "serverName") ??
+            readString(rec, "server"))
+          : null,
+        sourceEvent: ev.event,
+        payload: ev.payload,
+      }
+    }
     default:
       return null
   }
@@ -122,9 +139,23 @@ export interface LiveSyncHub {
   readonly dispatchReconnect: () => void
 }
 
+function fallbackMcpFailureMessage(kind: string | null): string {
+  switch (kind) {
+    case "auth":
+      return "Authentication required. Reconnect this MCP server in Settings."
+    case "rate_limited":
+      return "Rate limit reached. Try again shortly."
+    case "unreachable":
+      return "Server is unreachable. Check its connection in Settings."
+    default:
+      return "MCP server needs attention"
+  }
+}
+
 export function createLiveSyncHub(): LiveSyncHub {
   const domainListeners = new Map<SyncDomain, Set<DomainListener>>()
   const reconnectListeners = new Set<ReconnectListener>()
+  const lastMcpFailureToastAt = new Map<string, number>()
 
   const onDomainChange = (
     domains: SyncDomain | readonly SyncDomain[],
@@ -177,7 +208,49 @@ export function createLiveSyncHub(): LiveSyncHub {
     }
   }
 
+  const maybeToastMcpFailure = (payload: unknown): void => {
+    const rec = isRecord(payload) ? payload : null
+    const serverId =
+      (rec &&
+        (readString(rec, "serverId") ??
+          readString(rec, "serverName") ??
+          readString(rec, "server"))) ||
+      "mcp"
+    const now = Date.now()
+    const prev = lastMcpFailureToastAt.get(serverId)
+    if (prev !== undefined && now - prev < MCP_FAILURE_DEDUPE_WINDOW_MS) {
+      return
+    }
+    lastMcpFailureToastAt.set(serverId, now)
+    if (lastMcpFailureToastAt.size > 64) {
+      for (const [key, ts] of lastMcpFailureToastAt) {
+        if (now - ts >= MCP_FAILURE_DEDUPE_WINDOW_MS) {
+          lastMcpFailureToastAt.delete(key)
+        }
+      }
+    }
+
+    const serverName =
+      rec &&
+      (readString(rec, "serverName") ??
+        readString(rec, "server") ??
+        readString(rec, "serverId"))
+    const rawMessage =
+      rec && (readString(rec, "message") ?? readString(rec, "error"))?.trim()
+    const kind = rec ? readString(rec, "kind") : null
+    const description = rawMessage || fallbackMcpFailureMessage(kind)
+
+    toastManager.add({
+      type: "error",
+      title: serverName ? `MCP error (${serverName})` : "MCP server needs attention",
+      description,
+    })
+  }
+
   const dispatchEvent = (event: AppEvent): void => {
+    if (event.event === "mcp.failure") {
+      maybeToastMcpFailure(event.payload)
+    }
     const normalized = normalizeAppEvent(event)
     if (normalized) dispatchDomain(normalized)
   }

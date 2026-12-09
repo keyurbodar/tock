@@ -1,7 +1,8 @@
 import { Popover as BasePopover } from "@base-ui/react/popover"
 import type { ChannelTone } from "@kiko/protocol"
-import { useSyncExternalStore } from "react"
+import { useEffect, useSyncExternalStore } from "react"
 import { Orb } from "~/components/ui"
+import { getChatDisplayTitle } from "~/lib/chat-identity"
 import { dirOf } from "~/lib/dir"
 import { glyphOf } from "~/lib/glyph"
 import { shortTime } from "~/lib/time"
@@ -11,8 +12,10 @@ import {
   plainText,
   titleOf,
   useAppStore,
+  warmThread,
   type Session,
   type ThreadCommitted,
+  type ThreadLive,
 } from "~/state/app-store"
 
 /** side: beside the sidebar, level with a roster row. below: under a pin, over the roster. */
@@ -149,14 +152,34 @@ function textOfContent(content: unknown): string {
     .join(" ")
 }
 
-function linesOf(entries: ThreadCommitted["entries"]): PeekLine[] {
+function linesOf(
+  committed: ThreadCommitted | undefined,
+  liveThread: ThreadLive | undefined,
+): PeekLine[] {
   const lines: PeekLine[] = []
-  for (const entry of entries) {
+  for (const entry of committed?.entries ?? []) {
     for (const message of entry.model ?? []) {
       if (message.role !== "user" && message.role !== "assistant") continue
       const text = plainText(textOfContent((message as { content?: unknown }).content)).trim()
       if (!text) continue
       lines.push({ key: `${entry.id}:${lines.length}`, me: message.role === "user", text })
+    }
+  }
+  for (const pending of committed?.pending ?? []) {
+    const text = plainText(pending.text).trim()
+    if (!text) continue
+    const prev = lines[lines.length - 1]
+    if (prev?.me && prev.text === text) continue
+    lines.push({ key: `pending:${pending.id}`, me: true, text })
+  }
+  const liveAssistant = liveThread?.streaming ?? liveThread?.parting
+  if (liveAssistant) {
+    const text = plainText(textOfContent(liveAssistant.content)).trim()
+    if (text) {
+      const prev = lines[lines.length - 1]
+      if (!prev || prev.me || prev.text !== text) {
+        lines.push({ key: `live:${liveThread?.streamingRev ?? 0}`, me: false, text })
+      }
     }
   }
   return lines.slice(-3)
@@ -175,29 +198,31 @@ export interface SidebarPeekProps {
  */
 export function SidebarPeek({ onOpenThread }: SidebarPeekProps) {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  const sessionId = snapshot.session?.id ?? null
   const live = useAppStore((s) =>
-    snapshot.session
-      ? s.sessions.find((session) => session.id === snapshot.session!.id)
-      : undefined,
+    sessionId ? s.sessions.find((session) => session.id === sessionId) : undefined,
   )
-  const committed = useAppStore((s) =>
-    snapshot.session ? s.committed[snapshot.session.id] : undefined,
-  )
+  const committed = useAppStore((s) => (sessionId ? s.committed[sessionId] : undefined))
+  const liveThread = useAppStore((s) => (sessionId ? s.live[sessionId] : undefined))
   const session = live ?? snapshot.session
+
+  useEffect(() => {
+    if (!snapshot.open || !sessionId || committed?.loaded) return
+    warmThread(sessionId)
+  }, [committed?.loaded, sessionId, snapshot.open])
 
   if (!session || !snapshot.anchor || !snapshot.anchor.isConnected) return null
 
   const g = glyphOf(session)
-  const Glyph = g.Icon
-  const title = titleOf(session)
-  const working = session.busy || session.status === "working"
+  const title = getChatDisplayTitle(session.id, titleOf(session))
+  const working = session.busy || session.status === "working" || Boolean(liveThread?.runActive)
   const needs = session.status === "needs" || Boolean(session.meta?.unread)
 
-  const committedLines = committed?.entries.length ? linesOf(committed.entries) : []
+  const liveLines = linesOf(committed, liveThread)
   const preview = plainText(session.preview).trim()
   const lines: readonly PeekLine[] =
-    committedLines.length > 0
-      ? committedLines
+    liveLines.length > 0
+      ? liveLines
       : preview
         ? [{ key: "preview", me: Boolean(session.mine), text: preview }]
         : []
@@ -253,9 +278,6 @@ export function SidebarPeek({ onOpenThread }: SidebarPeekProps) {
               className="flex cursor-pointer flex-col gap-2.5 outline-none focus-visible:shadow-focus"
             >
               <div className="flex min-w-0 items-center gap-2.5">
-                <span className={cn("grid size-[18px] flex-none place-items-center", g.hue)}>
-                  <Glyph size={18} className="size-[18px]" />
-                </span>
                 <span
                   dir={dirOf(title)}
                   className="min-w-0 flex-1 truncate text-heading font-medium text-primary"
