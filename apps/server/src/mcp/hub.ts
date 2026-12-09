@@ -308,6 +308,9 @@ export class McpHub {
       this.toolCache.delete(s.name);
       await this.removeConnection(s.managerServerId ?? s.id, `deleteServer(${s.name})`);
       this.index.clear(s.name);
+      if (isComposioEndpoint(s.url)) {
+        this.sql.exec(`DELETE FROM tock_meta WHERE key = ?`, COMPOSIO_CONNECTED_TOOLKITS_META_KEY);
+      }
     }
     this.sql.exec(`DELETE FROM tock_mcp_servers WHERE id = ? OR name = ?`, idOrName, idOrName);
     this.serverCache = null;
@@ -691,4 +694,176 @@ export class McpHub {
       return safe;
     }
   }
+
+  private findComposioServer(): McpServerRecord | undefined {
+    return this.listServers().find((s) => s.enabled && isComposioEndpoint(s.url));
+  }
+
+  listConnectedComposioToolkits(): string[] {
+    if (!this.findComposioServer()) return [];
+    const row = this.sql
+      .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = ?`, COMPOSIO_CONNECTED_TOOLKITS_META_KEY)
+      .toArray()[0];
+    if (!row?.value) return [];
+    try {
+      const parsed = JSON.parse(row.value);
+      return Array.isArray(parsed)
+        ? parsed.filter((v): v is string => typeof v === "string" && v.trim().length > 0).map((v) => v.toLowerCase())
+        : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private setComposioToolkitConnected(slug: string, connected: boolean): void {
+    const normalized = slug.trim().toLowerCase();
+    if (!normalized) return;
+    const current = new Set(this.listConnectedComposioToolkits());
+    if (connected) current.add(normalized);
+    else current.delete(normalized);
+    this.sql.exec(
+      `INSERT OR REPLACE INTO tock_meta (key, value) VALUES (?, ?)`,
+      COMPOSIO_CONNECTED_TOOLKITS_META_KEY,
+      JSON.stringify([...current].sort()),
+    );
+  }
+
+  async manageComposioToolkit(
+    slug: string,
+    action: "status" | "connect" | "reconnect" = "connect",
+  ): Promise<{
+    hubConnected: boolean;
+    connected: boolean;
+    status: string;
+    redirectUrl?: string;
+    message?: string;
+  }> {
+    const normalized = slug.trim().toLowerCase();
+    const server = this.findComposioServer();
+    if (!server) {
+      return {
+        hubConnected: false,
+        connected: false,
+        status: "hub_disconnected",
+        message: "Connect Composio first to authorize individual apps.",
+      };
+    }
+
+    const raw = await this.callTool(server.name, "COMPOSIO_MANAGE_CONNECTIONS", {
+      toolkits: [normalized],
+      reinitiate_all: action === "reconnect",
+    });
+
+    const parsed = parseComposioManageResult(raw, normalized);
+    const connected = action !== "reconnect" && parsed.connected;
+    this.setComposioToolkitConnected(normalized, connected);
+
+    return {
+      hubConnected: true,
+      connected,
+      status: parsed.status,
+      ...(parsed.redirectUrl ? { redirectUrl: parsed.redirectUrl } : {}),
+      ...(parsed.message ? { message: parsed.message } : {}),
+    };
+  }
+}
+
+const COMPOSIO_CONNECTED_TOOLKITS_META_KEY = "composio_connected_toolkits";
+
+function isComposioEndpoint(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname.toLowerCase() === "connect.composio.dev";
+  } catch {
+    return url.trim().toLowerCase().startsWith("https://connect.composio.dev");
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function findToolkitEntry(obj: Record<string, unknown>, slug: string): Record<string, unknown> | null {
+  const candidates = [
+    asRecord(asRecord(obj.data)?.results),
+    asRecord(obj.results),
+    asRecord(obj.data),
+    obj,
+  ];
+  for (const map of candidates) {
+    if (!map) continue;
+    for (const [k, v] of Object.entries(map)) {
+      if (k.toLowerCase() === slug) {
+        const rec = asRecord(v);
+        if (rec) return rec;
+      }
+    }
+  }
+  return null;
+}
+
+function extractFirstUrl(text: string): string | undefined {
+  const match = text.match(/https:\/\/(?:connect|backend|app)\.composio\.dev\/[^\s"'<>)\]]+/i);
+  return match?.[0];
+}
+
+function parseComposioManageResult(
+  raw: unknown,
+  slug: string,
+): { connected: boolean; status: string; redirectUrl?: string; message?: string } {
+  const textChunks: string[] = [];
+  const root = asRecord(raw);
+  if (root && Array.isArray(root.content)) {
+    for (const block of root.content) {
+      const rec = asRecord(block);
+      if (rec && typeof rec.text === "string") textChunks.push(rec.text);
+    }
+  } else if (typeof raw === "string") {
+    textChunks.push(raw);
+  }
+
+  let payload: Record<string, unknown> | null = root;
+  const combinedText = textChunks.join("\n").trim();
+  if (combinedText) {
+    try {
+      const parsedJson = JSON.parse(combinedText);
+      const parsedRec = asRecord(parsedJson);
+      if (parsedRec) payload = parsedRec;
+    } catch {
+      // keep raw text fallback
+    }
+  }
+
+  const entry = payload ? findToolkitEntry(payload, slug) : null;
+  const target = entry ?? payload;
+  const rawStatus =
+    typeof target?.status === "string"
+      ? target.status
+      : typeof asRecord(target?.connection)?.status === "string"
+        ? String(asRecord(target?.connection)?.status)
+        : "";
+  const redirectUrl =
+    (typeof target?.redirect_url === "string" && target.redirect_url) ||
+    (typeof target?.redirectUrl === "string" && target.redirectUrl) ||
+    (typeof target?.auth_url === "string" && target.auth_url) ||
+    (typeof target?.url === "string" && target.url.startsWith("https://") && target.url) ||
+    (combinedText ? extractFirstUrl(combinedText) : undefined) ||
+    undefined;
+  const message =
+    (typeof target?.message === "string" && target.message) ||
+    (typeof payload?.message === "string" && payload.message) ||
+    undefined;
+
+  const upperStatus = rawStatus.toUpperCase();
+  const activeFlag =
+    upperStatus === "ACTIVE" ||
+    upperStatus === "CONNECTED" ||
+    target?.active_connection === true ||
+    target?.connected === true;
+  const connected = activeFlag && !redirectUrl;
+  const status = rawStatus || (connected ? "ACTIVE" : redirectUrl ? "INITIATED" : "NOT_CONNECTED");
+
+  return { connected, status, ...(redirectUrl ? { redirectUrl } : {}), ...(message ? { message } : {}) };
 }

@@ -755,6 +755,33 @@ export function useMcpConnectOAuthMutation() {
   })
 }
 
+export interface ComposioToolkitResult {
+  readonly hubConnected: boolean
+  readonly connected: boolean
+  readonly status: string
+  readonly redirectUrl?: string
+  readonly message?: string
+}
+
+export function useComposioToolkitMutation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: {
+      readonly slug: string
+      readonly action?: "status" | "connect" | "reconnect"
+    }): Promise<ComposioToolkitResult> => {
+      const res = await rpc.call("mcp.composioToolkit", {
+        slug: input.slug,
+        action: input.action ?? "connect",
+      })
+      return res as ComposioToolkitResult
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["catalog"] })
+    },
+  })
+}
+
 export function useMcpUpsertMutation() {
   const qc = useQueryClient()
   return useMutation({

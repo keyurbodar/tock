@@ -9,7 +9,7 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react"
-import { type ReactElement, useMemo, useState } from "react"
+import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react"
 import {
   Menu,
   MenuContent,
@@ -25,6 +25,7 @@ import { sendMessage } from "~/state/app-store"
 import {
   type CatalogItem,
   useCatalogExploreQuery,
+  useComposioToolkitMutation,
   useMcpDeleteMutation,
   useMcpReconnectMutation,
   useMcpServersQuery,
@@ -56,11 +57,14 @@ export function ConnectorDetailPage(): ReactElement {
   const [connectOpen, setConnectOpen] = useState(false)
   const [connectMode, setConnectMode] = useState<ConnectModalMode>("oauth")
   const [copiedUrl, setCopiedUrl] = useState(false)
+  const [awaitingToolkitAuth, setAwaitingToolkitAuth] = useState(false)
+  const [toolkitConnectedOverride, setToolkitConnectedOverride] = useState<boolean | null>(null)
 
   const exploreQuery = useCatalogExploreQuery({})
   const mcpQuery = useMcpServersQuery()
   const reconnectMcp = useMcpReconnectMutation()
   const deleteMcp = useMcpDeleteMutation()
+  const composioToolkit = useComposioToolkitMutation()
 
   const cachedCatalogItem = useMemo<CatalogItem | undefined>(() => {
     const items = exploreQuery.data?.items ?? []
@@ -87,7 +91,18 @@ export function ConnectorDetailPage(): ReactElement {
     )
   }, [cachedCatalogItem, composioLookupQuery.data?.items, rawId, composioLookupSlug])
 
+  const isComposioToolkit =
+    rawId.startsWith("composio:") || Boolean(catalogItem?.id.startsWith("composio:"))
+
+  const composioHubServer = useMemo(() => {
+    const servers = mcpQuery.data ?? []
+    return servers.find(
+      (s) => s.url.trim().replace(/\/+$/, "").toLowerCase() === COMPOSIO_CONNECT_MCP_URL,
+    )
+  }, [mcpQuery.data])
+
   const liveServer = useMemo(() => {
+    if (isComposioToolkit) return undefined
     const servers = mcpQuery.data ?? []
     return servers.find(
       (s) =>
@@ -95,14 +110,20 @@ export function ConnectorDetailPage(): ReactElement {
         (catalogItem && s.name.toLowerCase() === catalogItem.name.toLowerCase()) ||
         (catalogItem?.connectorUrl && s.url === catalogItem.connectorUrl),
     )
-  }, [mcpQuery.data, rawId, catalogItem])
+  }, [isComposioToolkit, mcpQuery.data, rawId, catalogItem])
 
-  const isConnected = isMcpServerConnected(liveServer)
+  const isHubConnected = isMcpServerConnected(composioHubServer)
+  const isConnected = isComposioToolkit
+    ? isHubConnected && (toolkitConnectedOverride ?? Boolean(catalogItem?.connected))
+    : isMcpServerConnected(liveServer)
 
-  const toolsQuery = useMcpToolsQuery(liveServer?.name ?? "", Boolean(liveServer?.name && isConnected))
+  const toolsQuery = useMcpToolsQuery(
+    liveServer?.name ?? "",
+    Boolean(!isComposioToolkit && liveServer?.name && isConnected),
+  )
 
-  const name = catalogItem?.name ?? liveServer?.name ?? rawId
-  const slug = catalogItem?.slug ?? liveServer?.name ?? rawId
+  const name = catalogItem?.name ?? liveServer?.name ?? (isComposioToolkit ? composioLookupSlug : rawId)
+  const slug = catalogItem?.slug ?? (isComposioToolkit ? composioLookupSlug : liveServer?.name ?? rawId)
   const publisher = catalogItem?.publisher ?? extractHost(liveServer?.url) ?? "Custom MCP"
   const description =
     catalogItem?.longDescription ??
@@ -156,7 +177,63 @@ export function ConnectorDetailPage(): ReactElement {
     })
   }
 
+  useEffect(() => {
+    setAwaitingToolkitAuth(false)
+    setToolkitConnectedOverride(null)
+  }, [rawId])
+
+  const runComposioToolkitAction = useCallback(
+    async (action: "status" | "connect" | "reconnect", silent = false) => {
+      try {
+        const res = await composioToolkit.mutateAsync({ slug, action })
+        if (!res.hubConnected) {
+          setConnectMode("hub")
+          setConnectOpen(true)
+          return
+        }
+        setToolkitConnectedOverride(res.connected)
+        if (res.connected) {
+          setAwaitingToolkitAuth(false)
+          if (!silent) toast.success(`${name} is connected via Composio`)
+          return
+        }
+        if (action !== "status" && res.redirectUrl) {
+          window.open(res.redirectUrl, "_blank", "noopener,noreferrer")
+          setAwaitingToolkitAuth(true)
+          toast.info(`Finish authorizing ${name} in the opened Composio tab.`)
+          return
+        }
+        if (!silent) {
+          toast.info(res.message ?? `${name} is not connected yet in Composio.`)
+        }
+      } catch (err) {
+        if (!silent) {
+          toast.error(err instanceof Error ? err.message : `Failed to connect ${name}`)
+        }
+      }
+    },
+    [composioToolkit, name, slug],
+  )
+
+  useEffect(() => {
+    if (!awaitingToolkitAuth || !isComposioToolkit || !isHubConnected) return
+    const onFocus = () => {
+      void runComposioToolkitAction("status", true)
+    }
+    window.addEventListener("focus", onFocus)
+    return () => window.removeEventListener("focus", onFocus)
+  }, [awaitingToolkitAuth, isComposioToolkit, isHubConnected, runComposioToolkitAction])
+
   const openConnect = () => {
+    if (isComposioToolkit) {
+      if (!isHubConnected) {
+        setConnectMode("hub")
+        setConnectOpen(true)
+        return
+      }
+      void runComposioToolkitAction(isConnected ? "reconnect" : "connect")
+      return
+    }
     setConnectMode(isComposio ? "hub" : authMode === "headers" ? "headers" : "oauth")
     setConnectOpen(true)
   }
@@ -208,6 +285,14 @@ export function ConnectorDetailPage(): ReactElement {
                     <span>Copy connector URL</span>
                   </MenuItem>
                 ) : null}
+                {isComposioToolkit && isHubConnected ? (
+                  <MenuItem
+                    onClick={() => void runComposioToolkitAction("reconnect")}
+                  >
+                    <RefreshCw className="size-4" />
+                    <span>{isConnected ? "Reconnect in Composio" : "Connect in Composio"}</span>
+                  </MenuItem>
+                ) : null}
                 {liveServer ? (
                   <>
                     <MenuItem
@@ -242,7 +327,12 @@ export function ConnectorDetailPage(): ReactElement {
 
             <button
               type="button"
-              onClick={openConnect}
+              disabled={composioToolkit.isPending}
+              onClick={
+                isComposioToolkit && awaitingToolkitAuth && !isConnected
+                  ? () => void runComposioToolkitAction("status")
+                  : openConnect
+              }
               className={
                 isConnected ? SECONDARY_PILL_BUTTON_CLASS : PRIMARY_PILL_BUTTON_CLASS
               }
@@ -251,6 +341,13 @@ export function ConnectorDetailPage(): ReactElement {
                 <>
                   <Check className="size-3.5 text-tint-green" />
                   <span>Connected</span>
+                </>
+              ) : composioToolkit.isPending ? (
+                <span>Connecting…</span>
+              ) : isComposioToolkit && awaitingToolkitAuth ? (
+                <>
+                  <RefreshCw className="size-3.5" />
+                  <span>Verify connection</span>
                 </>
               ) : (
                 <>
@@ -293,13 +390,29 @@ export function ConnectorDetailPage(): ReactElement {
                 isConnected ? "text-tint-green" : "text-muted",
               )}
             >
-              {isConnected ? "Connected" : "Not connected"}
+              {isConnected
+                ? "Connected"
+                : isComposioToolkit && awaitingToolkitAuth
+                  ? "Awaiting sign-in"
+                  : isComposioToolkit && !isHubConnected
+                    ? "Connect Composio first"
+                    : "Not connected"}
             </span>
             <button
               type="button"
+              disabled={composioToolkit.isPending}
               onClick={(e) => {
                 e.stopPropagation()
-                if (liveServer) {
+                if (isComposioToolkit) {
+                  if (!isHubConnected) {
+                    setConnectMode("hub")
+                    setConnectOpen(true)
+                  } else if (awaitingToolkitAuth && !isConnected) {
+                    void runComposioToolkitAction("status")
+                  } else {
+                    void runComposioToolkitAction(isConnected ? "reconnect" : "connect")
+                  }
+                } else if (liveServer) {
                   void reconnectMcp
                     .mutateAsync({
                       idOrName: liveServer.name,
@@ -312,7 +425,13 @@ export function ConnectorDetailPage(): ReactElement {
               }}
               className={cn(SECONDARY_PILL_BUTTON_CLASS, "h-6 text-footnote")}
             >
-              {isConnected ? "Reconnect" : "Connect"}
+              {composioToolkit.isPending
+                ? "Connecting…"
+                : isConnected
+                  ? "Reconnect"
+                  : isComposioToolkit && awaitingToolkitAuth
+                    ? "Verify"
+                    : "Connect"}
             </button>
             <ChevronDown
               className={cn(
@@ -366,11 +485,15 @@ export function ConnectorDetailPage(): ReactElement {
                     </div>
                   ) : (
                     <span className="text-secondary">
-                      {isConnected
-                        ? "No tools advertised yet"
-                        : catalogItem?.toolCount
-                          ? `${catalogItem.toolCount} tools available — connect to discover`
-                          : "Connect to discover available tools"}
+                      {isComposioToolkit
+                        ? catalogItem?.toolCount
+                          ? `${catalogItem.toolCount} actions available via Composio`
+                          : "Actions exposed on demand via Composio"
+                        : isConnected
+                          ? "No tools advertised yet"
+                          : catalogItem?.toolCount
+                            ? `${catalogItem.toolCount} tools available — connect to discover`
+                            : "Connect to discover available tools"}
                     </span>
                   )}
                 </dd>

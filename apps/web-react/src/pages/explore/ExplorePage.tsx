@@ -32,6 +32,7 @@ import {
   type ManagedHubSpec,
   useCatalogExploreQuery,
   useCatalogRefreshMutation,
+  useComposioToolkitMutation,
   useMcpServersQuery,
   usePluginInstallMutation,
   usePluginsQuery,
@@ -115,6 +116,7 @@ export function ExplorePage(): ReactElement {
   const refreshCatalog = useCatalogRefreshMutation()
   const installPlugin = usePluginInstallMutation()
   const importSkill = useSkillImportMutation()
+  const composioToolkit = useComposioToolkitMutation()
 
   const items = exploreQuery.data?.items ?? []
   const categories = exploreQuery.data?.categories ?? []
@@ -194,6 +196,33 @@ export function ExplorePage(): ReactElement {
   const handleQuickAction = async (item: CatalogItem) => {
     if (item.kind === "connector") {
       if (isComposioCatalogItem(item)) {
+        const composioHubConnected = (mcpQuery.data ?? []).some(
+          (s) =>
+            isMcpServerConnected(s) &&
+            s.url.trim().replace(/\/+$/, "").toLowerCase() === COMPOSIO_CONNECT_MCP_URL,
+        )
+        if (composioHubConnected && item.id.startsWith("composio:")) {
+          setPendingQuickId(item.id)
+          try {
+            const res = await composioToolkit.mutateAsync({
+              slug: item.slug,
+              action: item.connected ? "reconnect" : "connect",
+            })
+            if (res.connected) {
+              toast.success(`${item.name} is connected via Composio`)
+            } else if (res.redirectUrl) {
+              window.open(res.redirectUrl, "_blank", "noopener,noreferrer")
+              toast.info(`Finish authorizing ${item.name} in the opened Composio tab.`)
+            } else {
+              toast.info(res.message ?? `${item.name} is not connected yet in Composio.`)
+            }
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : `Failed to connect ${item.name}`)
+          } finally {
+            setPendingQuickId(null)
+          }
+          return
+        }
         setConnectState({
           open: true,
           mode: "hub",

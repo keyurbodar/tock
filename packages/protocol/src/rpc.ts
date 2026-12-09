@@ -134,6 +134,13 @@ const ResponseSchemas = {
   "routine.runNow": Schema.Struct({ started: Schema.Boolean, routineId: Schema.String }),
   "skill.list": SkillRecords,
   "mcp.list": McpServerViews,
+  "mcp.composioToolkit": Schema.Struct({
+    hubConnected: Schema.Boolean,
+    connected: Schema.Boolean,
+    status: Schema.String,
+    redirectUrl: Schema.optionalKey(Schema.String),
+    message: Schema.optionalKey(Schema.String),
+  }),
 } as const
 
 export type ResponseOf<Tag extends RequestTag> = Tag extends keyof typeof ResponseSchemas ? (typeof ResponseSchemas)[Tag]["Type"] : unknown

@@ -202,6 +202,7 @@ interface SourceRow extends CatalogSourceRecord {
 
 interface CatalogStoreDeps {
   readonly listMcpViews: () => McpServerView[];
+  readonly listConnectedComposioToolkits?: () => readonly string[];
   readonly listPlugins: () => PluginRecord[];
   readonly listSkills: () => SkillRecord[];
 }
@@ -462,6 +463,9 @@ export class CatalogStore {
 
     const freshRows = this.listSourceRows();
     const mcpViews = this.deps.listMcpViews();
+    const composioConnected = new Set(
+      (this.deps.listConnectedComposioToolkits?.() ?? []).map((s) => s.toLowerCase()),
+    );
     const plugins = this.deps.listPlugins();
     const skills = this.deps.listSkills();
     const pluginBySlug = new Map(plugins.map((p) => [p.slug, p]));
@@ -469,6 +473,14 @@ export class CatalogStore {
 
     const annotateItem = (item: CatalogItem): CatalogItem => {
       if (item.kind === "connector" && item.connectorUrl) {
+        if (item.id.startsWith("composio:")) {
+          const hub = mcpViews.find((v) => sameEndpoint(v.url, COMPOSIO_CONNECT_MCP_URL));
+          return {
+            ...item,
+            connected: Boolean(hub && hub.enabled && composioConnected.has(item.slug.toLowerCase())),
+            enabled: hub?.enabled,
+          };
+        }
         const match = mcpViews.find((v) => sameEndpoint(v.url, item.connectorUrl!));
         return {
           ...item,

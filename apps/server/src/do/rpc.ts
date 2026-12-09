@@ -335,6 +335,11 @@ export async function dispatchRpcRequest(
     }
     case "mcp.tools":
       return { tools: await ctx.mcp.discoverTools(frame.serverName, frame.force ?? false) };
+    case "mcp.composioToolkit": {
+      const res = await ctx.mcp.manageComposioToolkit(frame.slug, frame.action ?? "connect");
+      ctx.announce("domain.changed", { domain: "catalog", action: "refresh" });
+      return res;
+    }
     case "mcp.registrySearch":
       return await searchMcpRegistry(frame.query, frame.cursor);
     case "catalog.sources.list":

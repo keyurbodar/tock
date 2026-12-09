@@ -130,6 +130,10 @@ export const Requests = {
   "mcp.freshSignIn": { idOrName: NonEmpty, callbackHost: NonEmpty },
   "mcp.reconnect": { idOrName: NonEmpty, callbackHost: optional(NonEmpty) },
   "mcp.tools": { serverName: NonEmpty, force: optional(Schema.Boolean) },
+  "mcp.composioToolkit": {
+    slug: NonEmpty,
+    action: optional(Schema.Literals(["status", "connect", "reconnect"])),
+  },
   "mcp.registrySearch": { query: Schema.String, cursor: optional(Schema.String) },
   "catalog.sources.list": {},
   "catalog.sources.add": { kind: CatalogSourceKind, label: NonEmptyText(120), url: NonEmptyText(500) },
