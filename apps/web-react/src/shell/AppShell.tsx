@@ -15,7 +15,7 @@ import type { RightPanelTabsHandle } from "~/components/right-panel/RightPanelTa
 import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { lazyWithRetry } from "~/lib/lazyWithRetry"
 import { cn } from "~/lib/utils"
-import { newThreadId, openThread, useActiveThreadId } from "~/state/app-store"
+import { createChannel, openThread, useActiveThreadId } from "~/state/app-store"
 import { useWorkspaceStore } from "~/state/workspace-store"
 import { LeftSidebar } from "./LeftSidebar"
 import { holdFrame } from "./resize"
@@ -246,7 +246,7 @@ export function AppShell({
       if (key === "n" && !e.altKey) {
         if (isEditableTarget(e.target)) return
         e.preventDefault()
-        const id = newThreadId()
+        const id = createChannel("")
         openThread(id)
         onNavigateThread(id)
       }

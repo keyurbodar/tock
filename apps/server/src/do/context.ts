@@ -46,7 +46,12 @@ import type { SettingsStore } from "../storage/settings.js";
 import type { SurfaceRecord, SurfaceStore } from "../storage/surfaces.js";
 import type { TaskRecord, TaskStore } from "../storage/tasks.js";
 import type { HtmlVisualStore } from "../storage/visuals.js";
-import type { NotificationUrgency, NotifyResult, WakeSessionOptions } from "../types.js";
+import type {
+  NotificationUrgency,
+  NotifyResult,
+  ThinkingLevelOption,
+  WakeSessionOptions,
+} from "../types.js";
 import type { PendingAskRecord, RunStateStore } from "./run-state.js";
 import { inputText, type SessionStreamHub } from "./stream.js";
 
@@ -304,9 +309,130 @@ export async function cancelSubagentTask(
   return cancelled;
 }
 
+const VALID_THINKING_LEVELS = new Set<ThinkingLevelOption>([
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]);
+
 async function configureSubagentBackgroundModel(ctx: KikoContext, conversationId: string): Promise<void> {
   const parsed = parseModelSpec(allowedSpec(ctx.env, ctx.settingsStore.get().backgroundModel || ctx.env.BACKGROUND_MODEL));
   if (parsed) await ctx.harness.session(conversationId).setModel(parsed);
+}
+
+async function configureSubagentModel(
+  ctx: KikoContext,
+  childConvId: string,
+  parentConvId: string,
+  background: boolean,
+): Promise<void> {
+  const settings = ctx.settingsStore.get();
+  const parentChannel = ctx.threads.channelConfigBySession(parentConvId);
+  const rawSpec = background
+    ? settings.backgroundModel || ctx.env.BACKGROUND_MODEL || settings.model
+    : parentChannel?.config.model || settings.model;
+  const parsed = parseModelSpec(allowedSpec(ctx.env, rawSpec));
+  const rawThinking = parentChannel?.config.thinkingLevel;
+  const thinking =
+    rawThinking && VALID_THINKING_LEVELS.has(rawThinking as ThinkingLevelOption)
+      ? (rawThinking as ThinkingLevelOption)
+      : undefined;
+  if (!parsed) {
+    ctx.warn(
+      `subagentModel:${childConvId}`,
+      `unable to resolve subagent model from "${rawSpec ?? ""}"`,
+      null,
+    );
+  }
+  if (thinking) {
+    const conv = await ctx.harness.conversation(childConvId);
+    await conv.configure(
+      { ...(parsed ? { model: { provider: parsed.provider, modelId: parsed.id } } : {}), thinkingLevel: thinking },
+      BACKGROUND_CONTEXT,
+    );
+  } else if (parsed) {
+    await ctx.harness.session(childConvId).setModel(parsed);
+  }
+}
+
+function extractTextBlocks(content: unknown): string | null {
+  if (typeof content === "string") {
+    const trimmed = content.trim();
+    return trimmed || null;
+  }
+  if (!Array.isArray(content)) return null;
+  const parts: string[] = [];
+  for (const block of content) {
+    if (
+      block &&
+      typeof block === "object" &&
+      (block as { type?: unknown }).type === "text" &&
+      typeof (block as { text?: unknown }).text === "string"
+    ) {
+      const text = (block as { text: string }).text.trim();
+      if (text) parts.push(text);
+    }
+  }
+  return parts.length > 0 ? parts.join("\n\n") : null;
+}
+
+function extractAssistantTextFromEntry(entry: unknown): string | null {
+  if (!entry || typeof entry !== "object") return null;
+  const rec = entry as {
+    role?: unknown;
+    content?: unknown;
+    model?: readonly { role?: unknown; content?: unknown }[];
+    data?: { role?: unknown; content?: unknown; message?: { role?: unknown; content?: unknown } };
+  };
+  if (Array.isArray(rec.model) && rec.model.length > 0) {
+    const parts: string[] = [];
+    for (const m of rec.model) {
+      if (m.role !== "assistant") continue;
+      const text = extractTextBlocks(m.content);
+      if (text) parts.push(text);
+    }
+    if (parts.length > 0) return parts.join("\n\n");
+  }
+  if (rec.role === "assistant") {
+    return extractTextBlocks(rec.content);
+  }
+  if (rec.data?.message?.role === "assistant") {
+    return extractTextBlocks(rec.data.message.content);
+  }
+  if (rec.data?.role === "assistant") {
+    return extractTextBlocks(rec.data.content);
+  }
+  return null;
+}
+
+async function readSubagentAnswer(
+  ctx: KikoContext,
+  childConvId: string,
+  answerEntryId?: unknown,
+): Promise<string | null> {
+  try {
+    const page = await ctx.harness.session(childConvId).entries({ order: "descending" }, 20);
+    if (answerEntryId !== undefined && answerEntryId !== null) {
+      const targetId = String(answerEntryId);
+      const matched = page.items.find((e) => String((e as { id?: unknown }).id) === targetId);
+      if (matched) {
+        const text = extractAssistantTextFromEntry(matched);
+        if (text) return text;
+      }
+    }
+    for (const entry of page.items) {
+      const text = extractAssistantTextFromEntry(entry);
+      if (text) return text;
+    }
+    return null;
+  } catch (cause) {
+    ctx.warn(`readSubagentAnswer:${childConvId}`, "readSubagentAnswer failed", cause);
+    return null;
+  }
 }
 
 export function buildKikoExtension(ctx: KikoContext) {
@@ -362,6 +488,10 @@ export function buildKikoExtension(ctx: KikoContext) {
     },
     cancelSubagent: (tid, cid) => cancelSubagentTask(ctx, tid, cid),
     configureSubagentBackgroundModel: (cid) => configureSubagentBackgroundModel(ctx, cid),
+    configureSubagentModel: (childConvId, parentConvId, background) =>
+      configureSubagentModel(ctx, childConvId, parentConvId, background),
+    readSubagentAnswer: (childConvId, answerEntryId) =>
+      readSubagentAnswer(ctx, childConvId, answerEntryId),
     resolveThreadId: (cid) => ctx.threads.thread(cid),
     bindSubagentThread: (childConvId, parentThreadId, title) => {
       const existing = ctx.threads.threadOfSession(childConvId);

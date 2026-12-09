@@ -699,13 +699,13 @@ export function ScheduledTaskModal({
 
                   <div>
                     <label className="mb-1 block text-caption text-secondary">
-                      Deliver results to channel
+                      Deliver results to chat
                     </label>
                     <Select
                       value={channelId}
                       onValueChange={setChannelId}
                       options={channelOptions}
-                      label="Target channel"
+                      label="Target chat"
                     />
                   </div>
 

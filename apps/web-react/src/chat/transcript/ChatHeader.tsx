@@ -242,14 +242,14 @@ function RenameChannelDialog({
       <DialogPopup className="max-w-sm">
         <form onSubmit={submit} className="flex min-h-0 flex-col">
           <DialogHeader>
-            <DialogTitle>Rename channel</DialogTitle>
+            <DialogTitle>Rename chat</DialogTitle>
           </DialogHeader>
           <DialogPanel scrollFade={false}>
             <Input
               autoFocus
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="Channel name"
+              placeholder="Chat name"
             />
           </DialogPanel>
           <DialogFooter>
@@ -359,7 +359,7 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
         <span className="absolute start-2 top-2.5 grid size-avatar-md place-items-center md:hidden">
           <IconButton
             variant="ghost-muted"
-            label="Channels"
+            label="Chats"
             side="bottom"
             onClick={() => toggleSidebar(true)}
           >
@@ -439,7 +439,7 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
           ) : session ? (
             <Menu>
               <MenuTrigger
-                aria-label={`${title}, channel options`}
+                aria-label={`${title}, chat options`}
                 className={cn(buttonClass("ghost", "sm"), "max-w-full gap-1")}
               >
                 <span className="flex min-w-0 items-center gap-1.5">

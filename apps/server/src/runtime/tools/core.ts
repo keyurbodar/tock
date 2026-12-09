@@ -290,14 +290,45 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
       const taskKey = String(api.taskId);
       const settled = await api.readSignal(SubmissionSettled, "answered", context);
       if (settled && "value" in settled) {
-        const val = settled.value as { status?: string; text?: string };
-        const text = val.status === "answered" ? (val.text ?? "") : `subagent_${val.status ?? "settled"}`;
+        const val = settled.value as {
+          status?: string;
+          text?: string;
+          conversationId?: unknown;
+          answer?: unknown;
+          reason?: string;
+          detail?: unknown;
+        };
+        if (val.status === "done" || val.status === "answered") {
+          let text: string;
+          if (typeof val.text === "string" && val.text.trim()) {
+            text = val.text;
+          } else {
+            const childConvId = String(
+              val.conversationId ?? deps.subagents.getSlot(taskKey)?.conversationId ?? "",
+            );
+            const answerText = childConvId
+              ? await deps.readSubagentAnswer?.(childConvId, val.answer)
+              : null;
+            text = answerText?.trim() || "(subagent completed with no text output)";
+          }
+          deps.subagents.release(taskKey, { status: "completed", summary: text.slice(0, 400) });
+          return okText(text);
+        }
+        const reason = typeof val.reason === "string" ? val.reason : (val.status ?? "failed");
         const status =
-          val.status === "answered"
-            ? "completed"
-            : val.status === "aborted" || val.status === "cancelled"
-              ? "cancelled"
-              : "failed";
+          reason === "aborted" ||
+          reason === "cancelled" ||
+          val.status === "aborted" ||
+          val.status === "cancelled"
+            ? "cancelled"
+            : "failed";
+        const detailText =
+          val.detail === undefined || val.detail === null
+            ? ""
+            : typeof val.detail === "string"
+              ? val.detail
+              : JSON.stringify(val.detail);
+        const text = detailText ? `subagent_${reason}: ${detailText}` : `subagent_${reason}`;
         deps.subagents.release(taskKey, { status, summary: text.slice(0, 400) });
         return okText(text);
       }
@@ -360,7 +391,11 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
       );
       await deps.watchSubagentSession?.(childConvId);
       try {
-        if (args.background) await deps.configureSubagentBackgroundModel?.(childConvId);
+        if (deps.configureSubagentModel) {
+          await deps.configureSubagentModel(childConvId, parentConvId, Boolean(args.background));
+        } else if (args.background) {
+          await deps.configureSubagentBackgroundModel?.(childConvId);
+        }
         const childConv = await api.conversation(childId, context);
         await childConv?.submit(
           { type: "input", content: effectivePrompt, requestId: `subagent:${taskKey}`, notify: { taskId: api.taskId, key: "answered" } },

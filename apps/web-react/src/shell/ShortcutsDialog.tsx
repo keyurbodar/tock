@@ -14,8 +14,8 @@ const SHORTCUT_GROUPS: readonly {
     heading: "Navigation & Workspace",
     items: [
       { keys: [MOD, "K"], label: "Open command palette" },
-      { keys: [MOD, "B"], label: "Toggle channels sidebar" },
-      { keys: [MOD, "N"], label: "Start a new channel" },
+      { keys: [MOD, "B"], label: "Toggle chats sidebar" },
+      { keys: [MOD, "N"], label: "Start a new chat" },
       { keys: [MOD, "/"], label: "Show keyboard shortcuts" },
     ],
   },

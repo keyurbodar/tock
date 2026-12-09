@@ -518,7 +518,7 @@ export const GROUP_NAMES: Record<string, string> = {
   file: "Files",
   folder: "Folders",
   app: "Apps",
-  channel: "Channels",
+  channel: "Chats",
   task: "Tasks",
   skill: "Skills",
 }

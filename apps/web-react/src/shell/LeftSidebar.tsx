@@ -29,7 +29,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type FormEvent,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react"
@@ -42,15 +41,6 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
   Button,
-  Dialog,
-  DialogClose,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-  Input,
   Menu,
   MenuContent,
   MenuItem,
@@ -184,7 +174,7 @@ function RenameField({
     void updateThread(session.id, { title }).catch((err) => {
       pushAppToast({
         type: "error",
-        title: "Couldn’t rename channel",
+        title: "Couldn’t rename chat",
         description: err instanceof Error ? err.message : String(err),
       })
     })
@@ -206,7 +196,7 @@ function RenameField({
       ref={inputRef}
       data-rename=""
       maxLength={200}
-      aria-label="Channel name"
+      aria-label="Chat name"
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
       onClick={(e) => {
@@ -231,7 +221,7 @@ function DeleteChannelConfirmDialog({
   readonly onOpenChange: (open: boolean) => void
   readonly onConfirm: (session: Session) => void
 }) {
-  const label = session ? titleOf(session) : "channel"
+  const label = session ? titleOf(session) : "chat"
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -239,7 +229,7 @@ function DeleteChannelConfirmDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {label}?</AlertDialogTitle>
           <AlertDialogDescription>
-            This permanently removes the channel and its message history. This cannot be undone.
+            This permanently removes the chat and its message history. This cannot be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -307,7 +297,7 @@ function ChannelActionMenu({
     <Menu>
       <MenuTrigger
         data-row-more=""
-        aria-label={`More for the ${label} channel`}
+        aria-label={`More for the ${label} chat`}
         className={triggerClassName}
         onClick={(e) => {
           e.stopPropagation()
@@ -648,7 +638,7 @@ function ChannelRow({
         data-row=""
         className="flex h-[34px] w-full min-w-0 cursor-pointer select-none items-center gap-3 rounded-[9px] px-2.5 text-start text-body no-underline outline-hidden focus-visible:shadow-focus"
         aria-current={open ? "page" : undefined}
-        aria-label={`${label} channel`}
+        aria-label={`${label} chat`}
         onPointerDown={handlePointerDown}
         onPointerEnter={(e) => {
           clearTimeout(warmTimerRef.current)
@@ -715,77 +705,6 @@ function ChannelRow({
         />
       </span>
     </li>
-  )
-}
-
-function NewChannelDialog({
-  open,
-  onOpenChange,
-  onCreate,
-}: {
-  readonly open: boolean
-  readonly onOpenChange: (next: boolean) => void
-  readonly onCreate: (name: string) => void
-}) {
-  const [name, setName] = useState("")
-  const formRef = useRef<HTMLFormElement>(null)
-
-  useEffect(() => {
-    if (open) {
-      requestAnimationFrame(() => {
-        formRef.current?.querySelector<HTMLInputElement>("input")?.focus()
-      })
-    } else {
-      setName("")
-    }
-  }, [open])
-
-  const close = () => {
-    onOpenChange(false)
-    setName("")
-  }
-
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault()
-    const title = name.trim()
-    if (!title) return
-    close()
-    onCreate(title)
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => !next && close()}>
-      <DialogPopup className="max-w-100">
-        <form ref={formRef} className="flex min-h-0 flex-col" onSubmit={handleSubmit}>
-          <DialogHeader>
-            <DialogTitle>New channel</DialogTitle>
-            <DialogDescription>
-              A place to talk about one topic. Your main channel stays as it is.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogPanel scrollFade={false}>
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="new-channel-name" className="text-footnote font-control text-primary">
-                Name
-              </label>
-              <Input
-                id="new-channel-name"
-                autoFocus
-                placeholder="Q4 planning"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </div>
-          </DialogPanel>
-          <DialogFooter>
-            <DialogClose className={buttonClass("secondary", "sm")}>Cancel</DialogClose>
-            <Button type="submit" size="sm" variant="primary" disabled={!name.trim()}>
-              Create
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogPopup>
-    </Dialog>
   )
 }
 
@@ -901,7 +820,6 @@ export function LeftSidebar({
   const setShortcutsOpen = useWorkspaceStore((s) => s.setShortcutsOpen)
   const toggleSidebar = useWorkspaceStore((s) => s.toggleSidebar)
 
-  const [naming, setNaming] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [iconPickerSession, setIconPickerSession] = useState<Session | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Session | null>(null)
@@ -1042,16 +960,16 @@ export function LeftSidebar({
     [onNavigateThread, onPeekClose, peek, toggleSidebar],
   )
 
-  const handleCreateChannel = (title: string) => {
-    const id = createChannel(title)
+  const handleCreateChat = useCallback(() => {
+    const id = createChannel("")
     handleSelectThread(id)
-  }
+  }, [handleSelectThread])
 
   const handleCommitPin = useCallback((id: string) => {
     void updateThread(id, { pinned: true }).catch((err) => {
       pushAppToast({
         type: "error",
-        title: "Couldn’t pin channel",
+        title: "Couldn’t pin chat",
         description: err instanceof Error ? err.message : String(err),
       })
     })
@@ -1259,7 +1177,7 @@ export function LeftSidebar({
         )}
       >
         <nav
-          aria-label="Channels"
+          aria-label="Chats"
           data-ys=""
           style={{ width: "var(--sidebar-width)" }}
           className={cn(
@@ -1267,7 +1185,7 @@ export function LeftSidebar({
             !peek && "bg-surface-sidebar",
           )}
         >
-          {/* Top bar: Search + New channel (+) */}
+          {/* Top bar: Search + New chat (+) */}
           <div className="flex shrink-0 items-center gap-1 pt-3 pe-2.5 pb-1 ps-3">
             <button
               type="button"
@@ -1283,12 +1201,9 @@ export function LeftSidebar({
             </button>
             <button
               type="button"
-              aria-label="New channel"
-              title="New channel"
-              onClick={() => {
-                hidePeek()
-                setNaming(true)
-              }}
+              aria-label="New chat"
+              title="New chat"
+              onClick={handleCreateChat}
               className="grid size-[30px] flex-none cursor-pointer place-items-center rounded-[8px] text-secondary outline-hidden transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus"
             >
               <AppIcon icon={Add01Icon} size={18} />
@@ -1362,7 +1277,7 @@ export function LeftSidebar({
 
               {/* 2. Pinned Section (rows with colored icons) */}
               {(pinnedChannels.length > 0 || droppingPin) && (
-                <section aria-label="Pinned channels">
+                <section aria-label="Pinned chats">
                   <div className="mt-7 mb-2 px-2.5 text-footnote font-medium text-muted">
                     Pinned
                   </div>
@@ -1569,12 +1484,6 @@ export function LeftSidebar({
       </aside>
 
       {!peek && <SidebarPeek onOpenThread={handleSelectThread} />}
-
-      <NewChannelDialog
-        open={naming}
-        onOpenChange={setNaming}
-        onCreate={handleCreateChannel}
-      />
 
       {iconPickerSession && (
         <ChannelIconColorDialog

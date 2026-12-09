@@ -16,7 +16,7 @@ import { glyphOf } from "~/lib/glyph"
 import { shortTime } from "~/lib/time"
 import { cn } from "~/lib/utils"
 import {
-  newThreadId,
+  createChannel,
   openThread,
   plainText,
   titleOf,
@@ -109,7 +109,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
       open={open}
       onOpenChange={setOpen}
       title="Search or run a command"
-      description="Search channels or run a command."
+      description="Search chats or run a command."
       className="rounded-[calc(var(--cds-radius)+var(--spacing)*1.5)]"
     >
       <CommandInput
@@ -124,20 +124,20 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
         {sessionSearch.isFetching && typed ? "Searching…" : null}
       </div>
       <CommandList>
-        <CommandEmpty>No matches. Try a channel name or command.</CommandEmpty>
+        <CommandEmpty>No matches. Try a chat name or command.</CommandEmpty>
 
         <CommandGroup heading="Actions">
           <CommandItem
-            value="action:new New Chat"
+            value="action:new New chat"
             keywords={["new", "chat", "channel", "thread"]}
-            onSelect={() => navigateChannel(newThreadId())}
+            onSelect={() => navigateChannel(createChannel(""))}
           >
             <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
               <SquarePen className="size-4" />
             </span>
             <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
               <span className="truncate" dir="auto">
-                New Chat
+                New chat
               </span>
             </span>
             <CommandShortcut keys="Mod+N" />
@@ -176,7 +176,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
           </CommandItem>
         </CommandGroup>
 
-        <CommandGroup heading={typed ? "Channels" : "Recent"}>
+        <CommandGroup heading={typed ? "Chats" : "Recent"}>
           {channelItems.map((session) => {
             const g = glyphOf(session)
             const GlyphIcon = g.Icon
@@ -213,7 +213,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
 
           <CommandItem
             value={`chat:${MAIN_THREAD_ID} Everything`}
-            keywords={["main", "channel", "everything"]}
+            keywords={["main", "chat", "channel", "everything"]}
             onSelect={() => navigateChannel(MAIN_THREAD_ID)}
           >
             <span className="flex h-5 shrink-0 items-center self-start pt-0.5">

@@ -2,6 +2,8 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { ThreadIds } from "../src/channels/threads.js";
 import { AGENT_HUES, SubagentPool } from "../src/runtime/subagents.js";
+import { createCoreTools } from "../src/runtime/tools/core.js";
+import type { KikoToolsDeps } from "../src/runtime/tools/helpers.js";
 import type { SettingsStore } from "../src/storage/settings.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect } from "./support/rpc.js";
@@ -181,5 +183,113 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
     } finally {
       kiko.close();
     }
+  });
+
+  it("handles SubmissionSettled done/unanswered shapes and syncs model on foreground spawn", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("subagent-settled@test"));
+    await runInDurableObject(stub, async (instance, state) => {
+      const doInst = instance as unknown as DOInternals;
+      const pool = new SubagentPool(state.storage.sql, doInst.settingsStore);
+      const modelCalls: Array<{ childConvId: string; parentConvId: string; background: boolean }> = [];
+      const readCalls: Array<{ childConvId: string; answerEntryId: unknown }> = [];
+
+      const tools = createCoreTools({
+        subagents: pool,
+        settings: doInst.settingsStore,
+        getChannelForSession: () => undefined,
+        configureSubagentModel: async (
+          childConvId: string,
+          parentConvId: string,
+          background: boolean,
+        ) => {
+          modelCalls.push({ childConvId, parentConvId, background });
+        },
+        readSubagentAnswer: async (childConvId: string, answerEntryId?: unknown) => {
+          readCalls.push({ childConvId, answerEntryId });
+          return "The auth middleware validates JWT signatures correctly.";
+        },
+      } as unknown as KikoToolsDeps);
+
+      const spawnTool = tools.find((t) => t.name === "spawn_subagent")!;
+      const abortSignal = new AbortController().signal;
+
+      // 1. Initial foreground spawn configures child model even when background is omitted
+      const sleepRes = await spawnTool.execute(
+        { task: "Check auth middleware", title: "Audit auth" } as never,
+        {
+          taskId: "sub-done-1",
+          conversationId: "parent-conv-1",
+          readSignal: async () => undefined,
+          commit: async () => 701,
+          conversation: async () => ({ submit: async () => ({}) }),
+        } as never,
+        { abortSignal } as never,
+      );
+      expect(sleepRes).toMatchObject({ kind: "sleep" });
+      expect(modelCalls).toEqual([
+        { childConvId: "701", parentConvId: "parent-conv-1", background: false },
+      ]);
+
+      // 2. Resuming with SubmissionSettled { status: "done", conversationId, answer }
+      //    marks the slot "completed" and returns the child's actual assistant text
+      const doneRes = (await spawnTool.execute(
+        { task: "Check auth middleware", title: "Audit auth" } as never,
+        {
+          taskId: "sub-done-1",
+          conversationId: "parent-conv-1",
+          readSignal: async () => ({
+            kind: "value",
+            value: {
+              id: 1,
+              conversationId: 701,
+              type: "input",
+              status: "done",
+              entry: 10,
+              answer: 11,
+            },
+          }),
+        } as never,
+        { abortSignal } as never,
+      )) as { output: Array<{ type: string; text: string }> };
+
+      expect(readCalls).toEqual([{ childConvId: "701", answerEntryId: 11 }]);
+      expect(doneRes.output[0]?.text).toBe("The auth middleware validates JWT signatures correctly.");
+      const completedRec = pool.getByTaskId("sub-done-1");
+      expect(completedRec?.status).toBe("completed");
+      expect(completedRec?.result).toBe("The auth middleware validates JWT signatures correctly.");
+
+      // 3. Resuming with SubmissionSettled { status: "unanswered", reason: "aborted" }
+      //    marks the slot "cancelled"
+      await pool.acquire({
+        taskId: "sub-abort-1",
+        callId: "call-abort-1",
+        conversationId: "702",
+        parentThreadId: "parent-thread-1",
+        childThreadId: "child-thread-2",
+        title: "Cancelled worker",
+        prompt: "Long task",
+      });
+      const abortedRes = (await spawnTool.execute(
+        { task: "Long task", title: "Cancelled worker" } as never,
+        {
+          taskId: "sub-abort-1",
+          conversationId: "parent-conv-1",
+          readSignal: async () => ({
+            kind: "value",
+            value: {
+              id: 2,
+              conversationId: 702,
+              type: "input",
+              status: "unanswered",
+              reason: "aborted",
+            },
+          }),
+        } as never,
+        { abortSignal } as never,
+      )) as { output: Array<{ type: string; text: string }> };
+
+      expect(abortedRes.output[0]?.text).toBe("subagent_aborted");
+      expect(pool.getByTaskId("sub-abort-1")?.status).toBe("cancelled");
+    });
   });
 });

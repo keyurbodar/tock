@@ -121,6 +121,12 @@ export interface KikoToolsDeps {
   onBeforeCompact?: (sessionId: string) => Promise<void>;
   cancelSubagent?: (taskId: string, conversationId?: string) => Promise<boolean>;
   configureSubagentBackgroundModel?: (conversationId: string) => Promise<void>;
+  readonly configureSubagentModel?: (
+    childConvId: string,
+    parentConvId: string,
+    background: boolean,
+  ) => Promise<void>;
+  readonly readSubagentAnswer?: (childConvId: string, answerEntryId?: unknown) => Promise<string | null>;
   resolveThreadId?: (conversationId: string) => string;
   bindSubagentThread?: (conversationId: string, parentThreadId: string, title: string) => string;
   watchSubagentSession?: (conversationId: string) => Promise<void>;
