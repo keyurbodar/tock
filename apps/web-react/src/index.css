@@ -1142,30 +1142,57 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
 .tk-bubble-agent {
   background: var(--cds-fill-control);
 }
-@keyframes tk-quote-flash {
+@keyframes tk-quote-flash-agent {
   0% {
-    filter: brightness(1);
-    box-shadow: 0 0 0 0 transparent;
+    background-color: var(--cds-fill-control);
   }
   18% {
-    filter: brightness(1.28);
-    box-shadow:
-      0 0 0 2px color-mix(in srgb, var(--cds-fill-accent) 65%, transparent),
-      0 0 24px color-mix(in srgb, var(--cds-fill-accent) 22%, transparent);
+    background-color: color-mix(in srgb, var(--cds-text-primary) 16%, var(--cds-fill-control));
   }
-  55% {
+  50% {
+    background-color: color-mix(in srgb, var(--cds-text-primary) 12%, var(--cds-fill-control));
+  }
+  100% {
+    background-color: var(--cds-fill-control);
+  }
+}
+@keyframes tk-quote-flash-me {
+  0% {
+    background-color: var(--bubble);
+  }
+  18% {
+    background-color: color-mix(in srgb, var(--cds-text-primary) 22%, var(--bubble));
+  }
+  50% {
+    background-color: color-mix(in srgb, var(--cds-text-primary) 16%, var(--bubble));
+  }
+  100% {
+    background-color: var(--bubble);
+  }
+}
+@keyframes tk-quote-flash-generic {
+  0% {
+    filter: brightness(1);
+  }
+  18% {
+    filter: brightness(1.3);
+  }
+  50% {
     filter: brightness(1.18);
-    box-shadow:
-      0 0 0 2px color-mix(in srgb, var(--cds-fill-accent) 40%, transparent),
-      0 0 16px color-mix(in srgb, var(--cds-fill-accent) 12%, transparent);
   }
   100% {
     filter: brightness(1);
-    box-shadow: 0 0 0 0 transparent;
   }
 }
 .tk-quote-flash {
-  animation: tk-quote-flash 1400ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+  animation: tk-quote-flash-generic 1400ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+.tk-bubble-agent.tk-quote-flash {
+  animation: tk-quote-flash-agent 1400ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+.tk-bubble-me.tk-quote-flash,
+.tk-bubble-me.tk-quote-flash[data-tail="true"]::after {
+  animation: tk-quote-flash-me 1400ms cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 /* A streamed reply whose first whole word has not arrived yet draws no bubble: an empty grey shell read as a glitch. */
 .tk-bubble-agent:has(> [data-thread-find-text] > .chat-markdown[data-empty]:only-child) {
