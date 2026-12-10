@@ -428,7 +428,7 @@ export function ExplorePage(): ReactElement {
               >
                 <div className="mb-[15px] flex h-5 items-center">
                   <img
-                    src="/brand/yuki-avatar.svg"
+                    src="/brand/yuki-fuji.svg"
                     alt=""
                     className="size-[22px] object-contain"
                   />

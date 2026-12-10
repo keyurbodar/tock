@@ -127,7 +127,7 @@ function AppRootLayout() {
   if (authEnabled && !isLoaded) {
     return (
       <div className="flex h-dvh w-full items-center justify-center bg-page">
-        <img src="/brand/yuki-avatar.svg" alt="Yuki" className="h-14 w-14 select-none opacity-85" />
+        <img src="/brand/yuki-fuji.svg" alt="Yuki" className="h-14 w-14 select-none opacity-85" />
       </div>
     )
   }

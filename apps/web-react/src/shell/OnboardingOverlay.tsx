@@ -604,7 +604,7 @@ export function OnboardingOverlay({
         )}
       >
         <img
-          src="/brand/yuki-avatar.svg"
+          src="/brand/yuki-fuji.svg"
           alt="Yuki"
           className="pointer-events-none absolute -top-[58px] left-1/2 h-[104px] w-[104px] -translate-x-1/2 select-none"
         />

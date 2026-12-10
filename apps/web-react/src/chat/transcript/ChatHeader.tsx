@@ -445,7 +445,7 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
               )}
             >
               <img
-                src="/brand/yuki-avatar.svg"
+                src="/brand/yuki-fuji.svg"
                 alt=""
                 aria-hidden="true"
                 className="size-5 shrink-0 select-none"

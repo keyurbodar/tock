@@ -248,7 +248,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
           >
             <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
               <img
-                src="/brand/yuki-avatar.svg"
+                src="/brand/yuki-fuji.svg"
                 alt=""
                 aria-hidden="true"
                 className="size-4.5 select-none"

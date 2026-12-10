@@ -7,7 +7,7 @@
  * - Non-pinned sidebar chats hard-locked to BubbleChatIcon
  * - Yuki avatar SVG is the Fuji yukiusagi snow bunny (viewBox="19 15 86 92")
  */
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 
 const root = resolve(import.meta.dir, "..")
@@ -24,7 +24,7 @@ const releasePeek = read("apps/web-react/src/shell/ReleasePeekCard.tsx")
 const sidebar = read("apps/web-react/src/shell/LeftSidebar.tsx")
 const routines = read("apps/web-react/src/pages/scheduled/ScheduledTasksPage.tsx")
 const composer = read("apps/web-react/src/chat/composer/Composer.tsx")
-const yukiSvg = read("apps/web-react/public/brand/yuki-avatar.svg")
+const yukiSvg = read("apps/web-react/public/brand/yuki-fuji.svg")
 
 // 1. No spinning or red danger text in v3 onboarding/settings/release peek
 for (const [name, src] of [
@@ -43,8 +43,13 @@ assert(!/github[- ]?copilot/i.test(onboarding), "OnboardingOverlay must NOT incl
 // 3. Stale composer actions removed
 assert(!composer.includes("Stash draft"), "Composer must not contain stale 'Stash draft' action")
 
-// 4. Fuji yukiusagi avatar SVG
-assert(yukiSvg.includes('viewBox="19 15 86 92"'), "yuki-avatar.svg must use exact Fuji yukiusagi SVG")
+// 4. Fuji yukiusagi avatar SVG (and ban legacy yuki-avatar.svg / kiko.svg permanently)
+assert(!existsSync(resolve(root, "apps/web-react/public/brand/yuki-avatar.svg")), "Legacy yuki-avatar.svg is banned and must not exist")
+assert(!existsSync(resolve(root, "apps/web-react/public/brand/kiko.svg")), "Legacy kiko.svg is banned and must not exist")
+assert(yukiSvg.includes('viewBox="19 15 86 92"'), "yuki-fuji.svg must use exact Fuji yukiusagi SVG")
+assert(yukiSvg.includes("#B9A3DE") && yukiSvg.includes("#907fad"), "yuki-fuji.svg must use Fuji purple ears")
+assert(!onboarding.includes("yuki-avatar.svg"), "OnboardingOverlay must not reference legacy yuki-avatar.svg")
+assert(!sidebar.includes("yuki-avatar.svg"), "LeftSidebar must not reference legacy yuki-avatar.svg")
 
 // 5. Routines filter MenuRadioItem has no manual Tick02Icon inside radio options
 const radioMatches = routines.match(/<MenuRadioItem[\s\S]*?<\/MenuRadioItem>/g) ?? []

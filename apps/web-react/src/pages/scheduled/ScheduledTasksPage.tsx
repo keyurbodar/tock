@@ -283,7 +283,7 @@ function RoutineRow({
             className={cn(PILL_CHIP_CLASS, "max-w-[150px]")}
           >
             <img
-              src="/brand/yuki-avatar.svg"
+              src="/brand/yuki-fuji.svg"
               alt=""
               aria-hidden="true"
               className="size-3.5 shrink-0 select-none"

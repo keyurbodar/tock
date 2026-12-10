@@ -2002,7 +2002,7 @@ export function LeftSidebar({
                 >
                   <span className="grid h-[38px] w-[36px] flex-none place-items-center">
                     <img
-                      src="/brand/yuki-avatar.svg"
+                      src="/brand/yuki-fuji.svg"
                       alt=""
                       aria-hidden="true"
                       className="h-[38px] w-[36px] select-none"
