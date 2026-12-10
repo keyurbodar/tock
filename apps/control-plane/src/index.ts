@@ -1,0 +1,230 @@
+import {
+  deployUserKikoWorker,
+  ensureWorkersSubdomain,
+  exchangeCloudflarePkceCode,
+  probeCloudflareAccounts,
+} from "./cf-deployer.js";
+import { verifyClerkRequest } from "./clerk-auth.js";
+import { deleteUserBackend, getUserBackend, upsertUserBackend } from "./db.js";
+
+export interface ControlPlaneEnv {
+  readonly ASSETS: Fetcher;
+  readonly AUTH_DB: D1Database;
+  readonly CLERK_JWKS_URL: string;
+  readonly CLERK_ISSUER: string;
+  readonly CF_OAUTH_CLIENT_ID: string;
+  readonly CF_OAUTH_REDIRECT_URI: string;
+  readonly KIKO_SERVER_VERSION: string;
+  readonly CONTROL_PLANE_MASTER_KEY?: string;
+}
+
+function generateRandomHex(bytes = 32): string {
+  const buf = crypto.getRandomValues(new Uint8Array(bytes));
+  return Array.from(buf)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function withCacheControl(response: Response, cacheControl: string, onlyIfUnset = false): Response {
+  if (onlyIfUnset && response.headers.has("cache-control")) return response;
+  const headers = new Headers(response.headers);
+  headers.set("cache-control", cacheControl);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+function jsonNoStore(data: unknown, status = 200): Response {
+  return Response.json(data, { status, headers: { "cache-control": "no-store" } });
+}
+
+async function loadHeadlessServerBundle(env: ControlPlaneEnv): Promise<Uint8Array> {
+  const res = await env.ASSETS.fetch("https://assets.local/_bundles/kiko-server.mjs");
+  if (!res.ok) {
+    throw new Error("Headless Kiko server bundle (_bundles/kiko-server.mjs) is not packaged in this deploy");
+  }
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+export default {
+  async fetch(request: Request, env: ControlPlaneEnv): Promise<Response> {
+    const url = new URL(request.url);
+
+    // 1. Static assets & SPA shell (never hits D1 or compute)
+    if (url.pathname.startsWith("/assets/")) {
+      const asset = await env.ASSETS.fetch(request);
+      if (asset.headers.get("content-type")?.startsWith("text/html")) {
+        return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
+      }
+      return asset.status === 200 ? withCacheControl(asset, "public, max-age=31536000, immutable") : asset;
+    }
+
+    if (!url.pathname.startsWith("/api/control/")) {
+      const asset = await env.ASSETS.fetch(request);
+      const isHtml = asset.headers.get("content-type")?.startsWith("text/html");
+      if (url.pathname === "/sw.js" || isHtml) {
+        return withCacheControl(asset, "no-cache", true);
+      }
+      return asset;
+    }
+
+    // 2. Public health & OAuth metadata
+    if (url.pathname === "/api/control/health" && request.method === "GET") {
+      return jsonNoStore({
+        ok: true,
+        service: "kiko-control-plane",
+        latestServerVersion: env.KIKO_SERVER_VERSION,
+        cfOAuthClientId: env.CF_OAUTH_CLIENT_ID,
+        cfOAuthRedirectUri: env.CF_OAUTH_REDIRECT_URI,
+      });
+    }
+
+    // 3. Clerk JWT authentication for all control-plane mutations/reads
+    const auth = await verifyClerkRequest(request, env.CLERK_JWKS_URL, env.CLERK_ISSUER);
+    if (!auth.ok) {
+      return jsonNoStore({ ok: false, error: auth.reason }, auth.status);
+    }
+
+    // 4. Current user's backend connection
+    if (url.pathname === "/api/control/backend" && request.method === "GET") {
+      const record = await getUserBackend(env.AUTH_DB, auth.userId, env.CONTROL_PLANE_MASTER_KEY);
+      if (!record) {
+        return jsonNoStore({ ok: true, connected: false, latestVersion: env.KIKO_SERVER_VERSION });
+      }
+      return jsonNoStore({
+        ok: true,
+        connected: true,
+        backend: {
+          backendOrigin: record.backendOrigin,
+          accessKey: record.accessKey,
+          cfAccountId: record.cfAccountId,
+          cfSubdomain: record.cfSubdomain,
+          workerName: record.workerName,
+          r2Enabled: record.r2Enabled,
+          maxFileBytes: record.maxFileBytes,
+          deployedVersion: record.deployedVersion,
+          latestVersion: env.KIKO_SERVER_VERSION,
+          updateAvailable: record.deployedVersion !== env.KIKO_SERVER_VERSION,
+          updatedAt: record.updatedAt,
+        },
+      });
+    }
+
+    if (url.pathname === "/api/control/backend" && request.method === "DELETE") {
+      await deleteUserBackend(env.AUTH_DB, auth.userId);
+      return jsonNoStore({ ok: true });
+    }
+
+    // 5. Cloudflare PKCE OAuth exchange + account/subdomain/R2 probe
+    if (url.pathname === "/api/control/cloudflare/exchange" && request.method === "POST") {
+      const body = (await request.json().catch(() => null)) as {
+        code?: string;
+        codeVerifier?: string;
+        redirectUri?: string;
+      } | null;
+      if (!body?.code || !body?.codeVerifier) {
+        return jsonNoStore({ ok: false, error: "missing_code_or_verifier" }, 400);
+      }
+      try {
+        const tokens = await exchangeCloudflarePkceCode({
+          clientId: env.CF_OAUTH_CLIENT_ID,
+          redirectUri: body.redirectUri || env.CF_OAUTH_REDIRECT_URI,
+          code: body.code,
+          codeVerifier: body.codeVerifier,
+        });
+        const accounts = await probeCloudflareAccounts(tokens.accessToken);
+        return jsonNoStore({
+          ok: true,
+          cfAccessToken: tokens.accessToken,
+          expiresIn: tokens.expiresIn ?? 3600,
+          accounts,
+        });
+      } catch (err) {
+        return jsonNoStore({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+    }
+
+    // 6. Register missing workers.dev subdomain on user's Cloudflare account
+    if (url.pathname === "/api/control/cloudflare/subdomain" && request.method === "POST") {
+      const body = (await request.json().catch(() => null)) as {
+        cfAccessToken?: string;
+        accountId?: string;
+        subdomain?: string;
+      } | null;
+      if (!body?.cfAccessToken || !body?.accountId) {
+        return jsonNoStore({ ok: false, error: "missing_cf_token_or_account" }, 400);
+      }
+      try {
+        const subdomain = await ensureWorkersSubdomain(body.cfAccessToken, body.accountId, body.subdomain);
+        return jsonNoStore({ ok: true, subdomain });
+      } catch (err) {
+        return jsonNoStore({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+    }
+
+    // 7. Deploy or upgrade headless Kiko backend directly into user's Cloudflare account
+    if (url.pathname === "/api/control/cloudflare/deploy" && request.method === "POST") {
+      const body = (await request.json().catch(() => null)) as {
+        cfAccessToken?: string;
+        accountId?: string;
+        workerName?: string;
+        subdomain?: string;
+        timezone?: string;
+        preferR2?: boolean;
+      } | null;
+      if (!body?.cfAccessToken || !body?.accountId) {
+        return jsonNoStore({ ok: false, error: "missing_cf_token_or_account" }, 400);
+      }
+      try {
+        const existing = await getUserBackend(env.AUTH_DB, auth.userId, env.CONTROL_PLANE_MASTER_KEY);
+        const accessKey = existing?.accessKey || generateRandomHex(32);
+        const vaultMasterKey = generateRandomHex(32);
+        const bundle = await loadHeadlessServerBundle(env);
+
+        const deployed = await deployUserKikoWorker({
+          cfAccessToken: body.cfAccessToken,
+          accountId: body.accountId,
+          workerName: body.workerName || existing?.workerName || "kiko",
+          subdomain: body.subdomain || existing?.cfSubdomain || undefined,
+          accessKey,
+          vaultMasterKey,
+          ownerEmail: auth.email,
+          serverBundle: bundle,
+          serverVersion: env.KIKO_SERVER_VERSION,
+          allowedOrigins: "https://app.kiko.works,http://localhost:8851",
+          timezone: body.timezone,
+          preferR2: body.preferR2,
+        });
+
+        await upsertUserBackend(
+          env.AUTH_DB,
+          {
+            clerkUserId: auth.userId,
+            backendOrigin: deployed.backendOrigin,
+            accessKey,
+            cfAccountId: deployed.accountId,
+            cfSubdomain: deployed.subdomain,
+            workerName: deployed.workerName,
+            r2Enabled: deployed.r2Enabled,
+            maxFileBytes: deployed.maxFileBytes,
+            deployedVersion: deployed.version,
+            updatedAt: Date.now(),
+          },
+          env.CONTROL_PLANE_MASTER_KEY,
+        );
+
+        return jsonNoStore({
+          ok: true,
+          backend: {
+            ...deployed,
+            accessKey,
+            latestVersion: env.KIKO_SERVER_VERSION,
+            updateAvailable: false,
+          },
+        });
+      } catch (err) {
+        return jsonNoStore({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    return jsonNoStore({ ok: false, error: "not_found" }, 404);
+  },
+};

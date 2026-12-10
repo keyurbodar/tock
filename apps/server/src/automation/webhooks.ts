@@ -1,3 +1,4 @@
+import { newHookId } from "@kiko/protocol";
 import { deleteReturningChanged, PRUNE_EVERY, pruneByCutoff } from "../lib/sql.js";
 
 const DEFAULT_WEBHOOK_DELIVERY_TTL_MS = 24 * 60 * 60 * 1000;
@@ -19,6 +20,7 @@ export interface WebhookRecord {
 }
 
 export interface WebhookUpsertInput {
+  /** Pass blank to mint a new canonical `hook_...` ULID; supplied ids, including legacy ones, are preserved. */
   readonly id: string;
   readonly name?: string;
   readonly secretName?: string;
@@ -81,10 +83,8 @@ export class WebhookStore {
   }
 
   upsertHook(input: WebhookUpsertInput, now = Date.now()): WebhookRecord {
-    const id = input.id.trim();
-    if (!id) {
-      throw new Error("webhook_id_required");
-    }
+    // Caller-supplied ids (including legacy ids like "stripe-billing") are preserved; only mint when blank/omitted at runtime.
+    const id = input.id?.trim() || newHookId();
     const existing = this.getHook(id);
     const name = input.name !== undefined ? input.name.trim() || id : (existing?.name ?? id);
     const secretName =

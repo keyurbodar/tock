@@ -1,0 +1,114 @@
+import { ClerkProvider, useAuth, useClerk } from "@clerk/react"
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
+import {
+  getBackendConfig,
+  subscribeBackendConfig,
+  type BackendConnectionConfig,
+} from "./backend-config"
+import { syncUserBackendFromControlPlane } from "./cloudflare-onboarding"
+
+const PROD_CLERK_PK = "pk_live_Y2xlcmsua2lrby53b3JrcyQ"
+
+/** Resolve the active Clerk publishable key: explicit env var, or prod key when hosted on app.kiko.works. */
+export function resolveClerkPublishableKey(): string | null {
+  const fromEnv = (import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined)?.trim()
+  if (fromEnv) return fromEnv
+  if (typeof window !== "undefined" && window.location.hostname === "app.kiko.works") {
+    return PROD_CLERK_PK
+  }
+  return null
+}
+
+export interface KikoAuthState {
+  readonly enabled: boolean
+  readonly isLoaded: boolean
+  readonly isSignedIn: boolean
+  readonly userId: string | null
+  readonly backend: BackendConnectionConfig | null
+  readonly backendSyncing: boolean
+  readonly getToken: () => Promise<string | null>
+  readonly signOut: () => Promise<void>
+}
+
+const DEFAULT_AUTH_STATE: KikoAuthState = {
+  enabled: false,
+  isLoaded: true,
+  isSignedIn: false,
+  userId: null,
+  backend: null,
+  backendSyncing: false,
+  getToken: async () => null,
+  signOut: async () => undefined,
+}
+
+const KikoAuthContext = createContext<KikoAuthState>(DEFAULT_AUTH_STATE)
+
+function ClerkAuthBridge({ children }: { readonly children: ReactNode }) {
+  const { isLoaded, isSignedIn, userId, getToken } = useAuth()
+  const clerk = useClerk()
+  const [backend, setBackend] = useState<BackendConnectionConfig | null>(() => getBackendConfig())
+  const [backendSyncing, setBackendSyncing] = useState(false)
+
+  useEffect(() => subscribeBackendConfig(() => setBackend(getBackendConfig())), [])
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return
+    let cancelled = false
+    setBackendSyncing(true)
+    void getToken()
+      .then((token) => (token ? syncUserBackendFromControlPlane(token) : null))
+      .then((cfg) => {
+        if (!cancelled && cfg) setBackend(cfg)
+      })
+      .catch(() => {
+        // Fail open — user may still be in onboarding before deploying their backend.
+      })
+      .finally(() => {
+        if (!cancelled) setBackendSyncing(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isLoaded, isSignedIn, userId, getToken])
+
+  return (
+    <KikoAuthContext.Provider
+      value={{
+        enabled: true,
+        isLoaded: Boolean(isLoaded),
+        isSignedIn: Boolean(isSignedIn),
+        userId: userId ?? null,
+        backend,
+        backendSyncing,
+        getToken: async () => (await getToken()) ?? null,
+        signOut: async () => {
+          await clerk.signOut()
+        },
+      }}
+    >
+      {children}
+    </KikoAuthContext.Provider>
+  )
+}
+
+/**
+ * Headless Clerk provider matching T3 Code's fail-open pattern:
+ * - On `app.kiko.works` (or when `VITE_CLERK_PUBLISHABLE_KEY` is set), wraps with `<ClerkProvider>`
+ *   and syncs the user's BYOB Cloudflare backend config from `/api/control/backend`.
+ * - On local/single-tenant deploys without Clerk, renders children directly with zero overhead.
+ */
+export function KikoAuthProvider({ children }: { readonly children: ReactNode }) {
+  const publishableKey = resolveClerkPublishableKey()
+  if (!publishableKey) {
+    return <KikoAuthContext.Provider value={DEFAULT_AUTH_STATE}>{children}</KikoAuthContext.Provider>
+  }
+  return (
+    <ClerkProvider publishableKey={publishableKey}>
+      <ClerkAuthBridge>{children}</ClerkAuthBridge>
+    </ClerkProvider>
+  )
+}
+
+export function useKikoAuth(): KikoAuthState {
+  return useContext(KikoAuthContext)
+}

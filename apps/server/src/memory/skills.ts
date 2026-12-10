@@ -1,4 +1,5 @@
 import { parseSkill, parseSkillName } from "agents/skills";
+import { newSkillId } from "@kiko/protocol";
 import * as Yaml from "effect/encoding/Yaml";
 import * as Result from "effect/Result";
 import { sha256Hex } from "../lib/crypto.js";
@@ -16,6 +17,26 @@ export interface ParsedSkillFrontmatter {
 
 const FRONTMATTER_RE = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/;
 const EMPTY_FRONTMATTER_RE = /^---[ \t]*\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/;
+
+/** Canonical prefixed ULID minted by `newSkillId()` (`skl_01…`). */
+const SKILL_ID_RE = /^skl_[0-9A-HJKMNP-TV-Z]{26}$/;
+/** Any canonical prefixed ULID (e.g. `skl_…`, `plg_…`) stored verbatim as a name. */
+const PREFIXED_ID_RE = /^[a-z]+_[0-9A-HJKMNP-TV-Z]{26}$/;
+
+export function isSkillId(value: unknown): value is string {
+  return typeof value === "string" && SKILL_ID_RE.test(value);
+}
+
+function isPrefixedId(value: string): boolean {
+  return PREFIXED_ID_RE.test(value);
+}
+
+function slugifySkillName(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-")
+    .replace(/^-|-$/g, "");
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -137,11 +158,31 @@ export class SkillStore {
     });
   }
 
-  get(name: string): SkillRecord | undefined {
+  /**
+   * Look up a skill by ID or legacy name. Newly created unnamed skills are
+   * keyed by their minted `skl_…` ID (stored in the unchanged `name` column);
+   * named skills keep their slug, which is matched exactly first and then in
+   * slugified form so legacy/UI variants (`My Skill`) still resolve.
+   */
+  get(nameOrId: string): SkillRecord | undefined {
     const row = this.sql
-      .exec(`SELECT ${SKILL_COLUMNS} FROM tock_skills WHERE name = ?`, name)
+      .exec(`SELECT ${SKILL_COLUMNS} FROM tock_skills WHERE name = ?`, nameOrId)
       .toArray()[0];
-    return row ? this.mapRow(row) : undefined;
+    if (row) return this.mapRow(row);
+    if (!isPrefixedId(nameOrId.trim())) {
+      const slugified = slugifySkillName(nameOrId);
+      if (slugified && slugified !== nameOrId) {
+        const slugRow = this.sql
+          .exec(`SELECT ${SKILL_COLUMNS} FROM tock_skills WHERE name = ?`, slugified)
+          .toArray()[0];
+        if (slugRow) return this.mapRow(slugRow);
+      }
+    }
+    return undefined;
+  }
+
+  private resolveName(nameOrId: string): string | undefined {
+    return this.get(nameOrId)?.name;
   }
 
   upsert(input: {
@@ -155,13 +196,12 @@ export class SkillStore {
     channels?: string[] | null;
   }): SkillRecord {
     const parsed = parseFrontmatter(input.bodyMd);
-    const name = (input.name || parsed.name || "")
-      .toLowerCase()
-      .replace(/[^a-z0-9-]/g, "-")
-      .replace(/^-|-$/g, "");
-    if (!name) {
-      throw new Error("skill_name_required");
-    }
+    const rawName = (input.name || parsed.name || "").trim();
+    // Preserve a canonical prefixed ULID minted by the caller (e.g. plugin
+    // uploads minting `newSkillId()`); slugifying it would destroy the prefix.
+    // With no usable name at all, mint a fresh `skl_…` ID as the skill's key
+    // instead of failing — no schema change, lookups by that ID work via get().
+    const name = isPrefixedId(rawName) ? rawName : slugifySkillName(rawName) || newSkillId();
     const incomingSource = input.source ?? "manual";
     const existing = this.get(name);
     if (incomingSource.startsWith("plugin:") && existing && existing.source && existing.source !== incomingSource) {
@@ -202,10 +242,11 @@ export class SkillStore {
   }
 
   update(
-    name: string,
+    nameOrId: string,
     changes: { description: string; bodyMd: string; channels?: string[] | null },
   ): SkillRecord {
-    if (!this.get(name)) throw new Error(`skill_not_found:${name}`);
+    const name = this.resolveName(nameOrId);
+    if (!name) throw new Error(`skill_not_found:${nameOrId}`);
     const channelsJson =
       changes.channels === undefined
         ? undefined
@@ -234,7 +275,9 @@ export class SkillStore {
     return this.get(name)!;
   }
 
-  delete(name: string): boolean {
+  delete(nameOrId: string): boolean {
+    const name = this.resolveName(nameOrId);
+    if (!name) return false;
     const deleted = deleteReturningChanged(this.sql, `DELETE FROM tock_skills WHERE name = ?`, name);
     if (deleted) this.onChange?.({ action: "delete", id: name });
     return deleted;
@@ -472,8 +515,8 @@ export class SkillStore {
       .join("\n");
   }
 
-  readFile(name: string, file?: string): string | null {
-    const skill = this.get(name);
+  readFile(nameOrId: string, file?: string): string | null {
+    const skill = this.get(nameOrId);
     if (!skill) return null;
     if (!file || file === "SKILL.md") return skill.bodyMd;
     const files = JSON.parse(skill.filesJson || "{}") as Record<string, string>;

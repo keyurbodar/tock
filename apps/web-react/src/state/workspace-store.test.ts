@@ -205,7 +205,7 @@ describe("workspace-store multi-tabbing", () => {
         kind: "file",
         title: "img.png",
         fileId: "s1",
-        fileUrl: "/api/files/s1",
+        fileUrl: "/api/v1/files/s1",
         tabMode: "preview",
       },
     ]

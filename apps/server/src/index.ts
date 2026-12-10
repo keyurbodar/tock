@@ -5,8 +5,10 @@ import {
   accessKeyDigest,
   authenticateRequest,
   DEFAULT_LOCAL_OWNER,
+  mintWsTicket,
   resolveRequestOwner,
 } from "./security/access.js";
+import { handleCorsPreflight, withCors } from "./http/cors.js";
 import { handleLink } from "./http/links.js";
 import { fixtureFetch } from "./http/link-fixtures.js";
 import { constantTimeEqual } from "./lib/crypto.js";
@@ -47,9 +49,17 @@ function locationHintFor(request: Request): DurableObjectLocationHint | undefine
   }
 }
 
-export default {
-  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
-    const url = new URL(request.url);
+function normalizeApiPath(pathname: string): string {
+  if (pathname === "/api/v1/backup/export") return "/api/export";
+  if (pathname === "/api/v1/backup/import") return "/api/import";
+  if (pathname.startsWith("/api/v1/")) return `/api/${pathname.slice("/api/v1/".length)}`;
+  return pathname;
+}
+
+async function handleFetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+    const rawUrl = new URL(request.url);
+    const normalizedPath = normalizeApiPath(rawUrl.pathname);
+    const url = normalizedPath === rawUrl.pathname ? rawUrl : new URL(normalizedPath + rawUrl.search, rawUrl.origin);
 
     if (url.pathname.startsWith("/assets/") && env.ASSETS) {
       const asset = await env.ASSETS.fetch(request);
@@ -87,7 +97,18 @@ export default {
     if (inboundMcp) return inboundMcp;
 
     if (url.pathname === "/api/health") {
-      return Response.json({ ok: true, service: "kiko" });
+      const r2 = Boolean(env.FILES);
+      return Response.json({
+        ok: true,
+        service: "kiko",
+        version: env.KIKO_SERVER_VERSION ?? "0.1.0",
+        capabilities: {
+          r2,
+          maxFileBytes: r2 ? 100 * 1024 * 1024 : 4 * 1024 * 1024,
+          email: Boolean(env.SEND_EMAIL),
+          headless: !env.ASSETS,
+        },
+      });
     }
 
     if (url.pathname.startsWith("/p/") && request.method === "GET") {
@@ -188,6 +209,18 @@ export default {
       return stub.fetch(request);
     }
     if (!auth.ok) return Response.json({ ok: false, error: auth.reason }, { status: 401 });
+
+    if (url.pathname === "/api/auth/ws-ticket" && request.method === "POST") {
+      const accessKey = env.KIKO_ACCESS_KEY?.trim() || env.TOCK_ACCESS_KEY?.trim();
+      if (!accessKey) {
+        return Response.json({ ok: true, ticket: null, expiresAt: null }, { headers: { "cache-control": "no-store" } });
+      }
+      const minted = await mintWsTicket(accessKey, auth.owner);
+      return Response.json(
+        { ok: true, ticket: minted.ticket, expiresAt: minted.expiresAt },
+        { headers: { "cache-control": "no-store" } },
+      );
+    }
 
     if ((url.pathname === "/api/link" || url.pathname === "/api/link/icon") && request.method === "GET") {
       const cookieHeader = request.headers.get("cookie");
@@ -430,6 +463,14 @@ export default {
     }
 
     return Response.json({ ok: false, error: "not_found" }, { status: 404 });
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+    const preflight = handleCorsPreflight(request, env);
+    if (preflight) return preflight;
+    const response = await handleFetch(request, env, ctx);
+    return withCors(request, env, response);
   },
 
   async email(message: ForwardableEmailMessage, env: Env): Promise<void> {

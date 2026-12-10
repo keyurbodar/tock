@@ -1,5 +1,6 @@
 import { MCPClientManager } from "agents/mcp/client";
 import { DurableObjectOAuthClientProvider } from "agents/mcp/do-oauth-client-provider";
+import { newConnectorId } from "@kiko/protocol";
 import { McpCallError, runSettledBounded } from "../lib/effect.js";
 import { parseJsonStringList } from "../lib/sql.js";
 import type { ExecutionGuards } from "../lib/guards.js";
@@ -140,6 +141,11 @@ export class McpHub {
     headers?: Record<string, string>,
     authMode: "headers" | "oauth" | "sse" = "headers",
     policy?: McpToolPolicy,
+    // Optional explicit ID for a brand-new server. When omitted (the norm for
+    // custom MCP registrations) a canonical `conn_…` prefixed ULID is minted.
+    // An existing server keeps its original ID so manager/OAuth registrations
+    // keyed by it stay valid across updates.
+    explicitId?: string,
   ): Promise<McpServerRecord> {
     const validatedUrl = validateMcpUrl(url);
     const previous = this.ensureCache().get(name);
@@ -157,7 +163,8 @@ export class McpHub {
     if (previous && shouldReconnect) {
       await this.removeConnection(previous.managerServerId ?? previous.id, `upsertServer(${name})`);
     }
-    const id = crypto.randomUUID();
+    const requestedId = explicitId?.trim() || undefined;
+    const id = previous?.id ?? requestedId ?? newConnectorId();
     const changed = shouldReconnect ? 1 : 0;
     this.sql.exec(
       `INSERT INTO tock_mcp_servers (id, name, url, headers_json, auth_mode, manager_server_id, enabled, updated_at, allow_tools_json, deny_tools_json)
@@ -335,7 +342,10 @@ export class McpHub {
   }
 
   async deleteServer(idOrName: string): Promise<boolean> {
-    const matches = this.listServers().filter((s) => s.id === idOrName || s.name === idOrName);
+    // Accept the canonical `conn_…` ID, a legacy UUID/name, or the manager ID.
+    const matches = this.listServers().filter(
+      (s) => s.id === idOrName || s.name === idOrName || s.managerServerId === idOrName,
+    );
     if (matches.length === 0) return false;
     for (const s of matches) {
       this.toolCache.delete(s.name);
@@ -346,7 +356,12 @@ export class McpHub {
         this.sql.exec(`DELETE FROM tock_meta WHERE key = ?`, COMPOSIO_CONNECTED_TOOLKITS_META_KEY);
       }
     }
-    this.sql.exec(`DELETE FROM tock_mcp_servers WHERE id = ? OR name = ?`, idOrName, idOrName);
+    this.sql.exec(
+      `DELETE FROM tock_mcp_servers WHERE id = ? OR name = ? OR manager_server_id = ?`,
+      idOrName,
+      idOrName,
+      idOrName,
+    );
     this.serverCache = null;
     return true;
   }

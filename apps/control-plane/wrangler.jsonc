@@ -1,0 +1,36 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "kiko-app",
+  "main": "src/index.ts",
+  "minify": true,
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "routes": [
+    {
+      "pattern": "app.kiko.works",
+      "custom_domain": true
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "kiko-auth",
+      "database_id": "d8244d9d-2856-4c0a-adbc-b34edeffc198"
+    }
+  ],
+  "assets": {
+    "directory": "../web-react/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "html_handling": "auto-trailing-slash",
+    "run_worker_first": ["/api/control/*", "/assets/*"]
+  },
+  "observability": { "enabled": true },
+  "vars": {
+    "CLERK_JWKS_URL": "https://clerk.kiko.works/.well-known/jwks.json",
+    "CLERK_ISSUER": "https://clerk.kiko.works",
+    "CF_OAUTH_CLIENT_ID": "0167bbe4f0276693ae891ad22026958a",
+    "CF_OAUTH_REDIRECT_URI": "https://app.kiko.works/connect/callback",
+    "KIKO_SERVER_VERSION": "0.2.0"
+  }
+}

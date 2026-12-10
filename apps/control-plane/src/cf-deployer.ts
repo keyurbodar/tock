@@ -1,0 +1,321 @@
+const CF_API = "https://api.cloudflare.com/client/v4";
+const CF_OAUTH_TOKEN_URL = "https://dash.cloudflare.com/oauth2/token";
+
+export interface CloudflareAccountProbe {
+  readonly id: string;
+  readonly name: string;
+  readonly subdomain: string | null;
+  readonly r2Enabled: boolean;
+  readonly existingWorker: boolean;
+}
+
+export interface CloudflareOAuthTokens {
+  readonly accessToken: string;
+  readonly refreshToken?: string;
+  readonly expiresIn?: number;
+  readonly scope?: string;
+}
+
+export interface DeployKikoBackendInput {
+  readonly cfAccessToken: string;
+  readonly accountId: string;
+  readonly workerName?: string;
+  readonly subdomain?: string;
+  readonly accessKey: string;
+  readonly vaultMasterKey: string;
+  readonly ownerEmail?: string | null;
+  readonly serverBundle: Uint8Array;
+  readonly serverVersion: string;
+  readonly allowedOrigins: string;
+  readonly timezone?: string;
+  readonly preferR2?: boolean;
+}
+
+export interface DeployKikoBackendResult {
+  readonly backendOrigin: string;
+  readonly accountId: string;
+  readonly subdomain: string;
+  readonly workerName: string;
+  readonly r2Enabled: boolean;
+  readonly maxFileBytes: number;
+  readonly version: string;
+  readonly healthy: boolean;
+}
+
+interface CfApiEnvelope<T> {
+  readonly success: boolean;
+  readonly result?: T;
+  readonly errors?: ReadonlyArray<{ readonly code?: number; readonly message?: string }>;
+}
+
+function cfErrorMessage(envelope: CfApiEnvelope<unknown> | null, fallback: string): string {
+  const first = envelope?.errors?.[0];
+  if (first?.message) return first.code ? `[${first.code}] ${first.message}` : first.message;
+  return fallback;
+}
+
+async function cfFetch<T>(
+  token: string,
+  path: string,
+  init: RequestInit = {},
+): Promise<{ readonly status: number; readonly ok: boolean; readonly data: CfApiEnvelope<T> | null }> {
+  const headers = new Headers(init.headers);
+  headers.set("authorization", `Bearer ${token}`);
+  const res = await fetch(`${CF_API}${path}`, {
+    ...init,
+    headers,
+    signal: AbortSignal.timeout(30_000),
+  });
+  const data = (await res.json().catch(() => null)) as CfApiEnvelope<T> | null;
+  return { status: res.status, ok: res.ok && Boolean(data?.success), data };
+}
+
+/** Exchange a PKCE Cloudflare OAuth authorization code for an access token (public client, no secret). */
+export async function exchangeCloudflarePkceCode(input: {
+  readonly clientId: string;
+  readonly redirectUri: string;
+  readonly code: string;
+  readonly codeVerifier: string;
+}): Promise<CloudflareOAuthTokens> {
+  const body = new URLSearchParams({
+    grant_type: "authorization_code",
+    client_id: input.clientId,
+    redirect_uri: input.redirectUri,
+    code: input.code,
+    code_verifier: input.codeVerifier,
+  });
+  const res = await fetch(CF_OAUTH_TOKEN_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: body.toString(),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const json = (await res.json().catch(() => null)) as {
+    access_token?: string;
+    refresh_token?: string;
+    expires_in?: number;
+    scope?: string;
+    error?: string;
+    error_description?: string;
+  } | null;
+
+  if (!res.ok || !json?.access_token) {
+    throw new Error(json?.error_description || json?.error || `Cloudflare OAuth exchange failed (${res.status})`);
+  }
+  return {
+    accessToken: json.access_token,
+    refreshToken: json.refresh_token,
+    expiresIn: json.expires_in,
+    scope: json.scope,
+  };
+}
+
+/** Probe a user's Cloudflare accounts, workers.dev subdomains, R2 availability, and existing kiko worker. */
+export async function probeCloudflareAccounts(
+  cfAccessToken: string,
+  workerName = "kiko",
+): Promise<readonly CloudflareAccountProbe[]> {
+  const accountsRes = await cfFetch<Array<{ id: string; name: string }>>(cfAccessToken, "/accounts?per_page=20");
+  if (!accountsRes.ok || !accountsRes.data?.result) {
+    throw new Error(cfErrorMessage(accountsRes.data, "Unable to list Cloudflare accounts"));
+  }
+
+  return Promise.all(
+    accountsRes.data.result.map(async (acc): Promise<CloudflareAccountProbe> => {
+      const [subRes, r2Res, scriptRes] = await Promise.all([
+        cfFetch<{ subdomain?: string }>(cfAccessToken, `/accounts/${acc.id}/workers/subdomain`),
+        cfFetch<{ buckets?: Array<{ name: string }> }>(cfAccessToken, `/accounts/${acc.id}/r2/buckets`),
+        cfFetch<unknown>(cfAccessToken, `/accounts/${acc.id}/workers/scripts/${encodeURIComponent(workerName)}`),
+      ]);
+      return {
+        id: acc.id,
+        name: acc.name,
+        subdomain: subRes.ok ? (subRes.data?.result?.subdomain ?? null) : null,
+        r2Enabled: r2Res.ok,
+        existingWorker: scriptRes.status === 200,
+      };
+    }),
+  );
+}
+
+/** Register a workers.dev subdomain on a brand-new Cloudflare account that does not have one yet. */
+export async function ensureWorkersSubdomain(
+  cfAccessToken: string,
+  accountId: string,
+  requestedSubdomain?: string,
+): Promise<string> {
+  const existing = await cfFetch<{ subdomain?: string }>(cfAccessToken, `/accounts/${accountId}/workers/subdomain`);
+  if (existing.ok && existing.data?.result?.subdomain) {
+    return existing.data.result.subdomain;
+  }
+
+  const sanitized = (requestedSubdomain ?? `kiko-${accountId.slice(0, 8)}`)
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+
+  const put = await cfFetch<{ subdomain?: string }>(cfAccessToken, `/accounts/${accountId}/workers/subdomain`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ subdomain: sanitized }),
+  });
+  if (!put.ok || !put.data?.result?.subdomain) {
+    throw new Error(cfErrorMessage(put.data, "Failed to register workers.dev subdomain"));
+  }
+  return put.data.result.subdomain;
+}
+
+/** Probe R2 availability and idempotently create the kiko-files bucket if R2 is enabled on the user's account. */
+async function ensureR2BucketIfAvailable(
+  cfAccessToken: string,
+  accountId: string,
+  bucketName = "kiko-files",
+): Promise<boolean> {
+  const list = await cfFetch<{ buckets?: Array<{ name: string }> }>(
+    cfAccessToken,
+    `/accounts/${accountId}/r2/buckets`,
+  );
+  if (!list.ok) return false;
+  const buckets = list.data?.result?.buckets ?? [];
+  if (buckets.some((b) => b.name === bucketName)) return true;
+
+  const create = await cfFetch<unknown>(cfAccessToken, `/accounts/${accountId}/r2/buckets`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: bucketName }),
+  });
+  // 409 means already exists (race or eventual consistency) — treat as enabled.
+  return create.ok || create.status === 409;
+}
+
+async function pollBackendHealth(origin: string, timeoutMs = 15_000): Promise<{
+  readonly healthy: boolean;
+  readonly r2?: boolean;
+  readonly maxFileBytes?: number;
+}> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${origin}/api/v1/health`, {
+        signal: AbortSignal.timeout(4_000),
+      });
+      if (res.ok) {
+        const json = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          capabilities?: { r2?: boolean; maxFileBytes?: number };
+        } | null;
+        if (json?.ok) {
+          return {
+            healthy: true,
+            r2: json.capabilities?.r2,
+            maxFileBytes: json.capabilities?.maxFileBytes,
+          };
+        }
+      }
+    } catch {
+      // DNS / edge propagation still in progress
+    }
+    await new Promise((r) => setTimeout(r, 1_200));
+  }
+  return { healthy: false };
+}
+
+/**
+ * Idempotently deploy or upgrade the headless Kiko backend Worker inside the user's own Cloudflare account.
+ * Automatically handles:
+ *   - Missing workers.dev subdomain (provisions one if needed)
+ *   - R2 enabled vs non-R2 SQLite fallback
+ *   - Fresh DO SQLite migration vs upgrade (never crashes with "class already exists")
+ *   - Enabling workers.dev route + health-check verification
+ */
+export async function deployUserKikoWorker(input: DeployKikoBackendInput): Promise<DeployKikoBackendResult> {
+  const workerName = (input.workerName ?? "kiko")
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-")
+    .replace(/^-+|-+$/g, "") || "kiko";
+
+  const subdomain = await ensureWorkersSubdomain(input.cfAccessToken, input.accountId, input.subdomain);
+  const r2Enabled =
+    input.preferR2 === false ? false : await ensureR2BucketIfAvailable(input.cfAccessToken, input.accountId);
+
+  // Check if script already exists so we only send new_sqlite_classes on first deploy.
+  const existingCheck = await cfFetch<unknown>(
+    input.cfAccessToken,
+    `/accounts/${input.accountId}/workers/scripts/${encodeURIComponent(workerName)}`,
+  );
+  const isFreshDeploy = existingCheck.status === 404;
+
+  const bindings: Array<Record<string, unknown>> = [
+    { type: "durable_object_namespace", name: "TOCK_DO", class_name: "TockDO" },
+    { type: "secret_text", name: "KIKO_ACCESS_KEY", text: input.accessKey },
+    { type: "secret_text", name: "VAULT_MASTER_KEY", text: input.vaultMasterKey },
+    { type: "plain_text", name: "ALLOWED_ORIGINS", text: input.allowedOrigins },
+    { type: "plain_text", name: "KIKO_SERVER_VERSION", text: input.serverVersion },
+    { type: "plain_text", name: "DEFAULT_TIMEZONE", text: input.timezone ?? "UTC" },
+  ];
+  if (input.ownerEmail) {
+    bindings.push({ type: "plain_text", name: "EMAIL_OWNER", text: input.ownerEmail });
+  }
+  if (r2Enabled) {
+    bindings.push({ type: "r2_bucket", name: "FILES", bucket_name: "kiko-files" });
+  }
+
+  const metadata: Record<string, unknown> = {
+    main_module: "index.mjs",
+    compatibility_date: "2026-09-01",
+    compatibility_flags: ["nodejs_compat", "durable_object_io_tasks_prevent_eviction"],
+    bindings,
+    observability: { enabled: true },
+  };
+  if (isFreshDeploy) {
+    metadata.migrations = {
+      new_tag: "v1",
+      new_sqlite_classes: ["TockDO"],
+    };
+  }
+
+  const form = new FormData();
+  form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
+  const bundleCopy = new Uint8Array(new ArrayBuffer(input.serverBundle.byteLength));
+  bundleCopy.set(input.serverBundle);
+  form.append(
+    "index.mjs",
+    new Blob([bundleCopy], { type: "application/javascript+module" }),
+    "index.mjs",
+  );
+
+  const upload = await cfFetch<unknown>(
+    input.cfAccessToken,
+    `/accounts/${input.accountId}/workers/scripts/${encodeURIComponent(workerName)}`,
+    { method: "PUT", body: form },
+  );
+  if (!upload.ok) {
+    throw new Error(cfErrorMessage(upload.data, "Failed to upload Kiko backend Worker to your Cloudflare account"));
+  }
+
+  // Ensure the workers.dev route is enabled so the browser can reach it directly.
+  await cfFetch<unknown>(
+    input.cfAccessToken,
+    `/accounts/${input.accountId}/workers/scripts/${encodeURIComponent(workerName)}/subdomain`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ enabled: true }),
+    },
+  );
+
+  const backendOrigin = `https://${workerName}.${subdomain}.workers.dev`;
+  const health = await pollBackendHealth(backendOrigin);
+
+  return {
+    backendOrigin,
+    accountId: input.accountId,
+    subdomain,
+    workerName,
+    r2Enabled: health.r2 ?? r2Enabled,
+    maxFileBytes: health.maxFileBytes ?? (r2Enabled ? 100 * 1024 * 1024 : 4 * 1024 * 1024),
+    version: input.serverVersion,
+    healthy: health.healthy,
+  };
+}

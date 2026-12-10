@@ -5,12 +5,14 @@ import {
   createRouter,
   Link,
   Outlet,
+  redirect,
   useLocation,
   useNavigate,
   useParams,
+  useSearch,
   type ErrorComponentProps,
 } from "@tanstack/react-router"
-import { MAIN_THREAD_ID } from "@kiko/protocol"
+import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { RefreshCw, RotateCcw } from "lucide-react"
 import { Suspense, useCallback, useEffect, type ReactNode } from "react"
 import { Composer } from "~/chat/composer"
@@ -91,7 +93,7 @@ function AppRootLayout() {
       if (id === MAIN_THREAD_ID) {
         void navigate({ to: "/" })
       } else {
-        void navigate({ to: "/t/$id", params: { id } })
+        void navigate({ to: "/c/$id", params: { id } })
       }
     },
     [navigate],
@@ -126,7 +128,7 @@ function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
       if (threadId === MAIN_THREAD_ID) {
         void navigate({ to: "/" })
       } else {
-        void navigate({ to: "/t/$id", params: { id: threadId } })
+        void navigate({ to: "/c/$id", params: { id: threadId } })
       }
     },
     [navigate],
@@ -284,8 +286,36 @@ function MainThreadRoute() {
 }
 
 function ChannelThreadRoute() {
-  const { id } = useParams({ from: "/t/$id" })
+  const { id } = useParams({ from: "/c/$id" })
   return <ThreadScreen sessionId={id} />
+}
+
+/**
+ * Stub handoff for the Cloudflare OAuth PKCE callback (`/connect/callback`).
+ * The real code exchange lives in the onboarding callback hook (sibling task);
+ * this only keeps the OAuth return URL from 404ing — no full UI here.
+ */
+function useOnboardingCallback(): "connecting" {
+  const search = useSearch({ strict: false }) as {
+    readonly code?: string
+    readonly state?: string
+    readonly error?: string
+  }
+  // Hand off `code`/`state` (or `error`) to the onboarding callback hook once it lands.
+  void search.code
+  void search.state
+  void search.error
+  return "connecting"
+}
+
+function ConnectCallbackRoute() {
+  const status = useOnboardingCallback()
+  return (
+    <div className="flex h-full items-center justify-center gap-2 text-footnote text-secondary">
+      <RefreshCw className="size-3.5 animate-spin" />
+      <span>{status === "connecting" ? "Connecting…" : status}</span>
+    </div>
+  )
 }
 
 const rootRoute = createRootRoute({
@@ -298,10 +328,29 @@ const indexRoute = createRoute({
   component: MainThreadRoute,
 })
 
-const threadRoute = createRoute({
+interface ChatSearch {
+  readonly agent?: string
+}
+
+function validateChatSearch(search: Record<string, unknown>): ChatSearch {
+  const agent = typeof search.agent === "string" && search.agent ? search.agent : undefined
+  return agent ? { agent } : {}
+}
+
+const chatRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/c/$id",
+  validateSearch: validateChatSearch,
+  component: ChannelThreadRoute,
+})
+
+// Legacy: /t/$id → /c/$id
+const legacyThreadRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/t/$id",
-  component: ChannelThreadRoute,
+  beforeLoad: ({ params }) => {
+    throw redirect({ href: KIKO_ROUTES.chat(params.id) })
+  },
 })
 
 const exploreRoute = createRoute({
@@ -336,7 +385,7 @@ const explorePluginsRoute = createRoute({
 
 const exploreConnectorRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/explore/connector/$id",
+  path: "/explore/connectors/$id",
   component: () => (
     <PageSuspense>
       <LazyConnectorDetailPage />
@@ -344,9 +393,10 @@ const exploreConnectorRoute = createRoute({
   ),
 })
 
+// Canonical param is $id; PluginDetailPage reads `params.id ?? params.slug`.
 const explorePluginRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/explore/plugin/$slug",
+  path: "/explore/plugins/$id",
   component: () => (
     <PageSuspense>
       <LazyPluginDetailPage />
@@ -354,14 +404,48 @@ const explorePluginRoute = createRoute({
   ),
 })
 
+// Canonical param is $id; SkillDetailPage reads `params.id ?? params.name`.
 const exploreSkillRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/explore/skill/$name",
+  path: "/explore/skills/$id",
   component: () => (
     <PageSuspense>
       <LazySkillDetailPage />
     </PageSuspense>
   ),
+})
+
+const connectCallbackRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/connect/callback",
+  component: ConnectCallbackRoute,
+})
+
+// Legacy: /explore/connector/$id → /explore/connectors/$id
+const legacyExploreConnectorRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/explore/connector/$id",
+  beforeLoad: ({ params }) => {
+    throw redirect({ href: KIKO_ROUTES.exploreConnector(params.id) })
+  },
+})
+
+// Legacy: /explore/plugin/$slug → /explore/plugins/$id (value carried over)
+const legacyExplorePluginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/explore/plugin/$slug",
+  beforeLoad: ({ params }) => {
+    throw redirect({ href: KIKO_ROUTES.explorePlugin(params.slug) })
+  },
+})
+
+// Legacy: /explore/skill/$name → /explore/skills/$id (value carried over)
+const legacyExploreSkillRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/explore/skill/$name",
+  beforeLoad: ({ params }) => {
+    throw redirect({ href: KIKO_ROUTES.exploreSkill(params.name) })
+  },
 })
 
 interface RoutinesSearch {
@@ -399,25 +483,41 @@ const routineDetailRoute = createRoute({
   ),
 })
 
-const scheduledRoute = createRoute({
+// Routine detail with a selected run; RoutineDetailPage seeds its selected
+// run from params.runId (deep link).
+const routineRunRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/scheduled",
-  validateSearch: validateRoutinesSearch,
-  component: () => (
-    <PageSuspense>
-      <LazyScheduledTasksPage />
-    </PageSuspense>
-  ),
-})
-
-const scheduledDetailRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/scheduled/$id",
+  path: "/routines/$id/runs/$runId",
   component: () => (
     <PageSuspense>
       <LazyRoutineDetailPage />
     </PageSuspense>
   ),
+})
+
+// Legacy: /scheduled → /routines (search params preserved)
+const legacyScheduledRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/scheduled",
+  validateSearch: validateRoutinesSearch,
+  beforeLoad: ({ search }) => {
+    const qs = new URLSearchParams()
+    if (search.tab) qs.set("tab", search.tab)
+    if (search.new) qs.set("new", search.new)
+    const suffix = qs.toString()
+    throw redirect({
+      href: suffix ? `${KIKO_ROUTES.routines()}?${suffix}` : KIKO_ROUTES.routines(),
+    })
+  },
+})
+
+// Legacy: /scheduled/$id → /routines/$id
+const legacyScheduledDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/scheduled/$id",
+  beforeLoad: ({ params }) => {
+    throw redirect({ href: KIKO_ROUTES.routine(params.id) })
+  },
 })
 
 const fallbackRoute = createRoute({
@@ -428,17 +528,23 @@ const fallbackRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  threadRoute,
+  chatRoute,
   exploreRoute,
   exploreCategoryRoute,
   explorePluginsRoute,
   exploreConnectorRoute,
   explorePluginRoute,
   exploreSkillRoute,
+  connectCallbackRoute,
   routinesRoute,
   routineDetailRoute,
-  scheduledRoute,
-  scheduledDetailRoute,
+  routineRunRoute,
+  legacyThreadRoute,
+  legacyScheduledRoute,
+  legacyScheduledDetailRoute,
+  legacyExploreConnectorRoute,
+  legacyExplorePluginRoute,
+  legacyExploreSkillRoute,
   fallbackRoute,
 ])
 

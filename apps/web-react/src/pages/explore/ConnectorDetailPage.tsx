@@ -1,5 +1,5 @@
 import { useNavigate, useParams } from "@tanstack/react-router"
-import { MAIN_THREAD_ID } from "@kiko/protocol"
+import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import {
   ArrowUpRight,
   Check,
@@ -525,7 +525,7 @@ export function ConnectorDetailPage(): ReactElement {
     return (
       <div className={EXPLORE_PAGE_SHELL_CLASS}>
         <div className={EXPLORE_PAGE_INNER_CLASS}>
-          <BackToPluginsLink onClick={() => void navigate({ to: "/explore" as never })} />
+          <BackToPluginsLink onClick={() => void navigate({ to: KIKO_ROUTES.explore() as never })} />
           <div className="mt-8 flex flex-col items-center rounded-[12px] bg-fill-ghost-hover px-6 py-10 text-center">
             <div className="text-body text-primary">Couldn’t load connector details.</div>
             <div className="mt-1 text-footnote text-secondary">
@@ -553,7 +553,7 @@ export function ConnectorDetailPage(): ReactElement {
     return (
       <div className={EXPLORE_PAGE_SHELL_CLASS}>
         <div className={EXPLORE_PAGE_INNER_CLASS}>
-          <BackToPluginsLink onClick={() => void navigate({ to: "/explore" as never })} />
+          <BackToPluginsLink onClick={() => void navigate({ to: KIKO_ROUTES.explore() as never })} />
           <div className="mt-8 flex flex-col items-center rounded-[12px] bg-fill-ghost-hover px-6 py-10 text-center">
             <div className="text-body text-primary">Connector not found</div>
             <div className="mt-1 text-footnote text-secondary">
@@ -561,7 +561,7 @@ export function ConnectorDetailPage(): ReactElement {
             </div>
             <button
               type="button"
-              onClick={() => void navigate({ to: "/explore" as never })}
+              onClick={() => void navigate({ to: KIKO_ROUTES.explore() as never })}
               className={cn(SECONDARY_PILL_BUTTON_CLASS, "mt-4")}
             >
               <span>Back to Explore</span>
@@ -575,7 +575,7 @@ export function ConnectorDetailPage(): ReactElement {
   return (
     <div className={EXPLORE_PAGE_SHELL_CLASS}>
       <div className={EXPLORE_PAGE_INNER_CLASS}>
-        <BackToPluginsLink onClick={() => void navigate({ to: "/explore" as never })} />
+        <BackToPluginsLink onClick={() => void navigate({ to: KIKO_ROUTES.explore() as never })} />
 
         <div className="mt-3.5 flex items-start gap-[15px]">
           <ItemIcon name={name} slug={slug} kind="connector" logoUrl={catalogItem?.logoUrl} size="lg" />
@@ -1042,11 +1042,11 @@ export function ConnectorDetailPage(): ReactElement {
               items={relatedItems}
               onSelect={(item) => {
                 if (item.kind === "connector") {
-                  void navigate({ to: `/explore/connector/${encodeURIComponent(item.id)}` as never })
+                  void navigate({ to: KIKO_ROUTES.exploreConnector(item.id) as never })
                 } else if (item.kind === "plugin") {
-                  void navigate({ to: `/explore/plugin/${encodeURIComponent(item.slug)}` as never })
+                  void navigate({ to: KIKO_ROUTES.explorePlugin(item.slug) as never })
                 } else {
-                  void navigate({ to: `/explore/skill/${encodeURIComponent(item.slug)}` as never })
+                  void navigate({ to: KIKO_ROUTES.exploreSkill(item.slug) as never })
                 }
               }}
             />

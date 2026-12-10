@@ -1,0 +1,19 @@
+{
+  "name": "@kiko/control-plane",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "dev": "wrangler dev --port 8852",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "@kiko/protocol": "workspace:*",
+    "effect": "4.2.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250610.0",
+    "wrangler": "^4.168.0"
+  }
+}

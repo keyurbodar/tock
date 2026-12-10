@@ -1,11 +1,22 @@
-import { isChannelIcon, isChannelTone, MAIN_THREAD_ID, type ChannelIcon, type ChannelTone, type ThreadMeta } from "@kiko/protocol";
+import {
+  isChannelIcon,
+  isChannelTone,
+  isPrefixedId,
+  MAIN_THREAD_ID,
+  newChatId,
+  type ChannelIcon,
+  type ChannelTone,
+  type ThreadMeta,
+} from "@kiko/protocol";
 import { parseJsonStringList, type StoreChangeListener } from "../lib/sql.js";
 import { isTriageSession } from "../lib/text.js";
 import type { SessionSummary } from "./summary.js";
 
-const THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const LEGACY_THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export const isThreadId = (value: string): boolean => THREAD_ID.test(value);
+/** Accepts canonical `chat_…` ULIDs, legacy UUID thread IDs, and `MAIN_THREAD_ID`. */
+export const isThreadId = (value: string): boolean =>
+  value === MAIN_THREAD_ID || LEGACY_THREAD_ID.test(value) || isPrefixedId(value, "chat");
 
 export type ThreadPatch = Partial<
   Pick<ThreadMeta, "title" | "icon" | "tone" | "pinned" | "archived" | "unread" | "folder" | "snoozedUntil">
@@ -159,7 +170,7 @@ export class ThreadIds {
   thread(session: string): string {
     const known = this.threadOfSession(session);
     if (known) return known;
-    const id = crypto.randomUUID();
+    const id = newChatId();
     this.bind(id, session);
     return id;
   }

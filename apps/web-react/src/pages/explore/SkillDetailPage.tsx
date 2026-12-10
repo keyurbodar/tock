@@ -1,5 +1,5 @@
 import { useNavigate, useParams } from "@tanstack/react-router"
-import { MAIN_THREAD_ID } from "@kiko/protocol"
+import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { ArrowUpRight, Check, Plus, Sparkles, Trash2 } from "lucide-react"
 import { type ReactElement, useMemo, useState } from "react"
 import {
@@ -54,8 +54,11 @@ function parseFilesJson(raw: string | null | undefined): Record<string, string> 
 
 export function SkillDetailPage(): ReactElement {
   const navigate = useNavigate()
-  const params = useParams({ strict: false }) as { readonly name?: string }
-  const rawName = params.name ?? ""
+  const params = useParams({ strict: false }) as {
+    readonly id?: string
+    readonly name?: string
+  }
+  const rawName = params.id ?? params.name ?? ""
 
   const [viewMode, setViewMode] = useState<SkillViewMode>("md")
 
@@ -172,7 +175,7 @@ export function SkillDetailPage(): ReactElement {
   return (
     <div className={EXPLORE_PAGE_SHELL_CLASS}>
       <div className={EXPLORE_PAGE_INNER_CLASS}>
-        <BackToPluginsLink onClick={() => void navigate({ to: "/explore" as never })} />
+        <BackToPluginsLink onClick={() => void navigate({ to: KIKO_ROUTES.explore() as never })} />
 
         <div className="mt-3.5 flex items-start gap-[15px]">
           <ItemIcon name={displayName} slug={displayName} kind="skill" size="lg" />
@@ -216,7 +219,7 @@ export function SkillDetailPage(): ReactElement {
                         .mutateAsync({ name: installedSkill.name })
                         .then(() => {
                           toast.success(`Deleted ${installedSkill.name}`)
-                          void navigate({ to: "/explore" as never })
+                          void navigate({ to: KIKO_ROUTES.explore() as never })
                         })
                         .catch((err) =>
                           toast.error(

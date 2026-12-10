@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router"
-import { MAIN_THREAD_ID } from "@kiko/protocol"
+import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import {
   Clock,
   Layers,
@@ -199,7 +199,7 @@ export function ExplorePage(): ReactElement {
         slug: p.slug,
         kind: "plugin",
         subtitle: `${p.skills.length} skills · v${p.version}`,
-        to: `/explore/plugin/${encodeURIComponent(p.slug)}`,
+        to: KIKO_ROUTES.explorePlugin(p.slug),
       })
     }
     for (const app of connectedComposioApps) {
@@ -211,7 +211,7 @@ export function ExplorePage(): ReactElement {
         ...(app.logoUrl ? { logoUrl: app.logoUrl } : {}),
         kind: "connector",
         subtitle: "Connector · Connected via Composio",
-        to: `/explore/connector/${encodeURIComponent(app.id)}`,
+        to: KIKO_ROUTES.exploreConnector(app.id),
       })
     }
     for (const c of activeConnectors) {
@@ -222,7 +222,7 @@ export function ExplorePage(): ReactElement {
         slug: c.name,
         kind: "connector",
         subtitle: "Connector · Connected",
-        to: `/explore/connector/${encodeURIComponent(c.name)}`,
+        to: KIKO_ROUTES.exploreConnector(c.name),
       })
     }
     for (const s of activeStandaloneSkills) {
@@ -233,7 +233,7 @@ export function ExplorePage(): ReactElement {
         slug: s.name,
         kind: "skill",
         subtitle: `Skill · ${s.description || "Installed skill"}`,
-        to: `/explore/skill/${encodeURIComponent(s.name)}`,
+        to: KIKO_ROUTES.exploreSkill(s.name),
       })
     }
     for (const p of activePlugins.slice(2)) {
@@ -244,7 +244,7 @@ export function ExplorePage(): ReactElement {
         slug: p.slug,
         kind: "plugin",
         subtitle: `${p.skills.length} skills · v${p.version}`,
-        to: `/explore/plugin/${encodeURIComponent(p.slug)}`,
+        to: KIKO_ROUTES.explorePlugin(p.slug),
       })
     }
     return out
@@ -264,11 +264,11 @@ export function ExplorePage(): ReactElement {
 
   const handleSelectItem = (item: CatalogItem) => {
     if (item.kind === "connector") {
-      void navigate({ to: `/explore/connector/${encodeURIComponent(item.id)}` as never })
+      void navigate({ to: KIKO_ROUTES.exploreConnector(item.id) as never })
     } else if (item.kind === "plugin") {
-      void navigate({ to: `/explore/plugin/${encodeURIComponent(item.slug)}` as never })
+      void navigate({ to: KIKO_ROUTES.explorePlugin(item.slug) as never })
     } else {
-      void navigate({ to: `/explore/skill/${encodeURIComponent(item.slug)}` as never })
+      void navigate({ to: KIKO_ROUTES.exploreSkill(item.slug) as never })
     }
   }
 
@@ -355,7 +355,7 @@ export function ExplorePage(): ReactElement {
 
     if (item.kind === "skill") {
       if (!item.repoUrl) {
-        void navigate({ to: `/explore/skill/${encodeURIComponent(item.slug)}` as never })
+        void navigate({ to: KIKO_ROUTES.exploreSkill(item.slug) as never })
         return
       }
       addPendingQuickId(item.id)
@@ -408,7 +408,7 @@ export function ExplorePage(): ReactElement {
             <div className="flex flex-wrap gap-3">
               <button
                 type="button"
-                onClick={() => void navigate({ to: "/routines" as never })}
+                onClick={() => void navigate({ to: KIKO_ROUTES.routines() as never })}
                 className="relative h-[90px] w-[150px] cursor-pointer rounded-[12px] bg-fill-ghost-hover px-[11px] pt-3.5 pb-2.5 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-selected"
               >
                 <div className="mb-[15px] flex h-5 items-center text-primary">
@@ -423,7 +423,7 @@ export function ExplorePage(): ReactElement {
 
               <button
                 type="button"
-                onClick={() => void navigate({ to: "/explore/plugins" as never })}
+                onClick={() => void navigate({ to: KIKO_ROUTES.explorePlugins() as never })}
                 className="relative h-[90px] w-[150px] cursor-pointer rounded-[12px] bg-fill-ghost-hover px-[11px] pt-3.5 pb-2.5 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-selected"
               >
                 <div className="mb-[15px] flex h-5 items-center">
@@ -539,7 +539,7 @@ export function ExplorePage(): ReactElement {
             <SectionHeader
               title="Your plugins"
               actionLabel="Show all"
-              onAction={() => void navigate({ to: "/explore/plugins" as never })}
+              onAction={() => void navigate({ to: KIKO_ROUTES.explorePlugins() as never })}
             />
             {previewItems.length > 0 ? (
               <div className="space-y-1">
@@ -570,7 +570,7 @@ export function ExplorePage(): ReactElement {
                     <button
                       type="button"
                       aria-label={`Manage ${entry.name}`}
-                      onClick={() => void navigate({ to: "/explore/plugins" as never })}
+                      onClick={() => void navigate({ to: KIKO_ROUTES.explorePlugins() as never })}
                       className={ICON_BUTTON_CLASS}
                     >
                       <MoreDotsIcon size={17} />
@@ -722,7 +722,7 @@ export function ExplorePage(): ReactElement {
                   type="button"
                   onClick={() =>
                     void navigate({
-                      to: `/explore/category/${encodeURIComponent(slugifyCategory(category))}` as never,
+                      to: KIKO_ROUTES.exploreCategory(slugifyCategory(category)) as never,
                     })
                   }
                   className="-mx-2 flex h-[26px] cursor-pointer items-center gap-2.5 rounded-[7px] px-2 text-left text-body text-primary transition-colors duration-fast ease-out hover:bg-fill-ghost-hover"

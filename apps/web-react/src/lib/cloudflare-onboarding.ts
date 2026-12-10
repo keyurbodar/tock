@@ -1,0 +1,178 @@
+import { setBackendConfig, type BackendConnectionConfig } from "./backend-config"
+
+const CF_OAUTH_AUTH_URL = "https://dash.cloudflare.com/oauth2/auth"
+const PKCE_VERIFIER_KEY = "kiko.cf.pkce.verifier"
+const PKCE_STATE_KEY = "kiko.cf.pkce.state"
+
+/** Scopes required to deploy a Kiko Worker + SQLite Durable Object + optional R2 bucket into the user's CF account. */
+export const CF_OAUTH_SCOPES = [
+  "account:read",
+  "workers_scripts:write",
+  "workers_routes:write",
+  "r2:write",
+].join(" ")
+
+export interface CloudflareAccountProbe {
+  readonly id: string
+  readonly name: string
+  readonly subdomain: string | null
+  readonly r2Enabled: boolean
+  readonly existingWorker: boolean
+}
+
+export interface ControlPlaneConfig {
+  readonly latestServerVersion: string
+  readonly cfOAuthClientId: string
+  readonly cfOAuthRedirectUri: string
+}
+
+function base64Url(bytes: Uint8Array): string {
+  let bin = ""
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!)
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
+}
+
+async function generatePkcePair(): Promise<{ readonly verifier: string; readonly challenge: string }> {
+  const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)))
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))
+  return { verifier, challenge: base64Url(new Uint8Array(digest)) }
+}
+
+async function controlPlaneFetch<T>(
+  path: string,
+  clerkToken: string | null,
+  init: RequestInit = {},
+): Promise<T> {
+  const headers = new Headers(init.headers)
+  if (clerkToken) headers.set("authorization", `Bearer ${clerkToken}`)
+  if (init.body && !headers.has("content-type")) {
+    headers.set("content-type", "application/json")
+  }
+  const res = await fetch(path, { ...init, headers })
+  const json = (await res.json().catch(() => null)) as (T & { ok?: boolean; error?: string }) | null
+  if (!res.ok || !json || json.ok === false) {
+    throw new Error(json?.error || `Control plane request failed (${res.status})`)
+  }
+  return json
+}
+
+export async function fetchControlPlaneHealth(): Promise<ControlPlaneConfig> {
+  return controlPlaneFetch<ControlPlaneConfig>("/api/control/health", null)
+}
+
+/** Fetch the authenticated Clerk user's connected backend from app.kiko.works and sync local config. */
+export async function syncUserBackendFromControlPlane(
+  clerkToken: string,
+): Promise<BackendConnectionConfig | null> {
+  const res = await controlPlaneFetch<{
+    readonly connected: boolean
+    readonly backend?: BackendConnectionConfig
+  }>("/api/control/backend", clerkToken)
+
+  if (!res.connected || !res.backend) {
+    return null
+  }
+  setBackendConfig(res.backend)
+  return res.backend
+}
+
+/** Launch the PKCE Cloudflare OAuth redirect flow (public client, zero secrets in browser). */
+export async function startCloudflareOAuth(config?: {
+  readonly clientId?: string
+  readonly redirectUri?: string
+}): Promise<void> {
+  const health = config?.clientId ? null : await fetchControlPlaneHealth()
+  const clientId = config?.clientId ?? health?.cfOAuthClientId ?? "0167bbe4f0276693ae891ad22026958a"
+  const redirectUri =
+    config?.redirectUri ??
+    (typeof window !== "undefined" ? `${window.location.origin}/connect/callback` : health?.cfOAuthRedirectUri ?? "https://app.kiko.works/connect/callback")
+
+  const { verifier, challenge } = await generatePkcePair()
+  const state = base64Url(crypto.getRandomValues(new Uint8Array(16)))
+  sessionStorage.setItem(PKCE_VERIFIER_KEY, verifier)
+  sessionStorage.setItem(PKCE_STATE_KEY, state)
+
+  const authUrl = new URL(CF_OAUTH_AUTH_URL)
+  authUrl.searchParams.set("response_type", "code")
+  authUrl.searchParams.set("client_id", clientId)
+  authUrl.searchParams.set("redirect_uri", redirectUri)
+  authUrl.searchParams.set("scope", CF_OAUTH_SCOPES)
+  authUrl.searchParams.set("state", state)
+  authUrl.searchParams.set("code_challenge", challenge)
+  authUrl.searchParams.set("code_challenge_method", "S256")
+
+  window.location.assign(authUrl.toString())
+}
+
+/** Complete the PKCE callback on `/connect/callback` and probe the user's Cloudflare accounts. */
+export async function exchangeCloudflareCallback(
+  clerkToken: string,
+  params: { readonly code: string; readonly state?: string | null },
+): Promise<{
+  readonly cfAccessToken: string
+  readonly expiresIn: number
+  readonly accounts: readonly CloudflareAccountProbe[]
+}> {
+  const expectedState = sessionStorage.getItem(PKCE_STATE_KEY)
+  const codeVerifier = sessionStorage.getItem(PKCE_VERIFIER_KEY)
+  sessionStorage.removeItem(PKCE_STATE_KEY)
+  sessionStorage.removeItem(PKCE_VERIFIER_KEY)
+
+  if (expectedState && params.state && expectedState !== params.state) {
+    throw new Error("Cloudflare OAuth state mismatch — please try connecting again")
+  }
+  if (!codeVerifier) {
+    throw new Error("Missing PKCE verifier — please restart Cloudflare sign-in")
+  }
+
+  return controlPlaneFetch("/api/control/cloudflare/exchange", clerkToken, {
+    method: "POST",
+    body: JSON.stringify({
+      code: params.code,
+      codeVerifier,
+      redirectUri: typeof window !== "undefined" ? `${window.location.origin}/connect/callback` : undefined,
+    }),
+  })
+}
+
+/** Register a workers.dev subdomain for a brand-new Cloudflare account. */
+export async function registerCloudflareSubdomain(
+  clerkToken: string,
+  input: { readonly cfAccessToken: string; readonly accountId: string; readonly subdomain?: string },
+): Promise<string> {
+  const res = await controlPlaneFetch<{ readonly subdomain: string }>(
+    "/api/control/cloudflare/subdomain",
+    clerkToken,
+    { method: "POST", body: JSON.stringify(input) },
+  )
+  return res.subdomain
+}
+
+/** Deploy (or 1-click upgrade) the headless Kiko Worker into the user's own Cloudflare account. */
+export async function deployCloudflareBackend(
+  clerkToken: string,
+  input: {
+    readonly cfAccessToken: string
+    readonly accountId: string
+    readonly workerName?: string
+    readonly subdomain?: string
+    readonly preferR2?: boolean
+  },
+): Promise<BackendConnectionConfig> {
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
+  const res = await controlPlaneFetch<{ readonly backend: BackendConnectionConfig }>(
+    "/api/control/cloudflare/deploy",
+    clerkToken,
+    {
+      method: "POST",
+      body: JSON.stringify({ ...input, timezone }),
+    },
+  )
+  setBackendConfig(res.backend)
+  return res.backend
+}
+
+export async function disconnectBackend(clerkToken: string): Promise<void> {
+  await controlPlaneFetch("/api/control/backend", clerkToken, { method: "DELETE" })
+  setBackendConfig(null)
+}

@@ -1,4 +1,10 @@
-import { CLOCK_TIME_RE, ROUTINE_TRIGGER_KINDS, type RoutineTriggerKind } from "@kiko/protocol";
+import {
+  CLOCK_TIME_RE,
+  ROUTINE_TRIGGER_KINDS,
+  newRoutineId,
+  newRunId,
+  type RoutineTriggerKind,
+} from "@kiko/protocol";
 import { pruneByCutoff, type StoreChangeListener } from "../lib/sql.js";
 import type { OwnerSettings, RoutineRecord, RoutineView } from "../types.js";
 
@@ -291,7 +297,7 @@ export class RoutineStore {
     }
     const trimmedSchedule = input.schedule.trim();
 
-    const id = input.id || crypto.randomUUID();
+    const id = input.id || newRoutineId();
     const existing = this.get(id);
 
     let schedulerJobId: string | null = null;
@@ -636,7 +642,7 @@ export class RoutineStore {
   }
 
   startRun(routineId: string): string {
-    const id = crypto.randomUUID();
+    const id = newRunId();
     const now = Date.now();
     this.sql.exec(
       `INSERT INTO tock_routine_runs (id, routine_id, status, started_at, ended_at, changed, woke_model, error, summary)

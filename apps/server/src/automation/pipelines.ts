@@ -1,3 +1,4 @@
+import { newPipelineId, newRunId } from "@kiko/protocol";
 import * as Cron from "effect/Cron";
 import * as Result from "effect/Result";
 import { pruneByCutoff } from "../lib/sql.js";
@@ -138,7 +139,7 @@ export class PipelineStore {
     hasChannel: (channelId: string) => boolean,
   ): Promise<PipelineRecord> {
     const validated = validatePipeline(draft, hasChannel);
-    const id = draft.id || crypto.randomUUID();
+    const id = draft.id || newPipelineId();
     const existing = this.get(id);
     let schedulerJobId: string | null = null;
     if (validated.enabled && validated.cron) {
@@ -182,7 +183,7 @@ export class PipelineStore {
   }
 
   createRun(pipeline: PipelineRecord, inputText: string): PipelineRunRecord {
-    const id = crypto.randomUUID();
+    const id = newRunId();
     const now = Date.now();
     const steps: PipelineStepRun[] = pipeline.steps.map((s, index) => ({
       index,

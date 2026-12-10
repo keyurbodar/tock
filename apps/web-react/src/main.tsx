@@ -21,6 +21,7 @@ import { installKeyboardFocusModality } from "~/lib/keyboard-focus"
 import { initTheme } from "~/lib/theme"
 import { CACHE_SCHEMA_VERSION } from "~/lib/idb"
 import { installGlobalChunkRecovery } from "~/lib/lazyWithRetry"
+import { KikoAuthProvider } from "~/lib/clerk"
 import { queryClient } from "~/lib/query-client"
 import { router } from "~/router"
 import { installLiveResize } from "~/shell/resize"
@@ -157,11 +158,13 @@ async function start(): Promise<void> {
     rootEl.innerHTML = ""
     createRoot(rootEl).render(
       <StrictMode>
-        <QueryClientProvider client={queryClient}>
-          <ErrorBoundary variant="page" label="Kiko">
-            <RouterProvider router={router} />
-          </ErrorBoundary>
-        </QueryClientProvider>
+        <KikoAuthProvider>
+          <QueryClientProvider client={queryClient}>
+            <ErrorBoundary variant="page" label="Kiko">
+              <RouterProvider router={router} />
+            </ErrorBoundary>
+          </QueryClientProvider>
+        </KikoAuthProvider>
       </StrictMode>,
     )
   }

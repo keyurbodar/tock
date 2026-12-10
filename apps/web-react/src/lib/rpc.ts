@@ -17,7 +17,8 @@ import * as Scope from "effect/Scope"
 import * as Socket from "effect/socket/Socket"
 import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
-import { RpcProtocol, type AppEvent, type ChatEvent, type PayloadOf, type RequestTag, type ResponseOf } from "@kiko/protocol"
+import { KIKO_API, RpcProtocol, type AppEvent, type ChatEvent, type PayloadOf, type RequestTag, type ResponseOf } from "@kiko/protocol"
+import { backendFetch, fetchCrossOriginWsTicket, resolveBackendWsUrl } from "./backend-config"
 
 export type ConnectionState = "connecting" | "open" | "closed" | "unauthorized"
 
@@ -96,7 +97,7 @@ const isTransportFailure = (cause: Cause.Cause<unknown>): boolean =>
 const RETRY_STREAM = Symbol("retry-stream")
 
 const probeUnauthorized = (): Promise<boolean> =>
-  fetch("/api/auth", { credentials: "same-origin", redirect: "manual", signal: AbortSignal.timeout(5_000) })
+  backendFetch(KIKO_API.auth(), { redirect: "manual", signal: AbortSignal.timeout(5_000) })
     .then(async (res) => {
       if (res.type === "opaqueredirect") return true
       if (res.status !== 401) return false
@@ -590,13 +591,21 @@ export function createRpcConnection(makeSocketLayer: () => Layer.Layer<Socket.So
   return new Connection("ws://test.local/ws", stateRef, appEvents, makeSocketLayer)
 }
 
-const wsUrl = () => {
-  const scheme = typeof location !== "undefined" && location.protocol === "https:" ? "wss" : "ws"
-  const host = typeof location !== "undefined" ? location.host : "localhost"
-  return `${scheme}://${host}/ws`
-}
+const wsUrl = () => resolveBackendWsUrl()
 
-const facade = new RpcFacade((stateRef, appEvents) => new Connection(wsUrl(), stateRef, appEvents))
+const makeCrossOriginSocketLayer = () =>
+  Layer.unwrap(
+    Effect.promise(async () => {
+      const ticket = await fetchCrossOriginWsTicket().catch(() => null)
+      return Socket.layerWebSocket(resolveBackendWsUrl(ticket), { openTimeout: "10 seconds" }).pipe(
+        Layer.provide(Socket.layerWebSocketConstructorGlobal),
+      )
+    }),
+  )
+
+const facade = new RpcFacade(
+  (stateRef, appEvents) => new Connection(wsUrl(), stateRef, appEvents, makeCrossOriginSocketLayer),
+)
 
 export const rpc: RpcTransport = facade
 

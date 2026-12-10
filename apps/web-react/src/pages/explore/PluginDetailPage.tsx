@@ -1,5 +1,5 @@
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router"
-import { MAIN_THREAD_ID } from "@kiko/protocol"
+import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import {
   ArrowUpRight,
   Bot,
@@ -82,13 +82,16 @@ function hookKindLabel(kind: PluginHookSpec["kind"]): string {
 
 export function PluginDetailPage(): ReactElement {
   const navigate = useNavigate()
-  const params = useParams({ strict: false }) as { readonly slug?: string }
+  const params = useParams({ strict: false }) as {
+    readonly id?: string
+    readonly slug?: string
+  }
   const search = useSearch({ strict: false }) as {
     readonly tab?: string
     readonly file?: string
     readonly view?: string
   }
-  const slug = params.slug ?? ""
+  const slug = params.id ?? params.slug ?? ""
 
   const [activeTab, setActiveTab] = useState<"overview" | "files">(
     search.tab === "files" ? "files" : "overview",
@@ -344,7 +347,7 @@ export function PluginDetailPage(): ReactElement {
   return (
     <div className={EXPLORE_PAGE_SHELL_CLASS}>
       <div className={EXPLORE_PAGE_INNER_CLASS}>
-        <BackToPluginsLink onClick={() => void navigate({ to: "/explore" as never })} />
+        <BackToPluginsLink onClick={() => void navigate({ to: KIKO_ROUTES.explore() as never })} />
 
         <div className="mt-3.5 flex items-start gap-[15px]">
           <ItemIcon name={name} slug={slug} kind="plugin" size="lg" />

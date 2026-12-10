@@ -1,4 +1,4 @@
-import { isChannelIcon, MAIN_THREAD_ID } from "@kiko/protocol"
+import { isChannelIcon, KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 import {
   Add01Icon,
@@ -985,7 +985,7 @@ function ChannelRow({
       }}
     >
       <a
-        href={`/t/${session.id}`}
+        href={KIKO_ROUTES.chat(session.id)}
         data-row=""
         className="flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-[var(--yk-radius-card)] px-2.5 text-start text-body no-underline outline-none"
         aria-current={open ? "page" : undefined}
@@ -1189,8 +1189,9 @@ export function LeftSidebar({
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const navigate = useNavigate()
   const isRoutinesRoute =
-    pathname.startsWith("/routines") || pathname.startsWith("/scheduled")
-  const isExploreRoute = pathname === "/explore" || pathname.startsWith("/explore/")
+    pathname.startsWith(KIKO_ROUTES.routines()) || pathname.startsWith("/scheduled")
+  const isExploreRoute =
+    pathname === KIKO_ROUTES.explore() || pathname.startsWith(`${KIKO_ROUTES.explore()}/`)
   const isNonThreadRoute = isRoutinesRoute || isExploreRoute
   const effectiveActiveThreadId = isNonThreadRoute
     ? null
@@ -1590,9 +1591,9 @@ export function LeftSidebar({
     !isNonThreadRoute && (!effectiveActiveThreadId || effectiveActiveThreadId === MAIN_THREAD_ID)
 
   const handleNavigatePath = useCallback(
-    (to: "/scheduled" | "/explore") => {
+    (to: ReturnType<typeof KIKO_ROUTES.routines> | ReturnType<typeof KIKO_ROUTES.explore>) => {
       hidePeek()
-      void navigate({ to })
+      void navigate({ to: to as never })
       if (peek) {
         onPeekClose?.()
       } else if (
@@ -1951,7 +1952,7 @@ export function LeftSidebar({
               {/* Primary Navigation Block: Yuki, Routines, Explore */}
               <div className="flex flex-col gap-0.5">
                 <a
-                  href={`/t/${MAIN_THREAD_ID}`}
+                  href={KIKO_ROUTES.chat(MAIN_THREAD_ID)}
                   data-row=""
                   aria-current={isEverything ? "page" : undefined}
                   onPointerEnter={(e) => {
@@ -2019,11 +2020,11 @@ export function LeftSidebar({
                 </a>
 
                 <a
-                  href="/scheduled"
+                  href={KIKO_ROUTES.routines()}
                   aria-current={isRoutinesRoute ? "page" : undefined}
                   onClick={(e) => {
                     e.preventDefault()
-                    handleNavigatePath("/scheduled")
+                    handleNavigatePath(KIKO_ROUTES.routines())
                   }}
                   className={cn(
                     "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-[var(--yk-radius-card)] px-2.5 text-body text-primary no-underline outline-none transition-colors duration-fast",
@@ -2051,11 +2052,11 @@ export function LeftSidebar({
                 </a>
 
                 <a
-                  href="/explore"
+                  href={KIKO_ROUTES.explore()}
                   aria-current={isExploreRoute ? "page" : undefined}
                   onClick={(e) => {
                     e.preventDefault()
-                    handleNavigatePath("/explore")
+                    handleNavigatePath(KIKO_ROUTES.explore())
                   }}
                   className={cn(
                     "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-[var(--yk-radius-card)] px-2.5 text-body text-primary no-underline outline-none transition-colors duration-fast",

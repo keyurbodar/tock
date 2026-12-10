@@ -1,6 +1,7 @@
 import {
   ARTIFACT_REFRESH_POLICIES,
   MAIN_THREAD_ID,
+  newArtifactId,
   type ArtifactRecord,
   type ArtifactRefreshPolicy,
   type ArtifactRefreshResult,
@@ -192,7 +193,8 @@ export class ArtifactStore {
 
   async createOrUpdateDraft(input: ArtifactDraftInput): Promise<ArtifactRecord> {
     const existing = input.id ? this.get(input.id) : undefined;
-    const id = existing?.id ?? (input.id?.trim().slice(0, 64) || crypto.randomUUID());
+    // Caller-supplied ids (including legacy ids like "rev-dash") are preserved; only mint when absent.
+    const id = existing?.id ?? (input.id?.trim().slice(0, 64) || newArtifactId());
     const title = input.title.trim().slice(0, 160) || existing?.title || "Untitled Artifact";
     const slug = slugify(input.slug ?? existing?.slug ?? title);
     const kind = input.kind.trim().toLowerCase() || existing?.kind || "webpage";
@@ -215,7 +217,7 @@ export class ArtifactStore {
     };
 
     const now = Date.now();
-    const draftId = `draft-${now}-${crypto.randomUUID().slice(0, 8)}`;
+    const draftId = `draft-${newArtifactId(now).slice(4)}`;
     const prevProvenance = existing?.provenance ?? {};
     const prevJobId = typeof prevProvenance.schedulerJobId === "string" ? prevProvenance.schedulerJobId : null;
     const schedulerJobId = await this.syncSchedule(id, refreshPolicy, existing?.refreshPolicy, prevJobId);

@@ -1,10 +1,12 @@
-import type {
-  CatalogConnectorSpec,
-  CatalogSkillSpec,
-  PluginAgentSpec,
-  PluginCommandSpec,
-  PluginHookSpec,
-  PluginRecord,
+import {
+  newPluginId,
+  newSkillId,
+  type CatalogConnectorSpec,
+  type CatalogSkillSpec,
+  type PluginAgentSpec,
+  type PluginCommandSpec,
+  type PluginHookSpec,
+  type PluginRecord,
 } from "@kiko/protocol";
 import type { Env } from "../env.js";
 import { unzipFiltered } from "../files/zip.js";
@@ -96,6 +98,23 @@ function normalizeSlug(raw: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "");
+}
+
+/** Canonical prefixed ULID minted by `newPluginId()` (`plg_01…`). */
+const PLUGIN_ID_RE = /^plg_[0-9A-HJKMNP-TV-Z]{26}$/;
+
+function isPluginId(value: string): boolean {
+  return PLUGIN_ID_RE.test(value.trim());
+}
+
+/**
+ * Resolve a caller-supplied slug to the stored key: a minted `plg_…` ID is
+ * preserved verbatim (slugifying would lowercase/mangle its ULID body),
+ * otherwise the legacy normalized slug is used.
+ */
+function resolvePluginSlug(raw: string): string {
+  const trimmed = raw.trim();
+  return isPluginId(trimmed) ? trimmed : normalizeSlug(trimmed);
 }
 
 function parseJsonSafe<T>(raw: SqlStorageValue | undefined, fallback: T): T {
@@ -489,11 +508,36 @@ export class PluginStore {
       .map((r) => this.mapRow(r));
   }
 
-  get(slug: string): PluginRecord | undefined {
+  private getByExactSlug(slug: string): PluginRecord | undefined {
     const row = this.sql
       .exec(`SELECT ${PLUGIN_COLUMNS} FROM tock_plugins WHERE slug = ?`, slug)
       .toArray()[0];
     return row ? this.mapRow(row) : undefined;
+  }
+
+  /**
+   * Look up a plugin by ID or legacy slug/name. Plugins installed without a
+   * usable slug are keyed by their minted `plg_…` ID (stored in the unchanged
+   * `slug` column), so an exact slug match covers the ID case; legacy slugs
+   * are then tried in normalized form, then by (case-insensitive) name.
+   */
+  get(slugOrIdOrName: string): PluginRecord | undefined {
+    const exact = this.getByExactSlug(slugOrIdOrName);
+    if (exact) return exact;
+
+    const trimmed = slugOrIdOrName.trim();
+    if (!isPluginId(trimmed)) {
+      const normalized = normalizeSlug(trimmed);
+      if (normalized && normalized !== slugOrIdOrName) {
+        const bySlug = this.getByExactSlug(normalized);
+        if (bySlug) return bySlug;
+      }
+      const byName = this.sql
+        .exec(`SELECT ${PLUGIN_COLUMNS} FROM tock_plugins WHERE LOWER(name) = LOWER(?)`, trimmed)
+        .toArray()[0];
+      if (byName) return this.mapRow(byName);
+    }
+    return undefined;
   }
 
   findEnabledAgent(nameOrSlug: string): PluginAgentMatch | undefined {
@@ -796,7 +840,7 @@ export class PluginStore {
   }
 
   async inspectRemote(input: { slug: string; repoUrl: string }): Promise<RemotePluginInspection> {
-    const slug = normalizeSlug(input.slug);
+    const slug = resolvePluginSlug(input.slug);
     if (!slug) throw new Error("plugin_slug_required");
     const repoUrl = input.repoUrl.trim();
     const cacheKey = `${slug}::${repoUrl}`;
@@ -861,8 +905,9 @@ export class PluginStore {
     preserveEnabled?: boolean;
     preserveInstalledAt?: number;
   }): Promise<PluginRecord> {
-    const slug = normalizeSlug(input.slug);
-    if (!slug) throw new Error("plugin_slug_required");
+    // A caller-minted `plg_…` ID is preserved verbatim; a missing/unusable
+    // slug mints a fresh `plg_…` ID instead of failing.
+    const slug = resolvePluginSlug(input.slug) || newPluginId();
 
     const bundle = await this.fetchRemoteBundle(slug, input.repoUrl);
     return this.persistPlugin({
@@ -890,7 +935,9 @@ export class PluginStore {
     preserveInstalledAt?: number;
   }): PluginRecord {
     const now = Date.now();
-    const existing = this.get(input.slug);
+    // Exact match only: input.slug is already the canonical stored key, and a
+    // broad name lookup could match a different plugin.
+    const existing = this.getByExactSlug(input.slug);
     const enabled =
       input.preserveEnabled !== undefined ? input.preserveEnabled : (existing?.enabled ?? true);
     const installedAt = input.preserveInstalledAt ?? existing?.installedAt ?? now;
@@ -973,13 +1020,13 @@ export class PluginStore {
     }
 
     this.onChange?.({ action: "upsert", id: input.slug });
-    return this.get(input.slug)!;
+    return this.getByExactSlug(input.slug)!;
   }
 
-  async readFile(slug: string, rawPath: string): Promise<{ path: string; content: string }> {
+  async readFile(slugOrIdOrName: string, rawPath: string): Promise<{ path: string; content: string }> {
     const cleanPath = normalizePluginFilePath(rawPath);
-    const plugin = this.get(slug);
-    if (!plugin) throw new Error(`plugin_not_found:${slug}`);
+    const plugin = this.get(slugOrIdOrName);
+    if (!plugin) throw new Error(`plugin_not_found:${slugOrIdOrName}`);
 
     if (Object.prototype.hasOwnProperty.call(plugin.files, cleanPath)) {
       return { path: cleanPath, content: plugin.files[cleanPath]! };
@@ -1025,7 +1072,7 @@ export class PluginStore {
         JSON.stringify(nextFiles),
         JSON.stringify(nextPaths),
         Date.now(),
-        slug,
+        plugin.slug,
       );
     }
 
@@ -1051,7 +1098,7 @@ export class PluginStore {
       } catch {
         // fallback to filename
       }
-      const fallbackName = normalizeSlug(fileStem(cleanFilename)) || "uploaded-skill";
+      const fallbackName = normalizeSlug(fileStem(cleanFilename)) || newSkillId();
       const saved = this.skills.upsert({
         name: parsedName || fallbackName,
         description: parsedDesc,
@@ -1117,7 +1164,7 @@ export class PluginStore {
         }
       }
       const slug =
-        normalizeSlug(manifest.name || fileStem(cleanFilename)) || "uploaded-plugin";
+        normalizeSlug(manifest.name || fileStem(cleanFilename)) || newPluginId();
 
       const connectors: CatalogConnectorSpec[] = [
         ...parseMcpJsonConnectors(files[".mcp.json"]),
@@ -1191,7 +1238,7 @@ export class PluginStore {
           companionFiles[fp] = content;
         }
       }
-      const fallback = normalizeSlug(skillFallbackName(skillPath, fileStem(cleanFilename))) || "uploaded-skill";
+      const fallback = normalizeSlug(skillFallbackName(skillPath, fileStem(cleanFilename))) || newSkillId();
       const parsed = parseSkillEntry(skillPath, bodyMd, fallback);
       const saved = this.skills.upsert({
         name: parsed.name || fallback,
@@ -1210,9 +1257,10 @@ export class PluginStore {
     throw new Error("archive_missing_plugin_or_skill_manifest");
   }
 
-  toggle(slug: string, enabled: boolean): PluginRecord {
-    const existing = this.get(slug);
-    if (!existing) throw new Error(`plugin_not_found:${slug}`);
+  toggle(slugOrIdOrName: string, enabled: boolean): PluginRecord {
+    const existing = this.get(slugOrIdOrName);
+    if (!existing) throw new Error(`plugin_not_found:${slugOrIdOrName}`);
+    const slug = existing.slug;
     this.sql.exec(
       `UPDATE tock_plugins SET enabled = ?, updated_at = ? WHERE slug = ?`,
       enabled ? 1 : 0,
@@ -1221,10 +1269,12 @@ export class PluginStore {
     );
     this.skills.setEnabledBySource(`plugin:${slug}`, enabled);
     this.onChange?.({ action: "upsert", id: slug });
-    return this.get(slug)!;
+    return this.getByExactSlug(slug)!;
   }
 
-  uninstall(slug: string): boolean {
+  uninstall(slugOrIdOrName: string): boolean {
+    const existing = this.get(slugOrIdOrName);
+    const slug = existing?.slug ?? slugOrIdOrName;
     const deleted = deleteReturningChanged(this.sql, `DELETE FROM tock_plugins WHERE slug = ?`, slug);
     this.skills.deleteBySource(`plugin:${slug}`);
     if (deleted) this.onChange?.({ action: "delete", id: slug });
@@ -1243,9 +1293,9 @@ export class PluginStore {
     return count;
   }
 
-  async refresh(slug: string): Promise<PluginRecord> {
-    const existing = this.get(slug);
-    if (!existing) throw new Error(`plugin_not_found:${slug}`);
+  async refresh(slugOrIdOrName: string): Promise<PluginRecord> {
+    const existing = this.get(slugOrIdOrName);
+    if (!existing) throw new Error(`plugin_not_found:${slugOrIdOrName}`);
     return this.install({
       slug: existing.slug,
       repoUrl: existing.repoUrl,

@@ -28,7 +28,15 @@ import { getComposerPromptLengthValidationMessage } from "@kiko/client/chat/comp
 import { loadStash, pushStash, removeStash, type PromptStashEntry } from "@kiko/client/chat/promptStash"
 import { pasteTextToFocusComposer, shouldTypeToFocusComposer } from "@kiko/client/timeline/composerFocusRedirect"
 import { getTimelinePageScrollKey } from "@kiko/client/timeline/pageScrollController"
-import { fileParts, MAIN_THREAD_ID, parseMentions, type EntryRecord, type MentionKind } from "@kiko/protocol"
+import {
+  KIKO_API,
+  KIKO_ROUTES,
+  fileParts,
+  MAIN_THREAD_ID,
+  parseMentions,
+  type EntryRecord,
+  type MentionKind,
+} from "@kiko/protocol"
 import { Add01Icon, ArrowUp02Icon, StopIcon } from "@hugeicons/core-free-icons"
 import { AppIcon } from "~/components/ui/huge-icon"
 import {
@@ -132,7 +140,6 @@ import { useWorkspaceStore } from "~/state/workspace-store"
 import {
   exceedsPastedTextByteThreshold,
   extension,
-  fileUrl,
   getAttachmentsForSession,
   isImage,
   isMedia,
@@ -796,7 +803,7 @@ export function Composer({
       if (threadId === MAIN_THREAD_ID) {
         void navigate({ to: "/" })
       } else {
-        void navigate({ to: "/t/$id", params: { id: threadId } })
+        void navigate({ href: KIKO_ROUTES.chat(threadId) })
       }
     },
     [navigate],
@@ -2185,7 +2192,7 @@ export function Composer({
           {
             id: item.fileId,
             name: item.name,
-            src: fileUrl(item.fileId),
+            src: KIKO_API.file(item.fileId),
             mime: item.mime || undefined,
             size: item.size,
           },
@@ -2199,7 +2206,7 @@ export function Composer({
 
   handleChipClickRef.current = (attrs, element) => {
     if (attrs.kind === "channel" && attrs.value) {
-      void navigate({ to: "/t/$id", params: { id: attrs.value } })
+      void navigate({ href: KIKO_ROUTES.chat(attrs.value) })
       return
     }
     if (attrs.kind === "link" && /^https?:\/\//i.test(attrs.value)) {
@@ -2233,7 +2240,7 @@ export function Composer({
           {
             id: stored.id,
             name: attrs.label || stored.name,
-            src: fileUrl(stored.id),
+            src: KIKO_API.file(stored.id),
             mime: stored.mime,
             size: stored.size,
           },
@@ -2249,7 +2256,7 @@ export function Composer({
           {
             id: refId,
             name: attrs.label || name,
-            src: fileUrl(refId),
+            src: KIKO_API.file(refId),
           },
         ],
         0,

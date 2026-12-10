@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router"
-import { MAIN_THREAD_ID } from "@kiko/protocol"
+import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import {
   ChevronDown,
   ChevronRight,
@@ -272,13 +272,13 @@ export function YourPluginsPage(): ReactElement {
 
   const handleInspect = (entry: InstalledEntry) => {
     if (entry.kind === "plugin") {
-      void navigate({ to: `/explore/plugin/${encodeURIComponent(entry.slug)}` as never })
+      void navigate({ to: KIKO_ROUTES.explorePlugin(entry.slug) as never })
     } else if (entry.kind === "connector") {
       void navigate({
-        to: `/explore/connector/${encodeURIComponent(entry.detailId ?? entry.slug)}` as never,
+        to: KIKO_ROUTES.exploreConnector(entry.detailId ?? entry.slug) as never,
       })
     } else {
-      void navigate({ to: `/explore/skill/${encodeURIComponent(entry.slug)}` as never })
+      void navigate({ to: KIKO_ROUTES.exploreSkill(entry.slug) as never })
     }
   }
 
@@ -524,7 +524,7 @@ export function YourPluginsPage(): ReactElement {
                     type="button"
                     onClick={() =>
                       void navigate({
-                        to: `/explore/plugin/${encodeURIComponent(entry.slug)}` as never,
+                        to: KIKO_ROUTES.explorePlugin(entry.slug) as never,
                         search: {
                           tab: "files",
                           file: `skills/${skillName}/SKILL.md`,
@@ -547,7 +547,7 @@ export function YourPluginsPage(): ReactElement {
   return (
     <div className={EXPLORE_PAGE_SHELL_CLASS}>
       <div className={EXPLORE_PAGE_INNER_CLASS}>
-        <BackToPluginsLink onClick={() => void navigate({ to: "/explore" as never })} />
+        <BackToPluginsLink onClick={() => void navigate({ to: KIKO_ROUTES.explore() as never })} />
         <h1 className="mt-2 mb-[22px] font-title text-display font-normal tracking-tight text-primary">
           Your plugins
         </h1>
@@ -602,7 +602,7 @@ export function YourPluginsPage(): ReactElement {
             <div className="mt-4 flex justify-center gap-2">
               <button
                 type="button"
-                onClick={() => void navigate({ to: "/explore" as never })}
+                onClick={() => void navigate({ to: KIKO_ROUTES.explore() as never })}
                 className={SECONDARY_PILL_BUTTON_CLASS}
               >
                 Browse Explore

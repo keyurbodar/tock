@@ -15,7 +15,7 @@ import {
   formatShortTimestamp,
 } from "@kiko/client/timeline/timestampFormat"
 import { videoMimeType } from "@kiko/client/shared/video"
-import { fileParts, splitMentions } from "@kiko/protocol"
+import { KIKO_API, fileParts, splitMentions } from "@kiko/protocol"
 import {
   ArrowTurnBackwardIcon,
   Copy01Icon,
@@ -516,7 +516,7 @@ function UserMentionsBody({
           const stored = storedFileById.get(id)
           const resolvedLabel =
             stored?.name ?? (name !== id ? name : `file-${id.slice(0, 8)}`)
-          const fileUrl = `/api/files/${encodeURIComponent(id)}`
+          const fileUrl = KIKO_API.file(id)
           const isImage =
             Boolean(stored?.mime?.startsWith("image/")) || IMAGE_NAME_RE.test(resolvedLabel)
 

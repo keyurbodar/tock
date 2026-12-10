@@ -167,13 +167,28 @@ export async function authenticateRequest(
 
   const accessKey = env.KIKO_ACCESS_KEY?.trim() || env.TOCK_ACCESS_KEY?.trim();
   if (accessKey) {
+    const expectedDigest = await accessKeyDigest(accessKey);
+    // 1. Cookie auth (same-origin)
     const presented = presentedKeyDigest(request);
     if (
       presented &&
-      (constantTimeEqual(presented, await accessKeyDigest(accessKey)) ||
+      (constantTimeEqual(presented, expectedDigest) ||
         constantTimeEqual(presented, await legacyAccessKeyDigest(accessKey)))
     ) {
       return { ok: true, owner: env.EMAIL_OWNER?.trim() || DEFAULT_LOCAL_OWNER };
+    }
+    // 2. Bearer token auth (cross-origin HTTP from app.kiko.works)
+    const bearer = extractBearerToken(request);
+    if (bearer && constantTimeEqual(await accessKeyDigest(bearer), expectedDigest)) {
+      return { ok: true, owner: env.EMAIL_OWNER?.trim() || DEFAULT_LOCAL_OWNER };
+    }
+    // 3. Short-lived signed WS ticket (?ticket=...) for cross-origin WebSocket upgrades
+    const ticket = new URL(request.url).searchParams.get("ticket");
+    if (ticket) {
+      const verifiedOwner = await verifyWsTicket(ticket, accessKey);
+      if (verifiedOwner) {
+        return { ok: true, owner: verifiedOwner };
+      }
     }
     if (!env.ACCESS_TEAM_DOMAIN) return { ok: false, reason: "invalid_access_key" };
   }
@@ -247,4 +262,61 @@ export function accessCookie(digest: string, maxAgeSeconds: number): string {
       maxAge: `${maxAgeSeconds} seconds`,
     }),
   );
+}
+
+function extractBearerToken(request: Request): string | null {
+  const auth = request.headers.get("authorization");
+  if (!auth) return null;
+  const match = /^Bearer\s+(.+)$/i.exec(auth.trim());
+  return match?.[1]?.trim() || null;
+}
+
+const WS_TICKET_TTL_MS = 60_000;
+
+async function hmacWsTicket(payload: string, secret: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(`kiko-ws-ticket:${secret}`),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  return Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/** Mint a 60s signed WebSocket ticket so cross-origin browsers can open wss:// without cookies. */
+export async function mintWsTicket(
+  accessKey: string,
+  owner: string,
+  now = Date.now(),
+): Promise<{ readonly ticket: string; readonly expiresAt: number }> {
+  const expiresAt = now + WS_TICKET_TTL_MS;
+  const encodedOwner = btoa(owner).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const payload = `${expiresAt}.${encodedOwner}`;
+  const sig = await hmacWsTicket(payload, accessKey);
+  return { ticket: `${payload}.${sig}`, expiresAt };
+}
+
+export async function verifyWsTicket(
+  ticket: string,
+  accessKey: string,
+  now = Date.now(),
+): Promise<string | null> {
+  const parts = ticket.split(".");
+  if (parts.length !== 3) return null;
+  const [expStr, encodedOwner, sig] = parts as [string, string, string];
+  const expiresAt = Number(expStr);
+  if (!Number.isFinite(expiresAt) || expiresAt < now) return null;
+  const expected = await hmacWsTicket(`${expStr}.${encodedOwner}`, accessKey);
+  if (!constantTimeEqual(sig, expected)) return null;
+  try {
+    const padded = encodedOwner.replace(/-/g, "+").replace(/_/g, "/");
+    const owner = atob(padded);
+    return owner.trim() || null;
+  } catch {
+    return null;
+  }
 }

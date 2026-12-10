@@ -42,6 +42,10 @@ export interface ServerEnv {
   GITHUB_TOKEN?: string;
   /** Read-only server-side Composio toolkit catalog discovery only; never exposed to clients or used for user auth. */
   COMPOSIO_API_KEY?: string;
+  /** Comma-separated allowed CORS origins for BYOB cross-origin clients (e.g. "https://app.kiko.works"). */
+  ALLOWED_ORIGINS?: string;
+  /** Deployed server bundle version reported by /api/v1/health for 1-click user worker upgrades. */
+  KIKO_SERVER_VERSION?: string;
 }
 
 export type Env = ServerEnv;

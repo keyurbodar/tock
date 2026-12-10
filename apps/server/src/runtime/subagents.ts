@@ -1,7 +1,9 @@
-import type {
-  SubagentRecord,
-  SubagentStatus as ProtocolSubagentStatus,
-  ThreadSubagentBadge,
+import {
+  newAgentId,
+  newChatId,
+  type SubagentRecord,
+  type SubagentStatus as ProtocolSubagentStatus,
+  type ThreadSubagentBadge,
 } from "@kiko/protocol";
 import type { SettingsStore } from "../storage/settings.js";
 
@@ -348,12 +350,14 @@ export class SubagentPool {
     const signal: AbortSignal | undefined =
       typeof inputOrTaskId === "string" ? maybeSignal : (convOrSignal as AbortSignal | undefined);
 
+    // Preserve caller-supplied (incl. legacy) IDs verbatim; mint canonical prefixed
+    // ULIDs only when the caller supplied no usable subagent ID.
+    const taskId =
+      typeof input.taskId === "string" && input.taskId.trim() ? input.taskId : newAgentId();
+
     this.pruneStale();
     const existing = this.sql
-      .exec<SubagentRow>(
-        `SELECT ${SELECT_COLUMNS} FROM tock_subagents WHERE task_id = ? LIMIT 1`,
-        input.taskId,
-      )
+      .exec<SubagentRow>(`SELECT ${SELECT_COLUMNS} FROM tock_subagents WHERE task_id = ? LIMIT 1`, taskId)
       .toArray()[0];
     if (existing && (existing.status === "queued" || existing.status === "running")) {
       return rowToRecord(existing);
@@ -395,7 +399,10 @@ export class SubagentPool {
       : 0;
     const hue = agentHue(launchIndex);
     const now = Date.now();
-    const childThreadId = input.childThreadId ?? "";
+    const childThreadId =
+      typeof input.childThreadId === "string" && input.childThreadId.trim()
+        ? input.childThreadId
+        : newChatId();
     const callId = input.callId ?? "";
     const title = input.title ?? "";
     const prompt = input.prompt ?? "";
@@ -408,7 +415,7 @@ export class SubagentPool {
          call_id, title, prompt, launch_index, hue, model, thinking_level,
          status, progress, result, ended_at, updated_at
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', NULL, NULL, NULL, ?)`,
-      input.taskId,
+      taskId,
       input.conversationId,
       now,
       parentThreadId,
@@ -424,7 +431,7 @@ export class SubagentPool {
     );
 
     const record: SubagentRecord = {
-      taskId: input.taskId,
+      taskId,
       callId,
       parentThreadId,
       childThreadId,
@@ -443,7 +450,7 @@ export class SubagentPool {
     };
 
     this.emitStatus({
-      taskId: input.taskId,
+      taskId,
       conversationId: input.conversationId,
       status: "started",
     });

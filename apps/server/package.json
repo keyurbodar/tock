@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "wrangler dev --port 8787",
     "deploy": "wrangler deploy",
+    "build:headless": "rm -rf .headless-dist ../web-react/dist/_bundles && wrangler deploy --dry-run --outdir .headless-dist && mkdir -p ../web-react/dist/_bundles && cp .headless-dist/index.js ../web-react/dist/_bundles/kiko-server.mjs && rm -rf .headless-dist",
     "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vitest run"
   },

@@ -5,6 +5,7 @@ import {
   validateHtmlRender,
   type HtmlRenderMeta,
 } from "@kiko/protocol/html-render";
+import { newVisualId } from "@kiko/protocol";
 import { constantTimeEqual, createHmacTokenCodec } from "../lib/crypto.js";
 import { escapeHtml } from "../lib/text.js";
 
@@ -355,10 +356,9 @@ export class HtmlVisualStore {
     const problems = validateHtmlRender(input.title, input.html);
     if (problems.length > 0) return { ok: false, problems };
 
-    const id = (input.id?.trim().replace(/[^a-zA-Z0-9._-]/g, "-") || crypto.randomUUID()).slice(
-      0,
-      64,
-    );
+    // Caller-supplied ids (including legacy non-prefixed ids) are preserved; only mint when absent.
+    const sanitizedId = input.id?.trim().replace(/[^a-zA-Z0-9._-]/g, "-");
+    const id = (sanitizedId || newVisualId()).slice(0, 64);
     const existing = this.get(id);
     if (existing && existing.channelId && input.channelId && existing.channelId !== input.channelId) {
       return { ok: false, problems: [`Visual "${id}" belongs to another channel.`] };

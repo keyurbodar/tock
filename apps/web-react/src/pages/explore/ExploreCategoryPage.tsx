@@ -1,5 +1,5 @@
 import { useNavigate, useParams } from "@tanstack/react-router"
-import { MAIN_THREAD_ID } from "@kiko/protocol"
+import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { type FormEvent, type ReactElement, useMemo, useState } from "react"
 import {
   Dialog,
@@ -112,11 +112,11 @@ export function ExploreCategoryPage(): ReactElement {
 
   const handleSelectItem = (item: CatalogItem) => {
     if (item.kind === "connector") {
-      void navigate({ to: `/explore/connector/${encodeURIComponent(item.id)}` as never })
+      void navigate({ to: KIKO_ROUTES.exploreConnector(item.id) as never })
     } else if (item.kind === "plugin") {
-      void navigate({ to: `/explore/plugin/${encodeURIComponent(item.slug)}` as never })
+      void navigate({ to: KIKO_ROUTES.explorePlugin(item.slug) as never })
     } else {
-      void navigate({ to: `/explore/skill/${encodeURIComponent(item.slug)}` as never })
+      void navigate({ to: KIKO_ROUTES.exploreSkill(item.slug) as never })
     }
   }
 
@@ -238,7 +238,7 @@ export function ExploreCategoryPage(): ReactElement {
   return (
     <div className={EXPLORE_PAGE_SHELL_CLASS}>
       <div className={EXPLORE_PAGE_INNER_CLASS}>
-        <BackToPluginsLink onClick={() => void navigate({ to: "/explore" as never })} />
+        <BackToPluginsLink onClick={() => void navigate({ to: KIKO_ROUTES.explore() as never })} />
         <h1 className="mt-2 mb-[22px] font-title text-display font-normal tracking-tight text-primary">
           {categoryTitle}
         </h1>

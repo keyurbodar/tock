@@ -1,5 +1,5 @@
 import { useNavigate, useParams } from "@tanstack/react-router"
-import { MAIN_THREAD_ID } from "@kiko/protocol"
+import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import {
   Alert02Icon,
   ArrowRight01Icon,
@@ -484,11 +484,15 @@ function RunLogDrawer({
 
 export function RoutineDetailPage(): ReactElement {
   const navigate = useNavigate()
-  const params = useParams({ strict: false }) as { readonly id?: string }
+  const params = useParams({ strict: false }) as {
+    readonly id?: string
+    readonly runId?: string
+  }
   const routineId = params.id ? decodeURIComponent(params.id) : ""
+  const routeRunId = params.runId ? decodeURIComponent(params.runId) : null
 
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>("all")
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(routeRunId)
   const [logTab, setLogTab] = useState<RunLogTab>("steps")
   const [editOpen, setEditOpen] = useState(false)
   const [editDraft, setEditDraft] = useState<ScheduledTaskDraft | null>(null)
@@ -513,21 +517,39 @@ export function RoutineDetailPage(): ReactElement {
     [runs, selectedRunId],
   )
 
+  // Deep link: /routines/$id/runs/$runId opens that run's log drawer on load.
+  useEffect(() => {
+    if (routeRunId) {
+      setLogTab("steps")
+      setSelectedRunId(routeRunId)
+    }
+  }, [routeRunId])
+
+  const closeRunLog = () => {
+    setSelectedRunId(null)
+    if (routineId) {
+      void navigate({ to: KIKO_ROUTES.routine(routineId) as never })
+    }
+  }
+
+  const openRunLog = (runId: string) => {
+    setLogTab("steps")
+    setSelectedRunId(runId)
+    if (routineId) {
+      void navigate({ to: KIKO_ROUTES.routineRun(routineId, runId) as never })
+    }
+  }
+
   useEffect(() => {
     if (!selectedRun) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setSelectedRunId(null)
+        closeRunLog()
       }
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [selectedRun])
-
-  const openRunLog = (runId: string) => {
-    setLogTab("steps")
-    setSelectedRunId(runId)
-  }
 
   const pulseRuns = useMemo(() => runs.slice(0, 40).reverse(), [runs])
 
@@ -645,7 +667,7 @@ export function RoutineDetailPage(): ReactElement {
       const created = await upsertRoutine.mutateAsync({ routine: payload })
       toast.success(`Duplicated "${routine.name}"`)
       if (created?.id) {
-        void navigate({ to: "/routines/$id", params: { id: created.id } })
+        void navigate({ to: KIKO_ROUTES.routine(created.id) as never })
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : `Failed to duplicate "${routine.name}"`)
@@ -657,7 +679,7 @@ export function RoutineDetailPage(): ReactElement {
     try {
       await deleteRoutine.mutateAsync({ routineId: routine.id })
       toast.success(`Deleted "${routine.name}"`)
-      void navigate({ to: "/routines" })
+      void navigate({ to: KIKO_ROUTES.routines() as never })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : `Failed to delete "${routine.name}"`)
     }
@@ -668,7 +690,7 @@ export function RoutineDetailPage(): ReactElement {
     if (threadId === MAIN_THREAD_ID) {
       void navigate({ to: "/" })
     } else {
-      void navigate({ to: "/t/$id", params: { id: threadId } })
+      void navigate({ to: KIKO_ROUTES.chat(threadId) as never })
     }
   }
 
@@ -677,7 +699,7 @@ export function RoutineDetailPage(): ReactElement {
       <div className="flex h-10 shrink-0 items-center gap-2 border-b border-hairline px-4 text-footnote">
         <button
           type="button"
-          onClick={() => void navigate({ to: "/routines" })}
+          onClick={() => void navigate({ to: KIKO_ROUTES.routines() as never })}
           className="cursor-pointer text-secondary transition-colors duration-fast ease-out hover:text-primary"
         >
           Routines
@@ -736,7 +758,7 @@ export function RoutineDetailPage(): ReactElement {
               </div>
               <button
                 type="button"
-                onClick={() => void navigate({ to: "/routines" })}
+                onClick={() => void navigate({ to: KIKO_ROUTES.routines() as never })}
                 className={cn(SECONDARY_PILL_BUTTON_CLASS, "mt-4")}
               >
                 Back to routines
@@ -1039,10 +1061,10 @@ export function RoutineDetailPage(): ReactElement {
           tab={logTab}
           retrying={runNow.isPending}
           onTabChange={setLogTab}
-          onClose={() => setSelectedRunId(null)}
+          onClose={closeRunLog}
           onOpenThread={handleOpenThread}
           onRunAgain={() => {
-            setSelectedRunId(null)
+            closeRunLog()
             void handleRunNow()
           }}
         />
@@ -1053,7 +1075,7 @@ export function RoutineDetailPage(): ReactElement {
         onOpenChange={setEditOpen}
         initialDraft={editDraft}
         initialFocus={editFocus}
-        onDeleted={() => void navigate({ to: "/routines" })}
+        onDeleted={() => void navigate({ to: KIKO_ROUTES.routines() as never })}
       />
     </div>
   )

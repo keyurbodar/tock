@@ -1,6 +1,7 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import type { PageDataPayload } from "@kiko/artifact-runtime"
+import { KIKO_API } from "@kiko/protocol"
 import { relativeBasename, stripTrailingSlash } from "~/components/files/filePath"
 import {
   resolveInitialThreadSidebarWidth,
@@ -128,7 +129,7 @@ function fileTabFromInput(input: OpenFileInput, tabMode: FileTabMode): RightSide
       kind: "file",
       title: input.name,
       fileId: input.fileId,
-      fileUrl: input.url ?? `/api/files/${encodeURIComponent(input.fileId)}`,
+      fileUrl: input.url ?? KIKO_API.file(input.fileId),
       ...(input.mime !== undefined ? { mime: input.mime } : {}),
       ...(input.size !== undefined ? { size: input.size } : {}),
       tabMode: "kept",
@@ -155,7 +156,7 @@ function fileTabFromInput(input: OpenFileInput, tabMode: FileTabMode): RightSide
       kind: "file",
       title: input.title ?? input.name ?? input.fileId,
       fileId: input.fileId,
-      fileUrl: input.fileUrl ?? `/api/files/${encodeURIComponent(input.fileId)}`,
+      fileUrl: input.fileUrl ?? KIKO_API.file(input.fileId),
       ...(input.subtitle !== undefined ? { subtitle: input.subtitle } : {}),
       ...(input.fileKind !== undefined ? { fileKind: input.fileKind } : {}),
       ...(input.mime !== undefined ? { mime: input.mime } : {}),

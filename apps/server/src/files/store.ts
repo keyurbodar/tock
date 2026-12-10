@@ -1,4 +1,4 @@
-import { formatMention } from "@kiko/protocol";
+import { formatMention, newFileId } from "@kiko/protocol";
 import { FileTooLargeError } from "../lib/effect.js";
 import { sanitizeFtsQuery, type StoreChangeListener } from "../lib/sql.js";
 import { capUtf8Bytes } from "../lib/text.js";
@@ -11,6 +11,8 @@ import {
 } from "./extract.js";
 
 const MAX_SQLITE_BLOB_BYTES = 4 * 1024 * 1024;
+/** R2-backed puts have no store-level size cap; MAX_SAFE_INTEGER keeps the reported capability finite (JSON-safe) while signaling effectively unbounded. */
+const MAX_R2_FILE_BYTES = Number.MAX_SAFE_INTEGER;
 const MAX_INDEXED_TEXT_BYTES = 64 * 1024;
 const DEFERRED_EXTRACT_THRESHOLD_BYTES = 64 * 1024;
 
@@ -48,6 +50,11 @@ export interface FilePutOptions {
   readonly preExtracted?: ExtractedPayload;
   readonly preExtractedText?: string;
   readonly deferBackground?: (promise: Promise<void>) => void;
+}
+
+export interface FileStoreCapabilities {
+  readonly hasR2: boolean;
+  readonly maxFileBytes: number;
 }
 
 export interface FileMetaWithLocator {
@@ -265,6 +272,20 @@ export class FileStore {
   }
   setOnChange(listener: StoreChangeListener | undefined): void { this.onChange = listener; }
 
+  /** Whether an R2 bucket is bound (vs SQLite blob fallback). */
+  get hasR2(): boolean {
+    return this.bucket !== undefined;
+  }
+
+  /** Largest file this store will accept: the SQLite blob cap without R2, effectively unbounded with R2. */
+  get maxFileBytes(): number {
+    return this.bucket !== undefined ? MAX_R2_FILE_BYTES : MAX_SQLITE_BLOB_BYTES;
+  }
+
+  capabilities(): FileStoreCapabilities {
+    return { hasR2: this.hasR2, maxFileBytes: this.maxFileBytes };
+  }
+
   private indexFts(
     id: string,
     name: string,
@@ -329,7 +350,7 @@ export class FileStore {
     sessionId: string | null = null,
     opts?: FilePutOptions,
   ): Promise<FileMeta> {
-    const id = crypto.randomUUID();
+    const id = newFileId();
     const now = Date.now();
     const size = bytes.byteLength;
     const preExtracted = resolvePreExtracted(opts, bytes, mime);
@@ -655,10 +676,12 @@ export class FileStore {
   ): FileMeta {
     const now = Date.now();
     const sessionId = input.sessionId ?? null;
+    // Caller-supplied ids (including legacy UUIDs) are preserved; only mint when none was given.
+    const id = input.id?.trim() || newFileId();
     this.sql.exec(
       `INSERT INTO tock_files (id, name, mime, size, storage_kind, r2_key, blob_data, extracted_json, session_id, created_at)
        VALUES (?, ?, ?, ?, 'r2', ?, NULL, NULL, ?, ?)`,
-      input.id,
+      id,
       input.name,
       input.mime,
       input.size,
@@ -666,14 +689,14 @@ export class FileStore {
       sessionId,
       now,
     );
-    this.onChange?.({ action: "upsert", id: input.id, channelId: sessionId });
-    const work = this.readExtracted(input.id)
+    this.onChange?.({ action: "upsert", id, channelId: sessionId });
+    const work = this.readExtracted(id)
       .then((extracted) => {
         const text = extracted?.text?.trim();
-        if (!text || !this.getMeta(input.id)) return;
+        if (!text || !this.getMeta(id)) return;
         this.sql.exec(
           `INSERT INTO tock_files_fts (file_id, name, mime, text, created_at) VALUES (?, ?, ?, ?, ?)`,
-          input.id,
+          id,
           input.name,
           input.mime,
           capUtf8Bytes(text, MAX_INDEXED_TEXT_BYTES),
@@ -687,7 +710,7 @@ export class FileStore {
       void work;
     }
     return {
-      id: input.id,
+      id,
       name: input.name,
       mime: input.mime,
       size: input.size,

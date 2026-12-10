@@ -19,7 +19,7 @@ import {
   Search01Icon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons"
-import { MAIN_THREAD_ID } from "@kiko/protocol"
+import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { useNavigate } from "@tanstack/react-router"
 import { type ReactElement, useMemo, useRef, useState } from "react"
 import {
@@ -495,7 +495,7 @@ export function ScheduledTasksPage(): ReactElement {
     if (targetChannelId === MAIN_THREAD_ID) {
       void navigate({ to: "/" })
     } else {
-      void navigate({ to: "/t/$id", params: { id: targetChannelId } })
+      void navigate({ to: KIKO_ROUTES.chat(targetChannelId) as never })
     }
   }
 
@@ -853,8 +853,7 @@ export function ScheduledTasksPage(): ReactElement {
                               isRunningAction={runningIds.has(routine.id)}
                               onOpenDetail={() => {
                                 void navigate({
-                                  to: "/routines/$id",
-                                  params: { id: routine.id },
+                                  to: KIKO_ROUTES.routine(routine.id) as never,
                                 })
                               }}
                               onOpenChannel={handleOpenChannel}
