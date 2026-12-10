@@ -1,0 +1,191 @@
+import { MAIN_THREAD_ID } from "@kiko/protocol"
+import { useQueryClient } from "@tanstack/react-query"
+import { useNavigate } from "@tanstack/react-router"
+import { Suspense, useCallback, useEffect } from "react"
+import { Composer } from "~/chat/composer"
+import { ChatMarkdown } from "~/chat/markdown"
+import {
+  Transcript,
+  type MarkdownRenderProps,
+  type OpenFileTarget,
+  type SurfaceRenderProps,
+} from "~/chat/transcript"
+import { ErrorBoundary } from "~/components/ui/error-boundary"
+import { lazyWithRetry } from "~/lib/lazyWithRetry"
+import { openThread, sendMessage } from "~/state/app-store"
+import { queryKeys } from "~/state/queries"
+import type { WorkspaceFile } from "~/state/workspace-source"
+import { useWorkspaceStore } from "~/state/workspace-store"
+import "~/visual/visual-store"
+
+const LazyInlineVisualBlock = lazyWithRetry(() =>
+  import("~/visual/VisualRenderer").then((m) => ({ default: m.InlineVisualBlock })),
+)
+const LazyLiveVisualCard = lazyWithRetry(() =>
+  import("~/visual/VisualRenderer").then((m) => ({ default: m.LiveVisualCard })),
+)
+
+export function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const openFile = useWorkspaceStore((s) => s.openFile)
+  const openStoredFile = useWorkspaceStore((s) => s.openStoredFile)
+
+  useEffect(() => {
+    openThread(sessionId)
+  }, [sessionId])
+
+  const handleOpenThread = useCallback(
+    (threadId: string) => {
+      if (threadId === MAIN_THREAD_ID) {
+        void navigate({ to: "/" })
+      } else {
+        void navigate({ to: "/c/$id", params: { id: threadId } })
+      }
+    },
+    [navigate],
+  )
+
+  const handleOpenFileTarget = useCallback(
+    (target: OpenFileTarget) => {
+      const files = queryClient.getQueryData<readonly WorkspaceFile[]>(queryKeys.files) ?? []
+      if (target.id) {
+        const stored = files.find((f) => f.id === target.id)
+        if (stored || !target.path) {
+          openStoredFile(
+            {
+              fileId: target.id,
+              name: target.title ?? stored?.name ?? target.id,
+              mime: target.mime ?? stored?.mime,
+              size: stored?.size,
+            },
+            "kept",
+          )
+          return
+        }
+      }
+      if (target.path) {
+        const raw = target.path.trim()
+        const looksLikePath = raw.includes("/") || raw.includes(".")
+        if (!looksLikePath) {
+          const stored = files.find((f) => f.id === raw)
+          if (stored) {
+            openStoredFile(
+              {
+                fileId: stored.id,
+                name: target.title ?? stored.name,
+                mime: target.mime ?? stored.mime,
+                size: stored.size,
+              },
+              "kept",
+            )
+            return
+          }
+        }
+        openFile({ source: "workspace", path: raw }, "kept")
+      }
+    },
+    [openFile, openStoredFile, queryClient],
+  )
+
+  const handleOpenMarkdownFile = useCallback(
+    (fileIdOrPath: string, label: string) => {
+      const trimmed = fileIdOrPath.trim()
+      if (!trimmed) return
+      const files = queryClient.getQueryData<readonly WorkspaceFile[]>(queryKeys.files) ?? []
+      const stored = files.find((f) => f.id === trimmed)
+      if (stored) {
+        openStoredFile(
+          {
+            fileId: stored.id,
+            name: label || stored.name,
+            mime: stored.mime,
+            size: stored.size,
+          },
+          "kept",
+        )
+        return
+      }
+      if (trimmed.startsWith("/api/files/")) {
+        const extractedId = trimmed.slice("/api/files/".length).split(/[?#]/)[0] ?? ""
+        if (extractedId) {
+          openStoredFile({ fileId: extractedId, name: label || extractedId }, "kept")
+          return
+        }
+      }
+      if (trimmed.includes("/") || trimmed.includes(".")) {
+        openFile({ source: "workspace", path: trimmed }, "kept")
+        return
+      }
+      openStoredFile({ fileId: trimmed, name: label || trimmed }, "kept")
+    },
+    [openFile, openStoredFile, queryClient],
+  )
+
+  const renderMarkdown = useCallback(
+    (props: MarkdownRenderProps) => (
+      <ChatMarkdown
+        text={props.content}
+        isStreaming={props.isStreaming}
+        side={props.side ?? "agent"}
+        className={props.className}
+        lineBreaks={props.lineBreaks}
+        onSend={(msg) => void sendMessage(sessionId, msg)}
+        onOpenFile={handleOpenMarkdownFile}
+        onOpenThread={handleOpenThread}
+        onOpenImage={props.onOpenImage}
+        renderVisual={(code, streaming, idx, lang) => (
+          <ErrorBoundary variant="inline" label="visual">
+            <Suspense
+              key={`visual:${idx}`}
+              fallback={
+                <div className="my-2 h-24 animate-skeleton rounded-card border border-hairline bg-surface-1" />
+              }
+            >
+              <LazyInlineVisualBlock
+                code={code}
+                language={lang}
+                isStreaming={streaming}
+                onSend={(msg) => void sendMessage(sessionId, msg)}
+                onOpenFile={handleOpenFileTarget}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        )}
+      />
+    ),
+    [handleOpenFileTarget, handleOpenMarkdownFile, handleOpenThread, sessionId],
+  )
+
+  const renderComposer = useCallback((id: string) => <Composer sessionId={id} />, [])
+
+  const renderSurface = useCallback(
+    (props: SurfaceRenderProps) => (
+      <ErrorBoundary variant="inline" label="visual">
+        <Suspense
+          fallback={
+            <div className="my-2 h-24 animate-skeleton rounded-card border border-hairline bg-surface-1" />
+          }
+        >
+          <LazyLiveVisualCard
+            surface={props.surface}
+            onSend={(msg) => void sendMessage(props.sessionId, msg)}
+            onOpenFile={handleOpenFileTarget}
+          />
+        </Suspense>
+      </ErrorBoundary>
+    ),
+    [handleOpenFileTarget],
+  )
+
+  return (
+    <Transcript
+      sessionId={sessionId}
+      renderMarkdown={renderMarkdown}
+      renderComposer={renderComposer}
+      renderSurface={renderSurface}
+      onOpenFile={handleOpenFileTarget}
+      onOpenThread={handleOpenThread}
+    />
+  )
+}
