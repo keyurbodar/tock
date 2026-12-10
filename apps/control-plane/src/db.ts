@@ -33,6 +33,20 @@ async function ensureDbSchema(db: D1Database): Promise<void> {
       )`,
     )
     .run();
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS deploy_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        clerk_user_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        ok INTEGER NOT NULL,
+        fault TEXT,
+        detail TEXT,
+        duration_ms INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      )`,
+    )
+    .run();
   schemaEnsured = true;
 }
 
@@ -170,4 +184,38 @@ export async function upsertUserBackend(
 export async function deleteUserBackend(db: D1Database, clerkUserId: string): Promise<void> {
   await ensureDbSchema(db);
   await db.prepare("DELETE FROM user_backends WHERE clerk_user_id = ?1").bind(clerkUserId).run();
+}
+
+export async function recordDeployEvent(
+  db: D1Database,
+  event: {
+    readonly clerkUserId: string;
+    readonly action: "connect" | "deploy" | "upgrade";
+    readonly ok: boolean;
+    readonly fault?: "user" | "platform" | null;
+    readonly detail?: string | null;
+    readonly durationMs: number;
+  },
+): Promise<void> {
+  try {
+    await ensureDbSchema(db);
+    const cleanDetail = event.detail ? event.detail.replace(/\s+/g, " ").trim().slice(0, 240) : null;
+    await db
+      .prepare(
+        `INSERT INTO deploy_events (clerk_user_id, action, ok, fault, detail, duration_ms, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+      )
+      .bind(
+        event.clerkUserId,
+        event.action,
+        event.ok ? 1 : 0,
+        event.fault ?? null,
+        cleanDetail,
+        Math.max(0, Math.round(event.durationMs)),
+        Date.now(),
+      )
+      .run();
+  } catch {
+    // Telemetry must never break a live deploy request.
+  }
 }

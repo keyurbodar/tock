@@ -8,7 +8,7 @@ import {
   type PackagedWorkerModule,
 } from "./cf-deployer.js";
 import { verifyClerkRequest } from "./clerk-auth.js";
-import { deleteUserBackend, getUserBackend, upsertUserBackend } from "./db.js";
+import { deleteUserBackend, getUserBackend, recordDeployEvent, upsertUserBackend } from "./db.js";
 
 export interface ControlPlaneEnv {
   readonly ASSETS: Fetcher;
@@ -198,6 +198,7 @@ export default {
         return jsonNoStore({ ok: false, error: "missing_code_or_verifier" }, 400);
       }
       const cacheKey = `${auth.userId}:${body.code}`;
+      const connectStartedAt = Date.now();
       try {
         let payload = readCachedExchange(cacheKey);
         if (!payload) {
@@ -285,6 +286,14 @@ export default {
           env.CONTROL_PLANE_MASTER_KEY,
         );
 
+        await recordDeployEvent(env.AUTH_DB, {
+          clerkUserId: auth.userId,
+          action: "connect",
+          ok: true,
+          detail: `${deployed.backendOrigin} v${deployed.version} r2=${deployed.r2Enabled}`,
+          durationMs: Date.now() - connectStartedAt,
+        });
+
         return jsonNoStore({
           ok: true,
           status: "deployed",
@@ -300,6 +309,14 @@ export default {
         if (classified.fault === "platform") {
           console.error("[kiko-connect-fault]", classified.rawDetail);
         }
+        await recordDeployEvent(env.AUTH_DB, {
+          clerkUserId: auth.userId,
+          action: "connect",
+          ok: false,
+          fault: classified.fault,
+          detail: classified.rawDetail,
+          durationMs: Date.now() - connectStartedAt,
+        });
         return jsonNoStore(
           { ok: false, fault: classified.fault, error: classified.userMessage },
           classified.fault === "user" ? 400 : 500,
@@ -318,6 +335,7 @@ export default {
         return jsonNoStore({ ok: false, error: "missing_code_or_verifier" }, 400);
       }
       const cacheKey = `${auth.userId}:${body.code}`;
+      const connectStartedAt = Date.now();
       try {
         const cached = readCachedExchange(cacheKey);
         if (cached) {
@@ -422,6 +440,8 @@ export default {
         }
       }
 
+      const deployStartedAt = Date.now();
+      const deployAction = body?.cfAccessToken ? "deploy" : "upgrade";
       try {
         const accessKey = existing?.accessKey || generateRandomHex(32);
         const vaultMasterKey = generateRandomHex(32);
@@ -464,6 +484,14 @@ export default {
           env.CONTROL_PLANE_MASTER_KEY,
         );
 
+        await recordDeployEvent(env.AUTH_DB, {
+          clerkUserId: auth.userId,
+          action: deployAction,
+          ok: true,
+          detail: `${deployed.backendOrigin} v${deployed.version} r2=${deployed.r2Enabled}`,
+          durationMs: Date.now() - deployStartedAt,
+        });
+
         return jsonNoStore({
           ok: true,
           backend: {
@@ -478,6 +506,14 @@ export default {
         if (classified.fault === "platform") {
           console.error("[kiko-deploy-fault]", classified.rawDetail);
         }
+        await recordDeployEvent(env.AUTH_DB, {
+          clerkUserId: auth.userId,
+          action: deployAction,
+          ok: false,
+          fault: classified.fault,
+          detail: classified.rawDetail,
+          durationMs: Date.now() - deployStartedAt,
+        });
         return jsonNoStore(
           { ok: false, fault: classified.fault, error: classified.userMessage },
           classified.fault === "user" ? 400 : 500,

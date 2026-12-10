@@ -363,68 +363,97 @@ export async function deployUserKikoWorker(input: DeployKikoBackendInput): Promi
   ]);
   const isFreshDeploy = existingCheck.status === 404;
 
-  const bindings: Array<Record<string, unknown>> = [
-    { type: "durable_object_namespace", name: "TOCK_DO", class_name: "TockDO" },
-    { type: "plain_text", name: "ALLOWED_ORIGINS", text: input.allowedOrigins },
-    { type: "plain_text", name: "KIKO_SERVER_VERSION", text: input.serverVersion },
-    { type: "plain_text", name: "DEFAULT_TIMEZONE", text: input.timezone ?? "UTC" },
-  ];
-  // CRITICAL: Only seed VAULT_MASTER_KEY on fresh deploy.
-  // On upgrades, keep_bindings preserves existing secrets so user Vault keys are NEVER invalidated!
-  // On reconnect when D1 has no record yet (seedAccessKey=true), seed KIKO_ACCESS_KEY so the client can auth.
-  if (isFreshDeploy) {
-    bindings.push(
-      { type: "secret_text", name: "KIKO_ACCESS_KEY", text: input.accessKey },
-      { type: "secret_text", name: "VAULT_MASTER_KEY", text: input.vaultMasterKey },
-    );
-  } else if (input.seedAccessKey) {
-    bindings.push({ type: "secret_text", name: "KIKO_ACCESS_KEY", text: input.accessKey });
-  }
-  if (input.ownerEmail) {
-    bindings.push({ type: "plain_text", name: "EMAIL_OWNER", text: input.ownerEmail });
-  }
-  if (r2Enabled) {
-    bindings.push({ type: "r2_bucket", name: "FILES", bucket_name: "kiko-files" });
-  }
+  const buildUploadForm = (freshMode: boolean): FormData => {
+    const bindings: Array<Record<string, unknown>> = [
+      { type: "durable_object_namespace", name: "TOCK_DO", class_name: "TockDO" },
+      { type: "plain_text", name: "ALLOWED_ORIGINS", text: input.allowedOrigins },
+      { type: "plain_text", name: "KIKO_SERVER_VERSION", text: input.serverVersion },
+      { type: "plain_text", name: "DEFAULT_TIMEZONE", text: input.timezone ?? "UTC" },
+    ];
+    // CRITICAL: Only seed VAULT_MASTER_KEY on fresh deploy.
+    // On upgrades, keep_bindings preserves existing secrets so user Vault keys are NEVER invalidated!
+    // On reconnect when D1 has no record yet (seedAccessKey=true), seed KIKO_ACCESS_KEY so the client can auth.
+    if (freshMode) {
+      bindings.push(
+        { type: "secret_text", name: "KIKO_ACCESS_KEY", text: input.accessKey },
+        { type: "secret_text", name: "VAULT_MASTER_KEY", text: input.vaultMasterKey },
+      );
+    } else if (input.seedAccessKey) {
+      bindings.push({ type: "secret_text", name: "KIKO_ACCESS_KEY", text: input.accessKey });
+    }
+    if (input.ownerEmail) {
+      bindings.push({ type: "plain_text", name: "EMAIL_OWNER", text: input.ownerEmail });
+    }
+    if (r2Enabled) {
+      bindings.push({ type: "r2_bucket", name: "FILES", bucket_name: "kiko-files" });
+    }
 
-  const metadata: Record<string, unknown> = {
-    main_module: "index.mjs",
-    compatibility_date: input.compatibilityDate ?? "2026-09-01",
-    compatibility_flags: input.compatibilityFlags ?? ["nodejs_compat", "durable_object_io_tasks_prevent_eviction"],
-    bindings,
-    observability: { enabled: true },
-  };
-  if (isFreshDeploy) {
-    metadata.migrations = {
-      new_tag: "v1",
-      new_sqlite_classes: ["TockDO"],
+    const metadata: Record<string, unknown> = {
+      main_module: "index.mjs",
+      compatibility_date: input.compatibilityDate ?? "2026-09-01",
+      compatibility_flags: input.compatibilityFlags ?? ["nodejs_compat", "durable_object_io_tasks_prevent_eviction"],
+      bindings,
+      observability: { enabled: true },
     };
-  } else {
-    // Preserve all existing user secrets (VAULT_MASTER_KEY, KIKO_ACCESS_KEY, custom provider secrets)
-    // and optional bindings (e.g. SEND_EMAIL, AI_GATEWAY_URL) across zero-downtime upgrades.
-    metadata.keep_bindings = ["secret_text", "send_email"];
+    if (freshMode) {
+      metadata.migrations = {
+        new_tag: "v1",
+        new_sqlite_classes: ["TockDO"],
+      };
+    } else {
+      // Preserve all existing user secrets (VAULT_MASTER_KEY, KIKO_ACCESS_KEY, custom provider secrets)
+      // and optional bindings (e.g. SEND_EMAIL, AI_GATEWAY_URL) across zero-downtime upgrades.
+      metadata.keep_bindings = ["secret_text", "send_email"];
+    }
+
+    const form = new FormData();
+    form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
+    const bundleCopy = new Uint8Array(new ArrayBuffer(input.serverBundle.byteLength));
+    bundleCopy.set(input.serverBundle);
+    form.append(
+      "index.mjs",
+      new Blob([bundleCopy], { type: "application/javascript+module" }),
+      "index.mjs",
+    );
+    for (const mod of input.modules ?? []) {
+      const modCopy = new Uint8Array(new ArrayBuffer(mod.bytes.byteLength));
+      modCopy.set(mod.bytes);
+      form.append(mod.name, new Blob([modCopy], { type: mod.contentType }), mod.name);
+    }
+    return form;
+  };
+
+  const scriptPath = `/accounts/${input.accountId}/workers/scripts/${encodeURIComponent(workerName)}`;
+  let upload = await cfFetch<unknown>(input.cfAccessToken, scriptPath, {
+    method: "PUT",
+    body: buildUploadForm(isFreshDeploy),
+  });
+
+  // Recovery for dirty/legacy pre-existing Workers on the user's account:
+  //   - [10061]: existing plain Worker has no TockDO migration yet → retry with v1 SQLite migration.
+  //   - [10064]: existing legacy Worker exports a different DO class (e.g. OwnerDO from an older repo)
+  //              → delete the incompatible legacy Worker and cleanly fresh-deploy Kiko v1 (TockDO).
+  if (!upload.ok && !isFreshDeploy) {
+    const firstErr = cfErrorMessage(upload.data, "");
+    const isUnmigratedTockDo =
+      firstErr.includes("[10061]") && /class\s+['"]TockDO['"]/i.test(firstErr);
+    const isLegacyDoConflict =
+      firstErr.includes("[10064]") && !/class\s+['"]TockDO['"]/i.test(firstErr);
+
+    if (isUnmigratedTockDo) {
+      upload = await cfFetch<unknown>(input.cfAccessToken, scriptPath, {
+        method: "PUT",
+        body: buildUploadForm(true),
+      });
+    } else if (isLegacyDoConflict) {
+      await cfFetch<unknown>(input.cfAccessToken, scriptPath, { method: "DELETE" });
+      upload = await cfFetch<unknown>(input.cfAccessToken, scriptPath, {
+        method: "PUT",
+        body: buildUploadForm(true),
+      });
+    }
   }
 
-  const form = new FormData();
-  form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
-  const bundleCopy = new Uint8Array(new ArrayBuffer(input.serverBundle.byteLength));
-  bundleCopy.set(input.serverBundle);
-  form.append(
-    "index.mjs",
-    new Blob([bundleCopy], { type: "application/javascript+module" }),
-    "index.mjs",
-  );
-  for (const mod of input.modules ?? []) {
-    const modCopy = new Uint8Array(new ArrayBuffer(mod.bytes.byteLength));
-    modCopy.set(mod.bytes);
-    form.append(mod.name, new Blob([modCopy], { type: mod.contentType }), mod.name);
-  }
-
-  const upload = await cfFetch<unknown>(
-    input.cfAccessToken,
-    `/accounts/${input.accountId}/workers/scripts/${encodeURIComponent(workerName)}`,
-    { method: "PUT", body: form },
-  );
   if (!upload.ok) {
     throw new Error(cfErrorMessage(upload.data, "Failed to upload Kiko backend Worker to your Cloudflare account"));
   }
