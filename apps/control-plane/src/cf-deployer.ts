@@ -16,6 +16,12 @@ export interface CloudflareOAuthTokens {
   readonly scope?: string;
 }
 
+export interface PackagedWorkerModule {
+  readonly name: string;
+  readonly contentType: string;
+  readonly bytes: Uint8Array;
+}
+
 export interface DeployKikoBackendInput {
   readonly cfAccessToken: string;
   readonly accountId: string;
@@ -26,11 +32,69 @@ export interface DeployKikoBackendInput {
   readonly seedAccessKey?: boolean;
   readonly ownerEmail?: string | null;
   readonly serverBundle: Uint8Array;
-  readonly wasmModules?: ReadonlyArray<{ readonly name: string; readonly bytes: Uint8Array }>;
+  readonly modules?: readonly PackagedWorkerModule[];
+  readonly compatibilityDate?: string;
+  readonly compatibilityFlags?: readonly string[];
   readonly serverVersion: string;
   readonly allowedOrigins: string;
   readonly timezone?: string;
   readonly preferR2?: boolean;
+}
+
+export interface ClassifiedDeployError {
+  readonly fault: "user" | "platform";
+  readonly userMessage: string;
+  readonly rawDetail: string;
+}
+
+/**
+ * Separate user-actionable Cloudflare account/permission issues from platform faults
+ * so users never see raw Cloudflare internal error codes like [10021].
+ */
+export function classifyDeployError(err: unknown): ClassifiedDeployError {
+  const raw = err instanceof Error ? err.message : String(err);
+  const lower = raw.toLowerCase();
+
+  if (lower.includes("cf_reconnect_required") || lower.includes("invalid_grant") || lower.includes("[9109]") || lower.includes("[10000]")) {
+    return {
+      fault: "user",
+      userMessage: "Cloudflare authorization expired or lacks Workers permissions. Reconnect Cloudflare to continue.",
+      rawDetail: raw,
+    };
+  }
+  if (lower.includes("verify your email") || lower.includes("[10034]")) {
+    return {
+      fault: "user",
+      userMessage: "Please verify your Cloudflare account email address in dash.cloudflare.com, then try again.",
+      rawDetail: raw,
+    };
+  }
+  if (lower.includes("subdomain") && (lower.includes("already") || lower.includes("taken") || lower.includes("[10036]"))) {
+    return {
+      fault: "user",
+      userMessage: "Your Cloudflare workers.dev subdomain needs to be set up once in dash.cloudflare.com → Workers & Pages.",
+      rawDetail: raw,
+    };
+  }
+  if (lower.includes("limit") || lower.includes("quota") || lower.includes("[10037]") || lower.includes("[10063]")) {
+    return {
+      fault: "user",
+      userMessage: "Your Cloudflare account reached its Workers limit. Free up a Worker slot in Cloudflare and retry.",
+      rawDetail: raw,
+    };
+  }
+  if (lower.includes("[10021]") || lower.includes("no such module") || lower.includes("not packaged")) {
+    return {
+      fault: "platform",
+      userMessage: "Yuki’s backend package failed a server check. We’ve logged this — please retry in a moment.",
+      rawDetail: raw,
+    };
+  }
+  return {
+    fault: "platform",
+    userMessage: "Could not deploy your Cloudflare backend right now. Please try again in a moment.",
+    rawDetail: raw,
+  };
 }
 
 export interface DeployKikoBackendResult {
@@ -309,8 +373,8 @@ export async function deployUserKikoWorker(input: DeployKikoBackendInput): Promi
 
   const metadata: Record<string, unknown> = {
     main_module: "index.mjs",
-    compatibility_date: "2026-09-01",
-    compatibility_flags: ["nodejs_compat", "durable_object_io_tasks_prevent_eviction"],
+    compatibility_date: input.compatibilityDate ?? "2026-09-01",
+    compatibility_flags: input.compatibilityFlags ?? ["nodejs_compat", "durable_object_io_tasks_prevent_eviction"],
     bindings,
     observability: { enabled: true },
   };
@@ -334,10 +398,10 @@ export async function deployUserKikoWorker(input: DeployKikoBackendInput): Promi
     new Blob([bundleCopy], { type: "application/javascript+module" }),
     "index.mjs",
   );
-  for (const mod of input.wasmModules ?? []) {
-    const wasmCopy = new Uint8Array(new ArrayBuffer(mod.bytes.byteLength));
-    wasmCopy.set(mod.bytes);
-    form.append(mod.name, new Blob([wasmCopy], { type: "application/wasm" }), mod.name);
+  for (const mod of input.modules ?? []) {
+    const modCopy = new Uint8Array(new ArrayBuffer(mod.bytes.byteLength));
+    modCopy.set(mod.bytes);
+    form.append(mod.name, new Blob([modCopy], { type: mod.contentType }), mod.name);
   }
 
   const upload = await cfFetch<unknown>(

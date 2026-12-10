@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "wrangler dev --port 8787",
     "deploy": "wrangler deploy",
-    "build:headless": "rm -rf .headless-dist ../web-react/dist/_bundles && wrangler deploy --dry-run --outdir .headless-dist && bun -e 'import { cpSync, mkdirSync, readdirSync, writeFileSync } from \"node:fs\"; mkdirSync(\"../web-react/dist/_bundles\", { recursive: true }); cpSync(\".headless-dist/index.js\", \"../web-react/dist/_bundles/kiko-server.mjs\"); const wasm = readdirSync(\".headless-dist\").filter((f) => f.endsWith(\".wasm\")); for (const f of wasm) cpSync(`.headless-dist/${f}`, `../web-react/dist/_bundles/${f}`); writeFileSync(\"../web-react/dist/_bundles/manifest.json\", JSON.stringify({ wasmModules: wasm }));' && rm -rf .headless-dist",
+    "build:headless": "rm -rf .headless-dist ../web-react/dist/_bundles && wrangler deploy --dry-run --outdir .headless-dist && bun scripts/package-headless.ts && rm -rf .headless-dist",
     "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vitest run"
   },

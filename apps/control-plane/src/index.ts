@@ -1,9 +1,11 @@
 import {
+  classifyDeployError,
   deployUserKikoWorker,
   ensureWorkersSubdomain,
   exchangeCloudflarePkceCode,
   probeCloudflareAccounts,
   refreshCloudflareOAuthToken,
+  type PackagedWorkerModule,
 } from "./cf-deployer.js";
 import { verifyClerkRequest } from "./clerk-auth.js";
 import { deleteUserBackend, getUserBackend, upsertUserBackend } from "./db.js";
@@ -39,7 +41,9 @@ function jsonNoStore(data: unknown, status = 200): Response {
 
 async function loadHeadlessServerBundle(env: ControlPlaneEnv): Promise<{
   readonly serverBundle: Uint8Array;
-  readonly wasmModules: ReadonlyArray<{ readonly name: string; readonly bytes: Uint8Array }>;
+  readonly modules: readonly PackagedWorkerModule[];
+  readonly compatibilityDate: string;
+  readonly compatibilityFlags: readonly string[];
 }> {
   const res = await env.ASSETS.fetch("https://assets.local/_bundles/kiko-server.mjs");
   if (!res.ok) {
@@ -48,25 +52,48 @@ async function loadHeadlessServerBundle(env: ControlPlaneEnv): Promise<{
   const serverBundle = new Uint8Array(await res.arrayBuffer());
 
   const manifestRes = await env.ASSETS.fetch("https://assets.local/_bundles/manifest.json");
-  let wasmNames: string[] = [];
+  let compatibilityDate = "2026-09-01";
+  let compatibilityFlags: readonly string[] = ["nodejs_compat", "durable_object_io_tasks_prevent_eviction"];
+  let moduleSpecs: Array<{ readonly name: string; readonly contentType: string }> = [];
+
   if (manifestRes.ok) {
-    const parsed = (await manifestRes.json().catch(() => null)) as { wasmModules?: string[] } | null;
-    if (Array.isArray(parsed?.wasmModules)) {
-      wasmNames = parsed.wasmModules.filter((n): n is string => typeof n === "string" && n.endsWith(".wasm"));
+    const parsed = (await manifestRes.json().catch(() => null)) as {
+      compatibilityDate?: string;
+      compatibilityFlags?: string[];
+      modules?: Array<{ name?: string; contentType?: string }>;
+      wasmModules?: string[];
+    } | null;
+    if (typeof parsed?.compatibilityDate === "string" && parsed.compatibilityDate) {
+      compatibilityDate = parsed.compatibilityDate;
+    }
+    if (Array.isArray(parsed?.compatibilityFlags) && parsed.compatibilityFlags.length > 0) {
+      compatibilityFlags = parsed.compatibilityFlags;
+    }
+    if (Array.isArray(parsed?.modules)) {
+      moduleSpecs = parsed.modules
+        .filter((m): m is { name: string; contentType: string } => typeof m?.name === "string" && typeof m?.contentType === "string");
+    } else if (Array.isArray(parsed?.wasmModules)) {
+      moduleSpecs = parsed.wasmModules
+        .filter((n): n is string => typeof n === "string" && n.endsWith(".wasm"))
+        .map((name) => ({ name, contentType: "application/wasm" }));
     }
   }
 
-  const wasmModules = await Promise.all(
-    wasmNames.map(async (name) => {
-      const wRes = await env.ASSETS.fetch(`https://assets.local/_bundles/${encodeURIComponent(name)}`);
-      if (!wRes.ok) {
-        throw new Error(`Missing packaged WASM module: ${name}`);
+  const modules = await Promise.all(
+    moduleSpecs.map(async (spec): Promise<PackagedWorkerModule> => {
+      const mRes = await env.ASSETS.fetch(`https://assets.local/_bundles/${encodeURIComponent(spec.name)}`);
+      if (!mRes.ok) {
+        throw new Error(`Missing packaged sidecar module: ${spec.name}`);
       }
-      return { name, bytes: new Uint8Array(await wRes.arrayBuffer()) };
+      return {
+        name: spec.name,
+        contentType: spec.contentType,
+        bytes: new Uint8Array(await mRes.arrayBuffer()),
+      };
     }),
   );
 
-  return { serverBundle, wasmModules };
+  return { serverBundle, modules, compatibilityDate, compatibilityFlags };
 }
 
 export default {
@@ -85,8 +112,8 @@ export default {
     if (!url.pathname.startsWith("/api/control/")) {
       const asset = await env.ASSETS.fetch(request);
       const isHtml = asset.headers.get("content-type")?.startsWith("text/html");
-      if (url.pathname === "/sw.js" || isHtml) {
-        return withCacheControl(asset, "no-cache", true);
+      if (url.pathname === "/sw.js" || url.pathname.startsWith("/brand/") || isHtml) {
+        return withCacheControl(asset, "no-cache");
       }
       return asset;
     }
@@ -241,7 +268,7 @@ export default {
       try {
         const accessKey = existing?.accessKey || generateRandomHex(32);
         const vaultMasterKey = generateRandomHex(32);
-        const { serverBundle, wasmModules } = await loadHeadlessServerBundle(env);
+        const { serverBundle, modules, compatibilityDate, compatibilityFlags } = await loadHeadlessServerBundle(env);
 
         const deployed = await deployUserKikoWorker({
           cfAccessToken,
@@ -253,7 +280,9 @@ export default {
           seedAccessKey: !existing,
           ownerEmail: auth.email,
           serverBundle,
-          wasmModules,
+          modules,
+          compatibilityDate,
+          compatibilityFlags,
           serverVersion: env.KIKO_SERVER_VERSION,
           allowedOrigins: "https://app.kiko.works,http://localhost:8851",
           timezone: body?.timezone,
@@ -288,7 +317,14 @@ export default {
           },
         });
       } catch (err) {
-        return jsonNoStore({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+        const classified = classifyDeployError(err);
+        if (classified.fault === "platform") {
+          console.error("[kiko-deploy-fault]", classified.rawDetail);
+        }
+        return jsonNoStore(
+          { ok: false, fault: classified.fault, error: classified.userMessage },
+          classified.fault === "user" ? 400 : 500,
+        );
       }
     }
 
