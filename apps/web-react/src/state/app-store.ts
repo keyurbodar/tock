@@ -263,7 +263,6 @@ export function extractLiveReasoningText(
   return null
 }
 
-const EMPTY_DOCK: ThreadDockState = {}
 const EMPTY_PENDING_QUESTIONS: readonly KikoPendingQuestion[] = []
 const EMPTY_PENDING_APPROVALS: readonly ThreadPendingApproval[] = []
 const EMPTY_SUBAGENTS: readonly SubagentRecord[] = []
@@ -414,7 +413,7 @@ export function setThreadModelOverride(sessionId: string, patch: ThreadModelOver
   useAppStore.setState((prev) => {
     const current = prev.threadModelOverrides[sessionId]
     const next: ThreadModelOverride = {
-      ...(current ?? {}),
+      ...current,
       ...patch,
     }
     if (current?.model === next.model && current?.thinkingLevel === next.thinkingLevel) {

@@ -1169,9 +1169,10 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         "America/New_York",
         now,
       );
-      expect(scheduledCalls[0]?.when).toBeInstanceOf(Date);
+      const firstWhen = scheduledCalls[0]?.when;
+      expect(firstWhen).toBeInstanceOf(Date);
       // 09:30 EDT = 13:30 UTC
-      expect((scheduledCalls[0]?.when as Date).toISOString()).toBe("2026-05-01T13:30:00.000Z");
+      expect(firstWhen instanceof Date ? firstWhen.toISOString() : "").toBe("2026-05-01T13:30:00.000Z");
 
       // 2. Updating existing routine with undefined optional watch/surface/channel fields preserves them!
       const updated = await routines.upsert(
@@ -1199,8 +1200,9 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       const callsBeforeReschedule = scheduledCalls.length;
       await routines.reschedule(cronRoutine.id, "America/New_York", new Date("2026-05-01T14:00:00Z"));
       expect(scheduledCalls.length).toBe(callsBeforeReschedule + 1);
-      expect(scheduledCalls.at(-1)?.when).toBeInstanceOf(Date);
-      expect((scheduledCalls.at(-1)?.when as Date).toISOString()).toBe("2026-05-02T13:30:00.000Z");
+      const lastWhen = scheduledCalls.at(-1)?.when;
+      expect(lastWhen).toBeInstanceOf(Date);
+      expect(lastWhen instanceof Date ? lastWhen.toISOString() : "").toBe("2026-05-02T13:30:00.000Z");
 
       // 4. executeRoutine re-arms cron routine BEFORE early overlap return, and emits domain.changed on start & finish
       const announced: Array<{ event: string; payload: unknown }> = [];

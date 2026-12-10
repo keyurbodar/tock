@@ -34,14 +34,12 @@ import { AppIcon } from "~/components/ui/huge-icon"
 import {
   AtSign,
   Bookmark,
-  CornerUpLeft,
   FileText,
   Image as ImageIcon,
   Keyboard,
   Paperclip,
   Plus,
   WifiOff,
-  X,
 } from "lucide-react"
 import {
   ApprovalDock,

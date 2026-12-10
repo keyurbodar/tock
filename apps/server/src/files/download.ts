@@ -123,7 +123,11 @@ function parseContentDispositionFilename(header: string | null): string | null {
 
 function sanitizeFilename(raw: string): string {
   const base = raw.split(/[\\/]/).pop()?.trim() ?? "";
-  const cleaned = base.replace(/[\u0000-\u001f<>:"|?*]/g, "_").trim();
+  const cleaned = base
+    .split("")
+    .map((ch) => (ch.charCodeAt(0) < 0x20 || /[<>:"|?*]/.test(ch) ? "_" : ch))
+    .join("")
+    .trim();
   return cleaned || "download";
 }
 
