@@ -15,7 +15,7 @@ import {
   Wrench01Icon,
 } from "@hugeicons/core-free-icons"
 import { useMemo, useState } from "react"
-import { Dialog, DialogPopup, DialogTitle, toast } from "~/components/ui"
+import { Dialog, DialogPopup, DialogTitle, Switch, toast } from "~/components/ui"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { ProviderLogo } from "~/components/ui/provider-logo"
 import { backendFetch } from "~/lib/backend-config"
@@ -25,6 +25,7 @@ import {
   disconnectBackend,
   startCloudflareOAuth,
 } from "~/lib/cloudflare-onboarding"
+import { queryClient } from "~/lib/query-client"
 import { applyTheme, getStoredTheme, type YukiTheme } from "~/lib/theme"
 import { cn } from "~/lib/utils"
 import {
@@ -86,70 +87,28 @@ const NAV_ITEMS: readonly NavItem[] = [
   },
 ]
 
-const LABS_STORAGE_KEY = "kiko.labs.v1"
-
-interface LabsState {
-  readonly liveVisualStreaming: boolean
-  readonly proactiveRoutineHints: boolean
-  readonly compactTranscriptMode: boolean
-}
-
-function readLabsState(): LabsState {
-  if (typeof window === "undefined") {
-    return {
-      liveVisualStreaming: true,
-      proactiveRoutineHints: false,
-      compactTranscriptMode: false,
-    }
-  }
+const TIMEZONE_OPTIONS: readonly string[] = (() => {
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(LABS_STORAGE_KEY) || "{}") as Partial<LabsState>
-    return {
-      liveVisualStreaming: parsed.liveVisualStreaming ?? true,
-      proactiveRoutineHints: Boolean(parsed.proactiveRoutineHints),
-      compactTranscriptMode: Boolean(parsed.compactTranscriptMode),
-    }
+    const supported = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] })
+      .supportedValuesOf?.("timeZone")
+    if (supported && supported.length > 0) return supported
   } catch {
-    return {
-      liveVisualStreaming: true,
-      proactiveRoutineHints: false,
-      compactTranscriptMode: false,
-    }
+    // fallback below
   }
-}
-
-function ToggleSwitch({
-  checked,
-  onChange,
-  label,
-}: {
-  readonly checked: boolean
-  readonly onChange: (next: boolean) => void
-  readonly label: string
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={() => onChange(!checked)}
-      className={cn(
-        "relative inline-block h-5 w-[34px] shrink-0 cursor-pointer rounded-full border-0 p-0 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.1)] transition-colors duration-base",
-        checked ? "[background:var(--yk-switch-on)]" : "[background:var(--yk-switch-off)]",
-      )}
-    >
-      <span
-        className={cn(
-          "absolute top-0.5 block size-4 rounded-full transition-[left] duration-base",
-          checked
-            ? "left-4 [background:var(--yk-switch-knob-on)]"
-            : "left-0.5 [background:var(--yk-switch-knob-off)]",
-        )}
-      />
-    </button>
-  )
-}
+  return [
+    "UTC",
+    "America/Los_Angeles",
+    "America/Denver",
+    "America/Chicago",
+    "America/New_York",
+    "Europe/London",
+    "Europe/Berlin",
+    "Asia/Kolkata",
+    "Asia/Singapore",
+    "Asia/Tokyo",
+    "Australia/Sydney",
+  ]
+})()
 
 export function SettingsDialog() {
   const open = useWorkspaceStore((s) => s.settingsOpen)
@@ -163,13 +122,13 @@ export function SettingsDialog() {
     userName,
     userEmail,
     backend,
+    backendSyncing,
     getToken,
     signOut,
   } = useKikoAuth()
 
   const [navSearch, setNavSearch] = useState("")
   const [theme, setThemeState] = useState<YukiTheme>(() => getStoredTheme())
-  const [labs, setLabs] = useState<LabsState>(() => readLabsState())
 
   // Models & Providers tab state
   const [modelsTab, setModelsTab] = useState<"providers" | "defaults" | "picker">("providers")
@@ -247,7 +206,12 @@ export function SettingsDialog() {
       if (providerFilter === "connected" && !p.configured) return false
       if (providerFilter === "plans" && !p.supportsOAuth) return false
       if (providerFilter === "keys" && !p.supportsApiKey) return false
-      if (q && !p.name.toLowerCase().includes(q) && !p.id.toLowerCase().includes(q)) {
+      if (
+        q &&
+        !p.name.toLowerCase().includes(q) &&
+        !p.id.toLowerCase().includes(q) &&
+        !p.models.some((m) => m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q))
+      ) {
         return false
       }
       return true
@@ -285,23 +249,16 @@ export function SettingsDialog() {
 
   const currentNav = NAV_ITEMS.find((n) => n.id === section) ?? NAV_ITEMS[0]!
   const settings = settingsQuery.data ?? {}
-  const maxSubagents = settings.maxSubagents ?? 4
-  const displayUser = userName || "Local user"
+  const settingsReady = Boolean(settingsQuery.data) && !settingsQuery.isError
+  const settingsBusy = !settingsReady || updateSettings.isPending
+  const maxSubagents = settings.maxSubagents ?? 3
+  const proactiveHeartbeat = Boolean(settings.proactiveHeartbeat ?? false)
+  const displayUser = userName || (authEnabled ? "Account" : "Local workspace")
   const userInitial = displayUser.charAt(0).toUpperCase()
 
   const handleSelectTheme = (next: YukiTheme) => {
     setThemeState(next)
     applyTheme(next)
-  }
-
-  const handleToggleLab = (key: keyof LabsState, next: boolean) => {
-    const updated = { ...labs, [key]: next }
-    setLabs(updated)
-    try {
-      window.localStorage.setItem(LABS_STORAGE_KEY, JSON.stringify(updated))
-    } catch {
-      // ignore
-    }
   }
 
   const handleSaveProviderKey = async (providerId: string) => {
@@ -413,12 +370,20 @@ export function SettingsDialog() {
       const token = await getToken()
       if (!token) throw new Error("Sign in to disconnect your backend.")
       await disconnectBackend(token)
+      queryClient.clear()
+      setSettingsOpen(false)
       toast.info("Backend disconnected.")
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not disconnect backend.")
     } finally {
       setDisconnectingBackend(false)
     }
+  }
+
+  const handleSignOut = async () => {
+    queryClient.clear()
+    setSettingsOpen(false)
+    await signOut()
   }
 
   const handleUpgradeBackend = async () => {
@@ -428,11 +393,9 @@ export function SettingsDialog() {
     try {
       const token = await getToken()
       if (!token) throw new Error("Sign in to update your backend.")
-      // Omit cfAccessToken entirely instead of sending an empty string; the
-      // control plane reuses the stored Cloudflare grant for upgrades.
       await deployCloudflareBackend(token, {
-        accountId: backend?.cfAccountId ?? "",
-        workerName: backend?.workerName ?? undefined,
+        ...(backend?.cfAccountId ? { accountId: backend.cfAccountId } : {}),
+        ...(backend?.workerName ? { workerName: backend.workerName } : {}),
       } as Parameters<typeof deployCloudflareBackend>[1])
       toast.info("Backend updated. Reloading to finish…")
       window.setTimeout(() => window.location.reload(), 600)
@@ -457,13 +420,40 @@ export function SettingsDialog() {
       const url = URL.createObjectURL(blob)
       const a = document.createElement("a")
       a.href = url
-      a.download = `yuki-backup-${new Date().toISOString().slice(0, 10)}.json`
+      a.download = `kiko-backup-${new Date().toISOString().slice(0, 10)}.zip`
       a.click()
       URL.revokeObjectURL(url)
       toast.info("Backup downloaded.")
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not download backup.")
     }
+  }
+
+  const handleClearBrowserCache = async () => {
+    if (!window.confirm("Clear cached browser assets and reload? Your backend data is untouched.")) {
+      return
+    }
+    try {
+      if ("serviceWorker" in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations()
+        await Promise.all(regs.map((r) => r.unregister()))
+      }
+      if ("caches" in window) {
+        const keys = await caches.keys()
+        await Promise.all(keys.map((k) => caches.delete(k)))
+      }
+      window.location.reload()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not clear browser cache.")
+    }
+  }
+
+  const handleRestartOnboarding = () => {
+    if (!window.confirm("Restart onboarding? Your existing backend and data will stay intact.")) {
+      return
+    }
+    clearOnboardingDone()
+    window.location.reload()
   }
 
   const handleCopyDiagnostics = async () => {
@@ -493,7 +483,7 @@ export function SettingsDialog() {
         aria-label="Settings"
       >
         <DialogTitle className="sr-only">Settings</DialogTitle>
-        <div data-settings-dialog="" className="flex min-h-0 flex-1 flex-col max-md:flex-col">
+        <div data-settings-dialog="" className="flex min-h-0 flex-1 flex-row max-md:flex-col">
         {/* Left Navigation Rail — horizontal scrollable top strip on mobile/tablet */}
         <aside className="flex w-[252px] shrink-0 flex-col bg-page px-2.5 py-3 max-md:w-full max-md:shrink-0 max-md:flex-row max-md:items-center max-md:gap-2 max-md:overflow-x-auto max-md:px-3 max-md:py-2">
           <label className="mb-2.5 flex h-8 items-center gap-2 rounded-[var(--yk-radius-pill)] bg-control px-2.5 text-muted max-md:mb-0 max-md:w-36 max-md:shrink-0">
@@ -602,7 +592,7 @@ export function SettingsDialog() {
                       </p>
                     </div>
                   </div>
-                  <div className="mt-1 mb-2 flex gap-4">
+                  <div className="mt-1 mb-2 grid grid-cols-2 gap-4 sm:flex sm:flex-wrap">
                     {(
                       [
                         { id: "lighter" as const, label: "Lighter", bg: "#141414", btn: "#6C6098" },
@@ -616,14 +606,14 @@ export function SettingsDialog() {
                           type="button"
                           onClick={() => handleSelectTheme(t.id)}
                           className={cn(
-                            "flex cursor-pointer flex-col gap-2 rounded-[var(--yk-radius-modal)] border-0 p-2 text-left transition-colors duration-base",
+                            "flex w-full cursor-pointer flex-col gap-2 rounded-[var(--yk-radius-modal)] border-0 p-2 text-left transition-colors duration-base sm:w-auto",
                             on
                               ? "bg-selected [box-shadow:var(--yk-edge-top)]"
                               : "bg-transparent hover:bg-hover",
                           )}
                         >
                           <span
-                            className="flex h-[116px] w-[196px] overflow-hidden rounded-[var(--yk-radius-card)]"
+                            className="flex h-[116px] w-full overflow-hidden rounded-[var(--yk-radius-card)] sm:w-[196px]"
                             style={{ background: t.bg }}
                           >
                             <span
@@ -674,40 +664,96 @@ export function SettingsDialog() {
                       <span className="text-muted">Quiet from</span>
                       <input
                         type="time"
-                        value={settings.quietHoursStart ?? "23:00"}
+                        disabled={settingsBusy}
+                        value={settings.quietHoursStart ?? ""}
                         onChange={(e) =>
                           updateSettings.mutate({ quietHoursStart: e.target.value || null })
                         }
-                        className="border-0 bg-transparent text-footnote text-primary focus:outline-none"
+                        className="border-0 bg-transparent text-footnote text-primary focus:outline-none disabled:opacity-45"
                       />
+                      {settings.quietHoursStart && (
+                        <button
+                          type="button"
+                          disabled={settingsBusy}
+                          onClick={() => updateSettings.mutate({ quietHoursStart: null })}
+                          aria-label="Clear quiet start time"
+                          className="grid size-4 cursor-pointer place-items-center rounded text-muted hover:text-primary"
+                        >
+                          <AppIcon icon={Cancel01Icon} size={11} strokeWidth={1.75} />
+                        </button>
+                      )}
                     </label>
                     <label className="inline-flex h-8 items-center gap-1.5 rounded-[var(--yk-radius-pill)] bg-control px-2.5 text-footnote">
                       <span className="text-muted">until</span>
                       <input
                         type="time"
-                        value={settings.quietHoursEnd ?? "08:00"}
+                        disabled={settingsBusy}
+                        value={settings.quietHoursEnd ?? ""}
                         onChange={(e) =>
                           updateSettings.mutate({ quietHoursEnd: e.target.value || null })
                         }
-                        className="border-0 bg-transparent text-footnote text-primary focus:outline-none"
+                        className="border-0 bg-transparent text-footnote text-primary focus:outline-none disabled:opacity-45"
                       />
+                      {settings.quietHoursEnd && (
+                        <button
+                          type="button"
+                          disabled={settingsBusy}
+                          onClick={() => updateSettings.mutate({ quietHoursEnd: null })}
+                          aria-label="Clear quiet end time"
+                          className="grid size-4 cursor-pointer place-items-center rounded text-muted hover:text-primary"
+                        >
+                          <AppIcon icon={Cancel01Icon} size={11} strokeWidth={1.75} />
+                        </button>
+                      )}
                     </label>
                     <label className="inline-flex h-8 items-center gap-1.5 rounded-[var(--yk-radius-pill)] bg-control px-2.5 text-footnote">
                       <span className="text-muted">Morning brief</span>
                       <input
                         type="time"
-                        value={settings.morningBriefTime ?? "08:30"}
+                        disabled={settingsBusy}
+                        value={settings.morningBriefTime ?? ""}
                         onChange={(e) =>
                           updateSettings.mutate({ morningBriefTime: e.target.value || null })
                         }
-                        className="border-0 bg-transparent text-footnote text-primary focus:outline-none"
+                        className="border-0 bg-transparent text-footnote text-primary focus:outline-none disabled:opacity-45"
                       />
+                      {settings.morningBriefTime && (
+                        <button
+                          type="button"
+                          disabled={settingsBusy}
+                          onClick={() => updateSettings.mutate({ morningBriefTime: null })}
+                          aria-label="Clear morning brief time"
+                          className="grid size-4 cursor-pointer place-items-center rounded text-muted hover:text-primary"
+                        >
+                          <AppIcon icon={Cancel01Icon} size={11} strokeWidth={1.75} />
+                        </button>
+                      )}
                     </label>
-                    <span className="inline-flex h-8 items-center gap-1.5 rounded-[var(--yk-radius-pill)] bg-control px-2.5 text-footnote text-primary">
+                    <label className="inline-flex h-8 items-center gap-1.5 rounded-[var(--yk-radius-pill)] bg-control px-2.5 text-footnote text-primary">
                       <span className="text-muted">Time zone</span>
-                      {settings.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone}
-                    </span>
+                      <select
+                        disabled={settingsBusy}
+                        value={settings.timezone ?? "UTC"}
+                        onChange={(e) => updateSettings.mutate({ timezone: e.target.value })}
+                        aria-label="Time zone"
+                        className="max-w-[180px] cursor-pointer border-0 bg-transparent text-footnote text-primary focus:outline-none disabled:opacity-45"
+                      >
+                        {settings.timezone && !TIMEZONE_OPTIONS.includes(settings.timezone) && (
+                          <option value={settings.timezone}>{settings.timezone}</option>
+                        )}
+                        {TIMEZONE_OPTIONS.map((tz) => (
+                          <option key={tz} value={tz}>
+                            {tz}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   </div>
+                  {settings.morningBriefTime && !proactiveHeartbeat && (
+                    <p className="mt-0 mb-3 text-caption text-muted">
+                      Morning brief is paused while proactive check-ins are off.
+                    </p>
+                  )}
 
                   <div className="flex items-center gap-8 py-3.5">
                     <div className="min-w-0 flex-1">
@@ -715,14 +761,15 @@ export function SettingsDialog() {
                         Check in on her own
                       </span>
                       <p className="mt-0.5 mb-0 text-footnote text-secondary">
-                        Every 30 minutes Yuki looks at your accounts and only speaks up if something
+                        Every 3 hours Yuki looks at your accounts and only speaks up if something
                         needs you. Never during quiet hours.
                       </p>
                     </div>
-                    <ToggleSwitch
-                      checked={Boolean(settings.proactiveHeartbeat ?? true)}
-                      onChange={(next) => updateSettings.mutate({ proactiveHeartbeat: next })}
-                      label="Check in on her own"
+                    <Switch
+                      checked={proactiveHeartbeat}
+                      disabled={settingsBusy}
+                      onCheckedChange={(next) => updateSettings.mutate({ proactiveHeartbeat: next })}
+                      aria-label="Check in on her own"
                     />
                   </div>
 
@@ -735,22 +782,25 @@ export function SettingsDialog() {
                         How many subagents Yuki can run in parallel for research and routines.
                       </p>
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1">
                       {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
                         <button
                           key={n}
                           type="button"
+                          disabled={settingsBusy}
+                          aria-pressed={n === maxSubagents}
                           aria-label={`${n} helpers`}
                           onClick={() => updateSettings.mutate({ maxSubagents: n })}
                           className={cn(
-                            "h-[22px] w-2.5 cursor-pointer rounded-[2px] border-0 p-0 transition-opacity duration-fast hover:opacity-85",
-                            n <= maxSubagents ? "[background:var(--yk-btn-primary)]" : "bg-control-hover",
+                            "grid size-7 cursor-pointer place-items-center rounded-[var(--yk-radius-pill)] border-0 p-0 text-caption font-medium tabular-nums transition-colors duration-fast disabled:opacity-45",
+                            n === maxSubagents
+                              ? "text-white [background:var(--yk-btn-primary)]"
+                              : "bg-control text-secondary hover:bg-control-hover hover:text-primary",
                           )}
-                        />
+                        >
+                          {n}
+                        </button>
                       ))}
-                      <span className="w-6 text-right text-footnote font-medium tabular-nums text-primary">
-                        {maxSubagents}
-                      </span>
                     </div>
                   </div>
                 </section>
@@ -766,10 +816,11 @@ export function SettingsDialog() {
                         Yuki stops learning new things. What she knows stays until you forget it.
                       </p>
                     </div>
-                    <ToggleSwitch
+                    <Switch
                       checked={Boolean(settings.memoryPaused)}
-                      onChange={(next) => updateSettings.mutate({ memoryPaused: next })}
-                      label="Pause memory"
+                      disabled={settingsBusy}
+                      onCheckedChange={(next) => updateSettings.mutate({ memoryPaused: next })}
+                      aria-label="Pause memory"
                     />
                   </div>
                 </section>
@@ -922,10 +973,12 @@ export function SettingsDialog() {
                                 </span>
                                 <span className="truncate text-badge text-muted">
                                   {prov.configured
-                                    ? `${prov.authType === "oauth" ? "Plan" : "API key"} (${prov.modelCount})`
-                                    : prov.supportsOAuth
+                                    ? `${prov.authType === "oauth" ? "Plan" : prov.authType === "api_key" ? "API key" : "Connected"} (${prov.modelCount})`
+                                    : prov.supportsOAuth && prov.supportsApiKey
                                       ? "Plan or API key"
-                                      : "API key"}
+                                      : prov.supportsOAuth
+                                        ? "Plan sign-in"
+                                        : "API key"}
                                 </span>
                               </span>
                               {prov.configured && (
@@ -1090,13 +1143,20 @@ export function SettingsDialog() {
                     <div className="flex flex-col gap-2">
                       <span className="text-caption text-muted">Default chat model</span>
                       <select
+                        disabled={settingsBusy || providersQuery.isLoading}
                         value={settings.model ?? ""}
                         onChange={(e) =>
                           updateSettings.mutate({ model: e.target.value || null })
                         }
-                        className="h-11 rounded-[var(--yk-radius-pill)] border-0 bg-field px-3.5 text-body text-primary focus:outline-none"
+                        className="h-11 rounded-[var(--yk-radius-pill)] border-0 bg-field px-3.5 text-body text-primary focus:outline-none disabled:opacity-45"
                       >
                         <option value="">Auto (best available)</option>
+                        {settings.model &&
+                          !connectedModels.some((m) => m.key === settings.model) && (
+                            <option value={settings.model} disabled>
+                              {settings.model} (unavailable)
+                            </option>
+                          )}
                         {connectedModels.map((m) => (
                           <option key={m.key} value={m.key}>
                             {m.providerName} — {m.name}
@@ -1110,13 +1170,20 @@ export function SettingsDialog() {
                         Background &amp; routine model
                       </span>
                       <select
+                        disabled={settingsBusy || providersQuery.isLoading}
                         value={settings.backgroundModel ?? ""}
                         onChange={(e) =>
                           updateSettings.mutate({ backgroundModel: e.target.value || null })
                         }
-                        className="h-11 rounded-[var(--yk-radius-pill)] border-0 bg-field px-3.5 text-body text-primary focus:outline-none"
+                        className="h-11 rounded-[var(--yk-radius-pill)] border-0 bg-field px-3.5 text-body text-primary focus:outline-none disabled:opacity-45"
                       >
                         <option value="">Same as chat model</option>
+                        {settings.backgroundModel &&
+                          !connectedModels.some((m) => m.key === settings.backgroundModel) && (
+                            <option value={settings.backgroundModel} disabled>
+                              {settings.backgroundModel} (unavailable)
+                            </option>
+                          )}
                         {connectedModels.map((m) => (
                           <option key={m.key} value={m.key}>
                             {m.providerName} — {m.name}
@@ -1178,7 +1245,7 @@ export function SettingsDialog() {
                     {authEnabled && isSignedIn && (
                       <button
                         type="button"
-                        onClick={() => void signOut()}
+                        onClick={() => void handleSignOut()}
                         className="inline-flex h-8 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-3 text-footnote font-medium text-primary hover:bg-control-hover"
                       >
                         Sign out
@@ -1196,31 +1263,55 @@ export function SettingsDialog() {
                     own account.
                   </p>
 
-                  <div className="mb-4 flex items-center justify-between rounded-[var(--yk-radius-modal)] bg-control p-4">
-                    <div className="flex flex-col gap-1">
-                      <span className="flex items-center gap-2 text-body font-medium text-primary">
-                        <span className="size-2 rounded-full bg-[var(--yk-green)]" />
-                        {backend?.workerName || "kiko-backend"}
-                      </span>
-                      <span className="font-mono text-caption text-secondary">
-                        {backend?.backendOrigin || window.location.origin}
-                      </span>
-                      <span className="text-caption text-muted">
-                        Version {backend?.deployedVersion ?? CURRENT_RELEASE.version}
-                        {backend?.updateAvailable && backend?.latestVersion
-                          ? ` — ${backend.latestVersion} available`
-                          : " — up to date"}
-                      </span>
-                    </div>
+                  <div className="mb-4 flex items-center justify-between gap-4 rounded-[var(--yk-radius-modal)] bg-control p-4">
+                    {backendSyncing ? (
+                      <div className="flex flex-col gap-1">
+                        <span className="text-body font-medium text-primary">
+                          Checking backend…
+                        </span>
+                        <span className="text-caption text-muted">
+                          Syncing your Cloudflare deployment details.
+                        </span>
+                      </div>
+                    ) : backend ? (
+                      <div className="flex min-w-0 flex-col gap-1">
+                        <span className="flex items-center gap-2 text-body font-medium text-primary">
+                          <span className="size-2 shrink-0 rounded-full bg-[var(--yk-green)]" />
+                          <span className="truncate">{backend.workerName || "kiko"}</span>
+                        </span>
+                        <span className="truncate font-mono text-caption text-secondary">
+                          {backend.backendOrigin}
+                        </span>
+                        <span className="text-caption text-muted">
+                          Version {backend.deployedVersion ?? "unknown"}
+                          {backend.updateAvailable && backend.latestVersion
+                            ? ` — ${backend.latestVersion} available`
+                            : " — up to date"}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-1">
+                        <span className="text-body font-medium text-primary">
+                          {authEnabled ? "No backend connected" : "Local backend"}
+                        </span>
+                        <span className="font-mono text-caption text-secondary">
+                          {authEnabled ? "Complete onboarding to deploy your Worker." : window.location.origin}
+                        </span>
+                      </div>
+                    )}
 
-                    {authEnabled && backend && (
+                    {authEnabled && backend && backend.updateAvailable && (
                       <button
                         type="button"
                         disabled={upgrading}
                         onClick={() => void handleUpgradeBackend()}
-                        className="inline-flex h-8 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 px-3.5 text-footnote font-medium text-white [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)] disabled:opacity-45"
+                        className="inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 px-3.5 text-footnote font-medium text-white [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)] disabled:opacity-45"
                       >
-                        {upgrading ? "Updating…" : "Update backend"}
+                        {upgrading
+                          ? "Updating…"
+                          : backend.latestVersion
+                            ? `Update to ${backend.latestVersion}`
+                            : "Update backend"}
                       </button>
                     )}
                   </div>
@@ -1267,7 +1358,8 @@ export function SettingsDialog() {
                     Backup
                   </h3>
                   <p className="mt-0 mb-3 text-footnote text-secondary">
-                    Download a full JSON archive of your chats, memory, and routines.
+                    Download a ZIP archive of your memory, skills, workspace files, routines, and
+                    webhooks.
                   </p>
                   <button
                     type="button"
@@ -1275,7 +1367,7 @@ export function SettingsDialog() {
                     className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[var(--yk-radius-pill)] border-0 bg-control px-3.5 text-footnote font-medium text-primary hover:bg-control-hover"
                   >
                     <AppIcon icon={Download01Icon} size={14} strokeWidth={1.5} />
-                    Download backup
+                    Download backup (.zip)
                   </button>
                 </section>
 
@@ -1290,11 +1382,15 @@ export function SettingsDialog() {
                     </code>
                     <span className="text-secondary">Backend</span>
                     <code className="truncate font-mono text-caption text-primary">
-                      {backend?.backendOrigin ?? window.location.origin}
+                      {backend?.backendOrigin ?? (authEnabled ? "Not connected" : window.location.origin)}
                     </code>
                     <span className="text-secondary">Providers</span>
                     <code className="font-mono text-caption text-primary">
-                      {connectedCount} connected ({connectedModels.length} models)
+                      {providersQuery.isLoading
+                        ? "Loading…"
+                        : providersQuery.isError
+                          ? "Unavailable"
+                          : `${connectedCount} connected (${connectedModels.length} models)`}
                     </code>
                   </div>
                   <button
@@ -1318,22 +1414,14 @@ export function SettingsDialog() {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        void caches
-                          ?.keys()
-                          .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
-                          .finally(() => window.location.reload())
-                      }}
+                      onClick={() => void handleClearBrowserCache()}
                       className="inline-flex h-8 cursor-pointer items-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-3.5 text-footnote font-medium text-primary hover:bg-control-hover"
                     >
                       Clear browser cache &amp; reload
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        clearOnboardingDone()
-                        window.location.reload()
-                      }}
+                      onClick={handleRestartOnboarding}
                       className="inline-flex h-8 cursor-pointer items-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-3.5 text-footnote font-medium text-secondary hover:bg-control-hover hover:text-primary"
                     >
                       Restart onboarding
@@ -1360,45 +1448,14 @@ export function SettingsDialog() {
                       Early experiments
                     </span>
                     <span className="text-footnote text-secondary">
-                      Try features while we polish them. Everything here can be turned off safely at
-                      any time.
+                      Upcoming experimental features will appear here as opt-in toggles before they
+                      ship by default.
                     </span>
                   </div>
                 </div>
-
-                <div className="mt-5 flex flex-col">
-                  <div className="flex items-start gap-4 py-4">
-                    <div className="flex flex-1 flex-col gap-0.5">
-                      <span className="text-body font-medium text-primary">
-                        Live OpenUI visual streaming
-                      </span>
-                      <span className="text-footnote text-secondary">
-                        Stream charts, tables, and interactive cards token-by-token as Yuki thinks.
-                      </span>
-                    </div>
-                    <ToggleSwitch
-                      checked={labs.liveVisualStreaming}
-                      onChange={(next) => handleToggleLab("liveVisualStreaming", next)}
-                      label="Live OpenUI visual streaming"
-                    />
-                  </div>
-
-                  <div className="flex items-start gap-4 py-4">
-                    <div className="flex flex-1 flex-col gap-0.5">
-                      <span className="text-body font-medium text-primary">
-                        Proactive routine suggestions
-                      </span>
-                      <span className="text-footnote text-secondary">
-                        Let Yuki suggest one-click routines when she notices repeated tasks.
-                      </span>
-                    </div>
-                    <ToggleSwitch
-                      checked={labs.proactiveRoutineHints}
-                      onChange={(next) => handleToggleLab("proactiveRoutineHints", next)}
-                      label="Proactive routine suggestions"
-                    />
-                  </div>
-                </div>
+                <p className="mt-6 text-footnote text-muted">
+                  No experimental flags are active in this release.
+                </p>
               </div>
             </div>
           )}

@@ -166,7 +166,6 @@ import {
   HELPERS,
   rememberFileSize,
   setSkillListCache,
-  skillList,
   upgradePendingPierreChips,
   viewOf,
 } from "./mention"
@@ -570,19 +569,37 @@ const ConnectionNotice = memo(function ConnectionNotice() {
     return () => window.clearTimeout(timer)
   }, [connection])
 
-  if (connection === "open" || connection === "unauthorized") return null
-  const phase = !online ? "offline" : seenOpenRef.current && graceElapsed ? "reconnecting" : null
+  if (connection === "open") return null
+  const phase =
+    connection === "unauthorized"
+      ? "unauthorized"
+      : !online
+        ? "offline"
+        : seenOpenRef.current && graceElapsed
+          ? "reconnecting"
+          : null
   if (!phase) return null
 
   return (
     <ComposerBannerAttachment>
       <ComposerNotice
-        variant="warning"
+        variant={phase === "unauthorized" ? "error" : "warning"}
         icon={<WifiOff className="size-3.5" aria-hidden="true" />}
-        title={phase === "offline" ? "Kiko is offline" : "Kiko is reconnecting"}
+        title={
+          phase === "unauthorized"
+            ? "Backend session expired"
+            : phase === "offline"
+              ? "Kiko is offline"
+              : "Kiko is reconnecting"
+        }
         actions={
-          <Button type="button" size="xs" variant="ghost" onClick={() => rpc.reconnectNow()}>
-            {phase === "offline" ? "Reconnect" : "Retry now"}
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            onClick={() => rpc.reconnectNow(phase === "unauthorized")}
+          >
+            {phase === "reconnecting" ? "Retry now" : "Reconnect"}
           </Button>
         }
       />
@@ -2082,7 +2099,7 @@ export function Composer({
     }
     const limit = limits["mention-results"]
     if (trigger.char === "/") {
-      const skills = (skillsData.length > 0 ? skillsData : skillList())
+      const skills = skillsData
         .filter((skill) => hit(skill.name) || hit(skill.description))
         .slice(0, limit)
         .map((skill) => item("skill", skill.name, skill.description))

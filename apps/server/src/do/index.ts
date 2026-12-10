@@ -616,6 +616,7 @@ export class TockDO extends DurableObject<Env> {
       }
     }
     const busy = live?.run !== undefined;
+    let emitFailure = false;
     if (busy) {
       // A live run invalidates any earlier idle reconcile for this session.
       this.reconciledSessions.delete(sessionId);
@@ -626,7 +627,8 @@ export class TockDO extends DurableObject<Env> {
     } else {
       // First !busy reconcile in this instance (e.g. after hibernation, when
       // runningSessions was reset and a plain transition check would skip
-      // settlement) must still run settleTurn below, exactly once.
+      // settlement) must still run settleTurn below, exactly once — without
+      // re-broadcasting a stale failure toast to reconnecting clients.
       const firstReconcile = !this.reconciledSessions.has(sessionId);
       this.reconciledSessions.add(sessionId);
       const wasRunning = this.runningSessions.has(sessionId);
@@ -634,11 +636,13 @@ export class TockDO extends DurableObject<Env> {
       if (wasRunning) {
         this.runningSessions.delete(sessionId);
         this.stream.flushStreaming(this.threads.threadOfSession(sessionId) ?? sessionId);
+        emitFailure = true;
       }
     }
-    const fail = !busy && live?.runFailure ? classifyProviderFailure(live.runFailure.detail ?? live.runFailure.reason) : undefined;
+    const announcedFailure = !busy && emitFailure ? live?.runFailure : undefined;
+    const fail = announcedFailure ? classifyProviderFailure(announcedFailure.detail ?? announcedFailure.reason) : undefined;
     this.stream.announce("session.status", {
-      sessionId, busy, failure: busy ? undefined : live?.runFailure,
+      sessionId, busy, failure: announcedFailure,
       ...(fail ? { failureKind: fail.kind, failureHint: fail.hint, retryable: fail.retryable } : {}),
     });
     if (!busy) {

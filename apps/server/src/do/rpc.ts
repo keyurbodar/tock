@@ -290,8 +290,11 @@ export async function dispatchRpcRequest(
       return await ops.updateSettings(ctx, frame.patch);
     case "models.list":
       return ops.listAvailableModels(ctx, frame.provider);
-    case "models.refresh":
-      return await ctx.refreshModels(frame.providers);
+    case "models.refresh": {
+      const refreshed = await ctx.refreshModels(frame.providers);
+      ctx.announce("domain.changed", { domain: "models", action: "upsert", id: "refresh" });
+      return refreshed;
+    }
     case "providers.list":
       return await listPiProviders(ctx.models, ctx.credentials);
     case "providers.setApiKey": {

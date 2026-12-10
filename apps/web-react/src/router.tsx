@@ -177,6 +177,7 @@ function AppRootLayout() {
 
           {(needsOnboarding || revealPhase !== "idle") && (
             <OnboardingOverlay
+              key={userId ?? "signed-out"}
               exiting={!needsOnboarding}
               onComplete={handleOnboardingComplete}
               onNavigateExplore={() => void navigate({ to: "/explore" })}

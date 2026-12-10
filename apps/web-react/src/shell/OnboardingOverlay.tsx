@@ -436,9 +436,8 @@ export function OnboardingOverlay({
   const liveModels = useMemo(() => {
     const providers = providersQuery.data ?? []
     const connected = providers.filter((p) => p.configured && p.models.length > 0)
-    const source = connected.length > 0 ? connected : providers.filter((p) => p.models.length > 0)
-    return source.flatMap((p) =>
-      p.models.slice(0, 6).map((m) => ({
+    return connected.flatMap((p) =>
+      p.models.map((m) => ({
         key: `${p.id}/${m.id}`,
         providerName: p.name,
         name: m.name,
@@ -448,7 +447,11 @@ export function OnboardingOverlay({
   }, [providersQuery.data])
 
   useEffect(() => {
-    if (!selectedModel && liveModels.length > 0) {
+    if (liveModels.length === 0) {
+      if (selectedModel) setSelectedModel("")
+      return
+    }
+    if (!selectedModel || !liveModels.some((m) => m.key === selectedModel)) {
       setSelectedModel(liveModels[0]!.key)
     }
   }, [liveModels, selectedModel])
@@ -456,10 +459,11 @@ export function OnboardingOverlay({
   const connectedMcpNames = new Set(
     (mcpQuery.data ?? [])
       .filter((s) => s.enabled)
-      .map((s) => s.name.toLowerCase()),
+      .map((s) => s.name.trim().toLowerCase()),
   )
 
   const handleRestart = () => {
+    autoAdvancedRef.current = true
     setStep(0)
     setCfError(null)
     setProviderError(null)
@@ -467,7 +471,7 @@ export function OnboardingOverlay({
     setOauthCode("")
     setCfTokenDraft("")
     setApiKeyDraft("")
-    autoAdvancedRef.current = false
+    setSelectedModel("")
     setWakeWarning(null)
     setExpandedProvider(null)
     setTokenMode(false)
@@ -1141,7 +1145,10 @@ export function OnboardingOverlay({
 
               <div className="-mx-2.5 flex flex-col gap-0.5">
                 {ONBOARDING_APPS.map((app) => {
-                  const isConnected = Array.from(connectedMcpNames).some((n) => n.includes(app.id))
+                  const needle = app.id.toLowerCase()
+                  const isConnected = Array.from(connectedMcpNames).some(
+                    (n) => n === needle || n === app.name.toLowerCase() || n.split(/[\s\-_/]+/).includes(needle),
+                  )
                   return (
                     <div
                       key={app.id}

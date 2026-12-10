@@ -202,7 +202,9 @@ async function controlPlaneFetch<T>(
   if (init.body && !headers.has("content-type")) {
     headers.set("content-type", "application/json")
   }
-  const res = await fetch(path, { ...init, headers })
+  const signal =
+    init.signal ?? (typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(35_000) : undefined)
+  const res = await fetch(path, { ...init, headers, ...(signal ? { signal } : {}) })
   const json = (await res.json().catch(() => null)) as
     | (T & { ok?: boolean; error?: string; code?: string; errorCode?: string; fault?: string; message?: string; detail?: string })
     | null

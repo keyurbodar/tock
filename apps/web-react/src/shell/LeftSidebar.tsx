@@ -299,13 +299,16 @@ const initialOf = (name: string) =>
   graphemes.segment(name.trim())[Symbol.iterator]().next().value?.segment.toLocaleUpperCase()
 
 const rowMoreTriggerClass =
-  "grid size-6 cursor-pointer place-items-center rounded-sm text-secondary outline-none transition-colors duration-fast hover:bg-hover hover:text-primary aria-expanded:bg-hover aria-expanded:text-primary data-popup-open:bg-hover data-popup-open:text-primary"
+  "grid size-6 cursor-pointer place-items-center rounded-sm text-secondary outline-none transition-colors duration-fast hover:bg-hover hover:text-primary data-popup-open:bg-hover data-popup-open:text-primary"
 
 const rowEnd =
-  "pointer-events-none absolute end-1 top-1/2 -translate-y-1/2 flex gap-0 opacity-0 transition-opacity duration-fast group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-has-[[aria-expanded=true]]/row:pointer-events-auto group-has-[[aria-expanded=true]]/row:opacity-100 group-has-[[data-popup-open]]/row:pointer-events-auto group-has-[[data-popup-open]]/row:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100"
+  "pointer-events-none absolute end-1 top-1/2 -translate-y-1/2 flex gap-0 opacity-0 transition-opacity duration-fast group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-has-[[data-popup-open]]/row:pointer-events-auto group-has-[[data-popup-open]]/row:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100"
+
+const rowBadgeHide =
+  "group-hover/row:hidden group-focus-within/row:hidden group-has-[[data-popup-open]]/row:hidden pointer-coarse:hidden"
 
 const rowTitleMask =
-  "[--row-actions:--spacing(7)] group-hover/row:[mask-image:linear-gradient(to_left,transparent_var(--row-actions),black_calc(var(--row-actions)+--spacing(4)))] group-focus-within/row:[mask-image:linear-gradient(to_left,transparent_var(--row-actions),black_calc(var(--row-actions)+--spacing(4)))] group-has-[[aria-expanded=true]]/row:[mask-image:linear-gradient(to_left,transparent_var(--row-actions),black_calc(var(--row-actions)+--spacing(4)))] group-has-[[data-popup-open]]/row:[mask-image:linear-gradient(to_left,transparent_var(--row-actions),black_calc(var(--row-actions)+--spacing(4)))]"
+  "[--row-actions:--spacing(7)] group-hover/row:[mask-image:linear-gradient(to_left,transparent_var(--row-actions),black_calc(var(--row-actions)+--spacing(4)))] group-focus-within/row:[mask-image:linear-gradient(to_left,transparent_var(--row-actions),black_calc(var(--row-actions)+--spacing(4)))] group-has-[[data-popup-open]]/row:[mask-image:linear-gradient(to_left,transparent_var(--row-actions),black_calc(var(--row-actions)+--spacing(4)))]"
 
 function readStoredNumber(key: string): number | null {
   if (typeof window === "undefined") return null
@@ -1078,18 +1081,18 @@ function ChannelRow({
         {orbStatus === "needs" ? (
           <span
             aria-label="Needs you"
-            className="size-[7px] flex-none rounded-full bg-[var(--yk-unread)] group-hover/row:hidden group-has-[[data-popup-open]]/row:hidden"
+            className={cn("size-[7px] flex-none rounded-full bg-[var(--yk-unread)]", rowBadgeHide)}
           />
         ) : subagents.length > 0 && (hasActiveSubagents || !orbStatus) ? (
           <InlineSubagentFaces threadId={session.id} />
         ) : orbStatus ? (
-          <span className="flex-none group-hover/row:hidden group-has-[[data-popup-open]]/row:hidden">
+          <span className={cn("flex-none", rowBadgeHide)}>
             <Orb status={orbStatus} />
           </span>
         ) : unread && !open ? (
           <span
             aria-label="Unread"
-            className="size-[7px] flex-none rounded-full bg-[var(--yk-unread)] group-hover/row:hidden group-has-[[data-popup-open]]/row:hidden"
+            className={cn("size-[7px] flex-none rounded-full bg-[var(--yk-unread)]", rowBadgeHide)}
           />
         ) : null}
       </a>
@@ -2245,19 +2248,18 @@ export function LeftSidebar({
                                       >
                                         {group.name}
                                       </span>
-                                      <span className="flex-none text-caption tabular-nums text-muted transition-opacity duration-fast group-hover/row:invisible group-hover/row:opacity-0 group-focus-within/row:invisible group-focus-within/row:opacity-0 group-has-[[data-popup-open]]/row:invisible group-has-[[data-popup-open]]/row:opacity-0">
+                                      <span
+                                        className={cn(
+                                          "flex-none text-caption tabular-nums text-muted",
+                                          rowBadgeHide,
+                                        )}
+                                      >
                                         {group.sessions.length}
                                       </span>
                                     </button>
                                   )}
                                   {!isRenamingThis && (
-                                    <span
-                                      data-part="row-end"
-                                      className={cn(
-                                        rowEnd,
-                                        "pointer-events-none opacity-0 transition-opacity duration-fast group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-has-[[data-popup-open]]/row:pointer-events-auto group-has-[[data-popup-open]]/row:opacity-100",
-                                      )}
-                                    >
+                                    <span data-part="row-end" className={rowEnd}>
                                       <SectionActionMenu
                                         sectionName={group.name}
                                         currentTint={group.tint}

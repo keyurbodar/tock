@@ -66,7 +66,7 @@ function hydrateFromHotSnapshot(): void {
     id: item.id,
     title: item.title,
     preview: item.preview ?? "",
-    messageCount: 0,
+    messageCount: typeof item.messageCount === "number" ? item.messageCount : item.preview ? 1 : 0,
     updatedAt: item.updatedAt,
     busy: item.busy === true,
     status: item.needs ? "needs" : item.busy ? "working" : "idle",

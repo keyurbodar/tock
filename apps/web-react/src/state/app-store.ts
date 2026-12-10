@@ -1251,15 +1251,7 @@ function handleAppEvent(ev: AppEvent): void {
     case "subagent.updated":
       upsertSubagentRecord(ev.payload)
       return
-    case "mcp.failure": {
-      const p = ev.payload as { server?: string; error?: string } | null
-      pushAppToast({
-        type: "error",
-        title: p?.server ? `MCP error (${p.server})` : "MCP connection error",
-        ...(p?.error ? { description: p.error } : {}),
-      })
-      return
-    }
+    // mcp.failure is handled by live-sync.ts (single owner, avoids duplicate toasts).
   }
 }
 

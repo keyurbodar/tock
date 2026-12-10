@@ -132,16 +132,9 @@ export function chipKindForMention(
   }
 }
 
-export const KNOWN_APPS: Readonly<Record<string, { readonly label: string; readonly note: string; readonly href: string }>> = {
-  github: { label: "GitHub", note: "Can read repositories and open pull requests.", href: "https://github.com" },
-  notion: { label: "Notion", note: "Can read and write pages you share with Kiko.", href: "https://www.notion.so" },
-  drive: { label: "Google Drive", note: "Can read the files you pick.", href: "https://drive.google.com" },
-}
+export const KNOWN_APPS: Readonly<Record<string, { readonly label: string; readonly note: string; readonly href: string }>> = {}
 
-export const KNOWN_HELPERS: Readonly<Record<string, { readonly label: string; readonly note: string }>> = {
-  claude: { label: "Claude", note: "Your agent, in every chat" },
-  toast: { label: "Toast", note: "Your agent, in every chat" },
-}
+export const KNOWN_HELPERS: Readonly<Record<string, { readonly label: string; readonly note: string }>> = {}
 
 export const APP_BRAND_SVG_PATHS: Readonly<Record<string, string>> = {
   github:

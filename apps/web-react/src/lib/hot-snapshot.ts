@@ -13,6 +13,7 @@ export interface HotSessionSummary {
   readonly id: string
   readonly title: string
   readonly updatedAt: number
+  readonly messageCount?: number
   readonly unread?: boolean
   readonly busy?: boolean
   readonly icon?: string | null
@@ -136,6 +137,9 @@ export function toHotSessionSummary(session: unknown): HotSessionSummary | null 
     id: session.id,
     title: clip(rawTitle || "Untitled", MAX_TITLE_CHARS),
     updatedAt: typeof session.updatedAt === "number" ? session.updatedAt : 0,
+    ...(typeof session.messageCount === "number" && Number.isFinite(session.messageCount)
+      ? { messageCount: Math.max(0, Math.floor(session.messageCount)) }
+      : {}),
     ...(meta?.unread === true ? { unread: true } : {}),
     ...(session.busy === true ? { busy: true } : {}),
     ...(typeof meta?.icon === "string" ? { icon: meta.icon } : {}),

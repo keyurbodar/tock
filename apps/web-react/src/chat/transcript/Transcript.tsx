@@ -440,7 +440,7 @@ export function Transcript({
       )}
     >
       <ErrorBoundary variant="silent">
-        <ChatHeader sessionId={sessionId} onNavigateThread={onOpenThread} />
+        <ChatHeader key={sessionId} sessionId={sessionId} onNavigateThread={onOpenThread} />
       </ErrorBoundary>
       <ThreadErrorBanner sessionId={sessionId} />
 

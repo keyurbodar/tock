@@ -69,8 +69,33 @@ const VALID_THINKING_LEVELS = new Set<ThinkingLevelOption>(["off", "minimal", "l
 export async function syncSessionModel(ctx: KikoContext, sessionId: string): Promise<void> {
   await ctx.modelsReadyNow();
   const chCfg = ctx.threads.channelConfigBySession(sessionId)?.config;
-  const candidate = chatModelSpec(ctx.env, chCfg?.model ?? ctx.settingsStore.get().model);
-  const spec = resolveModel(ctx.models, candidate, ctx.env) ? candidate : defaultModelSpec(ctx.env);
+  const creds = await ctx.credentials.list().catch(() => []);
+  const configuredProviders = new Set(creds.map((c) => c.providerId));
+  const configuredSpec = chCfg?.model ?? ctx.settingsStore.get().model;
+  let spec: string | null = null;
+  if (configuredSpec) {
+    const parsedCandidate = parseModelSpec(configuredSpec);
+    if (
+      parsedCandidate &&
+      resolveModel(ctx.models, configuredSpec, ctx.env) &&
+      (configuredProviders.size === 0 || configuredProviders.has(parsedCandidate.provider))
+    ) {
+      spec = configuredSpec;
+    }
+  }
+  if (!spec && configuredProviders.size > 0) {
+    for (const providerId of configuredProviders) {
+      const first = ctx.models.getModels(providerId)?.[0];
+      if (first) {
+        spec = `${providerId}/${first.id}`;
+        break;
+      }
+    }
+  }
+  if (!spec) {
+    const fallback = chatModelSpec(ctx.env, configuredSpec);
+    spec = resolveModel(ctx.models, fallback, ctx.env) ? fallback : defaultModelSpec(ctx.env);
+  }
   const parsed = parseModelSpec(spec);
   const thinking =
     chCfg?.thinkingLevel && VALID_THINKING_LEVELS.has(chCfg.thinkingLevel as ThinkingLevelOption)
