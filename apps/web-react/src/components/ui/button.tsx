@@ -5,7 +5,7 @@ import { cn } from "~/lib/utils"
 import { Tooltip, TooltipContent, TooltipTrigger, type TooltipContentProps } from "./tooltip"
 
 const buttonBase =
-  "group/btn relative isolate inline-flex max-w-full shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-md border-0 font-sans text-body font-control outline-none transition-[box-shadow,background-color,color] duration-fast ease-out focus-visible:shadow-focus disabled:pointer-events-none disabled:text-button-disabled aria-disabled:cursor-default aria-disabled:text-button-disabled pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-icon"
+  "group/btn relative isolate inline-flex max-w-full shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-md border-0 font-sans text-body font-control outline-none transition-[box-shadow,background-color,color,scale] duration-fast ease-out [&:active:not([aria-haspopup])]:scale-[0.97] focus-visible:ring-1 focus-visible:ring-ring/40 disabled:pointer-events-none disabled:text-button-disabled aria-disabled:cursor-default aria-disabled:text-button-disabled pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-icon"
 
 const textSize =
   "min-h-control px-[min(var(--cds-pad-md),var(--cds-button-pad-max,var(--cds-pad-md)))] py-[calc((var(--cds-h-control)-1lh)/2)]"
@@ -18,7 +18,7 @@ export const buttonVariants = cva(buttonBase, {
   variants: {
     variant: {
       primary:
-        "bg-fill-primary text-on-primary font-medium hover:bg-fill-primary-hover aria-expanded:bg-fill-primary-hover disabled:bg-fill-disabled",
+        "bg-fill-primary text-on-primary font-medium not-disabled:shadow-[inset_0_1px_rgb(255_255_255/16%)] hover:bg-fill-primary-hover aria-expanded:bg-fill-primary-hover disabled:bg-fill-disabled",
       secondary:
         "bg-fill-secondary text-primary hover:bg-fill-secondary-hover aria-expanded:bg-fill-secondary-hover disabled:bg-fill-disabled",
       ghost: cn(ghostBase, "text-primary"),
@@ -27,7 +27,7 @@ export const buttonVariants = cva(buttonBase, {
         "text-secondary hover:text-primary aria-expanded:text-primary",
       ),
       danger:
-        "bg-fill-danger text-on-danger font-medium hover:bg-fill-danger-hover disabled:bg-fill-disabled",
+        "bg-fill-danger text-on-danger font-medium not-disabled:shadow-[inset_0_1px_rgb(255_255_255/16%)] hover:bg-fill-danger-hover disabled:bg-fill-disabled",
       "media-close":
         "bg-scrim-control text-on-scrim shadow-sm hover:bg-scrim-control-hover focus-visible:ring-on-scrim",
       overlay:

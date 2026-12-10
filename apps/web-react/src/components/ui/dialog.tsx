@@ -6,15 +6,16 @@ import { buttonClass, type ButtonSize } from "./button"
 import { ScrollArea } from "./scroll-area"
 
 export const DIALOG_BACKDROP_CLASS =
-  "dialog-backdrop fixed inset-0 z-50 transition-opacity duration-fast ease-out data-starting-style:opacity-0 data-ending-style:opacity-0"
+  "dialog-backdrop fixed inset-0 z-50 transition-all duration-base data-starting-style:opacity-0 data-ending-style:opacity-0"
 
 export const DIALOG_VIEWPORT_CLASS =
-  "fixed inset-0 z-50 grid grid-rows-[1fr_auto_1fr] justify-items-center overflow-y-auto p-4 max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12"
+  "fixed inset-0 z-50 grid grid-rows-[1fr_auto_1fr] justify-items-center overflow-y-auto p-4 [-webkit-app-region:no-drag] max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12"
 
 export const DIALOG_POPUP_CLASS =
-  "relative row-start-2 flex min-h-0 w-full max-w-[512px] min-w-0 flex-col rounded-xl border-[0.5px] border-line bg-overlay text-primary shadow-overlay outline-none [-webkit-app-region:no-drag] transition-[opacity,transform] duration-snap ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95"
+  "dialog-glass relative row-start-2 flex min-h-0 w-full max-w-[512px] min-w-0 flex-col rounded-xl border text-primary outline-none [-webkit-app-region:no-drag] transition-[scale,opacity,translate] duration-base ease-in-out will-change-transform data-starting-style:opacity-0 data-starting-style:scale-98 data-ending-style:opacity-0 data-ending-style:scale-98"
 
-export const DIALOG_MOBILE_SHEET_CLASS = "max-sm:max-w-none max-sm:rounded-b-none"
+export const DIALOG_MOBILE_SHEET_CLASS =
+  "max-sm:max-w-none max-sm:rounded-none max-sm:border-x-0 max-sm:border-t max-sm:border-b-0 max-sm:data-starting-style:translate-y-4 max-sm:data-ending-style:translate-y-4"
 
 export const Dialog = BaseDialog.Root
 export type DialogProps = ComponentProps<typeof BaseDialog.Root>
@@ -164,7 +165,7 @@ export function DialogPanel({
         data-slot="dialog-panel"
         className={cn(
           "flex flex-col px-5",
-          compact ? "gap-3 py-4" : "gap-4 py-5",
+          compact ? "gap-3 py-4" : "gap-4 py-4",
           className,
         )}
         {...props}

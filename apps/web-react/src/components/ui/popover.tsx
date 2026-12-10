@@ -64,7 +64,7 @@ export function PopoverContent({
         <BasePopover.Popup
           data-slot="popover-content"
           className={cn(
-            "relative flex max-h-(--available-height) max-w-[min(var(--available-width,100vw),calc(100vw-2rem))] origin-(--transform-origin) flex-col overflow-y-auto rounded-lg border-[0.5px] border-line bg-overlay text-body text-primary shadow-overlay outline-none [-webkit-app-region:no-drag] tk-scroll transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95",
+            "dropdown-glass relative flex max-h-(--available-height) max-w-[min(var(--available-width,100vw),calc(100vw-2rem))] origin-(--transform-origin) flex-col overflow-y-auto rounded-lg text-body text-primary shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] outline-none focus:outline-none [-webkit-app-region:no-drag] tk-scroll transition-[scale,opacity] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-98 data-ending-style:opacity-0 data-ending-style:scale-98",
             popoverWidthClasses[width],
             popoverPaddingClasses[padding],
             className,

@@ -46,6 +46,8 @@ import {
   useRoutinesQuery,
 } from "~/state/queries"
 import {
+  type RoutineUpsertWithMeta,
+  type RoutineViewWithMeta,
   type ScheduledTaskDraft,
   type ScheduledTaskFocusSection,
   ScheduledTaskModal,
@@ -586,24 +588,26 @@ export function RoutineDetailPage(): ReactElement {
 
   const handleToggleEnabled = (checked: boolean) => {
     if (!routine) return
+    const meta = routine as RoutineViewWithMeta
+    const payload: RoutineUpsertWithMeta = {
+      id: routine.id,
+      name: routine.name,
+      ...(meta.description !== undefined ? { description: meta.description } : {}),
+      ...(meta.triggerKind !== undefined ? { triggerKind: meta.triggerKind } : {}),
+      schedule: routine.schedule,
+      scheduleType: routine.scheduleType,
+      prompt: routine.prompt,
+      checkScript: routine.checkScript ?? null,
+      quietIfUnchanged: routine.quietIfUnchanged,
+      enabled: checked,
+      channelId: routine.channelId ?? null,
+      watchKind: routine.watchKind ?? null,
+      watchTarget: routine.watchTarget ?? null,
+      autoDeleteOnMatch: routine.autoDeleteOnMatch,
+      surfaceId: routine.surfaceId ?? null,
+    }
     void upsertRoutine
-      .mutateAsync({
-        routine: {
-          id: routine.id,
-          name: routine.name,
-          schedule: routine.schedule,
-          scheduleType: routine.scheduleType,
-          prompt: routine.prompt,
-          checkScript: routine.checkScript ?? null,
-          quietIfUnchanged: routine.quietIfUnchanged,
-          enabled: checked,
-          channelId: routine.channelId ?? null,
-          watchKind: routine.watchKind ?? null,
-          watchTarget: routine.watchTarget ?? null,
-          autoDeleteOnMatch: routine.autoDeleteOnMatch,
-          surfaceId: routine.surfaceId ?? null,
-        },
-      })
+      .mutateAsync({ routine: payload })
       .catch((err) => {
         toast.error(err instanceof Error ? err.message : `Failed to update "${routine.name}"`)
       })
@@ -633,23 +637,25 @@ export function RoutineDetailPage(): ReactElement {
 
   const handleDuplicate = async () => {
     if (!routine) return
+    const meta = routine as RoutineViewWithMeta
     try {
-      const created = await upsertRoutine.mutateAsync({
-        routine: {
-          name: `${routine.name} (copy)`,
-          schedule: routine.schedule,
-          scheduleType: routine.scheduleType,
-          prompt: routine.prompt,
-          checkScript: routine.checkScript ?? null,
-          quietIfUnchanged: routine.quietIfUnchanged,
-          enabled: false,
-          channelId: routine.channelId ?? null,
-          watchKind: routine.watchKind ?? null,
-          watchTarget: routine.watchTarget ?? null,
-          autoDeleteOnMatch: routine.autoDeleteOnMatch,
-          surfaceId: routine.surfaceId ?? null,
-        },
-      })
+      const payload: RoutineUpsertWithMeta = {
+        name: `${routine.name} (copy)`,
+        ...(meta.description !== undefined ? { description: meta.description } : {}),
+        ...(meta.triggerKind !== undefined ? { triggerKind: meta.triggerKind } : {}),
+        schedule: routine.schedule,
+        scheduleType: routine.scheduleType,
+        prompt: routine.prompt,
+        checkScript: routine.checkScript ?? null,
+        quietIfUnchanged: routine.quietIfUnchanged,
+        enabled: false,
+        channelId: routine.channelId ?? null,
+        watchKind: routine.watchKind ?? null,
+        watchTarget: routine.watchTarget ?? null,
+        autoDeleteOnMatch: routine.autoDeleteOnMatch,
+        surfaceId: routine.surfaceId ?? null,
+      }
+      const created = await upsertRoutine.mutateAsync({ routine: payload })
       toast.success(`Duplicated "${routine.name}"`)
       if (created?.id) {
         void navigate({ to: "/routines/$id", params: { id: created.id } })
@@ -756,6 +762,11 @@ export function RoutineDetailPage(): ReactElement {
                   <h1 className="font-title text-page-title font-normal text-primary">
                     {routine.name}
                   </h1>
+                  {(routine as RoutineViewWithMeta).description?.trim() ? (
+                    <p className="mt-1 mb-0 text-footnote text-secondary">
+                      {(routine as RoutineViewWithMeta).description?.trim()}
+                    </p>
+                  ) : null}
                   <div className="mt-2 text-footnote text-secondary">
                     {routine.enabled
                       ? routine.nextRunAt

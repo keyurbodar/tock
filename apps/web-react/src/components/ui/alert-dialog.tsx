@@ -65,7 +65,7 @@ export function AlertDialogHeader({ className, ...props }: HTMLAttributes<HTMLDi
     <div
       data-slot="alert-dialog-header"
       className={cn(
-        "flex min-h-0 flex-col gap-1.5 px-5 pt-4 pb-5 text-center sm:text-left",
+        "flex min-h-0 flex-col gap-1.5 px-5 pt-4 pb-4 text-center sm:text-left",
         className,
       )}
       {...props}

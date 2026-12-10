@@ -114,7 +114,7 @@
 [data-theme],
 [data-accent] {
   /* Backgrounds: one calm plane (sidebar + page share canvas) with clear elevation steps */
-  --yk-bg-sunken: var(--yk-n-0);           /* under canvas: code blocks, recessed wells */
+  --yk-bg-sunken: color-mix(in srgb, var(--yk-white) 4%, var(--yk-bg-canvas)); /* harmonious stepped well: never a pitch-black hole */
   --yk-bg-canvas: var(--yk-n-1);           /* page & sidebar ground */
   --yk-bg-subtle: var(--yk-n-2);           /* quiet step above canvas: cards, inset panes */
   --yk-bg-raised: var(--yk-n-3);           /* elevated cards, composer, active panels */
@@ -218,8 +218,8 @@
   --yk-bubble-yuki: var(--yk-fill-control);
 
   /* Focus & elevation */
-  --yk-focus: 0 0 0 2px var(--yk-bg-canvas), 0 0 0 4px var(--yk-accent);
-  --yk-focus-danger: 0 0 0 2px var(--yk-bg-canvas), 0 0 0 4px var(--yk-danger);
+  --yk-focus: 0 0 0 1px color-mix(in srgb, var(--yk-accent) 40%, transparent);
+  --yk-focus-danger: 0 0 0 1px color-mix(in srgb, var(--yk-danger) 50%, transparent);
   --yk-shadow-sm: 0 2px 6px color-mix(in srgb, var(--yk-black) 26%, transparent);
   --yk-shadow-md: 0 6px 20px color-mix(in srgb, var(--yk-black) 36%, transparent);
   --yk-shadow-lg: 0 14px 36px color-mix(in srgb, var(--yk-black) 44%, transparent);
@@ -242,7 +242,7 @@
   --cds-surface-card-hover: var(--yk-fill-hover);
   --cds-backdrop: var(--yk-bg-scrim);
 
-  --cds-fill-field: var(--yk-fill-soft);
+  --cds-fill-field: var(--yk-bg-sunken);
   --cds-fill-field-ring: var(--yk-line);
   --cds-fill-card: var(--yk-fill-soft);
   --cds-fill-card-hover: var(--yk-fill-hover);
@@ -406,16 +406,26 @@
   --cds-shadow-lg: var(--yk-shadow-lg);
   --cds-shadow-popover: var(--yk-shadow-overlay);
 
-  /* shadcn / T3 Code toast aliases */
+  /* shadcn / T3 Code semantic tokens */
   --background: var(--yk-bg-canvas);
   --foreground: var(--yk-text-primary);
   --card: var(--yk-bg-raised);
+  --card-foreground: var(--yk-text-primary);
   --popover: var(--yk-bg-overlay);
   --popover-foreground: var(--yk-text-primary);
-  --muted: var(--yk-fill-control);
+  --primary: var(--yk-accent);
+  --primary-foreground: var(--yk-text-on-accent);
+  --secondary: color-mix(in srgb, var(--yk-white) 3%, transparent);
+  --secondary-foreground: var(--yk-text-primary);
+  --muted: color-mix(in srgb, var(--yk-white) 3%, transparent);
   --muted-foreground: var(--yk-text-secondary);
-  --border: var(--yk-line-subtle);
+  --accent: color-mix(in srgb, var(--yk-white) 4%, transparent);
+  --accent-foreground: var(--yk-text-primary);
+  --border: color-mix(in srgb, var(--yk-white) 8%, transparent);
+  --input: color-mix(in srgb, var(--yk-white) 11%, transparent);
+  --ring: var(--yk-accent);
   --destructive: var(--yk-danger-text);
+  --destructive-foreground: var(--yk-danger-text);
   --info: var(--yk-info);
   --success: var(--yk-success);
   --warning: var(--yk-warning);
@@ -594,17 +604,18 @@
   --composer-radius: var(--cds-radius-composer);
   --composer-outline: transparent;
   --composer-highlight: transparent;
-  --glass-blur: 12px;
-  --glass-opacity: 84%;
-  --glass-saturation: 1.3;
+  --glass-blur: 16px;
+  --glass-opacity: 80%;
+  --glass-saturation: 1.08;
+  --control-radius: var(--yk-radius-lg);
   --bubble-radius-joined: var(--radius-bubble);
   --make-blur: var(--blur-lg);
   --make-veil: color-mix(in srgb, var(--yk-bg-canvas) 40%, transparent);
   --react-badge-ring: var(--yk-bg-canvas);
   --scrollbar-size: 8px;
-  --focus-ring-color: var(--yk-accent);
-  --focus-ring-width: 2px;
-  --focus-ring-offset: 2px;
+  --focus-ring-color: color-mix(in srgb, var(--yk-accent) 45%, transparent);
+  --focus-ring-width: 1.5px;
+  --focus-ring-offset: 1px;
   --focus-ring-outline: var(--focus-ring-width) solid var(--focus-ring-color);
 }
 
@@ -682,6 +693,9 @@
   --background-color-accent-soft: var(--yk-accent-soft);
   --background-color-accent-selected: var(--yk-accent-selected);
   --background-color-accent-faint: var(--yk-accent-faint);
+  --background-color-input: var(--input);
+  --background-color-popover: var(--popover);
+  --background-color-muted: var(--muted);
 
   /* ── Legacy background utility aliases (all mapped to --yk-*) ── */
   --background-color-page: var(--yk-bg-canvas);
@@ -813,6 +827,8 @@
   --border-color-fill-warning: var(--yk-warning);
   --border-color-ink: var(--yk-text-primary);
   --border-color-on-scrim: var(--yk-white);
+  --border-color-input: var(--input);
+  --ring-color-ring: var(--ring);
   --ring-color-subtle: var(--yk-line-subtle);
   --ring-color-hairline: var(--yk-line-subtle);
   --ring-color-line: var(--yk-line);

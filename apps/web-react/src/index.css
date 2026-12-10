@@ -141,7 +141,8 @@
     color: var(--cds-text-primary);
     background: var(--cds-bg-accent);
   }
-  :focus:not(:focus-visible) {
+  :focus,
+  :focus-visible {
     outline: none;
   }
   html[data-keyboard-nav="true"] :focus-visible {
@@ -151,8 +152,29 @@
   html[data-keyboard-nav="true"] :where(a:focus-visible, button:focus-visible) {
     border-radius: var(--radius-sm);
   }
-  :where([data-slot="menu-content"], [data-slot="select-content"], [data-slot="popover-content"]):focus-visible {
-    outline: none;
+  :where(
+    [data-slot="dialog-popup"],
+    [data-slot="alert-dialog-popup"],
+    [data-slot="command-dialog-popup"],
+    [data-slot="menu-popup"],
+    [data-slot="menu-content"],
+    [data-slot="select-popup"],
+    [data-slot="select-content"],
+    [data-slot="popover-popup"],
+    [data-slot="popover-content"]
+  ):focus,
+  :where(
+    [data-slot="dialog-popup"],
+    [data-slot="alert-dialog-popup"],
+    [data-slot="command-dialog-popup"],
+    [data-slot="menu-popup"],
+    [data-slot="menu-content"],
+    [data-slot="select-popup"],
+    [data-slot="select-content"],
+    [data-slot="popover-popup"],
+    [data-slot="popover-content"]
+  ):focus-visible {
+    @apply outline-none ring-0;
   }
   :where(svg.lucide[stroke-width="2"]) {
     stroke-width: 1.75;
@@ -485,52 +507,74 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   margin-inline-start: var(--live-activity-focus-width);
 }
 
-/* T3 Code cheap GPU backdrop blur on isolated non-scrolling overlays & composer (never on scrollers). */
+/* T3 Code exact glass utilities (ported 1:1 from apps/web/src/index.css) */
+@utility surface-glass {
+  background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--background) !important;
+  }
+}
+@utility dialog-glass {
+  background: color-mix(in srgb, var(--popover) var(--glass-opacity), transparent);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  border-color: color-mix(in srgb, var(--yk-white) 8%, transparent);
+  box-shadow:
+    inset 0 1px rgb(255 255 255 / 4%),
+    0 24px 72px -20px rgb(0 0 0 / 90%);
+
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--popover) !important;
+  }
+}
+@utility dialog-backdrop {
+  background: color-mix(in srgb, var(--background) 64%, transparent);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+@utility dropdown-glass {
+  background: color-mix(
+    in srgb,
+    var(--popover) 18%,
+    color-mix(in srgb, var(--popover) var(--glass-opacity), transparent)
+  );
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  border: 1px solid color-mix(in srgb, var(--yk-white) 10%, transparent);
+
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--popover) !important;
+  }
+}
 @utility glass {
-  background: var(--glass-fill, color-mix(in srgb, var(--cds-surface-popover) 84%, transparent));
-  -webkit-backdrop-filter: blur(12px) saturate(130%);
-  backdrop-filter: blur(12px) saturate(130%);
+  background: var(--glass-fill, color-mix(in srgb, var(--popover) var(--glass-opacity), transparent));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   transform: translateZ(0);
 }
 @utility glass-menu {
-  background: color-mix(in srgb, var(--yk-bg-overlay) 92%, transparent);
-  -webkit-backdrop-filter: blur(12px) saturate(130%);
-  backdrop-filter: blur(12px) saturate(130%);
+  @apply dropdown-glass;
   transform: translateZ(0);
   contain: layout style;
-  border: var(--yk-hairline) solid var(--yk-line);
   border-radius: var(--yk-radius-lg);
-  box-shadow: var(--yk-shadow-overlay);
+  box-shadow: 0 18px 44px -18px rgb(0 0 0 / 80%);
 }
 @utility glass-dialog {
-  background: color-mix(in srgb, var(--yk-bg-overlay) 94%, transparent);
-  -webkit-backdrop-filter: blur(16px) saturate(135%);
-  backdrop-filter: blur(16px) saturate(135%);
+  @apply dialog-glass;
   transform: translateZ(0);
   contain: layout style paint;
-  border: var(--yk-hairline) solid var(--yk-line);
+  border: 1px solid color-mix(in srgb, var(--yk-white) 8%, transparent);
   border-radius: var(--yk-radius-xl);
-  box-shadow: var(--yk-shadow-overlay);
 }
 @utility glass-palette {
-  background: color-mix(in srgb, var(--yk-bg-overlay) 94%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  backdrop-filter: blur(18px) saturate(140%);
+  @apply dialog-glass;
   transform: translateZ(0);
   contain: layout style paint;
-  border: var(--yk-hairline) solid var(--yk-line);
+  border: 1px solid color-mix(in srgb, var(--yk-white) 8%, transparent);
   border-radius: var(--yk-radius-xl);
-  box-shadow: var(--yk-shadow-overlay);
-}
-/* Moss-tuned borderless frosted glass for T3 Code's toast chrome and other floating popovers. */
-@utility dropdown-glass {
-  background: color-mix(in srgb, var(--cds-surface-popover) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  border: none;
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--cds-surface-popover) !important;
-  }
 }
 @utility glass-composer-dock {
   position: relative;
@@ -576,11 +620,6 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
     }
   }
 }
-@utility dialog-backdrop {
-  background: color-mix(in srgb, var(--cds-backdrop) 84%, transparent);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
-}
 @utility make-veil {
   background: var(--make-veil);
   -webkit-backdrop-filter: blur(var(--make-blur));
@@ -588,17 +627,19 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
 }
 
 @media (prefers-reduced-transparency: reduce) {
+  .surface-glass,
+  .dialog-glass,
+  .dropdown-glass,
   .glass,
   .glass-menu,
   .glass-dialog,
   .glass-palette,
   .glass-composer,
   .glass-header,
-  .glass-pill,
-  .dropdown-glass {
+  .glass-pill {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
-    background: var(--cds-surface-popover);
+    background: var(--popover);
   }
 }
 

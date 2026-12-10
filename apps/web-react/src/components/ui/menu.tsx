@@ -1,5 +1,6 @@
 import type { ComponentProps, HTMLAttributes, ReactNode } from "react"
 import { Menu as BaseMenu } from "@base-ui/react/menu"
+import { Check, ChevronRight } from "lucide-react"
 import { cn } from "~/lib/utils"
 
 export const Menu = BaseMenu.Root
@@ -12,19 +13,77 @@ export const MenuGroup = BaseMenu.Group
 export type MenuGroupProps = ComponentProps<typeof BaseMenu.Group>
 
 export const MenuSubmenu = BaseMenu.SubmenuRoot
-export const MenuSubmenuTrigger = BaseMenu.SubmenuTrigger
 export const MenuRadioGroup = BaseMenu.RadioGroup
-export const MenuRadioItem = BaseMenu.RadioItem
-export const MenuCheckboxItem = BaseMenu.CheckboxItem
 
 export const menuPopupClass =
-  "relative flex min-w-[min(10rem,calc(100vw-2rem))] max-w-[min(320px,calc(100vw-2rem))] origin-(--transform-origin) flex-col rounded-lg border-[0.5px] border-line bg-overlay text-footnote font-normal text-primary shadow-overlay outline-none select-none [-webkit-app-region:no-drag] transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95"
+  "dropdown-glass relative flex min-w-[min(10rem,calc(100vw-2rem))] max-w-[min(320px,calc(100vw-2rem))] origin-(--transform-origin) flex-col rounded-lg text-footnote font-normal text-primary shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] outline-none focus:outline-none select-none [-webkit-app-region:no-drag] transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-98 data-ending-style:opacity-0 data-ending-style:scale-98"
 
 export const menuViewportClass =
   "max-h-(--available-height) w-full overflow-x-hidden overflow-y-auto rounded-[inherit] p-1 tk-scroll"
 
 export const menuItemClass =
-  "flex min-h-7 pointer-coarse:min-h-9 w-full cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1 text-footnote font-control text-primary outline-none data-highlighted:bg-hover data-popup-open:bg-hover data-selected:bg-selected data-disabled:pointer-events-none data-disabled:opacity-disabled data-[variant=danger]:text-danger data-[variant=destructive]:text-danger data-inset:ps-8 [&>svg]:pointer-events-none [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-3.5"
+  "flex min-h-7 pointer-coarse:min-h-9 w-full cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1 text-footnote font-control text-primary outline-none data-highlighted:bg-hover data-popup-open:bg-hover data-selected:bg-selected data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-disabled data-[variant=danger]:text-danger data-[variant=destructive]:text-danger data-inset:ps-8 [&>svg]:pointer-events-none [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-3.5 [&>svg:not([class*='text-'])]:text-secondary data-[variant=danger]:[&>svg:not([class*='text-'])]:text-current data-[variant=destructive]:[&>svg:not([class*='text-'])]:text-current"
+
+export function MenuCheckboxItem({
+  className,
+  children,
+  ...props
+}: Omit<ComponentProps<typeof BaseMenu.CheckboxItem>, "className"> & { className?: string }) {
+  return (
+    <BaseMenu.CheckboxItem
+      data-slot="menu-checkbox-item"
+      className={cn(
+        "grid min-h-7 pointer-coarse:min-h-9 w-full cursor-pointer select-none grid-cols-[1rem_minmax(0,1fr)] items-center gap-2 rounded-sm py-1 ps-2 pe-3 text-footnote font-control text-primary outline-none data-highlighted:bg-hover data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-disabled [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
+        className,
+      )}
+      {...props}
+    >
+      <BaseMenu.CheckboxItemIndicator className="col-start-1 flex items-center justify-center text-primary">
+        <Check className="size-3.5" />
+      </BaseMenu.CheckboxItemIndicator>
+      <span className="col-start-2 min-w-0 truncate">{children}</span>
+    </BaseMenu.CheckboxItem>
+  )
+}
+
+export function MenuRadioItem({
+  className,
+  children,
+  ...props
+}: Omit<ComponentProps<typeof BaseMenu.RadioItem>, "className"> & { className?: string }) {
+  return (
+    <BaseMenu.RadioItem
+      data-slot="menu-radio-item"
+      className={cn(
+        "flex min-h-7 pointer-coarse:min-h-9 w-full cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1 text-footnote font-control text-primary outline-none data-checked:bg-selected data-highlighted:bg-hover data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-disabled [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
+        className,
+      )}
+      {...props}
+    >
+      <span className="min-w-0 flex-1">{children}</span>
+      <BaseMenu.RadioItemIndicator className="ms-auto flex shrink-0 items-center text-accent">
+        <Check className="size-3.5" />
+      </BaseMenu.RadioItemIndicator>
+    </BaseMenu.RadioItem>
+  )
+}
+
+export function MenuSubmenuTrigger({
+  className,
+  children,
+  ...props
+}: Omit<ComponentProps<typeof BaseMenu.SubmenuTrigger>, "className"> & { className?: string }) {
+  return (
+    <BaseMenu.SubmenuTrigger
+      data-slot="menu-sub-trigger"
+      className={cn(menuItemClass, className)}
+      {...props}
+    >
+      {children}
+      <ChevronRight className="-me-0.5 ms-auto size-3.5 opacity-80" />
+    </BaseMenu.SubmenuTrigger>
+  )
+}
 
 export interface MenuContentProps
   extends Omit<ComponentProps<typeof BaseMenu.Popup>, "className" | "children"> {

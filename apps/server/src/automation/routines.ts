@@ -1,6 +1,13 @@
-import { CLOCK_TIME_RE } from "@kiko/protocol";
+import { CLOCK_TIME_RE, ROUTINE_TRIGGER_KINDS, type RoutineTriggerKind } from "@kiko/protocol";
 import { pruneByCutoff, type StoreChangeListener } from "../lib/sql.js";
 import type { OwnerSettings, RoutineRecord, RoutineView } from "../types.js";
+
+declare module "../types.js" {
+  interface RoutineRecord {
+    description?: string | null;
+    triggerKind?: RoutineTriggerKind | null;
+  }
+}
 import {
   DTSTART_LINE_RE,
   formatDtstart,
@@ -34,6 +41,8 @@ export interface RoutineRunRecord {
 export type RoutineInput = Omit<
   RoutineRecord,
   | "id"
+  | "description"
+  | "triggerKind"
   | "lastHash"
   | "schedulerJobId"
   | "lastRunAt"
@@ -45,6 +54,8 @@ export type RoutineInput = Omit<
   | "surfaceId"
 > & {
   id?: string;
+  description?: string | null;
+  triggerKind?: RoutineTriggerKind | null;
   channelId?: string | null;
   watchKind?: "script" | "url" | "mcp" | null;
   watchTarget?: string | null;
@@ -67,10 +78,26 @@ export interface RoutineSchedulerLike {
   cancel(id: string): Promise<boolean>;
 }
 
+function parseTriggerKind(value: unknown): RoutineTriggerKind | null {
+  if (typeof value !== "string") return null;
+  return ROUTINE_TRIGGER_KINDS.find((kind) => kind === value) ?? null;
+}
+
+function deriveTriggerKind(
+  routine: Pick<RoutineRecord, "id" | "watchKind" | "triggerKind">,
+): RoutineTriggerKind {
+  if (routine.triggerKind) return routine.triggerKind;
+  if (routine.watchKind) return "event";
+  if (routine.id.startsWith("builtin:")) return "builtin";
+  return "schedule";
+}
+
 function toRoutineInput(routine: RoutineRecord, overrides?: Partial<RoutineInput>): RoutineInput {
   return {
     id: routine.id,
     name: routine.name,
+    description: routine.description,
+    triggerKind: routine.triggerKind,
     schedule: routine.schedule,
     scheduleType: routine.scheduleType,
     prompt: routine.prompt,
@@ -87,7 +114,7 @@ function toRoutineInput(routine: RoutineRecord, overrides?: Partial<RoutineInput
 }
 
 const COLUMNS =
-  "id, name, schedule, schedule_type, prompt, check_script, quiet_if_unchanged, last_hash, enabled, scheduler_job_id, last_run_at, updated_at, channel_id, watch_kind, watch_target, auto_delete_on_match, surface_id";
+  "id, name, description, trigger_kind, schedule, schedule_type, prompt, check_script, quiet_if_unchanged, last_hash, enabled, scheduler_job_id, last_run_at, updated_at, channel_id, watch_kind, watch_target, auto_delete_on_match, surface_id";
 
 export class RoutineStore {
   private readonly sql: SqlStorage;
@@ -225,6 +252,7 @@ export class RoutineStore {
       };
     return {
       ...routine,
+      triggerKind: deriveTriggerKind(routine),
       nextRunAt: await this.computeNextRunAt(routine, timezone, now),
       ...stats,
     };
@@ -351,6 +379,14 @@ export class RoutineStore {
       await this.scheduler.cancel(existing.schedulerJobId);
     }
 
+    const description =
+      input.description === undefined
+        ? (existing?.description ?? null)
+        : input.description === null
+          ? null
+          : input.description.trim() || null;
+    const triggerKind =
+      input.triggerKind !== undefined ? input.triggerKind : (existing?.triggerKind ?? null);
     const channelId = input.channelId !== undefined ? input.channelId : (existing?.channelId ?? null);
     const watchKind = input.watchKind !== undefined ? input.watchKind : (existing?.watchKind ?? null);
     const watchTarget = input.watchTarget !== undefined ? input.watchTarget : (existing?.watchTarget ?? null);
@@ -360,10 +396,12 @@ export class RoutineStore {
 
     const updatedAt = Date.now();
     this.sql.exec(
-      `INSERT INTO tock_routines (id, name, schedule, schedule_type, prompt, check_script, quiet_if_unchanged, last_hash, enabled, scheduler_job_id, last_run_at, updated_at, channel_id, watch_kind, watch_target, auto_delete_on_match, surface_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO tock_routines (id, name, description, trigger_kind, schedule, schedule_type, prompt, check_script, quiet_if_unchanged, last_hash, enabled, scheduler_job_id, last_run_at, updated_at, channel_id, watch_kind, watch_target, auto_delete_on_match, surface_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
+         description = excluded.description,
+         trigger_kind = excluded.trigger_kind,
          schedule = excluded.schedule,
          schedule_type = excluded.schedule_type,
          prompt = excluded.prompt,
@@ -379,6 +417,8 @@ export class RoutineStore {
          surface_id = excluded.surface_id`,
       id,
       name,
+      description,
+      triggerKind,
       schedule,
       input.scheduleType,
       prompt,
@@ -505,6 +545,7 @@ export class RoutineStore {
       {
         id: HEARTBEAT_ROUTINE_ID,
         name: "Ambient Heartbeat",
+        triggerKind: "builtin",
         schedule: "0 */3 * * *",
         scheduleType: "cron",
         prompt:
@@ -520,6 +561,7 @@ export class RoutineStore {
       {
         id: MORNING_BRIEF_ROUTINE_ID,
         name: "Morning Brief",
+        triggerKind: "builtin",
         schedule: settings.morningBriefTime ?? "08:00",
         scheduleType: "daily",
         prompt:
@@ -734,6 +776,9 @@ export class RoutineStore {
     return {
       id: String(r.id),
       name: String(r.name),
+      description:
+        r.description === null || r.description === undefined ? null : String(r.description) || null,
+      triggerKind: parseTriggerKind(r.trigger_kind),
       schedule: String(r.schedule),
       scheduleType:
         r.schedule_type === "interval"

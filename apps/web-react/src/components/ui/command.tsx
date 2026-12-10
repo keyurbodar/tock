@@ -103,7 +103,7 @@ export function CommandDialog({
               }
             }}
             className={cn(
-              "relative flex max-h-[min(--spacing(105),calc(100dvh-2*max(--spacing(4),14vh)))] w-full max-w-168 flex-col overflow-hidden rounded-xl border-[0.5px] border-line bg-overlay text-primary shadow-overlay outline-none [-webkit-app-region:no-drag] transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95",
+              "dialog-glass relative flex max-h-[min(--spacing(105),calc(100dvh-2*max(--spacing(4),14vh)))] w-full max-w-168 flex-col overflow-hidden rounded-xl border text-primary outline-none focus:outline-none [-webkit-app-region:no-drag] transition-[scale,opacity] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-98 data-ending-style:opacity-0 data-ending-style:scale-98",
               className,
             )}
           >
@@ -145,7 +145,7 @@ export function CommandInput({
   return (
     <div
       data-slot="command-input-wrapper"
-      className={cn("flex flex-none items-center px-4 pt-1 pb-0.5", wrapperClassName)}
+      className={cn("flex flex-none items-center border-b border-subtle px-4 pt-1 pb-0.5", wrapperClassName)}
     >
       <span
         aria-hidden="true"

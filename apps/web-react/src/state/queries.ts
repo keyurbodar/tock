@@ -10,12 +10,13 @@ import type {
   PluginAgentSpec,
   PluginCommandSpec,
   PluginHookSpec,
+  RoutineTriggerKind,
   SubagentRecord,
   ThinkingLevel,
   ThreadRow,
   WorkspaceFolderEntry,
 } from "@kiko/protocol"
-export type { PluginAgentSpec, PluginCommandSpec, PluginHookSpec }
+export type { PluginAgentSpec, PluginCommandSpec, PluginHookSpec, RoutineTriggerKind }
 import { rpc } from "~/lib/rpc"
 import type {
   ArtifactSummary,
@@ -268,6 +269,8 @@ export interface SkillDetailRecord {
 export interface RoutineView {
   readonly id: string
   readonly name: string
+  readonly description?: string | null
+  readonly triggerKind?: RoutineTriggerKind | null
   readonly schedule: string
   readonly scheduleType: "cron" | "interval" | "delayed" | "daily" | "rrule"
   readonly prompt: string
@@ -308,6 +311,8 @@ export interface RoutineRunRecord {
 export interface RoutineUpsertInput {
   readonly id?: string
   readonly name: string
+  readonly description?: string | null
+  readonly triggerKind?: RoutineTriggerKind | null
   readonly schedule: string
   readonly scheduleType: "cron" | "interval" | "delayed" | "daily" | "rrule"
   readonly prompt: string

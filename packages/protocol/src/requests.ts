@@ -31,9 +31,14 @@ export type MemoryTopic = typeof MemoryTopic.Type
 export const TASK_STATUSES = ["proposed", "working", "needs_input", "suggested_done", "to_do", "completed", "dismissed"] as const
 export const TaskStatus = Schema.Literals(TASK_STATUSES)
 export type TaskStatus = typeof TaskStatus.Type
+export const ROUTINE_TRIGGER_KINDS = ["schedule", "event", "telegram", "webhook", "builtin"] as const
+export const RoutineTriggerKind = Schema.Literals(ROUTINE_TRIGGER_KINDS)
+export type RoutineTriggerKind = typeof RoutineTriggerKind.Type
 const RoutineInput = Schema.Struct({
   id: optional(NonEmpty),
   name: NonEmpty,
+  description: optional(Schema.NullOr(Text(500))),
+  triggerKind: optional(Schema.NullOr(RoutineTriggerKind)),
   schedule: NonEmpty,
   scheduleType: Schema.Literals(["cron", "interval", "delayed", "daily", "rrule"]),
   prompt: NonEmpty,

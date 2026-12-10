@@ -96,6 +96,8 @@ const V1_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS tock_routines (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
+    description TEXT,
+    trigger_kind TEXT,
     schedule TEXT NOT NULL,
     schedule_type TEXT NOT NULL,
     prompt TEXT NOT NULL,
@@ -548,6 +550,11 @@ const PLUGIN_PARITY_COLUMNS: readonly (readonly [table: string, column: string, 
   ["tock_plugins", "author", "TEXT"],
 ];
 
+const ROUTINE_METADATA_COLUMNS: readonly (readonly [table: string, column: string, definition: string])[] = [
+  ["tock_routines", "description", "TEXT"],
+  ["tock_routines", "trigger_kind", "TEXT"],
+];
+
 const ADDITIVE_COLUMNS: readonly (readonly [table: string, column: string, definition: string])[] = [
   ["tock_memory_items", "keywords", "TEXT NOT NULL DEFAULT ''"],
   ["tock_memory_items", "embedding", "BLOB"],
@@ -580,6 +587,7 @@ const ADDITIVE_COLUMNS: readonly (readonly [table: string, column: string, defin
   ["tock_subagents", "ended_at", "INTEGER"],
   ["tock_subagents", "updated_at", "INTEGER NOT NULL DEFAULT 0"],
   ...PLUGIN_PARITY_COLUMNS,
+  ...ROUTINE_METADATA_COLUMNS,
 ];
 
 function applyColumnList(
@@ -753,6 +761,7 @@ export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
   const previousVersion = rows[0]?.value;
   if (previousVersion === SCHEMA_VERSION) {
     applyColumnList(sql, PLUGIN_PARITY_COLUMNS);
+    applyColumnList(sql, ROUTINE_METADATA_COLUMNS);
     seedComposioSource(sql);
     return;
   }

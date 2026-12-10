@@ -28,7 +28,7 @@ export function Checkbox({ className, indeterminate, ...props }: CheckboxProps) 
       data-slot="checkbox"
       indeterminate={indeterminate}
       className={cn(
-        "grid size-checkbox shrink-0 cursor-pointer place-items-center rounded-checkbox border border-strong bg-transparent outline-none transition-[background-color,border-color,box-shadow] duration-fast ease-out hover:border-stronger focus-visible:shadow-focus data-checked:border-transparent data-checked:bg-fill-primary data-checked:text-on-primary data-indeterminate:border-transparent data-indeterminate:bg-fill-primary data-indeterminate:text-on-primary data-disabled:pointer-events-none data-disabled:opacity-disabled",
+        "grid size-checkbox shrink-0 cursor-pointer place-items-center rounded-checkbox border border-strong bg-transparent outline-none transition-[background-color,border-color,box-shadow] duration-fast ease-out hover:border-stronger focus-visible:ring-1 focus-visible:ring-ring/40 data-checked:border-transparent data-checked:bg-fill-primary data-checked:text-on-primary data-indeterminate:border-transparent data-indeterminate:bg-fill-primary data-indeterminate:text-on-primary data-disabled:pointer-events-none data-disabled:opacity-disabled",
         className,
       )}
       {...props}
@@ -56,14 +56,14 @@ export function Switch({ label, className, "aria-label": ariaLabel, ...props }: 
       data-slot="switch"
       aria-label={ariaLabel ?? label}
       className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full bg-switch-track outline-none transition-colors duration-snap ease-out focus-visible:shadow-focus data-checked:bg-fill-accent data-disabled:pointer-events-none data-disabled:opacity-disabled",
+        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full bg-switch-track p-0.5 outline-none transition-[background-color,box-shadow] duration-snap ease-out focus-visible:ring-1 focus-visible:ring-ring/40 data-checked:bg-fill-accent data-disabled:pointer-events-none data-disabled:opacity-disabled",
         className,
       )}
       {...props}
     >
       <BaseSwitch.Thumb
         data-slot="switch-thumb"
-        className="size-3.5 translate-x-1 rounded-full bg-paper shadow-sm transition-transform duration-snap ease-out data-checked:translate-x-4.5"
+        className="pointer-events-none block size-4 translate-x-0 rounded-full bg-paper shadow-sm transition-transform duration-snap ease-out data-checked:translate-x-4"
       />
     </BaseSwitch.Root>
   )
@@ -126,7 +126,7 @@ export function Slider({
           <BaseSlider.Thumb
             data-slot="slider-thumb"
             aria-label={label}
-            className="size-4 rounded-full bg-surface-panel shadow-sm outline-none ring-1 ring-stronger has-[:focus-visible]:shadow-focus"
+            className="size-4 rounded-full bg-surface-panel shadow-sm outline-none ring-1 ring-stronger has-[:focus-visible]:ring-ring/40"
           />
         </BaseSlider.Track>
       </BaseSlider.Control>
@@ -199,7 +199,7 @@ export function Select({
         data-slot="select-trigger"
         aria-label={label}
         className={cn(
-          "cds-size-base relative flex h-control w-full cursor-pointer items-center justify-between gap-2 rounded-md bg-fill-control px-2.5 text-base text-primary shadow-sm outline-none transition-colors duration-snap ease-out hover:bg-fill-control-hover focus-visible:shadow-focus disabled:pointer-events-none disabled:opacity-disabled pointer-fine:text-body",
+          "cds-size-base relative flex h-control w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-input bg-input/32 px-2.5 text-base text-primary outline-none transition-[color,border-color,background-color,box-shadow] duration-fast ease-out hover:border-strong hover:bg-input/48 focus-visible:border-stronger focus-visible:ring-1 focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-disabled pointer-fine:text-body",
           className,
           triggerClassName,
         )}
@@ -210,7 +210,7 @@ export function Select({
           className="truncate data-placeholder:text-secondary"
         />
         <BaseSelect.Icon className="shrink-0 text-secondary">
-          <ChevronDown className="size-3.5" />
+          <ChevronDown className="size-3.5 opacity-70" />
         </BaseSelect.Icon>
       </BaseSelect.Trigger>
       <BaseSelect.Portal>
@@ -218,12 +218,12 @@ export function Select({
           side="bottom"
           align="start"
           sideOffset={4}
-          className="z-[130] outline-none"
+          className="z-[130] select-none outline-none"
         >
           <BaseSelect.Popup
             data-slot="select-content"
             className={cn(
-              "relative max-h-(--available-height) min-w-[max(var(--anchor-width),11rem)] origin-(--transform-origin) rounded-lg border-[0.5px] border-line bg-overlay p-1 text-footnote text-primary shadow-overlay outline-none transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95",
+              "dropdown-glass relative max-h-(--available-height) min-w-[max(var(--anchor-width),11rem)] origin-(--transform-origin) rounded-lg p-1 text-footnote text-primary shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] outline-none focus:outline-none [-webkit-app-region:no-drag] transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-98 data-ending-style:opacity-0 data-ending-style:scale-98",
               contentClassName,
             )}
           >
@@ -257,7 +257,7 @@ export function SelectItem({ className, children, ...props }: SelectItemProps) {
     <BaseSelect.Item
       data-slot="select-item"
       className={cn(
-        "relative flex min-h-7 pointer-coarse:min-h-9 cursor-pointer select-none items-center justify-between gap-2 rounded-md px-2 py-1 text-footnote font-control text-primary outline-none data-highlighted:bg-hover data-selected:bg-selected data-disabled:pointer-events-none data-disabled:opacity-disabled",
+        "relative flex min-h-7 pointer-coarse:min-h-9 cursor-pointer select-none items-center justify-between gap-2 rounded-sm px-2 py-1 text-footnote font-control text-primary outline-none data-highlighted:bg-hover data-selected:bg-selected data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-disabled",
         className,
       )}
       {...props}
@@ -275,7 +275,7 @@ export function SelectItem({ className, children, ...props }: SelectItemProps) {
 // ============================================================================
 
 const fieldSurfaceClass =
-  "w-full min-w-0 rounded-md border border-transparent bg-fill-field px-md text-base pointer-fine:text-body font-normal text-primary outline-none placeholder:text-muted transition-[border-color,background-color] duration-fast ease-out hover:bg-fill-ghost-hover focus:bg-fill-ghost-hover aria-invalid:border-danger disabled:pointer-events-none disabled:opacity-disabled"
+  "w-full min-w-0 rounded-lg border border-input bg-input/32 px-md text-base pointer-fine:text-body font-normal text-primary outline-none placeholder:text-muted transition-[border-color,background-color,box-shadow] duration-fast ease-out hover:border-strong focus-visible:border-stronger focus-visible:ring-1 focus-visible:ring-ring/40 aria-invalid:border-danger disabled:pointer-events-none disabled:opacity-disabled"
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   bare?: boolean

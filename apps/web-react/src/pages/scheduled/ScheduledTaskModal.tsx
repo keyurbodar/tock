@@ -37,11 +37,25 @@ import {
 
 export type ScheduleFrequency = "daily" | "weekdays" | "weekly" | "interval" | "delayed" | "cron"
 
+export type RoutineTriggerKind = "schedule" | "event" | "telegram" | "webhook" | "builtin"
+
+export type RoutineViewWithMeta = RoutineView & {
+  readonly description?: string | null
+  readonly triggerKind?: RoutineTriggerKind | null
+}
+
+export type RoutineUpsertWithMeta = RoutineUpsertInput & {
+  readonly description?: string | null
+  readonly triggerKind?: RoutineTriggerKind | null
+}
+
 type TriggerMode = "schedule" | "event" | "telegram" | "webhook"
 
 export interface ScheduledTaskDraft {
   readonly id?: string
   readonly name: string
+  readonly description?: string | null
+  readonly triggerKind?: RoutineTriggerKind | null
   readonly prompt: string
   readonly frequency: ScheduleFrequency
   readonly time: string
@@ -235,9 +249,12 @@ export function routineToDraft(routine: RoutineView): ScheduledTaskDraft {
     cronExpr = routine.schedule
   }
 
+  const meta = routine as RoutineViewWithMeta
   return {
     id: routine.id,
     name: routine.name,
+    description: meta.description ?? null,
+    triggerKind: meta.triggerKind ?? null,
     prompt: routine.prompt,
     frequency,
     time,
@@ -260,6 +277,14 @@ export function routineToDraft(routine: RoutineView): ScheduledTaskDraft {
 
 function inferTriggerMode(draft: ScheduledTaskDraft | null | undefined): TriggerMode {
   if (!draft) return "schedule"
+  if (
+    draft.triggerKind === "event" ||
+    draft.triggerKind === "telegram" ||
+    draft.triggerKind === "webhook" ||
+    draft.triggerKind === "schedule"
+  ) {
+    return draft.triggerKind
+  }
   if (draft.surfaceId && draft.surfaceId.toLowerCase().includes("telegram")) return "telegram"
   if (draft.watchTarget && draft.watchTarget.startsWith("webhook:")) return "webhook"
   if (draft.watchKind) return "event"
@@ -358,6 +383,7 @@ export function ScheduledTaskModal({
   const deleteRoutine = useRoutineDeleteMutation()
 
   const [name, setName] = useState("")
+  const [description, setDescription] = useState("")
   const [prompt, setPrompt] = useState("")
   const [triggerMode, setTriggerMode] = useState<TriggerMode>("schedule")
   const [frequency, setFrequency] = useState<ScheduleFrequency>("weekdays")
@@ -403,6 +429,7 @@ export function ScheduledTaskModal({
 
     const inferredMode = inferTriggerMode(initialDraft)
     setName(initialDraft?.name ?? "")
+    setDescription(initialDraft?.description ?? "")
     setPrompt(initialDraft?.prompt ?? "")
     setTriggerMode(inferredMode)
     setFrequency(initialDraft?.frequency ?? "weekdays")
@@ -525,23 +552,24 @@ export function ScheduledTaskModal({
     }
 
     try {
-      await upsertRoutine.mutateAsync({
-        routine: {
-          ...(initialDraft?.id ? { id: initialDraft.id } : {}),
-          name: name.trim(),
-          prompt: prompt.trim(),
-          schedule: spec.schedule,
-          scheduleType: spec.scheduleType,
-          checkScript: checkScript.trim() ? checkScript.trim() : null,
-          quietIfUnchanged,
-          enabled: initialDraft?.enabled ?? true,
-          channelId: channelId === "__main__" ? null : channelId,
-          watchKind: resolvedWatchKind,
-          watchTarget: resolvedWatchTarget,
-          autoDeleteOnMatch,
-          surfaceId: resolvedSurfaceId,
-        },
-      })
+      const payload: RoutineUpsertWithMeta = {
+        ...(initialDraft?.id ? { id: initialDraft.id } : {}),
+        name: name.trim(),
+        description: description.trim() ? description.trim() : null,
+        triggerKind: isBuiltin ? "builtin" : triggerMode,
+        prompt: prompt.trim(),
+        schedule: spec.schedule,
+        scheduleType: spec.scheduleType,
+        checkScript: checkScript.trim() ? checkScript.trim() : null,
+        quietIfUnchanged,
+        enabled: initialDraft?.enabled ?? true,
+        channelId: channelId === "__main__" ? null : channelId,
+        watchKind: resolvedWatchKind,
+        watchTarget: resolvedWatchTarget,
+        autoDeleteOnMatch,
+        surfaceId: resolvedSurfaceId,
+      }
+      await upsertRoutine.mutateAsync({ routine: payload })
       toast.success(isEditing ? `Saved "${name.trim()}"` : `Created "${name.trim()}"`)
       onOpenChange(false)
     } catch (err) {
@@ -560,7 +588,7 @@ export function ScheduledTaskModal({
           className="flex min-h-0 flex-1 flex-col"
           onSubmit={(e) => void handleSubmit(e)}
         >
-          {/* Header with large inline title input */}
+          {/* Header with large borderless title + optional short description */}
           <div className="px-6 pt-5 pb-3 pr-12">
             <input
               ref={nameInputRef}
@@ -570,7 +598,16 @@ export function ScheduledTaskModal({
               onChange={(e) => setName(e.target.value)}
               placeholder="Name your routine"
               aria-label="Routine name"
-              className="w-full border-0 bg-transparent p-0 font-title text-page-title font-normal text-primary placeholder:text-muted focus:outline-none"
+              className="w-full border-0 bg-transparent p-0 font-title text-page-title font-normal text-primary placeholder:text-muted outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0"
+            />
+            <input
+              id="routine-description"
+              type="text"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Add a short description…"
+              aria-label="Short description"
+              className="mt-1 w-full border-0 bg-transparent p-0 text-base text-secondary placeholder:text-muted outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
             />
             {!isEditing ? (
               <button
@@ -579,15 +616,11 @@ export function ScheduledTaskModal({
                   onOpenChange(false)
                   startYukiRoutineSetup(navigate, DEFAULT_YUKI_SETUP_PROMPT, "New routine")
                 }}
-                className="mt-1.5 inline-flex cursor-pointer items-center gap-1.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary"
+                className="mt-2 inline-flex cursor-pointer items-center gap-1.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary"
               >
                 <Sparkles className="size-3.5 text-accent" />
                 <span>Ask Yuki instead</span>
               </button>
-            ) : initialDraft?.rawSchedule && initialDraft?.rawScheduleType ? (
-              <div className="mt-1 text-caption text-muted">
-                {formatScheduleSummary(initialDraft.rawScheduleType, initialDraft.rawSchedule)}
-              </div>
             ) : null}
           </div>
 
@@ -613,10 +646,10 @@ export function ScheduledTaskModal({
                         aria-checked={active}
                         onClick={() => setTriggerMode(chip.id)}
                         className={cn(
-                          "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-footnote transition-colors duration-fast ease-out",
+                          "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border-0 px-2.5 text-footnote outline-none transition-colors duration-fast ease-out focus-visible:outline-none",
                           active
-                            ? "border border-transparent bg-selected text-primary font-medium"
-                            : "border border-line bg-transparent text-secondary hover:bg-hover hover:text-primary",
+                            ? "bg-selected font-medium text-primary"
+                            : "bg-soft text-secondary hover:bg-hover hover:text-primary",
                         )}
                       >
                         {renderTriggerIcon(chip.id)}
@@ -768,13 +801,13 @@ export function ScheduledTaskModal({
                   </div>
                 ) : (
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="min-w-0 flex-1 truncate rounded-md bg-control px-3 py-1.5 font-mono text-caption text-secondary">
+                    <div className="min-w-0 flex-1 truncate rounded-md border border-subtle bg-soft px-3 py-1.5 font-mono text-caption text-secondary">
                       {webhookPreviewUrl}
                     </div>
                     <button
                       type="button"
                       onClick={() => void handleCopyWebhook()}
-                      className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-control px-2.5 text-caption text-secondary transition-colors duration-fast ease-out hover:bg-control-hover hover:text-primary"
+                      className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-soft px-2.5 text-caption text-secondary transition-colors duration-fast ease-out hover:bg-hover hover:text-primary"
                     >
                       {copiedWebhook ? (
                         <>
@@ -811,7 +844,7 @@ export function ScheduledTaskModal({
                   placeholder="What should Yuki do each time this routine runs?"
                   rows={4}
                   aria-label="Routine instructions"
-                  className="min-h-[112px] w-full resize-y rounded-lg border border-subtle bg-sunken p-3 text-base text-primary placeholder:text-muted focus:border-strong focus:outline-none pointer-fine:text-footnote"
+                  className="min-h-[120px] w-full resize-y rounded-lg border border-line bg-soft p-3 text-base text-primary placeholder:text-muted outline-none transition-colors duration-fast ease-out focus:border-strong pointer-fine:text-footnote"
                 />
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -865,7 +898,7 @@ export function ScheduledTaskModal({
                         placeholder="Optional zero-token command or condition before waking Yuki"
                         rows={2}
                         aria-label="Pre-check script"
-                        className="rounded-md bg-sunken font-mono text-base pointer-fine:text-footnote"
+                        className="rounded-md border border-line bg-soft font-mono text-base outline-none focus:border-strong pointer-fine:text-footnote"
                       />
                     </div>
                   ) : null}
@@ -880,8 +913,8 @@ export function ScheduledTaskModal({
             ) : null}
           </DialogPanel>
 
-          {/* Footer */}
-          <div className="flex items-center justify-between gap-3 border-t border-subtle px-6 py-3.5">
+          {/* Clean transparent footer */}
+          <div className="flex items-center justify-between gap-3 px-6 py-4">
             <div className="min-w-0">
               {isEditing ? (
                 <button

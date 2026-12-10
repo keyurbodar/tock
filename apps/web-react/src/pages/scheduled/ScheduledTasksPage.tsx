@@ -10,18 +10,14 @@ import {
   Filter,
   Hash,
   Loader2,
-  Mail,
   Pause,
   Pencil,
   PenLine,
   Play,
   Plus,
-  Radar,
   RefreshCw,
   Search,
   Sparkles,
-  Sun,
-  TrendingUp,
   X,
   Zap,
 } from "lucide-react"
@@ -29,12 +25,15 @@ import { type ReactElement, useMemo, useRef, useState } from "react"
 import {
   Menu,
   MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItem,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
   MenuTrigger,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   Skeleton,
+  menuItemClass,
   toast,
 } from "~/components/ui"
 import { cn } from "~/lib/utils"
@@ -47,6 +46,8 @@ import {
 } from "~/state/queries"
 import {
   DEFAULT_YUKI_SETUP_PROMPT,
+  type RoutineUpsertWithMeta,
+  type RoutineViewWithMeta,
   type ScheduledTaskDraft,
   type ScheduledTaskFocusSection,
   ScheduledTaskModal,
@@ -58,72 +59,6 @@ import {
 type StatusFilter = "all" | "enabled" | "attention"
 type TriggerFilter = "all" | "schedule" | "event" | "builtin"
 type GroupKey = "schedule" | "event" | "builtin" | "off"
-
-interface RoutineTemplate {
-  readonly id: string
-  readonly name: string
-  readonly description: string
-  readonly scheduleLabel: string
-  readonly icon: "sun" | "mail" | "calendar" | "trending" | "pen" | "radar"
-  readonly setupPrompt: string
-}
-
-const ROUTINE_TEMPLATES: readonly RoutineTemplate[] = [
-  {
-    id: "daily-briefing",
-    name: "Daily briefing",
-    description: "What needs your attention today across calendar, email, and messages.",
-    scheduleLabel: "Weekdays 8:00 AM",
-    icon: "sun",
-    setupPrompt:
-      "Set up a Daily briefing routine for me (weekdays at 8:00 AM) that summarizes what needs my attention today across calendar, email, and messages. Ask me 1–2 quick clarifying questions if needed, then create the routine.",
-  },
-  {
-    id: "inbox-triage",
-    name: "Inbox triage",
-    description: "Categorize your inbox and draft replies to anything urgent.",
-    scheduleLabel: "Weekdays 8:00 AM",
-    icon: "mail",
-    setupPrompt:
-      "Set up an Inbox triage routine for me (weekdays at 8:00 AM) that categorizes my inbox, flags urgent threads waiting on a reply, and drafts responses. Ask me 1–2 quick clarifying questions if needed, then create the routine.",
-  },
-  {
-    id: "meeting-prep",
-    name: "Meeting prep",
-    description: "A short brief before each meeting covering attendees, context, and agenda.",
-    scheduleLabel: "Weekdays 8:00 AM",
-    icon: "calendar",
-    setupPrompt:
-      "Set up a Meeting prep routine for me (weekdays at 8:00 AM) that prepares a short brief before each meeting on my calendar covering attendees, context, and agenda. Ask me 1–2 quick clarifying questions if needed, then create the routine.",
-  },
-  {
-    id: "weekly-review",
-    name: "Weekly review",
-    description: "A Friday summary of what shipped, open blockers, and next week's priorities.",
-    scheduleLabel: "Fridays 4:00 PM",
-    icon: "trending",
-    setupPrompt:
-      "Set up a Weekly review routine for me (every Friday at 4:00 PM) that summarizes what shipped and happened this week along with open blockers and next week’s priorities. Ask me 1–2 quick clarifying questions if needed, then create the routine.",
-  },
-  {
-    id: "content-ideas",
-    name: "Content ideas",
-    description: "Draft a few post ideas each week from the latest news in your industry.",
-    scheduleLabel: "Mondays 9:00 AM",
-    icon: "pen",
-    setupPrompt:
-      "Set up a Content ideas routine for me (every Monday at 9:00 AM) that drafts post ideas each week from the latest news in my industry. Ask me what industry, topics, and channels to target, then create the routine.",
-  },
-  {
-    id: "monitor-topic",
-    name: "Monitor a topic",
-    description: "Watch for news or mentions of a topic, competitor, or keyword.",
-    scheduleLabel: "Daily 9:00 AM",
-    icon: "radar",
-    setupPrompt:
-      "Set up a Monitor a topic routine for me (daily at 9:00 AM) that watches for news or mentions of a topic, competitor, or keyword and stays quiet if nothing notable changed. Ask me what to monitor, then create the routine.",
-  },
-]
 
 const STATUS_FILTER_OPTIONS: readonly { readonly value: StatusFilter; readonly label: string }[] = [
   { value: "all", label: "All" },
@@ -150,8 +85,18 @@ const GROUP_META: readonly {
 ]
 
 function getRoutineTriggerCategory(routine: RoutineView): "schedule" | "event" | "builtin" {
-  if (routine.id.startsWith("builtin:")) return "builtin"
+  const meta = routine as RoutineViewWithMeta
+  if (meta.triggerKind === "builtin" || routine.id.startsWith("builtin:")) return "builtin"
+  if (
+    meta.triggerKind === "event" ||
+    meta.triggerKind === "telegram" ||
+    meta.triggerKind === "webhook"
+  ) {
+    return "event"
+  }
   if (routine.watchKind) return "event"
+  if (routine.watchTarget?.startsWith("webhook:")) return "event"
+  if (routine.surfaceId && routine.surfaceId.toLowerCase().includes("telegram")) return "event"
   return "schedule"
 }
 
@@ -160,12 +105,45 @@ function getRoutineGroup(routine: RoutineView): GroupKey {
   return getRoutineTriggerCategory(routine)
 }
 
-function extractShortDescription(prompt: string): string {
-  const firstLine = prompt
+function isShoutingLine(line: string): boolean {
+  const letters = line.replace(/[^a-zA-Z]/g, "")
+  if (letters.length < 6) return false
+  const upper = letters.replace(/[^A-Z]/g, "").length
+  return upper / letters.length >= 0.72
+}
+
+function cleanPromptLine(raw: string): string {
+  return raw
+    .replace(/^#+\s*/, "")
+    .replace(/^[-*•]\s+/, "")
+    .replace(/^>\s+/, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function getRoutineShortDescription(routine: RoutineView): string {
+  const meta = routine as RoutineViewWithMeta
+  const explicit = meta.description?.trim()
+  if (explicit) return explicit
+
+  const lines = routine.prompt
     .split(/\r?\n/)
-    .map((l) => l.trim())
-    .find(Boolean)
-  return firstLine ?? ""
+    .map(cleanPromptLine)
+    .filter((l) => l.length > 0)
+
+  if (lines.length === 0) return ""
+
+  const calmLine = lines.find((l) => !isShoutingLine(l))
+  if (calmLine) {
+    const firstSentence = calmLine.split(/(?<=[.!?])\s+/)[0] ?? calmLine
+    return firstSentence.length > 110 ? `${firstSentence.slice(0, 107).trimEnd()}…` : firstSentence
+  }
+
+  const fallback = lines[0]!
+  const softened = fallback.charAt(0).toUpperCase() + fallback.slice(1).toLowerCase()
+  return softened.length > 110 ? `${softened.slice(0, 107).trimEnd()}…` : softened
 }
 
 function formatNextRunCompact(ts: number | null, isEvent: boolean): string {
@@ -188,39 +166,27 @@ function formatNextRunCompact(ts: number | null, isEvent: boolean): string {
 }
 
 function formatTriggerChipLabel(routine: RoutineView): string {
+  const meta = routine as RoutineViewWithMeta
+  if (meta.triggerKind === "telegram") return "Telegram message"
+  if (meta.triggerKind === "webhook" || routine.watchTarget?.startsWith("webhook:")) {
+    return "Webhook"
+  }
   if (routine.watchKind === "url") return "Page changes"
   if (routine.watchKind === "mcp") return "MCP event"
   if (routine.watchKind === "script") return "Script watch"
   if (routine.surfaceId && routine.surfaceId.toLowerCase().includes("telegram")) {
-    return "Telegram"
+    return "Telegram message"
   }
   return formatScheduleSummary(routine.scheduleType, routine.schedule)
 }
 
 function formatWatchTargetShort(target: string): string {
+  if (target.startsWith("webhook:")) return target.slice("webhook:".length) || "webhook"
   try {
     const parsed = new URL(target)
     return parsed.host.replace(/^www\./, "")
   } catch {
     return target.length > 22 ? `${target.slice(0, 22)}…` : target
-  }
-}
-
-function renderTemplateIcon(icon: RoutineTemplate["icon"]): ReactElement {
-  const cls = "size-4"
-  switch (icon) {
-    case "sun":
-      return <Sun className={cls} />
-    case "mail":
-      return <Mail className={cls} />
-    case "calendar":
-      return <Calendar className={cls} />
-    case "trending":
-      return <TrendingUp className={cls} />
-    case "pen":
-      return <PenLine className={cls} />
-    case "radar":
-      return <Radar className={cls} />
   }
 }
 
@@ -257,7 +223,7 @@ function RoutineRow({
 }): ReactElement {
   const category = getRoutineTriggerCategory(routine)
   const isEvent = category === "event"
-  const shortDesc = extractShortDescription(routine.prompt)
+  const shortDesc = getRoutineShortDescription(routine)
   const triggerLabel = formatTriggerChipLabel(routine)
   const isRunning = Boolean(routine.hasActiveRun || isRunningAction)
   const isFailed = routine.enabled && routine.lastRunStatus === "failed"
@@ -415,41 +381,6 @@ function RoutineRow({
   )
 }
 
-function TemplateCard({
-  template,
-  onSelect,
-}: {
-  readonly template: RoutineTemplate
-  readonly onSelect: (template: RoutineTemplate) => void
-}): ReactElement {
-  return (
-    <button
-      type="button"
-      onClick={() => onSelect(template)}
-      className="group flex w-full cursor-pointer items-start gap-3 rounded-lg border border-subtle bg-soft p-3 text-left transition-colors duration-fast ease-out hover:bg-hover focus-visible:shadow-focus focus-visible:outline-none"
-    >
-      <span className="relative mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md bg-control text-secondary transition-colors duration-fast ease-out group-hover:bg-selected group-hover:text-primary">
-        <span className="absolute inset-0 flex items-center justify-center transition-opacity duration-fast ease-out group-hover:opacity-0">
-          {renderTemplateIcon(template.icon)}
-        </span>
-        <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100">
-          <Plus className="size-4" />
-        </span>
-      </span>
-
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center justify-between gap-2">
-          <span className="truncate text-footnote font-medium text-primary">{template.name}</span>
-          <span className="shrink-0 text-caption text-muted">{template.scheduleLabel}</span>
-        </div>
-        <p className="mt-0.5 mb-0 line-clamp-2 text-caption text-secondary">
-          {template.description}
-        </p>
-      </div>
-    </button>
-  )
-}
-
 export function ScheduledTasksPage(): ReactElement {
   const navigate = useNavigate()
   const sessions = useSessions()
@@ -507,8 +438,9 @@ export function ScheduledTasksPage(): ReactElement {
       if (triggerFilter !== "all" && category !== triggerFilter) continue
 
       if (q) {
+        const meta = routine as RoutineViewWithMeta
         const channelTitle = routine.channelId ? (channelTitleById.get(routine.channelId) ?? "") : ""
-        const hay = `${routine.name} ${routine.prompt} ${channelTitle} ${routine.watchTarget ?? ""}`.toLowerCase()
+        const hay = `${routine.name} ${meta.description ?? ""} ${routine.prompt} ${channelTitle} ${routine.watchTarget ?? ""}`.toLowerCase()
         if (!hay.includes(q)) continue
       }
 
@@ -551,10 +483,6 @@ export function ScheduledTasksPage(): ReactElement {
     setModalOpen(true)
   }
 
-  const handleTemplateSelect = (template: RoutineTemplate) => {
-    startYukiRoutineSetup(navigate, template.setupPrompt, template.name)
-  }
-
   const handleOpenChannel = (targetChannelId: string) => {
     if (targetChannelId === MAIN_THREAD_ID) {
       void navigate({ to: "/" })
@@ -564,24 +492,26 @@ export function ScheduledTasksPage(): ReactElement {
   }
 
   const handleToggleEnabled = (routine: RoutineView, enabled: boolean) => {
+    const meta = routine as RoutineViewWithMeta
+    const payload: RoutineUpsertWithMeta = {
+      id: routine.id,
+      name: routine.name,
+      ...(meta.description !== undefined ? { description: meta.description } : {}),
+      ...(meta.triggerKind !== undefined ? { triggerKind: meta.triggerKind } : {}),
+      schedule: routine.schedule,
+      scheduleType: routine.scheduleType,
+      prompt: routine.prompt,
+      checkScript: routine.checkScript ?? null,
+      quietIfUnchanged: routine.quietIfUnchanged,
+      enabled,
+      channelId: routine.channelId ?? null,
+      watchKind: routine.watchKind ?? null,
+      watchTarget: routine.watchTarget ?? null,
+      autoDeleteOnMatch: routine.autoDeleteOnMatch,
+      surfaceId: routine.surfaceId ?? null,
+    }
     void upsertRoutine
-      .mutateAsync({
-        routine: {
-          id: routine.id,
-          name: routine.name,
-          schedule: routine.schedule,
-          scheduleType: routine.scheduleType,
-          prompt: routine.prompt,
-          checkScript: routine.checkScript ?? null,
-          quietIfUnchanged: routine.quietIfUnchanged,
-          enabled,
-          channelId: routine.channelId ?? null,
-          watchKind: routine.watchKind ?? null,
-          watchTarget: routine.watchTarget ?? null,
-          autoDeleteOnMatch: routine.autoDeleteOnMatch,
-          surfaceId: routine.surfaceId ?? null,
-        },
-      })
+      .mutateAsync({ routine: payload })
       .then(() => {
         toast.success(enabled ? `Enabled "${routine.name}"` : `Paused "${routine.name}"`)
       })
@@ -669,13 +599,12 @@ export function ScheduledTasksPage(): ReactElement {
               </button>
             )}
 
-            {/* Filter popover */}
-            <Popover>
-              <PopoverTrigger
-                type="button"
+            {/* Filter menu */}
+            <Menu>
+              <MenuTrigger
                 aria-label="Filter routines"
                 className={cn(
-                  "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-footnote transition-colors duration-fast ease-out",
+                  "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-footnote outline-none transition-colors duration-fast ease-out",
                   activeFilterCount > 0
                     ? "bg-selected text-primary hover:bg-selected-hover"
                     : "bg-soft text-secondary hover:bg-hover hover:text-primary",
@@ -688,70 +617,76 @@ export function ScheduledTasksPage(): ReactElement {
                     {activeFilterCount}
                   </span>
                 ) : null}
-              </PopoverTrigger>
-              <PopoverContent align="end" width="sm" padding="compact">
-                <div className="space-y-3 p-1">
-                  <div>
-                    <div className="px-2 py-1 text-caption text-muted">Status</div>
-                    <div className="space-y-0.5">
-                      {STATUS_FILTER_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => setStatusFilter(opt.value)}
-                          className={cn(
-                            "flex h-7 w-full cursor-pointer items-center justify-between rounded-md px-2 text-footnote transition-colors duration-fast ease-out",
-                            statusFilter === opt.value
-                              ? "bg-selected text-primary"
-                              : "text-secondary hover:bg-hover hover:text-primary",
-                          )}
-                        >
-                          <span>{opt.label}</span>
-                          {statusFilter === opt.value ? <Check className="size-3.5" /> : null}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="border-t border-subtle pt-2">
-                    <div className="px-2 py-1 text-caption text-muted">Trigger</div>
-                    <div className="space-y-0.5">
-                      {TRIGGER_FILTER_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => setTriggerFilter(opt.value)}
-                          className={cn(
-                            "flex h-7 w-full cursor-pointer items-center justify-between rounded-md px-2 text-footnote transition-colors duration-fast ease-out",
-                            triggerFilter === opt.value
-                              ? "bg-selected text-primary"
-                              : "text-secondary hover:bg-hover hover:text-primary",
-                          )}
-                        >
-                          <span>{opt.label}</span>
-                          {triggerFilter === opt.value ? <Check className="size-3.5" /> : null}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {activeFilterCount > 0 ? (
-                    <div className="border-t border-subtle pt-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setStatusFilter("all")
-                          setTriggerFilter("all")
-                        }}
-                        className="flex h-7 w-full cursor-pointer items-center justify-center rounded-md text-caption text-secondary transition-colors duration-fast ease-out hover:bg-hover hover:text-primary"
+              </MenuTrigger>
+              <MenuContent align="end" width="default">
+                <MenuGroup>
+                  <MenuGroupLabel>Status</MenuGroupLabel>
+                  <MenuRadioGroup
+                    value={statusFilter}
+                    onValueChange={(value) => setStatusFilter(value as StatusFilter)}
+                  >
+                    {STATUS_FILTER_OPTIONS.map((opt) => (
+                      <MenuRadioItem
+                        key={opt.value}
+                        value={opt.value}
+                        className={cn(
+                          menuItemClass,
+                          "justify-between",
+                          statusFilter !== opt.value && "text-secondary",
+                        )}
                       >
-                        Reset filters
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              </PopoverContent>
-            </Popover>
+                        <span>{opt.label}</span>
+                        {statusFilter === opt.value ? (
+                          <Check className="size-3.5 shrink-0 text-primary" />
+                        ) : null}
+                      </MenuRadioItem>
+                    ))}
+                  </MenuRadioGroup>
+                </MenuGroup>
+
+                <MenuSeparator />
+
+                <MenuGroup>
+                  <MenuGroupLabel>Trigger</MenuGroupLabel>
+                  <MenuRadioGroup
+                    value={triggerFilter}
+                    onValueChange={(value) => setTriggerFilter(value as TriggerFilter)}
+                  >
+                    {TRIGGER_FILTER_OPTIONS.map((opt) => (
+                      <MenuRadioItem
+                        key={opt.value}
+                        value={opt.value}
+                        className={cn(
+                          menuItemClass,
+                          "justify-between",
+                          triggerFilter !== opt.value && "text-secondary",
+                        )}
+                      >
+                        <span>{opt.label}</span>
+                        {triggerFilter === opt.value ? (
+                          <Check className="size-3.5 shrink-0 text-primary" />
+                        ) : null}
+                      </MenuRadioItem>
+                    ))}
+                  </MenuRadioGroup>
+                </MenuGroup>
+
+                {activeFilterCount > 0 ? (
+                  <>
+                    <MenuSeparator />
+                    <MenuItem
+                      onClick={() => {
+                        setStatusFilter("all")
+                        setTriggerFilter("all")
+                      }}
+                      className="text-secondary"
+                    >
+                      <span>Reset filters</span>
+                    </MenuItem>
+                  </>
+                ) : null}
+              </MenuContent>
+            </Menu>
 
             {/* + New routine dropdown */}
             <Menu>
@@ -923,23 +858,6 @@ export function ScheduledTasksPage(): ReactElement {
                 })}
               </div>
             )}
-
-            {/* Subtle Start from a template section */}
-            <section className="mt-12">
-              <div className="mb-3 flex items-baseline justify-between gap-2">
-                <h2 className="m-0 font-title text-heading font-normal text-primary">
-                  Start from a template
-                </h2>
-                <span className="text-caption text-muted">
-                  Ready to set up, customize anything after
-                </span>
-              </div>
-              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-                {ROUTINE_TEMPLATES.map((tpl) => (
-                  <TemplateCard key={tpl.id} template={tpl} onSelect={handleTemplateSelect} />
-                ))}
-              </div>
-            </section>
           </>
         )}
       </div>

@@ -24,6 +24,7 @@ import {
   PinOffIcon,
   Search01Icon,
   Settings01Icon,
+  Tick01Icon,
 } from "@hugeicons/core-free-icons"
 import {
   useCallback,
@@ -49,10 +50,13 @@ import {
   MenuItem,
   MenuSeparator,
   MenuShortcut,
+  MenuSubmenu,
+  MenuSubmenuTrigger,
   MenuTrigger,
   Orb,
   ScrollArea,
   buttonClass,
+  menuItemClass,
   stackedThreadToast,
   toastManager,
 } from "~/components/ui"
@@ -67,9 +71,7 @@ import { limits } from "~/lib/limits"
 import {
   THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
   clampThreadSidebarWidth,
-  resolveInitialThreadSidebarWidth,
   resolveThreadSidebarMaximumWidth,
-  resolveThreadSidebarMinimumWidth,
 } from "~/lib/threadSidebarWidth"
 import { cn } from "~/lib/utils"
 import {
@@ -113,10 +115,90 @@ interface UndoNotice {
 
 type SidebarFilter = "all" | "running" | "needs" | "pinned"
 
-interface SectionFolderGroup {
+const SECTION_TINTS = [
+  { id: "green", label: "Green", textClass: "text-(--yk-tint-green)", swatchClass: "bg-(--yk-tint-green)" },
+  { id: "blue", label: "Blue", textClass: "text-(--yk-tint-blue)", swatchClass: "bg-(--yk-tint-blue)" },
+  { id: "rose", label: "Rose", textClass: "text-(--yk-tint-rose)", swatchClass: "bg-(--yk-tint-rose)" },
+  { id: "yellow", label: "Yellow", textClass: "text-(--yk-tint-yellow)", swatchClass: "bg-(--yk-tint-yellow)" },
+  { id: "violet", label: "Violet", textClass: "text-(--yk-tint-violet)", swatchClass: "bg-(--yk-tint-violet)" },
+  { id: "orange", label: "Orange", textClass: "text-(--yk-tint-orange)", swatchClass: "bg-(--yk-tint-orange)" },
+  { id: "aqua", label: "Aqua", textClass: "text-(--yk-tint-aqua)", swatchClass: "bg-(--yk-tint-aqua)" },
+] as const
+
+type SectionTintId = (typeof SECTION_TINTS)[number]["id"]
+
+interface StoredSection {
   readonly name: string
-  readonly sessions: readonly Session[]
+  readonly tint: SectionTintId
+}
+
+interface SectionOption {
+  readonly name: string
+  readonly tint: SectionTintId
   readonly inkClass: string
+}
+
+interface SectionFolderGroup extends SectionOption {
+  readonly sessions: readonly Session[]
+}
+
+const SIDEBAR_SECTIONS_STORAGE_KEY = "kiko.sidebar.sections.v1"
+const DEFAULT_SIDEBAR_WIDTH = 256
+const MIN_SIDEBAR_WIDTH = 220
+const MAX_SIDEBAR_WIDTH = 360
+
+function isSectionTintId(value: unknown): value is SectionTintId {
+  return typeof value === "string" && SECTION_TINTS.some((entry) => entry.id === value)
+}
+
+function sectionInkClass(tint: SectionTintId): string {
+  return SECTION_TINTS.find((entry) => entry.id === tint)?.textClass ?? "text-(--yk-tint-green)"
+}
+
+function defaultTintForSectionName(name: string): SectionTintId {
+  let hash = 0
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0
+  }
+  return SECTION_TINTS[hash % SECTION_TINTS.length]?.id ?? "green"
+}
+
+function readStoredSections(): readonly StoredSection[] {
+  if (typeof window === "undefined") return []
+  try {
+    const raw = window.localStorage.getItem(SIDEBAR_SECTIONS_STORAGE_KEY)
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    const seen = new Set<string>()
+    const result: StoredSection[] = []
+    for (const item of parsed) {
+      if (typeof item !== "object" || item === null) continue
+      const candidate = item as { readonly name?: unknown; readonly tint?: unknown }
+      if (typeof candidate.name !== "string") continue
+      const name = candidate.name.trim().slice(0, 80)
+      if (!name) continue
+      const key = name.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      result.push({
+        name,
+        tint: isSectionTintId(candidate.tint) ? candidate.tint : defaultTintForSectionName(name),
+      })
+    }
+    return result
+  } catch {
+    return []
+  }
+}
+
+function writeStoredSections(sections: readonly StoredSection[]): void {
+  if (typeof window === "undefined") return
+  try {
+    window.localStorage.setItem(SIDEBAR_SECTIONS_STORAGE_KEY, JSON.stringify(sections))
+  } catch {
+    // Ignore storage quota errors.
+  }
 }
 
 function isSessionRunning(session: Session): boolean {
@@ -155,7 +237,6 @@ function matchesSidebarFilter(session: Session, filter: SidebarFilter): boolean 
 }
 
 const INITIAL_RECENTS_COUNT = 5
-const DEFAULT_SIDEBAR_WIDTH = resolveInitialThreadSidebarWidth(null)
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" })
 const initialOf = (name: string) =>
@@ -301,8 +382,109 @@ function DeleteChannelConfirmDialog({
   )
 }
 
+function SectionRenameField({
+  currentName,
+  onCommit,
+  onCancel,
+}: {
+  readonly currentName: string
+  readonly onCommit: (nextName: string) => void
+  readonly onCancel: () => void
+}) {
+  const [draft, setDraft] = useState(currentName)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const doneRef = useRef(false)
+
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.focus()
+    el.select()
+  }, [])
+
+  const finish = (value: string | undefined) => {
+    if (doneRef.current) return
+    doneRef.current = true
+    const trimmed = value?.trim().slice(0, 80)
+    if (!trimmed || trimmed === currentName) {
+      onCancel()
+      return
+    }
+    onCommit(trimmed)
+  }
+
+  return (
+    <input
+      ref={inputRef}
+      maxLength={80}
+      aria-label="Section name"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onClick={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+      }}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (e.key === "Enter") {
+          e.preventDefault()
+          finish(e.currentTarget.value)
+        } else if (e.key === "Escape") {
+          e.preventDefault()
+          finish(undefined)
+        }
+      }}
+      onBlur={(e) => finish(e.currentTarget.value)}
+      className="-mx-1 w-full rounded-sm bg-surface-2 px-1 text-base pointer-fine:text-footnote text-primary caret-(--cds-fill-accent) outline-none focus-visible:shadow-focus"
+    />
+  )
+}
+
+function SectionActionMenu({
+  sectionName,
+  onStartRename,
+  onDelete,
+}: {
+  readonly sectionName: string
+  readonly onStartRename: () => void
+  readonly onDelete: () => void
+}) {
+  return (
+    <Menu>
+      <MenuTrigger
+        data-row-more=""
+        aria-label={`More for ${sectionName} section`}
+        className={buttonClass("ghost", "icon-xs")}
+        onClick={(e) => {
+          e.stopPropagation()
+          hidePeek()
+        }}
+      >
+        <MoreDotsIcon size={15} />
+      </MenuTrigger>
+      <MenuContent side="bottom" align="start">
+        <MenuItem onClick={() => requestAnimationFrame(onStartRename)}>
+          <AppIcon icon={PencilEdit02Icon} size={15} />
+          <span data-slot="menu-item-label" className="min-w-0 truncate">
+            Rename section
+          </span>
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem variant="destructive" onClick={onDelete}>
+          <AppIcon icon={Delete02Icon} size={15} />
+          <span data-slot="menu-item-label" className="min-w-0 truncate">
+            Delete section
+          </span>
+        </MenuItem>
+      </MenuContent>
+    </Menu>
+  )
+}
+
 function ChannelActionMenu({
   session,
+  sections,
+  onMoveToSection,
   onStartRename,
   onOpenIconPicker,
   onToggleArchive,
@@ -311,6 +493,8 @@ function ChannelActionMenu({
   iconSize = 15,
 }: {
   readonly session: Session
+  readonly sections: readonly SectionOption[]
+  readonly onMoveToSection: (folder: string | null) => void
   readonly onStartRename: () => void
   readonly onOpenIconPicker: () => void
   readonly onToggleArchive: () => void
@@ -322,6 +506,7 @@ function ChannelActionMenu({
   const unread = Boolean(session.meta?.unread)
   const pinned = Boolean(session.meta?.pinned)
   const archived = Boolean(session.meta?.archived)
+  const currentFolder = session.meta?.folder?.trim() || null
 
   const handleTogglePin = () => {
     void updateThread(session.id, { pinned: !pinned }).catch((err) => {
@@ -364,6 +549,55 @@ function ChannelActionMenu({
               {pinned ? "Unpin" : "Pin"}
             </span>
           </MenuItem>
+        )}
+        {!archived && (
+          <MenuSubmenu>
+            <MenuSubmenuTrigger className={menuItemClass}>
+              <AppIcon icon={Folder01Icon} size={15} />
+              <span data-slot="menu-item-label" className="min-w-0 flex-1 truncate">
+                Move to section
+              </span>
+              <AppIcon icon={ArrowRight01Icon} size={14} className="ms-auto text-muted" />
+            </MenuSubmenuTrigger>
+            <MenuContent side="right" align="start" sideOffset={4}>
+              {sections.length > 0 ? (
+                sections.map((section) => {
+                  const isCurrent = currentFolder === section.name
+                  return (
+                    <MenuItem
+                      key={section.name}
+                      onClick={() => {
+                        if (!isCurrent) onMoveToSection(section.name)
+                      }}
+                    >
+                      <AppIcon icon={Folder01Icon} size={14} className={section.inkClass} />
+                      <span data-slot="menu-item-label" className="min-w-0 flex-1 truncate">
+                        {section.name}
+                      </span>
+                      {isCurrent && (
+                        <AppIcon icon={Tick01Icon} size={14} className="ms-auto text-primary" />
+                      )}
+                    </MenuItem>
+                  )
+                })
+              ) : (
+                <MenuItem disabled>
+                  <span className="text-muted">No sections yet</span>
+                </MenuItem>
+              )}
+              {currentFolder && (
+                <>
+                  <MenuSeparator />
+                  <MenuItem onClick={() => onMoveToSection(null)}>
+                    <AppIcon icon={Cancel01Icon} size={14} className="text-secondary" />
+                    <span data-slot="menu-item-label" className="min-w-0 truncate">
+                      Remove from section
+                    </span>
+                  </MenuItem>
+                </>
+              )}
+            </MenuContent>
+          </MenuSubmenu>
         )}
         <MenuItem onClick={() => requestAnimationFrame(onStartRename)}>
           <AppIcon icon={PencilEdit02Icon} size={15} />
@@ -455,8 +689,9 @@ function ChannelRow({
   open,
   renaming,
   showIcon,
-  indented = false,
   draggableToPin,
+  sections,
+  onMoveToSection,
   onStartRename,
   onFinishRename,
   onOpenIconPicker,
@@ -470,8 +705,9 @@ function ChannelRow({
   readonly open: boolean
   readonly renaming: boolean
   readonly showIcon: boolean
-  readonly indented?: boolean
   readonly draggableToPin: boolean
+  readonly sections: readonly SectionOption[]
+  readonly onMoveToSection: (folder: string | null) => void
   readonly onStartRename: () => void
   readonly onFinishRename: () => void
   readonly onOpenIconPicker: () => void
@@ -690,10 +926,7 @@ function ChannelRow({
       <a
         href={`/t/${session.id}`}
         data-row=""
-        className={cn(
-          "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-md pe-2.5 text-start text-body no-underline outline-hidden focus-visible:shadow-focus",
-          indented ? "ps-7" : "ps-2.5",
-        )}
+        className="flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 text-start text-body no-underline outline-hidden focus-visible:shadow-focus"
         aria-current={open ? "page" : undefined}
         aria-label={`${label} chat`}
         onPointerDown={handlePointerDown}
@@ -754,6 +987,8 @@ function ChannelRow({
       <span data-part="row-end" className={rowEnd}>
         <ChannelActionMenu
           session={session}
+          sections={sections}
+          onMoveToSection={onMoveToSection}
           onStartRename={onStartRename}
           onOpenIconPicker={onOpenIconPicker}
           onToggleArchive={onToggleArchive}
@@ -927,7 +1162,6 @@ export function LeftSidebar({
   const { data: routines = [] } = useRoutinesQuery()
 
   const sidebarOpen = useWorkspaceStore((s) => s.sidebarOpen)
-  const storeSidebarWidth = useWorkspaceStore((s) => s.sidebarWidth)
   const setStoreSidebarWidth = useWorkspaceStore((s) => s.setSidebarWidth)
   const setShortcutsOpen = useWorkspaceStore((s) => s.setShortcutsOpen)
   const toggleSidebar = useWorkspaceStore((s) => s.toggleSidebar)
@@ -943,35 +1177,45 @@ export function LeftSidebar({
   const [searchQuery, setSearchQuery] = useState("")
   const [activeFilter, setActiveFilter] = useState<SidebarFilter>("all")
   const [collapsedFolders, setCollapsedFolders] = useState<ReadonlySet<string>>(() => new Set())
+  const [storedSections, setStoredSections] = useState<readonly StoredSection[]>(() =>
+    readStoredSections(),
+  )
+  const [creatingSection, setCreatingSection] = useState(false)
+  const [newSectionName, setNewSectionName] = useState("")
+  const [newSectionTint, setNewSectionTint] = useState<SectionTintId>("green")
+  const [renamingSection, setRenamingSection] = useState<string | null>(null)
 
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window === "undefined" ? 1280 : window.innerWidth,
   )
-  const [localWidth, setLocalWidth] = useState<number>(() =>
-    resolveInitialThreadSidebarWidth(readStoredNumber(THREAD_SIDEBAR_WIDTH_STORAGE_KEY)),
+  const [localWidth, setLocalWidth] = useState<number>(
+    () => readStoredNumber(THREAD_SIDEBAR_WIDTH_STORAGE_KEY) ?? DEFAULT_SIDEBAR_WIDTH,
   )
 
   const asideRef = useRef<HTMLElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const createSectionInputRef = useRef<HTMLInputElement>(null)
   const undoTimerRef = useRef<number | undefined>(undefined)
   const mainWarmTimerRef = useRef<number | undefined>(undefined)
 
-  const preferredWidth =
-    typeof storeSidebarWidth === "number" && Number.isFinite(storeSidebarWidth)
-      ? storeSidebarWidth
-      : localWidth
-  const minSidebarWidth = resolveThreadSidebarMinimumWidth(0)
-  const maxSidebarWidth = resolveThreadSidebarMaximumWidth(viewportWidth, minSidebarWidth)
-  const renderedWidth = clampThreadSidebarWidth(preferredWidth, minSidebarWidth, maxSidebarWidth)
+  const minSidebarWidth = MIN_SIDEBAR_WIDTH
+  const maxSidebarWidth = Math.min(
+    MAX_SIDEBAR_WIDTH,
+    resolveThreadSidebarMaximumWidth(viewportWidth, minSidebarWidth),
+  )
+  const renderedWidth = clampThreadSidebarWidth(localWidth, minSidebarWidth, maxSidebarWidth)
 
   const commitSidebarWidth = useCallback(
     (next: number) => {
       const clamped = clampThreadSidebarWidth(
         next,
         minSidebarWidth,
-        resolveThreadSidebarMaximumWidth(
-          typeof window === "undefined" ? viewportWidth : window.innerWidth,
-          minSidebarWidth,
+        Math.min(
+          MAX_SIDEBAR_WIDTH,
+          resolveThreadSidebarMaximumWidth(
+            typeof window === "undefined" ? viewportWidth : window.innerWidth,
+            minSidebarWidth,
+          ),
         ),
       )
       setLocalWidth(clamped)
@@ -1076,24 +1320,49 @@ export function LeftSidebar({
     [activeFilter, queryMatchedChannels],
   )
 
+  const allSectionOptions = useMemo<readonly SectionOption[]>(() => {
+    const byLower = new Map<string, SectionOption>()
+    for (const stored of storedSections) {
+      byLower.set(stored.name.toLowerCase(), {
+        name: stored.name,
+        tint: stored.tint,
+        inkClass: sectionInkClass(stored.tint),
+      })
+    }
+    for (const session of channels) {
+      const folder = session.meta?.folder?.trim()
+      if (!folder) continue
+      const key = folder.toLowerCase()
+      if (byLower.has(key)) continue
+      const tint = defaultTintForSectionName(folder)
+      byLower.set(key, {
+        name: folder,
+        tint,
+        inkClass: sectionInkClass(tint),
+      })
+    }
+    return Array.from(byLower.values())
+  }, [channels, storedSections])
+
   const folderGroups = useMemo<readonly SectionFolderGroup[]>(() => {
     const grouped = new Map<string, Session[]>()
     for (const session of filteredChannels) {
       const folder = session.meta?.folder?.trim()
       if (!folder) continue
-      const existing = grouped.get(folder)
+      const key = folder.toLowerCase()
+      const existing = grouped.get(key)
       if (existing) {
         existing.push(session)
       } else {
-        grouped.set(folder, [session])
+        grouped.set(key, [session])
       }
     }
-    return Array.from(grouped.entries()).map(([name, groupSessions]) => {
-      const first = groupSessions[0]
-      const inkClass = first ? glyphOf(first).hue : "text-secondary"
-      return { name, sessions: groupSessions, inkClass }
-    })
-  }, [filteredChannels])
+    const groups = allSectionOptions.map((option) => ({
+      ...option,
+      sessions: grouped.get(option.name.toLowerCase()) ?? [],
+    }))
+    return hasActiveFilter ? groups.filter((g) => g.sessions.length > 0) : groups
+  }, [allSectionOptions, filteredChannels, hasActiveFilter])
 
   const pinnedChannels = useMemo(
     () => filteredChannels.filter((s) => Boolean(s.meta?.pinned) && !s.meta?.folder?.trim()),
@@ -1148,6 +1417,157 @@ export function LeftSidebar({
       return next
     })
   }, [])
+
+  const updateStoredSections = useCallback(
+    (updater: (prev: readonly StoredSection[]) => readonly StoredSection[]) => {
+      setStoredSections((prev) => {
+        const next = updater(prev)
+        writeStoredSections(next)
+        return next
+      })
+    },
+    [],
+  )
+
+  const handleOpenCreateSection = useCallback(() => {
+    setCreatingSection(true)
+    setNewSectionName("")
+    requestAnimationFrame(() => {
+      createSectionInputRef.current?.focus()
+    })
+  }, [])
+
+  const handleCreateSection = useCallback(() => {
+    const trimmed = newSectionName.trim().slice(0, 80)
+    if (!trimmed) {
+      setCreatingSection(false)
+      setNewSectionName("")
+      return
+    }
+    const existingOption = allSectionOptions.find(
+      (opt) => opt.name.toLowerCase() === trimmed.toLowerCase(),
+    )
+    if (!existingOption) {
+      updateStoredSections((prev) => [...prev, { name: trimmed, tint: newSectionTint }])
+      const nextTintIndex =
+        (SECTION_TINTS.findIndex((t) => t.id === newSectionTint) + 1) % SECTION_TINTS.length
+      const nextTint = SECTION_TINTS[nextTintIndex]?.id ?? "green"
+      setNewSectionTint(nextTint)
+    } else {
+      setCollapsedFolders((prev) => {
+        if (!prev.has(existingOption.name)) return prev
+        const next = new Set(prev)
+        next.delete(existingOption.name)
+        return next
+      })
+    }
+    setCreatingSection(false)
+    setNewSectionName("")
+  }, [allSectionOptions, newSectionName, newSectionTint, updateStoredSections])
+
+  const handleRenameSection = useCallback(
+    (oldName: string, nextNameRaw: string) => {
+      setRenamingSection(null)
+      const nextName = nextNameRaw.trim().slice(0, 80)
+      if (!nextName || nextName === oldName) return
+
+      const existingTint =
+        allSectionOptions.find((opt) => opt.name === oldName)?.tint ??
+        defaultTintForSectionName(oldName)
+
+      updateStoredSections((prev) => {
+        const filtered = prev.filter(
+          (entry) =>
+            entry.name.toLowerCase() !== oldName.toLowerCase() &&
+            entry.name.toLowerCase() !== nextName.toLowerCase(),
+        )
+        const idx = prev.findIndex((entry) => entry.name.toLowerCase() === oldName.toLowerCase())
+        const renamed: StoredSection = { name: nextName, tint: existingTint }
+        if (idx >= 0) {
+          const insertAt = Math.min(idx, filtered.length)
+          return [...filtered.slice(0, insertAt), renamed, ...filtered.slice(insertAt)]
+        }
+        return [...filtered, renamed]
+      })
+
+      setCollapsedFolders((prev) => {
+        if (!prev.has(oldName)) return prev
+        const next = new Set(prev)
+        next.delete(oldName)
+        next.add(nextName)
+        return next
+      })
+
+      const affected = sessions.filter(
+        (s) => s.meta?.folder?.trim().toLowerCase() === oldName.toLowerCase(),
+      )
+      if (affected.length > 0) {
+        void Promise.all(
+          affected.map((s) => updateThread(s.id, { folder: nextName })),
+        ).catch((err) => {
+          pushAppToast({
+            type: "error",
+            title: "Couldn’t rename section",
+            description: err instanceof Error ? err.message : String(err),
+          })
+        })
+      }
+    },
+    [allSectionOptions, sessions, updateStoredSections],
+  )
+
+  const handleDeleteSection = useCallback(
+    (sectionName: string) => {
+      updateStoredSections((prev) =>
+        prev.filter((entry) => entry.name.toLowerCase() !== sectionName.toLowerCase()),
+      )
+      setCollapsedFolders((prev) => {
+        if (!prev.has(sectionName)) return prev
+        const next = new Set(prev)
+        next.delete(sectionName)
+        return next
+      })
+      if (renamingSection === sectionName) {
+        setRenamingSection(null)
+      }
+      const affected = sessions.filter(
+        (s) => s.meta?.folder?.trim().toLowerCase() === sectionName.toLowerCase(),
+      )
+      if (affected.length > 0) {
+        void Promise.all(
+          affected.map((s) => updateThread(s.id, { folder: null })),
+        ).catch((err) => {
+          pushAppToast({
+            type: "error",
+            title: "Couldn’t remove chats from section",
+            description: err instanceof Error ? err.message : String(err),
+          })
+        })
+      }
+    },
+    [renamingSection, sessions, updateStoredSections],
+  )
+
+  const handleMoveToSection = useCallback(
+    (session: Session, folder: string | null) => {
+      if (folder) {
+        setCollapsedFolders((prev) => {
+          if (!prev.has(folder)) return prev
+          const next = new Set(prev)
+          next.delete(folder)
+          return next
+        })
+      }
+      void updateThread(session.id, { folder }).catch((err) => {
+        pushAppToast({
+          type: "error",
+          title: folder ? `Couldn’t move to ${folder}` : "Couldn’t remove from section",
+          description: err instanceof Error ? err.message : String(err),
+        })
+      })
+    },
+    [],
+  )
 
   const isEverything =
     !isNonThreadRoute && (!effectiveActiveThreadId || effectiveActiveThreadId === MAIN_THREAD_ID)
@@ -1323,7 +1743,10 @@ export function LeftSidebar({
     }
 
     const onMove = (ev: PointerEvent) => {
-      const maxW = resolveThreadSidebarMaximumWidth(window.innerWidth, minSidebarWidth)
+      const maxW = Math.min(
+        MAX_SIDEBAR_WIDTH,
+        resolveThreadSidebarMaximumWidth(window.innerWidth, minSidebarWidth),
+      )
       const raw = startWidth + (ev.clientX - startX)
       currentRaw = raw
       let visual = raw
@@ -1381,7 +1804,8 @@ export function LeftSidebar({
 
   const displayName = owner?.name || "Owner"
   const hasMoreRecents = !hasActiveFilter && unpinnedChannels.length > INITIAL_RECENTS_COUNT
-  const showSectionsGroup = folderGroups.length > 0 || pinnedChannels.length > 0 || droppingPin
+  const showSectionsGroup =
+    !hasActiveFilter || folderGroups.length > 0 || pinnedChannels.length > 0 || droppingPin
   const showFilterBar = filterOpen || hasActiveFilter
   const hasNoFilterMatches =
     hasActiveFilter &&
@@ -1429,7 +1853,7 @@ export function LeftSidebar({
         className={cn(
           peek
             ? "glass-menu fixed inset-y-2 start-2 z-40 w-(--sidebar-width) overflow-hidden rounded-lg shadow-[0_24px_60px_rgb(0_0_0/0.5)]"
-            : "relative min-h-0 w-(--sidebar-width) flex-none overflow-hidden border-e border-(--yk-sidebar-border) bg-canvas transition-[width,opacity] duration-sheet ease-snap data-collapsed:w-0 data-collapsed:border-e-0 data-collapsed:opacity-0",
+            : "relative min-h-0 w-(--sidebar-width) flex-none overflow-hidden bg-canvas transition-[width,opacity] duration-sheet ease-snap data-collapsed:w-0 data-collapsed:opacity-0",
           className,
         )}
       >
@@ -1447,7 +1871,7 @@ export function LeftSidebar({
             <button
               type="button"
               onClick={handleCreateChat}
-              className="flex h-8 min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 rounded-md bg-soft px-2.5 text-body text-primary outline-hidden transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
+              className="flex h-8.5 min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg bg-control px-2.5 text-body text-primary outline-hidden transition-colors duration-fast hover:bg-control-hover focus-visible:shadow-focus"
             >
               <AppIcon icon={Add01Icon} size={15} className="shrink-0 text-secondary" />
               <span className="truncate">New chat</span>
@@ -1459,10 +1883,10 @@ export function LeftSidebar({
               title="Search & filter"
               onClick={handleToggleFilterBar}
               className={cn(
-                "grid size-8 flex-none cursor-pointer place-items-center rounded-md outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
+                "grid size-8.5 flex-none cursor-pointer place-items-center rounded-lg outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
                 showFilterBar
                   ? "bg-selected text-primary hover:bg-selected-hover"
-                  : "text-secondary hover:bg-hover hover:text-primary",
+                  : "bg-control text-secondary hover:bg-control-hover hover:text-primary",
               )}
             >
               <AppIcon icon={FilterHorizontalIcon} size={16} />
@@ -1685,40 +2109,184 @@ export function LeftSidebar({
                 </div>
               ) : (
                 <>
-                  {/* Sections Group: collapsible folders + pinned chats */}
+                  {/* Sections Group: collapsible folders + inline creation + pinned chats */}
                   {showSectionsGroup && (
                     <section aria-label="Sections">
-                      <div className="px-2.5 pt-3 pb-1 text-caption text-muted">Sections</div>
+                      <div className="flex items-center justify-between px-2.5 pt-3.5 pb-1">
+                        <span className="text-caption text-muted">Sections</span>
+                        <button
+                          type="button"
+                          aria-label="New section"
+                          title="New section"
+                          onClick={() => {
+                            if (creatingSection) {
+                              setCreatingSection(false)
+                              setNewSectionName("")
+                            } else {
+                              handleOpenCreateSection()
+                            }
+                          }}
+                          className="grid size-5 cursor-pointer place-items-center rounded-sm text-muted outline-hidden transition-colors duration-fast hover:bg-hover hover:text-primary focus-visible:shadow-focus"
+                        >
+                          <AppIcon icon={Add01Icon} size={13} />
+                        </button>
+                      </div>
+
+                      {creatingSection && (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault()
+                            handleCreateSection()
+                          }}
+                          className="mb-1.5 flex flex-col gap-2 rounded-md bg-soft p-2"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={cn(
+                                "grid size-4.5 flex-none place-items-center",
+                                sectionInkClass(newSectionTint),
+                              )}
+                            >
+                              <AppIcon icon={Folder01Icon} size={15} />
+                            </span>
+                            <input
+                              ref={createSectionInputRef}
+                              type="text"
+                              maxLength={80}
+                              value={newSectionName}
+                              onChange={(e) => setNewSectionName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Escape") {
+                                  e.preventDefault()
+                                  setCreatingSection(false)
+                                  setNewSectionName("")
+                                }
+                              }}
+                              placeholder="Section name…"
+                              aria-label="New section name"
+                              className="h-7 min-w-0 flex-1 rounded-sm bg-sunken px-2 text-base pointer-fine:text-footnote text-primary placeholder:text-muted outline-hidden focus-visible:shadow-focus"
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <div
+                              className="flex items-center gap-1.5"
+                              role="radiogroup"
+                              aria-label="Section color"
+                            >
+                              {SECTION_TINTS.map((tint) => {
+                                const selected = newSectionTint === tint.id
+                                return (
+                                  <button
+                                    key={tint.id}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={selected}
+                                    aria-label={tint.label}
+                                    onClick={() => setNewSectionTint(tint.id)}
+                                    className={cn(
+                                      "size-3.5 cursor-pointer rounded-full transition-transform duration-fast outline-hidden focus-visible:shadow-focus",
+                                      tint.swatchClass,
+                                      selected
+                                        ? "scale-110 ring-2 ring-(--yk-text-primary) ring-offset-1 ring-offset-(--yk-bg-canvas)"
+                                        : "opacity-70 hover:opacity-100",
+                                    )}
+                                  />
+                                )
+                              })}
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCreatingSection(false)
+                                  setNewSectionName("")
+                                }}
+                                className="h-6 cursor-pointer rounded-sm px-2 text-caption text-secondary transition-colors duration-fast hover:bg-hover hover:text-primary focus-visible:shadow-focus"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="submit"
+                                disabled={!newSectionName.trim()}
+                                className="h-6 cursor-pointer rounded-sm bg-selected px-2 text-caption font-medium text-primary transition-colors duration-fast hover:bg-selected-hover disabled:pointer-events-none disabled:opacity-disabled focus-visible:shadow-focus"
+                              >
+                                Add
+                              </button>
+                            </div>
+                          </div>
+                        </form>
+                      )}
 
                       {folderGroups.length > 0 && (
                         <div className="flex flex-col gap-0.5">
                           {folderGroups.map((group) => {
                             const collapsed = !hasActiveFilter && collapsedFolders.has(group.name)
+                            const isRenamingThis = renamingSection === group.name
                             return (
                               <div key={group.name} className="flex flex-col gap-0.5">
-                                <button
-                                  type="button"
-                                  aria-expanded={!collapsed}
-                                  onClick={() => toggleFolderCollapsed(group.name)}
-                                  className="flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 text-start text-body text-primary outline-hidden transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
+                                <div
+                                  className="group/row relative rounded-md transition-colors duration-fast hover:bg-hover"
+                                  onContextMenu={(e) => {
+                                    e.preventDefault()
+                                    hidePeek()
+                                    e.currentTarget
+                                      .querySelector<HTMLElement>("[data-row-more]")
+                                      ?.click()
+                                  }}
                                 >
-                                  <span
-                                    className={cn(
-                                      "grid size-4.5 flex-none place-items-center",
-                                      group.inkClass,
-                                    )}
+                                  <button
+                                    type="button"
+                                    aria-expanded={!collapsed}
+                                    onClick={() => {
+                                      if (!isRenamingThis) toggleFolderCollapsed(group.name)
+                                    }}
+                                    onDoubleClick={(e) => {
+                                      e.stopPropagation()
+                                      setRenamingSection(group.name)
+                                    }}
+                                    className="flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 text-start text-body text-primary outline-hidden focus-visible:shadow-focus"
                                   >
-                                    <AppIcon icon={Folder01Icon} size={16} />
+                                    <span
+                                      className={cn(
+                                        "grid size-4.5 flex-none place-items-center",
+                                        group.inkClass,
+                                      )}
+                                    >
+                                      <AppIcon icon={Folder01Icon} size={16} />
+                                    </span>
+                                    <span
+                                      className={cn(
+                                        "min-w-0 flex-1 truncate font-medium",
+                                        rowTitleMask,
+                                      )}
+                                      title={group.name}
+                                    >
+                                      {isRenamingThis ? (
+                                        <SectionRenameField
+                                          currentName={group.name}
+                                          onCommit={(nextName) =>
+                                            handleRenameSection(group.name, nextName)
+                                          }
+                                          onCancel={() => setRenamingSection(null)}
+                                        />
+                                      ) : (
+                                        group.name
+                                      )}
+                                    </span>
+                                    <span className="flex-none text-caption tabular-nums text-muted group-hover/row:hidden group-has-[[data-popup-open]]/row:hidden">
+                                      {group.sessions.length}
+                                    </span>
+                                  </button>
+                                  <span data-part="row-end" className={rowEnd}>
+                                    <SectionActionMenu
+                                      sectionName={group.name}
+                                      onStartRename={() => setRenamingSection(group.name)}
+                                      onDelete={() => handleDeleteSection(group.name)}
+                                    />
                                   </span>
-                                  <span className="min-w-0 flex-1 truncate font-medium">
-                                    {group.name}
-                                  </span>
-                                  <span className="flex-none text-caption tabular-nums text-muted">
-                                    {group.sessions.length}
-                                  </span>
-                                </button>
-                                {!collapsed && (
-                                  <ul className="m-0 flex shrink-0 list-none flex-col gap-0.5 p-0">
+                                </div>
+                                {!collapsed && group.sessions.length > 0 && (
+                                  <ul className="m-0 flex shrink-0 list-none flex-col gap-0.5 p-0 pl-5">
                                     {group.sessions.map((session) => (
                                       <ChannelRow
                                         key={session.id}
@@ -1726,8 +2294,11 @@ export function LeftSidebar({
                                         open={effectiveActiveThreadId === session.id}
                                         renaming={renamingId === session.id}
                                         showIcon={true}
-                                        indented={true}
                                         draggableToPin={false}
+                                        sections={allSectionOptions}
+                                        onMoveToSection={(folder) =>
+                                          handleMoveToSection(session, folder)
+                                        }
                                         onStartRename={() => setRenamingId(session.id)}
                                         onFinishRename={() => setRenamingId(null)}
                                         onOpenIconPicker={() => setIconPickerSession(session)}
@@ -1760,6 +2331,8 @@ export function LeftSidebar({
                               renaming={renamingId === session.id}
                               showIcon={true}
                               draggableToPin={false}
+                              sections={allSectionOptions}
+                              onMoveToSection={(folder) => handleMoveToSection(session, folder)}
                               onStartRename={() => setRenamingId(session.id)}
                               onFinishRename={() => setRenamingId(null)}
                               onOpenIconPicker={() => setIconPickerSession(session)}
@@ -1785,7 +2358,7 @@ export function LeftSidebar({
                     (!hasActiveFilter && archivedChannels.length > 0) ||
                     (hasActiveFilter && filteredArchivedChannels.length > 0)) && (
                     <section aria-label="Recents">
-                      <div className="px-2.5 pt-3 pb-1 text-caption text-muted">Recents</div>
+                      <div className="px-2.5 pt-3.5 pb-1 text-caption text-muted">Recents</div>
                       <ul className="m-0 flex shrink-0 list-none flex-col gap-0.5 p-0">
                         {visibleUnpinnedChannels.map((session) => (
                           <ChannelRow
@@ -1795,6 +2368,8 @@ export function LeftSidebar({
                             renaming={renamingId === session.id}
                             showIcon={false}
                             draggableToPin={!peek && !hasActiveFilter}
+                            sections={allSectionOptions}
+                            onMoveToSection={(folder) => handleMoveToSection(session, folder)}
                             onStartRename={() => setRenamingId(session.id)}
                             onFinishRename={() => setRenamingId(null)}
                             onOpenIconPicker={() => setIconPickerSession(session)}
@@ -1845,6 +2420,10 @@ export function LeftSidebar({
                                   renaming={renamingId === session.id}
                                   showIcon={false}
                                   draggableToPin={false}
+                                  sections={allSectionOptions}
+                                  onMoveToSection={(folder) =>
+                                    handleMoveToSection(session, folder)
+                                  }
                                   onStartRename={() => setRenamingId(session.id)}
                                   onFinishRename={() => setRenamingId(null)}
                                   onOpenIconPicker={() => setIconPickerSession(session)}
