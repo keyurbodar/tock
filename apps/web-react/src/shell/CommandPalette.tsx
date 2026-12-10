@@ -168,17 +168,17 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
           </CommandItem>
 
           <CommandItem
-            value="action:theme:neutral Theme: Neutral"
-            keywords={["theme", "neutral", "dark", "appearance", "color", "palette"]}
-            onSelect={() => runAndClose(() => applyTheme("neutral"))}
+            value="action:theme:lighter Theme: Lighter"
+            keywords={["theme", "lighter", "dusk", "dark", "appearance", "color", "palette"]}
+            onSelect={() => runAndClose(() => applyTheme("lighter"))}
           >
             <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
               <Palette className="size-4" />
             </span>
             <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
-              <span className="truncate">Theme: Neutral</span>
+              <span className="truncate">Theme: Lighter</span>
             </span>
-            {getStoredTheme() === "neutral" ? (
+            {getStoredTheme() === "lighter" ? (
               <span className="text-caption text-accent">Active</span>
             ) : null}
           </CommandItem>

@@ -86,6 +86,7 @@ export interface AssistantMessageBubbleProps {
   readonly timestamp?: number
   readonly isStreaming?: boolean
   readonly sessionId?: string
+  readonly tail?: boolean
   readonly groupedWithPrev?: boolean
   readonly groupedWithNext?: boolean
   readonly renderMarkdown?: (props: MarkdownRenderProps) => ReactNode
@@ -1008,6 +1009,7 @@ export function MessageBubble(props: MessageBubbleProps) {
     timestamp,
     isStreaming = false,
     sessionId,
+    tail,
     groupedWithPrev = false,
     groupedWithNext = false,
     renderMarkdown,
@@ -1017,6 +1019,8 @@ export function MessageBubble(props: MessageBubbleProps) {
     onOpenImage,
     className,
   } = props
+
+  const effectiveTail = tail ?? !groupedWithNext
 
   const cleanReplyText = plainText(displayBody)
 
@@ -1097,6 +1101,7 @@ export function MessageBubble(props: MessageBubbleProps) {
                 <div className={cn(BUBBLE_COLUMN_CLASS, "items-start")}>
                   <div
                     data-agent-message-bubble=""
+                    data-tail={(isLast ? effectiveTail : false) ? "true" : undefined}
                     data-group-prev={groupedWithPrev || idx > 0 ? "true" : undefined}
                     data-group-next={groupedWithNext || !isLast ? "true" : undefined}
                     dir="auto"
@@ -1164,6 +1169,7 @@ export function MessageBubble(props: MessageBubbleProps) {
           <div
             data-agent-message-bubble=""
             data-ref={messageRef}
+            data-tail={effectiveTail ? "true" : undefined}
             data-group-prev={groupedWithPrev ? "true" : undefined}
             data-group-next={groupedWithNext ? "true" : undefined}
             dir="auto"

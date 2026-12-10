@@ -209,17 +209,17 @@ function RunRow({
       type="button"
       onClick={onSelect}
       className={cn(
-        "flex h-10 w-[calc(100%+1.5rem)] -mx-3 cursor-pointer items-center gap-3 border-b border-hairline px-3 text-left text-footnote transition-colors duration-fast ease-out last:border-b-0 hover:rounded-lg hover:bg-fill-ghost-hover",
-        selected && "rounded-lg bg-fill-ghost-hover",
+        "flex h-10 w-[calc(100%+1.5rem)] -mx-3 cursor-pointer items-center gap-3 rounded-[var(--yk-radius-card)] px-3 text-left text-footnote transition-colors duration-fast ease-out hover:bg-hover active:bg-pressed",
+        selected && "bg-selected text-primary [box-shadow:var(--yk-edge-top)] hover:bg-selected-hover",
       )}
     >
       <span className="grid size-4 shrink-0 place-items-center">
         {isFailed ? (
-          <AppIcon icon={Alert02Icon} size={16} className="text-danger" />
+          <AppIcon icon={Alert02Icon} size={16} strokeWidth={1.5} className="text-primary" />
         ) : isSkipped ? (
-          <AppIcon icon={MinusSignIcon} size={16} className="text-muted" />
+          <AppIcon icon={MinusSignIcon} size={16} strokeWidth={1.5} className="text-muted" />
         ) : (
-          <AppIcon icon={Tick02Icon} size={16} className="text-muted" />
+          <AppIcon icon={Tick02Icon} size={16} strokeWidth={1.5} className="text-muted" />
         )}
       </span>
 
@@ -228,11 +228,8 @@ function RunRow({
       <span className="min-w-0 flex-1 truncate text-secondary">
         {isFailed ? (
           <>
-            <span className="text-danger">Failed</span>
-            <span className="px-1.5 text-muted" aria-hidden="true">
-              ·
-            </span>
-            <span>{detailText}</span>
+            <span className="font-medium text-primary">Failed</span>
+            <span>, {detailText}</span>
           </>
         ) : (
           detailText
@@ -243,7 +240,7 @@ function RunRow({
         {formatDuration(run.startedAt, run.endedAt)}
       </span>
 
-      <AppIcon icon={ArrowRight01Icon} size={14} className="shrink-0 text-muted" />
+      <AppIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.5} className="shrink-0 text-muted" />
     </button>
   )
 }
@@ -294,7 +291,7 @@ function RunLogDrawer({
         role="dialog"
         aria-modal="true"
         aria-label="Run log"
-        className="fixed top-2 right-2 bottom-2 z-50 flex w-[calc(100%-1rem)] max-w-[440px] flex-col overflow-hidden rounded-2xl border border-hairline bg-surface-modal shadow-2xl"
+        className="fixed top-2 right-2 bottom-2 z-50 flex w-[calc(100%-1rem)] max-w-[440px] flex-col overflow-hidden rounded-[var(--yk-radius-card)] bg-overlay shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3">
           <div className="min-w-0">
@@ -302,43 +299,33 @@ function RunLogDrawer({
             <div className="mt-0.5 text-base font-medium text-primary">
               {formatRunLogTimestamp(run.startedAt)}
             </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-caption text-secondary">
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-1 gap-y-1 text-caption text-secondary">
               <span
                 className={cn(
                   "inline-flex items-center gap-1",
                   run.status === "failed"
-                    ? "text-danger"
+                    ? "font-medium text-primary"
                     : run.status === "done" || run.status === "running"
                       ? "text-primary"
                       : "text-secondary",
                 )}
               >
                 {run.status === "failed" ? (
-                  <AppIcon icon={Alert02Icon} size={14} />
+                  <AppIcon icon={Alert02Icon} size={14} strokeWidth={1.5} />
                 ) : run.status === "running" ? (
-                  <AppIcon icon={Loading03Icon} size={14} className="animate-spin" />
+                  <AppIcon icon={Loading03Icon} size={14} strokeWidth={1.5} />
                 ) : run.status === "skipped" ? (
-                  <AppIcon icon={MinusSignIcon} size={14} />
+                  <AppIcon icon={MinusSignIcon} size={14} strokeWidth={1.5} />
                 ) : (
-                  <AppIcon icon={Tick02Icon} size={14} />
+                  <AppIcon icon={Tick02Icon} size={14} strokeWidth={1.5} />
                 )}
                 <span>{formatRunStatusLabel(run.status)}</span>
               </span>
               {run.endedAt ? (
-                <>
-                  <span className="text-muted" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="tabular-nums">{durationLabel}</span>
-                </>
+                <span className="tabular-nums">, {durationLabel}</span>
               ) : null}
               {statusSnippet ? (
-                <>
-                  <span className="text-muted" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="truncate">{statusSnippet}</span>
-                </>
+                <span className="truncate">, {statusSnippet}</span>
               ) : null}
             </div>
           </div>
@@ -349,14 +336,14 @@ function RunLogDrawer({
             aria-label="Close run log"
             className={cn(ICON_BUTTON_CLASS, "shrink-0")}
           >
-            <AppIcon icon={Cancel01Icon} size={16} />
+            <AppIcon icon={Cancel01Icon} size={16} strokeWidth={1.5} />
           </button>
         </div>
 
         <div
           role="tablist"
           aria-label="Run log view"
-          className="flex gap-5 border-b border-hairline px-5 text-footnote"
+          className="flex gap-1.5 px-5 pb-3 text-footnote"
         >
           <button
             type="button"
@@ -364,10 +351,10 @@ function RunLogDrawer({
             aria-selected={tab === "steps"}
             onClick={() => onTabChange("steps")}
             className={cn(
-              "-mb-px cursor-pointer border-b-2 py-2 transition-colors duration-fast ease-out",
+              "cursor-pointer rounded-[var(--yk-radius-card)] px-2.5 py-1 transition-colors duration-fast ease-out",
               tab === "steps"
-                ? "border-ink text-primary"
-                : "border-transparent text-secondary hover:text-primary",
+                ? "bg-selected text-primary [box-shadow:var(--yk-edge-top)] hover:bg-selected-hover"
+                : "text-secondary hover:bg-hover hover:text-primary",
             )}
           >
             Steps
@@ -378,10 +365,10 @@ function RunLogDrawer({
             aria-selected={tab === "raw"}
             onClick={() => onTabChange("raw")}
             className={cn(
-              "-mb-px cursor-pointer border-b-2 py-2 transition-colors duration-fast ease-out",
+              "cursor-pointer rounded-[var(--yk-radius-card)] px-2.5 py-1 transition-colors duration-fast ease-out",
               tab === "raw"
-                ? "border-ink text-primary"
-                : "border-transparent text-secondary hover:text-primary",
+                ? "bg-selected text-primary [box-shadow:var(--yk-edge-top)] hover:bg-selected-hover"
+                : "text-secondary hover:bg-hover hover:text-primary",
             )}
           >
             Raw
@@ -414,9 +401,9 @@ function RunLogDrawer({
                       className={cn(
                         "size-2 rounded-full",
                         step.tone === "danger"
-                          ? "bg-fill-danger"
+                          ? "bg-[var(--yk-run-failed)]"
                           : step.tone === "running"
-                            ? "bg-fill-accent animate-pulse"
+                            ? "bg-[var(--yk-run-running)]"
                             : "bg-ink-muted",
                       )}
                     />
@@ -427,7 +414,7 @@ function RunLogDrawer({
                       <p
                         className={cn(
                           "mt-0.5 mb-0 whitespace-pre-wrap break-words text-caption",
-                          step.tone === "danger" ? "text-danger" : "text-secondary",
+                          step.tone === "danger" ? "font-medium text-primary" : "text-secondary",
                         )}
                       >
                         {step.detail}
@@ -440,7 +427,7 @@ function RunLogDrawer({
                         className="mt-1.5 inline-flex cursor-pointer items-center gap-1 text-caption text-primary underline underline-offset-2 hover:opacity-80"
                       >
                         <span>View thread</span>
-                        <AppIcon icon={ArrowUpRight01Icon} size={12} />
+                        <AppIcon icon={ArrowUpRight01Icon} size={12} strokeWidth={1.5} />
                       </button>
                     ) : null}
                   </div>
@@ -456,7 +443,7 @@ function RunLogDrawer({
                 onClick={() => void handleCopyJson()}
                 className={SECONDARY_PILL_BUTTON_CLASS}
               >
-                <AppIcon icon={Copy01Icon} size={14} />
+                <AppIcon icon={Copy01Icon} size={14} strokeWidth={1.5} />
                 <span>Copy JSON</span>
               </button>
             </div>
@@ -475,7 +462,7 @@ function RunLogDrawer({
                 className={SECONDARY_PILL_BUTTON_CLASS}
               >
                 <span>Open thread</span>
-                <AppIcon icon={ArrowUpRight01Icon} size={14} />
+                <AppIcon icon={ArrowUpRight01Icon} size={14} strokeWidth={1.5} />
               </button>
             ) : null}
           </div>
@@ -486,7 +473,7 @@ function RunLogDrawer({
             onClick={onRunAgain}
             className={PRIMARY_PILL_BUTTON_CLASS}
           >
-            <AppIcon icon={RefreshIcon} size={14} className={cn(retrying && "animate-spin")} />
+            <AppIcon icon={retrying ? Loading03Icon : RefreshIcon} size={14} strokeWidth={1.5} />
             <span>{retrying ? "Starting…" : "Run again"}</span>
           </button>
         </div>
@@ -686,7 +673,7 @@ export function RoutineDetailPage(): ReactElement {
   }
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    <div className="flex h-full flex-col overflow-hidden bg-canvas">
       <div className="flex h-10 shrink-0 items-center gap-2 border-b border-hairline px-4 text-footnote">
         <button
           type="button"
@@ -705,27 +692,27 @@ export function RoutineDetailPage(): ReactElement {
         {routine ? (
           <Menu>
             <MenuTrigger
-              className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-secondary transition-colors duration-fast ease-out hover:bg-fill-ghost-hover hover:text-primary"
+              className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-[var(--yk-radius-card)] text-secondary transition-colors duration-fast ease-out hover:bg-hover hover:text-primary active:bg-pressed"
               aria-label={`Actions for ${routine.name}`}
             >
               <MoreDotsIcon size={16} />
             </MenuTrigger>
             <MenuContent align="start" width="content">
               <MenuItem onClick={() => openEdit()}>
-                <AppIcon icon={Edit02Icon} size={16} />
+                <AppIcon icon={Edit02Icon} size={16} strokeWidth={1.5} />
                 <span>Edit routine</span>
               </MenuItem>
               <MenuItem onClick={() => void handleDuplicate()}>
-                <AppIcon icon={Copy01Icon} size={16} />
+                <AppIcon icon={Copy01Icon} size={16} strokeWidth={1.5} />
                 <span>Duplicate</span>
               </MenuItem>
               <MenuSeparator />
               <MenuItem
-                variant="danger"
                 disabled={isBuiltin}
                 onClick={() => void handleDelete()}
+                className="font-medium text-primary"
               >
-                <AppIcon icon={Delete02Icon} size={16} />
+                <AppIcon icon={Delete02Icon} size={16} strokeWidth={1.5} />
                 <span>Delete routine</span>
               </MenuItem>
             </MenuContent>
@@ -734,15 +721,15 @@ export function RoutineDetailPage(): ReactElement {
       </div>
 
       <div className={cn(EXPLORE_PAGE_SHELL_CLASS, "flex-1")}>
-        <div className="mx-auto w-full max-w-[840px] px-6 pt-10 pb-16">
+        <div className="mx-auto w-full max-w-[840px] px-6 pt-16 pb-16 sm:pt-[120px]">
           {routinesQuery.isLoading ? (
             <div className="space-y-4">
-              <Skeleton className="h-9 w-64 rounded-lg" />
-              <Skeleton className="h-5 w-44 rounded-lg" />
-              <Skeleton className="mt-6 h-48 w-full rounded-xl" />
+              <Skeleton className="h-9 w-64 rounded-[var(--yk-radius-card)]" />
+              <Skeleton className="h-5 w-44 rounded-[var(--yk-radius-card)]" />
+              <Skeleton className="mt-6 h-48 w-full rounded-[var(--yk-radius-card)]" />
             </div>
           ) : !routine ? (
-            <div className="mt-10 flex flex-col items-center rounded-xl bg-surface-card px-6 py-12 text-center">
+            <div className="mt-10 flex flex-col items-center rounded-[var(--yk-radius-card)] bg-[var(--yk-group-band)] px-6 py-12 text-center">
               <div className="text-body text-primary">Routine not found</div>
               <div className="mt-1 text-footnote text-secondary">
                 This routine may have been deleted or moved.
@@ -775,8 +762,8 @@ export function RoutineDetailPage(): ReactElement {
                       : "Paused"}
                   </div>
                   {showFailedAlert ? (
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-footnote text-danger">
-                      <AppIcon icon={Alert02Icon} size={14} className="shrink-0" />
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-footnote font-medium text-primary">
+                      <AppIcon icon={Alert02Icon} size={14} strokeWidth={1.5} className="shrink-0 text-secondary" />
                       <span>
                         Last run failed
                         {latestFailedRun
@@ -784,16 +771,13 @@ export function RoutineDetailPage(): ReactElement {
                           : ""}
                       </span>
                       {latestFailedRun ? (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <button
-                            type="button"
-                            onClick={() => openRunLog(latestFailedRun.id)}
-                            className="cursor-pointer underline underline-offset-2 hover:opacity-80"
-                          >
-                            See what happened
-                          </button>
-                        </>
+                        <button
+                          type="button"
+                          onClick={() => openRunLog(latestFailedRun.id)}
+                          className="cursor-pointer font-medium text-primary underline underline-offset-2 hover:opacity-80"
+                        >
+                          See what happened
+                        </button>
                       ) : null}
                     </div>
                   ) : null}
@@ -806,7 +790,7 @@ export function RoutineDetailPage(): ReactElement {
                     onClick={() => void handleRunNow()}
                     className={PRIMARY_PILL_BUTTON_CLASS}
                   >
-                    <AppIcon icon={PlayIcon} size={14} />
+                    <AppIcon icon={PlayIcon} size={14} strokeWidth={1.5} />
                     <span>{isRunning || runNow.isPending ? "Running…" : "Run now"}</span>
                   </button>
                   <span className="text-footnote text-secondary">
@@ -828,44 +812,33 @@ export function RoutineDetailPage(): ReactElement {
 
                   {stats.total > 0 ? (
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-caption text-secondary">
-                      <div className="flex flex-wrap items-center gap-x-1.5">
+                      <div className="flex flex-wrap items-center gap-x-1">
                         <span>
                           <strong className="font-medium text-primary">{stats.total}</strong>{" "}
-                          {stats.total === 1 ? "run" : "runs"}
-                        </span>
-                        <span className="text-muted" aria-hidden="true">
-                          ·
+                          {stats.total === 1 ? "run" : "runs"},
                         </span>
                         <span>
                           <strong className="font-medium text-primary">{stats.done}</strong> done
+                          {stats.failed > 0 || stats.skipped > 0 ? "," : ""}
                         </span>
                         {stats.failed > 0 ? (
-                          <>
-                            <span className="text-muted" aria-hidden="true">
-                              ·
-                            </span>
-                            <span className="text-danger">
-                              <strong className="font-medium">{stats.failed}</strong> failed
-                            </span>
-                          </>
+                          <span className="font-medium text-primary">
+                            <strong className="font-medium">{stats.failed}</strong> failed
+                            {stats.skipped > 0 ? "," : ""}
+                          </span>
                         ) : null}
                         {stats.skipped > 0 ? (
-                          <>
-                            <span className="text-muted" aria-hidden="true">
-                              ·
-                            </span>
-                            <span>
-                              <strong className="font-medium text-primary">{stats.skipped}</strong>{" "}
-                              skipped
-                            </span>
-                          </>
+                          <span>
+                            <strong className="font-medium text-primary">{stats.skipped}</strong>{" "}
+                            skipped
+                          </span>
                         ) : null}
                       </div>
 
                       <div
                         role="tablist"
                         aria-label="Filter run history"
-                        className="inline-flex h-6 items-center rounded-lg bg-fill-ghost-hover p-0.5 text-caption"
+                        className="inline-flex h-6 items-center gap-0.5 rounded-[var(--yk-radius-card)] bg-[var(--yk-group-band)] p-0.5 text-caption"
                       >
                         <button
                           type="button"
@@ -873,9 +846,9 @@ export function RoutineDetailPage(): ReactElement {
                           aria-selected={historyFilter === "all"}
                           onClick={() => setHistoryFilter("all")}
                           className={cn(
-                            "h-full cursor-pointer rounded-md px-2.5 transition-colors duration-fast ease-out",
+                            "h-full cursor-pointer rounded-[var(--yk-radius-card)] px-2.5 transition-colors duration-fast ease-out",
                             historyFilter === "all"
-                              ? "bg-selected text-primary shadow-card-ring"
+                              ? "bg-selected text-primary [box-shadow:var(--yk-edge-top)] hover:bg-selected-hover"
                               : "text-secondary hover:text-primary",
                           )}
                         >
@@ -887,15 +860,15 @@ export function RoutineDetailPage(): ReactElement {
                           aria-selected={historyFilter === "failed"}
                           onClick={() => setHistoryFilter("failed")}
                           className={cn(
-                            "h-full cursor-pointer rounded-md px-2.5 transition-colors duration-fast ease-out",
+                            "h-full cursor-pointer rounded-[var(--yk-radius-card)] px-2.5 transition-colors duration-fast ease-out",
                             historyFilter === "failed"
-                              ? "bg-selected text-primary shadow-card-ring"
+                              ? "bg-selected text-primary [box-shadow:var(--yk-edge-top)] hover:bg-selected-hover"
                               : "text-secondary hover:text-primary",
                           )}
                         >
                           Failed
                           {stats.failed > 0 ? (
-                            <span className="ml-1 text-danger">{stats.failed}</span>
+                            <span className="ml-1 font-medium text-primary">{stats.failed}</span>
                           ) : null}
                         </button>
                       </div>
@@ -909,7 +882,7 @@ export function RoutineDetailPage(): ReactElement {
                       className="mb-3 flex h-6 items-stretch gap-0.5"
                     >
                       {pulseRuns.map((run) => {
-                        const label = `${formatRunLogTimestamp(run.startedAt)} · ${formatRunStatusLabel(run.status)}`
+                        const label = `${formatRunLogTimestamp(run.startedAt)}, ${formatRunStatusLabel(run.status)}`
                         return (
                           <button
                             key={run.id}
@@ -918,14 +891,14 @@ export function RoutineDetailPage(): ReactElement {
                             aria-label={label}
                             onClick={() => openRunLog(run.id)}
                             className={cn(
-                              "min-w-0 flex-1 cursor-pointer rounded-xs transition-colors duration-fast ease-out",
+                              "min-w-0 flex-1 cursor-pointer rounded-[var(--yk-radius-pill)] transition-colors duration-fast ease-out",
                               run.status === "failed"
-                                ? "bg-fill-danger hover:bg-fill-danger-hover"
+                                ? "bg-[var(--yk-run-failed)] hover:opacity-85"
                                 : run.status === "running"
-                                  ? "bg-fill-accent animate-pulse"
+                                  ? "bg-[var(--yk-run-running)]"
                                   : run.status === "skipped"
-                                    ? "border border-subtle bg-transparent hover:bg-hover"
-                                    : "bg-selected hover:bg-ink-muted",
+                                    ? "bg-[var(--yk-group-band)] hover:bg-hover"
+                                    : "bg-selected hover:bg-selected-hover",
                               selectedRunId === run.id && "ring-1 ring-ink",
                             )}
                           />
@@ -935,9 +908,9 @@ export function RoutineDetailPage(): ReactElement {
                   ) : null}
 
                   {runsQuery.isLoading ? (
-                    <Skeleton className="h-24 w-full rounded-xl" />
+                    <Skeleton className="h-24 w-full rounded-[var(--yk-radius-card)]" />
                   ) : !isRunning && visiblePastRuns.length === 0 ? (
-                    <div className="flex h-[52px] items-center justify-center rounded-xl bg-surface-card text-footnote text-secondary">
+                    <div className="flex h-[52px] items-center justify-center rounded-[var(--yk-radius-card)] bg-[var(--yk-group-band)] text-footnote text-secondary">
                       {historyFilter === "failed" ? "No failed runs" : "No runs yet"}
                     </div>
                   ) : (
@@ -950,21 +923,24 @@ export function RoutineDetailPage(): ReactElement {
                               : undefined
                           }
                           className={cn(
-                            "flex h-10 items-center gap-3 -mx-3 border-b border-hairline px-3 text-footnote last:border-b-0",
+                            "flex h-10 items-center gap-3 -mx-3 rounded-[var(--yk-radius-card)] px-3 text-footnote",
                             activeRunningRecord &&
-                              "cursor-pointer transition-colors duration-fast ease-out hover:rounded-lg hover:bg-fill-ghost-hover",
+                              "cursor-pointer transition-colors duration-fast ease-out hover:bg-hover active:bg-pressed",
                           )}
                         >
                           <span className="grid size-4 shrink-0 place-items-center">
-                            <AppIcon icon={Loading03Icon} size={16} className="animate-spin text-primary" />
+                            <AppIcon icon={Loading03Icon} size={16} strokeWidth={1.5} className="text-primary" />
                           </span>
                           <span className="w-28 shrink-0 text-primary">Today, now</span>
                           <span className="min-w-0 flex-1 truncate text-secondary">
-                            Running
-                            <span className="px-1.5 text-muted" aria-hidden="true">
-                              ·
+                            <span className="inline-flex items-center gap-1.5 text-primary">
+                              <span
+                                className="size-1.5 shrink-0 rounded-full bg-[var(--yk-run-running)]"
+                                aria-hidden="true"
+                              />
+                              <span>Running</span>
                             </span>
-                            {activeRunningRecord?.summary || "executing routine"}
+                            <span>, {activeRunningRecord?.summary || "executing routine"}</span>
                           </span>
                           <button
                             type="button"
@@ -973,7 +949,7 @@ export function RoutineDetailPage(): ReactElement {
                               e.stopPropagation()
                               void handleStopRun()
                             }}
-                            className="shrink-0 cursor-pointer text-caption text-danger hover:underline disabled:opacity-disabled"
+                            className="shrink-0 cursor-pointer text-caption font-medium text-primary hover:underline disabled:opacity-disabled"
                           >
                             {stopRun.isPending ? "Stopping…" : "Stop"}
                           </button>
@@ -1025,9 +1001,9 @@ export function RoutineDetailPage(): ReactElement {
                     <button
                       type="button"
                       onClick={() => openEdit("permissions")}
-                      className="flex w-[calc(100%+1rem)] -mx-2 cursor-pointer items-start gap-2.5 rounded-lg p-2 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-hover"
+                      className="flex w-[calc(100%+1rem)] -mx-2 cursor-pointer items-start gap-2.5 rounded-[var(--yk-radius-card)] p-2 text-left transition-colors duration-fast ease-out hover:bg-hover active:bg-pressed"
                     >
-                      <AppIcon icon={FastForwardIcon} size={16} className="mt-0.5 shrink-0 text-secondary" />
+                      <AppIcon icon={FastForwardIcon} size={16} strokeWidth={1.5} className="mt-0.5 shrink-0 text-secondary" />
                       <div className="min-w-0">
                         <div className="text-body text-primary">Auto</div>
                         <div className="text-footnote text-secondary">Runs without asking.</div>
@@ -1043,9 +1019,9 @@ export function RoutineDetailPage(): ReactElement {
                     >
                       <div className="mb-2 text-heading font-medium text-primary">Watch</div>
                       <div className="flex items-center gap-2 text-body text-secondary transition-colors duration-fast ease-out hover:text-primary">
-                        <AppIcon icon={ViewIcon} size={14} className="shrink-0 text-muted" />
+                        <AppIcon icon={ViewIcon} size={14} strokeWidth={1.5} className="shrink-0 text-muted" />
                         <span className="truncate">
-                          Zero-token pre-check · {routine.watchKind ?? "script"}
+                          Zero-token pre-check, {routine.watchKind ?? "script"}
                         </span>
                       </div>
                     </button>

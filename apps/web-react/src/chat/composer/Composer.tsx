@@ -29,7 +29,7 @@ import { loadStash, pushStash, removeStash, type PromptStashEntry } from "@kiko/
 import { pasteTextToFocusComposer, shouldTypeToFocusComposer } from "@kiko/client/timeline/composerFocusRedirect"
 import { getTimelinePageScrollKey } from "@kiko/client/timeline/pageScrollController"
 import { fileParts, MAIN_THREAD_ID, parseMentions, type EntryRecord, type MentionKind } from "@kiko/protocol"
-import { ArrowUp01Icon, StopIcon } from "@hugeicons/core-free-icons"
+import { Add01Icon, ArrowUp02Icon, StopIcon } from "@hugeicons/core-free-icons"
 import { AppIcon } from "~/components/ui/huge-icon"
 import {
   AtSign,
@@ -38,7 +38,6 @@ import {
   Image as ImageIcon,
   Keyboard,
   Paperclip,
-  Plus,
   WifiOff,
 } from "lucide-react"
 import {
@@ -236,7 +235,7 @@ const pressable = (el: Element | null) =>
  * unbroken input that wraps inside the field instead of running under Send.
  */
 const inputRich =
-  "composer-tiptap min-h-8 ps-0 py-[calc((--spacing(8)-1lh)/2)] text-body text-primary caret-(--cds-text-accent) whitespace-pre-wrap outline-none [&_p]:m-0 [&_p+p]:mt-1.5 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-muted [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-sm [&_code]:bg-fill-secondary [&_code]:px-1 [&_code]:font-mono [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-primary [&_blockquote]:shadow-[inset_2px_0_0_var(--cds-fill-secondary)] [&_a]:text-primary [&_a]:underline [&_a]:decoration-(--cds-text-accent) [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-body [&_:is(h1,h2,h3)]:leading-(--text-body--line-height) [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-(--text-body--letter-spacing) [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-fill-secondary [&_hr.ProseMirror-selectednode]:bg-fill-accent [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-(--cds-fill-accent) [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-secondary [&_li[data-checked=true]>div]:line-through [&_[data-composer-chip-selected=true]]:relative [&_[data-composer-chip-selected=true]]:bg-context-chip [&_[data-composer-chip-selected=true]]:after:pointer-events-none [&_[data-composer-chip-selected=true]]:after:absolute [&_[data-composer-chip-selected=true]]:after:inset-0 [&_[data-composer-chip-selected=true]]:after:rounded-sm [&_[data-composer-chip-selected=true]]:after:bg-[Highlight] [&_[data-composer-chip-selected=true]]:after:opacity-30 [&_[data-composer-chip-selected=true]]:after:content-['']"
+  "composer-tiptap min-h-7 ps-0 py-[calc((--spacing(7)-1lh)/2)] text-body text-primary caret-[var(--yk-caret)] whitespace-pre-wrap outline-none [&_p]:m-0 [&_p+p]:mt-1.5 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-muted [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-sm [&_code]:bg-fill-secondary [&_code]:px-1 [&_code]:font-mono [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-primary [&_blockquote]:shadow-[inset_2px_0_0_var(--cds-fill-secondary)] [&_a]:text-primary [&_a]:underline [&_a]:decoration-(--cds-text-accent) [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-body [&_:is(h1,h2,h3)]:leading-(--text-body--line-height) [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-(--text-body--letter-spacing) [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-fill-secondary [&_hr.ProseMirror-selectednode]:bg-fill-accent [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-(--cds-fill-accent) [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-secondary [&_li[data-checked=true]>div]:line-through [&_[data-composer-chip-selected=true]]:relative [&_[data-composer-chip-selected=true]]:bg-context-chip [&_[data-composer-chip-selected=true]]:after:pointer-events-none [&_[data-composer-chip-selected=true]]:after:absolute [&_[data-composer-chip-selected=true]]:after:inset-0 [&_[data-composer-chip-selected=true]]:after:rounded-sm [&_[data-composer-chip-selected=true]]:after:bg-[Highlight] [&_[data-composer-chip-selected=true]]:after:opacity-30 [&_[data-composer-chip-selected=true]]:after:content-['']"
 
 function expandPluginSlashCommand(body: string, plugins: readonly PluginRecord[]): string {
   const match = body.match(/^\/([^\s/]+)(?:\s+([\s\S]*))?$/)
@@ -627,14 +626,14 @@ const ComposerSubmitActions = memo(function ComposerSubmitActions({
 
   if (pendingQuestionActions) {
     return (
-      <div className="relative z-1 my-2 me-2 flex items-center gap-1.5 justify-self-end [grid-area:send]">
+      <div className="relative z-1 my-[7px] me-[7px] flex items-center gap-1.5 justify-self-end [grid-area:send]">
         <PendingQuestionPrimaryActions action={pendingQuestionActions} blank={blank} />
       </div>
     )
   }
 
   return (
-    <div className="relative z-1 my-2 me-2 flex items-center gap-1.5 justify-self-end [grid-area:send]">
+    <div className="relative z-1 my-[7px] me-[7px] flex items-center gap-1.5 justify-self-end [grid-area:send]">
       {runActive ? (
         <>
           {canSend ? (
@@ -643,9 +642,9 @@ const ComposerSubmitActions = memo(function ComposerSubmitActions({
               aria-label={held ? "Sending when files finish" : "Queue follow-up message"}
               title={held ? "Sending when files finish" : "Queue follow-up (Enter)"}
               data-held={held ? "" : undefined}
-              className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border-0 bg-fill-primary text-on-primary transition-colors duration-fast hover:bg-fill-primary-hover data-held:bg-fill-accent"
+              className="inline-flex size-[30px] cursor-pointer items-center justify-center rounded-full border-0 [background:var(--yk-btn-primary)] text-white transition-colors duration-fast hover:[background:var(--yk-btn-primary-hover)] active:[background:var(--yk-btn-primary-pressed)]"
             >
-              <AppIcon icon={ArrowUp01Icon} size={17} strokeWidth={2.2} />
+              <AppIcon icon={ArrowUp02Icon} size={16} strokeWidth={1.75} />
             </button>
           ) : null}
           <button
@@ -653,12 +652,7 @@ const ComposerSubmitActions = memo(function ComposerSubmitActions({
             onClick={() => void abortThread(sessionId)}
             aria-label="Stop response"
             title="Stop response"
-            className={cn(
-              "inline-flex size-8 cursor-pointer items-center justify-center rounded-full border-0 transition-colors duration-fast",
-              canSend
-                ? "bg-fill-secondary text-primary hover:bg-fill-secondary-hover"
-                : "bg-fill-primary text-on-primary hover:bg-fill-primary-hover",
-            )}
+            className="inline-flex size-[30px] cursor-pointer items-center justify-center rounded-full border-0 bg-control text-primary transition-colors duration-fast hover:bg-control-hover active:bg-control-pressed"
           >
             <AppIcon icon={StopIcon} size={14} />
           </button>
@@ -672,15 +666,15 @@ const ComposerSubmitActions = memo(function ComposerSubmitActions({
           aria-label={held ? "Sending when files finish" : "Send message"}
           title={held ? "Sending when files finish" : "Send message (Enter)"}
           className={cn(
-            "inline-flex size-8 cursor-pointer items-center justify-center rounded-full border-0 transition-colors duration-fast",
+            "inline-flex size-[30px] cursor-pointer items-center justify-center rounded-full border-0 transition-colors duration-fast",
             held
-              ? "bg-fill-accent text-on-accent"
+              ? "[background:var(--yk-btn-primary)] text-white opacity-80"
               : canSend
-                ? "bg-fill-primary text-on-primary hover:bg-fill-primary-hover"
-                : "pointer-events-none bg-fill-disabled text-button-disabled",
+                ? "[background:var(--yk-btn-primary)] text-white hover:[background:var(--yk-btn-primary-hover)] active:[background:var(--yk-btn-primary-pressed)]"
+                : "pointer-events-none bg-control text-muted",
           )}
         >
-          <AppIcon icon={ArrowUp01Icon} size={17} strokeWidth={2.2} />
+          <AppIcon icon={ArrowUp02Icon} size={16} strokeWidth={1.75} />
         </button>
       )}
     </div>
@@ -2333,7 +2327,7 @@ export function Composer({
       ) : null}
 
       {tooLong ? (
-        <p className="mb-2 text-caption text-danger" role="alert">
+        <p className="mb-2 text-caption text-primary" role="alert">
           {tooLong}
         </p>
       ) : null}
@@ -2346,7 +2340,7 @@ export function Composer({
 
       {note ? (
         <p
-          className="mb-2 text-caption text-danger data-[tone=mono]:text-secondary"
+          className="mb-2 text-caption text-primary data-[tone=mono]:text-secondary"
           data-tone={note.tone}
           role="status"
         >
@@ -2399,10 +2393,9 @@ export function Composer({
         <div
           aria-hidden="true"
           className={cn(
-            "glass-composer pointer-events-none self-stretch rounded-composer transition-shadow duration-fast",
+            "pointer-events-none min-h-[44px] self-stretch rounded-[var(--yk-radius-composer)] bg-[var(--yk-composer)] transition-colors duration-base group-focus-within/row:bg-[var(--yk-composer-focus)]",
             activeQuote ? "[grid-area:1/1/3/3]" : "[grid-area:1/1/2/3]",
-            tooLong && "bg-tint-red",
-            (dragging || draggingMention || composerMentionDragOver) && "ring-2 ring-fill-accent/60",
+            (dragging || draggingMention || composerMentionDragOver) && "bg-[var(--yk-composer-focus)]",
           )}
         />
 
@@ -2423,9 +2416,9 @@ export function Composer({
               data-composer-plus=""
               aria-label="Add context"
               title="Add"
-              className="hit-coarse relative inline-flex size-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary transition-colors duration-fast outline-none hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus aria-expanded:bg-fill-ghost-hover aria-expanded:text-primary"
+              className="hit-coarse relative inline-flex size-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-secondary transition-colors duration-fast outline-none hover:bg-hover hover:text-primary active:bg-pressed aria-expanded:bg-hover aria-expanded:text-primary"
             >
-              <Plus className="size-4" aria-hidden="true" />
+              <AppIcon icon={Add01Icon} size={16} strokeWidth={1.5} />
             </MenuTrigger>
             <MenuContent side="top" align="start" sideOffset={C.menuOffset}>
               <MenuItem onClick={() => fileInputRef.current?.click()}>
@@ -2542,7 +2535,7 @@ export function Composer({
             <AlertDialogClose render={<Button type="button" variant="secondary" />}>Cancel</AlertDialogClose>
             <Button
               type="button"
-              variant="danger"
+              variant="primary"
               onClick={() => {
                 if (!pendingRemoveImage) return
                 const targetKey = pendingRemoveImage.key

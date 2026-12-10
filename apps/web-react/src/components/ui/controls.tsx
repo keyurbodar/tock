@@ -28,7 +28,7 @@ export function Checkbox({ className, indeterminate, ...props }: CheckboxProps) 
       data-slot="checkbox"
       indeterminate={indeterminate}
       className={cn(
-        "grid size-checkbox shrink-0 cursor-pointer place-items-center rounded-checkbox border border-strong bg-transparent outline-none transition-[background-color,border-color,box-shadow] duration-fast ease-out hover:border-stronger data-checked:border-transparent data-checked:bg-fill-primary data-checked:text-on-primary data-indeterminate:border-transparent data-indeterminate:bg-fill-primary data-indeterminate:text-on-primary data-disabled:pointer-events-none data-disabled:opacity-disabled",
+        "grid size-4 shrink-0 cursor-pointer place-items-center rounded-[var(--yk-radius-control)] border-0 bg-control outline-none transition-[background,background-color,color] duration-fast ease-out hover:bg-control-hover data-[checked]:[background:var(--yk-btn-primary)] data-[checked]:text-white data-[indeterminate]:[background:var(--yk-btn-primary)] data-[indeterminate]:text-white data-[disabled]:pointer-events-none data-[disabled]:opacity-40",
         className,
       )}
       {...props}
@@ -47,23 +47,35 @@ export function Checkbox({ className, indeterminate, ...props }: CheckboxProps) 
 export interface SwitchProps
   extends Omit<ComponentProps<typeof BaseSwitch.Root>, "className" | "children"> {
   label?: string
+  size?: "default" | "sm"
   className?: string
 }
 
-export function Switch({ label, className, "aria-label": ariaLabel, ...props }: SwitchProps) {
+export function Switch({
+  label,
+  size = "default",
+  className,
+  "aria-label": ariaLabel,
+  ...props
+}: SwitchProps) {
+  const isSm = size === "sm"
   return (
     <BaseSwitch.Root
       data-slot="switch"
       aria-label={ariaLabel ?? label}
       className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full bg-switch-track p-0.5 outline-none transition-[background-color,box-shadow] duration-snap ease-out data-checked:bg-fill-accent data-disabled:pointer-events-none data-disabled:opacity-disabled",
+        "relative inline-flex shrink-0 cursor-pointer items-center rounded-full border-0 bg-[var(--yk-switch-off)] p-0.5 outline-none transition-[background,background-color] duration-snap ease-out data-[checked]:[background:var(--yk-switch-on)] data-[disabled]:pointer-events-none data-[disabled]:opacity-40",
+        isSm ? "h-4 w-7" : "h-5 w-[34px]",
         className,
       )}
       {...props}
     >
       <BaseSwitch.Thumb
         data-slot="switch-thumb"
-        className="pointer-events-none block size-4 translate-x-0 rounded-full bg-paper shadow-sm transition-transform duration-snap ease-out data-checked:translate-x-4"
+        className={cn(
+          "pointer-events-none block translate-x-0 rounded-full bg-[var(--yk-switch-knob-off)] transition-[transform,background-color] duration-snap ease-out data-[checked]:bg-[var(--yk-switch-knob-on)]",
+          isSm ? "size-3 data-[checked]:translate-x-3" : "size-4 data-[checked]:translate-x-3.5",
+        )}
       />
     </BaseSwitch.Root>
   )
@@ -199,7 +211,7 @@ export function Select({
         data-slot="select-trigger"
         aria-label={label}
         className={cn(
-          "cds-size-base relative flex h-control w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-input bg-input/32 px-2.5 text-base text-primary outline-none transition-[color,border-color,background-color,box-shadow] duration-fast ease-out hover:border-strong hover:bg-input/48 disabled:pointer-events-none disabled:opacity-disabled pointer-fine:text-body",
+          "relative flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--yk-radius-pill)] border-0 bg-[var(--yk-bg-field)] px-2.5 text-base text-primary outline-none transition-[color,background-color] duration-fast ease-out hover:bg-[var(--yk-bg-raised)] focus:bg-[var(--yk-bg-raised)] disabled:pointer-events-none disabled:opacity-40 pointer-fine:text-body",
           className,
           triggerClassName,
         )}
@@ -223,7 +235,7 @@ export function Select({
           <BaseSelect.Popup
             data-slot="select-content"
             className={cn(
-              "dropdown-glass relative max-h-(--available-height) min-w-[max(var(--anchor-width),11rem)] origin-(--transform-origin) rounded-lg p-1 text-footnote text-primary shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] outline-none focus:outline-none [-webkit-app-region:no-drag] transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-98 data-ending-style:opacity-0 data-ending-style:scale-98",
+              "relative max-h-(--available-height) min-w-[max(var(--anchor-width),11rem)] origin-(--transform-origin) rounded-[var(--yk-radius-modal)] border-0 bg-overlay p-1 text-footnote text-primary shadow-overlay outline-none focus:outline-none [-webkit-app-region:no-drag] transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-98 data-ending-style:opacity-0 data-ending-style:scale-98",
               contentClassName,
             )}
           >
@@ -257,7 +269,7 @@ export function SelectItem({ className, children, ...props }: SelectItemProps) {
     <BaseSelect.Item
       data-slot="select-item"
       className={cn(
-        "relative flex min-h-7 pointer-coarse:min-h-9 cursor-pointer select-none items-center justify-between gap-2 rounded-sm px-2 py-1 text-footnote font-control text-primary outline-none data-highlighted:bg-hover data-selected:bg-selected data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-disabled",
+        "relative flex min-h-[30px] pointer-coarse:min-h-9 cursor-pointer select-none items-center justify-between gap-2 rounded-[var(--yk-radius-card)] px-[9px] py-1 text-footnote font-control text-primary outline-none data-[highlighted]:bg-[var(--yk-menu-hover)] data-[selected]:bg-[var(--yk-menu-selected)] data-[disabled]:pointer-events-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40",
         className,
       )}
       {...props}
@@ -275,7 +287,7 @@ export function SelectItem({ className, children, ...props }: SelectItemProps) {
 // ============================================================================
 
 const fieldSurfaceClass =
-  "w-full min-w-0 rounded-lg border border-input bg-input/32 px-md text-base pointer-fine:text-body font-normal text-primary outline-none placeholder:text-muted transition-[border-color,background-color] duration-fast ease-out hover:border-strong focus:border-strong aria-invalid:border-danger disabled:pointer-events-none disabled:opacity-disabled"
+  "w-full min-w-0 rounded-[var(--yk-radius-pill)] border-0 bg-[var(--yk-bg-field)] px-2.5 text-base pointer-fine:text-body font-normal text-primary caret-[var(--yk-caret)] outline-none placeholder:text-muted transition-[background-color] duration-fast ease-out hover:bg-[var(--yk-bg-raised)] focus:bg-[var(--yk-bg-raised)] disabled:pointer-events-none disabled:opacity-40"
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   bare?: boolean
@@ -287,8 +299,8 @@ export function Input({ bare = false, className, ...props }: InputProps) {
       data-slot="input"
       className={cn(
         bare
-          ? "w-full min-w-0 bg-transparent text-base pointer-fine:text-body text-primary outline-none placeholder:text-secondary disabled:pointer-events-none disabled:opacity-disabled"
-          : cn(fieldSurfaceClass, "cds-size-base h-control"),
+          ? "w-full min-w-0 border-0 bg-transparent text-base pointer-fine:text-body text-primary caret-[var(--yk-caret)] outline-none placeholder:text-secondary disabled:pointer-events-none disabled:opacity-40"
+          : cn(fieldSurfaceClass, "h-8"),
         className,
       )}
       {...props}
@@ -306,8 +318,8 @@ export function Textarea({ bare = false, className, ...props }: TextareaProps) {
       data-slot="textarea"
       className={cn(
         bare
-          ? "w-full min-w-0 resize-none bg-transparent text-base pointer-fine:text-body text-primary outline-none placeholder:text-secondary disabled:pointer-events-none disabled:opacity-disabled"
-          : cn(fieldSurfaceClass, "resize-none py-1.5"),
+          ? "w-full min-w-0 resize-none border-0 bg-transparent text-base pointer-fine:text-body text-primary caret-[var(--yk-caret)] outline-none placeholder:text-secondary disabled:pointer-events-none disabled:opacity-40"
+          : cn(fieldSurfaceClass, "resize-none px-3 py-2.5"),
         className,
       )}
       {...props}

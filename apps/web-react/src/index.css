@@ -129,6 +129,11 @@
   [contenteditable] {
     font-family: inherit;
   }
+  input,
+  textarea,
+  [contenteditable] {
+    caret-color: var(--yk-caret);
+  }
   code,
   kbd,
   pre,
@@ -1135,52 +1140,81 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
 [data-tone="slate"] { --bubble: var(--color-channel-plum-bubble); }
 [data-tone="plum"] { --bubble: var(--color-channel-clover-bubble); }
 
-/* Chat bubbles, as Duet draws them: prose text matching the composer, 7px 14px padding (--spacing 1.75, 3.5), an 18px radius
-   (--radius-bubble). Yours takes the channel's colour (--bubble) and, last in a run, squares its bottom-end corner and
-   grows Duet's 6x11 tail; Claude's is the 10% control fill. */
+/* Chat bubbles: Yuki v3 Telegram look — solid Dusk for you, #212121 for Yuki, no border or shadow,
+   6px inner corners inside a run, and 6x11 tails on the last bubble of a run on both sides. */
 .tk-bubble-me,
 .tk-bubble-agent {
   position: relative;
   max-width: 100%;
   padding: --spacing(1.75) --spacing(3.5);
-  border-radius: var(--radius-bubble);
+  border: 0;
+  border-radius: var(--yk-radius-bubble);
+  box-shadow: none;
   font-size: var(--text-body);
   line-height: var(--text-body--line-height);
   letter-spacing: var(--text-body--letter-spacing);
   font-weight: var(--font-weight-normal);
-  color: var(--cds-text-primary);
   overflow-wrap: anywhere;
 }
 .tk-bubble-me {
-  background: var(--bubble);
+  background: var(--yk-bubble-me);
+  color: var(--yk-bubble-me-ink);
+  margin-inline-end: 6px;
+}
+.tk-bubble-me[data-group-next="true"] {
+  border-end-end-radius: var(--yk-radius-bubble-inner);
+}
+.tk-bubble-me[data-group-prev="true"] {
+  border-start-end-radius: var(--yk-radius-bubble-inner);
 }
 .tk-bubble-me[data-tail="true"] {
   border-end-end-radius: 0;
-  margin-inline-end: --spacing(1.5);
 }
 .tk-bubble-me[data-tail="true"]::after {
   content: "";
   position: absolute;
-  inset-inline-end: calc(--spacing(1.5) * -1);
+  inset-inline-end: -6px;
   bottom: 0;
-  width: --spacing(1.5);
+  width: 6px;
   height: 11px;
-  background: var(--bubble);
-  clip-path: path("M-1 0H0C0 7 3.6 9.5 6 11C3.5 10.5 1.5 11 0 11H-1Z");
+  background: var(--yk-bubble-me);
+  clip-path: path("M -1 0 H 0 C 0 7 3.6 9.5 6 11 C 3.5 10.5 1.5 11 0 11 H -1 Z");
   pointer-events: none;
 }
 .tk-bubble-me[data-tail="true"]:dir(rtl)::after {
-  clip-path: path("M7 0H6C6 7 2.4 9.5 0 11C2.5 10.5 4.5 11 6 11H7Z");
-}
-.tk-bubble-me[data-group-next="true"] {
-  margin-inline-end: --spacing(1.5);
+  clip-path: path("M 7 0 H 6 C 6 7 2.4 9.5 0 11 C 2.5 10.5 4.5 11 6 11 H 7 Z");
 }
 .tk-bubble-me .chat-markdown a:not(.chat-markdown-file-link, :has([data-slot="context-chip-label"])) {
   color: inherit;
   text-decoration: underline;
 }
 .tk-bubble-agent {
-  background: var(--cds-fill-control);
+  background: var(--yk-bubble-yuki);
+  color: var(--yk-bubble-yuki-ink);
+  margin-inline-start: 6px;
+}
+.tk-bubble-agent[data-group-next="true"] {
+  border-end-start-radius: var(--yk-radius-bubble-inner);
+}
+.tk-bubble-agent[data-group-prev="true"] {
+  border-start-start-radius: var(--yk-radius-bubble-inner);
+}
+.tk-bubble-agent:is([data-tail="true"], :not([data-group-next="true"]):not([data-tail="false"])) {
+  border-end-start-radius: 0;
+}
+.tk-bubble-agent:is([data-tail="true"], :not([data-group-next="true"]):not([data-tail="false"]))::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: -6px;
+  bottom: 0;
+  width: 6px;
+  height: 11px;
+  background: var(--yk-bubble-yuki);
+  clip-path: path("M 7 0 H 6 C 6 7 2.4 9.5 0 11 C 2.5 10.5 4.5 11 6 11 H 7 Z");
+  pointer-events: none;
+}
+.tk-bubble-agent:is([data-tail="true"], :not([data-group-next="true"]):not([data-tail="false"])):dir(rtl)::after {
+  clip-path: path("M -1 0 H 0 C 0 7 3.6 9.5 6 11 C 3.5 10.5 1.5 11 0 11 H -1 Z");
 }
 /* Reply quote card inside a message bubble (1:1 Kat prototype) */
 .tk-quote-card {

@@ -6,16 +6,16 @@ import { buttonClass, type ButtonSize } from "./button"
 import { ScrollArea } from "./scroll-area"
 
 export const DIALOG_BACKDROP_CLASS =
-  "dialog-backdrop fixed inset-0 z-50 transition-all duration-base data-starting-style:opacity-0 data-ending-style:opacity-0"
+  "fixed inset-0 z-50 bg-[var(--yk-bg-scrim)] transition-all duration-base data-starting-style:opacity-0 data-ending-style:opacity-0"
 
 export const DIALOG_VIEWPORT_CLASS =
   "fixed inset-0 z-50 grid grid-rows-[1fr_auto_1fr] justify-items-center overflow-y-auto p-4 [-webkit-app-region:no-drag] max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12"
 
 export const DIALOG_POPUP_CLASS =
-  "dialog-glass relative row-start-2 flex min-h-0 w-full max-w-[512px] min-w-0 flex-col rounded-xl border text-primary outline-none [-webkit-app-region:no-drag] transition-[scale,opacity,translate] duration-base ease-in-out will-change-transform data-starting-style:opacity-0 data-starting-style:scale-98 data-ending-style:opacity-0 data-ending-style:scale-98"
+  "relative row-start-2 flex min-h-0 w-full max-w-[512px] min-w-0 flex-col rounded-[var(--yk-radius-modal)] border-0 bg-overlay text-primary shadow-modal outline-none [-webkit-app-region:no-drag] transition-[scale,opacity,translate] duration-base ease-in-out will-change-transform data-starting-style:opacity-0 data-starting-style:scale-98 data-ending-style:opacity-0 data-ending-style:scale-98"
 
 export const DIALOG_MOBILE_SHEET_CLASS =
-  "max-sm:max-w-none max-sm:rounded-none max-sm:border-x-0 max-sm:border-t max-sm:border-b-0 max-sm:data-starting-style:translate-y-4 max-sm:data-ending-style:translate-y-4"
+  "max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:data-starting-style:translate-y-4 max-sm:data-ending-style:translate-y-4"
 
 export const Dialog = BaseDialog.Root
 export type DialogProps = ComponentProps<typeof BaseDialog.Root>
@@ -77,7 +77,7 @@ export function DialogPopup({
               className={cn(
                 buttonClass("ghost-muted", closeButtonSize),
                 closeButtonSize === "icon-sm" && "size-7",
-                "absolute top-3.5 end-3.5 rounded-md",
+                "absolute top-3.5 end-3.5 rounded-[var(--yk-radius-pill)]",
               )}
             >
               <X className="size-3.5" />

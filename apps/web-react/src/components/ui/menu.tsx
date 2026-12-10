@@ -16,13 +16,13 @@ export const MenuSubmenu = BaseMenu.SubmenuRoot
 export const MenuRadioGroup = BaseMenu.RadioGroup
 
 export const menuPopupClass =
-  "dropdown-glass relative flex min-w-[min(10rem,calc(100vw-2rem))] max-w-[min(320px,calc(100vw-2rem))] origin-(--transform-origin) flex-col rounded-lg text-footnote font-normal text-primary shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] outline-none focus:outline-none select-none [-webkit-app-region:no-drag] transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-98 data-ending-style:opacity-0 data-ending-style:scale-98"
+  "relative flex min-w-[min(10rem,calc(100vw-2rem))] max-w-[min(320px,calc(100vw-2rem))] origin-(--transform-origin) flex-col rounded-[var(--yk-radius-modal)] border-0 bg-overlay p-1 text-footnote font-normal text-primary shadow-overlay outline-none focus:outline-none select-none [-webkit-app-region:no-drag] transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-98 data-ending-style:opacity-0 data-ending-style:scale-98"
 
 export const menuViewportClass =
-  "max-h-(--available-height) w-full overflow-x-hidden overflow-y-auto rounded-[inherit] p-1 tk-scroll"
+  "max-h-(--available-height) w-full overflow-x-hidden overflow-y-auto rounded-[inherit] tk-scroll"
 
 export const menuItemClass =
-  "flex min-h-7 pointer-coarse:min-h-9 w-full cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1 text-footnote font-control text-primary outline-none data-highlighted:bg-hover data-popup-open:bg-hover data-selected:bg-selected data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-disabled data-[variant=danger]:text-danger data-[variant=destructive]:text-danger data-inset:ps-8 [&>svg]:pointer-events-none [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-3.5 [&>svg:not([class*='text-'])]:text-secondary data-[variant=danger]:[&>svg:not([class*='text-'])]:text-current data-[variant=destructive]:[&>svg:not([class*='text-'])]:text-current"
+  "flex min-h-[30px] pointer-coarse:min-h-9 w-full cursor-pointer select-none items-center gap-2 rounded-[var(--yk-radius-card)] px-[9px] py-1 text-footnote font-control text-primary outline-none data-[highlighted]:bg-[var(--yk-menu-hover)] data-[popup-open]:bg-[var(--yk-menu-hover)] data-[selected]:bg-[var(--yk-menu-selected)] data-[disabled]:pointer-events-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 data-[variant=danger]:font-medium data-[variant=destructive]:font-medium data-inset:ps-8 [&>svg]:pointer-events-none [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-3.5 [&>svg:not([class*='text-'])]:text-secondary"
 
 export function MenuCheckboxItem({
   className,
@@ -33,7 +33,7 @@ export function MenuCheckboxItem({
     <BaseMenu.CheckboxItem
       data-slot="menu-checkbox-item"
       className={cn(
-        "grid min-h-7 pointer-coarse:min-h-9 w-full cursor-pointer select-none grid-cols-[1rem_minmax(0,1fr)] items-center gap-2 rounded-sm py-1 ps-2 pe-3 text-footnote font-control text-primary outline-none data-highlighted:bg-hover data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-disabled [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
+        "grid min-h-[30px] pointer-coarse:min-h-9 w-full cursor-pointer select-none grid-cols-[1rem_minmax(0,1fr)] items-center gap-2 rounded-[var(--yk-radius-card)] py-1 ps-[9px] pe-3 text-footnote font-control text-primary outline-none data-[highlighted]:bg-[var(--yk-menu-hover)] data-[checked]:bg-[var(--yk-menu-selected)] data-[disabled]:pointer-events-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
         className,
       )}
       {...props}
@@ -55,7 +55,7 @@ export function MenuRadioItem({
     <BaseMenu.RadioItem
       data-slot="menu-radio-item"
       className={cn(
-        "flex min-h-7 pointer-coarse:min-h-9 w-full cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1 text-footnote font-control text-primary outline-none data-checked:bg-selected data-highlighted:bg-hover data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-disabled [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
+        "flex min-h-[30px] pointer-coarse:min-h-9 w-full cursor-pointer select-none items-center gap-2 rounded-[var(--yk-radius-card)] px-[9px] py-1 text-footnote font-control text-primary outline-none data-[checked]:bg-[var(--yk-menu-selected)] data-[highlighted]:bg-[var(--yk-menu-hover)] data-[disabled]:pointer-events-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
         className,
       )}
       {...props}
@@ -142,6 +142,7 @@ export { MenuContent as MenuPopup }
 export interface MenuItemProps extends Omit<ComponentProps<typeof BaseMenu.Item>, "className"> {
   inset?: boolean
   variant?: "default" | "danger" | "destructive"
+  destructive?: boolean
   density?: "default" | "touch"
   className?: string
 }
@@ -149,15 +150,17 @@ export interface MenuItemProps extends Omit<ComponentProps<typeof BaseMenu.Item>
 export function MenuItem({
   inset,
   variant = "default",
+  destructive = false,
   density = "default",
   className,
   ...props
 }: MenuItemProps) {
+  const resolvedVariant = destructive ? "destructive" : variant
   return (
     <BaseMenu.Item
       data-slot="menu-item"
       data-inset={inset ? "" : undefined}
-      data-variant={variant}
+      data-variant={resolvedVariant}
       data-density={density}
       className={cn(menuItemClass, density === "touch" && "min-h-10", className)}
       {...props}

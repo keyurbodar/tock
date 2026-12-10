@@ -1,16 +1,16 @@
-export type YukiTheme = "moss" | "neutral"
+export type YukiTheme = "lighter" | "moss"
 export type YukiBubbleStrength = "soft" | "medium" | "deep"
 
 const THEME_STORAGE_KEY = "kiko.theme.v1"
 const BUBBLES_STORAGE_KEY = "kiko.bubbles.v1"
 
 const THEME_META_COLOR: Record<YukiTheme, string> = {
+  lighter: "#141414",
   moss: "#1B1C1A",
-  neutral: "#111111",
 }
 
 function isTheme(value: unknown): value is YukiTheme {
-  return value === "moss" || value === "neutral"
+  return value === "lighter" || value === "moss"
 }
 
 function isBubbleStrength(value: unknown): value is YukiBubbleStrength {
@@ -18,15 +18,16 @@ function isBubbleStrength(value: unknown): value is YukiBubbleStrength {
 }
 
 export function getStoredTheme(): YukiTheme {
-  if (typeof window === "undefined") return "moss"
+  if (typeof window === "undefined") return "lighter"
   try {
     const stored = window.localStorage.getItem(THEME_STORAGE_KEY)
     if (isTheme(stored)) return stored
+    if (stored === "neutral") return "lighter"
   } catch {
     // Ignore storage errors
   }
   const attr = document.documentElement.getAttribute("data-theme")
-  return isTheme(attr) ? attr : "moss"
+  return isTheme(attr) ? attr : "lighter"
 }
 
 export function getStoredBubbleStrength(): YukiBubbleStrength {

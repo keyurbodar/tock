@@ -1,16 +1,16 @@
 /*
- * Yuki tokens v2 + CDS spacing & radius system.
- * Replaces the legacy 1,682-line Duet dump with three clean layers:
+ * Yuki tokens v3: Lighter with Dusk.
  *
- *   1. Palette   A theme sets 13 neutral steps (--yk-n-0 dark … --yk-n-12 light) and 6 accent steps (--yk-a-*).
- *                Status, tint, channel, and chart hues are fixed. Nothing else is themed by hand.
- *   2. Semantic  ~95 role tokens (--yk-*) with distinct interactive states (soft -> hover -> selected ->
- *                selected-hover -> pressed) plus CDS spacing, control sizing (with touch bumps), and radius scales.
- *                Thin --cds-* / shadcn aliases point at --yk-* so every legacy consumer rethemes automatically.
- *   3. Tailwind  Maps both the concise Yuki v2 utilities (bg-canvas, bg-hover, bg-selected,
- *                bg-control, border-subtle …) and existing utilities onto the semantic layer.
+ * Neutrals are Lighter's own (pure greys, zero chroma, OKLCH).
+ * The accent is Dusk, a dusty violet. Primary actions use the Haze recipe: a soft top light over a mid Dusk.
+ * Every interactive state is a step of white over the surface, so states read the same on any neutral.
  *
- * Dark only. Switch with data-theme="neutral|moss", data-accent="rose", data-bubbles="soft|medium|deep".
+ *   1. Palette   neutrals --yk-n-*, Dusk --yk-a-*, status, icon tints. Nothing else holds a raw colour.
+ *   2. Semantic  what components use: bg, state, text, accent, status, buttons, bubbles, elevation,
+ *                plus thin --cds-* / shadcn aliases so every legacy consumer rethemes automatically.
+ *   3. Tailwind  maps Yuki v3 utilities and existing utilities onto the semantic layer.
+ *
+ * Dark only. Switch with data-theme="lighter|moss", data-accent="dusk", data-bubbles="soft|medium|deep".
  * This is the only file that may hold a literal colour, duration, or easing.
  */
 
@@ -19,20 +19,20 @@
  * ================================================================================================================= */
 
 :root,
-[data-theme="neutral"] {
-  --yk-n-0: #0c0c0c;
-  --yk-n-1: #111111;
-  --yk-n-2: #161616;
-  --yk-n-3: #191919;
-  --yk-n-4: #202020;
-  --yk-n-5: #2a2a2a;
-  --yk-n-6: #343434;
-  --yk-n-7: #444444;
-  --yk-n-8: #606060;
-  --yk-n-9: #8d8d8d;
-  --yk-n-10: #b5b5b5;
-  --yk-n-11: #e0e0e0;
-  --yk-n-12: #ffffff;
+[data-theme="lighter"] {
+  --yk-n-0: #070707;
+  --yk-n-1: #141414;
+  --yk-n-2: #1A1A1A;
+  --yk-n-3: #1C1C1C;
+  --yk-n-4: #212121;
+  --yk-n-5: #242424;
+  --yk-n-6: #2E2E2E;
+  --yk-n-7: #3A3A3A;
+  --yk-n-8: #565656;
+  --yk-n-9: #777777;
+  --yk-n-10: #9A9A9A;
+  --yk-n-11: #B0B0B0;
+  --yk-n-12: #F3F3F3;
 }
 
 [data-theme="moss"] {
@@ -52,35 +52,51 @@
 }
 
 :root,
-[data-accent="rose"] {
-  --yk-a-100: #ffd2df;
-  --yk-a-200: #ff9fb8;
-  --yk-a-300: #f27a9a;
-  --yk-a-400: #ef5d84;
-  --yk-a-500: #d6456d;
-  --yk-a-600: #b63258;
+[data-accent="dusk"] {
+  --yk-a-100: #E6E1F5;
+  --yk-a-200: #C3BAE6;
+  --yk-a-300: #A497D2;
+  --yk-a-400: #8A7CC0;
+  --yk-a-500: #7264A8;
+  --yk-a-600: #5A4E8A;
+  --yk-a-ground: #3A3358;
 }
 
 :root {
-  /* Fixed status hues */
-  --yk-success-400: #74d39b;
-  --yk-info-400: #7fb8f4;
-  --yk-warning-400: #f2c14e;
-  --yk-danger-400: #ff7a7a;
-  --yk-danger-200: #ff9a9a;
+  /* Status hues: dots, bars and icons only */
+  --yk-green: oklch(77.1% .173 158.9);
+  --yk-blue: #7FB8F4;
+  --yk-amber: oklch(84% .172 84.1);
+  --yk-red: oklch(66.6% .185 20.4);
 
-  /* Fixed tint hues */
-  --yk-hue-rose: #f08cb5;
-  --yk-hue-blue: #7fb8f4;
-  --yk-hue-green: #a3cf7a;
-  --yk-hue-violet: #b9a2f2;
-  --yk-hue-orange: #f2a66b;
-  --yk-hue-aqua: #6fd3cf;
-  --yk-hue-yellow: #f2c96b;
-  --yk-hue-red: #ff9a9a;
+  --yk-success-400: var(--yk-green);
+  --yk-info-400: var(--yk-blue);
+  --yk-warning-400: var(--yk-amber);
+  --yk-danger-400: var(--yk-red);
+  --yk-danger-200: var(--yk-red);
+
+  /* Icon tints: folders, chats, connector tiles */
+  --yk-tint-green: #A3CF7A;
+  --yk-tint-blue: #7FB8F4;
+  --yk-tint-yellow: #F6C453;
+  --yk-tint-pink: #F08CB5;
+  --yk-tint-rose: #F08CB5;
+  --yk-tint-violet: #B9A2F2;
+  --yk-tint-orange: #F2A66B;
+  --yk-tint-aqua: #6FD3CF;
+
+  /* Legacy hue aliases */
+  --yk-hue-rose: var(--yk-tint-rose);
+  --yk-hue-blue: var(--yk-tint-blue);
+  --yk-hue-green: var(--yk-tint-green);
+  --yk-hue-violet: var(--yk-tint-violet);
+  --yk-hue-orange: var(--yk-tint-orange);
+  --yk-hue-aqua: var(--yk-tint-aqua);
+  --yk-hue-yellow: var(--yk-tint-yellow);
+  --yk-hue-red: var(--yk-red);
 
   /* Extremes */
-  --yk-white: #ffffff;
+  --yk-white: #FFFFFF;
   --yk-black: #000000;
 
   /* Fixed channel base hues (mixed into --yk-bg-canvas via --yk-bubble-mix) */
@@ -96,14 +112,14 @@
   --yk-ch-rose: #c46686;
 
   /* Chart categorical palette */
-  --yk-viz-1: #ef5d84;
-  --yk-viz-2: #7fb8f4;
-  --yk-viz-3: #6fd3cf;
-  --yk-viz-4: #f2c96b;
-  --yk-viz-5: #b9a2f2;
-  --yk-viz-6: #a3cf7a;
-  --yk-viz-7: #f2a66b;
-  --yk-viz-8: #ff9a9a;
+  --yk-viz-1: #8A7CC0;
+  --yk-viz-2: #7FB8F4;
+  --yk-viz-3: #6FD3CF;
+  --yk-viz-4: #F6C453;
+  --yk-viz-5: #B9A2F2;
+  --yk-viz-6: #A3CF7A;
+  --yk-viz-7: #F2A66B;
+  --yk-viz-8: #F08CB5;
 }
 
 /* =================================================================================================================
@@ -113,34 +129,49 @@
 :root,
 [data-theme],
 [data-accent] {
-  /* Backgrounds: one calm plane (sidebar + page share canvas) with clear elevation steps */
-  --yk-bg-sunken: color-mix(in srgb, var(--yk-white) 4%, var(--yk-bg-canvas)); /* harmonious stepped well: never a pitch-black hole */
-  --yk-bg-canvas: var(--yk-n-1);           /* page & sidebar ground */
-  --yk-bg-subtle: var(--yk-n-2);           /* quiet step above canvas: cards, inset panes */
-  --yk-bg-raised: var(--yk-n-3);           /* elevated cards, composer, active panels */
-  --yk-bg-overlay: var(--yk-n-4);          /* menus, popovers, dialogs, drawers */
-  --yk-bg-scrim: color-mix(in srgb, var(--yk-black) 55%, transparent);
+  /* Surfaces: one plane. Sidebar, pages and chat share the canvas. */
+  --yk-bg-sunken: var(--yk-n-0);
+  --yk-bg-canvas: var(--yk-n-1);
+  --yk-bg-subtle: var(--yk-n-2);
+  --yk-bg-overlay: var(--yk-n-3);
+  --yk-bg-field: var(--yk-n-4);
+  --yk-bg-raised: var(--yk-n-5);
+  --yk-bg-scrim: color-mix(in srgb, var(--yk-black) 48%, transparent);
 
-  /* Interactive fills: unmistakable progression — soft (3%) < hover (6%) < selected (10.5%) < selected-hover (14%) < pressed (16.5%) */
-  --yk-fill-soft: color-mix(in srgb, var(--yk-white) 3%, transparent);
-  --yk-fill-hover: color-mix(in srgb, var(--yk-white) 6%, transparent);
-  --yk-fill-selected: color-mix(in srgb, var(--yk-white) 10.5%, transparent);
-  --yk-fill-selected-hover: color-mix(in srgb, var(--yk-white) 14%, transparent);
-  --yk-fill-pressed: color-mix(in srgb, var(--yk-white) 16.5%, transparent);
-  --yk-fill-control: var(--yk-n-4);
-  --yk-fill-control-hover: var(--yk-n-5);
-  --yk-fill-control-active: var(--yk-n-6);
-  --yk-fill-switch-off: var(--yk-n-6);
-  --yk-fill-disabled: color-mix(in srgb, var(--yk-white) 4%, transparent);
+  /* States: white over whatever is underneath. Each step is its own shade. */
+  --yk-state-hover: oklch(100% 0 0 / .04);
+  --yk-state-selected: oklch(100% 0 0 / .07);
+  --yk-state-selected-hover: oklch(100% 0 0 / .09);
+  --yk-state-pressed: oklch(100% 0 0 / .11);
+  --yk-fill-control: oklch(100% 0 0 / .05);
+  --yk-fill-control-hover: oklch(100% 0 0 / .08);
+  --yk-fill-control-pressed: oklch(100% 0 0 / .11);
+  --yk-fill-control-active: var(--yk-fill-control-pressed);
+  --yk-menu-hover: oklch(100% 0 0 / .06);
+  --yk-menu-selected: oklch(100% 0 0 / .09);
+  --yk-group-band: oklch(100% 0 0 / .03);
+  --yk-edge-top: inset 0 .4px 0 0 #ffffff14;
 
-  /* Text */
-  --yk-text-primary: var(--yk-n-11);
-  --yk-text-secondary: var(--yk-n-9);
-  --yk-text-muted: var(--yk-n-8);
-  --yk-text-disabled: var(--yk-n-7);
+  /* Legacy state fill aliases */
+  --yk-fill-soft: var(--yk-group-band);
+  --yk-fill-hover: var(--yk-state-hover);
+  --yk-fill-selected: var(--yk-state-selected);
+  --yk-fill-selected-hover: var(--yk-state-selected-hover);
+  --yk-fill-pressed: var(--yk-state-pressed);
+  --yk-fill-switch-off: var(--yk-switch-off);
+  --yk-fill-disabled: oklch(100% 0 0 / .04);
+
+  /* Text: never red or pink; alerts read through weight and an icon */
+  --yk-text-primary: var(--yk-n-12);
+  --yk-text-dim: var(--yk-n-11);
+  --yk-text-secondary: var(--yk-n-10);
+  --yk-text-muted: var(--yk-n-9);
+  --yk-text-disabled: var(--yk-n-8);
   --yk-text-inverse: var(--yk-n-1);
   --yk-text-accent: var(--yk-a-200);
   --yk-text-on-accent: var(--yk-white);
+  --yk-text-alert: var(--yk-text-primary);
+  --yk-text-danger: var(--yk-text-primary);
 
   /* Lines: use rarely — space and contrast separate first */
   --yk-line-subtle: color-mix(in srgb, var(--yk-white) 6%, transparent);
@@ -150,72 +181,96 @@
 
   /* Accent */
   --yk-accent: var(--yk-a-400);
+  --yk-accent-text: var(--yk-a-300);
   --yk-accent-hover: var(--yk-a-300);
   --yk-accent-pressed: var(--yk-a-500);
-  --yk-accent-soft: color-mix(in srgb, var(--yk-a-400) 14%, transparent);
+  --yk-accent-soft: color-mix(in srgb, var(--yk-a-400) 16%, transparent);
   --yk-accent-selected: color-mix(in srgb, var(--yk-a-400) 20%, transparent);
   --yk-accent-faint: color-mix(in srgb, var(--yk-a-400) 7%, transparent);
+  --yk-caret: var(--yk-a-300);
 
-  /* Status: foreground + soft wash */
-  --yk-success: var(--yk-success-400);
-  --yk-success-soft: color-mix(in srgb, var(--yk-success-400) 14%, transparent);
-  --yk-info: var(--yk-info-400);
-  --yk-info-soft: color-mix(in srgb, var(--yk-info-400) 14%, transparent);
-  --yk-warning: var(--yk-warning-400);
-  --yk-warning-soft: color-mix(in srgb, var(--yk-warning-400) 14%, transparent);
-  --yk-danger: var(--yk-danger-400);
-  --yk-danger-text: var(--yk-danger-200);
-  --yk-danger-soft: color-mix(in srgb, var(--yk-danger-400) 14%, transparent);
+  /* Status: foreground + soft wash (dots, bars and icons only for red) */
+  --yk-success: var(--yk-green);
+  --yk-success-soft: color-mix(in srgb, var(--yk-green) 14%, transparent);
+  --yk-info: var(--yk-blue);
+  --yk-info-soft: color-mix(in srgb, var(--yk-blue) 14%, transparent);
+  --yk-warning: var(--yk-amber);
+  --yk-warning-soft: color-mix(in srgb, var(--yk-amber) 14%, transparent);
+  --yk-danger: var(--yk-red);
+  --yk-fill-danger: var(--yk-red);
+  --yk-danger-text: var(--yk-text-primary);
+  --yk-danger-soft: color-mix(in srgb, var(--yk-red) 14%, transparent);
 
   /* Routine runs */
-  --yk-run-done: var(--yk-success);
-  --yk-run-quiet: color-mix(in srgb, var(--yk-success-400) 28%, transparent);
-  --yk-run-failed: var(--yk-danger);
-  --yk-run-running: var(--yk-info);
+  --yk-run-done: var(--yk-green);
+  --yk-run-quiet: color-mix(in srgb, var(--yk-green) 28%, transparent);
+  --yk-run-failed: var(--yk-red);
+  --yk-run-running: var(--yk-blue);
+  --yk-unread: var(--yk-a-300);
+
+  /* Buttons (Haze primary recipe) */
+  --yk-haze-mid: color-mix(in srgb, var(--yk-a-400) 62%, var(--yk-a-ground));
+  --yk-haze-mid-hover: color-mix(in srgb, var(--yk-a-300) 66%, var(--yk-a-ground));
+  --yk-haze-mid-pressed: color-mix(in srgb, var(--yk-a-500) 70%, var(--yk-a-ground));
+  --yk-btn-primary: radial-gradient(90% 80% at 50% 0%, rgb(255 255 255 / .10), transparent 70%), var(--yk-haze-mid);
+  --yk-btn-primary-hover: radial-gradient(90% 80% at 50% 0%, rgb(255 255 255 / .16), transparent 70%), var(--yk-haze-mid-hover);
+  --yk-btn-primary-pressed: radial-gradient(90% 80% at 50% 0%, rgb(255 255 255 / .06), transparent 70%), var(--yk-haze-mid-pressed);
+  --yk-btn-primary-ink: var(--yk-white);
+  --yk-btn-secondary: var(--yk-fill-control);
+  --yk-btn-secondary-hover: var(--yk-fill-control-hover);
+  --yk-btn-secondary-pressed: var(--yk-fill-control-pressed);
+  --yk-btn-secondary-ink: var(--yk-text-primary);
+  --yk-btn-ghost-hover: var(--yk-state-hover);
+  --yk-btn-ghost-pressed: var(--yk-state-pressed);
+  --yk-btn-disabled-opacity: .4;
+
+  /* Switch */
+  --yk-switch-off: var(--yk-n-5);
+  --yk-switch-on: var(--yk-btn-primary);
+  --yk-switch-knob-off: #BBBBBB;
+  --yk-switch-knob-on: var(--yk-white);
 
   /* Tints: icons, folders, chats, avatars */
-  --yk-tint-rose: var(--yk-hue-rose);
-  --yk-tint-rose-soft: color-mix(in srgb, var(--yk-hue-rose) 15%, transparent);
-  --yk-tint-blue: var(--yk-hue-blue);
-  --yk-tint-blue-soft: color-mix(in srgb, var(--yk-hue-blue) 15%, transparent);
-  --yk-tint-green: var(--yk-hue-green);
-  --yk-tint-green-soft: color-mix(in srgb, var(--yk-hue-green) 15%, transparent);
-  --yk-tint-violet: var(--yk-hue-violet);
-  --yk-tint-violet-soft: color-mix(in srgb, var(--yk-hue-violet) 15%, transparent);
-  --yk-tint-orange: var(--yk-hue-orange);
-  --yk-tint-orange-soft: color-mix(in srgb, var(--yk-hue-orange) 15%, transparent);
-  --yk-tint-aqua: var(--yk-hue-aqua);
-  --yk-tint-aqua-soft: color-mix(in srgb, var(--yk-hue-aqua) 15%, transparent);
-  --yk-tint-yellow: var(--yk-hue-yellow);
-  --yk-tint-yellow-soft: color-mix(in srgb, var(--yk-hue-yellow) 15%, transparent);
-  --yk-tint-red: var(--yk-hue-red);
-  --yk-tint-red-soft: color-mix(in srgb, var(--yk-hue-red) 15%, transparent);
+  --yk-tint-rose-soft: color-mix(in srgb, var(--yk-tint-rose) 15%, transparent);
+  --yk-tint-blue-soft: color-mix(in srgb, var(--yk-tint-blue) 15%, transparent);
+  --yk-tint-green-soft: color-mix(in srgb, var(--yk-tint-green) 15%, transparent);
+  --yk-tint-violet-soft: color-mix(in srgb, var(--yk-tint-violet) 15%, transparent);
+  --yk-tint-orange-soft: color-mix(in srgb, var(--yk-tint-orange) 15%, transparent);
+  --yk-tint-aqua-soft: color-mix(in srgb, var(--yk-tint-aqua) 15%, transparent);
+  --yk-tint-yellow-soft: color-mix(in srgb, var(--yk-tint-yellow) 15%, transparent);
+  --yk-tint-red: var(--yk-red);
+  --yk-tint-red-soft: color-mix(in srgb, var(--yk-red) 15%, transparent);
 
   /* Legacy named Yuki tints & shell chrome */
-  --yk-tint-matcha: var(--yk-hue-green);
-  --yk-tint-cornflower: var(--yk-hue-blue);
-  --yk-tint-amber: var(--yk-hue-yellow);
-  --yk-tint-lagoon: var(--yk-hue-aqua);
-  --yk-tint-terracotta: var(--yk-hue-orange);
-  --yk-tint-heather: var(--yk-hue-violet);
-  --yk-tint-clay: var(--yk-hue-orange);
+  --yk-tint-matcha: var(--yk-tint-green);
+  --yk-tint-cornflower: var(--yk-tint-blue);
+  --yk-tint-amber: var(--yk-tint-yellow);
+  --yk-tint-lagoon: var(--yk-tint-aqua);
+  --yk-tint-terracotta: var(--yk-tint-orange);
+  --yk-tint-heather: var(--yk-tint-violet);
+  --yk-tint-clay: var(--yk-tint-orange);
   --yk-bg: var(--yk-bg-canvas);
-  --yk-row-selected: var(--yk-fill-selected);
+  --yk-row-selected: var(--yk-state-selected);
   --yk-sidebar-border: var(--yk-line-subtle);
   --yk-pin-cutout: var(--yk-bg-canvas);
   --yk-pin-bg: color-mix(in srgb, var(--pin-tint) 13%, var(--yk-bg-sunken));
   --yk-pin-bg-open: color-mix(in srgb, var(--pin-tint) 18%, var(--yk-bg-sunken));
-  --yk-pin-cell-open: var(--yk-fill-selected);
+  --yk-pin-cell-open: var(--yk-state-selected);
   --yk-needs-you: var(--yk-warning);
   --yk-pill-bg: var(--yk-bg-overlay);
   --yk-pill-shadow: 0 4px 16px color-mix(in srgb, var(--yk-black) 38%, transparent);
   --yk-agent-running: var(--yk-info);
   --yk-agent-completed: var(--yk-success);
 
-  /* Chat bubbles: strength is one number */
+  /* Chat */
   --yk-bubble-mix: 32%;
-  --yk-bubble-user: color-mix(in srgb, var(--yk-a-400) var(--yk-bubble-mix), var(--yk-bg-canvas));
-  --yk-bubble-yuki: var(--yk-fill-control);
+  --yk-bubble-me: var(--yk-a-500);
+  --yk-bubble-me-ink: var(--yk-white);
+  --yk-bubble-yuki: var(--yk-n-4);
+  --yk-bubble-yuki-ink: var(--yk-text-primary);
+  --yk-bubble-user: var(--yk-bubble-me);
+  --yk-composer: var(--yk-n-4);
+  --yk-composer-focus: var(--yk-n-5);
 
   /* Focus & elevation */
   --yk-focus: none;
@@ -223,8 +278,8 @@
   --yk-shadow-sm: 0 2px 6px color-mix(in srgb, var(--yk-black) 26%, transparent);
   --yk-shadow-md: 0 6px 20px color-mix(in srgb, var(--yk-black) 36%, transparent);
   --yk-shadow-lg: 0 14px 36px color-mix(in srgb, var(--yk-black) 44%, transparent);
-  --yk-shadow-overlay: 0 14px 40px color-mix(in srgb, var(--yk-black) 50%, transparent), inset 0 0 0 1px var(--yk-line-subtle);
-  --yk-shadow-modal: 0 30px 80px color-mix(in srgb, var(--yk-black) 60%, transparent), inset 0 0 0 1px var(--yk-line-subtle);
+  --yk-shadow-overlay: 0 4px 14px #00000047;
+  --yk-shadow-modal: 0 24px 60px rgb(0 0 0 / .55);
 
   /* ── Thin --cds-* & shadcn compatibility bridge (100% derived from --yk-*) ─────────────────────────────────── */
   --cds-black: var(--yk-black);
@@ -242,7 +297,7 @@
   --cds-surface-card-hover: var(--yk-fill-hover);
   --cds-backdrop: var(--yk-bg-scrim);
 
-  --cds-fill-field: var(--yk-bg-sunken);
+  --cds-fill-field: var(--yk-bg-field);
   --cds-fill-field-ring: var(--yk-line);
   --cds-fill-card: var(--yk-fill-soft);
   --cds-fill-card-hover: var(--yk-fill-hover);
@@ -257,7 +312,7 @@
   --cds-bg-neutral: var(--yk-fill-control);
   --cds-bg-neutral-hover: var(--yk-fill-control-hover);
   --cds-bg-user-message: var(--yk-bubble-yuki);
-  --cds-switch-track: var(--yk-fill-switch-off);
+  --cds-switch-track: var(--yk-switch-off);
 
   --cds-fill-accent: var(--yk-accent);
   --cds-fill-accent-hover: var(--yk-accent-hover);
@@ -282,11 +337,11 @@
   --cds-bg-warning: var(--yk-warning-soft);
   --cds-text-warning: var(--yk-warning);
   --cds-on-warning: var(--yk-text-inverse);
-  --cds-fill-danger: var(--yk-danger);
+  --cds-fill-danger: var(--yk-fill-danger);
   --cds-fill-danger-hover: var(--yk-danger-200);
   --cds-bg-danger: var(--yk-danger-soft);
   --cds-bg-danger-layer: var(--yk-danger-soft);
-  --cds-text-danger: var(--yk-danger-text);
+  --cds-text-danger: var(--yk-text-primary);
   --cds-on-danger: var(--yk-text-on-accent);
 
   --cds-text-primary: var(--yk-text-primary);
@@ -424,8 +479,8 @@
   --border: color-mix(in srgb, var(--yk-white) 8%, transparent);
   --input: color-mix(in srgb, var(--yk-white) 11%, transparent);
   --ring: var(--yk-accent);
-  --destructive: var(--yk-danger-text);
-  --destructive-foreground: var(--yk-danger-text);
+  --destructive: var(--yk-fill-danger);
+  --destructive-foreground: var(--yk-text-primary);
   --info: var(--yk-info);
   --success: var(--yk-success);
   --warning: var(--yk-warning);
@@ -482,19 +537,36 @@
   --yk-text-4xl: var(--cds-font-size-display);   --yk-leading-4xl: var(--cds-leading-display);
   --yk-tracking-tight: -0.01em;
 
-  /* CDS Radius scale (adapted from https://doop.design/c/tnKVYw9CeC) */
-  --yk-radius-xs: 2px;      /* inner marks, tiny chips */
-  --yk-radius-sm: 3px;      /* kbd, checkbox */
-  --yk-radius-md: 6px;      /* buttons, inputs, rows, tabs */
-  --yk-radius-lg: 8px;      /* cards, menus, popovers, overlays */
-  --yk-radius-xl: 12px;     /* panels, panes, dialogs */
-  --yk-radius-2xl: 16px;    /* modals, large sheets */
-  --yk-radius-full: 9999px; /* pills, avatars, dots */
+  /* Corners: Lighter scale + the two round things */
+  --yk-radius-seam: 1px;
+  --yk-radius-control: 2px;
+  --yk-radius-pill: 3px;
+  --yk-radius-card: 4px;
+  --yk-radius-modal: 6px;
+  --yk-radius-panel: 8px;
+  --yk-radius-bubble: 18px;
+  --yk-radius-bubble-inner: 6px;
+  --yk-radius-composer: 22px;
+  --yk-radius-full: 999px;
 
-  --cds-radius: var(--yk-radius-md);
-  --cds-radius-md: var(--yk-radius-md);
-  --cds-radius-composer: var(--yk-radius-2xl);
-  --cds-checkbox-radius: var(--yk-radius-sm);
+  /* Legacy / CDS radius aliases mapped to Lighter scale */
+  --yk-radius-xs: var(--yk-radius-control);
+  --yk-radius-sm: var(--yk-radius-pill);
+  --yk-radius-md: var(--yk-radius-card);
+  --yk-radius-lg: var(--yk-radius-modal);
+  --yk-radius-xl: var(--yk-radius-panel);
+  --yk-radius-2xl: var(--yk-radius-bubble);
+
+  --cds-radius: var(--yk-radius-pill);
+  --cds-radius-xs: 2px;
+  --cds-radius-sm: 3px;
+  --cds-radius-md: 4px;
+  --cds-radius-lg: 6px;
+  --cds-radius-xl: 8px;
+  --cds-radius-2xl: 18px;
+  --cds-radius-3xl: 22px;
+  --cds-radius-composer: var(--yk-radius-composer);
+  --cds-checkbox-radius: var(--yk-radius-control);
 
   /* CDS Spacing & Control Sizing (4pt base grid; touch overrides below) */
   --yk-hairline: 0.5px;
@@ -535,6 +607,9 @@
   --yk-page-top: 120px;
   --yk-page-width: 840px;
   --yk-page-width-wide: 880px;
+  --yk-chat-width: 744px;
+  --yk-bubble-gap: 2px;
+  --yk-turn-gap: 30px;
 
   /* CDS spacing/sizing aliases */
   --cds-rem-scale: 1;
@@ -561,11 +636,11 @@
   --cds-checkbox: 16px;
 
   /* Motion */
-  --yk-dur-fast: 60ms;
+  --yk-dur-fast: 80ms;
   --yk-dur-base: 150ms;
   --yk-dur-slow: 300ms;
-  --yk-ease-out: cubic-bezier(0.165, 0.84, 0.44, 1);
-  --yk-ease-snap: cubic-bezier(0.32, 0.72, 0, 1);
+  --yk-ease-out: cubic-bezier(.165, .84, .44, 1);
+  --yk-ease-snap: cubic-bezier(.32, .72, 0, 1);
 
   --cds-dur-fast: var(--yk-dur-fast);
   --cds-dur-snap: 120ms;
@@ -673,20 +748,27 @@
   --color-current: currentColor;
   --color-transparent: transparent;
 
-  /* ── Yuki v2 concise background utilities ── */
+  /* ── Yuki v3 concise background utilities ── */
   --background-color-canvas: var(--yk-bg-canvas);
   --background-color-sunken: var(--yk-bg-sunken);
   --background-color-subtle: var(--yk-bg-subtle);
+  --background-color-field: var(--yk-bg-field);
   --background-color-raised: var(--yk-bg-raised);
   --background-color-overlay: var(--yk-bg-overlay);
   --background-color-soft: var(--yk-fill-soft);
-  --background-color-hover: var(--yk-fill-hover);
-  --background-color-selected: var(--yk-fill-selected);
-  --background-color-selected-hover: var(--yk-fill-selected-hover);
-  --background-color-pressed: var(--yk-fill-pressed);
+  --background-color-hover: var(--yk-state-hover);
+  --background-color-selected: var(--yk-state-selected);
+  --background-color-selected-hover: var(--yk-state-selected-hover);
+  --background-color-pressed: var(--yk-state-pressed);
   --background-color-control: var(--yk-fill-control);
   --background-color-control-hover: var(--yk-fill-control-hover);
+  --background-color-control-pressed: var(--yk-fill-control-pressed);
   --background-color-control-active: var(--yk-fill-control-active);
+  --background-color-menu-hover: var(--yk-menu-hover);
+  --background-color-menu-selected: var(--yk-menu-selected);
+  --background-color-band: var(--yk-group-band);
+  --background-color-bubble-me: var(--yk-bubble-me);
+  --background-color-bubble-yuki: var(--yk-bubble-yuki);
   --background-color-accent-solid: var(--yk-accent);
   --background-color-accent-hover: var(--yk-accent-hover);
   --background-color-accent-pressed: var(--yk-accent-pressed);
@@ -778,13 +860,15 @@
 
   /* ── Text ── */
   --text-color-primary: var(--yk-text-primary);
+  --text-color-dim: var(--yk-text-dim);
   --text-color-secondary: var(--yk-text-secondary);
   --text-color-muted: var(--yk-text-muted);
   --text-color-disabled: var(--yk-text-disabled);
   --text-color-button-disabled: var(--yk-text-disabled);
   --text-color-inverse: var(--yk-text-inverse);
   --text-color-accent: var(--yk-text-accent);
-  --text-color-danger: var(--yk-danger-text);
+  --text-color-alert: var(--yk-text-alert);
+  --text-color-danger: var(--yk-text-danger);
   --text-color-success: var(--yk-success);
   --text-color-warning: var(--yk-warning);
   --text-color-info: var(--yk-info);
@@ -917,24 +1001,24 @@
   --spacing-pane-make: 45rem;
   --spacing-pane-make-wide: 58.75rem;
 
-  /* ── CDS Radii (2 / 3 / 6 / 8 / 12 / 16 / full) ── */
+  /* ── Lighter / CDS Radii (2 / 3 / 4 / 6 / 8 / 18 / 22 / full) ── */
   --radius-*: initial;
   --radius: var(--cds-radius);
-  --radius-xs: var(--yk-radius-xs);
-  --radius-sm: var(--yk-radius-sm);
-  --radius-md: var(--yk-radius-md);
-  --radius-lg: var(--yk-radius-lg);
-  --radius-xl: var(--yk-radius-xl);
-  --radius-2xl: var(--yk-radius-2xl);
-  --radius-3xl: 1.5rem;
+  --radius-xs: var(--cds-radius-xs);
+  --radius-sm: var(--cds-radius-sm);
+  --radius-md: var(--cds-radius-md);
+  --radius-lg: var(--cds-radius-lg);
+  --radius-xl: var(--cds-radius-xl);
+  --radius-2xl: var(--cds-radius-2xl);
+  --radius-3xl: var(--cds-radius-3xl);
   --radius-4xl: 2rem;
   --radius-full: var(--yk-radius-full);
-  --radius-card: var(--yk-radius-lg);
-  --radius-composer: var(--yk-radius-2xl);
-  --radius-dialog: var(--yk-radius-xl);
-  --radius-chip: var(--yk-radius-md);
-  --radius-checkbox: var(--yk-radius-sm);
-  --radius-bubble: 1.125rem;
+  --radius-card: var(--yk-radius-card);
+  --radius-composer: var(--yk-radius-composer);
+  --radius-dialog: var(--yk-radius-modal);
+  --radius-chip: var(--yk-radius-pill);
+  --radius-checkbox: var(--yk-radius-control);
+  --radius-bubble: var(--yk-radius-bubble);
 
   /* ── Shadows ── */
   --shadow-*: initial;
@@ -1067,7 +1151,7 @@
   --animate-side-panel-in: side-panel-in var(--kiko-dur-reveal) ease-out both;
   --animate-slide-in-end: cds-slide-in-end var(--kiko-dur-reveal) ease-out both;
   --animate-msg-in: message-fade-up var(--kiko-dur-message) var(--kiko-ease-message) both;
-  --animate-typing-dot: typing-dot 1.4s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  --animate-typing-dot: typing-dot 1.2s ease-in-out infinite;
   --animate-dot-pulse: cds-dot-pulse 1.4s linear infinite;
   --animate-skeleton: cds-skeleton-breathe 2s steps(20) infinite;
   --animate-shake: new-task-shake var(--kiko-dur-step) ease-in-out;
@@ -1087,7 +1171,7 @@
   @keyframes side-panel-in { 0% { opacity: 0; transform: translate(24px); } }
   @keyframes cds-slide-in-end { 0% { opacity: 0; transform: translate(12px); } }
   @keyframes message-fade-up { 0% { opacity: var(--message-fade-up-from, 0); transform: translateY(10px); } }
-  @keyframes typing-dot { 0%, 60%, 100% { opacity: 0.3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-2px); } }
+  @keyframes typing-dot { 0%, 60%, 100% { opacity: .35; } 30% { opacity: 1; } }
   @keyframes cds-dot-pulse { 0%, 5% { opacity: 0.2857; } 15%, 25% { opacity: 1; } 65%, 100% { opacity: 0.2857; } }
   @keyframes cds-skeleton-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
   @keyframes new-task-shake { 25% { transform: translate(-5px); } 75% { transform: translate(5px); } }
@@ -1097,6 +1181,11 @@
 
 @theme inline {
   --background-color-context-chip: color-mix(in oklab, var(--context-chip-accent, var(--yk-text-primary)) 17%, transparent);
+  --radius-control: var(--yk-radius-control);
+  --radius-pill: var(--yk-radius-pill);
+  --radius-modal: var(--yk-radius-modal);
+  --radius-panel: var(--yk-radius-panel);
+  --shadow-edge: var(--yk-edge-top);
 }
 
 @property --composer-reserve {

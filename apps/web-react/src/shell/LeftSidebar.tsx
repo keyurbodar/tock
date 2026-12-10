@@ -1,16 +1,17 @@
-import { MAIN_THREAD_ID } from "@kiko/protocol"
+import { isChannelIcon, MAIN_THREAD_ID } from "@kiko/protocol"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 import {
   Add01Icon,
+  AiFolder01Icon,
   Archive01Icon,
   ArrowDown01Icon,
   ArrowRight01Icon,
+  BubbleChatIcon,
   Cancel01Icon,
   Clock01Icon,
   Compass01Icon,
   Delete02Icon,
   FilterHorizontalIcon,
-  Folder01Icon,
   Globe02Icon,
   HelpCircleIcon,
   InformationCircleIcon,
@@ -68,7 +69,7 @@ import {
 import { AppIcon } from "~/components/ui/huge-icon"
 import { behavior } from "~/lib/behavior"
 import { MAIN_CHAT_NAME, getChatDisplayTitle, isEmptyDraftChat } from "~/lib/chat-identity"
-import { applyBubbleStrength, applyTheme, getStoredBubbleStrength, getStoredTheme, type YukiBubbleStrength, type YukiTheme } from "~/lib/theme"
+import { applyTheme, getStoredTheme, type YukiTheme } from "~/lib/theme"
 import { dirOf } from "~/lib/dir"
 import { lockAxis, rubberBand } from "~/lib/gesture"
 import { glyphOf } from "~/lib/glyph"
@@ -152,9 +153,19 @@ interface SectionFolderGroup extends SectionOption {
 }
 
 const SIDEBAR_SECTIONS_STORAGE_KEY = "kiko.sidebar.sections.v1"
-const DEFAULT_SIDEBAR_WIDTH = 256
+const DEFAULT_SIDEBAR_WIDTH = 272
 const MIN_SIDEBAR_WIDTH = 220
 const MAX_SIDEBAR_WIDTH = 360
+
+function formatRelativeTime(ts: number | null | undefined): string | null {
+  if (ts === null || ts === undefined || !Number.isFinite(ts)) return null
+  const diffMs = Math.max(0, Date.now() - ts)
+  if (diffMs < 60_000) return "now"
+  if (diffMs < 3_600_000) return `${Math.floor(diffMs / 60_000)}m`
+  if (diffMs < 86_400_000) return `${Math.floor(diffMs / 3_600_000)}h`
+  if (diffMs < 7 * 86_400_000) return `${Math.floor(diffMs / 86_400_000)}d`
+  return new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+}
 
 function isSectionTintId(value: unknown): value is SectionTintId {
   return typeof value === "string" && SECTION_TINTS.some((entry) => entry.id === value)
@@ -386,7 +397,7 @@ function DeleteChannelConfirmDialog({
           <AlertDialogClose className={buttonClass("secondary", "sm")}>Cancel</AlertDialogClose>
           <Button
             size="sm"
-            variant="danger"
+            variant="primary"
             onClick={() => {
               if (!session) return
               onOpenChange(false)
@@ -521,7 +532,7 @@ function SectionActionMenu({
           })}
         </div>
         <MenuSeparator />
-        <MenuItem variant="danger" onClick={onDelete}>
+        <MenuItem onClick={onDelete}>
           <AppIcon icon={Delete02Icon} size={15} />
           <span data-slot="menu-item-label" className="min-w-0 truncate">
             Delete section
@@ -604,7 +615,7 @@ function ChannelActionMenu({
         {!archived && (
           <MenuSubmenu>
             <MenuSubmenuTrigger className={menuItemClass}>
-              <AppIcon icon={Folder01Icon} size={15} />
+              <AppIcon icon={AiFolder01Icon} size={15} strokeWidth={1.5} />
               <span data-slot="menu-item-label" className="min-w-0 flex-1 truncate">
                 Move to section
               </span>
@@ -621,7 +632,7 @@ function ChannelActionMenu({
                         if (!isCurrent) onMoveToSection(section.name)
                       }}
                     >
-                      <AppIcon icon={Folder01Icon} size={14} className={section.inkClass} />
+                      <AppIcon icon={AiFolder01Icon} size={14} strokeWidth={1.5} className={section.inkClass} />
                       <span data-slot="menu-item-label" className="min-w-0 flex-1 truncate">
                         {section.name}
                       </span>
@@ -677,7 +688,7 @@ function ChannelActionMenu({
             {archived ? "Unarchive" : "Archive"}
           </span>
         </MenuItem>
-        <MenuItem variant="destructive" onClick={onRequestDelete}>
+        <MenuItem onClick={onRequestDelete}>
           <AppIcon icon={Delete02Icon} size={15} />
           <span data-slot="menu-item-label" className="min-w-0 truncate">
             Delete
@@ -739,7 +750,6 @@ function ChannelRow({
   session,
   open,
   renaming,
-  showIcon,
   draggableToPin,
   sections,
   onMoveToSection,
@@ -755,7 +765,6 @@ function ChannelRow({
   readonly session: Session
   readonly open: boolean
   readonly renaming: boolean
-  readonly showIcon: boolean
   readonly draggableToPin: boolean
   readonly sections: readonly SectionOption[]
   readonly onMoveToSection: (folder: string | null) => void
@@ -768,6 +777,7 @@ function ChannelRow({
   readonly onDragPinState: (overPins: boolean) => void
   readonly onCommitPin: (id: string) => void
 }) {
+  const hasCustomIcon = Boolean(session.meta?.icon && isChannelIcon(session.meta.icon))
   const g = glyphOf(session)
   const GlyphIcon = g.Icon
   const label = getChatDisplayTitle(session.id, titleOf(session))
@@ -963,10 +973,10 @@ function ChannelRow({
       data-row-wrap=""
       data-id={session.id}
       className={cn(
-        "group/row relative rounded-md transition-colors duration-fast",
+        "group/row relative rounded-[var(--yk-radius-card)] transition-colors duration-fast",
         open
-          ? "bg-selected hover:bg-selected-hover [--yk-bg:var(--yk-n-5)]"
-          : "hover:bg-hover hover:[--yk-bg:var(--yk-n-4)]",
+          ? "bg-selected [box-shadow:var(--yk-edge-top)] hover:bg-selected-hover [--yk-bg:var(--yk-n-5)]"
+          : "hover:bg-hover active:bg-pressed hover:[--yk-bg:var(--yk-n-4)]",
       )}
       onContextMenu={(e) => {
         e.preventDefault()
@@ -977,7 +987,7 @@ function ChannelRow({
       <a
         href={`/t/${session.id}`}
         data-row=""
-        className="flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 text-start text-body no-underline outline-none"
+        className="flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-[var(--yk-radius-card)] px-2.5 text-start text-body no-underline outline-none"
         aria-current={open ? "page" : undefined}
         aria-label={`${label} chat`}
         onPointerDown={handlePointerDown}
@@ -1001,11 +1011,13 @@ function ChannelRow({
         }}
         onDoubleClick={() => onStartRename()}
       >
-        {showIcon && (
-          <span className="grid size-4.5 flex-none place-items-center">
-            <GlyphIcon size={18} className="size-4.5" />
-          </span>
-        )}
+        <span className="grid size-4.5 flex-none place-items-center">
+          {hasCustomIcon ? (
+            <GlyphIcon size={16} className="size-4" />
+          ) : (
+            <AppIcon icon={BubbleChatIcon} size={16} strokeWidth={1.5} className="text-muted" />
+          )}
+        </span>
         <span
           dir={dirOf(label)}
           className={cn(
@@ -1020,7 +1032,7 @@ function ChannelRow({
         {orbStatus === "needs" ? (
           <span
             aria-label="Needs you"
-            className="size-[7px] flex-none rounded-full bg-(--yk-needs-you) group-hover/row:hidden group-has-[[data-popup-open]]/row:hidden"
+            className="size-[7px] flex-none rounded-full bg-[var(--yk-unread)] group-hover/row:hidden group-has-[[data-popup-open]]/row:hidden"
           />
         ) : subagents.length > 0 && (hasActiveSubagents || !orbStatus) ? (
           <InlineSubagentFaces threadId={session.id} />
@@ -1031,7 +1043,7 @@ function ChannelRow({
         ) : unread && !open ? (
           <span
             aria-label="Unread"
-            className="size-[7px] flex-none rounded-full bg-(--yk-needs-you) group-hover/row:hidden group-has-[[data-popup-open]]/row:hidden"
+            className="size-[7px] flex-none rounded-full bg-[var(--yk-unread)] group-hover/row:hidden group-has-[[data-popup-open]]/row:hidden"
           />
         ) : null}
       </a>
@@ -1060,25 +1072,19 @@ function SettingsMenu({
 }) {
   const displayName = owner?.name || "Owner"
   const [theme, setTheme] = useState<YukiTheme>(() => getStoredTheme())
-  const [bubbles, setBubbles] = useState<YukiBubbleStrength>(() => getStoredBubbleStrength())
 
   const handleSelectTheme = (next: YukiTheme) => {
     setTheme(next)
     applyTheme(next)
   }
 
-  const handleSelectBubbles = (next: YukiBubbleStrength) => {
-    setBubbles(next)
-    applyBubbleStrength(next)
-  }
-
   return (
     <Menu>
       <MenuTrigger
-        className="grid size-8 flex-none cursor-pointer place-items-center rounded-md text-secondary outline-none transition-colors duration-fast hover:bg-hover hover:text-primary aria-expanded:bg-hover data-popup-open:bg-hover"
+        className="grid size-7 flex-none cursor-pointer place-items-center rounded-[var(--yk-radius-card)] text-secondary outline-none transition-colors duration-fast hover:bg-hover hover:text-primary active:bg-pressed aria-expanded:bg-hover data-popup-open:bg-hover"
         aria-label="Settings and account"
       >
-        <AppIcon icon={Settings01Icon} size={18} />
+        <AppIcon icon={ArrowDown01Icon} size={16} strokeWidth={1.5} className="text-secondary" />
       </MenuTrigger>
       <MenuContent side="top" align="end" className="w-65.5">
         <div className="flex items-center gap-2 px-2.5 pt-1.5 pb-2">
@@ -1086,7 +1092,7 @@ function SettingsMenu({
             className="grid size-avatar-sm flex-none place-items-center rounded-full bg-(--cds-fill-warning) text-2xs leading-none font-semibold text-inverse"
             aria-hidden="true"
           >
-            {initialOf(displayName) ?? "·"}
+            {initialOf(displayName) ?? "O"}
           </span>
           <div className="min-w-0 flex-1">
             <div className="truncate text-body font-control text-primary">{displayName}</div>
@@ -1099,40 +1105,20 @@ function SettingsMenu({
         <div className="flex flex-col gap-2 px-2.5 py-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-caption text-secondary">Theme</span>
-            <div className="inline-flex rounded-md bg-sunken p-0.5">
-              {(["neutral", "moss"] as const).map((t) => (
+            <div className="inline-flex rounded-[var(--yk-radius-card)] bg-sunken p-0.5">
+              {(["lighter", "moss"] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
                   onClick={() => handleSelectTheme(t)}
                   className={cn(
-                    "cursor-pointer rounded-sm px-2 py-0.5 text-caption capitalize transition-colors duration-fast",
+                    "cursor-pointer rounded-[var(--yk-radius-card)] px-2 py-0.5 text-caption capitalize transition-colors duration-fast",
                     theme === t
-                      ? "bg-selected text-primary font-medium"
-                      : "text-secondary hover:bg-hover hover:text-primary",
+                      ? "bg-selected [box-shadow:var(--yk-edge-top)] text-primary font-medium"
+                      : "text-secondary hover:bg-hover hover:text-primary active:bg-pressed",
                   )}
                 >
                   {t}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-caption text-secondary">Bubbles</span>
-            <div className="inline-flex rounded-md bg-sunken p-0.5">
-              {(["soft", "medium", "deep"] as const).map((b) => (
-                <button
-                  key={b}
-                  type="button"
-                  onClick={() => handleSelectBubbles(b)}
-                  className={cn(
-                    "cursor-pointer rounded-sm px-1.5 py-0.5 text-caption capitalize transition-colors duration-fast",
-                    bubbles === b
-                      ? "bg-selected text-primary font-medium"
-                      : "text-secondary hover:bg-hover hover:text-primary",
-                  )}
-                >
-                  {b}
                 </button>
               ))}
             </div>
@@ -1834,6 +1820,8 @@ export function LeftSidebar({
   }
 
   const displayName = owner?.name || "Owner"
+  const mainRelativeTime = formatRelativeTime(mainSession?.updatedAt)
+  const mainPreview = mainSession?.preview?.trim() || "Main workspace"
   const hasMoreRecents = !hasActiveFilter && unpinnedChannels.length > INITIAL_RECENTS_COUNT
   const showSectionsGroup =
     !hasActiveFilter || folderGroups.length > 0 || pinnedChannels.length > 0 || droppingPin
@@ -1886,9 +1874,9 @@ export function LeftSidebar({
             <button
               type="button"
               onClick={handleCreateChat}
-              className="flex h-8.5 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-control px-2.5 text-body text-primary outline-none transition-colors duration-fast hover:bg-control-hover"
+              className="flex h-8.5 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--yk-radius-card)] bg-control px-2.5 text-body text-primary outline-none transition-colors duration-fast hover:bg-control-hover active:bg-control-pressed"
             >
-              <AppIcon icon={PencilEdit02Icon} size={15} strokeWidth={1.6} className="shrink-0 text-secondary" />
+              <AppIcon icon={PencilEdit02Icon} size={16} strokeWidth={1.5} className="shrink-0 text-primary" />
               <span className="truncate">New chat</span>
             </button>
             <Menu>
@@ -1896,17 +1884,17 @@ export function LeftSidebar({
                 aria-label="Filter chats"
                 title="Filter chats"
                 className={cn(
-                  "relative grid size-8.5 flex-none cursor-pointer place-items-center rounded-lg outline-none transition-colors duration-fast",
+                  "relative grid size-8.5 flex-none cursor-pointer place-items-center rounded-[var(--yk-radius-card)] outline-none transition-colors duration-fast",
                   hasActiveFilter
-                    ? "bg-selected text-primary hover:bg-selected-hover"
-                    : "bg-control text-secondary hover:bg-control-hover hover:text-primary",
+                    ? "bg-selected [box-shadow:var(--yk-edge-top)] text-primary hover:bg-selected-hover"
+                    : "bg-control text-secondary hover:bg-control-hover hover:text-primary active:bg-control-pressed",
                 )}
               >
-                <AppIcon icon={FilterHorizontalIcon} size={16} />
+                <AppIcon icon={FilterHorizontalIcon} size={16} strokeWidth={1.5} />
                 {hasActiveFilter && (
                   <span
                     aria-hidden="true"
-                    className="absolute top-1.5 end-1.5 size-1.5 rounded-full bg-accent-solid"
+                    className="absolute top-1.5 end-1.5 size-1.5 rounded-full bg-[var(--yk-unread)]"
                   />
                 )}
               </MenuTrigger>
@@ -1983,40 +1971,51 @@ export function LeftSidebar({
                     handleSelectThread(MAIN_THREAD_ID)
                   }}
                   className={cn(
-                    "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 text-start text-body no-underline outline-none transition-colors duration-fast",
+                    "flex h-[52px] w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-[var(--yk-radius-card)] px-2.5 text-start no-underline outline-none transition-colors duration-fast",
                     isEverything
-                      ? "bg-selected hover:bg-selected-hover [--yk-bg:var(--yk-n-5)]"
-                      : "hover:bg-hover hover:[--yk-bg:var(--yk-n-4)]",
+                      ? "bg-selected [box-shadow:var(--yk-edge-top)] hover:bg-selected-hover [--yk-bg:var(--yk-n-5)]"
+                      : "hover:bg-hover active:bg-pressed hover:[--yk-bg:var(--yk-n-4)]",
                   )}
                 >
-                  <span className="grid size-5 flex-none place-items-center">
+                  <span className="grid size-[30px] flex-none place-items-center">
                     <img
                       src="/brand/yuki-avatar.svg"
                       alt=""
                       aria-hidden="true"
-                      className="size-5 select-none"
+                      className="size-[30px] select-none"
                     />
                   </span>
-                  <span className="min-w-0 flex-1 truncate font-medium text-primary">
-                    {MAIN_CHAT_NAME}
-                  </span>
-                  {mainSession?.status === "needs" ? (
-                    <span
-                      aria-label="Needs you"
-                      className="size-[7px] flex-none rounded-full bg-(--yk-needs-you)"
-                    />
-                  ) : activeMainSubagents.length > 0 ? (
-                    <InlineSubagentFaces threadId={MAIN_THREAD_ID} hideOnHover={false} activeOnly />
-                  ) : mainSession?.busy ? (
-                    <YukiMonoFace
-                      name={MAIN_CHAT_NAME}
-                      hue="var(--yk-tint-violet)"
-                      status="running"
-                      size={15}
-                      bg="var(--yk-bg)"
-                      showDot={false}
-                    />
-                  ) : null}
+                  <div className="flex min-w-0 flex-1 flex-col gap-px">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="min-w-0 truncate text-body font-medium text-primary">
+                        {MAIN_CHAT_NAME}
+                      </span>
+                      {mainSession?.status === "needs" ? (
+                        <span
+                          aria-label="Needs you"
+                          className="size-[7px] flex-none self-center rounded-full bg-[var(--yk-unread)]"
+                        />
+                      ) : activeMainSubagents.length > 0 ? (
+                        <InlineSubagentFaces threadId={MAIN_THREAD_ID} hideOnHover={false} activeOnly />
+                      ) : mainSession?.busy ? (
+                        <YukiMonoFace
+                          name={MAIN_CHAT_NAME}
+                          hue="var(--yk-tint-violet)"
+                          status="running"
+                          size={15}
+                          bg="var(--yk-bg)"
+                          showDot={false}
+                        />
+                      ) : mainRelativeTime ? (
+                        <time className="flex-none text-caption tabular-nums text-muted">
+                          {mainRelativeTime}
+                        </time>
+                      ) : null}
+                    </div>
+                    <span className="truncate text-footnote text-secondary">
+                      {mainPreview}
+                    </span>
+                  </div>
                 </a>
 
                 <a
@@ -2027,12 +2026,14 @@ export function LeftSidebar({
                     handleNavigatePath("/scheduled")
                   }}
                   className={cn(
-                    "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 text-body text-primary no-underline outline-none transition-colors duration-fast",
-                    isRoutinesRoute ? "bg-selected hover:bg-selected-hover" : "hover:bg-hover",
+                    "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-[var(--yk-radius-card)] px-2.5 text-body text-primary no-underline outline-none transition-colors duration-fast",
+                    isRoutinesRoute
+                      ? "bg-selected [box-shadow:var(--yk-edge-top)] hover:bg-selected-hover"
+                      : "hover:bg-hover active:bg-pressed",
                   )}
                 >
                   <span className="grid size-5 flex-none place-items-center text-secondary">
-                    <AppIcon icon={Clock01Icon} size={16} />
+                    <AppIcon icon={Clock01Icon} size={16} strokeWidth={1.5} />
                   </span>
                   <span className="min-w-0 flex-1 truncate">Routines</span>
                   {routineAttentionCount > 0 && (
@@ -2042,10 +2043,7 @@ export function LeftSidebar({
                           ? `${routineAttentionCount} routines need attention`
                           : `${routineRunningCount} routines running`
                       }
-                      className={cn(
-                        "flex-none text-caption font-medium tabular-nums",
-                        routineFailedCount > 0 ? "text-danger" : "text-accent",
-                      )}
+                      className="flex-none text-caption font-medium tabular-nums text-secondary"
                     >
                       {routineAttentionCount}
                     </span>
@@ -2060,12 +2058,14 @@ export function LeftSidebar({
                     handleNavigatePath("/explore")
                   }}
                   className={cn(
-                    "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 text-body text-primary no-underline outline-none transition-colors duration-fast",
-                    isExploreRoute ? "bg-selected hover:bg-selected-hover" : "hover:bg-hover",
+                    "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-[var(--yk-radius-card)] px-2.5 text-body text-primary no-underline outline-none transition-colors duration-fast",
+                    isExploreRoute
+                      ? "bg-selected [box-shadow:var(--yk-edge-top)] hover:bg-selected-hover"
+                      : "hover:bg-hover active:bg-pressed",
                   )}
                 >
                   <span className="grid size-5 flex-none place-items-center text-secondary">
-                    <AppIcon icon={Compass01Icon} size={16} />
+                    <AppIcon icon={Compass01Icon} size={16} strokeWidth={1.5} />
                   </span>
                   <span className="min-w-0 flex-1 truncate">Explore</span>
                 </a>
@@ -2109,7 +2109,7 @@ export function LeftSidebar({
                             return (
                               <div key={group.name} className="flex flex-col gap-0.5">
                                 <div
-                                  className="group/row relative rounded-md transition-colors duration-fast hover:bg-hover"
+                                  className="group/row relative rounded-[var(--yk-radius-card)] transition-colors duration-fast hover:bg-hover active:bg-pressed"
                                   onContextMenu={(e) => {
                                     e.preventDefault()
                                     hidePeek()
@@ -2119,14 +2119,14 @@ export function LeftSidebar({
                                   }}
                                 >
                                   {isRenamingThis ? (
-                                    <div className="flex h-8 w-full min-w-0 items-center gap-2.5 rounded-md px-2.5 text-start text-body text-primary">
+                                    <div className="flex h-8 w-full min-w-0 items-center gap-2.5 rounded-[var(--yk-radius-card)] px-2.5 text-start text-body text-primary">
                                       <span
                                         className={cn(
                                           "grid size-4.5 flex-none place-items-center",
                                           group.inkClass,
                                         )}
                                       >
-                                        <AppIcon icon={Folder01Icon} size={16} />
+                                        <AppIcon icon={AiFolder01Icon} size={16} strokeWidth={1.5} />
                                       </span>
                                       <SectionRenameField
                                         currentName={group.name}
@@ -2145,7 +2145,7 @@ export function LeftSidebar({
                                         e.stopPropagation()
                                         setRenamingSection(group.name)
                                       }}
-                                      className="flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 text-start text-body text-primary outline-none"
+                                      className="flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-[var(--yk-radius-card)] px-2.5 text-start text-body text-primary outline-none"
                                     >
                                       <span
                                         className={cn(
@@ -2153,7 +2153,7 @@ export function LeftSidebar({
                                           group.inkClass,
                                         )}
                                       >
-                                        <AppIcon icon={Folder01Icon} size={16} />
+                                        <AppIcon icon={AiFolder01Icon} size={16} strokeWidth={1.5} />
                                       </span>
                                       <span
                                         className={cn(
@@ -2191,7 +2191,6 @@ export function LeftSidebar({
                                         session={session}
                                         open={effectiveActiveThreadId === session.id}
                                         renaming={renamingId === session.id}
-                                        showIcon={true}
                                         draggableToPin={false}
                                         sections={allSectionOptions}
                                         onMoveToSection={(folder) =>
@@ -2227,7 +2226,6 @@ export function LeftSidebar({
                               session={session}
                               open={effectiveActiveThreadId === session.id}
                               renaming={renamingId === session.id}
-                              showIcon={true}
                               draggableToPin={false}
                               sections={allSectionOptions}
                               onMoveToSection={(folder) => handleMoveToSection(session, folder)}
@@ -2264,7 +2262,6 @@ export function LeftSidebar({
                             session={session}
                             open={effectiveActiveThreadId === session.id}
                             renaming={renamingId === session.id}
-                            showIcon={false}
                             draggableToPin={!peek && !hasActiveFilter}
                             sections={allSectionOptions}
                             onMoveToSection={(folder) => handleMoveToSection(session, folder)}
@@ -2284,7 +2281,7 @@ export function LeftSidebar({
                         <button
                           type="button"
                           onClick={() => setShowAllRecents((prev) => !prev)}
-                          className="mt-1 w-full cursor-pointer rounded-md px-2.5 py-1.5 text-start text-footnote font-medium text-muted outline-none transition-colors duration-fast hover:bg-hover hover:text-primary"
+                          className="mt-1 w-full cursor-pointer rounded-[var(--yk-radius-card)] px-2.5 py-1.5 text-start text-footnote font-medium text-muted outline-none transition-colors duration-fast hover:bg-hover hover:text-primary active:bg-pressed"
                         >
                           {showAllRecents ? "Show less" : "Show all"}
                         </button>
@@ -2296,11 +2293,12 @@ export function LeftSidebar({
                             type="button"
                             aria-expanded={showArchived}
                             onClick={() => setShowArchived((prev) => !prev)}
-                            className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-start text-caption font-medium text-muted outline-none transition-colors duration-fast hover:bg-hover hover:text-primary"
+                            className="flex w-full cursor-pointer items-center gap-1.5 rounded-[var(--yk-radius-card)] px-2.5 py-1.5 text-start text-caption font-medium text-muted outline-none transition-colors duration-fast hover:bg-hover hover:text-primary active:bg-pressed"
                           >
                             <AppIcon
                               icon={ArrowDown01Icon}
                               size={13}
+                              strokeWidth={1.5}
                               className={cn(
                                 "shrink-0 transition-transform duration-fast",
                                 !showArchived && "-rotate-90",
@@ -2316,7 +2314,6 @@ export function LeftSidebar({
                                   session={session}
                                   open={effectiveActiveThreadId === session.id}
                                   renaming={renamingId === session.id}
-                                  showIcon={false}
                                   draggableToPin={false}
                                   sections={allSectionOptions}
                                   onMoveToSection={(folder) =>
@@ -2343,10 +2340,10 @@ export function LeftSidebar({
             </div>
           </ScrollArea>
 
-          {/* Borderless bottom footer: [avatar] [name] [optional Undo] [gear] */}
-          <div className="flex shrink-0 items-center gap-2.5 px-3 py-2.5">
+          {/* Borderless bottom footer: [avatar] [name] [optional Undo] [search] [help] [account menu] */}
+          <div className="flex shrink-0 items-center gap-1.5 px-3 py-2.5">
             {undoNotice ? (
-              <div className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md bg-soft px-2.5 py-1 text-footnote">
+              <div className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-[var(--yk-radius-card)] bg-soft px-2.5 py-1 text-footnote">
                 <span className="min-w-0 truncate text-secondary">
                   Archived {undoNotice.title}
                 </span>
@@ -2359,19 +2356,39 @@ export function LeftSidebar({
                 </button>
               </div>
             ) : (
-              <>
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <span
                   aria-hidden="true"
                   className="grid size-[26px] flex-none place-items-center rounded-full bg-(--cds-fill-warning) text-caption font-semibold text-inverse"
                 >
-                  {initialOf(displayName) ?? "·"}
+                  {initialOf(displayName) ?? "O"}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-body text-primary">
                   {displayName}
                 </span>
-              </>
+              </div>
             )}
-            <SettingsMenu owner={owner} onOpenShortcuts={() => setShortcutsOpen(true)} />
+            <div className="flex shrink-0 items-center gap-0.5">
+              <button
+                type="button"
+                aria-label="Search chats"
+                title="Search chats (⌘K)"
+                onClick={() => setPaletteOpen(true)}
+                className="grid size-7 cursor-pointer place-items-center rounded-[var(--yk-radius-card)] text-secondary outline-none transition-colors duration-fast hover:bg-hover hover:text-primary active:bg-pressed"
+              >
+                <AppIcon icon={Search01Icon} size={16} strokeWidth={1.5} className="text-secondary" />
+              </button>
+              <button
+                type="button"
+                aria-label="Help and shortcuts"
+                title="Help and shortcuts (⌘/)"
+                onClick={() => setShortcutsOpen(true)}
+                className="grid size-7 cursor-pointer place-items-center rounded-[var(--yk-radius-card)] text-secondary outline-none transition-colors duration-fast hover:bg-hover hover:text-primary active:bg-pressed"
+              >
+                <AppIcon icon={HelpCircleIcon} size={16} strokeWidth={1.5} className="text-secondary" />
+              </button>
+              <SettingsMenu owner={owner} onOpenShortcuts={() => setShortcutsOpen(true)} />
+            </div>
           </div>
         </nav>
 

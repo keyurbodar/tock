@@ -20,9 +20,9 @@ export function TooltipTrigger({ className, ...props }: TooltipTriggerProps) {
 }
 
 const tooltipVariants = {
-  default: "bg-surface-panel shadow-md",
-  glass: "glass-menu shadow-lg",
-  code: "bg-surface-panel shadow-md max-w-120 text-left font-mono text-2xs leading-relaxed",
+  default: "bg-overlay shadow-overlay border-0",
+  glass: "bg-overlay shadow-overlay border-0",
+  code: "bg-overlay shadow-overlay border-0 max-w-120 text-left font-mono text-2xs leading-relaxed",
 } as const
 
 export type TooltipVariant = keyof typeof tooltipVariants
@@ -60,7 +60,7 @@ export function TooltipContent({
         <BaseTooltip.Popup
           data-slot="tooltip-content"
           className={cn(
-            "relative flex origin-(--transform-origin) rounded-md px-2 py-1 text-caption leading-snug text-primary transition-[opacity,transform] duration-fast ease-out data-instant:duration-(--kiko-dur-instant) data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95",
+            "relative flex origin-(--transform-origin) rounded-[var(--yk-radius-card)] border-0 px-2 py-1 text-caption leading-snug text-primary transition-[opacity,transform] duration-fast ease-out data-instant:duration-(--kiko-dur-instant) data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95",
             variant === "code" ? tooltipVariants.code : cn("max-w-80 wrap-anywhere whitespace-normal", tooltipVariants[variant]),
             className,
           )}

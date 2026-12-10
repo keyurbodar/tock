@@ -1,5 +1,6 @@
 import {
   Add01Icon,
+  Alert02Icon,
   ArrowDown01Icon,
   ArrowRight01Icon,
   Calendar03Icon,
@@ -8,9 +9,11 @@ import {
   Edit02Icon,
   FilterHorizontalIcon,
   FlashIcon,
+  Loading03Icon,
   MagicWand01Icon,
   Message01Icon,
   PauseIcon,
+  PencilEdit02Icon,
   PlayIcon,
   RepeatIcon,
   Search01Icon,
@@ -184,17 +187,17 @@ function formatTriggerChipLabel(routine: RoutineView): string {
 function renderRoutineIcon(group: GroupKey): ReactElement {
   switch (group) {
     case "builtin":
-      return <AppIcon icon={MagicWand01Icon} size={16} className="shrink-0 text-secondary" />
+      return <AppIcon icon={MagicWand01Icon} size={16} strokeWidth={1.5} className="shrink-0 text-secondary" />
     case "event":
-      return <AppIcon icon={FlashIcon} size={16} className="shrink-0 text-secondary" />
+      return <AppIcon icon={FlashIcon} size={16} strokeWidth={1.5} className="shrink-0 text-secondary" />
     case "schedule":
     case "disabled":
-      return <AppIcon icon={Calendar03Icon} size={16} className="shrink-0 text-secondary" />
+      return <AppIcon icon={Calendar03Icon} size={16} strokeWidth={1.5} className="shrink-0 text-secondary" />
   }
 }
 
 const PILL_CHIP_CLASS =
-  "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-line px-2.5 text-caption text-secondary outline-none transition-colors duration-fast ease-out hover:bg-hover hover:text-primary focus:outline-none focus-visible:outline-none focus-visible:ring-0"
+  "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--yk-radius-pill)] bg-control px-2 text-caption text-secondary outline-none transition-colors duration-fast ease-out hover:bg-control-hover hover:text-primary active:bg-control-pressed focus:outline-none focus-visible:outline-none focus-visible:ring-0"
 
 function RoutineRow({
   routine,
@@ -236,7 +239,7 @@ function RoutineRow({
           onOpenDetail()
         }
       }}
-      className="group flex h-[42px] cursor-pointer items-center gap-2.5 rounded-lg px-3.5 outline-none transition-colors duration-fast ease-out hover:bg-hover focus:outline-none focus-visible:outline-none focus-visible:ring-0"
+      className="group flex h-[42px] cursor-pointer items-center gap-2.5 rounded-[var(--yk-radius-card)] px-4 outline-none transition-colors duration-fast ease-out hover:bg-hover active:bg-pressed focus:outline-none focus-visible:outline-none focus-visible:ring-0"
     >
       <span className="grid size-[18px] shrink-0 place-items-center">
         {renderRoutineIcon(groupKey)}
@@ -267,6 +270,7 @@ function RoutineRow({
           <AppIcon
             icon={isEvent ? FlashIcon : RepeatIcon}
             size={12}
+            strokeWidth={1.5}
             className="shrink-0 text-muted"
           />
           <span className="truncate">{triggerLabel}</span>
@@ -294,7 +298,7 @@ function RoutineRow({
             title={`Open ${channelName}`}
             className={cn(PILL_CHIP_CLASS, "max-w-[150px]")}
           >
-            <AppIcon icon={Message01Icon} size={12} className="shrink-0 text-muted" />
+            <AppIcon icon={Message01Icon} size={12} strokeWidth={1.5} className="shrink-0 text-muted" />
             <span className="truncate">{channelName}</span>
           </button>
         ) : null}
@@ -307,7 +311,13 @@ function RoutineRow({
         onKeyDown={(e) => e.stopPropagation()}
       >
         {isRunning ? (
-          <span className="text-info">Running now</span>
+          <span className="inline-flex items-center gap-1.5 text-primary">
+            <span
+              className="size-1.5 shrink-0 rounded-full bg-[var(--yk-run-running)]"
+              aria-hidden="true"
+            />
+            <span>Running now</span>
+          </span>
         ) : !routine.enabled ? (
           <button
             type="button"
@@ -318,11 +328,19 @@ function RoutineRow({
           </button>
         ) : isFailed ? (
           <>
-            <span className="text-danger">Failed</span>
+            <span className="inline-flex items-center gap-1 font-medium text-primary">
+              <AppIcon
+                icon={Alert02Icon}
+                size={13}
+                strokeWidth={1.5}
+                className="shrink-0 text-secondary"
+              />
+              <span>Failed</span>
+            </span>
             <button
               type="button"
               onClick={onRunNow}
-              className="cursor-pointer text-primary outline-none hover:underline focus:outline-none focus-visible:outline-none focus-visible:ring-0"
+              className="cursor-pointer font-medium text-primary outline-none hover:underline focus:outline-none focus-visible:outline-none focus-visible:ring-0"
             >
               Retry
             </button>
@@ -339,27 +357,27 @@ function RoutineRow({
                 onClick={onRunNow}
                 title="Run now"
                 aria-label={`Run ${routine.name} now`}
-                className="grid size-6 cursor-pointer place-items-center rounded-md text-secondary outline-none transition-colors duration-fast ease-out hover:bg-selected hover:text-primary focus:outline-none focus-visible:outline-none focus-visible:ring-0"
+                className="grid size-6 cursor-pointer place-items-center rounded-[var(--yk-radius-pill)] text-secondary outline-none transition-colors duration-fast ease-out hover:bg-selected hover:text-primary focus:outline-none focus-visible:outline-none focus-visible:ring-0"
               >
-                <AppIcon icon={PlayIcon} size={14} />
+                <AppIcon icon={PlayIcon} size={14} strokeWidth={1.5} />
               </button>
               <button
                 type="button"
                 onClick={() => onToggleEnabled(false)}
                 title="Pause routine"
                 aria-label={`Pause ${routine.name}`}
-                className="grid size-6 cursor-pointer place-items-center rounded-md text-secondary outline-none transition-colors duration-fast ease-out hover:bg-selected hover:text-primary focus:outline-none focus-visible:outline-none focus-visible:ring-0"
+                className="grid size-6 cursor-pointer place-items-center rounded-[var(--yk-radius-pill)] text-secondary outline-none transition-colors duration-fast ease-out hover:bg-selected hover:text-primary focus:outline-none focus-visible:outline-none focus-visible:ring-0"
               >
-                <AppIcon icon={PauseIcon} size={14} />
+                <AppIcon icon={PauseIcon} size={14} strokeWidth={1.5} />
               </button>
               <button
                 type="button"
                 onClick={() => onEdit()}
                 title="Edit routine"
                 aria-label={`Edit ${routine.name}`}
-                className="grid size-6 cursor-pointer place-items-center rounded-md text-secondary outline-none transition-colors duration-fast ease-out hover:bg-selected hover:text-primary focus:outline-none focus-visible:outline-none focus-visible:ring-0"
+                className="grid size-6 cursor-pointer place-items-center rounded-[var(--yk-radius-pill)] text-secondary outline-none transition-colors duration-fast ease-out hover:bg-selected hover:text-primary focus:outline-none focus-visible:outline-none focus-visible:ring-0"
               >
-                <AppIcon icon={Edit02Icon} size={14} />
+                <AppIcon icon={Edit02Icon} size={14} strokeWidth={1.5} />
               </button>
             </div>
           </>
@@ -534,8 +552,8 @@ export function ScheduledTasksPage(): ReactElement {
   }
 
   return (
-    <div className="h-full overflow-x-hidden overflow-y-auto tk-scroll">
-      <div className="mx-auto w-full max-w-[840px] px-6 pt-16 pb-16 md:pt-24">
+    <div className="h-full overflow-x-hidden overflow-y-auto bg-canvas tk-scroll">
+      <div className="mx-auto w-full max-w-[840px] px-6 pt-16 pb-16 sm:pt-[120px]">
         {/* Header row */}
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <h1 className="m-0 font-title text-display font-normal text-primary/75">Routines</h1>
@@ -555,17 +573,17 @@ export function ScheduledTasksPage(): ReactElement {
                 title="Search routines"
                 aria-label="Search routines"
                 className={cn(
-                  "grid size-8 shrink-0 cursor-pointer place-items-center rounded-md outline-none transition-colors duration-fast ease-out focus:outline-none focus-visible:outline-none focus-visible:ring-0",
+                  "grid size-8 shrink-0 cursor-pointer place-items-center outline-none transition-colors duration-fast ease-out focus:outline-none focus-visible:outline-none focus-visible:ring-0",
                   hasSearch
-                    ? "bg-selected text-primary hover:bg-selected-hover"
-                    : "bg-control text-secondary hover:bg-control-hover hover:text-primary",
+                    ? "rounded-[var(--yk-radius-card)] bg-selected text-primary [box-shadow:var(--yk-edge-top)] hover:bg-selected-hover"
+                    : "rounded-[var(--yk-radius-pill)] bg-control text-primary hover:bg-control-hover active:bg-control-pressed",
                 )}
               >
-                <AppIcon icon={Search01Icon} size={15} />
+                <AppIcon icon={Search01Icon} size={15} strokeWidth={1.5} />
               </PopoverTrigger>
               <PopoverContent align="end" width="sm" padding="compact">
                 <div className="flex items-center gap-2">
-                  <AppIcon icon={Search01Icon} size={14} className="shrink-0 text-muted" />
+                  <AppIcon icon={Search01Icon} size={14} strokeWidth={1.5} className="shrink-0 text-muted" />
                   <input
                     ref={searchInputRef}
                     type="text"
@@ -586,9 +604,9 @@ export function ScheduledTasksPage(): ReactElement {
                       type="button"
                       onClick={() => setSearchQuery("")}
                       aria-label="Clear search"
-                      className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-sm text-muted outline-none transition-colors hover:text-primary focus:outline-none focus-visible:outline-none focus-visible:ring-0"
+                      className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-[var(--yk-radius-pill)] text-muted outline-none transition-colors hover:text-primary focus:outline-none focus-visible:outline-none focus-visible:ring-0"
                     >
-                      <AppIcon icon={Cancel01Icon} size={13} />
+                      <AppIcon icon={Cancel01Icon} size={13} strokeWidth={1.5} />
                     </button>
                   ) : null}
                 </div>
@@ -600,16 +618,16 @@ export function ScheduledTasksPage(): ReactElement {
               <MenuTrigger
                 aria-label="Filter routines"
                 className={cn(
-                  "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-footnote outline-none transition-colors duration-fast ease-out focus:outline-none focus-visible:outline-none focus-visible:ring-0",
+                  "inline-flex h-8 cursor-pointer items-center gap-1.5 px-2.5 text-footnote outline-none transition-colors duration-fast ease-out focus:outline-none focus-visible:outline-none focus-visible:ring-0",
                   activeFilterCount > 0
-                    ? "bg-selected text-primary hover:bg-selected-hover"
-                    : "bg-control text-secondary hover:bg-control-hover hover:text-primary",
+                    ? "rounded-[var(--yk-radius-card)] bg-selected text-primary [box-shadow:var(--yk-edge-top)] hover:bg-selected-hover"
+                    : "rounded-[var(--yk-radius-pill)] bg-control text-primary hover:bg-control-hover active:bg-control-pressed",
                 )}
               >
-                <AppIcon icon={FilterHorizontalIcon} size={14} />
+                <AppIcon icon={FilterHorizontalIcon} size={14} strokeWidth={1.5} />
                 <span>Filter</span>
                 {activeFilterCount > 0 ? (
-                  <span className="grid size-4 place-items-center rounded-full bg-accent-solid text-3xs font-medium text-on-accent tabular-nums">
+                  <span className="grid size-4 place-items-center rounded-full [background:var(--yk-btn-primary)] text-3xs font-medium text-white tabular-nums">
                     {activeFilterCount}
                   </span>
                 ) : null}
@@ -633,7 +651,7 @@ export function ScheduledTasksPage(): ReactElement {
                       >
                         <span>{opt.label}</span>
                         {statusFilter === opt.value ? (
-                          <AppIcon icon={Tick02Icon} size={14} className="shrink-0 text-primary" />
+                          <AppIcon icon={Tick02Icon} size={14} strokeWidth={1.5} className="shrink-0 text-primary" />
                         ) : null}
                       </MenuRadioItem>
                     ))}
@@ -660,7 +678,7 @@ export function ScheduledTasksPage(): ReactElement {
                       >
                         <span>{opt.label}</span>
                         {triggerFilter === opt.value ? (
-                          <AppIcon icon={Tick02Icon} size={14} className="shrink-0 text-primary" />
+                          <AppIcon icon={Tick02Icon} size={14} strokeWidth={1.5} className="shrink-0 text-primary" />
                         ) : null}
                       </MenuRadioItem>
                     ))}
@@ -686,10 +704,10 @@ export function ScheduledTasksPage(): ReactElement {
 
             {/* + New routine dropdown */}
             <Menu>
-              <MenuTrigger className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-accent-solid px-3 text-footnote font-medium text-on-accent outline-none transition-colors duration-fast ease-out hover:bg-accent-hover focus:outline-none focus-visible:outline-none focus-visible:ring-0">
-                <AppIcon icon={Add01Icon} size={14} />
+              <MenuTrigger className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--yk-radius-pill)] [background:var(--yk-btn-primary)] px-3 text-footnote font-medium text-white outline-none transition-colors duration-fast ease-out hover:[background:var(--yk-btn-primary-hover)] active:[background:var(--yk-btn-primary-pressed)] focus:outline-none focus-visible:outline-none focus-visible:ring-0">
+                <AppIcon icon={Add01Icon} size={14} strokeWidth={1.5} />
                 <span>New routine</span>
-                <AppIcon icon={ArrowDown01Icon} size={13} className="opacity-85" />
+                <AppIcon icon={ArrowDown01Icon} size={13} strokeWidth={1.5} className="opacity-85" />
               </MenuTrigger>
               <MenuContent align="end" width="content">
                 <MenuItem
@@ -697,11 +715,11 @@ export function ScheduledTasksPage(): ReactElement {
                     startYukiRoutineSetup(navigate, DEFAULT_YUKI_SETUP_PROMPT, "New routine")
                   }
                 >
-                  <AppIcon icon={MagicWand01Icon} size={15} className="text-secondary" />
+                  <AppIcon icon={MagicWand01Icon} size={15} strokeWidth={1.5} className="text-secondary" />
                   <span>Ask Yuki</span>
                 </MenuItem>
                 <MenuItem onClick={() => openNewModal(null)}>
-                  <AppIcon icon={Edit02Icon} size={15} className="text-secondary" />
+                  <AppIcon icon={PencilEdit02Icon} size={15} strokeWidth={1.5} className="text-secondary" />
                   <span>Set up manually</span>
                 </MenuItem>
               </MenuContent>
@@ -712,13 +730,13 @@ export function ScheduledTasksPage(): ReactElement {
         {/* Main list states */}
         {routinesQuery.isLoading ? (
           <div className="space-y-2">
-            <Skeleton className="h-9 w-full rounded-lg" />
+            <Skeleton className="h-9 w-full rounded-[var(--yk-radius-card)]" />
             {Array.from({ length: 4 }).map((_, idx) => (
-              <Skeleton key={idx} className="h-[42px] w-full rounded-lg" />
+              <Skeleton key={idx} className="h-[42px] w-full rounded-[var(--yk-radius-card)]" />
             ))}
           </div>
         ) : routinesQuery.isError ? (
-          <div className="flex flex-col items-center rounded-xl border border-subtle bg-soft px-6 py-10 text-center">
+          <div className="flex flex-col items-center rounded-[var(--yk-radius-card)] bg-[var(--yk-group-band)] px-6 py-10 text-center">
             <div className="text-body text-primary">Couldn’t load routines.</div>
             <div className="mt-1 text-footnote text-secondary">
               {routinesQuery.error instanceof Error
@@ -729,12 +747,12 @@ export function ScheduledTasksPage(): ReactElement {
               type="button"
               onClick={() => void routinesQuery.refetch()}
               disabled={routinesQuery.isFetching}
-              className="mt-4 inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-control px-3 text-footnote text-primary outline-none transition-colors duration-fast ease-out hover:bg-control-hover focus:outline-none focus-visible:outline-none focus-visible:ring-0 disabled:opacity-disabled"
+              className="mt-4 inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[var(--yk-radius-pill)] bg-control px-3 text-footnote font-medium text-primary outline-none transition-colors duration-fast ease-out hover:bg-control-hover active:bg-control-pressed focus:outline-none focus-visible:outline-none focus-visible:ring-0 disabled:opacity-disabled"
             >
               <AppIcon
-                icon={RepeatIcon}
+                icon={routinesQuery.isFetching ? Loading03Icon : RepeatIcon}
                 size={14}
-                className={cn(routinesQuery.isFetching && "animate-spin")}
+                strokeWidth={1.5}
               />
               <span>Retry</span>
             </button>
@@ -742,9 +760,9 @@ export function ScheduledTasksPage(): ReactElement {
         ) : (
           <>
             {routines.length === 0 ? (
-              <div className="flex flex-col items-center rounded-xl border border-subtle bg-soft px-6 py-10 text-center">
-                <span className="grid size-10 place-items-center rounded-lg bg-control text-secondary">
-                  <AppIcon icon={Clock01Icon} size={20} />
+              <div className="flex flex-col items-center rounded-[var(--yk-radius-card)] bg-[var(--yk-group-band)] px-6 py-10 text-center">
+                <span className="grid size-10 place-items-center rounded-[var(--yk-radius-card)] bg-control text-secondary">
+                  <AppIcon icon={Clock01Icon} size={20} strokeWidth={1.5} />
                 </span>
                 <div className="mt-3 text-body font-medium text-primary">No routines yet</div>
                 <div className="mt-1 max-w-sm text-footnote text-secondary">
@@ -756,22 +774,22 @@ export function ScheduledTasksPage(): ReactElement {
                     onClick={() =>
                       startYukiRoutineSetup(navigate, DEFAULT_YUKI_SETUP_PROMPT, "New routine")
                     }
-                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-accent-solid px-3 text-footnote font-medium text-on-accent outline-none transition-colors duration-fast ease-out hover:bg-accent-hover focus:outline-none focus-visible:outline-none focus-visible:ring-0"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[var(--yk-radius-pill)] [background:var(--yk-btn-primary)] px-3 text-footnote font-medium text-white outline-none transition-colors duration-fast ease-out hover:[background:var(--yk-btn-primary-hover)] active:[background:var(--yk-btn-primary-pressed)] focus:outline-none focus-visible:outline-none focus-visible:ring-0"
                   >
-                    <AppIcon icon={MagicWand01Icon} size={14} />
+                    <AppIcon icon={MagicWand01Icon} size={14} strokeWidth={1.5} />
                     <span>Ask Yuki</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => openNewModal(null)}
-                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-control px-3 text-footnote text-primary outline-none transition-colors duration-fast ease-out hover:bg-control-hover focus:outline-none focus-visible:outline-none focus-visible:ring-0"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[var(--yk-radius-pill)] bg-control px-3 text-footnote text-primary outline-none transition-colors duration-fast ease-out hover:bg-control-hover active:bg-control-pressed focus:outline-none focus-visible:outline-none focus-visible:ring-0"
                   >
                     Set up manually
                   </button>
                 </div>
               </div>
             ) : totalVisible === 0 ? (
-              <div className="flex flex-col items-center rounded-xl border border-subtle bg-soft px-6 py-8 text-center">
+              <div className="flex flex-col items-center rounded-[var(--yk-radius-card)] bg-[var(--yk-group-band)] px-6 py-8 text-center">
                 <div className="text-body text-primary">No matching routines</div>
                 <div className="mt-1 text-footnote text-secondary">
                   Try adjusting your search or filter settings.
@@ -784,14 +802,14 @@ export function ScheduledTasksPage(): ReactElement {
                       setTriggerFilter("all")
                       setSearchQuery("")
                     }}
-                    className="mt-3 inline-flex h-8 cursor-pointer items-center rounded-md bg-control px-3 text-footnote text-primary outline-none transition-colors duration-fast ease-out hover:bg-control-hover focus:outline-none focus-visible:outline-none focus-visible:ring-0"
+                    className="mt-3 inline-flex h-8 cursor-pointer items-center rounded-[var(--yk-radius-pill)] bg-control px-3 text-footnote text-primary outline-none transition-colors duration-fast ease-out hover:bg-control-hover active:bg-control-pressed focus:outline-none focus-visible:outline-none focus-visible:ring-0"
                   >
                     Clear filters
                   </button>
                 ) : null}
               </div>
             ) : (
-              <div className="-mx-3.5 space-y-2">
+              <div className="-mx-4 space-y-2">
                 {GROUP_META.map((group) => {
                   const items = groupedRoutines[group.key]
                   if (items.length === 0) return null
@@ -803,11 +821,12 @@ export function ScheduledTasksPage(): ReactElement {
                         type="button"
                         onClick={() => toggleGroup(group.key)}
                         aria-expanded={!isCollapsed}
-                        className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg bg-soft px-3.5 text-footnote outline-none transition-colors duration-fast ease-out select-none hover:bg-hover focus:outline-none focus-visible:outline-none focus-visible:ring-0"
+                        className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-[var(--yk-radius-card)] bg-[var(--yk-group-band)] px-4 text-footnote outline-none transition-colors duration-fast ease-out select-none hover:bg-hover active:bg-pressed focus:outline-none focus-visible:outline-none focus-visible:ring-0"
                       >
                         <AppIcon
                           icon={isCollapsed ? ArrowRight01Icon : ArrowDown01Icon}
                           size={12}
+                          strokeWidth={1.5}
                           className="shrink-0 text-muted"
                         />
                         <span className="font-medium text-primary">{group.label}</span>

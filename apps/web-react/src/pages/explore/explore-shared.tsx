@@ -79,18 +79,18 @@ export function isMcpServerNeedsAuth(server: McpServerView | undefined): boolean
   return server.lastFailureKind === "auth" || Boolean(server.authUrl)
 }
 
-export const EXPLORE_PAGE_SHELL_CLASS = "h-full overflow-y-auto overflow-x-hidden tk-scroll"
+export const EXPLORE_PAGE_SHELL_CLASS = "h-full overflow-y-auto overflow-x-hidden bg-canvas tk-scroll"
 export const EXPLORE_PAGE_INNER_CLASS =
-  "mx-auto w-full max-w-[872px] px-4 pt-[30px] pb-16 sm:px-[31px]"
+  "mx-auto w-full max-w-[840px] px-6 pt-16 sm:pt-[120px] pb-16"
 
 export const PRIMARY_PILL_BUTTON_CLASS =
-  "inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[7px] bg-ink px-[9px] text-body font-control text-scrim transition-colors duration-fast ease-out hover:bg-paper disabled:pointer-events-none disabled:opacity-disabled"
+  "inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[var(--yk-radius-pill)] [background:var(--yk-btn-primary)] px-[9px] text-body font-control text-white transition-colors duration-fast ease-out hover:[background:var(--yk-btn-primary-hover)] active:[background:var(--yk-btn-primary-pressed)] disabled:pointer-events-none disabled:opacity-disabled"
 
 export const SECONDARY_PILL_BUTTON_CLASS =
-  "inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[7px] bg-fill-ghost-selected px-[9px] text-body font-control text-primary transition-colors duration-fast ease-out hover:bg-fill-secondary-hover disabled:pointer-events-none disabled:opacity-disabled"
+  "inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[var(--yk-radius-pill)] bg-control px-[9px] text-body font-control text-primary transition-colors duration-fast ease-out hover:bg-control-hover active:bg-control-pressed disabled:pointer-events-none disabled:opacity-disabled"
 
 export const ICON_BUTTON_CLASS =
-  "grid size-7 shrink-0 cursor-pointer place-items-center rounded-[8px] text-secondary transition-colors duration-fast ease-out hover:bg-fill-ghost-hover hover:text-primary disabled:pointer-events-none disabled:opacity-disabled"
+  "grid size-7 shrink-0 cursor-pointer place-items-center rounded-[var(--yk-radius-card)] bg-control text-secondary transition-colors duration-fast ease-out hover:bg-control-hover hover:text-primary active:bg-control-pressed disabled:pointer-events-none disabled:opacity-disabled"
 
 const BRAND_LOGO_MAP: Readonly<Record<string, { readonly src: string; readonly invert?: boolean }>> = {
   anthropic: { src: "/brand/logos/simple-icons_anthropic.svg", invert: true },
@@ -249,7 +249,7 @@ export function ItemIcon({
         className={cn(
           "grid shrink-0 place-items-center overflow-hidden",
           dims,
-          size === "lg" && "bg-fill-ghost-hover p-2 shadow-card-ring",
+          size === "lg" && "bg-control p-2",
           radius,
           className,
         )}
@@ -271,7 +271,7 @@ export function ItemIcon({
         className={cn(
           "grid shrink-0 place-items-center overflow-hidden",
           dims,
-          size === "lg" && "bg-fill-ghost-hover p-2 shadow-card-ring",
+          size === "lg" && "bg-control p-2",
           radius,
           className,
         )}
@@ -296,7 +296,7 @@ export function ItemIcon({
     return (
       <span
         className={cn(
-          "grid shrink-0 place-items-center bg-fill-ghost-hover shadow-card-ring",
+          "grid shrink-0 place-items-center bg-control",
           dims,
           radius,
           tone,
@@ -475,7 +475,7 @@ export function SearchFilterBar({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="flex h-[26px] min-w-[180px] flex-1 items-center gap-2 rounded-[8px] bg-fill-ghost-hover px-2.5 text-muted">
+      <div className="flex h-[26px] min-w-[180px] flex-1 items-center gap-2 rounded-[var(--yk-radius-pill)] bg-[var(--yk-bg-field)] px-2.5 text-muted focus-within:bg-[var(--yk-bg-raised)]">
         <Search className="size-[15px] shrink-0 text-secondary" />
         <input
           type="text"
@@ -487,7 +487,7 @@ export function SearchFilterBar({
         />
       </div>
 
-      <div className="flex h-[26px] items-center rounded-[8px] bg-fill-ghost-hover text-body">
+      <div className="flex h-[26px] items-center rounded-[var(--yk-radius-card)] bg-[var(--yk-group-band)] text-body">
         {segments.map((seg) => {
           const active = segment === seg.id
           return (
@@ -496,8 +496,10 @@ export function SearchFilterBar({
               type="button"
               onClick={() => onSegmentChange(seg.id)}
               className={cn(
-                "grid h-full cursor-pointer place-items-center rounded-[8px] px-[11px] text-body text-primary transition-colors duration-fast ease-out",
-                active && "bg-fill-ghost-selected shadow-card-ring",
+                "grid h-full cursor-pointer place-items-center rounded-[var(--yk-radius-card)] px-[11px] text-body transition-colors duration-fast ease-out",
+                active
+                  ? "bg-selected text-primary [box-shadow:var(--yk-edge-top)] hover:bg-selected-hover"
+                  : "text-secondary hover:text-primary",
               )}
             >
               {seg.label}
@@ -590,7 +592,7 @@ export function CatalogRow({
   const metaTail =
     item.kind === "connector"
       ? item.toolCount
-        ? `By ${item.publisher} · ${item.toolCount} tools`
+        ? `By ${item.publisher}, ${item.toolCount} tools`
         : `By ${item.publisher}`
       : repoSlug
         ? repoSlug
@@ -608,7 +610,7 @@ export function CatalogRow({
         }
       }}
       className={cn(
-        "group relative -mx-2 flex cursor-pointer gap-[13px] rounded-[10px] px-2 py-[11px] pb-3 transition-colors duration-fast ease-out hover:bg-fill-ghost-hover focus-visible:shadow-focus focus-visible:outline-none",
+        "group relative -mx-2 flex cursor-pointer gap-[13px] rounded-[var(--yk-radius-card)] px-2 py-[11px] pb-3 transition-colors duration-fast ease-out hover:bg-hover active:bg-pressed focus-visible:outline-none",
       )}
     >
       <span className="mt-1 shrink-0">
@@ -625,7 +627,7 @@ export function CatalogRow({
           <span className="truncate">{item.name}</span>
           {item.verified ? <VerifiedBadge /> : null}
           {item.beta ? (
-            <span className="rounded-[5px] bg-fill-ghost-selected px-1.5 text-2xs text-secondary">
+            <span className="rounded-[var(--yk-radius-pill)] bg-control px-1.5 text-2xs text-secondary">
               Beta
             </span>
           ) : null}
@@ -633,9 +635,8 @@ export function CatalogRow({
         <div className="mt-px truncate text-footnote text-secondary">
           {item.description || "No description provided"}
         </div>
-        <div className="mt-px flex items-center gap-1.5 truncate text-footnote text-muted">
-          <span>{kindLabel}</span>
-          <span>·</span>
+        <div className="mt-px flex items-center gap-1 truncate text-footnote text-muted">
+          <span>{kindLabel},</span>
           <span className="truncate">{metaTail}</span>
         </div>
       </div>
@@ -650,7 +651,7 @@ export function CatalogRow({
             onQuickAction(item)
           }}
           className={cn(
-            "absolute top-3 right-2.5 grid size-[26px] cursor-pointer place-items-center rounded-[7px] bg-fill-ghost-selected text-primary opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100 hover:bg-fill-secondary-hover focus-visible:opacity-100",
+            "absolute top-3 right-2.5 grid size-[26px] cursor-pointer place-items-center rounded-[var(--yk-radius-pill)] bg-control text-primary opacity-0 transition-opacity duration-fast ease-out group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100 hover:bg-control-hover active:bg-control-pressed focus-visible:opacity-100",
             isActive && "text-tint-green",
           )}
         >

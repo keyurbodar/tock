@@ -10,7 +10,7 @@ export interface AppIconProps
 }
 
 /** Standard Hugeicons wrapper matching Kiko's stroke weight and sizing. */
-export function AppIcon({ icon, strokeWidth = 1.75, size = 16, ...rest }: AppIconProps) {
+export function AppIcon({ icon, strokeWidth = 1.5, size = 16, ...rest }: AppIconProps) {
   return <HugeiconsIcon icon={icon} strokeWidth={strokeWidth} size={size} aria-hidden="true" {...rest} />
 }
 

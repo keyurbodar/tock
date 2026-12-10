@@ -1,4 +1,5 @@
 import {
+  Alert02Icon,
   ArrowDown01Icon,
   ArrowRight01Icon,
   Calendar03Icon,
@@ -8,7 +9,7 @@ import {
   Globe02Icon,
   MagicWand01Icon,
   Message01Icon,
-  Tick01Icon,
+  Tick02Icon,
 } from "@hugeicons/core-free-icons"
 import { MAIN_THREAD_ID } from "@kiko/protocol"
 import { useNavigate } from "@tanstack/react-router"
@@ -209,7 +210,7 @@ export function formatScheduleSummary(scheduleType: string, schedule: string): s
     }
     return schedule
   }
-  if (scheduleType === "cron") return `Cron · ${schedule}`
+  if (scheduleType === "cron") return `Cron ${schedule}`
   return schedule
 }
 
@@ -350,17 +351,23 @@ function parseWatchKind(value: string): "script" | "url" | "mcp" | null {
 function renderTriggerIcon(id: TriggerMode): ReactElement {
   switch (id) {
     case "schedule":
-      return <AppIcon icon={Calendar03Icon} size={14} className="shrink-0" />
+      return <AppIcon icon={Calendar03Icon} size={14} strokeWidth={1.5} className="shrink-0" />
     case "event":
-      return <AppIcon icon={FlashIcon} size={14} className="shrink-0" />
+      return <AppIcon icon={FlashIcon} size={14} strokeWidth={1.5} className="shrink-0" />
     case "telegram":
-      return <AppIcon icon={Message01Icon} size={14} className="shrink-0" />
+      return <AppIcon icon={Message01Icon} size={14} strokeWidth={1.5} className="shrink-0" />
     case "webhook":
-      return <AppIcon icon={Globe02Icon} size={14} className="shrink-0" />
+      return <AppIcon icon={Globe02Icon} size={14} strokeWidth={1.5} className="shrink-0" />
   }
 }
 
 const NO_FOCUS_RING = "outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0"
+const MODAL_FIELD_CLASS =
+  "rounded-[var(--yk-radius-pill)] border-0 bg-[var(--yk-bg-field)] focus:bg-[var(--yk-bg-raised)]"
+const MODAL_SELECT_TRIGGER_CLASS = cn(
+  NO_FOCUS_RING,
+  "rounded-[var(--yk-radius-pill)] border-0 bg-[var(--yk-bg-field)] hover:bg-[var(--yk-bg-raised)]",
+)
 
 function getLocalTimezoneLabel(): string {
   try {
@@ -580,7 +587,7 @@ export function ScheduledTaskModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup className="max-w-[680px] rounded-xl bg-overlay p-0">
+      <DialogPopup className="max-w-[680px] rounded-[var(--yk-radius-card)] border-0 bg-overlay p-0">
         <DialogTitle className="sr-only">
           {isEditing ? `Edit ${initialDraft?.name ?? "routine"}` : "New routine"}
         </DialogTitle>
@@ -622,7 +629,7 @@ export function ScheduledTaskModal({
                   NO_FOCUS_RING,
                 )}
               >
-                <AppIcon icon={MagicWand01Icon} size={14} className="text-accent" />
+                <AppIcon icon={MagicWand01Icon} size={14} strokeWidth={1.5} className="text-secondary" />
                 <span>Ask Yuki instead</span>
               </button>
             ) : null}
@@ -632,7 +639,7 @@ export function ScheduledTaskModal({
             {/* Step 1: Trigger */}
             <div ref={triggerRef}>
               <div className="flex items-center gap-2.5">
-                <span className="grid size-5 shrink-0 place-items-center rounded-md bg-control text-caption font-medium text-secondary tabular-nums">
+                <span className="grid size-5 shrink-0 place-items-center rounded-[var(--yk-radius-pill)] bg-control text-caption font-medium text-secondary tabular-nums">
                   1
                 </span>
                 <span className="text-body font-medium text-primary">Trigger</span>
@@ -650,11 +657,11 @@ export function ScheduledTaskModal({
                         aria-checked={active}
                         onClick={() => setTriggerMode(chip.id)}
                         className={cn(
-                          "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border-0 px-2.5 text-footnote transition-colors duration-fast ease-out",
+                          "inline-flex h-7 cursor-pointer items-center gap-1.5 border-0 px-2.5 text-footnote transition-colors duration-fast ease-out",
                           NO_FOCUS_RING,
                           active
-                            ? "bg-selected font-medium text-primary"
-                            : "bg-soft text-secondary hover:bg-hover hover:text-primary",
+                            ? "rounded-[var(--yk-radius-card)] bg-selected font-medium text-primary [box-shadow:var(--yk-edge-top)] hover:bg-selected-hover"
+                            : "rounded-[var(--yk-radius-pill)] bg-control text-secondary hover:bg-control-hover hover:text-primary active:bg-control-pressed",
                         )}
                       >
                         {renderTriggerIcon(chip.id)}
@@ -675,7 +682,7 @@ export function ScheduledTaskModal({
                         }}
                         options={[...FREQUENCY_OPTIONS]}
                         label="Schedule frequency"
-                        triggerClassName={NO_FOCUS_RING}
+                        triggerClassName={MODAL_SELECT_TRIGGER_CLASS}
                       />
                     </div>
 
@@ -691,7 +698,7 @@ export function ScheduledTaskModal({
                             }}
                             options={[...WEEKDAY_OPTIONS]}
                             label="Day of week"
-                            triggerClassName={NO_FOCUS_RING}
+                            triggerClassName={MODAL_SELECT_TRIGGER_CLASS}
                           />
                         </div>
                       </>
@@ -708,7 +715,10 @@ export function ScheduledTaskModal({
                             setScheduleTouched(true)
                           }}
                           aria-label="Run time"
-                          className="w-[120px] rounded-md text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
+                          className={cn(
+                            "w-[120px] text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote",
+                            MODAL_FIELD_CLASS,
+                          )}
                         />
                       </>
                     ) : null}
@@ -726,7 +736,10 @@ export function ScheduledTaskModal({
                             setScheduleTouched(true)
                           }}
                           aria-label="Interval hours"
-                          className="w-[80px] rounded-md text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
+                          className={cn(
+                            "w-[80px] text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote",
+                            MODAL_FIELD_CLASS,
+                          )}
                         />
                         <span className="text-footnote text-secondary">hours</span>
                       </>
@@ -745,7 +758,10 @@ export function ScheduledTaskModal({
                             setScheduleTouched(true)
                           }}
                           aria-label="Delay seconds"
-                          className="w-[92px] rounded-md text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
+                          className={cn(
+                            "w-[92px] text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote",
+                            MODAL_FIELD_CLASS,
+                          )}
                         />
                         <span className="text-footnote text-secondary">seconds</span>
                       </>
@@ -760,7 +776,10 @@ export function ScheduledTaskModal({
                         }}
                         placeholder="0 8 * * 1-5"
                         aria-label="Cron expression"
-                        className="w-[168px] rounded-md font-mono text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
+                        className={cn(
+                          "w-[168px] font-mono text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote",
+                          MODAL_FIELD_CLASS,
+                        )}
                       />
                     ) : null}
 
@@ -777,7 +796,7 @@ export function ScheduledTaskModal({
                         }}
                         options={[...EVENT_WATCH_KIND_OPTIONS]}
                         label="Watch type"
-                        triggerClassName={NO_FOCUS_RING}
+                        triggerClassName={MODAL_SELECT_TRIGGER_CLASS}
                       />
                       <Input
                         id="routine-watch-target"
@@ -791,7 +810,10 @@ export function ScheduledTaskModal({
                               : "Command or script target"
                         }
                         aria-label="Watch target"
-                        className="rounded-md text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
+                        className={cn(
+                          "text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote",
+                          MODAL_FIELD_CLASS,
+                        )}
                       />
                     </div>
                     <label className="flex cursor-pointer items-center gap-2 text-footnote text-secondary hover:text-primary">
@@ -804,31 +826,31 @@ export function ScheduledTaskModal({
                     </label>
                   </div>
                 ) : triggerMode === "telegram" ? (
-                  <div className="flex flex-wrap items-center gap-2 rounded-lg bg-soft px-3 py-2 text-footnote text-secondary">
-                    <AppIcon icon={Message01Icon} size={14} className="shrink-0 text-muted" />
+                  <div className="flex flex-wrap items-center gap-2 rounded-[var(--yk-radius-card)] bg-[var(--yk-group-band)] px-3 py-2 text-footnote text-secondary">
+                    <AppIcon icon={Message01Icon} size={14} strokeWidth={1.5} className="shrink-0 text-muted" />
                     <span>Runs when an incoming Telegram message arrives on your connected surface.</span>
                   </div>
                 ) : (
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="min-w-0 flex-1 truncate rounded-md border border-subtle bg-soft px-3 py-1.5 font-mono text-caption text-secondary">
+                    <div className="min-w-0 flex-1 truncate rounded-[var(--yk-radius-pill)] border-0 bg-[var(--yk-bg-field)] px-3 py-1.5 font-mono text-caption text-secondary">
                       {webhookPreviewUrl}
                     </div>
                     <button
                       type="button"
                       onClick={() => void handleCopyWebhook()}
                       className={cn(
-                        "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-soft px-2.5 text-caption text-secondary transition-colors duration-fast ease-out hover:bg-hover hover:text-primary",
+                        "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--yk-radius-pill)] bg-control px-2.5 text-caption text-primary transition-colors duration-fast ease-out hover:bg-control-hover active:bg-control-pressed",
                         NO_FOCUS_RING,
                       )}
                     >
                       {copiedWebhook ? (
                         <>
-                          <AppIcon icon={Tick01Icon} size={14} className="text-success" />
+                          <AppIcon icon={Tick02Icon} size={14} strokeWidth={1.5} className="text-primary" />
                           <span>Copied</span>
                         </>
                       ) : (
                         <>
-                          <AppIcon icon={Copy01Icon} size={14} />
+                          <AppIcon icon={Copy01Icon} size={14} strokeWidth={1.5} />
                           <span>Copy</span>
                         </>
                       )}
@@ -841,7 +863,7 @@ export function ScheduledTaskModal({
             {/* Step 2: Instructions */}
             <div>
               <div className="flex items-center gap-2.5">
-                <span className="grid size-5 shrink-0 place-items-center rounded-md bg-control text-caption font-medium text-secondary tabular-nums">
+                <span className="grid size-5 shrink-0 place-items-center rounded-[var(--yk-radius-pill)] bg-control text-caption font-medium text-secondary tabular-nums">
                   2
                 </span>
                 <span className="text-body font-medium text-primary">Instructions</span>
@@ -856,7 +878,7 @@ export function ScheduledTaskModal({
                   placeholder="What should Yuki do each time this routine runs?"
                   rows={4}
                   aria-label="Routine instructions"
-                  className="min-h-[120px] w-full resize-y rounded-lg border border-line bg-soft p-3 text-base text-primary placeholder:text-muted outline-none transition-colors duration-fast ease-out focus:border-strong focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
+                  className="min-h-[120px] w-full resize-y rounded-[var(--yk-radius-pill)] border-0 bg-[var(--yk-bg-field)] p-3 text-base text-primary placeholder:text-muted outline-none transition-colors duration-fast ease-out focus:bg-[var(--yk-bg-raised)] focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
                 />
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -868,7 +890,7 @@ export function ScheduledTaskModal({
                         onValueChange={setChannelId}
                         options={channelOptions}
                         label="Target chat"
-                        triggerClassName={NO_FOCUS_RING}
+                        triggerClassName={MODAL_SELECT_TRIGGER_CLASS}
                       />
                     </div>
                   </div>
@@ -898,7 +920,7 @@ export function ScheduledTaskModal({
                       NO_FOCUS_RING,
                     )}
                   >
-                    <AppIcon icon={advancedOpen ? ArrowDown01Icon : ArrowRight01Icon} size={13} />
+                    <AppIcon icon={advancedOpen ? ArrowDown01Icon : ArrowRight01Icon} size={13} strokeWidth={1.5} />
                     <span>{advancedOpen ? "Hide pre-check script" : "Pre-check script"}</span>
                   </button>
 
@@ -911,7 +933,10 @@ export function ScheduledTaskModal({
                         placeholder="Optional zero-token command or condition before waking Yuki"
                         rows={2}
                         aria-label="Pre-check script"
-                        className="rounded-md border border-line bg-soft font-mono text-base outline-none focus:border-strong focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
+                        className={cn(
+                          "font-mono text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote",
+                          MODAL_FIELD_CLASS,
+                        )}
                       />
                     </div>
                   ) : null}
@@ -920,8 +945,9 @@ export function ScheduledTaskModal({
             </div>
 
             {errorMessage ? (
-              <div className="ml-7 rounded-md bg-danger px-3 py-2 text-footnote text-danger">
-                {errorMessage}
+              <div className="ml-7 flex items-center gap-2 rounded-[var(--yk-radius-card)] bg-[var(--yk-group-band)] px-3 py-2 text-footnote font-medium text-primary">
+                <AppIcon icon={Alert02Icon} size={14} strokeWidth={1.5} className="shrink-0 text-secondary" />
+                <span>{errorMessage}</span>
               </div>
             ) : null}
           </DialogPanel>
@@ -935,16 +961,16 @@ export function ScheduledTaskModal({
                   disabled={isBuiltin || deleteRoutine.isPending}
                   onClick={() => void handleDelete()}
                   className={cn(
-                    "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-footnote text-danger transition-colors duration-fast ease-out hover:bg-danger disabled:pointer-events-none disabled:opacity-disabled",
+                    "inline-flex cursor-pointer items-center gap-1.5 rounded-[var(--yk-radius-pill)] px-2 py-1 text-footnote font-medium text-primary transition-colors duration-fast ease-out hover:bg-hover active:bg-pressed disabled:pointer-events-none disabled:opacity-disabled",
                     NO_FOCUS_RING,
                   )}
                 >
-                  <AppIcon icon={Delete02Icon} size={14} />
+                  <AppIcon icon={Delete02Icon} size={14} strokeWidth={1.5} />
                   <span>{deleteRoutine.isPending ? "Deleting…" : "Delete"}</span>
                 </button>
               ) : (
                 <div className="flex items-center gap-1.5 text-caption text-muted">
-                  <AppIcon icon={Globe02Icon} size={14} className="shrink-0" />
+                  <AppIcon icon={Globe02Icon} size={14} strokeWidth={1.5} className="shrink-0" />
                   <span className="truncate">Runs in the cloud, even when the app is closed</span>
                 </div>
               )}
@@ -955,7 +981,7 @@ export function ScheduledTaskModal({
                 type="button"
                 onClick={() => onOpenChange(false)}
                 className={cn(
-                  "inline-flex h-7 cursor-pointer items-center rounded-md bg-control px-3 text-footnote text-secondary transition-colors duration-fast ease-out hover:bg-control-hover hover:text-primary",
+                  "inline-flex h-7 cursor-pointer items-center rounded-[var(--yk-radius-pill)] bg-control px-3 text-footnote text-primary transition-colors duration-fast ease-out hover:bg-control-hover active:bg-control-pressed",
                   NO_FOCUS_RING,
                 )}
               >
@@ -965,7 +991,7 @@ export function ScheduledTaskModal({
                 type="submit"
                 disabled={upsertRoutine.isPending}
                 className={cn(
-                  "inline-flex h-7 cursor-pointer items-center rounded-md bg-accent-solid px-3 text-footnote font-medium text-on-accent transition-colors duration-fast ease-out hover:bg-accent-hover disabled:pointer-events-none disabled:opacity-disabled",
+                  "inline-flex h-7 cursor-pointer items-center rounded-[var(--yk-radius-pill)] [background:var(--yk-btn-primary)] px-3 text-footnote font-medium text-white transition-colors duration-fast ease-out hover:[background:var(--yk-btn-primary-hover)] active:[background:var(--yk-btn-primary-pressed)] disabled:pointer-events-none disabled:opacity-disabled",
                   NO_FOCUS_RING,
                 )}
               >

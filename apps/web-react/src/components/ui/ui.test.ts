@@ -92,16 +92,16 @@ describe("ui barrel exports", () => {
 
 describe("buttonVariants", () => {
   it("resolves all variants and sizes cleanly", () => {
-    expect(UI.buttonVariants()).toContain("bg-fill-primary")
-    expect(UI.buttonVariants({ variant: "primary", size: "md" })).toContain("cds-size-base")
-    expect(UI.buttonVariants({ variant: "secondary", size: "sm" })).toContain("bg-fill-secondary")
-    expect(UI.buttonVariants({ variant: "secondary", size: "sm" })).toContain("cds-size-sm")
+    expect(UI.buttonVariants()).toContain("--yk-btn-primary")
+    expect(UI.buttonVariants({ variant: "primary", size: "md" })).toContain("h-8")
+    expect(UI.buttonVariants({ variant: "secondary", size: "sm" })).toContain("bg-control")
+    expect(UI.buttonVariants({ variant: "secondary", size: "sm" })).toContain("h-6")
     expect(UI.buttonVariants({ variant: "ghost", size: "xs" })).toContain("bg-transparent")
-    expect(UI.buttonVariants({ variant: "ghost", size: "xs" })).toContain("cds-size-xs")
+    expect(UI.buttonVariants({ variant: "ghost", size: "xs" })).toContain("h-6")
     expect(UI.buttonVariants({ variant: "ghost-muted" })).toContain("text-secondary")
-    expect(UI.buttonVariants({ variant: "danger" })).toContain("bg-fill-danger")
-    expect(UI.buttonVariants({ size: "icon-xs" })).toContain("aspect-square")
-    expect(UI.buttonVariants({ size: "icon-sm" })).toContain("w-control")
+    expect(UI.buttonVariants({ variant: "danger" })).toContain("text-primary")
+    expect(UI.buttonVariants({ size: "icon-xs" })).toContain("size-6")
+    expect(UI.buttonVariants({ size: "icon-sm" })).toContain("size-7")
   })
 
   it("merges overriding classes via buttonClass", () => {
