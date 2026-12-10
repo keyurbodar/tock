@@ -11,6 +11,7 @@ import {
   clearCloudflarePkceKeys,
   fetchControlPlaneHealth,
   getBackendWriteEpoch,
+  getCurrentWebBuildId,
   syncUserBackendFromControlPlane,
 } from "./cloudflare-onboarding"
 import { clearHotSnapshot } from "./hot-snapshot"
@@ -62,6 +63,8 @@ export interface KikoAuthState {
   readonly userEmail: string | null
   readonly backend: BackendConnectionConfig | null
   readonly backendSyncing: boolean
+  readonly webUpdateAvailable: boolean
+  readonly latestWebBuildId: string | null
   readonly getToken: () => Promise<string | null>
   readonly openSignIn: (opts?: { readonly email?: string }) => void
   readonly refreshBackend: () => Promise<BackendConnectionConfig | null>
@@ -77,6 +80,8 @@ const DEFAULT_AUTH_STATE: KikoAuthState = {
   userEmail: null,
   backend: null,
   backendSyncing: false,
+  webUpdateAvailable: false,
+  latestWebBuildId: null,
   getToken: async () => null,
   openSignIn: () => undefined,
   refreshBackend: async () => null,
@@ -91,9 +96,12 @@ function ClerkAuthBridge({ children }: { readonly children: ReactNode }) {
   const clerk = useClerk()
   const [backend, setBackend] = useState<BackendConnectionConfig | null>(() => getBackendConfig())
   const [backendSyncing, setBackendSyncing] = useState(false)
+  const [latestWebBuildId, setLatestWebBuildId] = useState<string | null>(null)
   const epochRef = useRef(0)
   const userIdRef = useRef<string | null>(userId ?? null)
   userIdRef.current = userId ?? null
+  const backendRef = useRef<BackendConnectionConfig | null>(backend)
+  backendRef.current = backend
 
   const isMismatched = useCallback(
     (cfg: BackendConnectionConfig | null): boolean =>
@@ -197,10 +205,12 @@ function ClerkAuthBridge({ children }: { readonly children: ReactNode }) {
     }
   }, [isLoaded, isSignedIn, userId, getToken, guardedWrite])
 
-  // Live release-check: poll lightweight /api/control/health on focus/visibility
-  // and every 60s so newly pushed releases appear in the sidebar without a page refresh.
+  // Live release-check: poll lightweight /api/control/health shortly after load,
+  // on focus/visibility, and every 60s so both web UI deploys and backend Worker
+  // releases appear in the sidebar without a page refresh.
   useEffect(() => {
-    if (!isLoaded || !isSignedIn || !backend) return
+    if (!isLoaded || !isSignedIn) return
+    const currentWebBuildId = getCurrentWebBuildId()
     let disposed = false
     let lastCheckedAt = 0
     const check = async () => {
@@ -211,11 +221,19 @@ function ClerkAuthBridge({ children }: { readonly children: ReactNode }) {
       try {
         const health = await fetchControlPlaneHealth()
         if (disposed) return
+        const remoteBuildId = health.webBuildId?.trim()
+        if (remoteBuildId && currentWebBuildId !== "dev" && remoteBuildId !== currentWebBuildId) {
+          setLatestWebBuildId(remoteBuildId)
+        }
         const latest = health.latestServerVersion?.trim()
-        if (!latest) return
+        const currentBackend = backendRef.current
         if (
-          latest !== backend.latestVersion ||
-          (backend.deployedVersion && latest !== backend.deployedVersion && !backend.updateAvailable)
+          latest &&
+          currentBackend &&
+          (latest !== currentBackend.latestVersion ||
+            (currentBackend.deployedVersion &&
+              latest !== currentBackend.deployedVersion &&
+              !currentBackend.updateAvailable))
         ) {
           await refreshBackend()
         }
@@ -223,6 +241,9 @@ function ClerkAuthBridge({ children }: { readonly children: ReactNode }) {
         // Ignore transient offline/network errors during background release check.
       }
     }
+    const initialTimer = window.setTimeout(() => {
+      void check()
+    }, 5_000)
     const timer = window.setInterval(() => {
       void check()
     }, 60_000)
@@ -233,11 +254,12 @@ function ClerkAuthBridge({ children }: { readonly children: ReactNode }) {
     document.addEventListener("visibilitychange", onVisibilityOrFocus)
     return () => {
       disposed = true
+      window.clearTimeout(initialTimer)
       window.clearInterval(timer)
       window.removeEventListener("focus", onVisibilityOrFocus)
       document.removeEventListener("visibilitychange", onVisibilityOrFocus)
     }
-  }, [isLoaded, isSignedIn, backend, refreshBackend])
+  }, [isLoaded, isSignedIn, refreshBackend])
 
   const userName =
     user?.firstName || user?.username || user?.fullName || user?.primaryEmailAddress?.emailAddress?.split("@")[0] || null
@@ -260,6 +282,11 @@ function ClerkAuthBridge({ children }: { readonly children: ReactNode }) {
     await clerk.signOut()
   }, [clerk])
 
+  const currentWebBuildId = getCurrentWebBuildId()
+  const webUpdateAvailable = Boolean(
+    latestWebBuildId && currentWebBuildId !== "dev" && latestWebBuildId !== currentWebBuildId,
+  )
+
   return (
     <KikoAuthContext.Provider
       value={{
@@ -271,6 +298,8 @@ function ClerkAuthBridge({ children }: { readonly children: ReactNode }) {
         userEmail,
         backend: effectiveBackend,
         backendSyncing,
+        webUpdateAvailable,
+        latestWebBuildId,
         getToken: async () => (await getToken()) ?? null,
         openSignIn: (opts) => {
           clerk.openSignIn(

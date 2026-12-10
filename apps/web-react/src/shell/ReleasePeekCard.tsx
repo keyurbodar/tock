@@ -14,8 +14,40 @@ import { cn } from "~/lib/utils"
 
 type ReleasePhase = "hidden" | "available" | "unwrapped" | "updating" | "ready" | "after" | "error"
 
+export type PendingUpdate =
+  | { readonly kind: "backend"; readonly dismissKey: string; readonly version: string }
+  | { readonly kind: "web"; readonly dismissKey: string; readonly buildId: string }
+
 const DISMISSED_VERSION_KEY = "kiko.release.dismissed.v1"
 const JUST_UPDATED_KEY = "kiko.release.justUpdated.v1"
+
+/**
+ * Resolve which sidebar update card should appear.
+ * Backend updates take precedence because deploying the Worker + reloading picks up
+ * both the backend and web changes in one step.
+ */
+export function resolvePendingUpdate(input: {
+  readonly backendUpdateAvailable: boolean
+  readonly latestBackendVersion: string
+  readonly webUpdateAvailable: boolean
+  readonly latestWebBuildId: string | null
+}): PendingUpdate | null {
+  if (input.backendUpdateAvailable) {
+    return {
+      kind: "backend",
+      dismissKey: input.latestBackendVersion,
+      version: input.latestBackendVersion,
+    }
+  }
+  if (input.webUpdateAvailable && input.latestWebBuildId) {
+    return {
+      kind: "web",
+      dismissKey: `web:${input.latestWebBuildId}`,
+      buildId: input.latestWebBuildId,
+    }
+  }
+  return null
+}
 
 export interface ReleasePeekCardProps {
   readonly onOpenYukiReleaseChat?: () => void
@@ -38,14 +70,21 @@ function highlightIcon(kind: "sparkles" | "flash" | "tick") {
  * Never uses red text, never spins, and waits cleanly on errors with explicit retry/reconnect.
  */
 export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePeekCardProps) {
-  const { backend, getToken } = useKikoAuth()
+  const { backend, webUpdateAvailable, latestWebBuildId, getToken } = useKikoAuth()
   const [phase, setPhase] = useState<ReleasePhase>("hidden")
+  const [afterMarker, setAfterMarker] = useState<string | null>(null)
   const [progress, setProgress] = useState(18)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [needsReconnect, setNeedsReconnect] = useState(false)
 
   const latestVersion = backend?.latestVersion ?? CURRENT_RELEASE.version
-  const updateAvailable = Boolean(backend?.updateAvailable)
+  const pending = resolvePendingUpdate({
+    backendUpdateAvailable: Boolean(backend?.updateAvailable),
+    latestBackendVersion: latestVersion,
+    webUpdateAvailable,
+    latestWebBuildId,
+  })
+  const pendingDismissKey = pending?.dismissKey ?? null
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -57,11 +96,12 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
       justUpdated = null
     }
     if (justUpdated) {
+      setAfterMarker(justUpdated)
       setPhase("after")
       const t = window.setTimeout(() => setPhase("hidden"), 10_000)
       return () => window.clearTimeout(t)
     }
-    if (!updateAvailable) {
+    if (!pendingDismissKey) {
       setPhase((cur) => (cur === "available" || cur === "unwrapped" ? "hidden" : cur))
       return
     }
@@ -71,17 +111,19 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
     } catch {
       dismissed = null
     }
-    if (dismissed === latestVersion) return
+    if (dismissed === pendingDismissKey) return
     setPhase((cur) => (cur === "hidden" ? "available" : cur))
-  }, [updateAvailable, latestVersion])
+  }, [pendingDismissKey])
 
   if (phase === "hidden") return null
 
   const dismiss = () => {
-    try {
-      window.localStorage.setItem(DISMISSED_VERSION_KEY, latestVersion)
-    } catch {
-      // ignore storage errors
+    if (pendingDismissKey) {
+      try {
+        window.localStorage.setItem(DISMISSED_VERSION_KEY, pendingDismissKey)
+      } catch {
+        // ignore storage errors
+      }
     }
     setPhase("hidden")
   }
@@ -120,9 +162,9 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
     }
   }
 
-  const finishRestart = () => {
+  const finishRestart = (marker: string = pendingDismissKey ?? latestVersion) => {
     try {
-      window.sessionStorage.setItem(JUST_UPDATED_KEY, latestVersion)
+      window.sessionStorage.setItem(JUST_UPDATED_KEY, marker)
     } catch {
       // ignore
     }
@@ -152,16 +194,42 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
           </button>
         )}
 
-        {phase === "available" && (
+        {phase === "available" && pending?.kind === "web" && (
           <>
-            <span className="text-caption text-[var(--yk-a-300)]">New in {latestVersion}</span>
+            <span className="text-caption text-[var(--yk-a-300)]">New update</span>
+            <b className="pr-14 text-body font-medium text-primary">A newer Yuki is ready</b>
+            <span className="text-caption text-secondary">
+              Reload to pick up the latest fixes and polish.
+            </span>
+            <div className="mt-2.5 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => finishRestart(pending.dismissKey)}
+                className="inline-flex h-6 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 px-2.5 text-caption font-medium text-white transition-colors duration-fast [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)] active:[background:var(--yk-btn-primary-pressed)]"
+              >
+                Reload
+              </button>
+              <button
+                type="button"
+                onClick={dismiss}
+                className="inline-flex h-6 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 bg-transparent px-2.5 text-caption font-medium text-primary transition-colors duration-fast hover:bg-hover active:bg-pressed"
+              >
+                Later
+              </button>
+            </div>
+          </>
+        )}
+
+        {phase === "available" && pending?.kind === "backend" && (
+          <>
+            <span className="text-caption text-[var(--yk-a-300)]">New in {pending.version}</span>
             <b className="pr-14 text-body font-medium text-primary">
-              {latestVersion === CURRENT_RELEASE.version
+              {pending.version === CURRENT_RELEASE.version
                 ? CURRENT_RELEASE.headline
-                : `Yuki ${latestVersion} is ready`}
+                : `Yuki ${pending.version} is ready`}
             </b>
             <span className="text-caption text-secondary">
-              {latestVersion === CURRENT_RELEASE.version
+              {pending.version === CURRENT_RELEASE.version
                 ? CURRENT_RELEASE.summary
                 : "Update your backend and reload into the latest release."}
             </span>
@@ -248,7 +316,7 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
             <div className="mt-2.5 flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={finishRestart}
+                onClick={() => finishRestart()}
                 className="inline-flex h-6 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 px-2.5 text-caption font-medium text-white transition-colors duration-fast [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)] active:[background:var(--yk-btn-primary-pressed)]"
               >
                 Restart now
@@ -266,7 +334,11 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
 
         {phase === "after" && (
           <>
-            <span className="text-caption text-[var(--yk-a-300)]">You’re on {latestVersion}</span>
+            <span className="text-caption text-[var(--yk-a-300)]">
+              {afterMarker?.startsWith("web:")
+                ? "Updated"
+                : `You’re on ${afterMarker ?? latestVersion}`}
+            </span>
             <b className="pr-14 text-body font-medium text-primary">All set, nothing lost</b>
             <div className="mt-2.5 flex items-center gap-1.5">
               <button

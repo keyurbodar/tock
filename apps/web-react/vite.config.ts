@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { join } from "node:path"
 import react from "@vitejs/plugin-react"
@@ -7,6 +8,35 @@ import { defineConfig, type Plugin } from "vite"
 const WORDS_WASM_FILE = fileURLToPath(new URL("../../packages/client/node_modules/@pierre/words/dist/words.wasm", import.meta.url))
 
 const fixturesEnabled = process.env.VITE_FIXTURES === "1" || process.env.VITE_FIXTURES === "true"
+
+function resolveWebBuildId(): string {
+  const explicit = process.env.KIKO_WEB_BUILD_ID?.trim()
+  if (explicit) return explicit
+  const ts = Date.now().toString(36)
+  try {
+    const sha = execSync("git rev-parse --short HEAD", {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim()
+    if (sha) return `${sha}-${ts}`
+  } catch {
+    // Fallback when git metadata is unavailable
+  }
+  return `build-${ts}`
+}
+
+function emitBuildMeta(buildId: string): Plugin {
+  return {
+    name: "kiko-build-meta",
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "build-meta.json",
+        source: JSON.stringify({ buildId, builtAt: new Date().toISOString() }),
+      })
+    },
+  }
+}
 
 /**
  * Resolves `@pierre/words/wasm` to an emitted immutable `.wasm` asset URL instead of the base64-inlined
@@ -54,10 +84,16 @@ function preloadFonts(): Plugin {
   }
 }
 
-export default defineConfig({
-  plugins: [
-    wordsWasmUrl(),
-    preloadFonts(),
+export default defineConfig(({ command }) => {
+  const webBuildId = command === "build" ? resolveWebBuildId() : "dev"
+  return {
+    define: {
+      __KIKO_WEB_BUILD_ID__: JSON.stringify(webBuildId),
+    },
+    plugins: [
+      wordsWasmUrl(),
+      preloadFonts(),
+      ...(command === "build" ? [emitBuildMeta(webBuildId)] : []),
     ...(fixturesEnabled
       ? [
           {
@@ -157,7 +193,8 @@ export default defineConfig({
           if (id.includes("node_modules/pdfjs-dist")) return "pdfjs"
           if (id.includes("node_modules/@tiptap") || id.includes("node_modules/prosemirror")) return "tiptap"
         },
+        },
       },
     },
-  },
+  }
 })

@@ -327,6 +327,28 @@ async function loadHeadlessServerBundle(env: ControlPlaneEnv): Promise<HeadlessS
   }
 }
 
+const webBuildIdCache = new WeakMap<object, string | null>();
+
+async function loadWebBuildId(env: ControlPlaneEnv): Promise<string | null> {
+  const cacheKey: object = env.ASSETS;
+  if (webBuildIdCache.has(cacheKey)) {
+    return webBuildIdCache.get(cacheKey) ?? null;
+  }
+  try {
+    const res = await env.ASSETS.fetch("https://assets.local/build-meta.json");
+    if (!res.ok) {
+      webBuildIdCache.set(cacheKey, null);
+      return null;
+    }
+    const parsed = (await res.json()) as { buildId?: unknown } | null;
+    const id = typeof parsed?.buildId === "string" && parsed.buildId.trim().length > 0 ? parsed.buildId.trim() : null;
+    webBuildIdCache.set(cacheKey, id);
+    return id;
+  } catch {
+    return null;
+  }
+}
+
 async function handleRequest(request: Request, env: ControlPlaneEnv): Promise<Response> {
     const url = new URL(request.url);
 
@@ -348,7 +370,7 @@ async function handleRequest(request: Request, env: ControlPlaneEnv): Promise<Re
     if (!url.pathname.startsWith("/api/control/")) {
       const asset = await env.ASSETS.fetch(request);
       const isHtml = asset.headers.get("content-type")?.startsWith("text/html");
-      if (url.pathname === "/sw.js" || url.pathname.startsWith("/brand/") || isHtml) {
+      if (url.pathname === "/sw.js" || url.pathname === "/build-meta.json" || url.pathname.startsWith("/brand/") || isHtml) {
         return withCacheControl(asset, "no-cache");
       }
       return asset;
@@ -356,10 +378,12 @@ async function handleRequest(request: Request, env: ControlPlaneEnv): Promise<Re
 
     // 2. Public health & OAuth metadata
     if (url.pathname === "/api/control/health" && request.method === "GET") {
+      const webBuildId = await loadWebBuildId(env);
       return jsonNoStore({
         ok: true,
         service: "kiko-control-plane",
         latestServerVersion: env.KIKO_SERVER_VERSION,
+        webBuildId,
         cfOAuthClientId: env.CF_OAUTH_CLIENT_ID,
         cfOAuthRedirectUri: env.CF_OAUTH_REDIRECT_URI,
       });

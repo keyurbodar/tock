@@ -174,8 +174,17 @@ export interface CloudflareAccountProbe {
   readonly existingWorker: boolean
 }
 
+declare const __KIKO_WEB_BUILD_ID__: string | undefined
+
+export function getCurrentWebBuildId(): string {
+  return typeof __KIKO_WEB_BUILD_ID__ === "string" && __KIKO_WEB_BUILD_ID__.length > 0
+    ? __KIKO_WEB_BUILD_ID__
+    : "dev"
+}
+
 export interface ControlPlaneConfig {
   readonly latestServerVersion: string
+  readonly webBuildId?: string | null
   readonly cfOAuthClientId: string
   readonly cfOAuthRedirectUri: string
 }
