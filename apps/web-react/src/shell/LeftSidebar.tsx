@@ -2034,7 +2034,7 @@ export function LeftSidebar({
                   </span>
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <div className="flex items-baseline justify-between gap-2">
-                      <span className="min-w-0 truncate text-subheading font-medium text-primary">
+                      <span className="min-w-0 truncate text-body font-medium text-primary">
                         {MAIN_CHAT_NAME}
                       </span>
                       {mainSession?.status === "needs" ? (

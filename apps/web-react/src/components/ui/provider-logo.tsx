@@ -46,7 +46,7 @@ export function ProviderLogo({ providerId, label, size = 18, className }: Provid
       <span
         style={{ width: size, height: size }}
         className={cn(
-          "inline-grid shrink-0 place-items-center rounded-[var(--yk-radius-control)] bg-fill-control text-micro font-medium text-secondary",
+          "inline-grid shrink-0 place-items-center rounded-[var(--yk-radius-control)] bg-fill-control text-3xs font-medium text-secondary",
           className,
         )}
         aria-hidden="true"

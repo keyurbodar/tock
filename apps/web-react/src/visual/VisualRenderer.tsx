@@ -322,7 +322,7 @@ export function VisualRenderer({
     >
       <Renderer.QueryLoading>
         <div className="mb-2 flex items-center gap-2 rounded-lg bg-surface-1/80 px-3 py-1.5 text-caption text-secondary">
-          <span className="size-2 animate-pulse rounded-full bg-accent-500" />
+          <span className="size-2 animate-pulse rounded-full bg-accent" />
           <span>Loading live data…</span>
         </div>
       </Renderer.QueryLoading>

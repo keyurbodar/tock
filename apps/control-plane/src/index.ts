@@ -352,6 +352,13 @@ async function loadWebBuildId(env: ControlPlaneEnv): Promise<string | null> {
 async function handleRequest(request: Request, env: ControlPlaneEnv): Promise<Response> {
     const url = new URL(request.url);
 
+    // Force HTTPS on the production custom domain so mobile browsers never land
+    // on an insecure HTTP context where WebCrypto/PKCE and Secure cookies fail.
+    if (url.protocol === "http:" && url.hostname === "app.kiko.works") {
+      url.protocol = "https:";
+      return Response.redirect(url.toString(), 301);
+    }
+
     // 0. Packaged bundles are internal (fetched via the ASSETS binding by
     // loadHeadlessServerBundle) and must never be served publicly.
     if (url.pathname.startsWith("/_bundles/")) {

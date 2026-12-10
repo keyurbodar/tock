@@ -658,7 +658,7 @@ export function OnboardingOverlay({
     <div
       data-onboarding-overlay=""
       className={cn(
-        "fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4 transition-opacity duration-[420ms] ease-out",
+        "fixed inset-0 z-50 flex items-center justify-center overflow-y-auto px-4 pt-12 pb-6 transition-opacity duration-[420ms] ease-out sm:p-4",
         exiting ? "pointer-events-none opacity-0" : "opacity-100",
       )}
     >
@@ -674,23 +674,23 @@ export function OnboardingOverlay({
         }}
       />
 
-      <div className="pointer-events-none fixed top-[22px] left-7 z-10 font-title text-heading text-primary">
+      <div className="pointer-events-none fixed top-[22px] left-7 z-10 font-title text-heading text-primary max-sm:hidden">
         Yuki
       </div>
 
       <div
         className={cn(
-          "relative z-10 my-auto max-h-[calc(100dvh-2rem)] w-full max-w-[440px] overflow-y-auto rounded-[var(--yk-radius-modal)] bg-overlay shadow-modal transition-all duration-[380ms] ease-out",
+          "relative z-10 my-auto w-full max-w-[440px] pt-[58px] transition-all duration-[380ms] ease-out",
           exiting ? "translate-y-2 scale-[0.97] opacity-0" : "translate-y-0 scale-100 opacity-100",
         )}
       >
         <img
           src="/brand/yuki-fuji.svg"
           alt="Yuki"
-          className="pointer-events-none absolute -top-[58px] left-1/2 h-[104px] w-[104px] -translate-x-1/2 select-none"
+          className="pointer-events-none absolute top-0 left-1/2 z-20 h-[104px] w-[104px] -translate-x-1/2 select-none"
         />
 
-        <div className="px-7 pt-[58px] pb-6">
+        <div className="rounded-[var(--yk-radius-modal)] bg-overlay px-7 pt-[58px] pb-6 shadow-modal">
           <StepProgress step={step} onRestart={handleRestart} />
 
           {step === 0 && (

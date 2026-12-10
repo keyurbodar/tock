@@ -503,7 +503,7 @@ export function VisualRadioGroup({
                   checked ? "border-fill-accent bg-fill-accent" : "border-line-strong",
                 )}
               >
-                {checked ? <span className="size-1.5 rounded-full bg-on-accent" /> : null}
+                {checked ? <span className="size-1.5 rounded-full bg-white" /> : null}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-body font-medium text-primary">{opt.label}</span>

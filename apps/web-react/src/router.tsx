@@ -71,6 +71,29 @@ function PageSuspense({ children }: { readonly children: ReactNode }) {
   )
 }
 
+function YukiBootSplash({ busy = false }: { readonly busy?: boolean }) {
+  return (
+    <div
+      className="flex h-dvh w-full items-center justify-center bg-page"
+      aria-busy={busy || undefined}
+    >
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="19 15 86 92"
+        fill="none"
+        aria-hidden="true"
+        className="h-14 w-14 select-none opacity-85"
+      >
+        <ellipse cx="62" cy="75" rx="34" ry="26" fill="#2A2A2D" />
+        <path d="M51 54 C42 36 46 21 56 18 C62 28 60 44 57 54 Z" fill="#2A2A2D" />
+        <path d="M71 54 C80 37 78 22 69 20 C64 30 65 44 67 54 Z" fill="#2A2A2D" />
+        <ellipse cx="53" cy="72" rx="3.4" ry="4.4" fill="#141414" />
+        <ellipse cx="69" cy="74" rx="3.1" ry="4" fill="#141414" />
+      </svg>
+    </div>
+  )
+}
+
 function AppRootLayout() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -127,19 +150,11 @@ function AppRootLayout() {
   // Brand-new users (no backend or !onboardingDone) see OnboardingOverlay IMMEDIATELY at t=0
   // without blocking on Clerk CDN hydration.
   if (authEnabled && !isLoaded && !authTimedOut && Boolean(backend) && onboardingDone && !isCallbackRoute) {
-    return (
-      <div className="flex h-dvh w-full items-center justify-center bg-page">
-        <img src="/brand/yuki-fuji.svg" alt="Yuki" className="h-14 w-14 select-none opacity-85" />
-      </div>
-    )
+    return <YukiBootSplash />
   }
 
   if (verifyingBackend && !isCallbackRoute) {
-    return (
-      <div className="flex h-dvh w-full items-center justify-center bg-page" aria-busy="true">
-        <img src="/brand/yuki-fuji.svg" alt="Yuki" className="h-14 w-14 select-none opacity-85" />
-      </div>
-    )
+    return <YukiBootSplash busy />
   }
 
   return (
@@ -155,13 +170,7 @@ function AppRootLayout() {
                   : "scale-100 opacity-100 blur-0",
               )}
             >
-              <Suspense
-                fallback={
-                  <div className="flex h-dvh w-full items-center justify-center bg-page">
-                    <img src="/brand/yuki-fuji.svg" alt="Yuki" className="h-14 w-14 select-none opacity-85" />
-                  </div>
-                }
-              >
+              <Suspense fallback={<YukiBootSplash />}>
                 <LazyAppShell onNavigateThread={handleNavigateThread}>
                   <Outlet />
                 </LazyAppShell>
