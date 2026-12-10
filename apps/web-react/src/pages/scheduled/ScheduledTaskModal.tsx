@@ -1,18 +1,17 @@
+import {
+  ArrowDown01Icon,
+  ArrowRight01Icon,
+  Calendar03Icon,
+  Copy01Icon,
+  Delete02Icon,
+  FlashIcon,
+  Globe02Icon,
+  MagicWand01Icon,
+  Message01Icon,
+  Tick01Icon,
+} from "@hugeicons/core-free-icons"
 import { MAIN_THREAD_ID } from "@kiko/protocol"
 import { useNavigate } from "@tanstack/react-router"
-import {
-  Calendar,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Cloud,
-  Copy,
-  Send,
-  Sparkles,
-  Trash2,
-  Webhook,
-  Zap,
-} from "lucide-react"
 import { type FormEvent, type ReactElement, useEffect, useMemo, useRef, useState } from "react"
 import {
   Checkbox,
@@ -26,6 +25,7 @@ import {
   Textarea,
   toast,
 } from "~/components/ui"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 import { createChannel, sendMessage, useSessions } from "~/state/app-store"
 import {
@@ -348,18 +348,19 @@ function parseWatchKind(value: string): "script" | "url" | "mcp" | null {
 }
 
 function renderTriggerIcon(id: TriggerMode): ReactElement {
-  const cls = "size-3.5 shrink-0"
   switch (id) {
     case "schedule":
-      return <Calendar className={cls} />
+      return <AppIcon icon={Calendar03Icon} size={14} className="shrink-0" />
     case "event":
-      return <Zap className={cls} />
+      return <AppIcon icon={FlashIcon} size={14} className="shrink-0" />
     case "telegram":
-      return <Send className={cls} />
+      return <AppIcon icon={Message01Icon} size={14} className="shrink-0" />
     case "webhook":
-      return <Webhook className={cls} />
+      return <AppIcon icon={Globe02Icon} size={14} className="shrink-0" />
   }
 }
+
+const NO_FOCUS_RING = "outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0"
 
 function getLocalTimezoneLabel(): string {
   try {
@@ -616,9 +617,12 @@ export function ScheduledTaskModal({
                   onOpenChange(false)
                   startYukiRoutineSetup(navigate, DEFAULT_YUKI_SETUP_PROMPT, "New routine")
                 }}
-                className="mt-2 inline-flex cursor-pointer items-center gap-1.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary"
+                className={cn(
+                  "mt-2 inline-flex cursor-pointer items-center gap-1.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary",
+                  NO_FOCUS_RING,
+                )}
               >
-                <Sparkles className="size-3.5 text-accent" />
+                <AppIcon icon={MagicWand01Icon} size={14} className="text-accent" />
                 <span>Ask Yuki instead</span>
               </button>
             ) : null}
@@ -646,7 +650,8 @@ export function ScheduledTaskModal({
                         aria-checked={active}
                         onClick={() => setTriggerMode(chip.id)}
                         className={cn(
-                          "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border-0 px-2.5 text-footnote outline-none transition-colors duration-fast ease-out focus-visible:outline-none",
+                          "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border-0 px-2.5 text-footnote transition-colors duration-fast ease-out",
+                          NO_FOCUS_RING,
                           active
                             ? "bg-selected font-medium text-primary"
                             : "bg-soft text-secondary hover:bg-hover hover:text-primary",
@@ -670,6 +675,7 @@ export function ScheduledTaskModal({
                         }}
                         options={[...FREQUENCY_OPTIONS]}
                         label="Schedule frequency"
+                        triggerClassName={NO_FOCUS_RING}
                       />
                     </div>
 
@@ -685,6 +691,7 @@ export function ScheduledTaskModal({
                             }}
                             options={[...WEEKDAY_OPTIONS]}
                             label="Day of week"
+                            triggerClassName={NO_FOCUS_RING}
                           />
                         </div>
                       </>
@@ -701,7 +708,7 @@ export function ScheduledTaskModal({
                             setScheduleTouched(true)
                           }}
                           aria-label="Run time"
-                          className="w-[120px] rounded-md text-base pointer-fine:text-footnote"
+                          className="w-[120px] rounded-md text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
                         />
                       </>
                     ) : null}
@@ -719,7 +726,7 @@ export function ScheduledTaskModal({
                             setScheduleTouched(true)
                           }}
                           aria-label="Interval hours"
-                          className="w-[80px] rounded-md text-base pointer-fine:text-footnote"
+                          className="w-[80px] rounded-md text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
                         />
                         <span className="text-footnote text-secondary">hours</span>
                       </>
@@ -738,7 +745,7 @@ export function ScheduledTaskModal({
                             setScheduleTouched(true)
                           }}
                           aria-label="Delay seconds"
-                          className="w-[92px] rounded-md text-base pointer-fine:text-footnote"
+                          className="w-[92px] rounded-md text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
                         />
                         <span className="text-footnote text-secondary">seconds</span>
                       </>
@@ -753,7 +760,7 @@ export function ScheduledTaskModal({
                         }}
                         placeholder="0 8 * * 1-5"
                         aria-label="Cron expression"
-                        className="w-[168px] rounded-md font-mono text-base pointer-fine:text-footnote"
+                        className="w-[168px] rounded-md font-mono text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
                       />
                     ) : null}
 
@@ -770,6 +777,7 @@ export function ScheduledTaskModal({
                         }}
                         options={[...EVENT_WATCH_KIND_OPTIONS]}
                         label="Watch type"
+                        triggerClassName={NO_FOCUS_RING}
                       />
                       <Input
                         id="routine-watch-target"
@@ -783,20 +791,21 @@ export function ScheduledTaskModal({
                               : "Command or script target"
                         }
                         aria-label="Watch target"
-                        className="rounded-md text-base pointer-fine:text-footnote"
+                        className="rounded-md text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
                       />
                     </div>
                     <label className="flex cursor-pointer items-center gap-2 text-footnote text-secondary hover:text-primary">
                       <Checkbox
                         checked={autoDeleteOnMatch}
                         onCheckedChange={(checked) => setAutoDeleteOnMatch(Boolean(checked))}
+                        className={NO_FOCUS_RING}
                       />
                       <span>Auto-delete routine after first match</span>
                     </label>
                   </div>
                 ) : triggerMode === "telegram" ? (
                   <div className="flex flex-wrap items-center gap-2 rounded-lg bg-soft px-3 py-2 text-footnote text-secondary">
-                    <Send className="size-3.5 shrink-0 text-muted" />
+                    <AppIcon icon={Message01Icon} size={14} className="shrink-0 text-muted" />
                     <span>Runs when an incoming Telegram message arrives on your connected surface.</span>
                   </div>
                 ) : (
@@ -807,16 +816,19 @@ export function ScheduledTaskModal({
                     <button
                       type="button"
                       onClick={() => void handleCopyWebhook()}
-                      className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-soft px-2.5 text-caption text-secondary transition-colors duration-fast ease-out hover:bg-hover hover:text-primary"
+                      className={cn(
+                        "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-soft px-2.5 text-caption text-secondary transition-colors duration-fast ease-out hover:bg-hover hover:text-primary",
+                        NO_FOCUS_RING,
+                      )}
                     >
                       {copiedWebhook ? (
                         <>
-                          <Check className="size-3.5 text-success" />
+                          <AppIcon icon={Tick01Icon} size={14} className="text-success" />
                           <span>Copied</span>
                         </>
                       ) : (
                         <>
-                          <Copy className="size-3.5" />
+                          <AppIcon icon={Copy01Icon} size={14} />
                           <span>Copy</span>
                         </>
                       )}
@@ -844,7 +856,7 @@ export function ScheduledTaskModal({
                   placeholder="What should Yuki do each time this routine runs?"
                   rows={4}
                   aria-label="Routine instructions"
-                  className="min-h-[120px] w-full resize-y rounded-lg border border-line bg-soft p-3 text-base text-primary placeholder:text-muted outline-none transition-colors duration-fast ease-out focus:border-strong pointer-fine:text-footnote"
+                  className="min-h-[120px] w-full resize-y rounded-lg border border-line bg-soft p-3 text-base text-primary placeholder:text-muted outline-none transition-colors duration-fast ease-out focus:border-strong focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
                 />
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -856,6 +868,7 @@ export function ScheduledTaskModal({
                         onValueChange={setChannelId}
                         options={channelOptions}
                         label="Target chat"
+                        triggerClassName={NO_FOCUS_RING}
                       />
                     </div>
                   </div>
@@ -865,6 +878,7 @@ export function ScheduledTaskModal({
                       checked={quietIfUnchanged}
                       label="Stay quiet if nothing changed"
                       onCheckedChange={setQuietIfUnchanged}
+                      className={NO_FOCUS_RING}
                     />
                     <span className="text-footnote text-secondary">
                       Stay quiet if nothing changed
@@ -879,13 +893,12 @@ export function ScheduledTaskModal({
                     type="button"
                     aria-expanded={advancedOpen}
                     onClick={() => setAdvancedOpen((v) => !v)}
-                    className="inline-flex cursor-pointer items-center gap-1 text-caption text-muted transition-colors duration-fast ease-out hover:text-secondary"
-                  >
-                    {advancedOpen ? (
-                      <ChevronDown className="size-3.5" />
-                    ) : (
-                      <ChevronRight className="size-3.5" />
+                    className={cn(
+                      "inline-flex cursor-pointer items-center gap-1 text-caption text-muted transition-colors duration-fast ease-out hover:text-secondary",
+                      NO_FOCUS_RING,
                     )}
+                  >
+                    <AppIcon icon={advancedOpen ? ArrowDown01Icon : ArrowRight01Icon} size={13} />
                     <span>{advancedOpen ? "Hide pre-check script" : "Pre-check script"}</span>
                   </button>
 
@@ -898,7 +911,7 @@ export function ScheduledTaskModal({
                         placeholder="Optional zero-token command or condition before waking Yuki"
                         rows={2}
                         aria-label="Pre-check script"
-                        className="rounded-md border border-line bg-soft font-mono text-base outline-none focus:border-strong pointer-fine:text-footnote"
+                        className="rounded-md border border-line bg-soft font-mono text-base outline-none focus:border-strong focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
                       />
                     </div>
                   ) : null}
@@ -921,14 +934,17 @@ export function ScheduledTaskModal({
                   type="button"
                   disabled={isBuiltin || deleteRoutine.isPending}
                   onClick={() => void handleDelete()}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-footnote text-danger transition-colors duration-fast ease-out hover:bg-danger disabled:pointer-events-none disabled:opacity-disabled"
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-footnote text-danger transition-colors duration-fast ease-out hover:bg-danger disabled:pointer-events-none disabled:opacity-disabled",
+                    NO_FOCUS_RING,
+                  )}
                 >
-                  <Trash2 className="size-3.5" />
+                  <AppIcon icon={Delete02Icon} size={14} />
                   <span>{deleteRoutine.isPending ? "Deleting…" : "Delete"}</span>
                 </button>
               ) : (
                 <div className="flex items-center gap-1.5 text-caption text-muted">
-                  <Cloud className="size-3.5 shrink-0" />
+                  <AppIcon icon={Globe02Icon} size={14} className="shrink-0" />
                   <span className="truncate">Runs in the cloud, even when the app is closed</span>
                 </div>
               )}
@@ -938,14 +954,20 @@ export function ScheduledTaskModal({
               <button
                 type="button"
                 onClick={() => onOpenChange(false)}
-                className="inline-flex h-7 cursor-pointer items-center rounded-md bg-control px-3 text-footnote text-secondary transition-colors duration-fast ease-out hover:bg-control-hover hover:text-primary"
+                className={cn(
+                  "inline-flex h-7 cursor-pointer items-center rounded-md bg-control px-3 text-footnote text-secondary transition-colors duration-fast ease-out hover:bg-control-hover hover:text-primary",
+                  NO_FOCUS_RING,
+                )}
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={upsertRoutine.isPending}
-                className="inline-flex h-7 cursor-pointer items-center rounded-md bg-accent-solid px-3 text-footnote font-medium text-on-accent transition-colors duration-fast ease-out hover:bg-accent-hover disabled:pointer-events-none disabled:opacity-disabled"
+                className={cn(
+                  "inline-flex h-7 cursor-pointer items-center rounded-md bg-accent-solid px-3 text-footnote font-medium text-on-accent transition-colors duration-fast ease-out hover:bg-accent-hover disabled:pointer-events-none disabled:opacity-disabled",
+                  NO_FOCUS_RING,
+                )}
               >
                 {upsertRoutine.isPending
                   ? isEditing

@@ -28,7 +28,7 @@ export function Checkbox({ className, indeterminate, ...props }: CheckboxProps) 
       data-slot="checkbox"
       indeterminate={indeterminate}
       className={cn(
-        "grid size-checkbox shrink-0 cursor-pointer place-items-center rounded-checkbox border border-strong bg-transparent outline-none transition-[background-color,border-color,box-shadow] duration-fast ease-out hover:border-stronger focus-visible:ring-1 focus-visible:ring-ring/40 data-checked:border-transparent data-checked:bg-fill-primary data-checked:text-on-primary data-indeterminate:border-transparent data-indeterminate:bg-fill-primary data-indeterminate:text-on-primary data-disabled:pointer-events-none data-disabled:opacity-disabled",
+        "grid size-checkbox shrink-0 cursor-pointer place-items-center rounded-checkbox border border-strong bg-transparent outline-none transition-[background-color,border-color,box-shadow] duration-fast ease-out hover:border-stronger data-checked:border-transparent data-checked:bg-fill-primary data-checked:text-on-primary data-indeterminate:border-transparent data-indeterminate:bg-fill-primary data-indeterminate:text-on-primary data-disabled:pointer-events-none data-disabled:opacity-disabled",
         className,
       )}
       {...props}
@@ -56,7 +56,7 @@ export function Switch({ label, className, "aria-label": ariaLabel, ...props }: 
       data-slot="switch"
       aria-label={ariaLabel ?? label}
       className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full bg-switch-track p-0.5 outline-none transition-[background-color,box-shadow] duration-snap ease-out focus-visible:ring-1 focus-visible:ring-ring/40 data-checked:bg-fill-accent data-disabled:pointer-events-none data-disabled:opacity-disabled",
+        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full bg-switch-track p-0.5 outline-none transition-[background-color,box-shadow] duration-snap ease-out data-checked:bg-fill-accent data-disabled:pointer-events-none data-disabled:opacity-disabled",
         className,
       )}
       {...props}
@@ -126,7 +126,7 @@ export function Slider({
           <BaseSlider.Thumb
             data-slot="slider-thumb"
             aria-label={label}
-            className="size-4 rounded-full bg-surface-panel shadow-sm outline-none ring-1 ring-stronger has-[:focus-visible]:ring-ring/40"
+            className="size-4 rounded-full bg-surface-panel shadow-sm outline-none ring-1 ring-stronger"
           />
         </BaseSlider.Track>
       </BaseSlider.Control>
@@ -199,7 +199,7 @@ export function Select({
         data-slot="select-trigger"
         aria-label={label}
         className={cn(
-          "cds-size-base relative flex h-control w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-input bg-input/32 px-2.5 text-base text-primary outline-none transition-[color,border-color,background-color,box-shadow] duration-fast ease-out hover:border-strong hover:bg-input/48 focus-visible:border-stronger focus-visible:ring-1 focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-disabled pointer-fine:text-body",
+          "cds-size-base relative flex h-control w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-input bg-input/32 px-2.5 text-base text-primary outline-none transition-[color,border-color,background-color,box-shadow] duration-fast ease-out hover:border-strong hover:bg-input/48 disabled:pointer-events-none disabled:opacity-disabled pointer-fine:text-body",
           className,
           triggerClassName,
         )}
@@ -275,7 +275,7 @@ export function SelectItem({ className, children, ...props }: SelectItemProps) {
 // ============================================================================
 
 const fieldSurfaceClass =
-  "w-full min-w-0 rounded-lg border border-input bg-input/32 px-md text-base pointer-fine:text-body font-normal text-primary outline-none placeholder:text-muted transition-[border-color,background-color,box-shadow] duration-fast ease-out hover:border-strong focus-visible:border-stronger focus-visible:ring-1 focus-visible:ring-ring/40 aria-invalid:border-danger disabled:pointer-events-none disabled:opacity-disabled"
+  "w-full min-w-0 rounded-lg border border-input bg-input/32 px-md text-base pointer-fine:text-body font-normal text-primary outline-none placeholder:text-muted transition-[border-color,background-color] duration-fast ease-out hover:border-strong focus:border-strong aria-invalid:border-danger disabled:pointer-events-none disabled:opacity-disabled"
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   bare?: boolean

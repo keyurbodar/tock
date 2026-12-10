@@ -218,8 +218,8 @@
   --yk-bubble-yuki: var(--yk-fill-control);
 
   /* Focus & elevation */
-  --yk-focus: 0 0 0 1px color-mix(in srgb, var(--yk-accent) 40%, transparent);
-  --yk-focus-danger: 0 0 0 1px color-mix(in srgb, var(--yk-danger) 50%, transparent);
+  --yk-focus: none;
+  --yk-focus-danger: none;
   --yk-shadow-sm: 0 2px 6px color-mix(in srgb, var(--yk-black) 26%, transparent);
   --yk-shadow-md: 0 6px 20px color-mix(in srgb, var(--yk-black) 36%, transparent);
   --yk-shadow-lg: 0 14px 36px color-mix(in srgb, var(--yk-black) 44%, transparent);
@@ -393,14 +393,14 @@
   --cds-ring-inner: 0.5px;
   --cds-ring-outer: 0px;
   --cds-ring-color: var(--yk-line-subtle);
-  --cds-focus-shadow: var(--yk-focus);
-  --cds-focus-shadow--ring: var(--yk-focus);
-  --cds-focus-shadow-danger: var(--yk-focus-danger);
-  --cds-focus-shadow-danger--ring: var(--yk-focus-danger);
-  --cds-focus-halo: 0 0 0 3px var(--yk-accent-soft);
-  --cds-focus-halo-steps: 0 0 0 3px var(--yk-accent-soft);
-  --cds-focus-halo-danger: 0 0 0 3px var(--yk-danger-soft);
-  --cds-focus-halo-steps-danger: 0 0 0 3px var(--yk-danger-soft);
+  --cds-focus-shadow: none;
+  --cds-focus-shadow--ring: none;
+  --cds-focus-shadow-danger: none;
+  --cds-focus-shadow-danger--ring: none;
+  --cds-focus-halo: none;
+  --cds-focus-halo-steps: none;
+  --cds-focus-halo-danger: none;
+  --cds-focus-halo-steps-danger: none;
   --cds-shadow-sm: var(--yk-shadow-sm);
   --cds-shadow-md: var(--yk-shadow-md);
   --cds-shadow-lg: var(--yk-shadow-lg);
@@ -616,7 +616,7 @@
   --focus-ring-color: color-mix(in srgb, var(--yk-accent) 45%, transparent);
   --focus-ring-width: 1.5px;
   --focus-ring-offset: 1px;
-  --focus-ring-outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  --focus-ring-outline: none;
 }
 
 /* CDS touch sizing bumps on coarse pointers */
