@@ -21,7 +21,8 @@ import { installKeyboardFocusModality } from "~/lib/keyboard-focus"
 import { initTheme } from "~/lib/theme"
 import { CACHE_SCHEMA_VERSION } from "~/lib/idb"
 import { installGlobalChunkRecovery } from "~/lib/lazyWithRetry"
-import { KikoAuthProvider } from "~/lib/clerk"
+import { getBackendConfig, subscribeBackendConfig } from "~/lib/backend-config"
+import { KikoAuthProvider, resolveClerkPublishableKey } from "~/lib/clerk"
 import { queryClient } from "~/lib/query-client"
 import { router } from "~/router"
 import { installLiveResize } from "~/shell/resize"
@@ -151,7 +152,17 @@ async function start(): Promise<void> {
     }
   }
 
-  bootApp()
+  const needsAuthBackend = Boolean(resolveClerkPublishableKey()) && !getBackendConfig()
+  if (needsAuthBackend) {
+    const unsub = subscribeBackendConfig(() => {
+      if (getBackendConfig()) {
+        unsub()
+        bootApp()
+      }
+    })
+  } else {
+    bootApp()
+  }
 
   const rootEl = document.getElementById("app")
   if (rootEl) {

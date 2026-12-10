@@ -221,6 +221,69 @@ export async function registerCloudflareSubdomain(
   return res.subdomain
 }
 
+export type CloudflareConnectResult =
+  | {
+      readonly status: "deployed"
+      readonly backend: BackendConnectionConfig
+    }
+  | {
+      readonly status: "choose_account"
+      readonly cfAccessToken: string
+      readonly cfRefreshToken: string | null
+      readonly accounts: readonly CloudflareAccountProbe[]
+    }
+
+const inFlightConnects = new Map<string, Promise<CloudflareConnectResult>>()
+
+/**
+ * Fast 1-round-trip PKCE exchange + immediate parallel deploy for `/connect/callback`.
+ * Deduplicates StrictMode / remounts by `code` so the single-use code is never spent twice.
+ */
+export function connectCloudflareCallback(
+  clerkToken: string,
+  params: { readonly code: string; readonly state?: string | null },
+): Promise<CloudflareConnectResult> {
+  const existing = inFlightConnects.get(params.code)
+  if (existing) return existing
+
+  const promise = (async () => {
+    const { verifier: codeVerifier, state: expectedState } = consumePkceGrant()
+
+    if (expectedState && params.state && expectedState !== params.state) {
+      throw new Error("Cloudflare OAuth state mismatch — please try connecting again")
+    }
+    if (!codeVerifier) {
+      throw new Error("Missing PKCE verifier — please restart Cloudflare sign-in")
+    }
+
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
+    const res = await controlPlaneFetch<CloudflareConnectResult>("/api/control/cloudflare/connect", clerkToken, {
+      method: "POST",
+      body: JSON.stringify({
+        code: params.code,
+        codeVerifier,
+        redirectUri: typeof window !== "undefined" ? `${window.location.origin}/connect/callback` : undefined,
+        timezone,
+      }),
+    })
+    if (res.status === "deployed") {
+      setBackendConfig(res.backend)
+    }
+    return res
+  })()
+
+  inFlightConnects.set(params.code, promise)
+  void promise.then(
+    () => {
+      window.setTimeout(() => inFlightConnects.delete(params.code), 60_000)
+    },
+    () => {
+      inFlightConnects.delete(params.code)
+    },
+  )
+  return promise
+}
+
 /** Probe a user-pasted Cloudflare API token and return its accessible accounts. */
 export async function probeCloudflareApiToken(
   clerkToken: string,

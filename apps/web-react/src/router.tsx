@@ -24,17 +24,20 @@ import {
   type OpenFileTarget,
   type SurfaceRenderProps,
 } from "~/chat/transcript"
-import { LightboxHost } from "~/chat/transcript/Lightbox"
 import { AnchoredToastProvider, ToastProvider, TooltipProvider } from "~/components/ui"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { isChunkLoadError, lazyWithRetry } from "~/lib/lazyWithRetry"
-import { AppShell } from "~/shell"
 import { openThread, sendMessage } from "~/state/app-store"
 import { queryKeys } from "~/state/queries"
 import type { WorkspaceFile } from "~/state/workspace-source"
 import { useWorkspaceStore } from "~/state/workspace-store"
-// Register lightweight `surface.updated` live store listener without pulling json-render/D3/Motion into initial boot.
-import "~/visual/visual-store"
+
+const LazyAppShell = lazyWithRetry(() =>
+  import("~/shell").then((m) => ({ default: m.AppShell })),
+)
+const LazyLightboxHost = lazyWithRetry(() =>
+  import("~/chat/transcript/Lightbox").then((m) => ({ default: m.LightboxHost })),
+)
 
 const LazyInlineVisualBlock = lazyWithRetry(() =>
   import("~/visual/VisualRenderer").then((m) => ({ default: m.InlineVisualBlock })),
@@ -144,10 +147,18 @@ function AppRootLayout() {
                   : "scale-100 opacity-100 blur-0",
               )}
             >
-              <AppShell onNavigateThread={handleNavigateThread}>
-                <Outlet />
-              </AppShell>
-              <LightboxHost />
+              <Suspense
+                fallback={
+                  <div className="flex h-dvh w-full items-center justify-center bg-page">
+                    <img src="/brand/yuki-fuji.svg" alt="Yuki" className="h-14 w-14 select-none opacity-85" />
+                  </div>
+                }
+              >
+                <LazyAppShell onNavigateThread={handleNavigateThread}>
+                  <Outlet />
+                </LazyAppShell>
+                <LazyLightboxHost />
+              </Suspense>
             </div>
           )}
 

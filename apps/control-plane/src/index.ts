@@ -186,6 +186,127 @@ export default {
       return jsonNoStore({ ok: true });
     }
 
+    // 5a. Fast single-round-trip OAuth exchange + immediate parallel deploy (for 1-account users).
+    if (url.pathname === "/api/control/cloudflare/connect" && request.method === "POST") {
+      const body = (await request.json().catch(() => null)) as {
+        code?: string;
+        codeVerifier?: string;
+        redirectUri?: string;
+        timezone?: string;
+      } | null;
+      if (!body?.code || !body?.codeVerifier) {
+        return jsonNoStore({ ok: false, error: "missing_code_or_verifier" }, 400);
+      }
+      const cacheKey = `${auth.userId}:${body.code}`;
+      try {
+        let payload = readCachedExchange(cacheKey);
+        if (!payload) {
+          let pending = inFlightExchanges.get(cacheKey);
+          if (!pending) {
+            pending = (async () => {
+              const tokens = await exchangeCloudflarePkceCode({
+                clientId: env.CF_OAUTH_CLIENT_ID,
+                redirectUri: body.redirectUri || env.CF_OAUTH_REDIRECT_URI,
+                code: body.code!,
+                codeVerifier: body.codeVerifier!,
+              });
+              const accounts = await probeCloudflareAccounts(tokens.accessToken);
+              const res: CachedExchangePayload = {
+                cfAccessToken: tokens.accessToken,
+                cfRefreshToken: tokens.refreshToken ?? null,
+                expiresIn: tokens.expiresIn ?? 3600,
+                accounts,
+              };
+              recentExchanges.set(cacheKey, { expiresAt: Date.now() + EXCHANGE_TTL_MS, payload: res });
+              return res;
+            })();
+            inFlightExchanges.set(cacheKey, pending);
+            void pending.finally(() => inFlightExchanges.delete(cacheKey));
+          }
+          payload = await pending;
+        }
+
+        if (payload.accounts.length === 0) {
+          return jsonNoStore({ ok: false, fault: "user", error: "No Cloudflare account found for this login." }, 400);
+        }
+        if (payload.accounts.length > 1) {
+          return jsonNoStore({
+            ok: true,
+            status: "choose_account",
+            cfAccessToken: payload.cfAccessToken,
+            cfRefreshToken: payload.cfRefreshToken,
+            accounts: payload.accounts,
+          });
+        }
+
+        const account = payload.accounts[0]!;
+        const [existing, bundlePack] = await Promise.all([
+          getUserBackend(env.AUTH_DB, auth.userId, env.CONTROL_PLANE_MASTER_KEY),
+          loadHeadlessServerBundle(env),
+        ]);
+        const accessKey = existing?.accessKey || generateRandomHex(32);
+        const vaultMasterKey = generateRandomHex(32);
+
+        const deployed = await deployUserKikoWorker({
+          cfAccessToken: payload.cfAccessToken,
+          accountId: account.id,
+          workerName: existing?.workerName || "kiko",
+          subdomain: account.subdomain || existing?.cfSubdomain || undefined,
+          accessKey,
+          vaultMasterKey,
+          seedAccessKey: !existing,
+          ownerEmail: auth.email,
+          serverBundle: bundlePack.serverBundle,
+          modules: bundlePack.modules,
+          compatibilityDate: bundlePack.compatibilityDate,
+          compatibilityFlags: bundlePack.compatibilityFlags,
+          serverVersion: env.KIKO_SERVER_VERSION,
+          allowedOrigins: "https://app.kiko.works,http://localhost:8851",
+          timezone: body.timezone,
+          preferR2: account.r2Enabled,
+          skipHealthPoll: true,
+        });
+
+        await upsertUserBackend(
+          env.AUTH_DB,
+          {
+            clerkUserId: auth.userId,
+            backendOrigin: deployed.backendOrigin,
+            accessKey,
+            cfAccountId: deployed.accountId,
+            cfSubdomain: deployed.subdomain,
+            workerName: deployed.workerName,
+            cfRefreshToken: payload.cfRefreshToken,
+            r2Enabled: deployed.r2Enabled,
+            maxFileBytes: deployed.maxFileBytes,
+            deployedVersion: deployed.version,
+            updatedAt: Date.now(),
+          },
+          env.CONTROL_PLANE_MASTER_KEY,
+        );
+
+        return jsonNoStore({
+          ok: true,
+          status: "deployed",
+          backend: {
+            ...deployed,
+            accessKey,
+            latestVersion: env.KIKO_SERVER_VERSION,
+            updateAvailable: false,
+          },
+        });
+      } catch (err) {
+        const classified = classifyDeployError(err);
+        if (classified.fault === "platform") {
+          console.error("[kiko-connect-fault]", classified.rawDetail);
+        }
+        return jsonNoStore(
+          { ok: false, fault: classified.fault, error: classified.userMessage },
+          classified.fault === "user" ? 400 : 500,
+        );
+      }
+    }
+
     // 5. Cloudflare PKCE OAuth exchange + account/subdomain/R2 probe
     if (url.pathname === "/api/control/cloudflare/exchange" && request.method === "POST") {
       const body = (await request.json().catch(() => null)) as {

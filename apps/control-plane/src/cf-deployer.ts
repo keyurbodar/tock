@@ -39,6 +39,7 @@ export interface DeployKikoBackendInput {
   readonly allowedOrigins: string;
   readonly timezone?: string;
   readonly preferR2?: boolean;
+  readonly skipHealthPoll?: boolean;
 }
 
 export interface ClassifiedDeployError {
@@ -336,15 +337,15 @@ export async function deployUserKikoWorker(input: DeployKikoBackendInput): Promi
     .replace(/[^a-z0-9-]/g, "-")
     .replace(/^-+|-+$/g, "") || "kiko";
 
-  const subdomain = await ensureWorkersSubdomain(input.cfAccessToken, input.accountId, input.subdomain);
-  const r2Enabled =
-    input.preferR2 === false ? false : await ensureR2BucketIfAvailable(input.cfAccessToken, input.accountId);
-
-  // Check if script already exists so we only send new_sqlite_classes on first deploy.
-  const existingCheck = await cfFetch<unknown>(
-    input.cfAccessToken,
-    `/accounts/${input.accountId}/workers/scripts/${encodeURIComponent(workerName)}`,
-  );
+  // Run subdomain, R2 bucket, and existing-script probe in parallel (1 RTT instead of 3 serial RTTs).
+  const [subdomain, r2Enabled, existingCheck] = await Promise.all([
+    ensureWorkersSubdomain(input.cfAccessToken, input.accountId, input.subdomain),
+    input.preferR2 === false ? Promise.resolve(false) : ensureR2BucketIfAvailable(input.cfAccessToken, input.accountId),
+    cfFetch<unknown>(
+      input.cfAccessToken,
+      `/accounts/${input.accountId}/workers/scripts/${encodeURIComponent(workerName)}`,
+    ),
+  ]);
   const isFreshDeploy = existingCheck.status === 404;
 
   const bindings: Array<Record<string, unknown>> = [
@@ -425,7 +426,9 @@ export async function deployUserKikoWorker(input: DeployKikoBackendInput): Promi
   );
 
   const backendOrigin = `https://${workerName}.${subdomain}.workers.dev`;
-  const health = await pollBackendHealth(backendOrigin);
+  const health = input.skipHealthPoll
+    ? { healthy: true, r2: r2Enabled, maxFileBytes: r2Enabled ? 100 * 1024 * 1024 : 4 * 1024 * 1024 }
+    : await pollBackendHealth(backendOrigin);
 
   return {
     backendOrigin,

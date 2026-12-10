@@ -5,9 +5,9 @@
  * - Hashed /assets/* and immutable /api/visuals/* remain Cache-First, but /assets/* responses
  *   with a text/html content-type are never cached (SPA fallback HTML would poison the asset
  *   cache during deploy skew). */
-const SHELL = "kiko-shell-v49"
-const ASSETS = "kiko-assets-v49"
-const VISUALS = "kiko-visuals-v49"
+const SHELL = "kiko-shell-v50"
+const ASSETS = "kiko-assets-v50"
+const VISUALS = "kiko-visuals-v50"
 const KEEP_DAYS = 7
 const MAX_VISUALS = 200
 const live = /^\/(api|ws|mcp|oauth|\.well-known)(\/|$)/
@@ -15,20 +15,9 @@ const live = /^\/(api|ws|mcp|oauth|\.well-known)(\/|$)/
 const referenced = (html) => [...html.matchAll(/(?:src|href|content)="(\/assets\/[^"]+)"/g)].map((match) => match[1])
 
 async function keepShell(response) {
-  const html = await response.clone().text()
+  // Only cache the shell HTML itself — never prefetch all 65+ modulepreload chunks during
+  // navigation, which saturates the browser connection pool and stalls initial boot.
   await (await caches.open(SHELL)).put("/", response)
-  const urls = [...new Set(referenced(html))]
-  const assets = await caches.open(ASSETS)
-  await Promise.all(urls.map(async (url) => (await assets.match(url)) || assets.add(url).catch(() => undefined)))
-  const stale = Date.now() - KEEP_DAYS * 86400000
-  for (const request of await assets.keys()) {
-    const path = new URL(request.url).pathname
-    if (urls.includes(path)) continue
-    const cached = await assets.match(request)
-    const at = Date.parse(cached?.headers.get("date") ?? "")
-    if (!(at > stale)) await assets.delete(request)
-  }
-  return html
 }
 
 async function pruneVisuals(cache) {

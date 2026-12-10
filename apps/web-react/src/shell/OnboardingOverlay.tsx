@@ -13,8 +13,8 @@ import { AppIcon } from "~/components/ui/huge-icon"
 import { useKikoAuth } from "~/lib/clerk"
 import {
   CF_TOKEN_TEMPLATE_URL,
+  connectCloudflareCallback,
   deployCloudflareBackend,
-  exchangeCloudflareCallback,
   probeCloudflareApiToken,
   registerCloudflareSubdomain,
   startCloudflareOAuth,
@@ -313,30 +313,24 @@ export function OnboardingOverlay({
         const token = await getToken()
         if (!token) throw new Error("Sign in first to connect your Cloudflare account.")
         setCfError(null)
-        setCfPhase("exchanging")
-        const exchanged = await exchangeCloudflareCallback(token, { code, state })
-        if (exchanged.accounts.length === 0) {
-          throw new Error("No Cloudflare account found for this login.")
-        }
-        setPendingGrant({
-          accessToken: exchanged.cfAccessToken,
-          refreshToken: exchanged.cfRefreshToken,
-          accounts: exchanged.accounts,
-        })
-        if (exchanged.accounts.length > 1) {
+        setCfPhase("deploying")
+        const res = await connectCloudflareCallback(token, { code, state })
+        if (res.status === "choose_account") {
+          setPendingGrant({
+            accessToken: res.cfAccessToken,
+            refreshToken: res.cfRefreshToken,
+            accounts: res.accounts,
+          })
           setCfPhase("choose_account")
           return
         }
-        await deployToAccount(
-          token,
-          exchanged.cfAccessToken,
-          exchanged.cfRefreshToken,
-          exchanged.accounts[0]!,
-        )
+        setPendingGrant(null)
+        setCfPhase("idle")
+        setCfError(null)
+        setStep(1)
       } catch (err) {
         setCfPhase("idle")
         setCfError(err instanceof Error ? err.message : String(err))
-        onClearCallbackUrl?.()
       }
     })()
   }, [isLoaded, isSignedIn, getToken, onClearCallbackUrl])
