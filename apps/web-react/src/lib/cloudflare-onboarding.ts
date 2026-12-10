@@ -112,36 +112,53 @@ export async function startCloudflareOAuth(config?: {
   window.location.assign(authUrl.toString())
 }
 
-/** Complete the PKCE callback on `/connect/callback` and probe the user's Cloudflare accounts. */
-export async function exchangeCloudflareCallback(
-  clerkToken: string,
-  params: { readonly code: string; readonly state?: string | null },
-): Promise<{
+type CloudflareExchangeResult = {
   readonly cfAccessToken: string
   readonly cfRefreshToken: string | null
   readonly expiresIn: number
   readonly accounts: readonly CloudflareAccountProbe[]
-}> {
-  const expectedState = sessionStorage.getItem(PKCE_STATE_KEY)
-  const codeVerifier = sessionStorage.getItem(PKCE_VERIFIER_KEY)
-  sessionStorage.removeItem(PKCE_STATE_KEY)
-  sessionStorage.removeItem(PKCE_VERIFIER_KEY)
+}
 
-  if (expectedState && params.state && expectedState !== params.state) {
-    throw new Error("Cloudflare OAuth state mismatch — please try connecting again")
-  }
-  if (!codeVerifier) {
-    throw new Error("Missing PKCE verifier — please restart Cloudflare sign-in")
-  }
+// Module-level deduplication so React StrictMode double-effects or remounts never
+// submit the same single-use Cloudflare authorization code twice.
+const inFlightCodeExchanges = new Map<string, Promise<CloudflareExchangeResult>>()
 
-  return controlPlaneFetch("/api/control/cloudflare/exchange", clerkToken, {
-    method: "POST",
-    body: JSON.stringify({
-      code: params.code,
-      codeVerifier,
-      redirectUri: typeof window !== "undefined" ? `${window.location.origin}/connect/callback` : undefined,
-    }),
+/** Complete the PKCE callback on `/connect/callback` and probe the user's Cloudflare accounts. */
+export function exchangeCloudflareCallback(
+  clerkToken: string,
+  params: { readonly code: string; readonly state?: string | null },
+): Promise<CloudflareExchangeResult> {
+  const existing = inFlightCodeExchanges.get(params.code)
+  if (existing) return existing
+
+  const promise = (async () => {
+    const expectedState = sessionStorage.getItem(PKCE_STATE_KEY)
+    const codeVerifier = sessionStorage.getItem(PKCE_VERIFIER_KEY)
+    sessionStorage.removeItem(PKCE_STATE_KEY)
+    sessionStorage.removeItem(PKCE_VERIFIER_KEY)
+
+    if (expectedState && params.state && expectedState !== params.state) {
+      throw new Error("Cloudflare OAuth state mismatch — please try connecting again")
+    }
+    if (!codeVerifier) {
+      throw new Error("Missing PKCE verifier — please restart Cloudflare sign-in")
+    }
+
+    return controlPlaneFetch<CloudflareExchangeResult>("/api/control/cloudflare/exchange", clerkToken, {
+      method: "POST",
+      body: JSON.stringify({
+        code: params.code,
+        codeVerifier,
+        redirectUri: typeof window !== "undefined" ? `${window.location.origin}/connect/callback` : undefined,
+      }),
+    })
+  })()
+
+  inFlightCodeExchanges.set(params.code, promise)
+  void promise.finally(() => {
+    window.setTimeout(() => inFlightCodeExchanges.delete(params.code), 60_000)
   })
+  return promise
 }
 
 /** Register a workers.dev subdomain for a brand-new Cloudflare account. */

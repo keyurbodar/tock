@@ -21,6 +21,27 @@ export interface ControlPlaneEnv {
   readonly CONTROL_PLANE_MASTER_KEY?: string;
 }
 
+type CachedExchangePayload = {
+  readonly cfAccessToken: string;
+  readonly cfRefreshToken: string | null;
+  readonly expiresIn: number;
+  readonly accounts: Awaited<ReturnType<typeof probeCloudflareAccounts>>;
+};
+
+const EXCHANGE_TTL_MS = 60_000;
+const inFlightExchanges = new Map<string, Promise<CachedExchangePayload>>();
+const recentExchanges = new Map<string, { readonly expiresAt: number; readonly payload: CachedExchangePayload }>();
+
+function readCachedExchange(cacheKey: string): CachedExchangePayload | null {
+  const hit = recentExchanges.get(cacheKey);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    recentExchanges.delete(cacheKey);
+    return null;
+  }
+  return hit.payload;
+}
+
 function generateRandomHex(bytes = 32): string {
   const buf = crypto.getRandomValues(new Uint8Array(bytes));
   return Array.from(buf)
@@ -175,21 +196,36 @@ export default {
       if (!body?.code || !body?.codeVerifier) {
         return jsonNoStore({ ok: false, error: "missing_code_or_verifier" }, 400);
       }
+      const cacheKey = `${auth.userId}:${body.code}`;
       try {
-        const tokens = await exchangeCloudflarePkceCode({
-          clientId: env.CF_OAUTH_CLIENT_ID,
-          redirectUri: body.redirectUri || env.CF_OAUTH_REDIRECT_URI,
-          code: body.code,
-          codeVerifier: body.codeVerifier,
-        });
-        const accounts = await probeCloudflareAccounts(tokens.accessToken);
-        return jsonNoStore({
-          ok: true,
-          cfAccessToken: tokens.accessToken,
-          cfRefreshToken: tokens.refreshToken ?? null,
-          expiresIn: tokens.expiresIn ?? 3600,
-          accounts,
-        });
+        const cached = readCachedExchange(cacheKey);
+        if (cached) {
+          return jsonNoStore({ ok: true, ...cached });
+        }
+        let pending = inFlightExchanges.get(cacheKey);
+        if (!pending) {
+          pending = (async () => {
+            const tokens = await exchangeCloudflarePkceCode({
+              clientId: env.CF_OAUTH_CLIENT_ID,
+              redirectUri: body.redirectUri || env.CF_OAUTH_REDIRECT_URI,
+              code: body.code!,
+              codeVerifier: body.codeVerifier!,
+            });
+            const accounts = await probeCloudflareAccounts(tokens.accessToken);
+            const payload: CachedExchangePayload = {
+              cfAccessToken: tokens.accessToken,
+              cfRefreshToken: tokens.refreshToken ?? null,
+              expiresIn: tokens.expiresIn ?? 3600,
+              accounts,
+            };
+            recentExchanges.set(cacheKey, { expiresAt: Date.now() + EXCHANGE_TTL_MS, payload });
+            return payload;
+          })();
+          inFlightExchanges.set(cacheKey, pending);
+          void pending.finally(() => inFlightExchanges.delete(cacheKey));
+        }
+        const payload = await pending;
+        return jsonNoStore({ ok: true, ...payload });
       } catch (err) {
         return jsonNoStore({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
       }

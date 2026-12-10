@@ -305,6 +305,8 @@ export function OnboardingOverlay({
     }
     if (!isSignedIn || callbackStartedRef.current) return
     callbackStartedRef.current = true
+    // Strip single-use `?code=...` from the URL bar immediately so refreshes never replay a spent code.
+    onClearCallbackUrl?.()
 
     void (async () => {
       try {
