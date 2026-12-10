@@ -14,6 +14,7 @@ import { Button } from "~/components/ui/button"
 import { ScrollArea } from "~/components/ui/scroll-area"
 import { toastManager } from "~/components/ui/toast"
 import { writeTextToClipboard } from "~/lib/clipboard"
+import { backendFetch, downloadBackendFile, resolveBackendUrl } from "~/lib/backend-config"
 import { cn } from "~/lib/utils"
 import { useStoredFilesQuery } from "~/state/queries"
 import type { WorkspaceFile } from "~/state/workspace-source"
@@ -93,14 +94,13 @@ function writeExplorerOpen(open: boolean): void {
 }
 
 function triggerDownload(url: string, filename: string): void {
-  if (typeof document === "undefined") return
-  const anchor = document.createElement("a")
-  anchor.href = url
-  anchor.download = filename
-  anchor.rel = "noopener"
-  document.body.appendChild(anchor)
-  anchor.click()
-  document.body.removeChild(anchor)
+  void downloadBackendFile(url, filename).catch((error) => {
+    toastManager.add({
+      type: "error",
+      title: `Failed to download ${filename}`,
+      description: errorMessage(error, "Download failed."),
+    })
+  })
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -249,7 +249,7 @@ export function FilePreviewPanel({
     const controller = new AbortController()
     setStoredLoading(true)
     setStoredError(null)
-    void fetch(storedUrl, { credentials: "same-origin", signal: controller.signal })
+    void backendFetch(storedUrl, { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         return res.blob()
@@ -349,7 +349,7 @@ export function FilePreviewPanel({
     : storedFile?.name ?? "Workspace"
   const workspaceMime = useMemo(() => mimeForWorkspaceFilename(fileName), [fileName])
   const workspaceRawUrl = filePath
-    ? `/api/workspace/raw?path=${encodeURIComponent(filePath)}`
+    ? resolveBackendUrl(`/api/workspace/raw?path=${encodeURIComponent(filePath)}`)
     : ""
 
   const workspaceBlob = useMemo(() => {

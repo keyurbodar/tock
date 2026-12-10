@@ -1,4 +1,5 @@
 import { execSync } from "node:child_process"
+import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { join } from "node:path"
 import react from "@vitejs/plugin-react"
@@ -56,6 +57,16 @@ function wordsWasmUrl(): Plugin {
   }
 }
 
+function inlineBootLogo(): Plugin {
+  const logoSvg = readFileSync(join(import.meta.dirname, "public/brand/yuki-fuji.svg"), "utf8").trim()
+  return {
+    name: "kiko-inline-boot-logo",
+    transformIndexHtml(html) {
+      return html.replace('<img src="/brand/yuki-fuji.svg" alt="" />', logoSvg)
+    },
+  }
+}
+
 function preloadFonts(): Plugin {
   return {
     name: "kiko-preload-fonts",
@@ -92,6 +103,7 @@ export default defineConfig(({ command }) => {
     },
     plugins: [
       wordsWasmUrl(),
+      inlineBootLogo(),
       preloadFonts(),
       ...(command === "build" ? [emitBuildMeta(webBuildId)] : []),
     ...(fixturesEnabled

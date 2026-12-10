@@ -23,6 +23,7 @@ import {
   type ContextChipKind,
 } from "~/components/chat/ContextChip"
 import { loadPierreIcons, PierreEntryIcon, pierreIcons } from "~/components/chat/PierreEntryIcon"
+import { backendFetch } from "~/lib/backend-config"
 import { cn } from "~/lib/utils"
 import { titleOf, useAppStore } from "~/state/app-store"
 import { fileUrl, isImage } from "./attachments"
@@ -87,7 +88,7 @@ export function setSkillListCache(next: readonly SkillInfo[]): void {
 const loadSkills = () => {
   if (typeof fetch !== "function") return
   skillsLoading = true
-  void fetch("/api/skills")
+  void backendFetch("/api/skills")
     .then((response) => (response.ok ? (response.json() as Promise<{ skills?: SkillInfo[] }>) : { skills: [] }))
     .catch(() => ({ skills: [] }))
     .then((body) => {

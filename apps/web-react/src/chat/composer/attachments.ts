@@ -9,6 +9,7 @@ import { isSvgAttachment } from "@kiko/client/shared/image"
 import { videoMimeType } from "@kiko/client/shared/video"
 import { isHeicImageFile, prepareImageForAttachment } from "@kiko/client/timeline/lib/imageCompression"
 import type { FileMeta } from "@kiko/protocol"
+import { getBackendConfig, resolveBackendUrl } from "~/lib/backend-config"
 import { limits } from "~/lib/limits"
 import { previewKind } from "./preview-kind"
 
@@ -129,8 +130,12 @@ function defaultUpload(
 ): { xhr: XMLHttpRequest; done: Promise<FileMeta> } {
   const xhr = new XMLHttpRequest()
   const done = new Promise<FileMeta>((resolve, reject) => {
-    xhr.open("POST", "/api/files")
+    const cfg = getBackendConfig()
+    xhr.open("POST", resolveBackendUrl("/api/files"))
     xhr.timeout = UPLOAD_TIMEOUT_MS
+    if (cfg?.accessKey) {
+      xhr.setRequestHeader("authorization", `Bearer ${cfg.accessKey}`)
+    }
     xhr.setRequestHeader("content-type", file.type || "application/octet-stream")
     xhr.setRequestHeader("x-file-name", encodeURIComponent(file.name))
     xhr.upload.onprogress = (event) => {

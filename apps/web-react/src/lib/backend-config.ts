@@ -167,6 +167,33 @@ export function backendFetch(path: string, init: RequestInit = {}): Promise<Resp
   })
 }
 
+/** Download a file from the active backend, attaching Bearer auth via Blob when cross-origin. */
+export async function downloadBackendFile(path: string, filename: string): Promise<void> {
+  if (typeof document === "undefined") return
+  const triggerAnchor = (href: string) => {
+    const anchor = document.createElement("a")
+    anchor.href = href
+    anchor.download = filename
+    anchor.rel = "noopener"
+    document.body.appendChild(anchor)
+    anchor.click()
+    document.body.removeChild(anchor)
+  }
+  if (!isCrossOriginBackend()) {
+    triggerAnchor(resolveBackendUrl(path))
+    return
+  }
+  const res = await backendFetch(path)
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  const blob = await res.blob()
+  const objectUrl = URL.createObjectURL(blob)
+  try {
+    triggerAnchor(objectUrl)
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000)
+  }
+}
+
 /** Fetch a short-lived signed WS ticket when connecting cross-origin to a user's Cloudflare Worker. */
 export async function fetchCrossOriginWsTicket(): Promise<string | null> {
   if (!isCrossOriginBackend()) return null

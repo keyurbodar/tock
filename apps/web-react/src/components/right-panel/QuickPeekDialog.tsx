@@ -15,6 +15,7 @@ import { useWorkspaceFileReadQuery } from "~/components/files/workspaceRpc"
 import { Button, IconButton, buttonClass } from "~/components/ui/button"
 import { Dialog, DialogClose, DialogPopup, DialogTitle } from "~/components/ui/dialog"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
+import { backendFetch, resolveBackendUrl } from "~/lib/backend-config"
 import { useWorkspaceStore, type RightSidebarTab } from "~/state/workspace-store"
 
 function fileNameOf(tab: RightSidebarTab): string {
@@ -40,7 +41,7 @@ function errorMessage(error: unknown, fallback: string): string {
 }
 
 async function fetchBlob(url: string): Promise<Blob> {
-  const res = await fetch(url, { credentials: "same-origin" })
+  const res = await backendFetch(url)
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   return await res.blob()
 }
@@ -77,7 +78,7 @@ function PeekWorkspaceFile({ tab }: { readonly tab: RightSidebarTab }) {
       mimeType={mime}
       sizeBytes={readQuery.data?.size ?? blob.size}
       blob={blob}
-      url={`/api/workspace/raw?path=${encodeURIComponent(tab.filePath!)}`}
+      url={resolveBackendUrl(`/api/workspace/raw?path=${encodeURIComponent(tab.filePath!)}`)}
       origin="Workspace"
     />
   )

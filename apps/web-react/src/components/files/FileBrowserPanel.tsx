@@ -32,6 +32,7 @@ import {
   type ContextMenuItem,
   type ContextMenuSource,
 } from "~/lib/contextMenu"
+import { downloadBackendFile } from "~/lib/backend-config"
 import { cn } from "~/lib/utils"
 import { useStoredFilesQuery } from "~/state/queries"
 import {
@@ -172,14 +173,7 @@ function isEditableEventTarget(event: {
 }
 
 function triggerDownload(url: string, filename: string): void {
-  if (typeof document === "undefined") return
-  const anchor = document.createElement("a")
-  anchor.href = url
-  anchor.download = filename
-  anchor.rel = "noopener"
-  document.body.appendChild(anchor)
-  anchor.click()
-  document.body.removeChild(anchor)
+  void downloadBackendFile(url, filename).catch(() => undefined)
 }
 
 function uniqueVirtualPath(existing: ReadonlySet<string>, folder: string, name: string): string {

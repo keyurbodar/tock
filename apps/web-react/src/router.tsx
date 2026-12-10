@@ -18,6 +18,7 @@ import { isOnboardingDone, OnboardingOverlay } from "~/shell/OnboardingOverlay"
 import { AnchoredToastProvider, ToastProvider, TooltipProvider } from "~/components/ui"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { isChunkLoadError, lazyWithRetry } from "~/lib/lazyWithRetry"
+import yukiFujiSvg from "../public/brand/yuki-fuji.svg?raw"
 
 const LazyAppShell = lazyWithRetry(() =>
   import("~/shell").then((m) => ({ default: m.AppShell })),
@@ -77,19 +78,11 @@ function YukiBootSplash({ busy = false }: { readonly busy?: boolean }) {
       className="flex h-dvh w-full items-center justify-center bg-page"
       aria-busy={busy || undefined}
     >
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        viewBox="19 15 86 92"
-        fill="none"
+      <div
         aria-hidden="true"
-        className="h-14 w-14 select-none opacity-85"
-      >
-        <ellipse cx="62" cy="75" rx="34" ry="26" fill="#2A2A2D" />
-        <path d="M51 54 C42 36 46 21 56 18 C62 28 60 44 57 54 Z" fill="#2A2A2D" />
-        <path d="M71 54 C80 37 78 22 69 20 C64 30 65 44 67 54 Z" fill="#2A2A2D" />
-        <ellipse cx="53" cy="72" rx="3.4" ry="4.4" fill="#141414" />
-        <ellipse cx="69" cy="74" rx="3.1" ry="4" fill="#141414" />
-      </svg>
+        className="h-14 w-14 select-none opacity-85 [&>svg]:h-full [&>svg]:w-full"
+        dangerouslySetInnerHTML={{ __html: yukiFujiSvg }}
+      />
     </div>
   )
 }

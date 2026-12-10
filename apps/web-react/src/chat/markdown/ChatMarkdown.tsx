@@ -5,6 +5,7 @@ import { fileParts, type MentionKind } from "@kiko/protocol"
 import { ChevronDown, ChevronRight, Globe, Sparkles } from "lucide-react"
 import {
   Children,
+  Suspense,
   createContext,
   memo,
   useContext,
@@ -20,6 +21,8 @@ import Markdown, { type Components, type ExtraProps, type Options } from "react-
 import remarkGfm from "remark-gfm"
 import { setSkillListCache, skillList, type SkillInfo } from "~/chat/composer/mention"
 import { ContextChip } from "~/components/chat/ContextChip"
+import { ErrorBoundary } from "~/components/ui/error-boundary"
+import { lazyWithRetry } from "~/lib/lazyWithRetry"
 import { safeHref } from "~/lib/safe-href"
 import { cn } from "~/lib/utils"
 import { titleOf, useSessions } from "~/state/app-store"
@@ -28,6 +31,8 @@ import type { ArtifactSummary, WorkspaceFile } from "~/state/workspace-source"
 import { FogTextLeaf, FogTotalReporter, StreamPlayoutScope } from "./AiryStreamingText"
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock"
 import { createIncrementalBlockSplitter, splitOpenUISegments } from "./splitOpenUISegments"
+
+const LazyMermaidViewer = lazyWithRetry(() => import("~/components/files/MermaidViewer"))
 
 export interface ChatMarkdownProps {
   readonly text: string
@@ -1143,6 +1148,32 @@ function makeMarkdownComponents(isStreaming: boolean, withFog: boolean): Compone
     pre({ node, children }) {
       const extracted = extractCodeElement(node)
       if (!extracted) return <pre>{children}</pre>
+      if (!isStreaming && extracted.language?.toLowerCase() === "mermaid") {
+        return (
+          <div className="my-2">
+            <ErrorBoundary
+              variant="inline"
+              label="diagram"
+              fallback={
+                <MarkdownCodeBlock
+                  code={extracted.code}
+                  language={extracted.language}
+                  title={extracted.title}
+                  isStreaming={false}
+                />
+              }
+            >
+              <Suspense
+                fallback={
+                  <div className="my-2 h-32 animate-skeleton rounded-lg bg-surface-panel" />
+                }
+              >
+                <LazyMermaidViewer text={extracted.code} title={extracted.title ?? undefined} />
+              </Suspense>
+            </ErrorBoundary>
+          </div>
+        )
+      }
       return (
         <MarkdownCodeBlock
           code={extracted.code}
