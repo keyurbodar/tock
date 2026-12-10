@@ -36,33 +36,48 @@ export interface RunArtifactDagOptions<ESource = Error, EFormula = Error> {
   readonly concurrency?: number;
 }
 
-export function stableSerialize(value: unknown): string {
+function stableSerializeInner(value: unknown, seen: Set<object>): string {
   if (value === null) return "null";
   if (value === undefined) return '"__undefined__"';
   if (typeof value === "boolean") return value ? "true" : "false";
   if (typeof value === "number") {
-    return Number.isFinite(value) ? String(value) : '"__nonfinite__"';
+    if (Number.isNaN(value)) return '"__NaN__"';
+    if (value === Number.POSITIVE_INFINITY) return '"__Infinity__"';
+    if (value === Number.NEGATIVE_INFINITY) return '"__-Infinity__"';
+    return String(value);
   }
   if (typeof value === "bigint") return `"${value.toString()}n"`;
   if (typeof value === "string") return JSON.stringify(value);
   if (value instanceof Date) {
-    return JSON.stringify(Number.isNaN(value.getTime()) ? null : value.toISOString());
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => stableSerialize(item)).join(",")}]`;
+    return Number.isNaN(value.getTime())
+      ? '"__InvalidDate__"'
+      : JSON.stringify(value.toISOString());
   }
   if (typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    const keys = Object.keys(record).sort();
-    const parts: string[] = [];
-    for (const key of keys) {
-      const entry = record[key];
-      if (entry === undefined) continue;
-      parts.push(`${JSON.stringify(key)}:${stableSerialize(entry)}`);
+    if (seen.has(value)) return '"__circular__"';
+    seen.add(value);
+    try {
+      if (Array.isArray(value)) {
+        return `[${value.map((item) => stableSerializeInner(item, seen)).join(",")}]`;
+      }
+      const record = value as Record<string, unknown>;
+      const keys = Object.keys(record).sort();
+      const parts: string[] = [];
+      for (const key of keys) {
+        const entry = record[key];
+        if (entry === undefined) continue;
+        parts.push(`${JSON.stringify(key)}:${stableSerializeInner(entry, seen)}`);
+      }
+      return `{${parts.join(",")}}`;
+    } finally {
+      seen.delete(value);
     }
-    return `{${parts.join(",")}}`;
   }
   return JSON.stringify(String(value));
+}
+
+export function stableSerialize(value: unknown): string {
+  return stableSerializeInner(value, new Set());
 }
 
 export async function hashNode(payload: unknown): Promise<string> {
@@ -152,6 +167,9 @@ export function topologicalTiers(
 ): TopologicalSortResult {
   const byId = new Map<string, FormulaNode>();
   for (const formula of formulas) {
+    if (byId.has(formula.id)) {
+      return { ok: false, cycle: [formula.id, formula.id] };
+    }
     byId.set(formula.id, formula);
   }
 
@@ -221,6 +239,21 @@ export const runArtifactDag = Effect.fn("runArtifactDag")(function* <
     return yield* new ArtifactDagCycleError({ cycle: sorted.cycle });
   }
 
+  // Node ids must be unique across sources and formulas (provenance is keyed by id).
+  const seenNodeIds = new Set<string>();
+  for (const source of options.sources) {
+    if (seenNodeIds.has(source.id)) {
+      return yield* Effect.die(new Error(`Duplicate node id "${source.id}" in artifact sources`));
+    }
+    seenNodeIds.add(source.id);
+  }
+  for (const formula of options.formulas) {
+    if (seenNodeIds.has(formula.id)) {
+      return yield* Effect.die(new Error(`Duplicate node id "${formula.id}" in artifact DAG`));
+    }
+    seenNodeIds.add(formula.id);
+  }
+
   const concurrency = options.concurrency ?? 4;
   const previous = options.previous ?? {};
   const provenance: Record<string, ProvenanceEntry> = {};
@@ -251,11 +284,30 @@ export const runArtifactDag = Effect.fn("runArtifactDag")(function* <
         }
 
         const rows = exit.value;
-        const hash = yield* hashNodeEffect({
-          kind: "source",
-          id: source.id,
-          rows,
-        });
+        const hashExit = yield* Effect.exit(
+          hashNodeEffect({
+            kind: "source",
+            id: source.id,
+            rows,
+          }),
+        );
+        if (Exit.isFailure(hashExit)) {
+          const entry: ProvenanceEntry = {
+            id: source.id,
+            name: source.name,
+            kind: "source",
+            columns: [],
+            rows: [],
+            rowCount: 0,
+            hash: "",
+            updatedAt: end,
+            durationMs: Math.max(0, end - start),
+            cached: false,
+            error: formatCauseError(hashExit.cause),
+          };
+          return entry;
+        }
+        const hash = hashExit.value;
         const prev = previous[source.id];
         if (prev && !prev.error && prev.hash === hash) {
           const cachedEntry: ProvenanceEntry = {
@@ -334,12 +386,31 @@ export const runArtifactDag = Effect.fn("runArtifactDag")(function* <
             inputArgs.push(upstream.rows);
           }
 
-          const formulaHash = yield* hashNodeEffect({
-            kind: "formula",
-            id: formula.id,
-            code: formula.code,
-            inputHashes,
-          });
+          const formulaHashExit = yield* Effect.exit(
+            hashNodeEffect({
+              kind: "formula",
+              id: formula.id,
+              code: formula.code,
+              inputHashes,
+            }),
+          );
+          if (Exit.isFailure(formulaHashExit)) {
+            const entry: ProvenanceEntry = {
+              id: formula.id,
+              name: formula.name,
+              kind: "formula",
+              columns: [],
+              rows: [],
+              rowCount: 0,
+              hash: "",
+              updatedAt: start,
+              durationMs: 0,
+              cached: false,
+              error: formatCauseError(formulaHashExit.cause),
+            };
+            return entry;
+          }
+          const formulaHash = formulaHashExit.value;
           const prev = previous[formula.id];
           if (prev && !prev.error && prev.hash === formulaHash) {
             const cachedEntry: ProvenanceEntry = {

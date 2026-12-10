@@ -45,13 +45,41 @@ export const usesDemo = (spec: string): boolean => isDemoSpec(spec);
 const CREDENTIAL_PREFIX = "llm:";
 const JSON_CRED_PREFIX = "pi_cred_v1:";
 
-function decodeVaultCredential(raw: string): Credential {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function decodeVaultCredential(raw: string): Credential | undefined {
   if (raw.startsWith(JSON_CRED_PREFIX)) {
-    const parsed = JSON.parse(raw.slice(JSON_CRED_PREFIX.length)) as Credential;
-    if (parsed && (parsed.type === "api_key" || parsed.type === "oauth")) {
-      return parsed;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw.slice(JSON_CRED_PREFIX.length));
+    } catch {
+      return undefined;
     }
+    if (!isRecord(parsed)) return undefined;
+    if (parsed.type === "api_key") {
+      const hasKey = typeof parsed.key === "string" && parsed.key.length > 0;
+      const env = parsed.env;
+      const hasEnv =
+        isRecord(env) &&
+        Object.keys(env).length > 0 &&
+        Object.values(env).every((value) => typeof value === "string");
+      return hasKey || hasEnv ? (parsed as unknown as Credential) : undefined;
+    }
+    if (parsed.type === "oauth") {
+      const valid =
+        typeof parsed.refresh === "string" &&
+        parsed.refresh.length > 0 &&
+        typeof parsed.access === "string" &&
+        parsed.access.length > 0 &&
+        typeof parsed.expires === "number" &&
+        Number.isFinite(parsed.expires);
+      return valid ? (parsed as unknown as Credential) : undefined;
+    }
+    return undefined;
   }
+  if (!raw) return undefined;
   return { type: "api_key", key: raw };
 }
 
@@ -64,13 +92,32 @@ function encodeVaultCredential(cred: Credential): string {
 
 export function createVaultCredentialStore(vault: Vault): CredentialStore {
   const keyFor = (providerId: string): string => `${CREDENTIAL_PREFIX}${providerId}`;
+  const chains = new Map<string, Promise<void>>();
+
+  const enqueue = <T>(providerId: string, task: () => Promise<T>): Promise<T> => {
+    const previous = chains.get(providerId) ?? Promise.resolve();
+    const run = previous.then(task, task);
+    // Keep the chain alive past failures so one rejected write cannot wedge
+    // every later write for this provider.
+    const settled: Promise<void> = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    chains.set(providerId, settled);
+    void settled.then(() => {
+      if (chains.get(providerId) === settled) chains.delete(providerId);
+    });
+    return run;
+  };
+
+  const read = async (providerId: string): Promise<Credential | undefined> => {
+    const raw = await vault.resolve(keyFor(providerId));
+    if (!raw) return undefined;
+    return decodeVaultCredential(raw);
+  };
 
   return {
-    async read(providerId: string): Promise<Credential | undefined> {
-      const raw = await vault.resolve(keyFor(providerId));
-      if (!raw) return undefined;
-      return decodeVaultCredential(raw);
-    },
+    read,
     async list(): Promise<readonly CredentialInfo[]> {
       const metas = vault.listMeta();
       const out: CredentialInfo[] = [];
@@ -78,30 +125,34 @@ export function createVaultCredentialStore(vault: Vault): CredentialStore {
         if (m.name.startsWith(CREDENTIAL_PREFIX)) {
           const providerId = m.name.slice(CREDENTIAL_PREFIX.length);
           const raw = await vault.resolve(m.name).catch(() => null);
-          const type = raw?.startsWith(JSON_CRED_PREFIX)
-            ? decodeVaultCredential(raw).type
-            : "api_key";
-          out.push({ providerId, type });
+          if (!raw) continue;
+          const decoded = decodeVaultCredential(raw);
+          if (!decoded) continue;
+          out.push({ providerId, type: decoded.type });
         }
       }
       return out;
     },
-    async modify(
+    modify(
       providerId: string,
       fn: (current: Credential | undefined) => Promise<Credential | undefined>,
     ): Promise<Credential | undefined> {
-      const current = await this.read(providerId);
-      const next = await fn(current);
-      if (next) {
+      return enqueue(providerId, async () => {
+        const current = await read(providerId);
+        const next = await fn(current);
+        // pi-ai contract: `undefined` from `fn` means leave unchanged (e.g.
+        // another request already refreshed the credential under the lock).
+        // Deleting here would destroy that refreshed credential.
+        if (next === undefined) return current;
         const desc = next.type === "oauth" ? `${providerId} OAuth` : `${providerId} API key`;
         await vault.set(keyFor(providerId), encodeVaultCredential(next), desc, "llm");
-      } else {
-        vault.delete(keyFor(providerId));
-      }
-      return next;
+        return next;
+      });
     },
-    async delete(providerId: string): Promise<void> {
-      vault.delete(keyFor(providerId));
+    delete(providerId: string): Promise<void> {
+      return enqueue(providerId, async () => {
+        vault.delete(keyFor(providerId));
+      });
     },
   };
 }

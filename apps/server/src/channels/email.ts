@@ -80,6 +80,7 @@ export interface ParsedMimeEmail {
   readonly text: string;
   readonly html: string | null;
   readonly subject: string | null;
+  readonly messageId?: string | null;
   readonly attachments: readonly MimeAttachment[];
   readonly isAutoReply: boolean;
 }
@@ -122,6 +123,7 @@ export async function parseMimeEmail(
     text,
     html,
     subject: email.subject ?? null,
+    messageId: email.messageId ?? null,
     attachments,
     isAutoReply: isAutoReplyEmail(email.headers),
   };
@@ -181,13 +183,22 @@ export class EmailStore {
     return row ? this.mapRow(row) : undefined;
   }
 
+  findByMessageId(messageId: string): EmailThreadRecord | undefined {
+    const normalized = messageId.trim();
+    if (!normalized) return undefined;
+    const row = this.sql
+      .exec(`SELECT * FROM tock_email_threads WHERE message_id = ? ORDER BY received_at DESC LIMIT 1`, normalized)
+      .toArray()[0];
+    return row ? this.mapRow(row) : undefined;
+  }
+
   latestForChannel(channelId?: string | null): EmailThreadRecord | undefined {
     const row = channelId
       ? this.sql
           .exec(`SELECT * FROM tock_email_threads WHERE channel_id = ? ORDER BY received_at DESC LIMIT 1`, channelId)
           .toArray()[0]
       : this.sql
-          .exec(`SELECT * FROM tock_email_threads ORDER BY received_at DESC LIMIT 1`)
+          .exec(`SELECT * FROM tock_email_threads WHERE channel_id IS NULL ORDER BY received_at DESC LIMIT 1`)
           .toArray()[0];
     return row ? this.mapRow(row) : undefined;
   }

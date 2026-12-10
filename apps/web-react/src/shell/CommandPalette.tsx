@@ -45,6 +45,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
   const open = useWorkspaceStore((s) => s.paletteOpen)
   const setOpen = useWorkspaceStore((s) => s.setPaletteOpen)
   const setShortcutsOpen = useWorkspaceStore((s) => s.setShortcutsOpen)
+  const openSettings = useWorkspaceStore((s) => s.openSettings)
 
   const activeThreadId = useActiveThreadId()
   const [query, setQuery] = useState("")
@@ -61,14 +62,26 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
   }, [open])
 
   const sessions = useSessions()
-  const sessionSearch = useSessionSearchQuery(query, open)
+  // Debounce the server search (~120ms) so typing doesn't spam RPCs.
+  const [debouncedQuery, setDebouncedQuery] = useState("")
+  useEffect(() => {
+    if (!open) {
+      setDebouncedQuery("")
+      return
+    }
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 120)
+    return () => window.clearTimeout(timer)
+  }, [query, open])
+  const sessionSearch = useSessionSearchQuery(debouncedQuery, open)
+  // Ignore stale placeholder data from a previous query.
+  const searchData = sessionSearch.isPlaceholderData ? [] : (sessionSearch.data ?? [])
 
   const trimmedQuery = query.trim()
   const typed = trimmedQuery.length > 0
 
   const matchedIds = useMemo(
-    () => new Set((sessionSearch.data ?? []).map((s) => s.id)),
-    [sessionSearch.data],
+    () => new Set(searchData.map((s) => s.id)),
+    [searchData],
   )
 
   const mainSession = useMemo(
@@ -89,7 +102,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
     }
 
     const known = new Set(loaded.map((s) => s.id))
-    const extras: Session[] = (sessionSearch.data ?? [])
+    const extras: Session[] = searchData
       .filter((hit) => hit.id !== MAIN_THREAD_ID && !known.has(hit.id))
       .map((hit) => ({
         ...hit,
@@ -97,7 +110,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
         status: "idle" as const,
       }))
     return [...loaded, ...extras]
-  }, [sessions, sessionSearch.data, typed, activeThreadId])
+  }, [sessions, searchData, typed, activeThreadId])
 
   const runAndClose = (fn: () => void) => {
     setOpen(false)
@@ -133,6 +146,19 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
       </div>
       <CommandList>
         <CommandEmpty>No matches. Try a chat name or command.</CommandEmpty>
+
+        {sessionSearch.isError && typed && (
+          <div className="flex items-center justify-between gap-3 px-3 py-2 text-footnote text-primary">
+            <span>Search failed. Results may be incomplete.</span>
+            <button
+              type="button"
+              onClick={() => void sessionSearch.refetch()}
+              className="shrink-0 cursor-pointer rounded-md border-0 bg-control px-2 py-1 text-caption font-medium text-primary hover:bg-control-hover"
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         <CommandGroup heading="Actions">
           <CommandItem
@@ -205,7 +231,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
           <CommandItem
             value="action:settings Open Settings…"
             keywords={["settings", "preferences"]}
-            disabled
+            onSelect={() => runAndClose(() => openSettings("general"))}
           >
             <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
               <Settings className="size-4" />
@@ -284,14 +310,12 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
                 keywords={keywords}
                 onSelect={() => navigateChannel(session.id)}
               >
-                {GlyphIcon ? (
-                  <span
-                    className="flex h-5 shrink-0 items-center self-start pt-0.5"
-                    aria-hidden="true"
-                  >
-                    <GlyphIcon size={16} className="size-4" />
-                  </span>
-                ) : null}
+                <span
+                  className="flex h-5 w-5 shrink-0 items-center self-start justify-center pt-0.5"
+                  aria-hidden="true"
+                >
+                  {GlyphIcon ? <GlyphIcon size={16} className="size-4" /> : null}
+                </span>
                 <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
                   <span className="truncate" dir={dirOf(label)}>
                     {label}

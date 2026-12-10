@@ -1,5 +1,5 @@
 import { VIZ_PALETTE_PRESETS } from "./palettes"
-import { isBinding, normalizePointer } from "./pointer"
+import { isBinding, normalizePointer as normalizePointerRaw } from "./pointer"
 import type {
   ActionButton,
   Bindable,
@@ -26,6 +26,18 @@ import type {
   TableCell,
   TableColumn,
 } from "./types"
+
+/** `""` and `"/"` (the root pointer) are not valid binding/field pointers in a surface. */
+function normalizePointer(raw: string): string {
+  const ptr = normalizePointerRaw(raw)
+  return ptr === "/" ? "" : ptr
+}
+
+/** A `$bind` object with a valid (non-empty, non-root) pointer, or undefined when the pointer is `""`/`"/"`. */
+function bindableBinding(raw: { readonly $bind: string }): { readonly $bind: string } | undefined {
+  const ptr = normalizePointer(raw.$bind)
+  return ptr ? { $bind: ptr } : undefined
+}
 
 const MAX_NODES = 48
 const MAX_DEPTH = 4
@@ -65,7 +77,7 @@ function safeUrl(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined
   const trimmed = raw.trim()
   if (/^https?:\/\//i.test(trimmed)) return trimmed
-  if (trimmed.startsWith("/api/files/")) return trimmed
+  if (trimmed.startsWith("/api/files/") || trimmed.startsWith("/api/v1/files/")) return trimmed
   return undefined
 }
 
@@ -353,7 +365,7 @@ function normalizeAction(
     return undefined
   }
   const fields = Array.isArray(raw.fields)
-    ? raw.fields.filter((f): f is string => typeof f === "string" && f.trim().length > 0).map(normalizePointer)
+    ? raw.fields.filter((f): f is string => typeof f === "string" && f.trim().length > 0).map(normalizePointer).filter((p) => p.length > 0)
     : undefined
   const confirm = str(raw.confirm, 160)
   return { kind: "event", event, ...(fields?.length ? { fields } : {}), ...(confirm ? { confirm } : {}) }
@@ -449,8 +461,12 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
               }))
               .filter((s) => s.values.length > 0)
           : undefined
-      if (!labels || !series || (!isBinding(series) && series.length === 0)) {
+      if (!labels || !series || (!isBinding(labels) && labels.length === 0) || (!isBinding(series) && series.length === 0)) {
         ctx.problems.push({ path, message: "Chart needs labels and at least one series with numeric values." })
+        return undefined
+      }
+      if (!isBinding(labels) && !isBinding(series) && series.some((s) => s.values.length !== labels.length)) {
+        ctx.problems.push({ path, message: "Chart series values must align with labels: each series needs exactly one value per label." })
         return undefined
       }
       const palette = bindablePalette(raw.palette, `${path}/palette`, ctx.problems)
@@ -577,7 +593,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
                 }),
               )
           : undefined
-      if (!rows) {
+      if (!rows || (!isBinding(rows) && rows.length === 0)) {
         ctx.problems.push({ path: `${path}/rows`, message: "Table needs rows (array or $bind)." })
         return undefined
       }
@@ -608,7 +624,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
                 return [{ label, state, ...(str(entry.detail, 160) ? { detail: str(entry.detail, 160) } : {}) }]
               })
           : undefined
-      if (!items) {
+      if (!items || (!isBinding(items) && items.length === 0)) {
         ctx.problems.push({ path: `${path}/items`, message: "Steps needs items." })
         return undefined
       }
@@ -628,13 +644,13 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
         return undefined
       }
       const value: Bindable<number> | undefined = isBinding(raw.value)
-        ? { $bind: normalizePointer(raw.value.$bind) }
+        ? bindableBinding(raw.value)
         : num(raw.value) !== undefined
           ? Math.max(0, Math.min(1, num(raw.value)!))
           : undefined
       const detail = bindableStr(raw.detail, 140)
       const state: Bindable<"active" | "done" | "failed"> | undefined = isBinding(raw.state)
-        ? { $bind: normalizePointer(raw.state.$bind) }
+        ? bindableBinding(raw.state)
         : raw.state === "active" || raw.state === "done" || raw.state === "failed"
           ? raw.state
           : undefined
@@ -673,7 +689,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
 
     case "Media": {
       const src: Bindable<string> | undefined = isBinding(raw.src)
-        ? { $bind: normalizePointer(raw.src.$bind) }
+        ? bindableBinding(raw.src)
         : safeUrl(raw.src)
       const alt = str(raw.alt, 160)
       if (!src || !alt) {
@@ -1230,12 +1246,13 @@ export function resolveActionTarget(
 }
 
 export function describeSurfaceCatalog(): string {
+  const presetNames = Object.keys(VIZ_PALETTE_PRESETS).map((name) => `"${name}"`).join(", ")
   return [
     "## Structured Server Forms (`show_surface` / `update_surface`)",
     "Prefer `show_visual` cards for dashboards, charts, reactive calculators, comparisons, scoreboards, diagrams, sketches, tabs, modals, tables, and checklists. Use `show_surface` ONLY when you need a persistent server-side form whose typed values are posted back to you via `surface.action` and patched in place via `update_surface`.",
     "Write a nested `layout` array and optional `data` object. Any bindable prop accepts a literal or `{ \"$bind\": \"/pointer\" }`. Pass a readable slug `id` (e.g. \"deploy-config\") so `update_surface` can patch `data` or replace `layout` in place. Note: `show_surface` replaces the full layout and data; use `update_surface` to patch specific pointers or change `palette` in place.",
     "Never use `show_surface` for approvals, secrets, or permissions; use `ask_owner` and `request_secret`. When a `Steps` checklist with `tick` fires an event, call `update_surface` to reflect the ticked state.",
-    "Chart, Breakdown, Sketch, and Diagram colors default to a rich Gruvbox palette. Pass `palette` on any chart/sketch/diagram or top-level surface to harmonize the entire card: preset names (`\"gruvbox\"`, `\"rose-pine\"`, `\"catppuccin\"`, `\"vivid\"`, `\"nord\"`, `\"tokyo-night\"`, `\"dracula\"`, `\"solarized\"`, `\"monochrome\"`) or a custom array of 1-10 `#rrggbb` hex colors. Bind `palette` to `/palette` for instant palette swaps via `update_surface`.",
+    `Chart, Breakdown, Sketch, and Diagram colors default to a rich Gruvbox palette. Pass \`palette\` on any chart/sketch/diagram or top-level surface to harmonize the entire card: preset names (${presetNames}) or a custom array of 1-10 \`#rrggbb\` hex colors. Bind \`palette\` to \`/palette\` for instant palette swaps via \`update_surface\`.`,
     "",
     "Components (semantic layout only, no raw CSS/className props; ANY node accepts `visibleWhen: { path, equals?, notEquals?, truthy? }` for instant 0ms client-side branching!):",
     "- `Stats`: `{ items: [{ label, value, detail?, hint?, tone? }] }` (1-4 headline metrics; `hint` adds native hover Tooltip; numbers roll on update)",

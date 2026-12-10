@@ -25,6 +25,7 @@ import {
 } from "./explore-shared"
 
 const ACCEPTED_EXTENSIONS = [".zip", ".skill", ".md"] as const
+const MAX_FILE_BYTES = 5 * 1024 * 1024
 
 interface QueuedFile {
   readonly id: string
@@ -69,6 +70,7 @@ export function UploadPluginModal({
   onOpenChange,
 }: UploadPluginModalProps): ReactElement {
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const abortRef = useRef(false)
   const uploadPlugin = usePluginUploadMutation()
 
   const [queued, setQueued] = useState<readonly QueuedFile[]>([])
@@ -78,6 +80,7 @@ export function UploadPluginModal({
 
   useEffect(() => {
     if (!open) {
+      abortRef.current = true
       setQueued([])
       setDragging(false)
       setIsUploading(false)
@@ -85,18 +88,33 @@ export function UploadPluginModal({
     }
   }, [open])
 
+  const handleOpenChange = (next: boolean) => {
+    if (!next) abortRef.current = true
+    onOpenChange(next)
+  }
+
   const appendFiles = (incoming: readonly File[]) => {
     setErrorMessage(null)
     const rejected: string[] = []
+    const oversized: string[] = []
     const accepted: File[] = []
     for (const file of incoming) {
-      if (isAcceptedFile(file)) accepted.push(file)
-      else rejected.push(file.name)
+      if (!isAcceptedFile(file)) rejected.push(file.name)
+      else if (file.size > MAX_FILE_BYTES)
+        oversized.push(`${file.name} (${formatByteSize(file.size)} exceeds the 5 MiB limit)`)
+      else accepted.push(file)
     }
-    if (rejected.length > 0) {
-      setErrorMessage(
-        `Unsupported file${rejected.length === 1 ? "" : "s"}: ${rejected.join(", ")}. Use .zip, .skill, or .md files.`,
-      )
+    if (rejected.length > 0 || oversized.length > 0) {
+      const parts: string[] = []
+      if (rejected.length > 0) {
+        parts.push(
+          `Unsupported file${rejected.length === 1 ? "" : "s"}: ${rejected.join(", ")}. Use .zip, .skill, or .md files.`,
+        )
+      }
+      if (oversized.length > 0) {
+        parts.push(`File${oversized.length === 1 ? "" : "s"} too large: ${oversized.join(", ")}.`)
+      }
+      setErrorMessage(parts.join(" "))
     }
     if (accepted.length === 0) return
     setQueued((prev) => {
@@ -133,6 +151,7 @@ export function UploadPluginModal({
 
   const handleUpload = async () => {
     if (queued.length === 0 || isUploading) return
+    abortRef.current = false
     setIsUploading(true)
     setErrorMessage(null)
 
@@ -140,8 +159,17 @@ export function UploadPluginModal({
     const failed: { readonly entry: QueuedFile; readonly reason: string }[] = []
 
     for (const entry of queued) {
+      if (abortRef.current) break
+      if (entry.file.size > MAX_FILE_BYTES) {
+        failed.push({
+          entry,
+          reason: `${entry.file.name} exceeds the 5 MiB limit.`,
+        })
+        continue
+      }
       try {
         const contentBase64 = await readFileAsBase64(entry.file)
+        if (abortRef.current) break
         const result = await uploadPlugin.mutateAsync({
           filename: entry.file.name,
           contentBase64,
@@ -156,6 +184,7 @@ export function UploadPluginModal({
     }
 
     setIsUploading(false)
+    if (abortRef.current) return
 
     if (succeeded.length === 1) {
       const first = succeeded[0]!
@@ -176,7 +205,7 @@ export function UploadPluginModal({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogPopup className="max-w-[480px]">
         <DialogHeader>
           <DialogTitle className="font-title font-normal text-title">
@@ -288,8 +317,7 @@ export function UploadPluginModal({
         <DialogFooter>
           <button
             type="button"
-            disabled={isUploading}
-            onClick={() => onOpenChange(false)}
+            onClick={() => handleOpenChange(false)}
             className={SECONDARY_PILL_BUTTON_CLASS}
           >
             Cancel

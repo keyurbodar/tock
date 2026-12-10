@@ -329,12 +329,14 @@ export class HtmlVisualStore {
   ): Promise<{ readonly token: string; readonly urlPath: string; readonly exp?: number }> {
     if (!this.get(visualId)) throw new Error(`visual_not_found:${visualId}`);
     const nonce = crypto.randomUUID().replace(/-/g, "");
-    this.setShareToken(visualId, nonce);
     const exp = ttlSeconds !== undefined ? Date.now() + ttlSeconds * 1000 : undefined;
+    // Sign BEFORE rotating the stored nonce: if signing fails (e.g. missing
+    // master key) the previously issued link must remain valid.
     const token = await signShareToken(
       { owner, visualId, nonce, ...(exp !== undefined ? { exp } : {}) },
       masterKey,
     );
+    this.setShareToken(visualId, nonce);
     return { token, urlPath: `/p/${token}`, ...(exp !== undefined ? { exp } : {}) };
   }
 

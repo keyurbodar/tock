@@ -136,6 +136,24 @@ export default function MermaidViewer({ text, title }: MermaidViewerProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [zoom, setZoom] = useState(1)
+  const [naturalSize, setNaturalSize] = useState<{ readonly width: number; readonly height: number } | null>(null)
+
+  // Measure the unzoomed diagram size so zoom can be applied through layout
+  // width/height (below) instead of transform: scale(), which would leave
+  // zoomed edges outside the scrollable overflow area.
+  useEffect(() => {
+    if (status !== "ready") return
+    const svg = mountRef.current?.querySelector<SVGSVGElement>("svg")
+    if (!svg) return
+    const rect = svg.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    const natural = { width: rect.width / zoom, height: rect.height / zoom }
+    setNaturalSize((prev) =>
+      prev && Math.abs(prev.width - natural.width) < 1 && Math.abs(prev.height - natural.height) < 1
+        ? prev
+        : natural,
+    )
+  }, [status, zoom, text, attempt])
 
   const unsafe = UNSAFE_MERMAID_SYNTAX.test(text)
 
@@ -331,7 +349,11 @@ export default function MermaidViewer({ text, title }: MermaidViewerProps) {
 
         <div
           className="m-auto flex items-center justify-center"
-          style={zoom !== 1 ? { transform: `scale(${zoom})`, transformOrigin: "top center" } : undefined}
+          style={
+            zoom !== 1 && naturalSize
+              ? { width: naturalSize.width * zoom, height: naturalSize.height * zoom }
+              : undefined
+          }
         >
           <div
             ref={mountRef}
@@ -347,7 +369,7 @@ export default function MermaidViewer({ text, title }: MermaidViewerProps) {
                 handleExpand(event.currentTarget)
               }
             }}
-            className="tk-pele flex cursor-zoom-in justify-center rounded-lg bg-surface-panel p-4 shadow-card-ring outline-none focus-visible:shadow-focus [&_*]:animate-none! [&_svg]:h-auto [&_svg]:max-w-full"
+            className="tk-pele flex w-full cursor-zoom-in justify-center rounded-lg bg-surface-panel p-4 shadow-card-ring outline-none focus-visible:shadow-focus [&_*]:animate-none! [&_svg]:h-auto [&_svg]:w-full [&_svg]:max-w-none"
           />
         </div>
       </div>

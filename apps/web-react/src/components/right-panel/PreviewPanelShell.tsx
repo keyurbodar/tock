@@ -1,6 +1,7 @@
 import {
   type CSSProperties,
   type FocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEventHandler,
   type ReactNode,
   useLayoutEffect,
@@ -104,6 +105,41 @@ function PreviewPanelShellFrame(
   const lastBlurred = useRef<EventTarget | null>(null)
   const pressedToggle = useRef<HTMLElement | null>(null)
   const { width, handlers, observeRow } = props.inlineSize
+  // Keyboard resize override: the inline-size hook exposes no setter, so
+  // arrow-key adjustments live here and are cleared when a pointer drag
+  // (which commits through the hook) takes over.
+  const [keyboardWidth, setKeyboardWidth] = useState<number | null>(null)
+  const resizeMinWidth = 360
+  const resizeMaxWidth = Math.max(
+    resizeMinWidth,
+    typeof window !== "undefined" ? Math.floor(window.innerWidth * 0.7) : 840,
+  )
+  const clampResizeWidth = (value: number) =>
+    Math.max(resizeMinWidth, Math.min(resizeMaxWidth, Math.round(value)))
+  const effectiveWidth = clampResizeWidth(keyboardWidth ?? width)
+  const handleResizeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? 64 : 16
+    let next: number | null = null
+    switch (event.key) {
+      case "ArrowLeft":
+        // Handle sits on the panel's left edge: moving it left widens the panel.
+        next = effectiveWidth + step
+        break
+      case "ArrowRight":
+        next = effectiveWidth - step
+        break
+      case "Home":
+        next = resizeMinWidth
+        break
+      case "End":
+        next = resizeMaxWidth
+        break
+      default:
+        return
+    }
+    event.preventDefault()
+    setKeyboardWidth(clampResizeWidth(next))
+  }
   // Width animates only for an open or close. Any other width change disables
   // the transition in the same commit that changes the width, so the browser
   // never starts one; the next open or close re-enables it in its own commit,
@@ -210,7 +246,7 @@ function PreviewPanelShellFrame(
       style={
         isInline
           ? ({
-              [RESIZABLE_WIDTH_PROPERTY]: `${width}px`,
+              [RESIZABLE_WIDTH_PROPERTY]: `${effectiveWidth}px`,
               width: maximized
                 ? "100%"
                 : collapsible && !open
@@ -223,7 +259,23 @@ function PreviewPanelShellFrame(
       data-preview-panel-mode={props.mode}
       data-preview-panel-maximized={maximized ? "true" : "false"}
     >
-      {isInline && !maximized ? <RightPanelResizeHandle handlers={handlers} /> : null}
+      {isInline && !maximized ? (
+        <RightPanelResizeHandle
+          handlers={{
+            ...handlers,
+            onPointerDown: (event) => {
+              setKeyboardWidth(null)
+              handlers.onPointerDown(event)
+            },
+          }}
+          tabIndex={0}
+          aria-label="Resize right panel"
+          aria-valuenow={effectiveWidth}
+          aria-valuemin={resizeMinWidth}
+          aria-valuemax={resizeMaxWidth}
+          onKeyDown={handleResizeKeyDown}
+        />
+      ) : null}
       {/* Content stays pinned to the right edge, so closing uncovers the chat
           instead of sliding the tab bar under the title bar controls. The width
           is passed through explicitly because the property does not inherit. */}

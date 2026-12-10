@@ -22,7 +22,7 @@ export interface Mention {
 }
 
 const SKILL_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/
-const SOURCE = /(^|[\s(])(?:([@#])(helper|person|file|folder|app|date|channel|task):(?:"((?:\\.|[^"\\\n])*)"|([^\s"]+))|\/([a-z0-9][a-z0-9_-]{0,63})(?![\w/.-]))/g
+const SOURCE = /(^|[\s(])(?:([@#])(helper|person|file|folder|app|date|channel|task):(?:"((?:\\.|[^"\\\n])*)"|([^\s"]+))|\/([a-z0-9][a-z0-9_-]{0,63})(?![\w/-]|\.[a-zA-Z0-9]))/g
 const TRAILING = /[.,;:!?)\]]+$/
 
 /** The text a mention is sent as. */

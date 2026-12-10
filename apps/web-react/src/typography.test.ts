@@ -10,20 +10,34 @@ const INDEX_CSS = readFileSync(join(SRC_DIR, "index.css"), "utf8")
 const unique = (values: Iterable<string>) => [...new Set(values)].sort()
 
 function extractThemeBlock(css: string): string {
-  const start = css.indexOf("@theme inline static")
-  if (start === -1) return ""
-  const open = css.indexOf("{", start)
-  if (open === -1) return ""
-  let depth = 0
-  for (let i = open; i < css.length; i++) {
-    const ch = css[i]
-    if (ch === "{") depth++
-    else if (ch === "}") {
-      depth--
-      if (depth === 0) return css.slice(open + 1, i)
+  const blocks: string[] = []
+  let searchFrom = 0
+  while (searchFrom < css.length) {
+    const start = css.indexOf("@theme", searchFrom)
+    if (start === -1) break
+    const open = css.indexOf("{", start)
+    if (open === -1) break
+    let depth = 0
+    let closed = false
+    for (let i = open; i < css.length; i++) {
+      const ch = css[i]
+      if (ch === "{") depth++
+      else if (ch === "}") {
+        depth--
+        if (depth === 0) {
+          blocks.push(css.slice(open + 1, i))
+          searchFrom = i + 1
+          closed = true
+          break
+        }
+      }
+    }
+    if (!closed) {
+      blocks.push(css.slice(open + 1))
+      break
     }
   }
-  return css.slice(open + 1)
+  return blocks.join("\n")
 }
 
 const THEME_BLOCK = extractThemeBlock(TOKENS_CSS)

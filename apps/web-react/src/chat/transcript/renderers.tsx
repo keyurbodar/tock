@@ -75,10 +75,15 @@ export function resolveMessageAttachments(
 
   let hasTailImages = false
   const tailAttachments: MessageAttachment[] = []
+  const seenTailIds = new Set<string>()
   for (const file of tailFiles) {
+    // Inline @file chips already render this file in the body, media included:
+    // a tail copy would double the picture/video (and file chip) in the bubble.
+    if (inlineFileIds.has(file.id)) continue
+    if (seenTailIds.has(file.id)) continue
+    seenTailIds.add(file.id)
     const image = isImage(file.name)
     const video = !image && isVideo(file.name)
-    if (!image && !video && inlineFileIds.has(file.id)) continue
     if (image) hasTailImages = true
     const mimeType = image
       ? (inferImageMimeType(file.name) ?? "image/*")
@@ -97,14 +102,23 @@ export function resolveMessageAttachments(
     return { displayText, attachments: tailAttachments }
   }
 
-  const fallbackAttachments: MessageAttachment[] = (rawAttachments ?? []).map((att) => ({
-    id: att.id,
-    name: att.name,
-    ...(att.mimeType ? { mimeType: att.mimeType } : {}),
-    url:
-      ("previewUrl" in att ? att.previewUrl : undefined) ??
-      attachmentUrlById?.get(att.id),
-  }))
+  const tailIds = new Set(tailAttachments.map((att) => att.id))
+  const seenFallbackIds = new Set<string>()
+  const fallbackAttachments: MessageAttachment[] = (rawAttachments ?? []).flatMap((att) => {
+    // A fallback chip for a file the tail already carries would render twice.
+    if (tailIds.has(att.id) || seenFallbackIds.has(att.id)) return []
+    seenFallbackIds.add(att.id)
+    return [
+      {
+        id: att.id,
+        name: att.name,
+        ...(att.mimeType ? { mimeType: att.mimeType } : {}),
+        url:
+          ("previewUrl" in att ? att.previewUrl : undefined) ??
+          attachmentUrlById?.get(att.id),
+      },
+    ]
+  })
 
   return {
     displayText,

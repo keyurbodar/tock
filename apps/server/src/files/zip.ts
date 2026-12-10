@@ -8,12 +8,13 @@ import * as Stream from "effect/Stream";
 const DEFAULT_MAX_COMPRESSION_RATIO = 100;
 const DEFAULT_RATIO_CHECK_MIN_BYTES = 1024 * 1024;
 const MIN_ARCHIVE_DECOMPRESSED_CEILING = 64 * 1024 * 1024;
+export const DEFAULT_MAX_ZIP_ENTRIES = 2000;
 
 export class ZipLimitError extends Schema.TaggedError<
   ZipLimitError,
   { readonly brand: unique symbol }
 >()("ZipLimitError", {
-  code: Schema.Literals(["entry_too_large", "total_too_large", "compression_ratio_exceeded"]),
+  code: Schema.Literals(["entry_too_large", "total_too_large", "compression_ratio_exceeded", "too_many_entries"]),
   detail: Schema.String,
   entryName: Schema.optional(Schema.String),
 }) {
@@ -30,6 +31,7 @@ export interface UnzipFilteredOptions {
   readonly maxTotalBytes: number;
   readonly maxCompressionRatio?: number;
   readonly ratioCheckMinBytes?: number;
+  readonly maxEntries?: number;
 }
 
 /** Encodes a record of archive paths to string/byte contents into a deflated ZIP buffer via Web CompressionStream. */
@@ -65,11 +67,13 @@ export async function unzipFiltered(
   const maxArchiveBytes = Math.max(maxTotalBytes * 4, MIN_ARCHIVE_DECOMPRESSED_CEILING);
   const maxRatio = opts.maxCompressionRatio ?? DEFAULT_MAX_COMPRESSION_RATIO;
   const ratioMinBytes = opts.ratioCheckMinBytes ?? DEFAULT_RATIO_CHECK_MIN_BYTES;
+  const maxEntries = Math.max(1, Math.floor(opts.maxEntries ?? DEFAULT_MAX_ZIP_ENTRIES));
   const compressedArchiveBytes = Math.max(1, bytes.byteLength);
 
-  const entries: Record<string, Uint8Array<ArrayBuffer>> = {};
+  const entries: Record<string, Uint8Array<ArrayBuffer>> = Object.create(null);
   let acceptedTotal = 0;
   let archiveTotal = 0;
+  let entryCount = 0;
 
   const checkArchiveLimits = (totalDecompressed: number): ZipLimitError | null => {
     if (totalDecompressed > maxArchiveBytes) {
@@ -113,6 +117,13 @@ export async function unzipFiltered(
     Stream.pipeThroughChannel(Zip.decode()),
     Stream.runForEach((entry) =>
       Effect.gen(function* () {
+        entryCount += 1;
+        if (entryCount > maxEntries) {
+          return yield* new ZipLimitError({
+            code: "too_many_entries",
+            detail: `zip_too_many_entries_exceeds_${maxEntries}`,
+          });
+        }
         const name = entry.header.path;
         const accepted = acceptName(name);
 

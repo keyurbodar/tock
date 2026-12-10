@@ -165,6 +165,38 @@ function extractSurfacePatches(
   return null;
 }
 
+const WATCH_URL_MAX_BYTES = 16_000;
+
+/** Reads a watch response body with a hard byte cap (streaming when available). */
+async function readWatchBodyCapped(res: Response): Promise<string> {
+  const body = (res as { body?: ReadableStream<Uint8Array> | null }).body;
+  if (body && typeof body.getReader === "function") {
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        text += decoder.decode(value.subarray(0, Math.max(0, WATCH_URL_MAX_BYTES - (total - value.byteLength))), {
+          stream: true,
+        });
+        if (total >= WATCH_URL_MAX_BYTES) {
+          await reader.cancel().catch(() => {});
+          break;
+        }
+      }
+      text += decoder.decode();
+    } finally {
+      reader.releaseLock();
+    }
+    return text.slice(0, WATCH_URL_MAX_BYTES);
+  }
+  return (await res.text()).slice(0, WATCH_URL_MAX_BYTES);
+}
+
 async function collectWatchPayload(
   routine: RoutineRecord,
   deps: Pick<RoutineRunnerDeps, "workspace" | "mcp" | "djs">,
@@ -174,14 +206,16 @@ async function collectWatchPayload(
       ? (deps.workspace.readScript(routine.watchTarget) ?? routine.checkScript)
       : routine.checkScript;
 
-  if (routine.watchKind === "url" && routine.watchTarget) {
-    const res = await fetch(routine.watchTarget);
+  if (routine.watchKind === "url") {
+    if (!routine.watchTarget) throw new Error(`watch_target_missing:url:${routine.id}`);
+    const res = await fetch(routine.watchTarget, { signal: AbortSignal.timeout(12_000) });
     if (!res.ok) throw new Error(`watch_url_http_${res.status}`);
-    const checkPayload = (await res.text()).slice(0, 16_000);
+    const checkPayload = (await readWatchBodyCapped(res)).slice(0, 16_000);
     return { checkPayload, hashInput: checkPayload, isWatch: true };
   }
 
-  if (routine.watchKind === "mcp" && routine.watchTarget) {
+  if (routine.watchKind === "mcp") {
+    if (!routine.watchTarget) throw new Error(`watch_target_missing:mcp:${routine.id}`);
     let serverName = "";
     let toolName = "";
     let toolArgs: Record<string, unknown> = {};
@@ -203,6 +237,13 @@ async function collectWatchPayload(
     const res = await deps.mcp.callTool(serverName, toolName, toolArgs);
     const checkPayload = typeof res === "string" ? res : JSON.stringify(res);
     return { checkPayload, hashInput: checkPayload, isWatch: true };
+  }
+
+  if (routine.watchKind === "script" && !scriptSource) {
+    throw new Error(`watch_script_missing:${routine.watchTarget ?? routine.id}`);
+  }
+  if (routine.watchKind) {
+    throw new Error(`watch_target_missing:${routine.watchKind}:${routine.id}`);
   }
 
   if (scriptSource) {
@@ -235,7 +276,11 @@ export async function executeRoutine(
   }
   const cfg = deps.settingsStore.get();
   if (routine.enabled) {
-    await deps.routines.reschedule(routine.id, cfg.timezone);
+    try {
+      await deps.routines.reschedule(routine.id, cfg.timezone);
+    } catch (err) {
+      console.warn(`executeRoutine reschedule(${routine.id}) failed:`, err);
+    }
   }
   if (deps.routines.hasActiveRun(routineId)) {
     return { ran: false, skippedUnchanged: false, wokeModel: false };
@@ -306,8 +351,37 @@ export async function executeRoutine(
 
     const { checkPayload, hashInput, isWatch } = await collectWatchPayload(routine, deps);
     const hash = await sha256Hex(hashInput);
-    const { changed, isFirstRun } = deps.routines.markRun(routine.id, hash);
+    // Preview change state without persisting: markRun (and draining queued
+    // notifications) happens ONLY after a surface patch or wake succeeds, so a
+    // wake failure cannot lose the change or the notifications.
+    const freshRoutine = deps.routines.get(routine.id) ?? routine;
+    const isFirstRun = freshRoutine.lastHash === null;
+    const changed = freshRoutine.lastHash !== hash;
+    let markedRun = false;
+    let drainedNotifications = false;
+    const commitMarkRun = () => {
+      if (!markedRun) {
+        markedRun = true;
+        deps.routines.markRun(routine.id, hash);
+      }
+    };
+    const commitSuccess = () => {
+      commitMarkRun();
+      if (
+        !drainedNotifications &&
+        routine.id === MORNING_BRIEF_ROUTINE_ID &&
+        morningBriefSnapshot &&
+        morningBriefSnapshot.counts.queuedNotifications > 0
+      ) {
+        drainedNotifications = true;
+        const queued = deps.push.drainQueued();
+        if (queued.length > 0) {
+          deps.announce("notification.digest", { count: queued.length, items: queued, ts: Date.now() });
+        }
+      }
+    };
     if (!manual && routine.quietIfUnchanged && (!changed || (isWatch && isFirstRun))) {
+      commitMarkRun();
       deps.routines.finishRun(runId, { status: "skipped", changed: false, wokeModel: false });
       announceSchedule();
       return { ran: true, skippedUnchanged: true, wokeModel: false, runId };
@@ -325,6 +399,7 @@ export async function executeRoutine(
         }
         deps.announce("surface.updated", updated.surface);
         if (!extracted.wake) {
+          commitSuccess();
           deps.routines.finishRun(runId, {
             status: "done",
             changed: true,
@@ -339,12 +414,6 @@ export async function executeRoutine(
 
     let digestBlock = "";
     if (routine.id === MORNING_BRIEF_ROUTINE_ID && morningBriefSnapshot) {
-      if (morningBriefSnapshot.counts.queuedNotifications > 0) {
-        const queued = deps.push.drainQueued();
-        if (queued.length > 0) {
-          deps.announce("notification.digest", { count: queued.length, items: queued, ts: Date.now() });
-        }
-      }
       digestBlock = `\n\n${morningBriefSnapshot.text}`;
     }
 
@@ -361,9 +430,10 @@ export async function executeRoutine(
       useBackgroundModel: true,
       entry: { kind: "kiko.routine", data: { routineId: routine.id, name: routine.name, runId } },
     });
+    commitSuccess();
     const liveSessionId = (receipt as { sessionId?: string }).sessionId ?? targetSession;
     deps.routines.attachOperation(runId, liveSessionId, String(receipt.operationId));
-    if (routine.autoDeleteOnMatch) {
+    if (routine.autoDeleteOnMatch && isWatch && changed && !isFirstRun) {
       await deps.routines.delete(routine.id);
     }
     announceSchedule();

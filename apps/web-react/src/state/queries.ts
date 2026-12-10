@@ -18,6 +18,7 @@ import type {
 } from "@kiko/protocol"
 export type { PluginAgentSpec, PluginCommandSpec, PluginHookSpec, RoutineTriggerKind }
 import { rpc } from "~/lib/rpc"
+import { pushAppToast, setThreadModelOverride } from "./app-store"
 import type {
   ArtifactSummary,
   WorkspaceFile,
@@ -483,7 +484,16 @@ export function useSessionConfigureMutation() {
         ...(thinkingLevel ? { thinkingLevel } : {}),
       })
     },
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
+      // Persist the override only once the server accepted the configure, so a refused
+      // model/thinking change cannot wedge the thread on a spec the server never took.
+      const thinkingLevel = parseThinkingLevel(variables.thinkingLevel)
+      if (variables.model || thinkingLevel) {
+        setThreadModelOverride(variables.sessionId, {
+          ...(variables.model ? { model: variables.model } : {}),
+          ...(thinkingLevel ? { thinkingLevel } : {}),
+        })
+      }
       void qc.invalidateQueries({ queryKey: queryKeys.settings })
     },
   })
@@ -1377,6 +1387,13 @@ export function useSettingsUpdateMutation() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.settings })
       void qc.invalidateQueries({ queryKey: queryKeys.models })
+    },
+    onError: (err) => {
+      pushAppToast({
+        type: "error",
+        title: "Couldn’t update settings",
+        description: err instanceof Error ? err.message : String(err),
+      })
     },
   })
 }

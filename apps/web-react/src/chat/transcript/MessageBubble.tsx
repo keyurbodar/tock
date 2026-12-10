@@ -55,7 +55,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover
 import { dirOf } from "~/lib/dir"
 import { splitPageData, type ParsedPageData } from "~/lib/page-data-codec"
 import { cn } from "~/lib/utils"
-import { plainText, titleOf, useSessions } from "~/state/app-store"
+import { plainText, pushAppToast, titleOf, useSessions } from "~/state/app-store"
 import { useStoredFilesQuery } from "~/state/queries"
 import type { MarkdownRenderProps, MessageAttachment, OpenFileTarget } from "./types"
 
@@ -130,13 +130,22 @@ function formatBubbleTimestamp(timestamp?: number): {
   return { label, tooltip, iso }
 }
 
-function shouldTriggerDoubleClickReply(event: MouseEvent<HTMLElement>): boolean {
+function hasNonEmptySelection(): boolean {
+  const selection = typeof window !== "undefined" ? window.getSelection() : null
+  return Boolean(selection && !selection.isCollapsed && selection.toString().trim().length > 0)
+}
+
+function shouldTriggerDoubleClickReply(
+  event: MouseEvent<HTMLElement>,
+  selectionAtMouseDown?: boolean,
+): boolean {
   const target = event.target instanceof Element ? event.target : null
   if (target?.closest("a, button, input, textarea, [data-mention], [data-quote-card]")) {
     return false
   }
-  const selection = typeof window !== "undefined" ? window.getSelection() : null
-  if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) {
+  // The dblclick itself selects the clicked word, so the live selection at dblclick
+  // time is meaningless; judge by the snapshot taken on the preceding mousedown.
+  if (selectionAtMouseDown ?? hasNonEmptySelection()) {
     return false
   }
   return true
@@ -284,7 +293,7 @@ function ReactionBadge({
 }
 
 const ACTION_ICON_BTN =
-  "relative inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-primary/85 transition-colors duration-snap ease-out hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:shadow-focus pointer-coarse:after:absolute pointer-coarse:after:inset-1/2 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-['']"
+  "relative inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-primary/85 transition-colors duration-snap ease-out hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:shadow-focus pointer-coarse:size-9"
 
 function MuseActionBar({
   side,
@@ -324,10 +333,24 @@ function MuseActionBar({
 
   const handleCopy = () => {
     if (!copyText) return
+    if (!navigator.clipboard?.writeText) {
+      pushAppToast({
+        type: "error",
+        title: "Couldn’t copy message",
+        description: "Clipboard is unavailable on this page.",
+      })
+      return
+    }
     void navigator.clipboard
-      ?.writeText(copyText)
+      .writeText(copyText)
       .then(() => setCopied(true))
-      .catch(() => undefined)
+      .catch((error: unknown) => {
+        pushAppToast({
+          type: "error",
+          title: "Couldn’t copy message",
+          description: error instanceof Error ? error.message : String(error),
+        })
+      })
   }
 
   const handleReply = () => {
@@ -835,6 +858,10 @@ const BUBBLE_COLUMN_CLASS =
 
 export function MessageBubble(props: MessageBubbleProps) {
   const [actionsOpen, setActionsOpen] = useState(false)
+  const selectionAtMouseDownRef = useRef(false)
+  const handleMouseDownSnapshot = () => {
+    selectionAtMouseDownRef.current = hasNonEmptySelection()
+  }
   const reaction = useMessageReaction(props.sessionId, props.messageRef)
   const safeText = typeof props.text === "string" ? props.text : ""
 
@@ -890,7 +917,7 @@ export function MessageBubble(props: MessageBubbleProps) {
 
     const handleDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
       if (!sessionId || !messageRef || isPending) return
-      if (!shouldTriggerDoubleClickReply(event)) return
+      if (!shouldTriggerDoubleClickReply(event, selectionAtMouseDownRef.current)) return
       replyToMessage(sessionId, { ref: messageRef, text: cleanReplyText })
     }
 
@@ -925,6 +952,7 @@ export function MessageBubble(props: MessageBubbleProps) {
 
           <div
             data-ref={showUserBubble ? undefined : messageRef}
+            onMouseDown={handleMouseDownSnapshot}
             onDoubleClick={showUserBubble ? undefined : handleDoubleClick}
             className={cn(BUBBLE_COLUMN_CLASS, "items-end", !showUserBubble && "rounded-xl")}
           >
@@ -940,7 +968,7 @@ export function MessageBubble(props: MessageBubbleProps) {
               <div
                 data-user-message-bubble=""
                 data-ref={messageRef}
-                onDoubleClick={handleDoubleClick}
+                onMouseDown={handleMouseDownSnapshot} onDoubleClick={handleDoubleClick}
                 className={cn(
                   "tk-bubble-me min-w-0 max-w-full text-body [--context-chip-message-ink:currentColor] transition-opacity duration-fast ease-out",
                   status === "sending" && "opacity-70",
@@ -1026,7 +1054,7 @@ export function MessageBubble(props: MessageBubbleProps) {
 
   const handleDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
     if (!sessionId || !messageRef || isStreaming) return
-    if (!shouldTriggerDoubleClickReply(event)) return
+    if (!shouldTriggerDoubleClickReply(event, selectionAtMouseDownRef.current)) return
     replyToMessage(sessionId, { ref: messageRef, text: cleanReplyText })
   }
 
@@ -1089,6 +1117,14 @@ export function MessageBubble(props: MessageBubbleProps) {
           className,
         )}
       >
+        {firstProseIdx === -1 && (parsedQuote || pageData) && (
+          <div className={cn(BUBBLE_COLUMN_CLASS, "items-start")}>
+            {parsedQuote && (
+              <ReplyQuoteBlock quote={parsedQuote} side="agent" sessionId={sessionId} />
+            )}
+            {pageData && <PageDataBubbleChip data={pageData} />}
+          </div>
+        )}
         {visibleSegments.map((seg, idx) => {
           const isLast = idx === lastIdx
           if (seg.kind === "prose") {
@@ -1105,7 +1141,7 @@ export function MessageBubble(props: MessageBubbleProps) {
                     data-group-prev={groupedWithPrev || idx > 0 ? "true" : undefined}
                     data-group-next={groupedWithNext || !isLast ? "true" : undefined}
                     dir="auto"
-                    onDoubleClick={handleDoubleClick}
+                    onMouseDown={handleMouseDownSnapshot} onDoubleClick={handleDoubleClick}
                     className="tk-bubble-agent min-w-0 max-w-full text-body"
                   >
                     {showHeaderExtras && parsedQuote && (
@@ -1134,8 +1170,8 @@ export function MessageBubble(props: MessageBubbleProps) {
             ? `\`\`\`${lang}\n${seg.code}`
             : `\`\`\`${lang}\n${seg.code}\n\`\`\``
           return (
-            <div key={`viz-${idx}`} className="flex w-full flex-col items-start gap-1">
-              <div className="w-full max-w-[min(100%,44rem)]">
+            <div key={`viz-${idx}`} className="relative flex w-full flex-col items-start gap-1">
+              <div className="relative w-full max-w-[min(100%,44rem)]">
                 {renderMarkdown({
                   content: fenced,
                   isStreaming: seg.open,
@@ -1145,8 +1181,8 @@ export function MessageBubble(props: MessageBubbleProps) {
                   onOpenThread,
                   onOpenImage,
                 })}
+                {isLast && reactionEl}
               </div>
-              {isLast && reactionEl}
               {isLast && actionBarEl}
             </div>
           )
@@ -1173,7 +1209,7 @@ export function MessageBubble(props: MessageBubbleProps) {
             data-group-prev={groupedWithPrev ? "true" : undefined}
             data-group-next={groupedWithNext ? "true" : undefined}
             dir="auto"
-            onDoubleClick={handleDoubleClick}
+            onMouseDown={handleMouseDownSnapshot} onDoubleClick={handleDoubleClick}
             className="tk-bubble-agent min-w-0 max-w-full text-body"
           >
             {parsedQuote && (

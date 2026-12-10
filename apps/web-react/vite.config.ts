@@ -6,6 +6,8 @@ import { defineConfig, type Plugin } from "vite"
 
 const WORDS_WASM_FILE = fileURLToPath(new URL("../../packages/client/node_modules/@pierre/words/dist/words.wasm", import.meta.url))
 
+const fixturesEnabled = process.env.VITE_FIXTURES === "1" || process.env.VITE_FIXTURES === "true"
+
 /**
  * Resolves `@pierre/words/wasm` to an emitted immutable `.wasm` asset URL instead of the base64-inlined
  * `words.wasm.mjs` wrapper, enabling zero-blocking `WebAssembly.instantiateStreaming(fetch(url))`.
@@ -56,7 +58,7 @@ export default defineConfig({
   plugins: [
     wordsWasmUrl(),
     preloadFonts(),
-    ...(process.env.VITE_FIXTURES
+    ...(fixturesEnabled
       ? [
           {
             name: "kiko-fixtures-preload-stub",

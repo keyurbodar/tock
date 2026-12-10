@@ -57,7 +57,7 @@ export default Alchemy.Stack(
       main: "./apps/server/src/index.ts",
       compatibility: {
         date: "2026-09-01",
-        flags: ["nodejs_compat"],
+        flags: ["nodejs_compat", "durable_object_io_tasks_prevent_eviction"],
       },
       codeUpdateStrategy: {
         mode: "deferred",

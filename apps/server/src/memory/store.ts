@@ -373,8 +373,22 @@ export class UnifiedMemory {
     );
     this.sql.exec(`INSERT INTO tock_memory_fts (id, content, keywords) VALUES (?, ?, ?)`, id, item.content, keywords);
     if (supersedesId) {
-      this.sql.exec(`UPDATE tock_memory_items SET superseded_by = ? WHERE id = ?`, id, supersedesId);
-      this.sql.exec(`DELETE FROM tock_memory_fts WHERE id = ?`, supersedesId);
+      // Validate the target: must exist, still be active, and live in the same
+      // channel scope (both global or the same channel). Otherwise ignore it.
+      const target = this.sql
+        .exec<{ channel_id: string | null; superseded_by: string | null }>(
+          `SELECT channel_id, superseded_by FROM tock_memory_items WHERE id = ?`,
+          supersedesId,
+        )
+        .toArray()[0];
+      if (
+        target &&
+        target.superseded_by === null &&
+        (target.channel_id ?? null) === (item.channelId ?? null)
+      ) {
+        this.sql.exec(`UPDATE tock_memory_items SET superseded_by = ? WHERE id = ?`, id, supersedesId);
+        this.sql.exec(`DELETE FROM tock_memory_fts WHERE id = ?`, supersedesId);
+      }
     }
     return id;
   }

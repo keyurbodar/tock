@@ -378,14 +378,28 @@ const TEXT_SIZE_SCALES: Readonly<Record<TextSize, string>> = {
 };
 
 const CSS_COLOR_RE =
-  /^(?:#[0-9a-fA-F]{3,8}|(?:oklch|oklab|lch|lab|rgb|rgba|hsl|hsla)\([^()]{1,120}\))$/;
+  /^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,24}|(?:oklch|oklab|lch|lab|rgb|rgba|hsl|hsla)\([^()]{1,120}\))$/i;
 
 function resolvePaletteColors(
   theme: ThemeSpec,
   appearance: ThemeAppearance,
 ): CustomPaletteColors {
+  const fallbackPreset =
+    CHART_PALETTES[DEFAULT_PALETTE_ID]![appearance];
   if (theme.palette === "custom" && theme.customPalette) {
-    return theme.customPalette[appearance];
+    const custom = theme.customPalette[appearance];
+    // Validate every custom color against the CSS color allowlist; styling
+    // values that don't match (e.g. CSS injection attempts) fall back to
+    // the default preset slot.
+    const sanitized = {} as Record<string, string>;
+    for (const key of ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5"] as const) {
+      const candidate = custom?.[key];
+      sanitized[key] =
+        typeof candidate === "string" && CSS_COLOR_RE.test(candidate.trim())
+          ? candidate.trim()
+          : fallbackPreset[key];
+    }
+    return sanitized as CustomPaletteColors;
   }
   const preset =
     CHART_PALETTES[theme.palette] ?? CHART_PALETTES[DEFAULT_PALETTE_ID]!;

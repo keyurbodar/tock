@@ -197,6 +197,14 @@ describe("Resilience Scenarios (1,200+ edge-case & state-matrix checks)", () => 
       ).rejects.toThrow(/state mismatch/i)
     }
     expect(fetchCalls).toBe(0)
+
+    // Stored state must be echoed: a missing callback state never bypasses the check.
+    sessionStorage.setItem("kiko.cf.pkce.verifier", "v-missing-state")
+    sessionStorage.setItem("kiko.cf.pkce.state", "expected-state")
+    await expect(exchangeCloudflareCallback("clerk-jwt", { code: "missing-state-code" })).rejects.toThrow(
+      /state mismatch/i,
+    )
+    expect(fetchCalls).toBe(0)
   })
 
   it("4. Backend config persistence, URL normalization, WS ticket URLs & subscriber notifications (500+ scenarios)", () => {
@@ -242,8 +250,17 @@ describe("Resilience Scenarios (1,200+ edge-case & state-matrix checks)", () => 
       }
     }
 
+    // Metadata-only / trailing-slash duplicate writes (same origin+accessKey)
+    // persist silently without notifying: 3 identity changes per round x 25.
+    const beforeMetadata = notified
+    setBackendConfig({ backendOrigin: "http://127.0.0.1:8787", accessKey: "key-24", deployedVersion: "9.9.9" })
+    expect(notified).toBe(beforeMetadata)
+    expect(getBackendConfig()?.deployedVersion).toBe("9.9.9")
+    setBackendConfig({ backendOrigin: "http://127.0.0.1:8787", accessKey: "key-rotated" })
+    expect(notified).toBe(beforeMetadata + 1)
+
     unsub()
-    expect(notified).toBe(125)
+    expect(notified).toBe(76)
     expect(scenarios).toBe(500)
   })
 })

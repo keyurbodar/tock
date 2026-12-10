@@ -50,6 +50,19 @@ export class SettingsStore {
   }
 
   update(patch: Partial<Omit<OwnerSettings, "updatedAt">>): OwnerSettings {
+    if (patch.timezone !== undefined) {
+      if (typeof patch.timezone !== "string") {
+        throw new Error(`invalid_timezone:${String(patch.timezone)}`);
+      }
+      const timezone = patch.timezone.trim();
+      try {
+        // Throws RangeError for unknown/invalid IANA zone names.
+        new Intl.DateTimeFormat("en-US", { timeZone: timezone });
+      } catch {
+        throw new Error(`invalid_timezone:${patch.timezone}`);
+      }
+      patch = { ...patch, timezone };
+    }
     const cur = this.get();
     const next: OwnerSettings = {
       maxSubagents: Math.max(1, Math.min(10, Math.floor(patch.maxSubagents ?? cur.maxSubagents))),

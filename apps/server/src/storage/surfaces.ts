@@ -93,8 +93,16 @@ export class SurfaceStore {
     return row ? this.mapRow(row) : undefined;
   }
 
-  list(opts?: { channelId?: string | null; status?: "open" | "closed" | "all" }): SurfaceRecord[] {
+  list(opts?: {
+    channelId?: string | null;
+    status?: "open" | "closed" | "all";
+    limit?: number;
+  }): SurfaceRecord[] {
     const status = opts?.status ?? "open";
+    const limit =
+      opts?.limit === undefined || !Number.isFinite(opts.limit)
+        ? 200
+        : Math.max(1, Math.min(200, Math.floor(opts.limit)));
     const where: string[] = [];
     const params: unknown[] = [];
     if (status !== "all") {
@@ -108,11 +116,34 @@ export class SurfaceStore {
     const clause = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
     const rows = this.sql
       .exec(
-        `SELECT ${SURFACE_COLUMNS} FROM tock_surfaces ${clause} ORDER BY updated_at DESC`,
+        `SELECT ${SURFACE_COLUMNS} FROM tock_surfaces ${clause} ORDER BY updated_at DESC, id DESC LIMIT ?`,
         ...params,
+        limit,
       )
       .toArray();
     return rows.map((r) => this.mapRow(r));
+  }
+
+  /**
+   * Close open surfaces beyond the newest MAX_OPEN_SURFACES. Selects by an
+   * explicit `ORDER BY updated_at DESC, id DESC ... OFFSET` over row ids —
+   * never by a bare timestamp cutoff — so surfaces sharing the same
+   * `updated_at` (e.g. the just-upserted one) are never closed by a tie.
+   */
+  private pruneOpenSurfaces(): void {
+    this.sql.exec(
+      `UPDATE tock_surfaces SET status = 'closed' WHERE id IN (
+         SELECT id FROM tock_surfaces WHERE status = 'open'
+         ORDER BY updated_at DESC, id DESC LIMIT -1 OFFSET ?
+       )`,
+      MAX_OPEN_SURFACES,
+    );
+    pruneByCutoff(this.sql, {
+      table: "tock_surfaces",
+      orderColumn: "updated_at",
+      keep: MAX_CLOSED_SURFACES,
+      where: "status = 'closed'",
+    });
   }
 
   upsert(input: {
@@ -186,24 +217,7 @@ export class SurfaceStore {
       updatedAt: now,
     };
 
-    const cutoff = this.sql
-      .exec<{ updated_at: number }>(
-        `SELECT updated_at FROM tock_surfaces WHERE status = 'open' ORDER BY updated_at DESC LIMIT 1 OFFSET ?`,
-        MAX_OPEN_SURFACES,
-      )
-      .toArray()[0];
-    if (cutoff !== undefined) {
-      this.sql.exec(
-        `UPDATE tock_surfaces SET status = 'closed' WHERE status = 'open' AND updated_at <= ?`,
-        cutoff.updated_at,
-      );
-      pruneByCutoff(this.sql, {
-        table: "tock_surfaces",
-        orderColumn: "updated_at",
-        keep: MAX_CLOSED_SURFACES,
-        where: "status = 'closed'",
-      });
-    }
+    this.pruneOpenSurfaces();
     this.onChange?.({ action: "upsert", id: record.id, channelId: record.channelId });
     return { ok: true, surface: record, warnings: checked.warnings };
   }
@@ -278,24 +292,7 @@ export class SurfaceStore {
       updatedAt: now,
     };
 
-    const cutoff = this.sql
-      .exec<{ updated_at: number }>(
-        `SELECT updated_at FROM tock_surfaces WHERE status = 'open' ORDER BY updated_at DESC LIMIT 1 OFFSET ?`,
-        MAX_OPEN_SURFACES,
-      )
-      .toArray()[0];
-    if (cutoff !== undefined) {
-      this.sql.exec(
-        `UPDATE tock_surfaces SET status = 'closed' WHERE status = 'open' AND updated_at <= ?`,
-        cutoff.updated_at,
-      );
-      pruneByCutoff(this.sql, {
-        table: "tock_surfaces",
-        orderColumn: "updated_at",
-        keep: MAX_CLOSED_SURFACES,
-        where: "status = 'closed'",
-      });
-    }
+    this.pruneOpenSurfaces();
     this.onChange?.({ action: "upsert", id: record.id, channelId: record.channelId });
     return { ok: true, surface: record, warnings: checked.warnings };
   }
@@ -398,14 +395,6 @@ export class SurfaceStore {
     const existing = this.get(input.id);
     if (!existing) return { ok: false, error: `Surface "${input.id}" not found.` };
 
-    if (existing.openui && input.layout === undefined) {
-      return this.updateVisual({
-        id: input.id,
-        title: input.title,
-        close: input.close,
-      });
-    }
-
     const nextData = input.dataPatches?.length
       ? applyDataPatches(existing.data, input.dataPatches)
       : existing.data;
@@ -425,10 +414,23 @@ export class SurfaceStore {
     const status: "open" | "closed" = input.close ? "closed" : existing.status;
     const now = Date.now();
     const version = existing.version + 1;
+    // When no new layout is supplied, preserve a visual surface's stored
+    // representation (openui code / visualSpec) instead of rewriting it as a
+    // legacy layout surface (which would drop visualSpec entirely).
+    const preservedVisualSpec =
+      input.layout === undefined && existing.visualSpec !== undefined
+        ? input.dataPatches?.length
+          ? { ...existing.visualSpec, state: nextData }
+          : existing.visualSpec
+        : undefined;
+    const preservedOpenui =
+      input.layout === undefined && existing.visualSpec === undefined ? existing.openui : undefined;
     const specJson = JSON.stringify({
-      layout: nextLayout,
+      layout: preservedVisualSpec !== undefined || preservedOpenui !== undefined ? [] : nextLayout,
       data: nextData,
       ...(palette !== undefined ? { palette } : {}),
+      ...(preservedOpenui !== undefined ? { openui: preservedOpenui } : {}),
+      ...(preservedVisualSpec !== undefined ? { visualSpec: preservedVisualSpec } : {}),
     });
 
     this.sql.exec(
@@ -446,8 +448,10 @@ export class SurfaceStore {
       channelId: existing.channelId,
       ...(title ? { title } : {}),
       ...(palette !== undefined ? { palette } : {}),
-      layout: nextLayout,
+      layout: preservedVisualSpec !== undefined || preservedOpenui !== undefined ? [] : nextLayout,
       data: nextData,
+      ...(preservedOpenui !== undefined ? { openui: preservedOpenui } : {}),
+      ...(preservedVisualSpec !== undefined ? { visualSpec: preservedVisualSpec } : {}),
       status,
       version,
       updatedAt: now,

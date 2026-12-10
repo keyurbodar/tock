@@ -8,15 +8,14 @@ import {
   Download01Icon,
   FlashIcon,
   Key01Icon,
-  LinkSquare02Icon,
   MagicWand01Icon,
   Search01Icon,
   Settings02Icon,
   Tick02Icon,
   Wrench01Icon,
 } from "@hugeicons/core-free-icons"
-import { useEffect, useMemo, useRef, useState } from "react"
-import { toast } from "~/components/ui"
+import { useMemo, useState } from "react"
+import { Dialog, DialogPopup, DialogTitle, toast } from "~/components/ui"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { backendFetch } from "~/lib/backend-config"
 import { useKikoAuth } from "~/lib/clerk"
@@ -36,8 +35,14 @@ import {
   useProvidersQuery,
   useSettingsQuery,
   useSettingsUpdateMutation,
+  type ProviderOAuthFlowSnapshot,
 } from "~/state/queries"
 import { clearOnboardingDone } from "./OnboardingOverlay"
+import {
+  ProviderOAuthFlowPanel,
+  applyFlowSnapshot,
+  useBoundedOAuthPolling,
+} from "./provider-oauth"
 import { useWorkspaceStore, type SettingsSectionId } from "~/state/workspace-store"
 
 interface NavItem {
@@ -151,8 +156,15 @@ export function SettingsDialog() {
   const setSettingsOpen = useWorkspaceStore((s) => s.setSettingsOpen)
   const openSettings = useWorkspaceStore((s) => s.openSettings)
 
-  const { enabled: authEnabled, isSignedIn, userName, userEmail, backend, getToken, signOut } =
-    useKikoAuth()
+  const {
+    enabled: authEnabled,
+    isSignedIn,
+    userName,
+    userEmail,
+    backend,
+    getToken,
+    signOut,
+  } = useKikoAuth()
 
   const [navSearch, setNavSearch] = useState("")
   const [theme, setThemeState] = useState<YukiTheme>(() => getStoredTheme())
@@ -168,15 +180,9 @@ export function SettingsDialog() {
     readonly kind: "error" | "ok"
     readonly text: string
   } | null>(null)
-  const [oauthFlow, setOauthFlow] = useState<{
-    readonly flowId: string
-    readonly providerId: string
-    readonly authUrl?: string
-    readonly instructions?: string
-    readonly promptMessage?: string
-    readonly promptPlaceholder?: string
-  } | null>(null)
+  const [oauthFlow, setOauthFlow] = useState<ProviderOAuthFlowSnapshot | null>(null)
   const [oauthPromptValue, setOauthPromptValue] = useState("")
+  const [disconnectingBackend, setDisconnectingBackend] = useState(false)
 
   // Account & backend upgrade state
   const [upgrading, setUpgrading] = useState(false)
@@ -192,67 +198,41 @@ export function SettingsDialog() {
   const oauthStatusMutation = useProviderOAuthStatusMutation()
   const disconnectProviderMutation = useProviderDisconnectMutation()
 
-  // Close on Escape
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault()
-        setSettingsOpen(false)
-      }
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [open, setSettingsOpen])
-
-  // Poll active OAuth flow while dialog is open (keyed strictly by open + flowId)
+  // Bounded polling of the active OAuth flow while the dialog is open.
+  // Escape / focus-trap / scroll-lock are handled by the shared Base UI Dialog.
   const settingsOAuthFlowId = oauthFlow?.flowId ?? null
-  const pollOAuthStatusRef = useRef(oauthStatusMutation.mutateAsync)
-  pollOAuthStatusRef.current = oauthStatusMutation.mutateAsync
-  const refetchProvidersRef = useRef(providersQuery.refetch)
-  refetchProvidersRef.current = providersQuery.refetch
-
-  useEffect(() => {
-    if (!open || !settingsOAuthFlowId) return
-    let cancelled = false
-    const timer = window.setInterval(() => {
-      if (cancelled) return
-      void pollOAuthStatusRef
-        .current(settingsOAuthFlowId)
-        .then((res) => {
-          if (cancelled) return
-          if (res.status === "completed") {
-            setOauthFlow(null)
-            setOauthPromptValue("")
-            setProviderFeedback({ kind: "ok", text: "Connected and synced with model picker." })
-            void refetchProvidersRef.current()
-          } else if (res.status === "failed") {
-            setOauthFlow(null)
-            setProviderFeedback({
-              kind: "error",
-              text: res.error ?? "OAuth sign-in failed. Try again.",
-            })
-          } else if (res.status === "awaiting_input" && res.prompt?.message) {
-            setOauthFlow((cur) =>
-              cur
-                ? {
-                    ...cur,
-                    promptMessage: res.prompt?.message,
-                    promptPlaceholder: res.prompt?.placeholder,
-                  }
-                : null,
-            )
-          }
-        })
-        .catch(() => {
-          // ignore transient poll failure
-        })
-    }, 1800)
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-    }
-  }, [open, settingsOAuthFlowId])
+  const settingsOAuthAuthUrl = oauthFlow?.authUrl ?? null
+  useBoundedOAuthPolling({
+    enabled: open,
+    flowId: settingsOAuthFlowId,
+    initialAuthUrl: settingsOAuthAuthUrl,
+    poll: oauthStatusMutation.mutateAsync,
+    onSnapshot: (res) => {
+      setOauthFlow((cur) => (cur && cur.flowId === res.flowId ? applyFlowSnapshot(res) : cur))
+    },
+    onCompleted: () => {
+      setOauthFlow(null)
+      setOauthPromptValue("")
+      setProviderFeedback({ kind: "ok", text: "Connected and synced with model picker." })
+      void providersQuery.refetch()
+    },
+    onFailed: (res) => {
+      setOauthFlow(null)
+      setOauthPromptValue("")
+      setProviderFeedback({
+        kind: "error",
+        text: res.error ?? "OAuth sign-in failed. Try again.",
+      })
+    },
+    onExhausted: (err) => {
+      setOauthFlow(null)
+      setOauthPromptValue("")
+      setProviderFeedback({
+        kind: "error",
+        text: `${err instanceof Error ? err.message : "Sign-in polling stopped."} Use “Sign in” to retry.`,
+      })
+    },
+  })
 
   const allProviders = useMemo(() => providersQuery.data ?? [], [providersQuery.data])
   const connectedCount = useMemo(
@@ -295,8 +275,6 @@ export function SettingsDialog() {
         })),
       )
   }, [allProviders])
-
-  if (!open) return null
 
   const filteredNav = NAV_ITEMS.filter((item) => {
     const q = navSearch.trim().toLowerCase()
@@ -361,14 +339,8 @@ export function SettingsDialog() {
         setProviderFeedback({ kind: "error", text: res.error ?? "OAuth sign-in failed." })
         return
       }
-      setOauthFlow({
-        flowId: res.flowId,
-        providerId,
-        authUrl: res.authUrl ?? undefined,
-        instructions: res.instructions ?? undefined,
-        promptMessage: res.prompt?.message,
-        promptPlaceholder: res.prompt?.placeholder,
-      })
+      setOauthPromptValue("")
+      setOauthFlow(applyFlowSnapshot(res, providerId))
       if (res.authUrl) {
         window.open(res.authUrl, "_blank", "noopener,noreferrer")
       }
@@ -380,13 +352,14 @@ export function SettingsDialog() {
     }
   }
 
-  const handleSubmitOAuthCode = async () => {
-    if (!oauthFlow || !oauthPromptValue.trim()) return
+  const handleSubmitOAuthCode = async (submittedValue?: string) => {
+    const value = (submittedValue ?? oauthPromptValue).trim()
+    if (!oauthFlow || !value || oauthSubmitMutation.isPending) return
     setProviderFeedback(null)
     try {
       const res = await oauthSubmitMutation.mutateAsync({
         flowId: oauthFlow.flowId,
-        value: oauthPromptValue.trim(),
+        value,
       })
       if (res.status === "completed") {
         setOauthFlow(null)
@@ -395,6 +368,13 @@ export function SettingsDialog() {
         void providersQuery.refetch()
       } else if (res.status === "failed") {
         setProviderFeedback({ kind: "error", text: res.error ?? "Code rejected." })
+        setOauthFlow(null)
+        setOauthPromptValue("")
+      } else {
+        // awaiting_auth / awaiting_input transition: store the full snapshot
+        // (authUrl / deviceCode / prompt may all have changed).
+        setOauthFlow(applyFlowSnapshot(res, oauthFlow.providerId))
+        setOauthPromptValue("")
       }
     } catch (err) {
       setProviderFeedback({
@@ -404,16 +384,39 @@ export function SettingsDialog() {
     }
   }
 
+  const handleCancelOAuth = () => {
+    setOauthFlow(null)
+    setOauthPromptValue("")
+  }
+
   const handleDisconnectProvider = async (providerId: string) => {
+    if (!window.confirm("Disconnect this provider? You can reconnect it any time.")) return
     setProviderFeedback(null)
     try {
       await disconnectProviderMutation.mutateAsync(providerId)
+      if (oauthFlow?.providerId === providerId) handleCancelOAuth()
       setProviderFeedback({ kind: "ok", text: "Disconnected." })
     } catch (err) {
       setProviderFeedback({
         kind: "error",
         text: err instanceof Error ? err.message : String(err),
       })
+      toast.error(err instanceof Error ? err.message : "Could not disconnect provider.")
+    }
+  }
+
+  const handleDisconnectBackend = async () => {
+    if (!window.confirm("Disconnect your backend? Yuki will need to be set up again.")) return
+    setDisconnectingBackend(true)
+    try {
+      const token = await getToken()
+      if (!token) throw new Error("Sign in to disconnect your backend.")
+      await disconnectBackend(token)
+      toast.info("Backend disconnected.")
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not disconnect backend.")
+    } finally {
+      setDisconnectingBackend(false)
     }
   }
 
@@ -424,11 +427,12 @@ export function SettingsDialog() {
     try {
       const token = await getToken()
       if (!token) throw new Error("Sign in to update your backend.")
+      // Omit cfAccessToken entirely instead of sending an empty string; the
+      // control plane reuses the stored Cloudflare grant for upgrades.
       await deployCloudflareBackend(token, {
-        cfAccessToken: "",
         accountId: backend?.cfAccountId ?? "",
         workerName: backend?.workerName ?? undefined,
-      })
+      } as Parameters<typeof deployCloudflareBackend>[1])
       toast.info("Backend updated. Reloading to finish…")
       window.setTimeout(() => window.location.reload(), 600)
     } catch (err) {
@@ -479,21 +483,19 @@ export function SettingsDialog() {
   }
 
   return (
-    <div
-      data-settings-dialog=""
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) setSettingsOpen(false)
-      }}
-    >
-      <div
-        role="dialog"
+    <Dialog open={open} onOpenChange={(next) => setSettingsOpen(next)}>
+      <DialogPopup
+        showCloseButton={false}
+        backdropClassName="z-[60]"
+        viewportClassName="z-[60] max-md:p-0"
+        className="h-[min(780px,88dvh)] w-[min(1120px,94vw)] max-w-[min(1120px,94vw)] overflow-hidden rounded-[var(--yk-radius-panel)] bg-raised shadow-modal max-md:h-[min(780px,88dvh)] max-md:w-full max-md:max-w-none max-md:rounded-[var(--yk-radius-panel)]"
         aria-label="Settings"
-        className="flex h-[min(780px,88vh)] w-[min(1120px,94vw)] overflow-hidden rounded-[var(--yk-radius-panel)] bg-raised shadow-modal"
       >
-        {/* Left Navigation Rail */}
-        <aside className="flex w-[252px] shrink-0 flex-col bg-page px-2.5 py-3">
-          <label className="mb-2.5 flex h-8 items-center gap-2 rounded-[var(--yk-radius-pill)] bg-control px-2.5 text-muted">
+        <DialogTitle className="sr-only">Settings</DialogTitle>
+        <div data-settings-dialog="" className="flex min-h-0 flex-1 flex-col max-md:flex-col">
+        {/* Left Navigation Rail — horizontal scrollable top strip on mobile/tablet */}
+        <aside className="flex w-[252px] shrink-0 flex-col bg-page px-2.5 py-3 max-md:w-full max-md:shrink-0 max-md:flex-row max-md:items-center max-md:gap-2 max-md:overflow-x-auto max-md:px-3 max-md:py-2">
+          <label className="mb-2.5 flex h-8 items-center gap-2 rounded-[var(--yk-radius-pill)] bg-control px-2.5 text-muted max-md:mb-0 max-md:w-36 max-md:shrink-0">
             <AppIcon icon={Search01Icon} size={14} strokeWidth={1.5} />
             <input
               type="text"
@@ -505,7 +507,7 @@ export function SettingsDialog() {
             />
           </label>
 
-          <nav className="flex flex-col gap-0.5">
+          <nav className="flex flex-col gap-0.5 max-md:flex-row max-md:overflow-x-auto">
             {filteredNav.map((item) => {
               const active = item.id === section
               return (
@@ -514,7 +516,7 @@ export function SettingsDialog() {
                   type="button"
                   onClick={() => openSettings(item.id)}
                   className={cn(
-                    "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-[var(--yk-radius-card)] border-0 px-2.5 text-left text-body transition-colors duration-base",
+                    "flex h-8 w-full shrink-0 cursor-pointer items-center gap-2.5 rounded-[var(--yk-radius-card)] border-0 px-2.5 text-left text-body transition-colors duration-base max-md:w-auto max-md:whitespace-nowrap",
                     active
                       ? "bg-selected text-primary [box-shadow:var(--yk-edge-top)]"
                       : "bg-transparent text-primary hover:bg-hover",
@@ -535,7 +537,7 @@ export function SettingsDialog() {
             )}
           </nav>
 
-          <div className="mt-auto flex items-center gap-2.5 px-2.5 py-2">
+          <div className="mt-auto flex items-center gap-2.5 px-2.5 py-2 max-md:mt-0 max-md:hidden">
             <span className="grid size-[26px] shrink-0 place-items-center rounded-full bg-[var(--yk-a-500)] text-caption font-medium text-white">
               {userInitial}
             </span>
@@ -547,8 +549,8 @@ export function SettingsDialog() {
         </aside>
 
         {/* Right Main Content */}
-        <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-14 shrink-0 items-center gap-2.5 pr-3.5 pl-10">
+        <div className="flex min-w-0 flex-1 flex-col max-md:min-h-0">
+          <header className="flex h-14 shrink-0 items-center gap-2.5 pr-3.5 pl-10 max-md:pl-4">
             <span className="flex-1 text-body text-secondary">
               Settings
               <span className="mx-2 text-muted">/</span>
@@ -564,10 +566,29 @@ export function SettingsDialog() {
             </button>
           </header>
 
+          {settingsQuery.isLoading && (
+            <div aria-hidden="true" className="mx-4 mt-2 flex shrink-0 flex-col gap-2 md:mx-10">
+              <div className="h-4 w-40 animate-pulse rounded bg-control" />
+              <div className="h-16 w-full animate-pulse rounded-[var(--yk-radius-card)] bg-control" />
+            </div>
+          )}
+          {settingsQuery.isError && (
+            <div className="mx-4 mt-2 flex shrink-0 items-center justify-between gap-3 rounded-[var(--yk-radius-card)] bg-field px-3.5 py-2.5 text-footnote text-primary md:mx-10">
+              <span>Couldn’t load settings. Showing defaults may be out of date.</span>
+              <button
+                type="button"
+                onClick={() => void settingsQuery.refetch()}
+                className="inline-flex h-7 shrink-0 cursor-pointer items-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-2.5 text-caption font-medium text-primary hover:bg-control-hover"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           {/* GENERAL */}
           {section === "general" && (
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <div className="max-w-[680px] px-10 pt-3 pb-16">
+              <div className="max-w-[680px] px-4 pt-3 md:px-10 pb-16">
                 <section className="mt-4">
                   <h3 className="m-0 mb-1 font-title text-heading font-normal text-primary">
                     Appearance
@@ -758,7 +779,7 @@ export function SettingsDialog() {
           {/* MODELS AND PROVIDERS — Tabs + List & Detail synced directly to pi-ai */}
           {section === "models" && (
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex shrink-0 gap-1 px-10 pt-1 pb-2.5">
+              <div className="flex shrink-0 gap-1 px-4 pt-1 md:px-10 pb-2.5">
                 <button
                   type="button"
                   onClick={() => setModelsTab("providers")}
@@ -800,9 +821,9 @@ export function SettingsDialog() {
               </div>
 
               {modelsTab === "providers" && (
-                <div className="flex min-h-0 flex-1">
+                <div className="flex min-h-0 flex-1 max-md:flex-col max-md:overflow-y-auto">
                   {/* Left provider list */}
-                  <div className="flex w-[328px] shrink-0 flex-col gap-2.5 pt-1 pr-5 pl-10">
+                  <div className="flex w-[328px] shrink-0 flex-col gap-2.5 pt-1 pr-5 pl-4 md:pl-10 max-md:w-full max-md:shrink-0 max-md:pr-4">
                     <label className="flex h-[34px] shrink-0 items-center gap-2 rounded-[var(--yk-radius-pill)] bg-field px-2.5 text-muted">
                       <AppIcon icon={Search01Icon} size={14} strokeWidth={1.5} />
                       <input
@@ -850,9 +871,24 @@ export function SettingsDialog() {
                       ))}
                     </div>
 
-                    <div className="-mx-2.5 min-h-0 flex-1 overflow-y-auto pr-2 pb-6">
+                    <div className="-mx-2.5 min-h-0 flex-1 overflow-y-auto pr-2 pb-6 max-md:max-h-56 max-md:flex-none max-md:overflow-y-auto">
                       {providersQuery.isLoading ? (
-                        <p className="mx-2.5 my-4 text-footnote text-muted">Loading providers…</p>
+                        <div aria-hidden="true" className="mx-2.5 my-4 flex flex-col gap-2">
+                          {[0, 1, 2, 3].map((i) => (
+                            <div key={i} className="h-[42px] w-full animate-pulse rounded-[var(--yk-radius-card)] bg-control" />
+                          ))}
+                        </div>
+                      ) : providersQuery.isError ? (
+                        <div className="mx-2.5 my-4 flex flex-col items-start gap-2">
+                          <p className="m-0 text-footnote text-primary">Couldn’t load providers.</p>
+                          <button
+                            type="button"
+                            onClick={() => void providersQuery.refetch()}
+                            className="inline-flex h-7 cursor-pointer items-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-2.5 text-caption font-medium text-primary hover:bg-control-hover"
+                          >
+                            Retry
+                          </button>
+                        </div>
                       ) : filteredProviders.length === 0 ? (
                         <p className="mx-2.5 my-4 text-footnote text-muted">
                           No providers match this filter.
@@ -868,6 +904,8 @@ export function SettingsDialog() {
                                 setSelectedProviderId(prov.id)
                                 setApiKeyInput("")
                                 setProviderFeedback(null)
+                                setOauthFlow(null)
+                                setOauthPromptValue("")
                               }}
                               className={cn(
                                 "flex h-[42px] w-full cursor-pointer items-center gap-2.5 rounded-[var(--yk-radius-card)] border-0 px-2.5 text-left transition-colors duration-base",
@@ -902,7 +940,7 @@ export function SettingsDialog() {
                   </div>
 
                   {/* Right provider detail */}
-                  <div className="min-w-0 flex-1 overflow-y-auto px-7 pt-1.5 pb-12">
+                  <div className="min-w-0 flex-1 overflow-y-auto px-4 pt-1.5 pb-12 md:px-7 max-md:flex-none max-md:overflow-visible">
                     {activeProvider ? (
                       <div className="flex max-w-[540px] flex-col gap-6">
                         <div className="flex items-start gap-3.5">
@@ -959,7 +997,7 @@ export function SettingsDialog() {
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
-                                disabled={oauthStartMutation.isPending}
+                                disabled={oauthStartMutation.isPending || oauthSubmitMutation.isPending}
                                 onClick={() => void handleStartProviderOAuth(activeProvider.id)}
                                 className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--yk-radius-pill)] border-0 px-3.5 text-footnote font-medium text-white [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)] disabled:opacity-45"
                               >
@@ -971,44 +1009,14 @@ export function SettingsDialog() {
                             </div>
 
                             {oauthFlow && oauthFlow.providerId === activeProvider.id && (
-                              <div className="flex flex-col gap-2 rounded-[var(--yk-radius-card)] bg-field p-3">
-                                {oauthFlow.instructions && (
-                                  <p className="m-0 text-caption text-secondary">
-                                    {oauthFlow.instructions}
-                                  </p>
-                                )}
-                                {oauthFlow.authUrl && (
-                                  <a
-                                    href={oauthFlow.authUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1.5 text-caption font-medium text-[var(--yk-a-300)] no-underline hover:underline"
-                                  >
-                                    <AppIcon icon={LinkSquare02Icon} size={13} strokeWidth={1.5} />
-                                    Open sign-in page
-                                  </a>
-                                )}
-                                {oauthFlow.promptMessage && (
-                                  <div className="flex items-center gap-2">
-                                    <input
-                                      type="text"
-                                      value={oauthPromptValue}
-                                      onChange={(e) => setOauthPromptValue(e.target.value)}
-                                      placeholder={
-                                        oauthFlow.promptPlaceholder || oauthFlow.promptMessage
-                                      }
-                                      className="h-8 flex-1 rounded-[var(--yk-radius-pill)] border-0 bg-raised px-2.5 text-footnote text-primary placeholder:text-muted focus:outline-none"
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleSubmitOAuthCode()}
-                                      className="inline-flex h-8 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 px-3 text-caption font-medium text-white [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)]"
-                                    >
-                                      Submit
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
+                              <ProviderOAuthFlowPanel
+                                flow={oauthFlow}
+                                value={oauthPromptValue}
+                                onValueChange={setOauthPromptValue}
+                                onSubmit={(submitted) => handleSubmitOAuthCode(submitted)}
+                                onCancel={handleCancelOAuth}
+                                pending={oauthStartMutation.isPending || oauthSubmitMutation.isPending}
+                              />
                             )}
                           </div>
                         )}
@@ -1073,7 +1081,7 @@ export function SettingsDialog() {
               )}
 
               {modelsTab === "defaults" && (
-                <div className="min-h-0 flex-1 overflow-y-auto px-10 pt-3 pb-12">
+                <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 md:px-10 pb-12">
                   <div className="flex max-w-[560px] flex-col gap-6">
                     <div className="flex flex-col gap-2">
                       <span className="text-caption text-muted">Default chat model</span>
@@ -1117,7 +1125,7 @@ export function SettingsDialog() {
               )}
 
               {modelsTab === "picker" && (
-                <div className="min-h-0 flex-1 overflow-y-auto px-10 pt-3 pb-12">
+                <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 md:px-10 pb-12">
                   <div className="flex max-w-[560px] flex-col gap-2">
                     <p className="mt-0 mb-2 text-footnote text-secondary">
                       The composer model picker stays in direct sync with your connected pi-ai
@@ -1147,7 +1155,7 @@ export function SettingsDialog() {
           {/* ACCOUNT AND BACKEND */}
           {section === "account" && (
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <div className="max-w-[680px] px-10 pt-3 pb-16">
+              <div className="max-w-[680px] px-4 pt-3 md:px-10 pb-16">
                 <section className="mt-4">
                   <h3 className="m-0 mb-1 font-title text-heading font-normal text-primary">You</h3>
                   <div className="my-3.5 flex items-center gap-3.5">
@@ -1219,7 +1227,7 @@ export function SettingsDialog() {
                       {needsCfReconnect && (
                         <button
                           type="button"
-                          onClick={() => void startCloudflareOAuth()}
+                          onClick={() => void startCloudflareOAuth().catch((err) => toast.error(err instanceof Error ? err.message : "Could not reconnect Cloudflare."))}
                           className="inline-flex h-7 cursor-pointer items-center rounded-[var(--yk-radius-pill)] border-0 px-2.5 text-caption font-medium text-white [background:var(--yk-btn-primary)]"
                         >
                           Reconnect Cloudflare
@@ -1231,15 +1239,11 @@ export function SettingsDialog() {
                   {authEnabled && backend && (
                     <button
                       type="button"
-                      onClick={async () => {
-                        const token = await getToken()
-                        if (!token) return
-                        await disconnectBackend(token)
-                        toast.info("Backend disconnected.")
-                      }}
-                      className="inline-flex h-8 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-3 text-footnote font-medium text-secondary hover:bg-control-hover hover:text-primary"
+                      disabled={disconnectingBackend}
+                      onClick={() => void handleDisconnectBackend()}
+                      className="inline-flex h-8 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-3 text-footnote font-medium text-secondary hover:bg-control-hover hover:text-primary disabled:opacity-45"
                     >
-                      Disconnect backend
+                      {disconnectingBackend ? "Disconnecting…" : "Disconnect backend"}
                     </button>
                   )}
                 </section>
@@ -1250,7 +1254,7 @@ export function SettingsDialog() {
           {/* MAINTENANCE */}
           {section === "maintenance" && (
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <div className="max-w-[680px] px-10 pt-3 pb-16">
+              <div className="max-w-[680px] px-4 pt-3 md:px-10 pb-16">
                 <section className="mt-4">
                   <h3 className="m-0 mb-1 font-title text-heading font-normal text-primary">
                     Backup
@@ -1336,7 +1340,7 @@ export function SettingsDialog() {
           {/* LABS */}
           {section === "labs" && (
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <div className="max-w-[680px] px-10 pt-3 pb-16">
+              <div className="max-w-[680px] px-4 pt-3 md:px-10 pb-16">
                 <div className="mt-4 flex items-start gap-3.5 rounded-[var(--yk-radius-modal)] bg-[color-mix(in_srgb,var(--yk-a-500)_12%,transparent)] p-4">
                   <AppIcon
                     icon={MagicWand01Icon}
@@ -1392,7 +1396,8 @@ export function SettingsDialog() {
             </div>
           )}
         </div>
-      </div>
-    </div>
+        </div>
+      </DialogPopup>
+    </Dialog>
   )
 }

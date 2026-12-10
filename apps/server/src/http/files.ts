@@ -4,7 +4,17 @@ import { normalizeWorkspacePath } from "../files/workspace-tree.js";
 import type { TockDO } from "../do/index.js";
 import type { WorkerEnv as Env } from "../worker-env.js";
 
-const MAX_FILE_UPLOAD_BYTES = 30 * 1024 * 1024;
+export const MAX_FILE_UPLOAD_BYTES = 30 * 1024 * 1024;
+
+const ACTIVE_MIME_TYPES = new Set(["text/html", "application/xhtml+xml", "image/svg+xml"]);
+
+/** Active-content MIME types (parameters stripped, case-insensitive). */
+export function isActiveMimeType(mime: string | null | undefined): boolean {
+  if (!mime) return false;
+  return ACTIVE_MIME_TYPES.has(mime.split(";")[0]!.trim().toLowerCase());
+}
+
+const ACTIVE_CONTENT_CSP = "sandbox; default-src 'none'";
 
 function decodeHeader(value: string | null): string {
   if (!value) return "";
@@ -38,17 +48,12 @@ export async function handleFileUpload(
     const id = crypto.randomUUID();
     const safeName = (name.replace(/[^a-zA-Z0-9._-]/g, "_") || "upload.bin").slice(0, 200);
     const r2Key = `files/${id}/${safeName}`;
-    let size: number;
-    if (Number.isSafeInteger(declaredLen) && declaredLen >= 0) {
-      const body = declaredLen === 0 || !request.body ? new Uint8Array(0) : request.body;
-      const stored = await env.FILES.put(r2Key, body, { httpMetadata: { contentType: mime } });
-      size = stored?.size ?? declaredLen;
-    } else {
-      const capped = await readCappedOr413(request, MAX_FILE_UPLOAD_BYTES);
-      if (!capped.ok) return capped.response;
-      const stored = await env.FILES.put(r2Key, capped.bytes, { httpMetadata: { contentType: mime } });
-      size = stored?.size ?? capped.bytes.byteLength;
-    }
+    // Always enforce the cap on the actual streamed bytes, never on the
+    // declared Content-Length alone (which a client can understate).
+    const capped = await readCappedOr413(request, MAX_FILE_UPLOAD_BYTES);
+    if (!capped.ok) return capped.response;
+    const stored = await env.FILES.put(r2Key, capped.bytes, { httpMetadata: { contentType: mime } });
+    const size = stored?.size ?? capped.bytes.byteLength;
     const meta = await stub.registerR2File({ id, name, mime, size, r2Key, sessionId });
     return Response.json(meta, { status: 201 });
   }
@@ -74,13 +79,15 @@ export async function handleFileDownload(
   if (!found) return Response.json({ ok: false, error: "not_found" }, { status: 404 });
 
   const total = found.kind === "inline" ? found.bytes.byteLength : found.meta.size;
+  const active = isActiveMimeType(found.meta.mime);
   const baseHeaders: Record<string, string> = {
     "content-type": found.meta.mime,
     "accept-ranges": "bytes",
     "cache-control": "private, max-age=31536000, immutable",
     "x-file-size": String(total),
-    "content-disposition": inlineDisposition(found.meta.name),
+    "content-disposition": active ? attachmentDisposition(found.meta.name) : inlineDisposition(found.meta.name),
     "x-content-type-options": "nosniff",
+    ...(active ? { "content-security-policy": ACTIVE_CONTENT_CSP } : {}),
   };
 
   if (request.method === "HEAD") {
@@ -153,12 +160,15 @@ export async function handleWorkspaceFileDownload(
   const bytes = new TextEncoder().encode(entry.content);
   const name = entry.path.slice(entry.path.lastIndexOf("/") + 1) || "file.txt";
   const download = url.searchParams.get("download") === "1";
+  const mime = mimeForWorkspacePath(entry.path);
+  const active = isActiveMimeType(mime);
   const headers: Record<string, string> = {
-    "content-type": mimeForWorkspacePath(entry.path),
+    "content-type": mime,
     "content-length": String(bytes.byteLength),
-    "content-disposition": download ? attachmentDisposition(name) : inlineDisposition(name),
+    "content-disposition": download || active ? attachmentDisposition(name) : inlineDisposition(name),
     "cache-control": "private, no-cache",
     "x-content-type-options": "nosniff",
+    ...(active ? { "content-security-policy": ACTIVE_CONTENT_CSP } : {}),
   };
   if (request.method === "HEAD") {
     return new Response(null, { headers });

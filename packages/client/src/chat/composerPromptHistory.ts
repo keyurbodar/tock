@@ -79,6 +79,8 @@ const KIKO_ATTACHMENT_ONLY = /^\s*(\[(?:\\.|[^\]\\\n])+\]\((?:kiko|tock)-file:[\
 
 export function recallableComposerPrompt(messageText: string): string {
   let prompt = messageText.trim()
+  // Machine-sent turns (routines, surface actions) are not prompts the user typed.
+  if (prompt.startsWith("[routine:") || prompt.startsWith("[surface-action]")) return ""
   if (prompt.startsWith(CLAUDE_ULTRATHINK_PREFIX)) {
     prompt = prompt.slice(CLAUDE_ULTRATHINK_PREFIX.length)
   }

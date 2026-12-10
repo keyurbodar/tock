@@ -1,4 +1,4 @@
-import { Suspense } from "react"
+import { Suspense, useMemo } from "react"
 import type { FileOpenTarget } from "~/components/files/FileBrowserPanel"
 import type { StoredFileTarget } from "~/components/files/FilePreviewPanel"
 import { relativeBasename } from "~/components/files/filePath"
@@ -54,22 +54,34 @@ export function RightPanelSurfaceContent({
   const reconcileMovedPaths = useWorkspaceStore((s) => s.reconcileMovedPaths)
   const reconcileDeletedPath = useWorkspaceStore((s) => s.reconcileDeletedPath)
 
+  // Memoize on primitive fields so parent re-renders don't hand
+  // FilePreviewPanel a fresh object identity each time (which would abort
+  // and restart its stored-file download effect).
+  const storedFileId = tab?.kind === "file" && !tab.filePath ? tab.fileId : undefined
+  const storedFileName = tab?.kind === "file" && !tab.filePath ? tab.title : undefined
+  const storedFileMime = tab?.kind === "file" && !tab.filePath ? tab.mime : undefined
+  const storedFileSize = tab?.kind === "file" && !tab.filePath ? tab.size : undefined
+  const storedFileUrl = tab?.kind === "file" && !tab.filePath ? tab.fileUrl : undefined
+  const storedFile = useMemo<StoredFileTarget | null>(
+    () =>
+      storedFileId
+        ? {
+            fileId: storedFileId,
+            name: storedFileName ?? "",
+            ...(storedFileMime !== undefined ? { mime: storedFileMime } : {}),
+            ...(storedFileSize !== undefined ? { size: storedFileSize } : {}),
+            ...(storedFileUrl !== undefined ? { url: storedFileUrl } : {}),
+          }
+        : null,
+    [storedFileId, storedFileName, storedFileMime, storedFileSize, storedFileUrl],
+  )
+
   if (tab === null) return null
 
   switch (tab.kind) {
     case "files":
     case "file": {
       const filePath = tab.kind === "file" ? (tab.filePath ?? null) : null
-      const storedFile: StoredFileTarget | null =
-        tab.kind === "file" && !filePath && tab.fileId
-          ? {
-              fileId: tab.fileId,
-              name: tab.title,
-              ...(tab.mime !== undefined ? { mime: tab.mime } : {}),
-              ...(tab.size !== undefined ? { size: tab.size } : {}),
-              ...(tab.fileUrl !== undefined ? { url: tab.fileUrl } : {}),
-            }
-          : null
 
       const handleOpenFile = (target: FileOpenTarget, tabMode?: FileTabMode) => {
         openFile(target, tabMode ?? "kept")

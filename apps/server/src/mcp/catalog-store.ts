@@ -27,6 +27,7 @@ const SOURCE_COLUMNS =
 const CATALOG_TTL_MS = 15 * 60_000;
 const UPSTREAM_FETCH_TIMEOUT_MS = 12_000;
 const COMPOSIO_CONNECT_MCP_URL = "https://connect.composio.dev/mcp";
+const COMPOSIO_TOOLKITS_URL = "https://backend.composio.dev/api/v3.1/toolkits";
 const COMPOSIO_DOCS_URL = "https://docs.composio.dev";
 const COMPOSIO_MAX_PAGES = 2;
 
@@ -1577,21 +1578,23 @@ export class CatalogStore {
     const items: CatalogItem[] = [];
     const seenIds = new Set<string>();
     let cursor: string | null = null;
-    const sep = source.url.includes("?") ? "&" : "?";
 
     for (let page = 0; page < COMPOSIO_MAX_PAGES; page += 1) {
       if (!this.guards.recordSubrequest(1).allowed) {
         throw new Error("subrequest_budget_exceeded");
       }
+      // Hardcoded Composio API host: never attach COMPOSIO_API_KEY to a
+      // DB/configured source URL, and never follow redirects with the key.
       const pageUrl = cursor
-        ? `${source.url}${sep}limit=100&sort_by=usage&cursor=${encodeURIComponent(cursor)}`
-        : `${source.url}${sep}limit=100&sort_by=usage`;
+        ? `${COMPOSIO_TOOLKITS_URL}?limit=100&sort_by=usage&cursor=${encodeURIComponent(cursor)}`
+        : `${COMPOSIO_TOOLKITS_URL}?limit=100&sort_by=usage`;
       const res = await this.fetcher(pageUrl, {
         headers: {
           accept: "application/json",
           "user-agent": "kiko-agent",
           "x-api-key": apiKey,
         },
+        redirect: "error",
         signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`composio_toolkits_http_${res.status}`);
@@ -1637,6 +1640,7 @@ export class CatalogStore {
           "user-agent": "kiko-agent",
           "x-api-key": apiKey,
         },
+        redirect: "error",
         signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
       });
       if (!res.ok) return cached?.tools ?? [];
@@ -1669,14 +1673,14 @@ export class CatalogStore {
     const apiKey = this.env.COMPOSIO_API_KEY?.trim();
     if (!apiKey) return [];
     if (!this.guards.recordSubrequest(1).allowed) return [];
-    const sep = source.url.includes("?") ? "&" : "?";
-    const searchUrl = `${source.url}${sep}search=${encodeURIComponent(query)}&limit=40&sort_by=usage`;
+    const searchUrl = `${COMPOSIO_TOOLKITS_URL}?search=${encodeURIComponent(query)}&limit=40&sort_by=usage`;
     const res = await this.fetcher(searchUrl, {
       headers: {
         accept: "application/json",
         "user-agent": "kiko-agent",
         "x-api-key": apiKey,
       },
+      redirect: "error",
       signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
     });
     if (!res.ok) return [];

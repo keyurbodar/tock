@@ -27,6 +27,7 @@ import {
   toast,
 } from "~/components/ui"
 import { AppIcon } from "~/components/ui/huge-icon"
+import { getBackendConfig } from "~/lib/backend-config"
 import { cn } from "~/lib/utils"
 import { createChannel, sendMessage, useSessions } from "~/state/app-store"
 import {
@@ -343,6 +344,17 @@ function buildScheduleSpec(
   }
 }
 
+function slugifyRoutineName(raw: string): string {
+  const slug = raw.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
+  return slug || "routine"
+}
+
+function webhookSlugFromTarget(watchTarget: string | null | undefined): string | null {
+  if (!watchTarget?.startsWith("webhook:")) return null
+  const slug = watchTarget.slice("webhook:".length).trim()
+  return slug || null
+}
+
 function parseWatchKind(value: string): "script" | "url" | "mcp" | null {
   if (value === "script" || value === "url" || value === "mcp") return value
   return null
@@ -422,13 +434,15 @@ export function ScheduledTaskModal({
   const localTz = useMemo(() => getLocalTimezoneLabel(), [])
 
   const webhookPreviewUrl = useMemo(() => {
-    const origin =
-      typeof window !== "undefined" && window.location?.origin
-        ? window.location.origin
-        : "https://yuki.app"
-    const slug = initialDraft?.id ? initialDraft.id : "new-routine"
-    return `${origin}/hooks/${slug}`
-  }, [initialDraft?.id])
+    const backendOrigin =
+      getBackendConfig()?.backendOrigin?.replace(/\/+$/, "") ||
+      (typeof window !== "undefined" && window.location?.origin ? window.location.origin : "")
+    const slug =
+      webhookSlugFromTarget(initialDraft?.watchTarget) ??
+      webhookSlugFromTarget(watchTarget) ??
+      (initialDraft?.id ? slugifyRoutineName(initialDraft.id) : slugifyRoutineName(name || "new-routine"))
+    return `${backendOrigin}/api/hooks/${encodeURIComponent(slug)}`
+  }, [initialDraft?.id, initialDraft?.watchTarget, name, watchTarget])
 
   useEffect(() => {
     const wasOpen = wasOpenRef.current
@@ -529,34 +543,86 @@ export function ScheduledTaskModal({
       return
     }
 
-    const spec =
-      !scheduleTouched && initialDraft?.rawSchedule && initialDraft?.rawScheduleType
-        ? {
-            scheduleType: initialDraft.rawScheduleType,
-            schedule: initialDraft.rawSchedule,
-          }
-        : triggerMode === "event" && !scheduleTouched && !initialDraft?.id
-          ? { scheduleType: "interval" as const, schedule: "1800" }
-          : buildScheduleSpec(frequency, time, weekday, intervalHours, delaySeconds, cronExpr)
+    if (triggerMode === "event" && !watchTarget.trim()) {
+      setErrorMessage("Enter a watch target for this event routine (a URL, script target, or MCP tool).")
+      document.getElementById("routine-watch-target")?.focus()
+      return
+    }
 
     const initialMode = inferTriggerMode(initialDraft)
     const modeChanged = triggerMode !== initialMode
+    const canPreserveRawSpec =
+      !scheduleTouched && Boolean(initialDraft?.rawSchedule && initialDraft?.rawScheduleType)
 
-    let resolvedWatchKind: "script" | "url" | "mcp" | null = initialDraft?.watchKind ?? null
-    let resolvedWatchTarget: string | null = initialDraft?.watchTarget ?? null
-    let resolvedSurfaceId: string | null = initialDraft?.surfaceId ?? null
+    // Event-driven modes (telegram/webhook) must never silently persist the
+    // schedule form's weekday rrule/cron: that would fire the prompt on a
+    // timer. Preserve the existing spec only when editing that same
+    // event-driven mode untouched; otherwise use a far-future one-time
+    // placeholder so the routine is driven by its external trigger.
+    const eventDrivenSpec: { scheduleType: RoutineUpsertInput["scheduleType"]; schedule: string } =
+      canPreserveRawSpec && !modeChanged && (triggerMode === "telegram" || triggerMode === "webhook")
+        ? {
+            scheduleType: initialDraft!.rawScheduleType!,
+            schedule: initialDraft!.rawSchedule!,
+          }
+        : { scheduleType: "delayed", schedule: "31536000" }
 
-    if (triggerMode === "event") {
-      resolvedWatchKind = parseWatchKind(watchKind) ?? "url"
-      resolvedWatchTarget = watchTarget.trim() ? watchTarget.trim() : null
-    } else if (triggerMode === "schedule" && modeChanged) {
+    const spec =
+      isBuiltin && canPreserveRawSpec
+        ? {
+            scheduleType: initialDraft!.rawScheduleType!,
+            schedule: initialDraft!.rawSchedule!,
+          }
+        : triggerMode === "schedule"
+          ? canPreserveRawSpec && !modeChanged
+            ? {
+                scheduleType: initialDraft!.rawScheduleType!,
+                schedule: initialDraft!.rawSchedule!,
+              }
+            : buildScheduleSpec(frequency, time, weekday, intervalHours, delaySeconds, cronExpr)
+          : triggerMode === "event"
+            ? canPreserveRawSpec && !modeChanged
+              ? {
+                  scheduleType: initialDraft!.rawScheduleType!,
+                  schedule: initialDraft!.rawSchedule!,
+                }
+              : { scheduleType: "interval" as const, schedule: "1800" }
+            : eventDrivenSpec
+
+    // Recompute watch/surface fields cleanly from the selected mode on every
+    // submit so switching modes never leaks stale fields from another mode.
+    let resolvedWatchKind: "script" | "url" | "mcp" | null = null
+    let resolvedWatchTarget: string | null = null
+    let resolvedSurfaceId: string | null = null
+
+    if (isBuiltin) {
+      // Builtins keep their stored trigger wiring untouched.
+      resolvedWatchKind = initialDraft?.watchKind ?? null
+      resolvedWatchTarget = initialDraft?.watchTarget ?? null
+      resolvedSurfaceId = initialDraft?.surfaceId ?? null
+    } else if (triggerMode === "schedule") {
       resolvedWatchKind = null
       resolvedWatchTarget = null
+      resolvedSurfaceId = null
+    } else if (triggerMode === "event") {
+      resolvedWatchKind = parseWatchKind(watchKind) ?? "url"
+      resolvedWatchTarget = watchTarget.trim()
+      resolvedSurfaceId = null
     } else if (triggerMode === "telegram") {
-      resolvedSurfaceId = initialDraft?.surfaceId ?? "telegram"
+      resolvedWatchKind = null
+      resolvedWatchTarget = null
+      resolvedSurfaceId =
+        initialDraft?.surfaceId && initialDraft.surfaceId.toLowerCase().includes("telegram")
+          ? initialDraft.surfaceId
+          : "telegram"
     } else if (triggerMode === "webhook") {
-      resolvedWatchTarget =
-        initialDraft?.watchTarget ?? (watchTarget.trim() || `webhook:${name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")}`)
+      resolvedWatchKind = null
+      resolvedSurfaceId = null
+      resolvedWatchTarget = !modeChanged && initialDraft?.watchTarget?.startsWith("webhook:")
+        ? initialDraft.watchTarget
+        : watchTarget.trim().startsWith("webhook:")
+          ? watchTarget.trim()
+          : `webhook:${slugifyRoutineName(name)}`
     }
 
     try {
@@ -574,7 +640,8 @@ export function ScheduledTaskModal({
         channelId: channelId === "__main__" ? null : channelId,
         watchKind: resolvedWatchKind,
         watchTarget: resolvedWatchTarget,
-        autoDeleteOnMatch,
+        autoDeleteOnMatch:
+          isBuiltin || triggerMode === "event" ? autoDeleteOnMatch : false,
         surfaceId: resolvedSurfaceId,
       }
       await upsertRoutine.mutateAsync({ routine: payload })

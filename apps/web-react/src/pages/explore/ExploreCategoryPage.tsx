@@ -260,7 +260,7 @@ export function ExploreCategoryPage(): ReactElement {
 
         <div className="mt-[22px] mb-2 text-footnote text-secondary">Most used first</div>
 
-        {exploreQuery.isLoading || isStaleResults ? (
+        {exploreQuery.isLoading ? (
           <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2" aria-busy="true">
             {Array.from({ length: 6 }).map((_, idx) => (
               <Skeleton key={idx} className="h-[72px] rounded-[10px]" />
@@ -290,8 +290,10 @@ export function ExploreCategoryPage(): ReactElement {
           </div>
         ) : (
           <div
-            className={cn(isRefetching && "opacity-60 transition-opacity duration-fast")}
-            aria-busy={isRefetching || undefined}
+            className={cn(
+              (isRefetching || isStaleResults) && "opacity-60 transition-opacity duration-fast",
+            )}
+            aria-busy={isRefetching || isStaleResults || undefined}
           >
             <CatalogGrid
               items={items}

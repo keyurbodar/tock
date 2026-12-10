@@ -182,12 +182,21 @@ export async function authenticateRequest(
     if (bearer && constantTimeEqual(await accessKeyDigest(bearer), expectedDigest)) {
       return { ok: true, owner: env.EMAIL_OWNER?.trim() || DEFAULT_LOCAL_OWNER };
     }
-    // 3. Short-lived signed WS ticket (?ticket=...) for cross-origin WebSocket upgrades
-    const ticket = new URL(request.url).searchParams.get("ticket");
-    if (ticket) {
-      const verifiedOwner = await verifyWsTicket(ticket, accessKey);
-      if (verifiedOwner) {
-        return { ok: true, owner: verifiedOwner };
+    // 3. Short-lived signed WS ticket (?ticket=...) for cross-origin WebSocket upgrades.
+    // Strictly scoped to a WebSocket upgrade on /ws: never accept it on REST
+    // endpoints (including POST /api/auth/ws-ticket, which would allow
+    // indefinite ticket renewal/replay from a single leaked ticket).
+    const requestUrl = new URL(request.url);
+    const isWsUpgrade =
+      requestUrl.pathname === "/ws" &&
+      request.headers.get("upgrade")?.trim().toLowerCase() === "websocket";
+    if (isWsUpgrade) {
+      const ticket = requestUrl.searchParams.get("ticket");
+      if (ticket) {
+        const verifiedOwner = await verifyWsTicket(ticket, accessKey);
+        if (verifiedOwner) {
+          return { ok: true, owner: verifiedOwner };
+        }
       }
     }
     if (!env.ACCESS_TEAM_DOMAIN) return { ok: false, reason: "invalid_access_key" };
@@ -255,6 +264,19 @@ function presentedKeyDigest(request: Request): string | null {
 export function accessCookie(digest: string, maxAgeSeconds: number): string {
   return Cookies.serializeCookie(
     Cookies.makeCookieUnsafe(ACCESS_COOKIE, digest, {
+      path: "/",
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+      maxAge: `${maxAgeSeconds} seconds`,
+    }),
+  );
+}
+
+/** Legacy pre-rename cookie, so login/logout can expire it alongside `kiko_key`. */
+export function legacyAccessCookie(digest: string, maxAgeSeconds: number): string {
+  return Cookies.serializeCookie(
+    Cookies.makeCookieUnsafe(LEGACY_ACCESS_COOKIE, digest, {
       path: "/",
       httpOnly: true,
       secure: true,

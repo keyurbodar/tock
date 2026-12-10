@@ -33,16 +33,26 @@ function escapeHtml(value: string): string {
 
 function safeHref(raw: string): string {
   const trimmed = raw.trim();
+  const lower = trimmed.toLowerCase();
   if (
-    trimmed.startsWith("https://") ||
-    trimmed.startsWith("http://") ||
-    trimmed.startsWith("mailto:") ||
+    lower.startsWith("https://") ||
+    lower.startsWith("http://") ||
+    lower.startsWith("mailto:") ||
     trimmed.startsWith("/") ||
     trimmed.startsWith("#")
   ) {
     return trimmed;
   }
   return "#";
+}
+
+function decodeHtmlEntities(value: string): string {
+  return value
+    .replaceAll("&amp;", "&")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">");
 }
 
 function buildArtValTag(binding: DataMarkdownBinding): string {
@@ -62,6 +72,7 @@ function resolveSegmentBindings(
   provenance: ProvenanceMap,
   bindings: DataMarkdownBinding[],
   tags: string[],
+  values?: string[],
 ): string {
   return segment.replace(
     BINDING_RE,
@@ -83,6 +94,7 @@ function resolveSegmentBindings(
       bindings.push(binding);
       const idx = tags.length;
       tags.push(buildArtValTag(binding));
+      values?.push(binding.formatted);
       return `${PLACEHOLDER_PREFIX}${idx}${PLACEHOLDER_SUFFIX}`;
     },
   );
@@ -102,24 +114,59 @@ function renderInline(
     return `\u0000CODE${idx}\u0000`;
   });
 
+  const bindingValues: string[] = [];
   const withBindings = resolveSegmentBindings(
     withCodePlaceholders,
     provenance,
     bindings,
     tags,
+    bindingValues,
   );
 
   let html = escapeHtml(withBindings);
 
+  // Expand binding placeholders inside URLs to their raw formatted values so
+  // `[docs]({{kpis.url}})` resolves before the href safety check.
+  const expandUrl = (url: string): string =>
+    decodeHtmlEntities(
+      url.replace(PLACEHOLDER_RE, (_m, idxStr: string) => {
+        const idx = Number.parseInt(idxStr, 10);
+        return bindingValues[idx] ?? "";
+      }),
+    );
+
+  // Images must be handled before links, or `![alt](src)` becomes `!<a…>`.
+  html = html.replace(
+    /!\[([^\]]*)\]\(([^)\s]+)\)/g,
+    (_m, label: string, url: string) =>
+      `<img src="${escapeHtml(safeHref(expandUrl(url)))}" alt="${label}">`,
+  );
   html = html.replace(
     /\[([^\]]+)\]\(([^)\s]+)\)/g,
     (_m, label: string, url: string) =>
-      `<a href="${escapeHtml(safeHref(url))}">${label}</a>`,
+      `<a href="${escapeHtml(safeHref(expandUrl(url)))}">${label}</a>`,
   );
+
+  // Protect href/src attribute values from emphasis processing (URLs often
+  // contain underscores/asterisks that are not emphasis markers).
+  const protectedUrls: string[] = [];
+  html = html.replace(/(href|src)="([^"]*)"/g, (_m, attr: string, url: string) => {
+    const idx = protectedUrls.length;
+    protectedUrls.push(url);
+    return `${attr}="\u0000HREF${idx}\u0000"`;
+  });
+
   html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   html = html.replace(/__([^_]+)__/g, "<strong>$1</strong>");
   html = html.replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, "<em>$1</em>");
-  html = html.replace(/(?<!_)_([^_]+)_(?!_)/g, "<em>$1</em>");
+  // Underscore emphasis only at word boundaries, so snake_case_words and
+  // identifiers like `my_function_name` are left intact.
+  html = html.replace(/(?<![A-Za-z0-9_])_([^_]+)_(?![A-Za-z0-9_])/g, "<em>$1</em>");
+
+  html = html.replace(/\u0000HREF(\d+)\u0000/g, (_m, idxStr: string) => {
+    const idx = Number.parseInt(idxStr, 10);
+    return protectedUrls[idx] ?? "";
+  });
 
   html = html.replace(PLACEHOLDER_RE, (_m, idxStr: string) => {
     const idx = Number.parseInt(idxStr, 10);
@@ -145,12 +192,26 @@ function isTableSeparator(line: string): boolean {
 }
 
 function splitTableRow(line: string): string[] {
-  return line
-    .trim()
+  const trimmed = line.trim();
+  const body = trimmed
     .replace(/^\|/, "")
-    .replace(/\|$/, "")
-    .split("|")
-    .map((cell) => cell.trim());
+    .replace(/(?<!\\)\|$/, "");
+  const cells: string[] = [];
+  let current = "";
+  for (let idx = 0; idx < body.length; idx += 1) {
+    const ch = body[idx]!;
+    if (ch === "\\" && body[idx + 1] === "|") {
+      current += "|";
+      idx += 1;
+    } else if (ch === "|") {
+      cells.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  cells.push(current);
+  return cells.map((cell) => cell.trim());
 }
 
 export function compileDataMarkdown(
@@ -247,6 +308,8 @@ export function compileDataMarkdown(
     }
 
     if (/^\d+\.\s+/.test(trimmed)) {
+      const startMatch = /^(\d+)\.\s+/.exec(trimmed);
+      const startNum = startMatch ? Number.parseInt(startMatch[1]!, 10) : 1;
       const items: string[] = [];
       while (i < lines.length && /^\d+\.\s+/.test(lines[i]!.trim())) {
         items.push(
@@ -254,7 +317,8 @@ export function compileDataMarkdown(
         );
         i += 1;
       }
-      blocks.push(`<ol>${items.join("")}</ol>`);
+      const startAttr = startNum !== 1 ? ` start="${startNum}"` : "";
+      blocks.push(`<ol${startAttr}>${items.join("")}</ol>`);
       continue;
     }
 

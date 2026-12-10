@@ -262,7 +262,7 @@ export async function verifyWebhookAuth(input: {
 
   if (config?.allowBearer !== false) {
     const authHeader = headers["authorization"] ?? "";
-    const bearerHeader = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const bearerHeader = (/^Bearer\s+(.+)$/i.exec(authHeader.trim())?.[1] ?? "").trim();
     const presented = input.token || headers["x-kiko-hook-token"] || bearerHeader;
     if (presented && constantTimeEqual(secret, presented)) {
       return { ok: true, method: "bearer" };

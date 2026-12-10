@@ -225,6 +225,7 @@ function extractEntry(entry: EntryRecord): EntryExtraction {
 interface PrefixSnapshot {
   readonly threadId: string;
   readonly entriesLength: number;
+  readonly entries: ReadonlyArray<EntryRecord>;
   readonly firstEntry: EntryRecord;
   readonly steps: StepsById;
   readonly stepsEmpty: boolean;
@@ -282,6 +283,10 @@ export function kikoTimelineInput(source: KikoTimelineSource): KikoTimelineInput
     cachedPrefix.threadId === source.threadId &&
     cachedPrefix.entriesLength === source.entries.length &&
     cachedPrefix.firstEntry === source.entries[0] &&
+    // Length + first/last identity cannot spot a replaced middle entry: validate every
+    // entry reference element-wise before trusting the settled prefix.
+    cachedPrefix.entries.length === source.entries.length &&
+    cachedPrefix.entries.every((entry, index) => entry === source.entries[index]) &&
     (cachedPrefix.steps === source.steps || (cachedPrefix.stepsEmpty && stepsEmpty)) &&
     (cachedPrefix.placed === source.placed || (cachedPrefix.placedEmpty && placedEmpty)) &&
     (cachedPrefix.subagentsByCallId === source.subagentsByCallId || (cachedPrefix.subagentsEmpty && subagentsEmpty));
@@ -397,10 +402,43 @@ export function kikoTimelineInput(source: KikoTimelineSource): KikoTimelineInput
     const list = results.get(callId);
     return reading === Number.POSITIVE_INFINITY ? list?.at(-1) : list?.find((result) => result.position > reading);
   };
-  /** The server records steps by call id too; a record from before this call's own message belongs to an earlier call. */
+  /**
+   * The server records steps by call id too, and a provider may reuse a call id in a later
+   * turn: the single record for an id belongs exclusively to the nearest preceding call
+   * (the latest call message at or before the step, within clock slack). Earlier calls
+   * with the same id must not borrow the later call's step times, and vice versa.
+   */
+  let stepCallTimes: Map<string, number[]> | null = null;
+  const stepTimesFor = (callId: string): number[] => {
+    if (stepCallTimes === null) {
+      stepCallTimes = new Map();
+      for (const entry of source.entries) {
+        for (const message of extractEntry(entry).messages) {
+          if (message.message.role !== "assistant" || message.message.timestamp === undefined) continue;
+          for (const block of message.message.content) {
+            if (block.type !== "toolCall") continue;
+            const times = stepCallTimes.get(block.id);
+            if (times) times.push(message.message.timestamp);
+            else stepCallTimes.set(block.id, [message.message.timestamp]);
+          }
+        }
+      }
+    }
+    return stepCallTimes.get(callId) ?? [];
+  };
   const stepFor = (callId: string, at: number | undefined) => {
     const record = source.steps[callId];
-    return record && (at === undefined || record.startedAt >= at - STEP_CLOCK_SLACK_MS) ? record : undefined;
+    if (!record) return undefined;
+    if (at === undefined) return record;
+    if (record.startedAt < at - STEP_CLOCK_SLACK_MS) return undefined;
+    const candidates = [...stepTimesFor(callId), at];
+    let nearest: number | undefined;
+    for (const time of candidates) {
+      if (time <= record.startedAt + STEP_CLOCK_SLACK_MS && (nearest === undefined || time > nearest)) {
+        nearest = time;
+      }
+    }
+    return nearest !== undefined && nearest === at ? record : undefined;
   };
   const slots = new Map<string, ToolSlot>((source.live?.tools ?? []).map((slot) => [slot.callId, slot]));
   const running = source.live?.run !== undefined;
@@ -532,7 +570,8 @@ export function kikoTimelineInput(source: KikoTimelineSource): KikoTimelineInput
       if (block.type !== "image") return [];
       const id = `${canonicalKey}:image:${index}`;
       setAttachmentUrl(id, `data:${block.mimeType};base64,${block.data}`);
-      return [{ type: "image", id, name: `image-${index + 1}`, mimeType: block.mimeType, sizeBytes: Math.floor((block.data.length * 3) / 4) }];
+      const padding = /=+$/.exec(block.data)?.[0].length ?? 0;
+      return [{ type: "image", id, name: `image-${index + 1}`, mimeType: block.mimeType, sizeBytes: Math.max(0, Math.floor((block.data.length * 3) / 4) - padding) }];
     });
     const routine = routineName(entry);
     let displayText = routine !== undefined && text.startsWith(ROUTINE_TAG(routine)) ? text.slice(ROUTINE_TAG(routine).length) : text;
@@ -579,20 +618,28 @@ export function kikoTimelineInput(source: KikoTimelineSource): KikoTimelineInput
       liveMessage !== message &&
       (at === undefined || liveMessage.timestamp !== at);
     const isActiveRunAssistant = inCurrentTurn && isLatestAssistant && !hasNewerStreamingMessage;
+    // Two messages in the same millisecond (and at the same block index) would mint the
+    // same text/thinking id; make the id occurrence-aware so it matches the item id push()
+    // will mint for this occurrence.
+    const occurrenceAwareId = (id: string): string => {
+      const seen = usedIds.get(id) ?? 0;
+      return seen === 0 ? id : `${id}#${seen}`;
+    };
     if (message.stopReason !== "error" && message.content.length > 0) flushErrors("recovered");
     message.content.forEach((block, index) => {
       const last = index === message.content.length - 1;
       if (block.type === "text") {
         if (block.text.trim() === "") return;
-        const id = at === undefined ? `${key}:${index}` : `text:${at}:${index}`;
+        const id = occurrenceAwareId(at === undefined ? `${key}:${index}` : `text:${at}:${index}`);
         const live = streaming && last;
         push(id, at, live ? null : (messageEndedAt ?? at ?? null), live ? "running" : "completed", { type: "assistant_message", messageId: MessageId.make(id), text: block.text, streaming: live });
         return;
       }
       if (block.type === "thinking") {
         if (block.thinking.trim() === "") return;
-        const id = `${at ?? key}:${index}`;
-        const record = source.steps[id];
+        const rawId = `${at ?? key}:${index}`;
+        const id = occurrenceAwareId(rawId);
+        const record = source.steps[rawId];
         const live = streaming && last;
         push(id, record?.startedAt ?? at, live ? null : (record?.endedAt ?? messageEndedAt ?? at ?? null), live ? "running" : "completed", { type: "reasoning", text: block.thinking, streaming: live });
         return;
@@ -1283,6 +1330,7 @@ export function kikoTimelineInput(source: KikoTimelineSource): KikoTimelineInput
       prefixSnapshotCache.set(lastEntry, {
         threadId: source.threadId,
         entriesLength: source.entries.length,
+        entries: source.entries.slice(),
         firstEntry: source.entries[0]!,
         steps: source.steps,
         stepsEmpty,

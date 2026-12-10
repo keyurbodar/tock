@@ -10,7 +10,10 @@ export interface BackendCapabilities {
 export interface BackendConnectionConfig {
   readonly backendOrigin: string
   readonly accessKey: string | null
+  readonly clerkUserId?: string
+  readonly authMethod?: "oauth" | "api_token"
   readonly cfAccountId?: string | null
+  readonly cfSubdomain?: string | null
   readonly workerName?: string | null
   readonly r2Enabled?: boolean
   readonly maxFileBytes?: number
@@ -24,17 +27,19 @@ const STORAGE_KEY = "kiko.backend.config.v1"
 const listeners = new Set<() => void>()
 let cachedConfig: BackendConnectionConfig | null | undefined
 
-function readStoredConfig(): BackendConnectionConfig | null {
-  if (typeof window === "undefined") return null
+function parseStoredConfig(raw: string | null): BackendConnectionConfig | null {
+  if (!raw) return null
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<BackendConnectionConfig> | null
     if (!parsed || typeof parsed.backendOrigin !== "string" || !parsed.backendOrigin.trim()) return null
     return {
       backendOrigin: parsed.backendOrigin.replace(/\/+$/, ""),
       accessKey: typeof parsed.accessKey === "string" && parsed.accessKey.trim() ? parsed.accessKey.trim() : null,
+      clerkUserId:
+        typeof parsed.clerkUserId === "string" && parsed.clerkUserId.trim() ? parsed.clerkUserId.trim() : undefined,
+      authMethod: parsed.authMethod === "oauth" || parsed.authMethod === "api_token" ? parsed.authMethod : undefined,
       cfAccountId: parsed.cfAccountId ?? null,
+      cfSubdomain: parsed.cfSubdomain ?? null,
       workerName: parsed.workerName ?? null,
       r2Enabled: Boolean(parsed.r2Enabled),
       maxFileBytes: typeof parsed.maxFileBytes === "number" ? parsed.maxFileBytes : 4 * 1024 * 1024,
@@ -47,7 +52,39 @@ function readStoredConfig(): BackendConnectionConfig | null {
   }
 }
 
+function readStoredConfig(): BackendConnectionConfig | null {
+  if (typeof window === "undefined") return null
+  try {
+    return parseStoredConfig(window.localStorage.getItem(STORAGE_KEY))
+  } catch {
+    return null
+  }
+}
+
+function connectionIdentity(config: BackendConnectionConfig | null): string {
+  return config ? `${config.backendOrigin}\0${config.accessKey ?? ""}` : ""
+}
+
+function notifyIfConnectionChanged(prev: BackendConnectionConfig | null | undefined, next: BackendConnectionConfig | null): void {
+  if (connectionIdentity(prev ?? null) === connectionIdentity(next)) return
+  for (const listener of listeners) listener()
+}
+
+let storageListenerInstalled = false
+
+function ensureStorageListener(): void {
+  if (storageListenerInstalled || typeof window === "undefined" || typeof window.addEventListener !== "function") return
+  storageListenerInstalled = true
+  window.addEventListener("storage", (event: StorageEvent) => {
+    if (event.key !== STORAGE_KEY && event.key !== null) return
+    const prev = cachedConfig
+    cachedConfig = event.newValue !== undefined && event.key === STORAGE_KEY ? parseStoredConfig(event.newValue) : readStoredConfig()
+    notifyIfConnectionChanged(prev, cachedConfig)
+  })
+}
+
 export function getBackendConfig(): BackendConnectionConfig | null {
+  ensureStorageListener()
   if (cachedConfig === undefined) {
     cachedConfig = readStoredConfig()
   }
@@ -55,6 +92,8 @@ export function getBackendConfig(): BackendConnectionConfig | null {
 }
 
 export function setBackendConfig(config: BackendConnectionConfig | null): void {
+  ensureStorageListener()
+  const prev = cachedConfig === undefined ? readStoredConfig() : cachedConfig
   cachedConfig = config
     ? { ...config, backendOrigin: config.backendOrigin.replace(/\/+$/, "") }
     : null
@@ -69,10 +108,13 @@ export function setBackendConfig(config: BackendConnectionConfig | null): void {
       // Ignore storage quota errors
     }
   }
-  for (const listener of listeners) listener()
+  // Persist metadata-only updates (version, capabilities, owner) without
+  // notifying: origin+accessKey identity is what drives WS reconnects.
+  notifyIfConnectionChanged(prev, cachedConfig)
 }
 
 export function subscribeBackendConfig(listener: () => void): () => void {
+  ensureStorageListener()
   listeners.add(listener)
   return () => listeners.delete(listener)
 }

@@ -63,6 +63,7 @@ import {
   VisualText,
 } from "./components/data"
 import {
+  normalizeVisualTone,
   VisualAccordion,
   VisualCard,
   VisualDivider,
@@ -72,6 +73,7 @@ import {
   VisualStack,
   VisualTabPanel,
   VisualTabs,
+  type VisualTone,
 } from "./components/layout"
 import {
   VisualCardHeader,
@@ -87,6 +89,7 @@ import {
   VisualTextArea,
 } from "./components/openui-extras"
 import {
+  normalizeLiveStatus,
   VisualAnimatedMetric,
   VisualMeter,
   VisualProgressBar,
@@ -97,6 +100,17 @@ import {
   VisualStepPipeline,
   VisualTimeline,
 } from "./components/status"
+
+function mapTone(tone: unknown): VisualTone | undefined {
+  return normalizeVisualTone(tone)
+}
+
+function mapDeltaTone(tone: unknown): "up" | "down" | "neutral" | undefined {
+  if (tone === "good" || tone === "up") return "up"
+  if (tone === "bad" || tone === "down") return "down"
+  if (tone === "neutral") return "neutral"
+  return undefined
+}
 
 function renderChildren(
   items: unknown,
@@ -124,7 +138,7 @@ const components = [
       title={props.title}
       subtitle={props.subtitle}
       badge={props.badge}
-      badgeTone={props.badgeTone}
+      badgeTone={mapTone(props.tone ?? props.badgeTone)}
       footer={props.footer}
       padding={props.padding}
       interactive={props.interactive}
@@ -171,7 +185,24 @@ const components = [
     </VisualAccordion>
   )),
   makeComponent("Split", ({ props, renderNode }) => (
-    <VisualSplit ratio={props.ratio} gap={props.gap}>
+    <VisualSplit
+      ratio={
+        props.ratio === "1:2"
+          ? "40/60"
+          : props.ratio === "2:1"
+            ? "60/40"
+            : props.ratio === "1:3"
+              ? "30/70"
+              : props.ratio === "3:1"
+                ? "70/30"
+                : props.ratio === "1:1"
+                  ? "50/50"
+                  : props.ratio
+                  ? undefined
+                  : undefined
+      }
+      gap={props.gap}
+    >
       {renderChildren(props.children, renderNode)}
     </VisualSplit>
   )),
@@ -180,45 +211,207 @@ const components = [
       {renderChildren(props.children, renderNode)}
     </VisualCarousel>
   )),
-  makeComponent("SectionHeader", ({ props }) => <VisualSectionHeader {...props} />),
+  makeComponent("SectionHeader", ({ props }) => (
+    <VisualSectionHeader
+      title={props.title}
+      subtitle={props.subtitle}
+      badge={props.badge}
+      badgeTone={mapTone((props as { tone?: unknown }).tone)}
+      eyebrow={(props as { eyebrow?: string }).eyebrow}
+    />
+  )),
   makeComponent("Divider", ({ props }) => <VisualDivider {...props} />),
   makeComponent("ListBlock", ({ props }) => <VisualListBlock {...props} />),
 
   // ── 2. Live Status & Motion ────────────────────────────────────────────────
-  makeComponent("StatusBanner", ({ props }) => <VisualStatusBanner {...props} />),
+  makeComponent("StatusBanner", ({ props }) => (
+    <VisualStatusBanner
+      status={normalizeLiveStatus(props.status)}
+      title={props.title}
+      detail={props.detail}
+      progress={props.progress}
+      updatedAt={props.updatedAt}
+      startedAt={(props as { startedAt?: number }).startedAt}
+      phase={(props as { phase?: string }).phase}
+      actionLabel={(props as { actionLabel?: string }).actionLabel}
+    />
+  )),
   makeComponent("StatusCard", ({ props, renderNode }) => (
     <VisualStatusCard
-      status={props.status}
+      status={normalizeLiveStatus(props.status)}
       title={props.title}
       subtitle={props.subtitle}
       progress={props.progress}
-      meta={props.meta}
+      detail={(props as { detail?: string }).detail}
+      phase={(props as { phase?: string }).phase}
+      progressLabel={(props as { progressLabel?: string }).progressLabel}
+      meta={
+        typeof props.meta === "string"
+          ? props.meta
+          : Array.isArray(props.meta)
+            ? (props.meta as readonly { label: string; value: string }[])
+            : props.meta
+      }
     >
       {renderChildren(props.children, renderNode)}
     </VisualStatusCard>
   )),
   makeComponent("StepPipeline", ({ props }) => <VisualStepPipeline {...props} />),
-  makeComponent("Timeline", ({ props }) => <VisualTimeline {...props} />),
-  makeComponent("AnimatedMetric", ({ props }) => <VisualAnimatedMetric {...props} />),
-  makeComponent("StatGrid", ({ props }) => <VisualStatGrid {...props} />),
-  makeComponent("ProgressBar", ({ props }) => <VisualProgressBar {...props} />),
-  makeComponent("ProgressRing", ({ props }) => <VisualProgressRing {...props} />),
+  makeComponent("Timeline", ({ props }) => (
+    <VisualTimeline
+      title={(props as { title?: string }).title}
+      items={(Array.isArray(props.items) ? props.items : []).map((item: any) => ({
+        title: item.title,
+        detail: item.detail,
+        timestamp: item.time,
+        time: item.time,
+        tone: item.tone,
+      }))}
+    />
+  )),
+  makeComponent("AnimatedMetric", ({ props }) => (
+    <VisualAnimatedMetric
+      label={props.label}
+      value={props.value}
+      prefix={props.prefix}
+      suffix={props.suffix}
+      delta={props.delta}
+      deltaTone={mapDeltaTone(props.deltaTone)}
+      caption={props.hint}
+      hint={props.hint}
+      sparkline={props.sparkline}
+      decimals={(props as { decimals?: number }).decimals}
+      color={(props as { color?: string }).color}
+    />
+  )),
+  makeComponent("StatGrid", ({ props }) => (
+    <VisualStatGrid
+      columns={props.columns}
+      items={(Array.isArray(props.items) ? props.items : []).map((item: any) => ({
+        ...item,
+        deltaTone: mapDeltaTone(item.deltaTone),
+        caption: item.hint,
+        hint: item.hint,
+      }))}
+    />
+  )),
+  makeComponent("ProgressBar", ({ props }) => (
+    <VisualProgressBar
+      value={props.value}
+      label={props.label}
+      detail={props.detail}
+      tone={mapTone(props.tone)}
+      indeterminate={props.indeterminate}
+    />
+  )),
+  makeComponent("ProgressRing", ({ props }) => (
+    <VisualProgressRing
+      value={props.value}
+      label={props.label}
+      size={props.size}
+      tone={mapTone(props.tone)}
+    />
+  )),
   makeComponent("Meter", ({ props }) => <VisualMeter {...props} />),
 
   // ── 3. Data & Content ──────────────────────────────────────────────────────
-  makeComponent("DataTable", ({ props }) => <VisualDataTable {...props} />),
-  makeComponent("ComparisonCard", ({ props }) => <VisualComparisonCard {...props} />),
-  makeComponent("KeyValueList", ({ props }) => <VisualKeyValueList {...props} />),
-  makeComponent("Callout", ({ props }) => <VisualCallout {...props} />),
-  makeComponent("EntityCard", ({ props }) => <VisualEntityCard {...props} />),
-  makeComponent("LinkCard", ({ props }) => <VisualLinkCard {...props} />),
+  makeComponent("DataTable", ({ props }) => (
+    <VisualDataTable
+      title={props.title}
+      columns={Array.isArray(props.columns) ? props.columns : []}
+      rows={Array.isArray(props.rows) ? props.rows : []}
+      searchable={props.searchable}
+      sortable={props.sortable}
+      pageSize={props.pageSize}
+      maxRows={props.pageSize}
+      compact={props.compact}
+    />
+  )),
+  makeComponent("ComparisonCard", ({ props }) => (
+    <VisualComparisonCard
+      title={props.title}
+      subtitle={(props as { subtitle?: string }).subtitle}
+      columns={Array.isArray(props.columns) ? props.columns : []}
+      rows={(Array.isArray(props.rows) ? props.rows : []).map((row: any) => ({
+        label: row.label,
+        values: row.values,
+        highlight: row.highlight,
+      }))}
+    />
+  )),
+  makeComponent("KeyValueList", ({ props }) => (
+    <VisualKeyValueList
+      columns={props.columns}
+      layout={props.columns === "2" ? "grid" : "inline"}
+      items={(Array.isArray(props.items) ? props.items : []).map((item: any) => ({
+        label: item.key,
+        key: item.key,
+        value: item.value,
+        copyable: item.copyable,
+        tone: mapTone(item.tone),
+      }))}
+    />
+  )),
+  makeComponent("Callout", ({ props }) => (
+    <VisualCallout title={props.title} text={props.body} body={props.body} tone={mapTone(props.tone) ?? props.tone} />
+  )),
+  makeComponent("EntityCard", ({ props }) => (
+    <VisualEntityCard
+      name={props.title}
+      title={props.title}
+      subtitle={props.subtitle}
+      description={props.description}
+      badge={props.badge}
+      status={props.badge}
+      tone={props.tone}
+      statusTone={mapTone(props.tone)}
+      meta={props.meta}
+    />
+  )),
+  makeComponent("LinkCard", ({ props }) => (
+    <VisualLinkCard
+      title={props.title}
+      url={props.url}
+      description={props.subtitle}
+      subtitle={props.subtitle}
+      domain={props.domain}
+      badge={(props as { badge?: string }).badge}
+    />
+  )),
   makeComponent("ImageCard", ({ props }) => <VisualImageCard {...props} />),
-  makeComponent("AvatarGroup", ({ props }) => <VisualAvatarGroup {...props} />),
-  makeComponent("TagList", ({ props }) => <VisualTagList {...props} />),
-  makeComponent("Badge", ({ props }) => <VisualBadge {...props} />),
+  makeComponent("AvatarGroup", ({ props }) => (
+    <VisualAvatarGroup
+      max={props.max}
+      items={(Array.isArray(props.items) ? props.items : []).map((item: any) => ({
+        name: item.name,
+      }))}
+    />
+  )),
+  makeComponent("TagList", ({ props }) => (
+    <VisualTagList
+      items={(Array.isArray(props.tags) ? props.tags : []).map((tag: any) =>
+        typeof tag === "string"
+          ? tag
+          : { label: tag.label, tone: mapTone(tag.tone) },
+      )}
+    />
+  )),
+  makeComponent("Badge", ({ props }) => (
+    <VisualBadge label={props.label} tone={mapTone(props.tone)} />
+  )),
   makeComponent("CodeSnippet", ({ props }) => <VisualCodeSnippet {...props} />),
-  makeComponent("DiffView", ({ props }) => <VisualDiffView {...props} />),
-  makeComponent("Text", ({ props }) => <VisualText {...props} />),
+  makeComponent("DiffView", ({ props }) => (
+    <VisualDiffView
+      before={props.before}
+      after={props.after}
+      title={props.title}
+      beforeLabel={props.beforeLabel}
+      afterLabel={props.afterLabel}
+    />
+  )),
+  makeComponent("Text", ({ props }) => (
+    <VisualText text={props.text} variant={props.variant as never} tone={mapTone(props.tone) as never} />
+  )),
   makeComponent("MarkdownText", ({ props }) => <VisualMarkdownText {...props} />),
 
   // ── 4. Forms, Interactive Controls & Chat Flow ─────────────────────────────
@@ -245,6 +438,8 @@ const components = [
     return (
       <VisualTextInput
         label={props.label}
+        name={props.name}
+        rules={props.rules}
         placeholder={props.placeholder}
         inputType={props.type}
         value={typeof field.value === "string" ? field.value : undefined}
@@ -264,6 +459,7 @@ const components = [
         name={props.name}
         label={props.label}
         placeholder={props.placeholder}
+        rules={props.rules}
         rows={props.rows}
         value={typeof field.value === "string" ? field.value : undefined}
         onValueChange={(next) => field.setValue(next)}
@@ -277,6 +473,8 @@ const components = [
     return (
       <VisualSelect
         label={props.label}
+        name={props.name}
+        rules={(props as { rules?: string }).rules}
         placeholder={props.placeholder}
         options={Array.isArray(props.options) ? props.options : []}
         value={typeof field.value === "string" ? field.value : undefined}
@@ -392,25 +590,212 @@ const components = [
   makeComponent("FollowUpBlock", ({ props }) => <VisualFollowUpBlock {...props} />),
 
   // ── 5. Charts (Lazy D3 + Motion) ───────────────────────────────────────────
-  makeComponent("LineChart", ({ props }) => <LazyLineChart {...props} />),
-  makeComponent("AreaChart", ({ props }) => <LazyAreaChart {...props} />),
-  makeComponent("BarChart", ({ props }) => <LazyBarChart {...props} />),
-  makeComponent("ComposedChart", ({ props }) => <LazyComposedChart {...props} />),
-  makeComponent("ScatterChart", ({ props }) => <LazyScatterChart {...props} />),
-  makeComponent("CandlestickChart", ({ props }) => <LazyCandlestickChart {...props} />),
-  makeComponent("LiveLineChart", ({ props }) => <LazyLiveLineChart {...props} />),
+  makeComponent("LineChart", ({ props }) => (
+    <LazyLineChart
+      title={props.title}
+      subtitle={props.subtitle}
+      data={Array.isArray(props.data) ? props.data : []}
+      xKey={props.xKey}
+      series={Array.isArray(props.series) ? props.series : []}
+      height={props.height}
+      unit={props.unit}
+      curved={props.curved}
+      curve={props.curved === false ? "linear" : "monotone"}
+      showGrid={props.showGrid}
+      showLegend={props.showLegend}
+    />
+  )),
+  makeComponent("AreaChart", ({ props }) => (
+    <LazyAreaChart
+      title={props.title}
+      subtitle={props.subtitle}
+      data={Array.isArray(props.data) ? props.data : []}
+      xKey={props.xKey}
+      series={Array.isArray(props.series) ? props.series : []}
+      stacked={props.stacked}
+      height={props.height}
+      unit={props.unit}
+      showGrid={props.showGrid}
+      showLegend={props.showLegend}
+    />
+  )),
+  makeComponent("BarChart", ({ props }) => (
+    <LazyBarChart
+      title={props.title}
+      subtitle={props.subtitle}
+      data={Array.isArray(props.data) ? props.data : []}
+      xKey={props.xKey}
+      series={Array.isArray(props.series) ? props.series : []}
+      orientation={props.orientation}
+      stacked={props.stacked}
+      height={props.height}
+      unit={props.unit}
+      showGrid={props.showGrid}
+      showLegend={props.showLegend}
+    />
+  )),
+  makeComponent("ComposedChart", ({ props }) => {
+    const allSeries = Array.isArray(props.series) ? props.series : []
+    return (
+      <LazyComposedChart
+        title={props.title}
+        subtitle={props.subtitle}
+        data={Array.isArray(props.data) ? props.data : []}
+        xKey={props.xKey}
+        bars={allSeries.filter((s: any) => s.type === "bar")}
+        lines={allSeries.filter((s: any) => s.type !== "bar")}
+        series={allSeries}
+        height={props.height}
+        unit={props.unit}
+        showGrid={props.showGrid}
+        showLegend={props.showLegend}
+      />
+    )
+  }),
+  makeComponent("ScatterChart", ({ props }) => (
+    <LazyScatterChart
+      title={props.title}
+      subtitle={props.subtitle}
+      data={(Array.isArray(props.data) ? props.data : []).map((p: any) => ({
+        x: p.x,
+        y: p.y,
+        size: p.size,
+        r: p.size,
+        label: p.label,
+        group: p.group,
+      }))}
+      xLabel={props.xLabel}
+      yLabel={props.yLabel}
+      height={props.height}
+    />
+  )),
+  makeComponent("CandlestickChart", ({ props }) => (
+    <LazyCandlestickChart
+      title={props.title}
+      subtitle={props.subtitle}
+      data={Array.isArray(props.data) ? props.data : []}
+      height={props.height}
+      unit={props.unit}
+      showVolume={(props.data ?? []).some((d: any) => typeof d.volume === "number")}
+    />
+  )),
+  makeComponent("LiveLineChart", ({ props }) => (
+    <LazyLiveLineChart
+      title={props.title}
+      subtitle={props.subtitle}
+      points={Array.isArray(props.points) ? props.points : []}
+      data={(Array.isArray(props.points) ? props.points : []).map((p: any) => ({
+        label: String(p.t),
+        value: p.value,
+      }))}
+      tone={props.tone}
+      color={props.tone}
+      height={props.height}
+      unit={props.unit}
+    />
+  )),
   makeComponent("PieChart", ({ props }) => <LazyPieChart {...props} />),
   makeComponent("DonutChart", ({ props }) => <LazyDonutChart {...props} />),
-  makeComponent("RadarChart", ({ props }) => <LazyRadarChart {...props} />),
+  makeComponent("RadarChart", ({ props }) => (
+    <LazyRadarChart
+      title={props.title}
+      subtitle={props.subtitle}
+      axes={Array.isArray(props.axes) ? props.axes : []}
+      series={(Array.isArray(props.series) ? props.series : []).map((s: any) => ({
+        name: s.label,
+        label: s.label,
+        values: s.values,
+        color: s.color,
+      }))}
+      maxValue={props.max}
+      max={props.max}
+      height={props.height}
+    />
+  )),
   makeComponent("RadialChart", ({ props }) => <LazyRadialChart {...props} />),
-  makeComponent("RingChart", ({ props }) => <LazyRingChart {...props} />),
-  makeComponent("Gauge", ({ props }) => <LazyGauge {...props} />),
+  makeComponent("RingChart", ({ props }) => (
+    <LazyRingChart
+      title={props.title}
+      subtitle={props.subtitle}
+      data={Array.isArray(props.rings) ? props.rings : []}
+      rings={Array.isArray(props.rings) ? props.rings : []}
+      size={props.size}
+      height={props.size}
+    />
+  )),
+  makeComponent("Gauge", ({ props }) => (
+    <LazyGauge
+      title={props.title}
+      value={props.value}
+      min={props.min}
+      max={props.max}
+      label={props.label}
+      unit={props.unit}
+      thresholds={(props.thresholds ?? []).map((t: any) => ({
+        value: t.value,
+        tone:
+          t.tone === "good"
+            ? ("good" as const)
+            : t.tone === "warn"
+              ? ("warn" as const)
+              : t.tone === "bad"
+                ? ("bad" as const)
+                : undefined,
+      }))}
+    />
+  )),
   makeComponent("SunburstChart", ({ props }) => <LazySunburstChart {...props} />),
-  makeComponent("FunnelChart", ({ props }) => <LazyFunnelChart {...props} />),
-  makeComponent("HeatmapChart", ({ props }) => <LazyHeatmapChart {...props} />),
+  makeComponent("FunnelChart", ({ props }) => (
+    <LazyFunnelChart
+      title={props.title}
+      subtitle={props.subtitle}
+      stages={Array.isArray(props.stages) ? props.stages : []}
+      data={Array.isArray(props.stages) ? props.stages : []}
+      unit={props.unit}
+    />
+  )),
+  makeComponent("HeatmapChart", ({ props }) => (
+    <LazyHeatmapChart
+      title={props.title}
+      subtitle={props.subtitle}
+      rows={Array.isArray(props.rows) ? props.rows : []}
+      cols={Array.isArray(props.cols) ? props.cols : []}
+      yLabels={Array.isArray(props.rows) ? props.rows : []}
+      xLabels={Array.isArray(props.cols) ? props.cols : []}
+      values={Array.isArray(props.values) ? props.values : []}
+      cells={(Array.isArray(props.values) ? props.values : []).map((v: any) => ({
+        x: v.col,
+        y: v.row,
+        value: v.value,
+      }))}
+      unit={props.unit}
+    />
+  )),
   makeComponent("SankeyChart", ({ props }) => <LazySankeyChart {...props} />),
-  makeComponent("GanttChart", ({ props }) => <LazyGanttChart {...props} />),
-  makeComponent("Sparkline", ({ props }) => <LazySparkline {...props} />),
+  makeComponent("GanttChart", ({ props }) => (
+    <LazyGanttChart
+      title={props.title}
+      subtitle={props.subtitle}
+      tasks={(Array.isArray(props.tasks) ? props.tasks : []).map((t: any) => ({
+        id: t.id,
+        label: t.label,
+        start: t.start,
+        end: t.end,
+        progress: t.progress,
+        group: t.group,
+        tone: t.tone,
+      }))}
+    />
+  )),
+  makeComponent("Sparkline", ({ props }) => (
+    <LazySparkline
+      data={Array.isArray(props.values) ? props.values : []}
+      values={Array.isArray(props.values) ? props.values : []}
+      tone={props.tone}
+      color={props.tone}
+      height={props.height}
+    />
+  )),
 ]
 
 export const kikoOpenUILibrary = createLibrary({

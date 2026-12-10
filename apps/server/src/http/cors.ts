@@ -31,6 +31,10 @@ export function resolveAllowedOrigin(request: Request, env: Env): string | null 
 
 export function handleCorsPreflight(request: Request, env: Env): Response | null {
   if (request.method !== "OPTIONS") return null;
+  // Only intercept genuine CORS preflights; let other OPTIONS requests fall through.
+  if (!request.headers.get("origin")?.trim() || !request.headers.get("access-control-request-method")?.trim()) {
+    return null;
+  }
   const allowedOrigin = resolveAllowedOrigin(request, env);
   if (!allowedOrigin) return new Response(null, { status: 403 });
   return new Response(null, {

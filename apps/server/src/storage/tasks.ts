@@ -31,12 +31,45 @@ function normalizeTitle(text: string): string {
 const COLUMNS =
   "id, title, description, status, channel_id, source, summary, due_at, created_at, updated_at, completed_at";
 
+function clampLimit(limit: number | undefined): number {
+  if (limit === undefined || !Number.isFinite(limit)) return 50;
+  return Math.max(1, Math.min(200, Math.floor(limit)));
+}
+
+type TxStorage = Pick<DurableObjectStorage, "transactionSync">;
+
 export class TaskStore {
   private readonly sql: SqlStorage;
+  private readonly storage?: TxStorage;
   private onChange?: StoreChangeListener;
 
-  constructor(sql: SqlStorage) {
+  constructor(sql: SqlStorage, storageOrOpts?: TxStorage | { readonly storage?: TxStorage }) {
     this.sql = sql;
+    this.storage =
+      storageOrOpts && "transactionSync" in storageOrOpts
+        ? (storageOrOpts as TxStorage)
+        : (storageOrOpts as { readonly storage?: TxStorage } | undefined)?.storage;
+  }
+
+  private runAtomic<T>(fn: () => T): T {
+    if (this.storage) return this.storage.transactionSync(fn);
+    try {
+      this.sql.exec("BEGIN");
+    } catch {
+      return fn();
+    }
+    try {
+      const result = fn();
+      this.sql.exec("COMMIT");
+      return result;
+    } catch (error) {
+      try {
+        this.sql.exec("ROLLBACK");
+      } catch {
+        // ignore rollback failure; original error wins
+      }
+      throw error;
+    }
   }
 
   setOnChange(listener: StoreChangeListener | undefined): void {
@@ -50,7 +83,7 @@ export class TaskStore {
 
   list(opts?: { channelId?: string | null; status?: TaskStatus | "active" | "all"; limit?: number }): TaskRecord[] {
     const status = opts?.status ?? "active";
-    const limit = opts?.limit ?? 50;
+    const limit = clampLimit(opts?.limit);
     const where: string[] = [];
     const params: unknown[] = [];
     if (opts?.channelId) {
@@ -177,6 +210,9 @@ export class TaskStore {
   }
 
   decideByOwner(id: string, status: TaskStatus): TaskRecord {
+    if (!VALID_TASK_STATUSES.has(status)) {
+      throw new Error(`invalid_task_status:${String(status)}`);
+    }
     const existing = this.get(id);
     if (!existing) throw new Error(`task_not_found:${id}`);
     const now = Date.now();
@@ -184,14 +220,18 @@ export class TaskStore {
       ...existing,
       status,
       updatedAt: now,
-      completedAt: status === "completed" ? now : existing.completedAt,
+      completedAt: status === "completed" ? now : null,
     };
     this.save(next);
     return next;
   }
 
   delete(id: string): boolean {
-    const deleted = deleteReturningChanged(this.sql, `DELETE FROM tock_tasks WHERE id = ?`, id);
+    let deleted = false;
+    this.runAtomic(() => {
+      this.sql.exec(`UPDATE tock_deliverables SET task_id = NULL WHERE task_id = ?`, id);
+      deleted = deleteReturningChanged(this.sql, `DELETE FROM tock_tasks WHERE id = ?`, id);
+    });
     if (deleted) this.onChange?.({ action: "delete", id });
     return deleted;
   }

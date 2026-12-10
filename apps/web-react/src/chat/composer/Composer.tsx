@@ -26,7 +26,11 @@ import {
 } from "@kiko/client/chat/composerPromptHistory"
 import { getComposerPromptLengthValidationMessage } from "@kiko/client/chat/composerSubmission"
 import { loadStash, pushStash, removeStash, type PromptStashEntry } from "@kiko/client/chat/promptStash"
-import { pasteTextToFocusComposer, shouldTypeToFocusComposer } from "@kiko/client/timeline/composerFocusRedirect"
+import {
+  pasteTextToFocusComposer,
+  shouldRedirectInputToComposer,
+  shouldTypeToFocusComposer,
+} from "@kiko/client/timeline/composerFocusRedirect"
 import { getTimelinePageScrollKey } from "@kiko/client/timeline/pageScrollController"
 import {
   KIKO_API,
@@ -240,7 +244,7 @@ const pressable = (el: Element | null) =>
  * unbroken input that wraps inside the field instead of running under Send.
  */
 const inputRich =
-  "composer-tiptap min-h-7 ps-0 py-[calc((--spacing(7)-1lh)/2)] text-body text-primary caret-[var(--yk-caret)] whitespace-pre-wrap outline-none [&_p]:m-0 [&_p+p]:mt-1.5 [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-muted [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-sm [&_code]:bg-fill-secondary [&_code]:px-1 [&_code]:font-mono [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-primary [&_blockquote]:shadow-[inset_2px_0_0_var(--cds-fill-secondary)] [&_a]:text-primary [&_a]:underline [&_a]:decoration-(--cds-text-accent) [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-body [&_:is(h1,h2,h3)]:leading-(--text-body--line-height) [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-(--text-body--letter-spacing) [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-fill-secondary [&_hr.ProseMirror-selectednode]:bg-fill-accent [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-(--cds-fill-accent) [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-secondary [&_li[data-checked=true]>div]:line-through [&_[data-composer-chip-selected=true]]:relative [&_[data-composer-chip-selected=true]]:bg-context-chip [&_[data-composer-chip-selected=true]]:after:pointer-events-none [&_[data-composer-chip-selected=true]]:after:absolute [&_[data-composer-chip-selected=true]]:after:inset-0 [&_[data-composer-chip-selected=true]]:after:rounded-sm [&_[data-composer-chip-selected=true]]:after:bg-[Highlight] [&_[data-composer-chip-selected=true]]:after:opacity-30 [&_[data-composer-chip-selected=true]]:after:content-['']"
+  "composer-tiptap min-h-7 ps-0 py-[calc((--spacing(7)-1lh)/2)] text-base pointer-fine:text-body text-primary caret-[var(--yk-caret)] whitespace-pre-wrap outline-none [&_p]:m-0 [&_p+p]:mt-[0.65rem] [&_p.is-editor-empty:first-child]:relative [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:absolute [&_p.is-editor-empty:first-child]:before:inset-x-0 [&_p.is-editor-empty:first-child]:before:truncate [&_p.is-editor-empty:first-child]:before:text-muted [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)] min-w-0 wrap-anywhere break-words [&_strong]:font-semibold [&_code]:rounded-sm [&_code]:bg-fill-secondary [&_code]:px-1 [&_code]:font-mono [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ol]:m-0 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:m-0 [&_ul]:list-disc [&_ul]:ps-5 [&_li_p]:m-0 [&_blockquote]:m-0 [&_blockquote]:ps-2.5 [&_blockquote]:text-primary [&_blockquote]:shadow-[inset_2px_0_0_var(--cds-fill-secondary)] [&_a]:text-primary [&_a]:underline [&_a]:decoration-(--cds-text-accent) [&_a]:decoration-dotted [&_a]:underline-offset-[3px] [&_:is(h1,h2,h3)]:m-0 [&_:is(h1,h2,h3)]:text-body [&_:is(h1,h2,h3)]:leading-(--text-body--line-height) [&_:is(h1,h2,h3)]:font-semibold [&_:is(h1,h2,h3)]:tracking-(--text-body--letter-spacing) [&_hr]:my-2 [&_hr]:h-px [&_hr]:border-0 [&_hr]:bg-fill-secondary [&_hr.ProseMirror-selectednode]:bg-fill-accent [&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-checked]]:flex [&_li[data-checked]]:items-start [&_li[data-checked]]:gap-1.5 [&_li[data-checked]>label]:grid [&_li[data-checked]>label]:h-[calc(20/15*1em)] [&_li[data-checked]>label]:flex-none [&_li[data-checked]>label]:place-items-center [&_li[data-checked]>label_input]:m-0 [&_li[data-checked]>label_input]:accent-(--cds-fill-accent) [&_li[data-checked]>div]:min-w-0 [&_li[data-checked]>div]:flex-1 [&_li[data-checked=true]>div]:text-secondary [&_li[data-checked=true]>div]:line-through [&_[data-composer-chip-selected=true]]:relative [&_[data-composer-chip-selected=true]]:bg-context-chip [&_[data-composer-chip-selected=true]]:after:pointer-events-none [&_[data-composer-chip-selected=true]]:after:absolute [&_[data-composer-chip-selected=true]]:after:inset-0 [&_[data-composer-chip-selected=true]]:after:rounded-sm [&_[data-composer-chip-selected=true]]:after:bg-[Highlight] [&_[data-composer-chip-selected=true]]:after:opacity-30 [&_[data-composer-chip-selected=true]]:after:content-['']"
 
 function expandPluginSlashCommand(body: string, plugins: readonly PluginRecord[]): string {
   const match = body.match(/^\/([^\s/]+)(?:\s+([\s\S]*))?$/)
@@ -506,17 +510,33 @@ function useMainPaneFileDrop(
       setDragging(false)
       setDraggingMention(false)
     }
+    // Outside `#main` nothing handles the drag, and the browser's default drop
+    // would navigate away from the chat: swallow dragover/drop there.
+    const outsideMain = (e: DragEvent) =>
+      !(e.target instanceof Node) || !el.contains(e.target)
+    const onWindowDragOver = (e: DragEvent) => {
+      if (outsideMain(e)) e.preventDefault()
+    }
+    const onWindowDrop = (e: DragEvent) => {
+      if (!outsideMain(e)) return
+      e.preventDefault()
+      onDragEnd()
+    }
 
     el.addEventListener("dragenter", onDragEnter)
     el.addEventListener("dragover", onDragOver)
     el.addEventListener("dragleave", onDragLeave)
     el.addEventListener("drop", onDrop)
+    window.addEventListener("dragover", onWindowDragOver)
+    window.addEventListener("drop", onWindowDrop)
     window.addEventListener("dragend", onDragEnd)
     return () => {
       el.removeEventListener("dragenter", onDragEnter)
       el.removeEventListener("dragover", onDragOver)
       el.removeEventListener("dragleave", onDragLeave)
       el.removeEventListener("drop", onDrop)
+      window.removeEventListener("dragover", onWindowDragOver)
+      window.removeEventListener("drop", onWindowDrop)
       window.removeEventListener("dragend", onDragEnd)
     }
   }, [])
@@ -647,7 +667,7 @@ const ComposerSubmitActions = memo(function ComposerSubmitActions({
               aria-label={held ? "Sending when files finish" : "Queue follow-up message"}
               title={held ? "Sending when files finish" : "Queue follow-up (Enter)"}
               data-held={held ? "" : undefined}
-              className="inline-flex size-[30px] cursor-pointer items-center justify-center rounded-full border-0 [background:var(--yk-btn-primary)] text-white transition-colors duration-fast hover:[background:var(--yk-btn-primary-hover)] active:[background:var(--yk-btn-primary-pressed)]"
+              className="hit-coarse relative inline-flex size-[30px] cursor-pointer items-center justify-center rounded-full border-0 [background:var(--yk-btn-primary)] text-white transition-colors duration-fast hover:[background:var(--yk-btn-primary-hover)] active:[background:var(--yk-btn-primary-pressed)]"
             >
               <AppIcon icon={ArrowUp02Icon} size={16} strokeWidth={1.75} />
             </button>
@@ -657,7 +677,7 @@ const ComposerSubmitActions = memo(function ComposerSubmitActions({
             onClick={() => void abortThread(sessionId)}
             aria-label="Stop response"
             title="Stop response"
-            className="inline-flex size-[30px] cursor-pointer items-center justify-center rounded-full border-0 bg-control text-primary transition-colors duration-fast hover:bg-control-hover active:bg-control-pressed"
+            className="hit-coarse relative inline-flex size-[30px] cursor-pointer items-center justify-center rounded-full border-0 bg-control text-primary transition-colors duration-fast hover:bg-control-hover active:bg-control-pressed"
           >
             <AppIcon icon={StopIcon} size={14} />
           </button>
@@ -671,7 +691,7 @@ const ComposerSubmitActions = memo(function ComposerSubmitActions({
           aria-label={held ? "Sending when files finish" : "Send message"}
           title={held ? "Sending when files finish" : "Send message (Enter)"}
           className={cn(
-            "inline-flex size-[30px] cursor-pointer items-center justify-center rounded-full border-0 transition-colors duration-fast",
+            "hit-coarse relative inline-flex size-[30px] cursor-pointer items-center justify-center rounded-full border-0 transition-colors duration-fast",
             held
               ? "[background:var(--yk-btn-primary)] text-white opacity-80"
               : canSend
@@ -763,6 +783,7 @@ export function Composer({
   storedFilesRef.current = storedFiles
   const shownKeyRef = useRef("")
   const insertedAttachmentsRef = useRef<Set<string>>(new Set())
+  const submittedAttachmentKeysRef = useRef<Set<string>>(new Set())
   const resolvedAttachmentsRef = useRef<Set<string>>(new Set())
   const prevInlineIdsRef = useRef<Set<string>>(new Set())
   const programmaticAttachmentSyncRef = useRef(false)
@@ -1291,6 +1312,14 @@ export function Composer({
   const submit = useCallback(() => {
     const ed = editorRef.current
     if (!ed) return
+    // Resolve ready `pending:` chips to their uploaded file ids synchronously,
+    // before reading the body: the attachment-sync effect may not have swapped
+    // them yet, and a missed swap would send the literal `pending:<key>` ref.
+    for (const item of attachmentsRef.current.items()) {
+      if (item.status === "ready" && item.fileId) {
+        resolveInlineAttachment(item.key, item.fileId, item.name, item.size, item.preview)
+      }
+    }
     const body = readMarkdown()
     if (questionControllerRef.current.onComposerSubmit(body)) {
       return
@@ -1327,6 +1356,9 @@ export function Composer({
 
     if (quote) clearQuote(sessionIdRef.current)
     if (pageDataAttachment) setPageDataAttachment(null)
+    // From here the keys are sent: the attachment-sync effect must never
+    // re-insert their chips into the fresh draft.
+    for (const item of items) submittedAttachmentKeysRef.current.add(item.key)
     insertedAttachmentsRef.current.clear()
     resolvedAttachmentsRef.current.clear()
     retainedFilesRef.current.clear()
@@ -1340,7 +1372,7 @@ export function Composer({
     saveDraft(sessionIdRef.current)
     if (sheetRef.current) setSheet(false)
     ed.view.focus()
-  }, [loadDraftDoc, pluginsData, readMarkdown, saveDraft, scanInlineFiles])
+  }, [loadDraftDoc, pluginsData, readMarkdown, resolveInlineAttachment, saveDraft, scanInlineFiles])
   submitRef.current = submit
 
   useEffect(() => {
@@ -1371,6 +1403,8 @@ export function Composer({
       ...attachmentItems.filter((item) => isMedia(item.name, item.mime)),
     ]
     for (const item of ordered) {
+      // A submitted key whose clear has not landed yet must not be re-inserted.
+      if (submittedAttachmentKeysRef.current.has(item.key)) continue
       if (item.status === "failed") {
         pendingInsertionsRef.current.delete(item.key)
         continue
@@ -1448,6 +1482,15 @@ export function Composer({
       return
     }
     setStashed(res.entries)
+    // Stashing takes the text only: attachments and a pending quote must not
+    // linger into the next draft (the restored prompt is plain text).
+    attachmentsRef.current.clear()
+    insertedAttachmentsRef.current.clear()
+    resolvedAttachmentsRef.current.clear()
+    retainedFilesRef.current.clear()
+    pendingInsertionsRef.current.clear()
+    attachmentMetaRef.current.clear()
+    clearQuote(sessionIdRef.current)
     loadDraftDoc(undefined)
     saveDraft(sessionIdRef.current)
     editorRef.current?.view.focus()
@@ -1456,12 +1499,16 @@ export function Composer({
   const restoreStash = useCallback(
     (entry: PromptStashEntry) => {
       const current = readMarkdown()
+      // Remove first, then push the current draft: pushing first and removing
+      // second (from a fresh load inside removeStash) would resurrect the
+      // restored entry and drop the just-stashed current text from state.
+      const removed = removeStash(entry.id)
       if (current) {
         const pushed = pushStash(current)
         setStashed(pushed.entries)
+      } else {
+        setStashed(removed.entries)
       }
-      const res = removeStash(entry.id)
-      setStashed(res.entries)
       setStashOpen(false)
       setText(entry.prompt)
     },
@@ -1633,12 +1680,32 @@ export function Composer({
             if (longPaste(value)) return true
             if (!html) return pasteMarkdown(value)
             if (!STRUCTURED_HTML.test(html)) return false
+            // Capture the target session and caret now: the import resolves
+            // later, possibly after a thread switch or caret move, and the
+            // paste must land where (and in the chat) it started.
+            const pasteSessionId = sessionIdRef.current
+            const pasteFrom = ed.state.selection.from
+            const pasteTo = ed.state.selection.to
+            const pasteCaptured = (markdown: string) => {
+              if (sessionIdRef.current !== pasteSessionId) return
+              if (pasteFrom !== ed.state.selection.from || pasteTo !== ed.state.selection.to) {
+                const docSize = ed.state.doc.content.size
+                if (pasteFrom <= docSize && pasteTo <= docSize) {
+                  try {
+                    ed.commands.setTextSelection({ from: pasteFrom, to: pasteTo })
+                  } catch {
+                    // Caret range no longer resolves; paste at the live caret.
+                  }
+                }
+              }
+              pasteMarkdown(markdown)
+            }
             void import("@kiko/client/timeline/markdown-clipboard").then(
               (module) =>
-                pasteMarkdown(
+                pasteCaptured(
                   module.serializeRenderedMarkdownFragment(new DOMParser().parseFromString(html, "text/html").body),
                 ),
-              () => pasteMarkdown(value),
+              () => pasteCaptured(value),
             )
             return true
           },
@@ -1659,8 +1726,39 @@ export function Composer({
               pasteAsTextRef.current = 0
             }
             if (event.defaultPrevented) return true
+            // History recall only from an empty selection on the first line
+            // (ArrowUp) or last line (ArrowDown); elsewhere the arrows move
+            // the caret within the multiline draft as usual.
+            const historyLineEligible = (() => {
+              const sel = view.state.selection
+              if (!sel.empty) return false
+              const $from = sel.$from
+              let hardBreakBefore = false
+              let hardBreakAfter = false
+              $from.parent.forEach((child, offset) => {
+                if (child.type.name !== "hardBreak") return
+                if (offset < $from.parentOffset) hardBreakBefore = true
+                if (offset >= $from.parentOffset) hardBreakAfter = true
+              })
+              if (event.key === "ArrowUp") {
+                return (
+                  !hardBreakBefore &&
+                  !view.state.doc.textBetween(0, sel.from, "\n", "\ufffc").includes("\n")
+                )
+              }
+              if (event.key === "ArrowDown") {
+                return (
+                  !hardBreakAfter &&
+                  !view.state.doc
+                    .textBetween(sel.to, view.state.doc.content.size, "\n", "\ufffc")
+                    .includes("\n")
+                )
+              }
+              return false
+            })()
             if (
               (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+              historyLineEligible &&
               !event.shiftKey &&
               !event.altKey &&
               !event.metaKey &&
@@ -1719,8 +1817,7 @@ export function Composer({
               (event.metaKey || event.ctrlKey) &&
               !event.altKey &&
               !event.shiftKey &&
-              event.key.toLowerCase() === "k" &&
-              !view.state.selection.empty
+              event.key.toLowerCase() === "k"
             ) {
               event.preventDefault()
               event.stopPropagation()
@@ -1774,7 +1871,13 @@ export function Composer({
           if (historyRef.current && !recallingRef.current && next.getMarkdown() !== recalledRef.current) {
             historyRef.current = null
           }
-          if (heldRef.current) setHeld(false)
+          // A held send is cancelled by the user typing, not by our own
+          // programmatic chip swaps (pending: -> fileId) landing mid-upload.
+          const isProgrammaticEdit =
+            Boolean(transaction.getMeta(PROGRAM_EDIT)) ||
+            programmaticAttachmentSyncRef.current ||
+            recallingRef.current
+          if (heldRef.current && !isProgrammaticEdit) setHeld(false)
           if (transaction.docChanged) {
             const isProgram = Boolean(transaction.getMeta(PROGRAM_EDIT))
             scanInlineFiles(!isProgram)
@@ -1861,7 +1964,7 @@ export function Composer({
 
     const onTypeToFocus = (event: KeyboardEvent) => {
       if (!shouldTypeToFocusComposer(event) || event.keyCode === 229 || !wrapRef.current?.isConnected) return
-      if (event.key === "?" || overlayOpen()) return
+      if (overlayOpen()) return
       if (hasPendingQuestionRef.current && /^[1-9]$/.test(event.key)) return
       if (event.key === " " && pressable(document.activeElement)) return
       const ed = editorRef.current
@@ -1874,7 +1977,13 @@ export function Composer({
     const onPasteToFocus = (event: ClipboardEvent) => {
       if (forwarding || !wrapRef.current?.isConnected || event.clipboardData === null) return
       const text = pasteTextToFocusComposer(event)
-      if (text === null) return
+      // A files-only clipboard (screenshot copied as a file, no text) also
+      // belongs to the composer when focus is nowhere editable.
+      const fileOnly =
+        text === null &&
+        event.clipboardData.files.length > 0 &&
+        shouldRedirectInputToComposer(event)
+      if (text === null && !fileOnly) return
       const ed = editorRef.current
       if (!ed) return
       event.preventDefault()
@@ -1906,7 +2015,11 @@ export function Composer({
       })
       if (!key) return
       event.preventDefault()
-      window.dispatchEvent(new CustomEvent("kiko:composer-page-scroll", { detail: { phase: "down", key } }))
+      window.dispatchEvent(
+        new CustomEvent("kiko:composer-page-scroll", {
+          detail: { direction: key === "PageUp" ? "up" : "down", key },
+        }),
+      )
     }
 
     const onStashHotkey = (event: KeyboardEvent) => {
@@ -2299,7 +2412,7 @@ export function Composer({
       onDragOverCapture={handleComposerDragOverCapture}
       onDragLeaveCapture={handleComposerDragLeaveCapture}
       onDropCapture={handleComposerDropCapture}
-      className="group/composer glass-composer-dock chat-composer-lane shrink-0 pb-3 [--chat-composer-drawer-inset:1.25rem] [--chat-composer-glass-surface:var(--cds-surface-popover)]"
+      className="group/composer glass-composer-dock chat-composer-lane shrink-0 pb-[calc(0.75rem+env(safe-area-inset-bottom))] [--chat-composer-drawer-inset:1.25rem] [--chat-composer-glass-surface:var(--cds-surface-popover)]"
     >
       <div className="mx-auto w-full max-w-(--chat-content-max-width)">
       <ComposerCommandMenu

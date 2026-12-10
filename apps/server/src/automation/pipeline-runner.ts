@@ -54,6 +54,13 @@ export async function executePipeline(
     throw new Error(`pipeline_not_found_or_disabled:${pipelineId}`);
   }
   const run = deps.pipelines.createRun(pipeline, inputText);
+  // Cron jobs are armed as one-shot next occurrences in the owner timezone;
+  // re-arm the following occurrence for the next cycle.
+  try {
+    await deps.pipelines.rescheduleCron?.(pipelineId);
+  } catch (err) {
+    console.warn(`executePipeline rescheduleCron(${pipelineId}) failed:`, err);
+  }
   return advancePipelineRun(deps, run.id);
 }
 
@@ -111,7 +118,27 @@ export async function advancePipelineRun(
   if (!run) throw new Error(`pipeline_run_not_found:${runId}`);
   if (run.status !== "running") return run;
   const pipeline = deps.pipelines.get(run.pipelineId);
-  if (!pipeline) {
+  const steps = [...run.steps];
+  // Execute from the step definitions snapshotted into the run at creation;
+  // fall back to the live pipeline only for legacy runs without a snapshot.
+  type SnapshotStep =
+    | { readonly kind: "channel"; readonly channelId: string; readonly instructions: string }
+    | { readonly kind: "approval"; readonly note: string };
+  const snapshotDefs: SnapshotStep[] = steps.map((s, i) => {
+    const live = pipeline?.steps[i];
+    if (s.kind === "approval") {
+      return { kind: "approval", note: s.note ?? (live?.kind === "approval" ? live.note : "") };
+    }
+    return {
+      kind: "channel",
+      channelId: s.channelId ?? (live?.kind === "channel" ? live.channelId : ""),
+      instructions: s.instructions ?? (live?.kind === "channel" ? live.instructions : ""),
+    };
+  });
+  if (snapshotDefs.length === 0 && pipeline) {
+    for (const live of pipeline.steps) snapshotDefs.push(live);
+  }
+  if (snapshotDefs.length === 0) {
     const failed: PipelineRunRecord = {
       ...run,
       status: "failed",
@@ -121,13 +148,13 @@ export async function advancePipelineRun(
     deps.pipelines.saveRun(failed);
     return failed;
   }
+  const pipelineName = pipeline?.name ?? run.pipelineId;
 
-  const steps = [...run.steps];
   let currentInput = run.inputText;
   let fromLabel = "the user";
   for (let prev = run.currentStep - 1; prev >= 0; prev--) {
     const prevRun = steps[prev];
-    const prevDef = pipeline.steps[prev];
+    const prevDef = snapshotDefs[prev];
     if (prevRun?.kind === "channel" && prevRun.output !== undefined) {
       currentInput = prevRun.output;
       if (prevDef?.kind === "channel") {
@@ -137,9 +164,9 @@ export async function advancePipelineRun(
     }
   }
 
-  for (let i = run.currentStep; i < pipeline.steps.length; i++) {
-    const step = pipeline.steps[i]!;
-    const nextStep = pipeline.steps[i + 1];
+  for (let i = run.currentStep; i < snapshotDefs.length; i++) {
+    const step = snapshotDefs[i]!;
+    const nextStep = snapshotDefs[i + 1];
     const nextLabel =
       nextStep?.kind === "channel"
         ? (deps.threads.meta(nextStep.channelId)?.title ?? nextStep.channelId)
@@ -150,7 +177,7 @@ export async function advancePipelineRun(
       run = { ...run, status: "waiting_approval", currentStep: i, steps };
       deps.pipelines.saveRun(run);
       await deps.notifyOwner(
-        `Pipeline "${pipeline.name}" paused for approval`,
+        `Pipeline "${pipelineName}" paused for approval`,
         step.note || `Step ${i + 1} requires approval.`,
         "normal",
       );
@@ -167,9 +194,9 @@ export async function advancePipelineRun(
     deps.pipelines.saveRun(run);
 
     const prompt = pipelineStepPrompt({
-      pipeline: pipeline.name,
+      pipeline: pipelineName,
       step: i,
-      steps: pipeline.steps.length,
+      steps: snapshotDefs.length,
       instructions: step.instructions,
       from: fromLabel,
       input: currentInput,
@@ -190,7 +217,7 @@ export async function advancePipelineRun(
     }
   }
 
-  run = { ...run, status: "done", currentStep: pipeline.steps.length, endedAt: Date.now() };
+  run = { ...run, status: "done", currentStep: snapshotDefs.length, endedAt: Date.now() };
   deps.pipelines.saveRun(run);
   return run;
 }

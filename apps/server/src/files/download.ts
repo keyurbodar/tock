@@ -2,9 +2,10 @@ import { publicUrl, readCapped } from "../lib/http.js";
 import type { Vault } from "../security/vault.js";
 import { toStoredFileSummary, type FileStore, type StoredFileSummary } from "./store.js";
 import { unzipFiltered } from "./zip.js";
-import type { WorkspaceStore } from "./workspace.js";
+import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "./workspace.js";
 
 const MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024;
+const DOWNLOAD_TIMEOUT_MS = 30_000;
 const MAX_REDIRECTS = 5;
 const MAX_EXTRACT_FILES = 250;
 const MAX_EXTRACT_TOTAL_BYTES = 16 * 1024 * 1024;
@@ -171,7 +172,17 @@ function isLikelyText(bytes: Uint8Array): boolean {
   for (let i = 0; i < sample.length; i += 1) {
     if (sample[i] === 0) return false;
   }
-  return true;
+  // Fatal UTF-8 validation (trimming a possibly split multi-byte tail of the sample).
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
+  for (let trim = 0; trim <= 3 && trim <= sample.byteLength; trim += 1) {
+    try {
+      decoder.decode(sample.subarray(0, sample.byteLength - trim));
+      return true;
+    } catch {
+      // try trimming a split trailing sequence; a genuinely invalid byte fails all trims
+    }
+  }
+  return false;
 }
 
 function isZipBytes(bytes: Uint8Array, name: string, mime: string): boolean {
@@ -238,7 +249,7 @@ function readTarString(buf: Uint8Array, start: number, len: number): string {
 }
 
 function parseTarEntries(tarBytes: Uint8Array): Record<string, Uint8Array> {
-  const entries: Record<string, Uint8Array> = {};
+  const entries: Record<string, Uint8Array> = Object.create(null);
   let offset = 0;
   let totalAccepted = 0;
 
@@ -317,6 +328,9 @@ export async function downloadUrlToKiko(
     }
   }
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DOWNLOAD_TIMEOUT_MS);
+  try {
   const doFetch = deps.fetcher ?? fetch;
   let current = startUrl;
   let response: Response | undefined;
@@ -325,6 +339,7 @@ export async function downloadUrlToKiko(
       method: "GET",
       headers: hop === 0 ? reqHeaders : { "user-agent": USER_AGENT },
       redirect: "manual",
+      signal: controller.signal,
     });
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get("location");
@@ -332,6 +347,9 @@ export async function downloadUrlToKiko(
       const next = publicUrl(new URL(location, current).href);
       if (!next) {
         return { ok: false, error: "redirect_to_disallowed_url", status: response.status };
+      }
+      if (current.protocol === "https:" && next.protocol === "http:") {
+        return { ok: false, error: "https_to_http_redirect_blocked", status: response.status };
       }
       current = next;
       continue;
@@ -389,7 +407,7 @@ export async function downloadUrlToKiko(
       if (clean) normalized.push({ path: clean, bytes: entryBytes });
     }
     const commonRoot = stripSingleTopFolder(normalized.map((e) => e.path));
-    const decoder = new TextDecoder();
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
     const writtenPaths: string[] = [];
     let skipped = 0;
 
@@ -398,13 +416,24 @@ export async function downloadUrlToKiko(
         skipped += 1;
         continue;
       }
+      if (entry.bytes.byteLength > MAX_WORKSPACE_FILE_BYTES) {
+        skipped += 1;
+        continue;
+      }
       if (!isLikelyText(entry.bytes)) {
+        skipped += 1;
+        continue;
+      }
+      let entryText: string;
+      try {
+        entryText = decoder.decode(entry.bytes);
+      } catch {
         skipped += 1;
         continue;
       }
       const rel = commonRoot ? entry.path.slice(commonRoot.length) : entry.path;
       const target = prefix ? `${prefix}/${rel}` : rel;
-      deps.workspace.write(target, decoder.decode(entry.bytes));
+      deps.workspace.write(target, entryText);
       writtenPaths.push(target);
     }
 
@@ -425,10 +454,18 @@ export async function downloadUrlToKiko(
 
   // Mode 2: Save directly to /workspace/<workspacePath>
   if (input.workspacePath) {
+    if (bytes.byteLength > MAX_WORKSPACE_FILE_BYTES) {
+      return { ok: false, error: "workspace_file_too_large" };
+    }
     if (!isLikelyText(bytes)) {
       return { ok: false, error: "binary_cannot_write_to_workspace_omit_workspacePath_to_store" };
     }
-    const text = new TextDecoder().decode(bytes);
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
+    } catch {
+      return { ok: false, error: "invalid_utf8_cannot_write_to_workspace" };
+    }
     const saved = deps.workspace.write(input.workspacePath, text);
     return {
       ok: true,
@@ -456,4 +493,12 @@ export async function downloadUrlToKiko(
     size: bytes.byteLength,
     file: toStoredFileSummary(meta),
   };
+  } catch (err) {
+    if (controller.signal.aborted) {
+      return { ok: false, error: "download_timeout" };
+    }
+    return { ok: false, error: err instanceof Error ? err.message : "download_failed" };
+  } finally {
+    clearTimeout(timer);
+  }
 }

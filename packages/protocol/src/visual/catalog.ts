@@ -869,9 +869,9 @@ export const KIKO_OPENUI_TOOLS: ToolSpec[] = [
             properties: {
               id: { type: "string" },
               name: { type: "string" },
-              path: { type: "string" },
+              mimeType: { type: "string" },
               size: { type: "number" },
-              mime: { type: "string" },
+              createdAt: { type: "number" },
             },
           },
         },
@@ -895,7 +895,8 @@ export const KIKO_OPENUI_TOOLS: ToolSpec[] = [
               name: { type: "string" },
               schedule: { type: "string" },
               enabled: { type: "boolean" },
-              lastStatus: { type: "string" },
+              lastRunStatus: { type: "string" },
+              nextRunAt: { type: "number" },
             },
           },
         },
@@ -915,9 +916,10 @@ export const KIKO_OPENUI_TOOLS: ToolSpec[] = [
           items: {
             type: "object",
             properties: {
+              id: { type: "string" },
               name: { type: "string" },
               enabled: { type: "boolean" },
-              state: { type: "string" },
+              connectionState: { type: "string" },
               toolCount: { type: "number" },
             },
           },

@@ -63,6 +63,7 @@ export const TOOL_SENTENCES: Readonly<Record<string, ToolSentence>> = {
   task_write: { kind: "write", action: "edit", status: say("Updating a task[ ({object})]", "Updated a task[ ({object})]", "updating a task"), object: (args) => text(args.title) ?? text(args.action) },
   codemode: { kind: "run", action: "command", status: say("Running code", "Ran code", "running code"), counted: (n) => `Ran code ${n} times` },
   http_request: { kind: "browse", action: "browse", status: say("Fetching[ {object}]", "Fetched[ {object}]", "fetching"), object: (args) => host(args.url), counted: (n) => `Fetched ${n} pages` },
+  download_url: { kind: "browse", action: "browse", status: say("Downloading[ {object}]", "Downloaded[ {object}]", "downloading"), object: (args) => host(args.url), counted: (n) => `Downloaded ${n} files` },
   file_read: { kind: "read", action: "read", status: say("Reading[ {object}]", "Read[ {object}]", "reading a file"), object: (args) => text(args.path) ?? text(args.id), counted: (n) => `Read ${n} files` },
   skill_read: { kind: "read", action: "read", status: say("Reading a skill", "Read the skill[ {object}]", "reading a skill"), object: (args) => text(args.name), counted: (n) => `Read ${n} skills` },
   save_skill: { kind: "write", action: "edit", status: say("Saving skill[ {object}]", "Saved skill[ {object}]", "saving a skill"), object: (args) => text(args.name) },

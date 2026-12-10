@@ -744,7 +744,9 @@ export class WorkspaceStore {
       .exec<{ path: string; content: string; size: number; updated_at: number }>(
         includeScratch
           ? `SELECT path, content, size, updated_at FROM tock_workspace_files ORDER BY updated_at DESC`
-          : `SELECT path, content, size, updated_at FROM tock_workspace_files WHERE path NOT LIKE '/workspace/.scratch/%' ORDER BY updated_at DESC`,
+          : `SELECT path, content, size, updated_at FROM tock_workspace_files
+             WHERE NOT (path >= '/workspace/.scratch/' AND path < '/workspace/.scratch0')
+             ORDER BY updated_at DESC`,
       )
       .toArray();
     return searchWorkspaceRows(rows, tokens, safeLimit);
@@ -781,10 +783,11 @@ export class WorkspaceStore {
     const rows = this.sql
       .exec<{ path: string; content: string }>(
         `SELECT path, content FROM tock_workspace_files
-         WHERE path = ? OR path LIKE ?
+         WHERE path = ? OR (path >= ? AND path < ?)
          ORDER BY path ASC`,
         normPrefix,
-        `${normPrefix}/%`,
+        `${normPrefix}/`,
+        `${normPrefix}0`,
       )
       .toArray();
     const matches: WorkspaceGrepMatch[] = [];
@@ -883,7 +886,7 @@ export class WorkspaceStore {
     const cutoff = now - Math.max(0, olderThanMs);
     const res = this.sql.exec(
       `DELETE FROM tock_workspace_files
-       WHERE path LIKE '/workspace/.scratch/%' AND updated_at < ?`,
+       WHERE path >= '/workspace/.scratch/' AND path < '/workspace/.scratch0' AND updated_at < ?`,
       cutoff,
     );
     return res.rowsWritten;

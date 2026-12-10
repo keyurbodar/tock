@@ -535,6 +535,10 @@ const INDEX_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_subagents_conv ON tock_subagents(conversation_id)`,
   `CREATE INDEX IF NOT EXISTS idx_threads_parent ON tock_threads(parent_thread_id)`,
   `CREATE INDEX IF NOT EXISTS idx_plugins_updated ON tock_plugins(updated_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_tasks_channel_status_updated ON tock_tasks(channel_id, status, updated_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_deliverables_task ON tock_deliverables(task_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_deliverables_channel ON tock_deliverables(channel_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_surfaces_channel_status_updated ON tock_surfaces(channel_id, status, updated_at)`,
   WORKSPACE_REVISIONS_STATEMENTS[1]!,
 ];
 
@@ -544,6 +548,11 @@ export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
     .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'schema_version'`)
     .toArray();
   if (rows[0]?.value === SCHEMA_VERSION) {
+    // Indexes are idempotent (`IF NOT EXISTS`); (re)assert them on every open so
+    // databases created before an index was added still gain it without a version bump.
+    for (const stmt of INDEX_STATEMENTS) {
+      sql.exec(stmt);
+    }
     return;
   }
 

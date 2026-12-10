@@ -1,5 +1,5 @@
 import { raceFirstFound } from "../lib/effect.js";
-import { publicUrl, readCapped } from "../lib/http.js";
+import { attachmentDisposition, publicUrl, readCapped } from "../lib/http.js";
 export { publicUrl };
 import { decodeEntities } from "../lib/text.js";
 
@@ -345,11 +345,18 @@ export async function handleLink(
     async () => {
       const icon = await resolveIcon(host, fetcher).catch(() => null);
       if (!icon) return new Response(null, { status: 404, headers: { "cache-control": `public, max-age=${FAIL_TTL_S}` } });
+      const active = icon.type.split(";")[0]!.trim().toLowerCase() === "image/svg+xml";
       return new Response(icon.body, {
         headers: {
           "content-type": icon.type,
           "cache-control": `public, max-age=${TTL_S}`,
           "x-content-type-options": "nosniff",
+          ...(active
+            ? {
+                "content-disposition": attachmentDisposition("icon.svg"),
+                "content-security-policy": "sandbox; default-src 'none'",
+              }
+            : {}),
         },
       });
     },

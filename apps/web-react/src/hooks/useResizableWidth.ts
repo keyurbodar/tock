@@ -119,6 +119,7 @@ export function useResizableWidth(options: UseResizableWidthOptions): {
     return {
       width: startWidth,
       edge,
+      cancelOnInterrupt: true,
       bounds: { min: minWidth, max: maxWidth },
       resize(nextWidth) {
         host?.style.setProperty(RESIZABLE_WIDTH_PROPERTY, `${nextWidth}px`)

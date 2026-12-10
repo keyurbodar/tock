@@ -237,6 +237,23 @@ export async function configureSession(
     },
     BACKGROUND_CONTEXT,
   );
+  // Persist onto the thread row so reloads (syncSessionModel reads the channel
+  // config) keep the choice, and broadcast thread.meta so other tabs follow.
+  const threadId =
+    ctx.threads.threadOfSession(sessionId) ?? (sessionId === ROOT_SESSION ? MAIN_THREAD_ID : undefined);
+  if (threadId) {
+    const prev = ctx.threads.channelConfig(threadId);
+    const modelChanged = opts.model !== undefined && prev?.model !== opts.model;
+    const thinkingChanged = opts.thinkingLevel !== undefined && prev?.thinkingLevel !== opts.thinkingLevel;
+    if (prev && (modelChanged || thinkingChanged)) {
+      ctx.threads.configureChannel(threadId, {
+        ...(opts.model !== undefined ? { model: opts.model } : {}),
+        ...(opts.thinkingLevel !== undefined ? { thinkingLevel: opts.thinkingLevel } : {}),
+      });
+      const meta = ctx.threads.meta(threadId);
+      if (meta) ctx.broadcastMeta(threadId, meta);
+    }
+  }
   return { sessionId, model: parsedModel ?? undefined, thinkingLevel: opts.thinkingLevel };
 }
 

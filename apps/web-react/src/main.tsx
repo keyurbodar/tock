@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import {
+  clearHotSnapshot,
   createHotSnapshotWriter,
   readHotSnapshot,
   toHotEntryPreview,
@@ -14,7 +15,6 @@ import {
   type HotSessionSummary,
 } from "~/lib/hot-snapshot"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
-import { toast } from "~/components/ui"
 import { installContextChipPalette } from "~/lib/context-chips"
 import { installKeyboardFocusModality } from "~/lib/keyboard-focus"
 import { initTheme } from "~/lib/theme"
@@ -27,15 +27,20 @@ import { router } from "~/router"
 import { installLiveResize } from "~/shell/resize"
 import { bootApp, noMeta, useAppStore, type Session } from "~/state/app-store"
 
-interface KikoPreload {
-  readonly at: number
-  readonly sessions: Promise<unknown>
-}
-
 declare global {
   interface Window {
-    __kikoPreload?: KikoPreload
+    __kikoBooted?: boolean
   }
+}
+
+const fixturesEnabled = import.meta.env.VITE_FIXTURES === "1" || import.meta.env.VITE_FIXTURES === "true"
+const HOT_SNAPSHOT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
+
+function showBootError(err: unknown): void {
+  const rootEl = document.getElementById("app")
+  if (!rootEl) return
+  const msg = err instanceof Error ? err.message : String(err)
+  rootEl.innerHTML = `<div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-primary"><img src="/brand/yuki-fuji.svg" alt="Yuki" class="size-14"/><p class="m-0 text-body font-medium">Yuki hit a startup snag</p><p class="m-0 max-w-[420px] text-footnote text-secondary">${msg.replace(/[<>&]/g, "")}</p><button onclick="location.reload()" class="mt-2 h-[34px] cursor-pointer rounded-sm border-0 bg-accent px-4 text-footnote font-medium text-white">Reload</button></div>`
 }
 
 const isChannelIcon = Schema.is(ChannelIcon)
@@ -47,6 +52,16 @@ function hydrateFromHotSnapshot(): void {
   const hot = readHotSnapshot()
   const state = useAppStore.getState()
   if (!hot || hot.sessions.length === 0 || state.sessionsLoaded) return
+  // Age + owner check: never trust a stale snapshot, or one left behind by a
+  // previous signed-out user on this browser (auth on but no backend owner).
+  if (Date.now() - hot.savedAt > HOT_SNAPSHOT_MAX_AGE_MS) {
+    clearHotSnapshot()
+    return
+  }
+  if (resolveClerkPublishableKey() && !getBackendConfig()) {
+    clearHotSnapshot()
+    return
+  }
   const sessions: Session[] = hot.sessions.map((item) => ({
     id: item.id,
     title: item.title,
@@ -67,29 +82,6 @@ function hydrateFromHotSnapshot(): void {
     },
   }))
   useAppStore.setState((s) => (s.sessionsLoaded ? s : { sessions, sessionsLoaded: true }))
-}
-
-function installPreloadHandoff(): void {
-  const preload = window.__kikoPreload
-  if (!preload || typeof window.fetch !== "function") return
-  const nativeFetch = window.fetch.bind(window)
-  let consumed = false
-  window.fetch = ((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url
-    if (!consumed && url === "/api/sessions" && Date.now() - preload.at < 15_000) {
-      consumed = true
-      window.fetch = nativeFetch
-      delete window.__kikoPreload
-      return preload.sessions.then((data) => {
-        if (data === null || data === undefined) return nativeFetch(input, init)
-        return new Response(JSON.stringify(data), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        })
-      })
-    }
-    return nativeFetch(input, init)
-  }) as typeof window.fetch
 }
 
 function installHotSnapshotSync(): void {
@@ -117,6 +109,12 @@ function installHotSnapshotSync(): void {
   })
 
   useAppStore.subscribe((state, prev) => {
+    if (state.sessionsLoaded && state.sessions.length === 0) {
+      // Empty (e.g. after sign-out reset): drop the snapshot instead of leaving
+      // the previous user's sessions behind for the next paint.
+      clearHotSnapshot()
+      return
+    }
     if (
       state.sessions !== prev.sessions ||
       state.activeThreadId !== prev.activeThreadId ||
@@ -128,14 +126,12 @@ function installHotSnapshotSync(): void {
 }
 
 async function start(): Promise<void> {
-  installGlobalChunkRecovery(() => {
-    toast.info("A new version of Kiko is ready. Reload to update.")
-  })
+  installGlobalChunkRecovery()
   initTheme()
   installContextChipPalette()
   installKeyboardFocusModality()
   installLiveResize(150)
-  if (import.meta.env.VITE_FIXTURES) {
+  if (fixturesEnabled) {
     try {
       const { installFixtures } = await import("./fixtures/install")
       installFixtures()
@@ -143,7 +139,6 @@ async function start(): Promise<void> {
       console.error("[fixtures] Failed to install fixtures, continuing boot:", err)
     }
   } else {
-    installPreloadHandoff()
     hydrateFromHotSnapshot()
     installHotSnapshotSync()
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
@@ -154,45 +149,75 @@ async function start(): Promise<void> {
     }
   }
 
-  const startLiveBackend = () => {
-    void import("./lib/live-sync")
+  const authEnabled = Boolean(resolveClerkPublishableKey())
+  // Sign-out / disconnect surfaces as a null backend: drop the hot snapshot.
+  subscribeBackendConfig(() => {
+    if (!getBackendConfig()) clearHotSnapshot()
+  })
+
+  let liveBackendStarted = false
+  const canBootLiveBackend = (): boolean => {
+    if (!authEnabled) return true
+    // Auth on: only boot once a backend exists (written by the auth bridge
+    // after sync/deploy for the signed-in user). The bridge masks any
+    // mismatched-owner config before the shell can use it.
+    return Boolean(getBackendConfig())
+  }
+  const startLiveBackend = async (): Promise<void> => {
+    if (liveBackendStarted) return
+    liveBackendStarted = true
+    try {
+      // Await registration before bootApp() so early appEvents are not dropped.
+      await import("./lib/live-sync")
+    } catch (err) {
+      console.error("[boot] Failed to load live-sync, booting anyway:", err)
+    }
+    if (!canBootLiveBackend()) {
+      liveBackendStarted = false
+      waitForBackend()
+      return
+    }
     bootApp()
   }
-
-  const needsAuthBackend = Boolean(resolveClerkPublishableKey()) && !getBackendConfig()
-  if (needsAuthBackend) {
+  const waitForBackend = (): void => {
     const unsub = subscribeBackendConfig(() => {
-      if (getBackendConfig()) {
+      if (canBootLiveBackend()) {
         unsub()
-        startLiveBackend()
+        void startLiveBackend()
       }
     })
+  }
+
+  if (canBootLiveBackend()) {
+    void startLiveBackend()
   } else {
-    startLiveBackend()
+    waitForBackend()
   }
 
   const rootEl = document.getElementById("app")
   if (rootEl) {
     rootEl.innerHTML = ""
-    createRoot(rootEl).render(
+    createRoot(rootEl, {
+      onUncaughtError: (error) => {
+        console.error("[boot] Uncaught render error:", error)
+        showBootError(error)
+      },
+    }).render(
       <StrictMode>
-        <KikoAuthProvider>
-          <QueryClientProvider client={queryClient}>
-            <ErrorBoundary variant="page" label="Kiko">
+        <ErrorBoundary variant="page" label="Kiko">
+          <KikoAuthProvider>
+            <QueryClientProvider client={queryClient}>
               <RouterProvider router={router} />
-            </ErrorBoundary>
-          </QueryClientProvider>
-        </KikoAuthProvider>
+            </QueryClientProvider>
+          </KikoAuthProvider>
+        </ErrorBoundary>
       </StrictMode>,
     )
+    window.__kikoBooted = true
   }
 }
 
 void start().catch((err) => {
   console.error("[boot] Fatal startup error:", err)
-  const rootEl = document.getElementById("app")
-  if (rootEl) {
-    const msg = err instanceof Error ? err.message : String(err)
-    rootEl.innerHTML = `<div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-primary"><img src="/brand/yuki-fuji.svg" alt="Yuki" class="size-14"/><p class="m-0 text-body font-medium">Yuki hit a startup snag</p><p class="m-0 max-w-[420px] text-footnote text-secondary">${msg.replace(/[<>&]/g, "")}</p><button onclick="location.reload()" class="mt-2 h-[34px] cursor-pointer rounded-sm border-0 bg-accent px-4 text-footnote font-medium text-white">Reload</button></div>`
-  }
+  showBootError(err)
 })

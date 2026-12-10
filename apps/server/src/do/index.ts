@@ -34,6 +34,7 @@ import { exportPortableZip } from "../files/backup-export.js";
 import { FileStore } from "../files/store.js";
 import { WorkspaceStore } from "../files/workspace.js";
 import { ExecutionGuards } from "../lib/guards.js";
+import { isTriageSession } from "../lib/text.js";
 import { CatalogStore } from "../mcp/catalog-store.js";
 import { McpHub, type McpToolPolicy } from "../mcp/hub.js";
 import { McpOAuthStore, type McpScope } from "../mcp/oauth-store.js";
@@ -76,7 +77,7 @@ import type {
 import { createWebFetchExtension } from "../runtime/tools/webfetch.js";
 import { buildKikoExtension, createDjsRuntime, openPiStorage, refreshArtifactWithBroadcast, renderArtifactForHttp, type KikoContext } from "./context.js";
 import { attachDomainSync } from "./domain-sync.js";
-import { dispatchRpcRequest, publicPayload } from "./rpc.js";
+import { dispatchRpcRequest, isMissingPiSessionError, publicPayload } from "./rpc.js";
 import { RunStateStore, type PendingAskRecord } from "./run-state.js";
 import * as ops from "./session-ops.js";
 import { SessionStreamHub } from "./stream.js";
@@ -86,16 +87,6 @@ const MCP_IDLE_GRACE_MS = 60_000;
 const CONSOLIDATE_EVERY_MESSAGES = 10;
 const HEARTBEAT_SESSION_META_KEY = "heartbeat_session_id";
 const photonImages = createCloudflarePhotonImages();
-
-function isMissingPiSessionError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  return (
-    msg.includes("Unknown pi session") ||
-    msg.includes("Invalid pi session") ||
-    msg.includes("Unknown conversation") ||
-    msg.includes("not found")
-  );
-}
 
 export const DEFAULT_OWNER = DEFAULT_LOCAL_OWNER;
 
@@ -140,6 +131,8 @@ export class TockDO extends DurableObject<Env> {
   private readonly runningSessions = new Set<string>();
   private readonly queuedSessions = new Set<string>();
   private readonly wakingSessions = new Set<string>();
+  /** Sessions whose first post-start !busy reconcile this instance has already settled. */
+  private readonly reconciledSessions = new Set<string>();
   private readonly backgroundSessions = new Set<string>();
   private readonly naming = new Set<string>();
   private mcpIdleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -152,16 +145,17 @@ export class TockDO extends DurableObject<Env> {
 
   readonly scheduler = new Scheduler({
     callbacks: {
-      runRoutine: async (p: { routineId: string }) => { await runExecuteRoutine(this.kikoCtx, p.routineId, false); },
-      retryRoutine: async (p: { routineId: string }) => { await runExecuteRoutine(this.kikoCtx, p.routineId, true); },
-      runPipeline: async (p: { pipelineId: string; input?: string }) => { await executePipeline(this.kikoCtx, p.pipelineId, p.input ?? ""); },
-      advancePipeline: async (p: { runId: string }) => { await advancePipelineRun(this.kikoCtx, p.runId); },
-      sweepStuck: async () => { await this.runState.sweepStuck(); },
-      sweepAnswered: async () => { await this.runState.sweepStuck(); },
-      runFollowup: async (p: { sessionId: string; note: string }) => { await this.executeFollowup(p.sessionId, p.note); },
-      consolidateMemory: async (p: { sessionId: string }) => { await ops.consolidateSessionMemory(this.kikoCtx, p.sessionId); },
-      refreshArtifact: async (p: { artifactId: string }) => { await refreshArtifactWithBroadcast(this.kikoCtx, p.artifactId); },
+      runRoutine: async (p: { routineId: string }) => { this.guards.resetSlice(); await runExecuteRoutine(this.kikoCtx, p.routineId, false); },
+      retryRoutine: async (p: { routineId: string }) => { this.guards.resetSlice(); await runExecuteRoutine(this.kikoCtx, p.routineId, true); },
+      runPipeline: async (p: { pipelineId: string; input?: string }) => { this.guards.resetSlice(); await executePipeline(this.kikoCtx, p.pipelineId, p.input ?? ""); },
+      advancePipeline: async (p: { runId: string }) => { this.guards.resetSlice(); await advancePipelineRun(this.kikoCtx, p.runId); },
+      sweepStuck: async () => { this.guards.resetSlice(); await this.runState.sweepStuck(); },
+      sweepAnswered: async () => { this.guards.resetSlice(); await this.runState.sweepStuck(); },
+      runFollowup: async (p: { sessionId: string; note: string }) => { this.guards.resetSlice(); await this.executeFollowup(p.sessionId, p.note); },
+      consolidateMemory: async (p: { sessionId: string }) => { this.guards.resetSlice(); await ops.consolidateSessionMemory(this.kikoCtx, p.sessionId); },
+      refreshArtifact: async (p: { artifactId: string }) => { this.guards.resetSlice(); await refreshArtifactWithBroadcast(this.kikoCtx, p.artifactId); },
       processWebhook: async (payload: WebhookDeliveryPayload) => {
+        this.guards.resetSlice();
         try {
           await processWebhookDelivery(this.kikoCtx, payload);
         } catch (err) {
@@ -304,12 +298,60 @@ export class TockDO extends DurableObject<Env> {
   async onStart(): Promise<void> {
     await this.seedCredentials();
     await this.busySessions();
+    await this.reconcileRoutineSessions();
     await this.stream.restoreSubscribedWatches();
     this.ctx.waitUntil(
       Promise.allSettled([
         this.mcp.dropOrphanServers(),
         this.routines.syncBuiltins(this.settingsStore.get()),
       ]),
+    );
+  }
+
+  /** The real pi conversation id behind the heartbeat triage placeholder, if one was ever created. */
+  private heartbeatSessionId(): string | undefined {
+    return this.ctx.storage.sql
+      .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = ?`, HEARTBEAT_SESSION_META_KEY)
+      .toArray()[0]?.value;
+  }
+
+  private isTriageSessionId(sessionId: string): boolean {
+    return isTriageSession(sessionId) || sessionId === this.heartbeatSessionId();
+  }
+
+  private settledTurnMarker(sessionId: string): string | undefined {
+    return this.ctx.storage.sql
+      .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = ?`, `settled_turn:${sessionId}`)
+      .toArray()[0]?.value;
+  }
+
+  private persistSettledTurnMarker(sessionId: string, marker: string): void {
+    this.ctx.storage.sql.exec(
+      `INSERT OR REPLACE INTO tock_meta (key, value) VALUES (?, ?)`,
+      `settled_turn:${sessionId}`,
+      marker,
+    );
+  }
+
+  /**
+   * Watches sessions with active routine runs so a run that finished while
+   * the DO was hibernated/evicted still gets its first !busy reconcile (and
+   * thus settleTurn) instead of wedging the routine in `running` forever.
+   */
+  private async reconcileRoutineSessions(): Promise<void> {
+    const sessionIds = new Set<string>();
+    for (const run of this.routines.listRuns(undefined, 200)) {
+      if (run.status !== "running" || !run.sessionId) continue;
+      const sid =
+        run.sessionId === HEARTBEAT_TRIAGE_SESSION ? this.heartbeatSessionId() : run.sessionId;
+      if (sid) sessionIds.add(sid);
+    }
+    await Promise.allSettled(
+      [...sessionIds].map((sid) =>
+        this.stream.ensureSessionWatch(sid, { reconcileInitial: true }).catch((cause) =>
+          this.warn(`routine-reconcile:${sid}`, `failed to reconcile routine session ${sid}`, cause),
+        ),
+      ),
     );
   }
 
@@ -393,6 +435,9 @@ export class TockDO extends DurableObject<Env> {
   }
 
   private async prepareWake(opts: WakeSessionOptions, watch = true): Promise<void> {
+    // A new turn is starting: its eventual !busy view must settle again even
+    // if this instance already reconciled the previous idle view.
+    this.reconciledSessions.delete(opts.sessionId);
     this.cancelMcpIdleDisconnect();
     if (opts.background) this.backgroundSessions.add(opts.sessionId);
     else this.backgroundSessions.delete(opts.sessionId);
@@ -425,9 +470,7 @@ export class TockDO extends DurableObject<Env> {
       return ROOT_SESSION;
     }
     if (sessionId === HEARTBEAT_TRIAGE_SESSION) {
-      const existing = this.ctx.storage.sql
-        .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = ?`, HEARTBEAT_SESSION_META_KEY)
-        .toArray()[0]?.value;
+      const existing = this.heartbeatSessionId();
       if (existing) {
         try {
           await this.harness.conversation(existing);
@@ -453,11 +496,14 @@ export class TockDO extends DurableObject<Env> {
       if (!isMissingPiSessionError(err)) throw err;
       const fresh = await this.harness.sessions.create();
       const freshId = String(fresh.id);
-      if (threadId && threadId !== MAIN_THREAD_ID) {
-        if (this.threads.session(threadId)) {
-          this.threads.rebind(threadId, freshId);
+      // Heal onto the caller's thread (or the thread already bound to the dead
+      // session) so the fresh conversation never spawns a ghost thread.
+      const tid = threadId ?? this.threads.threadOfSession(sessionId);
+      if (tid && tid !== MAIN_THREAD_ID) {
+        if (this.threads.session(tid)) {
+          this.threads.rebind(tid, freshId);
         } else {
-          this.threads.bind(threadId, freshId);
+          this.threads.bind(tid, freshId);
         }
       }
       return freshId;
@@ -465,7 +511,10 @@ export class TockDO extends DurableObject<Env> {
   }
 
   private async wakeSession(opts: WakeSessionOptions): Promise<PiReceipt & { readonly sessionId?: string }> {
-    const liveSessionId = await this.ensureLiveSession(opts.sessionId, opts.threadId);
+    const liveSessionId = await this.ensureLiveSession(
+      opts.sessionId,
+      opts.threadId ?? this.threads.threadOfSession(opts.sessionId),
+    );
     this.wakingSessions.add(liveSessionId);
     try {
       await this.prepareWake({ ...opts, sessionId: liveSessionId }, true);
@@ -567,14 +616,25 @@ export class TockDO extends DurableObject<Env> {
       }
     }
     const busy = live?.run !== undefined;
-    if (this.runningSessions.has(sessionId) === busy) return;
     if (busy) {
+      // A live run invalidates any earlier idle reconcile for this session.
+      this.reconciledSessions.delete(sessionId);
+      if (this.runningSessions.has(sessionId)) return;
       this.cancelMcpIdleDisconnect();
       this.runningSessions.add(sessionId);
       this.guards.startTurn(sessionId);
     } else {
-      this.runningSessions.delete(sessionId);
-      this.stream.flushStreaming(this.threads.thread(sessionId));
+      // First !busy reconcile in this instance (e.g. after hibernation, when
+      // runningSessions was reset and a plain transition check would skip
+      // settlement) must still run settleTurn below, exactly once.
+      const firstReconcile = !this.reconciledSessions.has(sessionId);
+      this.reconciledSessions.add(sessionId);
+      const wasRunning = this.runningSessions.has(sessionId);
+      if (!wasRunning && !firstReconcile) return;
+      if (wasRunning) {
+        this.runningSessions.delete(sessionId);
+        this.stream.flushStreaming(this.threads.threadOfSession(sessionId) ?? sessionId);
+      }
     }
     const fail = !busy && live?.runFailure ? classifyProviderFailure(live.runFailure.detail ?? live.runFailure.reason) : undefined;
     this.stream.announce("session.status", {
@@ -591,11 +651,11 @@ export class TockDO extends DurableObject<Env> {
   private async settleTurn(sessionId: string, failure: { reason: string; detail?: string } | undefined): Promise<void> {
     const entries = await this.harness.session(sessionId).messages();
     const summary = summarizeEntries(entries);
-    const threadId = this.threads.thread(sessionId);
+    const threadId = this.threads.threadOfSession(sessionId) ?? sessionId;
     const reply = entries.flatMap((e) => e.model ?? []).findLast((m) => m.role === "assistant");
     if (reply) this.guards.noteSpoke(sessionId);
     const at = failure?.reason === "aborted" ? 0 : typeof reply?.timestamp === "number" ? reply.timestamp : Date.now();
-    const meta = this.threads.replied(threadId, at, summary);
+    const meta = this.isTriageSessionId(sessionId) ? null : this.threads.replied(threadId, at, summary);
     if (meta) this.broadcastMeta(threadId, meta);
     const settledRun = this.routines.settleByOperationOrSession(
       this.lastOperationId.get(sessionId),
@@ -605,13 +665,26 @@ export class TockDO extends DurableObject<Env> {
     if (settledRun) {
       this.stream.announce("domain.changed", { domain: "schedules", action: "refresh", id: settledRun.routineId });
     }
+    // Persisted settled-entry marker: a post-hibernation reconcile of the
+    // same conversation tail must not re-notify or re-consolidate.
+    const lastEntryId = (entries.at(-1) as { readonly id?: unknown } | undefined)?.id;
+    const marker = `${lastEntryId !== undefined && lastEntryId !== null ? String(lastEntryId) : ""}|${failure?.reason ?? ""}|${typeof reply?.timestamp === "number" ? reply.timestamp : ""}`;
+    const alreadySettled = this.settledTurnMarker(sessionId) === marker;
+    this.persistSettledTurnMarker(sessionId, marker);
     if (this.canStopSessionWatch(sessionId)) {
       await this.stream.stopSessionWatch(sessionId);
     }
     if (!this.runningSessions.has(sessionId) && !this.queuedSessions.has(sessionId)) {
       this.scheduleMcpIdleDisconnect();
     }
-    if (failure?.reason !== "aborted" && !this.stream.viewed(sessionId) && this.stream.watchers() === 0 && !this.backgroundSessions.has(sessionId)) {
+    if (
+      !alreadySettled &&
+      summary.messageCount > 0 &&
+      failure?.reason !== "aborted" &&
+      !this.stream.viewed(sessionId) &&
+      this.stream.watchers() === 0 &&
+      !this.backgroundSessions.has(sessionId)
+    ) {
       this.ctx.waitUntil(
         ops.notifyOwner(
           this.kikoCtx, meta?.title || summary.title || "Kiko",
@@ -620,7 +693,7 @@ export class TockDO extends DurableObject<Env> {
         ).catch((c) => this.warn(`notify:${sessionId}`, "notifyOwner failed", c)),
       );
     }
-    if (summary.messageCount > 0 && summary.messageCount % CONSOLIDATE_EVERY_MESSAGES === 0) {
+    if (!alreadySettled && summary.messageCount > 0 && summary.messageCount % CONSOLIDATE_EVERY_MESSAGES === 0) {
       this.ctx.waitUntil(
         ops.consolidateSessionMemory(this.kikoCtx, sessionId, entries).catch((c) => this.warn(`consolidate:${sessionId}`, "consolidateSessionMemory failed", c)),
       );
@@ -631,17 +704,30 @@ export class TockDO extends DurableObject<Env> {
     if (this.mcpIdleTimer !== undefined) { clearTimeout(this.mcpIdleTimer); this.mcpIdleTimer = undefined; }
   }
 
+  private hasBusySessions(): boolean {
+    return (
+      this.runningSessions.size > 0 || this.queuedSessions.size > 0 || this.wakingSessions.size > 0
+    );
+  }
+
   private closeIdleMcpConnections(): Promise<void> {
-    const closable = Object.entries(this.mcpManager.mcpConnections)
-      .filter(([, conn]) => conn.connectionState !== "authenticating")
-      .map(([id]) => id);
-    if (closable.length === 0) return Promise.resolve();
+    if (this.hasBusySessions()) return Promise.resolve();
+    const snapshot = Object.entries(this.mcpManager.mcpConnections).filter(
+      ([, conn]) => conn.connectionState !== "authenticating",
+    );
+    if (snapshot.length === 0) return Promise.resolve();
     return Promise.allSettled(
-      closable.map((id) =>
-        this.mcpManager
+      snapshot.map(async ([id, conn]) => {
+        // Re-check at fire time: a session may have started during the grace
+        // period, and a reconnected server is a different connection object
+        // that must not be closed from under its fresh user.
+        if (this.hasBusySessions()) return;
+        if (this.mcpManager.mcpConnections[id] !== conn) return;
+        if (conn.connectionState === "authenticating") return;
+        await this.mcpManager
           .closeConnection(id)
-          .catch((c) => this.warn("mcp:idle-close", `closeConnection(${id}) failed`, c)),
-      ),
+          .catch((c) => this.warn("mcp:idle-close", `closeConnection(${id}) failed`, c));
+      }),
     ).then(() => undefined);
   }
 
@@ -649,11 +735,11 @@ export class TockDO extends DurableObject<Env> {
     const hasClosable = Object.values(this.mcpManager.mcpConnections).some(
       (conn) => conn.connectionState !== "authenticating",
     );
-    if (this.runningSessions.size > 0 || !hasClosable) return;
+    if (this.hasBusySessions() || !hasClosable) return;
     this.cancelMcpIdleDisconnect();
     this.mcpIdleTimer = setTimeout(() => {
       this.mcpIdleTimer = undefined;
-      if (this.runningSessions.size === 0) {
+      if (!this.hasBusySessions()) {
         void this.closeIdleMcpConnections();
       }
     }, MCP_IDLE_GRACE_MS);
@@ -673,7 +759,14 @@ export class TockDO extends DurableObject<Env> {
     const busyWatches: Promise<void>[] = [];
     for (const s of sessions) {
       const sid = String(s.id);
-      if (!this.subagents.isSubagentConversation(sid) && !this.threads.threadOfSession(sid)) {
+      // Never create a thread row for the triage conversation (its real pi id
+      // does not match the `triage:` prefix the thread list filters on), or
+      // it shows up as a mystery untitled thread.
+      if (
+        !this.isTriageSessionId(sid) &&
+        !this.subagents.isSubagentConversation(sid) &&
+        !this.threads.threadOfSession(sid)
+      ) {
         this.threads.thread(sid);
       }
       if (s.busy) {
@@ -732,7 +825,14 @@ export class TockDO extends DurableObject<Env> {
 
   private async executeFollowup(sessionId: string, note: string): Promise<void> {
     this.guards.resetSlice();
-    await this.wakeSession({ sessionId, text: `[scheduled-followup] ${note}`, runContextQuery: note, background: true, entry: { kind: "kiko.followup", data: { note } } });
+    await this.wakeSession({
+      sessionId,
+      threadId: this.threads.threadOfSession(sessionId) ?? null,
+      text: `[scheduled-followup] ${note}`,
+      runContextQuery: note,
+      background: true,
+      entry: { kind: "kiko.followup", data: { note } },
+    });
   }
 
   // --- Public DO RPC surface ---
@@ -867,15 +967,26 @@ export class TockDO extends DurableObject<Env> {
     if (channelId !== undefined && channelId !== "") {
       const targetSession = this.threads.session(channelId);
       if (!targetSession) throw new Error(`unknown_channel:${channelId}`);
-      return { ...(await this.chatPrompt(text, targetSession)), channelId };
+      return { ...(await this.chatPrompt(text, targetSession, { threadId: channelId })), channelId };
     }
     return this.chatPrompt(text, ROOT_SESSION);
   }
-  async chatPrompt(text: string, sessionId = ROOT_SESSION, opts?: { model?: string; thinkingLevel?: ThinkingLevelOption }) {
+  async chatPrompt(
+    text: string,
+    sessionId = ROOT_SESSION,
+    opts?: { model?: string; thinkingLevel?: ThinkingLevelOption; threadId?: string | null },
+  ) {
     await this.lifecycle.start();
-    await this.prepareWake({ sessionId, text, model: opts?.model, thinkingLevel: opts?.thinkingLevel }, this.stream.viewed(sessionId));
-    const res = await this.harness.prompt(text, { session: sessionId });
-    if (res.text) this.guards.noteSpoke(sessionId);
+    const liveSessionId = await this.ensureLiveSession(
+      sessionId,
+      opts?.threadId ?? this.threads.threadOfSession(sessionId),
+    );
+    await this.prepareWake(
+      { sessionId: liveSessionId, threadId: opts?.threadId ?? null, text, model: opts?.model, thinkingLevel: opts?.thinkingLevel },
+      this.stream.viewed(liveSessionId),
+    );
+    const res = await this.harness.prompt(text, { session: liveSessionId });
+    if (res.text) this.guards.noteSpoke(liveSessionId);
     return { status: res.status, text: res.text, reason: res.reason };
   }
 }

@@ -30,11 +30,14 @@ export function fitPushPayload(title: string, body: string, url = "/"): Uint8Arr
   const ts = Date.now();
   let t = Array.from(title).slice(0, 200);
   let b = Array.from(body).slice(0, 1500);
+  let u = Array.from(url);
   for (;;) {
-    const bytes = encoder.encode(JSON.stringify({ title: t.join(""), body: b.join(""), ts, url }));
+    const bytes = encoder.encode(JSON.stringify({ title: t.join(""), body: b.join(""), ts, url: u.join("") }));
     if (bytes.length <= PAYLOAD_LIMIT) return bytes;
     if (b.length > 0) b = b.slice(0, Math.floor(b.length * 0.8));
-    else t = t.slice(0, Math.floor(t.length * 0.8));
+    else if (t.length > 0) t = t.slice(0, Math.floor(t.length * 0.8));
+    else if (u.length > 0) u = u.slice(0, Math.floor(u.length * 0.8));
+    else return bytes;
   }
 }
 
@@ -141,6 +144,9 @@ export function isWithinQuietHours(
   endHHMM: string | null,
 ): boolean {
   if (!startHHMM || !endHHMM) return false;
+  if (Option.isNone(DateTime.zoneFromString(timezone))) {
+    throw new RangeError(`invalid_timezone:${timezone}`);
+  }
   const start = parseMinutes(startHHMM);
   const end = parseMinutes(endHHMM);
   if (start === null || end === null || start === end) return false;
@@ -365,6 +371,9 @@ export class PushNotifier {
           } else if (outcome.value === "ok") {
             this.recordDelivery(sub.endpoint, "last_delivered_at");
             sent += 1;
+          } else {
+            // "skip" (e.g. VAPID signing unavailable) counts as failed, never silently dropped.
+            failed += 1;
           }
         }
       }

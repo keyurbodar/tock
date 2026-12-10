@@ -159,6 +159,12 @@ export class RoutineStore {
         case "cron":
           return nextCronOccurrence(routine.schedule, timezone, now).getTime();
         case "interval": {
+          if (routine.schedulerJobId && this.scheduler.get) {
+            const job = await this.scheduler.get(routine.schedulerJobId);
+            if (job && typeof job.time === "number" && Number.isFinite(job.time)) {
+              return job.time > 1e12 ? job.time : job.time * 1000;
+            }
+          }
           const secs = Math.max(10, Number(routine.schedule));
           if (!Number.isFinite(secs)) return null;
           return (routine.lastRunAt ?? routine.updatedAt) + secs * 1000;
@@ -169,7 +175,9 @@ export class RoutineStore {
             if (job && typeof job.time === "number" && Number.isFinite(job.time)) {
               return job.time > 1e12 ? job.time : job.time * 1000;
             }
+            if (!job) return null; // one-shot job consumed/fired
           }
+          if (routine.lastRunAt !== null && routine.schedulerJobId === null) return null;
           const secs = Math.max(1, Number(routine.schedule));
           if (!Number.isFinite(secs)) return null;
           return routine.updatedAt + secs * 1000;
@@ -178,6 +186,39 @@ export class RoutineStore {
     } catch {
       return null;
     }
+  }
+
+  /** Lazily expire `running` runs older than the overlap timeout so they cannot block forever. */
+  private expireStaleRuns(now = Date.now()): void {
+    this.sql.exec(
+      `UPDATE tock_routine_runs
+       SET status = 'failed', ended_at = ?, error = COALESCE(error, 'stale_running_expired')
+       WHERE status = 'running' AND started_at <= ?`,
+      now,
+      now - ROUTINE_OVERLAP_TIMEOUT_MS,
+    );
+  }
+
+  private async isDelayedConsumed(routine: RoutineRecord): Promise<boolean> {
+    if (routine.scheduleType !== "delayed") return false;
+    if (routine.lastRunAt !== null && !routine.schedulerJobId) return true;
+    if (routine.schedulerJobId && this.scheduler.get) {
+      const job = await this.scheduler.get(routine.schedulerJobId).catch(() => undefined);
+      return !job;
+    }
+    return false;
+  }
+
+  private async disableRoutineRow(routine: RoutineRecord): Promise<void> {
+    if (routine.schedulerJobId) {
+      await this.scheduler.cancel(routine.schedulerJobId).catch(() => {});
+    }
+    this.sql.exec(
+      `UPDATE tock_routines SET enabled = 0, scheduler_job_id = NULL, updated_at = ? WHERE id = ?`,
+      Date.now(),
+      routine.id,
+    );
+    this.onChange?.({ action: "upsert", id: routine.id, channelId: routine.channelId ?? undefined });
   }
 
   private loadRunStats(
@@ -192,6 +233,7 @@ export class RoutineStore {
       hasActiveRun: boolean;
     }
   > {
+    this.expireStaleRuns();
     const query = routineId
       ? `SELECT
            r.routine_id AS routine_id,
@@ -348,16 +390,19 @@ export class RoutineStore {
       }
       case "rrule": {
         const when = await nextRruleOccurrence(trimmedSchedule, timezone, now);
+        // Persist a synthesized DTSTART for every DTSTART-less RRULE (not only COUNT= ones):
+        // without an anchor in the stored schedule, later reschedules re-anchor to "now"
+        // and unbounded rules lose their phase.
+        if (!DTSTART_LINE_RE.test(trimmedSchedule)) {
+          const rruleLine = /^\s*RRULE:/im.test(trimmedSchedule)
+            ? trimmedSchedule
+            : `RRULE:${trimmedSchedule}`;
+          schedule = `${formatDtstart(when ?? now, timezone)}\n${rruleLine}`;
+        }
         if (enabled) {
           if (!when) {
             enabled = false;
             break;
-          }
-          if (!DTSTART_LINE_RE.test(trimmedSchedule) && /\bCOUNT=\d+/i.test(trimmedSchedule)) {
-            const rruleLine = /^\s*RRULE:/im.test(trimmedSchedule)
-              ? trimmedSchedule
-              : `RRULE:${trimmedSchedule}`;
-            schedule = `${formatDtstart(when, timezone)}\n${rruleLine}`;
           }
           const job = await this.scheduler.set(when, "runRoutine", { routineId: id });
           schedulerJobId = job.id;
@@ -455,6 +500,10 @@ export class RoutineStore {
   async resyncAll(timezone: string): Promise<void> {
     for (const routine of this.list()) {
       if (!routine.enabled && !routine.schedulerJobId) continue;
+      if (routine.enabled && (await this.isDelayedConsumed(routine))) {
+        await this.disableRoutineRow(routine);
+        continue;
+      }
       await this.upsert(toRoutineInput(routine), timezone);
     }
   }
@@ -466,6 +515,13 @@ export class RoutineStore {
   ): Promise<RoutineRecord | undefined> {
     const routine = this.get(id);
     if (!routine || !routine.enabled) return routine;
+    if (routine.scheduleType === "delayed") {
+      if (await this.isDelayedConsumed(routine)) {
+        await this.disableRoutineRow(routine);
+        return this.get(id);
+      }
+      return routine;
+    }
     if (
       routine.scheduleType !== "daily" &&
       routine.scheduleType !== "rrule" &&
@@ -495,9 +551,14 @@ export class RoutineStore {
     if (routine.schedulerJobId && routine.schedulerJobId !== job.id) {
       await this.scheduler.cancel(routine.schedulerJobId);
     }
+    const persistedSchedule =
+      routine.scheduleType === "rrule" && !DTSTART_LINE_RE.test(routine.schedule)
+        ? `${formatDtstart(next, timezone)}\n${/^\s*RRULE:/im.test(routine.schedule) ? routine.schedule : `RRULE:${routine.schedule}`}`
+        : routine.schedule;
     this.sql.exec(
-      `UPDATE tock_routines SET scheduler_job_id = ?, updated_at = ? WHERE id = ?`,
+      `UPDATE tock_routines SET scheduler_job_id = ?, schedule = ?, updated_at = ? WHERE id = ?`,
       job.id,
+      persistedSchedule,
       Date.now(),
       id,
     );
@@ -600,8 +661,13 @@ export class RoutineStore {
     const isFirstRun = existing.lastHash === null;
     const changed = nextHash !== null && existing.lastHash !== nextHash;
     const now = Date.now();
+    // A `delayed` routine is one-shot: once it runs, disable it and clear its job
+    // so its consumed scheduler entry cannot be resurrected by resync/reschedule.
+    const consumedDelayed = existing.scheduleType === "delayed";
     this.sql.exec(
-      `UPDATE tock_routines SET last_hash = ?, last_run_at = ?, updated_at = ? WHERE id = ?`,
+      consumedDelayed
+        ? `UPDATE tock_routines SET last_hash = ?, last_run_at = ?, updated_at = ?, enabled = 0, scheduler_job_id = NULL WHERE id = ?`
+        : `UPDATE tock_routines SET last_hash = ?, last_run_at = ?, updated_at = ? WHERE id = ?`,
       nextHash,
       now,
       now,
@@ -612,6 +678,7 @@ export class RoutineStore {
   }
 
   hasActiveRun(routineId: string, now = Date.now()): boolean {
+    this.expireStaleRuns(now);
     const cutoff = now - ROUTINE_OVERLAP_TIMEOUT_MS;
     const row = this.sql
       .exec<{ id: string }>(
@@ -624,6 +691,7 @@ export class RoutineStore {
   }
 
   getActiveRun(routineId: string, runId?: string): RoutineRunRecord | null {
+    this.expireStaleRuns();
     const row = runId
       ? this.sql
           .exec(
@@ -642,6 +710,7 @@ export class RoutineStore {
   }
 
   startRun(routineId: string): string {
+    this.expireStaleRuns();
     const id = newRunId();
     const now = Date.now();
     this.sql.exec(
@@ -668,7 +737,7 @@ export class RoutineStore {
     this.sql.exec(
       `UPDATE tock_routine_runs
        SET session_id = ?, operation_id = ?, changed = 1, woke_model = 1
-       WHERE id = ?`,
+       WHERE id = ? AND status = 'running'`,
       sessionId,
       operationId,
       runId,
@@ -680,6 +749,7 @@ export class RoutineStore {
     sessionId: string,
     outcome: { status: "done" | "failed"; error?: string | null; summary?: string | null },
   ): RoutineRunRecord | null {
+    this.expireStaleRuns();
     const byOp = operationId
       ? this.sql
           .exec<{ id: string }>(
@@ -690,6 +760,11 @@ export class RoutineStore {
           )
           .toArray()[0]
       : undefined;
+    // When an operationId was supplied, never fall back to another routine's
+    // run on the same session: a miss means there is nothing to settle.
+    if (operationId) {
+      if (!byOp) return null;
+    }
     const row =
       byOp ??
       this.sql
@@ -734,7 +809,7 @@ export class RoutineStore {
     this.sql.exec(
       `UPDATE tock_routine_runs
        SET status = ?, ended_at = ?, changed = ?, woke_model = ?, error = ?, summary = ?
-       WHERE id = ?`,
+       WHERE id = ? AND status = 'running'`,
       outcome.status,
       Date.now(),
       outcome.changed ? 1 : 0,
@@ -746,6 +821,7 @@ export class RoutineStore {
   }
 
   listRuns(routineId?: string, limit = 25): RoutineRunRecord[] {
+    this.expireStaleRuns();
     const rows = routineId
       ? this.sql
           .exec(

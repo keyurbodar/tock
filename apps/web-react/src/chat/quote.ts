@@ -121,14 +121,14 @@ export function scrollToQuotedMessage(ref: string, sessionId?: string): boolean 
 
   const tryVirtualScroll = (fn: VirtualMessageScroller | undefined): boolean => {
     if (!fn || !fn(ref)) return false
-    let attempts = 0
+    const deadline = Date.now() + 2000
     const poll = () => {
       const target = findQuotedTarget(ref)
       if (target) {
         flashQuotedTarget(target)
         return
       }
-      if (++attempts < 30 && typeof requestAnimationFrame === "function") {
+      if (Date.now() < deadline && typeof requestAnimationFrame === "function") {
         requestAnimationFrame(poll)
       }
     }

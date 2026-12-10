@@ -158,18 +158,31 @@ export const readAttachment = (ws: WebSocket): SocketAttachment => {
 export const writeAttachment = (ws: WebSocket, attachment: SocketAttachment): void => {
   if (ws.readyState !== 1) return
   const compacted = compactAttachment(attachment)
+  let persisted: SocketAttachment | null = compacted
   try {
     ws.serializeAttachment(compacted)
   } catch {
     // Last-resort minimal write keeping only the most recent sub so we never crash broadcasts or onView.
+    persisted = {
+      owner: compacted.owner.slice(0, 128),
+      chatSubs: compacted.chatSubs.slice(-1),
+      appSubIds: compacted.appSubIds.slice(-1),
+    }
     try {
-      ws.serializeAttachment({
-        owner: compacted.owner.slice(0, 128),
-        chatSubs: compacted.chatSubs.slice(-1),
-        appSubIds: compacted.appSubIds.slice(-1),
-      })
+      ws.serializeAttachment(persisted)
     } catch {
+      persisted = null
       // Socket closed or unrecoverable; ignore.
+    }
+  }
+  if (persisted === null) return
+  // Any chatSub dropped by compaction must get a terminal Exit for its
+  // requestId, otherwise the client's stream starves silently instead of
+  // completing (which is its cue to resubscribe).
+  const keptRequestIds = new Set(persisted.chatSubs.map((sub) => sub.requestId))
+  for (const sub of attachment.chatSubs) {
+    if (!keptRequestIds.has(sub.requestId)) {
+      safeSend(ws, encodeSuccess(sub.requestId, undefined))
     }
   }
 }

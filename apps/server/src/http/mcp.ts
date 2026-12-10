@@ -1,4 +1,5 @@
 import { authenticateRequest, resolveRequestOwner } from "../security/access.js";
+import { bytesToBase64Url, constantTimeEqual } from "../lib/crypto.js";
 import { escapeHtml } from "../lib/text.js";
 import type { WorkerEnv as Env } from "../worker-env.js";
 import { signOAuthEnvelope, verifyOAuthEnvelope, type McpScope } from "../mcp/oauth-store.js";
@@ -75,6 +76,56 @@ const MCP_TOOLS: readonly ToolDef[] = [
 
 function kikoStub(env: Env, owner: string) {
   return env.TOCK_DO.get(env.TOCK_DO.idFromName(owner));
+}
+
+const CSRF_TTL_MS = 10 * 60_000;
+
+async function signCsrfPayload(payload: string, secret: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(`kiko-oauth-csrf:${secret}`),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  return bytesToBase64Url(new Uint8Array(sig));
+}
+
+/** Stateless signed CSRF nonce bound to the authenticated owner, embedded in the consent form. */
+async function mintCsrfToken(owner: string, secret: string): Promise<string> {
+  const nonce = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const expiresAt = Date.now() + CSRF_TTL_MS;
+  const sig = await signCsrfPayload(`${owner}.${expiresAt}.${nonce}`, secret);
+  return `${nonce}.${expiresAt}.${sig}`;
+}
+
+async function verifyCsrfToken(token: string, owner: string, secret: string): Promise<boolean> {
+  const parts = token.split(".");
+  if (parts.length !== 3) return false;
+  const [nonce, expStr, sig] = parts as [string, string, string];
+  const expiresAt = Number(expStr);
+  if (!nonce || !sig || !Number.isFinite(expiresAt) || expiresAt < Date.now() || expiresAt > Date.now() + CSRF_TTL_MS) {
+    return false;
+  }
+  const expected = await signCsrfPayload(`${owner}.${expStr}.${nonce}`, secret);
+  return constantTimeEqual(sig, expected);
+}
+
+function isSameOriginConsentPost(request: Request, origin: string): boolean {
+  const originHeader = request.headers.get("origin")?.trim();
+  if (originHeader) return originHeader === origin;
+  const referer = request.headers.get("referer")?.trim();
+  if (referer) {
+    try {
+      return new URL(referer).origin === origin;
+    } catch {
+      return false;
+    }
+  }
+  if (request.headers.get("sec-fetch-site")?.trim().toLowerCase() === "cross-site") return false;
+  // No Origin/Referer/fetch-metadata: the signed nonce below is the CSRF defence.
+  return true;
 }
 
 function rpcOk(id: string | number | null | undefined, result: unknown): Response {
@@ -177,10 +228,12 @@ export async function handleInboundMcpRequest(
       if (!client || !client.redirectUris.includes(redirectUri) || !codeChallenge) {
         return new Response("Invalid OAuth authorization request", { status: 400 });
       }
+      const csrfToken = await mintCsrfToken(auth.owner, signingKey);
       const html = `<!doctype html><html><body style="font-family:system-ui;max-width:420px;margin:48px auto;padding:16px">
         <h2>Authorize ${escapeHtml(client.clientName)}</h2>
         <p>Grant <strong>${escapeHtml(scope)}</strong> access to your Kiko workspace (${escapeHtml(auth.owner)})?</p>
         <form method="POST" action="/oauth/authorize">
+          <input type="hidden" name="csrf_token" value="${escapeHtml(csrfToken)}" />
           <input type="hidden" name="client_id" value="${escapeHtml(clientId)}" />
           <input type="hidden" name="redirect_uri" value="${escapeHtml(redirectUri)}" />
           <input type="hidden" name="state" value="${escapeHtml(state)}" />
@@ -192,7 +245,19 @@ export async function handleInboundMcpRequest(
       return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
     }
     if (request.method === "POST") {
+      // CSRF defence: a cross-site form POST must not auto-approve consent.
+      // Require a same-origin Origin (when present) and a valid signed nonce
+      // minted by the GET consent page for this owner.
+      if (!isSameOriginConsentPost(request, origin)) {
+        return new Response("Forbidden", { status: 403 });
+      }
       const form = await request.formData();
+      const csrfToken = String(
+        form.get("csrf_token") ?? form.get("csrf_nonce") ?? form.get("nonce") ?? form.get("_csrf") ?? "",
+      );
+      if (!csrfToken || !(await verifyCsrfToken(csrfToken, auth.owner, signingKey))) {
+        return new Response("Forbidden", { status: 403 });
+      }
       const clientId = String(form.get("client_id") ?? "");
       const redirectUri = String(form.get("redirect_uri") ?? "");
       const state = String(form.get("state") ?? "");
@@ -274,7 +339,7 @@ export async function handleInboundMcpRequest(
       return Response.json({ error: "mcp_not_configured" }, { status: 503 });
     }
     const authHeader = request.headers.get("authorization") ?? "";
-    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const token = (/^Bearer\s+(.+)$/i.exec(authHeader.trim())?.[1] ?? "").trim();
     const tokenRef = token ? await verifyOAuthEnvelope("token", token, signingKey) : null;
     const stub = tokenRef ? kikoStub(env, tokenRef.owner) : null;
     const grant = stub && tokenRef ? await stub.oauthVerifyToken(tokenRef.value) : null;

@@ -93,6 +93,31 @@ export interface ConsolidationStoreLike {
   applyBatchWithEmbeddings(batch: MemoryBatchInput): Promise<{ addedIds: string[] }>;
 }
 
+/** Extracts the first balanced {...} JSON object (string/escape aware). */
+export function extractBalancedJsonObject(raw: string): string | null {
+  const start = raw.indexOf("{");
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < raw.length; i++) {
+    const ch = raw[i]!;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return raw.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
 function topActiveForConsolidation(
   store: ConsolidationStoreLike,
   transcriptText: string,
@@ -156,14 +181,14 @@ export async function consolidateMemoryWithModel(
     { sessionId: `kiko-mem-${sessionId}` },
   );
   const raw = contentText(msg.content).trim();
-  const jsonMatch = raw.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) {
+  const jsonText = extractBalancedJsonObject(raw);
+  if (!jsonText) {
     throw new Error("consolidation_no_json_object");
   }
 
   let rawParsed: unknown;
   try {
-    rawParsed = JSON.parse(jsonMatch[0]);
+    rawParsed = JSON.parse(jsonText);
   } catch (err) {
     throw new Error(
       `consolidation_invalid_json:${err instanceof Error ? err.message : String(err)}`,
@@ -189,20 +214,29 @@ export async function consolidateMemoryWithModel(
         : parsed.channelContent.trim()
       : undefined;
 
+  const activeById = new Map(existingActive.map((item) => [item.id, item]));
   const addItems = await Promise.all(
-    (parsed.addItems ?? []).map(async (i) => ({
-      kind: i.kind,
-      topic: (i.topic ?? "other") as MemoryTopic,
-      content: redact ? await redact(i.content) : i.content,
-      keywords: i.keywords
-        ? redact
-          ? await redact(i.keywords.trim())
-          : i.keywords.trim()
-        : "",
-      supersedesId: i.supersedesId?.trim() || undefined,
-      sourceSessionId: sessionId,
-      channelId: i.scope === "channel" && channelId ? channelId : null,
-    })),
+    (parsed.addItems ?? []).map(async (i) => {
+      const itemChannelId = i.scope === "channel" && channelId ? channelId : null;
+      const candidateId = i.supersedesId?.trim() || undefined;
+      const target = candidateId ? activeById.get(candidateId) : undefined;
+      // Only honor supersedesId values that reference an active item in the same scope.
+      const supersedesId =
+        target && (target.channelId ?? null) === itemChannelId ? candidateId : undefined;
+      return {
+        kind: i.kind,
+        topic: (i.topic ?? "other") as MemoryTopic,
+        content: redact ? await redact(i.content) : i.content,
+        keywords: i.keywords
+          ? redact
+            ? await redact(i.keywords.trim())
+            : i.keywords.trim()
+          : "",
+        supersedesId,
+        sourceSessionId: sessionId,
+        channelId: itemChannelId,
+      };
+    }),
   );
 
   const res = await store.applyBatchWithEmbeddings({

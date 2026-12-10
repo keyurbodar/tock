@@ -25,14 +25,59 @@ export function escapeHtmlText(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+function safeStringify(value: unknown, stack: Set<object>): string | undefined {
+  if (value === null) return "null";
+  if (typeof value === "boolean") return value ? "true" : "false";
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "null";
+  if (typeof value === "bigint") {
+    return value >= BigInt(Number.MIN_SAFE_INTEGER) && value <= BigInt(Number.MAX_SAFE_INTEGER)
+      ? String(value)
+      : JSON.stringify(value.toString());
+  }
+  if (typeof value === "string") return JSON.stringify(value);
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? "null" : JSON.stringify(value.toISOString());
+  }
+  if (typeof value === "object") {
+    if (stack.has(value)) return "null";
+    stack.add(value);
+    try {
+      if (Array.isArray(value)) {
+        const items = value.map((item) => safeStringify(item, stack) ?? "null");
+        return `[${items.join(",")}]`;
+      }
+      const record = value as Record<string, unknown>;
+      const parts: string[] = [];
+      for (const key of Object.keys(record)) {
+        const serialized = safeStringify(record[key], stack);
+        if (serialized === undefined) continue;
+        parts.push(`${JSON.stringify(key)}:${serialized}`);
+      }
+      return `{${parts.join(",")}}`;
+    } finally {
+      stack.delete(value);
+    }
+  }
+  // undefined / function / symbol: mirrors JSON.stringify omission semantics.
+  return undefined;
+}
+
 export function escapeJsonForHtmlScript(value: unknown): string {
-  const json = JSON.stringify(value) ?? "null";
+  const json = safeStringify(value, new Set()) ?? "null";
   return json
     .replace(/</g, "\\u003c")
     .replace(/>/g, "\\u003e")
     .replace(/&/g, "\\u0026")
     .replace(/\u2028/g, "\\u2028")
     .replace(/\u2029/g, "\\u2029");
+}
+
+function validateAppearance(value: unknown): ArtifactAppearance {
+  return value === "light" || value === "dark" ? value : "dark";
+}
+
+function validateMode(value: unknown): ArtifactMode {
+  return value === "view" || value === "inspect" || value === "select" ? value : "view";
 }
 
 export function escapeInlineStyleContent(css: string): string {
@@ -44,8 +89,8 @@ export function escapeInlineScriptContent(script: string): string {
 }
 
 export function compileArtifactHtml(options: CompileArtifactOptions): string {
-  const appearance: ArtifactAppearance = options.appearance ?? "dark";
-  const mode: ArtifactMode = options.mode ?? "view";
+  const appearance: ArtifactAppearance = validateAppearance(options.appearance);
+  const mode: ArtifactMode = validateMode(options.mode);
   const safeTitle = escapeHtmlText(options.title);
   const provenanceJson = escapeJsonForHtmlScript(options.provenance ?? {});
 

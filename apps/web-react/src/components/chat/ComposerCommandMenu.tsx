@@ -82,14 +82,24 @@ export function ComposerCommandMenu({
   const showEmptySlash = match !== null && dismissedStart !== match.start && match.char === "/" && items.length === 0
   const open = match !== null && dismissedStart !== match.start && (items.length > 0 || showEmptySlash)
 
+  // Items can shrink asynchronously (files/skills still loading); never point past the end.
+  const clampedHighlightedIndex =
+    items.length === 0 ? 0 : Math.min(Math.max(0, highlightedIndex), items.length - 1)
+
+  useEffect(() => {
+    if (highlightedIndex >= items.length && items.length > 0) {
+      setHighlightedIndex(items.length - 1)
+    }
+  }, [highlightedIndex, items.length])
+
   const matchRef = useRef(match)
   matchRef.current = match
   const openRef = useRef(open)
   openRef.current = open
   const itemsRef = useRef(items)
   itemsRef.current = items
-  const highlightedRef = useRef(highlightedIndex)
-  highlightedRef.current = highlightedIndex
+  const highlightedRef = useRef(clampedHighlightedIndex)
+  highlightedRef.current = clampedHighlightedIndex
 
   const closeMenu = useCallback(() => {
     setDismissedStart(matchRef.current?.start ?? -1)
@@ -181,22 +191,42 @@ export function ComposerCommandMenu({
         closeMenu()
         return
       }
+      // Modified chords belong to the editor/OS, not the menu: Shift+Enter is a
+      // newline, Shift+Tab is focus-backwards, Ctrl/Alt+Arrow moves by word/line.
+      if (event.key === "Enter" && event.shiftKey) return
+      if (event.key === "Tab" && event.shiftKey) return
+      if (
+        (event.key === "ArrowDown" || event.key === "ArrowUp") &&
+        (event.ctrlKey || event.altKey || event.metaKey)
+      ) {
+        return
+      }
+      if (event.key === "Enter" || event.key === "Tab") {
+        // While open, Enter/Tab must never fall through to submit/focus moves,
+        // even with no item to choose (empty slash list).
+        event.preventDefault()
+        if (itemsRef.current.length === 0) return
+        const chosen = itemsRef.current[highlightedRef.current]
+        if (!chosen) return
+        selectItem(chosen)
+        return
+      }
       if (itemsRef.current.length === 0) return
       if (event.key === "ArrowDown") {
         event.preventDefault()
-        setHighlightedIndex((i) => (i + 1) % itemsRef.current.length)
+        setHighlightedIndex((i) => {
+          const current = Math.min(i, itemsRef.current.length - 1)
+          return (current + 1) % itemsRef.current.length
+        })
         return
       }
       if (event.key === "ArrowUp") {
         event.preventDefault()
-        setHighlightedIndex((i) => (i - 1 + itemsRef.current.length) % itemsRef.current.length)
+        setHighlightedIndex((i) => {
+          const current = Math.min(i, itemsRef.current.length - 1)
+          return (current - 1 + itemsRef.current.length) % itemsRef.current.length
+        })
         return
-      }
-      if (event.key === "Enter" || event.key === "Tab") {
-        const chosen = itemsRef.current[highlightedRef.current]
-        if (!chosen) return
-        event.preventDefault()
-        selectItem(chosen)
       }
     }
     el.addEventListener("keydown", onKeyDown, true)
@@ -220,7 +250,25 @@ export function ComposerCommandMenu({
     if (!open) return
     const active = listRef.current?.querySelector<HTMLElement>('[data-highlighted=""]')
     active?.scrollIntoView({ block: "nearest" })
-  }, [open, highlightedIndex])
+  }, [open, clampedHighlightedIndex])
+
+  // The anchor is a caret rect captured on input; scrolling or resizing the
+  // window (or any scrollable ancestor) moves the caret, so re-anchor live.
+  useEffect(() => {
+    if (!open) return
+    const refreshAnchor = () => {
+      const current = matchRef.current
+      if (!editor || !current) return
+      const rect = editor.rectAt(current.start)
+      if (rect) setAnchorRect({ left: rect.x, top: rect.y })
+    }
+    window.addEventListener("resize", refreshAnchor)
+    document.addEventListener("scroll", refreshAnchor, true)
+    return () => {
+      window.removeEventListener("resize", refreshAnchor)
+      document.removeEventListener("scroll", refreshAnchor, true)
+    }
+  }, [open, editor])
 
   const sections = useMemo(() => {
     const out: { group: string | undefined; items: { item: ComposerCommandItem; index: number }[] }[] = []
@@ -251,8 +299,8 @@ export function ComposerCommandMenu({
         <div
           key={item.id}
           role="option"
-          aria-selected={index === highlightedIndex}
-          data-highlighted={index === highlightedIndex ? "" : undefined}
+          aria-selected={index === clampedHighlightedIndex}
+          data-highlighted={index === clampedHighlightedIndex ? "" : undefined}
           onMouseEnter={() => setHighlightedIndex(index)}
           onMouseDown={(event) => {
             event.preventDefault()

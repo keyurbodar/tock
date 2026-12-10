@@ -653,12 +653,16 @@ export const CommittedList = memo(function CommittedList({
   // Handle PageUp / PageDown forwarded from the Composer editor.
   useEffect(() => {
     const onPageScroll = (event: Event) => {
-      const detail = (event as CustomEvent<{ direction?: "up" | "down" }>).detail
+      const detail = (event as CustomEvent<{ direction?: "up" | "down"; key?: string }>).detail
       const viewport = internalListRef.current?.getScrollableNode()
-      if (!viewport || !detail?.direction) return
+      if (!viewport) return
+      const direction =
+        detail?.direction ??
+        (detail?.key === "PageUp" ? "up" : detail?.key === "PageDown" ? "down" : undefined)
+      if (!direction) return
       const step = Math.max(120, Math.round(viewport.clientHeight * 0.85))
       viewport.scrollBy({
-        top: detail.direction === "up" ? -step : step,
+        top: direction === "up" ? -step : step,
         behavior: prefersReducedMotion() ? "auto" : "smooth",
       })
     }
@@ -762,6 +766,8 @@ export const CommittedList = memo(function CommittedList({
     !liveStructure.parting &&
     rows.length === 0
 
+  const viewportHeight = viewportElement?.clientHeight ?? 1
+
   if (showEmptyState) {
     return <>{emptyState}</>
   }
@@ -781,7 +787,7 @@ export const CommittedList = memo(function CommittedList({
           initialScrollAtEnd
           maintainScrollAtEnd={followEnd ? TIMELINE_MAINTAIN_SCROLL_AT_END : false}
           maintainVisibleContentPosition={TIMELINE_MAINTAIN_VISIBLE_CONTENT_POSITION}
-          maintainScrollAtEndThreshold={1}
+          maintainScrollAtEndThreshold={1 / Math.max(1, viewportHeight)}
           {...(alwaysRender ? { alwaysRender } : {})}
           onLoad={handleListLoadWithMinimap}
           onScroll={handleLegendScrollWithMinimap}

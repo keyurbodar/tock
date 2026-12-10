@@ -123,7 +123,9 @@ const fenceSpaceInputRule = new InputRule({
   },
 })
 
-const LINK = /\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^)\s]+)\)/g
+// One level of balanced parentheses inside the URL (`…/wiki/Foo_(bar)`) belongs
+// to the URL; the final `)` is the Markdown delimiter.
+const LINK = /\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)(?:[^()\s]|\([^()\s]*\))+)\)/g
 
 /** `[text](url)` becomes a link once the caret is not inside it, whether typed, pasted or wrapped by Mod-K. */
 export const LinkSource = Extension.create({

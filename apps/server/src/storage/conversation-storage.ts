@@ -72,6 +72,29 @@ const META_BLOCK = 256;
 const SESSION_STATE_ID = 0;
 const EPHEMERAL_DOC_KIND = "pi.live";
 
+type ConvStateSnapshot = {
+  readonly tasks: CachedConvState["tasks"];
+  readonly submissions: CachedConvState["submissions"];
+  readonly submissionsByRequest: Map<string, number>;
+  readonly documents: Map<number, StoredDocumentState>;
+  readonly documentAddresses: Map<string, AddressIndexEntry>;
+  readonly dirty: boolean;
+  readonly persistedActive: boolean;
+};
+
+type RollbackSnapshot = {
+  readonly nextId: number;
+  readonly nextSeq: number;
+  readonly reservedId: number;
+  readonly reservedSeq: number;
+  readonly convRecords: Map<number, ConversationRecord>;
+  readonly mintedUnused: Set<number>;
+  readonly taskConvIndex: Map<number, number>;
+  readonly docConvIndex: Map<number, number>;
+  readonly convCache: Map<number, CachedConvState>;
+  readonly states: Map<CachedConvState, ConvStateSnapshot>;
+};
+
 function sanitizeTranscriptFtsQuery(query: string): string {
   return sanitizeSharedFts(query, { joiner: "AND", prefix: false, minLength: 1, maxTokens: 12 });
 }
@@ -134,7 +157,12 @@ export class ConversationSqliteStorage implements Storage {
           break;
         }
         const seq = toSeq(this.#nextSeq);
-        this.#applyBatch(prepared, seq);
+        try {
+          this.#applyBatch(prepared, seq);
+        } catch (error) {
+          refused = { error };
+          break;
+        }
         seqs.push(seq);
       }
     } finally {
@@ -816,6 +844,24 @@ export class ConversationSqliteStorage implements Storage {
   }
 
   #applyBatch(prepared: PreparedBatch, seq: Seq): void {
+    // Pre-resolve every writable state, then snapshot RAM before mutating it.
+    // If the SQLite transaction below fails, the snapshot is restored so RAM
+    // never diverges from SQLite (and #nextSeq/#nextId are not advanced).
+    const docStates = new Map<number, CachedConvState>();
+    for (const [id, action] of prepared.documentActions) {
+      docStates.set(id, this.#resolveWritableStateForDocument(id, action));
+    }
+    const affectedStates = new Set<CachedConvState>([this.#sessionState, ...docStates.values()]);
+    for (const write of prepared.writes) {
+      if (write.type === "task" || write.type === "submission") {
+        affectedStates.add(this.#getConvState(write.value.conversationId));
+      } else if (write.type === "conversation") {
+        const cached = this.#convCache.get(write.value.id);
+        if (cached !== undefined) affectedStates.add(cached);
+      }
+    }
+    const snapshot = this.#snapshotRollback(affectedStates);
+    try {
     const conversationsToWrite: ConversationRecord[] = [];
     const entriesToWrite: EntryRecord[] = [];
     const dirtyStates = new Set<CachedConvState>();
@@ -884,7 +930,7 @@ export class ConversationSqliteStorage implements Storage {
     }
 
     for (const [id, action] of prepared.documentActions) {
-      const state = this.#resolveWritableStateForDocument(id, action);
+      const state = docStates.get(id)!;
       const docKind = action.create?.kind ?? state.documents.get(id)?.record.kind;
       const isLive = docKind === EPHEMERAL_DOC_KIND;
       this.#applyDocumentActionToStore(id, action, seq, state.documents, state.documentAddresses);
@@ -919,7 +965,7 @@ export class ConversationSqliteStorage implements Storage {
       if (needsMeta) this.#persistMetaReservation();
       for (const conv of conversationsToWrite) {
         const cached = this.#convCache.get(conv.id);
-        const active = cached !== undefined && hasActiveWork(cached, "parked") ? 1 : 0;
+        const active = cached !== undefined && hasActiveWork(cached, "all") ? 1 : 0;
         if (cached !== undefined) cached.persistedActive = active === 1;
         this.#write(
           "INSERT INTO pi_conversations (id, owner_task, owner_conversation, active, record) VALUES (?, ?, ?, ?, ?)",
@@ -948,6 +994,76 @@ export class ConversationSqliteStorage implements Storage {
         this.#persistConvState(state);
       }
     });
+    } catch (error) {
+      this.#restoreRollback(snapshot);
+      throw error;
+    }
+  }
+
+  #snapshotRollback(states: Set<CachedConvState>): RollbackSnapshot {
+    return {
+      nextId: this.#nextId,
+      nextSeq: this.#nextSeq,
+      reservedId: this.#reservedId,
+      reservedSeq: this.#reservedSeq,
+      convRecords: new Map(this.#convRecords),
+      mintedUnused: new Set(this.#mintedUnused),
+      taskConvIndex: new Map(this.#taskConvIndex),
+      docConvIndex: new Map(this.#docConvIndex),
+      convCache: new Map(this.#convCache),
+      states: new Map(
+        Array.from(states, (state) => [
+          state,
+          {
+            tasks: new Map(state.tasks),
+            submissions: new Map(state.submissions),
+            submissionsByRequest: new Map(state.submissionsByRequest),
+            documents: new Map(
+              Array.from(state.documents, ([id, doc]): [number, StoredDocumentState] => [id, clone(doc)]),
+            ),
+            documentAddresses: new Map(
+              Array.from(state.documentAddresses, ([key, entry]): [string, AddressIndexEntry] => [
+                key,
+                { ids: [...entry.ids], ...(entry.currentId !== undefined ? { currentId: entry.currentId } : {}) },
+              ]),
+            ),
+            dirty: state.dirty,
+            persistedActive: state.persistedActive,
+          } satisfies ConvStateSnapshot,
+        ]),
+      ),
+    };
+  }
+
+  #restoreRollback(snapshot: RollbackSnapshot): void {
+    this.#nextId = snapshot.nextId;
+    this.#nextSeq = snapshot.nextSeq;
+    this.#reservedId = snapshot.reservedId;
+    this.#reservedSeq = snapshot.reservedSeq;
+    this.#convRecords.clear();
+    for (const [id, record] of snapshot.convRecords) this.#convRecords.set(id, record);
+    this.#mintedUnused.clear();
+    for (const id of snapshot.mintedUnused) this.#mintedUnused.add(id);
+    this.#taskConvIndex.clear();
+    for (const [id, convId] of snapshot.taskConvIndex) this.#taskConvIndex.set(id, convId);
+    this.#docConvIndex.clear();
+    for (const [id, convId] of snapshot.docConvIndex) this.#docConvIndex.set(id, convId);
+    this.#convCache.clear();
+    for (const [id, state] of snapshot.convCache) this.#convCache.set(id, state);
+    for (const [state, snap] of snapshot.states) {
+      state.tasks.clear();
+      for (const [id, task] of snap.tasks) state.tasks.set(id, task);
+      state.submissions.clear();
+      for (const [id, submission] of snap.submissions) state.submissions.set(id, submission);
+      state.submissionsByRequest.clear();
+      for (const [key, id] of snap.submissionsByRequest) state.submissionsByRequest.set(key, id);
+      state.documents.clear();
+      for (const [id, doc] of snap.documents) state.documents.set(id, doc);
+      state.documentAddresses.clear();
+      for (const [key, entry] of snap.documentAddresses) state.documentAddresses.set(key, entry);
+      state.dirty = snap.dirty;
+      state.persistedActive = snap.persistedActive;
+    }
   }
 
   #applyDocumentActionToStore(
@@ -1037,7 +1153,7 @@ export class ConversationSqliteStorage implements Storage {
     );
   }
 
-  #persistConvState(state: CachedConvState, forceActive = false): void {
+  #persistConvState(state: CachedConvState, _forceActive = false): void {
     this.#write(
       `INSERT INTO pi_conv_state (conversation_id, state) VALUES (?, ?)
        ON CONFLICT (conversation_id) DO UPDATE SET state = excluded.state`,
@@ -1045,7 +1161,7 @@ export class ConversationSqliteStorage implements Storage {
     );
     state.dirty = false;
     if (state.conversationId !== SESSION_STATE_ID) {
-      const wantActive = hasActiveWork(state, forceActive ? "all" : "parked");
+      const wantActive = hasActiveWork(state, "all");
       if (wantActive !== state.persistedActive) {
         this.#write("UPDATE pi_conversations SET active = ? WHERE id = ?", [
           wantActive ? 1 : 0,

@@ -29,7 +29,7 @@
   --yk-n-6: #2E2E2E;
   --yk-n-7: #3A3A3A;
   --yk-n-8: #565656;
-  --yk-n-9: #777777;
+  --yk-n-9: #8C8C8C;
   --yk-n-10: #9A9A9A;
   --yk-n-11: #B0B0B0;
   --yk-n-12: #F3F3F3;
@@ -253,8 +253,6 @@
   --yk-row-selected: var(--yk-state-selected);
   --yk-sidebar-border: var(--yk-line-subtle);
   --yk-pin-cutout: var(--yk-bg-canvas);
-  --yk-pin-bg: color-mix(in srgb, var(--pin-tint) 13%, var(--yk-bg-sunken));
-  --yk-pin-bg-open: color-mix(in srgb, var(--pin-tint) 18%, var(--yk-bg-sunken));
   --yk-pin-cell-open: var(--yk-state-selected);
   --yk-needs-you: var(--yk-warning);
   --yk-pill-bg: var(--yk-bg-overlay);
@@ -314,12 +312,12 @@
   --cds-bg-user-message: var(--yk-bubble-yuki);
   --cds-switch-track: var(--yk-switch-off);
 
-  --cds-fill-accent: var(--yk-accent);
+  --cds-fill-accent: var(--yk-haze-mid);
   --cds-fill-accent-hover: var(--yk-accent-hover);
-  --cds-fill-primary: var(--yk-accent);
+  --cds-fill-primary: var(--yk-haze-mid);
   --cds-fill-primary-hover: var(--yk-accent-hover);
-  --cds-fill-primary-cta: var(--yk-accent);
-  --cds-fill-brand: var(--yk-accent);
+  --cds-fill-primary-cta: var(--yk-haze-mid);
+  --cds-fill-brand: var(--yk-haze-mid);
   --cds-fill-brand-hover: var(--yk-accent-hover);
   --cds-fill-brand-icon-only: var(--yk-accent);
   --cds-bg-accent: var(--yk-accent-soft);
@@ -342,7 +340,7 @@
   --cds-bg-danger: var(--yk-danger-soft);
   --cds-bg-danger-layer: var(--yk-danger-soft);
   --cds-text-danger: var(--yk-text-primary);
-  --cds-on-danger: var(--yk-text-on-accent);
+  --cds-on-danger: var(--yk-text-inverse);
 
   --cds-text-primary: var(--yk-text-primary);
   --cds-text-secondary: var(--yk-text-secondary);
@@ -468,7 +466,7 @@
   --card-foreground: var(--yk-text-primary);
   --popover: var(--yk-bg-overlay);
   --popover-foreground: var(--yk-text-primary);
-  --primary: var(--yk-accent);
+  --primary: var(--yk-haze-mid);
   --primary-foreground: var(--yk-text-on-accent);
   --secondary: color-mix(in srgb, var(--yk-white) 3%, transparent);
   --secondary-foreground: var(--yk-text-primary);
@@ -480,7 +478,7 @@
   --input: color-mix(in srgb, var(--yk-white) 11%, transparent);
   --ring: var(--yk-accent);
   --destructive: var(--yk-fill-danger);
-  --destructive-foreground: var(--yk-text-primary);
+  --destructive-foreground: var(--yk-text-inverse);
   --info: var(--yk-info);
   --success: var(--yk-success);
   --warning: var(--yk-warning);
@@ -790,7 +788,7 @@
   --background-color-surface-card: var(--yk-fill-soft);
   --background-color-surface-card-hover: var(--yk-fill-hover);
   --background-color-surface-modal: var(--yk-bg-overlay);
-  --background-color-fill-primary-cta: var(--yk-accent);
+  --background-color-fill-primary-cta: var(--yk-haze-mid);
   --background-color-neutral: var(--yk-fill-control);
   --background-color-neutral-hover: var(--yk-fill-control-hover);
   --background-color-accent: var(--yk-accent-soft);
@@ -818,12 +816,12 @@
   --background-color-fill-button-ghost-hover: var(--yk-fill-hover);
   --background-color-fill-secondary: var(--yk-fill-selected);
   --background-color-fill-secondary-hover: var(--yk-fill-selected-hover);
-  --background-color-fill-primary: var(--yk-accent);
+  --background-color-fill-primary: var(--yk-haze-mid);
   --background-color-fill-primary-hover: var(--yk-accent-hover);
-  --background-color-fill-brand: var(--yk-accent);
+  --background-color-fill-brand: var(--yk-haze-mid);
   --background-color-fill-brand-hover: var(--yk-accent-hover);
   --background-color-fill-brand-icon-only: var(--yk-accent);
-  --background-color-fill-accent: var(--yk-accent);
+  --background-color-fill-accent: var(--yk-haze-mid);
   --background-color-fill-accent-hover: var(--yk-accent-hover);
   --background-color-fill-danger: var(--yk-danger);
   --background-color-fill-danger-hover: var(--yk-danger-200);
@@ -883,7 +881,7 @@
   --text-color-tint-magenta: var(--yk-tint-rose);
   --text-color-tint-rose: var(--yk-tint-rose);
   --text-color-on-accent: var(--yk-text-on-accent);
-  --text-color-on-danger: var(--yk-text-on-accent);
+  --text-color-on-danger: var(--yk-text-inverse);
   --text-color-on-primary: var(--yk-text-on-accent);
   --text-color-on-primary-cta: var(--yk-text-on-accent);
   --text-color-on-success: var(--yk-text-inverse);
@@ -1011,7 +1009,6 @@
   --radius-xl: var(--cds-radius-xl);
   --radius-2xl: var(--cds-radius-2xl);
   --radius-3xl: var(--cds-radius-3xl);
-  --radius-4xl: 2rem;
   --radius-full: var(--yk-radius-full);
   --radius-card: var(--yk-radius-card);
   --radius-composer: var(--yk-radius-composer);
@@ -1206,13 +1203,25 @@
     --yk-dur-fast: 0.01ms;
     --yk-dur-base: 0.01ms;
     --yk-dur-slow: 0.01ms;
+    --cds-dur-fast: 0.01ms;
+    --cds-dur-snap: 0.01ms;
+    --cds-dur-base: 0.01ms;
+    --cds-dur-sheet: 0.01ms;
+    --cds-dur-slow: 0.01ms;
+    --cds-message-actions-reveal-in-delay: 0ms;
+    --dot-delay-2: 0ms;
+    --dot-delay-3: 0ms;
+    --kiko-delay-stagger: 0ms;
+    --kiko-delay-reveal: 0ms;
   }
   *,
   ::before,
   ::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-property: opacity, color, background-color, box-shadow !important;
+    transition-delay: 0ms !important;
     scroll-behavior: auto !important;
   }
   ::view-transition-group(*),

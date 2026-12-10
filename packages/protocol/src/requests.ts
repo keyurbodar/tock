@@ -12,7 +12,7 @@ const SecretName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength
 const optional = Schema.optional
 
 export const SettingsPatch = Schema.Struct({
-  maxSubagents: optional(IntIn(1, 16)),
+  maxSubagents: optional(IntIn(1, 10)),
   model: optional(Schema.NullOr(Schema.String)),
   backgroundModel: optional(Schema.NullOr(Schema.String)),
   timezone: optional(NonEmpty),
@@ -80,7 +80,7 @@ export const Requests = {
   "events.subscribe": {},
   "chat.abort": { sessionId: optional(NonEmpty), operationId: optional(NonEmpty) },
   "chat.steer": { sessionId: optional(NonEmpty), operationId: NonEmpty },
-  "ask.answer": { sessionId: optional(NonEmpty), answer: NonEmptyText(500) },
+  "ask.answer": { sessionId: optional(NonEmpty), answer: NonEmptyText(8000) },
   "session.list": {},
   "session.settled": { before: Schema.Struct({ settledAt: NonNegative, threadId: optional(NonEmpty) }), limit: IntIn(0, 100) },
   "session.search": { query: NonEmptyText(200), limit: optional(IntIn(1, 50)) },

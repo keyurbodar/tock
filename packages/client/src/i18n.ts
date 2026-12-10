@@ -29,6 +29,7 @@ export const m: MFunctionType = (message, variables) => {
 export const mFallback: MFunctionType = m;
 
 const plural = new Intl.PluralRules("en-US");
+const ordinal = new Intl.PluralRules("en-US", { type: "ordinal" });
 const number = new Intl.NumberFormat("en-US");
 
 function format(source: string, values: Variables): string {
@@ -78,26 +79,35 @@ function argument(body: string, values: Variables, pound: number | null): string
   if (kind === undefined) return value === undefined ? "{" + body + "}" : typeof value === "number" ? number.format(value) : String(value);
   const type = kind.trim();
   if (type === "number") return number.format(Number(value));
-  const cases = parseCases(rest.join(","));
+  const { cases, offset } = parseCases(rest.join(","));
   if (type === "plural" || type === "selectordinal") {
     const count = Number(value);
+    // ICU: explicit `=N` matches the original value, while keyword selection and `#`
+    // see the value with the offset subtracted. Ordinals use ordinal plural rules.
+    const adjusted = count - offset;
+    const rules = type === "selectordinal" ? ordinal : plural;
     const exact = cases.get("=" + count);
-    const chosen = exact ?? cases.get(plural.select(count)) ?? cases.get("other") ?? "";
-    return render(chosen, values, count);
+    const chosen = exact ?? cases.get(rules.select(adjusted)) ?? cases.get("other") ?? "";
+    return render(chosen, values, adjusted);
   }
   return render(cases.get(String(value)) ?? cases.get("other") ?? "", values, pound);
 }
 
-function parseCases(text: string): Map<string, string> {
+function parseCases(text: string): { cases: Map<string, string>; offset: number } {
   const cases = new Map<string, string>();
+  let offset = 0;
+  const body = text.replace(/offset:\s*(\d+)/, (_match, value: string) => {
+    offset = Number(value);
+    return "";
+  });
   let index = 0;
-  while (index < text.length) {
-    const open = text.indexOf("{", index);
+  while (index < body.length) {
+    const open = body.indexOf("{", index);
     if (open === -1) break;
-    const selector = text.slice(index, open).trim();
-    const close = matchingBrace(text, open);
-    cases.set(selector.replace(/^offset:\d+\s*/, ""), text.slice(open + 1, close));
+    const selector = body.slice(index, open).trim();
+    const close = matchingBrace(body, open);
+    if (selector) cases.set(selector, body.slice(open + 1, close));
     index = close + 1;
   }
-  return cases;
+  return { cases, offset };
 }

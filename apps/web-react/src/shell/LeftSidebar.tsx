@@ -12,9 +12,7 @@ import {
   Compass01Icon,
   Delete02Icon,
   FilterHorizontalIcon,
-  Globe02Icon,
   HelpCircleIcon,
-  InformationCircleIcon,
   KeyboardIcon,
   Logout01Icon,
   Mail01Icon,
@@ -31,6 +29,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useSyncExternalStore,
   useMemo,
   useRef,
   useState,
@@ -98,6 +97,7 @@ import {
   type Session,
 } from "~/state/app-store"
 import { useRoutinesQuery } from "~/state/queries"
+import { useKikoAuth } from "~/lib/clerk"
 import { useWorkspaceStore } from "~/state/workspace-store"
 import { ChannelIconColorDialog } from "./ChannelIconColorDialog"
 import { hold } from "./resize"
@@ -222,6 +222,34 @@ function writeStoredSections(sections: readonly StoredSection[]): void {
   }
 }
 
+// Shared module-level subscriber store so the main sidebar and the peek
+// sidebar (separate LeftSidebar instances) stay 100% in sync.
+let storedSectionsSnapshot: readonly StoredSection[] = readStoredSections()
+const storedSectionsListeners = new Set<() => void>()
+
+function subscribeStoredSections(onStoreChange: () => void): () => void {
+  storedSectionsListeners.add(onStoreChange)
+  return () => {
+    storedSectionsListeners.delete(onStoreChange)
+  }
+}
+
+function getStoredSectionsSnapshot(): readonly StoredSection[] {
+  return storedSectionsSnapshot
+}
+
+function setStoredSectionsSnapshot(updater: (prev: readonly StoredSection[]) => readonly StoredSection[]): void {
+  const next = updater(storedSectionsSnapshot)
+  if (next === storedSectionsSnapshot) return
+  storedSectionsSnapshot = next
+  writeStoredSections(next)
+  storedSectionsListeners.forEach((listener) => listener())
+}
+
+function useStoredSections(): readonly StoredSection[] {
+  return useSyncExternalStore(subscribeStoredSections, getStoredSectionsSnapshot, getStoredSectionsSnapshot)
+}
+
 function isSessionRunning(session: Session): boolean {
   return Boolean(session.busy || session.status === "working")
 }
@@ -274,7 +302,7 @@ const rowMoreTriggerClass =
   "grid size-6 cursor-pointer place-items-center rounded-sm text-secondary outline-none transition-colors duration-fast hover:bg-hover hover:text-primary aria-expanded:bg-hover aria-expanded:text-primary data-popup-open:bg-hover data-popup-open:text-primary"
 
 const rowEnd =
-  "absolute end-1 top-1/2 -translate-y-1/2 flex gap-0 opacity-0 transition-opacity duration-fast group-hover/row:opacity-100 group-focus-within/row:opacity-100 group-has-[[aria-expanded=true]]/row:opacity-100 group-has-[[data-popup-open]]/row:opacity-100 pointer-coarse:opacity-100"
+  "pointer-events-none absolute end-1 top-1/2 -translate-y-1/2 flex gap-0 opacity-0 transition-opacity duration-fast group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-has-[[aria-expanded=true]]/row:pointer-events-auto group-has-[[aria-expanded=true]]/row:opacity-100 group-has-[[data-popup-open]]/row:pointer-events-auto group-has-[[data-popup-open]]/row:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100"
 
 const rowTitleMask =
   "[--row-actions:--spacing(7)] group-hover/row:[mask-image:linear-gradient(to_left,transparent_var(--row-actions),black_calc(var(--row-actions)+--spacing(4)))] group-focus-within/row:[mask-image:linear-gradient(to_left,transparent_var(--row-actions),black_calc(var(--row-actions)+--spacing(4)))] group-has-[[aria-expanded=true]]/row:[mask-image:linear-gradient(to_left,transparent_var(--row-actions),black_calc(var(--row-actions)+--spacing(4)))] group-has-[[data-popup-open]]/row:[mask-image:linear-gradient(to_left,transparent_var(--row-actions),black_calc(var(--row-actions)+--spacing(4)))]"
@@ -1044,7 +1072,6 @@ function ChannelRow({
             rowTitleMask,
             open ? "text-primary" : "text-primary/90",
           )}
-          title={label}
         >
           {renaming ? <RenameField session={session} onClose={onFinishRename} /> : label}
         </span>
@@ -1090,6 +1117,7 @@ function SettingsMenu({
   readonly onOpenShortcuts: () => void
 }) {
   const displayName = owner?.name || "Owner"
+  const { signOut } = useKikoAuth()
   const [theme, setTheme] = useState<YukiTheme>(() => getStoredTheme())
 
   const handleSelectTheme = (next: YukiTheme) => {
@@ -1151,15 +1179,6 @@ function SettingsMenu({
           </span>
           <MenuShortcut>⌘,</MenuShortcut>
         </MenuItem>
-        <MenuItem>
-          <AppIcon icon={Globe02Icon} size={15} />
-          <span data-slot="menu-item-label" className="min-w-0 truncate">
-            Language
-          </span>
-          <MenuShortcut>
-            <AppIcon icon={ArrowRight01Icon} size={14} />
-          </MenuShortcut>
-        </MenuItem>
         <MenuItem onClick={onOpenShortcuts}>
           <AppIcon icon={KeyboardIcon} size={15} />
           <span data-slot="menu-item-label" className="min-w-0 truncate">
@@ -1168,23 +1187,18 @@ function SettingsMenu({
           <MenuShortcut>⌘ /</MenuShortcut>
         </MenuItem>
         <MenuSeparator />
-        <MenuItem>
-          <AppIcon icon={HelpCircleIcon} size={15} />
-          <span data-slot="menu-item-label" className="min-w-0 truncate">
-            Get help
-          </span>
-        </MenuItem>
-        <MenuItem>
-          <AppIcon icon={InformationCircleIcon} size={15} />
-          <span data-slot="menu-item-label" className="min-w-0 truncate">
-            Learn more
-          </span>
-          <MenuShortcut>
-            <AppIcon icon={ArrowRight01Icon} size={14} />
-          </MenuShortcut>
-        </MenuItem>
         <MenuSeparator />
-        <MenuItem>
+        <MenuItem
+          onClick={() => {
+            void signOut().catch((err) => {
+              pushAppToast({
+                type: "error",
+                title: "Couldn’t log out",
+                description: err instanceof Error ? err.message : String(err),
+              })
+            })
+          }}
+        >
           <AppIcon icon={Logout01Icon} size={15} />
           <span data-slot="menu-item-label" className="min-w-0 truncate">
             Log out
@@ -1236,9 +1250,7 @@ export function LeftSidebar({
   const [undoNotice, setUndoNotice] = useState<UndoNotice | null>(null)
   const [chatFilter, setChatFilter] = useState<SidebarFilter>("all")
   const [collapsedFolders, setCollapsedFolders] = useState<ReadonlySet<string>>(() => new Set())
-  const [storedSections, setStoredSections] = useState<readonly StoredSection[]>(() =>
-    readStoredSections(),
-  )
+  const storedSections = useStoredSections()
   const [renamingSection, setRenamingSection] = useState<string | null>(null)
 
   const [viewportWidth, setViewportWidth] = useState(() =>
@@ -1468,11 +1480,7 @@ export function LeftSidebar({
 
   const updateStoredSections = useCallback(
     (updater: (prev: readonly StoredSection[]) => readonly StoredSection[]) => {
-      setStoredSections((prev) => {
-        const next = updater(prev)
-        writeStoredSections(next)
-        return next
-      })
+      setStoredSectionsSnapshot(updater)
     },
     [],
   )
@@ -1510,6 +1518,19 @@ export function LeftSidebar({
       setRenamingSection(null)
       const nextName = nextNameRaw.trim().slice(0, 80)
       if (!nextName || nextName === oldName) return
+      const isDuplicate = allSectionOptions.some(
+        (opt) =>
+          opt.name.toLowerCase() !== oldName.toLowerCase() &&
+          opt.name.toLowerCase() === nextName.toLowerCase(),
+      )
+      if (isDuplicate) {
+        pushAppToast({
+          type: "error",
+          title: "A section with that name already exists",
+          description: `“${nextName}” is already used by another section.`,
+        })
+        return
+      }
 
       const existingTint =
         allSectionOptions.find((opt) => opt.name === oldName)?.tint ??
@@ -1838,7 +1859,7 @@ export function LeftSidebar({
       commitSidebarWidth(minSidebarWidth)
     } else if (e.key === "End") {
       e.preventDefault()
-      commitSidebarWidth(DEFAULT_SIDEBAR_WIDTH)
+      commitSidebarWidth(maxSidebarWidth)
     }
   }
 
@@ -2221,7 +2242,6 @@ export function LeftSidebar({
                                           "min-w-0 flex-1 truncate font-medium",
                                           rowTitleMask,
                                         )}
-                                        title={group.name}
                                       >
                                         {group.name}
                                       </span>

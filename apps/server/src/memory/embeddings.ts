@@ -117,6 +117,15 @@ export function createProviderEmbedder(
         throw new Error("embedding_vector_invalid");
       }
       return new Float32Array(row.embedding);
+    }).map((vec, idx, all) => {
+      if (idx > 0 && vec.length !== all[0]!.length) {
+        console.warn("embedding_dimension_mismatch", {
+          expectedDimension: all[0]!.length,
+          actualDimension: vec.length,
+          index: idx,
+        });
+      }
+      return vec;
     });
   };
 }
@@ -188,6 +197,13 @@ export function rankEmbeddedRows<Row extends { readonly embedding?: unknown }, I
   for (const row of rows) {
     const vec = decodeEmbedding(row.embedding);
     if (!vec) continue;
+    if (vec.length !== queryVec.length) {
+      console.warn("embedding_dimension_mismatch", {
+        queryDimension: queryVec.length,
+        storedDimension: vec.length,
+      });
+      continue;
+    }
     const score = cosineSimilarity(queryVec, vec);
     if (score > 0) scored.push({ row, score });
   }

@@ -1,6 +1,7 @@
 import {
   FormNameContext,
   FormValidationContext,
+  parseRules,
   useCreateFormValidation,
   useFormName,
   useFormValidation,
@@ -10,8 +11,44 @@ import {
   type ActionPlan,
 } from "@openuidev/react-lang"
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Sparkles } from "lucide-react"
-import { useRef, useState, type FormEvent, type ReactNode } from "react"
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { cn } from "~/lib/utils"
+
+/**
+ * Registers a form field with the nearest VisualForm's validation context so
+ * `validateForm()` on submit actually checks this field's `rules`. Registers
+ * under both the field name and label (FormControl looks errors up by label).
+ */
+export function useFormFieldRegistration(
+  keys: readonly (string | undefined)[],
+  rules: string | undefined,
+  getValue: () => unknown,
+): void {
+  const validation = useFormValidation()
+  const getValueRef = useRef(getValue)
+  getValueRef.current = getValue
+  const keyList = keys.filter((k): k is string => Boolean(k))
+  const keySig = keyList.join("\u0000")
+  useEffect(() => {
+    if (!validation?.registerField || keyList.length === 0) return
+    let parsedRules: ReturnType<typeof parseRules> = []
+    if (rules) {
+      try {
+        parsedRules = parseRules(rules)
+      } catch {
+        parsedRules = []
+      }
+    }
+    for (const key of keyList) {
+      validation.registerField(key, parsedRules, () => getValueRef.current())
+    }
+    return () => {
+      for (const key of keyList) validation.unregisterField?.(key)
+    }
+    // keyList identity changes each render; keySig is the stable dep.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [validation, keySig, rules])
+}
 
 export function VisualCardHeader({
   title,
@@ -319,6 +356,7 @@ export function VisualTextArea({
   value,
   placeholder,
   rows = 3,
+  rules,
   onValueChange,
 }: {
   readonly name?: string
@@ -326,12 +364,16 @@ export function VisualTextArea({
   readonly value?: string
   readonly placeholder?: string
   readonly rows?: number
+  readonly rules?: string
   readonly onValueChange?: (next: string) => void
 }) {
   const formName = useFormName()
   const setFieldValue = useSetFieldValue()
   const [local, setLocal] = useState(value ?? "")
   const current = value !== undefined ? value : local
+  const currentRef = useRef(current)
+  currentRef.current = current
+  useFormFieldRegistration([name, label], rules, () => currentRef.current)
 
   const handleChange = (next: string) => {
     setLocal(next)
@@ -361,6 +403,7 @@ export function VisualDatePicker({
   value,
   min,
   max,
+  rules,
   onValueChange,
 }: {
   readonly name?: string
@@ -368,12 +411,16 @@ export function VisualDatePicker({
   readonly value?: string
   readonly min?: string
   readonly max?: string
+  readonly rules?: string
   readonly onValueChange?: (next: string) => void
 }) {
   const formName = useFormName()
   const setFieldValue = useSetFieldValue()
   const [local, setLocal] = useState(value ?? "")
   const current = value !== undefined ? value : local
+  const currentRef = useRef(current)
+  currentRef.current = current
+  useFormFieldRegistration([name, label], rules, () => currentRef.current)
 
   const handleChange = (next: string) => {
     setLocal(next)
@@ -403,18 +450,23 @@ export function VisualRadioGroup({
   label,
   options,
   value,
+  rules,
   onValueChange,
 }: {
   readonly name?: string
   readonly label?: string
   readonly options: readonly { readonly value: string; readonly label: string; readonly description?: string }[]
   readonly value?: string
+  readonly rules?: string
   readonly onValueChange?: (next: string) => void
 }) {
   const formName = useFormName()
   const setFieldValue = useSetFieldValue()
   const [local, setLocal] = useState(value ?? "")
   const current = value !== undefined ? value : local
+  const currentRef = useRef(current)
+  currentRef.current = current
+  useFormFieldRegistration([name, label], rules, () => currentRef.current)
   const safeOptions = Array.isArray(options) ? options : []
 
   const select = (next: string) => {
@@ -472,18 +524,23 @@ export function VisualCheckBoxGroup({
   label,
   options,
   value,
+  rules,
   onValueChange,
 }: {
   readonly name?: string
   readonly label?: string
   readonly options: readonly { readonly value: string; readonly label: string; readonly description?: string }[]
   readonly value?: readonly string[]
+  readonly rules?: string
   readonly onValueChange?: (next: string[]) => void
 }) {
   const formName = useFormName()
   const setFieldValue = useSetFieldValue()
   const [local, setLocal] = useState<string[]>(Array.isArray(value) ? [...value] : [])
   const current = Array.isArray(value) ? value : local
+  const currentRef = useRef(current)
+  currentRef.current = current
+  useFormFieldRegistration([name, label], rules, () => currentRef.current)
   const safeOptions = Array.isArray(options) ? options : []
 
   const toggle = (optValue: string) => {

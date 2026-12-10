@@ -61,9 +61,11 @@ export function MenuRadioItem({
       {...props}
     >
       <span className="min-w-0 flex-1">{children}</span>
-      <BaseMenu.RadioItemIndicator className="ms-auto flex shrink-0 items-center text-accent">
-        <Check className="size-3.5" />
-      </BaseMenu.RadioItemIndicator>
+      <span aria-hidden="true" className="ms-auto flex w-4 shrink-0 items-center justify-center">
+        <BaseMenu.RadioItemIndicator className="flex shrink-0 items-center text-accent">
+          <Check className="size-3.5" />
+        </BaseMenu.RadioItemIndicator>
+      </span>
     </BaseMenu.RadioItem>
   )
 }

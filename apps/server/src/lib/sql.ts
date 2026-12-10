@@ -16,7 +16,7 @@ export function sanitizeFtsQuery(raw: string, opts: SanitizeFtsOptions = {}): st
     .normalize("NFKC")
     .replace(/["'`^:*()[\]{}<>|~\\]/g, " ")
     .split(/\s+/)
-    .map((t) => t.replace(/^[^a-zA-Z0-9_]+|[^a-zA-Z0-9_]+$/g, ""))
+    .map((t) => t.replace(/^[^\p{L}\p{N}_]+|[^\p{L}\p{N}_]+$/gu, ""))
     .filter((t) => t.length >= minLength && !/^(AND|OR|NOT|NEAR)$/i.test(t))
     .slice(0, maxTokens);
   if (tokens.length === 0) return "";

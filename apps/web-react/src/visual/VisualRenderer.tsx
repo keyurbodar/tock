@@ -195,6 +195,23 @@ export function VisualRenderer({
   const [fatalErrors, setFatalErrors] = useState<readonly OpenUIError[]>([])
   const [expanded, setExpanded] = useState(false)
 
+  // Sync live state when a live surface pushes new data / bumps its version,
+  // so interactive $state reflects the latest server state instead of the
+  // state captured on first mount.
+  const prevSpecRef = useRef(specVersion)
+  const prevInitialStateRef = useRef(initialState)
+  useEffect(() => {
+    const versionChanged = prevSpecRef.current !== specVersion
+    const dataChanged = prevInitialStateRef.current !== initialState
+    prevSpecRef.current = specVersion
+    prevInitialStateRef.current = initialState
+    if (!versionChanged && !dataChanged) return
+    const saved = readPersistedState(persistKey)
+    if (saved && initialState) setLiveState({ ...initialState, ...saved })
+    else if (saved) setLiveState(saved)
+    else setLiveState(initialState ? { ...initialState } : undefined)
+  }, [specVersion, initialState, persistKey])
+
   useEffect(() => {
     if (!expanded) return
     const onKey = (e: KeyboardEvent) => {
@@ -454,6 +471,16 @@ export function LiveVisualCard({
   const liveDoc = useVisualById(surface.id)
   const effective = liveDoc && liveDoc.version >= surface.version ? liveDoc : surface
 
+  // Hoisted above the early return below: hooks must run unconditionally on
+  // every render, including when a streaming surface settles into OpenUI.
+  const fallbackSource = useMemo(() => {
+    try {
+      return JSON.stringify(effective.visualSpec ?? { layout: effective.layout, data: effective.data }, null, 2)
+    } catch {
+      return ""
+    }
+  }, [effective])
+
   if (isOpenUICode(effective.openui)) {
     return (
       <VisualRenderer
@@ -471,14 +498,6 @@ export function LiveVisualCard({
   }
 
   // Graceful read-only fallback for pre-OpenUI historical visualSpec / surface documents
-  const fallbackSource = useMemo(() => {
-    try {
-      return JSON.stringify(effective.visualSpec ?? { layout: effective.layout, data: effective.data }, null, 2)
-    } catch {
-      return ""
-    }
-  }, [effective])
-
   return (
     <LegacyVisualFallback
       title={effective.title}
@@ -511,6 +530,16 @@ export function InlineVisualBlock({
   const trimmed = code.trim()
   const looksLikeLegacyJson = trimmed.startsWith("{")
 
+  // Hoisted above all early returns: hooks must run unconditionally on every
+  // render, including while streaming settles into parseable OpenUI.
+  const parsed = useMemo(() => {
+    try {
+      return parseInlineVisualBlock(code, language)
+    } catch {
+      return {}
+    }
+  }, [code, language])
+
   if (!looksLikeLegacyJson && (isStreaming || isOpenUICode(trimmed))) {
     return (
       <VisualRenderer
@@ -531,14 +560,6 @@ export function InlineVisualBlock({
       </div>
     )
   }
-
-  const parsed = useMemo(() => {
-    try {
-      return parseInlineVisualBlock(code, language)
-    } catch {
-      return {}
-    }
-  }, [code, language])
 
   if (parsed.openui) {
     return (

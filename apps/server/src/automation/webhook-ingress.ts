@@ -123,8 +123,13 @@ async function acceptWebhookDelivery(
   if (!auth.ok) {
     return { status: "rejected", code: auth.code, reason: auth.reason };
   }
-  const isNew = deps.webhooks.recordDelivery(input.hookId, input.deliveryId);
-  if (!isNew) {
+  // Only peek here: the delivery is recorded after a successful enqueue /
+  // processing (see ingestWebhook), so a failed attempt can be retried.
+  const duplicate =
+    typeof deps.webhooks.hasDelivery === "function"
+      ? deps.webhooks.hasDelivery(input.hookId, input.deliveryId)
+      : !deps.webhooks.recordDelivery(input.hookId, input.deliveryId);
+  if (duplicate) {
     return { status: "duplicate", deliveryId: input.deliveryId };
   }
   return {
@@ -136,6 +141,23 @@ async function acceptWebhookDelivery(
 }
 
 export async function processWebhookDelivery(
+  deps: Pick<WebhookIngressDeps, "djs" | "webhooks" | "threads" | "wakeSession">,
+  input: WebhookDeliveryPayload,
+): Promise<{ filtered: boolean; channelId?: string; error?: string }> {
+  try {
+    return await processWebhookDeliveryInner(deps, input);
+  } catch (err) {
+    // Processing threw: forget the delivery so a sender retry is not deduped away.
+    try {
+      deps.webhooks.deleteDelivery?.(input.hookId, input.deliveryId);
+    } catch {
+      // best effort
+    }
+    throw err;
+  }
+}
+
+async function processWebhookDeliveryInner(
   deps: Pick<WebhookIngressDeps, "djs" | "webhooks" | "threads" | "wakeSession">,
   input: WebhookDeliveryPayload,
 ): Promise<{ filtered: boolean; channelId?: string; error?: string }> {
@@ -219,8 +241,20 @@ export async function ingestWebhook(
   };
   if (opts.mode === "enqueue") {
     await deps.scheduler.set(0, "processWebhook", delivery);
+    deps.webhooks.recordDelivery(input.hookId, gate.deliveryId);
     return { accepted: true, queued: true, deliveryId: gate.deliveryId };
   }
-  const outcome = await processWebhookDelivery(deps, delivery);
+  let outcome: Awaited<ReturnType<typeof processWebhookDelivery>>;
+  try {
+    outcome = await processWebhookDelivery(deps, delivery);
+  } catch (err) {
+    try {
+      deps.webhooks.deleteDelivery?.(input.hookId, gate.deliveryId);
+    } catch {
+      // best effort
+    }
+    throw err;
+  }
+  deps.webhooks.recordDelivery(input.hookId, gate.deliveryId);
   return { accepted: true, ...outcome };
 }

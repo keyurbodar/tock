@@ -350,11 +350,20 @@ export function ConnectorDetailPage(): ReactElement {
 
   const handleCopyUrl = () => {
     if (!connectorUrl) return
-    void navigator.clipboard.writeText(connectorUrl).then(() => {
-      setCopiedUrl(true)
-      toast.success("Connector URL copied")
-    })
+    void navigator.clipboard
+      .writeText(connectorUrl)
+      .then(() => {
+        setCopiedUrl(true)
+        toast.success("Connector URL copied")
+      })
+      .catch(() => toast.error("Couldn't copy connector URL"))
   }
+
+  useEffect(() => {
+    if (!copiedUrl) return
+    const timer = window.setTimeout(() => setCopiedUrl(false), 1800)
+    return () => window.clearTimeout(timer)
+  }, [copiedUrl])
 
   useEffect(() => {
     setActiveTab("overview")

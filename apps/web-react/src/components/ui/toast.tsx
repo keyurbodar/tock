@@ -924,7 +924,7 @@ export interface ToastViewportProps {
 export function ToastViewport({
   limit = 3,
   timeout = 5000,
-  className: _className,
+  className,
   position = "top-right",
 }: ToastViewportProps) {
   useEffect(() => {
@@ -932,9 +932,11 @@ export function ToastViewport({
   }, [])
 
   return (
-    <ToastProvider position={position} limit={limit} timeout={timeout}>
-      <AnchoredToastProvider limit={limit} timeout={timeout} />
-    </ToastProvider>
+    <div className={className}>
+      <ToastProvider position={position} limit={limit} timeout={timeout}>
+        <AnchoredToastProvider limit={limit} timeout={timeout} />
+      </ToastProvider>
+    </div>
   )
 }
 

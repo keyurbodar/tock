@@ -593,7 +593,7 @@ export function ExplorePage(): ReactElement {
           </>
         ) : null}
 
-        {exploreQuery.isLoading || isStaleResults ? (
+        {exploreQuery.isLoading ? (
           <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2" aria-busy="true">
             {Array.from({ length: 6 }).map((_, idx) => (
               <Skeleton key={idx} className="h-[72px] rounded-[10px]" />
@@ -619,8 +619,10 @@ export function ExplorePage(): ReactElement {
           </div>
         ) : isSearching ? (
           <div
-            className={cn(isRefetching && "opacity-60 transition-opacity duration-fast")}
-            aria-busy={isRefetching || undefined}
+            className={cn(
+              (isRefetching || isStaleResults) && "opacity-60 transition-opacity duration-fast",
+            )}
+            aria-busy={isRefetching || isStaleResults || undefined}
           >
             <SectionHeader title={`Results (${items.length})`} />
             {items.length > 0 ? (
@@ -661,8 +663,10 @@ export function ExplorePage(): ReactElement {
           </div>
         ) : (
           <div
-            className={cn(isRefetching && "opacity-60 transition-opacity duration-fast")}
-            aria-busy={isRefetching || undefined}
+            className={cn(
+              (isRefetching || isStaleResults) && "opacity-60 transition-opacity duration-fast",
+            )}
+            aria-busy={isRefetching || isStaleResults || undefined}
           >
             {segment !== "skill" && connectorItems.length > 0 ? (
               <>

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef } from "react"
+import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { prefersReducedMotion } from "~/lib/motion"
 import { cn } from "~/lib/utils"
 import { YUKI_GREY_SVG } from "./yuki-grey"
@@ -31,8 +31,20 @@ export function YukiIdle({ size = 112, className }: YukiIdleProps) {
     )
   }, [rawId])
 
+  const [reducedMotion, setReducedMotion] = useState(() => prefersReducedMotion())
+
+  // Track the OS setting live: toggling it mid-session starts/stops eye-tracking
+  // (and the CSS animations follow their media query) without a reload.
   useEffect(() => {
-    if (prefersReducedMotion()) return
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)")
+    const onChange = (event: MediaQueryListEvent) => setReducedMotion(event.matches)
+    query.addEventListener("change", onChange)
+    return () => query.removeEventListener("change", onChange)
+  }, [])
+
+  useEffect(() => {
+    if (reducedMotion) return
     const root = rootRef.current
     if (!root) return
     let frame = 0
@@ -58,7 +70,7 @@ export function YukiIdle({ size = 112, className }: YukiIdleProps) {
       window.removeEventListener("pointermove", move)
       cancelAnimationFrame(frame)
     }
-  }, [])
+  }, [reducedMotion])
 
   return (
     <div

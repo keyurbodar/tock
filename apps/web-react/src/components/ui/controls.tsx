@@ -275,9 +275,11 @@ export function SelectItem({ className, children, ...props }: SelectItemProps) {
       {...props}
     >
       <BaseSelect.ItemText className="min-w-0 truncate">{children}</BaseSelect.ItemText>
-      <BaseSelect.ItemIndicator className="shrink-0 text-accent">
-        <Check className="size-3.5" />
-      </BaseSelect.ItemIndicator>
+      <span aria-hidden="true" className="flex w-4 shrink-0 items-center justify-center">
+        <BaseSelect.ItemIndicator className="flex shrink-0 items-center text-accent">
+          <Check className="size-3.5" />
+        </BaseSelect.ItemIndicator>
+      </span>
     </BaseSelect.Item>
   )
 }

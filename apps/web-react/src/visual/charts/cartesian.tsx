@@ -36,6 +36,8 @@ export interface LineChartProps {
   readonly series: readonly SeriesConfig[]
   readonly height?: number
   readonly unit?: string
+  /** Schema form: boolean curved flag (false = straight lines). */
+  readonly curved?: boolean
   readonly curve?: "monotone" | "linear" | "step"
   readonly showGrid?: boolean
   readonly showLegend?: boolean
@@ -54,17 +56,21 @@ function pickCurve(curve: "monotone" | "linear" | "step" | undefined) {
 export function LineChart({
   title,
   subtitle,
-  data,
+  data: dataProp,
   xKey,
-  series,
+  series: seriesProp,
   height = 220,
   unit,
-  curve = "monotone",
+  curved,
+  curve: curveProp,
   showGrid = true,
   showLegend = true,
   showDots = false,
   referenceLine,
 }: LineChartProps) {
+  const data = Array.isArray(dataProp) ? dataProp : []
+  const series = Array.isArray(seriesProp) ? seriesProp : []
+  const curve = curveProp ?? (curved === false ? "linear" : "monotone")
   const wrapRef = useRef<HTMLDivElement>(null)
   const width = useChartWidth(wrapRef)
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
@@ -124,7 +130,9 @@ export function LineChart({
   }, [data, series, innerW, innerH, curve, referenceLine])
 
   const xTickStep = Math.max(1, Math.ceil(labels.length / Math.max(2, Math.floor(innerW / 72))))
-  const hoverX = hoverIdx !== null ? (xScale(hoverIdx) ?? 0) : null
+  // Clamp stale hover index when data shrinks beneath it.
+  const clampedHoverIdx = hoverIdx !== null && hoverIdx < data.length ? hoverIdx : null
+  const hoverX = clampedHoverIdx !== null ? (xScale(clampedHoverIdx) ?? 0) : null
 
   return (
     <ChartFrame
@@ -210,7 +218,7 @@ export function LineChart({
               )
             })}
 
-            {hoverIdx !== null && hoverX !== null ? (
+            {clampedHoverIdx !== null && hoverX !== null ? (
               <g className="pointer-events-none">
                 <line
                   x1={hoverX}
@@ -221,7 +229,7 @@ export function LineChart({
                   strokeDasharray="3 3"
                 />
                 {paths.map((p) => {
-                  const pt = p.points[hoverIdx]
+                  const pt = p.points[clampedHoverIdx]
                   if (!pt) return null
                   return (
                     <circle
@@ -278,15 +286,15 @@ export function LineChart({
           </g>
         </svg>
 
-        {hoverIdx !== null && hoverX !== null ? (
+        {clampedHoverIdx !== null && hoverX !== null ? (
           <ChartTooltip
             x={PAD.left + hoverX}
             y={PAD.top + 8}
             containerWidth={width}
-            title={labels[hoverIdx]}
+            title={labels[clampedHoverIdx]}
             rows={paths.map((p) => ({
               label: p.label,
-              value: formatChartValue(p.points[hoverIdx]?.val ?? 0, unit),
+              value: formatChartValue(p.points[clampedHoverIdx]?.val ?? 0, unit),
               color: p.color,
             }))}
           />
@@ -313,9 +321,9 @@ export interface AreaChartProps {
 export function AreaChart({
   title,
   subtitle,
-  data,
+  data: dataProp,
   xKey,
-  series,
+  series: seriesProp,
   stacked = false,
   height = 220,
   unit,
@@ -323,6 +331,8 @@ export function AreaChart({
   showGrid = true,
   showLegend = true,
 }: AreaChartProps) {
+  const data = Array.isArray(dataProp) ? dataProp : []
+  const series = Array.isArray(seriesProp) ? seriesProp : []
   const uid = useId().replace(/:/g, "")
   const wrapRef = useRef<HTMLDivElement>(null)
   const width = useChartWidth(wrapRef)
@@ -435,7 +445,9 @@ export function AreaChart({
   }, [data, series, stacked, innerW, innerH, curve])
 
   const xTickStep = Math.max(1, Math.ceil(labels.length / Math.max(2, Math.floor(innerW / 72))))
-  const hoverX = hoverIdx !== null ? (xScale(hoverIdx) ?? 0) : null
+  // Clamp stale hover index when data shrinks beneath it.
+  const clampedHoverIdx = hoverIdx !== null && hoverIdx < data.length ? hoverIdx : null
+  const hoverX = clampedHoverIdx !== null ? (xScale(clampedHoverIdx) ?? 0) : null
 
   return (
     <ChartFrame
@@ -498,7 +510,7 @@ export function AreaChart({
               )
             })}
 
-            {hoverIdx !== null && hoverX !== null ? (
+            {clampedHoverIdx !== null && hoverX !== null ? (
               <g className="pointer-events-none">
                 <line
                   x1={hoverX}
@@ -509,7 +521,7 @@ export function AreaChart({
                   strokeDasharray="3 3"
                 />
                 {layers.map((layer) => {
-                  const pt = layer.points[hoverIdx]
+                  const pt = layer.points[clampedHoverIdx]
                   if (!pt) return null
                   return (
                     <circle
@@ -566,15 +578,15 @@ export function AreaChart({
           </g>
         </svg>
 
-        {hoverIdx !== null && hoverX !== null ? (
+        {clampedHoverIdx !== null && hoverX !== null ? (
           <ChartTooltip
             x={PAD.left + hoverX}
             y={PAD.top + 8}
             containerWidth={width}
-            title={labels[hoverIdx]}
+            title={labels[clampedHoverIdx]}
             rows={layers.map((l) => ({
               label: l.label,
-              value: formatChartValue(l.points[hoverIdx]?.val ?? 0, unit),
+              value: formatChartValue(l.points[clampedHoverIdx]?.val ?? 0, unit),
               color: l.color,
             }))}
           />
@@ -602,9 +614,9 @@ export interface BarChartProps {
 export function BarChart({
   title,
   subtitle,
-  data,
+  data: dataProp,
   xKey,
-  series,
+  series: seriesProp,
   orientation = "vertical",
   stacked = false,
   height = 224,
@@ -613,6 +625,8 @@ export function BarChart({
   showLegend = true,
   showValues = false,
 }: BarChartProps) {
+  const data = Array.isArray(dataProp) ? dataProp : []
+  const series = Array.isArray(seriesProp) ? seriesProp : []
   const wrapRef = useRef<HTMLDivElement>(null)
   const width = useChartWidth(wrapRef)
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
@@ -872,8 +886,10 @@ export interface ComposedChartProps {
   readonly subtitle?: string
   readonly data: readonly Record<string, unknown>[]
   readonly xKey: string
-  readonly bars: readonly SeriesConfig[]
-  readonly lines: readonly SeriesConfig[]
+  readonly bars?: readonly SeriesConfig[]
+  readonly lines?: readonly SeriesConfig[]
+  /** Schema form: mixed series split by `type` (bar → bars, else lines). */
+  readonly series?: readonly (SeriesConfig & { readonly type?: "line" | "area" | "bar" })[]
   readonly height?: number
   readonly unit?: string
   readonly showGrid?: boolean
@@ -883,15 +899,25 @@ export interface ComposedChartProps {
 export function ComposedChart({
   title,
   subtitle,
-  data,
+  data: dataProp,
   xKey,
-  bars,
-  lines,
+  bars: barsProp,
+  lines: linesProp,
+  series: seriesProp,
   height = 230,
   unit,
   showGrid = true,
   showLegend = true,
 }: ComposedChartProps) {
+  const data = Array.isArray(dataProp) ? dataProp : []
+  const derivedBars = Array.isArray(seriesProp)
+    ? seriesProp.filter((s) => s.type === "bar")
+    : []
+  const derivedLines = Array.isArray(seriesProp)
+    ? seriesProp.filter((s) => s.type !== "bar")
+    : []
+  const bars = Array.isArray(barsProp) ? barsProp : derivedBars
+  const lines = Array.isArray(linesProp) ? linesProp : derivedLines
   const wrapRef = useRef<HTMLDivElement>(null)
   const width = useChartWidth(wrapRef)
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
@@ -1037,6 +1063,8 @@ export interface ScatterPoint {
   readonly x: number
   readonly y: number
   readonly r?: number
+  /** Schema form: bubble `size` instead of radius `r`. */
+  readonly size?: number
   readonly label?: string
   readonly group?: string
 }
@@ -1055,13 +1083,14 @@ export interface ScatterChartProps {
 export function ScatterChart({
   title,
   subtitle,
-  data,
+  data: dataProp,
   xLabel,
   yLabel,
   height = 230,
   showGrid = true,
   showLegend = true,
 }: ScatterChartProps) {
+  const data = Array.isArray(dataProp) ? dataProp : []
   const wrapRef = useRef<HTMLDivElement>(null)
   const width = useChartWidth(wrapRef)
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
@@ -1132,7 +1161,7 @@ export function ScatterChart({
 
             {data.map((pt, i) => {
               const color = groupColor.get(pt.group ?? "Series") ?? "var(--chart-1)"
-              const r = Math.min(18, Math.max(4, pt.r ?? 5))
+              const r = Math.min(18, Math.max(4, pt.r ?? pt.size ?? 5))
               return (
                 <motion.circle
                   key={i}
@@ -1193,11 +1222,14 @@ export interface CandlestickChartProps {
 export function CandlestickChart({
   title,
   subtitle,
-  data,
+  data: dataProp,
   height = 240,
   unit = "$",
-  showVolume = false,
+  showVolume: showVolumeProp,
 }: CandlestickChartProps) {
+  const data = Array.isArray(dataProp) ? dataProp : []
+  const showVolume =
+    showVolumeProp ?? data.some((d) => typeof d.volume === "number")
   const wrapRef = useRef<HTMLDivElement>(null)
   const width = useChartWidth(wrapRef)
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
@@ -1308,24 +1340,37 @@ export function CandlestickChart({
 export interface LiveLineChartProps {
   readonly title?: string
   readonly subtitle?: string
-  readonly data: readonly { readonly label: string; readonly value: number }[]
+  readonly data?: readonly { readonly label: string; readonly value: number }[]
+  /** Schema form: points with `t` timestamps instead of labelled data. */
+  readonly points?: readonly { readonly t: number | string; readonly value: number }[]
   readonly color?: string
   readonly height?: number
   readonly unit?: string
   readonly showPulse?: boolean
   readonly target?: number
+  /** Schema form: tone name used as the series color. */
+  readonly tone?: string
 }
 
 export function LiveLineChart({
   title,
   subtitle,
-  data,
-  color,
+  data: dataProp,
+  points,
+  color: colorProp,
+  tone,
   height = 190,
   unit,
   showPulse = true,
   target,
 }: LiveLineChartProps) {
+  const data: readonly { readonly label: string; readonly value: number }[] =
+    Array.isArray(dataProp)
+      ? dataProp
+      : Array.isArray(points)
+        ? points.map((p) => ({ label: String(p.t), value: p.value }))
+        : []
+  const color = colorProp ?? tone
   const uid = useId().replace(/:/g, "")
   const wrapRef = useRef<HTMLDivElement>(null)
   const width = useChartWidth(wrapRef)

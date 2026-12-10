@@ -49,9 +49,14 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
 
   useEffect(() => {
     if (typeof window === "undefined") return
-    const justUpdated = window.sessionStorage.getItem(JUST_UPDATED_KEY)
+    let justUpdated: string | null = null
+    try {
+      justUpdated = window.sessionStorage.getItem(JUST_UPDATED_KEY)
+      if (justUpdated) window.sessionStorage.removeItem(JUST_UPDATED_KEY)
+    } catch {
+      justUpdated = null
+    }
     if (justUpdated) {
-      window.sessionStorage.removeItem(JUST_UPDATED_KEY)
       setPhase("after")
       const t = window.setTimeout(() => setPhase("hidden"), 10_000)
       return () => window.clearTimeout(t)
@@ -60,7 +65,12 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
       setPhase((cur) => (cur === "available" || cur === "unwrapped" ? "hidden" : cur))
       return
     }
-    const dismissed = window.localStorage.getItem(DISMISSED_VERSION_KEY)
+    let dismissed: string | null = null
+    try {
+      dismissed = window.localStorage.getItem(DISMISSED_VERSION_KEY)
+    } catch {
+      dismissed = null
+    }
     if (dismissed === latestVersion) return
     setPhase((cur) => (cur === "hidden" ? "available" : cur))
   }, [updateAvailable, latestVersion])
@@ -136,7 +146,7 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
             type="button"
             aria-label="Dismiss update notice"
             onClick={dismiss}
-            className="absolute top-2 right-2 grid size-5 cursor-pointer place-items-center rounded-[var(--yk-radius-card)] border-0 bg-transparent text-muted opacity-0 transition-opacity duration-fast hover:bg-hover hover:text-primary group-hover/peek:opacity-100"
+            className="absolute top-2 right-2 grid size-5 cursor-pointer place-items-center rounded-[var(--yk-radius-card)] border-0 bg-transparent text-muted opacity-0 transition-opacity duration-fast hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover/peek:opacity-100 pointer-coarse:opacity-100"
           >
             <AppIcon icon={Cancel01Icon} size={12} strokeWidth={1.5} />
           </button>
@@ -278,7 +288,13 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
               {needsReconnect ? (
                 <button
                   type="button"
-                  onClick={() => void startCloudflareOAuth()}
+                  onClick={() =>
+                    void startCloudflareOAuth().catch((err) => {
+                      setErrorMsg(err instanceof Error ? err.message : "Could not reconnect Cloudflare.")
+                      setNeedsReconnect(true)
+                      setPhase("error")
+                    })
+                  }
                   className="inline-flex h-6 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 px-2.5 text-caption font-medium text-white transition-colors duration-fast [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)]"
                 >
                   Reconnect Cloudflare

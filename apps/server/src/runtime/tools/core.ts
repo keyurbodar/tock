@@ -71,7 +71,9 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
     parameters: obj({ query: str(), limit: opt(num()) }),
     replay: "safe",
     async execute(args, api) {
-      return okJson(await deps.memory.searchHybrid(args.query, args.limit ?? 8, channelIdOf(deps, api)));
+      const rawLimit = args.limit ?? 8;
+      const limit = Number.isFinite(rawLimit) ? Math.min(50, Math.max(1, Math.floor(rawLimit))) : 8;
+      return okJson(await deps.memory.searchHybrid(args.query, limit, channelIdOf(deps, api)));
     },
     }),
     defineTool({

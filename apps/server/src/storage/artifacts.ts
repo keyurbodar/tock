@@ -84,13 +84,28 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 function parseJsonRecord(raw: unknown): Record<string, unknown> {
-  if (typeof raw !== "string" || !raw.trim()) return {};
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return isRecord(parsed) ? parsed : {};
-  } catch {
-    return {};
+  if (raw === null || raw === undefined) return {};
+  if (typeof raw !== "string") {
+    throw new Error(`corrupt_artifact_json:${typeof raw}`);
   }
+  if (!raw.trim()) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch (error) {
+    // Never silently treat corrupt stored JSON as `{}` — a later write would
+    // overwrite the stored value with the empty default and destroy data.
+    throw new Error("corrupt_artifact_json:invalid_json", { cause: error });
+  }
+  if (!isRecord(parsed)) {
+    throw new Error("corrupt_artifact_json:not_an_object");
+  }
+  return parsed;
+}
+
+function clampArtifactLimit(limit: number | undefined): number {
+  if (limit === undefined || !Number.isFinite(limit)) return 200;
+  return Math.max(1, Math.min(200, Math.floor(limit)));
 }
 
 function slugify(raw: string): string {
@@ -136,16 +151,34 @@ async function computeArtifactHash(input: {
   return sha256Hex(JSON.stringify(canonicalize(input)));
 }
 
-export function artifactWorkspaceDir(channelId: string | null | undefined, slug: string): string {
-  return `/workspace/channels/${channelKeyFor(channelId)}/artifacts/${slugify(slug)}`;
+function sanitizeDirSegment(raw: string): string {
+  return (
+    raw
+      .trim()
+      .replace(/[^a-zA-Z0-9._-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 64) || "artifact"
+  );
+}
+
+export function artifactWorkspaceDir(
+  channelId: string | null | undefined,
+  slug: string,
+  artifactId?: string,
+): string {
+  const base = `/workspace/channels/${channelKeyFor(channelId)}/artifacts/${slugify(slug)}`;
+  // Include the artifact id so two artifacts with the same slug/title in a
+  // channel never overwrite each other's workspace mirror.
+  return artifactId ? `${base}-${sanitizeDirSegment(artifactId)}` : base;
 }
 
 export function artifactDraftDir(
   channelId: string | null | undefined,
   slug: string,
   draftId: string,
+  artifactId?: string,
 ): string {
-  return `${artifactWorkspaceDir(channelId, slug)}/drafts/${draftId}`;
+  return `${artifactWorkspaceDir(channelId, slug, artifactId)}/drafts/${draftId}`;
 }
 
 const ARTIFACT_COLUMNS =
@@ -159,6 +192,8 @@ export class ArtifactStore {
   private readonly workspace?: ArtifactWorkspaceLike;
   private readonly scheduler?: ArtifactSchedulerLike;
   private readonly fetchFn: ArtifactFetchFn;
+  private readonly storage?: Pick<DurableObjectStorage, "transactionSync">;
+  private readonly locks = new Map<string, Promise<void>>();
   private onChange?: StoreChangeListener;
 
   constructor(
@@ -167,22 +202,76 @@ export class ArtifactStore {
       readonly workspace?: ArtifactWorkspaceLike;
       readonly scheduler?: ArtifactSchedulerLike;
       readonly fetchFn?: ArtifactFetchFn;
+      readonly storage?: Pick<DurableObjectStorage, "transactionSync">;
     },
   ) {
     this.sql = sql;
     this.workspace = opts?.workspace;
     this.scheduler = opts?.scheduler;
     this.fetchFn = opts?.fetchFn ?? ((input, init) => fetch(input, init));
+    this.storage = opts?.storage;
   }
 
   setOnChange(listener: StoreChangeListener | undefined): void { this.onChange = listener; }
 
-  list(channelId?: string): ArtifactRecord[] {
+  /** Serialize mutating operations per artifact so concurrent publishes/refreshes can't interleave version allocation or clobber each other. */
+  private async withArtifactLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.locks.get(id) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const chained = previous.then(
+      () => current,
+      () => current,
+    );
+    this.locks.set(id, chained);
+    await previous.catch(() => undefined);
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.locks.get(id) === chained) this.locks.delete(id);
+    }
+  }
+
+  private runAtomic<T>(fn: () => T): T {
+    if (this.storage) return this.storage.transactionSync(fn);
+    try {
+      this.sql.exec("BEGIN");
+    } catch {
+      return fn();
+    }
+    try {
+      const result = fn();
+      this.sql.exec("COMMIT");
+      return result;
+    } catch (error) {
+      try {
+        this.sql.exec("ROLLBACK");
+      } catch {
+        // ignore rollback failure; original error wins
+      }
+      throw error;
+    }
+  }
+
+  list(channelId?: string, opts?: number | { readonly limit?: number }): ArtifactRecord[] {
+    const limit = clampArtifactLimit(typeof opts === "number" ? opts : opts?.limit);
     const rows = channelId
       ? this.sql
-          .exec(`SELECT ${ARTIFACT_COLUMNS} FROM tock_artifacts WHERE channel_id = ? ORDER BY updated_at DESC`, channelId)
+          .exec(
+            `SELECT ${ARTIFACT_COLUMNS} FROM tock_artifacts WHERE channel_id = ? ORDER BY updated_at DESC, id DESC LIMIT ?`,
+            channelId,
+            limit,
+          )
           .toArray()
-      : this.sql.exec(`SELECT ${ARTIFACT_COLUMNS} FROM tock_artifacts ORDER BY updated_at DESC`).toArray();
+      : this.sql
+          .exec(
+            `SELECT ${ARTIFACT_COLUMNS} FROM tock_artifacts ORDER BY updated_at DESC, id DESC LIMIT ?`,
+            limit,
+          )
+          .toArray();
     return rows.map((r) => this.mapArtifactRow(r));
   }
 
@@ -192,9 +281,17 @@ export class ArtifactStore {
   }
 
   async createOrUpdateDraft(input: ArtifactDraftInput): Promise<ArtifactRecord> {
-    const existing = input.id ? this.get(input.id) : undefined;
     // Caller-supplied ids (including legacy ids like "rev-dash") are preserved; only mint when absent.
-    const id = existing?.id ?? (input.id?.trim().slice(0, 64) || newArtifactId());
+    const provisionalId = input.id?.trim().slice(0, 64) || newArtifactId();
+    return this.withArtifactLock(provisionalId, () => this.createOrUpdateDraftLocked(input, provisionalId));
+  }
+
+  private async createOrUpdateDraftLocked(
+    input: ArtifactDraftInput,
+    provisionalId: string,
+  ): Promise<ArtifactRecord> {
+    const existing = this.get(provisionalId);
+    const id = existing?.id ?? provisionalId;
     const title = input.title.trim().slice(0, 160) || existing?.title || "Untitled Artifact";
     const slug = slugify(input.slug ?? existing?.slug ?? title);
     const kind = input.kind.trim().toLowerCase() || existing?.kind || "webpage";
@@ -262,44 +359,58 @@ export class ArtifactStore {
   }
 
   async updateTheme(id: string, themePatch: ArtifactThemePatch): Promise<ArtifactRecord> {
-    const existing = this.get(id);
-    if (!existing) throw new Error(`artifact_not_found:${id}`);
-    const nextTheme = resolveArtifactTheme(themePatch, existing.theme);
-    const now = Date.now();
+    return this.withArtifactLock(id, async () => {
+      const existing = this.get(id);
+      if (!existing) throw new Error(`artifact_not_found:${id}`);
+      const nextTheme = resolveArtifactTheme(themePatch, existing.theme);
+      const now = Date.now();
 
-    if (existing.publishedVersion > 0) {
-      const { html, manifestHash } = await this.compileAndHash(existing, nextTheme, existing.manifest);
-      const nextProvenance = { ...existing.provenance, lastPublishedHash: manifestHash };
-      this.sql.exec(
-        `UPDATE tock_artifact_versions SET theme_json = ?, html = ?, provenance_json = ?, manifest_hash = ? WHERE artifact_id = ? AND version = ?`,
-        JSON.stringify(nextTheme),
-        html,
-        JSON.stringify(nextProvenance),
-        manifestHash,
-        existing.id,
-        existing.publishedVersion,
-      );
-      this.sql.exec(
-        `UPDATE tock_artifacts SET theme_json = ?, provenance_json = ?, updated_at = ? WHERE id = ?`,
-        JSON.stringify(nextTheme),
-        JSON.stringify(nextProvenance),
-        now,
-        existing.id,
-      );
+      if (existing.publishedVersion > 0) {
+        // Compile from the PUBLISHED version's stored manifest — never the
+        // unpublished draft manifest sitting on the artifact row.
+        const published = this.getVersion(id, existing.publishedVersion);
+        if (!published) {
+          throw new Error(`artifact_version_not_found:${id}:${existing.publishedVersion}`);
+        }
+        const { html, manifestHash } = await this.compileAndHash(existing, nextTheme, published.manifest);
+        const nextProvenance = { ...existing.provenance, lastPublishedHash: manifestHash };
+        this.runAtomic(() => {
+          this.sql.exec(
+            `UPDATE tock_artifact_versions SET theme_json = ?, html = ?, provenance_json = ?, manifest_hash = ? WHERE artifact_id = ? AND version = ?`,
+            JSON.stringify(nextTheme),
+            html,
+            JSON.stringify(nextProvenance),
+            manifestHash,
+            existing.id,
+            existing.publishedVersion,
+          );
+          this.sql.exec(
+            `UPDATE tock_artifacts SET theme_json = ?, provenance_json = ?, updated_at = ? WHERE id = ?`,
+            JSON.stringify(nextTheme),
+            JSON.stringify(nextProvenance),
+            now,
+            existing.id,
+          );
+        });
+        const updated = this.get(id)!;
+        this.writePublishedToWorkspace(updated, html);
+        this.onChange?.({ action: "upsert", id: updated.id, channelId: updated.channelId });
+        return updated;
+      }
+
+      this.sql.exec(`UPDATE tock_artifacts SET theme_json = ?, updated_at = ? WHERE id = ?`, JSON.stringify(nextTheme), now, existing.id);
       const updated = this.get(id)!;
-      this.writePublishedToWorkspace(updated, html);
+      if (updated.activeDraftId) this.writeDraftToWorkspace(updated, updated.activeDraftId);
       this.onChange?.({ action: "upsert", id: updated.id, channelId: updated.channelId });
       return updated;
-    }
-
-    this.sql.exec(`UPDATE tock_artifacts SET theme_json = ?, updated_at = ? WHERE id = ?`, JSON.stringify(nextTheme), now, existing.id);
-    const updated = this.get(id)!;
-    if (updated.activeDraftId) this.writeDraftToWorkspace(updated, updated.activeDraftId);
-    this.onChange?.({ action: "upsert", id: updated.id, channelId: updated.channelId });
-    return updated;
+    });
   }
 
   async publish(id: string, summary = "", runFormulaFn?: ArtifactFormulaRunner): Promise<ArtifactVersion> {
+    return this.withArtifactLock(id, async () => this.publishLocked(id, summary, runFormulaFn));
+  }
+
+  private async publishLocked(id: string, summary = "", runFormulaFn?: ArtifactFormulaRunner): Promise<ArtifactVersion> {
     const existing = this.get(id);
     if (!existing) throw new Error(`artifact_not_found:${id}`);
     const now = Date.now();
@@ -307,6 +418,9 @@ export class ArtifactStore {
     let resolvedManifest = existing.manifest;
     const sources = Array.isArray(existing.manifest.sources) ? (existing.manifest.sources as ArtifactSourceSpec[]) : [];
     const formulas = Array.isArray(existing.manifest.formulas) ? (existing.manifest.formulas as ArtifactFormulaSpec[]) : [];
+    if (formulas.length > 0 && !runFormulaFn) {
+      throw new Error("artifact_formula_runner_required");
+    }
     if (sources.length > 0 || (formulas.length > 0 && runFormulaFn)) {
       const sourceData = await this.evaluateSources(sources);
       const computedData =
@@ -324,16 +438,18 @@ export class ArtifactStore {
     const nextVersion = existing.publishedVersion + 1;
     const nextProvenance = { ...existing.provenance, lastPublishedHash: manifestHash };
 
-    this.insertVersionRow(existing.id, nextVersion, summary.trim().slice(0, 500), resolvedManifest, existing.theme, html, nextProvenance, manifestHash, now);
-    this.sql.exec(
-      `UPDATE tock_artifacts SET manifest_json = ?, published_version = ?, active_draft_id = NULL, provenance_json = ?, last_refreshed_at = ?, updated_at = ? WHERE id = ?`,
-      JSON.stringify(resolvedManifest),
-      nextVersion,
-      JSON.stringify(nextProvenance),
-      now,
-      now,
-      existing.id,
-    );
+    this.runAtomic(() => {
+      this.insertVersionRow(existing.id, nextVersion, summary.trim().slice(0, 500), resolvedManifest, existing.theme, html, nextProvenance, manifestHash, now);
+      this.sql.exec(
+        `UPDATE tock_artifacts SET manifest_json = ?, published_version = ?, active_draft_id = NULL, provenance_json = ?, last_refreshed_at = ?, updated_at = ? WHERE id = ?`,
+        JSON.stringify(resolvedManifest),
+        nextVersion,
+        JSON.stringify(nextProvenance),
+        now,
+        now,
+        existing.id,
+      );
+    });
 
     const updated = this.get(id)!;
     this.writePublishedToWorkspace(updated, html);
@@ -341,9 +457,14 @@ export class ArtifactStore {
     return this.getVersion(id, nextVersion)!;
   }
 
-  listVersions(id: string): ArtifactVersion[] {
+  listVersions(id: string, opts?: number | { readonly limit?: number }): ArtifactVersion[] {
+    const limit = clampArtifactLimit(typeof opts === "number" ? opts : opts?.limit);
     return this.sql
-      .exec(`SELECT ${VERSION_COLUMNS} FROM tock_artifact_versions WHERE artifact_id = ? ORDER BY version DESC`, id)
+      .exec(
+        `SELECT ${VERSION_COLUMNS} FROM tock_artifact_versions WHERE artifact_id = ? ORDER BY version DESC LIMIT ?`,
+        id,
+        limit,
+      )
       .toArray()
       .map((r) => this.mapVersionRow(r));
   }
@@ -356,6 +477,10 @@ export class ArtifactStore {
   }
 
   async rollback(id: string, version: number): Promise<ArtifactVersion> {
+    return this.withArtifactLock(id, async () => this.rollbackLocked(id, version));
+  }
+
+  private async rollbackLocked(id: string, version: number): Promise<ArtifactVersion> {
     const existing = this.get(id);
     if (!existing) throw new Error(`artifact_not_found:${id}`);
     const target = this.getVersion(id, version);
@@ -371,16 +496,18 @@ export class ArtifactStore {
       lastPublishedHash: target.manifestHash,
     };
 
-    this.insertVersionRow(existing.id, nextVersion, `Rollback to v${version}`, target.manifest, target.theme, target.html, nextProvenance, target.manifestHash, now);
-    this.sql.exec(
-      `UPDATE tock_artifacts SET manifest_json = ?, theme_json = ?, provenance_json = ?, published_version = ?, active_draft_id = NULL, updated_at = ? WHERE id = ?`,
-      JSON.stringify(target.manifest),
-      JSON.stringify(target.theme),
-      JSON.stringify(nextProvenance),
-      nextVersion,
-      now,
-      existing.id,
-    );
+    this.runAtomic(() => {
+      this.insertVersionRow(existing.id, nextVersion, `Rollback to v${version}`, target.manifest, target.theme, target.html, nextProvenance, target.manifestHash, now);
+      this.sql.exec(
+        `UPDATE tock_artifacts SET manifest_json = ?, theme_json = ?, provenance_json = ?, published_version = ?, active_draft_id = NULL, updated_at = ? WHERE id = ?`,
+        JSON.stringify(target.manifest),
+        JSON.stringify(target.theme),
+        JSON.stringify(nextProvenance),
+        nextVersion,
+        now,
+        existing.id,
+      );
+    });
 
     const updated = this.get(id)!;
     this.writePublishedToWorkspace(updated, target.html);
@@ -404,6 +531,10 @@ export class ArtifactStore {
   }
 
   async refresh(id: string, runFormulaFn?: ArtifactFormulaRunner): Promise<ArtifactRefreshResult> {
+    return this.withArtifactLock(id, async () => this.refreshLocked(id, runFormulaFn));
+  }
+
+  private async refreshLocked(id: string, runFormulaFn?: ArtifactFormulaRunner): Promise<ArtifactRefreshResult> {
     const existing = this.get(id);
     if (!existing) throw new Error(`artifact_not_found:${id}`);
 
@@ -442,6 +573,9 @@ export class ArtifactStore {
           : await computeArtifactHash(existing));
 
     if (nextHash === previousHash) {
+      // Unchanged data still counts as refreshed: bump last_refreshed_at so
+      // isStale() clears instead of re-evaluating on every visit.
+      this.sql.exec(`UPDATE tock_artifacts SET last_refreshed_at = ? WHERE id = ?`, now, existing.id);
       return { artifactId: id, changed: false, skipped: true, version: existing.publishedVersion, hash: nextHash, refreshedAt: now };
     }
 
@@ -455,16 +589,18 @@ export class ArtifactStore {
       const html = compileArtifactHtml({ ...existing, manifest: nextManifest });
       const nextVersion = existing.publishedVersion + 1;
       nextProvenance.lastPublishedHash = nextHash;
-      this.insertVersionRow(existing.id, nextVersion, "Refreshed data", nextManifest, existing.theme, html, nextProvenance, nextHash, now);
-      this.sql.exec(
-        `UPDATE tock_artifacts SET manifest_json = ?, provenance_json = ?, published_version = ?, last_refreshed_at = ?, updated_at = ? WHERE id = ?`,
-        JSON.stringify(nextManifest),
-        JSON.stringify(nextProvenance),
-        nextVersion,
-        now,
-        now,
-        existing.id,
-      );
+      this.runAtomic(() => {
+        this.insertVersionRow(existing.id, nextVersion, "Refreshed data", nextManifest, existing.theme, html, nextProvenance, nextHash, now);
+        this.sql.exec(
+          `UPDATE tock_artifacts SET manifest_json = ?, provenance_json = ?, published_version = ?, last_refreshed_at = ?, updated_at = ? WHERE id = ?`,
+          JSON.stringify(nextManifest),
+          JSON.stringify(nextProvenance),
+          nextVersion,
+          now,
+          now,
+          existing.id,
+        );
+      });
       this.writePublishedToWorkspace(this.get(id)!, html);
       this.onChange?.({ action: "upsert", id, channelId: existing.channelId });
       return { artifactId: id, changed: true, skipped: false, version: nextVersion, hash: nextHash, refreshedAt: now };
@@ -485,14 +621,21 @@ export class ArtifactStore {
   }
 
   async delete(id: string): Promise<boolean> {
+    return this.withArtifactLock(id, async () => this.deleteLocked(id));
+  }
+
+  private async deleteLocked(id: string): Promise<boolean> {
     const existing = this.get(id);
     if (!existing) return false;
     const jobId = typeof existing.provenance.schedulerJobId === "string" ? existing.provenance.schedulerJobId : null;
     if (jobId && this.scheduler) await this.scheduler.cancel(jobId);
-    this.sql.exec(`DELETE FROM tock_artifact_versions WHERE artifact_id = ?`, id);
-    const deleted = deleteReturningChanged(this.sql, `DELETE FROM tock_artifacts WHERE id = ?`, id);
+    let deleted = false;
+    this.runAtomic(() => {
+      this.sql.exec(`DELETE FROM tock_artifact_versions WHERE artifact_id = ?`, id);
+      deleted = deleteReturningChanged(this.sql, `DELETE FROM tock_artifacts WHERE id = ?`, id);
+    });
     if (deleted && this.workspace) {
-      const dir = artifactWorkspaceDir(existing.channelId, existing.slug);
+      const dir = artifactWorkspaceDir(existing.channelId, existing.slug, existing.id);
       const prefix = `${dir}/`;
       for (const entry of this.workspace.list("/workspace/channels")) {
         if (entry.path === dir || entry.path.startsWith(prefix)) {
@@ -634,7 +777,7 @@ export class ArtifactStore {
 
   private writeDraftToWorkspace(artifact: ArtifactRecord, draftId: string): void {
     if (!this.workspace) return;
-    const dir = artifactDraftDir(artifact.channelId, artifact.slug, draftId);
+    const dir = artifactDraftDir(artifact.channelId, artifact.slug, draftId, artifact.id);
     this.workspace.write(`${dir}/manifest.json`, JSON.stringify(artifact.manifest, null, 2));
     this.workspace.write(`${dir}/theme.json`, JSON.stringify(artifact.theme, null, 2));
     if (typeof artifact.manifest.bodyHtml === "string") this.workspace.write(`${dir}/body.html`, artifact.manifest.bodyHtml);
@@ -643,7 +786,7 @@ export class ArtifactStore {
 
   private writePublishedToWorkspace(artifact: ArtifactRecord, html: string): void {
     if (!this.workspace) return;
-    const dir = artifactWorkspaceDir(artifact.channelId, artifact.slug);
+    const dir = artifactWorkspaceDir(artifact.channelId, artifact.slug, artifact.id);
     this.workspace.write(`${dir}/manifest.json`, JSON.stringify(artifact.manifest, null, 2));
     this.workspace.write(`${dir}/theme.json`, JSON.stringify(artifact.theme, null, 2));
     this.workspace.write(`${dir}/index.html`, html);

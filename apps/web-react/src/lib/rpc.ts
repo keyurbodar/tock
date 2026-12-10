@@ -1,4 +1,5 @@
 import * as Cause from "effect/Cause"
+import * as Clock from "effect/Clock"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -93,6 +94,16 @@ const connectionLost = () => new RequestError({ code: "disconnected", message: "
 
 const isTransportFailure = (cause: Cause.Cause<unknown>): boolean =>
   cause.reasons.length > 0 && cause.reasons.every((reason) => reason._tag === "Fail" && Schema.is(RpcClientError.RpcClientError)(reason.error))
+
+/** A server refusal (`RpcFailure`) is terminal for a stream: retrying re-asks the same refusal forever. */
+const isRpcFailure = (cause: Cause.Cause<unknown>): boolean =>
+  cause.reasons.some(
+    (reason) =>
+      reason._tag === "Fail" &&
+      typeof reason.error === "object" &&
+      reason.error !== null &&
+      (reason.error as { _tag?: unknown })._tag === "RpcFailure",
+  )
 
 const RETRY_STREAM = Symbol("retry-stream")
 
@@ -215,6 +226,8 @@ class Connection implements RpcTransport {
   private probeLiveness(): void {
     const method = this.state === "open" ? this.client?.["owner.get"] : undefined
     if (method === undefined) return
+    const current = SubscriptionRef.getUnsafe(this.session)
+    const sessionId = Option.isSome(current) ? current.value.id : null
     const probe = (method({} as never) as Effect.Effect<unknown, RpcClientError.RpcClientError | RequestError>).pipe(
       Effect.timeoutOrElse({
         duration: LIVENESS_TIMEOUT,
@@ -222,7 +235,16 @@ class Connection implements RpcTransport {
       }),
       Effect.asVoid,
       Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.sync(() => this.reconnectNow(true)),
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.void
+          : Effect.sync(() => {
+              // Only a probe against the still-current session may force a reconnect; a stale
+              // probe finishing late must not tear down the healthy session that replaced it.
+              const now = SubscriptionRef.getUnsafe(this.session)
+              if (sessionId !== null && Option.isSome(now) && now.value.id === sessionId) {
+                this.reconnectNow(true)
+              }
+            }),
       ),
     )
     Effect.runFork(FiberHandle.run(this.livenessHandle, probe, { onlyIfMissing: true }))
@@ -238,7 +260,7 @@ class Connection implements RpcTransport {
 
   /** Drops whatever is held and dials at once, for a retry the person asked for or a network that came back. */
   reconnectNow(force = false): void {
-    if (this.state === "unauthorized") return
+    if (this.state === "unauthorized" && !force) return
     if (!force && this.state === "open") return
     Effect.runFork(FiberHandle.run(this.supervisorHandle, this.supervise()))
   }
@@ -369,6 +391,9 @@ class Connection implements RpcTransport {
           // RpcClient scope teardown interrupts open streams on disconnect/reconnect; exit cleanly so switchMap stays alive.
           if (!isCurrentSession()) return Stream.empty
           if (Cause.hasInterruptsOnly(cause)) return Stream.failCause(cause)
+          // A terminal RpcFailure refusal is not a transport/EOF error: end this session's
+          // stream instead of retrying the same refusal forever. The next session re-subscribes.
+          if (isRpcFailure(cause)) return Stream.empty
           return Stream.fail(RETRY_STREAM)
         }),
         Stream.retry(STREAM_RETRY_SCHEDULE),
@@ -390,10 +415,12 @@ class Connection implements RpcTransport {
   private supervise(): Effect.Effect<void> {
     const oneCycle = Effect.gen({ self: this }, function* () {
       let opened = false
+      let openedAt: number | null = null
       yield* SubscriptionRef.set(this.stateRef, "connecting")
       yield* this
         .attempt(() => {
           opened = true
+          openedAt = Date.now()
         })
         .pipe(
           Effect.scoped,
@@ -417,6 +444,12 @@ class Connection implements RpcTransport {
         return yield* Effect.fail("disconnected" as const)
       }
       yield* SubscriptionRef.set(this.stateRef, "closed")
+      // A socket that opens and drops within 5s takes the retry schedule's exponential
+      // backoff instead of succeeding (which would reset it) and tight-looping every 400ms.
+      const livedMs = openedAt === null ? 0 : (yield* Clock.currentTimeMillis) - openedAt
+      if (livedMs < 5_000) {
+        return yield* Effect.fail("disconnected" as const)
+      }
       yield* Effect.sleep("400 millis")
     })
     return oneCycle.pipe(

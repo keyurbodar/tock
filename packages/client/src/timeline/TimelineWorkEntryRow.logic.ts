@@ -218,6 +218,7 @@ export function sliceThoughtPreviewSource(text: string): string {
   );
 }
 
+const THOUGHT_PREVIEW_CACHE_MAX = 500;
 const thoughtPreviews = new Map<string, MarkdownExtensions>();
 
 /** Compact reasoning keeps formulas while flattening other Markdown into label text. */
@@ -225,6 +226,16 @@ export function thoughtPreviewMarkdown(fallback: string): MarkdownExtensions {
   let extensions = thoughtPreviews.get(fallback);
   if (!extensions) {
     extensions = { preview: { fallback, maxLength: THOUGHT_PREVIEW_MAX_LENGTH } };
+    thoughtPreviews.set(fallback, extensions);
+    // Bound the cache: evict least-recently-used fallbacks (front of the Map) past the cap.
+    while (thoughtPreviews.size > THOUGHT_PREVIEW_CACHE_MAX) {
+      const oldest = thoughtPreviews.keys().next().value;
+      if (oldest === undefined) break;
+      thoughtPreviews.delete(oldest);
+    }
+  } else {
+    // Refresh recency so hot fallbacks survive eviction.
+    thoughtPreviews.delete(fallback);
     thoughtPreviews.set(fallback, extensions);
   }
   return extensions;

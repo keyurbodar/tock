@@ -69,18 +69,16 @@ export function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
         const looksLikePath = raw.includes("/") || raw.includes(".")
         if (!looksLikePath) {
           const stored = files.find((f) => f.id === raw)
-          if (stored) {
-            openStoredFile(
-              {
-                fileId: stored.id,
-                name: target.title ?? stored.name,
-                mime: target.mime ?? stored.mime,
-                size: stored.size,
-              },
-              "kept",
-            )
-            return
-          }
+          openStoredFile(
+            {
+              fileId: stored?.id ?? raw,
+              name: target.title ?? stored?.name ?? raw,
+              mime: target.mime ?? stored?.mime,
+              size: stored?.size,
+            },
+            "kept",
+          )
+          return
         }
         openFile({ source: "workspace", path: raw }, "kept")
       }

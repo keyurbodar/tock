@@ -14,10 +14,19 @@ export function createKikoToolProvider(): KikoToolProvider {
   return {
     list_files: async (args) => {
       const limit = typeof args.limit === "number" ? Math.min(100, Math.max(1, args.limit)) : 25
+      const prefix =
+        typeof args.prefix === "string" && args.prefix.trim() ? args.prefix.trim() : undefined
       const files = await rpc.call("file.list", {})
-      const rows = files.slice(0, limit).map((f) => ({
+      const filtered = files.filter((f) => {
+        if (!prefix) return true
+        const path = (f as { readonly path?: string }).path ?? f.name
+        return path.startsWith(prefix) || f.name.startsWith(prefix)
+      })
+      const rows = filtered.slice(0, limit).map((f) => ({
         id: f.id,
         name: f.name,
+        path: (f as { readonly path?: string }).path ?? f.name,
+        mime: f.mime ?? "",
         mimeType: f.mime ?? "",
         size: f.size ?? 0,
         createdAt: f.createdAt,
@@ -32,7 +41,8 @@ export function createKikoToolProvider(): KikoToolProvider {
         name: r.name,
         schedule: r.schedule,
         enabled: Boolean(r.enabled),
-        lastStatus: r.lastStatus ?? null,
+        lastStatus: r.lastRunStatus ?? null,
+        lastRunStatus: r.lastRunStatus ?? null,
         nextRunAt: r.nextRunAt ?? null,
       }))
       return { rows, count: rows.length }
@@ -75,14 +85,32 @@ export function createKikoToolProvider(): KikoToolProvider {
     toggle_routine: async (args) => {
       const id = typeof args.id === "string" ? args.id.trim() : ""
       if (!id) throw new Error("toggle_routine requires a routine id")
-      const enabled = Boolean(args.enabled)
+      if (typeof args.enabled !== "boolean") {
+        throw new Error("toggle_routine requires enabled to be a boolean")
+      }
+      const enabled = args.enabled
       const routines = await rpc.call("routine.list", {})
       const existing = routines.find((r) => r.id === id)
       if (!existing) throw new Error(`Routine ${id} not found`)
       await rpc.call("routine.upsert", {
-        ...existing,
-        enabled,
-      } as never)
+        routine: {
+          id: existing.id,
+          name: existing.name,
+          schedule: existing.schedule,
+          scheduleType: existing.scheduleType,
+          prompt: existing.prompt,
+          checkScript: existing.checkScript ?? null,
+          quietIfUnchanged: existing.quietIfUnchanged ?? true,
+          enabled,
+          ...(existing.channelId ? { channelId: existing.channelId } : {}),
+          ...(existing.watchKind ? { watchKind: existing.watchKind } : {}),
+          ...(existing.watchTarget ? { watchTarget: existing.watchTarget } : {}),
+          ...(existing.autoDeleteOnMatch !== undefined
+            ? { autoDeleteOnMatch: existing.autoDeleteOnMatch }
+            : {}),
+          ...(existing.surfaceId ? { surfaceId: existing.surfaceId } : {}),
+        },
+      })
       return { ok: true, id, enabled }
     },
 
@@ -135,7 +163,8 @@ export function createKikoToolProvider(): KikoToolProvider {
       if (!query) return { rows: [], count: 0 }
       const limit = typeof args.limit === "number" ? Math.min(50, Math.max(1, args.limit)) : 20
       const res = await rpc.call("workspace.search", { query, limit })
-      const rows = Array.isArray(res) ? res : []
+      const raw = (res as { readonly hits?: unknown } | null)?.hits ?? res
+      const rows = Array.isArray(raw) ? raw : []
       return { rows, count: rows.length }
     },
 
@@ -143,7 +172,8 @@ export function createKikoToolProvider(): KikoToolProvider {
       const serverName = typeof args.serverName === "string" ? args.serverName.trim() : ""
       if (!serverName) throw new Error("list_mcp_tools requires a serverName")
       const res = await rpc.call("mcp.tools", { serverName })
-      const rows = Array.isArray(res) ? res : []
+      const raw = (res as { readonly tools?: unknown } | null)?.tools ?? res
+      const rows = Array.isArray(raw) ? raw : []
       return { rows, count: rows.length }
     },
   }

@@ -153,15 +153,19 @@ export class ThreadIds {
     const row = this.#sql
       .exec<{ session: string; deleted: number }>("SELECT session, deleted FROM tock_threads WHERE id = ?", threadId)
       .toArray()[0];
-    if (row && !row.deleted) this.#sessionToThread.set(row.session, threadId);
-    return row?.session;
+    if (!row || row.deleted) {
+      if (row) this.#sessionToThread.delete(row.session);
+      return undefined;
+    }
+    this.#sessionToThread.set(row.session, threadId);
+    return row.session;
   }
 
   threadOfSession(session: string): string | undefined {
     const cached = this.#sessionToThread.get(session);
     if (cached !== undefined) return cached;
     const row = this.#sql
-      .exec<{ id: string }>("SELECT id FROM tock_threads WHERE session = ?", session)
+      .exec<{ id: string }>("SELECT id FROM tock_threads WHERE session = ? AND deleted = 0", session)
       .toArray()[0];
     if (row) this.#sessionToThread.set(session, row.id);
     return row?.id;
@@ -170,6 +174,12 @@ export class ThreadIds {
   thread(session: string): string {
     const known = this.threadOfSession(session);
     if (known) return known;
+    // A soft-deleted row still owns this session (UNIQUE constraint): return it
+    // without re-binding (and without caching, so threadOfSession stays undefined).
+    const deletedRow = this.#sql
+      .exec<{ id: string }>("SELECT id FROM tock_threads WHERE session = ? AND deleted != 0 LIMIT 1", session)
+      .toArray()[0];
+    if (deletedRow) return deletedRow.id;
     const id = newChatId();
     this.bind(id, session);
     return id;
@@ -319,12 +329,13 @@ export class ThreadIds {
   search(query: string, limit: number): ThreadRow[] {
     const needle = query.trim().toLowerCase();
     if (!needle) return [];
-    const pattern = `%${needle}%`;
+    const escaped = needle.replace(/[\\%_]/g, "\\$&");
+    const pattern = `%${escaped}%`;
     return this.#sql
       .exec<Row>(
         `SELECT ${COLUMNS} FROM tock_threads
          WHERE deleted = 0 AND thread_kind = 'channel' AND id != ?
-           AND (LOWER(COALESCE(title, summary_title)) LIKE ? OR LOWER(preview) LIKE ?)
+           AND (LOWER(COALESCE(title, summary_title)) LIKE ? ESCAPE '\\' OR LOWER(preview) LIKE ? ESCAPE '\\')
          ORDER BY COALESCE(updated_at, created_at) DESC
          LIMIT ?`,
         MAIN_THREAD_ID,

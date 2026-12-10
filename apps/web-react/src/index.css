@@ -306,7 +306,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
 
 ::highlight(t3-thread-find) {
   background-color: var(--cds-bg-highlight);
-  color: var(--cds-on-warning);
+  color: var(--cds-text-primary);
 }
 ::highlight(t3-thread-find-active) {
   background-color: var(--cds-fill-warning);
@@ -1224,10 +1224,11 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   flex-direction: column;
   gap: 1px;
   margin: 0 -6px 6px;
-  padding: 6px 10px 7px 13px;
+  padding-block: 6px 7px;
+  padding-inline: 10px 13px;
   border: 0;
-  border-radius: 12px;
-  text-align: left;
+  border-radius: var(--yk-radius-modal);
+  text-align: start;
   color: inherit;
   text-decoration: none;
   cursor: pointer;
@@ -1239,7 +1240,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
 .tk-quote-card::before {
   content: "";
   position: absolute;
-  left: 0;
+  inset-inline-start: 0;
   top: 0;
   bottom: 0;
   width: 3px;
@@ -1323,8 +1324,8 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
 .tk-composer-quote-dismiss {
   display: grid;
   place-items: center;
-  width: 14px;
-  height: 14px;
+  width: 28px;
+  height: 28px;
   flex: none;
   border: 0;
   border-radius: var(--radius-full);
@@ -1462,7 +1463,9 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
    burst does not fire. */
 @media (prefers-reduced-motion: reduce) {
   .tk-viz-in {
-    animation: stream-in var(--cds-dur-sheet) var(--cds-ease-out) !important;
+    animation: tk-viz-fade var(--cds-dur-sheet) var(--cds-ease-out) !important;
+    animation-delay: 0ms !important;
+    transition-delay: 0ms !important;
   }
   .tk-chip-typing i,
   .tk-shim {
@@ -1507,6 +1510,10 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
 }
 
 /* Zero focus rings or outlines on any interaction (pointer or keyboard). */
+:focus:not(:focus-visible) {
+  outline: none !important;
+  outline-color: transparent !important;
+}
 :is(:focus, :focus-visible) {
   outline: none !important;
   outline-color: transparent !important;

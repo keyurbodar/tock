@@ -448,6 +448,7 @@ const SYNC_DOMAINS = [
   "settings",
   "plugins",
   "catalog",
+  "models",
 ] as const
 export const SyncDomain = Schema.Literals(SYNC_DOMAINS)
 export type SyncDomain = typeof SyncDomain.Type

@@ -143,25 +143,37 @@ export async function nextRruleOccurrence(
   if (!trimmed) {
     throw new Error("invalid_rrule:empty");
   }
-  const { RRule, rrulestr } = await import("rrule");
+  const { RRule, RRuleSet, rrulestr } = await import("rrule");
   const dtstartMatch = DTSTART_LINE_RE.exec(trimmed);
+  const withTzid = (parsed: ReturnType<typeof rrulestr>) => {
+    if (timezone.toUpperCase() === "UTC") return parsed;
+    if (parsed instanceof RRuleSet) {
+      const set = new RRuleSet();
+      for (const sub of parsed._rrule) {
+        set.rrule(sub.origOptions.tzid ? sub : new RRule({ ...sub.origOptions, tzid: timezone }));
+      }
+      for (const sub of parsed._exrule) {
+        set.exrule(sub.origOptions.tzid ? sub : new RRule({ ...sub.origOptions, tzid: timezone }));
+      }
+      for (const d of parsed._rdate) set.rdate(d);
+      for (const d of parsed._exdate) set.exdate(d);
+      return set;
+    }
+    return parsed instanceof RRule && !parsed.origOptions.tzid
+      ? new RRule({ ...parsed.origOptions, tzid: timezone })
+      : parsed;
+  };
   let rule;
   try {
     if (dtstartMatch) {
       const parsed = rrulestr(trimmed);
       const hasTzid = Boolean(dtstartMatch[1] && /TZID=/i.test(dtstartMatch[1]));
       const hasUtcZ = dtstartMatch[2]!.trim().toUpperCase().endsWith("Z");
-      rule =
-        !hasTzid && !hasUtcZ && timezone.toUpperCase() !== "UTC" && parsed instanceof RRule
-          ? new RRule({ ...parsed.origOptions, tzid: timezone })
-          : parsed;
+      rule = !hasTzid && !hasUtcZ ? withTzid(parsed) : parsed;
     } else {
       const dtstart = localFloatingDate(now, timezone);
       const parsed = rrulestr(trimmed, { dtstart });
-      rule =
-        parsed instanceof RRule && !parsed.origOptions.tzid
-          ? new RRule({ ...parsed.origOptions, tzid: timezone })
-          : parsed;
+      rule = withTzid(parsed);
     }
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
@@ -196,6 +208,23 @@ export function resolveFollowupWhen(
   let target: Date;
   if (EXPLICIT_OFFSET_RE.test(rawRunAt)) {
     const normalized = rawRunAt.includes(" ") ? rawRunAt.replace(" ", "T") : rawRunAt;
+    // Validate calendar components: Date parsing silently rolls 2026-02-30 over to March.
+    const isoParts = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(?:[zZ]|[+-]\d{2}:?\d{2})$/.exec(normalized);
+    if (isoParts) {
+      const y = Number(isoParts[1]);
+      const mo = Number(isoParts[2]);
+      const d = Number(isoParts[3]);
+      const hh = Number(isoParts[4]);
+      const mm = Number(isoParts[5]);
+      const ss = isoParts[6] ? Number(isoParts[6]) : 0;
+      const check = new Date(Date.UTC(y, mo - 1, d));
+      if (
+        mo < 1 || mo > 12 || d < 1 || d > 31 || hh > 23 || mm > 59 || ss > 59 ||
+        check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d
+      ) {
+        throw new Error(`invalid_followup_run_at:${rawRunAt}`);
+      }
+    }
     target = new Date(normalized);
     if (Number.isNaN(target.getTime())) {
       throw new Error(`invalid_followup_run_at:${rawRunAt}`);

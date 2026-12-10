@@ -724,8 +724,9 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
           const prefix = `${normFrom}/`
           let changed = false
           let nextActiveId = s.activeRightTabId
+          const droppedOriginalIds = new Set<string>()
 
-          const nextTabs = s.rightTabs.map((tab) => {
+          const mappedTabs = s.rightTabs.map((tab) => {
             if (!tab.filePath) return tab
             const currentPath = normalizeWorkspacePath(tab.filePath)
             let updatedPath: string | null = null
@@ -747,6 +748,50 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
               title: relativeBasename(updatedPath) || updatedPath,
             }
           })
+
+          // A move can land a tab on an id that already exists (the destination was open,
+          // or two moved tabs converge). Dedupe by id, kept mode winning over preview, and
+          // remember the dropped tabs' original ids to repair the active tab below.
+          const dedupedById = new Map<string, RightSidebarTab>()
+          for (let i = 0; i < mappedTabs.length; i += 1) {
+            const tab = mappedTabs[i]!
+            const held = dedupedById.get(tab.id)
+            if (!held) {
+              dedupedById.set(tab.id, tab)
+              continue
+            }
+            const winner =
+              held.tabMode === "kept" && tab.tabMode !== "kept"
+                ? held
+                : tab.tabMode === "kept"
+                  ? tab
+                  : held
+            dedupedById.set(tab.id, winner)
+            changed = true
+            droppedOriginalIds.add(s.rightTabs[i]!.id)
+            if (winner === held) droppedOriginalIds.add(s.rightTabs[i]!.id)
+            else {
+              const heldIndex = mappedTabs.findIndex((entry) => entry.id === tab.id && entry !== tab)
+              if (heldIndex >= 0) droppedOriginalIds.add(s.rightTabs[heldIndex]!.id)
+            }
+          }
+          const nextTabs = [...dedupedById.values()]
+          if (
+            nextActiveId !== null &&
+            nextTabs.length > 0 &&
+            !nextTabs.some((tab) => tab.id === nextActiveId)
+          ) {
+            nextActiveId =
+              nextActiveTabAfterClose(s.rightTabs, droppedOriginalIds, s.activeRightTabId) ??
+              nextTabs[0]?.id ??
+              null
+            // The close-neighbor may itself be a dropped duplicate; fall back to a survivor.
+            if (nextActiveId === null || !nextTabs.some((tab) => tab.id === nextActiveId)) {
+              nextActiveId = nextTabs[0]?.id ?? null
+            }
+          } else if (nextActiveId !== null && nextTabs.length === 0) {
+            nextActiveId = null
+          }
 
           let pendingChanged = false
           const nextPending = new Set<string>()

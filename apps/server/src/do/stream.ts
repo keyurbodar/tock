@@ -144,12 +144,41 @@ export class SessionStreamHub {
     this.liveSent.delete(threadId);
   }
 
+  /**
+   * Drops every per-thread stream cache for a session. Call when the watch
+   * stops with nobody viewing (idle/unsubscribed) and on thread deletion, so
+   * a later re-watch recomputes from durable ChatLog/pi state instead of
+   * trusting stale in-memory baselines. Cache keys are thread ids, but some
+   * paths key by the raw session id when no thread row exists, so both keys
+   * are cleared. `submissionIds` is keyed by submission id (a pure cache),
+   * so it is cleared wholesale.
+   */
+  releaseThreadState(sessionId: string): void {
+    const threadId = isThreadId(sessionId)
+      ? sessionId
+      : (this.deps.threads.threadOfSession(sessionId) ?? sessionId);
+    for (const key of new Set([sessionId, threadId])) {
+      this.revisions.delete(key);
+      this.liveSent.delete(key);
+      this.streamingEmitted.delete(key);
+      this.liveTimestamps.delete(key);
+      this.queuedSent.delete(key);
+      this.ephemeralSentEntry.delete(key);
+      this.lastProcessedRaw.delete(key);
+      this.lastViewEntries.delete(key);
+      const pending = this.streamingPending.get(key);
+      if (pending?.timer !== undefined) clearTimeout(pending.timer);
+      this.streamingPending.delete(key);
+    }
+    this.submissionIds.clear();
+  }
+
   watchers(): number {
     return this.deps.ctx.getWebSockets().length;
   }
 
   viewed(sessionId: string): boolean {
-    const threadId = this.deps.threads.thread(sessionId);
+    const threadId = this.deps.threads.threadOfSession(sessionId) ?? sessionId;
     for (const ws of this.deps.ctx.getWebSockets()) {
       const attachment = readAttachment(ws);
       if (attachment.chatSubs.some((sub) => sub.threadId === threadId)) return true;
@@ -164,7 +193,7 @@ export class SessionStreamHub {
     } catch (cause) {
       this.deps.warn(`watch:${sessionId}`, `onView failed for session ${sessionId}`, cause);
       this.change(
-        this.deps.threads.thread(sessionId),
+        this.deps.threads.threadOfSession(sessionId) ?? sessionId,
         { error: cause instanceof Error ? cause.message : String(cause) },
         undefined,
         true,
@@ -217,7 +246,7 @@ export class SessionStreamHub {
             this.activeWatches.delete(sessionId);
           }
           void watch.stop().catch(() => undefined);
-          this.change(this.deps.threads.thread(sessionId), { error: String(call.error) }, undefined, true);
+          this.change(this.deps.threads.threadOfSession(sessionId) ?? sessionId, { error: String(call.error) }, undefined, true);
           if (this.deps.runningSessions.has(sessionId) || this.viewed(sessionId)) {
             void this.ensureSessionWatch(sessionId, { reconcileInitial: true }).catch((cause) =>
               this.deps.warn(`watch-rearm:${sessionId}`, `failed to re-arm watch for ${sessionId}`, cause),
@@ -240,9 +269,13 @@ export class SessionStreamHub {
 
   async stopSessionWatch(sessionId: string): Promise<void> {
     const watch = this.activeWatches.get(sessionId);
-    if (!watch) return;
-    this.activeWatches.delete(sessionId);
-    await watch.stop().catch((cause) => this.deps.warn(`watch-stop:${sessionId}`, "watch.stop failed", cause));
+    if (watch) {
+      this.activeWatches.delete(sessionId);
+      await watch.stop().catch((cause) => this.deps.warn(`watch-stop:${sessionId}`, "watch.stop failed", cause));
+    }
+    // Callers only stop watches when idle/unsubscribed; drop the per-thread
+    // caches so nothing stale survives into the next watch.
+    this.releaseThreadState(sessionId);
   }
 
   change(threadId: string, patch: ChatPatch, sentEntry?: string, durable = false): ChatUpdate | null {
@@ -256,7 +289,9 @@ export class SessionStreamHub {
   }
 
   async onView(sessionId: string, view: ConversationView): Promise<void> {
-    const threadId = this.deps.threads.thread(sessionId);
+    // Read path: never create a phantom thread row for a session that has no
+    // mapping (e.g. the triage conversation); key caches by the raw id then.
+    const threadId = this.deps.threads.threadOfSession(sessionId) ?? sessionId;
     const stream = this.deps.chatLog.stream(threadId);
     const live = (view.docs["pi.live"] as LiveState | undefined) ?? null;
     const logged = loggedLive(live);
@@ -485,7 +520,7 @@ export class SessionStreamHub {
   }
 
   async announceQueue(sessionId: string): Promise<QueuedSend[]> {
-    const threadId = this.deps.threads.thread(sessionId);
+    const threadId = this.deps.threads.threadOfSession(sessionId) ?? sessionId;
     const queued = await this.queuedSends(sessionId);
     const had = this.deps.queuedSessions.has(sessionId);
     if (queued.length > 0) this.deps.queuedSessions.add(sessionId);
@@ -531,7 +566,9 @@ export class SessionStreamHub {
             const prevSeq = Math.max(sub.seenSeq, this.getSeen(this.socketSeenSeq, ws, subKey));
             if (event.seq <= prevSeq) return sub;
             encodedValues ??= JSON.stringify([event]);
-            safeSend(ws, encodeChunkPreSerialized(sub.requestId, encodedValues));
+            // Only advance the seen cursor (in memory or persisted) once the
+            // frame actually went out; a failed send must be retried later.
+            if (!safeSend(ws, encodeChunkPreSerialized(sub.requestId, encodedValues))) return sub;
             this.setSeen(this.socketSeenSeq, ws, subKey, event.seq);
             dirty = true;
             const latestRev = Math.max(sub.seenRev, this.getSeen(this.socketSeenRev, ws, subKey));
@@ -541,7 +578,7 @@ export class SessionStreamHub {
             const prevRev = Math.max(sub.seenRev, this.getSeen(this.socketSeenRev, ws, subKey));
             if (event.rev <= prevRev) return sub;
             encodedValues ??= JSON.stringify([event]);
-            safeSend(ws, encodeChunkPreSerialized(sub.requestId, encodedValues));
+            if (!safeSend(ws, encodeChunkPreSerialized(sub.requestId, encodedValues))) return sub;
             this.setSeen(this.socketSeenRev, ws, subKey, event.rev);
             return sub;
           }
@@ -606,6 +643,16 @@ export class SessionStreamHub {
       const currentRev = this.revisions.get(threadId) ?? 0;
       const seenRev = snapshot !== undefined ? snapshot.rev : activeStreaming !== null ? currentRev : 0;
 
+      const resumedStreaming: ChatEvent[] =
+        activeStreaming !== null
+          ? [{ type: "streaming", seq: lastSeq, rev: currentRev, message: activeStreaming }]
+          : [];
+      const initial: ChatEvent[] = [...head, ...updates, ...resumedStreaming, { type: "synced", seq: lastSeq }];
+      // Only advance seen cursors and persist the attachment once the initial
+      // snapshot frame actually went out; a failed send must not make the
+      // socket look caught-up on events it never received.
+      if (!safeSend(ws, encodeChunk(requestId, initial))) return;
+
       const subKey = `${String(requestId)}:${threadId}`;
       this.setSeen(this.socketSeenSeq, ws, subKey, lastSeq);
       this.setSeen(this.socketSeenRev, ws, subKey, seenRev);
@@ -616,13 +663,6 @@ export class SessionStreamHub {
         { requestId, threadId, seenSeq: lastSeq, seenRev },
       ];
       writeAttachment(ws, { ...attachment, chatSubs });
-
-      const resumedStreaming: ChatEvent[] =
-        activeStreaming !== null
-          ? [{ type: "streaming", seq: lastSeq, rev: currentRev, message: activeStreaming }]
-          : [];
-      const initial: ChatEvent[] = [...head, ...updates, ...resumedStreaming, { type: "synced", seq: lastSeq }];
-      safeSend(ws, encodeChunk(requestId, initial));
 
       if (session !== undefined) {
         await this.ensureSessionWatch(session, { reconcileInitial: !watchWasLive });

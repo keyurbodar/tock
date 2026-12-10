@@ -17,6 +17,13 @@ export interface DeliverableRecord {
 
 const COLUMNS = "id, task_id, channel_id, kind, ref_id, title, summary, sources_json, created_at, updated_at";
 
+const VALID_KINDS: ReadonlySet<string> = new Set<DeliverableKind>(["workspace", "file", "surface"]);
+
+function clampLimit(limit: number | undefined): number {
+  if (limit === undefined || !Number.isFinite(limit)) return 50;
+  return Math.max(1, Math.min(200, Math.floor(limit)));
+}
+
 export class DeliverableStore {
   private readonly sql: SqlStorage;
   private onChange?: StoreChangeListener;
@@ -37,7 +44,7 @@ export class DeliverableStore {
   }
 
   list(opts?: { channelId?: string | null; taskId?: string | null; limit?: number }): DeliverableRecord[] {
-    const limit = opts?.limit ?? 50;
+    const limit = clampLimit(opts?.limit);
     const where: string[] = [];
     const params: unknown[] = [];
     if (opts?.channelId) {
@@ -65,6 +72,9 @@ export class DeliverableStore {
     summary?: string;
     sources?: readonly string[];
   }): DeliverableRecord {
+    if (!VALID_KINDS.has(input.kind)) {
+      throw new Error(`invalid_deliverable_kind:${String(input.kind)}`);
+    }
     const id = (input.id?.trim() || crypto.randomUUID()).slice(0, 80);
     const existing = this.get(id);
     const now = Date.now();

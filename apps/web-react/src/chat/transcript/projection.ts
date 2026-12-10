@@ -132,6 +132,12 @@ export function createTimelineProjector(): TimelineProjector {
     },
     project(source: TimelineProjectionInput): TimelineProjectionResult {
       const now = source.now ?? Date.now()
+      // Prune send-times for pendings that have left (sent, failed, removed):
+      // their ids never recur, so keeping them would leak one entry per message.
+      const livePendingIds = new Set(source.pending.map((item) => item.id))
+      for (const id of optimisticTimes.keys()) {
+        if (!livePendingIds.has(id)) optimisticTimes.delete(id)
+      }
       const rawInput = kikoTimelineInput({
         threadId: source.sessionId,
         entries: source.entries,

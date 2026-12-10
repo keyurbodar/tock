@@ -287,9 +287,10 @@ export class DjsRuntime {
         });
       },
       "kiko.memorySearch": (query: unknown, limit?: unknown) => {
+        const rawLimit = typeof limit === "number" && Number.isFinite(limit) ? limit : 6;
         return this.bridge.memory.searchHybrid(
           String(query),
-          typeof limit === "number" ? limit : 6,
+          Math.min(50, Math.max(1, Math.floor(rawLimit))),
         );
       },
       "kiko.memorySave": (kind: unknown, content: unknown) => {
@@ -398,6 +399,7 @@ export class DjsRuntime {
         return this.previewHtml(source.html);
       },
       "kiko.notify": async (title: unknown, body: unknown, urgency?: unknown) => {
+        if (opts?.readOnly) throw new Error("background_read_only: notify blocked");
         const u = urgency === "low" || urgency === "urgent" ? urgency : "normal";
         return this.bridge.notifyOwner(String(title), String(body), u);
       },
@@ -407,6 +409,7 @@ export class DjsRuntime {
         return { reported: Boolean(item), item };
       },
       "kiko.markReported": (key: unknown, summary?: unknown, ttlSeconds?: unknown) => {
+        if (opts?.readOnly) throw new Error("background_read_only: markReported blocked");
         if (!this.bridge.reports) throw new Error("reports_not_available");
         return this.bridge.reports.markReported({
           key: String(key),
@@ -416,6 +419,7 @@ export class DjsRuntime {
         });
       },
       "kiko.publishDeliverable": (input: unknown) => {
+        if (opts?.readOnly) throw new Error("background_read_only: publishDeliverable blocked");
         if (!this.bridge.deliverables) throw new Error("deliverables_not_available");
         if (!input || typeof input !== "object") throw new Error("deliverable_input_required");
         const raw = input as Record<string, unknown>;
@@ -447,6 +451,7 @@ export class DjsRuntime {
         });
       },
       "kiko.scheduleFollowup": async (delaySeconds: unknown, note: unknown) => {
+        if (opts?.readOnly) throw new Error("background_read_only: scheduleFollowup blocked");
         const id = await this.bridge.scheduleFollowup(Number(delaySeconds), String(note));
         return { scheduleId: id };
       },

@@ -27,15 +27,41 @@ export async function handleInboundEmail(
   emailId: string;
   attachmentIds?: string[];
   skippedAutoReply?: boolean;
+  duplicate?: boolean;
 }> {
   const localPart = to.split("@")[0]?.trim().toLowerCase() ?? "";
   const routed = localPart ? deps.threads.findByEmailAlias(localPart) : undefined;
   const targetSession = routed?.session ?? ROOT_SESSION;
+  // Dedupe by Message-ID before storing attachments or waking the session.
+  const inboundMessageId = messageId?.trim() || null;
+  if (inboundMessageId) {
+    const existing = deps.emails.findByMessageId?.(inboundMessageId);
+    if (existing) {
+      return {
+        accepted: true,
+        emailId: existing.id,
+        duplicate: true,
+        ...(existing.channelId ? { channelId: existing.channelId } : routed ? { channelId: routed.threadId } : {}),
+      };
+    }
+  }
   const parsed = await parseMimeEmail(rawBody);
+  const effectiveMessageId = inboundMessageId ?? parsed.messageId?.trim() ?? null;
+  if (effectiveMessageId && effectiveMessageId !== inboundMessageId) {
+    const existing = deps.emails.findByMessageId?.(effectiveMessageId);
+    if (existing) {
+      return {
+        accepted: true,
+        emailId: existing.id,
+        duplicate: true,
+        ...(existing.channelId ? { channelId: existing.channelId } : routed ? { channelId: routed.threadId } : {}),
+      };
+    }
+  }
   const cleanSubject = parsed.subject || subject;
   const recorded = deps.emails.recordInbound({
     channelId: routed?.threadId ?? null,
-    messageId: messageId ?? null,
+    messageId: effectiveMessageId,
     fromAddr: from,
     toAddr: to,
     subject: cleanSubject,

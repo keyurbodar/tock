@@ -495,6 +495,9 @@ export function createHostBridge(
 
   const send = (message: HostToArtifactMessage): boolean => {
     if (destroyed || iframe.contentWindow === null) return false;
+    // Validate appearance/mode and payload shape before posting so malformed
+    // runtime values (e.g. setMode("edit")) never reach the artifact frame.
+    if (parseHostMessage(message) === null) return false;
     iframe.contentWindow.postMessage(message, targetOrigin);
     return true;
   };

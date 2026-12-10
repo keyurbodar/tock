@@ -71,6 +71,43 @@ function pruneStaleFlows(): void {
   }
 }
 
+function failedOAuthSnapshot(
+  flowId: string,
+  providerId: string,
+  error: string,
+): OAuthFlowSnapshot {
+  return {
+    flowId,
+    providerId,
+    status: "failed",
+    authUrl: null,
+    instructions: null,
+    deviceCode: null,
+    prompt: null,
+    progress: null,
+    error,
+  };
+}
+
+/** Abort a flow and settle it as a clean terminal `failed` snapshot. */
+function abortFlow(flow: ActiveOAuthFlow, error: string): void {
+  if (flow.snapshot.status !== "completed" && flow.snapshot.status !== "failed") {
+    flow.snapshot = { ...flow.snapshot, status: "failed", prompt: null, error };
+  }
+  flow.abort.abort();
+  const reject = flow.rejectPrompt;
+  flow.resolvePrompt = null;
+  flow.rejectPrompt = null;
+  reject?.(new Error(error));
+  const notify = flow.notifyWaiter;
+  flow.notifyWaiter = null;
+  notify?.();
+}
+
+function isStaleFlow(flow: ActiveOAuthFlow): boolean {
+  return Date.now() - flow.createdAt > FLOW_TTL_MS;
+}
+
 /**
  * Live enumeration directly from @earendil-works/pi-ai (zero hardcoded provider catalog).
  * Any provider added or updated in pi-ai appears automatically.
@@ -136,52 +173,84 @@ export async function validateAndSaveProviderApiKey(
     throw new Error("API key cannot be empty.");
   }
 
-  const previous = await credentials.read(providerId);
-  await credentials.modify(providerId, async () => ({ type: "api_key", key }));
-
+  // Validate the candidate BEFORE persisting it: resolve auth with the
+  // candidate as an ephemeral pi-ai override (nothing is written to Vault),
+  // then prove it live. Only a confirmed key is persisted below.
+  let auth: Awaited<ReturnType<MutableModels["getAuth"]>>;
   try {
-    // 1. Verify pi-ai resolves auth cleanly.
-    const auth = await models.getAuth(providerId);
-    if (!auth) {
-      throw new Error(`Provider "${provider.name}" rejected the API key configuration.`);
-    }
-
-    // 2. If the provider supports dynamic model listing, force a live network refresh to prove the key works.
-    if (provider.refreshModels) {
-      const refresh = await models.refresh({ providers: [providerId], force: true, allowNetwork: true });
-      const err = refresh.errors.get(providerId);
-      if (err) {
-        throw new Error(err.message || `Live validation failed for ${provider.name}`);
-      }
-    } else {
-      // 3. For static-catalog providers, run a minimal 1-token live probe against their first chat model.
-      const probeModel = provider.getModels()[0];
-      if (probeModel) {
-        const res = await models.completeSimple(
-          probeModel,
-          { messages: [{ role: "user", content: "hi", timestamp: Date.now() }] },
-          { maxTokens: 1, signal: AbortSignal.timeout(12_000) },
-        );
-        if (res.stopReason === "error") {
-          throw new Error(res.errorMessage || `${provider.name} rejected the API key`);
-        }
-      }
-    }
-
-    return {
-      providerId,
-      modelCount: provider.getModels().length,
-    };
+    auth = await models.getAuth(providerId, { apiKey: key });
   } catch (err) {
-    // Roll back to previous credential so invalid keys are never persisted.
-    if (previous) {
-      await credentials.modify(providerId, async () => previous);
-    } else {
-      await credentials.delete(providerId);
-    }
     const msg = err instanceof Error ? err.message : String(err);
     throw new Error(`Validation failed for ${provider.name}: ${msg}`);
   }
+  if (!auth) {
+    throw new Error(`Provider "${provider.name}" rejected the API key configuration.`);
+  }
+
+  if (provider.refreshModels) {
+    // pi-ai's dynamic refresh resolves the *stored* credential, so the
+    // candidate must be the stored credential for the refresh call (the
+    // override above is not consulted by refresh). Save tentatively, and
+    // roll back to the previous credential on any failure — aborted
+    // refreshes included — so a rejected key is never left persisted.
+    const previous = await credentials.read(providerId).catch(() => undefined);
+    await credentials.modify(providerId, async () => ({ type: "api_key", key }));
+    try {
+      const refresh = await models.refresh({
+        providers: [providerId],
+        force: true,
+        allowNetwork: true,
+      });
+      if (refresh?.aborted) {
+        throw new Error(`Live validation for ${provider.name} was aborted`);
+      }
+      const err = refresh?.errors?.get(providerId);
+      if (err) {
+        throw new Error(err.message || `Live validation failed for ${provider.name}`);
+      }
+    } catch (err) {
+      if (previous) {
+        await credentials.modify(providerId, async () => previous).catch(() => undefined);
+      } else {
+        await credentials.delete(providerId).catch(() => undefined);
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new Error(`Validation failed for ${provider.name}: ${msg}`);
+    }
+    return { providerId, modelCount: provider.getModels().length };
+  }
+
+  // Static-catalog providers: a minimal 1-token live probe with the
+  // candidate key as a per-request override. Nothing is persisted until
+  // the probe succeeds, and a probe model is required — silently
+  // accepting any key when there is nothing to probe against is a bug.
+  const probeModel = provider.getModels()[0];
+  if (!probeModel) {
+    throw new Error(
+      `Cannot validate the API key for ${provider.name}: no model is available to probe.`,
+    );
+  }
+  let res: Awaited<ReturnType<MutableModels["completeSimple"]>>;
+  try {
+    res = await models.completeSimple(
+      probeModel,
+      { messages: [{ role: "user", content: "hi", timestamp: Date.now() }] },
+      { apiKey: key, maxTokens: 1, signal: AbortSignal.timeout(12_000) },
+    );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`Validation failed for ${provider.name}: ${msg}`);
+  }
+  if (res.stopReason === "error" || res.stopReason === "aborted") {
+    throw new Error(
+      `Validation failed for ${provider.name}: ${
+        res.errorMessage || `${provider.name} rejected the API key`
+      }`,
+    );
+  }
+
+  await credentials.modify(providerId, async () => ({ type: "api_key", key }));
+  return { providerId, modelCount: provider.getModels().length };
 }
 
 /**
@@ -199,6 +268,20 @@ export async function startProviderOAuth(
   }
   if (!provider.auth.oauth) {
     throw new Error(`Provider "${provider.name}" does not support OAuth sign-in.`);
+  }
+
+  // Dedupe concurrent starts per provider: a new sign-in replaces (aborts)
+  // any still-active flow for the same provider instead of racing it. The
+  // replaced flow stays in the map as a terminal `failed` snapshot so
+  // pollers holding its flowId get a clean answer, not a throw.
+  for (const existing of activeFlows.values()) {
+    if (
+      existing.snapshot.providerId === providerId &&
+      existing.snapshot.status !== "completed" &&
+      existing.snapshot.status !== "failed"
+    ) {
+      abortFlow(existing, "Sign-in replaced by a new sign-in attempt.");
+    }
   }
 
   const flowId = `oauth_${crypto.randomUUID().replace(/-/g, "")}`;
@@ -291,7 +374,28 @@ export async function startProviderOAuth(
   void models
     .login(providerId, "oauth", interaction)
     .then(async () => {
+      if (abort.signal.aborted) {
+        // Replaced/aborted while logging in: never resurrect as completed.
+        flow.snapshot = {
+          ...flow.snapshot,
+          status: "failed",
+          prompt: null,
+          error: flow.snapshot.error ?? "Sign-in was aborted.",
+        };
+        wake();
+        return;
+      }
       await models.refresh({ providers: [providerId], force: true, allowNetwork: true }).catch(() => undefined);
+      if (abort.signal.aborted) {
+        flow.snapshot = {
+          ...flow.snapshot,
+          status: "failed",
+          prompt: null,
+          error: flow.snapshot.error ?? "Sign-in was aborted.",
+        };
+        wake();
+        return;
+      }
       flow.snapshot = {
         ...flow.snapshot,
         status: "completed",
@@ -328,7 +432,15 @@ export async function startProviderOAuth(
 export async function submitProviderOAuthPrompt(flowId: string, value: string): Promise<OAuthFlowSnapshot> {
   const flow = activeFlows.get(flowId);
   if (!flow) {
-    throw new Error("Sign-in session expired. Please start sign-in again.");
+    return failedOAuthSnapshot(
+      flowId,
+      "",
+      "Sign-in session expired. Please start sign-in again.",
+    );
+  }
+  if (isStaleFlow(flow) && flow.snapshot.status !== "completed" && flow.snapshot.status !== "failed") {
+    abortFlow(flow, "Sign-in session expired. Please start sign-in again.");
+    return flow.snapshot;
   }
   const resolve = flow.resolvePrompt;
   if (!resolve) {
@@ -357,7 +469,14 @@ export async function submitProviderOAuthPrompt(flowId: string, value: string): 
 export function getProviderOAuthStatus(flowId: string): OAuthFlowSnapshot {
   const flow = activeFlows.get(flowId);
   if (!flow) {
-    throw new Error("Sign-in session not found or expired.");
+    return failedOAuthSnapshot(
+      flowId,
+      "",
+      "Sign-in session not found or expired. Please start sign-in again.",
+    );
+  }
+  if (isStaleFlow(flow) && flow.snapshot.status !== "completed" && flow.snapshot.status !== "failed") {
+    abortFlow(flow, "Sign-in session expired. Please start sign-in again.");
   }
   return flow.snapshot;
 }

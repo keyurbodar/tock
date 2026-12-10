@@ -52,7 +52,6 @@ import {
   PRIMARY_PILL_BUTTON_CLASS,
   SECONDARY_PILL_BUTTON_CLASS,
   SearchFilterBar,
-  isComposioCatalogItem,
   isMcpServerConnected,
   isMcpServerNeedsAuth,
 } from "./explore-shared"
@@ -69,6 +68,7 @@ interface InstalledEntry {
   readonly enabled?: boolean
   readonly includedSkills?: readonly string[]
   readonly url?: string
+  readonly authMode?: "headers" | "oauth" | "sse"
 }
 
 function isComposioEntry(entry: InstalledEntry): boolean {
@@ -129,12 +129,11 @@ export function YourPluginsPage(): ReactElement {
     )
 
     for (const server of mcpQuery.data ?? []) {
-      const isComposioServer =
-        server.name.trim().toLowerCase() === "composio" ||
-        isComposioCatalogItem({ connectorUrl: server.url })
-      const connected =
-        isMcpServerConnected(server) ||
-        (isComposioServer && server.enabled && composioToolkits.length > 0)
+      // Base the hub entry's status on the hub server's own connection/auth
+      // state only (even for the Composio hub server). Toolkit catalog
+      // entries are listed separately below, so OR-ing them in would mask a
+      // hub auth failure as "Connected".
+      const connected = isMcpServerConnected(server)
       const needsAuth = !connected && isMcpServerNeedsAuth(server)
       const statusLabel = !server.enabled
         ? "Disabled"
@@ -152,6 +151,7 @@ export function YourPluginsPage(): ReactElement {
         active: connected,
         enabled: server.enabled,
         url: server.url,
+        authMode: server.authMode,
       })
     }
 
@@ -260,7 +260,9 @@ export function YourPluginsPage(): ReactElement {
       if (fallbackToModal) {
         setConnectState({
           open: true,
-          mode: "oauth",
+          // Preserve the server's own auth mode: API-key (headers) servers
+          // must reconnect in headers mode, not be forced through OAuth.
+          mode: entry.authMode === "headers" ? "headers" : "oauth",
           name: entry.name,
           url: entry.url ?? "",
         })

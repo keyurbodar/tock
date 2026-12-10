@@ -60,6 +60,24 @@ function saveStash(entries: readonly PromptStashEntry[], storage: StashStorage):
   }
 }
 
+let fallbackIdSeq = 0
+
+/** `crypto.randomUUID` exists only in secure contexts; on plain-http origins it is absent or throws. */
+function randomStashId(): string {
+  try {
+    const secureCrypto = (globalThis as { crypto?: Crypto }).crypto
+    if (secureCrypto && typeof secureCrypto.randomUUID === "function") return secureCrypto.randomUUID()
+  } catch {
+    // Fall through to the generated id below.
+  }
+  fallbackIdSeq += 1
+  const randomPart =
+    typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function"
+      ? Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => byte.toString(16).padStart(2, "0")).join("")
+      : Math.random().toString(36).slice(2, 10)
+  return `stash-${Date.now().toString(36)}-${fallbackIdSeq.toString(36)}-${randomPart}`
+}
+
 export function pushStash(
   prompt: string,
   storage: StashStorage = defaultStorage(),
@@ -68,7 +86,7 @@ export function pushStash(
   if (!trimmed) return { ok: false, entries: loadStash(storage) }
   const current = loadStash(storage)
   const entry: PromptStashEntry = {
-    id: crypto.randomUUID(),
+    id: randomStashId(),
     createdAt: new Date().toISOString(),
     prompt: trimmed,
   }

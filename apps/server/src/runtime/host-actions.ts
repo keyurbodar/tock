@@ -12,6 +12,7 @@ import {
 import type { Vault } from "../security/vault.js";
 import type { MemoryItem } from "../types.js";
 import type { ExecutionGuards } from "../lib/guards.js";
+import { publicUrl } from "../lib/http.js";
 
 const utf8Encoder = new TextEncoder();
 
@@ -70,6 +71,10 @@ export async function vaultFetch(
     : undefined;
   const body =
     input.body !== undefined ? await deps.vault.injectForUrl(finalUrl, input.body) : undefined;
+  // SSRF guard: only fetch public URLs (after secret injection resolves the real URL).
+  if (!publicUrl(finalUrl)) {
+    throw new Error("vault_fetch_blocked_by_ssrf_guard_disallowed_url");
+  }
   const res = await fetch(finalUrl, {
     method,
     headers,

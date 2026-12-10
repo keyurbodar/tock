@@ -231,13 +231,16 @@ export function FilePreviewPanel({
     setDraft(workspaceReadQuery.data.content)
   }, [filePath, workspaceReadQuery.data])
 
-  // Fetch stored binary file blob when viewing a stored file.
+  // Fetch stored binary file blob when viewing a stored file. Depend on
+  // primitive fields only so a fresh storedFile object identity from a
+  // parent re-render does not abort and restart the download.
+  const storedFileId = storedFile?.fileId ?? null
   const storedUrl = storedFile
     ? storedFile.url ?? `/api/files/${encodeURIComponent(storedFile.fileId)}`
     : null
 
   useEffect(() => {
-    if (!storedFile || !storedUrl || filePath) {
+    if (!storedFileId || !storedUrl || filePath) {
       setStoredBlob(null)
       setStoredLoading(false)
       setStoredError(null)
@@ -263,7 +266,7 @@ export function FilePreviewPanel({
         setStoredLoading(false)
       })
     return () => controller.abort()
-  }, [filePath, storedFile, storedReloadTick, storedUrl])
+  }, [filePath, storedFileId, storedReloadTick, storedUrl])
 
   useEffect(() => {
     return () => {
@@ -296,22 +299,39 @@ export function FilePreviewPanel({
     let activeStoredPath = ""
     for (const stored of storedFilesQuery.data ?? []) {
       const folder = stored.sessionId ? `channels/${stored.sessionId}` : "shared"
-      const rel = `${folder}/${stored.name}`
-      addAncestors(folder)
+      const baseRel = `${folder}/${stored.name}`
+      // Unique virtual path disambiguation: a stored file whose
+      // folder/name collides with a workspace path (or another stored
+      // file) gets a ~stored/<id> segment so its breadcrumb entry never
+      // resolves to the workspace file (or vice versa).
+      const rel = map.has(baseRel) ? `${folder}/~stored/${stored.id}/${stored.name}` : baseRel
+      addAncestors(parentDirectoryOf(rel))
       if (!map.has(rel)) {
         map.set(rel, { path: rel, kind: "file" })
-        storedMap.set(rel, stored)
       }
+      storedMap.set(rel, stored)
       if (storedFile && stored.id === storedFile.fileId) {
         activeStoredPath = rel
       }
     }
     if (storedFile && !activeStoredPath) {
-      activeStoredPath = `shared/${storedFile.name}`
-      addAncestors("shared")
+      const baseRel = `shared/${storedFile.name}`
+      activeStoredPath = map.has(baseRel)
+        ? `shared/~stored/${storedFile.fileId}/${storedFile.name}`
+        : baseRel
+      addAncestors(parentDirectoryOf(activeStoredPath))
       if (!map.has(activeStoredPath)) {
         map.set(activeStoredPath, { path: activeStoredPath, kind: "file" })
       }
+      storedMap.set(activeStoredPath, {
+        id: storedFile.fileId,
+        kind: "other",
+        name: storedFile.name,
+        meta: "",
+        sessionId: null,
+        mime: storedFile.mime ?? "",
+        size: storedFile.size ?? 0,
+      })
     }
     return {
       breadcrumbEntries: [...map.values()],

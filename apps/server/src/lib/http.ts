@@ -17,23 +17,26 @@ export function parseByteRange(header: string, totalBytes: number): ByteRangeRes
   const rawEnd = match[2]!;
   if (!rawStart && !rawEnd) return { kind: "unsatisfiable" };
 
+  const totalBig = BigInt(Math.floor(totalBytes));
   if (!rawStart) {
-    const suffix = Number(rawEnd);
-    if (!Number.isSafeInteger(suffix) || suffix <= 0) return { kind: "unsatisfiable" };
-    const start = Math.max(0, totalBytes - suffix);
+    const suffix = BigInt(rawEnd);
+    if (suffix <= 0n) return { kind: "unsatisfiable" };
+    const start = suffix >= totalBig ? 0 : totalBytes - Number(suffix);
     return { kind: "range", start, end: totalBytes - 1 };
   }
 
-  const start = Number(rawStart);
-  if (!Number.isSafeInteger(start) || start < 0 || start >= totalBytes) {
+  const startBig = BigInt(rawStart);
+  if (startBig < 0n || startBig >= totalBig) {
     return { kind: "unsatisfiable" };
   }
+  const start = Number(startBig);
   if (!rawEnd) {
     return { kind: "range", start, end: totalBytes - 1 };
   }
-  const end = Number(rawEnd);
-  if (!Number.isSafeInteger(end) || end < start) return { kind: "unsatisfiable" };
-  return { kind: "range", start, end: Math.min(end, totalBytes - 1) };
+  const endBig = BigInt(rawEnd);
+  if (endBig < startBig) return { kind: "unsatisfiable" };
+  const end = endBig > totalBig - 1n ? totalBytes - 1 : Number(endBig);
+  return { kind: "range", start, end };
 }
 
 function formatContentDisposition(type: "inline" | "attachment", name: string): string {
@@ -52,6 +55,25 @@ export function inlineDisposition(name: string): string {
 export function attachmentDisposition(name: string): string {
   return formatContentDisposition("attachment", name);
 }
+
+const ACTIVE_CONTENT_MIME_TYPES: ReadonlySet<string> = new Set([
+  "text/html",
+  "image/svg+xml",
+  "application/xhtml+xml",
+]);
+
+/**
+ * Content-Disposition for stored-file responses: active-content MIME types
+ * (HTML/SVG/XHTML) are always served as attachments so they cannot execute
+ * inline in the app origin; everything else is inline.
+ */
+export function safeContentDisposition(name: string, mime: string): string {
+  const normalized = mime.split(";")[0]!.trim().toLowerCase();
+  return ACTIVE_CONTENT_MIME_TYPES.has(normalized) ? attachmentDisposition(name) : inlineDisposition(name);
+}
+
+export const storedFileContentDisposition = safeContentDisposition;
+export const contentDispositionForStoredFile = safeContentDisposition;
 
 export async function readCapped(
   body: ReadableStream<Uint8Array> | null,
@@ -114,13 +136,20 @@ export function decodePathId(
   }
 }
 
+export const DEFAULT_MAX_JSON_BODY_BYTES = 10 * 1024 * 1024;
+
 export async function parseJsonBody<A>(
   request: Request,
   schema: Schema.Codec<A, unknown, never, never>,
+  maxBytes: number = DEFAULT_MAX_JSON_BODY_BYTES,
 ): Promise<{ readonly ok: true; readonly value: A } | { readonly ok: false; readonly response: Response }> {
+  const capped = await readCappedOr413(request, maxBytes);
+  if (!capped.ok) {
+    return { ok: false, response: capped.response };
+  }
   let raw: unknown;
   try {
-    raw = await request.json();
+    raw = JSON.parse(new TextDecoder().decode(capped.bytes));
   } catch {
     return { ok: false, response: Response.json({ ok: false, error: "invalid_json" }, { status: 400 }) };
   }

@@ -10,6 +10,7 @@ export function showAnchoredCopyErrorToast(
 ): void {
   if (!ref.current) return
   anchoredToastManager.add({
+    timeout: ANCHORED_COPY_TOAST_TIMEOUT_MS,
     type: "error",
     positionerProps: {
       anchor: ref.current,

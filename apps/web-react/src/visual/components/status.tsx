@@ -15,10 +15,29 @@ import { useEffect, useState, type ReactNode } from "react"
 import { cn } from "~/lib/utils"
 import { resolveChartColor } from "../charts/chart-utils"
 import { LazySparkline } from "../charts/lazy"
-import { toneDotColor, type VisualTone } from "./layout"
+import { normalizeVisualTone, toneDotColor, type VisualTone } from "./layout"
 
 export type LiveStatus = "idle" | "running" | "syncing" | "waiting" | "success" | "warning" | "error"
 export type StepStatus = "pending" | "running" | "completed" | "failed" | "skipped"
+
+/** Schema statuses may include queued/paused; map them onto LiveStatus. */
+export function normalizeLiveStatus(status: unknown): LiveStatus {
+  switch (status) {
+    case "running":
+    case "syncing":
+    case "waiting":
+    case "success":
+    case "warning":
+    case "error":
+      return status
+    case "queued":
+      return "waiting"
+    case "paused":
+    case "idle":
+    default:
+      return "idle"
+  }
+}
 
 function formatElapsed(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000))
@@ -181,24 +200,35 @@ function statusBarColor(status: LiveStatus): string {
 }
 
 export function VisualStatusBanner({
-  status,
+  status: statusProp,
   title,
   detail,
   phase,
-  startedAt,
+  startedAt: startedAtProp,
+  updatedAt,
   progress,
   actionLabel,
   onAction,
 }: {
-  readonly status: LiveStatus
+  readonly status: LiveStatus | string
   readonly title: string
   readonly detail?: string
   readonly phase?: string
   readonly startedAt?: number
+  /** Schema form: ISO/epoch updated timestamp (used as startedAt fallback). */
+  readonly updatedAt?: string | number
   readonly progress?: number
   readonly actionLabel?: string
   readonly onAction?: () => void
 }) {
+  const status = normalizeLiveStatus(statusProp)
+  const startedAt =
+    startedAtProp ??
+    (typeof updatedAt === "number"
+      ? updatedAt
+      : typeof updatedAt === "string" && /^\d+$/.test(updatedAt.trim())
+        ? Number(updatedAt)
+        : undefined)
   const isActive = status === "running" || status === "syncing" || status === "waiting"
   const pct = progress !== undefined ? Math.max(0, Math.min(100, progress)) : undefined
 
@@ -292,7 +322,7 @@ export function VisualStatusBanner({
 }
 
 export function VisualStatusCard({
-  status,
+  status: statusProp,
   title,
   subtitle,
   detail,
@@ -300,12 +330,12 @@ export function VisualStatusCard({
   startedAt,
   progress,
   progressLabel,
-  meta,
+  meta: metaProp,
   actionLabel,
   onAction,
   children,
 }: {
-  readonly status: LiveStatus
+  readonly status: LiveStatus | string
   readonly title: string
   readonly subtitle?: string
   readonly detail?: string
@@ -313,11 +343,21 @@ export function VisualStatusCard({
   readonly startedAt?: number
   readonly progress?: number
   readonly progressLabel?: string
-  readonly meta?: readonly { readonly label: string; readonly value: string }[]
+  /** Schema form is a plain string; the rich form is label/value pairs. */
+  readonly meta?: string | readonly { readonly label: string; readonly value: string }[]
   readonly actionLabel?: string
   readonly onAction?: () => void
   readonly children?: ReactNode
 }) {
+  const status = normalizeLiveStatus(statusProp)
+  const meta: readonly { readonly label: string; readonly value: string }[] =
+    typeof metaProp === "string"
+      ? metaProp.trim()
+        ? [{ label: "", value: metaProp }]
+        : []
+      : Array.isArray(metaProp)
+        ? metaProp.map((m) => ({ label: m.label ?? "", value: String(m.value ?? "") }))
+        : []
   const isActive = status === "running" || status === "syncing" || status === "waiting"
   const pct = progress !== undefined ? Math.max(0, Math.min(100, progress)) : undefined
 
@@ -419,7 +459,7 @@ export function VisualStatusCard({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-hairline bg-surface-1/40 px-4 py-2 text-caption">
           {meta.map((item, idx) => (
             <div key={idx} className="flex items-center gap-1.5">
-              <span className="text-muted">{item.label}:</span>
+              {item.label ? <span className="text-muted">{item.label}:</span> : null}
               <span className="font-medium tabular-nums text-primary">{item.value}</span>
             </div>
           ))}
@@ -505,6 +545,7 @@ export function VisualStepPipeline({
   readonly compact?: boolean
   readonly steps: readonly PipelineStep[]
 }) {
+  const safeSteps = Array.isArray(steps) ? steps : []
   const [expandedKey, setExpandedKey] = useState<string | null>(null)
 
   if (orientation === "horizontal") {
@@ -512,11 +553,11 @@ export function VisualStepPipeline({
       <div className="flex flex-col gap-2.5 rounded-xl border border-hairline bg-surface-1/60 p-3.5">
         {title ? <div className="text-footnote font-semibold text-primary">{title}</div> : null}
         <div className="flex items-start gap-2 overflow-x-auto pb-1">
-          {steps.map((step, idx) => (
+          {safeSteps.map((step, idx) => (
             <div key={step.id ?? `${step.label}-${idx}`} className="flex min-w-[6.5rem] flex-1 flex-col gap-1.5">
               <div className="flex items-center gap-2">
                 <StepNodeIcon status={step.status} />
-                {idx < steps.length - 1 ? (
+                {idx < safeSteps.length - 1 ? (
                   <span
                     className={cn(
                       "h-0.5 flex-1 rounded-full transition-colors duration-base",
@@ -551,11 +592,11 @@ export function VisualStepPipeline({
     <div className="flex flex-col gap-2 rounded-xl border border-hairline bg-surface-1/60 p-3.5" data-visual-pipeline="">
       {title ? <div className="text-footnote font-semibold text-primary">{title}</div> : null}
       <div className="flex flex-col">
-        {steps.map((step, idx) => {
+        {safeSteps.map((step, idx) => {
           const key = step.id ?? `${step.label}-${idx}`
           const expandable = Boolean(step.detail)
           const isOpen = expandedKey === key
-          const isLast = idx === steps.length - 1
+          const isLast = idx === safeSteps.length - 1
           return (
             <div key={key} className="flex gap-3">
               <div className="flex flex-col items-center">
@@ -621,7 +662,7 @@ export function VisualStepPipeline({
 
 export function VisualTimeline({
   title,
-  items,
+  items: itemsProp,
 }: {
   readonly title?: string
   readonly items: readonly {
@@ -629,10 +670,38 @@ export function VisualTimeline({
     readonly title: string
     readonly detail?: string
     readonly timestamp?: string
+    /** Schema form: `time` instead of `timestamp`. */
+    readonly time?: string
     readonly status?: "neutral" | "running" | "completed" | "warning" | "error"
+    /** Schema form: `tone` instead of `status`. */
+    readonly tone?: string
     readonly tag?: string
   }[]
 }) {
+  const items = (Array.isArray(itemsProp) ? itemsProp : []).map((item) => ({
+    ...item,
+    timestamp: item.timestamp ?? item.time,
+    status: ((): "neutral" | "running" | "completed" | "warning" | "error" => {
+      if (item.status) return item.status
+      switch (item.tone) {
+        case "good":
+        case "success":
+          return "completed"
+        case "accent":
+        case "info":
+          return "running"
+        case "warn":
+        case "warning":
+          return "warning"
+        case "bad":
+        case "danger":
+        case "error":
+          return "error"
+        default:
+          return "neutral"
+      }
+    })(),
+  }))
   const dotTone = (s: string | undefined): VisualTone => {
     if (s === "completed") return "success"
     if (s === "running") return "accent"
@@ -686,10 +755,21 @@ export interface AnimatedMetricProps {
   readonly suffix?: string
   readonly decimals?: number
   readonly delta?: string
-  readonly deltaTone?: "up" | "down" | "neutral"
+  /** Schema form uses good/bad; internal form uses up/down. */
+  readonly deltaTone?: "up" | "down" | "neutral" | "good" | "bad"
   readonly caption?: string
+  /** Schema form: `hint` instead of `caption`. */
+  readonly hint?: string
   readonly sparkline?: readonly number[]
   readonly color?: string
+}
+
+function normalizeDeltaTone(
+  tone: AnimatedMetricProps["deltaTone"],
+): "up" | "down" | "neutral" {
+  if (tone === "up" || tone === "good") return "up"
+  if (tone === "down" || tone === "bad") return "down"
+  return "neutral"
 }
 
 function formatNumericDisplay(val: number, decimals: number | undefined): string {
@@ -707,11 +787,14 @@ export function VisualAnimatedMetric({
   suffix = "",
   decimals,
   delta,
-  deltaTone = "neutral",
-  caption,
+  deltaTone: deltaToneProp = "neutral",
+  caption: captionProp,
+  hint,
   sparkline,
   color,
 }: AnimatedMetricProps) {
+  const deltaTone = normalizeDeltaTone(deltaToneProp)
+  const caption = captionProp ?? hint
   const numeric = typeof value === "number" && Number.isFinite(value) ? value : null
   const motionVal = useMotionValue(numeric ?? 0)
   const [renderedNum, setRenderedNum] = useState<number>(numeric ?? 0)
@@ -775,17 +858,21 @@ export function VisualAnimatedMetric({
 
 export function VisualStatGrid({
   columns = 3,
-  items,
+  items: itemsProp,
 }: {
-  readonly columns?: 2 | 3 | 4
+  readonly columns?: 1 | 2 | 3 | 4 | number
   readonly items: readonly AnimatedMetricProps[]
 }) {
+  const items = Array.isArray(itemsProp) ? itemsProp : []
+  const colCount = Math.max(1, Math.min(4, Math.round(Number(columns) || 3)))
   const colCls =
-    columns === 2
-      ? "grid-cols-1 sm:grid-cols-2"
-      : columns === 4
-        ? "grid-cols-2 sm:grid-cols-4"
-        : "grid-cols-1 sm:grid-cols-3"
+    colCount === 1
+      ? "grid-cols-1"
+      : colCount === 2
+        ? "grid-cols-1 sm:grid-cols-2"
+        : colCount === 4
+          ? "grid-cols-2 sm:grid-cols-4"
+          : "grid-cols-1 sm:grid-cols-3"
   return (
     <div className={cn("grid min-w-0 gap-2.5", colCls)}>
       {items.map((item, idx) => (
@@ -800,17 +887,24 @@ export function VisualProgressBar({
   value,
   max = 100,
   showValue = true,
-  tone = "accent",
+  tone: toneProp = "accent",
+  indeterminate = false,
   detail,
 }: {
   readonly label?: string
   readonly value: number
   readonly max?: number
   readonly showValue?: boolean
-  readonly tone?: VisualTone
+  readonly tone?: VisualTone | string
+  readonly indeterminate?: boolean
   readonly detail?: string
 }) {
-  const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0
+  const tone = normalizeVisualTone(toneProp) ?? "accent"
+  const pct = indeterminate
+    ? 100
+    : max > 0
+      ? Math.max(0, Math.min(100, (value / max) * 100))
+      : 0
   return (
     <div className="flex flex-col gap-1.5">
       {label || showValue ? (
@@ -838,20 +932,24 @@ export function VisualProgressBar({
 export function VisualProgressRing({
   value,
   max = 100,
-  size = 84,
+  size: sizeProp = 84,
   strokeWidth = 7,
   label,
   sublabel,
-  tone = "accent",
+  tone: toneProp = "accent",
 }: {
   readonly value: number
   readonly max?: number
-  readonly size?: number
+  /** Schema form uses sm/md/lg; internal form uses pixel size. */
+  readonly size?: number | "sm" | "md" | "lg"
   readonly strokeWidth?: number
   readonly label?: string
   readonly sublabel?: string
-  readonly tone?: VisualTone
+  readonly tone?: VisualTone | string
 }) {
+  const size =
+    sizeProp === "sm" ? 56 : sizeProp === "lg" ? 112 : sizeProp === "md" ? 84 : Number(sizeProp) || 84
+  const tone = normalizeVisualTone(toneProp) ?? "accent"
   const pct = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0
   const r = (size - strokeWidth) / 2
   const circumference = 2 * Math.PI * r

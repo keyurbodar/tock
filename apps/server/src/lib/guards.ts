@@ -91,11 +91,22 @@ export class TurnBudget {
   }
 }
 
+export const MAX_GUARD_TRACKED_SESSIONS = 1024;
+
 export class ExecutionGuards {
   private readonly budget: GuardBudget;
   private readonly lastCallBySession = new Map<string, { sig: string; count: number }>();
   private readonly turnBudgets = new Map<string, TurnBudget>();
   private sliceSubrequests = 0;
+
+  /** Bounds a FIFO map to MAX_GUARD_TRACKED_SESSIONS entries (oldest inserted evicted first). */
+  private boundFifo<K, V>(map: Map<K, V>): void {
+    while (map.size > MAX_GUARD_TRACKED_SESSIONS) {
+      const oldest = map.keys().next().value;
+      if (oldest === undefined) break;
+      map.delete(oldest);
+    }
+  }
 
   constructor(budget: GuardBudget = DEFAULT_GUARD_BUDGET) {
     this.budget = budget;
@@ -119,6 +130,7 @@ export class ExecutionGuards {
     if (!tb) {
       tb = new TurnBudget();
       this.turnBudgets.set(sessionId, tb);
+      this.boundFifo(this.turnBudgets);
     }
     tb.start(now);
   }
@@ -147,7 +159,10 @@ export class ExecutionGuards {
     const sig = `${toolName}:${stableJson(args ?? null)}`;
     const prev = this.lastCallBySession.get(sessionId);
     const count = prev && prev.sig === sig ? prev.count + 1 : 1;
+    // Refresh insertion order so eviction is FIFO by last activity.
+    this.lastCallBySession.delete(sessionId);
     this.lastCallBySession.set(sessionId, { sig, count });
+    this.boundFifo(this.lastCallBySession);
     return { blocked: count > this.budget.maxConsecutiveIdentical, count };
   }
 

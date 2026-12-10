@@ -13,15 +13,29 @@ self.addEventListener("activate", (event) => {
       } catch {
         // ignore
       }
-      const names = await caches.keys()
-      await Promise.all(names.map((name) => caches.delete(name)))
-      const clients = await self.clients.matchAll({ type: "window" })
-      await self.registration.unregister()
-      for (const client of clients) {
+      let windowClients = []
+      try {
+        const names = await caches.keys()
+        await Promise.allSettled(
+          names
+            .filter((name) => /^(kiko|tock)-/.test(name))
+            .map((name) => caches.delete(name)),
+        )
+        windowClients = await self.clients.matchAll({ type: "window" })
+      } catch {
+        // ignore — finally still unregisters and navigates
+      } finally {
         try {
-          await client.navigate(client.url)
+          await self.registration.unregister()
         } catch {
           // ignore
+        }
+        for (const client of windowClients) {
+          try {
+            await client.navigate(client.url)
+          } catch {
+            // ignore
+          }
         }
       }
     })(),

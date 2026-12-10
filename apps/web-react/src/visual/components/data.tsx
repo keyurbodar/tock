@@ -9,11 +9,11 @@ import {
   Search,
   XCircle,
 } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { safeHref } from "~/lib/safe-href"
 import { cn } from "~/lib/utils"
 import { LazySparkline } from "../charts/lazy"
-import { toneBadgeClasses, toneDotColor, type VisualTone } from "./layout"
+import { normalizeVisualTone, toneBadgeClasses, toneDotColor, type VisualTone } from "./layout"
 
 function copyToClipboard(text: string): void {
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -31,11 +31,13 @@ export interface DataTableColumn {
 
 export function VisualDataTable({
   title,
-  columns,
-  rows,
+  columns: columnsProp,
+  rows: rowsProp,
   searchable = false,
   copyCsv = true,
   maxRows,
+  pageSize,
+  sortable: sortableDefault = true,
   compact = false,
 }: {
   readonly title?: string
@@ -44,12 +46,20 @@ export function VisualDataTable({
   readonly searchable?: boolean
   readonly copyCsv?: boolean
   readonly maxRows?: number
+  /** Schema-conformant alias for maxRows. */
+  readonly pageSize?: number
+  readonly sortable?: boolean
   readonly compact?: boolean
 }) {
+  const columns = Array.isArray(columnsProp) ? columnsProp : []
+  const rows = Array.isArray(rowsProp) ? rowsProp : []
+  const effectiveMaxRows = maxRows ?? pageSize
   const [query, setQuery] = useState("")
   const [sortCol, setSortCol] = useState<string | null>(null)
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc")
   const [copied, setCopied] = useState(false)
+  const copyTimerRef = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(copyTimerRef.current), [])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -71,8 +81,8 @@ export function VisualDataTable({
           : String(bv ?? "").localeCompare(String(av ?? ""))
       })
     }
-    return maxRows ? base.slice(0, maxRows) : base
-  }, [rows, columns, query, sortCol, sortDir, maxRows])
+    return effectiveMaxRows ? base.slice(0, effectiveMaxRows) : base
+  }, [rows, columns, query, sortCol, sortDir, effectiveMaxRows])
 
   const handleSort = (key: string) => {
     if (sortCol === key) {
@@ -92,7 +102,8 @@ export function VisualDataTable({
     const body = filtered.map((r) => columns.map((c) => esc(r[c.key])).join(",")).join("\n")
     copyToClipboard(`${header}\n${body}`)
     setCopied(true)
-    window.setTimeout(() => setCopied(false), 1600)
+    window.clearTimeout(copyTimerRef.current)
+    copyTimerRef.current = window.setTimeout(() => setCopied(false), 1600)
   }
 
   return (
@@ -132,7 +143,8 @@ export function VisualDataTable({
           <thead>
             <tr className="border-b border-hairline bg-surface-1/80">
               {columns.map((col) => {
-                const sortable = col.sortable !== false && col.format !== "sparkline"
+                const sortable =
+                  sortableDefault && col.sortable !== false && col.format !== "sparkline"
                 return (
                   <th
                     key={col.key}
@@ -233,25 +245,53 @@ function renderTableCell(val: unknown, format: DataTableColumn["format"]) {
   return String(val)
 }
 
-export function VisualComparisonCard({
-  title,
-  subtitle,
-  leftLabel,
-  rightLabel,
-  rows,
-}: {
+export interface ComparisonRow {
+  readonly label: string
+  /** Schema form: per-column values aligned with `columns`. */
+  readonly values?: readonly (string | number | boolean)[]
+  /** Schema form: index into values/columns to highlight. */
+  readonly highlight?: number
+  /** Legacy two-column form. */
+  readonly left?: string | number
+  readonly right?: string | number
+  readonly winner?: "left" | "right" | "tie"
+  readonly delta?: string
+}
+
+export function VisualComparisonCard(props: {
   readonly title?: string
   readonly subtitle?: string
-  readonly leftLabel: string
-  readonly rightLabel: string
-  readonly rows: readonly {
-    readonly label: string
-    readonly left: string | number
-    readonly right: string | number
-    readonly winner?: "left" | "right" | "tie"
-    readonly delta?: string
-  }[]
+  /** Schema form: column headers (2–5). */
+  readonly columns?: readonly string[]
+  readonly leftLabel?: string
+  readonly rightLabel?: string
+  readonly rows: readonly ComparisonRow[]
 }) {
+  const { title, subtitle } = props
+  const columns = Array.isArray(props.columns)
+    ? props.columns
+    : [props.leftLabel ?? "", props.rightLabel ?? ""]
+  const rows = Array.isArray(props.rows) ? props.rows : []
+  const gridCols =
+    columns.length === 2
+      ? "grid-cols-[1.2fr_1fr_1fr]"
+      : columns.length <= 1
+        ? "grid-cols-[1.2fr_1fr]"
+        : `grid-cols-[1.2fr_repeat(${columns.length},1fr)]`
+  const gridStyle =
+    columns.length > 2 ? { gridTemplateColumns: `1.2fr repeat(${columns.length}, minmax(0, 1fr))` } : undefined
+
+  const rowValues = (row: ComparisonRow): readonly (string | number | boolean)[] =>
+    Array.isArray(row.values)
+      ? row.values
+      : [row.left ?? "", row.right ?? ""]
+  const highlightedIdx = (row: ComparisonRow): number => {
+    if (typeof row.highlight === "number") return row.highlight
+    if (row.winner === "left") return 0
+    if (row.winner === "right") return 1
+    return -1
+  }
+
   return (
     <div className="flex flex-col overflow-hidden rounded-xl border border-hairline bg-surface-1/60">
       {title || subtitle ? (
@@ -260,14 +300,30 @@ export function VisualComparisonCard({
           {subtitle ? <div className="text-caption text-secondary">{subtitle}</div> : null}
         </div>
       ) : null}
-      <div className="grid grid-cols-[1.2fr_1fr_1fr] border-b border-hairline bg-surface-1/90 px-3.5 py-2 text-3xs font-semibold tracking-wide text-muted uppercase">
+      <div
+        className={cn(
+          "grid border-b border-hairline bg-surface-1/90 px-3.5 py-2 text-3xs font-semibold tracking-wide text-muted uppercase",
+          columns.length <= 2 && gridCols,
+        )}
+        style={gridStyle}
+      >
         <span>Metric</span>
-        <span className="text-right">{leftLabel}</span>
-        <span className="text-right">{rightLabel}</span>
+        {columns.map((col, idx) => (
+          <span key={idx} className="text-right">
+            {col}
+          </span>
+        ))}
       </div>
       <div className="divide-y divide-hairline">
         {rows.map((row, idx) => (
-          <div key={idx} className="grid grid-cols-[1.2fr_1fr_1fr] items-center gap-2 px-3.5 py-2 text-footnote">
+          <div
+            key={idx}
+            className={cn(
+              "grid items-center gap-2 px-3.5 py-2 text-footnote",
+              columns.length <= 2 && gridCols,
+            )}
+            style={gridStyle}
+          >
             <div className="flex items-center gap-1.5 min-w-0">
               <span className="truncate text-secondary">{row.label}</span>
               {row.delta ? (
@@ -276,22 +332,17 @@ export function VisualComparisonCard({
                 </span>
               ) : null}
             </div>
-            <span
-              className={cn(
-                "text-right font-medium tabular-nums",
-                row.winner === "left" ? "text-success" : "text-primary",
-              )}
-            >
-              {String(row.left)}
-            </span>
-            <span
-              className={cn(
-                "text-right font-medium tabular-nums",
-                row.winner === "right" ? "text-success" : "text-primary",
-              )}
-            >
-              {String(row.right)}
-            </span>
+            {rowValues(row).map((value, vIdx) => (
+              <span
+                key={vIdx}
+                className={cn(
+                  "text-right font-medium tabular-nums",
+                  highlightedIdx(row) === vIdx ? "text-success" : "text-primary",
+                )}
+              >
+                {String(value)}
+              </span>
+            ))}
           </div>
         ))}
       </div>
@@ -301,25 +352,40 @@ export function VisualComparisonCard({
 
 export function VisualKeyValueList({
   title,
-  layout = "inline",
-  items,
+  layout: layoutProp,
+  columns,
+  items: itemsProp,
 }: {
   readonly title?: string
   readonly layout?: "stacked" | "inline" | "grid"
+  /** Schema form: "1" | "2" columns (maps to inline/grid layout). */
+  readonly columns?: "1" | "2"
   readonly items: readonly {
-    readonly label: string
+    readonly label?: string
+    /** Schema form: `key` instead of `label`. */
+    readonly key?: string
     readonly value: string | number | boolean
     readonly copyable?: boolean
-    readonly tone?: VisualTone
+    readonly tone?: VisualTone | string
     readonly href?: string
   }[]
 }) {
+  const layout =
+    layoutProp ?? (columns === "2" ? "grid" : columns === "1" ? "inline" : "inline")
+  const items = (Array.isArray(itemsProp) ? itemsProp : []).map((item) => ({
+    ...item,
+    label: item.label ?? item.key ?? "",
+    tone: normalizeVisualTone(item.tone),
+  }))
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
+  const copyTimerRef = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(copyTimerRef.current), [])
 
   const doCopy = (idx: number, text: string) => {
     copyToClipboard(text)
     setCopiedIdx(idx)
-    window.setTimeout(() => setCopiedIdx(null), 1400)
+    window.clearTimeout(copyTimerRef.current)
+    copyTimerRef.current = window.setTimeout(() => setCopiedIdx(null), 1400)
   }
 
   return (
@@ -396,13 +462,33 @@ export function VisualKeyValueList({
 
 export function VisualCallout({
   title,
-  text,
-  tone = "info",
+  text: textProp,
+  body,
+  tone: toneProp = "info",
 }: {
   readonly title?: string
-  readonly text: string
-  readonly tone?: "info" | "success" | "warning" | "danger" | "neutral"
+  readonly text?: string
+  /** Schema form: `body` instead of `text`. */
+  readonly body?: string
+  readonly tone?: "info" | "success" | "warning" | "danger" | "neutral" | string
 }) {
+  const text = textProp ?? body ?? ""
+  const tone = ((): "info" | "success" | "warning" | "danger" | "neutral" => {
+    switch (normalizeVisualTone(toneProp)) {
+      case "success":
+        return "success"
+      case "warning":
+        return "warning"
+      case "danger":
+        return "danger"
+      case "accent":
+        return "info"
+      case "neutral":
+        return "neutral"
+      default:
+        return "info"
+    }
+  })()
   const Icon =
     tone === "success"
       ? CheckCircle2
@@ -444,34 +530,47 @@ export function VisualCallout({
 }
 
 export function VisualEntityCard({
-  name,
+  name: nameProp,
+  title,
   subtitle,
   description,
   avatar,
   initials,
-  status,
-  statusTone,
+  status: statusProp,
+  badge,
+  tone,
+  statusTone: statusToneProp,
   tags,
   meta,
   href,
 }: {
-  readonly name: string
+  readonly name?: string
+  /** Schema form: `title` instead of `name`. */
+  readonly title?: string
   readonly subtitle?: string
   readonly description?: string
   readonly avatar?: string
   readonly initials?: string
   readonly status?: string
-  readonly statusTone?: VisualTone
+  /** Schema form: `badge` instead of `status`. */
+  readonly badge?: string
+  /** Schema form: `tone` for the badge. */
+  readonly tone?: string
+  readonly statusTone?: VisualTone | string
   readonly tags?: readonly string[]
   readonly meta?: readonly { readonly label: string; readonly value: string }[]
   readonly href?: string
 }) {
+  const name = nameProp ?? title ?? ""
+  const status = statusProp ?? badge
+  const statusTone = normalizeVisualTone(statusToneProp) ?? normalizeVisualTone(tone)
   const safeAvatar = avatar ? safeHref(avatar) : undefined
   const safeLink = href ? safeHref(href) : undefined
   const fallbackInitials =
     initials ??
     name
       .split(/\s+/)
+      .filter(Boolean)
       .slice(0, 2)
       .map((s) => s[0]?.toUpperCase() ?? "")
       .join("")
@@ -513,7 +612,7 @@ export function VisualEntityCard({
       </div>
       {description ? <p className="text-caption leading-relaxed text-secondary">{description}</p> : null}
       {tags && tags.length > 0 ? <VisualTagList items={tags} /> : null}
-      {meta && meta.length > 0 ? (
+      {Array.isArray(meta) && meta.length > 0 ? (
         <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-hairline pt-2 text-3xs">
           {meta.map((m, idx) => (
             <span key={idx} className="text-secondary">
@@ -530,16 +629,20 @@ export function VisualEntityCard({
 export function VisualLinkCard({
   title,
   url,
-  description,
+  description: descriptionProp,
+  subtitle,
   domain,
   badge,
 }: {
   readonly title: string
   readonly url: string
   readonly description?: string
+  /** Schema form: `subtitle` instead of `description`. */
+  readonly subtitle?: string
   readonly domain?: string
   readonly badge?: string
 }) {
+  const description = descriptionProp ?? subtitle
   const safe = safeHref(url)
   const resolvedDomain =
     domain ??
@@ -590,8 +693,9 @@ export function VisualAvatarGroup({
   readonly max?: number
   readonly size?: "sm" | "md" | "lg"
 }) {
-  const visible = items.slice(0, max)
-  const overflow = Math.max(0, items.length - visible.length)
+  const safeItems = Array.isArray(items) ? items : []
+  const visible = safeItems.slice(0, max)
+  const overflow = Math.max(0, safeItems.length - visible.length)
   const dim = size === "sm" ? "size-6 text-3xs" : size === "lg" ? "size-9 text-caption" : "size-7 text-3xs"
 
   return (
@@ -600,10 +704,11 @@ export function VisualAvatarGroup({
         const safeSrc = item.src ? safeHref(item.src) : undefined
         const init =
           item.initials ??
-          item.name
+          (item.name ?? "")
             .split(/\s+/)
+            .filter((p: string) => Boolean(p))
             .slice(0, 2)
-            .map((p) => p[0]?.toUpperCase() ?? "")
+            .map((p: string) => p[0]?.toUpperCase() ?? "")
             .join("")
         return (
           <div
@@ -650,15 +755,20 @@ export function VisualAvatarGroup({
 }
 
 export function VisualTagList({
-  items,
+  items: itemsProp,
+  tags,
 }: {
-  readonly items: readonly (string | { readonly label: string; readonly tone?: VisualTone })[]
+  readonly items?: readonly (string | { readonly label: string; readonly tone?: VisualTone | string })[]
+  /** Schema form: `tags` instead of `items`. */
+  readonly tags?: readonly (string | { readonly label: string; readonly tone?: VisualTone | string })[]
 }) {
+  const items = Array.isArray(itemsProp) ? itemsProp : Array.isArray(tags) ? tags : []
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {items.map((item, idx) => {
-        const label = typeof item === "string" ? item : item.label
-        const tone = typeof item === "string" ? "neutral" : item.tone
+        const label = typeof item === "string" ? item : (item.label ?? "")
+        const tone =
+          typeof item === "string" ? "neutral" : normalizeVisualTone(item.tone)
         return <VisualBadge key={`${label}-${idx}`} label={label} tone={tone} />
       })}
     </div>
@@ -667,15 +777,16 @@ export function VisualTagList({
 
 export function VisualBadge({
   label,
-  tone = "neutral",
+  tone: toneProp = "neutral",
   dot = false,
   pulse = false,
 }: {
   readonly label: string
-  readonly tone?: VisualTone
+  readonly tone?: VisualTone | string
   readonly dot?: boolean
   readonly pulse?: boolean
 }) {
+  const tone = normalizeVisualTone(toneProp) ?? "neutral"
   return (
     <span
       className={cn(
@@ -716,10 +827,13 @@ export function VisualCodeSnippet({
   readonly maxHeight?: number
 }) {
   const [copied, setCopied] = useState(false)
+  const copyTimerRef = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(copyTimerRef.current), [])
   const handleCopy = () => {
     copyToClipboard(code)
     setCopied(true)
-    window.setTimeout(() => setCopied(false), 1500)
+    window.clearTimeout(copyTimerRef.current)
+    copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500)
   }
 
   return (
@@ -750,14 +864,21 @@ export function VisualCodeSnippet({
 export function VisualDiffView({
   title,
   filename,
-  before,
-  after,
+  beforeLabel,
+  afterLabel,
+  before: beforeProp,
+  after: afterProp,
 }: {
   readonly title?: string
   readonly filename?: string
+  /** Schema form: before/after column labels. */
+  readonly beforeLabel?: string
+  readonly afterLabel?: string
   readonly before: string
   readonly after: string
 }) {
+  const before = typeof beforeProp === "string" ? beforeProp : ""
+  const after = typeof afterProp === "string" ? afterProp : ""
   const diffLines = useMemo(() => {
     const a = before.split("\n")
     const b = after.split("\n")
@@ -778,10 +899,14 @@ export function VisualDiffView({
 
   return (
     <div className="overflow-hidden rounded-xl border border-hairline bg-surface-0/80">
-      {title || filename ? (
+      {title || filename || beforeLabel || afterLabel ? (
         <div className="flex items-center justify-between border-b border-hairline px-3 py-1.5 text-3xs text-secondary">
-          <span className="font-medium text-primary">{title ?? filename}</span>
-          {title && filename ? <span className="font-mono text-muted">{filename}</span> : null}
+          <span className="font-medium text-primary">{title ?? filename ?? ""}</span>
+          <span className="flex items-center gap-2">
+            {beforeLabel ? <span className="font-mono text-muted">{beforeLabel}</span> : null}
+            {afterLabel ? <span className="font-mono text-muted">{afterLabel}</span> : null}
+            {title && filename ? <span className="font-mono text-muted">{filename}</span> : null}
+          </span>
         </div>
       ) : null}
       <div className="max-h-64 overflow-auto font-mono text-2xs leading-relaxed tk-scroll">
@@ -809,26 +934,44 @@ export function VisualDiffView({
 export function VisualText({
   text,
   variant = "body",
-  tone = "default",
+  tone: toneProp = "default",
   weight = "normal",
 }: {
   readonly text: string
-  readonly variant?: "body" | "muted" | "caption" | "heading" | "title" | "mono"
-  readonly tone?: "default" | "secondary" | "muted" | "accent" | "success" | "warning" | "danger"
+  readonly variant?: "body" | "muted" | "caption" | "lead" | "heading" | "title" | "mono"
+  readonly tone?:
+    | "default"
+    | "secondary"
+    | "muted"
+    | "accent"
+    | "success"
+    | "warning"
+    | "danger"
+    | "good"
+    | "warn"
+    | "bad"
+    | "info"
+    | "neutral"
   readonly weight?: "normal" | "medium" | "semibold"
 }) {
+  const tone =
+    toneProp === "secondary" || toneProp === "muted" || toneProp === "default"
+      ? toneProp
+      : normalizeVisualTone(toneProp)
   const variantCls =
     variant === "title"
       ? "text-title font-semibold"
       : variant === "heading"
         ? "text-heading font-semibold"
-        : variant === "caption"
-          ? "text-caption"
-          : variant === "mono"
-            ? "font-mono text-code"
-            : variant === "muted"
-              ? "text-footnote text-secondary"
-              : "text-footnote leading-relaxed"
+        : variant === "lead"
+          ? "text-body leading-relaxed"
+          : variant === "caption"
+            ? "text-caption"
+            : variant === "mono"
+              ? "font-mono text-code"
+              : variant === "muted"
+                ? "text-footnote text-secondary"
+                : "text-footnote leading-relaxed"
   const toneCls =
     tone === "secondary"
       ? "text-secondary"
@@ -851,7 +994,7 @@ export function VisualText({
 }
 
 export function VisualMarkdownText({ content }: { readonly content: string }) {
-  const paragraphs = content.split(/\n{2,}/)
+  const paragraphs = (typeof content === "string" ? content : "").split(/\n{2,}/)
   return (
     <div className="flex flex-col gap-1.5 text-footnote leading-relaxed text-primary">
       {paragraphs.map((para, pIdx) => {

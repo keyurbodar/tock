@@ -190,6 +190,10 @@ export function createLiveSyncHub(): LiveSyncHub {
   const dispatchDomain = (change: DomainChangeEvent): void => {
     // Central TanStack Query invalidation: every query keyed by [domain, ...] auto-refreshes.
     void queryClient.invalidateQueries({ queryKey: [change.domain] })
+    // A models change also reshapes the provider list, so refresh both query families.
+    if ((change.domain as string) === "models") {
+      void queryClient.invalidateQueries({ queryKey: ["providers"] })
+    }
     if (
       change.domain === "mcp" ||
       change.domain === "plugins" ||

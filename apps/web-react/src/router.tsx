@@ -74,9 +74,15 @@ function PageSuspense({ children }: { readonly children: ReactNode }) {
 function AppRootLayout() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const { enabled: authEnabled, isLoaded, isSignedIn, backend } = useKikoAuth()
+  const { enabled: authEnabled, isLoaded, isSignedIn, backend, backendSyncing, userId } = useKikoAuth()
   const [onboardingDone, setOnboardingDone] = useState(() => isOnboardingDone())
   const [revealPhase, setRevealPhase] = useState<"idle" | "revealing" | "settled">("idle")
+
+  // Reset onboarding-done state whenever the signed-in account changes.
+  useEffect(() => {
+    setOnboardingDone(isOnboardingDone())
+    setRevealPhase("idle")
+  }, [userId])
 
   const handleNavigateThread = useCallback(
     (id: string) => {
@@ -111,9 +117,11 @@ function AppRootLayout() {
   }, [authEnabled, isLoaded])
 
   const isCallbackRoute = pathname === "/connect/callback"
+  // While the control-plane sync verifies backend ownership, never mount AppShell.
+  const verifyingBackend = authEnabled && isLoaded && isSignedIn && backendSyncing
   const needsOnboarding =
     authEnabled &&
-    (isCallbackRoute || !isSignedIn || !backend || !onboardingDone)
+    (isCallbackRoute || !isSignedIn || !backend || backendSyncing || !onboardingDone)
 
   // Only show a brief splash for returning users who already have a backend & finished onboarding.
   // Brand-new users (no backend or !onboardingDone) see OnboardingOverlay IMMEDIATELY at t=0
@@ -121,6 +129,14 @@ function AppRootLayout() {
   if (authEnabled && !isLoaded && !authTimedOut && Boolean(backend) && onboardingDone && !isCallbackRoute) {
     return (
       <div className="flex h-dvh w-full items-center justify-center bg-page">
+        <img src="/brand/yuki-fuji.svg" alt="Yuki" className="h-14 w-14 select-none opacity-85" />
+      </div>
+    )
+  }
+
+  if (verifyingBackend && !isCallbackRoute) {
+    return (
+      <div className="flex h-dvh w-full items-center justify-center bg-page" aria-busy="true">
         <img src="/brand/yuki-fuji.svg" alt="Yuki" className="h-14 w-14 select-none opacity-85" />
       </div>
     )
@@ -149,8 +165,13 @@ function AppRootLayout() {
                 <LazyAppShell onNavigateThread={handleNavigateThread}>
                   <Outlet />
                 </LazyAppShell>
-                <LazyLightboxHost />
               </Suspense>
+              {/* Isolated boundary: a Lightbox chunk failure must never take down AppShell. */}
+              <ErrorBoundary variant="silent" label="lightbox">
+                <Suspense fallback={null}>
+                  <LazyLightboxHost />
+                </Suspense>
+              </ErrorBoundary>
             </div>
           )}
 
@@ -161,7 +182,7 @@ function AppRootLayout() {
               onNavigateExplore={() => void navigate({ to: "/explore" })}
               onClearCallbackUrl={() => {
                 if (window.location.pathname === "/connect/callback") {
-                  window.history.replaceState(null, "", "/")
+                  void navigate({ to: "/", replace: true })
                 }
               }}
             />
@@ -190,7 +211,17 @@ function ChannelThreadRoute() {
 }
 
 function ConnectCallbackRoute() {
-  // Handled seamlessly inside OnboardingOverlay in AppRootLayout so AppShell never mounts pre-onboarding.
+  const navigate = useNavigate()
+  const { enabled: authEnabled } = useKikoAuth()
+
+  useEffect(() => {
+    // Without auth there is no onboarding flow to handle the callback; go home cleanly.
+    if (!authEnabled) {
+      void navigate({ to: "/", replace: true })
+    }
+  }, [authEnabled, navigate])
+
+  // With auth, handled seamlessly inside OnboardingOverlay in AppRootLayout.
   return null
 }
 

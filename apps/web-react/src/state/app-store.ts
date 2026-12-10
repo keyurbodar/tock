@@ -535,6 +535,8 @@ const warmCache = new Map<string, CachedThread>()
 const lastCachedKey = new Map<string, string>()
 const chats = new Map<string, ChatState>()
 const streams = new Map<string, () => void>()
+const streamGenerations = new Map<string, number>()
+let streamGenerationSeq = 0
 const fresh = new Set<string>()
 const readFromMap = new Map<string, number | null>()
 const recent: string[] = []
@@ -739,6 +741,80 @@ export function isThreadWorking(sessionId: string): boolean {
   )
 }
 
+/**
+ * The one teardown for a thread: every per-thread registry (stream, chat projection, warm
+ * cache, read markers, dirty set), every store slice keyed by it, its persisted thread and
+ * any queued outbox sends for it, and the active thread if it was the open one. Bumping the
+ * stream generation makes callbacks from the torn-down subscription stale, so a late event
+ * from it is ignored instead of resurrecting the thread.
+ */
+export function purgeThread(id: string): void {
+  streamGenerations.set(id, ++streamGenerationSeq)
+  streams.get(id)?.()
+  streams.delete(id)
+  chats.delete(id)
+  warmCache.delete(id)
+  lastCachedKey.delete(id)
+  fresh.delete(id)
+  readFromMap.delete(id)
+  dirty.delete(id)
+  const recentAt = recent.indexOf(id)
+  if (recentAt >= 0) recent.splice(recentAt, 1)
+
+  useAppStore.setState((prev) => {
+    const committed = { ...prev.committed }
+    const live = { ...prev.live }
+    const liveStructure = { ...prev.liveStructure }
+    const dock = { ...prev.dock }
+    const threadModelOverrides = { ...prev.threadModelOverrides }
+    const subagentsByParent = { ...prev.subagentsByParent }
+    const sidebarSubagentsByParent = { ...prev.sidebarSubagentsByParent }
+    const subagentByChildThread: Record<string, SubagentRecord> = {}
+    for (const [childId, record] of Object.entries(prev.subagentByChildThread)) {
+      if (childId !== id && record.childThreadId !== id && record.parentThreadId !== id) {
+        subagentByChildThread[childId] = record
+      }
+    }
+    const subagentParentByChildThread: Record<string, SubagentParentRef> = {}
+    for (const [childId, parent] of Object.entries(prev.subagentParentByChildThread)) {
+      if (childId !== id && parent.id !== id) subagentParentByChildThread[childId] = parent
+    }
+    delete committed[id]
+    delete live[id]
+    delete liveStructure[id]
+    delete dock[id]
+    delete threadModelOverrides[id]
+    delete subagentsByParent[id]
+    delete sidebarSubagentsByParent[id]
+    return {
+      sessions: prev.sessions.filter((s) => s.id !== id),
+      committed,
+      live,
+      liveStructure,
+      dock,
+      threadModelOverrides,
+      subagentsByParent,
+      subagentByChildThread,
+      subagentParentByChildThread,
+      sidebarSubagentsByParent,
+      ...(prev.activeThreadId === id ? { activeThreadId: MAIN_THREAD_ID } : {}),
+    }
+  })
+
+  void idb.del("threads", id)
+  void idb.del("sessions", id)
+  void (async () => {
+    try {
+      const items = await idb.all<Outgoing>("outbox")
+      for (const item of items) {
+        if (item.sessionId === id) void idb.del("outbox", item.id)
+      }
+    } catch {
+      // Best-effort outbox sweep; the thread itself is already gone locally.
+    }
+  })()
+}
+
 function touch(sessionId: string): void {
   const at = recent.indexOf(sessionId)
   if (at >= 0) recent.splice(at, 1)
@@ -748,8 +824,24 @@ function touch(sessionId: string): void {
     for (let i = recent.length - 1; i >= limits["stream-kept"]; i -= 1) {
       const id = recent[i]!
       if (id === openId || !streams.has(id) || isThreadWorking(id)) continue
+      // Evict the whole in-memory thread, not just its subscription: cache it warm first so
+      // reopening can restore it, then drop the chat projection and its store slices.
+      cacheThread(id)
       streams.get(id)?.()
       streams.delete(id)
+      chats.delete(id)
+      fresh.delete(id)
+      readFromMap.delete(id)
+      useAppStore.setState((prev) => {
+        if (!prev.committed[id] && !prev.live[id] && !prev.liveStructure[id]) return prev
+        const committed = { ...prev.committed }
+        const live = { ...prev.live }
+        const liveStructure = { ...prev.liveStructure }
+        delete committed[id]
+        delete live[id]
+        delete liveStructure[id]
+        return { committed, live, liveStructure }
+      })
     }
   }
 }
@@ -760,16 +852,24 @@ function streamChat(sessionId: string, reset = false): void {
     streams.delete(sessionId)
   }
   if (streams.has(sessionId)) return
-  const current = chatOf(sessionId)
-  const payload =
-    !reset && current.streamId && current.seq > 0
-      ? { sessionId, streamId: current.streamId, afterSeq: current.seq }
-      : { sessionId }
+  const generation = ++streamGenerationSeq
+  streamGenerations.set(sessionId, generation)
+  // A dynamic payload reads the projection at (re)subscribe time, so a reconnect resumes
+  // deltas from the current seq instead of replaying the snapshot the first subscribe saw.
+  const payload = reset
+    ? { sessionId }
+    : () => {
+        const c = chats.get(sessionId)
+        return c?.streamId && c.seq > 0 ? { sessionId, streamId: c.streamId, seq: c.seq } : { sessionId }
+      }
   const unsub = rpc.subscribe(`chat:${sessionId}`, "chat.subscribe", payload, (ev: ChatEvent) => {
+    if (streamGenerations.get(sessionId) !== generation) return
     fresh.add(sessionId)
-    const next = applyServerEvent(chatOf(sessionId), ev)
+    const prev = chatOf(sessionId)
+    const next = applyServerEvent(prev, ev)
     chats.set(sessionId, next)
     markChatDirty(sessionId)
+    if (next.stale && !prev.stale) streamChat(sessionId, true)
   })
   streams.set(sessionId, unsub)
   touch(sessionId)
@@ -852,7 +952,18 @@ function applySubagentBatch(
     const nextParents = { ...prev.subagentParentByChildThread }
 
     for (const [parentId, list] of grouped) {
-      const sorted = sortSubagents(list)
+      // Merge per taskId instead of replacing the parent's list: a partial batch (one
+      // subagent updated) must not drop its siblings, and a stale record must not
+      // overwrite a newer one already held for the same task.
+      const byTask = new Map<string, SubagentRecord>()
+      for (const existing of prev.subagentsByParent[parentId] ?? EMPTY_SUBAGENTS) {
+        byTask.set(existing.taskId, existing)
+      }
+      for (const sub of list) {
+        const held = byTask.get(sub.taskId)
+        if (!held || sub.updatedAt >= held.updatedAt) byTask.set(sub.taskId, sub)
+      }
+      const sorted = sortSubagents([...byTask.values()])
       nextByParent[parentId] = sorted
       nextSidebar[parentId] = toSidebarBadges(sorted)
       const parentSession = prev.sessions.find((s) => s.id === parentId)
@@ -944,6 +1055,13 @@ function markRead(sessionId: string): void {
   void rpc.call("thread.read", { threadId: sessionId, at: Date.now() }).catch(() => undefined)
 }
 
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    const visible = document.visibilityState ? document.visibilityState === "visible" : !document.hidden
+    if (visible && !document.hidden) markRead(useAppStore.getState().activeThreadId)
+  })
+}
+
 // ============================================================================
 // Effect v4 serialized session list refresh + outbox
 // ============================================================================
@@ -993,7 +1111,22 @@ const fetchSessionsOnce: Effect.Effect<void, RequestError> = Effect.gen(function
     status: statusOfChat(session, chats.get(session.id)),
   }))
 
-  useAppStore.setState({ sessions: merged, sessionsLoaded: true })
+  useAppStore.setState((prev) => {
+    // Refresh sidebar badges from the server rows and drop entries for parents the
+    // server no longer lists, so a finished subagent's badge cannot linger stale.
+    const mergedIds = new Set(merged.map((s) => s.id))
+    const sidebarSubagentsByParent: Record<string, readonly ThreadSubagentBadge[]> = {}
+    for (const [parentId, badges] of Object.entries(prev.sidebarSubagentsByParent)) {
+      if (mergedIds.has(parentId)) sidebarSubagentsByParent[parentId] = badges
+    }
+    for (const session of merged) {
+      if (session.subagents !== undefined) {
+        if (session.subagents.length > 0) sidebarSubagentsByParent[session.id] = session.subagents
+        else delete sidebarSubagentsByParent[session.id]
+      }
+    }
+    return { sessions: merged, sessionsLoaded: true, sidebarSubagentsByParent }
+  })
   void idb.putSessions(merged)
   for (const sessionId of drifted) streamChat(sessionId, true)
 })
@@ -1042,24 +1175,7 @@ function handleAppEvent(ev: AppEvent): void {
       const { domain, action, id } = ev.payload
       if (domain !== "threads") return
       if (action === "delete" && id) {
-        streams.get(id)?.()
-        streams.delete(id)
-        chats.delete(id)
-        useAppStore.setState((prev) => {
-          const nextCommitted = { ...prev.committed }
-          const nextLive = { ...prev.live }
-          const nextLiveStructure = { ...prev.liveStructure }
-          delete nextCommitted[id]
-          delete nextLive[id]
-          delete nextLiveStructure[id]
-          return {
-            sessions: prev.sessions.filter((s) => s.id !== id),
-            committed: nextCommitted,
-            live: nextLive,
-            liveStructure: nextLiveStructure,
-          }
-        })
-        void idb.del("threads", id)
+        purgeThread(id)
         return
       }
       if (!id || action === "refresh" || !useAppStore.getState().sessions.some((s) => s.id === id)) {
@@ -1383,8 +1499,22 @@ export async function updateThread(
     Pick<ThreadMeta, "title" | "icon" | "tone" | "pinned" | "archived" | "unread" | "folder" | "snoozedUntil">
   >,
 ): Promise<void> {
+  const prevMeta = useAppStore.getState().sessions.find((s) => s.id === threadId)?.meta
   setMeta(threadId, patch)
-  await rpc.call("thread.update", { threadId, ...patch })
+  try {
+    await rpc.call("thread.update", { threadId, ...patch })
+  } catch (err) {
+    if (prevMeta) {
+      useAppStore.setState((prev) => {
+        const idx = prev.sessions.findIndex((s) => s.id === threadId)
+        if (idx < 0) return prev
+        const next = [...prev.sessions]
+        next[idx] = { ...next[idx]!, meta: prevMeta }
+        return { sessions: ordered(next) }
+      })
+    }
+    throw err
+  }
 }
 
 export async function deleteThread(threadId: string): Promise<void> {
@@ -1393,19 +1523,7 @@ export async function deleteThread(threadId: string): Promise<void> {
   useAppStore.setState({ sessions: prev.filter((s) => s.id !== threadId) })
   try {
     await rpc.call("thread.delete", { threadId })
-    streams.get(threadId)?.()
-    streams.delete(threadId)
-    chats.delete(threadId)
-    useAppStore.setState((s) => {
-      const nextC = { ...s.committed }
-      const nextL = { ...s.live }
-      const nextLS = { ...s.liveStructure }
-      delete nextC[threadId]
-      delete nextL[threadId]
-      delete nextLS[threadId]
-      return { committed: nextC, live: nextL, liveStructure: nextLS }
-    })
-    void idb.del("threads", threadId)
+    purgeThread(threadId)
   } catch (err) {
     if (restore) {
       useAppStore.setState((s) => ({
@@ -1428,14 +1546,29 @@ export function bootApp(): void {
 
   void idb.bootSnapshot<unknown, Outgoing, EntryRecord>(activeId).then((snap) => {
     const cached = decodeEach(ThreadRow)(snap.sessions).items as Session[]
+    // ThreadRow decoding drops the locally-kept `status`/`plainTitle`; recover them from
+    // the raw persisted rows so a cold boot paints the same sidebar the last session left.
+    const rawById = new Map<string, Record<string, unknown>>()
+    for (const raw of snap.sessions) {
+      if (raw && typeof raw === "object" && "id" in raw && typeof raw.id === "string") {
+        rawById.set(raw.id, raw as Record<string, unknown>)
+      }
+    }
+    const validStatus = (value: unknown): ChatStatus | undefined =>
+      value === "needs" || value === "working" || value === "failed" || value === "idle" ? value : undefined
     if (cached.length > 0 && !sessionsFromServer) {
       const hydrated = ordered(
-        cached.map((session) => ({
-          ...session,
-          busy: Boolean(session.busy),
-          status: session.status ?? "idle",
-          meta: { ...noMeta, ...session.meta },
-        })),
+        cached.map((session) => {
+          const raw = rawById.get(session.id)
+          return {
+            ...session,
+            busy: Boolean(raw?.busy ?? session.busy),
+            status: validStatus(raw?.status) ?? session.status ?? "idle",
+            plainTitle:
+              typeof raw?.plainTitle === "string" && raw.plainTitle ? raw.plainTitle : session.plainTitle ?? plainTitle(session.title),
+            meta: { ...noMeta, ...session.meta },
+          }
+        }),
       )
       useAppStore.setState((s) => (sessionsFromServer ? s : { sessions: hydrated, sessionsLoaded: true }))
     }

@@ -1,7 +1,8 @@
 import { Check, Loader2 } from "lucide-react"
 import { motion } from "motion/react"
-import { useId, useState, type ReactNode } from "react"
+import { useId, useRef, useState, type ReactNode } from "react"
 import { cn } from "~/lib/utils"
+import { useFormFieldRegistration } from "./openui-extras"
 
 export function VisualSegmentedControl({
   label,
@@ -74,21 +75,28 @@ export function VisualSegmentedControl({
 
 export function VisualSelect({
   label,
+  name,
   value,
   placeholder = "Select…",
   options,
+  rules,
   onValueChange,
   onChange,
 }: {
   readonly label?: string
+  readonly name?: string
   readonly value?: string
   readonly placeholder?: string
   readonly options: readonly { readonly label: string; readonly value: string; readonly description?: string }[]
+  readonly rules?: string
   readonly onValueChange?: (next: string) => void
   readonly onChange?: () => void
 }) {
   const [localValue, setLocalValue] = useState(value ?? "")
   const current = value !== undefined ? value : localValue
+  const currentRef = useRef(current)
+  currentRef.current = current
+  useFormFieldRegistration([name, label], rules, () => currentRef.current)
 
   return (
     <label className="flex flex-col gap-1.5">
@@ -107,7 +115,7 @@ export function VisualSelect({
             {placeholder}
           </option>
         ) : null}
-        {options.map((opt) => (
+        {(Array.isArray(options) ? options : []).map((opt) => (
           <option key={opt.value} value={opt.value}>
             {opt.label}
           </option>
@@ -351,23 +359,30 @@ export function VisualChecklist({
 
 export function VisualTextInput({
   label,
+  name,
   value,
   placeholder,
   multiline = false,
   inputType = "text",
+  rules,
   onValueChange,
   onChange,
 }: {
   readonly label?: string
+  readonly name?: string
   readonly value?: string
   readonly placeholder?: string
   readonly multiline?: boolean
   readonly inputType?: "text" | "number" | "email" | "url" | "search"
+  readonly rules?: string
   readonly onValueChange?: (next: string) => void
   readonly onChange?: () => void
 }) {
   const [localValue, setLocalValue] = useState(value ?? "")
   const current = value !== undefined ? value : localValue
+  const currentRef = useRef(current)
+  currentRef.current = current
+  useFormFieldRegistration([name, label], rules, () => currentRef.current)
 
   const handleChange = (next: string) => {
     setLocalValue(next)

@@ -51,7 +51,7 @@ function incrementRandom80(bytes: Uint8Array): void {
 
 /** Generate a monotonic 26-char Crockford Base32 ULID using Web Crypto. */
 export function generateUlid(now = Date.now()): string {
-  const ts = Math.max(0, Math.floor(now))
+  const ts = Math.max(0, Math.floor(now), lastTimestamp)
   if (ts === lastTimestamp) {
     incrementRandom80(lastRandom)
   } else {
@@ -187,7 +187,7 @@ export const KIKO_API = {
   ws: () => "/ws",
   files: () => "/api/v1/files",
   file: (fileId: string) => `/api/v1/files/${encodeURIComponent(fileId)}`,
-  workspaceFile: (path: string) => `/api/v1/workspace-files?path=${encodeURIComponent(path)}`,
+  workspaceFile: (path: string) => `/api/v1/workspace/raw?path=${encodeURIComponent(path)}`,
   visual: (visualId: string) => `/api/v1/visuals/${encodeURIComponent(visualId)}`,
   artifact: (artifactId: string) => `/api/v1/artifacts/${encodeURIComponent(artifactId)}`,
   hook: (hookId: string) => `/api/v1/hooks/${encodeURIComponent(hookId)}`,

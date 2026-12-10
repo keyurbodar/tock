@@ -178,7 +178,7 @@ export function QuickPeekDialog() {
     >
       <DialogPopup
         showCloseButton={false}
-        className="h-[min(82dvh,720px)] w-[min(92vw,52rem)] max-w-3xl overflow-hidden p-0"
+        className="h-[min(82dvh,720px)] w-[min(92vw,52rem)] max-w-3xl overflow-hidden p-0 max-sm:h-[min(82dvh,720px)] max-sm:w-full max-sm:max-w-none"
       >
         {currentItem ? (
           <div className="flex h-full min-h-0 flex-col">

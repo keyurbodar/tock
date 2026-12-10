@@ -417,7 +417,8 @@ export const LOCAL_FILE_LINK_SCHEMES: ReadonlyArray<string> = EDITORS.flatMap((e
 );
 export const isLocalEditorFileUrl = (url: URL): boolean =>
   LOCAL_FILE_LINK_SCHEMES.includes(url.protocol.slice(0, -1)) &&
-  url.host === "file" &&
+  url.hostname.toLowerCase() === "file" &&
+  url.port === "" &&
   url.username.length === 0 &&
   url.password.length === 0 &&
   url.pathname.length > 1;

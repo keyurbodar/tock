@@ -254,7 +254,12 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
   const effortColRef = useRef<HTMLDivElement | null>(null)
   const itemRefs = useRef<Array<HTMLDivElement | null>>([])
 
-  const { data: models = [] } = useModelsQuery()
+  const {
+    data: models = [],
+    isLoading: isModelsLoading,
+    isError: isModelsError,
+    refetch: refetchModels,
+  } = useModelsQuery()
   const { data: settings } = useSettingsQuery()
   const session = useSessionById(sessionId)
   const override = useThreadModelOverride(sessionId)
@@ -266,13 +271,13 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
   const activeThinking = override?.thinkingLevel || sessionConfig?.thinkingLevel || ""
 
   const selectedModel = useMemo(() => {
-    if (activeModelSpec) {
-      const exact =
-        models.find((m) => modelSpecOf(m) === activeModelSpec) ??
-        models.find((m) => m.id === activeModelSpec)
-      if (exact) return exact
-    }
-    return models[0]
+    if (!activeModelSpec) return undefined
+    // Exact match only: falling back to models[0] silently overwrites the
+    // configured model (notably on effort changes) with an unrelated one.
+    return (
+      models.find((m) => modelSpecOf(m) === activeModelSpec) ??
+      models.find((m) => m.id === activeModelSpec)
+    )
   }, [models, activeModelSpec])
 
   const providers = useMemo(() => {
@@ -540,6 +545,17 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
 
   const thinkingLevels = selectedModel?.thinkingLevels ?? []
 
+  // Effective level for the radiogroup: the configured level when this
+  // model supports it, else "off" when supported, else the first supported
+  // level. This guarantees exactly one checked radio (and exactly one
+  // tabIndex=0 stop), so the group is always keyboard-reachable even when
+  // the stored effort is unsupported by the selected model.
+  const effectiveThinkingLevel = thinkingLevels.includes(activeThinking)
+    ? activeThinking
+    : thinkingLevels.includes("off")
+      ? "off"
+      : thinkingLevels[0]
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -647,19 +663,51 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                 onKeyDown={handleSearchKeyDown}
                 placeholder="Search models..."
                 aria-label="Search models"
-                className="w-full min-w-0 bg-transparent text-body text-primary outline-none placeholder:text-muted"
+                role="combobox"
+                aria-expanded={open}
+                aria-haspopup="listbox"
+                aria-controls="model-picker-listbox"
+                aria-autocomplete="list"
+                aria-activedescendant={
+                  visibleModels[highlightedIndex]
+                    ? `model-picker-option-${highlightedIndex}`
+                    : undefined
+                }
+                className="w-full min-w-0 bg-transparent text-base pointer-fine:text-body text-primary outline-none placeholder:text-muted"
               />
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-2 py-1.5">
-              {visibleModels.length === 0 ? (
+              {isModelsLoading ? (
+                <div className="px-2 py-8 text-center text-caption text-muted">
+                  Loading models…
+                </div>
+              ) : isModelsError ? (
+                <div className="flex flex-col items-center gap-2 px-2 py-8 text-center">
+                  <span className="text-caption text-muted">
+                    Couldn’t load models.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void refetchModels()}
+                    className="cursor-pointer rounded-sm bg-transparent px-2 py-1 text-caption text-primary outline-none transition-colors hover:bg-fill-ghost-hover focus-visible:bg-fill-ghost-hover"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : visibleModels.length === 0 ? (
                 <div className="px-2 py-8 text-center text-caption text-muted">
                   {selectedTab === "favorites" && !isSearching
                     ? "No favorites yet"
                     : "No models found"}
                 </div>
               ) : (
-                <div role="listbox" aria-label="Models" className="flex flex-col gap-0.5">
+                <div
+                  id="model-picker-listbox"
+                  role="listbox"
+                  aria-label="Models"
+                  className="flex flex-col gap-0.5"
+                >
                   {visibleModels.map((model, index) => {
                     const spec = modelSpecOf(model)
                     const isSelected = Boolean(selectedModel && modelSpecOf(selectedModel) === spec)
@@ -670,6 +718,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                     return (
                       <div
                         key={spec}
+                        id={`model-picker-option-${index}`}
                         ref={(el) => {
                           itemRefs.current[index] = el
                         }}
@@ -699,6 +748,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                         </div>
                         <button
                           type="button"
+                          tabIndex={isHighlighted ? 0 : -1}
                           aria-label={
                             isFavorite ? "Remove from favorites" : "Add to favorites"
                           }
@@ -754,9 +804,8 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                   No effort options
                 </div>
               ) : (
-                thinkingLevels.map((level, idx) => {
-                  const isActive =
-                    activeThinking === level || (!activeThinking && level === "off")
+                thinkingLevels.map((level) => {
+                  const isActive = effectiveThinkingLevel === level
                   return (
                     <button
                       key={level}
@@ -764,7 +813,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                       role="radio"
                       aria-checked={isActive}
                       data-effort-level=""
-                      tabIndex={isActive || (!activeThinking && idx === 0) ? 0 : -1}
+                      tabIndex={isActive ? 0 : -1}
                       onClick={() => handleSelectThinking(level)}
                       className="flex h-8 w-full shrink-0 cursor-pointer items-center gap-2 rounded-sm border-0 bg-transparent px-2 text-left text-body text-primary outline-none transition-colors hover:bg-fill-ghost-hover focus-visible:bg-fill-ghost-hover"
                     >

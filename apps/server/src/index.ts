@@ -5,6 +5,7 @@ import {
   accessKeyDigest,
   authenticateRequest,
   DEFAULT_LOCAL_OWNER,
+  legacyAccessCookie,
   mintWsTicket,
   resolveRequestOwner,
 } from "./security/access.js";
@@ -34,6 +35,14 @@ function withCacheControl(response: Response, cacheControl: string, onlyIfUnset 
   const headers = new Headers(response.headers);
   headers.set("cache-control", cacheControl);
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+/** Set both the current and legacy access cookies (multiple `set-cookie` headers). */
+function withAccessCookies(digest: string, maxAgeSeconds: number, legacyMaxAgeSeconds = 0): Headers {
+  const headers = new Headers();
+  headers.append("set-cookie", accessCookie(digest, maxAgeSeconds));
+  headers.append("set-cookie", legacyAccessCookie(legacyMaxAgeSeconds > 0 ? digest : "", legacyMaxAgeSeconds));
+  return headers;
 }
 
 function locationHintFor(request: Request): DurableObjectLocationHint | undefined {
@@ -191,17 +200,20 @@ async function handleFetch(request: Request, env: Env, ctx?: ExecutionContext): 
       }
       return Response.json(
         { ok: true },
-        { headers: { "set-cookie": accessCookie(await accessKeyDigest(key), 60 * 60 * 24 * 400) } },
+        { headers: withAccessCookies(await accessKeyDigest(key), 60 * 60 * 24 * 400) },
       );
     }
 
     if (url.pathname === "/api/auth" && request.method === "DELETE") {
-      return Response.json({ ok: true }, { headers: { "set-cookie": accessCookie("", 0) } });
+      return Response.json({ ok: true }, { headers: withAccessCookies("", 0) });
     }
 
     const auth = await authenticateRequest(request, env);
     if (url.pathname === "/api/auth" && request.method === "GET") {
-      return Response.json({ ok: auth.ok }, { status: auth.ok ? 200 : 401, headers: { "cache-control": "no-store" } });
+      return Response.json(
+        auth.ok ? { ok: true } : { ok: false, error: auth.reason },
+        { status: auth.ok ? 200 : 401, headers: { "cache-control": "no-store" } },
+      );
     }
     if (url.pathname === "/mcp/oauth/callback" && request.method === "GET" && url.searchParams.has("state")) {
       const owner = auth.ok ? auth.owner : resolveRequestOwner(request, env);

@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react"
+import { X } from "lucide-react"
 import { ChatRightPanel } from "~/components/right-panel/ChatRightPanel"
 import { QuickPeekDialog } from "~/components/right-panel/QuickPeekDialog"
 import type { RightPanelTabsHandle } from "~/components/right-panel/RightPanelTabs"
@@ -166,6 +167,17 @@ export function AppShell({
         if (peeking()) {
           hidePeek()
         }
+        const state = useWorkspaceStore.getState()
+        const overlayOpen =
+          state.paletteOpen || state.settingsOpen || state.shortcutsOpen || Boolean(state.quickPeek?.items.length)
+        if (
+          !overlayOpen &&
+          state.sidebarOpen &&
+          typeof window !== "undefined" &&
+          window.matchMedia("(max-width: 767px)").matches
+        ) {
+          state.toggleSidebar(false)
+        }
         return
       }
 
@@ -190,8 +202,13 @@ export function AppShell({
 
       if (key === "k" && !e.shiftKey && !e.altKey) {
         e.preventDefault()
-        const cur = useWorkspaceStore.getState().paletteOpen
-        useWorkspaceStore.getState().setPaletteOpen(!cur)
+        const store = useWorkspaceStore.getState()
+        const next = !store.paletteOpen
+        if (next) {
+          store.setSettingsOpen(false)
+          store.setShortcutsOpen(false)
+        }
+        store.setPaletteOpen(next)
         return
       }
 
@@ -247,15 +264,25 @@ export function AppShell({
 
       if (e.key === "," && !e.shiftKey && !e.altKey) {
         e.preventDefault()
-        const cur = useWorkspaceStore.getState().settingsOpen
-        useWorkspaceStore.getState().setSettingsOpen(!cur)
+        const store = useWorkspaceStore.getState()
+        const next = !store.settingsOpen
+        if (next) {
+          store.setPaletteOpen(false)
+          store.setShortcutsOpen(false)
+        }
+        store.setSettingsOpen(next)
         return
       }
 
       if (e.key === "/" && !e.altKey) {
         e.preventDefault()
-        const cur = useWorkspaceStore.getState().shortcutsOpen
-        useWorkspaceStore.getState().setShortcutsOpen(!cur)
+        const store = useWorkspaceStore.getState()
+        const next = !store.shortcutsOpen
+        if (next) {
+          store.setPaletteOpen(false)
+          store.setSettingsOpen(false)
+        }
+        store.setShortcutsOpen(next)
         return
       }
 
@@ -293,11 +320,21 @@ export function AppShell({
         </a>
 
         {sidebarOpen && (
-          <div
-            aria-hidden="true"
-            onClick={() => toggleSidebar(false)}
-            className="dialog-backdrop fixed inset-0 z-30 md:hidden"
-          />
+          <>
+            <div
+              aria-hidden="true"
+              onClick={() => toggleSidebar(false)}
+              className="dialog-backdrop fixed inset-0 z-30 md:hidden"
+            />
+            <button
+              type="button"
+              aria-label="Close sidebar"
+              onClick={() => toggleSidebar(false)}
+              className="fixed top-3 end-3 z-50 grid size-9 cursor-pointer place-items-center rounded-full bg-control text-primary shadow-md md:hidden"
+            >
+              <X className="size-4" />
+            </button>
+          </>
         )}
 
         {!sidebarOpen && (

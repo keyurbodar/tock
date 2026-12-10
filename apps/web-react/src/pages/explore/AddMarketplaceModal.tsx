@@ -115,6 +115,29 @@ const REPO_KIND_OPTIONS = [
   { value: "manifest-url", label: "Manifest URL" },
 ] as const
 
+function validateRepoUrl(raw: string, kind: CatalogSourceKind): string | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return "Enter a GitHub repository (owner/repo) or URL."
+  if (/\s/.test(trimmed)) return "Enter a valid URL or owner/repo shorthand without spaces."
+  if (/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i.test(trimmed)) return null
+  if (kind === "manifest-url" && !/^https?:\/\//i.test(trimmed)) {
+    return "Enter a valid http(s) manifest URL or owner/repo shorthand."
+  }
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
+  try {
+    const parsed = new URL(candidate)
+    if (!parsed.hostname || (!parsed.hostname.includes(".") && parsed.hostname !== "localhost")) {
+      return "Enter a valid URL (for example https://github.com/owner/repo) or owner/repo."
+    }
+    if ((kind === "github-marketplace" || kind === "github-skills") && parsed.pathname.split("/").filter(Boolean).length < 2 && !candidate.includes("github.com") === false) {
+      return "Enter a GitHub repository URL with owner and repo (for example https://github.com/owner/repo) or owner/repo."
+    }
+    return null
+  } catch {
+    return "Enter a valid URL (for example https://github.com/owner/repo) or owner/repo."
+  }
+}
+
 function normalizeSourceUrl(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, "").replace(/\.git$/i, "")
   if (/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i.test(trimmed)) {
@@ -234,8 +257,9 @@ export function AddMarketplaceModal({
   const handleRepoSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setErrorMessage(null)
-    if (!repoUrl.trim()) {
-      setErrorMessage("Enter a GitHub repository (owner/repo) or URL.")
+    const validationError = validateRepoUrl(repoUrl, repoKind)
+    if (validationError) {
+      setErrorMessage(validationError)
       return
     }
     const resolved = resolveRepoInput(repoUrl, repoKind)
@@ -463,6 +487,13 @@ export function AddMarketplaceModal({
                     placeholder="owner/repo or https://github.com/owner/repo"
                     className="text-base pointer-fine:text-body"
                     autoFocus
+                    aria-invalid={errorMessage ? true : undefined}
+                    aria-describedby={errorMessage ? "marketplace-repo-url-error" : undefined}
+                    onBlur={() => {
+                      if (!repoUrl.trim()) return
+                      const validationError = validateRepoUrl(repoUrl, repoKind)
+                      if (validationError) setErrorMessage(validationError)
+                    }}
                   />
                   <p className="mt-1.5 text-caption text-secondary">
                     GitHub marketplace repos, single plugin repos or subfolders (
@@ -489,6 +520,7 @@ export function AddMarketplaceModal({
 
                 {errorMessage ? (
                   <div
+                    id="marketplace-repo-url-error"
                     role="alert"
                     className="flex items-start gap-2.5 rounded-[10px] bg-danger px-3 py-2.5 text-footnote text-danger"
                   >

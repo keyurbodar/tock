@@ -89,15 +89,16 @@ export function withColorAlpha(color: string, alpha: number): string {
   const clamped = Math.max(0, Math.min(1, alpha));
   const alphaStr = Number(clamped.toFixed(3)).toString();
   const trimmed = color.trim();
+  const lower = trimmed.toLowerCase();
 
-  if (trimmed.startsWith("oklch(") && trimmed.endsWith(")")) {
+  if (lower.startsWith("oklch(") && lower.endsWith(")")) {
     const inner = trimmed.slice(6, -1).trim();
     const slashIdx = inner.indexOf("/");
     const base = slashIdx >= 0 ? inner.slice(0, slashIdx).trim() : inner;
     return `oklch(${base} / ${alphaStr})`;
   }
 
-  if (trimmed.startsWith("oklab(") && trimmed.endsWith(")")) {
+  if (lower.startsWith("oklab(") && lower.endsWith(")")) {
     const inner = trimmed.slice(6, -1).trim();
     const slashIdx = inner.indexOf("/");
     const base = slashIdx >= 0 ? inner.slice(0, slashIdx).trim() : inner;
@@ -184,8 +185,17 @@ function resolveFields(
   spec: BaseChartSpec,
   rows: readonly Record<string, unknown>[],
 ): { readonly xField: string; readonly yFields: readonly string[] } {
-  const firstRow = rows[0];
-  const keys = firstRow ? Object.keys(firstRow) : [];
+  // Union of keys across ALL rows (later rows may carry fields the first lacks).
+  const keys: string[] = [];
+  const seenKeys = new Set<string>();
+  for (const row of rows) {
+    for (const key of Object.keys(row)) {
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        keys.push(key);
+      }
+    }
+  }
   const xField = spec.x ?? keys[0] ?? "x";
   let yFields: readonly string[];
   if (typeof spec.y === "string") {
@@ -194,7 +204,7 @@ function resolveFields(
     yFields = spec.y;
   } else {
     const numericKeys = keys.filter(
-      (k) => k !== xField && firstRow !== undefined && toNumeric(firstRow[k]) !== null,
+      (k) => k !== xField && rows.some((row) => toNumeric(row[k]) !== null),
     );
     yFields =
       numericKeys.length > 0
@@ -616,7 +626,7 @@ export function buildPieChartOption(
 
   const data = rows.map((row, index) => ({
     name: String(row[nameField] ?? `Item ${index + 1}`),
-    value: toNumeric(row[valueField]) ?? 0,
+    value: Math.max(0, toNumeric(row[valueField]) ?? 0),
     itemStyle: { color: colorAt(ctx.palette, index) },
   }));
 

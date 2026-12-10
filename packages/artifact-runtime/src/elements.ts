@@ -590,8 +590,13 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
       if (!format) return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value);
       const spec = String(format).trim();
       if (spec === "currency" || spec.startsWith("currency:")) {
-        const currency = spec.includes(":") ? spec.split(":")[1].toUpperCase() : "USD";
-        return new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
+        const rawCode = spec.includes(":") ? String(spec.split(":")[1] || "").trim().toUpperCase() : "USD";
+        const currency = /^[A-Z]{3}$/.test(rawCode) ? rawCode : "USD";
+        try {
+          return new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
+        } catch (_) {
+          return new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(value);
+        }
       }
       if (spec === "percent") {
         return new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 }).format(value);
@@ -603,7 +608,8 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
         return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(value);
       }
       if (spec.startsWith("decimal:")) {
-        const digits = Math.max(0, Math.min(8, Number.parseInt(spec.split(":")[1] || "2", 10) || 2));
+        const parsedDigits = Number.parseInt(spec.split(":")[1] || "2", 10);
+        const digits = Number.isFinite(parsedDigits) ? Math.max(0, Math.min(8, parsedDigits)) : 2;
         return new Intl.NumberFormat(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
       }
       if (spec === "number") {
@@ -730,7 +736,7 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
           label: { color: fg },
           data: rows.map((row, idx) => ({
             name: String(row[xCol] ?? ("Item " + (idx + 1))),
-            value: Number(row[valueCol]) || 0,
+            value: Math.max(0, Number(row[valueCol]) || 0),
             __rowIndex: idx,
             __col: valueCol,
           })),
@@ -824,6 +830,21 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
         const a1 = angle + sweep;
         angle = a1;
         const large = sweep > Math.PI ? 1 : 0;
+        // A 100% slice spans the full circle: a single SVG arc from a point
+        // back to itself renders nothing, so split it into two half arcs.
+        if (val > 0 && sweep >= Math.PI * 2 - 1e-6) {
+          const fullAttrs = 'fill="var(--art-chart-' + ((idx % 5) + 1) + ')" data-art-source="' + escapeHtml(sourceId) + '" data-art-row="' + idx + '" data-art-col="' + escapeHtml(yCol) + '"><title>' + escapeHtml(String(row[xCol] ?? "")) + ": " + escapeHtml(String(val)) + "</title>";
+          if (rInner > 0) {
+            const fullD = "M" + (cx - rOuter).toFixed(1) + " " + cy.toFixed(1) +
+              " A" + rOuter.toFixed(1) + " " + rOuter.toFixed(1) + " 0 1 1 " + (cx + rOuter).toFixed(1) + " " + cy.toFixed(1) +
+              " A" + rOuter.toFixed(1) + " " + rOuter.toFixed(1) + " 0 1 1 " + (cx - rOuter).toFixed(1) + " " + cy.toFixed(1) + " Z" +
+              " M" + (cx - rInner).toFixed(1) + " " + cy.toFixed(1) +
+              " A" + rInner.toFixed(1) + " " + rInner.toFixed(1) + " 0 1 0 " + (cx + rInner).toFixed(1) + " " + cy.toFixed(1) +
+              " A" + rInner.toFixed(1) + " " + rInner.toFixed(1) + " 0 1 0 " + (cx - rInner).toFixed(1) + " " + cy.toFixed(1) + " Z";
+            return '<path d="' + fullD + '" fill-rule="evenodd" ' + fullAttrs + "</path>";
+          }
+          return '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + rOuter.toFixed(1) + '" ' + fullAttrs + "</circle>";
+        }
         const x0 = cx + Math.cos(a0) * rOuter;
         const y0 = cy + Math.sin(a0) * rOuter;
         const x1 = cx + Math.cos(a1) * rOuter;
@@ -847,7 +868,12 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
     }
 
     const allVals = yCols.flatMap((col) => rows.map((r) => Number(r[col]) || 0));
-    const maxVal = Math.max(1, ...allVals.map((v) => Math.abs(v)));
+    // Signed domain so negative values render below the zero line.
+    const domainMax = Math.max(1, ...allVals);
+    const domainMin = Math.min(0, ...allVals);
+    const domainSpan = domainMax - domainMin || 1;
+    const yForValue = (v) => padT + plotH * (1 - (v - domainMin) / domainSpan);
+    const zeroY = yForValue(0);
     const xLabels = rows.map((row, idx) => {
       const step = rows.length > 1 ? plotW / (rows.length - 1) : 0;
       const cx = chartType === "line" || chartType === "area"
@@ -865,12 +891,12 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
         const pts = rows.map((row, idx) => {
           const val = Number(row[col]) || 0;
           const x = padL + idx * step;
-          const y = padT + plotH - (Math.max(0, val) / maxVal) * plotH;
+          const y = yForValue(val);
           return { x, y, val, idx };
         });
         const poly = pts.map((p) => p.x.toFixed(1) + "," + p.y.toFixed(1)).join(" ");
         const areaPath = chartType === "area" && pts.length > 1
-          ? '<polygon points="' + padL + "," + (padT + plotH) + " " + poly + " " + pts[pts.length - 1].x.toFixed(1) + "," + (padT + plotH) + '" fill="' + colorVar + '" fill-opacity="0.18" />'
+          ? '<polygon points="' + padL + "," + zeroY.toFixed(1) + " " + poly + " " + pts[pts.length - 1].x.toFixed(1) + "," + zeroY.toFixed(1) + '" fill="' + colorVar + '" fill-opacity="0.18" />'
           : "";
         const linePath = '<polyline fill="none" stroke="' + colorVar + '" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" points="' + poly + '" />';
         const dots = pts.map((p) =>
@@ -886,9 +912,10 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
         const gx = padL + idx * groupW + innerPad / 2;
         return yCols.map((col, sIdx) => {
           const val = Number(row[col]) || 0;
-          const barH = Math.max(2, (Math.max(0, val) / maxVal) * plotH);
+          const valY = yForValue(val);
+          const barH = Math.max(2, Math.abs(valY - zeroY));
           const x = gx + sIdx * barW;
-          const y = padT + (plotH - barH);
+          const y = val >= 0 ? valY : zeroY;
           const colorVar = "var(--art-chart-" + (((yCols.length > 1 ? sIdx : idx) % 5) + 1) + ")";
           return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + Math.max(2, barW - 2).toFixed(1) + '" height="' + barH.toFixed(1) + '" rx="3" fill="' + colorVar + '" data-art-source="' + escapeHtml(sourceId) + '" data-art-row="' + idx + '" data-art-col="' + escapeHtml(col) + '"><title>' + escapeHtml(String(row[xCol] ?? "")) + " · " + escapeHtml(col) + ": " + escapeHtml(String(val)) + "</title></rect>";
         }).join("");
@@ -898,7 +925,7 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
     stage.innerHTML =
       '<svg viewBox="0 0 ' + width + " " + height + '" width="100%" height="' + height +
       '" role="img" aria-label="' + labelAttr + '">' +
-      '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (width - padR) + '" y2="' + (padT + plotH) +
+      '<line x1="' + padL + '" y1="' + zeroY.toFixed(1) + '" x2="' + (width - padR) + '" y2="' + zeroY.toFixed(1) +
       '" stroke="var(--art-border)" stroke-width="1" />' +
       body + xLabels + "</svg>";
   }
@@ -2006,7 +2033,10 @@ function resolveNumberFormat(format: string | undefined): NumberFormat {
   if (!format) return { maximumFractionDigits: 2 };
   const spec = format.trim();
   if (spec === "currency" || spec.startsWith("currency:")) {
-    const currency = spec.includes(":") ? (spec.split(":")[1] ?? "USD").toUpperCase() : "USD";
+    const rawCode = spec.includes(":")
+      ? String(spec.split(":")[1] ?? "").trim().toUpperCase()
+      : "USD";
+    const currency = /^[A-Z]{3}$/.test(rawCode) ? rawCode : "USD";
     return { style: "currency", currency, maximumFractionDigits: 2 };
   }
   if (spec === "percent") {
@@ -2034,8 +2064,16 @@ export function formatArtifactValue(
   const fallback = options.fallback ?? "—";
   if (value === null || value === undefined || value === "") return fallback;
   if (typeof value === "number" && Number.isFinite(value)) {
-    const formatted = formatNumber(value, options.locale, resolveNumberFormat(format));
-    return formatted || fallback;
+    try {
+      const formatted = formatNumber(value, options.locale, resolveNumberFormat(format));
+      return formatted || fallback;
+    } catch {
+      try {
+        return formatNumber(value, options.locale, { maximumFractionDigits: 2 }) || fallback;
+      } catch {
+        return String(value);
+      }
+    }
   }
   return String(value);
 }

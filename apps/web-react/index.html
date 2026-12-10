@@ -8,10 +8,44 @@
     <title>Yuki</title>
     <link rel="preconnect" href="https://clerk.kiko.works" crossorigin />
     <link rel="icon" href="/brand/yuki-fuji.svg" type="image/svg+xml" />
+    <script>
+      try {
+        var theme = localStorage.getItem("kiko.theme.v1");
+        if (theme === "neutral") theme = "lighter";
+        if (theme === "lighter" || theme === "moss") {
+          document.documentElement.setAttribute("data-theme", theme);
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", theme === "moss" ? "#1B1C1A" : "#141414");
+        }
+        var bubbles = localStorage.getItem("kiko.bubbles.v1");
+        if (bubbles === "soft" || bubbles === "medium" || bubbles === "deep") {
+          document.documentElement.setAttribute("data-bubbles", bubbles);
+        }
+      } catch (e) {}
+    </script>
     <style>html,body{margin:0;height:100%;background:#141414;color:#F3F3F3;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}#app{height:100%}#yuki-boot{height:100%;display:flex;align-items:center;justify-content:center;background:#141414}#yuki-boot img{width:56px;height:56px;opacity:.9}</style>
   </head>
   <body>
     <div id="app"><div id="yuki-boot" aria-hidden="true"><img src="/brand/yuki-fuji.svg" alt="" /></div></div>
+    <script>
+      window.setTimeout(function () {
+        if (window.__kikoBooted) return;
+        var wrap = document.createElement("div");
+        wrap.id = "kiko-boot-watchdog";
+        wrap.style.cssText = "position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#141414;color:#F3F3F3;text-align:center;padding:24px;z-index:9999";
+        var msg = document.createElement("p");
+        msg.textContent = "Yuki is taking a while to start. Try reloading.";
+        msg.style.cssText = "margin:0";
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = "Reload";
+        btn.style.cssText = "height:34px;cursor:pointer;border:0;border-radius:6px;background:#5B8CFF;color:#fff;padding:0 16px";
+        btn.addEventListener("click", function () { window.location.reload(); });
+        wrap.appendChild(msg);
+        wrap.appendChild(btn);
+        document.body.appendChild(wrap);
+      }, 10000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

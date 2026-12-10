@@ -45,6 +45,7 @@ import { cn } from "~/lib/utils"
 import { useSidebarPeekControl } from "~/shell/AppShell"
 import {
   deleteThread,
+  pushAppToast,
   stopAllSubagents,
   stopSubagent,
   titleOf,
@@ -228,20 +229,29 @@ function RenameChannelDialog({
 
   useEffect(() => {
     if (open) setName(getChatDisplayTitle(session.id, titleOf(session)))
-  }, [open, session])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when the dialog opens or the chat switches, not on every title change
+  }, [open, session.id])
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault()
     const trimmed = name.trim()
     if (!trimmed) return
-    void updateThread(session.id, { title: trimmed })
-    onOpenChange(false)
+    try {
+      await updateThread(session.id, { title: trimmed })
+      onOpenChange(false)
+    } catch (error) {
+      pushAppToast({
+        type: "error",
+        title: "Couldn’t rename chat",
+        description: error instanceof Error ? error.message : String(error),
+      })
+    }
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup className="max-w-sm">
-        <form onSubmit={submit} className="flex min-h-0 flex-col">
+        <form onSubmit={(event) => void submit(event)} className="flex min-h-0 flex-col">
           <DialogHeader>
             <DialogTitle>Rename chat</DialogTitle>
           </DialogHeader>
@@ -279,6 +289,8 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
 
   const [finding, setFinding] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const findingRef = useRef(finding)
 
   useEffect(() => {
@@ -322,9 +334,41 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
 
   const handleDelete = () => {
     if (!session || isMain) return
-    void deleteThread(session.id)
-    onNavigateThread?.(MAIN_THREAD_ID)
+    setConfirmingDelete(true)
   }
+
+  const confirmDelete = async () => {
+    if (!session || isMain || deleting) return
+    setDeleting(true)
+    try {
+      await deleteThread(session.id)
+      setConfirmingDelete(false)
+      onNavigateThread?.(MAIN_THREAD_ID)
+    } catch (error) {
+      // Stay on the chat (deleteThread already restored it) and say why.
+      pushAppToast({
+        type: "error",
+        title: `Couldn’t delete ${title}`,
+        description: error instanceof Error ? error.message : String(error),
+      })
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const runThreadUpdate = useCallback(
+    (patch: Parameters<typeof updateThread>[1], failureTitle: string) => {
+      if (!session) return
+      void updateThread(session.id, patch).catch((error: unknown) => {
+        pushAppToast({
+          type: "error",
+          title: failureTitle,
+          description: error instanceof Error ? error.message : String(error),
+        })
+      })
+    },
+    [session],
+  )
 
   return (
     <>
@@ -493,9 +537,10 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
                 )}
                 <MenuItem
                   onClick={() =>
-                    void updateThread(session.id, {
-                      pinned: !session.meta?.pinned,
-                    })
+                    runThreadUpdate(
+                      { pinned: !session.meta?.pinned },
+                      session.meta?.pinned ? "Couldn’t unpin chat" : "Couldn’t pin chat",
+                    )
                   }
                 >
                   {session.meta?.pinned ? (
@@ -512,9 +557,10 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
                 </MenuItem>
                 <MenuItem
                   onClick={() =>
-                    void updateThread(session.id, {
-                      unread: !session.meta?.unread,
-                    })
+                    runThreadUpdate(
+                      { unread: !session.meta?.unread },
+                      session.meta?.unread ? "Couldn’t mark chat read" : "Couldn’t mark chat unread",
+                    )
                   }
                 >
                   {session.meta?.unread ? (
@@ -623,6 +669,35 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
           open={renaming}
           onOpenChange={setRenaming}
         />
+      )}
+
+      {session && !isMain && (
+        <Dialog open={confirmingDelete} onOpenChange={(open) => !deleting && setConfirmingDelete(open)}>
+          <DialogPopup className="max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Delete {title}?</DialogTitle>
+            </DialogHeader>
+            <DialogPanel scrollFade={false}>
+              <p className="m-0 text-body text-secondary">
+                This permanently deletes this chat and its history. This can’t be undone.
+              </p>
+            </DialogPanel>
+            <DialogFooter>
+              <DialogClose className={buttonClass("secondary", "sm")} disabled={deleting}>
+                Cancel
+              </DialogClose>
+              <Button
+                type="button"
+                size="sm"
+                variant="danger"
+                disabled={deleting}
+                onClick={() => void confirmDelete()}
+              >
+                {deleting ? "Deleting…" : "Delete"}
+              </Button>
+            </DialogFooter>
+          </DialogPopup>
+        </Dialog>
       )}
     </>
   )

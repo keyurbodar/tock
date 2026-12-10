@@ -1116,14 +1116,24 @@ function DocxViewer({
           </IconButton>
         </div>
       </div>
-      <div className="tk-scroll [scrollbar-gutter:stable_both-edges] flex min-h-0 flex-1 flex-col items-center gap-4 overflow-auto bg-fill-card p-5">
+      <div
+        className={cn(
+          "tk-scroll [scrollbar-gutter:stable_both-edges] flex min-h-0 flex-1 flex-col gap-4 overflow-auto bg-fill-card p-5",
+          zoom > 1 ? "items-start" : "items-center",
+        )}
+      >
         {mode.images.map((src, idx) => (
           <img
             key={src}
             src={src}
             alt={`Page ${idx + 1}`}
             style={{ width: `${Math.round(760 * zoom)}px` }}
-            className="block h-auto max-w-full flex-none bg-paper shadow-sm"
+            className={cn(
+              "block h-auto flex-none bg-paper shadow-sm",
+              // Once zoomed past 100% the page must be allowed to exceed the
+              // container (and scroll) instead of being clamped to it.
+              zoom > 1 ? "mx-auto max-w-none" : "max-w-full",
+            )}
           />
         ))}
       </div>

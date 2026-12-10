@@ -102,6 +102,16 @@ function toValidDate(value: unknown): Date | undefined {
       const month = Number(isoDate[2]);
       const day = Number(isoDate[3]);
       const date = new Date(year, month - 1, day);
+      // Date constructor maps years 0–99 to 19xx and rolls overflow dates
+      // (2026-02-30 → Mar 2); reject when components don't round-trip.
+      date.setFullYear(year);
+      if (
+        date.getFullYear() !== year ||
+        date.getMonth() !== month - 1 ||
+        date.getDate() !== day
+      ) {
+        return undefined;
+      }
       return Number.isNaN(date.getTime()) ? undefined : date;
     }
     const date = new Date(trimmed);
@@ -144,19 +154,52 @@ export function formatArtifactValue(value: unknown, fmt?: string): string {
     return String(value);
   }
 
-  switch (spec) {
+  const lowerSpec = spec.toLowerCase();
+
+  // currency[:CODE] — validate the ISO code, fall back to USD formatting.
+  if (lowerSpec === "currency" || lowerSpec.startsWith("currency:")) {
+    const codeRaw = lowerSpec.includes(":") ? spec.slice(spec.indexOf(":") + 1).trim() : "";
+    if (/^[A-Za-z]{3}$/.test(codeRaw)) {
+      try {
+        return new Intl.NumberFormat("en-US", {
+          style: "currency",
+          currency: codeRaw.toUpperCase(),
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }).format(numeric);
+      } catch {
+        return formatCurrency(numeric);
+      }
+    }
+    return formatCurrency(numeric);
+  }
+
+  // decimal[:N] — explicit precision, including decimal:0.
+  if (lowerSpec === "decimal" || lowerSpec.startsWith("decimal:")) {
+    if (lowerSpec.includes(":")) {
+      const parsed = Number.parseInt(spec.slice(spec.indexOf(":") + 1).trim(), 10);
+      const digits = Number.isFinite(parsed) ? Math.max(0, Math.min(10, parsed)) : 2;
+      try {
+        return format(`,.${digits}f`)(numeric);
+      } catch {
+        return formatDecimal(numeric);
+      }
+    }
+    return formatDecimal(numeric);
+  }
+
+  switch (lowerSpec) {
     case "compact":
       return formatCompact(numeric);
     case "int":
+    case "integer":
       return formatInt(numeric);
-    case "decimal":
-      return formatDecimal(numeric);
+    case "number":
+      return Number.isInteger(numeric) ? formatIntPlain(numeric) : formatDecimalTrim(numeric);
     case "percent":
       return formatPercent(numeric);
-    case "signedPercent":
+    case "signedpercent":
       return formatSignedPercent(numeric);
-    case "currency":
-      return formatCurrency(numeric);
     default: {
       try {
         return format(spec)(numeric);

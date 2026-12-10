@@ -171,8 +171,10 @@ export class RunStateStore {
     const answered = result === "delivered" || result === "duplicate";
     if (answered) {
       this.setPendingAskAnswered(sessionId, Date.now());
+      // Non-idempotent so a second answer retimes the wedge sweep instead of
+      // deduplicating onto the earlier job's (now stale) fire time.
       await this.deps.scheduler
-        .set(ANSWER_WEDGE_MS / 1000 + 5, "sweepAnswered", {}, { idempotent: true })
+        .set(ANSWER_WEDGE_MS / 1000 + 5, "sweepAnswered", {}, { idempotent: false })
         .catch((err) => {
           console.warn(`answerAsk sweepAnswered schedule(${sessionId}) failed:`, err);
         });
@@ -223,8 +225,11 @@ export class RunStateStore {
       }
     }
     if (this.listPendingAsks().size > 0) {
+      // Non-idempotent: the currently-executing sweepStuck job still exists
+      // while this runs, so an idempotent re-arm would deduplicate onto it
+      // and the reminder/expiry chain would die after one hour.
       await this.deps.scheduler
-        .set(3600, "sweepStuck", {}, { idempotent: true })
+        .set(3600, "sweepStuck", {}, { idempotent: false })
         .catch((cause) => this.deps.warn("sweepStuck:rearm", "failed to re-arm sweepStuck", cause));
     }
   }

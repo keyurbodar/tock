@@ -18,7 +18,9 @@ import {
 export interface FunnelChartProps {
   readonly title?: string
   readonly subtitle?: string
-  readonly data: readonly { readonly label: string; readonly value: number; readonly color?: string }[]
+  readonly data?: readonly { readonly label: string; readonly value: number; readonly color?: string; readonly note?: string }[]
+  /** Schema form: `stages` instead of `data`. */
+  readonly stages?: readonly { readonly label: string; readonly value: number; readonly color?: string; readonly note?: string }[]
   readonly height?: number
   readonly unit?: string
   readonly showConversion?: boolean
@@ -27,10 +29,12 @@ export interface FunnelChartProps {
 export function FunnelChart({
   title,
   subtitle,
-  data,
+  data: dataProp,
+  stages,
   unit,
   showConversion = true,
 }: FunnelChartProps) {
+  const data = Array.isArray(dataProp) ? dataProp : Array.isArray(stages) ? stages : []
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
   const topVal = Math.max(1, data[0]?.value ?? 1)
 
@@ -83,9 +87,13 @@ export function FunnelChart({
 export interface HeatmapChartProps {
   readonly title?: string
   readonly subtitle?: string
-  readonly xLabels: readonly string[]
-  readonly yLabels: readonly string[]
-  readonly cells: readonly { readonly x: number | string; readonly y: number | string; readonly value: number }[]
+  readonly xLabels?: readonly string[]
+  readonly yLabels?: readonly string[]
+  readonly cells?: readonly { readonly x: number | string; readonly y: number | string; readonly value: number }[]
+  /** Schema form: `cols`/`rows` labels and indexed `values`. */
+  readonly cols?: readonly string[]
+  readonly rows?: readonly string[]
+  readonly values?: readonly { readonly row: number; readonly col: number; readonly value: number }[]
   readonly height?: number
   readonly unit?: string
   readonly showValues?: boolean
@@ -94,13 +102,24 @@ export interface HeatmapChartProps {
 export function HeatmapChart({
   title,
   subtitle,
-  xLabels,
-  yLabels,
-  cells,
+  xLabels: xLabelsProp,
+  yLabels: yLabelsProp,
+  cells: cellsProp,
+  cols,
+  rows,
+  values,
   height = 220,
   unit,
   showValues = false,
 }: HeatmapChartProps) {
+  const xLabels = Array.isArray(xLabelsProp) ? xLabelsProp : Array.isArray(cols) ? cols : []
+  const yLabels = Array.isArray(yLabelsProp) ? yLabelsProp : Array.isArray(rows) ? rows : []
+  const cells: readonly { readonly x: number | string; readonly y: number | string; readonly value: number }[] =
+    Array.isArray(cellsProp)
+      ? cellsProp
+      : Array.isArray(values)
+        ? values.map((v) => ({ x: v.col, y: v.row, value: v.value }))
+        : []
   const wrapRef = useRef<HTMLDivElement>(null)
   const width = useChartWidth(wrapRef)
   const [hoverCell, setHoverCell] = useState<{ x: string; y: string; value: number; cx: number; cy: number } | null>(
@@ -237,7 +256,9 @@ export interface SankeyChartProps {
   readonly unit?: string
 }
 
-export function SankeyChart({ title, subtitle, nodes, links, height = 250, unit }: SankeyChartProps) {
+export function SankeyChart({ title, subtitle, nodes: nodesProp, links: linksProp, height = 250, unit }: SankeyChartProps) {
+  const nodes = Array.isArray(nodesProp) ? nodesProp : []
+  const links = Array.isArray(linksProp) ? linksProp : []
   const wrapRef = useRef<HTMLDivElement>(null)
   const width = useChartWidth(wrapRef)
   const [hoverNodeId, setHoverNodeId] = useState<string | null>(null)
@@ -365,6 +386,8 @@ export interface GanttTask {
   readonly group?: string
   readonly color?: string
   readonly status?: "pending" | "running" | "completed" | "delayed"
+  /** Schema form: `tone` instead of `status`. */
+  readonly tone?: string
 }
 
 export interface GanttChartProps {
@@ -382,6 +405,26 @@ function parseTimeOrNum(v: number | string): { readonly num: number; readonly is
   return { num: Number.isFinite(asNum) ? asNum : 0, isDate: false }
 }
 
+function ganttStatusFromTone(tone: string | undefined): GanttTask["status"] | undefined {
+  switch (tone) {
+    case "good":
+    case "success":
+      return "completed"
+    case "bad":
+    case "danger":
+    case "error":
+      return "delayed"
+    case "accent":
+    case "info":
+      return "running"
+    case "warn":
+    case "warning":
+      return "delayed"
+    default:
+      return undefined
+  }
+}
+
 function ganttStatusColor(status: GanttTask["status"], color: string | undefined, idx: number): string {
   if (color) return resolveChartColor(color, idx)
   if (status === "completed") return "var(--cds-chart-status-good)"
@@ -390,10 +433,11 @@ function ganttStatusColor(status: GanttTask["status"], color: string | undefined
   return resolveChartColor(undefined, idx)
 }
 
-export function GanttChart({ title, subtitle, tasks, height }: GanttChartProps) {
+export function GanttChart({ title, subtitle, tasks: tasksProp, height }: GanttChartProps) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const width = useChartWidth(wrapRef)
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
+  const tasks = Array.isArray(tasksProp) ? tasksProp : []
 
   const parsed = useMemo(
     () =>
@@ -405,7 +449,7 @@ export function GanttChart({ title, subtitle, tasks, height }: GanttChartProps) 
           startNum: s.num,
           endNum: Math.max(s.num + 1, e.num),
           isDate: s.isDate || e.isDate,
-          colorResolved: ganttStatusColor(t.status, t.color, i),
+          colorResolved: ganttStatusColor(t.status ?? ganttStatusFromTone(t.tone), t.color, i),
         }
       }),
     [tasks],
@@ -533,7 +577,11 @@ export function GanttChart({ title, subtitle, tasks, height }: GanttChartProps) 
 }
 
 export interface SparklineProps {
-  readonly data: readonly number[]
+  readonly data?: readonly number[]
+  /** Schema form: `values` instead of `data`. */
+  readonly values?: readonly number[]
+  /** Schema form: `tone` used as the series color. */
+  readonly tone?: string
   readonly color?: string
   readonly height?: number
   readonly width?: number
@@ -542,13 +590,17 @@ export interface SparklineProps {
 }
 
 export function Sparkline({
-  data,
-  color,
+  data: dataProp,
+  values,
+  tone,
+  color: colorProp,
   height = 28,
   width = 110,
   showArea = true,
   showEndDot = true,
 }: SparklineProps) {
+  const data = Array.isArray(dataProp) ? dataProp : Array.isArray(values) ? values : []
+  const color = colorProp ?? tone
   const uid = useId().replace(/:/g, "")
   const strokeColor = resolveChartColor(color, 0)
   const pad = 3

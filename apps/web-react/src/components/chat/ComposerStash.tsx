@@ -115,20 +115,27 @@ export function ComposerStash({
           {entries.map((item, idx) => (
             <div
               key={item.id}
-              role="option"
-              aria-selected={idx === highlightedIndex}
               data-highlighted={idx === highlightedIndex ? "" : undefined}
               onMouseEnter={() => setHighlightedIndex(idx)}
-              onClick={() => onRestore(item)}
               className={cn(menuItemClass, "group/stash-row pe-1")}
             >
-              <FileText className="size-4 shrink-0 text-secondary" aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate">
-                {stashSnippet({ ...item, prompt: plainText(item.prompt) }) || plainText(stashSnippet(item)) || "(empty)"}
-              </span>
-              <span className="shrink-0 text-footnote font-normal text-muted tabular-nums">
-                {relativeStashTime(item.createdAt)}
-              </span>
+              {/* Restore and delete are sibling buttons: a <button> inside a
+                  clickable row is invalid nested-interactive markup. */}
+              <button
+                type="button"
+                role="option"
+                aria-selected={idx === highlightedIndex}
+                onClick={() => onRestore(item)}
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left text-inherit"
+              >
+                <FileText className="size-4 shrink-0 text-secondary" aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate">
+                  {stashSnippet({ ...item, prompt: plainText(item.prompt) }) || plainText(stashSnippet(item)) || "(empty)"}
+                </span>
+                <span className="shrink-0 text-footnote font-normal text-muted tabular-nums">
+                  {relativeStashTime(item.createdAt)}
+                </span>
+              </button>
               <button
                 type="button"
                 tabIndex={-1}

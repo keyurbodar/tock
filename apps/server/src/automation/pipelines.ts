@@ -2,6 +2,7 @@ import { newPipelineId, newRunId } from "@kiko/protocol";
 import * as Cron from "effect/Cron";
 import * as Result from "effect/Result";
 import { pruneByCutoff } from "../lib/sql.js";
+import { nextCronOccurrence } from "./schedule.js";
 
 const MAX_PIPELINE_STEPS = 10;
 const MAX_PIPELINE_INPUT_CHARS = 20_000;
@@ -27,6 +28,9 @@ export interface PipelineStepRun {
   readonly index: number;
   readonly kind: "channel" | "approval";
   readonly channelId?: string;
+  /** Snapshot of the step definition at run creation (instructions/note). */
+  readonly instructions?: string;
+  readonly note?: string;
   readonly status: "pending" | "running" | "waiting_approval" | "done" | "failed" | "skipped";
   readonly output?: string;
   readonly error?: string;
@@ -52,6 +56,7 @@ export interface PipelineDraft {
   readonly steps: readonly PipelineStep[];
   readonly cron?: string | null;
   readonly enabled?: boolean;
+  readonly timezone?: string;
 }
 
 export interface PipelineSchedulerLike {
@@ -113,11 +118,40 @@ export function pipelineStepPrompt(input: {
 export class PipelineStore {
   private readonly sql: SqlStorage;
   private readonly scheduler: PipelineSchedulerLike;
+  private readonly timezoneProvider?: string | (() => string);
   private runInserts = 0;
 
-  constructor(sql: SqlStorage, scheduler: PipelineSchedulerLike) {
+  constructor(sql: SqlStorage, scheduler: PipelineSchedulerLike, timezone?: string | (() => string)) {
     this.sql = sql;
     this.scheduler = scheduler;
+    this.timezoneProvider = timezone;
+  }
+
+  /** Owner timezone: explicit arg > draft > constructor provider > tock_settings > UTC. */
+  private resolveTimezone(explicit?: string): string {
+    if (explicit?.trim()) return explicit.trim();
+    const provided = typeof this.timezoneProvider === "function" ? this.timezoneProvider() : this.timezoneProvider;
+    if (provided?.trim()) return provided.trim();
+    try {
+      const row = this.sql.exec<{ timezone: string | null }>(`SELECT timezone FROM tock_settings WHERE id = 1`).toArray()[0];
+      if (row?.timezone?.trim()) return row.timezone.trim();
+    } catch {
+      // settings table may not exist in isolated unit-test stores
+    }
+    return "UTC";
+  }
+
+  /** (Re)arms the next cron occurrence, evaluated in the owner timezone. */
+  async rescheduleCron(pipelineId: string, timezone?: string): Promise<string | null> {
+    const pipeline = this.get(pipelineId);
+    if (!pipeline?.enabled || !pipeline.cron) return null;
+    const when = nextCronOccurrence(pipeline.cron, this.resolveTimezone(timezone));
+    const job = await this.scheduler.set(when.toISOString(), "runPipeline", { pipelineId });
+    if (pipeline.schedulerJobId && pipeline.schedulerJobId !== job.id) {
+      await this.scheduler.cancel(pipeline.schedulerJobId).catch(() => {});
+    }
+    this.sql.exec(`UPDATE tock_pipelines SET scheduler_job_id = ?, updated_at = ? WHERE id = ?`, job.id, Date.now(), pipelineId);
+    return job.id;
   }
 
   list(): PipelineRecord[] {
@@ -137,13 +171,15 @@ export class PipelineStore {
   async upsert(
     draft: PipelineDraft,
     hasChannel: (channelId: string) => boolean,
+    timezone?: string,
   ): Promise<PipelineRecord> {
     const validated = validatePipeline(draft, hasChannel);
     const id = draft.id || newPipelineId();
     const existing = this.get(id);
     let schedulerJobId: string | null = null;
     if (validated.enabled && validated.cron) {
-      const job = await this.scheduler.set(validated.cron, "runPipeline", { pipelineId: id });
+      const when = nextCronOccurrence(validated.cron, this.resolveTimezone(timezone ?? draft.timezone));
+      const job = await this.scheduler.set(when.toISOString(), "runPipeline", { pipelineId: id });
       schedulerJobId = job.id;
     }
     if (existing?.schedulerJobId && existing.schedulerJobId !== schedulerJobId) {
@@ -188,7 +224,9 @@ export class PipelineStore {
     const steps: PipelineStepRun[] = pipeline.steps.map((s, index) => ({
       index,
       kind: s.kind,
-      ...(s.kind === "channel" ? { channelId: s.channelId } : {}),
+      ...(s.kind === "channel"
+        ? { channelId: s.channelId, instructions: s.instructions }
+        : { note: s.note }),
       status: "pending",
     }));
     const run: PipelineRunRecord = {

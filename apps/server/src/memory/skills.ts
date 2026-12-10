@@ -151,7 +151,7 @@ export class SkillStore {
       .map((r) => this.mapRow(r));
     return rows.filter((s) => {
       if (allowSet && !allowSet.has(s.name)) return false;
-      if (s.channels && s.channels.length > 0 && channelId && !s.channels.includes(channelId)) {
+      if (s.channels && s.channels.length > 0 && (!channelId || !s.channels.includes(channelId))) {
         return false;
       }
       return true;

@@ -648,8 +648,22 @@ export function RoutineDetailPage(): ReactElement {
     if (!routine) return
     const meta = routine as RoutineViewWithMeta
     try {
+      // Recompute trigger wiring cleanly for the copy: a duplicated webhook
+      // routine must get a freshly generated target so both routines don't
+      // share (and collide on) the same /api/hooks/<id> endpoint.
+      const isWebhook =
+        meta.triggerKind === "webhook" || routine.watchTarget?.startsWith("webhook:")
+      const copyName = `${routine.name} (copy)`
+      const freshWebhookTarget = `webhook:${copyName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")}-${typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID().slice(0, 8) : String(Date.now())}`
+      const isTelegram =
+        meta.triggerKind === "telegram" ||
+        Boolean(routine.surfaceId?.toLowerCase().includes("telegram"))
+      const isEvent = meta.triggerKind === "event" || (!isWebhook && !isTelegram && Boolean(routine.watchKind))
       const payload: RoutineUpsertWithMeta = {
-        name: `${routine.name} (copy)`,
+        name: copyName,
         ...(meta.description !== undefined ? { description: meta.description } : {}),
         ...(meta.triggerKind !== undefined ? { triggerKind: meta.triggerKind } : {}),
         schedule: routine.schedule,
@@ -659,10 +673,14 @@ export function RoutineDetailPage(): ReactElement {
         quietIfUnchanged: routine.quietIfUnchanged,
         enabled: false,
         channelId: routine.channelId ?? null,
-        watchKind: routine.watchKind ?? null,
-        watchTarget: routine.watchTarget ?? null,
-        autoDeleteOnMatch: routine.autoDeleteOnMatch,
-        surfaceId: routine.surfaceId ?? null,
+        watchKind: isEvent ? (routine.watchKind ?? null) : null,
+        watchTarget: isWebhook ? freshWebhookTarget : isEvent ? (routine.watchTarget ?? null) : null,
+        autoDeleteOnMatch: isEvent ? routine.autoDeleteOnMatch : false,
+        surfaceId: isTelegram
+          ? routine.surfaceId?.toLowerCase().includes("telegram")
+            ? routine.surfaceId
+            : "telegram"
+          : null,
       }
       const created = await upsertRoutine.mutateAsync({ routine: payload })
       toast.success(`Duplicated "${routine.name}"`)

@@ -34,6 +34,7 @@ import {
   ImageAnnotationOverlay,
   type ImageAnnotationStatus,
 } from "~/components/chat/ImageAnnotationOverlay"
+import { AttachmentImage } from "~/components/chat/AttachmentImage"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import { ZoomableImage, type ZoomableImageHandle } from "~/components/chat/ZoomableImage"
 import { AttachmentFilePreview } from "~/components/files/AttachmentFilePreview"
@@ -103,6 +104,43 @@ function isSafeExternalUrl(url: string | undefined): url is string {
   } catch {
     return false
   }
+}
+
+/**
+ * Filmstrip thumbnail with its own error state: a HEIC/TIFF (or broken) thumb must never
+ * poison the main viewer via the shared `failed` map, so its decode error stays local.
+ */
+function FilmstripThumbnail({
+  entry,
+  thumbSrc,
+}: {
+  readonly entry: LightboxItem
+  readonly thumbSrc: string
+}) {
+  const [thumbFailed, setThumbFailed] = useState(false)
+  const [seenSrc, setSeenSrc] = useState(thumbSrc)
+  if (seenSrc !== thumbSrc) {
+    setSeenSrc(thumbSrc)
+    setThumbFailed(false)
+  }
+  if (thumbFailed) {
+    return (
+      <span className="grid size-full place-items-center bg-fill-card">
+        <PierreEntryIcon pathValue={entry.name} kind="file" className="m-auto size-3.5" />
+      </span>
+    )
+  }
+  return (
+    <AttachmentImage
+      name={entry.name}
+      mimeType={entry.mime}
+      src={thumbSrc}
+      alt=""
+      decoding="async"
+      className="block size-full object-cover"
+      onError={() => setThumbFailed(true)}
+    />
+  )
 }
 
 /** Warms the browser cache so the next arrow press lands on a decoded picture. */
@@ -545,16 +583,19 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
       if (!event.ctrlKey && !event.metaKey && !event.altKey) {
         if (event.key === "+" || event.key === "=") {
           event.preventDefault()
+          event.stopPropagation()
           zoomableImageRef.current?.zoomBy(1.5)
           return
         }
         if (event.key === "-") {
           event.preventDefault()
+          event.stopPropagation()
           zoomableImageRef.current?.zoomBy(1 / 1.5)
           return
         }
         if (event.key === "0") {
           event.preventDefault()
+          event.stopPropagation()
           zoomableImageRef.current?.resetZoom()
           return
         }
@@ -963,13 +1004,8 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
                       disabled={editing && editStatus.dirty}
                       onClick={() => navigateTo(idx, idx > safeIndex ? 1 : -1)}
                     >
-                      {isItemImage(entry) && !failed[entry.id] ? (
-                        <img
-                          src={thumbSrc}
-                          alt=""
-                          draggable={false}
-                          onError={() => failItem(entry)}
-                        />
+                      {isItemImage(entry) ? (
+                        <FilmstripThumbnail entry={entry} thumbSrc={thumbSrc} />
                       ) : (
                         <span className="grid size-full place-items-center bg-fill-card">
                           <PierreEntryIcon

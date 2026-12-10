@@ -42,25 +42,53 @@ export function getPointer(data: Readonly<Record<string, unknown>>, pointer: str
   return current
 }
 
+function arrayIndex(key: string): number | undefined {
+  if (!/^\d+$/.test(key)) return undefined
+  const idx = Number(key)
+  return Number.isSafeInteger(idx) ? idx : undefined
+}
+
 function setPointer(data: Readonly<Record<string, unknown>>, pointer: string, value: unknown): Record<string, unknown> {
   const parts = splitPointer(pointer)
   if (parts.length === 0) return { ...data }
+  if (parts.some((part) => UNSAFE_KEYS.has(part))) return { ...data }
   const root: Record<string, unknown> = { ...data }
-  let cursor: Record<string, unknown> = root
+  let cursor: Record<string, unknown> | unknown[] = root
   for (let i = 0; i < parts.length - 1; i += 1) {
     const key = parts[i]!
-    if (UNSAFE_KEYS.has(key)) return root
-    const existing = cursor[key]
-    const next: Record<string, unknown> =
-      typeof existing === "object" && existing !== null && !Array.isArray(existing)
-        ? { ...(existing as Record<string, unknown>) }
-        : {}
-    cursor[key] = next
+    const nextKey = parts[i + 1]!
+    let existing: unknown
+    if (Array.isArray(cursor)) {
+      const idx = arrayIndex(key)
+      if (idx === undefined) return { ...data }
+      existing = cursor[idx]
+    } else {
+      existing = cursor[key]
+    }
+    const next: Record<string, unknown> | unknown[] = Array.isArray(existing)
+      ? [...existing]
+      : typeof existing === "object" && existing !== null
+        ? { ...existing }
+        : arrayIndex(nextKey) !== undefined
+          ? []
+          : {}
+    if (Array.isArray(cursor)) {
+      cursor[arrayIndex(key)!] = next
+    } else {
+      cursor[key] = next
+    }
     cursor = next
   }
   const leaf = parts[parts.length - 1]!
-  if (UNSAFE_KEYS.has(leaf)) return root
-  if (value === undefined) {
+  if (Array.isArray(cursor)) {
+    const idx = arrayIndex(leaf)
+    if (idx === undefined) return { ...data }
+    if (value === undefined) {
+      if (idx < cursor.length) cursor.splice(idx, 1)
+    } else {
+      cursor[idx] = value
+    }
+  } else if (value === undefined) {
     delete cursor[leaf]
   } else {
     cursor[leaf] = value

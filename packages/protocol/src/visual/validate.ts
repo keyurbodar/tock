@@ -46,6 +46,32 @@ export function validateOpenUI(raw: unknown): OpenUIValidationResult {
   const fatal = errors.filter((e) => e.severity !== "warning")
   const warnings = errors.filter((e) => e.severity === "warning").map((e) => e.message)
 
+  const incompleteProblems: VisualProblem[] = []
+  if (parsed.meta.incomplete) {
+    incompleteProblems.push({
+      path: "/code",
+      message: "OpenUI program is incomplete (truncated); finish the program before rendering.",
+    })
+  }
+  for (const name of parsed.meta.unresolved ?? []) {
+    incompleteProblems.push({
+      path: "/code",
+      message: `Unresolved reference "${name}" in OpenUI program; define it before use.`,
+    })
+  }
+  if (incompleteProblems.length > 0) {
+    return {
+      ok: false,
+      problems: [
+        ...fatal.map((e) => ({
+          path: e.statementId ? `/${e.statementId}` : "/code",
+          message: e.message,
+        })),
+        ...incompleteProblems,
+      ],
+    }
+  }
+
   if (!parsed.root && fatal.length === 0) {
     return {
       ok: false,

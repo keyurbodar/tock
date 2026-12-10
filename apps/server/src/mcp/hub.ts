@@ -200,9 +200,20 @@ export class McpHub {
     return authProvider;
   }
 
-  private async connectWithTokenRetry(serverId: string) {
+  private isAuthConnectError(error: string | undefined): boolean {
+    if (!error) return false;
+    return /\b401\b|invalid_grant|token_revoked|invalid_token|unauthorized/i.test(error);
+  }
+
+  private async connectWithTokenRetry(serverId: string, opts?: { readonly freshSignIn?: boolean }) {
     let result = await this.manager.connectToServer(serverId);
     if (result.state === "failed") {
+      const authFailure = this.isAuthConnectError(result.error);
+      // Only invalidate stored tokens on auth-specific failures (or an explicit
+      // fresh sign-in). Transient 5xx/DNS/timeout failures keep valid tokens.
+      if (!authFailure && !opts?.freshSignIn) {
+        return result;
+      }
       await this.manager.mcpConnections[serverId]?.options.transport.authProvider?.invalidateCredentials?.("tokens");
       result = await this.manager.connectToServer(serverId);
     }
@@ -250,7 +261,7 @@ export class McpHub {
       const res = await this.connectOAuth(server.name, server.url, callbackHost);
       return { id: serverId, state: res.state, authUrl: res.authUrl ?? null };
     }
-    const result = await this.connectWithTokenRetry(serverId);
+    const result = await this.connectWithTokenRetry(serverId, { freshSignIn: true });
     if (result.state === "connected") {
       await this.manager.discoverIfConnected(serverId);
       this.toolCache.delete(server.name);
@@ -546,10 +557,13 @@ export class McpHub {
       }
       if (this.manager.mcpConnections[serverId]?.connectionState !== "authenticating") {
         const retry = await this.manager.connectToServer(serverId).catch((err) => {
-          console.warn(`mcp.ensureConnected connectToServer(${serverId}) failed:`, err);
-          return null;
+          // Propagate the real connect error instead of masking it as sign-in required.
+          throw err instanceof Error ? err : new Error(String(err));
         });
-        if (retry && retry.state !== "failed" && retry.state !== "authenticating") {
+        if (retry.state === "failed") {
+          throw new Error(`mcp_${server.name}_connect_failed: ${retry.error}`);
+        }
+        if (retry.state !== "authenticating") {
           await this.discover(serverId, server.name);
           return serverId;
         }
@@ -563,6 +577,20 @@ export class McpHub {
     const rawHeaders = JSON.parse(server.headersJson || "{}") as Record<string, string>;
     const secretRefs = referencedSecrets(server.headersJson);
     const resolvedHeaders = await this.vault.injectRecordForUrl(server.url, rawHeaders);
+    // Detect unresolved {{secret:...}} templates before connecting: sending the
+    // literal placeholder would fail with a misleading auth error (and the
+    // placeholder must never reach the remote server).
+    const unresolvedSecret = (value: string) => /\{\{\s*secret:[^}]+\}\}/i.exec(value)?.[0];
+    const unresolvedInUrl = unresolvedSecret(server.url);
+    if (unresolvedInUrl) {
+      throw new Error(`mcp_${server.name}_unresolved_secret:${unresolvedInUrl}`);
+    }
+    for (const value of Object.values(resolvedHeaders)) {
+      const unresolved = unresolvedSecret(value);
+      if (unresolved) {
+        throw new Error(`mcp_${server.name}_unresolved_secret:${unresolved}`);
+      }
+    }
     if (secretRefs.length > 0 && this.manager.mcpConnections[serverId] && !this.isConnectionReady(serverId)) {
       await this.evictConnection(server);
     }

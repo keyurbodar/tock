@@ -3,17 +3,43 @@ import { AnimatePresence, motion } from "motion/react"
 import {
   Children,
   createContext,
+  Fragment,
+  isValidElement,
   useContext,
   useId,
   useState,
+  type ReactElement,
   type ReactNode,
 } from "react"
 import { cn } from "~/lib/utils"
 
 export type VisualTone = "neutral" | "accent" | "success" | "warning" | "danger"
 
-export function toneBadgeClasses(tone: VisualTone | undefined): string {
+/** Normalize protocol ToneSchema values (good/warn/bad/info) to VisualTone. */
+export function normalizeVisualTone(tone: unknown): VisualTone | undefined {
   switch (tone) {
+    case "success":
+    case "good":
+      return "success"
+    case "warning":
+    case "warn":
+      return "warning"
+    case "danger":
+    case "bad":
+    case "error":
+      return "danger"
+    case "accent":
+    case "info":
+      return "accent"
+    case "neutral":
+      return "neutral"
+    default:
+      return undefined
+  }
+}
+
+export function toneBadgeClasses(tone: VisualTone | string | undefined): string {
+  switch (normalizeVisualTone(tone) ?? tone) {
     case "accent":
       return "bg-accent/15 text-accent border-accent/25"
     case "success":
@@ -27,8 +53,8 @@ export function toneBadgeClasses(tone: VisualTone | undefined): string {
   }
 }
 
-export function toneDotColor(tone: VisualTone | undefined): string {
-  switch (tone) {
+export function toneDotColor(tone: VisualTone | string | undefined): string {
+  switch (normalizeVisualTone(tone) ?? tone) {
     case "accent":
       return "var(--cds-fill-accent)"
     case "success":
@@ -163,19 +189,38 @@ export function VisualGrid({
   gap = "md",
   children,
 }: {
-  readonly columns?: 1 | 2 | 3 | 4
+  readonly columns?: 1 | 2 | 3 | 4 | 5 | 6 | "auto" | number
   readonly gap?: "xs" | "sm" | "md" | "lg"
   readonly children?: ReactNode
 }) {
+  const safeGap = GAP_CLASSES[gap] ?? GAP_CLASSES.md
+  if (columns === "auto") {
+    return (
+      <div
+        className={cn("grid min-w-0", safeGap)}
+        style={{ gridTemplateColumns: "repeat(auto-fit, minmax(10rem, 1fr))" }}
+      >
+        {children}
+      </div>
+    )
+  }
+  const colCount = Math.max(1, Math.min(6, Math.round(Number(columns) || 2)))
+  if (colCount >= 5) {
+    return (
+      <div className={cn("grid min-w-0", safeGap)} style={{ gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))` }}>
+        {children}
+      </div>
+    )
+  }
   const colCls =
-    columns === 1
+    colCount === 1
       ? "grid-cols-1"
-      : columns === 3
+      : colCount === 3
         ? "grid-cols-1 sm:grid-cols-3"
-        : columns === 4
+        : colCount === 4
           ? "grid-cols-2 sm:grid-cols-4"
           : "grid-cols-1 sm:grid-cols-2"
-  return <div className={cn("grid min-w-0", colCls, GAP_CLASSES[gap])}>{children}</div>
+  return <div className={cn("grid min-w-0", colCls, safeGap)}>{children}</div>
 }
 
 interface TabsCtxValue {
@@ -200,12 +245,22 @@ export function VisualTabs({
   readonly children?: ReactNode
 }) {
   const uid = useId()
-  const fallbackFirst = defaultTab ?? tabs[0]?.id ?? ""
+  const safeTabs = Array.isArray(tabs) ? tabs.filter((t) => t && typeof t.id === "string") : []
+  const fallbackFirst =
+    (defaultTab && safeTabs.some((t) => t.id === defaultTab) ? defaultTab : undefined) ??
+    safeTabs[0]?.id ??
+    ""
   const [localTab, setLocalTab] = useState(fallbackFirst)
 
+  // Derive the fallback active tab on every render so switching the `tabs`
+  // prop (e.g. tabs streamed in after mount) never leaves a stale selection
+  // pointing at a tab that no longer exists.
+  const derivedLocal =
+    localTab && safeTabs.some((t) => t.id === localTab) ? localTab : fallbackFirst
   const activeTab =
-    (typeof value === "string" && value.length > 0 ? value : undefined) ??
-    localTab
+    typeof value === "string" && value.length > 0 && safeTabs.some((t) => t.id === value)
+      ? value
+      : derivedLocal
 
   const selectTab = (nextId: string) => {
     setLocalTab(nextId)
@@ -215,7 +270,7 @@ export function VisualTabs({
   const childList = Children.toArray(children)
   const activeIdx = Math.max(
     0,
-    tabs.findIndex((t) => t.id === activeTab),
+    safeTabs.findIndex((t) => t.id === activeTab),
   )
 
   return (
@@ -230,7 +285,7 @@ export function VisualTabs({
               : "border-b border-hairline pb-1",
           )}
         >
-          {tabs.map((tab) => {
+          {safeTabs.map((tab) => {
             const selected = tab.id === activeTab
             return (
               <button
@@ -277,6 +332,33 @@ export function VisualTabs({
   )
 }
 
+function openUINodeTypeName(element: ReactElement, depth = 0): string | undefined {
+  if (depth > 4) return undefined
+  const props = element.props as Record<string, unknown> | null
+  if (props && typeof props === "object") {
+    // OpenUI's RenderNode carries the AST node as its `node` prop, whose
+    // `typeName` names the component (e.g. "TabPanel").
+    for (const key of ["node", "el", "element"] as const) {
+      const candidate = props[key] as { typeName?: unknown; type?: unknown } | null | undefined
+      if (candidate && typeof candidate === "object") {
+        if (typeof candidate.typeName === "string") return candidate.typeName
+        if (typeof candidate.type === "string") return candidate.type
+      }
+    }
+  }
+  // Registry children are wrapped in <Fragment>{renderNode(child)}</Fragment>;
+  // unwrap Fragments (recursively) to reach the RenderNode inside.
+  if (element.type === Fragment && props && "children" in props) {
+    for (const nested of Children.toArray(props.children as ReactNode)) {
+      if (isValidElement(nested)) {
+        const found = openUINodeTypeName(nested, depth + 1)
+        if (found) return found
+      }
+    }
+  }
+  return undefined
+}
+
 function TabChildrenAdapter({
   activeIdx,
   children,
@@ -288,12 +370,7 @@ function TabChildrenAdapter({
   // otherwise match child positionally by active tab index.
   const array = Children.toArray(children)
   const hasExplicitPanels = array.some(
-    (child) =>
-      typeof child === "object" &&
-      child !== null &&
-      "props" in child &&
-      typeof (child.props as { element?: { type?: unknown } }).element?.type === "string" &&
-      (child.props as { element?: { type?: string } }).element?.type === "TabPanel",
+    (child) => isValidElement(child) && openUINodeTypeName(child) === "TabPanel",
   )
   if (hasExplicitPanels) return <>{children}</>
   return <>{array[activeIdx] ?? array[0] ?? null}</>

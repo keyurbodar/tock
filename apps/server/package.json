@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "wrangler dev --port 8787",
     "deploy": "wrangler deploy",
-    "build:headless": "rm -rf .headless-dist ../web-react/dist/_bundles && wrangler deploy --dry-run --outdir .headless-dist && bun scripts/package-headless.ts && rm -rf .headless-dist",
+    "build:headless": "trap 'rm -rf .headless-dist ../web-react/dist/_bundles.tmp; if [ ! -e ../web-react/dist/_bundles ] && [ -e ../web-react/dist/_bundles.old ]; then mv ../web-react/dist/_bundles.old ../web-react/dist/_bundles; fi' 0; rm -rf .headless-dist ../web-react/dist/_bundles.tmp && mkdir -p ../web-react/dist && wrangler deploy --dry-run --outdir .headless-dist && HEADLESS_OUT_DIR=../web-react/dist/_bundles.tmp bun scripts/package-headless.ts && rm -rf ../web-react/dist/_bundles.old && if [ -e ../web-react/dist/_bundles ]; then mv ../web-react/dist/_bundles ../web-react/dist/_bundles.old; fi && mv ../web-react/dist/_bundles.tmp ../web-react/dist/_bundles && rm -rf ../web-react/dist/_bundles.old .headless-dist",
     "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vitest run"
   },
@@ -30,7 +30,7 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.9.1",
-    "@cloudflare/workers-types": "latest",
+    "@cloudflare/workers-types": "^4.20250610.0",
     "vitest": "^5.1.1",
     "wrangler": "^4.167.0"
   }

@@ -19,7 +19,7 @@ export class ReportLedger {
   }
 
   wasReported(key: string, now = Date.now()): ReportedItem | null {
-    const normalized = key.trim();
+    const normalized = key.trim().slice(0, 200);
     if (!normalized) return null;
     const r = this.sql
       .exec<{ key: string; channel_id: string | null; summary: string; reported_at: number; expires_at: number | null }>(

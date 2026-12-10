@@ -154,6 +154,28 @@ export function Transcript({
   }, [])
 
   const scrollToEndImmediate = useCallback(() => {
+    // Arm the jump guard before scrolling so intermediate scroll events (fired while
+    // LegendList still estimates row heights short of the real bottom) cannot abort
+    // the follow: the fallback timer clears the guard and re-pins to the end.
+    jumpingToBottomRef.current = true
+    followingRef.current = true
+    setFollowing(true)
+    setScrolledUp(false)
+    if (jumpTimerRef.current !== undefined) {
+      window.clearTimeout(jumpTimerRef.current)
+      jumpTimerRef.current = undefined
+    }
+    jumpTimerRef.current = window.setTimeout(() => {
+      jumpTimerRef.current = undefined
+      jumpingToBottomRef.current = false
+      const el = scrollRef.current ?? listRef.current?.getScrollableNode() ?? null
+      if (el) {
+        el.scrollTop = el.scrollHeight
+      }
+      followingRef.current = true
+      setFollowing(true)
+      setScrolledUp(false)
+    }, 600)
     const el = scrollRef.current ?? listRef.current?.getScrollableNode() ?? null
     if (el) {
       el.scrollTop = el.scrollHeight
@@ -161,14 +183,14 @@ export function Transcript({
     if (listRef.current) {
       void listRef.current.scrollToEnd({ animated: false })
     }
-    jumpingToBottomRef.current = false
-    followingRef.current = true
-    setFollowing(true)
-    setScrolledUp(false)
   }, [])
 
   const handleMinimapNavigate = useCallback(() => {
     jumpingToBottomRef.current = false
+    if (jumpTimerRef.current !== undefined) {
+      window.clearTimeout(jumpTimerRef.current)
+      jumpTimerRef.current = undefined
+    }
     followingRef.current = false
     setFollowing(false)
   }, [])

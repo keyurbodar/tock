@@ -172,24 +172,26 @@ export function ZoomableImage({
       pan(key) {
         const viewport = viewportRef.current
         if (!viewport || zoom <= 1) return false
-        // A vertical scrollbar alone must not swallow gallery navigation.
-        if (
-          (key === "ArrowLeft" || key === "ArrowRight") &&
-          viewport.scrollWidth <= viewport.offsetWidth
-        ) {
-          return false
-        }
+        // At the scroll edge in the requested direction there is nothing to pan:
+        // report false so Left/Right (and Up/Down) fall through to gallery navigation.
+        // A vertical scrollbar alone must not swallow horizontal navigation either.
+        const maxLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth)
+        const maxTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight)
         switch (key) {
           case "ArrowLeft":
+            if (maxLeft <= 0 || viewport.scrollLeft <= 0) return false
             viewport.scrollLeft -= 40
             break
           case "ArrowRight":
+            if (maxLeft <= 0 || viewport.scrollLeft >= maxLeft) return false
             viewport.scrollLeft += 40
             break
           case "ArrowUp":
+            if (maxTop <= 0 || viewport.scrollTop <= 0) return false
             viewport.scrollTop -= 40
             break
           case "ArrowDown":
+            if (maxTop <= 0 || viewport.scrollTop >= maxTop) return false
             viewport.scrollTop += 40
             break
           default:
@@ -239,15 +241,19 @@ export function ZoomableImage({
           if (event.ctrlKey || event.metaKey || event.altKey) return
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault()
+            event.stopPropagation()
             if (!event.repeat) changeZoom(zoom > 1 ? 1 : 2)
           } else if (event.key === "+" || event.key === "=") {
             event.preventDefault()
+            event.stopPropagation()
             changeZoom(zoom * 1.5)
           } else if (event.key === "-") {
             event.preventDefault()
+            event.stopPropagation()
             changeZoom(zoom / 1.5)
           } else if (event.key === "0") {
             event.preventDefault()
+            event.stopPropagation()
             changeZoom(1)
           }
         }}

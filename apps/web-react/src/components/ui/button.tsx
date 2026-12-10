@@ -99,6 +99,7 @@ export function IconButton({
   tooltip = true,
   side = "top",
   className,
+  disabled,
   children,
   ...props
 }: IconButtonProps) {
@@ -108,6 +109,8 @@ export function IconButton({
       size={size}
       aria-label={label}
       className={className}
+      disabled={disabled}
+      aria-disabled={disabled || undefined}
       {...props}
     >
       {children}
@@ -117,9 +120,14 @@ export function IconButton({
   if (tooltip === false) return button
 
   const tipContent = tooltip === true ? label : tooltip
+  const triggerTarget = disabled ? (
+    <span className="inline-flex shrink-0">{button}</span>
+  ) : (
+    button
+  )
   return (
     <Tooltip>
-      <TooltipTrigger closeOnClick={false} render={button} />
+      <TooltipTrigger closeOnClick={false} render={triggerTarget} />
       <TooltipContent side={side}>{tipContent}</TooltipContent>
     </Tooltip>
   )

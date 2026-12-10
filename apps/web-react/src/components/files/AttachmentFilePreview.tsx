@@ -44,6 +44,7 @@ import { decodeText, maskFrontmatter, parseDelimited } from "~/chat/preview-read
 import { AttachmentImage } from "~/components/chat/AttachmentImage"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import type { OfficeDocumentKind } from "~/components/files/OfficeViewer"
+import { toast } from "~/components/ui"
 import { Button, IconButton } from "~/components/ui/button"
 import { Slider } from "~/components/ui/controls"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
@@ -195,6 +196,7 @@ function LargeTextViewer({
   const scrollRef = useRef<HTMLDivElement>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [viewHeight, setViewHeight] = useState(600)
+  const [wrapLimit, setWrapLimit] = useState(2000)
 
   useLayoutEffect(() => {
     const node = scrollRef.current
@@ -209,6 +211,10 @@ function LargeTextViewer({
   const gutterCh = Math.max(3, String(lines.length).length)
 
   if (wrap) {
+    // Wrapped lines have variable height, so they can't be windowed like the
+    // fixed-height virtual view below. Cap the rendered chunk (with an
+    // explicit "Show more") so a 1 MB wrapped file never hangs the tab.
+    const visibleLines = lines.slice(0, wrapLimit)
     return (
       <div
         dir="ltr"
@@ -218,9 +224,12 @@ function LargeTextViewer({
       >
         <p className="sticky top-0 z-10 border-b border-hairline bg-fill-card px-3 py-1.5 font-sans text-caption text-secondary">
           {lines.length.toLocaleString()} lines · Plain text mode
+          {visibleLines.length < lines.length
+            ? ` · showing first ${visibleLines.length.toLocaleString()}`
+            : ""}
         </p>
         <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 py-2 pl-3 pr-4">
-          {lines.map((line, idx) => (
+          {visibleLines.map((line, idx) => (
             <div key={idx} className="contents">
               <span
                 aria-hidden="true"
@@ -235,6 +244,18 @@ function LargeTextViewer({
             </div>
           ))}
         </div>
+        {visibleLines.length < lines.length ? (
+          <div className="flex justify-center pb-4">
+            <Button
+              type="button"
+              size="xs"
+              variant="secondary"
+              onClick={() => setWrapLimit((limit) => limit + 2000)}
+            >
+              Show more ({(lines.length - visibleLines.length).toLocaleString()} remaining)
+            </Button>
+          </div>
+        ) : null}
       </div>
     )
   }
@@ -740,11 +761,25 @@ function NotebookPreview({
     }
   }, [text])
 
-  useEffect(() => {
-    if (!parsed.ok) onFail("This notebook could not be read. Show its source to read it.")
-  }, [parsed.ok, onFail])
+  // Deliberately do not call onFail here: that would replace the whole body
+  // (and hide the Preview/Source toggle) with a failure band. Rendering an
+  // inline notice keeps the toggle accessible so the user can switch to
+  // the notebook source.
+  void onFail
 
-  if (!parsed.ok) return null
+  if (!parsed.ok) {
+    return (
+      <div
+        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-6 text-center"
+        role="status"
+      >
+        <p className="text-body font-medium text-primary">This notebook could not be read.</p>
+        <p className="max-w-sm text-caption leading-relaxed text-secondary">
+          Show its source to read it.
+        </p>
+      </div>
+    )
+  }
 
   return (
     <div className="tk-scroll [scrollbar-gutter:stable_both-edges] min-h-0 flex-1 overflow-auto">
@@ -1118,7 +1153,9 @@ export function AttachmentFilePreview({
         if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
         copyTimerRef.current = window.setTimeout(() => setCopied(false), behavior.ackMs)
       },
-      () => undefined,
+      () => {
+        toast.error(`Couldn't copy ${name}`)
+      },
     )
   }
 
@@ -1129,8 +1166,13 @@ export function AttachmentFilePreview({
     const anchor = document.createElement("a")
     anchor.href = href
     anchor.download = name
-    anchor.click()
-    setSaving(false)
+    document.body.appendChild(anchor)
+    try {
+      anchor.click()
+    } finally {
+      document.body.removeChild(anchor)
+      setSaving(false)
+    }
   }
 
   const isTextBacked =
@@ -1141,11 +1183,17 @@ export function AttachmentFilePreview({
 
   const actions = (
     <>
-      {!failure && hasToggle ? (
+      {(!failure || kind === "ipynb") && hasToggle ? (
         <FileSurfaceAction
           label={renderedToggleLabel()}
           pressed={rendered}
-          onPress={() => setRendered((value) => !value)}
+          onPress={() => {
+            const next = !rendered
+            setRendered(next)
+            // Switching a failed notebook preview to its source must clear
+            // the failure band so the source actually becomes visible.
+            if (!next) setFailure(null)
+          }}
         >
           {rendered ? (
             <Code2 className="size-3.5" aria-hidden="true" />

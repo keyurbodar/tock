@@ -26,11 +26,23 @@ import { ANSWER_SEND_WINDOW_MS } from "./run-state.js";
 import * as ops from "./session-ops.js";
 import { publicEntries } from "./stream.js";
 
+/** Pi errors meaning the stored conversation no longer exists (orphaned session). */
+export function isMissingPiSessionError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes("Unknown pi session") ||
+    msg.includes("Invalid pi session") ||
+    msg.includes("Unknown conversation") ||
+    msg.includes("not found")
+  );
+}
+
 export function publicPayload(threads: ThreadIds, payload: unknown): unknown {
   if (!payload || typeof payload !== "object" || !("sessionId" in payload)) return payload;
   const sessionId = (payload as { sessionId: unknown }).sessionId;
   if (typeof sessionId !== "string" || isThreadId(sessionId)) return payload;
-  return { ...payload, sessionId: threads.thread(sessionId) };
+  // Read path: never create a phantom thread row just to translate an id.
+  return { ...payload, sessionId: threads.threadOfSession(sessionId) ?? sessionId };
 }
 
 async function resolveThread(
@@ -47,10 +59,7 @@ async function resolveThread(
       try {
         await ctx.harness.session(known).messages();
       } catch (err) {
-        if (
-          err instanceof Error &&
-          (err.message.includes("Unknown conversation") || err.message.includes("Unknown pi session"))
-        ) {
+        if (isMissingPiSessionError(err)) {
           const fresh = await ctx.harness.sessions.create();
           await ctx.syncSessionModel(String(fresh.id));
           ctx.threads.rebind(frame.sessionId, String(fresh.id));
@@ -163,6 +172,9 @@ export async function dispatchRpcRequest(
         const text = await takeOverAndFoldBacklog(ctx, sessionId, frame.text, { answeredAsk: justAnswered });
         receipt = await ctx.wakeSession({
           sessionId,
+          // Always carry the thread id so ensureLiveSession rebinds a healed
+          // fresh pi session to this thread instead of spawning a ghost.
+          threadId,
           text,
           runContextQuery: frame.text,
           visualContext: cleanCtx,
@@ -192,7 +204,7 @@ export async function dispatchRpcRequest(
       }
       if (frame.operationId === undefined && !aborted) {
         ctx.runningSessions.delete(sessionId);
-        ctx.stream.clearLiveSent(ctx.threads.thread(sessionId));
+        ctx.stream.clearLiveSent(ctx.threads.threadOfSession(sessionId) ?? sessionId);
         ctx.announce("session.status", { sessionId, busy: false });
       }
       return { aborted, queued: await ctx.stream.announceQueue(sessionId) };
@@ -210,6 +222,7 @@ export async function dispatchRpcRequest(
         const steeredOpId = `${frame.operationId}:steer:${Date.now()}`;
         receipt = await ctx.wakeSession({
           sessionId,
+          threadId: ctx.threads.threadOfSession(sessionId) ?? null,
           text: target.text,
           operationId: steeredOpId,
           onAbort: "keep",
@@ -264,6 +277,9 @@ export async function dispatchRpcRequest(
       const sessionId = ctx.threads.session(frame.threadId);
       ctx.runState.clearRunContext(frame.threadId);
       if (sessionId) ctx.runState.clearRunContext(sessionId);
+      // Release before removing the row so stream caches keyed by the
+      // session/thread ids are dropped with the thread.
+      ctx.stream.releaseThreadState(sessionId ?? frame.threadId);
       return { deleted: ctx.threads.remove(frame.threadId) };
     }
     case "session.messages":
@@ -444,7 +460,9 @@ export async function dispatchRpcRequest(
     case "routine.runs":
       return ctx.routines.listRuns(frame.routineId, frame.limit ?? 25).map((r) => ({
         ...r,
-        threadId: r.sessionId ? ctx.threads.thread(r.sessionId) : null,
+        threadId: r.sessionId
+          ? (ctx.threads.threadOfSession(r.sessionId) ?? (r.sessionId === ROOT_SESSION ? MAIN_THREAD_ID : null))
+          : null,
       }));
     case "routine.upsert": {
       const tz = ctx.settingsStore.get().timezone;
@@ -686,7 +704,7 @@ export async function dispatchRpcRequest(
       });
       const message = `[surface-action] ${payload}`;
       const text = await takeOverAndFoldBacklog(ctx, sessionId, message, { answeredAsk: false });
-      await ctx.wakeSession({ sessionId, text, onAbort: "keep" });
+      await ctx.wakeSession({ sessionId, threadId: channelId, text, onAbort: "keep" });
       await ctx.stream.announceQueue(sessionId);
       return { ok: true, event: checked.event, surfaceId: checked.surface.id, version: checked.surface.version };
     }

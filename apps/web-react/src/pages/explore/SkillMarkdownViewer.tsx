@@ -11,7 +11,7 @@ import {
 import { type ReactElement, useEffect, useMemo, useState } from "react"
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
-import { Skeleton } from "~/components/ui"
+import { Skeleton, toast } from "~/components/ui"
 import { cn } from "~/lib/utils"
 import { ICON_BUTTON_CLASS, formatShortDate } from "./explore-shared"
 
@@ -279,9 +279,12 @@ export function SkillMarkdownViewer({
 
   const handleCopy = () => {
     if (isLoadingActive || !activeContent) return
-    void navigator.clipboard.writeText(activeContent).then(() => {
-      setCopied(true)
-    })
+    void navigator.clipboard
+      .writeText(activeContent)
+      .then(() => {
+        setCopied(true)
+      })
+      .catch(() => toast.error("Couldn't copy file contents"))
   }
 
   useEffect(() => {
@@ -427,6 +430,7 @@ export function SkillMarkdownViewer({
             <span className="truncate font-mono text-caption text-muted">
               /{activeFile.replace(/^\/+/, "")}
             </span>
+            {isMarkdownFile ? (
             <div className="flex shrink-0 items-center rounded-[8px] bg-fill-ghost-hover p-0.5">
               <button
                 type="button"
@@ -453,6 +457,7 @@ export function SkillMarkdownViewer({
                 <Code2 className="size-3.5" />
               </button>
             </div>
+            ) : null}
           </div>
 
           <div className="flex-1 overflow-auto px-[15px] pt-0.5 pb-5 tk-scroll">

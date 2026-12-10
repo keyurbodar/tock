@@ -223,7 +223,7 @@ export function auditHtmlRender(html: string): HtmlAuditReport {
 
   const canvases = (withoutComments.match(/<canvas\b/gi) ?? []).length
   const externalLinks = (withoutComments.match(/<a\b[^>]*\bhref\s*=\s*["']https?:\/\//gi) ?? []).length
-  const fileRefs = [...new Set([...withoutComments.matchAll(/\/api\/files\/([a-zA-Z0-9._-]+)/g)].map((m) => m[1]!))]
+  const fileRefs = [...new Set([...withoutComments.matchAll(/\/api\/(?:v1\/)?files\/([a-zA-Z0-9._-]+)/g)].map((m) => m[1]!))]
 
   return {
     ok: problems.length === 0,

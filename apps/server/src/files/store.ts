@@ -256,6 +256,27 @@ function resolvePreExtracted(
   return null;
 }
 
+const MAX_R2_KEY_SEGMENT_BYTES = 200;
+
+/** Sanitizes a file name for an R2 key segment, truncating to <=200 bytes while preserving the extension. */
+export function truncateR2KeySegment(name: string): string {
+  const sanitized = name.replace(/[^a-zA-Z0-9._-]/g, "_") || "file";
+  const encoder = new TextEncoder();
+  if (encoder.encode(sanitized).byteLength <= MAX_R2_KEY_SEGMENT_BYTES) return sanitized;
+  const dot = sanitized.lastIndexOf(".");
+  const ext = dot > 0 ? sanitized.slice(dot) : "";
+  const extBytes = encoder.encode(ext).byteLength;
+  const keepExt = extBytes > 0 && extBytes <= 64 ? ext : "";
+  const base = keepExt ? sanitized.slice(0, dot) : sanitized;
+  const budget = MAX_R2_KEY_SEGMENT_BYTES - encoder.encode(keepExt).byteLength;
+  let truncated = "";
+  for (const ch of base) {
+    if (encoder.encode(truncated + ch).byteLength > budget) break;
+    truncated += ch;
+  }
+  return `${truncated || "file"}${keepExt}`;
+}
+
 function blobToBytes(blob: unknown): Uint8Array | null {
   if (blob instanceof ArrayBuffer) return new Uint8Array(blob);
   if (blob instanceof Uint8Array) return blob;
@@ -296,6 +317,7 @@ export class FileStore {
     const rawText = payload.text?.trim();
     if (!rawText) return;
     const capped = capUtf8Bytes(rawText, MAX_INDEXED_TEXT_BYTES);
+    this.sql.exec(`DELETE FROM tock_files_fts WHERE file_id = ?`, id);
     this.sql.exec(
       `INSERT INTO tock_files_fts (file_id, name, mime, text, created_at)
        VALUES (?, ?, ?, ?, ?)`,
@@ -365,7 +387,7 @@ export class FileStore {
     let extractOk = preExtracted !== null;
 
     if (this.bucket) {
-      const r2Key = `files/${id}/${name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+      const r2Key = `files/${id}/${truncateR2KeySegment(name)}`;
       const uploadPromise = this.bucket.put(r2Key, bytes, { httpMetadata: { contentType: mime } });
       if (preExtracted === null && !shouldSkip && !shouldDefer) {
         const [, extracted] = await Promise.all([
@@ -386,19 +408,25 @@ export class FileStore {
         await uploadPromise;
       }
 
-      this.sql.exec(
-        `INSERT INTO tock_files
-           (id, name, mime, size, storage_kind, r2_key, blob_data, extracted_json, session_id, created_at)
-         VALUES (?, ?, ?, ?, 'r2', ?, NULL, ?, ?, ?)`,
-        id,
-        name,
-        mime,
-        size,
-        r2Key,
-        payload ? JSON.stringify(payload) : null,
-        sessionId,
-        now,
-      );
+      try {
+        this.sql.exec(
+          `INSERT INTO tock_files
+             (id, name, mime, size, storage_kind, r2_key, blob_data, extracted_json, session_id, created_at)
+           VALUES (?, ?, ?, ?, 'r2', ?, NULL, ?, ?, ?)`,
+          id,
+          name,
+          mime,
+          size,
+          r2Key,
+          payload ? JSON.stringify(payload) : null,
+          sessionId,
+          now,
+        );
+      } catch (err) {
+        // Best-effort cleanup of the orphaned R2 object when the index insert fails.
+        await this.bucket.delete(r2Key).catch(() => {});
+        throw err;
+      }
       if (payload && extractOk) {
         this.indexFts(id, name, mime, now, payload);
       } else if (shouldDefer && opts?.deferBackground) {
@@ -523,6 +551,9 @@ export class FileStore {
       JSON.stringify(payload),
       id,
     );
+    if (extracted.ok) {
+      this.indexFts(id, found.meta.name, found.meta.mime, found.meta.createdAt, payload);
+    }
     return { meta: found.meta, ...payload };
   }
 
@@ -694,6 +725,7 @@ export class FileStore {
       .then((extracted) => {
         const text = extracted?.text?.trim();
         if (!text || !this.getMeta(id)) return;
+        this.sql.exec(`DELETE FROM tock_files_fts WHERE file_id = ?`, id);
         this.sql.exec(
           `INSERT INTO tock_files_fts (file_id, name, mime, text, created_at) VALUES (?, ?, ?, ?, ?)`,
           id,

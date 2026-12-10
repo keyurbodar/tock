@@ -41,7 +41,7 @@ export function PieChart({
     <PieDonutCore
       title={title}
       subtitle={subtitle}
-      data={data}
+      data={Array.isArray(data) ? data : []}
       height={height}
       unit={unit}
       showLegend={showLegend}
@@ -76,7 +76,7 @@ export function DonutChart({
     <PieDonutCore
       title={title}
       subtitle={subtitle}
-      data={data}
+      data={Array.isArray(data) ? data : []}
       centerLabel={centerLabel}
       centerValue={centerValue}
       height={height}
@@ -139,7 +139,7 @@ function PieDonutCore({
       d: arcGen(datum) ?? "",
       hoverD: hoverArcGen(datum) ?? "",
       centroid: arcGen.centroid(datum),
-      pct: total > 0 ? (datum.data.value / total) * 100 : 0,
+      pct: total > 0 ? (Math.max(0, datum.data.value) / total) * 100 : 0,
     }))
   }, [data, innerRadius, radius, innerRatio, total])
 
@@ -231,8 +231,16 @@ export interface RadarChartProps {
   readonly title?: string
   readonly subtitle?: string
   readonly axes: readonly string[]
-  readonly series: readonly { readonly name: string; readonly values: readonly number[]; readonly color?: string }[]
+  readonly series: readonly {
+    readonly name?: string
+    /** Schema form: `label` instead of `name`. */
+    readonly label?: string
+    readonly values: readonly number[]
+    readonly color?: string
+  }[]
   readonly maxValue?: number
+  /** Schema form: `max` instead of `maxValue`. */
+  readonly max?: number
   readonly height?: number
   readonly showLegend?: boolean
 }
@@ -240,12 +248,20 @@ export interface RadarChartProps {
 export function RadarChart({
   title,
   subtitle,
-  axes,
-  series,
-  maxValue,
+  axes: axesProp,
+  series: seriesProp,
+  maxValue: maxValueProp,
+  max,
   height = 240,
   showLegend = true,
 }: RadarChartProps) {
+  const axes = Array.isArray(axesProp) ? axesProp : []
+  const series = (Array.isArray(seriesProp) ? seriesProp : []).map((s) => ({
+    ...s,
+    name: s.name ?? s.label ?? "Series",
+    values: Array.isArray(s.values) ? s.values : [],
+  }))
+  const maxValue = maxValueProp ?? max
   const wrapRef = useRef<HTMLDivElement>(null)
   const width = useChartWidth(wrapRef, 360)
   const [hoverSeries, setHoverSeries] = useState<string | null>(null)
@@ -386,7 +402,7 @@ export function RadialChart({
     <ConcentricRingsCore
       title={title}
       subtitle={subtitle}
-      data={data}
+      data={Array.isArray(data) ? data : []}
       height={height}
       unit={unit}
       showLegend={showLegend}
@@ -398,7 +414,11 @@ export function RadialChart({
 export interface RingChartProps {
   readonly title?: string
   readonly subtitle?: string
-  readonly data: readonly RadialItem[]
+  readonly data?: readonly RadialItem[]
+  /** Schema form: `rings` instead of `data`. */
+  readonly rings?: readonly RadialItem[]
+  /** Schema form: `size` instead of `height`. */
+  readonly size?: number
   readonly centerLabel?: string
   readonly centerValue?: string
   readonly height?: number
@@ -407,11 +427,15 @@ export interface RingChartProps {
 export function RingChart({
   title,
   subtitle,
-  data,
+  data: dataProp,
+  rings,
+  size,
   centerLabel,
   centerValue,
-  height = 220,
+  height: heightProp,
 }: RingChartProps) {
+  const data = Array.isArray(dataProp) ? dataProp : Array.isArray(rings) ? rings : []
+  const height = heightProp ?? size ?? 220
   return (
     <ConcentricRingsCore
       title={title}

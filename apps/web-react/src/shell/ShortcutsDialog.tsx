@@ -17,12 +17,19 @@ const SHORTCUT_GROUPS: readonly {
       { keys: [MOD, "B"], label: "Toggle chats sidebar" },
       { keys: [MOD, "N"], label: "Start a new chat" },
       { keys: [MOD, "/"], label: "Show keyboard shortcuts" },
+      { keys: [MOD, "."], label: "Toggle right panel" },
+      { keys: [MOD, "Shift", "E"], label: "Open files explorer" },
+      { keys: [MOD, "W"], label: "Close active right panel tab" },
+      { keys: ["Alt", "←"], label: "Switch to previous right panel tab" },
+      { keys: ["Alt", "→"], label: "Switch to next right panel tab" },
+      { keys: ["Space"], label: "Toggle peek (while peeking)" },
     ],
   },
   {
     heading: "Dialogs",
     items: [
-      { keys: ["Esc"], label: "Close active dialog or menu" },
+      { keys: [MOD, ","], label: "Open settings" },
+      { keys: ["Esc"], label: "Close active dialog, menu, or mobile sidebar" },
     ],
   },
 ]

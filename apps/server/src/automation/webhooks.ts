@@ -157,7 +157,30 @@ export class WebhookStore {
   }
 
   deleteHook(id: string): boolean {
+    this.sql.exec(`DELETE FROM tock_webhook_deliveries WHERE hook_id = ?`, id);
+    this.sql.exec(`DELETE FROM tock_webhook_errors WHERE hook_id = ?`, id);
     return deleteReturningChanged(this.sql, `DELETE FROM tock_webhooks WHERE id = ?`, id);
+  }
+
+  hasDelivery(
+    hookId: string,
+    deliveryId: string,
+    now = Date.now(),
+    ttlMs = DEFAULT_WEBHOOK_DELIVERY_TTL_MS,
+  ): boolean {
+    const cutoff = now - Math.max(1_000, ttlMs);
+    const existing = this.sql
+      .exec<{ received_at: number }>(
+        `SELECT received_at FROM tock_webhook_deliveries WHERE hook_id = ? AND delivery_id = ? LIMIT 1`,
+        hookId,
+        deliveryId,
+      )
+      .toArray();
+    return existing.length > 0 && Number(existing[0]!.received_at) >= cutoff;
+  }
+
+  deleteDelivery(hookId: string, deliveryId: string): void {
+    this.sql.exec(`DELETE FROM tock_webhook_deliveries WHERE hook_id = ? AND delivery_id = ?`, hookId, deliveryId);
   }
 
   recordDelivery(

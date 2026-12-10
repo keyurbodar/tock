@@ -9,6 +9,7 @@ import {
   Tick02Icon,
 } from "@hugeicons/core-free-icons"
 import { useEffect, useMemo, useRef, useState } from "react"
+import { toast } from "~/components/ui"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { useKikoAuth } from "~/lib/clerk"
 import {
@@ -29,32 +30,64 @@ import {
   useProviderSetApiKeyMutation,
   useProvidersQuery,
   useSettingsUpdateMutation,
+  type ProviderOAuthFlowSnapshot,
 } from "~/state/queries"
+import {
+  ProviderOAuthFlowPanel,
+  applyFlowSnapshot,
+  useBoundedOAuthPolling,
+} from "./provider-oauth"
 
 const ONBOARDING_DONE_KEY = "kiko.onboarding.done.v1"
 
-export function isOnboardingDone(): boolean {
+function onboardingDoneKey(clerkUserId?: string | null): string {
+  return clerkUserId ? `${ONBOARDING_DONE_KEY}.${clerkUserId}` : ONBOARDING_DONE_KEY
+}
+
+export function isOnboardingDone(clerkUserId?: string | null): boolean {
   if (typeof window === "undefined") return true
   try {
-    return window.localStorage.getItem(ONBOARDING_DONE_KEY) === "1"
+    if (clerkUserId) {
+      return window.localStorage.getItem(onboardingDoneKey(clerkUserId)) === "1"
+    }
+    if (window.localStorage.getItem(ONBOARDING_DONE_KEY) === "1") return true
+    // Fall back to any user-scoped key so callers without a user id (router)
+    // still respect a scoped completion on this browser.
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i)
+      if (key?.startsWith(`${ONBOARDING_DONE_KEY}.`) && window.localStorage.getItem(key) === "1") {
+        return true
+      }
+    }
+    return false
   } catch {
     return false
   }
 }
 
-export function markOnboardingDone(): void {
+export function markOnboardingDone(clerkUserId?: string | null): void {
   if (typeof window === "undefined") return
   try {
-    window.localStorage.setItem(ONBOARDING_DONE_KEY, "1")
+    window.localStorage.setItem(onboardingDoneKey(clerkUserId), "1")
   } catch {
     // ignore storage errors
   }
 }
 
-export function clearOnboardingDone(): void {
+export function clearOnboardingDone(clerkUserId?: string | null): void {
   if (typeof window === "undefined") return
   try {
-    window.localStorage.removeItem(ONBOARDING_DONE_KEY)
+    if (clerkUserId) {
+      window.localStorage.removeItem(onboardingDoneKey(clerkUserId))
+    } else {
+      window.localStorage.removeItem(ONBOARDING_DONE_KEY)
+      const keys: string[] = []
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const key = window.localStorage.key(i)
+        if (key?.startsWith(`${ONBOARDING_DONE_KEY}.`)) keys.push(key)
+      }
+      keys.forEach((key) => window.localStorage.removeItem(key))
+    }
   } catch {
     // ignore storage errors
   }
@@ -118,11 +151,14 @@ export interface OnboardingOverlayProps {
  * Lightweight static blurred app silhouette (matches the onboarding prototype & keyurbodar/kiko).
  * Renders zero real chat/sidebar components and fires zero background RPCs until onboarding finishes.
  */
-function BlurredAppBackdrop() {
+function BlurredAppBackdrop({ exiting = false }: { readonly exiting?: boolean }) {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 flex select-none overflow-hidden bg-page opacity-90 blur-[10px] saturate-[0.75]"
+      className={cn(
+        "pointer-events-none absolute inset-0 flex select-none overflow-hidden bg-page blur-[10px] saturate-[0.75] transition-opacity duration-[420ms] ease-out",
+        exiting ? "opacity-0" : "opacity-90",
+      )}
     >
       {/* Left sidebar silhouette */}
       <div className="hidden w-[264px] shrink-0 flex-col gap-2 px-3 pt-3.5 pb-3 md:flex">
@@ -207,7 +243,8 @@ export function OnboardingOverlay({
   onNavigateExplore,
   onClearCallbackUrl,
 }: OnboardingOverlayProps) {
-  const { enabled, isLoaded, isSignedIn, backend, getToken, openSignIn, signOut } = useKikoAuth()
+  const { enabled, isLoaded, isSignedIn, userId, backend, getToken, openSignIn, signOut } =
+    useKikoAuth()
   const [step, setStep] = useState(0)
   const [emailMode, setEmailMode] = useState(false)
   const [email, setEmail] = useState("")
@@ -246,14 +283,8 @@ export function OnboardingOverlay({
   const [expandedProvider, setExpandedProvider] = useState<string | null>(null)
   const [apiKeyDraft, setApiKeyDraft] = useState("")
   const [providerError, setProviderError] = useState<string | null>(null)
-  const [oauthFlow, setOauthFlow] = useState<{
-    readonly flowId: string
-    readonly providerId: string
-    readonly authUrl?: string
-    readonly instructions?: string
-    readonly promptMessage?: string
-    readonly promptPlaceholder?: string
-  } | null>(null)
+  const [oauthFlow, setOauthFlow] = useState<ProviderOAuthFlowSnapshot | null>(null)
+  const [wakeWarning, setWakeWarning] = useState<string | null>(null)
   const [oauthCode, setOauthCode] = useState("")
 
   // Step 4 — selected live model
@@ -362,51 +393,35 @@ export function OnboardingOverlay({
     }
   }, [step, isSignedIn, backend, cfPhase])
 
-  // Poll active OAuth flow until pi-ai finishes login (keyed strictly by flowId to avoid timer churn)
+  // Bounded polling of the active OAuth flow (keyed strictly by flowId).
   const oauthFlowId = oauthFlow?.flowId ?? null
-  const pollOAuthStatusRef = useRef(oauthStatusMutation.mutateAsync)
-  pollOAuthStatusRef.current = oauthStatusMutation.mutateAsync
-  const refetchProvidersRef = useRef(providersQuery.refetch)
-  refetchProvidersRef.current = providersQuery.refetch
-
-  useEffect(() => {
-    if (!oauthFlowId) return
-    let cancelled = false
-    const timer = window.setInterval(() => {
-      if (cancelled) return
-      void pollOAuthStatusRef
-        .current(oauthFlowId)
-        .then((res) => {
-          if (cancelled) return
-          if (res.status === "completed") {
-            setOauthFlow(null)
-            setOauthCode("")
-            setProviderError(null)
-            void refetchProvidersRef.current()
-          } else if (res.status === "failed") {
-            setProviderError(res.error ?? "Sign-in did not complete. Please try again.")
-            setOauthFlow(null)
-          } else if (res.status === "awaiting_input" && res.prompt?.message) {
-            setOauthFlow((cur) =>
-              cur
-                ? {
-                    ...cur,
-                    promptMessage: res.prompt?.message,
-                    promptPlaceholder: res.prompt?.placeholder,
-                  }
-                : null,
-            )
-          }
-        })
-        .catch(() => {
-          // keep polling transiently
-        })
-    }, 1800)
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-    }
-  }, [oauthFlowId])
+  const oauthInitialAuthUrl = oauthFlow?.authUrl ?? null
+  useBoundedOAuthPolling({
+    flowId: oauthFlowId,
+    initialAuthUrl: oauthInitialAuthUrl,
+    poll: oauthStatusMutation.mutateAsync,
+    onSnapshot: (res) => {
+      setOauthFlow((cur) => (cur && cur.flowId === res.flowId ? applyFlowSnapshot(res) : cur))
+    },
+    onCompleted: () => {
+      setOauthFlow(null)
+      setOauthCode("")
+      setProviderError(null)
+      void providersQuery.refetch()
+    },
+    onFailed: (res) => {
+      setProviderError(res.error ?? "Sign-in did not complete. Please try again.")
+      setOauthFlow(null)
+      setOauthCode("")
+    },
+    onExhausted: (err) => {
+      setOauthFlow(null)
+      setOauthCode("")
+      setProviderError(
+        `${err instanceof Error ? err.message : "Sign-in polling stopped."} Tap the provider to retry.`,
+      )
+    },
+  })
 
   const connectedProviders = useMemo(() => {
     const map = new Map<string, { readonly connected: boolean; readonly authKind: string | null }>()
@@ -447,6 +462,11 @@ export function OnboardingOverlay({
     setCfError(null)
     setProviderError(null)
     setOauthFlow(null)
+    setOauthCode("")
+    setCfTokenDraft("")
+    setApiKeyDraft("")
+    autoAdvancedRef.current = false
+    setWakeWarning(null)
     setExpandedProvider(null)
     setTokenMode(false)
   }
@@ -525,14 +545,8 @@ export function OnboardingOverlay({
         setProviderError(res.error ?? "OAuth sign-in failed")
         return
       }
-      setOauthFlow({
-        flowId: res.flowId,
-        providerId,
-        authUrl: res.authUrl ?? undefined,
-        instructions: res.instructions ?? undefined,
-        promptMessage: res.prompt?.message,
-        promptPlaceholder: res.prompt?.placeholder,
-      })
+      setOauthCode("")
+      setOauthFlow(applyFlowSnapshot(res, providerId))
       if (res.authUrl) {
         window.open(res.authUrl, "_blank", "noopener,noreferrer")
       }
@@ -541,13 +555,14 @@ export function OnboardingOverlay({
     }
   }
 
-  const handleSubmitOAuthPrompt = async () => {
-    if (!oauthFlow || !oauthCode.trim()) return
+  const handleSubmitOAuthPrompt = async (submittedValue?: string) => {
+    const value = (submittedValue ?? oauthCode).trim()
+    if (!oauthFlow || !value || oauthSubmitMutation.isPending) return
     setProviderError(null)
     try {
       const res = await oauthSubmitMutation.mutateAsync({
         flowId: oauthFlow.flowId,
-        value: oauthCode.trim(),
+        value,
       })
       if (res.status === "completed") {
         setOauthFlow(null)
@@ -555,10 +570,20 @@ export function OnboardingOverlay({
         void providersQuery.refetch()
       } else if (res.status === "failed") {
         setProviderError(res.error ?? "Invalid code")
+        setOauthFlow(null)
+        setOauthCode("")
+      } else {
+        setOauthFlow(applyFlowSnapshot(res, oauthFlow.providerId))
+        setOauthCode("")
       }
     } catch (err) {
       setProviderError(err instanceof Error ? err.message : String(err))
     }
+  }
+
+  const handleCancelOAuth = () => {
+    setOauthFlow(null)
+    setOauthCode("")
   }
 
   const handleSaveApiKey = async (providerId: string) => {
@@ -579,14 +604,17 @@ export function OnboardingOverlay({
 
   const handleWakeYuki = async () => {
     setWaking(true)
+    setWakeWarning(null)
     try {
       if (selectedModel && canQueryBackend) {
         await updateSettingsMutation.mutateAsync({ model: selectedModel })
       }
-    } catch {
-      // allow finishing even if default model save fails
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      setWakeWarning(`Couldn’t save your default model (${message}). You can pick one later in Settings.`)
+      toast.error("Couldn’t save your default model", message)
     } finally {
-      markOnboardingDone()
+      markOnboardingDone(userId ?? undefined)
       setWaking(false)
       onComplete?.()
     }
@@ -596,11 +624,11 @@ export function OnboardingOverlay({
     <div
       data-onboarding-overlay=""
       className={cn(
-        "fixed inset-0 z-50 flex items-center justify-center overflow-hidden p-4 transition-opacity duration-[420ms] ease-out",
+        "fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4 transition-opacity duration-[420ms] ease-out",
         exiting ? "pointer-events-none opacity-0" : "opacity-100",
       )}
     >
-      {!exiting && <BlurredAppBackdrop />}
+      <BlurredAppBackdrop exiting={exiting} />
 
       {/* Subtle Dusk radial scrim */}
       <div
@@ -618,7 +646,7 @@ export function OnboardingOverlay({
 
       <div
         className={cn(
-          "relative z-10 mt-8 w-full max-w-[440px] rounded-[var(--yk-radius-modal)] bg-overlay shadow-modal transition-all duration-[380ms] ease-out",
+          "relative z-10 my-auto max-h-[calc(100dvh-2rem)] w-full max-w-[440px] overflow-y-auto rounded-[var(--yk-radius-modal)] bg-overlay shadow-modal transition-all duration-[380ms] ease-out",
           exiting ? "translate-y-2 scale-[0.97] opacity-0" : "translate-y-0 scale-100 opacity-100",
         )}
       >
@@ -717,7 +745,7 @@ export function OnboardingOverlay({
               ) : cfPhase === "choose_account" && pendingGrant ? (
                 <div className="flex flex-col gap-2">
                   <span className="text-caption text-muted">Choose a Cloudflare account</span>
-                  <div className="-mx-2.5 flex flex-col gap-0.5">
+                  <div className="-mx-2.5 flex max-h-[40dvh] flex-col gap-0.5 overflow-y-auto">
                     {pendingGrant.accounts.map((acc) => (
                       <button
                         key={acc.id}
@@ -882,6 +910,25 @@ export function OnboardingOverlay({
                 Yuki runs on your own model account. Use a plan you already pay for, or an API key.
               </p>
 
+              {providersQuery.isLoading ? (
+                <div aria-hidden="true" className="mb-3 flex flex-col gap-2">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="h-12 w-full animate-pulse rounded-[var(--yk-radius-card)] bg-field" />
+                  ))}
+                </div>
+              ) : providersQuery.isError ? (
+                <div className="mb-3 flex items-center justify-between gap-3 rounded-[var(--yk-radius-card)] bg-field px-3 py-2.5 text-footnote text-primary">
+                  <span>Couldn’t load providers.</span>
+                  <button
+                    type="button"
+                    onClick={() => void providersQuery.refetch()}
+                    className="inline-flex h-7 shrink-0 cursor-pointer items-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-2.5 text-caption font-medium text-primary hover:bg-control-hover"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : null}
+
               <div className="-mx-2.5 flex flex-col gap-0.5">
                 <span className="mx-2.5 mb-1 text-caption text-muted">Use a plan you have</span>
                 {PLAN_PROVIDERS.map((prov) => {
@@ -891,6 +938,7 @@ export function OnboardingOverlay({
                     <div key={prov.id} className="flex flex-col">
                       <button
                         type="button"
+                        disabled={oauthStartMutation.isPending || oauthSubmitMutation.isPending}
                         onClick={() => void handleStartOAuth(prov.id)}
                         className={cn(
                           "flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-[var(--yk-radius-card)] border-0 px-2.5 text-left transition-colors duration-base",
@@ -918,41 +966,15 @@ export function OnboardingOverlay({
                       </button>
 
                       {isPendingFlow && oauthFlow && (
-                        <div className="mx-2.5 my-1.5 flex flex-col gap-2 rounded-[var(--yk-radius-card)] bg-field p-3">
-                          {oauthFlow.instructions && (
-                            <p className="m-0 text-caption text-secondary">
-                              {oauthFlow.instructions}
-                            </p>
-                          )}
-                          {oauthFlow.authUrl && (
-                            <a
-                              href={oauthFlow.authUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 text-caption font-medium text-primary no-underline hover:underline"
-                            >
-                              <AppIcon icon={LinkSquare02Icon} size={13} strokeWidth={1.5} />
-                              Open sign-in page
-                            </a>
-                          )}
-                          {oauthFlow.promptMessage && (
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                type="text"
-                                value={oauthCode}
-                                onChange={(e) => setOauthCode(e.target.value)}
-                                placeholder={oauthFlow.promptPlaceholder || oauthFlow.promptMessage}
-                                className="h-8 flex-1 rounded-[var(--yk-radius-pill)] border-0 bg-raised px-2.5 text-footnote text-primary placeholder:text-muted focus:outline-none"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => void handleSubmitOAuthPrompt()}
-                                className="inline-flex h-8 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 px-3 text-caption font-medium text-white [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)]"
-                              >
-                                Submit
-                              </button>
-                            </div>
-                          )}
+                        <div className="mx-2.5 my-1.5">
+                          <ProviderOAuthFlowPanel
+                            flow={oauthFlow}
+                            value={oauthCode}
+                            onValueChange={setOauthCode}
+                            onSubmit={(submitted) => handleSubmitOAuthPrompt(submitted)}
+                            onCancel={handleCancelOAuth}
+                            pending={oauthStartMutation.isPending || oauthSubmitMutation.isPending}
+                          />
                         </div>
                       )}
                     </div>
@@ -1068,6 +1090,25 @@ export function OnboardingOverlay({
                 Connect the apps Yuki works in. You can add more any time from Explore.
               </p>
 
+              {mcpQuery.isLoading ? (
+                <div aria-hidden="true" className="mb-3 flex flex-col gap-2">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="h-12 w-full animate-pulse rounded-[var(--yk-radius-card)] bg-field" />
+                  ))}
+                </div>
+              ) : mcpQuery.isError ? (
+                <div className="mb-3 flex items-center justify-between gap-3 rounded-[var(--yk-radius-card)] bg-field px-3.5 py-2.5 text-footnote text-primary">
+                  <span>Couldn’t load your connected apps.</span>
+                  <button
+                    type="button"
+                    onClick={() => void mcpQuery.refetch()}
+                    className="inline-flex h-7 shrink-0 cursor-pointer items-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-2.5 text-caption font-medium text-primary hover:bg-control-hover"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : null}
+
               <div className="-mx-2.5 flex flex-col gap-0.5">
                 {ONBOARDING_APPS.map((app) => {
                   const isConnected = Array.from(connectedMcpNames).some((n) => n.includes(app.id))
@@ -1094,7 +1135,7 @@ export function OnboardingOverlay({
                         <button
                           type="button"
                           onClick={() => {
-                            markOnboardingDone()
+                            markOnboardingDone(userId ?? undefined)
                             onComplete?.()
                             onNavigateExplore?.()
                           }}
@@ -1186,6 +1227,18 @@ export function OnboardingOverlay({
                   </p>
                 )}
               </div>
+
+              {wakeWarning && (
+                <div className="mt-3 flex items-start gap-2 rounded-[var(--yk-radius-card)] bg-field px-3 py-2 text-caption text-primary">
+                  <AppIcon
+                    icon={Alert02Icon}
+                    size={14}
+                    strokeWidth={1.5}
+                    className="mt-0.5 shrink-0 text-[var(--yk-amber)]"
+                  />
+                  <span>{wakeWarning}</span>
+                </div>
+              )}
 
               <div className="mt-[22px] flex items-center gap-2">
                 <button

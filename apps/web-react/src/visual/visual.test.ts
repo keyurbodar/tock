@@ -5,8 +5,30 @@ import {
   parseInlineVisualBlock,
   validateOpenUI,
 } from "@kiko/protocol/visual"
+import { Renderer } from "@openuidev/react-lang"
 import { describe, expect, it } from "bun:test"
+import { createElement, Suspense } from "react"
+import { renderToString } from "react-dom/server"
 import { splitOpenUISegments } from "~/chat/markdown/splitOpenUISegments"
+import {
+  AreaChart,
+  BarChart,
+  CandlestickChart,
+  ComposedChart,
+  LineChart,
+  LiveLineChart,
+  ScatterChart,
+} from "./charts/cartesian"
+import { FunnelChart, GanttChart, HeatmapChart, SankeyChart, Sparkline } from "./charts/flow"
+import {
+  DonutChart,
+  Gauge,
+  PieChart,
+  RadarChart,
+  RadialChart,
+  RingChart,
+  SunburstChart,
+} from "./charts/radial"
 import { kikoOpenUILibrary } from "./registry"
 import { createKikoToolProvider } from "./tool-provider"
 import { receiveVisualUpdate, useVisualStore } from "./visual-store"
@@ -166,5 +188,404 @@ describe("Kiko OpenUI Generative UI System", () => {
     expect(typeof provider.read_workspace_file).toBe("function")
     expect(typeof provider.search_workspace).toBe("function")
     expect(typeof provider.list_mcp_tools).toBe("function")
+  })
+})
+
+/**
+ * Schema-conformant props for EVERY component in KIKO_COMPONENT_SCHEMAS.
+ * These mirror the protocol catalog shapes exactly (e.g. TagList.tags,
+ * EntityCard.title, Callout.body, Timeline items[].time/tone,
+ * RadarChart.series[].label + max, ScatterChart data[].size,
+ * LineChart.curved, DataTable.pageSize, GanttChart tasks[].tone).
+ */
+const SCHEMA_PROPS: Record<string, Record<string, unknown>> = {
+  Card: { title: "T", subtitle: "S", badge: "B", tone: "good", padding: "md", children: ["kid"] },
+  CardHeader: { title: "T", subtitle: "S", badge: "B" },
+  Stack: { direction: "vertical", gap: "md", align: "start", justify: "start", wrap: true, children: ["kid"] },
+  Grid: { columns: 3, gap: "sm", children: ["kid"] },
+  Tabs: {
+    tabs: [
+      { id: "a", label: "Alpha" },
+      { id: "b", label: "Beta", badge: "2" },
+    ],
+    activeTab: "a",
+    children: ["kid1", "kid2"],
+  },
+  TabPanel: { tabId: "a", children: ["kid"] },
+  Accordion: { title: "T", subtitle: "S", defaultOpen: true, children: ["kid"] },
+  Split: { ratio: "1:2", gap: "md", children: ["kid", "kid"] },
+  Carousel: { title: "T", itemWidth: "md", children: ["kid"] },
+  SectionHeader: { title: "T", subtitle: "S", badge: "B" },
+  Divider: { label: "mid" },
+  ListBlock: {
+    title: "List",
+    compact: true,
+    items: [{ title: "Row", subtitle: "sub", meta: "m", badge: "on", tone: "good", url: "https://example.com" }],
+  },
+  StatusBanner: { status: "queued", title: "Deploy", detail: "building", progress: 40, updatedAt: "2026-01-01" },
+  StatusCard: { status: "paused", title: "Deploy", subtitle: "v1", progress: 30, meta: "Step 1 of 3", children: ["kid"] },
+  StepPipeline: {
+    orientation: "vertical",
+    steps: [
+      { id: "1", label: "Build", status: "completed", detail: "ok", duration: "1s" },
+      { id: "2", label: "Test", status: "running", detail: "running tests" },
+    ],
+  },
+  Timeline: {
+    items: [
+      { time: "09:00", title: "Start", detail: "d", tone: "good" },
+      { time: "09:05", title: "Ship", tone: "bad" },
+    ],
+  },
+  AnimatedMetric: {
+    label: "MRR",
+    value: 124500,
+    prefix: "$",
+    delta: "+14%",
+    deltaTone: "good",
+    hint: "per month",
+    sparkline: [1, 2, 3],
+  },
+  StatGrid: {
+    columns: 2,
+    items: [
+      { label: "A", value: 10, deltaTone: "bad", hint: "h" },
+      { label: "B", value: "20" },
+    ],
+  },
+  ProgressBar: { value: 60, label: "Build", detail: "d", tone: "warn", indeterminate: false },
+  ProgressRing: { value: 70, label: "Done", size: "lg", tone: "good" },
+  Meter: { label: "Quota", value: 50, max: 100, unit: "GB", tone: "accent" },
+  DataTable: {
+    title: "T",
+    columns: [
+      { key: "name", label: "Name" },
+      { key: "rev", label: "Revenue", format: "currency", align: "right" },
+    ],
+    rows: [
+      { name: "A", rev: 100 },
+      { name: "B", rev: -50 },
+    ],
+    searchable: true,
+    sortable: true,
+    pageSize: 10,
+    compact: true,
+  },
+  ComparisonCard: {
+    title: "Compare",
+    columns: ["Plan A", "Plan B", "Plan C"],
+    rows: [
+      { label: "Price", values: ["$10", "$20", "$30"], highlight: 1 },
+      { label: "Seats", values: [1, 5, 10] },
+    ],
+  },
+  KeyValueList: {
+    items: [
+      { key: "Region", value: "EU", copyable: true, tone: "good" },
+      { key: "Replicas", value: 3 },
+    ],
+    columns: "2",
+  },
+  Callout: { title: "Note", body: "Body text", tone: "warn" },
+  EntityCard: {
+    title: "Ada Lovelace",
+    subtitle: "Engineer",
+    description: "desc",
+    badge: "Active",
+    tone: "good",
+    meta: [{ label: "Team", value: "Core" }],
+  },
+  LinkCard: { title: "Docs", url: "https://example.com/docs", subtitle: "Read more", domain: "example.com" },
+  ImageCard: { src: "https://example.com/x.png", alt: "chart", caption: "cap", aspect: "16:9" },
+  AvatarGroup: { items: [{ name: "Ada L", role: "Eng", color: "red" }, { name: "Bo" }], max: 5 },
+  TagList: { tags: ["alpha", { label: "beta", tone: "good" }] },
+  Badge: { label: "Live", tone: "bad" },
+  CodeSnippet: { code: "const x = 1", language: "ts", title: "main.ts" },
+  DiffView: { title: "Diff", before: "a\nb", after: "a\nc", beforeLabel: "v1", afterLabel: "v2" },
+  Text: { text: "Hello", variant: "lead", tone: "good" },
+  MarkdownText: { content: "**bold** and `code`\n\n- one\n- two" },
+  Form: { name: "feedback", title: "Feedback", description: "d", submitLabel: "Send", children: ["kid"] },
+  FormControl: { label: "Notes", hint: "h", required: true, child: "field" },
+  TextInput: { name: "email", label: "Email", value: "a@b.c", placeholder: "you@example.com", type: "email", rules: "required" },
+  TextArea: { name: "notes", label: "Notes", value: "hi", placeholder: "...", rows: 3, rules: "required" },
+  Select: {
+    options: [
+      { value: "a", label: "A" },
+      { value: "b", label: "B" },
+    ],
+    name: "choice",
+    label: "Choice",
+    value: "a",
+  },
+  DatePicker: { name: "due", label: "Due", value: "2026-01-01", min: "2026-01-01", max: "2026-12-31" },
+  RadioGroup: { options: [{ value: "a", label: "A", description: "d" }], name: "r", label: "R", value: "a" },
+  CheckBoxGroup: { options: [{ value: "a", label: "A" }], name: "c", label: "C", value: ["a"] },
+  SegmentedControl: {
+    options: [
+      { value: "day", label: "Day" },
+      { value: "week", label: "Week" },
+    ],
+    value: "day",
+    label: "Range",
+  },
+  Slider: { label: "Budget", value: 50, min: 0, max: 100, step: 5, unit: "%" },
+  Switch: { label: "Enabled", checked: true, description: "desc" },
+  Checklist: { items: [{ id: "1", label: "One", checked: true, note: "n" }], title: "Todo", value: ["1"] },
+  Button: { label: "Go", variant: "primary", size: "sm", disabled: false },
+  ActionBar: { align: "between", children: ["kid"] },
+  FollowUpBlock: { items: ["Drill in", { label: "Compare", prompt: "Compare please" }], title: "Next" },
+  LineChart: {
+    data: [
+      { m: "Jan", rev: 10 },
+      { m: "Feb", rev: -5 },
+    ],
+    xKey: "m",
+    series: [{ key: "rev", label: "Revenue", type: "line" }],
+    title: "T",
+    subtitle: "S",
+    height: 200,
+    curved: false,
+    showGrid: true,
+    showLegend: true,
+    unit: "$",
+  },
+  AreaChart: {
+    data: [
+      { m: "Jan", rev: 10 },
+      { m: "Feb", rev: 20 },
+    ],
+    xKey: "m",
+    series: [{ key: "rev", label: "Revenue", type: "area" }],
+    title: "T",
+    height: 200,
+    stacked: true,
+    unit: "$",
+  },
+  BarChart: {
+    data: [
+      { m: "Jan", rev: 10 },
+      { m: "Feb", rev: -4 },
+    ],
+    xKey: "m",
+    series: [{ key: "rev", label: "Revenue", type: "bar" }],
+    title: "T",
+    height: 200,
+    orientation: "horizontal",
+    stacked: false,
+    unit: "$",
+  },
+  ComposedChart: {
+    data: [
+      { m: "Jan", rev: 10, cost: 5 },
+      { m: "Feb", rev: 20, cost: 8 },
+    ],
+    xKey: "m",
+    series: [
+      { key: "rev", type: "bar" },
+      { key: "cost", type: "line" },
+    ],
+    title: "T",
+    height: 210,
+    unit: "$",
+  },
+  ScatterChart: {
+    data: [
+      { x: 1, y: 2, size: 10, label: "A", group: "G1" },
+      { x: 3, y: -1, size: 20, label: "B", group: "G2" },
+    ],
+    title: "T",
+    xLabel: "X",
+    yLabel: "Y",
+    height: 220,
+  },
+  CandlestickChart: {
+    data: [{ date: "2026-01-01", open: 10, high: 15, low: 8, close: 12, volume: 100 }],
+    title: "T",
+    height: 220,
+    unit: "$",
+  },
+  LiveLineChart: {
+    points: [
+      { t: 1, value: 10 },
+      { t: 2, value: -3 },
+    ],
+    title: "Live",
+    subtitle: "s",
+    height: 180,
+    tone: "good",
+    unit: "ms",
+  },
+  PieChart: {
+    data: [
+      { label: "A", value: 10 },
+      { label: "B", value: -5, color: "#ff0000" },
+    ],
+    title: "Share",
+    height: 220,
+    showLegend: true,
+    unit: "%",
+  },
+  DonutChart: {
+    data: [{ label: "A", value: 10 }],
+    centerLabel: "Total",
+    centerValue: "10",
+    title: "Donut",
+    height: 220,
+  },
+  RadarChart: {
+    axes: ["Speed", "Quality", "Cost"],
+    series: [{ label: "Alpha", values: [80, 70, 90], color: "#0000ff" }],
+    max: 100,
+    title: "Radar",
+    height: 240,
+  },
+  RadialChart: {
+    data: [{ label: "CPU", value: 70, max: 100, color: "#ff0000" }],
+    title: "Radial",
+    height: 220,
+    unit: "%",
+  },
+  RingChart: {
+    rings: [{ label: "Steps", value: 8000, max: 10000, color: "#00ff00" }],
+    title: "Activity",
+    size: 200,
+  },
+  Gauge: {
+    value: 72,
+    min: 0,
+    max: 100,
+    label: "Health",
+    unit: "%",
+    title: "Gauge",
+    thresholds: [
+      { value: 50, tone: "warn" },
+      { value: 80, tone: "good" },
+    ],
+  },
+  SunburstChart: {
+    data: { name: "Root", children: [{ name: "A", value: 10 }, { name: "B", children: [{ name: "B1", value: 5 }] }] },
+    title: "Sun",
+    height: 260,
+  },
+  FunnelChart: {
+    stages: [
+      { label: "Visit", value: 1000, note: "start" },
+      { label: "Signup", value: 400 },
+    ],
+    title: "Funnel",
+    unit: "",
+  },
+  HeatmapChart: {
+    rows: ["Mon", "Tue"],
+    cols: ["AM", "PM"],
+    values: [
+      { row: 0, col: 0, value: 5 },
+      { row: 1, col: 1, value: -2 },
+    ],
+    title: "Heat",
+    unit: "",
+  },
+  SankeyChart: {
+    nodes: [
+      { id: "a", label: "A" },
+      { id: "b", label: "B" },
+    ],
+    links: [{ source: "a", target: "b", value: 10 }],
+    title: "Flow",
+    height: 240,
+  },
+  GanttChart: {
+    tasks: [
+      { id: "1", label: "Design", start: 0, end: 5, progress: 100, tone: "good", group: "G" },
+      { label: "Build", start: 5, end: 9, progress: 40, tone: "accent" },
+    ],
+    title: "Plan",
+    unit: "days",
+  },
+  Sparkline: { values: [1, 5, -2, 8], label: "Trend", value: "8", tone: "good", height: 40 },
+}
+
+describe("SSR rendering of every registered OpenUI component", () => {
+  it("covers every protocol component with schema-conformant props", () => {
+    for (const name of KIKO_COMPONENT_NAMES) {
+      expect(SCHEMA_PROPS[name], `missing schema props for ${name}`).toBeDefined()
+      expect(kikoOpenUILibrary.components[name], `missing library component ${name}`).toBeDefined()
+    }
+  })
+
+  it("SSR-renders every registered component with schema-conformant props without throwing", () => {
+    for (const name of KIKO_COMPONENT_NAMES) {
+      const entry = kikoOpenUILibrary.components[name]
+      const Comp = entry?.component as
+        | ((props: {
+            props: Record<string, unknown>
+            renderNode: (value: unknown) => unknown
+          }) => unknown)
+        | undefined
+      expect(Comp, `component ${name} has no renderer`).toBeDefined()
+      if (!Comp) continue
+      const element = createElement(
+        Renderer,
+        { response: `root = Text("hi")`, library: kikoOpenUILibrary },
+        createElement(
+          Suspense,
+          { fallback: createElement("div", null, "loading") },
+          createElement(Comp as never, {
+            props: SCHEMA_PROPS[name],
+            renderNode: () => createElement("span", null, "kid"),
+          }),
+        ),
+      )
+      let html = ""
+      try {
+        html = renderToString(element)
+      } catch (err) {
+        throw new Error(
+          `${name} crashed during SSR: ${err instanceof Error ? err.message : String(err)}`,
+        )
+      }
+      expect(typeof html, `${name} SSR output`).toBe("string")
+    }
+  })
+
+  it("renders the underlying chart components directly (lazy chunks resolved) without throwing", () => {
+    const chartElements: Array<readonly [string, ReturnType<typeof createElement>]> = [
+      ["LineChart", createElement(LineChart, { data: SCHEMA_PROPS.LineChart!.data as never, xKey: "m", series: SCHEMA_PROPS.LineChart!.series as never, curved: false, height: 200 })],
+      ["AreaChart", createElement(AreaChart, { data: SCHEMA_PROPS.AreaChart!.data as never, xKey: "m", series: SCHEMA_PROPS.AreaChart!.series as never, stacked: true, height: 200 })],
+      ["BarChart", createElement(BarChart, { data: SCHEMA_PROPS.BarChart!.data as never, xKey: "m", series: SCHEMA_PROPS.BarChart!.series as never, orientation: "horizontal", height: 200 })],
+      ["ComposedChart", createElement(ComposedChart, { data: SCHEMA_PROPS.ComposedChart!.data as never, xKey: "m", series: SCHEMA_PROPS.ComposedChart!.series as never, height: 210 })],
+      ["ScatterChart", createElement(ScatterChart, { data: SCHEMA_PROPS.ScatterChart!.data as never, height: 220 })],
+      ["CandlestickChart", createElement(CandlestickChart, { data: SCHEMA_PROPS.CandlestickChart!.data as never, height: 220 })],
+      ["LiveLineChart", createElement(LiveLineChart, { points: SCHEMA_PROPS.LiveLineChart!.points as never, height: 180 })],
+      ["PieChart", createElement(PieChart, { data: SCHEMA_PROPS.PieChart!.data as never, height: 220 })],
+      ["DonutChart", createElement(DonutChart, { data: SCHEMA_PROPS.DonutChart!.data as never, height: 220 })],
+      ["RadarChart", createElement(RadarChart, { axes: SCHEMA_PROPS.RadarChart!.axes as never, series: SCHEMA_PROPS.RadarChart!.series as never, max: 100, height: 240 })],
+      ["RadialChart", createElement(RadialChart, { data: SCHEMA_PROPS.RadialChart!.data as never, height: 220 })],
+      ["RingChart", createElement(RingChart, { rings: SCHEMA_PROPS.RingChart!.rings as never, size: 200 })],
+      ["Gauge", createElement(Gauge, { value: 72, thresholds: [{ value: 50, tone: "warn" }] })],
+      ["SunburstChart", createElement(SunburstChart, { data: SCHEMA_PROPS.SunburstChart!.data as never, height: 260 })],
+      ["FunnelChart", createElement(FunnelChart, { stages: SCHEMA_PROPS.FunnelChart!.stages as never })],
+      ["HeatmapChart", createElement(HeatmapChart, { rows: SCHEMA_PROPS.HeatmapChart!.rows as never, cols: SCHEMA_PROPS.HeatmapChart!.cols as never, values: SCHEMA_PROPS.HeatmapChart!.values as never })],
+      ["SankeyChart", createElement(SankeyChart, { nodes: SCHEMA_PROPS.SankeyChart!.nodes as never, links: SCHEMA_PROPS.SankeyChart!.links as never, height: 240 })],
+      ["GanttChart", createElement(GanttChart, { tasks: SCHEMA_PROPS.GanttChart!.tasks as never })],
+      ["Sparkline", createElement(Sparkline, { values: [1, 5, -2, 8], height: 40 })],
+    ]
+    for (const [name, element] of chartElements) {
+      let html = ""
+      try {
+        html = renderToString(element)
+      } catch (err) {
+        throw new Error(
+          `${name} chart crashed during SSR: ${err instanceof Error ? err.message : String(err)}`,
+        )
+      }
+      expect(html.length, `${name} chart SSR output`).toBeGreaterThan(0)
+      // Negative pie values must not surface as negative percentages.
+      if (name === "PieChart") {
+        expect(html).toContain("B (0%)")
+        expect(html).not.toContain("B (-")
+        expect(html).not.toContain("NaN")
+      }
+    }
   })
 })

@@ -214,6 +214,7 @@ async function postToChannel(ctx: KikoContext, channelId: string, text: string) 
   if (!targetSession) throw new Error(`unknown_channel:${channelId}`);
   await ctx.wakeSession({
     sessionId: targetSession,
+    threadId: channelId,
     text: `[channel-handoff] ${text}`,
     runContextQuery: text,
     background: true,

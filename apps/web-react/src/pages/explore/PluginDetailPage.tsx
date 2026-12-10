@@ -621,6 +621,7 @@ export function PluginDetailPage(): ReactElement {
                                     void navigator.clipboard
                                       .writeText(conn.url)
                                       .then(() => toast.success("Copied URL"))
+                                      .catch(() => toast.error("Couldn't copy URL"))
                                   }
                                   className="text-secondary hover:text-primary"
                                 >

@@ -97,8 +97,9 @@ function serializeTableCell(cell: Element): string {
   return serializeChildren(cell, true).replace(/\n+/g, " ").trim();
 }
 
-function tableSeparatorFor(headerCells: Element[]): string {
+function tableSeparatorFor(headerCells: ReadonlyArray<Element | undefined>): string {
   const markers = headerCells.map((cell) => {
+    if (!cell) return "---";
     const align = (cell as HTMLElement).style?.textAlign ?? cell.getAttribute("align") ?? "";
     if (align === "center") return ":---:";
     if (align === "right") return "---:";
@@ -107,23 +108,73 @@ function tableSeparatorFor(headerCells: Element[]): string {
   return `| ${markers.join(" | ")} |`;
 }
 
+function tableCellSpan(cell: Element, attribute: "colspan" | "rowspan"): number {
+  const property = attribute === "colspan" ? (cell as Partial<HTMLTableCellElement>).colSpan : (cell as Partial<HTMLTableCellElement>).rowSpan;
+  const span = typeof property === "number" ? property : parseTableSpan(cell.getAttribute(attribute));
+  if (attribute === "rowspan" && span === 0) return Number.POSITIVE_INFINITY;
+  return Number.isNaN(span) || span < 1 ? 1 : span;
+}
+
 function serializeTable(table: Element): string {
-  const rows = [...table.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr")];
+  const rows = [
+    ...table.querySelectorAll(
+      ":scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr, :scope > tr",
+    ),
+  ];
   if (rows.length === 0) return "";
   const lines: string[] = [];
   let emittedSeparator = false;
+  // Markdown tables have no spans: a colspan becomes trailing empty cells, and a rowspan
+  // reserves empty placeholder cells in the rows it covers so columns stay aligned.
+  const carried = new Map<number, number>();
   for (const row of rows) {
     const cells = [...row.children].filter(
       (cell) => cell.tagName === "TH" || cell.tagName === "TD",
     );
-    if (cells.length === 0) continue;
-    lines.push(`| ${cells.map((cell) => serializeTableCell(cell)).join(" | ")} |`);
+    if (cells.length === 0 && carried.size === 0) continue;
+    const expanded: string[] = [];
+    const headerCells: Array<Element | undefined> = [];
+    let column = 0;
+    let cellIndex = 0;
+    const takeCarried = () => {
+      const remaining = carried.get(column) ?? 0;
+      if (remaining <= 0) return false;
+      expanded.push("");
+      headerCells.push(undefined);
+      carried.set(column, remaining - 1);
+      if (carried.get(column) === 0) carried.delete(column);
+      column += 1;
+      return true;
+    };
+    while (cellIndex < cells.length) {
+      if (takeCarried()) continue;
+      const cell = cells[cellIndex++]!;
+      const colspan = tableCellSpan(cell, "colspan");
+      const rowspan = tableCellSpan(cell, "rowspan");
+      expanded.push(serializeTableCell(cell));
+      headerCells.push(cell);
+      for (let k = 1; k < colspan; k += 1) {
+        expanded.push("");
+        headerCells.push(cell);
+      }
+      if (rowspan > 1 || rowspan === Number.POSITIVE_INFINITY) {
+        for (let k = 0; k < colspan; k += 1) {
+          carried.set(column + k, rowspan === Number.POSITIVE_INFINITY ? Number.POSITIVE_INFINITY : rowspan - 1);
+        }
+      }
+      column += colspan;
+    }
+    while (takeCarried()) {
+      // Rowspans still covering this row past its last cell emit trailing placeholders.
+    }
+    if (expanded.length === 0) continue;
+    lines.push(`| ${expanded.join(" | ")} |`);
     if (!emittedSeparator) {
-      lines.push(tableSeparatorFor(cells));
+      lines.push(tableSeparatorFor(headerCells));
       emittedSeparator = true;
     }
   }
-  return `${lines.join("\n")}\n\n`;
+  return lines.length === 0 ? "" : `${lines.join("\n")}\n\n`;
 }
 
 function serializeListItem(
@@ -400,7 +451,9 @@ function serializeNode(node: Node, inTableCell = false): string {
       return escapeTablePipes(serializeCodeBlock(element), inTableCell);
     case "CODE": {
       const content = escapeTablePipes(element.textContent ?? "", inTableCell);
-      return isBlockCodeElement(element, content) ? content : wrapInlineCode(content);
+      // A standalone block-level <code> (no <pre> wrapper copied) keeps its whitespace
+      // verbatim instead of being tidied as prose.
+      return isBlockCodeElement(element, content) ? verbatimBlock(content) : wrapInlineCode(content);
     }
     case "STRONG":
     case "B":
@@ -414,9 +467,17 @@ function serializeNode(node: Node, inTableCell = false): string {
     case "A":
       return serializeAnchor(element, inTableCell);
     case "IMG": {
-      const alt = escapeTablePipes(element.getAttribute("alt") ?? "", inTableCell);
-      const src = escapeTablePipes(element.getAttribute("src") ?? "", inTableCell);
-      return alt && src ? `![${alt}](${src})` : "";
+      const rawSrc = element.getAttribute("src") ?? "";
+      if (!rawSrc) return "";
+      const alt = escapeTablePipes(
+        (element.getAttribute("alt") ?? "").replace(/\s*\n\s*/g, " ").replace(/([\\[\]])/g, "\\$1"),
+        inTableCell,
+      );
+      const src = escapeTablePipes(
+        rawSrc.replace(/([\\()])/g, "\\$1").replace(/\s/g, "%20"),
+        inTableCell,
+      );
+      return `![${alt}](${src})`;
     }
     case "UL":
       return serializeList(element, false, inTableCell);
@@ -536,7 +597,11 @@ function csvCell(value: string): string {
 }
 
 export function serializeTableElementToCsv(table: Element): string {
-  const rows = [...table.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr")];
+  const rows = [
+    ...table.querySelectorAll(
+      ":scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr, :scope > tr",
+    ),
+  ];
   const lines: string[] = [];
   for (const row of rows) {
     const cells = [...row.children].filter(
