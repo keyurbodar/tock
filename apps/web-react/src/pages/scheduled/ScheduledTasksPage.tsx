@@ -5,16 +5,16 @@ import {
   Calendar03Icon,
   Cancel01Icon,
   Clock01Icon,
+  Edit02Icon,
   FilterHorizontalIcon,
   FlashIcon,
   MagicWand01Icon,
   Message01Icon,
   PauseIcon,
-  PencilEdit01Icon,
   PlayIcon,
   RepeatIcon,
   Search01Icon,
-  Tick01Icon,
+  Tick02Icon,
 } from "@hugeicons/core-free-icons"
 import { MAIN_THREAD_ID } from "@kiko/protocol"
 import { useNavigate } from "@tanstack/react-router"
@@ -359,7 +359,7 @@ function RoutineRow({
                 aria-label={`Edit ${routine.name}`}
                 className="grid size-6 cursor-pointer place-items-center rounded-md text-secondary outline-none transition-colors duration-fast ease-out hover:bg-selected hover:text-primary focus:outline-none focus-visible:outline-none focus-visible:ring-0"
               >
-                <AppIcon icon={PencilEdit01Icon} size={14} />
+                <AppIcon icon={Edit02Icon} size={14} />
               </button>
             </div>
           </>
@@ -633,7 +633,7 @@ export function ScheduledTasksPage(): ReactElement {
                       >
                         <span>{opt.label}</span>
                         {statusFilter === opt.value ? (
-                          <AppIcon icon={Tick01Icon} size={14} className="shrink-0 text-primary" />
+                          <AppIcon icon={Tick02Icon} size={14} className="shrink-0 text-primary" />
                         ) : null}
                       </MenuRadioItem>
                     ))}
@@ -660,7 +660,7 @@ export function ScheduledTasksPage(): ReactElement {
                       >
                         <span>{opt.label}</span>
                         {triggerFilter === opt.value ? (
-                          <AppIcon icon={Tick01Icon} size={14} className="shrink-0 text-primary" />
+                          <AppIcon icon={Tick02Icon} size={14} className="shrink-0 text-primary" />
                         ) : null}
                       </MenuRadioItem>
                     ))}
@@ -701,7 +701,7 @@ export function ScheduledTasksPage(): ReactElement {
                   <span>Ask Yuki</span>
                 </MenuItem>
                 <MenuItem onClick={() => openNewModal(null)}>
-                  <AppIcon icon={PencilEdit01Icon} size={15} className="text-secondary" />
+                  <AppIcon icon={Edit02Icon} size={15} className="text-secondary" />
                   <span>Set up manually</span>
                 </MenuItem>
               </MenuContent>

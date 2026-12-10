@@ -1,21 +1,21 @@
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { MAIN_THREAD_ID } from "@kiko/protocol"
 import {
-  AlertTriangle,
-  ArrowUpRight,
-  Check,
-  ChevronRight,
-  Copy,
-  Eye,
-  FastForward,
-  Loader2,
-  Minus,
-  Pencil,
-  Play,
-  RotateCw,
-  Trash2,
-  X,
-} from "lucide-react"
+  Alert02Icon,
+  ArrowRight01Icon,
+  ArrowUpRight01Icon,
+  Cancel01Icon,
+  Copy01Icon,
+  Delete02Icon,
+  Edit02Icon,
+  FastForwardIcon,
+  Loading03Icon,
+  MinusSignIcon,
+  PlayIcon,
+  RefreshIcon,
+  Tick02Icon,
+  ViewIcon,
+} from "@hugeicons/core-free-icons"
 import { type ReactElement, useEffect, useMemo, useState } from "react"
 import {
   Menu,
@@ -27,7 +27,7 @@ import {
   Switch,
   toast,
 } from "~/components/ui"
-import { MoreDotsIcon } from "~/components/ui/huge-icon"
+import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 import {
   EXPLORE_PAGE_SHELL_CLASS,
@@ -215,11 +215,11 @@ function RunRow({
     >
       <span className="grid size-4 shrink-0 place-items-center">
         {isFailed ? (
-          <AlertTriangle className="size-4 text-danger" />
+          <AppIcon icon={Alert02Icon} size={16} className="text-danger" />
         ) : isSkipped ? (
-          <Minus className="size-4 text-muted" />
+          <AppIcon icon={MinusSignIcon} size={16} className="text-muted" />
         ) : (
-          <Check className="size-4 text-muted" />
+          <AppIcon icon={Tick02Icon} size={16} className="text-muted" />
         )}
       </span>
 
@@ -243,7 +243,7 @@ function RunRow({
         {formatDuration(run.startedAt, run.endedAt)}
       </span>
 
-      <ChevronRight className="size-3.5 shrink-0 text-muted" />
+      <AppIcon icon={ArrowRight01Icon} size={14} className="shrink-0 text-muted" />
     </button>
   )
 }
@@ -314,13 +314,13 @@ function RunLogDrawer({
                 )}
               >
                 {run.status === "failed" ? (
-                  <AlertTriangle className="size-3.5" />
+                  <AppIcon icon={Alert02Icon} size={14} />
                 ) : run.status === "running" ? (
-                  <Loader2 className="size-3.5 animate-spin" />
+                  <AppIcon icon={Loading03Icon} size={14} className="animate-spin" />
                 ) : run.status === "skipped" ? (
-                  <Minus className="size-3.5" />
+                  <AppIcon icon={MinusSignIcon} size={14} />
                 ) : (
-                  <Check className="size-3.5" />
+                  <AppIcon icon={Tick02Icon} size={14} />
                 )}
                 <span>{formatRunStatusLabel(run.status)}</span>
               </span>
@@ -349,7 +349,7 @@ function RunLogDrawer({
             aria-label="Close run log"
             className={cn(ICON_BUTTON_CLASS, "shrink-0")}
           >
-            <X className="size-4" />
+            <AppIcon icon={Cancel01Icon} size={16} />
           </button>
         </div>
 
@@ -440,7 +440,7 @@ function RunLogDrawer({
                         className="mt-1.5 inline-flex cursor-pointer items-center gap-1 text-caption text-primary underline underline-offset-2 hover:opacity-80"
                       >
                         <span>View thread</span>
-                        <ArrowUpRight className="size-3" />
+                        <AppIcon icon={ArrowUpRight01Icon} size={12} />
                       </button>
                     ) : null}
                   </div>
@@ -456,7 +456,7 @@ function RunLogDrawer({
                 onClick={() => void handleCopyJson()}
                 className={SECONDARY_PILL_BUTTON_CLASS}
               >
-                <Copy className="size-3.5" />
+                <AppIcon icon={Copy01Icon} size={14} />
                 <span>Copy JSON</span>
               </button>
             </div>
@@ -475,7 +475,7 @@ function RunLogDrawer({
                 className={SECONDARY_PILL_BUTTON_CLASS}
               >
                 <span>Open thread</span>
-                <ArrowUpRight className="size-3.5" />
+                <AppIcon icon={ArrowUpRight01Icon} size={14} />
               </button>
             ) : null}
           </div>
@@ -486,7 +486,7 @@ function RunLogDrawer({
             onClick={onRunAgain}
             className={PRIMARY_PILL_BUTTON_CLASS}
           >
-            <RotateCw className={cn("size-3.5", retrying && "animate-spin")} />
+            <AppIcon icon={RefreshIcon} size={14} className={cn(retrying && "animate-spin")} />
             <span>{retrying ? "Starting…" : "Run again"}</span>
           </button>
         </div>
@@ -712,11 +712,11 @@ export function RoutineDetailPage(): ReactElement {
             </MenuTrigger>
             <MenuContent align="start" width="content">
               <MenuItem onClick={() => openEdit()}>
-                <Pencil className="size-4" />
+                <AppIcon icon={Edit02Icon} size={16} />
                 <span>Edit routine</span>
               </MenuItem>
               <MenuItem onClick={() => void handleDuplicate()}>
-                <Copy className="size-4" />
+                <AppIcon icon={Copy01Icon} size={16} />
                 <span>Duplicate</span>
               </MenuItem>
               <MenuSeparator />
@@ -725,7 +725,7 @@ export function RoutineDetailPage(): ReactElement {
                 disabled={isBuiltin}
                 onClick={() => void handleDelete()}
               >
-                <Trash2 className="size-4" />
+                <AppIcon icon={Delete02Icon} size={16} />
                 <span>Delete routine</span>
               </MenuItem>
             </MenuContent>
@@ -776,7 +776,7 @@ export function RoutineDetailPage(): ReactElement {
                   </div>
                   {showFailedAlert ? (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5 text-footnote text-danger">
-                      <AlertTriangle className="size-3.5 shrink-0" />
+                      <AppIcon icon={Alert02Icon} size={14} className="shrink-0" />
                       <span>
                         Last run failed
                         {latestFailedRun
@@ -806,7 +806,7 @@ export function RoutineDetailPage(): ReactElement {
                     onClick={() => void handleRunNow()}
                     className={PRIMARY_PILL_BUTTON_CLASS}
                   >
-                    <Play className="size-3.5" />
+                    <AppIcon icon={PlayIcon} size={14} />
                     <span>{isRunning || runNow.isPending ? "Running…" : "Run now"}</span>
                   </button>
                   <span className="text-footnote text-secondary">
@@ -956,7 +956,7 @@ export function RoutineDetailPage(): ReactElement {
                           )}
                         >
                           <span className="grid size-4 shrink-0 place-items-center">
-                            <Loader2 className="size-4 animate-spin text-primary" />
+                            <AppIcon icon={Loading03Icon} size={16} className="animate-spin text-primary" />
                           </span>
                           <span className="w-28 shrink-0 text-primary">Today, now</span>
                           <span className="min-w-0 flex-1 truncate text-secondary">
@@ -1027,7 +1027,7 @@ export function RoutineDetailPage(): ReactElement {
                       onClick={() => openEdit("permissions")}
                       className="flex w-[calc(100%+1rem)] -mx-2 cursor-pointer items-start gap-2.5 rounded-lg p-2 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-hover"
                     >
-                      <FastForward className="mt-0.5 size-4 shrink-0 text-secondary" />
+                      <AppIcon icon={FastForwardIcon} size={16} className="mt-0.5 shrink-0 text-secondary" />
                       <div className="min-w-0">
                         <div className="text-body text-primary">Auto</div>
                         <div className="text-footnote text-secondary">Runs without asking.</div>
@@ -1043,7 +1043,7 @@ export function RoutineDetailPage(): ReactElement {
                     >
                       <div className="mb-2 text-heading font-medium text-primary">Watch</div>
                       <div className="flex items-center gap-2 text-body text-secondary transition-colors duration-fast ease-out hover:text-primary">
-                        <Eye className="size-3.5 shrink-0 text-muted" />
+                        <AppIcon icon={ViewIcon} size={14} className="shrink-0 text-muted" />
                         <span className="truncate">
                           Zero-token pre-check · {routine.watchKind ?? "script"}
                         </span>

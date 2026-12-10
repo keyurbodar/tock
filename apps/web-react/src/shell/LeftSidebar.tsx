@@ -7,7 +7,7 @@ import {
   ArrowRight01Icon,
   Cancel01Icon,
   Clock01Icon,
-  DashboardSquare01Icon,
+  Compass01Icon,
   Delete02Icon,
   FilterHorizontalIcon,
   Folder01Icon,
@@ -1881,14 +1881,14 @@ export function LeftSidebar({
             !peek && "bg-canvas",
           )}
         >
-          {/* Top Action Bar: [+ New chat] + Filter Menu */}
+          {/* Top Action Bar: [Compose New chat] + Filter Menu */}
           <div className="flex shrink-0 items-center gap-1.5 px-2.5 pt-3 pb-2">
             <button
               type="button"
               onClick={handleCreateChat}
-              className="flex h-8.5 min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg bg-control px-2.5 text-body text-primary outline-none transition-colors duration-fast hover:bg-control-hover"
+              className="flex h-8.5 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-control px-2.5 text-body text-primary outline-none transition-colors duration-fast hover:bg-control-hover"
             >
-              <AppIcon icon={Add01Icon} size={15} className="shrink-0 text-secondary" />
+              <AppIcon icon={PencilEdit02Icon} size={15} strokeWidth={1.6} className="shrink-0 text-secondary" />
               <span className="truncate">New chat</span>
             </button>
             <Menu>
@@ -2065,7 +2065,7 @@ export function LeftSidebar({
                   )}
                 >
                   <span className="grid size-5 flex-none place-items-center text-secondary">
-                    <AppIcon icon={DashboardSquare01Icon} size={16} />
+                    <AppIcon icon={Compass01Icon} size={16} />
                   </span>
                   <span className="min-w-0 flex-1 truncate">Explore</span>
                 </a>
