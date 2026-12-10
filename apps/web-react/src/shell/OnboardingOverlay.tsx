@@ -229,7 +229,7 @@ function StepProgress({
           type="button"
           onClick={onRestart}
           title="Restart onboarding"
-          className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-[var(--yk-radius-pill)] border-0 bg-transparent px-1.5 text-badge text-muted transition-colors duration-fast hover:bg-hover hover:text-primary"
+          className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-[var(--yk-radius-pill)] border-0 bg-transparent px-1.5 text-caption text-muted transition-colors duration-fast hover:bg-hover hover:text-primary"
         >
           <AppIcon icon={RotateClockwiseIcon} size={11} strokeWidth={1.5} />
           Restart
@@ -808,7 +808,7 @@ export function OnboardingOverlay({
                       <span className="truncate text-footnote font-medium text-primary">
                         {backend.workerName || "kiko"}
                       </span>
-                      <span className="truncate font-mono text-badge text-muted">
+                      <span className="truncate font-mono text-caption text-muted">
                         {backend.backendOrigin}
                       </span>
                     </div>

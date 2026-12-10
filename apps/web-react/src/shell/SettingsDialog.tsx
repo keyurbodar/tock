@@ -133,6 +133,7 @@ export function SettingsDialog() {
   // Models & Providers tab state
   const [modelsTab, setModelsTab] = useState<"providers" | "defaults" | "picker">("providers")
   const [providerSearch, setProviderSearch] = useState("")
+  const [modelSearch, setModelSearch] = useState("")
   const [providerFilter, setProviderFilter] = useState<"all" | "connected" | "plans" | "keys">("all")
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null)
   const [apiKeyInput, setApiKeyInput] = useState("")
@@ -202,20 +203,25 @@ export function SettingsDialog() {
 
   const filteredProviders = useMemo(() => {
     const q = providerSearch.trim().toLowerCase()
-    return allProviders.filter((p) => {
-      if (providerFilter === "connected" && !p.configured) return false
-      if (providerFilter === "plans" && !p.supportsOAuth) return false
-      if (providerFilter === "keys" && !p.supportsApiKey) return false
-      if (
-        q &&
-        !p.name.toLowerCase().includes(q) &&
-        !p.id.toLowerCase().includes(q) &&
-        !p.models.some((m) => m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q))
-      ) {
-        return false
-      }
-      return true
-    })
+    return allProviders
+      .filter((p) => {
+        if (providerFilter === "connected" && !p.configured) return false
+        if (providerFilter === "plans" && !p.supportsOAuth) return false
+        if (providerFilter === "keys" && !p.supportsApiKey) return false
+        if (
+          q &&
+          !p.name.toLowerCase().includes(q) &&
+          !p.id.toLowerCase().includes(q) &&
+          !p.models.some((m) => m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q))
+        ) {
+          return false
+        }
+        return true
+      })
+      .sort((a, b) => {
+        if (a.configured !== b.configured) return a.configured ? -1 : 1
+        return a.name.localeCompare(b.name)
+      })
   }, [allProviders, providerSearch, providerFilter])
 
   const activeProvider = useMemo(() => {
@@ -225,6 +231,15 @@ export function SettingsDialog() {
     }
     return filteredProviders[0] ?? allProviders[0] ?? null
   }, [allProviders, filteredProviders, selectedProviderId])
+
+  const filteredActiveModels = useMemo(() => {
+    if (!activeProvider) return []
+    const q = modelSearch.trim().toLowerCase()
+    if (!q) return activeProvider.models
+    return activeProvider.models.filter(
+      (m) => m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q),
+    )
+  }, [activeProvider, modelSearch])
 
   const connectedModels = useMemo(() => {
     return allProviders
@@ -954,26 +969,27 @@ export function SettingsDialog() {
                               type="button"
                               onClick={() => {
                                 setSelectedProviderId(prov.id)
+                                setModelSearch("")
                                 setApiKeyInput("")
                                 setProviderFeedback(null)
                                 setOauthFlow(null)
                                 setOauthPromptValue("")
                               }}
                               className={cn(
-                                "flex h-[42px] w-full cursor-pointer items-center gap-2.5 rounded-[var(--yk-radius-card)] border-0 px-2.5 text-left transition-colors duration-base",
+                                "flex h-[44px] w-full cursor-pointer items-center gap-2.5 rounded-[var(--yk-radius-card)] border-0 px-2.5 text-left transition-colors duration-base",
                                 selected
                                   ? "bg-selected [box-shadow:var(--yk-edge-top)]"
                                   : "bg-transparent hover:bg-hover",
                               )}
                             >
                               <ProviderLogo providerId={prov.id} label={prov.name} size={18} />
-                              <span className="flex min-w-0 flex-1 flex-col">
-                                <span className="truncate text-footnote font-medium text-primary">
+                              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                <span className="truncate text-footnote font-medium leading-tight text-primary">
                                   {prov.name}
                                 </span>
-                                <span className="truncate text-badge text-muted">
+                                <span className="truncate text-caption leading-tight text-muted">
                                   {prov.configured
-                                    ? `${prov.authType === "oauth" ? "Plan" : prov.authType === "api_key" ? "API key" : "Connected"} (${prov.modelCount})`
+                                    ? `${prov.authType === "oauth" ? "Plan" : prov.authType === "api_key" ? "API key" : "Connected"} · ${prov.modelCount}`
                                     : prov.supportsOAuth && prov.supportsApiKey
                                       ? "Plan or API key"
                                       : prov.supportsOAuth
@@ -1042,14 +1058,14 @@ export function SettingsDialog() {
                         )}
 
                         {activeProvider.supportsOAuth && (
-                          <div className="flex flex-col gap-2.5">
+                          <div className="flex flex-col gap-2">
                             <span className="text-body font-medium text-primary">
                               Sign in with your plan
                             </span>
-                            <p className="m-0 text-footnote text-secondary">
+                            <p className="m-0 text-caption text-secondary">
                               Uses live pi-ai OAuth. Tokens refresh automatically in your Vault.
                             </p>
-                            <div className="flex items-center gap-2">
+                            <div className="mt-0.5 flex items-center gap-2">
                               <button
                                 type="button"
                                 disabled={oauthStartMutation.isPending || oauthSubmitMutation.isPending}
@@ -1077,13 +1093,13 @@ export function SettingsDialog() {
                         )}
 
                         {activeProvider.supportsApiKey && (
-                          <div className="flex flex-col gap-2.5">
+                          <div className="flex flex-col gap-2">
                             <span className="text-body font-medium text-primary">API key</span>
-                            <p className="m-0 text-footnote text-secondary">
+                            <p className="m-0 text-caption text-secondary">
                               Validated live against {activeProvider.name} before saving to your
                               encrypted Vault. Invalid keys are rejected immediately.
                             </p>
-                            <div className="flex items-center gap-2">
+                            <div className="mt-0.5 flex items-center gap-2">
                               <input
                                 type="password"
                                 value={apiKeyInput}
@@ -1094,13 +1110,13 @@ export function SettingsDialog() {
                                   }
                                 }}
                                 placeholder={`Paste ${activeProvider.name} API key`}
-                                className="h-9 flex-1 rounded-[var(--yk-radius-pill)] border-0 bg-field px-3 font-mono text-footnote text-primary placeholder:text-muted focus:outline-none"
+                                className="h-9 flex-1 rounded-[var(--yk-radius-pill)] border-0 bg-field px-3 font-mono text-caption text-primary placeholder:text-muted focus:outline-none"
                               />
                               <button
                                 type="button"
                                 disabled={setApiKeyMutation.isPending}
                                 onClick={() => void handleSaveProviderKey(activeProvider.id)}
-                                className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--yk-radius-pill)] border-0 px-3.5 text-footnote font-medium text-white [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)] disabled:opacity-45"
+                                className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--yk-radius-pill)] border-0 px-3.5 text-footnote font-medium text-white [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)] disabled:opacity-45"
                               >
                                 <AppIcon icon={Key01Icon} size={14} strokeWidth={1.5} />
                                 {setApiKeyMutation.isPending ? "Validating…" : "Save key"}
@@ -1110,23 +1126,57 @@ export function SettingsDialog() {
                         )}
 
                         <div className="flex flex-col gap-2">
-                          <span className="text-body font-medium text-primary">
-                            Available models ({activeProvider.models.length})
-                          </span>
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-body font-medium text-primary">
+                              Available models ({activeProvider.models.length})
+                            </span>
+                            {activeProvider.models.length > 12 && (
+                              <label className="flex h-7 w-44 items-center gap-1.5 rounded-[var(--yk-radius-pill)] bg-control px-2 text-muted">
+                                <AppIcon icon={Search01Icon} size={12} strokeWidth={1.5} />
+                                <input
+                                  type="text"
+                                  value={modelSearch}
+                                  onChange={(e) => setModelSearch(e.target.value)}
+                                  placeholder="Filter models"
+                                  aria-label="Filter models"
+                                  className="min-w-0 flex-1 border-0 bg-transparent text-caption text-primary placeholder:text-muted focus:outline-none"
+                                />
+                              </label>
+                            )}
+                          </div>
                           <div className="-mx-2.5 flex flex-col gap-0.5">
-                            {activeProvider.models.slice(0, 20).map((m) => (
-                              <div
-                                key={m.id}
-                                className="flex h-10 items-center justify-between gap-4 rounded-[var(--yk-radius-card)] px-2.5 hover:bg-hover"
-                              >
-                                <span className="min-w-0 flex-1 truncate text-body text-primary">
-                                  {m.name}
-                                </span>
-                                <span className="max-w-[50%] shrink-0 truncate text-right font-mono text-caption text-muted">
-                                  {m.id}
-                                </span>
-                              </div>
-                            ))}
+                            {filteredActiveModels.length === 0 ? (
+                              <p className="mx-2.5 my-2 text-caption text-muted">
+                                No models match “{modelSearch}”.
+                              </p>
+                            ) : (
+                              filteredActiveModels.slice(0, 60).map((m) => (
+                                <div
+                                  key={m.id}
+                                  className="flex h-9 items-center justify-between gap-3 rounded-[var(--yk-radius-card)] px-2.5 transition-colors duration-fast hover:bg-hover"
+                                >
+                                  <span className="flex min-w-0 flex-1 items-center gap-2">
+                                    <span className="truncate text-footnote text-primary">
+                                      {m.name}
+                                    </span>
+                                    {m.reasoning && (
+                                      <span className="shrink-0 rounded-[var(--yk-radius-control)] bg-control px-1.5 py-0.5 text-caption leading-none text-muted">
+                                        Reasoning
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span className="max-w-[46%] shrink-0 truncate text-right font-mono text-caption text-muted">
+                                    {m.id}
+                                  </span>
+                                </div>
+                              ))
+                            )}
+                            {filteredActiveModels.length > 60 && (
+                              <p className="mx-2.5 my-1 text-caption text-muted">
+                                Showing 60 of {filteredActiveModels.length} — use filter above to
+                                narrow down.
+                              </p>
+                            )}
                           </div>
                         </div>
                       </div>

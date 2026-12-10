@@ -154,7 +154,7 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
 
         {phase === "available" && (
           <>
-            <span className="text-badge text-[var(--yk-a-300)]">New in {latestVersion}</span>
+            <span className="text-caption text-[var(--yk-a-300)]">New in {latestVersion}</span>
             <b className="pr-14 text-body font-medium text-primary">
               {latestVersion === CURRENT_RELEASE.version
                 ? CURRENT_RELEASE.headline
@@ -186,7 +186,7 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
 
         {phase === "unwrapped" && (
           <>
-            <span className="text-badge text-[var(--yk-a-300)]">Yuki {latestVersion}</span>
+            <span className="text-caption text-[var(--yk-a-300)]">Yuki {latestVersion}</span>
             <b className="pr-14 font-title text-heading font-normal text-primary">
               {CURRENT_RELEASE.unwrappedTitle}
             </b>
@@ -224,7 +224,7 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
 
         {phase === "updating" && (
           <>
-            <span className="text-badge text-[var(--yk-a-300)]">Updating</span>
+            <span className="text-caption text-[var(--yk-a-300)]">Updating</span>
             <b className="pr-14 text-body font-medium text-primary">
               Getting {latestVersion} ready
             </b>
@@ -242,7 +242,7 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
 
         {phase === "ready" && (
           <>
-            <span className="text-badge text-[var(--yk-a-300)]">Ready</span>
+            <span className="text-caption text-[var(--yk-a-300)]">Ready</span>
             <b className="pr-14 text-body font-medium text-primary">Restart to finish</b>
             <span className="text-caption text-secondary">Takes about 3 seconds.</span>
             <div className="mt-2.5 flex items-center gap-1.5">
@@ -266,7 +266,7 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
 
         {phase === "after" && (
           <>
-            <span className="text-badge text-[var(--yk-a-300)]">You’re on {latestVersion}</span>
+            <span className="text-caption text-[var(--yk-a-300)]">You’re on {latestVersion}</span>
             <b className="pr-14 text-body font-medium text-primary">All set, nothing lost</b>
             <div className="mt-2.5 flex items-center gap-1.5">
               <button
@@ -285,7 +285,7 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
 
         {phase === "error" && (
           <>
-            <span className="inline-flex items-center gap-1 text-badge font-medium text-primary">
+            <span className="inline-flex items-center gap-1 text-caption font-medium text-primary">
               <AppIcon icon={Alert02Icon} size={13} strokeWidth={1.5} />
               Update paused
             </span>
