@@ -20,6 +20,30 @@ export interface ReleaseNote {
  */
 export const RELEASE_CHANGELOG: readonly ReleaseNote[] = [
   {
+    version: "0.2.1",
+    releasedAt: "2026-12-10",
+    headline: "Fixed pi-ai OAuth & OpenCode Go",
+    summary: "Bundled Worker OAuth flows, session-routed probes, and cleaner Settings.",
+    unwrappedTitle: "What’s new in 0.2.1",
+    highlights: [
+      {
+        title: "Worker-bundled pi-ai OAuth",
+        detail: "Device-code and manual OAuth flows work cleanly inside Cloudflare Workers",
+        icon: "flash",
+      },
+      {
+        title: "OpenCode Go & model sync",
+        detail: "Session-routed API key validation and strict connected-only model picker",
+        icon: "tick",
+      },
+      {
+        title: "Cleaner Settings & Sidebar",
+        detail: "Fixed Settings layout, visible switches, and zero hover overlap",
+        icon: "sparkles",
+      },
+    ],
+  },
+  {
     version: "0.2.0",
     releasedAt: "2026-12-10",
     headline: "Lighter with Dusk, faster routines",
