@@ -18,7 +18,7 @@ import * as Socket from "effect/socket/Socket"
 import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
 import { KIKO_API, RpcProtocol, type AppEvent, type ChatEvent, type PayloadOf, type RequestTag, type ResponseOf } from "@kiko/protocol"
-import { backendFetch, fetchCrossOriginWsTicket, resolveBackendWsUrl } from "./backend-config"
+import { backendFetch, fetchCrossOriginWsTicket, resolveBackendWsUrl, subscribeBackendConfig } from "./backend-config"
 
 export type ConnectionState = "connecting" | "open" | "closed" | "unauthorized"
 
@@ -189,6 +189,7 @@ class Connection implements RpcTransport {
       addEventListener("pageshow", (event) => {
         if ((event as PageTransitionEvent).persisted) this.reconnectNow(true)
       })
+      subscribeBackendConfig(() => this.reconnectNow(true))
     }
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", () => {

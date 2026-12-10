@@ -3,6 +3,52 @@ import { setBackendConfig, type BackendConnectionConfig } from "./backend-config
 const CF_OAUTH_AUTH_URL = "https://dash.cloudflare.com/oauth2/auth"
 const PKCE_VERIFIER_KEY = "kiko.cf.pkce.verifier"
 const PKCE_STATE_KEY = "kiko.cf.pkce.state"
+const PKCE_FALLBACK_KEY = "kiko.cf.pkce.v1"
+const PKCE_TTL_MS = 10 * 60 * 1000
+
+function savePkceGrant(verifier: string, state: string): void {
+  try {
+    sessionStorage.setItem(PKCE_VERIFIER_KEY, verifier)
+    sessionStorage.setItem(PKCE_STATE_KEY, state)
+  } catch {
+    // ignore storage errors
+  }
+  try {
+    localStorage.setItem(
+      PKCE_FALLBACK_KEY,
+      JSON.stringify({ verifier, state, expiresAt: Date.now() + PKCE_TTL_MS }),
+    )
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function consumePkceGrant(): { readonly verifier: string | null; readonly state: string | null } {
+  let verifier: string | null = null
+  let state: string | null = null
+  try {
+    verifier = sessionStorage.getItem(PKCE_VERIFIER_KEY)
+    state = sessionStorage.getItem(PKCE_STATE_KEY)
+    sessionStorage.removeItem(PKCE_VERIFIER_KEY)
+    sessionStorage.removeItem(PKCE_STATE_KEY)
+  } catch {
+    // ignore
+  }
+  try {
+    const raw = localStorage.getItem(PKCE_FALLBACK_KEY)
+    localStorage.removeItem(PKCE_FALLBACK_KEY)
+    if (!verifier && raw) {
+      const parsed = JSON.parse(raw) as { verifier?: string; state?: string; expiresAt?: number } | null
+      if (parsed?.verifier && (!parsed.expiresAt || Date.now() <= parsed.expiresAt)) {
+        verifier = parsed.verifier
+        state = state ?? parsed.state ?? null
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return { verifier, state }
+}
 
 /** Scopes required to deploy a Kiko Worker + SQLite Durable Object + optional R2 bucket into the user's CF account. */
 export const CF_OAUTH_SCOPES = [
@@ -97,8 +143,7 @@ export async function startCloudflareOAuth(config?: {
 
   const { verifier, challenge } = await generatePkcePair()
   const state = base64Url(crypto.getRandomValues(new Uint8Array(16)))
-  sessionStorage.setItem(PKCE_VERIFIER_KEY, verifier)
-  sessionStorage.setItem(PKCE_STATE_KEY, state)
+  savePkceGrant(verifier, state)
 
   const authUrl = new URL(CF_OAUTH_AUTH_URL)
   authUrl.searchParams.set("response_type", "code")
@@ -132,10 +177,7 @@ export function exchangeCloudflareCallback(
   if (existing) return existing
 
   const promise = (async () => {
-    const expectedState = sessionStorage.getItem(PKCE_STATE_KEY)
-    const codeVerifier = sessionStorage.getItem(PKCE_VERIFIER_KEY)
-    sessionStorage.removeItem(PKCE_STATE_KEY)
-    sessionStorage.removeItem(PKCE_VERIFIER_KEY)
+    const { verifier: codeVerifier, state: expectedState } = consumePkceGrant()
 
     if (expectedState && params.state && expectedState !== params.state) {
       throw new Error("Cloudflare OAuth state mismatch — please try connecting again")
@@ -155,9 +197,14 @@ export function exchangeCloudflareCallback(
   })()
 
   inFlightCodeExchanges.set(params.code, promise)
-  void promise.finally(() => {
-    window.setTimeout(() => inFlightCodeExchanges.delete(params.code), 60_000)
-  })
+  void promise.then(
+    () => {
+      window.setTimeout(() => inFlightCodeExchanges.delete(params.code), 60_000)
+    },
+    () => {
+      inFlightCodeExchanges.delete(params.code)
+    },
+  )
   return promise
 }
 

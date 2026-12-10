@@ -244,7 +244,7 @@ export function OnboardingOverlay({
 
   const canQueryBackend = Boolean(backend) || !enabled
   const providersQuery = useProvidersQuery(canQueryBackend && step >= 1)
-  const mcpQuery = useMcpServersQuery()
+  const mcpQuery = useMcpServersQuery(canQueryBackend && step >= 2)
   const setApiKeyMutation = useProviderSetApiKeyMutation()
   const oauthStartMutation = useProviderOAuthStartMutation()
   const oauthSubmitMutation = useProviderOAuthSubmitMutation()
@@ -318,14 +318,13 @@ export function OnboardingOverlay({
         if (exchanged.accounts.length === 0) {
           throw new Error("No Cloudflare account found for this login.")
         }
+        setPendingGrant({
+          accessToken: exchanged.cfAccessToken,
+          refreshToken: exchanged.cfRefreshToken,
+          accounts: exchanged.accounts,
+        })
         if (exchanged.accounts.length > 1) {
-          setPendingGrant({
-            accessToken: exchanged.cfAccessToken,
-            refreshToken: exchanged.cfRefreshToken,
-            accounts: exchanged.accounts,
-          })
           setCfPhase("choose_account")
-          onClearCallbackUrl?.()
           return
         }
         await deployToAccount(
@@ -351,21 +350,27 @@ export function OnboardingOverlay({
     }
   }, [step, isSignedIn, backend, cfPhase])
 
-  // Poll active OAuth flow until pi-ai finishes login
+  // Poll active OAuth flow until pi-ai finishes login (keyed strictly by flowId to avoid timer churn)
+  const oauthFlowId = oauthFlow?.flowId ?? null
+  const pollOAuthStatusRef = useRef(oauthStatusMutation.mutateAsync)
+  pollOAuthStatusRef.current = oauthStatusMutation.mutateAsync
+  const refetchProvidersRef = useRef(providersQuery.refetch)
+  refetchProvidersRef.current = providersQuery.refetch
+
   useEffect(() => {
-    if (!oauthFlow) return
+    if (!oauthFlowId) return
     let cancelled = false
     const timer = window.setInterval(() => {
       if (cancelled) return
-      void oauthStatusMutation
-        .mutateAsync(oauthFlow.flowId)
+      void pollOAuthStatusRef
+        .current(oauthFlowId)
         .then((res) => {
           if (cancelled) return
           if (res.status === "completed") {
             setOauthFlow(null)
             setOauthCode("")
             setProviderError(null)
-            void providersQuery.refetch()
+            void refetchProvidersRef.current()
           } else if (res.status === "failed") {
             setProviderError(res.error ?? "Sign-in did not complete. Please try again.")
             setOauthFlow(null)
@@ -389,7 +394,7 @@ export function OnboardingOverlay({
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [oauthFlow, oauthStatusMutation, providersQuery])
+  }, [oauthFlowId])
 
   const connectedProviders = useMemo(() => {
     const map = new Map<string, { readonly connected: boolean; readonly authKind: string | null }>()
@@ -787,11 +792,26 @@ export function OnboardingOverlay({
                 </div>
               ) : (
                 <div className="flex flex-col gap-2">
+                  {pendingGrant && pendingGrant.accounts[0] && (
+                    <button
+                      type="button"
+                      onClick={() => void handlePickAccount(pendingGrant.accounts[0]!)}
+                      className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[var(--yk-radius-pill)] border-0 text-body font-medium text-white transition-colors duration-base [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)]"
+                    >
+                      <AppIcon icon={CloudIcon} size={16} strokeWidth={1.5} />
+                      Retry deploying to {pendingGrant.accounts[0].name}
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={cfPhase === "redirecting"}
                     onClick={() => void handleConnectCloudflare()}
-                    className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[var(--yk-radius-pill)] border-0 text-body font-medium text-white transition-colors duration-base [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)] disabled:cursor-default disabled:opacity-45"
+                    className={cn(
+                      "inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[var(--yk-radius-pill)] border-0 text-body font-medium transition-colors duration-base disabled:cursor-default disabled:opacity-45",
+                      pendingGrant
+                        ? "bg-control text-primary hover:bg-control-hover"
+                        : "text-white [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)]",
+                    )}
                   >
                     <AppIcon icon={CloudIcon} size={16} strokeWidth={1.5} />
                     {cfPhase === "redirecting"

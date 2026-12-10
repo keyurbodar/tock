@@ -727,9 +727,10 @@ export function usePluginsQuery() {
   })
 }
 
-export function useMcpServersQuery() {
+export function useMcpServersQuery(enabled = true) {
   return useQuery({
     queryKey: queryKeys.mcp,
+    enabled,
     queryFn: async (): Promise<readonly McpServerView[]> => {
       const res = await rpc.call("mcp.list", {})
       return Array.isArray(res) ? (res as readonly McpServerView[]) : []

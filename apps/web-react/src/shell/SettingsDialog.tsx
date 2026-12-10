@@ -15,7 +15,7 @@ import {
   Tick02Icon,
   Wrench01Icon,
 } from "@hugeicons/core-free-icons"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "~/components/ui"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { backendFetch } from "~/lib/backend-config"
@@ -205,21 +205,27 @@ export function SettingsDialog() {
     return () => window.removeEventListener("keydown", onKey)
   }, [open, setSettingsOpen])
 
-  // Poll active OAuth flow while dialog is open
+  // Poll active OAuth flow while dialog is open (keyed strictly by open + flowId)
+  const settingsOAuthFlowId = oauthFlow?.flowId ?? null
+  const pollOAuthStatusRef = useRef(oauthStatusMutation.mutateAsync)
+  pollOAuthStatusRef.current = oauthStatusMutation.mutateAsync
+  const refetchProvidersRef = useRef(providersQuery.refetch)
+  refetchProvidersRef.current = providersQuery.refetch
+
   useEffect(() => {
-    if (!open || !oauthFlow) return
+    if (!open || !settingsOAuthFlowId) return
     let cancelled = false
     const timer = window.setInterval(() => {
       if (cancelled) return
-      void oauthStatusMutation
-        .mutateAsync(oauthFlow.flowId)
+      void pollOAuthStatusRef
+        .current(settingsOAuthFlowId)
         .then((res) => {
           if (cancelled) return
           if (res.status === "completed") {
             setOauthFlow(null)
             setOauthPromptValue("")
             setProviderFeedback({ kind: "ok", text: "Connected and synced with model picker." })
-            void providersQuery.refetch()
+            void refetchProvidersRef.current()
           } else if (res.status === "failed") {
             setOauthFlow(null)
             setProviderFeedback({
@@ -246,7 +252,7 @@ export function SettingsDialog() {
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [open, oauthFlow, oauthStatusMutation, providersQuery])
+  }, [open, settingsOAuthFlowId])
 
   const allProviders = useMemo(() => providersQuery.data ?? [], [providersQuery.data])
   const connectedCount = useMemo(
