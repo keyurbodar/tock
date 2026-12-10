@@ -1,132 +1,22 @@
-/* Kiko React v36 Service Worker:
- * - Bumps cache version (v36: kiko-shell-v36, kiko-assets-v36, kiko-visuals-v36) so activate() immediately deletes stale v35 caches, including legacy tock-* caches.
- * - Navigations use Network-First (falling back to cached shell offline), so every new deploy
- *   appears on the very first page load instead of serving a stale shell.
- * - Hashed /assets/* and immutable /api/visuals/* remain Cache-First, but /assets/* responses
- *   with a text/html content-type are never cached (SPA fallback HTML would poison the asset
- *   cache during deploy skew). */
-const SHELL = "kiko-shell-v50"
-const ASSETS = "kiko-assets-v50"
-const VISUALS = "kiko-visuals-v50"
-const KEEP_DAYS = 7
-const MAX_VISUALS = 200
-const live = /^\/(api|ws|mcp|oauth|\.well-known)(\/|$)/
-
-const referenced = (html) => [...html.matchAll(/(?:src|href|content)="(\/assets\/[^"]+)"/g)].map((match) => match[1])
-
-async function keepShell(response) {
-  // Only cache the shell HTML itself — never prefetch all 65+ modulepreload chunks during
-  // navigation, which saturates the browser connection pool and stalls initial boot.
-  await (await caches.open(SHELL)).put("/", response)
-}
-
-async function pruneVisuals(cache) {
-  const keys = await cache.keys()
-  if (keys.length <= MAX_VISUALS) return
-  for (const key of keys.slice(0, keys.length - MAX_VISUALS)) {
-    await cache.delete(key)
-  }
-}
-
-async function notifyShellUpdated() {
-  const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
-  for (const client of clients) {
-    client.postMessage({ type: "kiko:shell-updated" })
-  }
-}
-
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    fetch("/", { cache: "no-cache" })
-      .then((response) => (response.ok ? keepShell(response) : undefined))
-      .catch(() => undefined)
-      .then(() => self.skipWaiting()),
-  )
+/* Self-unregistering cleanup service worker:
+ * Cloudflare Edge CDN already caches content-hashed /assets/* globally with immutable headers.
+ * This kill-switch clears any legacy kiko-* / tock-* SW caches and unregisters itself so no
+ * user can ever get stuck in a stale Service Worker navigation loop. */
+self.addEventListener("install", () => {
+  self.skipWaiting()
 })
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((names) =>
-        Promise.all(
-          names
-            .filter(
-              (name) =>
-                (name.startsWith("kiko-") || name.startsWith("tock-")) &&
-                name !== SHELL &&
-                name !== ASSETS &&
-                name !== VISUALS,
-            )
-            .map((name) => caches.delete(name)),
-        ),
-      )
-      .then(() => self.clients.claim())
-      .then(() => notifyShellUpdated()),
-  )
-})
-
-self.addEventListener("fetch", (event) => {
-  const request = event.request
-  if (request.method !== "GET") return
-  const url = new URL(request.url)
-  if (url.origin !== location.origin) return
-
-  if (url.pathname.startsWith("/api/visuals/")) {
-    event.respondWith(
-      caches.match(request, { cacheName: VISUALS }).then(
-        (cached) =>
-          cached ??
-          fetch(request, { credentials: "same-origin" }).then((response) => {
-            if (response.ok) {
-              event.waitUntil(
-                caches.open(VISUALS).then(async (cache) => {
-                  await cache.put(request, response.clone())
-                  await pruneVisuals(cache)
-                }),
-              )
-            }
-            return response
-          }),
-      ),
-    )
-    return
-  }
-
-  if (live.test(url.pathname)) return
-
-  if (request.mode === "navigate") {
-    event.respondWith(
-      (async () => {
-        try {
-          const response = await fetch(request.url, { cache: "no-cache", credentials: "same-origin" })
-          if (response.ok && (response.headers.get("content-type") ?? "").includes("text/html")) {
-            event.waitUntil(keepShell(response.clone()))
-            return response
-          }
-          const cached = await caches.match("/", { cacheName: SHELL })
-          return cached ?? response
-        } catch {
-          const cached = await caches.match("/", { cacheName: SHELL })
-          return cached ?? Response.error()
+      .then((names) => Promise.all(names.map((name) => caches.delete(name))))
+      .then(() => self.registration.unregister())
+      .then(() => self.clients.matchAll({ type: "window" }))
+      .then((clients) => {
+        for (const client of clients) {
+          client.postMessage({ type: "kiko:sw-cleared" })
         }
-      })(),
-    )
-    return
-  }
-
-  if (url.pathname.startsWith("/assets/") || url.pathname.endsWith(".wasm")) {
-    event.respondWith(
-      caches.match(request, { cacheName: ASSETS }).then(
-        (cached) =>
-          cached ??
-          fetch(request, { credentials: "same-origin" }).then((response) => {
-            if (response.ok && !(response.headers.get("content-type") ?? "").includes("text/html")) {
-              event.waitUntil(caches.open(ASSETS).then((cache) => cache.put(request, response.clone())))
-            }
-            return response
-          }),
-      ),
-    )
-  }
+      }),
+  )
 })

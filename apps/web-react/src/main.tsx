@@ -1,5 +1,4 @@
 import "./index.css"
-import "./lib/live-sync"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider } from "@tanstack/react-router"
 import { ChannelIcon, ChannelTone, MAIN_THREAD_ID, type NeedsKind } from "@kiko/protocol"
@@ -148,8 +147,16 @@ async function start(): Promise<void> {
     hydrateFromHotSnapshot()
     installHotSnapshotSync()
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
-      void navigator.serviceWorker.register("/sw.js").catch(() => undefined)
+      void navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .catch(() => undefined)
     }
+  }
+
+  const startLiveBackend = () => {
+    void import("./lib/live-sync")
+    bootApp()
   }
 
   const needsAuthBackend = Boolean(resolveClerkPublishableKey()) && !getBackendConfig()
@@ -157,11 +164,11 @@ async function start(): Promise<void> {
     const unsub = subscribeBackendConfig(() => {
       if (getBackendConfig()) {
         unsub()
-        bootApp()
+        startLiveBackend()
       }
     })
   } else {
-    bootApp()
+    startLiveBackend()
   }
 
   const rootEl = document.getElementById("app")

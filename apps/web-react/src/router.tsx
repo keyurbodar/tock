@@ -11,7 +11,7 @@ import {
 } from "@tanstack/react-router"
 import { MAIN_THREAD_ID } from "@kiko/protocol"
 import { RefreshCw, RotateCcw } from "lucide-react"
-import { Suspense, useCallback, useState, type ReactNode } from "react"
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react"
 import { useKikoAuth } from "~/lib/clerk"
 import { cn } from "~/lib/utils"
 import { isOnboardingDone, OnboardingOverlay } from "~/shell/OnboardingOverlay"
@@ -102,13 +102,23 @@ function AppRootLayout() {
     }, 620)
   }, [])
 
+  const [authTimedOut, setAuthTimedOut] = useState(false)
+
+  useEffect(() => {
+    if (!authEnabled || isLoaded) return
+    const t = window.setTimeout(() => setAuthTimedOut(true), 3500)
+    return () => window.clearTimeout(t)
+  }, [authEnabled, isLoaded])
+
   const isCallbackRoute = pathname === "/connect/callback"
   const needsOnboarding =
     authEnabled &&
     (isCallbackRoute || !isSignedIn || !backend || !onboardingDone)
 
-  // While Clerk is hydrating on app.kiko.works, show a quiet canvas — never flash the real chat/sidebar.
-  if (authEnabled && !isLoaded) {
+  // Only show a brief splash for returning users who already have a backend & finished onboarding.
+  // Brand-new users (no backend or !onboardingDone) see OnboardingOverlay IMMEDIATELY at t=0
+  // without blocking on Clerk CDN hydration.
+  if (authEnabled && !isLoaded && !authTimedOut && Boolean(backend) && onboardingDone && !isCallbackRoute) {
     return (
       <div className="flex h-dvh w-full items-center justify-center bg-page">
         <img src="/brand/yuki-fuji.svg" alt="Yuki" className="h-14 w-14 select-none opacity-85" />

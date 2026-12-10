@@ -211,6 +211,24 @@ export function OnboardingOverlay({
   const [step, setStep] = useState(0)
   const [emailMode, setEmailMode] = useState(false)
   const [email, setEmail] = useState("")
+  const [pendingSignIn, setPendingSignIn] = useState<{ readonly email?: string } | null>(null)
+
+  // If user clicks Sign in before Clerk finishes hydrating, launch sign-in the instant isLoaded turns true.
+  useEffect(() => {
+    if (pendingSignIn && isLoaded && !isSignedIn) {
+      const opts = pendingSignIn
+      setPendingSignIn(null)
+      openSignIn(opts.email ? { email: opts.email } : undefined)
+    }
+  }, [pendingSignIn, isLoaded, isSignedIn, openSignIn])
+
+  const triggerSignIn = (opts?: { readonly email?: string }) => {
+    if (!isLoaded) {
+      setPendingSignIn(opts ?? {})
+      return
+    }
+    openSignIn(opts)
+  }
 
   // Step 1 — Cloudflare OAuth / API token connect state
   const [cfPhase, setCfPhase] = useState<"idle" | "redirecting" | "exchanging" | "deploying" | "choose_account">("idle")
@@ -636,7 +654,7 @@ export function OnboardingOverlay({
                         onChange={(e) => setEmail(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" && email.includes("@")) {
-                            openSignIn({ email })
+                            triggerSignIn({ email })
                           }
                         }}
                         placeholder="you@domain.com"
@@ -647,10 +665,10 @@ export function OnboardingOverlay({
                     <button
                       type="button"
                       disabled={!email.includes("@")}
-                      onClick={() => openSignIn({ email })}
+                      onClick={() => triggerSignIn({ email })}
                       className="inline-flex h-10 w-full cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 text-body font-medium text-white transition-colors duration-base [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)] disabled:cursor-default disabled:opacity-45"
                     >
-                      Continue
+                      {pendingSignIn ? "Opening sign-in…" : "Continue"}
                     </button>
                     <button
                       type="button"
@@ -664,10 +682,10 @@ export function OnboardingOverlay({
                   <div className="flex flex-col gap-2">
                     <button
                       type="button"
-                      onClick={() => openSignIn()}
+                      onClick={() => triggerSignIn()}
                       className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[var(--yk-radius-pill)] border-0 text-body font-medium text-white transition-colors duration-base [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)]"
                     >
-                      Continue with Google
+                      {pendingSignIn ? "Opening sign-in…" : "Continue with Google"}
                     </button>
                     <button
                       type="button"
