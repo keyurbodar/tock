@@ -65,7 +65,7 @@ export function AlertDialogHeader({ className, ...props }: HTMLAttributes<HTMLDi
     <div
       data-slot="alert-dialog-header"
       className={cn(
-        "flex min-h-0 flex-col gap-2 p-6 text-center max-sm:pb-4 sm:text-left",
+        "flex min-h-0 flex-col gap-1.5 px-5 pt-4 pb-5 text-center sm:text-left",
         className,
       )}
       {...props}
@@ -78,7 +78,7 @@ export function AlertDialogFooter({ className, ...props }: HTMLAttributes<HTMLDi
     <div
       data-slot="alert-dialog-footer"
       className={cn(
-        "flex flex-col-reverse gap-2 bg-fill-card px-6 py-4 sm:flex-row sm:justify-end sm:rounded-b-dialog",
+        "flex flex-col-reverse gap-2 bg-transparent px-5 pt-0 pb-4 sm:flex-row sm:justify-end",
         className,
       )}
       {...props}

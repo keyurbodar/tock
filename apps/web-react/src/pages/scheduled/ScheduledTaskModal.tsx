@@ -1,35 +1,43 @@
-import { useNavigate } from "@tanstack/react-router"
 import { MAIN_THREAD_ID } from "@kiko/protocol"
-import { CalendarClock, ChevronDown, ChevronRight, Cloud, FastForward, ShieldCheck } from "lucide-react"
-import { type FormEvent, type ReactElement, useEffect, useRef, useState } from "react"
+import { useNavigate } from "@tanstack/react-router"
+import {
+  Calendar,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Cloud,
+  Copy,
+  Send,
+  Sparkles,
+  Trash2,
+  Webhook,
+  Zap,
+} from "lucide-react"
+import { type FormEvent, type ReactElement, useEffect, useMemo, useRef, useState } from "react"
 import {
   Checkbox,
   Dialog,
-  DialogFooter,
-  DialogHeader,
   DialogPanel,
   DialogPopup,
   DialogTitle,
   Input,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   Select,
+  Switch,
   Textarea,
   toast,
 } from "~/components/ui"
-import {
-  PRIMARY_PILL_BUTTON_CLASS,
-  SECONDARY_PILL_BUTTON_CLASS,
-} from "~/pages/explore/explore-shared"
+import { cn } from "~/lib/utils"
 import { createChannel, sendMessage, useSessions } from "~/state/app-store"
 import {
   type RoutineUpsertInput,
   type RoutineView,
+  useRoutineDeleteMutation,
   useRoutineUpsertMutation,
 } from "~/state/queries"
 
 export type ScheduleFrequency = "daily" | "weekdays" | "weekly" | "interval" | "delayed" | "cron"
+
+type TriggerMode = "schedule" | "event" | "telegram" | "webhook"
 
 export interface ScheduledTaskDraft {
   readonly id?: string
@@ -65,7 +73,18 @@ export interface ScheduledTaskModalProps {
   readonly onOpenChange: (open: boolean) => void
   readonly initialDraft?: ScheduledTaskDraft | null
   readonly initialFocus?: ScheduledTaskFocusSection
+  readonly onDeleted?: () => void
 }
+
+const TRIGGER_CHIPS: readonly {
+  readonly id: TriggerMode
+  readonly label: string
+}[] = [
+  { id: "schedule", label: "Schedule" },
+  { id: "event", label: "Event" },
+  { id: "telegram", label: "Telegram" },
+  { id: "webhook", label: "Webhook" },
+]
 
 const FREQUENCY_OPTIONS = [
   { value: "daily", label: "Daily" },
@@ -96,11 +115,10 @@ const WEEKDAY_LABELS: Readonly<Record<string, string>> = {
   SU: "Sunday",
 }
 
-const WATCH_KIND_OPTIONS = [
-  { value: "__none__", label: "None" },
-  { value: "script", label: "Script" },
-  { value: "url", label: "URL" },
-  { value: "mcp", label: "MCP" },
+const EVENT_WATCH_KIND_OPTIONS = [
+  { value: "url", label: "Page changes (URL)" },
+  { value: "script", label: "Script pre-check" },
+  { value: "mcp", label: "MCP tool check" },
 ] as const
 
 export const DEFAULT_YUKI_SETUP_PROMPT =
@@ -129,7 +147,7 @@ function formatClock12h(raw: string): string {
 }
 
 export function formatScheduleSummary(scheduleType: string, schedule: string): string {
-  if (scheduleType === "daily") return `Every day at ${formatClock12h(schedule)}`
+  if (scheduleType === "daily") return `Daily ${formatClock12h(schedule)}`
   if (scheduleType === "interval") {
     const sec = Number(schedule)
     if (!Number.isFinite(sec) || sec <= 0) return `Every ${schedule}s`
@@ -164,16 +182,16 @@ export function formatScheduleSummary(scheduleType: string, schedule: string): s
       ? formatClock12h(`${hourMatch[1]!.padStart(2, "0")}:${(minMatch?.[1] ?? "00").padStart(2, "0")}`)
       : ""
     if (upper.includes("BYDAY=MO,TU,WE,TH,FR")) {
-      return timeStr ? `Weekdays at ${timeStr}` : "Weekdays"
+      return timeStr ? `Weekdays ${timeStr}` : "Weekdays"
     }
     const dayMatch = /BYDAY=([A-Z,]+)/.exec(upper)
     if (dayMatch) {
       const days = dayMatch[1]!.split(",")
       const dayLabel =
         days.length === 1 && WEEKDAY_LABELS[days[0]!]
-          ? `Every ${WEEKDAY_LABELS[days[0]!]}`
+          ? `${WEEKDAY_LABELS[days[0]!]}s`
           : `Weekly (${dayMatch[1]})`
-      return timeStr ? `${dayLabel} at ${timeStr}` : dayLabel
+      return timeStr ? `${dayLabel} ${timeStr}` : dayLabel
     }
     return schedule
   }
@@ -240,6 +258,14 @@ export function routineToDraft(routine: RoutineView): ScheduledTaskDraft {
   }
 }
 
+function inferTriggerMode(draft: ScheduledTaskDraft | null | undefined): TriggerMode {
+  if (!draft) return "schedule"
+  if (draft.surfaceId && draft.surfaceId.toLowerCase().includes("telegram")) return "telegram"
+  if (draft.watchTarget && draft.watchTarget.startsWith("webhook:")) return "webhook"
+  if (draft.watchKind) return "event"
+  return "schedule"
+}
+
 function parseClockTime(raw: string): { readonly hour: number; readonly minute: number } {
   const match = /^(\d{1,2}):(\d{2})$/.exec(raw.trim())
   if (!match) return { hour: 8, minute: 0 }
@@ -296,18 +322,44 @@ function parseWatchKind(value: string): "script" | "url" | "mcp" | null {
   return null
 }
 
+function renderTriggerIcon(id: TriggerMode): ReactElement {
+  const cls = "size-3.5 shrink-0"
+  switch (id) {
+    case "schedule":
+      return <Calendar className={cls} />
+    case "event":
+      return <Zap className={cls} />
+    case "telegram":
+      return <Send className={cls} />
+    case "webhook":
+      return <Webhook className={cls} />
+  }
+}
+
+function getLocalTimezoneLabel(): string {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+    return tz.replace(/_/g, " ")
+  } catch {
+    return "Local time"
+  }
+}
+
 export function ScheduledTaskModal({
   open,
   onOpenChange,
   initialDraft,
   initialFocus,
+  onDeleted,
 }: ScheduledTaskModalProps): ReactElement {
   const navigate = useNavigate()
   const sessions = useSessions()
   const upsertRoutine = useRoutineUpsertMutation()
+  const deleteRoutine = useRoutineDeleteMutation()
 
   const [name, setName] = useState("")
   const [prompt, setPrompt] = useState("")
+  const [triggerMode, setTriggerMode] = useState<TriggerMode>("schedule")
   const [frequency, setFrequency] = useState<ScheduleFrequency>("weekdays")
   const [time, setTime] = useState("08:00")
   const [weekday, setWeekday] = useState("MO")
@@ -315,39 +367,44 @@ export function ScheduledTaskModal({
   const [delaySeconds, setDelaySeconds] = useState("300")
   const [cronExpr, setCronExpr] = useState("0 8 * * 1-5")
   const [scheduleTouched, setScheduleTouched] = useState(false)
-  const [advancedOpen, setAdvancedOpen] = useState(false)
-  const [quietIfUnchanged, setQuietIfUnchanged] = useState(false)
+  const [quietIfUnchanged, setQuietIfUnchanged] = useState(true)
   const [channelId, setChannelId] = useState<string>("__main__")
   const [checkScript, setCheckScript] = useState("")
-  const [watchKind, setWatchKind] = useState<string>("__none__")
+  const [watchKind, setWatchKind] = useState<"script" | "url" | "mcp">("url")
   const [watchTarget, setWatchTarget] = useState("")
   const [autoDeleteOnMatch, setAutoDeleteOnMatch] = useState(false)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [copiedWebhook, setCopiedWebhook] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
   const wasOpenRef = useRef(false)
-  const formRef = useRef<HTMLFormElement | null>(null)
+  const nameInputRef = useRef<HTMLInputElement | null>(null)
+  const promptRef = useRef<HTMLTextAreaElement | null>(null)
   const triggerRef = useRef<HTMLDivElement | null>(null)
-  const permissionsRef = useRef<HTMLButtonElement | null>(null)
   const advancedRef = useRef<HTMLButtonElement | null>(null)
 
   const isEditing = Boolean(initialDraft?.id)
-  const isDirty =
-    !isEditing ||
-    name.trim() !== (initialDraft?.name ?? "").trim() ||
-    prompt.trim() !== (initialDraft?.prompt ?? "").trim() ||
-    scheduleTouched ||
-    quietIfUnchanged !== (initialDraft?.quietIfUnchanged ?? true) ||
-    channelId !== (initialDraft?.channelId ?? "__main__") ||
-    checkScript.trim() !== (initialDraft?.checkScript ?? "").trim() ||
-    watchKind !== (initialDraft?.watchKind ?? "__none__") ||
-    watchTarget.trim() !== (initialDraft?.watchTarget ?? "").trim() ||
-    autoDeleteOnMatch !== (initialDraft?.autoDeleteOnMatch ?? false)
+  const isBuiltin = Boolean(initialDraft?.id?.startsWith("builtin:"))
+  const localTz = useMemo(() => getLocalTimezoneLabel(), [])
+
+  const webhookPreviewUrl = useMemo(() => {
+    const origin =
+      typeof window !== "undefined" && window.location?.origin
+        ? window.location.origin
+        : "https://yuki.app"
+    const slug = initialDraft?.id ? initialDraft.id : "new-routine"
+    return `${origin}/hooks/${slug}`
+  }, [initialDraft?.id])
 
   useEffect(() => {
     const wasOpen = wasOpenRef.current
     wasOpenRef.current = open
     if (!open || wasOpen) return
+
+    const inferredMode = inferTriggerMode(initialDraft)
     setName(initialDraft?.name ?? "")
     setPrompt(initialDraft?.prompt ?? "")
+    setTriggerMode(inferredMode)
     setFrequency(initialDraft?.frequency ?? "weekdays")
     setTime(initialDraft?.time ?? "08:00")
     setWeekday(initialDraft?.weekday ?? "MO")
@@ -355,29 +412,19 @@ export function ScheduledTaskModal({
     setDelaySeconds(initialDraft?.delaySeconds ?? "300")
     setCronExpr(initialDraft?.cronExpr ?? "0 8 * * 1-5")
     setScheduleTouched(false)
-    setQuietIfUnchanged(Boolean(initialDraft?.quietIfUnchanged))
+    setQuietIfUnchanged(initialDraft ? Boolean(initialDraft.quietIfUnchanged) : true)
     setChannelId(initialDraft?.channelId ?? "__main__")
     setCheckScript(initialDraft?.checkScript ?? "")
-    setWatchKind(initialDraft?.watchKind ?? "__none__")
+    setWatchKind(initialDraft?.watchKind ?? "url")
     setWatchTarget(initialDraft?.watchTarget ?? "")
     setAutoDeleteOnMatch(Boolean(initialDraft?.autoDeleteOnMatch))
-    setAdvancedOpen(
-      initialFocus === "advanced" ||
-        Boolean(
-          initialDraft?.quietIfUnchanged ||
-            initialDraft?.channelId ||
-            initialDraft?.checkScript ||
-            initialDraft?.watchKind,
-        ),
-    )
+    setAdvancedOpen(initialFocus === "advanced" || Boolean(initialDraft?.checkScript))
+    setCopiedWebhook(false)
     setErrorMessage(null)
 
-    if (!initialFocus) return
     const rafId = window.requestAnimationFrame(() => {
-      if (initialFocus === "name") {
-        formRef.current?.querySelector<HTMLInputElement>("#routine-name")?.focus()
-      } else if (initialFocus === "instructions") {
-        const el = formRef.current?.querySelector<HTMLTextAreaElement>("#routine-prompt")
+      if (initialFocus === "instructions") {
+        const el = promptRef.current
         if (el) {
           el.focus()
           el.setSelectionRange(el.value.length, el.value.length)
@@ -385,25 +432,52 @@ export function ScheduledTaskModal({
       } else if (initialFocus === "trigger") {
         triggerRef.current?.scrollIntoView({ block: "nearest" })
         triggerRef.current?.querySelector<HTMLElement>("button")?.focus()
-      } else if (initialFocus === "permissions") {
-        permissionsRef.current?.focus()
       } else if (initialFocus === "advanced") {
         advancedRef.current?.scrollIntoView({ block: "nearest" })
+      } else if (!initialDraft?.id || initialFocus === "name") {
+        nameInputRef.current?.focus()
       }
     })
     return () => window.cancelAnimationFrame(rafId)
   }, [open, initialDraft, initialFocus])
 
-  const channelOptions = [
-    { value: "__main__", label: "Main Yuki chat" },
-    ...sessions
-      .filter((s) => s.id !== MAIN_THREAD_ID)
-      .slice(0, 30)
-      .map((s) => ({
-        value: s.id,
-        label: s.title || s.plainTitle || s.id,
-      })),
-  ]
+  const channelOptions = useMemo(
+    () => [
+      { value: "__main__", label: "Main Yuki chat" },
+      ...sessions
+        .filter((s) => s.id !== MAIN_THREAD_ID)
+        .slice(0, 30)
+        .map((s) => ({
+          value: s.id,
+          label: s.title || s.plainTitle || s.id,
+        })),
+    ],
+    [sessions],
+  )
+
+  const handleCopyWebhook = async () => {
+    try {
+      await navigator.clipboard.writeText(webhookPreviewUrl)
+      setCopiedWebhook(true)
+      toast.success("Copied webhook URL")
+      window.setTimeout(() => setCopiedWebhook(false), 1800)
+    } catch {
+      toast.error("Couldn't copy webhook URL")
+    }
+  }
+
+  const handleDelete = async () => {
+    if (!initialDraft?.id || isBuiltin) return
+    setErrorMessage(null)
+    try {
+      await deleteRoutine.mutateAsync({ routineId: initialDraft.id })
+      toast.success(`Deleted "${initialDraft.name}"`)
+      onOpenChange(false)
+      onDeleted?.()
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Failed to delete routine.")
+    }
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -411,10 +485,12 @@ export function ScheduledTaskModal({
 
     if (!name.trim()) {
       setErrorMessage("Enter a name for this routine.")
+      nameInputRef.current?.focus()
       return
     }
     if (!prompt.trim()) {
       setErrorMessage("Enter instructions for what Yuki should do.")
+      promptRef.current?.focus()
       return
     }
 
@@ -424,10 +500,29 @@ export function ScheduledTaskModal({
             scheduleType: initialDraft.rawScheduleType,
             schedule: initialDraft.rawSchedule,
           }
-        : buildScheduleSpec(frequency, time, weekday, intervalHours, delaySeconds, cronExpr)
+        : triggerMode === "event" && !scheduleTouched && !initialDraft?.id
+          ? { scheduleType: "interval" as const, schedule: "1800" }
+          : buildScheduleSpec(frequency, time, weekday, intervalHours, delaySeconds, cronExpr)
 
-    const resolvedWatchKind = parseWatchKind(watchKind)
-    const resolvedWatchTarget = resolvedWatchKind && watchTarget.trim() ? watchTarget.trim() : null
+    const initialMode = inferTriggerMode(initialDraft)
+    const modeChanged = triggerMode !== initialMode
+
+    let resolvedWatchKind: "script" | "url" | "mcp" | null = initialDraft?.watchKind ?? null
+    let resolvedWatchTarget: string | null = initialDraft?.watchTarget ?? null
+    let resolvedSurfaceId: string | null = initialDraft?.surfaceId ?? null
+
+    if (triggerMode === "event") {
+      resolvedWatchKind = parseWatchKind(watchKind) ?? "url"
+      resolvedWatchTarget = watchTarget.trim() ? watchTarget.trim() : null
+    } else if (triggerMode === "schedule" && modeChanged) {
+      resolvedWatchKind = null
+      resolvedWatchTarget = null
+    } else if (triggerMode === "telegram") {
+      resolvedSurfaceId = initialDraft?.surfaceId ?? "telegram"
+    } else if (triggerMode === "webhook") {
+      resolvedWatchTarget =
+        initialDraft?.watchTarget ?? (watchTarget.trim() || `webhook:${name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")}`)
+    }
 
     try {
       await upsertRoutine.mutateAsync({
@@ -444,10 +539,10 @@ export function ScheduledTaskModal({
           watchKind: resolvedWatchKind,
           watchTarget: resolvedWatchTarget,
           autoDeleteOnMatch,
-          surfaceId: initialDraft?.surfaceId ?? null,
+          surfaceId: resolvedSurfaceId,
         },
       })
-      toast.success(isEditing ? `Updated "${name.trim()}"` : `Created "${name.trim()}"`)
+      toast.success(isEditing ? `Saved "${name.trim()}"` : `Created "${name.trim()}"`)
       onOpenChange(false)
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Failed to save routine.")
@@ -456,358 +551,379 @@ export function ScheduledTaskModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup className="max-w-[671px]">
-        <DialogHeader>
-          <DialogTitle className="font-title font-normal text-title text-primary">
-            {isEditing ? "Edit routine" : "New routine"}
-          </DialogTitle>
-          {!isEditing ? (
-            <button
-              type="button"
-              onClick={() => {
-                onOpenChange(false)
-                startYukiRoutineSetup(navigate, DEFAULT_YUKI_SETUP_PROMPT, "New routine")
-              }}
-              className="mt-1 inline-block w-fit cursor-pointer text-footnote text-secondary underline underline-offset-2 transition-colors duration-fast ease-out hover:text-primary"
-            >
-              Set up with Yuki instead
-            </button>
-          ) : null}
-        </DialogHeader>
+      <DialogPopup className="max-w-[680px] rounded-xl bg-overlay p-0">
+        <DialogTitle className="sr-only">
+          {isEditing ? `Edit ${initialDraft?.name ?? "routine"}` : "New routine"}
+        </DialogTitle>
 
         <form
-          ref={formRef}
           className="flex min-h-0 flex-1 flex-col"
           onSubmit={(e) => void handleSubmit(e)}
         >
-          <DialogPanel className="space-y-4">
-            <div>
-              <label className="mb-2 block text-body text-primary" htmlFor="routine-name">
-                Name
-              </label>
-              <Input
-                id="routine-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Daily briefing"
-                className="text-base pointer-fine:text-body"
-              />
-            </div>
-
-            <div>
-              <label className="mb-2 block text-body text-primary" htmlFor="routine-prompt">
-                Instructions
-              </label>
-              <Textarea
-                id="routine-prompt"
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                placeholder="Give instructions for how you want this routine to run…"
-                rows={5}
-                className="min-h-[126px] text-base pointer-fine:text-body"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <Popover>
-                <PopoverTrigger
-                  ref={permissionsRef}
-                  type="button"
-                  aria-label="Routine permissions: Auto"
-                  className="inline-flex h-8 -ml-2 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-footnote text-primary transition-colors duration-fast ease-out hover:bg-fill-ghost-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
-                >
-                  <FastForward className="size-3.5 text-secondary" />
-                  <span>Auto</span>
-                  <ChevronDown className="size-3.5 text-muted" />
-                </PopoverTrigger>
-                <PopoverContent align="start" width="md" padding="default">
-                  <div className="space-y-2.5">
-                    <div className="flex items-start gap-2.5">
-                      <FastForward className="mt-0.5 size-4 shrink-0 text-secondary" />
-                      <div className="min-w-0">
-                        <div className="text-footnote font-medium text-primary">
-                          Auto — Runs without asking
-                        </div>
-                        <p className="mt-1 mb-0 text-caption text-secondary">
-                          Yuki executes scheduled routines in the background and uses enabled
-                          connectors without pausing for per-step approval.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-2 rounded-lg bg-surface-card p-2.5 text-caption text-secondary">
-                      <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-muted" />
-                      <span>
-                        Safe use: keep instructions specific, add a watch pre-check when polling
-                        external sources, and review run logs regularly. Tools that always require
-                        approval may pause or be skipped.
-                      </span>
-                    </div>
-                  </div>
-                </PopoverContent>
-              </Popover>
-
-              <Popover>
-                <PopoverTrigger
-                  type="button"
-                  aria-label="Routine model: Default model"
-                  className="inline-flex h-8 -mr-2 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-footnote text-secondary transition-colors duration-fast ease-out hover:bg-fill-ghost-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
-                >
-                  <span>Default model</span>
-                  <ChevronDown className="size-3.5 text-muted" />
-                </PopoverTrigger>
-                <PopoverContent align="end" width="sm" padding="compact">
-                  <div className="text-caption text-secondary">
-                    Runs with your workspace default model. Change it anytime in Settings.
-                  </div>
-                </PopoverContent>
-              </Popover>
-            </div>
-
-            <div className="rounded-[12px] bg-surface-card px-3.5 py-2.5 text-footnote text-secondary">
-              For this routine, Yuki will work and use connectors without pausing for approval,
-              though a tool that always needs approval can pause the routine or be unavailable.{" "}
+          {/* Header with large inline title input */}
+          <div className="px-6 pt-5 pb-3 pr-12">
+            <input
+              ref={nameInputRef}
+              id="routine-name"
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Name your routine"
+              aria-label="Routine name"
+              className="w-full border-0 bg-transparent p-0 font-title text-page-title font-normal text-primary placeholder:text-muted focus:outline-none"
+            />
+            {!isEditing ? (
               <button
                 type="button"
-                onClick={() => permissionsRef.current?.click()}
-                className="cursor-pointer text-primary underline underline-offset-2 hover:opacity-80"
+                onClick={() => {
+                  onOpenChange(false)
+                  startYukiRoutineSetup(navigate, DEFAULT_YUKI_SETUP_PROMPT, "New routine")
+                }}
+                className="mt-1.5 inline-flex cursor-pointer items-center gap-1.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary"
               >
-                See safe use tips
+                <Sparkles className="size-3.5 text-accent" />
+                <span>Ask Yuki instead</span>
               </button>
-            </div>
+            ) : initialDraft?.rawSchedule && initialDraft?.rawScheduleType ? (
+              <div className="mt-1 text-caption text-muted">
+                {formatScheduleSummary(initialDraft.rawScheduleType, initialDraft.rawSchedule)}
+              </div>
+            ) : null}
+          </div>
 
-            <div ref={triggerRef} className="flex flex-wrap items-center gap-2 pt-0.5">
-              <span className="mr-1.5 text-body text-primary">Trigger</span>
-              <span className="inline-flex h-[28px] items-center gap-1.5 rounded-[7px] bg-fill-ghost-selected px-2.5 text-footnote text-primary">
-                <CalendarClock className="size-3.5" />
-                <span>Schedule</span>
-              </span>
-
-              <div className="w-[140px]">
-                <Select
-                  value={frequency}
-                  onValueChange={(v) => {
-                    setFrequency(v as ScheduleFrequency)
-                    setScheduleTouched(true)
-                  }}
-                  options={[...FREQUENCY_OPTIONS]}
-                  label="Schedule frequency"
-                />
+          <DialogPanel className="space-y-5 px-6 pt-2 pb-4">
+            {/* Step 1: Trigger */}
+            <div ref={triggerRef}>
+              <div className="flex items-center gap-2.5">
+                <span className="grid size-5 shrink-0 place-items-center rounded-md bg-control text-caption font-medium text-secondary tabular-nums">
+                  1
+                </span>
+                <span className="text-body font-medium text-primary">Trigger</span>
               </div>
 
-              {frequency === "weekly" ? (
-                <div className="w-[126px]">
-                  <Select
-                    value={weekday}
-                    onValueChange={(v) => {
-                      setWeekday(v)
-                      setScheduleTouched(true)
-                    }}
-                    options={[...WEEKDAY_OPTIONS]}
-                    label="Day of week"
-                  />
+              <div className="mt-2.5 ml-7 space-y-2.5">
+                <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Trigger type">
+                  {TRIGGER_CHIPS.map((chip) => {
+                    const active = triggerMode === chip.id
+                    return (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setTriggerMode(chip.id)}
+                        className={cn(
+                          "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-footnote transition-colors duration-fast ease-out",
+                          active
+                            ? "border border-transparent bg-selected text-primary font-medium"
+                            : "border border-line bg-transparent text-secondary hover:bg-hover hover:text-primary",
+                        )}
+                      >
+                        {renderTriggerIcon(chip.id)}
+                        <span>{chip.label}</span>
+                      </button>
+                    )
+                  })}
                 </div>
-              ) : null}
 
-              {frequency === "daily" || frequency === "weekdays" || frequency === "weekly" ? (
-                <Input
-                  type="time"
-                  value={time}
-                  onChange={(e) => {
-                    setTime(e.target.value)
-                    setScheduleTouched(true)
-                  }}
-                  aria-label="Run time"
-                  className="w-[124px] text-base pointer-fine:text-body"
-                />
-              ) : null}
-
-              {frequency === "interval" ? (
-                <div className="flex items-center gap-1.5">
-                  <Input
-                    type="number"
-                    min="0.01"
-                    step="any"
-                    value={intervalHours}
-                    onChange={(e) => {
-                      setIntervalHours(e.target.value)
-                      setScheduleTouched(true)
-                    }}
-                    aria-label="Interval hours"
-                    className="w-[84px] text-base pointer-fine:text-body"
-                  />
-                  <span className="text-footnote text-secondary">hours</span>
-                </div>
-              ) : null}
-
-              {frequency === "delayed" ? (
-                <div className="flex items-center gap-1.5">
-                  <Input
-                    type="number"
-                    min="1"
-                    step="1"
-                    value={delaySeconds}
-                    onChange={(e) => {
-                      setDelaySeconds(e.target.value)
-                      setScheduleTouched(true)
-                    }}
-                    aria-label="Delay seconds"
-                    className="w-[96px] text-base pointer-fine:text-body"
-                  />
-                  <span className="text-footnote text-secondary">seconds</span>
-                </div>
-              ) : null}
-
-              {frequency === "cron" ? (
-                <Input
-                  value={cronExpr}
-                  onChange={(e) => {
-                    setCronExpr(e.target.value)
-                    setScheduleTouched(true)
-                  }}
-                  placeholder="0 8 * * 1-5"
-                  aria-label="Cron expression"
-                  className="w-[168px] font-mono text-base pointer-fine:text-body"
-                />
-              ) : null}
-            </div>
-
-            <div className="border-t border-hairline pt-3">
-              <button
-                ref={advancedRef}
-                type="button"
-                aria-expanded={advancedOpen}
-                onClick={() => setAdvancedOpen((v) => !v)}
-                className="inline-flex cursor-pointer items-center gap-1.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary"
-              >
-                <span>{advancedOpen ? "Hide advanced settings" : "Show all"}</span>
-                {advancedOpen ? (
-                  <ChevronDown className="size-3.5" />
-                ) : (
-                  <ChevronRight className="size-3.5" />
-                )}
-              </button>
-
-              {advancedOpen ? (
-                <div className="mt-3 space-y-3 rounded-[12px] bg-surface-card p-3.5">
-                  <label className="flex cursor-pointer items-center gap-2.5 text-footnote text-primary">
-                    <Checkbox
-                      checked={quietIfUnchanged}
-                      onCheckedChange={(checked) => setQuietIfUnchanged(Boolean(checked))}
-                    />
-                    <span>Quiet if unchanged (skip notification when nothing new happened)</span>
-                  </label>
-
-                  <div>
-                    <label className="mb-1 block text-caption text-secondary">
-                      Deliver results to chat
-                    </label>
-                    <Select
-                      value={channelId}
-                      onValueChange={setChannelId}
-                      options={channelOptions}
-                      label="Target chat"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-[140px_minmax(0,1fr)]">
-                    <div>
-                      <label className="mb-1 block text-caption text-secondary">
-                        Watch pre-check
-                      </label>
+                {triggerMode === "schedule" ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="w-[144px]">
                       <Select
-                        value={watchKind}
-                        onValueChange={setWatchKind}
-                        options={[...WATCH_KIND_OPTIONS]}
-                        label="Watch kind"
+                        value={frequency}
+                        onValueChange={(v) => {
+                          setFrequency(v as ScheduleFrequency)
+                          setScheduleTouched(true)
+                        }}
+                        options={[...FREQUENCY_OPTIONS]}
+                        label="Schedule frequency"
                       />
                     </div>
-                    {watchKind !== "__none__" ? (
-                      <div>
-                        <label
-                          className="mb-1 block text-caption text-secondary"
-                          htmlFor="routine-watch-target"
-                        >
-                          Watch target
-                        </label>
-                        <Input
-                          id="routine-watch-target"
-                          value={watchTarget}
-                          onChange={(e) => setWatchTarget(e.target.value)}
-                          placeholder={
-                            watchKind === "url"
-                              ? "https://example.com/status"
-                              : watchKind === "mcp"
-                                ? "server.toolName"
-                                : "Command or script target"
-                          }
-                          className="text-base pointer-fine:text-body"
-                        />
-                      </div>
-                    ) : null}
-                  </div>
 
-                  {watchKind !== "__none__" ? (
-                    <label className="flex cursor-pointer items-center gap-2.5 text-footnote text-primary">
+                    {frequency === "weekly" ? (
+                      <>
+                        <span className="text-footnote text-secondary">on</span>
+                        <div className="w-[126px]">
+                          <Select
+                            value={weekday}
+                            onValueChange={(v) => {
+                              setWeekday(v)
+                              setScheduleTouched(true)
+                            }}
+                            options={[...WEEKDAY_OPTIONS]}
+                            label="Day of week"
+                          />
+                        </div>
+                      </>
+                    ) : null}
+
+                    {frequency === "daily" || frequency === "weekdays" || frequency === "weekly" ? (
+                      <>
+                        <span className="text-footnote text-secondary">at</span>
+                        <Input
+                          type="time"
+                          value={time}
+                          onChange={(e) => {
+                            setTime(e.target.value)
+                            setScheduleTouched(true)
+                          }}
+                          aria-label="Run time"
+                          className="w-[120px] rounded-md text-base pointer-fine:text-footnote"
+                        />
+                      </>
+                    ) : null}
+
+                    {frequency === "interval" ? (
+                      <>
+                        <span className="text-footnote text-secondary">every</span>
+                        <Input
+                          type="number"
+                          min="0.01"
+                          step="any"
+                          value={intervalHours}
+                          onChange={(e) => {
+                            setIntervalHours(e.target.value)
+                            setScheduleTouched(true)
+                          }}
+                          aria-label="Interval hours"
+                          className="w-[80px] rounded-md text-base pointer-fine:text-footnote"
+                        />
+                        <span className="text-footnote text-secondary">hours</span>
+                      </>
+                    ) : null}
+
+                    {frequency === "delayed" ? (
+                      <>
+                        <span className="text-footnote text-secondary">in</span>
+                        <Input
+                          type="number"
+                          min="1"
+                          step="1"
+                          value={delaySeconds}
+                          onChange={(e) => {
+                            setDelaySeconds(e.target.value)
+                            setScheduleTouched(true)
+                          }}
+                          aria-label="Delay seconds"
+                          className="w-[92px] rounded-md text-base pointer-fine:text-footnote"
+                        />
+                        <span className="text-footnote text-secondary">seconds</span>
+                      </>
+                    ) : null}
+
+                    {frequency === "cron" ? (
+                      <Input
+                        value={cronExpr}
+                        onChange={(e) => {
+                          setCronExpr(e.target.value)
+                          setScheduleTouched(true)
+                        }}
+                        placeholder="0 8 * * 1-5"
+                        aria-label="Cron expression"
+                        className="w-[168px] rounded-md font-mono text-base pointer-fine:text-footnote"
+                      />
+                    ) : null}
+
+                    <span className="text-caption text-muted">{localTz}</span>
+                  </div>
+                ) : triggerMode === "event" ? (
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-[176px_minmax(0,1fr)]">
+                      <Select
+                        value={watchKind}
+                        onValueChange={(v) => {
+                          const parsed = parseWatchKind(v)
+                          if (parsed) setWatchKind(parsed)
+                        }}
+                        options={[...EVENT_WATCH_KIND_OPTIONS]}
+                        label="Watch type"
+                      />
+                      <Input
+                        id="routine-watch-target"
+                        value={watchTarget}
+                        onChange={(e) => setWatchTarget(e.target.value)}
+                        placeholder={
+                          watchKind === "url"
+                            ? "https://example.com/changelog"
+                            : watchKind === "mcp"
+                              ? "server.toolName"
+                              : "Command or script target"
+                        }
+                        aria-label="Watch target"
+                        className="rounded-md text-base pointer-fine:text-footnote"
+                      />
+                    </div>
+                    <label className="flex cursor-pointer items-center gap-2 text-footnote text-secondary hover:text-primary">
                       <Checkbox
                         checked={autoDeleteOnMatch}
                         onCheckedChange={(checked) => setAutoDeleteOnMatch(Boolean(checked))}
                       />
                       <span>Auto-delete routine after first match</span>
                     </label>
-                  ) : null}
-
-                  <div>
-                    <label
-                      className="mb-1 block text-caption text-secondary"
-                      htmlFor="routine-check-script"
-                    >
-                      Optional pre-check script
-                    </label>
-                    <Textarea
-                      id="routine-check-script"
-                      value={checkScript}
-                      onChange={(e) => setCheckScript(e.target.value)}
-                      placeholder="Optional command or condition before running instructions"
-                      rows={2}
-                      className="font-mono text-base pointer-fine:text-body"
-                    />
                   </div>
-                </div>
-              ) : null}
+                ) : triggerMode === "telegram" ? (
+                  <div className="flex flex-wrap items-center gap-2 rounded-lg bg-soft px-3 py-2 text-footnote text-secondary">
+                    <Send className="size-3.5 shrink-0 text-muted" />
+                    <span>Runs when an incoming Telegram message arrives on your connected surface.</span>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="min-w-0 flex-1 truncate rounded-md bg-control px-3 py-1.5 font-mono text-caption text-secondary">
+                      {webhookPreviewUrl}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyWebhook()}
+                      className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-control px-2.5 text-caption text-secondary transition-colors duration-fast ease-out hover:bg-control-hover hover:text-primary"
+                    >
+                      {copiedWebhook ? (
+                        <>
+                          <Check className="size-3.5 text-success" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="size-3.5" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div className="flex items-start gap-2.5 pt-1 text-footnote text-secondary">
-              <Cloud className="mt-0.5 size-4 shrink-0 text-muted" />
-              <span>Yuki runs this in the cloud even when your browser is closed.</span>
+            {/* Step 2: Instructions */}
+            <div>
+              <div className="flex items-center gap-2.5">
+                <span className="grid size-5 shrink-0 place-items-center rounded-md bg-control text-caption font-medium text-secondary tabular-nums">
+                  2
+                </span>
+                <span className="text-body font-medium text-primary">Instructions</span>
+              </div>
+
+              <div className="mt-2.5 ml-7 space-y-3">
+                <textarea
+                  ref={promptRef}
+                  id="routine-prompt"
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  placeholder="What should Yuki do each time this routine runs?"
+                  rows={4}
+                  aria-label="Routine instructions"
+                  className="min-h-[112px] w-full resize-y rounded-lg border border-subtle bg-sunken p-3 text-base text-primary placeholder:text-muted focus:border-strong focus:outline-none pointer-fine:text-footnote"
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-caption text-secondary">Posts to</span>
+                    <div className="w-[184px]">
+                      <Select
+                        value={channelId}
+                        onValueChange={setChannelId}
+                        options={channelOptions}
+                        label="Target chat"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Switch
+                      checked={quietIfUnchanged}
+                      label="Stay quiet if nothing changed"
+                      onCheckedChange={setQuietIfUnchanged}
+                    />
+                    <span className="text-footnote text-secondary">
+                      Stay quiet if nothing changed
+                    </span>
+                  </div>
+                </div>
+
+                {/* Optional advanced pre-check script */}
+                <div className="pt-1">
+                  <button
+                    ref={advancedRef}
+                    type="button"
+                    aria-expanded={advancedOpen}
+                    onClick={() => setAdvancedOpen((v) => !v)}
+                    className="inline-flex cursor-pointer items-center gap-1 text-caption text-muted transition-colors duration-fast ease-out hover:text-secondary"
+                  >
+                    {advancedOpen ? (
+                      <ChevronDown className="size-3.5" />
+                    ) : (
+                      <ChevronRight className="size-3.5" />
+                    )}
+                    <span>{advancedOpen ? "Hide pre-check script" : "Pre-check script"}</span>
+                  </button>
+
+                  {advancedOpen ? (
+                    <div className="mt-2">
+                      <Textarea
+                        id="routine-check-script"
+                        value={checkScript}
+                        onChange={(e) => setCheckScript(e.target.value)}
+                        placeholder="Optional zero-token command or condition before waking Yuki"
+                        rows={2}
+                        aria-label="Pre-check script"
+                        className="rounded-md bg-sunken font-mono text-base pointer-fine:text-footnote"
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              </div>
             </div>
 
             {errorMessage ? (
-              <div className="rounded-[8px] bg-danger px-3 py-2 text-footnote text-danger">
+              <div className="ml-7 rounded-md bg-danger px-3 py-2 text-footnote text-danger">
                 {errorMessage}
               </div>
             ) : null}
           </DialogPanel>
 
-          <DialogFooter>
-            <button
-              type="button"
-              onClick={() => onOpenChange(false)}
-              className={SECONDARY_PILL_BUTTON_CLASS}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={upsertRoutine.isPending || (isEditing && !isDirty)}
-              className={PRIMARY_PILL_BUTTON_CLASS}
-            >
-              {upsertRoutine.isPending
-                ? "Saving…"
-                : isEditing
-                  ? "Save changes"
-                  : "Create"}
-            </button>
-          </DialogFooter>
+          {/* Footer */}
+          <div className="flex items-center justify-between gap-3 border-t border-subtle px-6 py-3.5">
+            <div className="min-w-0">
+              {isEditing ? (
+                <button
+                  type="button"
+                  disabled={isBuiltin || deleteRoutine.isPending}
+                  onClick={() => void handleDelete()}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-footnote text-danger transition-colors duration-fast ease-out hover:bg-danger disabled:pointer-events-none disabled:opacity-disabled"
+                >
+                  <Trash2 className="size-3.5" />
+                  <span>{deleteRoutine.isPending ? "Deleting…" : "Delete"}</span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5 text-caption text-muted">
+                  <Cloud className="size-3.5 shrink-0" />
+                  <span className="truncate">Runs in the cloud, even when the app is closed</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenChange(false)}
+                className="inline-flex h-7 cursor-pointer items-center rounded-md bg-control px-3 text-footnote text-secondary transition-colors duration-fast ease-out hover:bg-control-hover hover:text-primary"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={upsertRoutine.isPending}
+                className="inline-flex h-7 cursor-pointer items-center rounded-md bg-accent-solid px-3 text-footnote font-medium text-on-accent transition-colors duration-fast ease-out hover:bg-accent-hover disabled:pointer-events-none disabled:opacity-disabled"
+              >
+                {upsertRoutine.isPending
+                  ? isEditing
+                    ? "Saving…"
+                    : "Creating…"
+                  : isEditing
+                    ? "Save changes"
+                    : "Create routine"}
+              </button>
+            </div>
+          </div>
         </form>
       </DialogPopup>
     </Dialog>

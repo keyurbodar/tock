@@ -103,7 +103,7 @@ export function CommandDialog({
               }
             }}
             className={cn(
-              "glass-palette relative flex max-h-[min(--spacing(105),calc(100dvh-2*max(--spacing(4),14vh)))] w-full max-w-168 flex-col overflow-hidden text-primary outline-none [-webkit-app-region:no-drag] transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95",
+              "relative flex max-h-[min(--spacing(105),calc(100dvh-2*max(--spacing(4),14vh)))] w-full max-w-168 flex-col overflow-hidden rounded-xl border-[0.5px] border-line bg-overlay text-primary shadow-overlay outline-none [-webkit-app-region:no-drag] transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95",
               className,
             )}
           >
@@ -215,7 +215,7 @@ export function CommandItem({ className, ...props }: CommandItemProps) {
     <CmdkCommand.Item
       data-slot="command-item"
       className={cn(
-        "relative flex min-h-9 cursor-pointer select-none items-center gap-xs rounded-lg px-3 py-2 text-base font-control text-primary outline-none pointer-fine:text-body data-[selected=true]:bg-fill-ghost-selected data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-disabled [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-secondary",
+        "relative flex min-h-10 cursor-pointer select-none items-center gap-2 rounded-md px-2.5 py-2 text-base font-control text-primary outline-none pointer-fine:text-body data-[selected=true]:bg-selected data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-disabled [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-secondary",
         className,
       )}
       {...props}
@@ -248,7 +248,7 @@ export function CommandSeparator({ className, ...props }: CommandSeparatorProps)
   return (
     <CmdkCommand.Separator
       data-slot="command-separator"
-      className={cn("mx-2 my-1 h-px bg-[var(--cds-border-line-muted)]", className)}
+      className={cn("mx-2 my-1 h-[0.5px] bg-line", className)}
       {...props}
     />
   )

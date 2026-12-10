@@ -30,7 +30,6 @@ import {
 import { MoreDotsIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 import {
-  EXPLORE_PAGE_INNER_CLASS,
   EXPLORE_PAGE_SHELL_CLASS,
   ICON_BUTTON_CLASS,
   PRIMARY_PILL_BUTTON_CLASS,
@@ -729,7 +728,7 @@ export function RoutineDetailPage(): ReactElement {
       </div>
 
       <div className={cn(EXPLORE_PAGE_SHELL_CLASS, "flex-1")}>
-        <div className={EXPLORE_PAGE_INNER_CLASS}>
+        <div className="mx-auto w-full max-w-[840px] px-6 pt-10 pb-16">
           {routinesQuery.isLoading ? (
             <div className="space-y-4">
               <Skeleton className="h-9 w-64 rounded-lg" />
@@ -863,9 +862,9 @@ export function RoutineDetailPage(): ReactElement {
                           aria-selected={historyFilter === "all"}
                           onClick={() => setHistoryFilter("all")}
                           className={cn(
-                            "h-full cursor-pointer rounded-[6px] px-2.5 transition-colors duration-fast ease-out",
+                            "h-full cursor-pointer rounded-md px-2.5 transition-colors duration-fast ease-out",
                             historyFilter === "all"
-                              ? "bg-fill-ghost-selected text-primary shadow-card-ring"
+                              ? "bg-selected text-primary shadow-card-ring"
                               : "text-secondary hover:text-primary",
                           )}
                         >
@@ -877,9 +876,9 @@ export function RoutineDetailPage(): ReactElement {
                           aria-selected={historyFilter === "failed"}
                           onClick={() => setHistoryFilter("failed")}
                           className={cn(
-                            "h-full cursor-pointer rounded-[6px] px-2.5 transition-colors duration-fast ease-out",
+                            "h-full cursor-pointer rounded-md px-2.5 transition-colors duration-fast ease-out",
                             historyFilter === "failed"
-                              ? "bg-fill-ghost-selected text-primary shadow-card-ring"
+                              ? "bg-selected text-primary shadow-card-ring"
                               : "text-secondary hover:text-primary",
                           )}
                         >
@@ -908,14 +907,14 @@ export function RoutineDetailPage(): ReactElement {
                             aria-label={label}
                             onClick={() => openRunLog(run.id)}
                             className={cn(
-                              "min-w-0 flex-1 cursor-pointer rounded-[2px] transition-colors duration-fast ease-out",
+                              "min-w-0 flex-1 cursor-pointer rounded-xs transition-colors duration-fast ease-out",
                               run.status === "failed"
                                 ? "bg-fill-danger hover:bg-fill-danger-hover"
                                 : run.status === "running"
                                   ? "bg-fill-accent animate-pulse"
                                   : run.status === "skipped"
-                                    ? "border border-hairline bg-transparent hover:bg-fill-ghost-hover"
-                                    : "bg-fill-ghost-selected hover:bg-ink-muted",
+                                    ? "border border-subtle bg-transparent hover:bg-hover"
+                                    : "bg-selected hover:bg-ink-muted",
                               selectedRunId === run.id && "ring-1 ring-ink",
                             )}
                           />
@@ -1067,6 +1066,7 @@ export function RoutineDetailPage(): ReactElement {
         onOpenChange={setEditOpen}
         initialDraft={editDraft}
         initialFocus={editFocus}
+        onDeleted={() => void navigate({ to: "/routines" })}
       />
     </div>
   )

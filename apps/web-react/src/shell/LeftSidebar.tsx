@@ -5,9 +5,12 @@ import {
   Archive01Icon,
   ArrowDown01Icon,
   ArrowRight01Icon,
+  Cancel01Icon,
   Clock01Icon,
   DashboardSquare01Icon,
   Delete02Icon,
+  FilterHorizontalIcon,
+  Folder01Icon,
   Globe02Icon,
   HelpCircleIcon,
   InformationCircleIcon,
@@ -86,6 +89,7 @@ import {
   type OwnerProfile,
   type Session,
 } from "~/state/app-store"
+import { useRoutinesQuery } from "~/state/queries"
 import { useWorkspaceStore } from "~/state/workspace-store"
 import { ChannelIconColorDialog } from "./ChannelIconColorDialog"
 import { hold } from "./resize"
@@ -105,6 +109,49 @@ interface UndoNotice {
   readonly id: string
   readonly title: string
   readonly previousArchived: boolean
+}
+
+type SidebarFilter = "all" | "running" | "needs" | "pinned"
+
+interface SectionFolderGroup {
+  readonly name: string
+  readonly sessions: readonly Session[]
+  readonly inkClass: string
+}
+
+function isSessionRunning(session: Session): boolean {
+  return Boolean(session.busy || session.status === "working")
+}
+
+function isSessionNeedsYou(session: Session): boolean {
+  return session.status === "needs" || Boolean(session.meta?.unread)
+}
+
+function matchesSearchQuery(session: Session, normalizedQuery: string): boolean {
+  if (!normalizedQuery) return true
+  const title = getChatDisplayTitle(session.id, titleOf(session)).toLowerCase()
+  if (title.includes(normalizedQuery)) return true
+  const preview = session.preview?.toLowerCase() ?? ""
+  if (preview.includes(normalizedQuery)) return true
+  const folder = session.meta?.folder?.toLowerCase() ?? ""
+  return folder.includes(normalizedQuery)
+}
+
+function matchesSidebarFilter(session: Session, filter: SidebarFilter): boolean {
+  switch (filter) {
+    case "all":
+      return true
+    case "running":
+      return isSessionRunning(session)
+    case "needs":
+      return isSessionNeedsYou(session)
+    case "pinned":
+      return Boolean(session.meta?.pinned)
+    default: {
+      const _exhaustive: never = filter
+      return _exhaustive
+    }
+  }
 }
 
 const INITIAL_RECENTS_COUNT = 5
@@ -408,6 +455,7 @@ function ChannelRow({
   open,
   renaming,
   showIcon,
+  indented = false,
   draggableToPin,
   onStartRename,
   onFinishRename,
@@ -422,6 +470,7 @@ function ChannelRow({
   readonly open: boolean
   readonly renaming: boolean
   readonly showIcon: boolean
+  readonly indented?: boolean
   readonly draggableToPin: boolean
   readonly onStartRename: () => void
   readonly onFinishRename: () => void
@@ -559,7 +608,7 @@ function ChannelRow({
         clone.style.zIndex = "50"
         clone.style.pointerEvents = "none"
         clone.style.opacity = "0.92"
-        clone.style.borderRadius = "9px"
+        clone.style.borderRadius = "6px"
         clone.style.background = "var(--cds-surface-popover)"
         clone.style.boxShadow = "0 12px 30px rgb(0 0 0 / 0.4)"
         document.body.appendChild(clone)
@@ -627,7 +676,7 @@ function ChannelRow({
       data-row-wrap=""
       data-id={session.id}
       className={cn(
-        "group/row relative rounded-[9px] transition-colors duration-fast",
+        "group/row relative rounded-md transition-colors duration-fast",
         open
           ? "bg-selected hover:bg-selected-hover [--yk-bg:var(--yk-n-5)]"
           : "hover:bg-hover hover:[--yk-bg:var(--yk-n-4)]",
@@ -641,7 +690,10 @@ function ChannelRow({
       <a
         href={`/t/${session.id}`}
         data-row=""
-        className="flex h-[34px] w-full min-w-0 cursor-pointer select-none items-center gap-3 rounded-[9px] px-2.5 text-start text-body no-underline outline-hidden focus-visible:shadow-focus"
+        className={cn(
+          "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-md pe-2.5 text-start text-body no-underline outline-hidden focus-visible:shadow-focus",
+          indented ? "ps-7" : "ps-2.5",
+        )}
         aria-current={open ? "page" : undefined}
         aria-label={`${label} chat`}
         onPointerDown={handlePointerDown}
@@ -666,8 +718,8 @@ function ChannelRow({
         onDoubleClick={() => onStartRename()}
       >
         {showIcon && (
-          <span className="grid size-5 flex-none place-items-center">
-            <GlyphIcon size={20} className="size-5" />
+          <span className="grid size-4.5 flex-none place-items-center">
+            <GlyphIcon size={18} className="size-4.5" />
           </span>
         )}
         <span
@@ -737,7 +789,7 @@ function SettingsMenu({
   return (
     <Menu>
       <MenuTrigger
-        className="grid size-[30px] flex-none cursor-pointer place-items-center rounded-[8px] text-secondary outline-hidden transition-colors duration-fast hover:bg-hover hover:text-primary aria-expanded:bg-hover data-popup-open:bg-hover focus-visible:shadow-focus"
+        className="grid size-8 flex-none cursor-pointer place-items-center rounded-md text-secondary outline-hidden transition-colors duration-fast hover:bg-hover hover:text-primary aria-expanded:bg-hover data-popup-open:bg-hover focus-visible:shadow-focus"
         aria-label="Settings and account"
       >
         <AppIcon icon={Settings01Icon} size={18} />
@@ -872,11 +924,11 @@ export function LeftSidebar({
     ? null
     : (activeSubagent?.parentThreadId ?? activeThreadId)
   const owner = useOwner()
+  const { data: routines = [] } = useRoutinesQuery()
 
   const sidebarOpen = useWorkspaceStore((s) => s.sidebarOpen)
   const storeSidebarWidth = useWorkspaceStore((s) => s.sidebarWidth)
   const setStoreSidebarWidth = useWorkspaceStore((s) => s.setSidebarWidth)
-  const setPaletteOpen = useWorkspaceStore((s) => s.setPaletteOpen)
   const setShortcutsOpen = useWorkspaceStore((s) => s.setShortcutsOpen)
   const toggleSidebar = useWorkspaceStore((s) => s.toggleSidebar)
 
@@ -887,6 +939,10 @@ export function LeftSidebar({
   const [showArchived, setShowArchived] = useState(false)
   const [droppingPin, setDroppingPin] = useState(false)
   const [undoNotice, setUndoNotice] = useState<UndoNotice | null>(null)
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState("")
+  const [activeFilter, setActiveFilter] = useState<SidebarFilter>("all")
+  const [collapsedFolders, setCollapsedFolders] = useState<ReadonlySet<string>>(() => new Set())
 
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window === "undefined" ? 1280 : window.innerWidth,
@@ -896,6 +952,7 @@ export function LeftSidebar({
   )
 
   const asideRef = useRef<HTMLElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const undoTimerRef = useRef<number | undefined>(undefined)
   const mainWarmTimerRef = useRef<number | undefined>(undefined)
 
@@ -983,30 +1040,120 @@ export function LeftSidebar({
       ),
     [sessions],
   )
-  const pinnedChannels = useMemo(
-    () => channels.filter((s) => Boolean(s.meta?.pinned)),
-    [channels],
-  )
-  const unpinnedChannels = useMemo(
-    () => channels.filter((s) => !s.meta?.pinned && !isEmptyDraftChat(s)),
+
+  const normalizedQuery = searchQuery.trim().toLowerCase()
+  const hasActiveFilter = normalizedQuery.length > 0 || activeFilter !== "all"
+
+  const filterableChannels = useMemo(
+    () => channels.filter((s) => Boolean(s.meta?.pinned) || Boolean(s.meta?.folder?.trim()) || !isEmptyDraftChat(s)),
     [channels],
   )
 
+  const queryMatchedChannels = useMemo(
+    () => filterableChannels.filter((s) => matchesSearchQuery(s, normalizedQuery)),
+    [filterableChannels, normalizedQuery],
+  )
+
+  const filterCounts = useMemo(() => {
+    let running = 0
+    let needs = 0
+    let pinned = 0
+    for (const s of queryMatchedChannels) {
+      if (isSessionRunning(s)) running++
+      if (isSessionNeedsYou(s)) needs++
+      if (s.meta?.pinned) pinned++
+    }
+    return {
+      all: queryMatchedChannels.length,
+      running,
+      needs,
+      pinned,
+    }
+  }, [queryMatchedChannels])
+
+  const filteredChannels = useMemo(
+    () => queryMatchedChannels.filter((s) => matchesSidebarFilter(s, activeFilter)),
+    [activeFilter, queryMatchedChannels],
+  )
+
+  const folderGroups = useMemo<readonly SectionFolderGroup[]>(() => {
+    const grouped = new Map<string, Session[]>()
+    for (const session of filteredChannels) {
+      const folder = session.meta?.folder?.trim()
+      if (!folder) continue
+      const existing = grouped.get(folder)
+      if (existing) {
+        existing.push(session)
+      } else {
+        grouped.set(folder, [session])
+      }
+    }
+    return Array.from(grouped.entries()).map(([name, groupSessions]) => {
+      const first = groupSessions[0]
+      const inkClass = first ? glyphOf(first).hue : "text-secondary"
+      return { name, sessions: groupSessions, inkClass }
+    })
+  }, [filteredChannels])
+
+  const pinnedChannels = useMemo(
+    () => filteredChannels.filter((s) => Boolean(s.meta?.pinned) && !s.meta?.folder?.trim()),
+    [filteredChannels],
+  )
+  const unpinnedChannels = useMemo(
+    () =>
+      filteredChannels.filter(
+        (s) => !s.meta?.pinned && !s.meta?.folder?.trim() && !isEmptyDraftChat(s),
+      ),
+    [filteredChannels],
+  )
+
   const visibleUnpinnedChannels = useMemo(() => {
-    if (showAllRecents || unpinnedChannels.length <= INITIAL_RECENTS_COUNT) {
+    if (hasActiveFilter || showAllRecents || unpinnedChannels.length <= INITIAL_RECENTS_COUNT) {
       return unpinnedChannels
     }
     const head = unpinnedChannels.slice(0, INITIAL_RECENTS_COUNT)
     if (head.some((s) => s.id === effectiveActiveThreadId)) return head
     const active = unpinnedChannels.find((s) => s.id === effectiveActiveThreadId)
     return active ? [...head, active] : head
-  }, [effectiveActiveThreadId, showAllRecents, unpinnedChannels])
+  }, [effectiveActiveThreadId, hasActiveFilter, showAllRecents, unpinnedChannels])
+
+  const filteredArchivedChannels = useMemo(
+    () =>
+      hasActiveFilter
+        ? archivedChannels.filter(
+            (s) => matchesSearchQuery(s, normalizedQuery) && matchesSidebarFilter(s, activeFilter),
+          )
+        : archivedChannels,
+    [activeFilter, archivedChannels, hasActiveFilter, normalizedQuery],
+  )
+
+  const routineRunningCount = useMemo(
+    () => routines.filter((r) => r.hasActiveRun || r.lastRunStatus === "running").length,
+    [routines],
+  )
+  const routineFailedCount = useMemo(
+    () => routines.filter((r) => r.enabled && r.lastRunStatus === "failed").length,
+    [routines],
+  )
+  const routineAttentionCount = routineRunningCount + routineFailedCount
+
+  const toggleFolderCollapsed = useCallback((folderName: string) => {
+    setCollapsedFolders((prev) => {
+      const next = new Set(prev)
+      if (next.has(folderName)) {
+        next.delete(folderName)
+      } else {
+        next.add(folderName)
+      }
+      return next
+    })
+  }, [])
 
   const isEverything =
     !isNonThreadRoute && (!effectiveActiveThreadId || effectiveActiveThreadId === MAIN_THREAD_ID)
 
   const handleNavigatePath = useCallback(
-    (to: "/routines" | "/explore") => {
+    (to: "/scheduled" | "/explore") => {
       hidePeek()
       void navigate({ to })
       if (peek) {
@@ -1233,10 +1380,40 @@ export function LeftSidebar({
   }
 
   const displayName = owner?.name || "Owner"
-  const mainPreview =
-    mainSession?.preview?.trim() ||
-    (mainSession?.busy ? "Working…" : "Main workspace thread")
-  const hasMoreRecents = unpinnedChannels.length > INITIAL_RECENTS_COUNT
+  const hasMoreRecents = !hasActiveFilter && unpinnedChannels.length > INITIAL_RECENTS_COUNT
+  const showSectionsGroup = folderGroups.length > 0 || pinnedChannels.length > 0 || droppingPin
+  const showFilterBar = filterOpen || hasActiveFilter
+  const hasNoFilterMatches =
+    hasActiveFilter &&
+    folderGroups.length === 0 &&
+    pinnedChannels.length === 0 &&
+    unpinnedChannels.length === 0
+
+  const filterChips: ReadonlyArray<{
+    readonly id: SidebarFilter
+    readonly label: string
+    readonly count: number
+  }> = [
+    { id: "all", label: "All", count: filterCounts.all },
+    { id: "running", label: "Running", count: filterCounts.running },
+    { id: "needs", label: "Needs you", count: filterCounts.needs },
+    { id: "pinned", label: "Pinned", count: filterCounts.pinned },
+  ]
+
+  const handleToggleFilterBar = () => {
+    if (showFilterBar) {
+      setFilterOpen(false)
+      if (hasActiveFilter) {
+        setSearchQuery("")
+        setActiveFilter("all")
+      }
+      return
+    }
+    setFilterOpen(true)
+    requestAnimationFrame(() => {
+      searchInputRef.current?.focus()
+    })
+  }
 
   return (
     <>
@@ -1251,8 +1428,8 @@ export function LeftSidebar({
         style={{ "--sidebar-width": `${renderedWidth}px` } as CSSProperties}
         className={cn(
           peek
-            ? "glass-menu fixed inset-y-2 start-2 z-40 w-(--sidebar-width) overflow-hidden rounded-[14px] shadow-[0_24px_60px_rgb(0_0_0/0.5)]"
-            : "relative min-h-0 w-(--sidebar-width) flex-none overflow-hidden border-e border-(--yk-sidebar-border) bg-surface-sidebar transition-[width,opacity] duration-sheet ease-snap data-collapsed:w-0 data-collapsed:border-e-0 data-collapsed:opacity-0",
+            ? "glass-menu fixed inset-y-2 start-2 z-40 w-(--sidebar-width) overflow-hidden rounded-lg shadow-[0_24px_60px_rgb(0_0_0/0.5)]"
+            : "relative min-h-0 w-(--sidebar-width) flex-none overflow-hidden border-e border-(--yk-sidebar-border) bg-canvas transition-[width,opacity] duration-sheet ease-snap data-collapsed:w-0 data-collapsed:border-e-0 data-collapsed:opacity-0",
           className,
         )}
       >
@@ -1262,205 +1439,362 @@ export function LeftSidebar({
           style={{ width: "var(--sidebar-width)" }}
           className={cn(
             "flex h-full min-h-0 flex-col overflow-hidden [contain:layout_paint]",
-            !peek && "bg-surface-sidebar",
+            !peek && "bg-canvas",
           )}
         >
-          {/* Top bar: Search + New chat (+) */}
-          <div className="flex shrink-0 items-center gap-1 pt-3 pe-2.5 pb-1 ps-3">
+          {/* Top Action Bar: [+ New chat] + Search/Filter toggle */}
+          <div className="flex shrink-0 items-center gap-1.5 px-2.5 pt-3 pb-2">
             <button
               type="button"
-              onClick={() => {
-                hidePeek()
-                if (peek) onPeekClose?.()
-                setPaletteOpen(true)
-              }}
-              className="flex h-[34px] min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-[9px] px-2.5 text-start text-body text-secondary outline-hidden transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus"
+              onClick={handleCreateChat}
+              className="flex h-8 min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 rounded-md bg-soft px-2.5 text-body text-primary outline-hidden transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
             >
-              <AppIcon icon={Search01Icon} size={16} className="shrink-0" />
-              <span className="flex-1 truncate">Search</span>
+              <AppIcon icon={Add01Icon} size={15} className="shrink-0 text-secondary" />
+              <span className="truncate">New chat</span>
             </button>
             <button
               type="button"
-              aria-label="New chat"
-              title="New chat"
-              onClick={handleCreateChat}
-              className="grid size-[30px] flex-none cursor-pointer place-items-center rounded-[8px] text-secondary outline-hidden transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus"
+              aria-label={showFilterBar ? "Close search and filters" : "Search and filter chats"}
+              aria-expanded={showFilterBar}
+              title="Search & filter"
+              onClick={handleToggleFilterBar}
+              className={cn(
+                "grid size-8 flex-none cursor-pointer place-items-center rounded-md outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
+                showFilterBar
+                  ? "bg-selected text-primary hover:bg-selected-hover"
+                  : "text-secondary hover:bg-hover hover:text-primary",
+              )}
             >
-              <AppIcon icon={Add01Icon} size={18} />
+              <AppIcon icon={FilterHorizontalIcon} size={16} />
             </button>
           </div>
 
+          {/* Inline Search & Filter bar */}
+          {showFilterBar && (
+            <div className="flex shrink-0 flex-col gap-1.5 px-2.5 pb-2">
+              <div className="relative flex items-center">
+                <AppIcon
+                  icon={Search01Icon}
+                  size={14}
+                  className="pointer-events-none absolute start-2.5 text-muted"
+                />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault()
+                      if (hasActiveFilter) {
+                        setSearchQuery("")
+                        setActiveFilter("all")
+                      } else {
+                        setFilterOpen(false)
+                      }
+                    }
+                  }}
+                  placeholder="Filter chats…"
+                  aria-label="Filter chats"
+                  className="h-8 w-full rounded-md bg-sunken ps-8 pe-7 text-base pointer-fine:text-footnote text-primary placeholder:text-muted outline-hidden transition-shadow duration-fast focus-visible:shadow-focus"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => {
+                      setSearchQuery("")
+                      searchInputRef.current?.focus()
+                    }}
+                    className="absolute end-1 grid size-6 cursor-pointer place-items-center rounded-md text-muted transition-colors duration-fast hover:bg-hover hover:text-primary"
+                  >
+                    <AppIcon icon={Cancel01Icon} size={13} />
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Chat filters">
+                {filterChips.map((chip) => {
+                  const selected = activeFilter === chip.id
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setActiveFilter(chip.id)}
+                      className={cn(
+                        "inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-caption transition-colors duration-fast outline-hidden focus-visible:shadow-focus",
+                        selected
+                          ? "bg-selected font-medium text-primary hover:bg-selected-hover"
+                          : "bg-soft text-secondary hover:bg-hover hover:text-primary",
+                      )}
+                    >
+                      <span>{chip.label}</span>
+                      <span className={cn("tabular-nums", selected ? "text-secondary" : "text-muted")}>
+                        {chip.count}
+                      </span>
+                    </button>
+                  )
+                })}
+                {hasActiveFilter && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("")
+                      setActiveFilter("all")
+                    }}
+                    className="ms-auto inline-flex h-6 cursor-pointer items-center rounded-md px-1.5 text-caption text-muted transition-colors duration-fast hover:bg-hover hover:text-primary focus-visible:shadow-focus"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           <ScrollArea
             className="min-h-28 flex-1"
-            viewportClassName="overflow-x-hidden px-2.5 pt-1 pb-2.5"
+            viewportClassName="overflow-x-hidden px-2.5 pt-0.5 pb-2.5"
             orientation="vertical"
           >
             <div className="flex flex-col" data-roster="">
-              {/* 1. Yuki Main Row */}
-              <a
-                href={`/t/${MAIN_THREAD_ID}`}
-                data-row=""
-                aria-current={isEverything ? "page" : undefined}
-                onPointerEnter={(e) => {
-                  clearTimeout(mainWarmTimerRef.current)
-                  mainWarmTimerRef.current = window.setTimeout(
-                    () => warmThread(MAIN_THREAD_ID),
-                    limits["preload-intent-ms"],
-                  )
-                  peekEnter(mainPeekSession, e.currentTarget, "side")
-                }}
-                onPointerLeave={() => {
-                  clearTimeout(mainWarmTimerRef.current)
-                  peekLeave()
-                }}
-                onClick={(e) => {
-                  e.preventDefault()
-                  handleSelectThread(MAIN_THREAD_ID)
-                }}
-                className={cn(
-                  "mt-1 flex w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-[10px] px-2.5 py-1.5 text-start no-underline outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
-                  isEverything
-                    ? "bg-selected hover:bg-selected-hover [--yk-bg:var(--yk-n-5)]"
-                    : "hover:bg-hover hover:[--yk-bg:var(--yk-n-4)]",
-                )}
-              >
-                <span className="-mx-1 grid size-9 flex-none place-items-center">
-                  <img
-                    src="/brand/yuki-avatar.svg"
-                    alt=""
-                    aria-hidden="true"
-                    className="size-9 select-none"
-                  />
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-body font-semibold text-primary">
+              {/* Primary Navigation Block: Yuki, Routines, Explore */}
+              <div className="flex flex-col gap-0.5">
+                <a
+                  href={`/t/${MAIN_THREAD_ID}`}
+                  data-row=""
+                  aria-current={isEverything ? "page" : undefined}
+                  onPointerEnter={(e) => {
+                    clearTimeout(mainWarmTimerRef.current)
+                    mainWarmTimerRef.current = window.setTimeout(
+                      () => warmThread(MAIN_THREAD_ID),
+                      limits["preload-intent-ms"],
+                    )
+                    peekEnter(mainPeekSession, e.currentTarget, "side")
+                  }}
+                  onPointerLeave={() => {
+                    clearTimeout(mainWarmTimerRef.current)
+                    peekLeave()
+                  }}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    handleSelectThread(MAIN_THREAD_ID)
+                  }}
+                  className={cn(
+                    "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 text-start text-body no-underline outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
+                    isEverything
+                      ? "bg-selected hover:bg-selected-hover [--yk-bg:var(--yk-n-5)]"
+                      : "hover:bg-hover hover:[--yk-bg:var(--yk-n-4)]",
+                  )}
+                >
+                  <span className="grid size-5 flex-none place-items-center">
+                    <img
+                      src="/brand/yuki-avatar.svg"
+                      alt=""
+                      aria-hidden="true"
+                      className="size-5 select-none"
+                    />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate font-medium text-primary">
                     {MAIN_CHAT_NAME}
                   </span>
-                  <span className="truncate text-footnote text-secondary">
-                    {mainPreview}
-                  </span>
-                </span>
-                {mainSession?.status === "needs" ? (
-                  <span
-                    aria-label="Needs you"
-                    className="size-[7px] flex-none rounded-full bg-(--yk-needs-you)"
-                  />
-                ) : activeMainSubagents.length > 0 ? (
-                  <InlineSubagentFaces threadId={MAIN_THREAD_ID} hideOnHover={false} activeOnly />
-                ) : mainSession?.busy ? (
-                  <YukiMonoFace
-                    name={MAIN_CHAT_NAME}
-                    hue="#A78BFA"
-                    status="running"
-                    size={15}
-                    bg="var(--yk-bg)"
-                    showDot={false}
-                  />
-                ) : null}
-              </a>
-
-              {/* 2. Pinned Section (rows with colored icons) */}
-              {(pinnedChannels.length > 0 || droppingPin) && (
-                <section aria-label="Pinned chats">
-                  <div className="mt-7 mb-2 px-2.5 text-footnote font-medium text-muted">
-                    Pinned
-                  </div>
-                  <ul
-                    data-pins=""
-                    data-drop={droppingPin ? "" : undefined}
-                    className="m-0 flex shrink-0 list-none flex-col gap-0.5 rounded-[10px] p-0 transition-colors data-drop:bg-accent-muted"
-                  >
-                    {pinnedChannels.map((session) => (
-                      <ChannelRow
-                        key={session.id}
-                        session={session}
-                        open={effectiveActiveThreadId === session.id}
-                        renaming={renamingId === session.id}
-                        showIcon={true}
-                        draggableToPin={false}
-                        onStartRename={() => setRenamingId(session.id)}
-                        onFinishRename={() => setRenamingId(null)}
-                        onOpenIconPicker={() => setIconPickerSession(session)}
-                        onToggleArchive={() => handleToggleArchive(session)}
-                        onRequestDelete={() => setDeleteTarget(session)}
-                        onSelect={() => handleSelectThread(session.id)}
-                        onDragPinState={setDroppingPin}
-                        onCommitPin={handleCommitPin}
-                      />
-                    ))}
-                    {pinnedChannels.length === 0 && droppingPin && (
-                      <li className="flex h-[34px] items-center justify-center rounded-[9px] text-caption text-secondary">
-                        Drop to pin
-                      </li>
-                    )}
-                  </ul>
-                </section>
-              )}
-
-              {/* 3. Recents Section (clean text rows, no icons) */}
-              <section aria-label="Recents">
-                <div className="mt-7 mb-2 px-2.5 text-footnote font-medium text-muted">
-                  Recents
-                </div>
-                <ul className="m-0 flex shrink-0 list-none flex-col gap-0.5 p-0">
-                  {visibleUnpinnedChannels.map((session) => (
-                    <ChannelRow
-                      key={session.id}
-                      session={session}
-                      open={effectiveActiveThreadId === session.id}
-                      renaming={renamingId === session.id}
-                      showIcon={false}
-                      draggableToPin={!peek}
-                      onStartRename={() => setRenamingId(session.id)}
-                      onFinishRename={() => setRenamingId(null)}
-                      onOpenIconPicker={() => setIconPickerSession(session)}
-                      onToggleArchive={() => handleToggleArchive(session)}
-                      onRequestDelete={() => setDeleteTarget(session)}
-                      onSelect={() => handleSelectThread(session.id)}
-                      onDragPinState={setDroppingPin}
-                      onCommitPin={handleCommitPin}
+                  {mainSession?.status === "needs" ? (
+                    <span
+                      aria-label="Needs you"
+                      className="size-[7px] flex-none rounded-full bg-(--yk-needs-you)"
                     />
-                  ))}
-                </ul>
+                  ) : activeMainSubagents.length > 0 ? (
+                    <InlineSubagentFaces threadId={MAIN_THREAD_ID} hideOnHover={false} activeOnly />
+                  ) : mainSession?.busy ? (
+                    <YukiMonoFace
+                      name={MAIN_CHAT_NAME}
+                      hue="var(--yk-tint-violet)"
+                      status="running"
+                      size={15}
+                      bg="var(--yk-bg)"
+                      showDot={false}
+                    />
+                  ) : null}
+                </a>
 
-                {hasMoreRecents && (
+                <a
+                  href="/scheduled"
+                  aria-current={isRoutinesRoute ? "page" : undefined}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    handleNavigatePath("/scheduled")
+                  }}
+                  className={cn(
+                    "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 text-body text-primary no-underline outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
+                    isRoutinesRoute ? "bg-selected hover:bg-selected-hover" : "hover:bg-hover",
+                  )}
+                >
+                  <span className="grid size-5 flex-none place-items-center text-secondary">
+                    <AppIcon icon={Clock01Icon} size={16} />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">Routines</span>
+                  {routineAttentionCount > 0 && (
+                    <span
+                      aria-label={
+                        routineFailedCount > 0
+                          ? `${routineAttentionCount} routines need attention`
+                          : `${routineRunningCount} routines running`
+                      }
+                      className={cn(
+                        "flex-none text-caption font-medium tabular-nums",
+                        routineFailedCount > 0 ? "text-danger" : "text-accent",
+                      )}
+                    >
+                      {routineAttentionCount}
+                    </span>
+                  )}
+                </a>
+
+                <a
+                  href="/explore"
+                  aria-current={isExploreRoute ? "page" : undefined}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    handleNavigatePath("/explore")
+                  }}
+                  className={cn(
+                    "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 text-body text-primary no-underline outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
+                    isExploreRoute ? "bg-selected hover:bg-selected-hover" : "hover:bg-hover",
+                  )}
+                >
+                  <span className="grid size-5 flex-none place-items-center text-secondary">
+                    <AppIcon icon={DashboardSquare01Icon} size={16} />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">Explore</span>
+                </a>
+              </div>
+
+              {/* Empty state when search/filter matches nothing */}
+              {hasNoFilterMatches ? (
+                <div className="mt-4 flex flex-col items-start gap-2 rounded-md bg-soft px-3 py-2.5">
+                  <span className="text-footnote text-secondary">No chats match this filter.</span>
                   <button
                     type="button"
-                    onClick={() => setShowAllRecents((prev) => !prev)}
-                    className="mt-1 w-full cursor-pointer rounded-[8px] px-2.5 py-1.5 text-start text-footnote font-medium text-muted outline-hidden transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus"
+                    onClick={() => {
+                      setSearchQuery("")
+                      setActiveFilter("all")
+                    }}
+                    className="cursor-pointer rounded-md bg-selected px-2 py-1 text-caption font-medium text-primary transition-colors duration-fast hover:bg-selected-hover focus-visible:shadow-focus"
                   >
-                    {showAllRecents ? "Show less" : "Show all"}
+                    Clear filters
                   </button>
-                )}
+                </div>
+              ) : (
+                <>
+                  {/* Sections Group: collapsible folders + pinned chats */}
+                  {showSectionsGroup && (
+                    <section aria-label="Sections">
+                      <div className="px-2.5 pt-3 pb-1 text-caption text-muted">Sections</div>
 
-                {archivedChannels.length > 0 && (
-                  <div className="mt-4">
-                    <button
-                      type="button"
-                      aria-expanded={showArchived}
-                      onClick={() => setShowArchived((prev) => !prev)}
-                      className="flex w-full cursor-pointer items-center gap-1.5 rounded-[8px] px-2.5 py-1.5 text-start text-caption font-medium text-muted outline-hidden transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus"
-                    >
-                      <AppIcon
-                        icon={ArrowDown01Icon}
-                        size={13}
-                        className={cn(
-                          "shrink-0 transition-transform duration-fast",
-                          !showArchived && "-rotate-90",
-                        )}
-                      />
-                      <span>Archived ({archivedChannels.length})</span>
-                    </button>
-                    {showArchived && (
-                      <ul className="m-0 mt-0.5 flex list-none flex-col gap-0.5 p-0 opacity-80">
-                        {archivedChannels.map((session) => (
+                      {folderGroups.length > 0 && (
+                        <div className="flex flex-col gap-0.5">
+                          {folderGroups.map((group) => {
+                            const collapsed = !hasActiveFilter && collapsedFolders.has(group.name)
+                            return (
+                              <div key={group.name} className="flex flex-col gap-0.5">
+                                <button
+                                  type="button"
+                                  aria-expanded={!collapsed}
+                                  onClick={() => toggleFolderCollapsed(group.name)}
+                                  className="flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 text-start text-body text-primary outline-hidden transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
+                                >
+                                  <span
+                                    className={cn(
+                                      "grid size-4.5 flex-none place-items-center",
+                                      group.inkClass,
+                                    )}
+                                  >
+                                    <AppIcon icon={Folder01Icon} size={16} />
+                                  </span>
+                                  <span className="min-w-0 flex-1 truncate font-medium">
+                                    {group.name}
+                                  </span>
+                                  <span className="flex-none text-caption tabular-nums text-muted">
+                                    {group.sessions.length}
+                                  </span>
+                                </button>
+                                {!collapsed && (
+                                  <ul className="m-0 flex shrink-0 list-none flex-col gap-0.5 p-0">
+                                    {group.sessions.map((session) => (
+                                      <ChannelRow
+                                        key={session.id}
+                                        session={session}
+                                        open={effectiveActiveThreadId === session.id}
+                                        renaming={renamingId === session.id}
+                                        showIcon={true}
+                                        indented={true}
+                                        draggableToPin={false}
+                                        onStartRename={() => setRenamingId(session.id)}
+                                        onFinishRename={() => setRenamingId(null)}
+                                        onOpenIconPicker={() => setIconPickerSession(session)}
+                                        onToggleArchive={() => handleToggleArchive(session)}
+                                        onRequestDelete={() => setDeleteTarget(session)}
+                                        onSelect={() => handleSelectThread(session.id)}
+                                        onDragPinState={setDroppingPin}
+                                        onCommitPin={handleCommitPin}
+                                      />
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+
+                      {(pinnedChannels.length > 0 || droppingPin) && (
+                        <ul
+                          data-pins=""
+                          data-drop={droppingPin ? "" : undefined}
+                          className="m-0 flex shrink-0 list-none flex-col gap-0.5 rounded-md p-0 transition-colors data-drop:bg-accent-muted"
+                        >
+                          {pinnedChannels.map((session) => (
+                            <ChannelRow
+                              key={session.id}
+                              session={session}
+                              open={effectiveActiveThreadId === session.id}
+                              renaming={renamingId === session.id}
+                              showIcon={true}
+                              draggableToPin={false}
+                              onStartRename={() => setRenamingId(session.id)}
+                              onFinishRename={() => setRenamingId(null)}
+                              onOpenIconPicker={() => setIconPickerSession(session)}
+                              onToggleArchive={() => handleToggleArchive(session)}
+                              onRequestDelete={() => setDeleteTarget(session)}
+                              onSelect={() => handleSelectThread(session.id)}
+                              onDragPinState={setDroppingPin}
+                              onCommitPin={handleCommitPin}
+                            />
+                          ))}
+                          {pinnedChannels.length === 0 && droppingPin && (
+                            <li className="flex h-8 items-center justify-center rounded-md text-caption text-secondary">
+                              Drop to pin
+                            </li>
+                          )}
+                        </ul>
+                      )}
+                    </section>
+                  )}
+
+                  {/* Recents Section */}
+                  {(visibleUnpinnedChannels.length > 0 ||
+                    (!hasActiveFilter && archivedChannels.length > 0) ||
+                    (hasActiveFilter && filteredArchivedChannels.length > 0)) && (
+                    <section aria-label="Recents">
+                      <div className="px-2.5 pt-3 pb-1 text-caption text-muted">Recents</div>
+                      <ul className="m-0 flex shrink-0 list-none flex-col gap-0.5 p-0">
+                        {visibleUnpinnedChannels.map((session) => (
                           <ChannelRow
                             key={session.id}
                             session={session}
                             open={effectiveActiveThreadId === session.id}
                             renaming={renamingId === session.id}
                             showIcon={false}
-                            draggableToPin={false}
+                            draggableToPin={!peek && !hasActiveFilter}
                             onStartRename={() => setRenamingId(session.id)}
                             onFinishRename={() => setRenamingId(null)}
                             onOpenIconPicker={() => setIconPickerSession(session)}
@@ -1472,54 +1806,70 @@ export function LeftSidebar({
                           />
                         ))}
                       </ul>
-                    )}
-                  </div>
-                )}
-              </section>
+
+                      {hasMoreRecents && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllRecents((prev) => !prev)}
+                          className="mt-1 w-full cursor-pointer rounded-md px-2.5 py-1.5 text-start text-footnote font-medium text-muted outline-hidden transition-colors duration-fast hover:bg-hover hover:text-primary focus-visible:shadow-focus"
+                        >
+                          {showAllRecents ? "Show less" : "Show all"}
+                        </button>
+                      )}
+
+                      {filteredArchivedChannels.length > 0 && (
+                        <div className="mt-3">
+                          <button
+                            type="button"
+                            aria-expanded={showArchived}
+                            onClick={() => setShowArchived((prev) => !prev)}
+                            className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-start text-caption font-medium text-muted outline-hidden transition-colors duration-fast hover:bg-hover hover:text-primary focus-visible:shadow-focus"
+                          >
+                            <AppIcon
+                              icon={ArrowDown01Icon}
+                              size={13}
+                              className={cn(
+                                "shrink-0 transition-transform duration-fast",
+                                !showArchived && "-rotate-90",
+                              )}
+                            />
+                            <span>Archived ({filteredArchivedChannels.length})</span>
+                          </button>
+                          {showArchived && (
+                            <ul className="m-0 mt-0.5 flex list-none flex-col gap-0.5 p-0 opacity-80">
+                              {filteredArchivedChannels.map((session) => (
+                                <ChannelRow
+                                  key={session.id}
+                                  session={session}
+                                  open={effectiveActiveThreadId === session.id}
+                                  renaming={renamingId === session.id}
+                                  showIcon={false}
+                                  draggableToPin={false}
+                                  onStartRename={() => setRenamingId(session.id)}
+                                  onFinishRename={() => setRenamingId(null)}
+                                  onOpenIconPicker={() => setIconPickerSession(session)}
+                                  onToggleArchive={() => handleToggleArchive(session)}
+                                  onRequestDelete={() => setDeleteTarget(session)}
+                                  onSelect={() => handleSelectThread(session.id)}
+                                  onDragPinState={setDroppingPin}
+                                  onCommitPin={handleCommitPin}
+                                />
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      )}
+                    </section>
+                  )}
+                </>
+              )}
             </div>
           </ScrollArea>
 
-          <div className="flex shrink-0 flex-col gap-0 px-2.5 pt-1 pb-0.5">
-            <a
-              href="/routines"
-              aria-current={isRoutinesRoute ? "page" : undefined}
-              onClick={(e) => {
-                e.preventDefault()
-                handleNavigatePath("/routines")
-              }}
-              className={cn(
-                "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-3 rounded-[9px] px-2.5 text-body text-primary no-underline outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
-                isRoutinesRoute ? "bg-selected hover:bg-selected-hover" : "hover:bg-hover",
-              )}
-            >
-              <span className="grid size-5 flex-none place-items-center text-secondary">
-                <AppIcon icon={Clock01Icon} size={18} />
-              </span>
-              <span className="min-w-0 flex-1 truncate">Routines</span>
-            </a>
-            <a
-              href="/explore"
-              aria-current={isExploreRoute ? "page" : undefined}
-              onClick={(e) => {
-                e.preventDefault()
-                handleNavigatePath("/explore")
-              }}
-              className={cn(
-                "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-3 rounded-[9px] px-2.5 text-body text-primary no-underline outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
-                isExploreRoute ? "bg-selected hover:bg-selected-hover" : "hover:bg-hover",
-              )}
-            >
-              <span className="grid size-5 flex-none place-items-center text-secondary">
-                <AppIcon icon={DashboardSquare01Icon} size={18} />
-              </span>
-              <span className="min-w-0 flex-1 truncate">Explore</span>
-            </a>
-          </div>
-
           {/* Borderless bottom footer: [avatar] [name] [optional Undo] [gear] */}
-          <div className="flex shrink-0 items-center gap-2.5 px-3.5 py-3">
+          <div className="flex shrink-0 items-center gap-2.5 px-3 py-2.5">
             {undoNotice ? (
-              <div className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-[8px] bg-fill-control px-2.5 py-1 text-footnote">
+              <div className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md bg-soft px-2.5 py-1 text-footnote">
                 <span className="min-w-0 truncate text-secondary">
                   Archived {undoNotice.title}
                 </span>

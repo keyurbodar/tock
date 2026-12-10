@@ -5,7 +5,7 @@ import { cn } from "~/lib/utils"
 import { Tooltip, TooltipContent, TooltipTrigger, type TooltipContentProps } from "./tooltip"
 
 const buttonBase =
-  "group/btn relative isolate inline-flex max-w-full shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded border-0 font-sans text-body font-control outline-none transition-[box-shadow,background-color,color] duration-fast ease-out focus-visible:shadow-focus disabled:pointer-events-none disabled:text-button-disabled aria-disabled:cursor-default aria-disabled:text-button-disabled pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-icon"
+  "group/btn relative isolate inline-flex max-w-full shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-md border-0 font-sans text-body font-control outline-none transition-[box-shadow,background-color,color] duration-fast ease-out focus-visible:shadow-focus disabled:pointer-events-none disabled:text-button-disabled aria-disabled:cursor-default aria-disabled:text-button-disabled pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-icon"
 
 const textSize =
   "min-h-control px-[min(var(--cds-pad-md),var(--cds-button-pad-max,var(--cds-pad-md)))] py-[calc((var(--cds-h-control)-1lh)/2)]"
@@ -37,6 +37,7 @@ export const buttonVariants = cva(buttonBase, {
       xs: cn("cds-size-xs", textSize),
       sm: cn("cds-size-sm", textSize),
       md: cn("cds-size-base", textSize),
+      lg: cn("cds-size-lg", textSize),
       "icon-xs": cn("cds-size-xs", iconSize),
       "icon-sm": cn("cds-size-sm", iconSize),
     },

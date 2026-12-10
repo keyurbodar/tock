@@ -493,31 +493,34 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   transform: translateZ(0);
 }
 @utility glass-menu {
-  background: color-mix(in srgb, var(--cds-surface-popover) 86%, transparent);
+  background: color-mix(in srgb, var(--yk-bg-overlay) 92%, transparent);
   -webkit-backdrop-filter: blur(12px) saturate(130%);
   backdrop-filter: blur(12px) saturate(130%);
   transform: translateZ(0);
   contain: layout style;
-  border-radius: calc(var(--cds-radius) + var(--spacing) * 1.5);
-  box-shadow: 0 18px 44px rgb(0 0 0 / 0.5);
+  border: var(--yk-hairline) solid var(--yk-line);
+  border-radius: var(--yk-radius-lg);
+  box-shadow: var(--yk-shadow-overlay);
 }
 @utility glass-dialog {
-  background: color-mix(in srgb, var(--cds-surface-popover) 84%, transparent);
+  background: color-mix(in srgb, var(--yk-bg-overlay) 94%, transparent);
   -webkit-backdrop-filter: blur(16px) saturate(135%);
   backdrop-filter: blur(16px) saturate(135%);
   transform: translateZ(0);
   contain: layout style paint;
-  border-radius: var(--radius-dialog);
-  box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
+  border: var(--yk-hairline) solid var(--yk-line);
+  border-radius: var(--yk-radius-xl);
+  box-shadow: var(--yk-shadow-overlay);
 }
 @utility glass-palette {
-  background: color-mix(in srgb, var(--cds-surface-popover) 84%, transparent);
+  background: color-mix(in srgb, var(--yk-bg-overlay) 94%, transparent);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
   backdrop-filter: blur(18px) saturate(140%);
   transform: translateZ(0);
   contain: layout style paint;
-  border-radius: var(--radius-dialog);
-  box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
+  border: var(--yk-hairline) solid var(--yk-line);
+  border-radius: var(--yk-radius-xl);
+  box-shadow: var(--yk-shadow-overlay);
 }
 /* Moss-tuned borderless frosted glass for T3 Code's toast chrome and other floating popovers. */
 @utility dropdown-glass {
@@ -1223,7 +1226,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   align-items: center;
   gap: 10px;
   padding: 0 15px 0 10px;
-  border-radius: 14px;
+  border-radius: var(--yk-radius-xl);
   background: color-mix(in srgb, var(--cds-text-primary) 7%, transparent);
 }
 .tk-composer-quote::before {

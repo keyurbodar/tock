@@ -5,9 +5,9 @@
  * - Hashed /assets/* and immutable /api/visuals/* remain Cache-First, but /assets/* responses
  *   with a text/html content-type are never cached (SPA fallback HTML would poison the asset
  *   cache during deploy skew). */
-const SHELL = "kiko-shell-v39"
-const ASSETS = "kiko-assets-v39"
-const VISUALS = "kiko-visuals-v39"
+const SHELL = "kiko-shell-v40"
+const ASSETS = "kiko-assets-v40"
+const VISUALS = "kiko-visuals-v40"
 const KEEP_DAYS = 7
 const MAX_VISUALS = 200
 const live = /^\/(api|ws|mcp|oauth|\.well-known)(\/|$)/

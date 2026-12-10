@@ -22,8 +22,8 @@ const popoverWidthClasses = {
 } as const
 
 const popoverPaddingClasses = {
-  default: "p-4",
-  compact: "px-3 py-2",
+  default: "p-3",
+  compact: "px-2.5 py-2",
   none: "p-0",
 } as const
 
@@ -64,7 +64,7 @@ export function PopoverContent({
         <BasePopover.Popup
           data-slot="popover-content"
           className={cn(
-            "glass-menu relative flex max-h-(--available-height) max-w-[min(var(--available-width,100vw),calc(100vw-2rem))] origin-(--transform-origin) flex-col overflow-y-auto text-body text-primary outline-none [-webkit-app-region:no-drag] tk-scroll transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95",
+            "relative flex max-h-(--available-height) max-w-[min(var(--available-width,100vw),calc(100vw-2rem))] origin-(--transform-origin) flex-col overflow-y-auto rounded-lg border-[0.5px] border-line bg-overlay text-body text-primary shadow-overlay outline-none [-webkit-app-region:no-drag] tk-scroll transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95",
             popoverWidthClasses[width],
             popoverPaddingClasses[padding],
             className,

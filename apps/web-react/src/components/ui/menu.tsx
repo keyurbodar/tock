@@ -18,13 +18,13 @@ export const MenuRadioItem = BaseMenu.RadioItem
 export const MenuCheckboxItem = BaseMenu.CheckboxItem
 
 export const menuPopupClass =
-  "glass-menu relative flex min-w-[min(10rem,calc(100vw-2rem))] max-w-[min(320px,calc(100vw-2rem))] origin-(--transform-origin) flex-col text-body font-normal text-primary outline-none select-none [-webkit-app-region:no-drag] transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95"
+  "relative flex min-w-[min(10rem,calc(100vw-2rem))] max-w-[min(320px,calc(100vw-2rem))] origin-(--transform-origin) flex-col rounded-lg border-[0.5px] border-line bg-overlay text-footnote font-normal text-primary shadow-overlay outline-none select-none [-webkit-app-region:no-drag] transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95"
 
 export const menuViewportClass =
-  "max-h-(--available-height) w-full overflow-x-hidden overflow-y-auto rounded-[inherit] p-1.5 tk-scroll"
+  "max-h-(--available-height) w-full overflow-x-hidden overflow-y-auto rounded-[inherit] p-1 tk-scroll"
 
 export const menuItemClass =
-  "flex w-full cursor-pointer select-none items-center gap-xs rounded px-2.5 py-[calc((var(--cds-h-control)-var(--cds-leading-body))/2)] text-body font-control text-primary outline-none data-highlighted:bg-fill-ghost-selected data-popup-open:bg-fill-ghost-selected data-disabled:pointer-events-none data-disabled:opacity-disabled data-[variant=danger]:text-danger data-[variant=destructive]:text-danger data-inset:ps-9 [&>svg]:pointer-events-none [&>svg]:mx-0.5 [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-4"
+  "flex min-h-7 pointer-coarse:min-h-9 w-full cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1 text-footnote font-control text-primary outline-none data-highlighted:bg-hover data-popup-open:bg-hover data-selected:bg-selected data-disabled:pointer-events-none data-disabled:opacity-disabled data-[variant=danger]:text-danger data-[variant=destructive]:text-danger data-inset:ps-8 [&>svg]:pointer-events-none [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-3.5"
 
 export interface MenuContentProps
   extends Omit<ComponentProps<typeof BaseMenu.Popup>, "className" | "children"> {
@@ -114,7 +114,7 @@ export function MenuSeparator({ className, ...props }: MenuSeparatorProps) {
   return (
     <BaseMenu.Separator
       data-slot="menu-separator"
-      className={cn("mx-2.5 my-1 h-px bg-[var(--cds-border-line-muted)]", className)}
+      className={cn("mx-1 my-1 h-[0.5px] bg-line", className)}
       {...props}
     />
   )
@@ -132,7 +132,7 @@ export function MenuGroupLabel({ inset, className, ...props }: MenuGroupLabelPro
       data-slot="menu-group-label"
       data-inset={inset ? "" : undefined}
       className={cn(
-        "px-2.5 py-1 text-footnote font-medium text-muted data-inset:ps-9",
+        "px-2 py-1 text-caption font-medium text-muted data-inset:ps-8",
         className,
       )}
       {...props}
@@ -145,7 +145,7 @@ export function MenuShortcut({ className, ...props }: HTMLAttributes<HTMLElement
     <kbd
       data-slot="menu-shortcut"
       className={cn(
-        "ms-auto inline-flex shrink-0 items-baseline gap-[0.15em] font-sans text-footnote text-muted pointer-coarse:hidden",
+        "ms-auto inline-flex shrink-0 items-baseline gap-[0.15em] font-sans text-caption text-muted pointer-coarse:hidden",
         className,
       )}
       {...props}

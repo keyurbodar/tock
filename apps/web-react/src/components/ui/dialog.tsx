@@ -12,7 +12,7 @@ export const DIALOG_VIEWPORT_CLASS =
   "fixed inset-0 z-50 grid grid-rows-[1fr_auto_1fr] justify-items-center overflow-y-auto p-4 max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12"
 
 export const DIALOG_POPUP_CLASS =
-  "glass-dialog relative row-start-2 flex min-h-0 w-full max-w-lg min-w-0 flex-col rounded-dialog text-primary shadow-panel outline-none [-webkit-app-region:no-drag] transition-[opacity,transform] duration-snap ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95"
+  "relative row-start-2 flex min-h-0 w-full max-w-[512px] min-w-0 flex-col rounded-xl border-[0.5px] border-line bg-overlay text-primary shadow-overlay outline-none [-webkit-app-region:no-drag] transition-[opacity,transform] duration-snap ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95"
 
 export const DIALOG_MOBILE_SHEET_CLASS = "max-sm:max-w-none max-sm:rounded-b-none"
 
@@ -73,9 +73,13 @@ export function DialogPopup({
             <BaseDialog.Close
               aria-label="Close"
               data-slot="dialog-close"
-              className={cn(buttonClass("ghost-muted", closeButtonSize), "absolute end-2.5 top-2.5")}
+              className={cn(
+                buttonClass("ghost-muted", closeButtonSize),
+                closeButtonSize === "icon-sm" && "size-7",
+                "absolute top-3.5 end-3.5 rounded-md",
+              )}
             >
-              <X className="size-4" />
+              <X className="size-3.5" />
             </BaseDialog.Close>
           )}
         </BaseDialog.Popup>
@@ -91,7 +95,7 @@ export function DialogHeader({ className, ...props }: HTMLAttributes<HTMLDivElem
     <div
       data-slot="dialog-header"
       className={cn(
-        "flex flex-col gap-2 p-6 in-[[data-slot=dialog-popup]:has([data-slot=dialog-panel])]:pb-3 max-sm:pb-4",
+        "flex flex-col gap-1 px-5 pt-4 pb-0 in-[[data-slot=dialog-popup]:has([data-slot=dialog-close])]:pe-12",
         className,
       )}
       {...props}
@@ -104,7 +108,7 @@ export function DialogFooter({ className, ...props }: HTMLAttributes<HTMLDivElem
     <div
       data-slot="dialog-footer"
       className={cn(
-        "flex flex-col-reverse gap-2 bg-fill-card px-6 py-4 sm:flex-row sm:justify-end sm:rounded-b-dialog",
+        "flex flex-col-reverse gap-2 bg-transparent px-5 pt-0 pb-4 sm:flex-row sm:justify-end",
         className,
       )}
       {...props}
@@ -145,15 +149,22 @@ export function DialogDescription({ className, ...props }: DialogDescriptionProp
 
 export interface DialogPanelProps extends HTMLAttributes<HTMLDivElement> {
   scrollFade?: boolean
+  compact?: boolean
 }
 
-export function DialogPanel({ scrollFade = true, className, ...props }: DialogPanelProps) {
+export function DialogPanel({
+  scrollFade = true,
+  compact = false,
+  className,
+  ...props
+}: DialogPanelProps) {
   return (
     <ScrollArea scrollFade={scrollFade} className="min-h-0 flex-1">
       <div
         data-slot="dialog-panel"
         className={cn(
-          "space-y-4 p-6 in-[[data-slot=dialog-popup]:has([data-slot=dialog-header])]:pt-1 in-[[data-slot=dialog-popup]:has([data-slot=dialog-footer])]:pb-4",
+          "flex flex-col px-5",
+          compact ? "gap-3 py-4" : "gap-4 py-5",
           className,
         )}
         {...props}

@@ -199,7 +199,7 @@ export function Select({
         data-slot="select-trigger"
         aria-label={label}
         className={cn(
-          "relative flex h-control w-full cursor-pointer items-center justify-between gap-2 rounded bg-fill-control px-2.5 text-base text-primary shadow-sm outline-none transition-colors duration-snap ease-out hover:bg-fill-control-hover focus-visible:shadow-focus disabled:pointer-events-none disabled:opacity-disabled pointer-fine:text-body",
+          "cds-size-base relative flex h-control w-full cursor-pointer items-center justify-between gap-2 rounded-md bg-fill-control px-2.5 text-base text-primary shadow-sm outline-none transition-colors duration-snap ease-out hover:bg-fill-control-hover focus-visible:shadow-focus disabled:pointer-events-none disabled:opacity-disabled pointer-fine:text-body",
           className,
           triggerClassName,
         )}
@@ -223,7 +223,7 @@ export function Select({
           <BaseSelect.Popup
             data-slot="select-content"
             className={cn(
-              "glass-menu relative max-h-(--available-height) min-w-[max(var(--anchor-width),11rem)] origin-(--transform-origin) p-1 text-body text-primary outline-none transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95",
+              "relative max-h-(--available-height) min-w-[max(var(--anchor-width),11rem)] origin-(--transform-origin) rounded-lg border-[0.5px] border-line bg-overlay p-1 text-footnote text-primary shadow-overlay outline-none transition-[opacity,transform] duration-fast ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95",
               contentClassName,
             )}
           >
@@ -257,7 +257,7 @@ export function SelectItem({ className, children, ...props }: SelectItemProps) {
     <BaseSelect.Item
       data-slot="select-item"
       className={cn(
-        "relative flex cursor-pointer select-none items-center justify-between gap-2 rounded px-2.5 py-1.5 text-body font-control text-primary outline-none data-highlighted:bg-fill-ghost-hover data-selected:bg-fill-ghost-selected data-disabled:pointer-events-none data-disabled:opacity-disabled",
+        "relative flex min-h-7 pointer-coarse:min-h-9 cursor-pointer select-none items-center justify-between gap-2 rounded-md px-2 py-1 text-footnote font-control text-primary outline-none data-highlighted:bg-hover data-selected:bg-selected data-disabled:pointer-events-none data-disabled:opacity-disabled",
         className,
       )}
       {...props}
@@ -275,7 +275,7 @@ export function SelectItem({ className, children, ...props }: SelectItemProps) {
 // ============================================================================
 
 const fieldSurfaceClass =
-  "w-full min-w-0 rounded border border-transparent bg-fill-field px-md text-base pointer-fine:text-body font-normal text-primary outline-none placeholder:text-muted transition-[border-color,background-color] duration-fast ease-out hover:bg-fill-ghost-hover focus:bg-fill-ghost-hover aria-invalid:border-danger disabled:pointer-events-none disabled:opacity-disabled"
+  "w-full min-w-0 rounded-md border border-transparent bg-fill-field px-md text-base pointer-fine:text-body font-normal text-primary outline-none placeholder:text-muted transition-[border-color,background-color] duration-fast ease-out hover:bg-fill-ghost-hover focus:bg-fill-ghost-hover aria-invalid:border-danger disabled:pointer-events-none disabled:opacity-disabled"
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   bare?: boolean
@@ -288,7 +288,7 @@ export function Input({ bare = false, className, ...props }: InputProps) {
       className={cn(
         bare
           ? "w-full min-w-0 bg-transparent text-base pointer-fine:text-body text-primary outline-none placeholder:text-secondary disabled:pointer-events-none disabled:opacity-disabled"
-          : cn(fieldSurfaceClass, "h-control"),
+          : cn(fieldSurfaceClass, "cds-size-base h-control"),
         className,
       )}
       {...props}
@@ -499,7 +499,7 @@ export function Skeleton({ className, ...props }: SkeletonProps) {
     <div
       data-slot="skeleton"
       aria-hidden="true"
-      className={cn("animate-skeleton rounded bg-fill-control", className)}
+      className={cn("animate-skeleton rounded-md bg-fill-control", className)}
       {...props}
     />
   )
