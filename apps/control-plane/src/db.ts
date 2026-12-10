@@ -33,11 +33,6 @@ async function ensureDbSchema(db: D1Database): Promise<void> {
       )`,
     )
     .run();
-  // Additive column migration for existing kiko-auth D1 tables.
-  await db
-    .prepare(`ALTER TABLE user_backends ADD COLUMN cf_refresh_token_enc TEXT`)
-    .run()
-    .catch(() => undefined);
   schemaEnsured = true;
 }
 

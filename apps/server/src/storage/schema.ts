@@ -1,4 +1,4 @@
-const SCHEMA_VERSION = "7";
+const SCHEMA_VERSION = "1";
 
 const WORKSPACE_REVISIONS_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS tock_workspace_revisions (
@@ -538,256 +538,23 @@ const INDEX_STATEMENTS: readonly string[] = [
   WORKSPACE_REVISIONS_STATEMENTS[1]!,
 ];
 
-const PLUGIN_PARITY_COLUMNS: readonly (readonly [table: string, column: string, definition: string])[] = [
-  ["tock_catalog_sources", "commit_sha", "TEXT"],
-  ["tock_catalog_sources", "auto_sync", "INTEGER NOT NULL DEFAULT 0"],
-  ["tock_catalog_sources", "warning_count", "INTEGER NOT NULL DEFAULT 0"],
-  ["tock_plugins", "file_paths_json", "TEXT NOT NULL DEFAULT '[]'"],
-  ["tock_plugins", "commands_json", "TEXT NOT NULL DEFAULT '[]'"],
-  ["tock_plugins", "agents_json", "TEXT NOT NULL DEFAULT '[]'"],
-  ["tock_plugins", "hooks_json", "TEXT NOT NULL DEFAULT '[]'"],
-  ["tock_plugins", "categories_json", "TEXT NOT NULL DEFAULT '[]'"],
-  ["tock_plugins", "author", "TEXT"],
-];
-
-const ROUTINE_METADATA_COLUMNS: readonly (readonly [table: string, column: string, definition: string])[] = [
-  ["tock_routines", "description", "TEXT"],
-  ["tock_routines", "trigger_kind", "TEXT"],
-];
-
-const ADDITIVE_COLUMNS: readonly (readonly [table: string, column: string, definition: string])[] = [
-  ["tock_memory_items", "keywords", "TEXT NOT NULL DEFAULT ''"],
-  ["tock_memory_items", "embedding", "BLOB"],
-  ["tock_mcp_servers", "last_failure_kind", "TEXT"],
-  ["tock_mcp_servers", "allow_tools_json", "TEXT"],
-  ["tock_mcp_servers", "deny_tools_json", "TEXT"],
-  ["tock_routine_runs", "session_id", "TEXT"],
-  ["tock_routine_runs", "operation_id", "TEXT"],
-  ["tock_routines", "auto_delete_on_match", "INTEGER NOT NULL DEFAULT 0"],
-  ["tock_routines", "surface_id", "TEXT"],
-  ["tock_html_visuals", "share_token", "TEXT"],
-  ["tock_files", "extracted_json", "TEXT"],
-  ["pending_asks", "reminded", "INTEGER NOT NULL DEFAULT 0"],
-  ["pending_asks", "answered", "INTEGER NOT NULL DEFAULT 0"],
-  ["pending_asks", "answered_at", "INTEGER"],
-  ["tock_threads", "parent_thread_id", "TEXT"],
-  ["tock_threads", "thread_kind", "TEXT NOT NULL DEFAULT 'channel'"],
-  ["tock_subagents", "parent_thread_id", "TEXT NOT NULL DEFAULT ''"],
-  ["tock_subagents", "child_thread_id", "TEXT NOT NULL DEFAULT ''"],
-  ["tock_subagents", "call_id", "TEXT NOT NULL DEFAULT ''"],
-  ["tock_subagents", "title", "TEXT NOT NULL DEFAULT ''"],
-  ["tock_subagents", "prompt", "TEXT NOT NULL DEFAULT ''"],
-  ["tock_subagents", "launch_index", "INTEGER NOT NULL DEFAULT 0"],
-  ["tock_subagents", "hue", "TEXT NOT NULL DEFAULT '#A78BFA'"],
-  ["tock_subagents", "model", "TEXT"],
-  ["tock_subagents", "thinking_level", "TEXT"],
-  ["tock_subagents", "status", "TEXT NOT NULL DEFAULT 'running'"],
-  ["tock_subagents", "progress", "TEXT"],
-  ["tock_subagents", "result", "TEXT"],
-  ["tock_subagents", "ended_at", "INTEGER"],
-  ["tock_subagents", "updated_at", "INTEGER NOT NULL DEFAULT 0"],
-  ...PLUGIN_PARITY_COLUMNS,
-  ...ROUTINE_METADATA_COLUMNS,
-];
-
-function applyColumnList(
-  sql: SqlStorage,
-  entries: readonly (readonly [table: string, column: string, definition: string])[],
-): boolean {
-  const columnsByTable = new Map<string, Set<string>>();
-  let addedMemoryKeywords = false;
-
-  for (const [table, column, definition] of entries) {
-    let cols = columnsByTable.get(table);
-    if (!cols) {
-      cols = new Set(
-        sql
-          .exec<{ name: string }>(`PRAGMA table_info(${table})`)
-          .toArray()
-          .map((row) => row.name),
-      );
-      columnsByTable.set(table, cols);
-    }
-    if (cols.has(column)) continue;
-    sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-    cols.add(column);
-    if (table === "tock_memory_items" && column === "keywords") {
-      addedMemoryKeywords = true;
-    }
-  }
-  return addedMemoryKeywords;
-}
-
-function applyAdditiveColumns(sql: SqlStorage): void {
-  const addedMemoryKeywords = applyColumnList(sql, ADDITIVE_COLUMNS);
-
-  if (addedMemoryKeywords) {
-    sql.exec(`DROP TABLE IF EXISTS tock_memory_fts`);
-    sql.exec(
-      `CREATE VIRTUAL TABLE tock_memory_fts USING fts5(
-        id UNINDEXED,
-        content,
-        keywords,
-        tokenize='porter unicode61'
-      )`,
-    );
-    sql.exec(
-      `INSERT INTO tock_memory_fts (id, content, keywords)
-       SELECT id, content, keywords FROM tock_memory_items WHERE superseded_by IS NULL`,
-    );
-  }
-}
-
-const LEGACY_DROP_TABLES: readonly string[] = [
-  "pi_journal_ring",
-  "pi_checkpoint",
-  "pi_checkpoint_part",
-  "pi_meta",
-  "pi_conversations",
-  "pi_entries",
-  "pi_conv_state",
-  "tock_transcript_fts",
-  "tock_dev_plugins",
-  "tock_events",
-  "tock_open_items",
-  "tock_mcp_event_watches",
-];
-
-const RESET_DATA_TABLES: readonly string[] = [
-  "tock_threads",
-  "tock_chat_streams",
-  "tock_chat_events",
-  "tock_turn_steps",
-  "tock_run_context",
-  "pending_asks",
-  "tock_memory_core",
-  "tock_memory_revisions",
-  "tock_memory_items",
-  "tock_memory_failures",
-  "tock_memory_fts",
-  "tock_channel_memory",
-  "tock_channel_memory_revisions",
-  "tock_workspace_files",
-  "tock_workspace_folders",
-  "tock_workspace_revisions",
-  "tock_routines",
-  "tock_routine_runs",
-  "tock_pipelines",
-  "tock_pipeline_runs",
-  "tock_tasks",
-  "tock_deliverables",
-  "tock_surfaces",
-  "tock_html_visuals",
-  "tock_artifacts",
-  "tock_artifact_versions",
-  "tock_notes",
-  "tock_files",
-  "tock_files_fts",
-  "tock_reported_items",
-  "tock_notification_queue",
-  "tock_email_threads",
-  "tock_subagents",
-  "tock_skills",
-  "tock_webhooks",
-  "tock_webhook_deliveries",
-  "tock_webhook_errors",
-  "tock_mcp_servers",
-  "tock_mcp_tools",
-  "tock_mcp_tools_fts",
-  "tock_catalog_sources",
-  "tock_plugins",
-];
-
-const AGENT_JOB_TABLES: readonly string[] = [
-  "cf_agents_jobs",
-  "cf_agents_schedules",
-];
-
-function resetLegacyState(sql: SqlStorage, now: number): void {
-  for (const table of LEGACY_DROP_TABLES) {
-    sql.exec(`DROP TABLE IF EXISTS ${table}`);
-  }
-  const existingAgentTables = new Set(
-    sql
-      .exec<{ name: string }>(
-        `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('cf_agents_jobs', 'cf_agents_schedules')`,
-      )
-      .toArray()
-      .map((row) => row.name),
-  );
-  for (const table of AGENT_JOB_TABLES) {
-    if (existingAgentTables.has(table)) {
-      sql.exec(`DELETE FROM ${table}`);
-    }
-  }
-  for (const table of RESET_DATA_TABLES) {
-    sql.exec(`DELETE FROM ${table}`);
-  }
-  sql.exec(
-    `UPDATE tock_settings
-     SET model = NULL,
-         background_model = NULL,
-         memory_paused = 0,
-         proactive_heartbeat = 0,
-         updated_at = ?
-     WHERE id = 1`,
-    now,
-  );
-}
-
-function seedComposioSource(sql: SqlStorage): void {
-  const composioSeeded = sql
-    .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'composio_source_seeded'`)
-    .toArray()[0]?.value;
-  if (composioSeeded === "1") return;
-  sql.exec(
-    `INSERT OR IGNORE INTO tock_catalog_sources (id, kind, label, url, enabled) VALUES (?, ?, ?, ?, 1)`,
-    "default:composio-toolkits",
-    "composio-toolkits",
-    "Composio Toolkits",
-    "https://backend.composio.dev/api/v3.1/toolkits",
-  );
-  sql.exec(
-    `INSERT INTO tock_meta (key, value) VALUES ('composio_source_seeded', '1')
-     ON CONFLICT(key) DO UPDATE SET value = '1'`,
-  );
-}
-
 export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
   sql.exec(`CREATE TABLE IF NOT EXISTS tock_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
   const rows = sql
     .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'schema_version'`)
     .toArray();
-  const previousVersion = rows[0]?.value;
-  if (previousVersion === SCHEMA_VERSION) {
-    applyColumnList(sql, PLUGIN_PARITY_COLUMNS);
-    applyColumnList(sql, ROUTINE_METADATA_COLUMNS);
-    seedComposioSource(sql);
+  if (rows[0]?.value === SCHEMA_VERSION) {
     return;
   }
-
-  const hasLegacyJournal =
-    sql
-      .exec<{ name: string }>(
-        `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'pi_journal_ring'`,
-      )
-      .toArray().length > 0;
-  const needsLegacyReset = hasLegacyJournal || previousVersion === "3";
 
   for (const stmt of V1_STATEMENTS) {
     sql.exec(stmt);
   }
-  applyAdditiveColumns(sql);
   for (const stmt of INDEX_STATEMENTS) {
     sql.exec(stmt);
   }
 
   const now = Date.now();
-  if (needsLegacyReset) {
-    resetLegacyState(sql, now);
-    sql.exec(`DELETE FROM tock_meta WHERE key IN ('catalog_sources_seeded', 'composio_source_seeded')`);
-  }
-
   sql.exec(
     `INSERT OR IGNORE INTO tock_settings (id, max_subagents, timezone, updated_at) VALUES (1, 3, ?, ?)`,
     defaultTimezone,
@@ -797,30 +564,23 @@ export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
     `INSERT OR IGNORE INTO tock_memory_core (id, content, version, updated_at) VALUES (1, '', 1, ?)`,
     now,
   );
-  const seeded = sql
-    .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'catalog_sources_seeded'`)
-    .toArray()[0]?.value;
-  if (seeded !== "1") {
-    const defaults: readonly (readonly [string, string, string, string])[] = [
-      ["default:mcp-registry", "mcp-registry", "Official MCP Registry", "https://registry.modelcontextprotocol.io/v0/servers"],
-      ["default:anthropic-plugins", "github-marketplace", "Anthropic Knowledge Work Plugins", "https://github.com/anthropics/knowledge-work-plugins"],
-      ["default:anthropic-skills", "github-skills", "Anthropic Skills", "https://github.com/anthropics/skills"],
-    ];
-    for (const [id, kind, label, url] of defaults) {
-      sql.exec(
-        `INSERT OR IGNORE INTO tock_catalog_sources (id, kind, label, url, enabled) VALUES (?, ?, ?, ?, 1)`,
-        id,
-        kind,
-        label,
-        url,
-      );
-    }
+
+  const defaults: readonly (readonly [string, string, string, string])[] = [
+    ["default:mcp-registry", "mcp-registry", "Official MCP Registry", "https://registry.modelcontextprotocol.io/v0/servers"],
+    ["default:anthropic-plugins", "github-marketplace", "Anthropic Knowledge Work Plugins", "https://github.com/anthropics/knowledge-work-plugins"],
+    ["default:anthropic-skills", "github-skills", "Anthropic Skills", "https://github.com/anthropics/skills"],
+    ["default:composio-toolkits", "composio-toolkits", "Composio Toolkits", "https://backend.composio.dev/api/v3.1/toolkits"],
+  ];
+  for (const [id, kind, label, url] of defaults) {
     sql.exec(
-      `INSERT INTO tock_meta (key, value) VALUES ('catalog_sources_seeded', '1')
-       ON CONFLICT(key) DO UPDATE SET value = '1'`,
+      `INSERT OR IGNORE INTO tock_catalog_sources (id, kind, label, url, enabled) VALUES (?, ?, ?, ?, 1)`,
+      id,
+      kind,
+      label,
+      url,
     );
   }
-  seedComposioSource(sql);
+
   sql.exec(
     `INSERT INTO tock_meta (key, value) VALUES ('schema_version', ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,

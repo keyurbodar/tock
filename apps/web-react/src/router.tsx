@@ -5,13 +5,12 @@ import {
   createRouter,
   Link,
   Outlet,
-  redirect,
   useLocation,
   useNavigate,
   useParams,
   type ErrorComponentProps,
 } from "@tanstack/react-router"
-import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
+import { MAIN_THREAD_ID } from "@kiko/protocol"
 import { RefreshCw, RotateCcw } from "lucide-react"
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react"
 import { useKikoAuth } from "~/lib/clerk"
@@ -378,15 +377,6 @@ const chatRoute = createRoute({
   component: ChannelThreadRoute,
 })
 
-// Legacy: /t/$id → /c/$id
-const legacyThreadRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/t/$id",
-  beforeLoad: ({ params }) => {
-    throw redirect({ href: KIKO_ROUTES.chat(params.id) })
-  },
-})
-
 const exploreRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/explore",
@@ -455,33 +445,6 @@ const connectCallbackRoute = createRoute({
   component: ConnectCallbackRoute,
 })
 
-// Legacy: /explore/connector/$id → /explore/connectors/$id
-const legacyExploreConnectorRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/explore/connector/$id",
-  beforeLoad: ({ params }) => {
-    throw redirect({ href: KIKO_ROUTES.exploreConnector(params.id) })
-  },
-})
-
-// Legacy: /explore/plugin/$slug → /explore/plugins/$id (value carried over)
-const legacyExplorePluginRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/explore/plugin/$slug",
-  beforeLoad: ({ params }) => {
-    throw redirect({ href: KIKO_ROUTES.explorePlugin(params.slug) })
-  },
-})
-
-// Legacy: /explore/skill/$name → /explore/skills/$id (value carried over)
-const legacyExploreSkillRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/explore/skill/$name",
-  beforeLoad: ({ params }) => {
-    throw redirect({ href: KIKO_ROUTES.exploreSkill(params.name) })
-  },
-})
-
 interface RoutinesSearch {
   readonly tab?: "yours" | "templates"
   readonly new?: "1"
@@ -529,31 +492,6 @@ const routineRunRoute = createRoute({
   ),
 })
 
-// Legacy: /scheduled → /routines (search params preserved)
-const legacyScheduledRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/scheduled",
-  validateSearch: validateRoutinesSearch,
-  beforeLoad: ({ search }) => {
-    const qs = new URLSearchParams()
-    if (search.tab) qs.set("tab", search.tab)
-    if (search.new) qs.set("new", search.new)
-    const suffix = qs.toString()
-    throw redirect({
-      href: suffix ? `${KIKO_ROUTES.routines()}?${suffix}` : KIKO_ROUTES.routines(),
-    })
-  },
-})
-
-// Legacy: /scheduled/$id → /routines/$id
-const legacyScheduledDetailRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/scheduled/$id",
-  beforeLoad: ({ params }) => {
-    throw redirect({ href: KIKO_ROUTES.routine(params.id) })
-  },
-})
-
 const fallbackRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "$",
@@ -573,12 +511,6 @@ const routeTree = rootRoute.addChildren([
   routinesRoute,
   routineDetailRoute,
   routineRunRoute,
-  legacyThreadRoute,
-  legacyScheduledRoute,
-  legacyScheduledDetailRoute,
-  legacyExploreConnectorRoute,
-  legacyExplorePluginRoute,
-  legacyExploreSkillRoute,
   fallbackRoute,
 ])
 

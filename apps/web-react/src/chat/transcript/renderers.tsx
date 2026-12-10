@@ -378,9 +378,7 @@ export function renderTimelineSentMessage(
 ): ReactNode {
   const cardKey = row.text.startsWith("kiko-card:")
     ? row.text.slice("kiko-card:".length)
-    : row.text.startsWith("tock-card:")
-      ? row.text.slice("tock-card:".length)
-      : undefined
+    : undefined
   const card =
     callbacks.timelineInput.cardsById.get(row.id) ??
     (cardKey !== undefined ? callbacks.timelineInput.cardsById.get(cardKey) : undefined)

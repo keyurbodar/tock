@@ -54,12 +54,6 @@ const shareTokenCodec = createHmacTokenCodec<ShareTokenPayload>({
   validate: validateShareTokenPayload,
 });
 
-/** Pre-rename domain: share links minted before the rename stay valid until they expire. */
-const legacyShareTokenCodec = createHmacTokenCodec<ShareTokenPayload>({
-  domain: "tock-share-page-v1",
-  validate: validateShareTokenPayload,
-});
-
 export async function signShareToken(payload: ShareTokenPayload, secret: string): Promise<string> {
   if (!secret.trim()) {
     throw new Error("share_signing_key_required");
@@ -73,7 +67,7 @@ export async function verifyShareToken(
   nowMs = Date.now(),
 ): Promise<ShareTokenPayload | null> {
   if (!secret.trim()) return null;
-  const parsed = (await shareTokenCodec.verify(token, secret)) ?? (await legacyShareTokenCodec.verify(token, secret));
+  const parsed = await shareTokenCodec.verify(token, secret);
   if (!parsed) return null;
   if (parsed.exp !== undefined && nowMs > parsed.exp) {
     return null;

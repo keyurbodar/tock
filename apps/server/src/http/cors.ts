@@ -39,7 +39,7 @@ export function handleCorsPreflight(request: Request, env: Env): Response | null
       "access-control-allow-origin": allowedOrigin,
       "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
       "access-control-allow-headers":
-        "authorization, content-type, x-kiko-owner, x-kiko-hook-token, x-tock-owner, x-tock-hook-token",
+        "authorization, content-type, x-kiko-owner, x-kiko-hook-token",
       "access-control-allow-credentials": "true",
       "access-control-max-age": "86400",
       vary: "Origin",

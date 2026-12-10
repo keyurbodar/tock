@@ -146,7 +146,7 @@ export function startYukiRoutineSetup(
 ): string {
   const threadId = createChannel(title)
   void sendMessage(threadId, prompt)
-  void navigate({ to: "/t/$id", params: { id: threadId } })
+  void navigate({ to: "/c/$id", params: { id: threadId } })
   return threadId
 }
 

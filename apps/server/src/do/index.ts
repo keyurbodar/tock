@@ -339,7 +339,7 @@ export class TockDO extends DurableObject<Env> {
       );
     }
     if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
-      const owner = request.headers.get("x-kiko-owner") ?? request.headers.get("x-tock-owner") ?? this.owner;
+      const owner = request.headers.get("x-kiko-owner") ?? this.owner;
       this.owner = owner;
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair) as [WebSocket, WebSocket];

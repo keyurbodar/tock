@@ -26,6 +26,7 @@ export interface DeployKikoBackendInput {
   readonly seedAccessKey?: boolean;
   readonly ownerEmail?: string | null;
   readonly serverBundle: Uint8Array;
+  readonly wasmModules?: ReadonlyArray<{ readonly name: string; readonly bytes: Uint8Array }>;
   readonly serverVersion: string;
   readonly allowedOrigins: string;
   readonly timezone?: string;
@@ -333,6 +334,11 @@ export async function deployUserKikoWorker(input: DeployKikoBackendInput): Promi
     new Blob([bundleCopy], { type: "application/javascript+module" }),
     "index.mjs",
   );
+  for (const mod of input.wasmModules ?? []) {
+    const wasmCopy = new Uint8Array(new ArrayBuffer(mod.bytes.byteLength));
+    wasmCopy.set(mod.bytes);
+    form.append(mod.name, new Blob([wasmCopy], { type: "application/wasm" }), mod.name);
+  }
 
   const upload = await cfFetch<unknown>(
     input.cfAccessToken,

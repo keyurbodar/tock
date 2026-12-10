@@ -223,8 +223,6 @@ const SIGNATURE_SCHEMES: ReadonlyArray<readonly [string, HeaderVerifier]> = [
     (secret, rawBody, _headers, value) => verifyHmacSha256(secret, rawBody, value, { encoding: "hex" }),
   ],
   ["x-kiko-signature", verifyPrefixedHmacSignature],
-  // Pre-rename header name: still verified so senders configured before the rename keep working.
-  ["x-tock-signature", verifyPrefixedHmacSignature],
 ];
 
 export async function verifyWebhookAuth(input: {
@@ -265,7 +263,7 @@ export async function verifyWebhookAuth(input: {
   if (config?.allowBearer !== false) {
     const authHeader = headers["authorization"] ?? "";
     const bearerHeader = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-    const presented = input.token || headers["x-kiko-hook-token"] || headers["x-tock-hook-token"] || bearerHeader;
+    const presented = input.token || headers["x-kiko-hook-token"] || bearerHeader;
     if (presented && constantTimeEqual(secret, presented)) {
       return { ok: true, method: "bearer" };
     }

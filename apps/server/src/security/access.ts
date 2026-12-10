@@ -152,7 +152,7 @@ export const DEFAULT_LOCAL_OWNER = "owner@local";
 
 export function resolveRequestOwner(request: Request, env: Env): string {
   if (env.DEV_ALLOW_ANON === "1") {
-    return (request.headers.get("x-kiko-owner") ?? request.headers.get("x-tock-owner"))?.trim() || DEFAULT_LOCAL_OWNER;
+    return request.headers.get("x-kiko-owner")?.trim() || DEFAULT_LOCAL_OWNER;
   }
   return env.EMAIL_OWNER?.trim() || DEFAULT_LOCAL_OWNER;
 }

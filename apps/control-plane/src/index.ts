@@ -37,12 +37,36 @@ function jsonNoStore(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: { "cache-control": "no-store" } });
 }
 
-async function loadHeadlessServerBundle(env: ControlPlaneEnv): Promise<Uint8Array> {
+async function loadHeadlessServerBundle(env: ControlPlaneEnv): Promise<{
+  readonly serverBundle: Uint8Array;
+  readonly wasmModules: ReadonlyArray<{ readonly name: string; readonly bytes: Uint8Array }>;
+}> {
   const res = await env.ASSETS.fetch("https://assets.local/_bundles/kiko-server.mjs");
   if (!res.ok) {
     throw new Error("Headless Kiko server bundle (_bundles/kiko-server.mjs) is not packaged in this deploy");
   }
-  return new Uint8Array(await res.arrayBuffer());
+  const serverBundle = new Uint8Array(await res.arrayBuffer());
+
+  const manifestRes = await env.ASSETS.fetch("https://assets.local/_bundles/manifest.json");
+  let wasmNames: string[] = [];
+  if (manifestRes.ok) {
+    const parsed = (await manifestRes.json().catch(() => null)) as { wasmModules?: string[] } | null;
+    if (Array.isArray(parsed?.wasmModules)) {
+      wasmNames = parsed.wasmModules.filter((n): n is string => typeof n === "string" && n.endsWith(".wasm"));
+    }
+  }
+
+  const wasmModules = await Promise.all(
+    wasmNames.map(async (name) => {
+      const wRes = await env.ASSETS.fetch(`https://assets.local/_bundles/${encodeURIComponent(name)}`);
+      if (!wRes.ok) {
+        throw new Error(`Missing packaged WASM module: ${name}`);
+      }
+      return { name, bytes: new Uint8Array(await wRes.arrayBuffer()) };
+    }),
+  );
+
+  return { serverBundle, wasmModules };
 }
 
 export default {
@@ -217,7 +241,7 @@ export default {
       try {
         const accessKey = existing?.accessKey || generateRandomHex(32);
         const vaultMasterKey = generateRandomHex(32);
-        const bundle = await loadHeadlessServerBundle(env);
+        const { serverBundle, wasmModules } = await loadHeadlessServerBundle(env);
 
         const deployed = await deployUserKikoWorker({
           cfAccessToken,
@@ -228,7 +252,8 @@ export default {
           vaultMasterKey,
           seedAccessKey: !existing,
           ownerEmail: auth.email,
-          serverBundle: bundle,
+          serverBundle,
+          wasmModules,
           serverVersion: env.KIKO_SERVER_VERSION,
           allowedOrigins: "https://app.kiko.works,http://localhost:8851",
           timezone: body?.timezone,

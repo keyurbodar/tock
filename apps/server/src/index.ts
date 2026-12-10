@@ -103,7 +103,7 @@ async function handleFetch(request: Request, env: Env, ctx?: ExecutionContext): 
         service: "kiko",
         version: env.KIKO_SERVER_VERSION ?? "0.2.0",
         protocolVersion: 1,
-        schemaVersion: 7,
+        schemaVersion: 1,
         capabilities: {
           r2,
           maxFileBytes: r2 ? 100 * 1024 * 1024 : 4 * 1024 * 1024,
@@ -145,7 +145,6 @@ async function handleFetch(request: Request, env: Env, ctx?: ExecutionContext): 
       const owner = queryOwner || env.EMAIL_OWNER?.trim() || DEFAULT_LOCAL_OWNER;
       const token =
         request.headers.get("x-kiko-hook-token") ??
-        request.headers.get("x-tock-hook-token") ??
         url.searchParams.get("token") ??
         "";
       const filterPlugin = url.searchParams.get("filter") ?? undefined;
