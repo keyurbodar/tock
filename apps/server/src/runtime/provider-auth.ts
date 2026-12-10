@@ -5,6 +5,12 @@ import type {
   CredentialStore,
   MutableModels,
 } from "@earendil-works/pi-ai";
+import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
+
+// Register statically bundled OAuth flows so pi-ai never falls back to dynamic
+// `import(new URL(..., import.meta.url))` (which crashes in Cloudflare Workers
+// where `import.meta.url` is undefined).
+registerBunOAuthFlows();
 
 export interface PiProviderModelView {
   readonly id: string;
@@ -235,7 +241,12 @@ export async function validateAndSaveProviderApiKey(
     res = await models.completeSimple(
       probeModel,
       { messages: [{ role: "user", content: "hi", timestamp: Date.now() }] },
-      { apiKey: key, maxTokens: 1, signal: AbortSignal.timeout(12_000) },
+      {
+        apiKey: key,
+        maxTokens: 1,
+        sessionId: `kiko-probe-${providerId}-${crypto.randomUUID()}`,
+        signal: AbortSignal.timeout(12_000),
+      },
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -372,7 +383,10 @@ export async function startProviderOAuth(
 
   // Run pi-ai login in background of this DO isolate; persist via VaultCredentialStore automatically.
   void models
-    .login(providerId, "oauth", interaction)
+    .login(providerId, "oauth", interaction, {
+      getDeviceId: () => crypto.randomUUID(),
+      agentName: "Yuki",
+    })
     .then(async () => {
       if (abort.signal.aborted) {
         // Replaced/aborted while logging in: never resurrect as completed.
@@ -406,11 +420,16 @@ export async function startProviderOAuth(
       wake();
     })
     .catch((err: unknown) => {
+      const raw = err instanceof Error ? err.message : String(err);
+      const friendly =
+        /not implemented|createServer|listen|EACCES|did not bind to TCP/i.test(raw)
+          ? `${provider.name} browser callback OAuth requires a local loopback server (not supported in Cloudflare Workers). Use an API key${providerId === "openai" ? " or sign in with OpenAI Codex (device code)" : ""} instead.`
+          : raw;
       flow.snapshot = {
         ...flow.snapshot,
         status: "failed",
         prompt: null,
-        error: err instanceof Error ? err.message : String(err),
+        error: friendly,
       };
       wake();
     });
