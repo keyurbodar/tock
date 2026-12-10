@@ -94,7 +94,7 @@ const PELE_VARS = [
 ] as const
 
 const UNSAFE_MERMAID_SYNTAX =
-  /%%\s*\{|^\s*---|<\/?[A-Za-z]|<[!?]|@\s*\{|\b(?:img|image)\s*:|url\s*\(|@import|(?:https?|data|blob|file):/im
+  /%%\s*\{|^\s*---|<\/?(?!br\b\s*\/?>)[A-Za-z]|<[!?]|@\s*\{|\b(?:img|image)\s*:|url\s*\(|@import|(?:https?|data|blob|file):/im
 
 function serializeSvgToBlobUrl(svg: SVGSVGElement, host: HTMLElement): string {
   const clone = svg.cloneNode(true) as SVGSVGElement
