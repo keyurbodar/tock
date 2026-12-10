@@ -15,7 +15,7 @@ import {
   type LegendListRef,
   type MaintainScrollAtEndOptions,
 } from "@legendapp/list/react"
-import type { SubagentRecord } from "@kiko/protocol"
+import type { LiveState, SubagentRecord } from "@kiko/protocol"
 import type { RunAttemptId, RunId } from "@kiko/client/contracts/index"
 import {
   isTimelineMinimapTurnVisible,
@@ -98,6 +98,16 @@ export interface CommittedListProps {
   readonly onPreserveDisclosure?: PreserveDisclosureFn
   readonly onRowsResize?: () => void
   readonly className?: string
+}
+
+/** True only when a `LiveState` snapshot carries an active run, streaming message, or tool slots. */
+export function hasActiveLiveContent(live: LiveState | null): boolean {
+  if (!live) return false
+  return Boolean(
+    live.run !== undefined ||
+      live.generation?.message !== undefined ||
+      (live.tools && live.tools.length > 0),
+  )
 }
 
 /** T3 Code's exact keyExtractor (MessagesTimeline.tsx:1590). */
@@ -767,7 +777,7 @@ export const CommittedList = memo(function CommittedList({
     committed.entries.length === 0 &&
     committed.pending.length === 0 &&
     !liveStructure.runActive &&
-    !liveStructure.live &&
+    !hasActiveLiveContent(liveStructure.live) &&
     !liveStructure.parting &&
     rows.length === 0
 
