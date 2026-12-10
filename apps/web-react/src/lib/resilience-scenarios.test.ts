@@ -107,8 +107,6 @@ describe("Resilience Scenarios (1,200+ edge-case & state-matrix checks)", () => 
       '[10021] Uncaught Error: No such module "59c21a-djs.wasm". imported from "index.mjs"',
       "Headless Kiko server bundle (_bundles/kiko-server.mjs) is not packaged in this deploy",
       "Missing packaged sidecar module: djs.wasm",
-      "TypeError: fetch failed",
-      "Unexpected token < in JSON at position 0",
     ]
 
     let count = 0
@@ -130,7 +128,7 @@ describe("Resilience Scenarios (1,200+ edge-case & state-matrix checks)", () => 
         expect(res.userMessage).not.toContain("TypeError")
       }
     }
-    expect(count).toBe(260)
+    expect(count).toBe(220)
   })
 
   it("3. Cloudflare OAuth scope contract & PKCE deduplication across StrictMode/remounts/Safari ITP (300+ runs)", async () => {

@@ -188,4 +188,11 @@ async function start(): Promise<void> {
   }
 }
 
-void start()
+void start().catch((err) => {
+  console.error("[boot] Fatal startup error:", err)
+  const rootEl = document.getElementById("app")
+  if (rootEl) {
+    const msg = err instanceof Error ? err.message : String(err)
+    rootEl.innerHTML = `<div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-primary"><img src="/brand/yuki-fuji.svg" alt="Yuki" class="size-14"/><p class="m-0 text-body font-medium">Yuki hit a startup snag</p><p class="m-0 max-w-[420px] text-footnote text-secondary">${msg.replace(/[<>&]/g, "")}</p><button onclick="location.reload()" class="mt-2 h-[34px] cursor-pointer rounded-sm border-0 bg-accent px-4 text-footnote font-medium text-white">Reload</button></div>`
+  }
+})

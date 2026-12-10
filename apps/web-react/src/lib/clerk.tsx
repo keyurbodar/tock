@@ -2,6 +2,7 @@ import { ClerkProvider, useAuth, useClerk, useUser } from "@clerk/react"
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react"
 import {
   getBackendConfig,
+  setBackendConfig,
   subscribeBackendConfig,
   type BackendConnectionConfig,
 } from "./backend-config"
@@ -80,9 +81,17 @@ function ClerkAuthBridge({ children }: { readonly children: ReactNode }) {
     let cancelled = false
     setBackendSyncing(true)
     void getToken()
-      .then((token) => (token ? syncUserBackendFromControlPlane(token) : null))
+      .then((token) => (token ? syncUserBackendFromControlPlane(token) : undefined))
       .then((cfg) => {
-        if (!cancelled && cfg) setBackend(cfg)
+        if (cancelled || cfg === undefined) return
+        if (cfg) {
+          setBackend(cfg)
+        } else {
+          // Control plane confirmed this user has no connected backend (e.g. fresh DB reset):
+          // clear any stale localStorage backend so onboarding starts cleanly.
+          setBackendConfig(null)
+          setBackend(null)
+        }
       })
       .catch(() => {
         // Fail open — user may still be in onboarding before deploying their backend.

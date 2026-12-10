@@ -56,10 +56,17 @@ export function classifyDeployError(err: unknown): ClassifiedDeployError {
   const raw = err instanceof Error ? err.message : String(err);
   const lower = raw.toLowerCase();
 
-  if (lower.includes("cf_reconnect_required") || lower.includes("invalid_grant") || lower.includes("[9109]") || lower.includes("[10000]")) {
+  if (
+    lower.includes("cf_reconnect_required") ||
+    lower.includes("invalid_grant") ||
+    lower.includes("authorization grant") ||
+    lower.includes("already been used") ||
+    lower.includes("[9109]") ||
+    lower.includes("[10000]")
+  ) {
     return {
       fault: "user",
-      userMessage: "Cloudflare authorization expired or lacks Workers permissions. Reconnect Cloudflare to continue.",
+      userMessage: "Cloudflare authorization expired or lacks Workers permissions. Click Connect Cloudflare backend to sign in again.",
       rawDetail: raw,
     };
   }
@@ -84,16 +91,24 @@ export function classifyDeployError(err: unknown): ClassifiedDeployError {
       rawDetail: raw,
     };
   }
-  if (lower.includes("[10021]") || lower.includes("no such module") || lower.includes("not packaged")) {
+  if (
+    lower.includes("[10021]") ||
+    lower.includes("no such module") ||
+    lower.includes("not packaged") ||
+    lower.includes("missing packaged")
+  ) {
     return {
       fault: "platform",
       userMessage: "Yuki’s backend package failed a server check. We’ve logged this — please retry in a moment.",
       rawDetail: raw,
     };
   }
+  const cleanDetail = raw.replace(/\s+/g, " ").trim().slice(0, 180);
   return {
     fault: "platform",
-    userMessage: "Could not deploy your Cloudflare backend right now. Please try again in a moment.",
+    userMessage: cleanDetail
+      ? `Cloudflare deploy error: ${cleanDetail}`
+      : "Could not deploy your Cloudflare backend right now. Please try again in a moment.",
     rawDetail: raw,
   };
 }
