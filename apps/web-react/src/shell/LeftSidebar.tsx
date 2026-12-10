@@ -628,8 +628,8 @@ function ChannelRow({
       className={cn(
         "group/row relative rounded-[9px] transition-colors duration-fast",
         open
-          ? "bg-(--yk-row-selected) [--yk-bg:#2e2f2c]"
-          : "hover:bg-fill-ghost-hover hover:[--yk-bg:#252624]",
+          ? "bg-selected hover:bg-selected-hover [--yk-bg:var(--yk-n-5)]"
+          : "hover:bg-hover hover:[--yk-bg:var(--yk-n-4)]",
       )}
       onContextMenu={(e) => {
         e.preventDefault()
@@ -1264,8 +1264,8 @@ export function LeftSidebar({
                 className={cn(
                   "mt-1 flex w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-[10px] px-2.5 py-1.5 text-start no-underline outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
                   isEverything
-                    ? "bg-(--yk-row-selected) [--yk-bg:#2e2f2c]"
-                    : "hover:bg-fill-ghost-hover hover:[--yk-bg:#252624]",
+                    ? "bg-selected hover:bg-selected-hover [--yk-bg:var(--yk-n-5)]"
+                    : "hover:bg-hover hover:[--yk-bg:var(--yk-n-4)]",
                 )}
               >
                 <span className="-mx-1 grid size-9 flex-none place-items-center">
@@ -1433,7 +1433,7 @@ export function LeftSidebar({
               }}
               className={cn(
                 "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-3 rounded-[9px] px-2.5 text-body text-primary no-underline outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
-                isRoutinesRoute ? "bg-(--yk-row-selected)" : "hover:bg-fill-ghost-hover",
+                isRoutinesRoute ? "bg-selected hover:bg-selected-hover" : "hover:bg-hover",
               )}
             >
               <span className="grid size-5 flex-none place-items-center text-secondary">
@@ -1450,7 +1450,7 @@ export function LeftSidebar({
               }}
               className={cn(
                 "flex h-8 w-full min-w-0 cursor-pointer select-none items-center gap-3 rounded-[9px] px-2.5 text-body text-primary no-underline outline-hidden transition-colors duration-fast focus-visible:shadow-focus",
-                isExploreRoute ? "bg-(--yk-row-selected)" : "hover:bg-fill-ghost-hover",
+                isExploreRoute ? "bg-selected hover:bg-selected-hover" : "hover:bg-hover",
               )}
             >
               <span className="grid size-5 flex-none place-items-center text-secondary">

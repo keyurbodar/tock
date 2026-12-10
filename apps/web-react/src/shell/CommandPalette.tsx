@@ -1,5 +1,5 @@
 import { MAIN_THREAD_ID } from "@kiko/protocol"
-import { Keyboard, Search, Settings, SquarePen } from "lucide-react"
+import { Keyboard, Palette, Search, Settings, SquarePen } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import {
   CommandDialog,
@@ -15,6 +15,7 @@ import { MAIN_CHAT_NAME, getChatDisplayTitle, isEmptyDraftChat } from "~/lib/cha
 import { dirOf } from "~/lib/dir"
 import { glyphOf } from "~/lib/glyph"
 import { shortTime } from "~/lib/time"
+import { applyBubbleStrength, applyTheme, getStoredBubbleStrength, getStoredTheme } from "~/lib/theme"
 import {
   createChannel,
   openThread,
@@ -148,6 +149,57 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
               </span>
             </span>
             <CommandShortcut keys="Mod+N" />
+          </CommandItem>
+
+          <CommandItem
+            value="action:theme:moss Theme: Moss"
+            keywords={["theme", "moss", "dark", "appearance", "color", "palette"]}
+            onSelect={() => runAndClose(() => applyTheme("moss"))}
+          >
+            <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
+              <Palette className="size-4" />
+            </span>
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
+              <span className="truncate">Theme: Moss</span>
+            </span>
+            {getStoredTheme() === "moss" ? (
+              <span className="text-caption text-accent">Active</span>
+            ) : null}
+          </CommandItem>
+
+          <CommandItem
+            value="action:theme:neutral Theme: Neutral"
+            keywords={["theme", "neutral", "dark", "appearance", "color", "palette"]}
+            onSelect={() => runAndClose(() => applyTheme("neutral"))}
+          >
+            <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
+              <Palette className="size-4" />
+            </span>
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
+              <span className="truncate">Theme: Neutral</span>
+            </span>
+            {getStoredTheme() === "neutral" ? (
+              <span className="text-caption text-accent">Active</span>
+            ) : null}
+          </CommandItem>
+
+          <CommandItem
+            value="action:bubbles:cycle Bubble strength"
+            keywords={["bubbles", "soft", "medium", "deep", "appearance", "theme"]}
+            onSelect={() =>
+              runAndClose(() => {
+                const cur = getStoredBubbleStrength()
+                const next = cur === "soft" ? "medium" : cur === "medium" ? "deep" : "soft"
+                applyBubbleStrength(next)
+              })
+            }
+          >
+            <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
+              <Palette className="size-4" />
+            </span>
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
+              <span className="truncate">Cycle bubble strength ({getStoredBubbleStrength()})</span>
+            </span>
           </CommandItem>
 
           <CommandItem

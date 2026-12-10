@@ -18,6 +18,7 @@ import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { toast } from "~/components/ui"
 import { installContextChipPalette } from "~/lib/context-chips"
 import { installKeyboardFocusModality } from "~/lib/keyboard-focus"
+import { initTheme } from "~/lib/theme"
 import { CACHE_SCHEMA_VERSION } from "~/lib/idb"
 import { installGlobalChunkRecovery } from "~/lib/lazyWithRetry"
 import { queryClient } from "~/lib/query-client"
@@ -129,6 +130,7 @@ async function start(): Promise<void> {
   installGlobalChunkRecovery(() => {
     toast.info("A new version of Kiko is ready. Reload to update.")
   })
+  initTheme()
   installContextChipPalette()
   installKeyboardFocusModality()
   installLiveResize(150)
