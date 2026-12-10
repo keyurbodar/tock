@@ -208,7 +208,17 @@ export async function listAvailableModels(
   provider?: string,
 ): Promise<Array<{ provider: string; id: string; name: string; reasoning: boolean; thinkingLevels: ModelThinkingLevel[]; contextWindow: number; cost: { input: number; output: number } }>> {
   await ctx.modelsReadyNow();
-  const providers = provider ? [provider] : ctx.models.getProviders().map((p) => p.id);
+  let providers: string[];
+  if (provider) {
+    providers = [provider];
+  } else {
+    const creds = await ctx.credentials.list();
+    const connectedIds = new Set(creds.map((c) => c.providerId));
+    providers = ctx.models
+      .getProviders()
+      .map((p) => p.id)
+      .filter((id) => connectedIds.has(id));
+  }
   return providers.flatMap((pid) =>
     ctx.models.getModels(pid).map((m) => ({
       provider: m.provider,
@@ -220,6 +230,28 @@ export async function listAvailableModels(
       cost: { input: m.cost.input, output: m.cost.output },
     })),
   );
+}
+
+/**
+ * When a user connects a provider via OAuth or API key, if the current default model
+ * is unset or points to an unconnected provider (e.g. legacy default), automatically
+ * point settings.model at a valid model from the newly connected provider.
+ */
+export async function syncDefaultModelOnProviderConnect(
+  ctx: KikoContext,
+  providerId: string,
+): Promise<void> {
+  await ctx.modelsReadyNow();
+  const providerModels = ctx.models.getModels(providerId);
+  if (providerModels.length === 0) return;
+  const creds = await ctx.credentials.list();
+  const connectedIds = new Set(creds.map((c) => c.providerId));
+  const current = ctx.settingsStore.get().model;
+  const currentProvider = current ? parseModelSpec(current)?.provider : undefined;
+  if (currentProvider && connectedIds.has(currentProvider)) return;
+  const preferred = providerModels.find((m) => m.reasoning) ?? providerModels[0]!;
+  ctx.settingsStore.update({ model: `${preferred.provider}/${preferred.id}` });
+  ctx.announce("domain.changed", { domain: "settings", action: "upsert", id: "default" });
 }
 
 export async function configureSession(

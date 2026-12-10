@@ -11,6 +11,8 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "~/components/ui"
 import { AppIcon } from "~/components/ui/huge-icon"
+import { rpc } from "~/lib/rpc"
+import { useAppStore } from "~/state/app-store"
 import { useKikoAuth } from "~/lib/clerk"
 import {
   CF_TOKEN_TEMPLATE_URL,
@@ -531,10 +533,33 @@ export function OnboardingOverlay({
     }
   }
 
+  const waitForBackendReady = async (timeoutMs = 12_000): Promise<boolean> => {
+    if (useAppStore.getState().connection === "open") return true
+    rpc.reconnectNow(true)
+    return await new Promise<boolean>((resolve) => {
+      const timer = window.setTimeout(() => {
+        unsub()
+        resolve(useAppStore.getState().connection === "open")
+      }, timeoutMs)
+      const unsub = useAppStore.subscribe((state) => {
+        if (state.connection === "open") {
+          window.clearTimeout(timer)
+          unsub()
+          resolve(true)
+        }
+      })
+    })
+  }
+
   const handleStartOAuth = async (providerId: string) => {
     setProviderError(null)
     setExpandedProvider(providerId)
     try {
+      const ready = await waitForBackendReady()
+      if (!ready) {
+        setProviderError("Still connecting to your new Yuki backend — please click Sign in again in a second.")
+        return
+      }
       const res = await oauthStartMutation.mutateAsync(providerId)
       if (res.status === "completed") {
         setOauthFlow(null)
@@ -594,6 +619,11 @@ export function OnboardingOverlay({
     }
     setProviderError(null)
     try {
+      const ready = await waitForBackendReady()
+      if (!ready) {
+        setProviderError("Still connecting to your new Yuki backend — please click Connect again in a second.")
+        return
+      }
       await setApiKeyMutation.mutateAsync({ providerId, apiKey: trimmed })
       setApiKeyDraft("")
       setExpandedProvider(null)

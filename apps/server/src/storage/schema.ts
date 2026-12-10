@@ -553,6 +553,10 @@ export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
     for (const stmt of INDEX_STATEMENTS) {
       sql.exec(stmt);
     }
+    // Remove uncurated/junk default catalog sources from existing DBs.
+    sql.exec(
+      `DELETE FROM tock_catalog_sources WHERE id IN ('default:mcp-registry', 'default:anthropic-plugins')`,
+    );
     return;
   }
 
@@ -575,8 +579,6 @@ export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
   );
 
   const defaults: readonly (readonly [string, string, string, string])[] = [
-    ["default:mcp-registry", "mcp-registry", "Official MCP Registry", "https://registry.modelcontextprotocol.io/v0/servers"],
-    ["default:anthropic-plugins", "github-marketplace", "Anthropic Knowledge Work Plugins", "https://github.com/anthropics/knowledge-work-plugins"],
     ["default:anthropic-skills", "github-skills", "Anthropic Skills", "https://github.com/anthropics/skills"],
     ["default:composio-toolkits", "composio-toolkits", "Composio Toolkits", "https://backend.composio.dev/api/v3.1/toolkits"],
   ];

@@ -2245,7 +2245,7 @@ export function LeftSidebar({
                                       >
                                         {group.name}
                                       </span>
-                                      <span className="flex-none text-caption tabular-nums text-muted transition-opacity duration-fast group-hover/row:opacity-0 group-focus-within/row:opacity-0 group-has-[[data-popup-open]]/row:opacity-0">
+                                      <span className="flex-none text-caption tabular-nums text-muted transition-opacity duration-fast group-hover/row:invisible group-hover/row:opacity-0 group-focus-within/row:invisible group-focus-within/row:opacity-0 group-has-[[data-popup-open]]/row:invisible group-has-[[data-popup-open]]/row:opacity-0">
                                         {group.sessions.length}
                                       </span>
                                     </button>

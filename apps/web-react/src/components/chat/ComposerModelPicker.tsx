@@ -10,6 +10,8 @@ import {
 } from "react"
 import { Check, Search, Star } from "lucide-react"
 import { Popover, PopoverContent, PopoverTrigger, toast } from "~/components/ui"
+import { ProviderLogo } from "~/components/ui/provider-logo"
+import { useWorkspaceStore } from "~/state/workspace-store"
 import { cn } from "~/lib/utils"
 import {
   setThreadModelOverride,
@@ -223,18 +225,7 @@ function ProviderGlyph({
       </svg>
     )
   }
-  const initial = (formatProviderLabel(provider)[0] ?? "M").toUpperCase()
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-sm bg-fill-ghost-selected text-3xs font-semibold text-primary",
-        className,
-      )}
-    >
-      {initial}
-    </span>
-  )
+  return <ProviderLogo providerId={provider} label={formatProviderLabel(provider)} size={14} className={className} />
 }
 
 export const ComposerModelPicker = memo(function ComposerModelPicker({
@@ -555,6 +546,19 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
     : thinkingLevels.includes("off")
       ? "off"
       : thinkingLevels[0]
+
+  if (!isModelsLoading && !isModelsError && models.length === 0) {
+    return (
+      <button
+        type="button"
+        data-composer-model-picker=""
+        onClick={() => useWorkspaceStore.getState().openSettings("models")}
+        className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-2 text-footnote text-secondary transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary"
+      >
+        <span>Connect a model</span>
+      </button>
+    )
+  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>

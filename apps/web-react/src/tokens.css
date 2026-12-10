@@ -225,7 +225,7 @@
   --yk-btn-disabled-opacity: .4;
 
   /* Switch */
-  --yk-switch-off: var(--yk-n-5);
+  --yk-switch-off: var(--yk-n-7);
   --yk-switch-on: var(--yk-btn-primary);
   --yk-switch-knob-off: #BBBBBB;
   --yk-switch-knob-on: var(--yk-white);

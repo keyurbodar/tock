@@ -66,18 +66,11 @@ export interface View {
   readonly value: string
 }
 
-/** Connected apps Kiko knows by name. */
-export const APPS: Record<string, { label: string; icon: MentionIconKey; href: string; note: string }> = {
-  github: { label: "GitHub", icon: "github-logo", href: "https://github.com", note: "Can read repositories and open pull requests." },
-  notion: { label: "Notion", icon: "notion-logo", href: "https://www.notion.so", note: "Can read and write pages you share with Kiko." },
-  drive: { label: "Google Drive", icon: "google-drive-logo", href: "https://drive.google.com", note: "Can read the files you pick." },
-}
+/** Connected apps Kiko knows by name (populated dynamically from live MCP servers, never fake defaults). */
+export const APPS: Record<string, { label: string; icon: MentionIconKey; href: string; note: string }> = {}
 
-/** Helpers on the crew. Claude and Toast are available in every chat. */
-export const HELPERS: Record<string, { label: string; note: string }> = {
-  claude: { label: "Claude", note: "Your agent, in every chat" },
-  toast: { label: "Toast", note: "Your agent, in every chat" },
-}
+/** Helpers on the crew (no fake/hardcoded defaults). */
+export const HELPERS: Record<string, { label: string; note: string }> = {}
 
 export interface SkillInfo {
   readonly name: string

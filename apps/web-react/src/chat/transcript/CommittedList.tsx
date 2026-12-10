@@ -755,9 +755,14 @@ export const CommittedList = memo(function CommittedList({
 
   const combinedFooter = useMemo(() => listFooter, [listFooter])
 
+  const isBenignDraftError =
+    isNewEmptySession &&
+    typeof committed.error === "string" &&
+    /unknown_thread|unknown_channel/i.test(committed.error)
+
   const showEmptyState =
     Boolean(emptyState) &&
-    !committed.error &&
+    (!committed.error || isBenignDraftError) &&
     (committed.loaded || isNewEmptySession) &&
     committed.entries.length === 0 &&
     committed.pending.length === 0 &&

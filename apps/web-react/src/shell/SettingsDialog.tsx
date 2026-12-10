@@ -17,6 +17,7 @@ import {
 import { useMemo, useState } from "react"
 import { Dialog, DialogPopup, DialogTitle, toast } from "~/components/ui"
 import { AppIcon } from "~/components/ui/huge-icon"
+import { ProviderLogo } from "~/components/ui/provider-logo"
 import { backendFetch } from "~/lib/backend-config"
 import { useKikoAuth } from "~/lib/clerk"
 import {
@@ -134,7 +135,7 @@ function ToggleSwitch({
       aria-label={label}
       onClick={() => onChange(!checked)}
       className={cn(
-        "relative inline-block h-5 w-[34px] shrink-0 cursor-pointer rounded-full border-0 p-0 transition-colors duration-base",
+        "relative inline-block h-5 w-[34px] shrink-0 cursor-pointer rounded-full border-0 p-0 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.1)] transition-colors duration-base",
         checked ? "[background:var(--yk-switch-on)]" : "[background:var(--yk-switch-off)]",
       )}
     >
@@ -914,9 +915,7 @@ export function SettingsDialog() {
                                   : "bg-transparent hover:bg-hover",
                               )}
                             >
-                              <span className="grid size-[18px] shrink-0 place-items-center rounded-[var(--yk-radius-control)] bg-control text-badge font-medium text-secondary">
-                                {prov.name.charAt(0).toUpperCase()}
-                              </span>
+                              <ProviderLogo providerId={prov.id} label={prov.name} size={18} />
                               <span className="flex min-w-0 flex-1 flex-col">
                                 <span className="truncate text-footnote font-medium text-primary">
                                   {prov.name}
@@ -944,9 +943,12 @@ export function SettingsDialog() {
                     {activeProvider ? (
                       <div className="flex max-w-[540px] flex-col gap-6">
                         <div className="flex items-start gap-3.5">
-                          <span className="grid size-8 shrink-0 place-items-center rounded-[var(--yk-radius-card)] bg-control text-body font-medium text-primary">
-                            {activeProvider.name.charAt(0).toUpperCase()}
-                          </span>
+                          <ProviderLogo
+                            providerId={activeProvider.id}
+                            label={activeProvider.name}
+                            size={32}
+                            className="rounded-[var(--yk-radius-card)]"
+                          />
                           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                             <span className="font-title text-heading font-normal text-primary">
                               {activeProvider.name}
@@ -1062,12 +1064,14 @@ export function SettingsDialog() {
                             {activeProvider.models.slice(0, 20).map((m) => (
                               <div
                                 key={m.id}
-                                className="flex h-9 items-center justify-between rounded-[var(--yk-radius-card)] px-2.5 hover:bg-hover"
+                                className="flex h-10 items-center justify-between gap-4 rounded-[var(--yk-radius-card)] px-2.5 hover:bg-hover"
                               >
-                                <span className="truncate text-footnote text-primary">
+                                <span className="min-w-0 flex-1 truncate text-body text-primary">
                                   {m.name}
                                 </span>
-                                <span className="font-mono text-badge text-muted">{m.id}</span>
+                                <span className="max-w-[50%] shrink-0 truncate text-right font-mono text-caption text-muted">
+                                  {m.id}
+                                </span>
                               </div>
                             ))}
                           </div>
@@ -1139,10 +1143,13 @@ export function SettingsDialog() {
                       connectedModels.map((m) => (
                         <div
                           key={m.key}
-                          className="flex h-10 items-center justify-between rounded-[var(--yk-radius-card)] px-2.5 hover:bg-hover"
+                          className="flex h-10 items-center justify-between gap-3 rounded-[var(--yk-radius-card)] px-2.5 hover:bg-hover"
                         >
-                          <span className="truncate text-body text-primary">{m.name}</span>
-                          <span className="text-caption text-muted">{m.providerName}</span>
+                          <span className="flex min-w-0 flex-1 items-center gap-2.5">
+                            <ProviderLogo providerId={m.providerId} label={m.providerName} size={16} />
+                            <span className="truncate text-body text-primary">{m.name}</span>
+                          </span>
+                          <span className="shrink-0 text-caption text-muted">{m.providerName}</span>
                         </div>
                       ))
                     )}

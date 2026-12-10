@@ -301,6 +301,7 @@ export async function dispatchRpcRequest(
         frame.providerId,
         frame.apiKey,
       );
+      await ops.syncDefaultModelOnProviderConnect(ctx, frame.providerId);
       ctx.announce("domain.changed", { domain: "models", action: "upsert", id: frame.providerId });
       return saved;
     }
@@ -309,6 +310,7 @@ export async function dispatchRpcRequest(
     case "providers.oauthSubmit": {
       const res = await submitProviderOAuthPrompt(frame.flowId, frame.value);
       if (res.status === "completed") {
+        await ops.syncDefaultModelOnProviderConnect(ctx, res.providerId);
         ctx.announce("domain.changed", { domain: "models", action: "upsert", id: res.providerId });
       }
       return res;
@@ -316,6 +318,7 @@ export async function dispatchRpcRequest(
     case "providers.oauthStatus": {
       const res = getProviderOAuthStatus(frame.flowId);
       if (res.status === "completed") {
+        await ops.syncDefaultModelOnProviderConnect(ctx, res.providerId);
         ctx.announce("domain.changed", { domain: "models", action: "upsert", id: res.providerId });
       }
       return res;
