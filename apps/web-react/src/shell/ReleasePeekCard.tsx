@@ -155,8 +155,16 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
         {phase === "available" && (
           <>
             <span className="text-badge text-[var(--yk-a-300)]">New in {latestVersion}</span>
-            <b className="pr-14 text-body font-medium text-primary">{CURRENT_RELEASE.headline}</b>
-            <span className="text-caption text-secondary">{CURRENT_RELEASE.summary}</span>
+            <b className="pr-14 text-body font-medium text-primary">
+              {latestVersion === CURRENT_RELEASE.version
+                ? CURRENT_RELEASE.headline
+                : `Yuki ${latestVersion} is ready`}
+            </b>
+            <span className="text-caption text-secondary">
+              {latestVersion === CURRENT_RELEASE.version
+                ? CURRENT_RELEASE.summary
+                : "Update your backend and reload into the latest release."}
+            </span>
             <div className="mt-2.5 flex items-center gap-1.5">
               <button
                 type="button"

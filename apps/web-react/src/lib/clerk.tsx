@@ -9,6 +9,7 @@ import {
 import {
   bumpBackendWriteEpoch,
   clearCloudflarePkceKeys,
+  fetchControlPlaneHealth,
   getBackendWriteEpoch,
   syncUserBackendFromControlPlane,
 } from "./cloudflare-onboarding"
@@ -195,6 +196,48 @@ function ClerkAuthBridge({ children }: { readonly children: ReactNode }) {
       epochRef.current += 1
     }
   }, [isLoaded, isSignedIn, userId, getToken, guardedWrite])
+
+  // Live release-check: poll lightweight /api/control/health on focus/visibility
+  // and every 60s so newly pushed releases appear in the sidebar without a page refresh.
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || !backend) return
+    let disposed = false
+    let lastCheckedAt = 0
+    const check = async () => {
+      if (disposed || document.visibilityState === "hidden") return
+      const now = Date.now()
+      if (now - lastCheckedAt < 20_000) return
+      lastCheckedAt = now
+      try {
+        const health = await fetchControlPlaneHealth()
+        if (disposed) return
+        const latest = health.latestServerVersion?.trim()
+        if (!latest) return
+        if (
+          latest !== backend.latestVersion ||
+          (backend.deployedVersion && latest !== backend.deployedVersion && !backend.updateAvailable)
+        ) {
+          await refreshBackend()
+        }
+      } catch {
+        // Ignore transient offline/network errors during background release check.
+      }
+    }
+    const timer = window.setInterval(() => {
+      void check()
+    }, 60_000)
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") void check()
+    }
+    window.addEventListener("focus", onVisibilityOrFocus)
+    document.addEventListener("visibilitychange", onVisibilityOrFocus)
+    return () => {
+      disposed = true
+      window.clearInterval(timer)
+      window.removeEventListener("focus", onVisibilityOrFocus)
+      document.removeEventListener("visibilitychange", onVisibilityOrFocus)
+    }
+  }, [isLoaded, isSignedIn, backend, refreshBackend])
 
   const userName =
     user?.firstName || user?.username || user?.fullName || user?.primaryEmailAddress?.emailAddress?.split("@")[0] || null
