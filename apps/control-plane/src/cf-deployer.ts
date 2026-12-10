@@ -525,7 +525,7 @@ async function ensureWorkersDevRouteEnabled(
   });
   if (current.ok && current.data?.result?.enabled === true) return;
 
-  const enable = await cfFetch<unknown>(cfAccessToken, path, {
+  const enable = await cfFetch<{ enabled?: boolean }>(cfAccessToken, path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ enabled: true }),
@@ -535,15 +535,29 @@ async function ensureWorkersDevRouteEnabled(
   if (!enable.ok) {
     throw new Error(cfErrorMessage(enable.data, "Failed to enable workers.dev subdomain for the deployed Worker"));
   }
+  if (enable.data?.result?.enabled === true) return;
 
-  // Verify the route actually reports enabled after the POST.
-  const verified = await cfFetch<{ enabled?: boolean }>(cfAccessToken, path, {
-    timeoutMs: PROBE_TIMEOUT_MS,
-    signal,
-  });
-  if (verified.ok && verified.data?.result?.enabled === false) {
-    throw new Error("workers.dev subdomain did not report enabled after enabling it");
+  // Cloudflare's subdomain GET can lag briefly after a fresh deploy / delete+recreate.
+  // Retry with short backoff before failing.
+  const retryDelays = [350, 750, 1400];
+  for (let i = 0; i < retryDelays.length; i++) {
+    await new Promise((r) => setTimeout(r, retryDelays[i]));
+    const verified = await cfFetch<{ enabled?: boolean }>(cfAccessToken, path, {
+      timeoutMs: PROBE_TIMEOUT_MS,
+      signal,
+    });
+    if (!verified.ok || verified.data?.result?.enabled !== false) return;
+    if (i === 0) {
+      await cfFetch<{ enabled?: boolean }>(cfAccessToken, path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enabled: true }),
+        timeoutMs: PROBE_TIMEOUT_MS,
+        signal,
+      });
+    }
   }
+  throw new Error("workers.dev subdomain did not report enabled after enabling it");
 }
 
 /**
