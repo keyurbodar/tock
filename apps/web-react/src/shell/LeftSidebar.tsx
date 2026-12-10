@@ -56,6 +56,7 @@ import {
 import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
 import { behavior } from "~/lib/behavior"
 import { MAIN_CHAT_NAME, getChatDisplayTitle, isEmptyDraftChat } from "~/lib/chat-identity"
+import { applyBubbleStrength, applyTheme, getStoredBubbleStrength, getStoredTheme, type YukiBubbleStrength, type YukiTheme } from "~/lib/theme"
 import { dirOf } from "~/lib/dir"
 import { lockAxis, rubberBand } from "~/lib/gesture"
 import { glyphOf } from "~/lib/glyph"
@@ -720,11 +721,23 @@ function SettingsMenu({
   readonly onOpenShortcuts: () => void
 }) {
   const displayName = owner?.name || "Owner"
+  const [theme, setTheme] = useState<YukiTheme>(() => getStoredTheme())
+  const [bubbles, setBubbles] = useState<YukiBubbleStrength>(() => getStoredBubbleStrength())
+
+  const handleSelectTheme = (next: YukiTheme) => {
+    setTheme(next)
+    applyTheme(next)
+  }
+
+  const handleSelectBubbles = (next: YukiBubbleStrength) => {
+    setBubbles(next)
+    applyBubbleStrength(next)
+  }
 
   return (
     <Menu>
       <MenuTrigger
-        className="grid size-[30px] flex-none cursor-pointer place-items-center rounded-[8px] text-secondary outline-hidden transition-colors duration-fast hover:bg-fill-ghost-hover hover:text-primary aria-expanded:bg-fill-ghost-hover data-popup-open:bg-fill-ghost-hover focus-visible:shadow-focus"
+        className="grid size-[30px] flex-none cursor-pointer place-items-center rounded-[8px] text-secondary outline-hidden transition-colors duration-fast hover:bg-hover hover:text-primary aria-expanded:bg-hover data-popup-open:bg-hover focus-visible:shadow-focus"
         aria-label="Settings and account"
       >
         <AppIcon icon={Settings01Icon} size={18} />
@@ -732,7 +745,7 @@ function SettingsMenu({
       <MenuContent side="top" align="end" className="w-65.5">
         <div className="flex items-center gap-2 px-2.5 pt-1.5 pb-2">
           <span
-            className="grid size-avatar-sm flex-none place-items-center rounded-full bg-(--cds-fill-warning) text-2xs leading-none font-semibold text-[#1b1c1a]"
+            className="grid size-avatar-sm flex-none place-items-center rounded-full bg-(--cds-fill-warning) text-2xs leading-none font-semibold text-inverse"
             aria-hidden="true"
           >
             {initialOf(displayName) ?? "·"}
@@ -742,6 +755,49 @@ function SettingsMenu({
             {owner?.email && (
               <div className="truncate text-caption text-secondary">{owner.email}</div>
             )}
+          </div>
+        </div>
+        <MenuSeparator />
+        <div className="flex flex-col gap-2 px-2.5 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-caption text-secondary">Theme</span>
+            <div className="inline-flex rounded-md bg-sunken p-0.5">
+              {(["neutral", "moss"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => handleSelectTheme(t)}
+                  className={cn(
+                    "cursor-pointer rounded-sm px-2 py-0.5 text-caption capitalize transition-colors duration-fast",
+                    theme === t
+                      ? "bg-selected text-primary font-medium"
+                      : "text-secondary hover:bg-hover hover:text-primary",
+                  )}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-caption text-secondary">Bubbles</span>
+            <div className="inline-flex rounded-md bg-sunken p-0.5">
+              {(["soft", "medium", "deep"] as const).map((b) => (
+                <button
+                  key={b}
+                  type="button"
+                  onClick={() => handleSelectBubbles(b)}
+                  className={cn(
+                    "cursor-pointer rounded-sm px-1.5 py-0.5 text-caption capitalize transition-colors duration-fast",
+                    bubbles === b
+                      ? "bg-selected text-primary font-medium"
+                      : "text-secondary hover:bg-hover hover:text-primary",
+                  )}
+                >
+                  {b}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
         <MenuSeparator />
@@ -1479,7 +1535,7 @@ export function LeftSidebar({
               <>
                 <span
                   aria-hidden="true"
-                  className="grid size-[26px] flex-none place-items-center rounded-full bg-(--cds-fill-warning) text-caption font-semibold text-[#1b1c1a]"
+                  className="grid size-[26px] flex-none place-items-center rounded-full bg-(--cds-fill-warning) text-caption font-semibold text-inverse"
                 >
                   {initialOf(displayName) ?? "·"}
                 </span>
