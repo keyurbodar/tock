@@ -1,6 +1,14 @@
 import { ROOT_SESSION } from "agents/harness/pi";
 import { MAIN_THREAD_ID, type RequestTag, type WorkspaceSearchHit } from "@kiko/protocol";
 import { executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
+import {
+  disconnectProvider,
+  getProviderOAuthStatus,
+  listPiProviders,
+  startProviderOAuth,
+  submitProviderOAuthPrompt,
+  validateAndSaveProviderApiKey,
+} from "../runtime/provider-auth.js";
 import { executeRoutine } from "../automation/routine-runner.js";
 import { summarizeSend } from "../channels/summary.js";
 import { isThreadId, type SettledCursor, type ThreadIds } from "../channels/threads.js";
@@ -268,6 +276,39 @@ export async function dispatchRpcRequest(
       return ops.listAvailableModels(ctx, frame.provider);
     case "models.refresh":
       return await ctx.refreshModels(frame.providers);
+    case "providers.list":
+      return await listPiProviders(ctx.models, ctx.credentials);
+    case "providers.setApiKey": {
+      const saved = await validateAndSaveProviderApiKey(
+        ctx.models,
+        ctx.credentials,
+        frame.providerId,
+        frame.apiKey,
+      );
+      ctx.announce("domain.changed", { domain: "models", action: "upsert", id: frame.providerId });
+      return saved;
+    }
+    case "providers.oauthStart":
+      return await startProviderOAuth(ctx.models, frame.providerId);
+    case "providers.oauthSubmit": {
+      const res = await submitProviderOAuthPrompt(frame.flowId, frame.value);
+      if (res.status === "completed") {
+        ctx.announce("domain.changed", { domain: "models", action: "upsert", id: res.providerId });
+      }
+      return res;
+    }
+    case "providers.oauthStatus": {
+      const res = getProviderOAuthStatus(frame.flowId);
+      if (res.status === "completed") {
+        ctx.announce("domain.changed", { domain: "models", action: "upsert", id: res.providerId });
+      }
+      return res;
+    }
+    case "providers.disconnect": {
+      const res = await disconnectProvider(ctx.models, frame.providerId);
+      ctx.announce("domain.changed", { domain: "models", action: "delete", id: frame.providerId });
+      return res;
+    }
     case "vault.list":
       return ctx.vault.listMeta().filter((meta) => meta.scopes !== "llm");
     case "vault.set":

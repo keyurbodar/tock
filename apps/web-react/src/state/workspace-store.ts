@@ -270,11 +270,15 @@ function upsertTab(
   return [...tabs, tab]
 }
 
+export type SettingsSectionId = "general" | "models" | "account" | "maintenance" | "labs"
+
 export interface WorkspaceUIState {
   sidebarOpen: boolean
   sidebarWidth: number
   paletteOpen: boolean
   shortcutsOpen: boolean
+  settingsOpen: boolean
+  settingsSection: SettingsSectionId
   pageDataAttachment: PageDataPayload | null
 
   rightSidebarOpen: boolean
@@ -289,6 +293,8 @@ export interface WorkspaceUIState {
   setSidebarWidth: (width: number) => void
   setPaletteOpen: (open: boolean) => void
   setShortcutsOpen: (open: boolean) => void
+  setSettingsOpen: (open: boolean) => void
+  openSettings: (section?: SettingsSectionId) => void
   setPageDataAttachment: (payload: PageDataPayload | null) => void
 
   toggleRightSidebar: (next?: boolean) => void
@@ -471,6 +477,8 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
       sidebarWidth: resolveInitialThreadSidebarWidth(readStoredSidebarWidth()),
       paletteOpen: false,
       shortcutsOpen: false,
+      settingsOpen: false,
+      settingsSection: "general" as SettingsSectionId,
       pageDataAttachment: null,
 
       rightSidebarOpen: false,
@@ -492,6 +500,12 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
 
       setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
       setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
+      setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+      openSettings: (section) =>
+        set((s) => ({
+          settingsOpen: true,
+          settingsSection: section ?? s.settingsSection,
+        })),
       setPageDataAttachment: (pageDataAttachment) => set({ pageDataAttachment }),
 
       toggleRightSidebar: (next) =>

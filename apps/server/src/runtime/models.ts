@@ -43,22 +43,45 @@ export const chatModelSpec = (env: ModelEnv, chosen: string | null | undefined):
 export const usesDemo = (spec: string): boolean => isDemoSpec(spec);
 
 const CREDENTIAL_PREFIX = "llm:";
+const JSON_CRED_PREFIX = "pi_cred_v1:";
+
+function decodeVaultCredential(raw: string): Credential {
+  if (raw.startsWith(JSON_CRED_PREFIX)) {
+    const parsed = JSON.parse(raw.slice(JSON_CRED_PREFIX.length)) as Credential;
+    if (parsed && (parsed.type === "api_key" || parsed.type === "oauth")) {
+      return parsed;
+    }
+  }
+  return { type: "api_key", key: raw };
+}
+
+function encodeVaultCredential(cred: Credential): string {
+  if (cred.type === "api_key" && !cred.env && typeof cred.key === "string") {
+    return cred.key;
+  }
+  return `${JSON_CRED_PREFIX}${JSON.stringify(cred)}`;
+}
 
 export function createVaultCredentialStore(vault: Vault): CredentialStore {
   const keyFor = (providerId: string): string => `${CREDENTIAL_PREFIX}${providerId}`;
 
   return {
     async read(providerId: string): Promise<Credential | undefined> {
-      const apiKey = await vault.resolve(keyFor(providerId));
-      if (!apiKey) return undefined;
-      return { type: "api_key", key: apiKey };
+      const raw = await vault.resolve(keyFor(providerId));
+      if (!raw) return undefined;
+      return decodeVaultCredential(raw);
     },
     async list(): Promise<readonly CredentialInfo[]> {
       const metas = vault.listMeta();
       const out: CredentialInfo[] = [];
       for (const m of metas) {
         if (m.name.startsWith(CREDENTIAL_PREFIX)) {
-          out.push({ providerId: m.name.slice(CREDENTIAL_PREFIX.length), type: "api_key" });
+          const providerId = m.name.slice(CREDENTIAL_PREFIX.length);
+          const raw = await vault.resolve(m.name).catch(() => null);
+          const type = raw?.startsWith(JSON_CRED_PREFIX)
+            ? decodeVaultCredential(raw).type
+            : "api_key";
+          out.push({ providerId, type });
         }
       }
       return out;
@@ -69,9 +92,10 @@ export function createVaultCredentialStore(vault: Vault): CredentialStore {
     ): Promise<Credential | undefined> {
       const current = await this.read(providerId);
       const next = await fn(current);
-      if (next && next.type === "api_key" && typeof next.key === "string") {
-        await vault.set(keyFor(providerId), next.key, `${providerId} API key`, "llm");
-      } else if (!next) {
+      if (next) {
+        const desc = next.type === "oauth" ? `${providerId} OAuth` : `${providerId} API key`;
+        await vault.set(keyFor(providerId), encodeVaultCredential(next), desc, "llm");
+      } else {
         vault.delete(keyFor(providerId));
       }
       return next;

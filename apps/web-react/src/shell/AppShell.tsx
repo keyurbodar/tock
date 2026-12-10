@@ -27,6 +27,12 @@ const LazyCommandPalette = lazyWithRetry(() =>
 const LazyShortcutsDialog = lazyWithRetry(() =>
   import("./ShortcutsDialog").then((m) => ({ default: m.ShortcutsDialog })),
 )
+const LazySettingsDialog = lazyWithRetry(() =>
+  import("./SettingsDialog").then((m) => ({ default: m.SettingsDialog })),
+)
+const LazyOnboardingOverlay = lazyWithRetry(() =>
+  import("./OnboardingOverlay").then((m) => ({ default: m.OnboardingOverlay })),
+)
 
 const PEEK_OPEN_MS = 180
 const PEEK_CLOSE_MS = 220
@@ -93,6 +99,7 @@ export function AppShell({
   const rightSidebarExpanded = useWorkspaceStore((s) => s.rightSidebarExpanded)
   const paletteOpen = useWorkspaceStore((s) => s.paletteOpen)
   const shortcutsOpen = useWorkspaceStore((s) => s.shortcutsOpen)
+  const settingsOpen = useWorkspaceStore((s) => s.settingsOpen)
   const quickPeekOpen = useWorkspaceStore((s) => Boolean(s.quickPeek?.items.length))
   const toggleSidebar = useWorkspaceStore((s) => s.toggleSidebar)
 
@@ -238,6 +245,13 @@ export function AppShell({
           const nextTab = tabs[nextIndex]
           if (nextTab) state.selectRightTab(nextTab.id)
         }
+        return
+      }
+
+      if (e.key === "," && !e.shiftKey && !e.altKey) {
+        e.preventDefault()
+        const cur = useWorkspaceStore.getState().settingsOpen
+        useWorkspaceStore.getState().setSettingsOpen(!cur)
         return
       }
 
@@ -398,6 +412,22 @@ export function AppShell({
             </Suspense>
           </ErrorBoundary>
         )}
+        {settingsOpen && (
+          <ErrorBoundary
+            variant="silent"
+            label="settings dialog"
+            onError={() => useWorkspaceStore.getState().setSettingsOpen(false)}
+          >
+            <Suspense fallback={null}>
+              <LazySettingsDialog />
+            </Suspense>
+          </ErrorBoundary>
+        )}
+        <ErrorBoundary variant="silent" label="onboarding">
+          <Suspense fallback={null}>
+            <LazyOnboardingOverlay />
+          </Suspense>
+        </ErrorBoundary>
       </div>
     </SidebarPeekContext.Provider>
   )

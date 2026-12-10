@@ -3,6 +3,7 @@ import {
   ensureWorkersSubdomain,
   exchangeCloudflarePkceCode,
   probeCloudflareAccounts,
+  refreshCloudflareOAuthToken,
 } from "./cf-deployer.js";
 import { verifyClerkRequest } from "./clerk-auth.js";
 import { deleteUserBackend, getUserBackend, upsertUserBackend } from "./db.js";
@@ -134,6 +135,7 @@ export default {
         return jsonNoStore({
           ok: true,
           cfAccessToken: tokens.accessToken,
+          cfRefreshToken: tokens.refreshToken ?? null,
           expiresIn: tokens.expiresIn ?? 3600,
           accounts,
         });
@@ -164,34 +166,57 @@ export default {
     if (url.pathname === "/api/control/cloudflare/deploy" && request.method === "POST") {
       const body = (await request.json().catch(() => null)) as {
         cfAccessToken?: string;
+        cfRefreshToken?: string;
         accountId?: string;
         workerName?: string;
         subdomain?: string;
         timezone?: string;
         preferR2?: boolean;
       } | null;
-      if (!body?.cfAccessToken || !body?.accountId) {
-        return jsonNoStore({ ok: false, error: "missing_cf_token_or_account" }, 400);
+      const existing = await getUserBackend(env.AUTH_DB, auth.userId, env.CONTROL_PLANE_MASTER_KEY);
+      let cfAccessToken = body?.cfAccessToken;
+      let cfRefreshToken = body?.cfRefreshToken ?? existing?.cfRefreshToken ?? null;
+      const accountId = body?.accountId || existing?.cfAccountId;
+
+      if (!accountId) {
+        return jsonNoStore({ ok: false, error: "missing_cf_account" }, 400);
       }
+
+      // Silent 1-click upgrade path: refresh saved OAuth grant without forcing re-login.
+      if (!cfAccessToken) {
+        if (!cfRefreshToken) {
+          return jsonNoStore({ ok: false, error: "cf_reconnect_required" }, 401);
+        }
+        try {
+          const refreshed = await refreshCloudflareOAuthToken({
+            clientId: env.CF_OAUTH_CLIENT_ID,
+            refreshToken: cfRefreshToken,
+          });
+          cfAccessToken = refreshed.accessToken;
+          cfRefreshToken = refreshed.refreshToken ?? cfRefreshToken;
+        } catch {
+          return jsonNoStore({ ok: false, error: "cf_reconnect_required" }, 401);
+        }
+      }
+
       try {
-        const existing = await getUserBackend(env.AUTH_DB, auth.userId, env.CONTROL_PLANE_MASTER_KEY);
         const accessKey = existing?.accessKey || generateRandomHex(32);
         const vaultMasterKey = generateRandomHex(32);
         const bundle = await loadHeadlessServerBundle(env);
 
         const deployed = await deployUserKikoWorker({
-          cfAccessToken: body.cfAccessToken,
-          accountId: body.accountId,
-          workerName: body.workerName || existing?.workerName || "kiko",
-          subdomain: body.subdomain || existing?.cfSubdomain || undefined,
+          cfAccessToken,
+          accountId,
+          workerName: body?.workerName || existing?.workerName || "kiko",
+          subdomain: body?.subdomain || existing?.cfSubdomain || undefined,
           accessKey,
           vaultMasterKey,
           ownerEmail: auth.email,
           serverBundle: bundle,
           serverVersion: env.KIKO_SERVER_VERSION,
           allowedOrigins: "https://app.kiko.works,http://localhost:8851",
-          timezone: body.timezone,
-          preferR2: body.preferR2,
+          timezone: body?.timezone,
+          preferR2: body?.preferR2,
         });
 
         await upsertUserBackend(
@@ -203,6 +228,7 @@ export default {
             cfAccountId: deployed.accountId,
             cfSubdomain: deployed.subdomain,
             workerName: deployed.workerName,
+            cfRefreshToken,
             r2Enabled: deployed.r2Enabled,
             maxFileBytes: deployed.maxFileBytes,
             deployedVersion: deployed.version,

@@ -1239,3 +1239,143 @@ export function useRoutineStopRunMutation() {
     },
   })
 }
+
+
+export interface PiProviderModelView {
+  readonly id: string
+  readonly spec: string
+  readonly name: string
+  readonly reasoning: boolean
+  readonly contextWindow: number
+  readonly input: readonly string[]
+}
+
+export interface PiProviderView {
+  readonly id: string
+  readonly name: string
+  readonly baseUrl: string | null
+  readonly supportsApiKey: boolean
+  readonly supportsOAuth: boolean
+  readonly configured: boolean
+  readonly authType: "api_key" | "oauth" | null
+  readonly authSource: string | null
+  readonly modelCount: number
+  readonly models: readonly PiProviderModelView[]
+}
+
+export interface ProviderOAuthFlowSnapshot {
+  readonly flowId: string
+  readonly providerId: string
+  readonly status: "starting" | "awaiting_auth" | "awaiting_input" | "completed" | "failed"
+  readonly authUrl: string | null
+  readonly instructions: string | null
+  readonly deviceCode: {
+    readonly userCode: string
+    readonly verificationUri: string
+    readonly expiresInSeconds?: number
+  } | null
+  readonly prompt: {
+    readonly type: "text" | "secret" | "select" | "manual_code"
+    readonly message: string
+    readonly placeholder?: string
+    readonly options?: ReadonlyArray<{ readonly id: string; readonly label: string; readonly description?: string }>
+  } | null
+  readonly progress: string | null
+  readonly error: string | null
+}
+
+export const providersQueryKey = ["providers"] as const
+
+export function useProvidersQuery(enabled = true) {
+  return useQuery({
+    queryKey: providersQueryKey,
+    queryFn: async () => (await rpc.call("providers.list", {})) as readonly PiProviderView[],
+    enabled,
+  })
+}
+
+export function useProviderSetApiKeyMutation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { readonly providerId: string; readonly apiKey: string }) =>
+      (await rpc.call("providers.setApiKey", input)) as {
+        readonly providerId: string
+        readonly modelCount: number
+      },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: providersQueryKey })
+      void qc.invalidateQueries({ queryKey: ["models"] })
+    },
+  })
+}
+
+export function useProviderOAuthStartMutation() {
+  return useMutation({
+    mutationFn: async (providerId: string) =>
+      (await rpc.call("providers.oauthStart", { providerId })) as ProviderOAuthFlowSnapshot,
+  })
+}
+
+export function useProviderOAuthSubmitMutation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { readonly flowId: string; readonly value: string }) =>
+      (await rpc.call("providers.oauthSubmit", input)) as ProviderOAuthFlowSnapshot,
+    onSuccess: (res) => {
+      if (res.status === "completed") {
+        void qc.invalidateQueries({ queryKey: providersQueryKey })
+        void qc.invalidateQueries({ queryKey: ["models"] })
+      }
+    },
+  })
+}
+
+export function useProviderOAuthStatusMutation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (flowId: string) =>
+      (await rpc.call("providers.oauthStatus", { flowId })) as ProviderOAuthFlowSnapshot,
+    onSuccess: (res) => {
+      if (res.status === "completed") {
+        void qc.invalidateQueries({ queryKey: providersQueryKey })
+        void qc.invalidateQueries({ queryKey: ["models"] })
+      }
+    },
+  })
+}
+
+export function useProviderDisconnectMutation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (providerId: string) =>
+      (await rpc.call("providers.disconnect", { providerId })) as {
+        readonly providerId: string
+        readonly disconnected: true
+      },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: providersQueryKey })
+      void qc.invalidateQueries({ queryKey: ["models"] })
+    },
+  })
+}
+
+export function useSettingsUpdateMutation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (patch: {
+      readonly maxSubagents?: number
+      readonly model?: string | null
+      readonly backgroundModel?: string | null
+      readonly timezone?: string
+      readonly proactiveHeartbeat?: boolean
+      readonly quietHoursStart?: string | null
+      readonly quietHoursEnd?: string | null
+      readonly morningBriefTime?: string | null
+      readonly memoryPaused?: boolean
+    }) => rpc.call("settings.update", { patch }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.settings })
+      void qc.invalidateQueries({ queryKey: queryKeys.models })
+    },
+  })
+}

@@ -17,7 +17,6 @@ import {
   PlayIcon,
   RepeatIcon,
   Search01Icon,
-  Tick02Icon,
 } from "@hugeicons/core-free-icons"
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { useNavigate } from "@tanstack/react-router"
@@ -645,14 +644,10 @@ export function ScheduledTasksPage(): ReactElement {
                         value={opt.value}
                         className={cn(
                           menuItemClass,
-                          "justify-between",
                           statusFilter !== opt.value && "text-secondary",
                         )}
                       >
                         <span>{opt.label}</span>
-                        {statusFilter === opt.value ? (
-                          <AppIcon icon={Tick02Icon} size={14} strokeWidth={1.5} className="shrink-0 text-primary" />
-                        ) : null}
                       </MenuRadioItem>
                     ))}
                   </MenuRadioGroup>
@@ -672,14 +667,10 @@ export function ScheduledTasksPage(): ReactElement {
                         value={opt.value}
                         className={cn(
                           menuItemClass,
-                          "justify-between",
                           triggerFilter !== opt.value && "text-secondary",
                         )}
                       >
                         <span>{opt.label}</span>
-                        {triggerFilter === opt.value ? (
-                          <AppIcon icon={Tick02Icon} size={14} strokeWidth={1.5} className="shrink-0 text-primary" />
-                        ) : null}
                       </MenuRadioItem>
                     ))}
                   </MenuRadioGroup>

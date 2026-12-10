@@ -1,5 +1,5 @@
-import { ClerkProvider, useAuth, useClerk } from "@clerk/react"
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
+import { ClerkProvider, useAuth, useClerk, useUser } from "@clerk/react"
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react"
 import {
   getBackendConfig,
   subscribeBackendConfig,
@@ -24,9 +24,13 @@ export interface KikoAuthState {
   readonly isLoaded: boolean
   readonly isSignedIn: boolean
   readonly userId: string | null
+  readonly userName: string | null
+  readonly userEmail: string | null
   readonly backend: BackendConnectionConfig | null
   readonly backendSyncing: boolean
   readonly getToken: () => Promise<string | null>
+  readonly openSignIn: (opts?: { readonly email?: string }) => void
+  readonly refreshBackend: () => Promise<BackendConnectionConfig | null>
   readonly signOut: () => Promise<void>
 }
 
@@ -35,9 +39,13 @@ const DEFAULT_AUTH_STATE: KikoAuthState = {
   isLoaded: true,
   isSignedIn: false,
   userId: null,
+  userName: null,
+  userEmail: null,
   backend: null,
   backendSyncing: false,
   getToken: async () => null,
+  openSignIn: () => undefined,
+  refreshBackend: async () => null,
   signOut: async () => undefined,
 }
 
@@ -45,11 +53,27 @@ const KikoAuthContext = createContext<KikoAuthState>(DEFAULT_AUTH_STATE)
 
 function ClerkAuthBridge({ children }: { readonly children: ReactNode }) {
   const { isLoaded, isSignedIn, userId, getToken } = useAuth()
+  const { user } = useUser()
   const clerk = useClerk()
   const [backend, setBackend] = useState<BackendConnectionConfig | null>(() => getBackendConfig())
   const [backendSyncing, setBackendSyncing] = useState(false)
 
   useEffect(() => subscribeBackendConfig(() => setBackend(getBackendConfig())), [])
+
+  const refreshBackend = useCallback(async (): Promise<BackendConnectionConfig | null> => {
+    const token = await getToken()
+    if (!token) return null
+    setBackendSyncing(true)
+    try {
+      const cfg = await syncUserBackendFromControlPlane(token)
+      if (cfg) setBackend(cfg)
+      return cfg
+    } catch {
+      return null
+    } finally {
+      setBackendSyncing(false)
+    }
+  }, [getToken])
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return
@@ -71,6 +95,10 @@ function ClerkAuthBridge({ children }: { readonly children: ReactNode }) {
     }
   }, [isLoaded, isSignedIn, userId, getToken])
 
+  const userName =
+    user?.firstName || user?.username || user?.fullName || user?.primaryEmailAddress?.emailAddress?.split("@")[0] || null
+  const userEmail = user?.primaryEmailAddress?.emailAddress ?? null
+
   return (
     <KikoAuthContext.Provider
       value={{
@@ -78,9 +106,17 @@ function ClerkAuthBridge({ children }: { readonly children: ReactNode }) {
         isLoaded: Boolean(isLoaded),
         isSignedIn: Boolean(isSignedIn),
         userId: userId ?? null,
+        userName,
+        userEmail,
         backend,
         backendSyncing,
         getToken: async () => (await getToken()) ?? null,
+        openSignIn: (opts) => {
+          clerk.openSignIn(
+            opts?.email ? { initialValues: { emailAddress: opts.email } } : undefined,
+          )
+        },
+        refreshBackend,
         signOut: async () => {
           await clerk.signOut()
         },

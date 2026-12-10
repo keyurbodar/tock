@@ -1,10 +1,8 @@
 import { Popover as BasePopover } from "@base-ui/react/popover"
-import type { ChannelTone } from "@kiko/protocol"
 import { useEffect, useSyncExternalStore } from "react"
 import { Orb } from "~/components/ui"
 import { getChatDisplayTitle } from "~/lib/chat-identity"
 import { dirOf } from "~/lib/dir"
-import { glyphOf } from "~/lib/glyph"
 import { shortTime } from "~/lib/time"
 import { cn } from "~/lib/utils"
 import {
@@ -125,19 +123,6 @@ export function peekToggle(fallback?: PeekTarget) {
 /** Non-reactive read for shell key handlers. */
 export const peeking = () => state.open
 
-const BUBBLE_CLASS: Readonly<Record<ChannelTone | "clay", string>> = {
-  clay: "bg-channel-clay-bubble",
-  sky: "bg-channel-cornflower-bubble",
-  rose: "bg-channel-rose-bubble",
-  sage: "bg-channel-cactus-bubble",
-  lilac: "bg-channel-heather-bubble",
-  sand: "bg-channel-jade-bubble",
-  ochre: "bg-channel-ochre-bubble",
-  teal: "bg-channel-mineral-bubble",
-  slate: "bg-channel-plum-bubble",
-  plum: "bg-channel-clover-bubble",
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null
 }
@@ -213,7 +198,6 @@ export function SidebarPeek({ onOpenThread }: SidebarPeekProps) {
 
   if (!session || !snapshot.anchor || !snapshot.anchor.isConnected) return null
 
-  const g = glyphOf(session)
   const title = getChatDisplayTitle(session.id, titleOf(session))
   const working = session.busy || session.status === "working" || Boolean(liveThread?.runActive)
   const needs = session.status === "needs" || Boolean(session.meta?.unread)
@@ -263,7 +247,7 @@ export function SidebarPeek({ onOpenThread }: SidebarPeekProps) {
               over = false
               peekLeave()
             }}
-            className="glass-menu w-[min(330px,calc(100vw-1rem))] rounded-xl p-3.5 shadow-[0_18px_44px_rgb(0_0_0/0.55)] outline-none"
+            className="w-[min(330px,calc(100vw-1rem))] rounded-[var(--yk-radius-modal)] border-0 bg-overlay p-3.5 shadow-overlay outline-none"
           >
             <div
               role="link"
@@ -309,10 +293,10 @@ export function SidebarPeek({ onOpenThread }: SidebarPeekProps) {
                       dir={dirOf(line.text)}
                       data-me={line.me ? "" : undefined}
                       className={cn(
-                        "max-w-[86%] rounded-lg px-2.5 py-1.5 text-caption text-primary",
+                        "max-w-[86%] rounded-[var(--yk-radius-bubble)] px-3 py-1.5 text-caption",
                         line.me
-                          ? cn("self-end", BUBBLE_CLASS[g.tone])
-                          : "self-start bg-fill-control",
+                          ? "self-end bg-bubble-me text-on-accent"
+                          : "self-start bg-bubble-yuki text-primary",
                       )}
                     >
                       <span className="line-clamp-3 wrap-anywhere">{line.text}</span>

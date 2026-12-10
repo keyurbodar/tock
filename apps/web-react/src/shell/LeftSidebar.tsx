@@ -102,6 +102,7 @@ import { useWorkspaceStore } from "~/state/workspace-store"
 import { ChannelIconColorDialog } from "./ChannelIconColorDialog"
 import { hold } from "./resize"
 import { SidebarPeek, hidePeek, peekEnter, peekLeave } from "./SidebarPeek"
+import { ReleasePeekCard } from "./ReleasePeekCard"
 import { YukiMonoFace } from "./YukiMonoFace"
 
 export interface LeftSidebarProps {
@@ -494,15 +495,15 @@ function SectionActionMenu({
       >
         <AppIcon icon={MoreHorizontalIcon} size={15} />
       </MenuTrigger>
-      <MenuContent side="bottom" align="start">
+      <MenuContent side="bottom" align="start" className="w-44 p-1">
         <MenuItem onClick={() => requestAnimationFrame(onStartRename)}>
-          <AppIcon icon={PencilEdit02Icon} size={15} />
+          <AppIcon icon={PencilEdit02Icon} size={14} strokeWidth={1.5} />
           <span data-slot="menu-item-label" className="min-w-0 truncate">
             Rename
           </span>
         </MenuItem>
         <div
-          className="flex items-center gap-1.5 px-2 py-1.5"
+          className="flex items-center justify-between px-2.5 py-1.5"
           role="radiogroup"
           aria-label="Section color"
         >
@@ -521,11 +522,11 @@ function SectionActionMenu({
                   onChangeTint(tint.id)
                 }}
                 className={cn(
-                  "size-3.5 cursor-pointer rounded-full border-0 outline-none transition-transform duration-fast",
+                  "size-3 cursor-pointer rounded-full border-0 outline-none transition-opacity duration-fast",
                   tint.swatchClass,
                   selected
-                    ? "scale-110 shadow-[0_0_0_1.5px_var(--yk-bg-canvas),0_0_0_3px_var(--yk-text-primary)]"
-                    : "opacity-75 hover:scale-105 hover:opacity-100",
+                    ? "opacity-100 shadow-[0_0_0_1.5px_var(--yk-bg-overlay),0_0_0_2.5px_var(--yk-text-primary)]"
+                    : "opacity-65 hover:opacity-100",
                 )}
               />
             )
@@ -533,7 +534,7 @@ function SectionActionMenu({
         </div>
         <MenuSeparator />
         <MenuItem onClick={onDelete}>
-          <AppIcon icon={Delete02Icon} size={15} />
+          <AppIcon icon={Delete02Icon} size={14} strokeWidth={1.5} />
           <span data-slot="menu-item-label" className="min-w-0 truncate">
             Delete section
           </span>
@@ -761,6 +762,8 @@ function ChannelRow({
   onSelect,
   onDragPinState,
   onCommitPin,
+  onDragChatStart,
+  onDragChatEnd,
 }: {
   readonly session: Session
   readonly open: boolean
@@ -776,8 +779,13 @@ function ChannelRow({
   readonly onSelect: () => void
   readonly onDragPinState: (overPins: boolean) => void
   readonly onCommitPin: (id: string) => void
+  readonly onDragChatStart?: (id: string) => void
+  readonly onDragChatEnd?: () => void
 }) {
-  const hasCustomIcon = Boolean(session.meta?.icon && isChannelIcon(session.meta.icon))
+  // Hard rule: non-pinned chats NEVER change icon from BubbleChatIcon.
+  const hasCustomIcon = Boolean(
+    session.meta?.pinned && session.meta?.icon && isChannelIcon(session.meta.icon),
+  )
   const g = glyphOf(session)
   const GlyphIcon = g.Icon
   const label = getChatDisplayTitle(session.id, titleOf(session))
@@ -972,6 +980,17 @@ function ChannelRow({
       ref={rowRef}
       data-row-wrap=""
       data-id={session.id}
+      draggable={!renaming}
+      onDragStart={(e) => {
+        if (renaming) return
+        hidePeek()
+        e.dataTransfer.setData("application/x-kiko-chat-id", session.id)
+        e.dataTransfer.effectAllowed = "move"
+        onDragChatStart?.(session.id)
+      }}
+      onDragEnd={() => {
+        onDragChatEnd?.()
+      }}
       className={cn(
         "group/row relative rounded-[var(--yk-radius-card)] transition-colors duration-fast",
         open
@@ -1125,11 +1144,12 @@ function SettingsMenu({
           </div>
         </div>
         <MenuSeparator />
-        <MenuItem>
+        <MenuItem onClick={() => useWorkspaceStore.getState().openSettings("general")}>
           <AppIcon icon={Settings01Icon} size={15} />
           <span data-slot="menu-item-label" className="min-w-0 truncate">
             Settings
           </span>
+          <MenuShortcut>⌘,</MenuShortcut>
         </MenuItem>
         <MenuItem>
           <AppIcon icon={Globe02Icon} size={15} />
@@ -1209,6 +1229,8 @@ export function LeftSidebar({
   const [iconPickerSession, setIconPickerSession] = useState<Session | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Session | null>(null)
   const [showAllRecents, setShowAllRecents] = useState(false)
+  const [draggingChatId, setDraggingChatId] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<string | null>(null)
   const [showArchived, setShowArchived] = useState(false)
   const [droppingPin, setDroppingPin] = useState(false)
   const [undoNotice, setUndoNotice] = useState<UndoNotice | null>(null)
@@ -1972,23 +1994,23 @@ export function LeftSidebar({
                     handleSelectThread(MAIN_THREAD_ID)
                   }}
                   className={cn(
-                    "flex h-[52px] w-full min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-[var(--yk-radius-card)] px-2.5 text-start no-underline outline-none transition-colors duration-fast",
+                    "mb-1 flex h-[60px] w-full min-w-0 cursor-pointer select-none items-center gap-3 rounded-[var(--yk-radius-card)] px-2.5 text-start no-underline outline-none transition-colors duration-fast",
                     isEverything
                       ? "bg-selected [box-shadow:var(--yk-edge-top)] hover:bg-selected-hover [--yk-bg:var(--yk-n-5)]"
                       : "hover:bg-hover active:bg-pressed hover:[--yk-bg:var(--yk-n-4)]",
                   )}
                 >
-                  <span className="grid size-[30px] flex-none place-items-center">
+                  <span className="grid h-[38px] w-[36px] flex-none place-items-center">
                     <img
                       src="/brand/yuki-avatar.svg"
                       alt=""
                       aria-hidden="true"
-                      className="size-[30px] select-none"
+                      className="h-[38px] w-[36px] select-none"
                     />
                   </span>
-                  <div className="flex min-w-0 flex-1 flex-col gap-px">
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <div className="flex items-baseline justify-between gap-2">
-                      <span className="min-w-0 truncate text-body font-medium text-primary">
+                      <span className="min-w-0 truncate text-subheading font-medium text-primary">
                         {MAIN_CHAT_NAME}
                       </span>
                       {mainSession?.status === "needs" ? (
@@ -2107,10 +2129,48 @@ export function LeftSidebar({
                           {folderGroups.map((group) => {
                             const collapsed = !hasActiveFilter && collapsedFolders.has(group.name)
                             const isRenamingThis = renamingSection === group.name
+                            const sectionDropKey = `section:${group.name}`
+                            const isDropOver = dropTarget === sectionDropKey
                             return (
-                              <div key={group.name} className="flex flex-col gap-0.5">
+                              <div
+                                key={group.name}
+                                className="flex flex-col gap-0.5"
+                                onDragOver={(e) => {
+                                  if (!draggingChatId) return
+                                  e.preventDefault()
+                                  e.dataTransfer.dropEffect = "move"
+                                  if (dropTarget !== sectionDropKey) setDropTarget(sectionDropKey)
+                                }}
+                                onDragLeave={(e) => {
+                                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                                    setDropTarget((cur) => (cur === sectionDropKey ? null : cur))
+                                  }
+                                }}
+                                onDrop={(e) => {
+                                  e.preventDefault()
+                                  const id = e.dataTransfer.getData("application/x-kiko-chat-id") || draggingChatId
+                                  setDropTarget(null)
+                                  setDraggingChatId(null)
+                                  if (!id) return
+                                  const targetSession = sessions.find((s) => s.id === id)
+                                  if (targetSession) {
+                                    void updateThread(targetSession.id, { pinned: true, folder: group.name })
+                                    setCollapsedFolders((prev) => {
+                                      if (!prev.has(group.name)) return prev
+                                      const next = new Set(prev)
+                                      next.delete(group.name)
+                                      return next
+                                    })
+                                  }
+                                }}
+                              >
                                 <div
-                                  className="group/row relative rounded-[var(--yk-radius-card)] transition-colors duration-fast hover:bg-hover active:bg-pressed"
+                                  className={cn(
+                                    "group/row relative rounded-[var(--yk-radius-card)] transition-colors duration-fast",
+                                    isDropOver
+                                      ? "bg-selected [box-shadow:var(--yk-edge-top)]"
+                                      : "hover:bg-hover active:bg-pressed",
+                                  )}
                                   onContextMenu={(e) => {
                                     e.preventDefault()
                                     hidePeek()
@@ -2165,13 +2225,19 @@ export function LeftSidebar({
                                       >
                                         {group.name}
                                       </span>
-                                      <span className="flex-none text-caption tabular-nums text-muted group-hover/row:hidden group-has-[[data-popup-open]]/row:hidden">
+                                      <span className="flex-none text-caption tabular-nums text-muted transition-opacity duration-fast group-hover/row:opacity-0 group-focus-within/row:opacity-0 group-has-[[data-popup-open]]/row:opacity-0">
                                         {group.sessions.length}
                                       </span>
                                     </button>
                                   )}
                                   {!isRenamingThis && (
-                                    <span data-part="row-end" className={rowEnd}>
+                                    <span
+                                      data-part="row-end"
+                                      className={cn(
+                                        rowEnd,
+                                        "pointer-events-none opacity-0 transition-opacity duration-fast group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-has-[[data-popup-open]]/row:pointer-events-auto group-has-[[data-popup-open]]/row:opacity-100",
+                                      )}
+                                    >
                                       <SectionActionMenu
                                         sectionName={group.name}
                                         currentTint={group.tint}
@@ -2205,6 +2271,11 @@ export function LeftSidebar({
                                         onSelect={() => handleSelectThread(session.id)}
                                         onDragPinState={setDroppingPin}
                                         onCommitPin={handleCommitPin}
+                                        onDragChatStart={setDraggingChatId}
+                                        onDragChatEnd={() => {
+                                          setDraggingChatId(null)
+                                          setDropTarget(null)
+                                        }}
                                       />
                                     ))}
                                   </ul>
@@ -2215,11 +2286,29 @@ export function LeftSidebar({
                         </div>
                       )}
 
-                      {(pinnedChannels.length > 0 || droppingPin) && (
+                      {(pinnedChannels.length > 0 || droppingPin || Boolean(draggingChatId)) && (
                         <ul
                           data-pins=""
-                          data-drop={droppingPin ? "" : undefined}
-                          className="m-0 flex shrink-0 list-none flex-col gap-0.5 rounded-md p-0 transition-colors data-drop:bg-accent-muted"
+                          data-drop={droppingPin || dropTarget === "pins" ? "" : undefined}
+                          onDragOver={(e) => {
+                            if (!draggingChatId) return
+                            e.preventDefault()
+                            e.dataTransfer.dropEffect = "move"
+                            if (dropTarget !== "pins") setDropTarget("pins")
+                          }}
+                          onDragLeave={(e) => {
+                            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                              setDropTarget((cur) => (cur === "pins" ? null : cur))
+                            }
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault()
+                            const id = e.dataTransfer.getData("application/x-kiko-chat-id") || draggingChatId
+                            setDropTarget(null)
+                            setDraggingChatId(null)
+                            if (id) void updateThread(id, { pinned: true, folder: null })
+                          }}
+                          className="m-0 flex shrink-0 list-none flex-col gap-0.5 rounded-[var(--yk-radius-card)] p-0 transition-colors data-drop:bg-selected"
                         >
                           {pinnedChannels.map((session) => (
                             <ChannelRow
@@ -2238,10 +2327,15 @@ export function LeftSidebar({
                               onSelect={() => handleSelectThread(session.id)}
                               onDragPinState={setDroppingPin}
                               onCommitPin={handleCommitPin}
+                              onDragChatStart={setDraggingChatId}
+                              onDragChatEnd={() => {
+                                setDraggingChatId(null)
+                                setDropTarget(null)
+                              }}
                             />
                           ))}
-                          {pinnedChannels.length === 0 && droppingPin && (
-                            <li className="flex h-8 items-center justify-center rounded-md text-caption text-secondary">
+                          {pinnedChannels.length === 0 && (droppingPin || Boolean(draggingChatId)) && (
+                            <li className="flex h-8 items-center justify-center rounded-[var(--yk-radius-card)] text-caption text-secondary">
                               Drop to pin
                             </li>
                           )}
@@ -2252,10 +2346,37 @@ export function LeftSidebar({
 
                   {/* Recents Section */}
                   {(visibleUnpinnedChannels.length > 0 ||
+                    Boolean(draggingChatId) ||
                     (!hasActiveFilter && archivedChannels.length > 0) ||
                     (hasActiveFilter && filteredArchivedChannels.length > 0)) && (
-                    <section aria-label="Recents">
-                      <div className="px-2.5 pt-3.5 pb-1 text-caption text-muted">Recents</div>
+                    <section
+                      aria-label="Recents"
+                      onDragOver={(e) => {
+                        if (!draggingChatId) return
+                        e.preventDefault()
+                        e.dataTransfer.dropEffect = "move"
+                        if (dropTarget !== "recents") setDropTarget("recents")
+                      }}
+                      onDragLeave={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                          setDropTarget((cur) => (cur === "recents" ? null : cur))
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault()
+                        const id = e.dataTransfer.getData("application/x-kiko-chat-id") || draggingChatId
+                        setDropTarget(null)
+                        setDraggingChatId(null)
+                        if (id) void updateThread(id, { pinned: false, folder: null })
+                      }}
+                      className={cn(
+                        "rounded-[var(--yk-radius-card)] transition-colors",
+                        dropTarget === "recents" && "bg-hover",
+                      )}
+                    >
+                      <div className="px-2.5 pt-3.5 pb-1 text-caption text-muted">
+                        {dropTarget === "recents" ? "Drop to unpin / move to Recents" : "Recents"}
+                      </div>
                       <ul className="m-0 flex shrink-0 list-none flex-col gap-0.5 p-0">
                         {visibleUnpinnedChannels.map((session) => (
                           <ChannelRow
@@ -2263,7 +2384,7 @@ export function LeftSidebar({
                             session={session}
                             open={effectiveActiveThreadId === session.id}
                             renaming={renamingId === session.id}
-                            draggableToPin={!peek && !hasActiveFilter}
+                            draggableToPin={false}
                             sections={allSectionOptions}
                             onMoveToSection={(folder) => handleMoveToSection(session, folder)}
                             onStartRename={() => setRenamingId(session.id)}
@@ -2274,6 +2395,11 @@ export function LeftSidebar({
                             onSelect={() => handleSelectThread(session.id)}
                             onDragPinState={setDroppingPin}
                             onCommitPin={handleCommitPin}
+                            onDragChatStart={setDraggingChatId}
+                            onDragChatEnd={() => {
+                              setDraggingChatId(null)
+                              setDropTarget(null)
+                            }}
                           />
                         ))}
                       </ul>
@@ -2341,6 +2467,12 @@ export function LeftSidebar({
             </div>
           </ScrollArea>
 
+          <ReleasePeekCard
+            onOpenYukiReleaseChat={() => {
+              handleSelectThread(MAIN_THREAD_ID)
+            }}
+          />
+
           {/* Borderless bottom footer: [avatar] [name] [optional Undo] [search] [help] [account menu] */}
           <div className="flex shrink-0 items-center gap-1.5 px-3 py-2.5">
             {undoNotice ? (
@@ -2370,6 +2502,15 @@ export function LeftSidebar({
               </div>
             )}
             <div className="flex shrink-0 items-center gap-0.5">
+              <button
+                type="button"
+                aria-label="Settings"
+                title="Settings (⌘,)"
+                onClick={() => useWorkspaceStore.getState().openSettings("general")}
+                className="grid size-7 cursor-pointer place-items-center rounded-[var(--yk-radius-card)] text-secondary outline-none transition-colors duration-fast hover:bg-hover hover:text-primary active:bg-pressed"
+              >
+                <AppIcon icon={Settings01Icon} size={16} strokeWidth={1.5} className="text-secondary" />
+              </button>
               <button
                 type="button"
                 aria-label="Search chats"

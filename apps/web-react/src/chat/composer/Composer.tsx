@@ -41,10 +41,8 @@ import { Add01Icon, ArrowUp02Icon, StopIcon } from "@hugeicons/core-free-icons"
 import { AppIcon } from "~/components/ui/huge-icon"
 import {
   AtSign,
-  Bookmark,
   FileText,
   Image as ImageIcon,
-  Keyboard,
   Paperclip,
   WifiOff,
 } from "lucide-react"
@@ -701,7 +699,6 @@ export function Composer({
   const session = useSessionById(sessionId)
   const sessions = useSessions()
   const hasPageData = useWorkspaceStore((s) => s.pageDataAttachment !== null)
-  const openShortcuts = useWorkspaceStore((s) => s.setShortcutsOpen)
   const { data: storedFiles = [] } = useStoredFilesQuery()
   const { data: workspaceTree } = useWorkspaceTreeDataQuery()
   const workspaceFiles = workspaceTree?.files ?? []
@@ -2434,15 +2431,7 @@ export function Composer({
               </MenuItem>
               <MenuItem onClick={handleInsertAt}>
                 <AtSign className="size-4" aria-hidden="true" />
-                <span>Mention (@)</span>
-              </MenuItem>
-              <MenuItem onClick={stashDraft}>
-                <Bookmark className="size-4" aria-hidden="true" />
-                <span>Stash draft</span>
-              </MenuItem>
-              <MenuItem onClick={() => openShortcuts(true)}>
-                <Keyboard className="size-4" aria-hidden="true" />
-                <span>Shortcuts</span>
+                <span>Mention</span>
               </MenuItem>
             </MenuContent>
           </Menu>

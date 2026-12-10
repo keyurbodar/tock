@@ -5,6 +5,7 @@ export interface UserBackendRecord {
   readonly cfAccountId: string | null;
   readonly cfSubdomain: string | null;
   readonly workerName: string | null;
+  readonly cfRefreshToken?: string | null;
   readonly r2Enabled: boolean;
   readonly maxFileBytes: number;
   readonly deployedVersion: string;
@@ -24,6 +25,7 @@ async function ensureDbSchema(db: D1Database): Promise<void> {
         cf_account_id TEXT,
         cf_subdomain TEXT,
         worker_name TEXT,
+        cf_refresh_token_enc TEXT,
         r2_enabled INTEGER NOT NULL DEFAULT 0,
         max_file_bytes INTEGER NOT NULL DEFAULT 4194304,
         deployed_version TEXT NOT NULL DEFAULT '0.1.0',
@@ -31,6 +33,11 @@ async function ensureDbSchema(db: D1Database): Promise<void> {
       )`,
     )
     .run();
+  // Additive column migration for existing kiko-auth D1 tables.
+  await db
+    .prepare(`ALTER TABLE user_backends ADD COLUMN cf_refresh_token_enc TEXT`)
+    .run()
+    .catch(() => undefined);
   schemaEnsured = true;
 }
 
@@ -85,7 +92,7 @@ export async function getUserBackend(
   const row = await db
     .prepare(
       `SELECT clerk_user_id, backend_origin, access_key_enc, cf_account_id, cf_subdomain, worker_name,
-              r2_enabled, max_file_bytes, deployed_version, updated_at
+              cf_refresh_token_enc, r2_enabled, max_file_bytes, deployed_version, updated_at
        FROM user_backends WHERE clerk_user_id = ?1`,
     )
     .bind(clerkUserId)
@@ -96,6 +103,7 @@ export async function getUserBackend(
       cf_account_id: string | null;
       cf_subdomain: string | null;
       worker_name: string | null;
+      cf_refresh_token_enc: string | null;
       r2_enabled: number;
       max_file_bytes: number;
       deployed_version: string;
@@ -104,6 +112,9 @@ export async function getUserBackend(
 
   if (!row) return null;
   const accessKey = await decryptSecret(row.access_key_enc, masterKey);
+  const cfRefreshToken = row.cf_refresh_token_enc
+    ? await decryptSecret(row.cf_refresh_token_enc, masterKey)
+    : null;
   return {
     clerkUserId: row.clerk_user_id,
     backendOrigin: row.backend_origin,
@@ -111,6 +122,7 @@ export async function getUserBackend(
     cfAccountId: row.cf_account_id,
     cfSubdomain: row.cf_subdomain,
     workerName: row.worker_name,
+    cfRefreshToken,
     r2Enabled: row.r2_enabled === 1,
     maxFileBytes: row.max_file_bytes,
     deployedVersion: row.deployed_version,
@@ -125,18 +137,20 @@ export async function upsertUserBackend(
 ): Promise<void> {
   await ensureDbSchema(db);
   const enc = await encryptSecret(record.accessKey, masterKey);
+  const refreshEnc = record.cfRefreshToken ? await encryptSecret(record.cfRefreshToken, masterKey) : null;
   await db
     .prepare(
       `INSERT INTO user_backends (
          clerk_user_id, backend_origin, access_key_enc, cf_account_id, cf_subdomain,
-         worker_name, r2_enabled, max_file_bytes, deployed_version, updated_at
-       ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+         worker_name, cf_refresh_token_enc, r2_enabled, max_file_bytes, deployed_version, updated_at
+       ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
        ON CONFLICT(clerk_user_id) DO UPDATE SET
          backend_origin = excluded.backend_origin,
          access_key_enc = excluded.access_key_enc,
          cf_account_id = excluded.cf_account_id,
          cf_subdomain = excluded.cf_subdomain,
          worker_name = excluded.worker_name,
+         cf_refresh_token_enc = COALESCE(excluded.cf_refresh_token_enc, user_backends.cf_refresh_token_enc),
          r2_enabled = excluded.r2_enabled,
          max_file_bytes = excluded.max_file_bytes,
          deployed_version = excluded.deployed_version,
@@ -149,6 +163,7 @@ export async function upsertUserBackend(
       record.cfAccountId,
       record.cfSubdomain,
       record.workerName,
+      refreshEnc,
       record.r2Enabled ? 1 : 0,
       record.maxFileBytes,
       record.deployedVersion,

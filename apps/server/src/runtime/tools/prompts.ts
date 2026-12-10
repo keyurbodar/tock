@@ -1,5 +1,5 @@
 import { expandAssistantCitationsForProvider } from "@kiko/client/shared/assistantCitations";
-import { formatMention, parseMentions } from "@kiko/protocol";
+import { formatMention, formatReleaseSummaryForAgent, parseMentions } from "@kiko/protocol";
 import { describeVisualCatalog } from "@kiko/protocol/visual";
 import {
   CompactionTask,
@@ -102,6 +102,7 @@ export function createPromptSections(deps: KikoToolsDeps): PromptSection[] {
     if (manifest) {
       sections.push(`## Vault Handles (origin-locked, never ask for values)\n${manifest}`);
     }
+    sections.push(`## Current Release\n${formatReleaseSummaryForAgent()}`);
     const quietStr =
       cfg.quietHoursStart && cfg.quietHoursEnd
         ? `${cfg.quietHoursStart}-${cfg.quietHoursEnd}`

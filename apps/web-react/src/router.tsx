@@ -14,7 +14,13 @@ import {
 } from "@tanstack/react-router"
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { RefreshCw, RotateCcw } from "lucide-react"
-import { Suspense, useCallback, useEffect, type ReactNode } from "react"
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { useKikoAuth } from "~/lib/clerk"
+import {
+  deployCloudflareBackend,
+  exchangeCloudflareCallback,
+  registerCloudflareSubdomain,
+} from "~/lib/cloudflare-onboarding"
 import { Composer } from "~/chat/composer"
 import { ChatMarkdown } from "~/chat/markdown"
 import {
@@ -290,30 +296,99 @@ function ChannelThreadRoute() {
   return <ThreadScreen sessionId={id} />
 }
 
-/**
- * Stub handoff for the Cloudflare OAuth PKCE callback (`/connect/callback`).
- * The real code exchange lives in the onboarding callback hook (sibling task);
- * this only keeps the OAuth return URL from 404ing — no full UI here.
- */
-function useOnboardingCallback(): "connecting" {
+function ConnectCallbackRoute() {
   const search = useSearch({ strict: false }) as {
     readonly code?: string
     readonly state?: string
     readonly error?: string
+    readonly error_description?: string
   }
-  // Hand off `code`/`state` (or `error`) to the onboarding callback hook once it lands.
-  void search.code
-  void search.state
-  void search.error
-  return "connecting"
-}
+  const navigate = useNavigate()
+  const { isLoaded, isSignedIn, getToken } = useKikoAuth()
+  const [phase, setPhase] = useState<"exchanging" | "deploying" | "error">("exchanging")
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const startedRef = useRef(false)
 
-function ConnectCallbackRoute() {
-  const status = useOnboardingCallback()
+  useEffect(() => {
+    if (!isLoaded) return
+    if (search.error) {
+      setPhase("error")
+      setErrorMsg(search.error_description || search.error)
+      return
+    }
+    if (!search.code) {
+      setPhase("error")
+      setErrorMsg("Missing authorization code from Cloudflare.")
+      return
+    }
+    if (!isSignedIn || startedRef.current) return
+    startedRef.current = true
+
+    void (async () => {
+      try {
+        const token = await getToken()
+        if (!token) throw new Error("Sign in first to connect your Cloudflare account.")
+        setPhase("exchanging")
+        const exchanged = await exchangeCloudflareCallback(token, {
+          code: search.code!,
+          state: search.state ?? null,
+        })
+        const account = exchanged.accounts[0]
+        if (!account) throw new Error("No Cloudflare account found for this login.")
+
+        let subdomain = account.subdomain ?? undefined
+        if (!subdomain) {
+          subdomain = await registerCloudflareSubdomain(token, {
+            cfAccessToken: exchanged.cfAccessToken,
+            accountId: account.id,
+          })
+        }
+
+        setPhase("deploying")
+        await deployCloudflareBackend(token, {
+          cfAccessToken: exchanged.cfAccessToken,
+          accountId: account.id,
+          subdomain,
+          preferR2: account.r2Enabled,
+        })
+        void navigate({ to: "/" })
+      } catch (err) {
+        setPhase("error")
+        setErrorMsg(err instanceof Error ? err.message : String(err))
+      }
+    })()
+  }, [isLoaded, isSignedIn, getToken, navigate, search.code, search.error, search.error_description, search.state])
+
   return (
-    <div className="flex h-full items-center justify-center gap-2 text-footnote text-secondary">
-      <RefreshCw className="size-3.5 animate-spin" />
-      <span>{status === "connecting" ? "Connecting…" : status}</span>
+    <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+      <img src="/brand/yuki-avatar.svg" alt="Yuki" className="h-16 w-16 select-none" />
+      {phase === "error" ? (
+        <>
+          <p className="m-0 text-body font-medium text-primary">Cloudflare connection failed</p>
+          <p className="m-0 max-w-md text-footnote text-secondary">{errorMsg}</p>
+          <button
+            type="button"
+            onClick={() => void navigate({ to: "/" })}
+            className="mt-2 inline-flex h-8 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-3.5 text-footnote font-medium text-primary hover:bg-control-hover"
+          >
+            Back to Yuki
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="m-0 text-body font-medium text-primary">
+            {phase === "exchanging"
+              ? "Connecting your Cloudflare account…"
+              : "Deploying your private Yuki backend…"}
+          </p>
+          <div className="h-[3px] w-48 overflow-hidden rounded-full bg-control">
+            <div
+              className="h-full rounded-full transition-[width] duration-slow ease-out [background:var(--yk-btn-primary)]"
+              style={{ width: phase === "exchanging" ? "42%" : "82%" }}
+            />
+          </div>
+        </>
+      )}
     </div>
   )
 }

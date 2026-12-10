@@ -331,7 +331,7 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
       <header
         data-chat-header=""
         className={cn(
-          "pointer-events-none absolute inset-x-0 top-0 z-20 me-3 flex items-start gap-0 pt-md pb-sm ps-lg pe-1 *:pointer-events-auto before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:bottom-0 before:-z-1 before:bg-linear-to-b before:from-(--cds-page-bg) before:from-60% before:to-transparent",
+          "pointer-events-none absolute inset-x-0 top-0 z-20 flex h-[52px] items-center gap-0 px-4 *:pointer-events-auto before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:bottom-0 before:-z-1 before:bg-linear-to-b before:from-(--cds-page-bg) before:from-60% before:to-transparent",
           className,
         )}
       >
@@ -391,7 +391,7 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
               <Menu>
                 <MenuTrigger
                   aria-label={`${subagentMeta.title}, subagent options`}
-                  className={cn(buttonClass("ghost", "sm"), "max-w-full gap-1.5")}
+                  className={cn(buttonClass("ghost", "default"), "max-w-full gap-1.5 text-body font-normal")}
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     <YukiMonoFace
@@ -440,8 +440,8 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
           ) : isMain ? (
             <span
               className={cn(
-                buttonClass("ghost", "sm"),
-                "pointer-events-none max-w-full gap-1.5",
+                buttonClass("ghost", "default"),
+                "pointer-events-none max-w-full gap-2 text-body font-normal",
               )}
             >
               <img
@@ -458,7 +458,7 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
             <Menu>
               <MenuTrigger
                 aria-label={`${title}, chat options`}
-                className={cn(buttonClass("ghost", "sm"), "max-w-full gap-1.5")}
+                className={cn(buttonClass("ghost", "default"), "max-w-full gap-1.5 text-body font-normal")}
               >
                 {session.meta?.pinned ? (
                   (() => {

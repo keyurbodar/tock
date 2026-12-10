@@ -1,0 +1,310 @@
+import { CURRENT_RELEASE, MAIN_THREAD_ID } from "@kiko/protocol"
+import {
+  Alert02Icon,
+  Cancel01Icon,
+  FlashIcon,
+  MagicWand01Icon,
+  Tick02Icon,
+} from "@hugeicons/core-free-icons"
+import { useEffect, useState } from "react"
+import { AppIcon } from "~/components/ui/huge-icon"
+import { useKikoAuth } from "~/lib/clerk"
+import { deployCloudflareBackend, startCloudflareOAuth } from "~/lib/cloudflare-onboarding"
+import { cn } from "~/lib/utils"
+
+type ReleasePhase = "hidden" | "available" | "unwrapped" | "updating" | "ready" | "after" | "error"
+
+const DISMISSED_VERSION_KEY = "kiko.release.dismissed.v1"
+const JUST_UPDATED_KEY = "kiko.release.justUpdated.v1"
+
+export interface ReleasePeekCardProps {
+  readonly onOpenYukiReleaseChat?: () => void
+  readonly className?: string
+}
+
+function highlightIcon(kind: "sparkles" | "flash" | "tick") {
+  switch (kind) {
+    case "sparkles":
+      return MagicWand01Icon
+    case "flash":
+      return FlashIcon
+    case "tick":
+      return Tick02Icon
+  }
+}
+
+/**
+ * Sidebar Release Peek (Option 1 compact + Option 4 unwrapped, start to finish).
+ * Never uses red text, never spins, and waits cleanly on errors with explicit retry/reconnect.
+ */
+export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePeekCardProps) {
+  const { backend, getToken } = useKikoAuth()
+  const [phase, setPhase] = useState<ReleasePhase>("hidden")
+  const [progress, setProgress] = useState(18)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [needsReconnect, setNeedsReconnect] = useState(false)
+
+  const latestVersion = backend?.latestVersion ?? CURRENT_RELEASE.version
+  const updateAvailable = Boolean(backend?.updateAvailable)
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const justUpdated = window.sessionStorage.getItem(JUST_UPDATED_KEY)
+    if (justUpdated) {
+      window.sessionStorage.removeItem(JUST_UPDATED_KEY)
+      setPhase("after")
+      const t = window.setTimeout(() => setPhase("hidden"), 10_000)
+      return () => window.clearTimeout(t)
+    }
+    if (!updateAvailable) {
+      setPhase((cur) => (cur === "available" || cur === "unwrapped" ? "hidden" : cur))
+      return
+    }
+    const dismissed = window.localStorage.getItem(DISMISSED_VERSION_KEY)
+    if (dismissed === latestVersion) return
+    setPhase((cur) => (cur === "hidden" ? "available" : cur))
+  }, [updateAvailable, latestVersion])
+
+  if (phase === "hidden") return null
+
+  const dismiss = () => {
+    try {
+      window.localStorage.setItem(DISMISSED_VERSION_KEY, latestVersion)
+    } catch {
+      // ignore storage errors
+    }
+    setPhase("hidden")
+  }
+
+  const runUpdate = async () => {
+    setErrorMsg(null)
+    setNeedsReconnect(false)
+    setPhase("updating")
+    setProgress(24)
+
+    const timer = window.setInterval(() => {
+      setProgress((p) => (p < 88 ? Math.min(88, p + 12) : p))
+    }, 650)
+
+    try {
+      const token = await getToken()
+      if (!token) throw new Error("Sign in to update your backend")
+      await deployCloudflareBackend(token, {
+        cfAccessToken: "",
+        accountId: backend?.cfAccountId ?? "",
+        workerName: backend?.workerName ?? undefined,
+      })
+      window.clearInterval(timer)
+      setProgress(100)
+      setPhase("ready")
+    } catch (err) {
+      window.clearInterval(timer)
+      const msg = err instanceof Error ? err.message : String(err)
+      if (msg.includes("cf_reconnect_required")) {
+        setNeedsReconnect(true)
+        setErrorMsg("Cloudflare sign-in expired. Reconnect to finish the update.")
+      } else {
+        setErrorMsg(msg || "Update could not be applied. Your current backend is still running.")
+      }
+      setPhase("error")
+    }
+  }
+
+  const finishRestart = () => {
+    try {
+      window.sessionStorage.setItem(JUST_UPDATED_KEY, latestVersion)
+    } catch {
+      // ignore
+    }
+    window.location.reload()
+  }
+
+  return (
+    <div
+      data-release-peek=""
+      className={cn("group/peek relative mx-2 mt-11 mb-2 select-none", className)}
+    >
+      <img
+        src="/brand/yuki-avatar.svg"
+        alt=""
+        aria-hidden="true"
+        className="pointer-events-none absolute right-[14px] -top-[50px] z-0 h-[66px] w-[62px] transition-[top] duration-base ease-out group-hover/peek:-top-[54px]"
+      />
+      <div className="relative z-1 flex flex-col gap-0.5 rounded-[var(--yk-radius-panel)] bg-field px-3.5 pt-3 pb-3.5 [box-shadow:var(--yk-edge-top)]">
+        {(phase === "available" || phase === "unwrapped" || phase === "error") && (
+          <button
+            type="button"
+            aria-label="Dismiss update notice"
+            onClick={dismiss}
+            className="absolute top-2 right-2 grid size-5 cursor-pointer place-items-center rounded-[var(--yk-radius-card)] border-0 bg-transparent text-muted opacity-0 transition-opacity duration-fast hover:bg-hover hover:text-primary group-hover/peek:opacity-100"
+          >
+            <AppIcon icon={Cancel01Icon} size={12} strokeWidth={1.5} />
+          </button>
+        )}
+
+        {phase === "available" && (
+          <>
+            <span className="text-badge text-[var(--yk-a-300)]">New in {latestVersion}</span>
+            <b className="pr-14 text-body font-medium text-primary">{CURRENT_RELEASE.headline}</b>
+            <span className="text-caption text-secondary">{CURRENT_RELEASE.summary}</span>
+            <div className="mt-2.5 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void runUpdate()}
+                className="inline-flex h-6 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 px-2.5 text-caption font-medium text-white transition-colors duration-fast [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)] active:[background:var(--yk-btn-primary-pressed)]"
+              >
+                Update
+              </button>
+              <button
+                type="button"
+                onClick={() => setPhase("unwrapped")}
+                className="inline-flex h-6 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 bg-transparent px-2.5 text-caption font-medium text-primary transition-colors duration-fast hover:bg-hover active:bg-pressed"
+              >
+                What’s new
+              </button>
+            </div>
+          </>
+        )}
+
+        {phase === "unwrapped" && (
+          <>
+            <span className="text-badge text-[var(--yk-a-300)]">Yuki {latestVersion}</span>
+            <b className="pr-14 font-title text-heading font-normal text-primary">
+              {CURRENT_RELEASE.unwrappedTitle}
+            </b>
+            <div className="mt-2.5 flex flex-col gap-2.5">
+              {CURRENT_RELEASE.highlights.map((item) => (
+                <div key={item.title} className="flex items-start gap-2.5">
+                  <span className="mt-0.5 flex-none text-[var(--yk-a-300)]">
+                    <AppIcon icon={highlightIcon(item.icon)} size={15} strokeWidth={1.5} />
+                  </span>
+                  <div className="flex min-w-0 flex-col">
+                    <span className="text-footnote font-medium text-primary">{item.title}</span>
+                    <span className="text-caption text-muted">{item.detail}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void runUpdate()}
+                className="inline-flex h-6 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 px-2.5 text-caption font-medium text-white transition-colors duration-fast [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)] active:[background:var(--yk-btn-primary-pressed)]"
+              >
+                Update
+              </button>
+              <button
+                type="button"
+                onClick={dismiss}
+                className="inline-flex h-6 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 bg-transparent px-2.5 text-caption font-medium text-primary transition-colors duration-fast hover:bg-hover active:bg-pressed"
+              >
+                Later
+              </button>
+            </div>
+          </>
+        )}
+
+        {phase === "updating" && (
+          <>
+            <span className="text-badge text-[var(--yk-a-300)]">Updating</span>
+            <b className="pr-14 text-body font-medium text-primary">
+              Getting {latestVersion} ready
+            </b>
+            <div className="mt-2.5 mb-1.5 h-[3px] w-full overflow-hidden rounded-[var(--yk-radius-control)] bg-white/8">
+              <div
+                className="h-full rounded-[var(--yk-radius-control)] bg-[var(--yk-a-400)] transition-[width] duration-slow ease-out"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+            <span className="text-caption text-secondary tabular-nums">
+              {progress} percent, keep working
+            </span>
+          </>
+        )}
+
+        {phase === "ready" && (
+          <>
+            <span className="text-badge text-[var(--yk-a-300)]">Ready</span>
+            <b className="pr-14 text-body font-medium text-primary">Restart to finish</b>
+            <span className="text-caption text-secondary">Takes about 3 seconds.</span>
+            <div className="mt-2.5 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={finishRestart}
+                className="inline-flex h-6 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 px-2.5 text-caption font-medium text-white transition-colors duration-fast [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)] active:[background:var(--yk-btn-primary-pressed)]"
+              >
+                Restart now
+              </button>
+              <button
+                type="button"
+                onClick={() => setPhase("hidden")}
+                className="inline-flex h-6 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 bg-transparent px-2.5 text-caption font-medium text-primary transition-colors duration-fast hover:bg-hover active:bg-pressed"
+              >
+                Tonight
+              </button>
+            </div>
+          </>
+        )}
+
+        {phase === "after" && (
+          <>
+            <span className="text-badge text-[var(--yk-a-300)]">You’re on {latestVersion}</span>
+            <b className="pr-14 text-body font-medium text-primary">All set, nothing lost</b>
+            <div className="mt-2.5 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setPhase("hidden")
+                  onOpenYukiReleaseChat?.()
+                }}
+                className="inline-flex h-6 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 bg-transparent px-2.5 text-caption font-medium text-primary transition-colors duration-fast hover:bg-hover active:bg-pressed"
+              >
+                What’s new
+              </button>
+            </div>
+          </>
+        )}
+
+        {phase === "error" && (
+          <>
+            <span className="inline-flex items-center gap-1 text-badge font-medium text-primary">
+              <AppIcon icon={Alert02Icon} size={13} strokeWidth={1.5} />
+              Update paused
+            </span>
+            <span className="text-caption text-secondary">
+              {errorMsg ?? "Could not reach Cloudflare."}
+            </span>
+            <div className="mt-2.5 flex items-center gap-1.5">
+              {needsReconnect ? (
+                <button
+                  type="button"
+                  onClick={() => void startCloudflareOAuth()}
+                  className="inline-flex h-6 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 px-2.5 text-caption font-medium text-white transition-colors duration-fast [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)]"
+                >
+                  Reconnect Cloudflare
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void runUpdate()}
+                  className="inline-flex h-6 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 px-2.5 text-caption font-medium text-white transition-colors duration-fast [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)]"
+                >
+                  Try again
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={dismiss}
+                className="inline-flex h-6 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 bg-transparent px-2.5 text-caption font-medium text-primary transition-colors duration-fast hover:bg-hover"
+              >
+                Later
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export const RELEASE_CHAT_THREAD_ID = MAIN_THREAD_ID

@@ -110,6 +110,41 @@ export async function exchangeCloudflarePkceCode(input: {
   };
 }
 
+/** Refresh a stored Cloudflare OAuth refresh token silently (returns rotated tokens or throws cf_reconnect_required). */
+export async function refreshCloudflareOAuthToken(input: {
+  readonly clientId: string;
+  readonly refreshToken: string;
+}): Promise<CloudflareOAuthTokens> {
+  const body = new URLSearchParams({
+    grant_type: "refresh_token",
+    client_id: input.clientId,
+    refresh_token: input.refreshToken,
+  });
+  const res = await fetch(CF_OAUTH_TOKEN_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: body.toString(),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const json = (await res.json().catch(() => null)) as {
+    access_token?: string;
+    refresh_token?: string;
+    expires_in?: number;
+    scope?: string;
+    error?: string;
+  } | null;
+
+  if (!res.ok || !json?.access_token) {
+    throw new Error("cf_reconnect_required");
+  }
+  return {
+    accessToken: json.access_token,
+    refreshToken: json.refresh_token ?? input.refreshToken,
+    expiresIn: json.expires_in,
+    scope: json.scope,
+  };
+}
+
 /** Probe a user's Cloudflare accounts, workers.dev subdomains, R2 availability, and existing kiko worker. */
 export async function probeCloudflareAccounts(
   cfAccessToken: string,
@@ -248,12 +283,18 @@ export async function deployUserKikoWorker(input: DeployKikoBackendInput): Promi
 
   const bindings: Array<Record<string, unknown>> = [
     { type: "durable_object_namespace", name: "TOCK_DO", class_name: "TockDO" },
-    { type: "secret_text", name: "KIKO_ACCESS_KEY", text: input.accessKey },
-    { type: "secret_text", name: "VAULT_MASTER_KEY", text: input.vaultMasterKey },
     { type: "plain_text", name: "ALLOWED_ORIGINS", text: input.allowedOrigins },
     { type: "plain_text", name: "KIKO_SERVER_VERSION", text: input.serverVersion },
     { type: "plain_text", name: "DEFAULT_TIMEZONE", text: input.timezone ?? "UTC" },
   ];
+  // CRITICAL: Only seed VAULT_MASTER_KEY & KIKO_ACCESS_KEY on fresh deploy.
+  // On upgrades, keep_bindings preserves existing secrets so user Vault keys are NEVER invalidated!
+  if (isFreshDeploy) {
+    bindings.push(
+      { type: "secret_text", name: "KIKO_ACCESS_KEY", text: input.accessKey },
+      { type: "secret_text", name: "VAULT_MASTER_KEY", text: input.vaultMasterKey },
+    );
+  }
   if (input.ownerEmail) {
     bindings.push({ type: "plain_text", name: "EMAIL_OWNER", text: input.ownerEmail });
   }
@@ -273,6 +314,10 @@ export async function deployUserKikoWorker(input: DeployKikoBackendInput): Promi
       new_tag: "v1",
       new_sqlite_classes: ["TockDO"],
     };
+  } else {
+    // Preserve all existing user secrets (VAULT_MASTER_KEY, KIKO_ACCESS_KEY, custom provider secrets)
+    // and optional bindings (e.g. SEND_EMAIL, AI_GATEWAY_URL) across zero-downtime upgrades.
+    metadata.keep_bindings = ["secret_text", "send_email"];
   }
 
   const form = new FormData();

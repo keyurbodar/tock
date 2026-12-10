@@ -101,7 +101,9 @@ async function handleFetch(request: Request, env: Env, ctx?: ExecutionContext): 
       return Response.json({
         ok: true,
         service: "kiko",
-        version: env.KIKO_SERVER_VERSION ?? "0.1.0",
+        version: env.KIKO_SERVER_VERSION ?? "0.2.0",
+        protocolVersion: 1,
+        schemaVersion: 7,
         capabilities: {
           r2,
           maxFileBytes: r2 ? 100 * 1024 * 1024 : 4 * 1024 * 1024,
