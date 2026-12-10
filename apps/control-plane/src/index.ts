@@ -144,6 +144,21 @@ export default {
       }
     }
 
+    // 5b. Probe a user-pasted Cloudflare API token (fallback when user prefers manual token)
+    if (url.pathname === "/api/control/cloudflare/probe-token" && request.method === "POST") {
+      const body = (await request.json().catch(() => null)) as { cfApiToken?: string } | null;
+      const cfApiToken = body?.cfApiToken?.trim();
+      if (!cfApiToken) {
+        return jsonNoStore({ ok: false, error: "missing_cf_token" }, 400);
+      }
+      try {
+        const accounts = await probeCloudflareAccounts(cfApiToken);
+        return jsonNoStore({ ok: true, accounts });
+      } catch (err) {
+        return jsonNoStore({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+    }
+
     // 6. Register missing workers.dev subdomain on user's Cloudflare account
     if (url.pathname === "/api/control/cloudflare/subdomain" && request.method === "POST") {
       const body = (await request.json().catch(() => null)) as {
@@ -211,6 +226,7 @@ export default {
           subdomain: body?.subdomain || existing?.cfSubdomain || undefined,
           accessKey,
           vaultMasterKey,
+          seedAccessKey: !existing,
           ownerEmail: auth.email,
           serverBundle: bundle,
           serverVersion: env.KIKO_SERVER_VERSION,

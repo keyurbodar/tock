@@ -30,9 +30,6 @@ const LazyShortcutsDialog = lazyWithRetry(() =>
 const LazySettingsDialog = lazyWithRetry(() =>
   import("./SettingsDialog").then((m) => ({ default: m.SettingsDialog })),
 )
-const LazyOnboardingOverlay = lazyWithRetry(() =>
-  import("./OnboardingOverlay").then((m) => ({ default: m.OnboardingOverlay })),
-)
 
 const PEEK_OPEN_MS = 180
 const PEEK_CLOSE_MS = 220
@@ -423,11 +420,6 @@ export function AppShell({
             </Suspense>
           </ErrorBoundary>
         )}
-        <ErrorBoundary variant="silent" label="onboarding">
-          <Suspense fallback={null}>
-            <LazyOnboardingOverlay />
-          </Suspense>
-        </ErrorBoundary>
       </div>
     </SidebarPeekContext.Provider>
   )

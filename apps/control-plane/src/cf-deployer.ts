@@ -23,6 +23,7 @@ export interface DeployKikoBackendInput {
   readonly subdomain?: string;
   readonly accessKey: string;
   readonly vaultMasterKey: string;
+  readonly seedAccessKey?: boolean;
   readonly ownerEmail?: string | null;
   readonly serverBundle: Uint8Array;
   readonly serverVersion: string;
@@ -287,13 +288,16 @@ export async function deployUserKikoWorker(input: DeployKikoBackendInput): Promi
     { type: "plain_text", name: "KIKO_SERVER_VERSION", text: input.serverVersion },
     { type: "plain_text", name: "DEFAULT_TIMEZONE", text: input.timezone ?? "UTC" },
   ];
-  // CRITICAL: Only seed VAULT_MASTER_KEY & KIKO_ACCESS_KEY on fresh deploy.
+  // CRITICAL: Only seed VAULT_MASTER_KEY on fresh deploy.
   // On upgrades, keep_bindings preserves existing secrets so user Vault keys are NEVER invalidated!
+  // On reconnect when D1 has no record yet (seedAccessKey=true), seed KIKO_ACCESS_KEY so the client can auth.
   if (isFreshDeploy) {
     bindings.push(
       { type: "secret_text", name: "KIKO_ACCESS_KEY", text: input.accessKey },
       { type: "secret_text", name: "VAULT_MASTER_KEY", text: input.vaultMasterKey },
     );
+  } else if (input.seedAccessKey) {
+    bindings.push({ type: "secret_text", name: "KIKO_ACCESS_KEY", text: input.accessKey });
   }
   if (input.ownerEmail) {
     bindings.push({ type: "plain_text", name: "EMAIL_OWNER", text: input.ownerEmail });

@@ -37,6 +37,7 @@ import {
   useSettingsQuery,
   useSettingsUpdateMutation,
 } from "~/state/queries"
+import { clearOnboardingDone } from "./OnboardingOverlay"
 import { useWorkspaceStore, type SettingsSectionId } from "~/state/workspace-store"
 
 interface NavItem {
@@ -1297,18 +1298,30 @@ export function SettingsDialog() {
                     Clear cached UI state and reload a fresh bundle without touching your backend
                     data.
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void caches
-                        ?.keys()
-                        .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
-                        .finally(() => window.location.reload())
-                    }}
-                    className="inline-flex h-8 cursor-pointer items-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-3.5 text-footnote font-medium text-primary hover:bg-control-hover"
-                  >
-                    Clear browser cache &amp; reload
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void caches
+                          ?.keys()
+                          .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+                          .finally(() => window.location.reload())
+                      }}
+                      className="inline-flex h-8 cursor-pointer items-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-3.5 text-footnote font-medium text-primary hover:bg-control-hover"
+                    >
+                      Clear browser cache &amp; reload
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearOnboardingDone()
+                        window.location.reload()
+                      }}
+                      className="inline-flex h-8 cursor-pointer items-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-3.5 text-footnote font-medium text-secondary hover:bg-control-hover hover:text-primary"
+                    >
+                      Restart onboarding
+                    </button>
+                  </div>
                 </section>
               </div>
             </div>

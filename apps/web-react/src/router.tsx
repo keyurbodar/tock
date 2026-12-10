@@ -9,18 +9,14 @@ import {
   useLocation,
   useNavigate,
   useParams,
-  useSearch,
   type ErrorComponentProps,
 } from "@tanstack/react-router"
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { RefreshCw, RotateCcw } from "lucide-react"
-import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react"
 import { useKikoAuth } from "~/lib/clerk"
-import {
-  deployCloudflareBackend,
-  exchangeCloudflareCallback,
-  registerCloudflareSubdomain,
-} from "~/lib/cloudflare-onboarding"
+import { cn } from "~/lib/utils"
+import { isOnboardingDone, OnboardingOverlay } from "~/shell/OnboardingOverlay"
 import { Composer } from "~/chat/composer"
 import { ChatMarkdown } from "~/chat/markdown"
 import {
@@ -93,6 +89,10 @@ function PageSuspense({ children }: { readonly children: ReactNode }) {
 
 function AppRootLayout() {
   const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const { enabled: authEnabled, isLoaded, isSignedIn, backend } = useKikoAuth()
+  const [onboardingDone, setOnboardingDone] = useState(() => isOnboardingDone())
+  const [revealPhase, setRevealPhase] = useState<"idle" | "revealing" | "settled">("idle")
 
   const handleNavigateThread = useCallback(
     (id: string) => {
@@ -105,14 +105,65 @@ function AppRootLayout() {
     [navigate],
   )
 
+  const handleOnboardingComplete = useCallback(() => {
+    setOnboardingDone(true)
+    setRevealPhase("revealing")
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        setRevealPhase("settled")
+      })
+    })
+    window.setTimeout(() => {
+      setRevealPhase("idle")
+    }, 620)
+  }, [])
+
+  const isCallbackRoute = pathname === "/connect/callback"
+  const needsOnboarding =
+    authEnabled &&
+    (isCallbackRoute || !isSignedIn || !backend || !onboardingDone)
+
+  // While Clerk is hydrating on app.kiko.works, show a quiet canvas — never flash the real chat/sidebar.
+  if (authEnabled && !isLoaded) {
+    return (
+      <div className="flex h-dvh w-full items-center justify-center bg-page">
+        <img src="/brand/yuki-avatar.svg" alt="Yuki" className="h-14 w-14 select-none opacity-85" />
+      </div>
+    )
+  }
+
   return (
     <TooltipProvider>
       <ToastProvider position="top-right">
         <AnchoredToastProvider>
-          <AppShell onNavigateThread={handleNavigateThread}>
-            <Outlet />
-          </AppShell>
-          <LightboxHost />
+          {!needsOnboarding && (
+            <div
+              className={cn(
+                "h-dvh w-full transition-[filter,transform,opacity] duration-[560ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+                revealPhase === "revealing"
+                  ? "scale-[1.015] opacity-85 blur-[12px]"
+                  : "scale-100 opacity-100 blur-0",
+              )}
+            >
+              <AppShell onNavigateThread={handleNavigateThread}>
+                <Outlet />
+              </AppShell>
+              <LightboxHost />
+            </div>
+          )}
+
+          {(needsOnboarding || revealPhase !== "idle") && (
+            <OnboardingOverlay
+              exiting={!needsOnboarding}
+              onComplete={handleOnboardingComplete}
+              onNavigateExplore={() => void navigate({ to: "/explore" })}
+              onClearCallbackUrl={() => {
+                if (window.location.pathname === "/connect/callback") {
+                  window.history.replaceState(null, "", "/")
+                }
+              }}
+            />
+          )}
         </AnchoredToastProvider>
       </ToastProvider>
     </TooltipProvider>
@@ -297,100 +348,8 @@ function ChannelThreadRoute() {
 }
 
 function ConnectCallbackRoute() {
-  const search = useSearch({ strict: false }) as {
-    readonly code?: string
-    readonly state?: string
-    readonly error?: string
-    readonly error_description?: string
-  }
-  const navigate = useNavigate()
-  const { isLoaded, isSignedIn, getToken } = useKikoAuth()
-  const [phase, setPhase] = useState<"exchanging" | "deploying" | "error">("exchanging")
-  const [errorMsg, setErrorMsg] = useState<string | null>(null)
-  const startedRef = useRef(false)
-
-  useEffect(() => {
-    if (!isLoaded) return
-    if (search.error) {
-      setPhase("error")
-      setErrorMsg(search.error_description || search.error)
-      return
-    }
-    if (!search.code) {
-      setPhase("error")
-      setErrorMsg("Missing authorization code from Cloudflare.")
-      return
-    }
-    if (!isSignedIn || startedRef.current) return
-    startedRef.current = true
-
-    void (async () => {
-      try {
-        const token = await getToken()
-        if (!token) throw new Error("Sign in first to connect your Cloudflare account.")
-        setPhase("exchanging")
-        const exchanged = await exchangeCloudflareCallback(token, {
-          code: search.code!,
-          state: search.state ?? null,
-        })
-        const account = exchanged.accounts[0]
-        if (!account) throw new Error("No Cloudflare account found for this login.")
-
-        let subdomain = account.subdomain ?? undefined
-        if (!subdomain) {
-          subdomain = await registerCloudflareSubdomain(token, {
-            cfAccessToken: exchanged.cfAccessToken,
-            accountId: account.id,
-          })
-        }
-
-        setPhase("deploying")
-        await deployCloudflareBackend(token, {
-          cfAccessToken: exchanged.cfAccessToken,
-          accountId: account.id,
-          subdomain,
-          preferR2: account.r2Enabled,
-        })
-        void navigate({ to: "/" })
-      } catch (err) {
-        setPhase("error")
-        setErrorMsg(err instanceof Error ? err.message : String(err))
-      }
-    })()
-  }, [isLoaded, isSignedIn, getToken, navigate, search.code, search.error, search.error_description, search.state])
-
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-      <img src="/brand/yuki-avatar.svg" alt="Yuki" className="h-16 w-16 select-none" />
-      {phase === "error" ? (
-        <>
-          <p className="m-0 text-body font-medium text-primary">Cloudflare connection failed</p>
-          <p className="m-0 max-w-md text-footnote text-secondary">{errorMsg}</p>
-          <button
-            type="button"
-            onClick={() => void navigate({ to: "/" })}
-            className="mt-2 inline-flex h-8 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-3.5 text-footnote font-medium text-primary hover:bg-control-hover"
-          >
-            Back to Yuki
-          </button>
-        </>
-      ) : (
-        <>
-          <p className="m-0 text-body font-medium text-primary">
-            {phase === "exchanging"
-              ? "Connecting your Cloudflare account…"
-              : "Deploying your private Yuki backend…"}
-          </p>
-          <div className="h-[3px] w-48 overflow-hidden rounded-full bg-control">
-            <div
-              className="h-full rounded-full transition-[width] duration-slow ease-out [background:var(--yk-btn-primary)]"
-              style={{ width: phase === "exchanging" ? "42%" : "82%" }}
-            />
-          </div>
-        </>
-      )}
-    </div>
-  )
+  // Handled seamlessly inside OnboardingOverlay in AppRootLayout so AppShell never mounts pre-onboarding.
+  return null
 }
 
 const rootRoute = createRootRoute({

@@ -2,14 +2,24 @@ import {
   Alert02Icon,
   ArrowLeft01Icon,
   CloudIcon,
+  Key01Icon,
   LinkSquare02Icon,
   Mail01Icon,
+  RotateClockwiseIcon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { useKikoAuth } from "~/lib/clerk"
-import { startCloudflareOAuth } from "~/lib/cloudflare-onboarding"
+import {
+  CF_TOKEN_TEMPLATE_URL,
+  deployCloudflareBackend,
+  exchangeCloudflareCallback,
+  probeCloudflareApiToken,
+  registerCloudflareSubdomain,
+  startCloudflareOAuth,
+  type CloudflareAccountProbe,
+} from "~/lib/cloudflare-onboarding"
 import { cn } from "~/lib/utils"
 import {
   useMcpServersQuery,
@@ -36,6 +46,15 @@ export function markOnboardingDone(): void {
   if (typeof window === "undefined") return
   try {
     window.localStorage.setItem(ONBOARDING_DONE_KEY, "1")
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearOnboardingDone(): void {
+  if (typeof window === "undefined") return
+  try {
+    window.localStorage.removeItem(ONBOARDING_DONE_KEY)
   } catch {
     // ignore storage errors
   }
@@ -89,12 +108,70 @@ const ONBOARDING_APPS = [
 ] as const
 
 export interface OnboardingOverlayProps {
-  readonly forceOpen?: boolean
+  readonly exiting?: boolean
   readonly onComplete?: () => void
   readonly onNavigateExplore?: () => void
+  readonly onClearCallbackUrl?: () => void
 }
 
-function StepProgress({ step }: { readonly step: number }) {
+/**
+ * Lightweight static blurred app silhouette (matches the onboarding prototype & keyurbodar/kiko).
+ * Renders zero real chat/sidebar components and fires zero background RPCs until onboarding finishes.
+ */
+function BlurredAppBackdrop() {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 flex select-none overflow-hidden bg-page opacity-90 blur-[10px] saturate-[0.75]"
+    >
+      {/* Left sidebar silhouette */}
+      <div className="hidden w-[264px] shrink-0 flex-col gap-2 px-3 pt-3.5 pb-3 md:flex">
+        <div className="mb-2 flex gap-1.5">
+          <span className="h-8 flex-1 rounded-[var(--yk-radius-pill)] bg-control" />
+          <span className="size-8 rounded-[var(--yk-radius-pill)] bg-control" />
+        </div>
+        <div className="mb-1 flex h-[54px] items-center gap-3 rounded-[var(--yk-radius-card)] bg-selected px-2.5">
+          <span className="size-8 rounded-full bg-control-hover" />
+          <div className="flex flex-1 flex-col gap-1.5">
+            <span className="h-2.5 w-14 rounded-sm bg-white/16" />
+            <span className="h-2 w-28 rounded-sm bg-white/10" />
+          </div>
+        </div>
+        {[72, 64, 88, 108, 96, 80].map((w, idx) => (
+          <div key={idx} className="flex h-8 items-center gap-2.5 px-2.5 opacity-60">
+            <span className="size-3.5 rounded-sm bg-white/12" />
+            <span className="h-2 rounded-sm bg-white/12" style={{ width: `${w}px` }} />
+          </div>
+        ))}
+        <div className="mt-auto flex items-center gap-2.5 px-2.5 py-2 opacity-60">
+          <span className="size-5 rounded-full bg-white/14" />
+          <span className="h-2 w-20 rounded-sm bg-white/12" />
+        </div>
+      </div>
+
+      {/* Main chat silhouette */}
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        <div className="flex h-[52px] items-center px-5">
+          <span className="h-2.5 w-16 rounded-sm bg-white/14" />
+        </div>
+        <div className="mx-auto flex w-full max-w-[680px] flex-1 flex-col justify-end gap-2 px-5 pb-28">
+          <div className="h-9 w-48 rounded-[var(--yk-radius-bubble)] bg-bubble-yuki opacity-80" />
+          <div className="h-14 w-[360px] max-w-full rounded-[var(--yk-radius-bubble)] bg-bubble-yuki opacity-80" />
+          <div className="h-9 w-56 self-end rounded-[var(--yk-radius-bubble)] bg-bubble-me opacity-75" />
+        </div>
+        <div className="mx-auto mb-9 h-11 w-[calc(100%-40px)] max-w-[680px] rounded-[var(--yk-radius-composer)] bg-field opacity-85" />
+      </div>
+    </div>
+  )
+}
+
+function StepProgress({
+  step,
+  onRestart,
+}: {
+  readonly step: number
+  readonly onRestart?: () => void
+}) {
   return (
     <div className="mb-[18px] flex items-center gap-3">
       <div className="flex flex-1 gap-1">
@@ -109,20 +186,43 @@ function StepProgress({ step }: { readonly step: number }) {
         ))}
       </div>
       <span className="text-caption text-muted">{step + 1} of 4</span>
+      {step > 0 && onRestart && (
+        <button
+          type="button"
+          onClick={onRestart}
+          title="Restart onboarding"
+          className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-[var(--yk-radius-pill)] border-0 bg-transparent px-1.5 text-badge text-muted transition-colors duration-fast hover:bg-hover hover:text-primary"
+        >
+          <AppIcon icon={RotateClockwiseIcon} size={11} strokeWidth={1.5} />
+          Restart
+        </button>
+      )}
     </div>
   )
 }
 
 export function OnboardingOverlay({
-  forceOpen = false,
+  exiting = false,
   onComplete,
   onNavigateExplore,
+  onClearCallbackUrl,
 }: OnboardingOverlayProps) {
-  const { enabled, isLoaded, isSignedIn, backend, openSignIn } = useKikoAuth()
-  const [dismissed, setDismissed] = useState(() => !forceOpen && isOnboardingDone())
+  const { enabled, isLoaded, isSignedIn, backend, getToken, openSignIn, signOut } = useKikoAuth()
   const [step, setStep] = useState(0)
   const [emailMode, setEmailMode] = useState(false)
   const [email, setEmail] = useState("")
+
+  // Step 1 — Cloudflare OAuth / API token connect state
+  const [cfPhase, setCfPhase] = useState<"idle" | "redirecting" | "exchanging" | "deploying" | "choose_account">("idle")
+  const [cfError, setCfError] = useState<string | null>(null)
+  const [tokenMode, setTokenMode] = useState(false)
+  const [cfTokenDraft, setCfTokenDraft] = useState("")
+  const [pendingGrant, setPendingGrant] = useState<{
+    readonly accessToken: string
+    readonly refreshToken: string | null
+    readonly accounts: readonly CloudflareAccountProbe[]
+  } | null>(null)
+  const callbackStartedRef = useRef(false)
 
   // Step 2 — live pi-ai provider auth state
   const [expandedProvider, setExpandedProvider] = useState<string | null>(null)
@@ -141,15 +241,9 @@ export function OnboardingOverlay({
   // Step 4 — selected live model
   const [selectedModel, setSelectedModel] = useState<string | null>(null)
   const [waking, setWaking] = useState(false)
-  const [cfConnecting, setCfConnecting] = useState(false)
-  const [cfError, setCfError] = useState<string | null>(null)
-
-  const shouldShow =
-    forceOpen ||
-    (!dismissed && enabled && isLoaded && (!isSignedIn || !backend))
 
   const canQueryBackend = Boolean(backend) || !enabled
-  const providersQuery = useProvidersQuery(shouldShow && canQueryBackend && step >= 1)
+  const providersQuery = useProvidersQuery(canQueryBackend && step >= 1)
   const mcpQuery = useMcpServersQuery()
   const setApiKeyMutation = useProviderSetApiKeyMutation()
   const oauthStartMutation = useProviderOAuthStartMutation()
@@ -157,12 +251,103 @@ export function OnboardingOverlay({
   const oauthStatusMutation = useProviderOAuthStatusMutation()
   const updateSettingsMutation = useSettingsUpdateMutation()
 
-  // Advance automatically from Step 1 once signed in AND Cloudflare backend is connected
+  const deployToAccount = async (
+    clerkToken: string,
+    accessToken: string,
+    refreshToken: string | null,
+    account: CloudflareAccountProbe,
+  ) => {
+    setCfPhase("deploying")
+    let subdomain = account.subdomain ?? undefined
+    if (!subdomain) {
+      subdomain = await registerCloudflareSubdomain(clerkToken, {
+        cfAccessToken: accessToken,
+        accountId: account.id,
+      })
+    }
+    await deployCloudflareBackend(clerkToken, {
+      cfAccessToken: accessToken,
+      cfRefreshToken: refreshToken,
+      accountId: account.id,
+      subdomain,
+      preferR2: account.r2Enabled,
+    })
+    setPendingGrant(null)
+    setCfPhase("idle")
+    setCfError(null)
+    onClearCallbackUrl?.()
+    setStep(1)
+  }
+
+  // Handle `/connect/callback?code=...&state=...` seamlessly inside Step 1 without ever showing AppShell
   useEffect(() => {
-    if (shouldShow && step === 0 && isSignedIn && backend) {
+    if (typeof window === "undefined") return
+    if (window.location.pathname !== "/connect/callback") return
+    if (!isLoaded) return
+
+    const params = new URLSearchParams(window.location.search)
+    const errParam = params.get("error")
+    const errDesc = params.get("error_description")
+    const code = params.get("code")
+    const state = params.get("state")
+
+    if (errParam) {
+      setCfPhase("idle")
+      setCfError(errDesc || `Cloudflare OAuth returned: ${errParam}`)
+      onClearCallbackUrl?.()
+      return
+    }
+    if (!code) {
+      setCfPhase("idle")
+      setCfError("Missing authorization code from Cloudflare. Please try connecting again.")
+      onClearCallbackUrl?.()
+      return
+    }
+    if (!isSignedIn || callbackStartedRef.current) return
+    callbackStartedRef.current = true
+
+    void (async () => {
+      try {
+        const token = await getToken()
+        if (!token) throw new Error("Sign in first to connect your Cloudflare account.")
+        setCfError(null)
+        setCfPhase("exchanging")
+        const exchanged = await exchangeCloudflareCallback(token, { code, state })
+        if (exchanged.accounts.length === 0) {
+          throw new Error("No Cloudflare account found for this login.")
+        }
+        if (exchanged.accounts.length > 1) {
+          setPendingGrant({
+            accessToken: exchanged.cfAccessToken,
+            refreshToken: exchanged.cfRefreshToken,
+            accounts: exchanged.accounts,
+          })
+          setCfPhase("choose_account")
+          onClearCallbackUrl?.()
+          return
+        }
+        await deployToAccount(
+          token,
+          exchanged.cfAccessToken,
+          exchanged.cfRefreshToken,
+          exchanged.accounts[0]!,
+        )
+      } catch (err) {
+        setCfPhase("idle")
+        setCfError(err instanceof Error ? err.message : String(err))
+        onClearCallbackUrl?.()
+      }
+    })()
+  }, [isLoaded, isSignedIn, getToken, onClearCallbackUrl])
+
+  // Auto-advance from Step 1 once signed in AND Cloudflare backend is connected (unless user clicked Back)
+  const autoAdvancedRef = useRef(false)
+  useEffect(() => {
+    if (!autoAdvancedRef.current && step === 0 && isSignedIn && backend && cfPhase === "idle") {
+      autoAdvancedRef.current = true
       setStep(1)
     }
-  }, [shouldShow, step, isSignedIn, backend])
+  }, [step, isSignedIn, backend, cfPhase])
 
   // Poll active OAuth flow until pi-ai finishes login
   useEffect(() => {
@@ -232,13 +417,80 @@ export function OnboardingOverlay({
     }
   }, [liveModels, selectedModel])
 
-  if (!shouldShow) return null
-
   const connectedMcpNames = new Set(
     (mcpQuery.data ?? [])
       .filter((s) => s.enabled)
       .map((s) => s.name.toLowerCase()),
   )
+
+  const handleRestart = () => {
+    setStep(0)
+    setCfError(null)
+    setProviderError(null)
+    setOauthFlow(null)
+    setExpandedProvider(null)
+    setTokenMode(false)
+  }
+
+  const handleConnectCloudflare = async () => {
+    setCfError(null)
+    setCfPhase("redirecting")
+    try {
+      await startCloudflareOAuth()
+    } catch (err) {
+      setCfError(err instanceof Error ? err.message : String(err))
+      setCfPhase("idle")
+    }
+  }
+
+  const handleConnectApiToken = async () => {
+    const raw = cfTokenDraft.trim()
+    if (!raw) {
+      setCfError("Paste a Cloudflare API token first.")
+      return
+    }
+    setCfError(null)
+    setCfPhase("exchanging")
+    try {
+      const clerkToken = await getToken()
+      if (!clerkToken) throw new Error("Sign in first to connect your Cloudflare account.")
+      const probed = await probeCloudflareApiToken(clerkToken, raw)
+      if (probed.accounts.length === 0) {
+        throw new Error("That token has no accessible Cloudflare accounts.")
+      }
+      if (probed.accounts.length > 1) {
+        setPendingGrant({
+          accessToken: raw,
+          refreshToken: null,
+          accounts: probed.accounts,
+        })
+        setCfPhase("choose_account")
+        return
+      }
+      await deployToAccount(clerkToken, raw, null, probed.accounts[0]!)
+    } catch (err) {
+      setCfPhase("idle")
+      setCfError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handlePickAccount = async (account: CloudflareAccountProbe) => {
+    if (!pendingGrant) return
+    setCfError(null)
+    try {
+      const clerkToken = await getToken()
+      if (!clerkToken) throw new Error("Sign in first.")
+      await deployToAccount(
+        clerkToken,
+        pendingGrant.accessToken,
+        pendingGrant.refreshToken,
+        account,
+      )
+    } catch (err) {
+      setCfPhase("idle")
+      setCfError(err instanceof Error ? err.message : String(err))
+    }
+  }
 
   const handleStartOAuth = async (providerId: string) => {
     setProviderError(null)
@@ -306,17 +558,6 @@ export function OnboardingOverlay({
     }
   }
 
-  const handleConnectCloudflare = async () => {
-    setCfError(null)
-    setCfConnecting(true)
-    try {
-      await startCloudflareOAuth()
-    } catch (err) {
-      setCfError(err instanceof Error ? err.message : String(err))
-      setCfConnecting(false)
-    }
-  }
-
   const handleWakeYuki = async () => {
     setWaking(true)
     try {
@@ -327,7 +568,6 @@ export function OnboardingOverlay({
       // allow finishing even if default model save fails
     } finally {
       markOnboardingDone()
-      setDismissed(true)
       setWaking(false)
       onComplete?.()
     }
@@ -336,17 +576,33 @@ export function OnboardingOverlay({
   return (
     <div
       data-onboarding-overlay=""
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-[6px]"
-      style={{
-        background:
-          "radial-gradient(420px 300px at 50% 36%, color-mix(in srgb, var(--yk-a-400) 16%, transparent), transparent 70%), color-mix(in srgb, #000 38%, transparent)",
-      }}
+      className={cn(
+        "fixed inset-0 z-50 flex items-center justify-center overflow-hidden p-4 transition-opacity duration-[420ms] ease-out",
+        exiting ? "pointer-events-none opacity-0" : "opacity-100",
+      )}
     >
-      <div className="pointer-events-none fixed top-[22px] left-7 font-title text-heading text-primary">
+      {!exiting && <BlurredAppBackdrop />}
+
+      {/* Subtle Dusk radial scrim */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(420px 300px at 50% 36%, color-mix(in srgb, var(--yk-a-400) 16%, transparent), transparent 70%), color-mix(in srgb, #000 34%, transparent)",
+        }}
+      />
+
+      <div className="pointer-events-none fixed top-[22px] left-7 z-10 font-title text-heading text-primary">
         Yuki
       </div>
 
-      <div className="relative mt-8 w-full max-w-[440px] rounded-[var(--yk-radius-modal)] bg-overlay shadow-modal">
+      <div
+        className={cn(
+          "relative z-10 mt-8 w-full max-w-[440px] rounded-[var(--yk-radius-modal)] bg-overlay shadow-modal transition-all duration-[380ms] ease-out",
+          exiting ? "translate-y-2 scale-[0.97] opacity-0" : "translate-y-0 scale-100 opacity-100",
+        )}
+      >
         <img
           src="/brand/yuki-avatar.svg"
           alt="Yuki"
@@ -354,7 +610,7 @@ export function OnboardingOverlay({
         />
 
         <div className="px-7 pt-[58px] pb-6">
-          <StepProgress step={step} />
+          <StepProgress step={step} onRestart={handleRestart} />
 
           {step === 0 && (
             <div>
@@ -364,7 +620,9 @@ export function OnboardingOverlay({
               <p className="mt-1.5 mb-[22px] text-body text-secondary">
                 {!isSignedIn
                   ? "She’s asleep for now. Sign in and she’ll start waking up."
-                  : "Connect your Cloudflare account so Yuki runs privately on your own Worker and SQLite."}
+                  : backend
+                    ? "Your private Cloudflare backend is connected and ready."
+                    : "Connect your Cloudflare account so Yuki runs privately on your own Worker and SQLite."}
               </p>
 
               {!isSignedIn ? (
@@ -420,29 +678,164 @@ export function OnboardingOverlay({
                     </button>
                   </div>
                 )
+              ) : cfPhase === "exchanging" || cfPhase === "deploying" ? (
+                <div className="flex flex-col gap-3 rounded-[var(--yk-radius-card)] bg-field p-4">
+                  <span className="text-body font-medium text-primary">
+                    {cfPhase === "exchanging"
+                      ? "Connecting your Cloudflare account…"
+                      : "Deploying your private Yuki backend…"}
+                  </span>
+                  <div className="h-[3px] w-full overflow-hidden rounded-full bg-control">
+                    <div
+                      className="h-full rounded-full transition-[width] duration-slow ease-out [background:var(--yk-btn-primary)]"
+                      style={{ width: cfPhase === "exchanging" ? "44%" : "82%" }}
+                    />
+                  </div>
+                  <span className="text-caption text-muted">
+                    Setting up your Worker, SQLite Durable Object, and storage.
+                  </span>
+                </div>
+              ) : cfPhase === "choose_account" && pendingGrant ? (
+                <div className="flex flex-col gap-2">
+                  <span className="text-caption text-muted">Choose a Cloudflare account</span>
+                  <div className="-mx-2.5 flex flex-col gap-0.5">
+                    {pendingGrant.accounts.map((acc) => (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        onClick={() => void handlePickAccount(acc)}
+                        className="flex min-h-12 w-full cursor-pointer items-center justify-between rounded-[var(--yk-radius-card)] border-0 bg-transparent px-2.5 text-left transition-colors duration-base hover:bg-hover"
+                      >
+                        <div className="flex min-w-0 flex-col">
+                          <span className="truncate text-body font-medium text-primary">
+                            {acc.name}
+                          </span>
+                          <span className="text-caption text-muted">
+                            {acc.existingWorker ? "Existing Yuki worker found" : "New private backend"}
+                          </span>
+                        </div>
+                        <span className="text-caption text-secondary">Select</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : backend ? (
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-center gap-2.5 rounded-[var(--yk-radius-card)] bg-field px-3.5 py-3">
+                    <span className="size-2 shrink-0 rounded-full bg-[var(--yk-green)]" />
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate text-footnote font-medium text-primary">
+                        {backend.workerName || "kiko"}
+                      </span>
+                      <span className="truncate font-mono text-badge text-muted">
+                        {backend.backendOrigin}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStep(1)}
+                    className="inline-flex h-10 w-full cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 text-body font-medium text-white transition-colors duration-base [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)]"
+                  >
+                    Continue
+                  </button>
+                </div>
+              ) : tokenMode ? (
+                <div className="flex flex-col gap-2.5">
+                  <a
+                    href={CF_TOKEN_TEMPLATE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-footnote font-medium text-[var(--yk-a-300)] no-underline hover:underline"
+                  >
+                    <AppIcon icon={LinkSquare02Icon} size={14} strokeWidth={1.5} />
+                    Create a Cloudflare API token with the required permissions
+                  </a>
+                  <label className="flex h-10 items-center rounded-[var(--yk-radius-pill)] bg-field px-3 transition-colors duration-base focus-within:bg-raised">
+                    <input
+                      type="password"
+                      value={cfTokenDraft}
+                      onChange={(e) => setCfTokenDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void handleConnectApiToken()
+                      }}
+                      placeholder="Paste Cloudflare API token"
+                      aria-label="Cloudflare API token"
+                      className="w-full border-0 bg-transparent font-mono text-footnote text-primary placeholder:text-muted focus:outline-none"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void handleConnectApiToken()}
+                    className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[var(--yk-radius-pill)] border-0 text-body font-medium text-white transition-colors duration-base [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)]"
+                  >
+                    <AppIcon icon={Key01Icon} size={15} strokeWidth={1.5} />
+                    Connect with token
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTokenMode(false)
+                      setCfError(null)
+                    }}
+                    className="inline-flex h-8 w-full cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 bg-transparent text-footnote font-medium text-secondary hover:bg-hover hover:text-primary"
+                  >
+                    Back to Cloudflare sign-in
+                  </button>
+                </div>
               ) : (
                 <div className="flex flex-col gap-2">
                   <button
                     type="button"
-                    disabled={cfConnecting}
+                    disabled={cfPhase === "redirecting"}
                     onClick={() => void handleConnectCloudflare()}
                     className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[var(--yk-radius-pill)] border-0 text-body font-medium text-white transition-colors duration-base [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)] disabled:cursor-default disabled:opacity-45"
                   >
                     <AppIcon icon={CloudIcon} size={16} strokeWidth={1.5} />
-                    {cfConnecting ? "Redirecting to Cloudflare…" : "Connect Cloudflare backend"}
+                    {cfPhase === "redirecting"
+                      ? "Redirecting to Cloudflare…"
+                      : "Connect Cloudflare backend"}
                   </button>
-                  {cfError && (
-                    <div className="flex items-start gap-2 rounded-[var(--yk-radius-card)] bg-field px-3 py-2 text-caption text-primary">
-                      <AppIcon icon={Alert02Icon} size={14} strokeWidth={1.5} className="mt-0.5 shrink-0 text-secondary" />
-                      <span>{cfError}</span>
-                    </div>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTokenMode(true)
+                      setCfError(null)
+                    }}
+                    className="inline-flex h-8 w-full cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 bg-transparent text-footnote font-medium text-secondary transition-colors duration-base hover:bg-hover hover:text-primary"
+                  >
+                    Or paste a Cloudflare API token
+                  </button>
                 </div>
               )}
 
-              <p className="mt-4 text-center text-caption text-muted">
-                By continuing you agree to Yuki’s Terms and Privacy Policy.
-              </p>
+              {cfError && (
+                <div className="mt-3 flex items-start gap-2 rounded-[var(--yk-radius-card)] bg-field px-3 py-2 text-caption text-primary">
+                  <AppIcon
+                    icon={Alert02Icon}
+                    size={14}
+                    strokeWidth={1.5}
+                    className="mt-0.5 shrink-0 text-[var(--yk-amber)]"
+                  />
+                  <span>{cfError}</span>
+                </div>
+              )}
+
+              {isSignedIn ? (
+                <div className="mt-4 flex items-center justify-center">
+                  <button
+                    type="button"
+                    onClick={() => void signOut()}
+                    className="cursor-pointer border-0 bg-transparent text-caption text-muted hover:text-primary"
+                  >
+                    Sign out or switch account
+                  </button>
+                </div>
+              ) : (
+                <p className="mt-4 text-center text-caption text-muted">
+                  By continuing you agree to Yuki’s Terms and Privacy Policy.
+                </p>
+              )}
             </div>
           )}
 
@@ -477,7 +870,12 @@ export function OnboardingOverlay({
                           <span className="text-caption text-muted">{prov.subtitle}</span>
                         </div>
                         {isConnected ? (
-                          <AppIcon icon={Tick02Icon} size={16} strokeWidth={1.5} className="text-[var(--yk-a-300)]" />
+                          <AppIcon
+                            icon={Tick02Icon}
+                            size={16}
+                            strokeWidth={1.5}
+                            className="text-[var(--yk-a-300)]"
+                          />
                         ) : (
                           <span className="text-caption text-secondary">
                             {isPendingFlow ? "Waiting…" : "Sign in"}
@@ -488,7 +886,9 @@ export function OnboardingOverlay({
                       {isPendingFlow && oauthFlow && (
                         <div className="mx-2.5 my-1.5 flex flex-col gap-2 rounded-[var(--yk-radius-card)] bg-field p-3">
                           {oauthFlow.instructions && (
-                            <p className="m-0 text-caption text-secondary">{oauthFlow.instructions}</p>
+                            <p className="m-0 text-caption text-secondary">
+                              {oauthFlow.instructions}
+                            </p>
                           )}
                           {oauthFlow.authUrl && (
                             <a
@@ -550,7 +950,12 @@ export function OnboardingOverlay({
                           <span className="text-caption text-muted">{prov.subtitle}</span>
                         </div>
                         {isConnected && (
-                          <AppIcon icon={Tick02Icon} size={16} strokeWidth={1.5} className="text-[var(--yk-a-300)]" />
+                          <AppIcon
+                            icon={Tick02Icon}
+                            size={16}
+                            strokeWidth={1.5}
+                            className="text-[var(--yk-a-300)]"
+                          />
                         )}
                       </button>
 
@@ -583,7 +988,12 @@ export function OnboardingOverlay({
 
               {providerError && (
                 <div className="mt-3 flex items-start gap-2 rounded-[var(--yk-radius-card)] bg-field px-3 py-2 text-caption text-primary">
-                  <AppIcon icon={Alert02Icon} size={14} strokeWidth={1.5} className="mt-0.5 shrink-0 text-secondary" />
+                  <AppIcon
+                    icon={Alert02Icon}
+                    size={14}
+                    strokeWidth={1.5}
+                    className="mt-0.5 shrink-0 text-[var(--yk-amber)]"
+                  />
                   <span>{providerError}</span>
                 </div>
               )}
@@ -638,7 +1048,12 @@ export function OnboardingOverlay({
                       </div>
                       {isConnected ? (
                         <span className="inline-flex items-center gap-1.5 text-caption text-secondary">
-                          <AppIcon icon={Tick02Icon} size={14} strokeWidth={1.5} className="text-[var(--yk-green)]" />
+                          <AppIcon
+                            icon={Tick02Icon}
+                            size={14}
+                            strokeWidth={1.5}
+                            className="text-[var(--yk-green)]"
+                          />
                           Connected
                         </span>
                       ) : (
@@ -646,7 +1061,7 @@ export function OnboardingOverlay({
                           type="button"
                           onClick={() => {
                             markOnboardingDone()
-                            setDismissed(true)
+                            onComplete?.()
                             onNavigateExplore?.()
                           }}
                           className="inline-flex h-6 cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-2.5 text-caption font-medium text-primary transition-colors duration-base hover:bg-control-hover"
@@ -712,13 +1127,21 @@ export function OnboardingOverlay({
                         )}
                       >
                         <div className="flex min-w-0 flex-1 flex-col">
-                          <span className="truncate text-body font-medium text-primary">{m.name}</span>
+                          <span className="truncate text-body font-medium text-primary">
+                            {m.name}
+                          </span>
                           <span className="truncate text-caption text-muted">
-                            {m.providerName}{m.reasoning ? " — reasoning" : ""}
+                            {m.providerName}
+                            {m.reasoning ? " — reasoning" : ""}
                           </span>
                         </div>
                         {active && (
-                          <AppIcon icon={Tick02Icon} size={16} strokeWidth={1.5} className="shrink-0 text-[var(--yk-a-300)]" />
+                          <AppIcon
+                            icon={Tick02Icon}
+                            size={16}
+                            strokeWidth={1.5}
+                            className="shrink-0 text-[var(--yk-a-300)]"
+                          />
                         )}
                       </button>
                     )

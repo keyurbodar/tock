@@ -6,11 +6,19 @@ const PKCE_STATE_KEY = "kiko.cf.pkce.state"
 
 /** Scopes required to deploy a Kiko Worker + SQLite Durable Object + optional R2 bucket into the user's CF account. */
 export const CF_OAUTH_SCOPES = [
-  "account:read",
-  "workers_scripts:write",
-  "workers_routes:write",
-  "r2:write",
+  "workers-scripts.write",
+  "account-settings.read",
+  "workers-r2.write",
+  "offline_access",
 ].join(" ")
+
+const CF_TOKEN_TEMPLATE_KEYS = [
+  { key: "workers_scripts", type: "edit" },
+  { key: "account_settings", type: "read" },
+  { key: "workers_r2", type: "edit" },
+]
+
+export const CF_TOKEN_TEMPLATE_URL = `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=${encodeURIComponent(JSON.stringify(CF_TOKEN_TEMPLATE_KEYS))}&accountId=*&zoneId=all&name=Yuki`
 
 export interface CloudflareAccountProbe {
   readonly id: string
@@ -110,6 +118,7 @@ export async function exchangeCloudflareCallback(
   params: { readonly code: string; readonly state?: string | null },
 ): Promise<{
   readonly cfAccessToken: string
+  readonly cfRefreshToken: string | null
   readonly expiresIn: number
   readonly accounts: readonly CloudflareAccountProbe[]
 }> {
@@ -148,11 +157,23 @@ export async function registerCloudflareSubdomain(
   return res.subdomain
 }
 
+/** Probe a user-pasted Cloudflare API token and return its accessible accounts. */
+export async function probeCloudflareApiToken(
+  clerkToken: string,
+  cfApiToken: string,
+): Promise<{ readonly accounts: readonly CloudflareAccountProbe[] }> {
+  return controlPlaneFetch("/api/control/cloudflare/probe-token", clerkToken, {
+    method: "POST",
+    body: JSON.stringify({ cfApiToken }),
+  })
+}
+
 /** Deploy (or 1-click upgrade) the headless Kiko Worker into the user's own Cloudflare account. */
 export async function deployCloudflareBackend(
   clerkToken: string,
   input: {
     readonly cfAccessToken: string
+    readonly cfRefreshToken?: string | null
     readonly accountId: string
     readonly workerName?: string
     readonly subdomain?: string
