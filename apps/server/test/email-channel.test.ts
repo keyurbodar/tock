@@ -30,15 +30,14 @@ const withEmail = (
         SEND_EMAIL: { send: async (message: Mail) => void sent.push({ from: message.from, to: message.to }) },
         ...overrides,
       } as unknown as WorkerEnv,
-    });
-    const domain = makeDomainRuntime({
-      ...seed,
       sessions: {
-        ...seed.sessions,
-        wake: async (input: { sessionId: string; text: string }) => void wakes.push({ sessionId: input.sessionId, text: input.text }),
-        syncModel: async () => {},
-      } as unknown as typeof seed.sessions,
+        wake: async ({ sessionId, text }) => {
+          wakes.push({ sessionId, text });
+          return { operationId: `op-${wakes.length}`, session: sessionId, accepted: true };
+        },
+      },
     });
+    const domain = makeDomainRuntime(seed);
     await body({ domain, wakes, sent });
   });
 };
@@ -131,7 +130,7 @@ describe("Email outbound", () => {
       const email = domain.runSync(Email);
       const viaAlias = await domain.runPromise(email.send({ channelId: channel, to: "ada@example.test", subject: "Hi", body: "Booked." }));
       expect(viaAlias.ok).toBe(true);
-      expect(viaAlias.messageId).toBeTruthy();
+      expect(viaAlias.messageId).toMatch(/^<[^@>]+@kiko\.test>$/);
       await domain.runPromise(email.send({ to: "ada@example.test", subject: "Hi", body: "Booked." }));
       expect(sent).toEqual([
         { from: "travel@kiko.test", to: "ada@example.test" },
