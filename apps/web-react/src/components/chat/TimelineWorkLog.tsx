@@ -218,6 +218,7 @@ export function WorkLogDetails({
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const atLiveEdgeRef = useRef(true)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- pins the work-log scroller DOM to its live edge after layout
   useLayoutEffect(() => {
     const scroller = scrollerRef.current
     if (followLive && atLiveEdgeRef.current && scroller) {

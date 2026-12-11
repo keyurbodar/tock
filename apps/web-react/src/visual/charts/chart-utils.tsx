@@ -90,6 +90,7 @@ export function toFiniteNumber(value: unknown, fallback = 0): number {
 export function useChartWidth(ref: RefObject<HTMLDivElement | null>, fallback = 480): number {
   const [width, setWidth] = useState(fallback)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a ResizeObserver keeps the chart width in step with its container
   useEffect(() => {
     const node = ref.current
     if (!node) return

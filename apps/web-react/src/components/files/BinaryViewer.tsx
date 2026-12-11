@@ -251,6 +251,7 @@ function ArchiveEntryPreview({
   const [imageUrl, setImageUrl] = useState<string | null>(null)
   const [wrap, setWrap] = useState(false)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- owns an object URL for the image bytes and revokes it on change
   useEffect(() => {
     if (kind !== "image") {
       setImageUrl(null)
@@ -432,6 +433,7 @@ function ArchiveBrowser({
   const [entryLoading, setEntryLoading] = useState(false)
   const [entryError, setEntryError] = useState<string | null>(null)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- lists the archive entries off the render path, dropping stale results
   useEffect(() => {
     let cancelled = false
     setEntries(null)
@@ -694,6 +696,7 @@ function SqliteBrowser({
     [onError],
   )
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- opens the SQLite database in sql.js wasm and closes it on change
   useEffect(() => {
     let cancelled = false
     let localDb: Database | null = null
@@ -950,6 +953,7 @@ export default function BinaryViewer({ kind, blob, name, sizeBytes }: BinaryView
   const effectiveSize = sizeBytes ?? blob.size
   const tooLarge = blob.size > MAX_BINARY_BYTES && !allowLarge
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- reads the Blob into bytes, dropping a stale read when the file changes
   useEffect(() => {
     if (tooLarge) {
       setBytes(null)

@@ -1,4 +1,5 @@
 import { Copy01Icon, Download01Icon, FolderTreeIcon, PencilEdit01Icon, RefreshIcon, TextWrapIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons"
+import { useFlash } from "~/hooks/useFlash"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { formatAttachmentSize } from "@kiko/client/chat/attachmentFormat"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -129,7 +130,7 @@ export function FilePreviewPanel({
   const [draft, setDraft] = useState<string>("")
   const [pendingSave, setPendingSave] = useState<boolean>(false)
   const [saveError, setSaveError] = useState<string | null>(null)
-  const [copied, setCopied] = useState<boolean>(false)
+  const [copied, flashCopied] = useFlash(1600)
   const [revealId, setRevealId] = useState<number>(0)
   const [revealedFolderPath, setRevealedFolderPath] = useState<string | null>(null)
   const [storedBlob, setStoredBlob] = useState<Blob | null>(null)
@@ -138,7 +139,6 @@ export function FilePreviewPanel({
   const [storedReloadTick, setStoredReloadTick] = useState<number>(0)
   const [previewActionsSlot, setPreviewActionsSlot] = useState<HTMLDivElement | null>(null)
 
-  const copyTimerRef = useRef<number | undefined>(undefined)
   const coordinatorRef = useRef<FileSaveCoordinator | null>(null)
   const activeFilePathRef = useRef<string | null>(filePath)
   activeFilePathRef.current = filePath
@@ -152,6 +152,7 @@ export function FilePreviewPanel({
   writeMutateRef.current = writeMutation.mutateAsync
 
   // Dispose & flush the previous file's FileSaveCoordinator when switching files or unmounting.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- owns the file's autosave coordinator, flushing and disposing it when the file changes
   useEffect(() => {
     setEditing(false)
     setRevealedFolderPath(null)
@@ -208,6 +209,7 @@ export function FilePreviewPanel({
     }
   }, [filePath])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- acknowledges the parent's one-shot open-in-edit request for this file
   useEffect(() => {
     if (!filePath || !initialEditMode) return
     setEditing(true)
@@ -215,6 +217,7 @@ export function FilePreviewPanel({
   }, [filePath, initialEditMode])
 
   // Sync loaded server contents into draft when there is no unconfirmed local edit.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- adopts server contents only while the save coordinator holds no unconfirmed edit
   useEffect(() => {
     if (!filePath || workspaceReadQuery.data === undefined) return
     if (coordinatorRef.current?.unconfirmedContents !== null && coordinatorRef.current !== null) {
@@ -231,6 +234,7 @@ export function FilePreviewPanel({
     ? storedFile.url ?? `/api/files/${encodeURIComponent(storedFile.fileId)}`
     : null
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- downloads the stored file blob, aborting on change
   useEffect(() => {
     if (!storedFileId || !storedUrl || filePath) {
       setStoredBlob(null)
@@ -260,11 +264,6 @@ export function FilePreviewPanel({
     return () => controller.abort()
   }, [filePath, storedFileId, storedReloadTick, storedUrl])
 
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
-    }
-  }, [])
 
   const { breadcrumbEntries, storedByTreePath, storedRelativePath } = useMemo(() => {
     const map = new Map<string, FileBreadcrumbEntry>()
@@ -383,9 +382,7 @@ export function FilePreviewPanel({
       failure: `Couldn't copy ${fileName}.`,
     }).then(
       () => {
-        setCopied(true)
-        if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
-        copyTimerRef.current = window.setTimeout(() => setCopied(false), 1600)
+        flashCopied(true)
       },
       (error) => {
         toastManager.add({

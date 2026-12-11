@@ -3,7 +3,7 @@ import { defineTool, SubmissionSettled, type ToolRegistration } from "@earendil-
 import { arr, bool, map, num, obj, opt, str, unknown } from "@earendil-works/pi-schema";
 import { codeRunText } from "@kiko/protocol";
 import { SubrequestBudgetError } from "../Guards.js";
-import { findEnabledPluginAgentInSql, type PluginAgentMatch } from "../../mcp/plugin-bundle.js";
+import { type PluginAgentMatch } from "../../mcp/plugin-bundle.js";
 import { saveRedactedMemory, vaultFetch } from "../host-actions.js";
 import { spillToolResult } from "../spillover.js";
 import {
@@ -394,14 +394,18 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
               text = val.text;
             } else {
               const childConvId = String(
-                val.conversationId ?? deps.subagents.getSlot(taskKey)?.conversationId ?? "",
+                val.conversationId ??
+                  deps.domain.runSync(deps.subagents.getSlot(taskKey))?.conversationId ??
+                  "",
               );
               const answerText = childConvId
                 ? await deps.readSubagentAnswer?.(childConvId, val.answer)
                 : null;
               text = answerText?.trim() || "(subagent completed with no text output)";
             }
-            deps.subagents.release(taskKey, { status: "completed", summary: text.slice(0, 400) });
+            deps.domain.runSync(
+              deps.subagents.release(taskKey, { status: "completed", summary: text.slice(0, 400) }),
+            );
             return okText(text);
           }
           const reason = typeof val.reason === "string" ? val.reason : (val.status ?? "failed");
@@ -419,7 +423,9 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
                 ? val.detail
                 : JSON.stringify(val.detail);
           const text = detailText ? `subagent_${reason}: ${detailText}` : `subagent_${reason}`;
-          deps.subagents.release(taskKey, { status, summary: text.slice(0, 400) });
+          deps.domain.runSync(
+            deps.subagents.release(taskKey, { status, summary: text.slice(0, 400) }),
+          );
           return okText(text);
         }
         const parentConvId = String(api.conversationId);
@@ -427,22 +433,8 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
           deps.resolveThreadId?.(parentConvId) ??
           deps.getChannelForSession(parentConvId)?.threadId ??
           "";
-        const pluginStore = (
-          deps as KikoToolsDeps & {
-            plugins?: { findEnabledAgent: (nameOrSlug: string) => PluginAgentMatch | undefined };
-          }
-        ).plugins;
-        const resolvePluginAgent = (candidate: string): PluginAgentMatch | undefined => {
-          try {
-            if (pluginStore) return pluginStore.findEnabledAgent(candidate);
-            const sql =
-              (deps.skills as unknown as { sql?: SqlStorage } | undefined)?.sql ??
-              (deps.subagents as unknown as { sql?: SqlStorage } | undefined)?.sql;
-            return sql ? findEnabledPluginAgentInSql(sql, candidate) : undefined;
-          } catch {
-            return undefined;
-          }
-        };
+        const resolvePluginAgent = (candidate: string): PluginAgentMatch | undefined =>
+          deps.domain.runSync(deps.plugins.findEnabledAgent(candidate));
         let matchedAgent: PluginAgentMatch | undefined;
         for (const candidate of [args.agent, args.role, args.title]) {
           const trimmed = candidate?.trim();
@@ -468,8 +460,8 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
           typeof (api as { callId?: unknown }).callId === "string"
             ? (api as { callId: string }).callId
             : "";
-        await deps.subagents.acquire(
-          {
+        await deps.domain.runPromise(
+          deps.subagents.acquire({
             taskId: taskKey,
             callId,
             conversationId: childConvId,
@@ -479,8 +471,8 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
             prompt: args.task,
             model: modelInfo?.model ?? null,
             thinkingLevel: modelInfo?.thinkingLevel ?? null,
-          },
-          context.abortSignal,
+          }),
+          { signal: context.abortSignal },
         );
         await deps.watchSubagentSession?.(childConvId);
         try {
@@ -500,19 +492,21 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
             context,
           );
         } catch (err) {
-          deps.subagents.release(taskKey, {
-            status: "failed",
-            summary: err instanceof Error ? err.message : String(err),
-          });
+          deps.domain.runSync(
+            deps.subagents.release(taskKey, {
+              status: "failed",
+              summary: err instanceof Error ? err.message : String(err),
+            }),
+          );
           throw err;
         }
         return { kind: "sleep", signals: [SubmissionSettled.key("answered")] };
       },
       async cancel(_args, api) {
         const taskKey = String(api.taskId);
-        const slot = deps.subagents.getSlot(taskKey);
+        const slot = deps.domain.runSync(deps.subagents.getSlot(taskKey));
         await deps.cancelSubagent?.(taskKey, slot?.conversationId);
-        deps.subagents.release(taskKey, { status: "cancelled" });
+        deps.domain.runSync(deps.subagents.release(taskKey, { status: "cancelled" }));
       },
     }),
     defineTool({
@@ -520,11 +514,13 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
       description: "Cancel a running child subagent by its taskId and free its concurrency slot.",
       parameters: obj({ taskId: str({ minLength: 1 }) }),
       async execute(args) {
-        const slot = deps.subagents.getSlot(args.taskId);
+        const slot = deps.domain.runSync(deps.subagents.getSlot(args.taskId));
         const aborted = (await deps.cancelSubagent?.(args.taskId, slot?.conversationId)) ?? false;
         const hadSlot = Boolean(slot);
         if (hadSlot)
-          deps.subagents.release(args.taskId, { status: "cancelled", summary: "cancelled" });
+          deps.domain.runSync(
+            deps.subagents.release(args.taskId, { status: "cancelled", summary: "cancelled" }),
+          );
         const cancelled = hadSlot || aborted;
         const payload = {
           cancelled,

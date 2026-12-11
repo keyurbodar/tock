@@ -1,16 +1,8 @@
 import { Alert02Icon, AlertCircleIcon, ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, CheckmarkCircle02Icon, Copy01Icon, InformationCircleIcon, Loading03Icon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { useFlash } from "~/hooks/useFlash"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { Toast } from "@base-ui/react/toast"
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ComponentProps,
-  type ComponentPropsWithoutRef,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react"
+import { useEffect, useState, type CSSProperties, type ComponentProps, type ComponentPropsWithoutRef, type KeyboardEvent, type ReactNode } from "react"
 
 import { cn } from "~/lib/utils"
 import { useActiveThreadId, useAppStore, type AppStoreState } from "~/state/app-store"
@@ -129,24 +121,15 @@ function handleToastDismissClick(
 }
 
 function CopyErrorButton({ text }: { text: string }) {
-  const [isCopied, setIsCopied] = useState(false)
-  const resetTimer = useRef<number | null>(null)
+  const [isCopied, flashIsCopied] = useFlash(2000)
 
-  useEffect(
-    () => () => {
-      if (resetTimer.current !== null) window.clearTimeout(resetTimer.current)
-    },
-    [],
-  )
 
   const label = isCopied ? "Copied error" : "Copy error"
 
   const handleCopy = () => {
     void (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error("Clipboard unavailable")))
       .then(() => {
-        setIsCopied(true)
-        if (resetTimer.current !== null) window.clearTimeout(resetTimer.current)
-        resetTimer.current = window.setTimeout(() => setIsCopied(false), 2000)
+        flashIsCopied(true)
       })
       .catch(() => {
         // Clipboard access is best-effort; leave the control in its resting state.
@@ -458,6 +441,7 @@ function ThreadToastVisibleAutoDismiss({
   toastId: ToastId
   dismissAfterVisibleMs: number | undefined
 }) {
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- dismiss timer that runs only while the toast and the page are visible
   useEffect(() => {
     if (!dismissAfterVisibleMs || dismissAfterVisibleMs <= 0) return
     if (typeof window === "undefined" || typeof document === "undefined") return
@@ -559,6 +543,7 @@ function Toasts({ position }: { position: ToastPosition }) {
   )
   const visibleToastLayout = buildVisibleToastLayout(visibleToasts)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- prunes the module-level timeout map for toasts that are gone
   useEffect(() => {
     const activeToastIds = new Set(toasts.map((toast) => toast.id))
     for (const toastId of threadToastVisibleTimeoutRemainingMs.keys()) {

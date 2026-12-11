@@ -86,6 +86,7 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
   })
   const pendingDismissKey = pending?.dismissKey ?? null
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- reads and clears the just-updated marker in sessionStorage once
   useEffect(() => {
     if (typeof window === "undefined") return
     let justUpdated: string | null = null

@@ -85,6 +85,7 @@ export function Transcript({
   const jumpTimerRef = useRef<number | undefined>(undefined)
   const showPillTimerRef = useRef<number | undefined>(undefined)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- the transcript stays mounted across thread switches; follow state and its timers reset with the session
   useEffect(() => {
     setFollowing(true)
     setScrolledUp(false)
@@ -215,6 +216,7 @@ export function Transcript({
   }, [scrollToEndImmediate])
 
   // Preserve reading line across container width changes when scrolled up (t3code preserveReadingPosition).
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- keeps the reading position on the scroll element while not following
   useEffect(() => {
     if (!scrollElement) return
     const stop = preserveReadingPosition(scrollElement, () => !followingRef.current)
@@ -284,6 +286,7 @@ export function Transcript({
   )
 
   // Clear thread dock state when switching away or unmounting.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- clears the session's dock entry in the store when the session changes or unmounts
   useEffect(() => {
     return () => {
       clearThreadDock(sessionId)
@@ -304,6 +307,7 @@ export function Transcript({
     expandedEntries: new Set(),
   })
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- the transcript stays mounted across thread switches, so shared disclosure resets with the session
   useEffect(() => {
     setExpandedWorkGroupIds(new Set())
     setExpandedRunIds(new Set())

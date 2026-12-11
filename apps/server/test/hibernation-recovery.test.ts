@@ -1,3 +1,4 @@
+import { newChatId } from "@kiko/protocol";
 import { evictDurableObject, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { domainOf } from "./support/domain.js";
@@ -18,7 +19,7 @@ describe("DO hibernation, eviction, and watch recovery", () => {
   it("persists pi.live across DO eviction so busySessions() stays true and ask.answer resumes via harness.signal", async () => {
     const owner = "hibernation-live@test";
     const kiko = await connect(owner, [askTool()]);
-    const threadId = crypto.randomUUID();
+    const threadId = newChatId();
     await kiko.chat(threadId);
     await kiko.call("chat.send", { sessionId: threadId, text: "start task", operationId: "op-live-1" });
     await until(() => kiko.messages(threadId).then(pendingAsk), "pending ask before eviction");
@@ -62,7 +63,7 @@ describe("DO hibernation, eviction, and watch recovery", () => {
   it("reconciles a hibernated WebSocket after DO wake without requiring reconnect or refresh", async () => {
     const owner = "hibernation-ws-reconcile@test";
     const kiko = await connect(owner, [fauxAssistantMessage(fauxText("First reply.")), fauxAssistantMessage(fauxText("Second reply."))]);
-    const threadId = crypto.randomUUID();
+    const threadId = newChatId();
     const feed = await kiko.chat(threadId);
 
     // Run turn 1 normally so the WebSocket attachment has chatSubs with seenSeq > 0.
@@ -120,7 +121,7 @@ describe("DO hibernation, eviction, and watch recovery", () => {
   it("resumes a cursor across DO eviction with the deltas committed while unwatched, not a snapshot (C4)", async () => {
     const owner = "hibernation-stale-resume@test";
     const kiko = await connect(owner, [fauxAssistantMessage(fauxText("Before evict.")), fauxAssistantMessage(fauxText("While unwatched."))]);
-    const threadId = crypto.randomUUID();
+    const threadId = newChatId();
     const feed = await kiko.chat(threadId);
     await kiko.call("chat.send", { sessionId: threadId, text: "turn 1", operationId: "op-sr-1" });
     await feed.until(

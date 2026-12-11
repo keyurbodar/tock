@@ -191,6 +191,7 @@ export function SidebarPeek({ onOpenThread }: SidebarPeekProps) {
   const liveThread = useAppStore((s) => (sessionId ? s.live[sessionId] : undefined))
   const session = live ?? snapshot.session
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- warms the peeked thread's history while the peek is open
   useEffect(() => {
     if (!snapshot.open || !sessionId || committed?.loaded) return
     warmThread(sessionId)

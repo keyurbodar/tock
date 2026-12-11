@@ -607,6 +607,67 @@ export const atomQueries: Scenario = {
   },
 }
 
+export const dialogFreshOnOpen: Scenario = {
+  name: "dialog-fresh-on-open",
+  covers: "P3.4: dialogs mount their form on open instead of an effect resetting it",
+  run: async ({ open }) => {
+    const session = await open({ host: "https://kiko.test", setup: seedLocalStorage({ "kiko.onboarding.done.v1": "1" }) })
+    const { page } = session
+    await page.locator("li[data-row-wrap]", { hasText: "design" }).first().locator("a").first().click()
+    const options = page.getByRole("button", { name: /chat options$/ }).first()
+    await options.waitFor({ timeout: 10_000 })
+    await options.click()
+    await page.getByRole("menuitem", { name: "Rename" }).click()
+    const field = page.getByRole("dialog").getByPlaceholder("Chat name")
+    const original = await field.inputValue()
+    assert(original.length > 0, "the rename field did not start from the chat title")
+    await field.fill("A name I abandon")
+    await page.keyboard.press("Escape")
+    await page.getByRole("dialog").waitFor({ state: "detached", timeout: 5_000 })
+    await options.click()
+    await page.getByRole("menuitem", { name: "Rename" }).click()
+    const reopened = await page.getByRole("dialog").getByPlaceholder("Chat name").inputValue()
+    assert(reopened === original, `reopening kept the abandoned edit: "${reopened}" (expected "${original}")`)
+  },
+}
+
+export const newChatId: Scenario = {
+  name: "new-chat-id",
+  covers: "DOMAIN request: a new channel gets a prefixed ULID chat id, not a UUID",
+  run: async ({ open }) => {
+    const session = await open({ host: "https://kiko.test", setup: seedLocalStorage({ "kiko.onboarding.done.v1": "1" }) })
+    const { page } = session
+    await page.locator("aside").first().waitFor({ timeout: 10_000 })
+    await page.locator("body").click({ position: { x: 5, y: 5 } })
+    await page.keyboard.press("ControlOrMeta+n")
+    const deadline = Date.now() + 5_000
+    while (!/\/c\//.test(page.url()) && Date.now() < deadline) await page.waitForTimeout(100)
+    const id = decodeURIComponent(page.url().split("/c/")[1] ?? "")
+    assert(/^chat_[0-9A-HJKMNP-TV-Z]{26}$/.test(id), `the new channel's id is not a chat ULID: "${id}"`)
+  },
+}
+
+export const composerSend: Scenario = {
+  name: "composer-send",
+  covers: "P3.4: Enter and Mod+Enter in the editor reach the latest submit through useStableCallback",
+  run: async ({ open }) => {
+    const session = await open({ host: "https://kiko.test", setup: seedLocalStorage({ "kiko.onboarding.done.v1": "1" }) })
+    const { page } = session
+    const editor = page.locator("[data-composer-wrap] [contenteditable=true]").first()
+    await editor.waitFor({ timeout: 10_000 })
+    await editor.click()
+    await page.keyboard.type("first words from the e2e harness")
+    await page.keyboard.press("Enter")
+    await expectText({ ...session, startedAt: Date.now() }, "first words from the e2e harness", 5_000)
+    await editor.click()
+    await page.keyboard.type("second words, sent with the modifier")
+    await page.keyboard.press("ControlOrMeta+Enter")
+    await expectText({ ...session, startedAt: Date.now() }, "second words, sent with the modifier", 5_000)
+    const left = await editor.innerText()
+    assert(left.trim() === "", `the composer kept the sent text: "${left}"`)
+  },
+}
+
 export const scenarios: Scenario[] = [
   offlineReload,
   rumBeacon,

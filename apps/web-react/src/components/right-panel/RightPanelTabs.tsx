@@ -171,6 +171,7 @@ function SortableTabList(props: {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
   const mounted = useRef(false)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- tracks mount state for drag callbacks that outlive the component
   useLayoutEffect(() => {
     mounted.current = true
     return () => {
@@ -247,6 +248,7 @@ function RightPanelTab(props: {
   const translation = CSS.Translate.toString(transform)
   const groupTranslation = props.selected && isDragging ? translation : undefined
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- writes the drag transform onto the tab strip DOM while a drag runs
   useLayoutEffect(() => {
     if (groupTranslation === undefined) return
     const strip = tabListRef.current
@@ -329,6 +331,7 @@ function RightPanelEmptyState(props: {
   const onAddFilesRef = useRef(props.onAddFiles)
   onAddFilesRef.current = props.onAddFiles
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window F-key listener opens the file launcher while the panel is open
   useEffect(() => {
     if (!props.open) return
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -567,6 +570,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     props.onActivate(tab)
   }
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- scrolls the active tab DOM node into view
   useEffect(() => {
     if (!props.activeTabId || !tabScrollState.hasOverflow) return
     const activeTab = tabListRef.current?.querySelector<HTMLElement>("[data-active-tab='true']")

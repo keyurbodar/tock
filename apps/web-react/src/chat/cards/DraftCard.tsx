@@ -1,6 +1,7 @@
 import { Copy01Icon, Mail01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { useFlash } from "~/hooks/useFlash"
 import { AppIcon } from "~/components/ui/huge-icon"
-import { memo, useEffect, useRef, useState } from "react"
+import { memo, useState } from "react"
 import { Button } from "~/components/ui/button"
 import { Input, Textarea } from "~/components/ui/controls"
 import { behavior } from "~/lib/behavior"
@@ -31,15 +32,9 @@ export const DraftCard = memo(function DraftCard({
   const [to, setTo] = useState(initialTo ?? "")
   const [subject, setSubject] = useState(initialSubject ?? "")
   const [body, setBody] = useState(initialBody)
-  const [copied, setCopied] = useState(false)
+  const [copied, flashCopied] = useFlash(behavior.ackMs)
   const [status, setStatus] = useState<"idle" | "sent" | "discarded">("idle")
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== undefined) clearTimeout(copyTimerRef.current)
-    }
-  }, [])
 
   const disabled = status !== "idle"
   const canSend = Boolean(onSend || sessionId)
@@ -58,9 +53,7 @@ export const DraftCard = memo(function DraftCard({
       failure: "Couldn't copy draft.",
     }).then(
       () => {
-        setCopied(true)
-        if (copyTimerRef.current !== undefined) clearTimeout(copyTimerRef.current)
-        copyTimerRef.current = setTimeout(() => setCopied(false), behavior.ackMs)
+        flashCopied(true)
       },
       () => undefined,
     )

@@ -39,7 +39,7 @@ export function ConnectJobPanel({
   const job = AsyncResult.isSuccess(result) ? result.value : null
   const done = job?.state === "done"
 
-  // The job finishing is the external event that moves onboarding on.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- the connect job finishing in the control plane is the external event that moves onboarding on
   useEffect(() => {
     if (done) onDone()
   }, [done, onDone])

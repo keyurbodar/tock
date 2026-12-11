@@ -7,23 +7,10 @@ import remarkMath from "remark-math"
 
 import { useKatexPlugin, type Pluggable } from "./math"
 import { BackendQueriesContext } from "~/state/query-atoms"
-import {
-  Children,
-  Suspense,
-  createContext,
-  memo,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentPropsWithoutRef,
-  type ReactNode,
-} from "react"
+import { Children, Suspense, createContext, memo, useContext, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react"
 import Markdown, { type Components, type ExtraProps, type Options } from "react-markdown"
 import remarkGfm from "remark-gfm"
-import { setSkillListCache, skillList, type SkillInfo } from "~/chat/composer/mention"
+import { skillList, type SkillInfo } from "~/state/skills"
 import { ContextChip } from "~/components/chat/ContextChip"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { lazyChunk } from "~/lib/chunkReloadGuard"
@@ -90,12 +77,6 @@ function MarkdownQueriesBridge({ children }: { readonly children: ReactNode }) {
   const { data: artifacts = [] } = useArtifactsQuery()
   const skillsQuery = useSkillsQuery()
   const skills = skillsQuery.data ?? []
-
-  useEffect(() => {
-    if (skillsQuery.isFetched) {
-      setSkillListCache(skills)
-    }
-  }, [skills, skillsQuery.isFetched])
 
   const value = useMemo<MarkdownDataContextValue>(
     () => ({ storedFiles, artifacts, skills }),
@@ -1483,6 +1464,7 @@ export function ChatMarkdown({
   renderVisual,
 }: ChatMarkdownProps) {
   const callbacksRef = useRef({ onOpenFile, onOpenThread, onOpenImage, onSend })
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- publishes the latest callbacks to the ref that memoized markdown renderers call
   useLayoutEffect(() => {
     callbacksRef.current = { onOpenFile, onOpenThread, onOpenImage, onSend }
   })

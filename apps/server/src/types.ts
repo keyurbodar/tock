@@ -1,14 +1,5 @@
 import type { InputEntry } from "@earendil-works/pi-durable";
-import type { MemoryTopic, QueuedSend, Requests, RequestTag, RoutineTriggerKind, ThinkingLevel } from "@kiko/protocol";
-import type * as Schema from "effect/Schema";
-
-type Payload<K extends RequestTag> = Schema.Struct<(typeof Requests)[K]>["Type"];
-
-/**
- * One request as the durable object handles it: the tag, and its payload as `Requests` declares it. The transport
- * decodes the payload with the same table (the RPC group is built from it), so this type is internal now.
- */
-export type ClientFrame = { [K in RequestTag]: { readonly type: K } & Payload<K> }[RequestTag];
+import type { MemoryTopic, QueuedSend, RoutineTriggerKind, ThinkingLevel } from "@kiko/protocol";
 
 export type { MemoryTopic, QueuedSend };
 export type ThinkingLevelOption = ThinkingLevel;
@@ -134,7 +125,7 @@ export interface FileMeta {
   createdAt: number;
 }
 
-export interface SkillRecord {
+export type SkillRecord = {
   name: string;
   description: string;
   source: string;
@@ -144,7 +135,7 @@ export interface SkillRecord {
   enabled: boolean;
   updatedAt: number;
   channels?: string[] | null;
-}
+};
 
 export interface PushSubscriptionRecord {
   endpoint: string;

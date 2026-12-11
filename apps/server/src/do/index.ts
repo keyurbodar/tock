@@ -36,15 +36,10 @@ import { Skills } from "../memory/Skills.js";
 import { Memory } from "../memory/Memory.js";
 import { ChatLog } from "../runtime/ChatLog.js";
 import type { DjsRunResult, DjsRuntime } from "../runtime/djs.js";
-import {
-  buildModels,
-  chatModelSpec,
-  installDemoModels,
-  OPENCODE_PROVIDER,
-  parseModelSpec,
-} from "../runtime/models.js";
+import { chatModelSpec, OPENCODE_PROVIDER, parseModelSpec } from "../runtime/model-spec.js";
+import { Models } from "../runtime/Models.js";
 import { Steps } from "../runtime/Steps.js";
-import { SubagentPool } from "../runtime/subagents.js";
+import { Subagents } from "../runtime/Subagents.js";
 import { DEFAULT_LOCAL_OWNER } from "../security/access.js";
 import { Vault } from "../storage/Vault.js";
 import { extractDeliveryId } from "../security/webhook-auth.js";
@@ -95,7 +90,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly catalog: Catalog["Service"];
   private readonly plugins: Plugins["Service"];
   private readonly oauth: McpOAuth["Service"];
-  private readonly subagents: SubagentPool;
+  private readonly subagents: Subagents["Service"];
   private readonly files: Files["Service"];
   private readonly skills: Skills["Service"];
   private readonly workspace: Workspace["Service"];
@@ -113,9 +108,8 @@ export class TockDO extends DurableObject<Env> {
   private readonly followups: Followups.Followups["Service"];
   private readonly notes: Notes["Service"];
   private readonly models: MutableModels;
-  private demoModels: Promise<void> | undefined;
   private readonly credentials: CredentialStore;
-  private readonly loadModelCatalog: () => Promise<void>;
+  private readonly modelService: Models["Service"];
   private readonly chatLog: ChatLog["Service"];
   private readonly threads: Threads["Service"];
   private readonly steps: Steps["Service"];
@@ -135,7 +129,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly warned = new Set<string>();
   private piStorage: ConversationSqliteStorage | null = null;
   private readonly modelsReadyNow = (): Promise<void> =>
-    (this.demoModels ??= this.loadModelCatalog().then(() => installDemoModels(this.models, this.env)));
+    this.domain.runPromise(this.modelService.ready()).then(() => undefined);
 
   readonly mcpClient = new McpClientCapability();
   private readonly mcpIdle = new McpIdleCloser({
@@ -203,10 +197,9 @@ export class TockDO extends DurableObject<Env> {
     this.steps = this.domain.runSync(Steps);
     this.domain.runSync(this.threads.thread(ROOT_SESSION));
     this.vault = this.domain.runSync(Vault);
-    const built = buildModels(this.domain, this.vault);
-    this.models = built.models;
-    this.credentials = built.credentials;
-    this.loadModelCatalog = built.loadCatalog;
+    this.modelService = this.domain.runSync(Models);
+    this.models = this.modelService.registry;
+    this.credentials = this.modelService.credentials;
     this.memory = this.domain.runSync(Memory);
     this.guards = this.domain.runSync(Guards);
     this.chatLog = this.domain.runSync(ChatLog);
@@ -230,12 +223,7 @@ export class TockDO extends DurableObject<Env> {
     });
     this.mcp = this.domain.runSync(Mcp);
     this.oauth = this.domain.runSync(McpOAuth);
-    this.subagents = new SubagentPool(
-      ctx.storage.sql,
-      () => this.domain.runSync(this.settingsStore.get()).maxSubagents,
-      (ev) => this.stream.announce("subagent.status", ev),
-      (rec) => this.stream.announce("subagent.updated", rec),
-    );
+    this.subagents = this.domain.runSync(Subagents);
     this.files = this.domain.runSync(Files);
     this.skills = this.domain.runSync(Skills);
     this.plugins = this.domain.runSync(Plugins);
@@ -550,7 +538,7 @@ export class TockDO extends DurableObject<Env> {
   async getHealth() {
     await this.lifecycle.start();
     return {
-      ok: true as const, settings: this.domain.runSync(this.settingsStore.get()), activeSubagents: this.subagents.runningCount,
+      ok: true as const, settings: this.domain.runSync(this.settingsStore.get()), activeSubagents: this.domain.runSync(this.subagents.runningCount()),
       mcpServers: this.domain.runSync(this.mcp.listServers()).length, skills: this.domain.runSync(this.skills.list()).length,
       files: this.domain.runSync(this.files.list()).length, pushPublicKey: this.env.VAPID_PUBLIC_KEY ?? null,
     };

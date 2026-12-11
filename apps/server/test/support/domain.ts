@@ -17,6 +17,8 @@ import * as Catalog from "../../src/mcp/Catalog.js";
 import { DoStorage } from "../../src/platform/DoStorage.js";
 import type { McpClientCapability } from "../../src/platform/DoMcpClient.js";
 import * as Guards from "../../src/runtime/Guards.js";
+import * as Subagents from "../../src/runtime/Subagents.js";
+import * as Settings from "../../src/storage/Settings.js";
 import { makeDomainRuntime } from "../../src/platform/DomainRuntime.js";
 import type { WorkerEnv } from "../../src/worker-env.js";
 import type { DomainRuntime, DoSeed } from "../../src/platform/DomainRuntime.js";
@@ -253,7 +255,10 @@ export const syncView = <S extends object>(
 
 /** A TockDO instance's Workspace with every method run synchronously, for tests written against WorkspaceStore. */
 export const workspaceOf = (instance: unknown) => {
-  const { domain, workspace } = instance as { readonly domain: DomainRuntime; readonly workspace: Workspace["Service"] };
+  const { domain, workspace } = instance as {
+    readonly domain: DomainRuntime;
+    readonly workspace: Workspace["Service"];
+  };
   return syncView(domain, workspace);
 };
 
@@ -261,7 +266,10 @@ const FILES_ASYNC = ["put", "get", "readText", "readExtracted", "delete", "regis
 
 /** A TockDO instance's Files: methods that touch R2 or extraction return promises, the rest run synchronously. */
 export const filesOf = (instance: unknown) => {
-  const { domain, files } = instance as { readonly domain: DomainRuntime; readonly files: Files.Files["Service"] };
+  const { domain, files } = instance as {
+    readonly domain: DomainRuntime;
+    readonly files: Files.Files["Service"];
+  };
   return view(domain, files, FILES_ASYNC);
 };
 
@@ -276,7 +284,9 @@ export const filesWith = (state: DurableObjectState, bucket?: R2Bucket) => {
 /** Text and metadata of a document, read by a standalone Extract service. */
 export const extractDocument = (bytes: Uint8Array, name: string, mime: string) =>
   Effect.runPromise(
-    Extract.Extract.use((extract) => extract.extract(bytes, name, mime)).pipe(Effect.provide(Extract.layer)),
+    Extract.Extract.use((extract) => extract.extract(bytes, name, mime)).pipe(
+      Effect.provide(Extract.layer),
+    ),
   );
 
 const MEMORY_ASYNC = [
@@ -386,4 +396,21 @@ export const catalogWith = (
     }),
   );
   return view(domain, domain.runSync(Catalog.Catalog), CATALOG_ASYNC, fetch, clock);
+};
+
+/** Subagents on a fresh runtime over `state`, with the owner's limit set to `maxSubagents`, announcements sent to `onAnnounce`, and time read from `clock`. */
+export const subagentsWith = (
+  state: DurableObjectState,
+  maxSubagents?: number,
+  onAnnounce: (event: string, payload: unknown) => void = () => {},
+  clock?: Clock.Clock,
+) => {
+  const domain = makeDomainRuntime(
+    testSeed({ ctx: state, env: testEnv as unknown as WorkerEnv, announce: onAnnounce }),
+  );
+  if (maxSubagents !== undefined) {
+    domain.runSync(Effect.flatMap(Settings.Settings, (s) => s.update({ maxSubagents })));
+  }
+  const service = domain.runSync(Subagents.Subagents);
+  return { domain, service, pool: view(domain, service, ["acquire"] as const, undefined, clock) };
 };

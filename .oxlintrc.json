@@ -4,7 +4,8 @@
     "apps/web-react/public/vendor/**"
   ],
   "jsPlugins": [
-    "./packages/lint/index.ts"
+    "./packages/lint/index.ts",
+    "./apps/web-react/lint/index.ts"
   ],
   "rules": {
     "no-unassigned-vars": "off",
@@ -13,6 +14,13 @@
     "kiko/effect-run-at-boundary": "error"
   },
   "overrides": [
+    {
+      "files": ["apps/web-react/src/**/*.tsx", "apps/web-react/src/**/*.ts"],
+      "excludeFiles": ["apps/web-react/src/**/*.test.ts", "apps/web-react/src/**/*.test.tsx"],
+      "rules": {
+        "kiko-web/no-unreasoned-state-sync": "error"
+      }
+    },
     {
       "files": [
         "**/*.test.ts",

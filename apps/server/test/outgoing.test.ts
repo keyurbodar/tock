@@ -1,3 +1,4 @@
+import { newChatId } from "@kiko/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { env, runInDurableObject } from "cloudflare:test";
@@ -37,7 +38,7 @@ describe("outgoing actions", () => {
       ),
       fauxAssistantMessage(fauxText("Posted.")),
     ]);
-    const sessionId = crypto.randomUUID();
+    const sessionId = newChatId();
     await kiko.chat(sessionId);
     await kiko.call("chat.send", { sessionId, text: "post the record to the hook" });
     const done = await kiko.reply(sessionId, "Posted.");
@@ -62,7 +63,7 @@ describe("outgoing actions", () => {
       ),
       fauxAssistantMessage(fauxText("Filed.")),
     ]);
-    const sessionId = crypto.randomUUID();
+    const sessionId = newChatId();
     await kiko.chat(sessionId);
     await kiko.call("chat.send", { sessionId, text: "file the issue" });
     const done = await kiko.reply(sessionId, "Filed.");

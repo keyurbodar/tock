@@ -144,6 +144,7 @@ function useAck(hold = behavior.ackMs) {
   const [state, setState] = useState<"yes" | "no" | undefined>(undefined)
   const timerRef = useRef<number | undefined>(undefined)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- cancels the pending timer on unmount
   useEffect(() => {
     return () => {
       if (timerRef.current !== undefined) window.clearTimeout(timerRef.current)
@@ -192,6 +193,7 @@ function DocumentSlide({
   const reportSize = useEffectEvent((bytes: number) => onSize(bytes))
   const reportFail = useEffectEvent(() => onFail())
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- fetches the image into an object URL and revokes it on change
   useEffect(() => {
     let cancelled = false
     let ownedUrl: string | undefined
@@ -326,6 +328,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
   })
 
   // Revoke any owned blob URLs created for in-place edited previews on unmount.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- revokes the edited images' object URLs on unmount
   useEffect(() => {
     return () => {
       for (const edited of Object.values(editedImagesRef.current)) {
@@ -407,6 +410,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
   )
 
   // Reveal on next frame + preload modular neighbours two frames after open.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- starts the open transition on the next frame and preloads neighbours when idle
   useEffect(() => {
     const raf = requestAnimationFrame(() => setReady(true))
     whenIdleOpen(() => {
@@ -420,6 +424,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
   }, [])
 
   // Populate file size when not already known on item.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- reads the image byte size from a HEAD request when the item lacks one
   useEffect(() => {
     if (!currentItem) return
     const id = currentItem.id

@@ -14,6 +14,7 @@ import {
   type ResponseOf,
   type SurfaceDocument,
   type SyncDomain,
+  newChatId,
 } from "@kiko/protocol"
 import { mergeOpenUI } from "@kiko/protocol/visual/patch"
 import type { ConnectionPhase } from "~/backend/connection-model"
@@ -76,7 +77,7 @@ class FixtureRpcTransport {
         return answer([...(fixtureEntries[(payload as { sessionId?: string }).sessionId ?? ""] ?? [])])
       case "session.create": {
         const { title, threadId } = payload as { title?: string; threadId?: string }
-        const id = threadId ?? crypto.randomUUID()
+        const id = threadId ?? newChatId()
         const cleanTitle = title?.trim() || "New chat"
         if (!fixtureThreads.some((t) => t.id === id)) {
           fixtureThreads.push({
@@ -919,7 +920,7 @@ export function installFixtures(): void {
         transport.emitDomainChanged("files", "upsert", id)
       },
       addFixtureChannel: (title) => {
-        const id = crypto.randomUUID()
+        const id = newChatId()
         fixtureThreads.push({
           id,
           title,

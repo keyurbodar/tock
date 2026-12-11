@@ -1,10 +1,5 @@
-import {
-  type PointerEvent as ReactPointerEvent,
-  useInsertionEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react"
+import { type PointerEvent as ReactPointerEvent, useLayoutEffect, useState } from "react"
+import { useStableCallback } from "./useStableCallback"
 
 import { useResizeDrag } from "./useResizeDrag"
 
@@ -50,24 +45,6 @@ function writeStoredWidth(storageKey: string, width: number): void {
   } catch (error) {
     console.error("Could not persist panel width.", error)
   }
-}
-
-/** Call only from handlers and effects; render sees the previous commit's fn. */
-function useStableCallback<Args extends ReadonlyArray<unknown>, Result>(
-  fn: (...args: Args) => Result,
-): (...args: Args) => Result {
-  const latest = useRef(fn)
-  // Insertion effects run before every layout effect in the commit, so a
-  // child's layout effect already calls this render's fn.
-  useInsertionEffect(() => {
-    latest.current = fn
-  })
-  const [stable] = useState(
-    () =>
-      (...args: Args) =>
-        latest.current(...args),
-  )
-  return stable
 }
 
 /** Uses the current default until a width is chosen; persists on drag end, not every frame. */
@@ -133,6 +110,7 @@ export function useResizableWidth(options: UseResizableWidthOptions): {
   // Bounds can change mid-drag (sidebar opens, window narrows), and the render
   // that carries them rewrites the committed width, so re-apply the live pointer position.
   const { refresh } = drag
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- re-clamps the width in the DOM when the bounds change
   useLayoutEffect(
     () => void refresh({ min: minWidth, max: maxWidth }),
     [refresh, minWidth, maxWidth],

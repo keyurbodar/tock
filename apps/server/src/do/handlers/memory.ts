@@ -13,7 +13,9 @@ export const memoryHandlers = {
     const memory = yield* Memory;
     return { topics: yield* memory.listTopics(payload.channelId) };
   }),
-  "memory.deleteTopic": Effect.fn("Rpc.memory.deleteTopic")(function* (payload: Payload<"memory.deleteTopic">) {
+  "memory.deleteTopic": Effect.fn("Rpc.memory.deleteTopic")(function* (
+    payload: Payload<"memory.deleteTopic">,
+  ) {
     const memory = yield* Memory;
     return { deleted: yield* memory.deleteTopic(payload.topic, payload.channelId) };
   }),
@@ -31,7 +33,9 @@ export const memoryHandlers = {
   }),
   "memory.search": Effect.fn("Rpc.memory.search")(function* (payload: Payload<"memory.search">) {
     const memory = yield* Memory;
-    return yield* memory.searchHybrid(payload.query, payload.limit ?? 8, payload.channelId).pipe(Effect.mapError(toRpcFailure));
+    return yield* memory
+      .searchHybrid(payload.query, payload.limit ?? 8, payload.channelId)
+      .pipe(Effect.mapError(toRpcFailure));
   }),
 };
 
@@ -51,7 +55,9 @@ export const notesHandlers = {
     const notes = yield* Notes;
     const events = yield* DomainEvents;
     yield* notes.read(payload);
-    yield* events.announce("notes.sync", { read: { chat: payload.chat ?? null, all: payload.all === true } });
+    yield* events.announce("notes.sync", {
+      read: { chat: payload.chat ?? null, all: payload.all === true },
+    });
     return { ok: true };
   }),
   "notes.drop": Effect.fn("Rpc.notes.drop")(function* (payload: Payload<"notes.drop">) {
@@ -72,10 +78,17 @@ export const vaultHandlers = {
   "vault.set": Effect.fn("Rpc.vault.set")(function* (payload: Payload<"vault.set">) {
     const vault = yield* Vault;
     const mcp = yield* Mcp;
-    if ((yield* vault.listMeta()).some((meta) => meta.name === payload.name && meta.scopes === "llm")) {
-      return yield* new RpcFailure({ code: "request_failed", message: `secret_exists:${payload.name}` });
+    if (
+      (yield* vault.listMeta()).some((meta) => meta.name === payload.name && meta.scopes === "llm")
+    ) {
+      return yield* new RpcFailure({
+        code: "request_failed",
+        message: `secret_exists:${payload.name}`,
+      });
     }
-    yield* vault.set(payload.name, payload.value, payload.description, payload.scopes, payload.origin).pipe(Effect.mapError(toRpcFailure));
+    yield* vault
+      .set(payload.name, payload.value, payload.description, payload.scopes, payload.origin)
+      .pipe(Effect.mapError(toRpcFailure));
     yield* mcp.invalidateSecret(payload.name).pipe(Effect.mapError(toRpcFailure));
     return { name: payload.name, saved: true };
   }),
@@ -83,10 +96,16 @@ export const vaultHandlers = {
     const vault = yield* Vault;
     const mcp = yield* Mcp;
     yield* vault
-      .update(payload.name, { rename: payload.rename, value: payload.value, description: payload.description, origin: payload.origin })
+      .update(payload.name, {
+        rename: payload.rename,
+        value: payload.value,
+        description: payload.description,
+        origin: payload.origin,
+      })
       .pipe(Effect.mapError(toRpcFailure));
     yield* mcp.invalidateSecret(payload.name).pipe(Effect.mapError(toRpcFailure));
-    if (payload.rename) yield* mcp.invalidateSecret(payload.rename).pipe(Effect.mapError(toRpcFailure));
+    if (payload.rename)
+      yield* mcp.invalidateSecret(payload.rename).pipe(Effect.mapError(toRpcFailure));
     return { name: payload.rename ?? payload.name, saved: true };
   }),
   "vault.delete": Effect.fn("Rpc.vault.delete")(function* (payload: Payload<"vault.delete">) {

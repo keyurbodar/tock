@@ -9,6 +9,7 @@ import {
   type DragEvent as ReactDragEvent,
   type FormEvent,
 } from "react"
+import { useStableCallback } from "~/hooks/useStableCallback"
 import { createPortal } from "react-dom"
 import { useNavigate } from "@tanstack/react-router"
 import type { Editor, JSONContent } from "@tiptap/core"
@@ -155,7 +156,6 @@ import {
   GROUP_NAMES,
   HELPERS,
   rememberFileSize,
-  setSkillListCache,
   upgradePendingPierreChips,
   viewOf,
 } from "./mention"
@@ -422,11 +422,10 @@ function useMainPaneFileDrop(
   const [dragging, setDragging] = useState(false)
   const [draggingMention, setDraggingMention] = useState(false)
   const [mainEl, setMainEl] = useState<HTMLElement | null>(null)
-  const onDropRef = useRef(onDropFiles)
-  onDropRef.current = onDropFiles
-  const onDropTreeMentionsRef = useRef(onDropTreeMentions)
-  onDropTreeMentionsRef.current = onDropTreeMentions
+  const dropFiles = useStableCallback(onDropFiles)
+  const dropMentions = useStableCallback(onDropTreeMentions)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- file and mention drag listeners on the #main pane while the composer is mounted
   useEffect(() => {
     const el = document.getElementById("main")
     setMainEl(el)
@@ -483,7 +482,7 @@ function useMainPaneFileDrop(
         mentionDepth = 0
         setDraggingMention(false)
         const items = parseTreeDragPayload(e.dataTransfer)
-        if (items.length > 0) onDropTreeMentionsRef.current(items)
+        if (items.length > 0) dropMentions(items)
         return
       }
       if (!hasFiles(e)) return
@@ -491,7 +490,7 @@ function useMainPaneFileDrop(
       fileDepth = 0
       setDragging(false)
       const files = [...(e.dataTransfer?.files ?? [])]
-      if (files.length > 0) onDropRef.current(files)
+      if (files.length > 0) dropFiles(files)
     }
     const onDragEnd = () => {
       fileDepth = 0
@@ -538,6 +537,7 @@ const ConnectionNotice = memo(function ConnectionNotice() {
   const [now, setNow] = useState(() => Date.now())
   const [updating, setUpdating] = useState(false)
   // A backoff shows a live countdown: tick once a second while it lasts.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a one-second interval drives the reconnect countdown while the connection is in backoff
   useEffect(() => {
     if (connection._tag !== "Backoff") return
     setNow(Date.now())
@@ -595,6 +595,7 @@ export const ReplyBar = memo(function ReplyBar({
 }) {
   const quote = useQuote(sessionId)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- Escape on window cancels the quoted reply while one is shown
   useEffect(() => {
     if (!quote) return
     const onKey = (event: KeyboardEvent) => {
@@ -722,12 +723,6 @@ export function Composer({
   const { data: skillsData = [] } = useSkillsQuery()
   const { data: pluginsData = [] } = usePluginsQuery()
   const pierreLoaded = usePierreIcons()
-
-  useEffect(() => {
-    if (skillsData.length > 0) {
-      setSkillListCache(skillsData)
-    }
-  }, [skillsData])
 
   const attachments: AttachmentsStore = useMemo(() => getAttachmentsForSession(sessionId), [sessionId])
   const attachmentItems = useAttachmentItems(attachments)
@@ -1023,6 +1018,7 @@ export function Composer({
   const composerMentionDragDepthRef = useRef(0)
   const { dragging, draggingMention, mainEl } = useMainPaneFileDrop(addFiles, insertTreeMentions)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a window dragend listener clears the mention drop highlight if the drag ends elsewhere
   useEffect(() => {
     if (!composerMentionDragOver) return
     const reset = () => {
@@ -1071,6 +1067,7 @@ export function Composer({
     [insertTreeMentions],
   )
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- registers this composer as the mention inserter for its session until unmount
   useEffect(() => {
     return registerComposerMentionInserter(sessionId, (items) => {
       if (items.length === 0) return false
@@ -1303,8 +1300,6 @@ export function Composer({
     [scanInlineFiles],
   )
 
-  const submitRef = useRef<() => void>(() => {})
-
   const submit = useCallback(() => {
     const ed = editorRef.current
     if (!ed) return
@@ -1369,8 +1364,9 @@ export function Composer({
     if (sheetRef.current) setSheet(false)
     ed.view.focus()
   }, [loadDraftDoc, pluginsData, readMarkdown, resolveInlineAttachment, saveDraft, scanInlineFiles])
-  submitRef.current = submit
+  const submitLatest = useStableCallback(submit)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- sends the held message once the uploads it waits on settle in the attachment store
   useEffect(() => {
     if (!held || pendingItems.length > 0) return
     if (failedItems.length > 0) {
@@ -1382,6 +1378,7 @@ export function Composer({
 
   // Sync attachments into inline TipTap chips, update chips on in-place replacements,
   // and swap pending:<key> -> fileId on upload completion.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- mirrors the attachment store into the TipTap document as inline chips
   useEffect(() => {
     if (!editorReady || !editorRef.current) return
     if (shownKeyRef.current !== sessionId) return
@@ -1459,6 +1456,7 @@ export function Composer({
   ])
 
   // Upgrade any inline Pierre chips once the Pierre icons chunk finishes loading.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- upgrades chip icons in the editor DOM once the Pierre icon chunk loads
   useEffect(() => {
     if (pierreLoaded && editorHostRef.current) {
       upgradePendingPierreChips(editorHostRef.current)
@@ -1588,6 +1586,7 @@ export function Composer({
   }, [])
 
   // Mount TipTap v3 editor once using the lazy editor-kit chunk.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- creates the TipTap editor on its host node and destroys it on unmount
   useEffect(() => {
     const host = editorHostRef.current
     if (!host) return
@@ -1821,7 +1820,7 @@ export function Composer({
             }
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
               event.preventDefault()
-              submitRef.current()
+              submitLatest()
               return true
             }
             if (event.key !== "Enter") return false
@@ -1835,7 +1834,7 @@ export function Composer({
             }
             if (event.shiftKey) return splitOrLiftListItem(ed) || ed.commands.splitBlock()
             event.preventDefault()
-            submitRef.current()
+            submitLatest()
             return true
           },
         },
@@ -1913,6 +1912,7 @@ export function Composer({
   }, [])
 
   // Update TipTap placeholder when channel name changes.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- pushes the placeholder and aria-label into the TipTap view
   useEffect(() => {
     const ed = editorRef.current
     if (!ed) return
@@ -1921,6 +1921,7 @@ export function Composer({
   }, [placeholderText, editorReady])
 
   // Switch drafts cleanly when sessionId changes or when the editor finishes booting.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- swaps the TipTap document to the new session draft and saves the old one
   useEffect(() => {
     if (!editorReady || !editorRef.current) return
     const prevKey = shownKeyRef.current
@@ -1948,6 +1949,7 @@ export function Composer({
   }, [sessionId, editorReady, loadDraftDoc, saveDraft])
 
   // Global composer interactions: type-to-focus, paste-to-focus, Paste-as-Text shortcut, PageUp/PageDown, Mod+S stash, custom fill event.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- document-level keyboard, paste and fill listeners for the composer while mounted
   useEffect(() => {
     const onPasteAsTextShortcut = (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229) return

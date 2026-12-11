@@ -36,6 +36,7 @@ export function YukiIdle({ size = 112, className }: YukiIdleProps) {
 
   // Track the OS setting live: toggling it mid-session starts/stops eye-tracking
   // (and the CSS animations follow their media query) without a reload.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- matchMedia listener tracks prefers-reduced-motion
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return
     const query = window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -44,6 +45,7 @@ export function YukiIdle({ size = 112, className }: YukiIdleProps) {
     return () => query.removeEventListener("change", onChange)
   }, [])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- requestAnimationFrame pointer-follow loop on the mascot DOM node
   useEffect(() => {
     if (reducedMotion) return
     const root = rootRef.current
@@ -74,6 +76,7 @@ export function YukiIdle({ size = 112, className }: YukiIdleProps) {
   }, [reducedMotion])
 
   // The idle loop runs only while Yuki is on screen, the tab is visible and motion is allowed.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- an IntersectionObserver pauses the idle animation while it is off screen
   useEffect(() => observeVisibleAnimation(rootRef.current), [])
 
   return (

@@ -21,6 +21,7 @@ export function isComposioCatalogItem(item: {
 
 export function useDebouncedValue<T>(value: T, delayMs = 250): T {
   const [debounced, setDebounced] = useState(value)
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- debounce timer for the value
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(value), delayMs)
     return () => window.clearTimeout(timer)

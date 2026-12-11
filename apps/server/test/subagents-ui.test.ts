@@ -1,8 +1,10 @@
-import { newChatId } from "@kiko/protocol";
+import type { Plugins } from "../src/mcp/Plugins.js";
+import { newChatId, type SubagentRecord } from "@kiko/protocol";
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { Threads } from "../src/channels/Threads.js";
-import { AGENT_HUES, SubagentPool } from "../src/runtime/subagents.js";
+import { AGENT_HUES, type Subagents } from "../src/runtime/Subagents.js";
+import { manualClock, subagentsWith } from "./support/domain.js";
 import { createCoreTools } from "../src/runtime/tools/core.js";
 import type { KikoToolsDeps } from "../src/runtime/tools/helpers.js";
 import type { Settings } from "../src/storage/Settings.js";
@@ -18,7 +20,8 @@ const CHAT_D = newChatId();
 const testEnv = env as unknown as Env;
 
 interface DOInternals {
-  subagents: SubagentPool;
+  plugins: Plugins["Service"];
+  subagents: Subagents["Service"];
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
   threads: Threads["Service"];
@@ -28,13 +31,17 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
   it("persists subagent records with monotonic launchIndex and immutable hue without deleting on release", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("subagent-persist@test"));
     await runInDurableObject(stub, async (instance, state) => {
-      const doInst = instance as unknown as DOInternals;
       const updates: Array<{ taskId: string; status: string; progress: string | null }> = [];
-      const pool = new SubagentPool(
-        state.storage.sql,
-        () => doInst.domain.runSync(doInst.settingsStore.get()).maxSubagents,
+      let nowMs = Date.now();
+      const { pool } = subagentsWith(
+        state,
         undefined,
-        (rec) => updates.push({ taskId: rec.taskId, status: rec.status, progress: rec.progress }),
+        (event, payload) => {
+          if (event !== "subagent.updated") return;
+          const rec = payload as SubagentRecord;
+          updates.push({ taskId: rec.taskId, status: rec.status, progress: rec.progress });
+        },
+        manualClock(() => nowMs),
       );
 
       const parentId = CHAT_A;
@@ -65,16 +72,20 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
       expect(r1.hue).toBe(AGENT_HUES[1]);
 
       // Live progress throttling: same kind within 400ms is throttled, kind switch bypasses throttle
-      const now = Date.now();
-      expect(pool.updateProgress("t-0", "Searching memory", "tool", now)).toBeDefined();
-      expect(pool.updateProgress("t-0", "Reading file", "tool", now + 100)).toBeUndefined();
-      expect(pool.updateProgress("t-0", "Thinking", "thinking", now + 150)).toBeDefined();
-      expect(pool.updateProgress("t-0", "Drafting reply", "text", now + 200)).toBeDefined();
-      expect(pool.updateProgress("t-0", "Finalizing", "text", now + 650)).toBeDefined();
+      const start = nowMs;
+      const progressAt = (ms: number, text: string, kind: string) => {
+        nowMs = start + ms;
+        return pool.updateProgress("t-0", text, kind);
+      };
+      expect(progressAt(0, "Searching memory", "tool")).toBeDefined();
+      expect(progressAt(100, "Reading file", "tool")).toBeUndefined();
+      expect(progressAt(150, "Thinking", "thinking")).toBeDefined();
+      expect(progressAt(200, "Drafting reply", "text")).toBeDefined();
+      expect(progressAt(650, "Finalizing", "text")).toBeDefined();
 
       // Releasing persists completed status & result instead of deleting
       pool.release("t-0", { status: "completed", summary: "Auth looks solid" });
-      expect(pool.runningCount).toBe(1);
+      expect(pool.runningCount()).toBe(1);
       expect(pool.getSlot("t-0")).toBeUndefined();
 
       const persisted = pool.getByTaskId("t-0");
@@ -108,33 +119,37 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
     try {
       const parent = await kiko.call("session.create", { title: "Main Research" });
       const parentId = parent.id;
-      const child1Id = crypto.randomUUID();
-      const child2Id = crypto.randomUUID();
+      const child1Id = newChatId();
+      const child2Id = newChatId();
 
       await runInDurableObject(kiko.stub, async (instance) => {
         const doInst = instance as unknown as DOInternals;
         doInst.domain.runSync(doInst.threads.bindSubagent(child1Id, "901", parentId, "Worker One"));
         doInst.domain.runSync(doInst.threads.bindSubagent(child2Id, "902", parentId, "Worker Two"));
 
-        await doInst.subagents.acquire({
-          taskId: "sub-rpc-1",
-          callId: "call-rpc-1",
-          conversationId: "901",
-          parentThreadId: parentId,
-          childThreadId: child1Id,
-          title: "Worker One",
-          prompt: "Investigate schema",
-          model: "anthropic/claude-sonnet-4-5",
-        });
-        await doInst.subagents.acquire({
-          taskId: "sub-rpc-2",
-          callId: "call-rpc-2",
-          conversationId: "902",
-          parentThreadId: parentId,
-          childThreadId: child2Id,
-          title: "Worker Two",
-          prompt: "Investigate rpc",
-        });
+        await doInst.domain.runPromise(
+          doInst.subagents.acquire({
+            taskId: "sub-rpc-1",
+            callId: "call-rpc-1",
+            conversationId: "901",
+            parentThreadId: parentId,
+            childThreadId: child1Id,
+            title: "Worker One",
+            prompt: "Investigate schema",
+            model: "anthropic/claude-sonnet-4-5",
+          }),
+        );
+        await doInst.domain.runPromise(
+          doInst.subagents.acquire({
+            taskId: "sub-rpc-2",
+            callId: "call-rpc-2",
+            conversationId: "902",
+            parentThreadId: parentId,
+            childThreadId: child2Id,
+            title: "Worker Two",
+            prompt: "Investigate rpc",
+          }),
+        );
       });
 
       // subagent.updated AppEvent should be emitted over WebSocket
@@ -195,14 +210,16 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
 
   it("handles SubmissionSettled done/unanswered shapes and syncs model on foreground spawn", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("subagent-settled@test"));
-    await runInDurableObject(stub, async (instance, state) => {
+    await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
-      const pool = new SubagentPool(state.storage.sql, () => doInst.domain.runSync(doInst.settingsStore.get()).maxSubagents);
-      const modelCalls: Array<{ childConvId: string; parentConvId: string; background: boolean }> = [];
+      const pool = doInst.subagents;
+      const modelCalls: Array<{ childConvId: string; parentConvId: string; background: boolean }> =
+        [];
       const readCalls: Array<{ childConvId: string; answerEntryId: unknown }> = [];
 
       const tools = createCoreTools({
         subagents: pool,
+        plugins: doInst.plugins,
         domain: doInst.domain,
         settings: doInst.settingsStore,
         getChannelForSession: () => undefined,
@@ -247,7 +264,9 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
       ]);
       expect(submittedPrompts).toHaveLength(1);
       expect(submittedPrompts[0]).toContain("[Subagent worker: Audit auth]");
-      expect(submittedPrompts[0]).toContain("isolated child subagent spawned by the parent assistant");
+      expect(submittedPrompts[0]).toContain(
+        "isolated child subagent spawned by the parent assistant",
+      );
       expect(submittedPrompts[0]).toContain("Check auth middleware");
 
       // 2. Resuming with SubmissionSettled { status: "done", conversationId, answer }
@@ -273,22 +292,26 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
       )) as { output: Array<{ type: string; text: string }> };
 
       expect(readCalls).toEqual([{ childConvId: "701", answerEntryId: 11 }]);
-      expect(doneRes.output[0]?.text).toBe("The auth middleware validates JWT signatures correctly.");
-      const completedRec = pool.getByTaskId("sub-done-1");
+      expect(doneRes.output[0]?.text).toBe(
+        "The auth middleware validates JWT signatures correctly.",
+      );
+      const completedRec = doInst.domain.runSync(pool.getByTaskId("sub-done-1"));
       expect(completedRec?.status).toBe("completed");
       expect(completedRec?.result).toBe("The auth middleware validates JWT signatures correctly.");
 
       // 3. Resuming with SubmissionSettled { status: "unanswered", reason: "aborted" }
       //    marks the slot "cancelled"
-      await pool.acquire({
-        taskId: "sub-abort-1",
-        callId: "call-abort-1",
-        conversationId: "702",
-        parentThreadId: "parent-thread-1",
-        childThreadId: "child-thread-2",
-        title: "Cancelled worker",
-        prompt: "Long task",
-      });
+      await doInst.domain.runPromise(
+        pool.acquire({
+          taskId: "sub-abort-1",
+          callId: "call-abort-1",
+          conversationId: "702",
+          parentThreadId: "parent-thread-1",
+          childThreadId: "child-thread-2",
+          title: "Cancelled worker",
+          prompt: "Long task",
+        }),
+      );
       const abortedRes = (await spawnTool.execute(
         { task: "Long task", title: "Cancelled worker" } as never,
         {
@@ -309,7 +332,7 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
       )) as { output: Array<{ type: string; text: string }> };
 
       expect(abortedRes.output[0]?.text).toBe("subagent_aborted");
-      expect(pool.getByTaskId("sub-abort-1")?.status).toBe("cancelled");
+      expect(doInst.domain.runSync(pool.getByTaskId("sub-abort-1"))?.status).toBe("cancelled");
     });
   });
 });

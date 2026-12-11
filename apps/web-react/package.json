@@ -78,6 +78,7 @@
     "zustand": "^5.0.5"
   },
   "devDependencies": {
+    "@oxlint/plugins": "1.95.0",
     "@tailwindcss/vite": "4.3.5",
     "@types/d3-array": "^3.2.2",
     "@types/d3-format": "^3.0.4",

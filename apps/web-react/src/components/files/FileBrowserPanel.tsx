@@ -910,6 +910,7 @@ export function FileBrowserPanel({
     return new Set([`channels/`, `channels/${defaultChannelSlug}/`, `shared/`])
   })
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- prunes and applies expanded paths on the imperative tree model
   useEffect(() => {
     const currentDirs = new Set(directoryPaths)
     for (const path of expandedPathsRef.current) {
@@ -946,6 +947,7 @@ export function FileBrowserPanel({
     return model.subscribe(syncExpanded)
   }, [directoryPaths, expansionRoot, model, pendingExpandedPaths])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- applies path diffs to the imperative tree model as the workspace listing changes
   useEffect(() => {
     if (workspaceQuery.isPending && !workspaceQuery.data) return
     if (previousTreePathsRef.current === treePaths) return
@@ -971,12 +973,14 @@ export function FileBrowserPanel({
     }
   }, [model, treePaths, workspaceQuery.data, workspaceQuery.isPending])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- expands every directory on the imperative tree model when expand-all is on
   useEffect(() => {
     if (expandAll && !query.trim()) {
       setAllDirectoriesExpanded(model, directoryPaths, true)
     }
   }, [directoryPaths, expandAll, model, query])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- reveals and focuses the selected path in the imperative tree model
   useEffect(() => {
     if (!selectedPath) {
       handledRevealRef.current = null

@@ -1,5 +1,6 @@
 import { Cancel01Icon, Copy01Icon, LinkSquare02Icon, Tick02Icon } from "@hugeicons/core-free-icons"
-import { useEffect, useRef, useState } from "react"
+import { useFlash } from "~/hooks/useFlash"
+import { useEffect, useRef } from "react"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 import type { ProviderOAuthFlowSnapshot } from "~/state/queries"
@@ -51,6 +52,7 @@ export function useBoundedOAuthPolling({
   const callbacksRef = useRef({ onSnapshot, onCompleted, onFailed, onExhausted })
   callbacksRef.current = { onSnapshot, onCompleted, onFailed, onExhausted }
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- bounded polling of the OAuth flow on the backend, cancelled on change
   useEffect(() => {
     if (!enabled || !flowId) return
     let cancelled = false
@@ -124,7 +126,7 @@ export function ProviderOAuthFlowPanel({
   readonly onCancel: () => void
   readonly pending?: boolean
 }) {
-  const [copied, setCopied] = useState(false)
+  const [copied, flashCopied] = useFlash(1600)
   const prompt = flow.prompt
   const isSecret = prompt?.type === "secret"
   const isSelect = prompt?.type === "select"
@@ -134,8 +136,7 @@ export function ProviderOAuthFlowPanel({
     if (!flow.deviceCode) return
     try {
       await navigator.clipboard.writeText(flow.deviceCode.userCode)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1600)
+      flashCopied(true)
     } catch {
       // Clipboard unavailable; the code is still visible to copy manually.
     }

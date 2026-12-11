@@ -1,6 +1,7 @@
 import { Copy01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { useFlash } from "~/hooks/useFlash"
 import { AppIcon } from "~/components/ui/huge-icon"
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { memo, useMemo, useState, type ReactNode } from "react"
 import { ChatMarkdown } from "~/chat/markdown/ChatMarkdown"
 import { Button } from "~/components/ui/button"
 import { behavior } from "~/lib/behavior"
@@ -58,14 +59,8 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   renderMarkdown,
 }: ProposedPlanCardProps) {
   const [expanded, setExpanded] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [copied, flashCopied] = useFlash(behavior.ackMs)
 
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== undefined) clearTimeout(copyTimerRef.current)
-    }
-  }, [])
 
   const resolvedTitle = useMemo(
     () => title?.trim() || extractLeadingHeading(markdown) || "Proposed plan",
@@ -86,9 +81,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
       failure: "Couldn't copy plan.",
     }).then(
       () => {
-        setCopied(true)
-        if (copyTimerRef.current !== undefined) clearTimeout(copyTimerRef.current)
-        copyTimerRef.current = setTimeout(() => setCopied(false), behavior.ackMs)
+        flashCopied(true)
       },
       () => undefined,
     )

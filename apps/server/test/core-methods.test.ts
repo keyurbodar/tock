@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runInDurableObject } from "cloudflare:test";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai";
+import { newChatId } from "@kiko/protocol";
 import type { TockDO } from "../src/do/index.js";
 import { Surfaces } from "../src/storage/Surfaces.js";
 import { Visuals } from "../src/storage/Visuals.js";
@@ -12,7 +13,7 @@ const userTexts = (list: readonly Message[]) => list.filter((message) => message
 describe("core socket methods", () => {
   it("answers a chat the client minted but never sent to as a draft", async () => {
     const kiko = await connect("core-draft@test");
-    const draft = crypto.randomUUID();
+    const draft = newChatId();
     expect(await kiko.call("session.messages", { sessionId: draft })).toEqual([]);
     expect(await kiko.call("chat.abort", { sessionId: draft })).toEqual({ aborted: false });
     expect(await kiko.fails("chat.history", { sessionId: draft, before: "end" })).toEqual(unknownThread);
@@ -48,7 +49,7 @@ describe("core socket methods", () => {
 
   it("configures a sent chat's pi session and steers nothing when no send is queued", async () => {
     const kiko = await connect("core-configure@test", [fauxAssistantMessage(fauxText("configured reply"))]);
-    const threadId = crypto.randomUUID();
+    const threadId = newChatId();
     await kiko.call("chat.send", { sessionId: threadId, text: "hello" });
     await kiko.reply(threadId, "configured reply");
     const configured = (await kiko.call("session.configure", { sessionId: threadId, thinkingLevel: "low" })) as { sessionId: string; thinkingLevel: string };
@@ -75,7 +76,7 @@ describe("core socket methods", () => {
 
   it("runs a surface action as the chat's next turn and refuses a target the surface does not have", async () => {
     const kiko = await connect("core-surface@test", [fauxAssistantMessage(fauxText("first reply")), fauxAssistantMessage(fauxText("action handled"))]);
-    const threadId = crypto.randomUUID();
+    const threadId = newChatId();
     await kiko.call("chat.send", { sessionId: threadId, text: "show me a form" });
     await kiko.reply(threadId, "first reply");
     const surfaceId = await runInDurableObject(kiko.stub, async (instance: TockDO) => {

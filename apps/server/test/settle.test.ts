@@ -1,3 +1,4 @@
+import { newChatId } from "@kiko/protocol";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { Threads } from "../src/channels/Threads.js";
@@ -71,7 +72,7 @@ describe("session list", () => {
   it("settles idle chats on the sweep, and a new message brings a settled chat back", async () => {
     const kiko = await connect("auto-settle@test", replies());
     const idle = (await kiko.call("session.create")).id;
-    const threadId = crypto.randomUUID();
+    const threadId = newChatId();
     await kiko.call("chat.send", { sessionId: threadId, text: "hello" });
     await runInDurableObject(kiko.stub, async (instance) => {
       const domain = domainOf(instance);
@@ -89,7 +90,7 @@ describe("session list", () => {
 
   it("lists a chat's summary kept at write time, and finds it by server search", async () => {
     const kiko = await connect("summary-rows@test", replies());
-    const threadId = crypto.randomUUID();
+    const threadId = newChatId();
     await kiko.call("chat.send", { sessionId: threadId, text: "Plan the **Lisbon** offsite" });
     const sent = (await kiko.call("session.list")).threads.find((row) => row.id === threadId);
     expect(sent?.title).toBe("Plan the Lisbon offsite");

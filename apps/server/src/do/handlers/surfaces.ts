@@ -14,7 +14,9 @@ import type { Payload } from "./types.js";
 export const surfaceHandlers = {
   "surface.list": Effect.fn("Rpc.surface.list")(function* (payload: Payload<"surface.list">) {
     const surfaces = yield* Surfaces;
-    return { surfaces: yield* surfaces.list({ channelId: payload.channelId, status: payload.status }) };
+    return {
+      surfaces: yield* surfaces.list({ channelId: payload.channelId, status: payload.status }),
+    };
   }),
   "surface.get": Effect.fn("Rpc.surface.get")(function* (payload: Payload<"surface.get">) {
     const surfaces = yield* Surfaces;

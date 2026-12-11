@@ -1,3 +1,4 @@
+import type { Plugins } from "../src/mcp/Plugins.js";
 import * as Effect from "effect/Effect";
 import { env, runInDurableObject } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -24,7 +25,8 @@ import {
 } from "../src/runtime/Guards.js";
 import { spillToolResult } from "../src/runtime/spillover.js";
 import { isBackgroundReadOnlyViolation } from "../src/runtime/resilience.js";
-import { SubagentPool, type SubagentStatusEvent } from "../src/runtime/subagents.js";
+import { type Subagents, type SubagentStatusEvent } from "../src/runtime/Subagents.js";
+import { subagentsWith } from "./support/domain.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { PipelineRunRecord, Pipelines } from "../src/automation/Pipelines.js";
 import type { Routines } from "../src/automation/Routines.js";
@@ -36,11 +38,12 @@ import type { WorkerEnv as Env } from "../src/worker-env.js";
 const testEnv = env as unknown as Env;
 
 interface DOInternals {
+  plugins: Plugins["Service"];
   memory: Memory["Service"];
   vault: Vault["Service"];
   guards: Guards["Service"];
   mcp: Mcp["Service"];
-  subagents: SubagentPool;
+  subagents: Subagents["Service"];
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
   routines: Routines["Service"];
@@ -67,6 +70,7 @@ function makeDeps(
     guards: doInst.guards,
     mcp: doInst.mcp,
     subagents: doInst.subagents,
+    plugins: doInst.plugins,
     domain: doInst.domain,
     settings: doInst.settingsStore,
     routines: doInst.routines,
@@ -523,8 +527,8 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
     await runInDurableObject(stub, async (instance, state) => {
       const doInst = instance as unknown as DOInternals;
       const events: SubagentStatusEvent[] = [];
-      const pool = new SubagentPool(state.storage.sql, () => doInst.domain.runSync(doInst.settingsStore.get()).maxSubagents, (event) => {
-        events.push(event);
+      const { pool, service } = subagentsWith(state, undefined, (event, payload) => {
+        if (event === "subagent.status") events.push(payload as SubagentStatusEvent);
       });
 
       const cancelledCalls: Array<{ taskId: string; conversationId?: string }> = [];
@@ -532,7 +536,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
 
       const ext = createKikoExtension(
         makeDeps(doInst, {
-          subagents: pool,
+          subagents: service,
           cancelSubagent: async (taskId, conversationId) => {
             cancelledCalls.push({ taskId, conversationId });
             return true;
@@ -543,7 +547,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         }),
       );
 
-      await pool.acquire("task-sub-1", "99");
+      await pool.acquire({ taskId: "task-sub-1", conversationId: "99" });
       expect(events).toEqual([{ taskId: "task-sub-1", conversationId: "99", status: "started" }]);
 
       const cancelTool = ext.tools?.find((t) => t.name === "cancel_subagent");

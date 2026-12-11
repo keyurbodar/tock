@@ -40,6 +40,7 @@ export function FileExplorerPane({
     edge: "left",
   })
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a ResizeObserver measures the pane row to seed its resizable width
   useEffect(() => {
     const host = asideRef.current
     const row = host?.parentElement
