@@ -1,3 +1,4 @@
+import { newChatId } from "@kiko/protocol";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
@@ -5,6 +6,9 @@ import { Threads } from "../src/channels/Threads.js";
 import { runtimeFor } from "./support/domain.js";
 import { connect } from "./support/rpc.js";
 import type { TockDO } from "../src/do/index.js";
+
+const CHAT_A = newChatId();
+const CHAT_B = newChatId();
 
 const replies = () => Array.from({ length: 5 }, (_, index) => fauxAssistantMessage(`reply ${index}`));
 
@@ -35,7 +39,7 @@ describe("a thread whose pi session is gone", () => {
     const real = (await kiko.call("session.create")).id;
     await kiko.call("chat.send", { sessionId: real, text: "remember this chat" });
     await new Promise((r) => setTimeout(r, 200));
-    const orphan = "11111111-1111-4111-8111-111111111111";
+    const orphan = CHAT_A;
     await addOrphan(kiko.stub, orphan, "999999999", "A chat pi forgot");
 
     const list = await kiko.call("session.list");
@@ -52,13 +56,13 @@ describe("a thread whose pi session is gone", () => {
     const kiko = await connect("orphan-search@test", replies());
     const real = (await kiko.call("session.create")).id;
     await new Promise((r) => setTimeout(r, 100));
-    await addOrphan(kiko.stub, "22222222-2222-4222-8222-222222222222", "888888888", "Searchable orphan");
+    await addOrphan(kiko.stub, CHAT_B, "888888888", "Searchable orphan");
 
     const search = (await kiko.call("session.search", { query: "orphan" })).threads;
-    expect(search.map((row: Row) => row.id)).toContain("22222222-2222-4222-8222-222222222222");
+    expect(search.map((row: Row) => row.id)).toContain(CHAT_B);
 
     const settled = (await kiko.call("session.settled", { before: { settledAt: Date.now() }, limit: 10 })).threads;
-    expect(settled.map((row: Row) => row.id)).not.toContain("22222222-2222-4222-8222-222222222222");
+    expect(settled.map((row: Row) => row.id)).not.toContain(CHAT_B);
     const again = await kiko.call("session.list");
     expect(again.threads.map((row) => row.id)).toContain(real);
     kiko.close();

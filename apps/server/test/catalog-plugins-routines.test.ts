@@ -1,3 +1,4 @@
+import { newChatId } from "@kiko/protocol";
 import * as Effect from "effect/Effect";
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
@@ -34,6 +35,9 @@ import { Settings } from "../src/storage/Settings.js";
 import { domainOf } from "./support/domain.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect } from "./support/rpc.js";
+
+const CHAT_A = newChatId();
+const CHAT_B = newChatId();
 
 const testEnv = env as unknown as Env;
 
@@ -2051,7 +2055,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
           }) => Promise<{ operationId: string; sessionId?: string }>;
           harness: { conversation(id: string): Promise<unknown> };
         };
-        const orphanThreadId = "11111111-1111-4111-8111-111111111111";
+        const orphanThreadId = CHAT_A;
         inner.domain.runSync(inner.threads.bind(orphanThreadId, "999999"));
 
         const receipt = await inner.wakeSession({
@@ -2067,7 +2071,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         await expect(inner.harness.conversation(receipt.sessionId!)).resolves.toBeDefined();
 
         // Also heals non-numeric legacy session IDs ("Invalid pi session")
-        const legacyThreadId = "22222222-2222-4222-8222-222222222222";
+        const legacyThreadId = CHAT_B;
         inner.domain.runSync(inner.threads.bind(legacyThreadId, "legacy-nonexistent-session"));
         const legacyReceipt = await inner.wakeSession({
           sessionId: "legacy-nonexistent-session",

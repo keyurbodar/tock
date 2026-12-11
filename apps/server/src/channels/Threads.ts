@@ -19,11 +19,9 @@ import { parseJsonStringList } from "../lib/sql.js";
 import { isTriageSession } from "../lib/text.js";
 import type { SessionSummary } from "./summary.js";
 
-const LEGACY_THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-/** Accepts canonical `chat_…` ULIDs, legacy UUID thread IDs, and `MAIN_THREAD_ID`. */
+/** Accepts `chat_…` ULIDs and `MAIN_THREAD_ID`. */
 export const isThreadId = (value: string): boolean =>
-  value === MAIN_THREAD_ID || LEGACY_THREAD_ID.test(value) || isPrefixedId(value, "chat");
+  value === MAIN_THREAD_ID || isPrefixedId(value, "chat");
 
 export type ThreadPatch = Partial<
   Pick<
