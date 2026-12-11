@@ -260,6 +260,29 @@ describe("useBackendMutation", () => {
     expect(calls).toEqual(["error delete refused"])
   })
 
+  it("an aborted write stops its call and ends pending without an error", async () => {
+    const calls: string[] = []
+    const view = await mount(() =>
+      useBackendMutation<string, number>({
+        mutationFn: (_name, signal) =>
+          new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(signal.reason))),
+        onError: (error) => calls.push(`error ${error.message}`),
+        onSettled: () => calls.push("settled"),
+      }),
+    )
+    const controller = new AbortController()
+    let answer: Promise<number> | undefined
+    await act(async () => {
+      answer = view.current().mutateAsync("status", { signal: controller.signal })
+    })
+    expect(view.current().isPending).toBe(true)
+    const failure = answer?.catch((error: unknown) => error)
+    await act(async () => controller.abort())
+    expect(await failure).toBe(controller.signal.reason)
+    expect(view.current()).toMatchObject({ isPending: false, error: null })
+    expect(calls).toEqual(["settled"])
+  })
+
   it("mutate reports through per-call callbacks", async () => {
     const calls: string[] = []
     let fail = false

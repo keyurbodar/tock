@@ -140,6 +140,17 @@ describe("backend calls", () => {
     expect(await callBackend("settings.get", {})).toEqual({ tag: "settings.get", theme: "dark" })
   })
 
+  it("stop a call whose signal aborts, and tell the backend", async () => {
+    backend.rpc = () => "hang"
+    const controller = new AbortController()
+    const asked = backend.requests.length
+    const answer = callBackend("settings.get", {}, { signal: controller.signal })
+    await until(() => backend.requests.length > asked)
+    controller.abort()
+    await expect(answer).rejects.toBeDefined()
+    await until(() => backend.interrupted.includes("settings.get"))
+  })
+
   it("reject with the backend's refusal", async () => {
     backend.rpc = () => ({ failure: { code: "forbidden", message: "Not yours" } })
     await expect(callBackend("settings.get", {})).rejects.toMatchObject({ _tag: "RequestError", code: "forbidden", message: "Not yours" })

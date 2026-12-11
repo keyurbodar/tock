@@ -2,7 +2,7 @@ import { ArrowDown01Icon, ArrowUpRight01Icon, Copy01Icon, Delete02Icon, Plug01Ic
 import { useFlash } from "~/hooks/useFlash"
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
-import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react"
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
 import { Skeleton } from "~/components/ui/controls"
 import { toast } from "~/components/ui/toast"
@@ -120,17 +120,6 @@ export function ConnectorDetailPage(): ReactElement {
   const [copiedUrl, flashCopiedUrl] = useFlash(1800)
   const [awaitingToolkitAuth, setAwaitingToolkitAuth] = useState(false)
   const [toolkitConnectedOverride, setToolkitConnectedOverride] = useState<boolean | null>(null)
-
-  const activeRouteIdRef = useRef(rawId)
-  activeRouteIdRef.current = rawId
-  const mountedRef = useRef(true)
-  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- tracks mount state for toolkit requests that outlive the component
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-    }
-  }, [])
 
   const exploreQuery = useCatalogExploreQuery({})
   const mcpQuery = useMcpServersQuery()
@@ -349,11 +338,9 @@ export function ConnectorDetailPage(): ReactElement {
   }
 
   const runComposioToolkitAction = useCallback(
-    async (action: "status" | "connect" | "reconnect" | "disconnect", silent = false) => {
-      const startedRouteId = rawId
+    async (action: "status" | "connect" | "reconnect" | "disconnect", silent = false, signal?: AbortSignal) => {
       try {
-        const res = await runComposioToolkit({ slug, action })
-        if (!mountedRef.current || activeRouteIdRef.current !== startedRouteId) return
+        const res = await runComposioToolkit({ slug, action }, { signal })
         if (action === "disconnect") {
           setAwaitingToolkitAuth(false)
           setToolkitConnectedOverride(false)
@@ -389,13 +376,13 @@ export function ConnectorDetailPage(): ReactElement {
           toast.info(res.message ?? `${name} is not connected yet in Composio.`)
         }
       } catch (err) {
-        if (!mountedRef.current || activeRouteIdRef.current !== startedRouteId) return
+        if (signal?.aborted) return
         if (!silent) {
           toast.error(err instanceof Error ? err.message : `Failed to connect ${name}`)
         }
       }
     },
-    [runComposioToolkit, name, rawId, slug],
+    [runComposioToolkit, name, slug],
   )
 
   const handleReconnectServer = useCallback(async () => {
@@ -416,36 +403,27 @@ export function ConnectorDetailPage(): ReactElement {
     }
   }, [liveServer, reconnectMcp])
 
-  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- checks the toolkit connection status with the hub once connected, dropping stale answers
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- checks the toolkit connection status with the hub once connected, cancelling a check that went stale
   useEffect(() => {
     if (!isComposioToolkit || !isHubConnected || !slug) return
-    let cancelled = false
-    const startedRouteId = rawId
-    void runComposioToolkit({ slug, action: "status" })
+    const controller = new AbortController()
+    void runComposioToolkit({ slug, action: "status" }, { signal: controller.signal })
       .then((res) => {
-        if (
-          !cancelled &&
-          mountedRef.current &&
-          activeRouteIdRef.current === startedRouteId &&
-          res.hubConnected
-        ) {
-          setToolkitConnectedOverride(res.connected)
-        }
+        if (res.hubConnected) setToolkitConnectedOverride(res.connected)
       })
-      .catch(unless(isRequestError))
-    return () => {
-      cancelled = true
-    }
-  }, [isComposioToolkit, isHubConnected, rawId, runComposioToolkit, slug])
+      .catch(unless((error) => controller.signal.aborted || isRequestError(error)))
+    return () => controller.abort()
+  }, [isComposioToolkit, isHubConnected, runComposioToolkit, slug])
 
   // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window focus and visibility listeners recheck auth when the user returns from the OAuth tab
   useEffect(() => {
     if (!awaitingToolkitAuth || !isComposioToolkit || !isHubConnected) return
+    const controller = new AbortController()
     let checked = false
     const checkOnceOnReturn = () => {
       if (checked) return
       checked = true
-      void runComposioToolkitAction("status", true)
+      void runComposioToolkitAction("status", true, controller.signal)
     }
     const onFocus = () => checkOnceOnReturn()
     const onVisibility = () => {
@@ -454,6 +432,7 @@ export function ConnectorDetailPage(): ReactElement {
     window.addEventListener("focus", onFocus)
     document.addEventListener("visibilitychange", onVisibility)
     return () => {
+      controller.abort()
       window.removeEventListener("focus", onFocus)
       document.removeEventListener("visibilitychange", onVisibility)
     }

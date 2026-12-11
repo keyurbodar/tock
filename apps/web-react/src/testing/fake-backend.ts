@@ -10,6 +10,7 @@ export const json = (body: unknown, status = 200, headers: Record<string, string
 export class FakeBackend {
   readonly sockets: FakeWebSocket[] = []
   readonly requests: string[] = []
+  readonly interrupted: string[] = []
   refuseSocket = false
   brokenSend = false
   http: (url: URL, init: { readonly authorization?: string }) => Response | "network" = (url) =>
@@ -56,6 +57,7 @@ export const useBackend = (backend: FakeBackend) => {
 export class FakeWebSocket extends EventTarget {
   readyState = 0
   readonly streams = new Map<string | number, string>()
+  readonly hanging = new Map<string | number, string>()
   readonly backend: FakeBackend
   constructor(
     readonly url: string,
@@ -87,7 +89,12 @@ export class FakeWebSocket extends EventTarget {
     const decoded: unknown = JSON.parse(data)
     for (const message of (Array.isArray(decoded) ? decoded : [decoded]) as Array<{ _tag: string; id: string; requestId: string; tag: string; payload: unknown }>) {
       if (message._tag === "Ping") this.reply({ _tag: "Pong" })
-      if (message._tag === "Interrupt") this.streams.delete(message.requestId)
+      if (message._tag === "Interrupt") {
+        this.streams.delete(message.requestId)
+        const hung = this.hanging.get(message.requestId)
+        if (hung !== undefined) this.backend.interrupted.push(hung)
+        this.hanging.delete(message.requestId)
+      }
       if (message._tag !== "Request") continue
       this.backend.requests.push(message.tag)
       const answer = message.tag.endsWith(".subscribe") ? this.backend.subscribe(message.tag) : this.backend.rpc(message.tag, message.payload)
@@ -96,7 +103,10 @@ export class FakeWebSocket extends EventTarget {
         if (message.tag === "events.subscribe") this.backend.acknowledgeSubscription(this, message.id)
         continue
       }
-      if (answer === "hang") continue
+      if (answer === "hang") {
+        this.hanging.set(message.id, message.tag)
+        continue
+      }
       this.reply({
         _tag: "Exit",
         requestId: message.id,

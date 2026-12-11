@@ -7,9 +7,19 @@ import { runtime } from "~/lib/runtime"
 import { isConnected } from "./connection-model"
 import { ConnectionSupervisor, type EventOf } from "./ConnectionSupervisor"
 
-/** One backend call, for React and the stores. Rejects with `RequestError` (`code: "disconnected"` when offline). */
-export const callBackend = <Tag extends RequestTag>(tag: Tag, payload: PayloadOf<Tag>): Promise<ResponseOf<Tag>> =>
-  runtime.runPromise(Effect.flatMap(ConnectionSupervisor, (connection) => connection.call(tag, payload)))
+/**
+ * One backend call, for React and the stores. Rejects with `RequestError` (`code: "disconnected"` when offline).
+ * Aborting `signal` interrupts the call, which also asks the backend to stop it.
+ */
+export const callBackend = <Tag extends RequestTag>(
+  tag: Tag,
+  payload: PayloadOf<Tag>,
+  options?: { readonly signal?: AbortSignal },
+): Promise<ResponseOf<Tag>> =>
+  runtime.runPromise(
+    Effect.flatMap(ConnectionSupervisor, (connection) => connection.call(tag, payload)),
+    { signal: options?.signal },
+  )
 
 /** Follows a `chat.subscribe` across reconnects until the returned cancel runs. */
 export function subscribeBackend<Tag extends "chat.subscribe">(
