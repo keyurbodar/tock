@@ -3,6 +3,7 @@ import { forgetBackend, getAuthToken, refreshBackend } from "~/backend/actions"
 import { getBackendConfig } from "./backend-config"
 import * as Schema from "effect/Schema"
 import { storedJson, withStorage } from "./web-storage"
+import { unless } from "~/lib/expected"
 
 const CF_OAUTH_AUTH_URL = "https://dash.cloudflare.com/oauth2/auth"
 const PKCE_VERIFIER_KEY = "kiko.cf.pkce.verifier"
@@ -127,9 +128,10 @@ async function controlPlaneFetch<T>(
   const signal =
     init.signal ?? (typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(35_000) : undefined)
   const res = await fetch(path, { ...init, headers, ...(signal ? { signal } : {}) })
-  const json = (await res.json().catch(() => null)) as
+  const json = (await res.json().catch(unless((error) => error instanceof SyntaxError))) as
     | (T & { ok?: boolean; error?: string; code?: string; errorCode?: string; fault?: string; message?: string; detail?: string })
     | null
+    | undefined
   if (!res.ok || !json || json.ok === false) {
     const rawMessage = json?.error || json?.message || json?.detail || `Control plane request failed (${res.status})`
     const fault: ControlPlaneFault =

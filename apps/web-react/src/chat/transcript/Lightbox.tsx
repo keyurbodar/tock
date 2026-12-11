@@ -34,6 +34,7 @@ import { behavior } from "~/lib/behavior"
 import { writeBlobToClipboard, writeTextToClipboard } from "~/lib/clipboard"
 import { downloadMedia, readMediaBlob, readMediaPng } from "~/lib/mediaContent"
 import { cn } from "~/lib/utils"
+import { isDomException, isFetchFailure, reportAndNull, unless } from "~/lib/expected"
 
 /** Work that waits for the viewer to be on screen (neighbour preloads), two frames on. */
 const whenIdleOpen = (fn: () => void) =>
@@ -137,7 +138,7 @@ function preload(item: LightboxItem | undefined): void {
   if (!item || !isItemImage(item)) return
   const img = new Image()
   img.src = sourceOf(item)
-  void img.decode().catch(() => undefined)
+  void img.decode().catch(unless(isDomException))
 }
 
 function useAck(hold = behavior.ackMs) {
@@ -440,7 +441,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
         .then((blob) => {
           if (blob.size > 0) setSizes((prev) => ({ ...prev, [id]: blob.size }))
         })
-        .catch(() => undefined)
+        .catch(reportAndNull)
       return
     }
     if (URL.canParse(src, window.location.href)) {
@@ -459,7 +460,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
         const bytes = Number(response.headers.get("content-length"))
         if (bytes > 0) setSizes((prev) => ({ ...prev, [id]: bytes }))
       })
-      .catch(() => undefined)
+      .catch(unless(isFetchFailure))
   }, [currentItem, sizes])
 
   const failItem = useCallback(

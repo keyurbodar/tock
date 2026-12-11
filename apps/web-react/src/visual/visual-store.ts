@@ -4,6 +4,7 @@ import { create } from "zustand"
 import { onDomainChange } from "~/lib/live-sync"
 import { callBackend } from "~/backend/calls"
 import * as Predicate from "effect/Predicate"
+import { isRequestError, unless } from "~/lib/expected"
 
 const MAX_CACHED_VISUALS = 100
 
@@ -176,8 +177,6 @@ onDomainChange("surfaces", (event) => {
         const fetched = normalizeIncomingDoc(res)
         if (fetched) useVisualStore.getState().receiveVisualUpdate(fetched)
       })
-      .catch(() => {
-        // Ignore transient fetch errors; subsequent domain updates reconcile state.
-      })
+      .catch(unless(isRequestError))
   }
 })

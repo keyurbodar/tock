@@ -35,6 +35,7 @@ import {
   isComposioCatalogItem,
   isMcpServerConnected,
 } from "./explore-shared"
+import { isRequestError, unless } from "~/lib/expected"
 
 const COMPOSIO_DASHBOARD_URL = "https://connect.composio.dev"
 
@@ -430,7 +431,7 @@ export function ConnectorDetailPage(): ReactElement {
           setToolkitConnectedOverride(res.connected)
         }
       })
-      .catch(() => {})
+      .catch(unless(isRequestError))
     return () => {
       cancelled = true
     }

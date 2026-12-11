@@ -19,6 +19,7 @@ import {
   type StrokeGeometry,
 } from "~/lib/annotationStroke"
 import { cn } from "~/lib/utils"
+import { reportAndNull } from "~/lib/expected"
 
 export type { EditedImage, ImageAnnotationTarget }
 
@@ -377,7 +378,7 @@ export function ImageAnnotationOverlay({
     setSaving(true)
     setFailed(false)
     onStatusChange({ dirty: true, saving: true })
-    const file = await flattenAnnotatedImage(target, next, naturalSize).catch(() => null)
+    const file = await flattenAnnotatedImage(target, next, naturalSize).catch(reportAndNull)
     if (!file) {
       setSaving(false)
       setFailed(true)

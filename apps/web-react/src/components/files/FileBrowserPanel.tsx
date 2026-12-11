@@ -66,6 +66,7 @@ import {
   useWorkspaceTreeDataQuery,
   useWorkspaceWriteMutation,
 } from "./workspaceRpc"
+import { reportAndNull } from "~/lib/expected"
 
 export type FileOpenTarget =
   | { readonly source: "workspace"; readonly path: string; readonly initialEditMode?: boolean }
@@ -166,7 +167,7 @@ function isEditableEventTarget(event: {
 }
 
 function triggerDownload(url: string, filename: string): void {
-  void downloadBackendFile(url, filename).catch(() => undefined)
+  void downloadBackendFile(url, filename).catch(reportAndNull)
 }
 
 function uniqueVirtualPath(existing: ReadonlySet<string>, folder: string, name: string): string {
@@ -868,7 +869,7 @@ export function FileBrowserPanel({
           }
         }
       },
-    ).catch(() => {})
+    )
   }
 
   const search = useFileTreeSearch(model)
@@ -1126,7 +1127,7 @@ export function FileBrowserPanel({
             case null:
               break
           }
-        }).catch(() => {})
+        })
       }}
       onDragStartCapture={(event) => dragMentionRef.current.handleDragStart(event.nativeEvent)}
       onDragEnd={() =>

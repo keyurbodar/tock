@@ -16,6 +16,7 @@ import { Button, IconButton } from "~/components/ui/button"
 import { Input } from "~/components/ui/controls"
 import { lazyModule } from "~/lib/lazy"
 import { cn } from "~/lib/utils"
+import { reportAndNull } from "~/lib/expected"
 
 const PDF_PAGE_GAP = 16
 const PDF_MIN_ZOOM = 0.25
@@ -393,14 +394,14 @@ function PdfPage({
               found.push({ box, url: annotation.url })
               continue
             }
-            const target = await pdfLinkPage(pdf, annotation.dest).catch(() => null)
+            const target = await pdfLinkPage(pdf, annotation.dest).catch(reportAndNull)
             if (target !== null && target >= 0 && target < pdf.numPages) {
               found.push({ box, page: target })
             }
           }
           if (!cancelled) setLinks(found)
         })
-        .catch(() => undefined)
+        .catch(reportAndNull)
 
       await Promise.all([shown, layer.render(), linked])
     })().catch((cause: unknown) => {
@@ -568,7 +569,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
       timeout = setTimeout(() => {
         if (disposed) return
         setError("This PDF took too long to load. Try again.")
-        void task?.destroy().catch(() => {})
+        void task?.destroy()
       }, PDF_LOAD_TIMEOUT_MS)
     }
 
@@ -610,11 +611,11 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
 
       const document = await task.promise
       if (disposed) {
-        void task.destroy().catch(() => {})
+        void task.destroy()
         return
       }
       if (document.numPages > MAX_PDF_PAGES) {
-        void task.destroy().catch(() => {})
+        void task.destroy()
         throw new Error("Preview limited to 2,000 pages. Save this PDF to read it in full.")
       }
 
@@ -622,7 +623,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
       const firstViewport = firstPage.getViewport({ scale: 1 })
       firstPage.cleanup()
       if (disposed) {
-        void task.destroy().catch(() => {})
+        void task.destroy()
         return
       }
 
@@ -644,7 +645,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
       disposed = true
       submitPasswordRef.current = null
       if (timeout !== undefined) clearTimeout(timeout)
-      void task?.destroy().catch(() => {})
+      void task?.destroy()
     }
   }, [blob, loadAnyway, revision])
 

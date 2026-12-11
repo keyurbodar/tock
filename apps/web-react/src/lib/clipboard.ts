@@ -55,7 +55,6 @@ export async function writeBlobToClipboard(
   }
   try {
     const bytes = Promise.resolve(blob)
-    void bytes.catch(() => undefined)
     const resolved = await bytes
     const type = resolved.type || "image/png"
     await navigator.clipboard.write([new ClipboardItem({ [type]: resolved })])

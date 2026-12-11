@@ -3,6 +3,7 @@ import { lazyModule } from "~/lib/lazy"
 
 const MAX_COPY_IMAGE_PIXELS = 64_000_000
 import { runtime } from "~/lib/runtime"
+import { isFetchFailure, unless } from "~/lib/expected"
 
 const loadDecodePreview = lazyModule(() => import("@kiko/client/lib/decodeImagePreview"))
 
@@ -51,7 +52,7 @@ function readDataUrlBlob(src: string): Blob {
 }
 
 async function fetchMediaBlob(src: string): Promise<Blob> {
-  const response = await fetch(src).catch(() => null)
+  const response = await fetch(src).catch(unless(isFetchFailure))
   if (response?.ok) return response.blob()
   const status = response?.status
   if (status !== undefined) {
