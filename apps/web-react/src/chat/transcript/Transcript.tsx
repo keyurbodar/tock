@@ -24,7 +24,6 @@ import { newWorkGroupViewState } from "~/components/chat/Timeline"
 import { channelToneName } from "~/lib/glyph"
 import { cn } from "~/lib/utils"
 import {
-  clearThreadDock,
   isThreadWorking,
   stopSubagent,
   useSessionById,
@@ -287,14 +286,6 @@ export function Transcript({
     },
     [sessionId],
   )
-
-  // Clear thread dock state when switching away or unmounting.
-  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- clears the session's dock entry in the store when the session changes or unmounts
-  useEffect(() => {
-    return () => {
-      clearThreadDock(sessionId)
-    }
-  }, [sessionId])
 
   // Shared WorkLog / TurnFold disclosure state across CommittedList and LiveTurn so
   // expanding a live step or thought persists seamlessly when the turn commits.

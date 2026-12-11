@@ -43,13 +43,13 @@ import { registerQuotedMessageScroller } from "~/chat/quote"
 import { prefersReducedMotion } from "~/lib/motion"
 import { cn } from "~/lib/utils"
 import {
-  setThreadPendingCards,
   useConnection,
   loadOlder,
   useThreadCommitted,
   useThreadLiveStructure,
   useThreadSubagents,
 } from "~/state/app-store"
+import { subagentsByCallIdOf } from "~/state/thread-timeline"
 import { useTimelineProjection } from "./projection"
 import {
   renderTimelineAssistantMeta,
@@ -244,14 +244,7 @@ export const CommittedList = memo(function CommittedList({
   const connection = useConnection()
   const online = isConnected(connection)
 
-  const subagentsByCallId = useMemo(() => {
-    if (subagents.length === 0) return undefined
-    const map = new Map<string, SubagentRecord>()
-    for (const sub of subagents) {
-      if (sub.callId) map.set(sub.callId, sub)
-    }
-    return map
-  }, [subagents])
+  const subagentsByCallId = subagentsByCallIdOf(subagents)
 
   const subagentsById = useMemo(() => {
     const map = new Map<string, SubagentRecord>()
@@ -420,17 +413,6 @@ export const CommittedList = memo(function CommittedList({
     () => (alwaysRenderIndices.length === 0 ? undefined : { indices: alwaysRenderIndices }),
     [alwaysRenderIndices],
   )
-
-  // Sync unified live+committed pending questions & approvals into the thread dock store
-  // so Composer renders T3 Code's ComposerPendingUserInputPanel & ApprovalDock without a second projection.
-  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- the timeline projection exists only here; the composer dock reads its pending cards from the store
-  useEffect(() => {
-    setThreadPendingCards(
-      sessionId,
-      projected.input.pendingQuestions,
-      projected.input.pendingApprovals,
-    )
-  }, [sessionId, projected.input.pendingQuestions, projected.input.pendingApprovals])
 
   // Register virtualized jump-to-quoted-message scroller so clicking a Duet reply mini-bubble
   // or ReplyBar works even when the target message is currently off-screen in LegendList.

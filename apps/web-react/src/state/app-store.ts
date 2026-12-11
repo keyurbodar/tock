@@ -50,6 +50,7 @@ import { isConnected, RequestError, type ConnectionPhase } from "~/backend/conne
 import { runtime } from "~/lib/runtime"
 import type { ChatStatus } from "~/lib/status"
 import { mergeSessions } from "./sessions"
+import { subagentsByCallIdOf, threadTimelineInput } from "./thread-timeline"
 import { isRequestError, unless } from "~/lib/expected"
 
 export interface Outgoing {
@@ -112,11 +113,6 @@ export interface ThreadLiveStructure {
   readonly live: LiveState | null
   readonly parting: AssistantMessage | null
   readonly runActive: boolean
-}
-
-export interface ThreadDockState {
-  readonly pendingQuestions?: readonly KikoPendingQuestion[]
-  readonly pendingApprovals?: readonly ThreadPendingApproval[]
 }
 
 export interface OwnerProfile {
@@ -268,8 +264,6 @@ export function extractLiveReasoningText(
   return null
 }
 
-const EMPTY_PENDING_QUESTIONS: readonly KikoPendingQuestion[] = []
-const EMPTY_PENDING_APPROVALS: readonly ThreadPendingApproval[] = []
 const EMPTY_SUBAGENTS: readonly SubagentRecord[] = []
 const EMPTY_SIDEBAR_SUBAGENTS: readonly ThreadSubagentBadge[] = []
 
@@ -287,7 +281,8 @@ export interface AppStoreState {
   committed: Readonly<Record<string, ThreadCommitted>>
   live: Readonly<Record<string, ThreadLive>>
   liveStructure: Readonly<Record<string, ThreadLiveStructure>>
-  dock: Readonly<Record<string, ThreadDockState>>
+  /** Asks the backend took an answer for, hidden from the dock until the run records the answer. */
+  answeredAsks: Readonly<Record<string, readonly string[]>>
   threadModelOverrides: Readonly<Record<string, ThreadModelOverride>>
   subagentsByParent: Readonly<Record<string, readonly SubagentRecord[]>>
   subagentByChildThread: Readonly<Record<string, SubagentRecord>>
@@ -310,7 +305,7 @@ export const useAppStore = create<AppStoreState>()(() => ({
   committed: {},
   live: {},
   liveStructure: {},
-  dock: {},
+  answeredAsks: {},
   threadModelOverrides: {},
   subagentsByParent: {},
   subagentByChildThread: {},
@@ -348,10 +343,32 @@ export const useLiveReasoningText = (
   useAppStore((s) =>
     enabled && entryId ? extractLiveReasoningText(s.live[sessionId]?.live, entryId) : null,
   )
-export const useThreadPendingQuestions = (id: string) =>
-  useAppStore((s) => s.dock[id]?.pendingQuestions ?? EMPTY_PENDING_QUESTIONS)
-export const useThreadPendingApprovals = (id: string) =>
-  useAppStore((s) => s.dock[id]?.pendingApprovals ?? EMPTY_PENDING_APPROVALS)
+const threadTimelineOf = (s: AppStoreState, id: string) => {
+  const committed = s.committed[id] ?? EMPTY_COMMITTED
+  const live = s.liveStructure[id] ?? EMPTY_LIVE_STRUCTURE
+  return threadTimelineInput({
+    threadId: id,
+    entries: committed.entries,
+    live: live.live,
+    steps: committed.steps,
+    placed: committed.placed,
+    parting: live.parting,
+    subagentsByCallId: subagentsByCallIdOf(s.subagentsByParent[id] ?? EMPTY_SUBAGENTS),
+  })
+}
+const unanswered = new WeakMap<readonly { readonly requestId: string }[], { readonly answered: readonly string[]; readonly result: readonly { readonly requestId: string }[] }>()
+const withoutAnswered = <A extends { readonly requestId: string }>(asks: readonly A[], answered: readonly string[] | undefined): readonly A[] => {
+  if (!answered || !asks.some((ask) => answered.includes(ask.requestId))) return asks
+  const cached = unanswered.get(asks)
+  if (cached?.answered === answered) return cached.result as readonly A[]
+  const result = asks.filter((ask) => !answered.includes(ask.requestId))
+  unanswered.set(asks, { answered, result })
+  return result
+}
+export const useThreadPendingQuestions = (id: string): readonly KikoPendingQuestion[] =>
+  useAppStore((s) => withoutAnswered(threadTimelineOf(s, id).pendingQuestions, s.answeredAsks[id]))
+export const useThreadPendingApprovals = (id: string): readonly ThreadPendingApproval[] =>
+  useAppStore((s) => withoutAnswered(threadTimelineOf(s, id).pendingApprovals, s.answeredAsks[id]))
 export const useThreadModelOverride = (id: string): ThreadModelOverride | undefined =>
   useAppStore((s) => s.threadModelOverrides[id])
 export const useThreadSubagents = (parentThreadId: string): readonly SubagentRecord[] =>
@@ -392,28 +409,6 @@ export function pushAppToast(input: {
   useAppStore.setState({ lastToast: { id: ++toastSeq, ...input } })
 }
 
-export function setThreadPendingCards(
-  sessionId: string,
-  pendingQuestions: readonly KikoPendingQuestion[],
-  pendingApprovals: readonly ThreadPendingApproval[],
-): void {
-  useAppStore.setState((s) => {
-    const prev = s.dock[sessionId] ?? {}
-    if (
-      sameValueDeep(prev.pendingQuestions ?? [], pendingQuestions) &&
-      sameValueDeep(prev.pendingApprovals ?? [], pendingApprovals)
-    ) {
-      return s
-    }
-    return {
-      dock: {
-        ...s.dock,
-        [sessionId]: { ...prev, pendingQuestions, pendingApprovals },
-      },
-    }
-  })
-}
-
 export function setThreadModelOverride(sessionId: string, patch: ThreadModelOverride): void {
   useAppStore.setState((prev) => {
     const current = prev.threadModelOverrides[sessionId]
@@ -430,15 +425,6 @@ export function setThreadModelOverride(sessionId: string, patch: ThreadModelOver
         [sessionId]: next,
       },
     }
-  })
-}
-
-export function clearThreadDock(sessionId: string): void {
-  useAppStore.setState((s) => {
-    if (!s.dock[sessionId]) return s
-    const next = { ...s.dock }
-    delete next[sessionId]
-    return { dock: next }
   })
 }
 
@@ -760,7 +746,7 @@ function purgeThread(id: string): void {
     const committed = { ...prev.committed }
     const live = { ...prev.live }
     const liveStructure = { ...prev.liveStructure }
-    const dock = { ...prev.dock }
+    const answeredAsks = { ...prev.answeredAsks }
     const threadModelOverrides = { ...prev.threadModelOverrides }
     const subagentsByParent = { ...prev.subagentsByParent }
     const sidebarSubagentsByParent = { ...prev.sidebarSubagentsByParent }
@@ -777,7 +763,7 @@ function purgeThread(id: string): void {
     delete committed[id]
     delete live[id]
     delete liveStructure[id]
-    delete dock[id]
+    delete answeredAsks[id]
     delete threadModelOverrides[id]
     delete subagentsByParent[id]
     delete sidebarSubagentsByParent[id]
@@ -786,7 +772,7 @@ function purgeThread(id: string): void {
       committed,
       live,
       liveStructure,
-      dock,
+      answeredAsks,
       threadModelOverrides,
       subagentsByParent,
       subagentByChildThread,
@@ -1451,8 +1437,14 @@ export function clearError(sessionId: string): void {
 
 export async function answerAsk(sessionId: string, answer: string): Promise<void> {
   try {
-    await callBackend("ask.answer", { sessionId, answer })
-    clearThreadDock(sessionId)
+    const { answered } = await callBackend("ask.answer", { sessionId, answer })
+    if (answered) {
+      useAppStore.setState((s) => {
+        const timeline = threadTimelineOf(s, sessionId)
+        const asked = [...timeline.pendingQuestions, ...timeline.pendingApprovals].map((ask) => ask.requestId)
+        return { answeredAsks: { ...s.answeredAsks, [sessionId]: asked } }
+      })
+    }
   } catch (err) {
     if (Schema.is(RequestError)(err) && err.code === "disconnected") return
     const message = err instanceof Error ? err.message : String(err)
