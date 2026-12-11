@@ -8,7 +8,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { useEffect, useState } from "react"
 import { AppIcon } from "~/components/ui/huge-icon"
-import { useKikoAuth } from "~/lib/clerk"
+import { useKikoAuth } from "~/backend/auth-react"
 import { deployCloudflareBackend, startCloudflareOAuth } from "~/lib/cloudflare-onboarding"
 import { cn } from "~/lib/utils"
 

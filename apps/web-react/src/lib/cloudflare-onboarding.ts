@@ -1,4 +1,4 @@
-import { setBackendConfig, type BackendConnectionConfig } from "./backend-config"
+import { forgetBackend, refreshBackend } from "~/backend/actions"
 
 const CF_OAUTH_AUTH_URL = "https://dash.cloudflare.com/oauth2/auth"
 const PKCE_VERIFIER_KEY = "kiko.cf.pkce.verifier"
@@ -23,35 +23,6 @@ function savePkceGrant(verifier: string, state: string): void {
   }
 }
 
-/** Remove every PKCE artifact (session + localStorage fallback). Called synchronously on sign-out. */
-export function clearCloudflarePkceKeys(): void {
-  try {
-    sessionStorage.removeItem(PKCE_VERIFIER_KEY)
-    sessionStorage.removeItem(PKCE_STATE_KEY)
-  } catch {
-    // ignore storage errors
-  }
-  try {
-    localStorage.removeItem(PKCE_FALLBACK_KEY)
-  } catch {
-    // ignore storage errors
-  }
-}
-
-// Monotonic epoch for backend writes. Deploy/connect/disconnect (and sign-out
-// via the auth bridge) bump it, so a slow pre-connect sync captured earlier
-// can never overwrite a newer user-initiated write.
-let backendWriteEpoch = 0
-
-export function getBackendWriteEpoch(): number {
-  return backendWriteEpoch
-}
-
-export function bumpBackendWriteEpoch(): number {
-  backendWriteEpoch += 1
-  return backendWriteEpoch
-}
-
 export type ControlPlaneFault = "user" | "platform" | "unknown"
 
 // @effect-diagnostics-next-line extendsNativeError:off
@@ -67,47 +38,6 @@ class ControlPlaneError extends Error {
     this.status = init.status
     this.fault = init.fault ?? "unknown"
     this.code = init.code ?? null
-  }
-}
-
-/**
- * Normalize deploy/connect/sync backend payloads, whose field names differ
- * by endpoint (`accountId` vs `cfAccountId`, `subdomain` vs `cfSubdomain`,
- * `version` vs `deployedVersion`). Returns null when no origin is present.
- */
-function normalizeBackendConfig(raw: unknown): BackendConnectionConfig | null {
-  if (!raw || typeof raw !== "object") return null
-  const r = raw as Record<string, unknown>
-  const originRaw =
-    typeof r.backendOrigin === "string"
-      ? r.backendOrigin
-      : typeof r.origin === "string"
-        ? r.origin
-        : typeof r.url === "string"
-          ? r.url
-          : typeof r.workerUrl === "string"
-            ? r.workerUrl
-            : ""
-  if (!originRaw.trim()) return null
-  const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null)
-  const deployedVersion = str(r.version) ?? str(r.deployedVersion)
-  const latestVersion = str(r.latestVersion)
-  return {
-    backendOrigin: originRaw.replace(/\/+$/, ""),
-    accessKey: str(r.accessKey),
-    clerkUserId: str(r.clerkUserId) ?? str(r.userId) ?? undefined,
-    authMethod: r.authMethod === "oauth" || r.authMethod === "api_token" ? r.authMethod : undefined,
-    cfAccountId: str(r.accountId) ?? str(r.cfAccountId),
-    cfSubdomain: str(r.subdomain) ?? str(r.cfSubdomain),
-    workerName: str(r.workerName),
-    r2Enabled: Boolean(r.r2Enabled),
-    maxFileBytes: typeof r.maxFileBytes === "number" ? r.maxFileBytes : 4 * 1024 * 1024,
-    deployedVersion,
-    latestVersion,
-    updateAvailable:
-      typeof r.updateAvailable === "boolean"
-        ? r.updateAvailable
-        : Boolean(deployedVersion && latestVersion && deployedVersion !== latestVersion),
   }
 }
 
@@ -174,14 +104,6 @@ export interface CloudflareAccountProbe {
   readonly existingWorker: boolean
 }
 
-declare const __KIKO_WEB_BUILD_ID__: string | undefined
-
-export function getCurrentWebBuildId(): string {
-  return typeof __KIKO_WEB_BUILD_ID__ === "string" && __KIKO_WEB_BUILD_ID__.length > 0
-    ? __KIKO_WEB_BUILD_ID__
-    : "dev"
-}
-
 export interface ControlPlaneConfig {
   readonly latestServerVersion: string
   readonly webBuildId?: string | null
@@ -231,31 +153,8 @@ async function controlPlaneFetch<T>(
   return json
 }
 
-export async function fetchControlPlaneHealth(): Promise<ControlPlaneConfig> {
+async function fetchControlPlaneHealth(): Promise<ControlPlaneConfig> {
   return controlPlaneFetch<ControlPlaneConfig>("/api/control/health", null)
-}
-
-/**
- * Pure fetch of the authenticated Clerk user's connected backend.
- * Deliberately does NOT write local config: callers (auth bridge) guard the
- * write with a monotonic epoch + userId check, so a slow pre-connect sync
- * can never overwrite a newer deploy/switch.
- */
-export async function syncUserBackendFromControlPlane(
-  clerkToken: string,
-  opts?: { readonly clerkUserId?: string | null },
-): Promise<BackendConnectionConfig | null> {
-  const res = await controlPlaneFetch<{
-    readonly connected: boolean
-    readonly backend?: unknown
-  }>("/api/control/backend", clerkToken)
-
-  if (!res.connected || !res.backend) {
-    return null
-  }
-  const normalized = normalizeBackendConfig(res.backend)
-  if (!normalized) return null
-  return normalized.clerkUserId || !opts?.clerkUserId ? normalized : { ...normalized, clerkUserId: opts.clerkUserId }
 }
 
 /** Launch the PKCE Cloudflare OAuth redirect flow (public client, zero secrets in browser). */
@@ -348,10 +247,7 @@ export async function registerCloudflareSubdomain(
 }
 
 export type CloudflareConnectResult =
-  | {
-      readonly status: "deployed"
-      readonly backend: BackendConnectionConfig
-    }
+  | { readonly status: "deployed" }
   | {
       readonly status: "choose_account"
       readonly cfAccessToken: string
@@ -367,7 +263,7 @@ const inFlightConnects = new Map<string, Promise<CloudflareConnectResult>>()
  */
 export function connectCloudflareCallback(
   clerkToken: string,
-  params: { readonly code: string; readonly state?: string | null; readonly clerkUserId?: string | null },
+  params: { readonly code: string; readonly state?: string | null },
 ): Promise<CloudflareConnectResult> {
   const existing = inFlightConnects.get(params.code)
   if (existing) return existing
@@ -390,16 +286,7 @@ export function connectCloudflareCallback(
         timezone,
       }),
     })
-    if (res.status === "deployed") {
-      const normalized = normalizeBackendConfig(res.backend)
-      if (normalized) {
-        const backend =
-          normalized.clerkUserId || !params.clerkUserId ? normalized : { ...normalized, clerkUserId: params.clerkUserId }
-        bumpBackendWriteEpoch()
-        setBackendConfig(backend)
-        return { ...res, backend }
-      }
-    }
+    if (res.status === "deployed") await refreshBackend()
     return res
   })()
 
@@ -437,12 +324,11 @@ export async function deployCloudflareBackend(
     readonly workerName?: string
     readonly subdomain?: string
     readonly preferR2?: boolean
-    readonly clerkUserId?: string | null
   },
-): Promise<BackendConnectionConfig> {
+): Promise<void> {
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
-  const { cfAccessToken, clerkUserId, ...rest } = input
-  const res = await controlPlaneFetch<{ readonly backend: unknown }>(
+  const { cfAccessToken, ...rest } = input
+  await controlPlaneFetch<{ readonly backend: unknown }>(
     "/api/control/cloudflare/deploy",
     clerkToken,
     {
@@ -450,28 +336,14 @@ export async function deployCloudflareBackend(
       body: JSON.stringify({
         ...rest,
         ...(cfAccessToken?.trim() ? { cfAccessToken } : {}),
-        ...(clerkUserId ? { clerkUserId } : {}),
         timezone,
       }),
     },
   )
-  const normalized = normalizeBackendConfig(res.backend)
-  if (!normalized) {
-    throw new ControlPlaneError({
-      status: 502,
-      fault: "platform",
-      code: "malformed_deploy_response",
-      message: "Control plane returned a malformed deploy response",
-    })
-  }
-  const backend = normalized.clerkUserId || !clerkUserId ? normalized : { ...normalized, clerkUserId }
-  bumpBackendWriteEpoch()
-  setBackendConfig(backend)
-  return backend
+  await refreshBackend()
 }
 
 export async function disconnectBackend(clerkToken: string): Promise<void> {
   await controlPlaneFetch("/api/control/backend", clerkToken, { method: "DELETE" })
-  bumpBackendWriteEpoch()
-  setBackendConfig(null)
+  await forgetBackend()
 }

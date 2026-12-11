@@ -1,122 +1,28 @@
+
 import { KIKO_API } from "@kiko/protocol"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as Option from "effect/Option"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
+import { BackendConfig, type StoredBackend } from "~/backend/BackendConfig"
+import { runtime } from "./runtime"
 
-export interface BackendCapabilities {
-  readonly r2: boolean
-  readonly maxFileBytes: number
-  readonly email: boolean
-  readonly headless: boolean
-}
+export type BackendConnectionConfig = StoredBackend
 
-export interface BackendConnectionConfig {
-  readonly backendOrigin: string
-  readonly accessKey: string | null
-  readonly clerkUserId?: string
-  readonly authMethod?: "oauth" | "api_token"
-  readonly cfAccountId?: string | null
-  readonly cfSubdomain?: string | null
-  readonly workerName?: string | null
-  readonly r2Enabled?: boolean
-  readonly maxFileBytes?: number
-  readonly deployedVersion?: string | null
-  readonly latestVersion?: string | null
-  readonly updateAvailable?: boolean
-}
-
-const STORAGE_KEY = "kiko.backend.config.v1"
-
-const listeners = new Set<() => void>()
-let cachedConfig: BackendConnectionConfig | null | undefined
-
-function parseStoredConfig(raw: string | null): BackendConnectionConfig | null {
-  if (!raw) return null
-  try {
-    const parsed = JSON.parse(raw) as Partial<BackendConnectionConfig> | null
-    if (!parsed || typeof parsed.backendOrigin !== "string" || !parsed.backendOrigin.trim()) return null
-    return {
-      backendOrigin: parsed.backendOrigin.replace(/\/+$/, ""),
-      accessKey: typeof parsed.accessKey === "string" && parsed.accessKey.trim() ? parsed.accessKey.trim() : null,
-      clerkUserId:
-        typeof parsed.clerkUserId === "string" && parsed.clerkUserId.trim() ? parsed.clerkUserId.trim() : undefined,
-      authMethod: parsed.authMethod === "oauth" || parsed.authMethod === "api_token" ? parsed.authMethod : undefined,
-      cfAccountId: parsed.cfAccountId ?? null,
-      cfSubdomain: parsed.cfSubdomain ?? null,
-      workerName: parsed.workerName ?? null,
-      r2Enabled: Boolean(parsed.r2Enabled),
-      maxFileBytes: typeof parsed.maxFileBytes === "number" ? parsed.maxFileBytes : 4 * 1024 * 1024,
-      deployedVersion: parsed.deployedVersion ?? null,
-      latestVersion: parsed.latestVersion ?? null,
-      updateAvailable: Boolean(parsed.updateAvailable),
-    }
-  } catch {
-    return null
-  }
-}
-
-function readStoredConfig(): BackendConnectionConfig | null {
-  if (typeof window === "undefined") return null
-  try {
-    return parseStoredConfig(window.localStorage.getItem(STORAGE_KEY))
-  } catch {
-    return null
-  }
-}
-
-function connectionIdentity(config: BackendConnectionConfig | null): string {
-  return config ? `${config.backendOrigin}\0${config.accessKey ?? ""}` : ""
-}
-
-function notifyIfConnectionChanged(prev: BackendConnectionConfig | null | undefined, next: BackendConnectionConfig | null): void {
-  if (connectionIdentity(prev ?? null) === connectionIdentity(next)) return
-  for (const listener of listeners) listener()
-}
-
-let storageListenerInstalled = false
-
-function ensureStorageListener(): void {
-  if (storageListenerInstalled || typeof window === "undefined" || typeof window.addEventListener !== "function") return
-  storageListenerInstalled = true
-  window.addEventListener("storage", (event: StorageEvent) => {
-    if (event.key !== STORAGE_KEY && event.key !== null) return
-    const prev = cachedConfig
-    cachedConfig = event.newValue !== undefined && event.key === STORAGE_KEY ? parseStoredConfig(event.newValue) : readStoredConfig()
-    notifyIfConnectionChanged(prev, cachedConfig)
-  })
-}
-
+/** The signed-in user's stored backend, read from the BackendConfig service. */
 export function getBackendConfig(): BackendConnectionConfig | null {
-  ensureStorageListener()
-  if (cachedConfig === undefined) {
-    cachedConfig = readStoredConfig()
-  }
-  return cachedConfig
+  return Option.getOrNull(runtime.runSync(Effect.flatMap(BackendConfig, (config) => SubscriptionRef.get(config.current))))
 }
 
-export function setBackendConfig(config: BackendConnectionConfig | null): void {
-  ensureStorageListener()
-  const prev = cachedConfig === undefined ? readStoredConfig() : cachedConfig
-  cachedConfig = config
-    ? { ...config, backendOrigin: config.backendOrigin.replace(/\/+$/, "") }
-    : null
-  if (typeof window !== "undefined") {
-    try {
-      if (cachedConfig) {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(cachedConfig))
-      } else {
-        window.localStorage.removeItem(STORAGE_KEY)
-      }
-    } catch {
-      // Ignore storage quota errors
-    }
-  }
-  // Persist metadata-only updates (version, capabilities, owner) without
-  // notifying: origin+accessKey identity is what drives WS reconnects.
-  notifyIfConnectionChanged(prev, cachedConfig)
-}
-
+/** Calls `listener` when the backend endpoint, key or owner changes. */
 export function subscribeBackendConfig(listener: () => void): () => void {
-  ensureStorageListener()
-  listeners.add(listener)
-  return () => listeners.delete(listener)
+  const fiber = runtime.runFork(
+    Effect.flatMap(BackendConfig, (config) =>
+      config.connectionChanges.pipe(Stream.drop(1), Stream.runForEach(() => Effect.sync(listener))),
+    ),
+  )
+  return () => void runtime.runFork(Fiber.interrupt(fiber))
 }
 
 /** Whether the app is talking to a cross-origin user backend (e.g. app.kiko.works -> user.workers.dev). */
