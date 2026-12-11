@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   CF_OAUTH_SCOPES,
   CF_TOKEN_TEMPLATE_URL,

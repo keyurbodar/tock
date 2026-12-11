@@ -1,10 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-const oxlint = join(import.meta.dir, "../../../node_modules/.bin/oxlint")
+const oxlint = join(import.meta.dirname, "../../../node_modules/.bin/oxlint")
 const RULE = "kiko-web/no-unreasoned-state-sync"
 
 let dir = ""
@@ -19,7 +19,7 @@ beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "kiko-web-lint-"))
   writeFileSync(
     join(dir, ".oxlintrc.json"),
-    JSON.stringify({ jsPlugins: [join(import.meta.dir, "../lint/index.ts")], rules: { "no-unused-vars": "off", [RULE]: "error" } }),
+    JSON.stringify({ jsPlugins: [join(import.meta.dirname, "../lint/index.ts")], rules: { "no-unused-vars": "off", [RULE]: "error" } }),
   )
 })
 
