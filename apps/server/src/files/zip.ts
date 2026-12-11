@@ -8,7 +8,7 @@ import * as Stream from "effect/Stream";
 const DEFAULT_MAX_COMPRESSION_RATIO = 100;
 const DEFAULT_RATIO_CHECK_MIN_BYTES = 1024 * 1024;
 const MIN_ARCHIVE_DECOMPRESSED_CEILING = 64 * 1024 * 1024;
-export const DEFAULT_MAX_ZIP_ENTRIES = 2000;
+const DEFAULT_MAX_ZIP_ENTRIES = 2000;
 
 export class ZipLimitError extends Schema.TaggedError<
   ZipLimitError,

@@ -48,8 +48,6 @@ const KIKO_CODEMODE_METHODS = `
 // against it keep typechecking, and the legacy host functions stay registered below.
 export const KIKO_CODEMODE_DTS = `declare namespace kiko {${KIKO_CODEMODE_METHODS}}\ndeclare namespace tock {${KIKO_CODEMODE_METHODS}}`;
 
-/** Legacy name kept for importers written against the pre-rename module. */
-export const TOCK_CODEMODE_DTS = KIKO_CODEMODE_DTS;
 
 export interface DjsHostBridge {
   vault: Vault;
@@ -117,28 +115,6 @@ export class DjsRuntime {
 
   constructor(bridge: DjsHostBridge) {
     this.bridge = bridge;
-  }
-
-  /**
-   * Parse an inline HTML <script> block inside the djs WASM engine without executing DOM code,
-   * catching syntax errors, unbalanced braces, and malformed literals inside the Cloudflare Worker at zero cost.
-   */
-  async checkScriptSyntax(
-    jsSource: string,
-    isModule = false,
-  ): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
-    const { createDjsSandbox } = await import("./djs-wasm.js");
-    const sb = await createDjsSandbox({
-      memoryLimit: SYNTAX_MEMORY_LIMIT,
-      maxFuel: SYNTAX_FUEL_PER_SCRIPT,
-      jsonBoundary: true,
-      typescript: false,
-    });
-    try {
-      return await checkScriptInSandbox(sb, jsSource, isModule);
-    } finally {
-      sb.dispose();
-    }
   }
 
   async previewHtml(source: string): Promise<{

@@ -18,14 +18,8 @@ export interface ParsedSkillFrontmatter {
 const FRONTMATTER_RE = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/;
 const EMPTY_FRONTMATTER_RE = /^---[ \t]*\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/;
 
-/** Canonical prefixed ULID minted by `newSkillId()` (`skl_01…`). */
-const SKILL_ID_RE = /^skl_[0-9A-HJKMNP-TV-Z]{26}$/;
 /** Any canonical prefixed ULID (e.g. `skl_…`, `plg_…`) stored verbatim as a name. */
 const PREFIXED_ID_RE = /^[a-z]+_[0-9A-HJKMNP-TV-Z]{26}$/;
-
-export function isSkillId(value: unknown): value is string {
-  return typeof value === "string" && SKILL_ID_RE.test(value);
-}
 
 function isPrefixedId(value: string): boolean {
   return PREFIXED_ID_RE.test(value);

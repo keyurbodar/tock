@@ -136,10 +136,6 @@ export class UnifiedMemory {
     this.bumpRecallEpoch();
   }
 
-  invalidateCache(): void {
-    this.invalidateCaches();
-  }
-
   getCore(): { content: string; version: number; updatedAt: number } {
     if (this.coreCache) return this.coreCache;
     const row = this.sql.exec(`SELECT content, version, updated_at FROM tock_memory_core WHERE id = 1`).one();

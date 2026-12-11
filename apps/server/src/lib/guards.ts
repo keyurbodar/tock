@@ -22,11 +22,7 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "web_fetch",
 ]);
 
-export type BudgetStopAction = { readonly kind: "stop"; readonly note: string };
-export type BudgetNudgeAction =
-  | { readonly kind: "update"; readonly note: string }
-  | { readonly kind: "wrap_up"; readonly note: string };
-export type BudgetAction = BudgetNudgeAction | BudgetStopAction;
+export type BudgetNudgeAction = { readonly kind: "update"; readonly note: string };
 
 export function stableJson(value: unknown): string {
   if (value === null || typeof value !== "object") {
@@ -50,44 +46,35 @@ export function clipToolResult(text: string, maxChars = MAX_TOOL_RESULT_CHARS): 
 export class TurnBudget {
   #startedAt: number | null = null;
   #lastUpdateAt = 0;
-  #given = new Set<BudgetAction["kind"]>();
+  #nudged = false;
 
   start(now = Date.now()): void {
     this.#startedAt = now;
     this.#lastUpdateAt = now;
-    this.#given.clear();
+    this.#nudged = false;
   }
 
   spoke(now = Date.now()): void {
     this.#lastUpdateAt = now;
-    this.#given.delete("update");
+    this.#nudged = false;
   }
 
   reset(): void {
     this.#startedAt = null;
     this.#lastUpdateAt = 0;
-    this.#given.clear();
-  }
-
-  /** Never wall-clock block an actively working model; only loop/stall guards interrupt stuck runs. */
-  checkStop(_now = Date.now()): BudgetStopAction | null {
-    return null;
+    this.#nudged = false;
   }
 
   checkNudge(now = Date.now()): BudgetNudgeAction | null {
     if (this.#startedAt === null) return null;
-    if (now - this.#lastUpdateAt >= UPDATE_AFTER_MS && !this.#given.has("update")) {
-      this.#given.add("update");
+    if (now - this.#lastUpdateAt >= UPDATE_AFTER_MS && !this.#nudged) {
+      this.#nudged = true;
       return {
         kind: "update",
         note: "turn_budget_update: Over a minute has passed without a status update. Briefly tell the owner what you found so far and what you are trying next.",
       };
     }
     return null;
-  }
-
-  check(now = Date.now()): BudgetAction | null {
-    return this.checkStop(now) ?? this.checkNudge(now);
   }
 }
 
@@ -139,16 +126,8 @@ export class ExecutionGuards {
     this.turnBudgets.get(sessionId)?.spoke(now);
   }
 
-  checkTurnStop(sessionId: string, now = Date.now()): BudgetStopAction | null {
-    return this.turnBudgets.get(sessionId)?.checkStop(now) ?? null;
-  }
-
   checkTurnNudge(sessionId: string, now = Date.now()): BudgetNudgeAction | null {
     return this.turnBudgets.get(sessionId)?.checkNudge(now) ?? null;
-  }
-
-  checkTurnBudget(sessionId: string, now = Date.now()): BudgetAction | null {
-    return this.turnBudgets.get(sessionId)?.check(now) ?? null;
   }
 
   checkLoop(
@@ -164,10 +143,5 @@ export class ExecutionGuards {
     this.lastCallBySession.set(sessionId, { sig, count });
     this.boundFifo(this.lastCallBySession);
     return { blocked: count > this.budget.maxConsecutiveIdentical, count };
-  }
-
-  clearSession(sessionId: string): void {
-    this.lastCallBySession.delete(sessionId);
-    this.turnBudgets.delete(sessionId);
   }
 }
