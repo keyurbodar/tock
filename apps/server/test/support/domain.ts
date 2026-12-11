@@ -105,6 +105,7 @@ export const makeDomainRuntime = (seed: DoSeed): DomainRuntime => {
       backgroundSessions: new Set(),
       reconciledSessions: new Set(),
       lastOperationId: new Map(),
+      sendLocks: new Map(),
       syncedModels: new Map(),
       naming: new Set(),
       warn: () => Effect.void,
