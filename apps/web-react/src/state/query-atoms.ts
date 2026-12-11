@@ -1,5 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import * as Atom from "effect/reactivity/Atom"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
@@ -7,7 +8,6 @@ import * as Reactivity from "effect/reactivity/Reactivity"
 import * as Schema from "effect/Schema"
 import { createContext, useCallback, useRef, useState } from "react"
 import { clearPersistedQueries, PERSISTED_QUERY_PREFIX } from "~/lib/query-cache"
-import { runtimeAtom } from "~/lib/runtime"
 import { storedJson } from "../lib/web-storage"
 
 /**
@@ -22,6 +22,9 @@ export const appRegistry = AtomRegistry.make()
 export type QueryKey = readonly unknown[]
 
 const IDLE_TTL = "10 minutes"
+
+/** Loaders are plain promises, so query atoms need no app service: only the shared Reactivity of the atom runtime. */
+const queryRuntime = Atom.runtime(Layer.empty)
 
 const loaders = new Map<string, () => Promise<unknown>>()
 const domains = new Set<string>()
@@ -46,14 +49,14 @@ const queryAtom = Atom.family((id: string) => {
     try: () => loaders.get(id)!(),
     catch: (cause) => new QueryError({ message: cause instanceof Error ? cause.message : String(cause), cause }),
   }).pipe(Effect.tap((value) => (persisted.has(id) ? Effect.sync(() => writePersisted(id, value)) : Effect.void)))
-  return runtimeAtom
+  return queryRuntime
     .atom(load, initial === undefined ? undefined : { initialValue: initial })
     .pipe(Atom.withReactivity([domain]), Atom.setIdleTTL(IDLE_TTL))
 })
 
 const idleAtom = Atom.make(AsyncResult.initial<unknown, QueryError>())
 
-const invalidateAtom = runtimeAtom.fn((keys: ReadonlyArray<string>) => Reactivity.invalidate(keys))
+const invalidateAtom = queryRuntime.fn((keys: ReadonlyArray<string>) => Reactivity.invalidate(keys))
 let invalidateMounted = false
 
 /** Refetches every mounted query whose domain (its key's first element) is one of `keys`. */
