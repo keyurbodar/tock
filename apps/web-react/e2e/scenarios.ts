@@ -537,6 +537,51 @@ const offlineReload: Scenario = {
   },
 }
 
+/**
+ * Phase 5: a thread's IndexedDB cache is read when the thread opens. The seed puts 70 cached threads in
+ * the read model and opens the least recent one with the backend unreachable, so only IndexedDB can answer.
+ */
+const cachedThreadOnOpen: Scenario = {
+  name: "cached-thread-on-open",
+  covers: "Phase 5: openThread reads the thread's IndexedDB cache on demand (beyond 64 threads, backend down)",
+  run: async ({ open }) => {
+    const session = await open({
+      setup: async (context) => {
+        await returningUser.setup(context)
+        await signedInClerk(context)
+        await context.route(`${BACKEND}/**`, (route) => route.abort("namenotresolved"))
+      },
+    })
+    const { page } = session
+    await page.locator("aside").first().waitFor({ timeout: 10_000 })
+    const seeded = await page.evaluate(
+      () =>
+        new Promise<number>((resolve, reject) => {
+          const req = indexedDB.open("tock")
+          req.onerror = () => reject(req.error)
+          req.onsuccess = () => {
+            const db = req.result
+            const tx = db.transaction(["thread_meta", "thread_entries"], "readwrite")
+            const now = Date.now()
+            for (let i = 0; i < 70; i++) {
+              const sessionId = `chan-cached-${String(i).padStart(2, "0")}`
+              tx.objectStore("thread_meta").put({ sessionId, stream: null, count: 1, updatedAt: now - i * 60_000 })
+              tx.objectStore("thread_entries").put(
+                { id: `cached-${i}`, kind: "message", model: [{ role: "user", content: `Cached words in thread ${i}`, timestamp: now - i * 60_000 }] },
+                [sessionId, 0],
+              )
+            }
+            tx.oncomplete = () => resolve(70)
+            tx.onerror = () => reject(tx.error)
+          }
+        }),
+    )
+    assert(seeded === 70, "could not seed the read model")
+    await page.goto(new URL("/c/chan-cached-69", page.url()).href)
+    await expectText({ ...session, startedAt: Date.now() }, "Cached words in thread 69", 5_000)
+  },
+}
+
 /** C4 on a fixture build: a snapshot that says older history exists offers "Load earlier messages", which prepends it. */
 export const loadOlderHistory: Scenario = {
   name: "load-older",
@@ -670,6 +715,7 @@ export const composerSend: Scenario = {
 
 export const scenarios: Scenario[] = [
   offlineReload,
+  cachedThreadOnOpen,
   rumBeacon,
   noEndlessMotion,
   idlePrefetch,
