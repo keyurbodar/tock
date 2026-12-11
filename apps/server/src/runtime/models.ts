@@ -8,7 +8,7 @@ import type {
   Models,
   MutableModels,
 } from "@earendil-works/pi-ai";
-import { builtinModels } from "@earendil-works/pi-ai/providers/all";
+import { createModels } from "@earendil-works/pi-ai";
 import type { Env } from "../env.js";
 import type { Vault } from "../storage/Vault.js";
 /** The scripted demo model's spec (apps/server/.dev.vars DEV_ALLOW_ANON=1); never allowed outside dev. */
@@ -159,11 +159,22 @@ function createVaultCredentialStore(domain: DomainRuntime, vault: Vault["Service
   };
 }
 
-export function buildModels(domain: DomainRuntime, vault: Vault["Service"]): { models: MutableModels; credentials: CredentialStore } {
+/**
+ * The model registry starts empty; `loadCatalog` fills it with pi-ai's built-in providers on first use. The catalog
+ * (about 900 KB of provider data) is a lazy chunk, so a Worker starts without evaluating it.
+ */
+export function buildModels(
+  domain: DomainRuntime,
+  vault: Vault["Service"],
+): { models: MutableModels; credentials: CredentialStore; loadCatalog: () => Promise<void> } {
   const credentials = createVaultCredentialStore(domain, vault);
-  const models = builtinModels({ credentials });
-
-  return { models, credentials };
+  const models = createModels({ credentials });
+  let catalog: Promise<void> | undefined;
+  const loadCatalog = () =>
+    (catalog ??= import("@earendil-works/pi-ai/providers/all").then(({ builtinProviders }) => {
+      for (const provider of builtinProviders()) models.setProvider(provider);
+    }));
+  return { models, credentials, loadCatalog };
 }
 
 /**

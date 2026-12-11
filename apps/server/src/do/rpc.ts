@@ -302,8 +302,10 @@ export async function dispatchRpcRequest(
       return refreshed;
     }
     case "providers.list":
+      await ctx.modelsReadyNow();
       return await listPiProviders(ctx.models, ctx.credentials);
     case "providers.setApiKey": {
+      await ctx.modelsReadyNow();
       const saved = await validateAndSaveProviderApiKey(
         ctx.models,
         ctx.credentials,
@@ -315,6 +317,7 @@ export async function dispatchRpcRequest(
       return saved;
     }
     case "providers.oauthStart":
+      await ctx.modelsReadyNow();
       return await startProviderOAuth(ctx.models, frame.providerId);
     case "providers.oauthSubmit": {
       const res = await submitProviderOAuthPrompt(frame.flowId, frame.value);
@@ -333,6 +336,7 @@ export async function dispatchRpcRequest(
       return res;
     }
     case "providers.disconnect": {
+      await ctx.modelsReadyNow();
       const res = await disconnectProvider(ctx.models, frame.providerId);
       ctx.announce("domain.changed", { domain: "models", action: "delete", id: frame.providerId });
       return res;
