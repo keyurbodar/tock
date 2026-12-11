@@ -59,7 +59,7 @@ export function makeComposioToolkits<E>({
     if (connected) current.add(normalized);
     else current.delete(normalized);
     sql.exec(
-      `INSERT OR REPLACE INTO tock_meta (key, value) VALUES (?, ?)`,
+      `INSERT INTO tock_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       COMPOSIO_CONNECTED_TOOLKITS_META_KEY,
       JSON.stringify([...current].sort()),
     );
@@ -183,7 +183,7 @@ export function makeComposioToolkits<E>({
       const statuses = parseComposioSearchConnectionStatuses(raw);
       for (const [k, active] of statuses.entries()) setComposioToolkitConnected(k, active);
       sql.exec(
-        `INSERT OR REPLACE INTO tock_meta (key, value) VALUES (?, ?)`,
+        `INSERT INTO tock_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
         COMPOSIO_LAST_SYNC_META_KEY,
         String(yield* Clock.currentTimeMillis),
       );
@@ -192,7 +192,7 @@ export function makeComposioToolkits<E>({
       Effect.catchCause(() =>
         Effect.sync(() =>
           sql.exec(
-            `INSERT OR REPLACE INTO tock_meta (key, value) VALUES (?, ?)`,
+            `INSERT INTO tock_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
             COMPOSIO_LAST_SYNC_META_KEY,
             String(now - COMPOSIO_SYNC_TTL_MS + 120_000),
           ),
