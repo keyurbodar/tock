@@ -29,10 +29,10 @@ export function useFormFieldRegistration(
   const validation = useFormValidation()
   const getValueRef = useRef(getValue)
   getValueRef.current = getValue
-  const keyList = keys.filter((k): k is string => Boolean(k))
-  const keySig = keyList.join("\u0000")
+  const keySig = keys.filter((k): k is string => Boolean(k)).join("\u0000")
   // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- registers the field with the form validation registry until unmount
   useEffect(() => {
+    const keyList = keySig ? keySig.split("\u0000") : []
     if (!validation?.registerField || keyList.length === 0) return
     let parsedRules: ReturnType<typeof parseRules> = []
     if (rules) {
@@ -48,8 +48,6 @@ export function useFormFieldRegistration(
     return () => {
       for (const key of keyList) validation.unregisterField?.(key)
     }
-    // keyList identity changes each render; keySig is the stable dep.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [validation, keySig, rules])
 }
 

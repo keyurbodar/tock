@@ -1,6 +1,6 @@
 import { Cancel01Icon, Copy01Icon, LinkSquare02Icon, Tick02Icon } from "@hugeicons/core-free-icons"
 import { useFlash } from "~/hooks/useFlash"
-import { useEffect, useRef } from "react"
+import { useEffect, useEffectEvent, useRef } from "react"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 import type { ProviderOAuthFlowSnapshot } from "~/state/queries"
@@ -53,13 +53,15 @@ export function useBoundedOAuthPolling({
   const callbacksRef = useRef({ onSnapshot, onCompleted, onFailed, onExhausted })
   callbacksRef.current = { onSnapshot, onCompleted, onFailed, onExhausted }
 
+  const seedAuthUrl = useEffectEvent(() => initialAuthUrl ?? null)
+
   // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- bounded polling of the OAuth flow on the backend, cancelled on change
   useEffect(() => {
     if (!enabled || !flowId) return
     let cancelled = false
     let attempts = 0
     let consecutiveErrors = 0
-    let previousAuthUrl: string | null = initialAuthUrl ?? null
+    let previousAuthUrl: string | null = seedAuthUrl()
 
     const timer = window.setInterval(() => {
       if (cancelled) return
@@ -103,8 +105,6 @@ export function useBoundedOAuthPolling({
       cancelled = true
       window.clearInterval(timer)
     }
-    // Keyed strictly by flowId (initialAuthUrl is captured as the seed value).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, flowId])
 }
 

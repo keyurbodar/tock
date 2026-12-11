@@ -2,6 +2,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -1584,11 +1585,26 @@ export function Composer({
   }, [])
 
   // Mount TipTap v3 editor once using the lazy editor-kit chunk.
+  const syncEditorMetricsEvent = useEffectEvent(syncEditorMetrics)
+  const scanInlineFilesEvent = useEffectEvent(scanInlineFiles)
+  const longPasteEvent = useEffectEvent(longPaste)
+  const saveDraftEvent = useEffectEvent(saveDraft)
+  const noteComposerEvent = useEffectEvent(noteComposer)
+  const addFilesEvent = useEffectEvent(addFiles)
+  const pasteMarkdownEvent = useEffectEvent(pasteMarkdown)
+  const pasteSourceEvent = useEffectEvent(pasteSource)
+  const setTextEvent = useEffectEvent(setText)
+  const onFocusEvent = useEffectEvent(() => onFocus?.())
+  const submitEvent = useEffectEvent(() => submitLatest())
+
   // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- creates the TipTap editor on its host node and destroys it on unmount
   useEffect(() => {
     const host = editorHostRef.current
     if (!host) return
     let cancelled = false
+    const retainedFiles = retainedFilesRef.current
+    const pendingInsertions = pendingInsertionsRef.current
+    const attachmentMeta = attachmentMetaRef.current
 
     void import("./editor-kit").then((kit) => {
       if (cancelled || !host.isConnected) return
@@ -1656,7 +1672,7 @@ export function Composer({
                   htmlIsOnlyImage: htmlContent === "only-image",
                 })
               ) {
-                addFiles(files)
+                addFilesEvent(files)
                 return true
               }
               const beside = imagesToAttachBesidePastedText({
@@ -1665,13 +1681,13 @@ export function Composer({
                 bypassAutoAttachment,
                 htmlHasImageAndText: htmlContent === "image-and-text",
               })
-              if (beside.length > 0) addFiles(beside)
+              if (beside.length > 0) addFilesEvent(beside)
             }
             if (bypassAutoAttachment) {
-              return value.length > 0 ? pasteSource(value) : false
+              return value.length > 0 ? pasteSourceEvent(value) : false
             }
-            if (longPaste(value)) return true
-            if (!html) return pasteMarkdown(value)
+            if (longPasteEvent(value)) return true
+            if (!html) return pasteMarkdownEvent(value)
             if (!STRUCTURED_HTML.test(html)) return false
             // Capture the target session and caret now: the import resolves
             // later, possibly after a thread switch or caret move, and the
@@ -1691,7 +1707,7 @@ export function Composer({
                   }
                 }
               }
-              pasteMarkdown(markdown)
+              pasteMarkdownEvent(markdown)
             }
             void import("@kiko/client/timeline/markdown-clipboard").then(
               (module) =>
@@ -1772,7 +1788,7 @@ export function Composer({
                 if (!historyRef.current) stashDraftTextRef.current = current
                 historyRef.current = step.position
                 recallingRef.current = true
-                setText(step.prompt)
+                setTextEvent(step.prompt)
                 recallingRef.current = false
                 recalledRef.current = ed.getMarkdown() ?? step.prompt
                 return true
@@ -1783,7 +1799,7 @@ export function Composer({
                 historyRef.current = null
                 stashDraftTextRef.current = ""
                 recallingRef.current = true
-                setText(restored)
+                setTextEvent(restored)
                 recallingRef.current = false
                 recalledRef.current = ed.getMarkdown() ?? restored
                 return true
@@ -1818,7 +1834,7 @@ export function Composer({
             }
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
               event.preventDefault()
-              submitLatest()
+              submitEvent()
               return true
             }
             if (event.key !== "Enter") return false
@@ -1832,11 +1848,11 @@ export function Composer({
             }
             if (event.shiftKey) return splitOrLiftListItem(ed) || ed.commands.splitBlock()
             event.preventDefault()
-            submitLatest()
+            submitEvent()
             return true
           },
         },
-        onFocus: () => onFocus?.(),
+        onFocus: () => onFocusEvent(),
         onTransaction: ({ editor: next, transaction }) => {
           adapterRef.current?.transaction(transaction, transaction.before, next.state.doc)
           if (transaction.docChanged && pendingInsertionsRef.current.size > 0) {
@@ -1873,12 +1889,12 @@ export function Composer({
           if (heldRef.current && !isProgrammaticEdit) setHeld(false)
           if (transaction.docChanged) {
             const isProgram = Boolean(transaction.getMeta(PROGRAM_EDIT))
-            scanInlineFiles(!isProgram)
+            scanInlineFilesEvent(!isProgram)
           }
-          syncEditorMetrics()
+          syncEditorMetricsEvent()
           clearTimeout(saveTimerRef.current)
           const forKey = sessionIdRef.current
-          saveTimerRef.current = setTimeout(() => saveDraft(forKey), C.draftSaveMs)
+          saveTimerRef.current = setTimeout(() => saveDraftEvent(forKey), C.draftSaveMs)
         },
       })
 
@@ -1889,24 +1905,23 @@ export function Composer({
       setEditorReady(true)
     }).catch((err) => {
       if (isChunkLoadError(err)) reloadOnceForChunkLoadError()
-      else if (!cancelled) noteComposer("The message editor could not be loaded. Please reload the page.")
+      else if (!cancelled) noteComposerEvent("The message editor could not be loaded. Please reload the page.")
     })
 
     return () => {
       cancelled = true
-      saveDraft(sessionIdRef.current)
+      saveDraftEvent(sessionIdRef.current)
       clearTimeout(saveTimerRef.current)
       clearTimeout(noteTimerRef.current)
-      retainedFilesRef.current.clear()
-      pendingInsertionsRef.current.clear()
-      attachmentMetaRef.current.clear()
+      retainedFiles.clear()
+      pendingInsertions.clear()
+      attachmentMeta.clear()
       editorRef.current?.destroy()
       editorRef.current = null
       adapterRef.current = undefined
       setAdapter(undefined)
       setEditorReady(false)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Update TipTap placeholder when channel name changes.

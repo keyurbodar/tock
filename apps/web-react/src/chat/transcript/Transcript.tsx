@@ -20,7 +20,7 @@ import {
   SubagentParentDivider,
   SubagentReadOnlyFooter,
 } from "~/components/chat/SubagentThreadChrome"
-import type { WorkGroupViewState } from "~/components/chat/Timeline"
+import { newWorkGroupViewState } from "~/components/chat/Timeline"
 import { channelToneName } from "~/lib/glyph"
 import { cn } from "~/lib/utils"
 import {
@@ -84,11 +84,15 @@ export function Transcript({
   const jumpTimerRef = useRef<number | undefined>(undefined)
   const showPillTimerRef = useRef<number | undefined>(undefined)
 
-  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- the transcript stays mounted across thread switches; follow state and its timers reset with the session
-  useEffect(() => {
+  const [followSession, setFollowSession] = useState(sessionId)
+  if (followSession !== sessionId) {
+    setFollowSession(sessionId)
     setFollowing(true)
     setScrolledUp(false)
-    followingRef.current = true
+  }
+
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- clears the jump and pill timers, and the jump in flight, when the session changes or unmounts
+  useEffect(() => {
     jumpingToBottomRef.current = false
     if (jumpTimerRef.current !== undefined) window.clearTimeout(jumpTimerRef.current)
     if (showPillTimerRef.current !== undefined) window.clearTimeout(showPillTimerRef.current)
@@ -301,21 +305,15 @@ export function Transcript({
   const [expandedAttemptIds, setExpandedAttemptIds] = useState<ReadonlySet<RunAttemptId>>(
     () => new Set(),
   )
-  const workGroupViewStateRef = useRef<WorkGroupViewState>({
-    scrollPositions: new Map(),
-    expandedEntries: new Set(),
-  })
-
-  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- the transcript stays mounted across thread switches, so shared disclosure resets with the session
-  useEffect(() => {
+  const [workGroupViewState, setWorkGroupViewState] = useState(newWorkGroupViewState)
+  const [disclosureSession, setDisclosureSession] = useState(sessionId)
+  if (disclosureSession !== sessionId) {
+    setDisclosureSession(sessionId)
     setExpandedWorkGroupIds(new Set())
     setExpandedRunIds(new Set())
     setExpandedAttemptIds(new Set())
-    workGroupViewStateRef.current = {
-      scrollPositions: new Map(),
-      expandedEntries: new Set(),
-    }
-  }, [sessionId])
+    setWorkGroupViewState(newWorkGroupViewState())
+  }
 
   const onToggleWorkGroup = useCallback(
     (groupId: string, rowId: string) => {
@@ -365,7 +363,7 @@ export function Transcript({
       expandedWorkGroupIds,
       expandedRunIds,
       expandedAttemptIds,
-      workGroupViewState: workGroupViewStateRef.current,
+      workGroupViewState,
       onToggleWorkGroup,
       onToggleTurnFold,
       onToggleAttemptFold,
@@ -379,6 +377,7 @@ export function Transcript({
       onToggleTurnFold,
       onToggleWorkEntry,
       onToggleWorkGroup,
+      workGroupViewState,
     ],
   )
 
@@ -443,7 +442,6 @@ export function Transcript({
       <CommittedList
         sessionId={sessionId}
         listRef={listRef}
-        scrollRef={scrollRef}
         topPadding={56}
         disclosure={sharedDisclosure}
         followEnd={following}
@@ -459,7 +457,6 @@ export function Transcript({
         onOpenFile={handleOpenFile}
         onOpenThread={onOpenThread}
         onOpenImage={handleOpenImage}
-        onPreserveDisclosure={preserveDisclosure}
         onRowsResize={handleRowsResize}
       />
 

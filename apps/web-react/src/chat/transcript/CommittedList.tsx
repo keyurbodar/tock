@@ -50,7 +50,7 @@ import {
   useThreadLiveStructure,
   useThreadSubagents,
 } from "~/state/app-store"
-import { toggleSetItem, useTimelineProjection } from "./projection"
+import { useTimelineProjection } from "./projection"
 import {
   renderTimelineAssistantMeta,
   renderTimelineHtmlRender,
@@ -62,7 +62,6 @@ import {
 import type {
   MarkdownRenderProps,
   OpenFileTarget,
-  PreserveDisclosureFn,
   SurfaceRenderProps,
 } from "./types"
 
@@ -80,9 +79,8 @@ export interface SharedDisclosureProps {
 export interface CommittedListProps {
   readonly sessionId: string
   readonly listRef?: RefObject<LegendListRef | null>
-  readonly scrollRef?: RefObject<HTMLElement | null>
   readonly topPadding?: number
-  readonly disclosure?: SharedDisclosureProps
+  readonly disclosure: SharedDisclosureProps
   readonly followEnd?: boolean
   readonly emptyState?: ReactNode
   readonly isNewEmptySession?: boolean
@@ -96,7 +94,6 @@ export interface CommittedListProps {
   readonly onOpenFile?: (file: OpenFileTarget) => void
   readonly onOpenThread?: (threadId: string) => void
   readonly onOpenImage?: (src: string, alt: string) => void
-  readonly onPreserveDisclosure?: PreserveDisclosureFn
   readonly onRowsResize?: () => void
   readonly className?: string
 }
@@ -223,7 +220,6 @@ const TIMELINE_MAINTAIN_VISIBLE_CONTENT_POSITION = {
 export const CommittedList = memo(function CommittedList({
   sessionId,
   listRef: externalListRef,
-  scrollRef,
   topPadding = 56,
   disclosure,
   followEnd = true,
@@ -239,7 +235,6 @@ export const CommittedList = memo(function CommittedList({
   onOpenFile,
   onOpenThread,
   onOpenImage,
-  onPreserveDisclosure,
   onRowsResize,
   className,
 }: CommittedListProps) {
@@ -268,15 +263,15 @@ export const CommittedList = memo(function CommittedList({
     return map
   }, [subagents])
 
-  const turnStartedAtRef = useRef<string | null>(null)
+  const [turnStartedAt, setTurnStartedAt] = useState<string | null>(null)
   const hasSending =
     online &&
     committed.pending.some((item) => item.status === "sending" || item.status === "queued")
   const isTurnActive = liveStructure.runActive || hasSending
-  if (isTurnActive && turnStartedAtRef.current === null) {
-    turnStartedAtRef.current = new Date().toISOString()
-  } else if (!isTurnActive) {
-    turnStartedAtRef.current = null
+  if (isTurnActive && turnStartedAt === null) {
+    setTurnStartedAt(new Date().toISOString())
+  } else if (!isTurnActive && turnStartedAt !== null) {
+    setTurnStartedAt(null)
   }
 
   const internalListRef = useRef<LegendListRef | null>(null)
@@ -307,38 +302,13 @@ export const CommittedList = memo(function CommittedList({
     onScrollViewport?.(scrollable)
   }, [onScrollViewport, onViewportAttach])
 
-  const [localExpandedWorkGroupIds, setLocalExpandedWorkGroupIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  )
-  const [localExpandedRunIds, setLocalExpandedRunIds] = useState<ReadonlySet<RunId>>(
-    () => new Set(),
-  )
-  const [localExpandedAttemptIds, setLocalExpandedAttemptIds] = useState<
-    ReadonlySet<RunAttemptId>
-  >(() => new Set())
+  const [listSession, setListSession] = useState(sessionId)
+  if (listSession !== sessionId) {
+    setListSession(sessionId)
+    setTurnStartedAt(null)
+  }
 
-  const localWorkGroupViewStateRef = useRef<WorkGroupViewState>({
-    scrollPositions: new Map(),
-    expandedEntries: new Set(),
-  })
-
-  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- the list instance stays mounted across thread switches, so local disclosure and the turn clock reset with the session
-  useEffect(() => {
-    turnStartedAtRef.current = null
-    if (disclosure) return
-    setLocalExpandedWorkGroupIds(new Set())
-    setLocalExpandedRunIds(new Set())
-    setLocalExpandedAttemptIds(new Set())
-    localWorkGroupViewStateRef.current = {
-      scrollPositions: new Map(),
-      expandedEntries: new Set(),
-    }
-  }, [disclosure, sessionId])
-
-  const expandedWorkGroupIds = disclosure?.expandedWorkGroupIds ?? localExpandedWorkGroupIds
-  const expandedRunIds = disclosure?.expandedRunIds ?? localExpandedRunIds
-  const expandedAttemptIds = disclosure?.expandedAttemptIds ?? localExpandedAttemptIds
-  const workGroupViewState = disclosure?.workGroupViewState ?? localWorkGroupViewStateRef.current
+  const { expandedWorkGroupIds, expandedRunIds, expandedAttemptIds, workGroupViewState } = disclosure
 
   const projected = useTimelineProjection({
     sessionId,
@@ -353,7 +323,7 @@ export const CommittedList = memo(function CommittedList({
     expandedWorkGroupIds,
     expandedRunIds,
     expandedAttemptIds,
-    fallbackActiveTurnStartedAt: turnStartedAtRef.current,
+    fallbackActiveTurnStartedAt: turnStartedAt,
   })
 
   const pendingById = useMemo(() => {
@@ -362,54 +332,7 @@ export const CommittedList = memo(function CommittedList({
     return map
   }, [committed.pending])
 
-  const localOnToggleWorkGroup = useCallback(
-    (groupId: string, rowId: string) => {
-      onPreserveDisclosure?.(
-        rowId,
-        expandedWorkGroupIds.has(groupId) ? undefined : { contentKey: `${groupId}:details` },
-      )
-      setLocalExpandedWorkGroupIds((prev) => toggleSetItem(prev, groupId))
-    },
-    [expandedWorkGroupIds, onPreserveDisclosure],
-  )
-
-  const localOnToggleTurnFold = useCallback(
-    (runId: RunId) => {
-      onPreserveDisclosure?.(`turn-fold:${runId}`)
-      setLocalExpandedRunIds((prev) => toggleSetItem(prev, runId))
-    },
-    [onPreserveDisclosure],
-  )
-
-  const localOnToggleAttemptFold = useCallback(
-    (attemptId: string) => {
-      onPreserveDisclosure?.(`attempt-fold:${attemptId}`)
-      setLocalExpandedAttemptIds((prev) => toggleSetItem(prev, attemptId as RunAttemptId))
-    },
-    [onPreserveDisclosure],
-  )
-
-  const localOnToggleWorkEntry = useCallback(
-    (entryId: string, collapsed: boolean) => {
-      if (typeof document === "undefined") return
-      const escaped =
-        typeof CSS !== "undefined" && typeof CSS.escape === "function"
-          ? CSS.escape(entryId)
-          : entryId
-      const root = scrollRef?.current ?? internalListRef.current?.getScrollableNode()
-      const rowId = root
-        ?.querySelector(`[data-work-entry-id="${escaped}"]`)
-        ?.closest("[data-timeline-row-id]")
-        ?.getAttribute("data-timeline-row-id")
-      if (rowId) onPreserveDisclosure?.(rowId, collapsed ? undefined : { entryId })
-    },
-    [onPreserveDisclosure, scrollRef],
-  )
-
-  const onToggleWorkGroup = disclosure?.onToggleWorkGroup ?? localOnToggleWorkGroup
-  const onToggleTurnFold = disclosure?.onToggleTurnFold ?? localOnToggleTurnFold
-  const onToggleAttemptFold = disclosure?.onToggleAttemptFold ?? localOnToggleAttemptFold
-  const onToggleWorkEntry = disclosure?.onToggleWorkEntry ?? localOnToggleWorkEntry
+  const { onToggleWorkGroup, onToggleTurnFold, onToggleAttemptFold, onToggleWorkEntry } = disclosure
 
   const rowCtx = useMemo<TimelineRowContextValue>(
     () => ({
