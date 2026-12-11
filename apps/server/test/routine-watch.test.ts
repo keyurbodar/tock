@@ -4,10 +4,29 @@ import { Workspace } from "../src/files/Workspace.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { Mcp } from "../src/mcp/Mcp.js";
 import * as Guards from "../src/runtime/Guards.js";
-import { memoryScheduler, routinesWith } from "./support/domain.js";
+import { memoryScheduler, routinesOf, routinesWith } from "./support/domain.js";
 import { remote } from "./support/mcp-remote.js";
 
 const testEnv = env as unknown as Env;
+const realFetch = globalThis.fetch;
+
+const serveMcp = (calls: unknown[]) => {
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (!new URL(request.url).hostname.endsWith(".watch.test")) return realFetch(input, init);
+    if (request.method !== "POST") return new Response(null, { status: request.method === "DELETE" ? 200 : 405 });
+    const message = (await request.json()) as { id?: number; method?: string; params?: unknown };
+    if (message.id === undefined) return new Response(null, { status: 202 });
+    if (message.method === "tools/call") calls.push(message.params);
+    const result =
+      message.method === "initialize"
+        ? { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "tracker", version: "1.0.0" } }
+        : message.method === "tools/list"
+          ? { tools: [{ name: "search", description: "Search", inputSchema: { type: "object", properties: {} } }] }
+          : { content: [{ type: "text", text: "3 open issues" }] };
+    return Response.json({ jsonrpc: "2.0", id: message.id, result }, { headers: { "mcp-session-id": "watch" } });
+  }) as typeof fetch;
+};
 
 const watch = {
   schedule: "0 * * * *",
@@ -86,6 +105,29 @@ describe("routine watches", () => {
       });
     } finally {
       fetchSpy.mockRestore();
+    }
+  });
+
+  it("calls the MCP tool a watch names, as server:tool or as JSON with arguments, and fails a target without a tool", async () => {
+    const calls: unknown[] = [];
+    serveMcp(calls);
+    try {
+      const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("routine-mcp-target@test"));
+      await stub.upsertMcpServer("tracker", "https://tracker.watch.test/mcp");
+      const json = await stub.upsertRoutine({ ...watch, name: "Bugs", watchKind: "mcp", watchTarget: '{"server":"tracker","tool":"search","args":{"q":"bug"}}' });
+      const pair = await stub.upsertRoutine({ ...watch, name: "Issues", watchKind: "mcp", watchTarget: "tracker:list_issues" });
+      const bare = await stub.upsertRoutine({ ...watch, name: "Nothing", watchKind: "mcp", watchTarget: "tracker" });
+      for (const routine of [json, pair, bare]) await stub.triggerRoutineNow(routine.id);
+
+      expect(calls).toEqual([
+        { name: "search", arguments: { q: "bug" } },
+        { name: "list_issues", arguments: {} },
+      ]);
+      await runInDurableObject(stub, async (instance) => {
+        expect(routinesOf(instance).listRuns(bare.id)[0]).toMatchObject({ status: "failed", error: "invalid_watch_mcp:tracker" });
+      });
+    } finally {
+      globalThis.fetch = realFetch;
     }
   });
 });
