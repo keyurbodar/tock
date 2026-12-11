@@ -339,30 +339,6 @@ export async function dispatchRpcRequest(
       ctx.announce("domain.changed", { domain: "models", action: "delete", id: frame.providerId });
       return res;
     }
-    case "vault.list":
-      return ctx.domain.runSync(ctx.vault.listMeta()).filter((meta) => meta.scopes !== "llm");
-    case "vault.set":
-      if (ctx.domain.runSync(ctx.vault.listMeta()).some((meta) => meta.name === frame.name && meta.scopes === "llm")) {
-        throw new Error(`secret_exists:${frame.name}`);
-      }
-      await ctx.domain.runPromise(ctx.vault.set(frame.name, frame.value, frame.description, frame.scopes, frame.origin));
-      await ctx.domain.runPromise(ctx.mcp.invalidateSecret(frame.name));
-      return { name: frame.name, saved: true };
-    case "vault.update":
-      await ctx.domain.runPromise(ctx.vault.update(frame.name, {
-        rename: frame.rename,
-        value: frame.value,
-        description: frame.description,
-        origin: frame.origin,
-      }));
-      await ctx.domain.runPromise(ctx.mcp.invalidateSecret(frame.name));
-      if (frame.rename) await ctx.domain.runPromise(ctx.mcp.invalidateSecret(frame.rename));
-      return { name: frame.rename ?? frame.name, saved: true };
-    case "vault.delete": {
-      const deleted = ctx.domain.runSync(ctx.vault.delete(frame.name));
-      if (deleted) await ctx.domain.runPromise(ctx.mcp.invalidateSecret(frame.name));
-      return { deleted };
-    }
     case "thread.configure": {
       const config = ctx.domain.runSync(ctx.threads.configureChannel(frame.threadId, frame.patch));
       ctx.announce("thread.configured", { threadId: frame.threadId, config });
@@ -770,12 +746,6 @@ export async function dispatchRpcRequest(
       return ctx.push.listQueued();
     case "notifications.flush":
       return await ops.flushQueuedNotifications(ctx);
-    case "memory.topics":
-      return { topics: ctx.domain.runSync(ctx.memory.listTopics(frame.channelId)) };
-    case "memory.deleteTopic":
-      return { deleted: ctx.domain.runSync(ctx.memory.deleteTopic(frame.topic, frame.channelId)) };
-    case "memory.reset":
-      return ctx.domain.runSync(ctx.memory.reset(frame.channelId ?? null));
     case "skill.list":
       return ctx.skills.list();
     case "skill.upsert":
@@ -807,30 +777,7 @@ export async function dispatchRpcRequest(
       return ctx.push.subscribe(frame.endpoint, frame.p256dh, frame.auth, frame.label);
     case "push.list":
       return { devices: ctx.push.listDevices(frame.endpoint) };
-    case "notes.list":
-      return ctx.domain.runSync(ctx.notes.list());
-    case "notes.put": {
-      const changed = ctx.domain.runSync(ctx.notes.put(frame.notes));
-      if (changed.length) ctx.announce("notes.sync", { put: changed });
-      return { changed: changed.length };
-    }
-    case "notes.read":
-      ctx.domain.runSync(ctx.notes.read(frame));
-      ctx.announce("notes.sync", { read: { chat: frame.chat ?? null, all: frame.all === true } });
-      return { ok: true };
-    case "notes.drop":
-      ctx.domain.runSync(ctx.notes.drop(frame.ids));
-      ctx.announce("notes.sync", { drop: frame.ids });
-      return { ok: true };
     case "push.unsubscribe":
       return { deleted: ctx.push.unsubscribe(frame.endpoint) };
-    case "memory.get":
-      return {
-        core: ctx.domain.runSync(ctx.memory.getCore()),
-        ...(frame.channelId ? { channel: ctx.domain.runSync(ctx.memory.getChannelMemory(frame.channelId)) } : {}),
-        recent: ctx.domain.runSync(ctx.memory.recent(10, frame.channelId)),
-      };
-    case "memory.search":
-      return await ctx.domain.runPromise(ctx.memory.searchHybrid(frame.query, frame.limit ?? 8, frame.channelId));
   }
 }

@@ -1,6 +1,7 @@
 import { RpcFailure, RpcProtocol } from "@kiko/protocol";
 import * as Stream from "effect/Stream";
 import { mcpHandlers } from "./mcp.js";
+import { memoryHandlers, notesHandlers, vaultHandlers } from "./memory.js";
 import { residualHandlers } from "./residual.js";
 import { settingsHandlers } from "./settings.js";
 import { surfaceHandlers } from "./surfaces.js";
@@ -17,6 +18,9 @@ export const HandlersLayer = RpcProtocol.toLayer({
   ...surfaceHandlers,
   ...settingsHandlers,
   ...mcpHandlers,
+  ...memoryHandlers,
+  ...notesHandlers,
+  ...vaultHandlers,
   "chat.subscribe": notThroughRpcServer,
   "events.subscribe": notThroughRpcServer,
 });
