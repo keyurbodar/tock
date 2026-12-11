@@ -54,7 +54,7 @@ describe("defining pipelines", () => {
 
       expect(await refused({ ...brief, name: "  " })).toMatchObject({ _tag: "PipelineInvalid", reason: "pipeline_name_required" });
       expect(await refused({ ...brief, steps: [] })).toMatchObject({ _tag: "PipelineInvalid", reason: "pipeline_steps_required" });
-      expect(await refused({ ...brief, steps: [{ kind: "approval" }, write] })).toMatchObject({
+      expect(await refused({ ...brief, steps: [{ kind: "approval", note: "" }, write] })).toMatchObject({
         _tag: "PipelineInvalid",
         reason: "pipeline_first_step_must_be_channel",
       });
@@ -180,7 +180,7 @@ describe("running pipelines", () => {
   it("cancels a paused run the owner denies, with their reason", () =>
     inDO("pipelines-deny@test", async (state) => {
       const { pipelines, prompts } = await pipelinesIn(state);
-      const defined = await pipelines.upsert({ ...brief, steps: [research, { kind: "approval" }, write] });
+      const defined = await pipelines.upsert({ ...brief, steps: [research, { kind: "approval", note: "" }, write] });
       const paused = await pipelines.run(defined.id, "topic");
 
       const cancelled = await pipelines.resume(paused.id, false, "Wrong sources");
