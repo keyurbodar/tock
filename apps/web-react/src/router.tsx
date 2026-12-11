@@ -15,7 +15,8 @@ import { MAIN_THREAD_ID } from "@kiko/protocol"
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react"
 import { cachedOwner, useKikoAuth } from "~/backend/auth-react"
 import { cn } from "~/lib/utils"
-import { isOnboardingDone } from "~/lib/onboarding-flag"
+import { onboardingFlag } from "~/lib/onboarding-flag"
+import { useProvidersQuery } from "~/state/queries"
 import { OnboardingOverlay } from "~/shell/OnboardingOverlay"
 import { AnchoredToastProvider, ToastProvider } from "~/components/ui/toast"
 import { TooltipProvider } from "~/components/ui/tooltip"
@@ -99,7 +100,13 @@ function AppRootLayout() {
   const owner = cachedOwner(auth)
   const flagUser = auth.userId ?? owner
   const [completedFor, setCompletedFor] = useState<string | null>(null)
-  const onboardingDone = completedFor === flagUser || isOnboardingDone(flagUser)
+  const flag = completedFor === flagUser ? "done" : onboardingFlag(flagUser)
+  const askBackend = auth.enabled && owner !== null && flag === "unknown"
+  const providers = useProvidersQuery(askBackend)
+  const backendVerdict = !askBackend || providers.data === undefined ? null : providers.data.some((provider) => provider.configured) ? "done" : "needed"
+  const [onboardingFor, setOnboardingFor] = useState<string | null>(null)
+  if (backendVerdict === "needed" && onboardingFor !== flagUser) setOnboardingFor(flagUser)
+  const [showedOnboarding, setShowedOnboarding] = useState(false)
   const [revealPhase, setRevealPhase] = useState<"idle" | "revealing" | "settled">("idle")
 
   const handleNavigateThread = useCallback(
@@ -129,7 +136,13 @@ function AppRootLayout() {
   const isCallbackRoute = pathname === "/connect/callback"
   // Stale-while-revalidate: a returning user's app renders from cache at once; only a confirmed sign-out or another
   // user's backend (BackendSync clears it) sends them to onboarding. Clerk loading never blocks or flips the app.
-  const needsOnboarding = auth.enabled && (isCallbackRoute || owner === null || !onboardingDone)
+  const needsOnboarding =
+    auth.enabled &&
+    (isCallbackRoute ||
+      owner === null ||
+      flag === "restart" ||
+      (flag === "unknown" && (onboardingFor === flagUser || (backendVerdict === null && showedOnboarding))))
+  if (needsOnboarding !== showedOnboarding) setShowedOnboarding(needsOnboarding)
 
   return (
     <TooltipProvider>

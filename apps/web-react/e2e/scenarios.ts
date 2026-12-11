@@ -23,6 +23,83 @@ const fontBoot: Scenario = {
   },
 }
 
+/** Answers the app's RPCs on a routed backend socket: Pong to Ping, the event subscription's ack, and a scripted value per request tag. */
+const scriptedSocket = (answers: Record<string, unknown>) => (ws: import("playwright").WebSocketRoute) => {
+  ws.onMessage((raw) => {
+    for (const frame of [JSON.parse(String(raw))].flat() as Array<{ _tag: string; id: string; tag: string }>) {
+      if (frame._tag === "Ping") ws.send(JSON.stringify({ _tag: "Pong" }))
+      if (frame._tag !== "Request") continue
+      if (frame.tag.endsWith(".subscribe")) {
+        if (frame.tag === "events.subscribe") ws.send(JSON.stringify({ _tag: "Chunk", requestId: frame.id, values: [{ seq: 0, event: "events.subscribed", payload: null }] }))
+        continue
+      }
+      const exit = frame.tag in answers
+        ? { _tag: "Success", value: answers[frame.tag] }
+        : { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "RpcFailure", code: "not_found", message: `unscripted ${frame.tag}` } }] }
+      ws.send(JSON.stringify({ _tag: "Exit", requestId: frame.id, exit }))
+    }
+  })
+}
+
+const provider = (configured: boolean) => ({
+  id: "anthropic", name: "Anthropic", baseUrl: null, supportsApiKey: true, supportsOAuth: true, configured,
+  authType: configured ? "api_key" : null, authSource: configured ? "stored" : null, modelCount: 1, models: [],
+})
+
+/** Evicted storage (cookies kept): the control plane still knows the user's backend, so only the backend can say whether onboarding is done. */
+const evictedStorage = (configured: boolean) => async (context: import("playwright").BrowserContext) => {
+  await context.addCookies(sessionCookie("user_ret"))
+  await signedInClerk(context)
+  const { clerkUserId: _owner, ...connected } = returningUser.backend
+  await context.route(/\/api\/control\/backend$/, (route) => route.fulfill({ json: { ok: true, connected: true, backend: { ...connected, updatedAt: 1 } } }))
+  await context.route(`${BACKEND}/**`, (route) => route.fulfill({ json: HEALTH_V4, headers: CORS }))
+  await context.routeWebSocket(/returning-user\.workers\.dev/, scriptedSocket({
+    "owner.get": { name: "Ret", email: "ret@example.com" },
+    "session.list": [],
+    "providers.list": [provider(configured)],
+    "subagent.list": [],
+  }))
+}
+
+const evictedConnectedUser: Scenario = {
+  name: "evicted-storage-connected-user",
+  covers: "TOCA-14 lever 10b: after storage eviction a connected user with a provider lands in the app, not onboarding",
+  run: async ({ open }) => {
+    const { page } = await open({ setup: evictedStorage(true) })
+    await page.locator("[contenteditable=true], [data-onboarding-overlay]").first().waitFor({ timeout: 15_000 })
+    await page.waitForTimeout(3_000)
+    assert((await page.locator("[data-onboarding-overlay]").count()) === 0, "a connected user with a provider was sent back to onboarding")
+    assert(await page.locator("[contenteditable=true]").first().isVisible(), "the app's composer is not on screen")
+  },
+}
+
+const evictedUserWithoutProvider: Scenario = {
+  name: "evicted-storage-no-provider",
+  covers: "TOCA-14 lever 10b: a connected user with no provider still finishes onboarding",
+  run: async ({ open }) => {
+    const { page } = await open({ setup: evictedStorage(false) })
+    await page.locator("[data-onboarding-overlay]").first().waitFor({ timeout: 15_000 })
+    await page.waitForTimeout(3_000)
+    assert((await page.locator("[data-onboarding-overlay]").count()) === 1, "onboarding did not stay for a user with no provider")
+  },
+}
+
+const restartedOnboarding: Scenario = {
+  name: "restarted-onboarding",
+  covers: "TOCA-14 lever 10b: Settings' Restart onboarding still shows onboarding to a user with a provider",
+  run: async ({ open }) => {
+    const { page } = await open({
+      setup: async (context) => {
+        await evictedStorage(true)(context)
+        await seedLocalStorage({ "kiko.onboarding.done.v1.user_ret": "0" })(context)
+      },
+    })
+    await page.locator("[data-onboarding-overlay]").first().waitFor({ timeout: 15_000 })
+    await page.waitForTimeout(3_000)
+    assert((await page.locator("[data-onboarding-overlay]").count()) === 1, "a restarted onboarding closed by itself")
+  },
+}
+
 /** The app is installable: a web manifest that starts at / in its own window, with icons the browser can fetch. */
 const webManifest: Scenario = {
   name: "web-manifest",
@@ -852,6 +929,9 @@ export const scenarios: Scenario[] = [
   offlineReload,
   offlineOpenRealNetwork,
   webManifest,
+  evictedConnectedUser,
+  evictedUserWithoutProvider,
+  restartedOnboarding,
   cachedThreadOnOpen,
   rumBeacon,
   noEndlessMotion,

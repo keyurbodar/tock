@@ -42,7 +42,7 @@ import {
   useSettingsUpdateMutation,
   type ProviderOAuthFlowSnapshot,
 } from "~/state/queries"
-import { clearOnboardingDone } from "~/lib/onboarding-flag"
+import { restartOnboarding } from "~/lib/onboarding-flag"
 import {
   ProviderOAuthFlowPanel,
   applyFlowSnapshot,
@@ -469,7 +469,7 @@ export function SettingsDialog() {
     if (!window.confirm("Restart onboarding? Your existing backend and data will stay intact.")) {
       return
     }
-    clearOnboardingDone(userId)
+    restartOnboarding(userId)
     reloadPage("onboarding-restarted")
   }
 
