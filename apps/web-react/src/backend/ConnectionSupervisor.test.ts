@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { kikoWsProtocols, type AppEvent } from "@kiko/protocol"
+import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
@@ -60,7 +61,6 @@ const run = <A, E>(program: Effect.Effect<A, E, Services>) =>
     ),
   )
 
-/** Waits (real time) until the connection reaches a phase `match` accepts, and answers it. */
 const phaseWhere = (match: (phase: ConnectionPhase) => boolean, ms = 3_000) =>
   Effect.flatMap(ConnectionSupervisor, (connection) =>
     SubscriptionRef.changes(connection.phase).pipe(
@@ -72,7 +72,6 @@ const phaseWhere = (match: (phase: ConnectionPhase) => boolean, ms = 3_000) =>
   )
 const phaseTag = (tag: ConnectionPhase["_tag"], ms?: number) => phaseWhere((phase) => phase._tag === tag, ms)
 
-/** Waits until the open socket carries an `events.subscribe`. */
 const subscribed = Effect.gen(function* () {
   while (!backend.open.some((socket) => socket.streams.size > 0)) yield* Effect.sleep("5 millis")
 })
@@ -362,7 +361,6 @@ describe("ConnectionSupervisor calls and streams", () => {
 })
 
 describe("ConnectionSupervisor waiting", () => {
-  /** Records every phase the supervisor enters. */
   const recordPhases = Effect.gen(function* () {
     const seen: ConnectionPhase[] = []
     const connection = yield* ConnectionSupervisor
@@ -493,6 +491,36 @@ describe("ConnectionSupervisor deadlines", () => {
     expect(result.sockets).toBe(2)
     expect(result.phase).toEqual({ _tag: "Connected", generation: 2 })
   })
+
+  it("backs off longer after each failed dial, and starts over once a session has lasted", async () => {
+    vi.useFakeTimers(FAKE)
+    backend.refuseSocket = true
+    const waits = await run(
+      Effect.gen(function* () {
+        const connection = yield* ConnectionSupervisor
+        const backoffs: number[] = []
+        yield* SubscriptionRef.changes(connection.phase).pipe(
+          Stream.runForEach((phase) =>
+            Effect.map(Clock.currentTimeMillis, (now) => void (phase._tag === "Backoff" && backoffs.push(phase.retryAtMs - now))),
+          ),
+          Effect.forkScoped,
+        )
+        yield* signedInWithBackend
+        for (let i = 0; i < 70; i++) yield* advance(100)
+        backend.refuseSocket = false
+        for (let i = 0; i < 120; i++) yield* advance(100)
+        const beforeDrop = backoffs.length
+        backend.open[0]!.drop()
+        for (let i = 0; i < 20; i++) yield* advance(100)
+        return { failing: backoffs.slice(0, beforeDrop), afterStableSession: backoffs.slice(beforeDrop) }
+      }),
+    )
+    vi.useRealTimers()
+    const within = (ms: number, base: number) => ms >= base * 0.8 && ms <= base * 1.2
+    expect(waits.failing.slice(0, 4).map((ms, i) => within(ms, [400, 800, 1_600, 3_200][i]!))).toEqual([true, true, true, true])
+    expect(waits.afterStableSession).toHaveLength(1)
+    expect(waits.afterStableSession[0]).toBeLessThanOrEqual(480)
+  }, 20_000)
 
   it("keeps a session whose liveness probe answers", async () => {
     vi.useFakeTimers(FAKE)

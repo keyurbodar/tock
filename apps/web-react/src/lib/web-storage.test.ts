@@ -5,7 +5,6 @@ import { isStorageRefused, storedJson, withStorage } from "./web-storage"
 
 const Point = Schema.Struct({ x: Schema.Number, y: Schema.Number })
 
-/** Swaps in a localStorage whose every call throws `error`. */
 const refuseLocal = (error: unknown) => {
   const fail = () => {
     throw error
