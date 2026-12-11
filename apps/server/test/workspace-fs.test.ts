@@ -1,4 +1,5 @@
-import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { env, runInDurableObject } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import { describe, expect, it } from "vitest";
 import type { Workspace } from "../src/files/Workspace.js";
 import { DEFAULT_LOCAL_OWNER } from "../src/security/access.js";

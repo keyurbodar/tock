@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
-import { SELF, env, runInDurableObject } from "cloudflare:test";
+import { env, runInDurableObject } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import { describe, expect, it } from "vitest";
 import { domainOf, routinesOf } from "./support/domain.js";
 import { freshGuards, workspaceOf } from "./support/domain.js";

@@ -1,4 +1,5 @@
-import { evictDurableObject, SELF } from "cloudflare:test";
+import { evictDurableObject } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import { describe, expect, it } from "vitest";
 import { connect } from "./support/rpc.js";
 

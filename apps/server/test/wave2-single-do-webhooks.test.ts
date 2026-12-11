@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mcpWith } from "./support/domain.js";
-import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { env, runInDurableObject } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import type { MCPClientManager } from "agents/mcp/client";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { classifyAppFailure } from "../src/mcp/policy.js";

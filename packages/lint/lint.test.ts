@@ -116,6 +116,27 @@ describe("kiko/rpc-failure-through-typed-helper", () => {
   })
 })
 
+describe("kiko/self-through-support", () => {
+  it("reports SELF imported straight from cloudflare:test, with the support module in the message", () => {
+    const workDir = mkdtempSync(join(tmpdir(), "kiko-lint-self-"))
+    try {
+      writeFileSync(
+        join(workDir, ".oxlintrc.json"),
+        JSON.stringify({ jsPlugins: [pluginPath], rules: { "no-unused-vars": "off", "kiko/self-through-support": "error" } }),
+      )
+      mkdirSync(join(workDir, "test"))
+      writeFileSync(join(workDir, "test/direct.test.ts"), ['import { env, SELF } from "cloudflare:test"', "export const used = [env, SELF]"].join("\n"))
+      writeFileSync(join(workDir, "test/through-support.test.ts"), ['import { env } from "cloudflare:test"', 'import { SELF } from "./support/self.js"', "export const used = [env, SELF]"].join("\n"))
+      const proc = Bun.spawnSync([oxlintBin, "-c", join(workDir, ".oxlintrc.json"), "--format=json", join(workDir, "test")], { cwd: workDir, stdout: "pipe" })
+      const diags = (JSON.parse(proc.stdout.toString("utf8").trim()) as { diagnostics?: OxlintDiagnostic[] }).diagnostics ?? []
+      expect(diags.map((d) => d.code)).toEqual(["kiko(self-through-support)"])
+      expect(diags[0]?.message).toContain("./support/self.js")
+    } finally {
+      rmSync(workDir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe("client architecture (packages/lint/check.ts)", () => {
   it("enforces the 4-tier client DAG, zero cycles and dead-file reachability", () => {
     const badClient = new Map([

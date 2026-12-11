@@ -1,4 +1,5 @@
-import { runInDurableObject, SELF } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import { describe, expect, it } from "vitest";
 import type { TockDO } from "../src/do/index.js";
 import { Visuals } from "../src/storage/Visuals.js";

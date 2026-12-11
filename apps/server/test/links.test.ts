@@ -1,4 +1,4 @@
-import { SELF } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vitest";
 import { handleLink, parseHead, publicUrl, resolveIcon, resolveLink, type Fetcher } from "../src/http/links.js";

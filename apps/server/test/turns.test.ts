@@ -1,7 +1,8 @@
 import { newChatId } from "@kiko/protocol";
 import { fauxAssistantMessage, fauxProvider, fauxText, type MutableModels } from "@earendil-works/pi-ai";
 import { ROOT_SESSION } from "agents/harness/pi";
-import { runInDurableObject, SELF } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TockDO } from "../src/do/index.js";
 import { connect, type Kiko } from "./support/rpc.js";

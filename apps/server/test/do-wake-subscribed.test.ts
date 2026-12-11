@@ -1,5 +1,6 @@
 import { newChatId } from "@kiko/protocol";
-import { evictDurableObject, SELF } from "cloudflare:test";
+import { evictDurableObject } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { connect } from "./support/rpc.js";

@@ -1,5 +1,6 @@
 import { newChatId } from "@kiko/protocol";
-import { evictDurableObject, runInDurableObject, SELF } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import { describe, expect, it } from "vitest";
 import { domainOf } from "./support/domain.js";
 import type { Threads } from "../src/channels/Threads.js";

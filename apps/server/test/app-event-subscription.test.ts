@@ -1,4 +1,4 @@
-import { SELF } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import { describe, expect, it } from "vitest";
 import { until } from "./support/rpc.js";
 

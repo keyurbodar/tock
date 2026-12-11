@@ -1,6 +1,7 @@
 import { kikoToolsDeps, type KikoContext } from "../src/do/context.js";
 import type { Plugins } from "../src/mcp/Plugins.js";
-import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { env, runInDurableObject } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Extension } from "@earendil-works/pi-durable";
 import { compile, type JsonSchema } from "@earendil-works/pi-schema";

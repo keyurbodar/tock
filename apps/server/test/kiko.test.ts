@@ -1,6 +1,7 @@
 import { subagentsWith } from "./support/domain.js";
 import * as Effect from "effect/Effect";
-import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { env, runInDurableObject } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import { describe, expect, it } from "vitest";
 import { freshGuards } from "./support/domain.js";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";

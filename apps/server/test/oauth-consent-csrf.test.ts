@@ -1,4 +1,4 @@
-import { SELF } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import { describe, expect, it } from "vitest";
 
 const OWNER = "oauth-csrf@test";

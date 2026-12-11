@@ -1,4 +1,4 @@
-import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { env, runInDurableObject } from "cloudflare:test";
 import { fauxProvider, type FauxResponseStep, type MutableModels } from "@earendil-works/pi-ai";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -11,7 +11,7 @@ import { RpcProtocol, type AppEvent, type ChatEvent, type PayloadOf, type Reques
 import type { TockDO } from "../../src/do/index.js";
 // The helpers below drive the worker through SELF, which Vitest cannot see. Importing its entry puts every test that
 // uses them in the worker's module graph, so related-test selection (and mutant.cafe) knows they exercise do/.
-import "../../src/index.js";
+import { SELF } from "./self.js";
 import type { WorkerEnv as Env } from "../../src/worker-env.js";
 
 const testEnv = env as unknown as Env;

@@ -1,4 +1,5 @@
-import { env as testEnv, runInDurableObject, SELF } from "cloudflare:test";
+import { env as testEnv, runInDurableObject } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vitest";
 import type { TockDO } from "../src/do/index.js";

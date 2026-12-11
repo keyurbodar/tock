@@ -66,7 +66,34 @@ const rpcFailureThroughTypedHelper = defineRule({
   },
 })
 
+/** Tests reach the Worker through test/support/self.ts, whose import of src/index.ts lets `vitest related` select them. */
+const selfThroughSupport = defineRule({
+  meta: {
+    type: "problem",
+    docs: { description: "Import SELF from test/support/self.ts, never straight from cloudflare:test." },
+  },
+  create(context) {
+    return {
+      ImportDeclaration(node) {
+        if (node.source.value !== "cloudflare:test") return;
+        for (const specifier of node.specifiers) {
+          if (specifier.type !== "ImportSpecifier" || specifier.imported.type !== "Identifier" || specifier.imported.name !== "SELF") continue;
+          context.report({
+            node: specifier,
+            message:
+              "SELF from cloudflare:test hides this test from `vitest related`, so mutation runs never select it. Import { SELF } from ./support/self.js, which imports src/index.js.",
+          });
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "kiko" },
-  rules: { "effect-run-at-boundary": effectRunAtBoundary, "rpc-failure-through-typed-helper": rpcFailureThroughTypedHelper },
+  rules: {
+    "effect-run-at-boundary": effectRunAtBoundary,
+    "rpc-failure-through-typed-helper": rpcFailureThroughTypedHelper,
+    "self-through-support": selfThroughSupport,
+  },
 })

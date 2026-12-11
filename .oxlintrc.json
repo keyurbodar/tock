@@ -16,6 +16,20 @@
   },
   "overrides": [
     {
+      "files": ["apps/server/**"],
+      "rules": {
+        "no-unused-vars": "error",
+        "no-explicit-any": "warn"
+      }
+    },
+    {
+      "files": ["apps/server/test/**"],
+      "excludeFiles": ["apps/server/test/support/**"],
+      "rules": {
+        "kiko/self-through-support": "error"
+      }
+    },
+    {
       "files": ["apps/web-react/src/**/*.tsx", "apps/web-react/src/**/*.ts"],
       "excludeFiles": ["apps/web-react/src/**/*.test.ts", "apps/web-react/src/**/*.test.tsx"],
       "rules": {
@@ -52,7 +66,9 @@
     {
       "files": [
         "apps/web-react/src/fixtures/install.ts",
-        "apps/server/src/lib/effect.ts"
+        "apps/server/src/channels/Conversations.ts",
+        "apps/server/src/runtime/Models.ts",
+        "apps/server/src/runtime/Djs.ts"
       ],
       "rules": {
         "kiko/effect-run-at-boundary": "off"

@@ -1,6 +1,7 @@
 import { newChatId } from "@kiko/protocol";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai";
-import { runInDurableObject, SELF } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Threads } from "../src/channels/Threads.js";
 import type { TockDO } from "../src/do/index.js";

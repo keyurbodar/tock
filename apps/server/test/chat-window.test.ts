@@ -1,5 +1,5 @@
 import { newChatId } from "@kiko/protocol";
-import { SELF } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import { fauxAssistantMessage, fauxText, fauxToolCall, type FauxResponseFactory } from "@earendil-works/pi-ai";
 import type { ChatEvent, EntryRecord } from "@kiko/protocol";
 import { describe, expect, it } from "vitest";
