@@ -1,11 +1,11 @@
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import { publicUrl, readCappedStream } from "../lib/http.js";
+import { getFollowingPublicRedirects } from "../lib/public-fetch.js";
 import { Vault, type SecretRefused, type VaultKeyMissing } from "../storage/Vault.js";
 import {
   decodeUtf8Strict,
@@ -28,7 +28,6 @@ import { unzipFiltered } from "./zip.js";
 
 const MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT = Duration.seconds(30);
-const MAX_REDIRECTS = 5;
 const MAX_EXTRACT_FILES = 250;
 const USER_AGENT = "Kiko/0.2 (+https://github.com/cloudflare/agents)";
 
@@ -86,22 +85,6 @@ const make = Effect.gen(function* () {
   const workspace = yield* Workspace;
   const vault = yield* Vault;
 
-  /** GETs `start`, following up to five redirects by hand so no hop can leave the public internet or drop to http. */
-  const fetchFollowing = Effect.fnUntraced(function* (start: URL, headers: Record<string, string>) {
-    let current = start;
-    for (let hop = 0; ; hop += 1) {
-      const response = yield* http.get(current.href, { headers: hop === 0 ? headers : { "user-agent": USER_AGENT } });
-      const location = response.status >= 300 && response.status < 400 ? response.headers["location"] : undefined;
-      if (location === undefined || hop >= MAX_REDIRECTS) return { response, url: current } as const;
-      const next = publicUrl(new URL(location, current).href);
-      if (!next) return failed("redirect_to_disallowed_url", response.status);
-      if (current.protocol === "https:" && next.protocol === "http:") {
-        return failed("https_to_http_redirect_blocked", response.status);
-      }
-      current = next;
-    }
-  });
-
   const extractArchive = Effect.fnUntraced(function* (
     bytes: Uint8Array,
     filename: string,
@@ -147,8 +130,8 @@ const make = Effect.gen(function* () {
   });
 
   const fetchAndStore = Effect.fnUntraced(function* (start: URL, headers: Record<string, string>, input: DownloadUrlInput) {
-    const fetched = yield* fetchFollowing(start, headers);
-    if ("ok" in fetched) return fetched;
+    const fetched = yield* getFollowingPublicRedirects(http, start, headers, { "user-agent": USER_AGENT });
+    if (!fetched.ok) return failed(fetched.reason, fetched.status);
     const { response, url } = fetched;
     if (response.status < 200 || response.status >= 300) return failed(`http_${response.status}`, response.status);
 
@@ -200,7 +183,6 @@ const make = Effect.gen(function* () {
       Object.assign(headers, yield* vault.injectRecordForUrl(start.href, { ...input.headers }));
     }
     return yield* fetchAndStore(start, headers, input).pipe(
-      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
       Effect.timeoutOrElse({ duration: DOWNLOAD_TIMEOUT, orElse: () => Effect.succeed(failed("download_timeout")) }),
       Effect.catch((error: unknown) => Effect.succeed(failed(messageOf(error)))),
     );

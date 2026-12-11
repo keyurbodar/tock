@@ -73,6 +73,8 @@ import { SessionStreamHub } from "./stream.js";
 import { dispatchWebSocketMessage, OWNER_WS_TAG, readAttachment, writeAttachment } from "./ws-codec.js";
 
 const photonImages = createCloudflarePhotonImages();
+/** Codes a peer reports but no endpoint may send: echoing one back into `close()` throws, so the handshake ends as 1000. */
+const RESERVED_CLOSE_CODES = new Set([1005, 1006, 1015]);
 
 export const DEFAULT_OWNER = DEFAULT_LOCAL_OWNER;
 
@@ -397,7 +399,7 @@ export class TockDO extends DurableObject<Env> {
   override async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
     const attachment = readAttachment(ws);
     if (ws.readyState === 1 || ws.readyState === 2) {
-      try { ws.close(code, reason); } catch (cause) { this.warn("ws:close", "webSocketClose failed", cause); }
+      try { ws.close(RESERVED_CLOSE_CODES.has(code) ? 1000 : code, reason); } catch (cause) { this.warn("ws:close", "webSocketClose failed", cause); }
     }
     for (const sub of attachment.chatSubs) {
       const sid = this.domain.runSync(this.threads.session(sub.threadId));
