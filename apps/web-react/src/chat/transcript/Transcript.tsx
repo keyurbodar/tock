@@ -20,7 +20,7 @@ import {
   SubagentParentDivider,
   SubagentReadOnlyFooter,
 } from "~/components/chat/SubagentThreadChrome"
-import type { WorkGroupViewState } from "~/components/chat/Timeline"
+import { newWorkGroupViewState } from "~/components/chat/Timeline"
 import { channelToneName } from "~/lib/glyph"
 import { cn } from "~/lib/utils"
 import {
@@ -42,8 +42,6 @@ import { ScrollPill } from "./ScrollPill"
 import type { DisclosureRevealTarget, OpenFileTarget, TranscriptCallbacks } from "./types"
 
 const BOTTOM_THRESHOLD_PX = 40
-
-const newWorkGroupViewState = (): WorkGroupViewState => ({ scrollPositions: new Map(), expandedEntries: new Set() })
 
 function distanceFromBottom(scrollTop: number, scrollHeight: number, clientHeight: number): number {
   return Math.max(0, scrollHeight - clientHeight - scrollTop)
@@ -440,7 +438,6 @@ export function Transcript({
       <CommittedList
         sessionId={sessionId}
         listRef={listRef}
-        scrollRef={scrollRef}
         topPadding={56}
         disclosure={sharedDisclosure}
         followEnd={following}
@@ -456,7 +453,6 @@ export function Transcript({
         onOpenFile={handleOpenFile}
         onOpenThread={onOpenThread}
         onOpenImage={handleOpenImage}
-        onPreserveDisclosure={preserveDisclosure}
         onRowsResize={handleRowsResize}
       />
 

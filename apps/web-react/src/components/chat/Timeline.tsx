@@ -137,6 +137,8 @@ export interface WorkGroupViewState {
   readonly expandedEntries: Set<string>
 }
 
+export const newWorkGroupViewState = (): WorkGroupViewState => ({ scrollPositions: new Map(), expandedEntries: new Set() })
+
 export const TimelineRowCtx = createContext<TimelineRowContextValue | null>(null)
 
 function useRowCtx(): TimelineRowContextValue {
