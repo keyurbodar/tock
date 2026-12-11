@@ -99,7 +99,7 @@ export async function fakeOutbound(request: Request): Promise<Response> {
       state.unhealthyAnswers -= 1
       return new Response("worker starting", { status: 503 })
     }
-    return Response.json({ ok: true, version: "0.3.0", protocol: 3, capabilities: { r2: false, maxFileBytes: 4194304, email: false, headless: true } })
+    return Response.json({ ok: true, version: "0.3.0", protocol: 4, capabilities: { r2: false, maxFileBytes: 4194304, email: false, headless: true } })
   }
   if (url.host === "api.cloudflare.com") {
     if (!issuedTokens.has(request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "")) {

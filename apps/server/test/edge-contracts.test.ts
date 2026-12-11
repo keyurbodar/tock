@@ -21,11 +21,11 @@ const timingMetrics = (res: Response) =>
   (res.headers.get("server-timing") ?? "").split(",").map((entry) => entry.trim().split(";")[0]);
 
 describe("C1 protocol gate", () => {
-  it("reports protocol 3 and the server version on /api/v1/health", async () => {
+  it("reports protocol 4 and the server version on /api/v1/health", async () => {
     const res = await call("/api/v1/health");
     expect(res.status).toBe(200);
     const body = (await res.json()) as { ok: boolean; protocol: number; version: string; capabilities: object };
-    expect(body).toMatchObject({ ok: true, protocol: 3 });
+    expect(body).toMatchObject({ ok: true, protocol: 4 });
     expect(body.version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(body.capabilities).toHaveProperty("maxFileBytes");
   });
@@ -37,10 +37,10 @@ describe("C2 WebSocket auth by subprotocol", () => {
       headers: { upgrade: "websocket", ...(protocols ? { "sec-websocket-protocol": protocols } : {}), ...extra },
     });
 
-  it("upgrades with kiko.v3 + kiko.auth.<key> and selects kiko.v3", async () => {
+  it("upgrades with kiko.v4 + kiko.auth.<key> and selects kiko.v4", async () => {
     const res = await upgrade(kikoWsProtocols(KEY).join(", "));
     expect(res.status).toBe(101);
-    expect(res.headers.get("sec-websocket-protocol")).toBe("kiko.v3");
+    expect(res.headers.get("sec-websocket-protocol")).toBe("kiko.v4");
     res.webSocket?.accept();
     res.webSocket?.close(1000, "done");
   });
@@ -52,9 +52,9 @@ describe("C2 WebSocket auth by subprotocol", () => {
   });
 
   it("answers an older kiko subprotocol with 426", async () => {
-    const res = await upgrade(`kiko.v2, ${kikoWsProtocols(KEY)[1]}`);
+    const res = await upgrade(`kiko.v3, ${kikoWsProtocols(KEY)[1]}`);
     expect(res.status).toBe(426);
-    expect(await res.json()).toEqual({ ok: false, error: "protocol_mismatch", protocol: 3 });
+    expect(await res.json()).toEqual({ ok: false, error: "protocol_mismatch", protocol: 4 });
   });
 
   it("takes the subprotocol key only on an upgrade; a plain request needs the bearer header", async () => {
@@ -82,9 +82,9 @@ describe("C3 typed failures and CORS", () => {
   });
 
   it("answers 426 to a request declaring another protocol", async () => {
-    const res = await call("/api/v1/status", { headers: { "x-kiko-protocol": "2", authorization: `Bearer ${KEY}` } });
+    const res = await call("/api/v1/status", { headers: { "x-kiko-protocol": "3", authorization: `Bearer ${KEY}` } });
     expect(res.status).toBe(426);
-    expect(await res.json()).toEqual({ ok: false, error: "protocol_mismatch", protocol: 3 });
+    expect(await res.json()).toEqual({ ok: false, error: "protocol_mismatch", protocol: 4 });
   });
 
   it("answers preflights from allowed origins with max-age 7200 and refuses others", async () => {

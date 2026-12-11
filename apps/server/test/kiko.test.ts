@@ -24,7 +24,7 @@ describe("kiko backend", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
       ok: true,
-      protocol: 3,
+      protocol: 4,
       capabilities: { headless: false },
     });
   });
