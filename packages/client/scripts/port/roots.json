@@ -68,6 +68,8 @@
   "timeline/timelineScrollAnchoring.ts",
   "timeline/timestampFormat.ts",
   "timeline/types.ts",
-  "work-log/itemDetail.ts"
+  "work-log/itemDetail.ts",
+  "timeline/TimelineWorkEntryRow.logic.ts",
+  "work-log/presentation.ts"
  ]
 }

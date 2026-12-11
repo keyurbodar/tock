@@ -170,21 +170,6 @@ export function commandlessCommandLabel(
     : null;
 }
 
-export function resolveWorkEntryToolPresentation(
-  _entry: Pick<
-    WorkLogPresentationEntry,
-    "label" | "toolTitle" | "toolData" | "toolLifecycleStatus" | "structuredPayload"
-  >,
-  _fallbackStatus?: "inProgress" | "completed",
-  _resolve: MFunctionType = m,
-): {
-  readonly displayName: string;
-  readonly icon: "t3-code" | "browser" | "device" | "pull-request";
-  readonly action?: ToolGroupAction;
-} | null {
-  return null;
-}
-
 function workLogEntryIsToolLike(entry: WorkLogPresentationEntry): boolean {
   if (entry.tone === "tool" || entry.tone === "thinking" || entry.tone === "error") return true;
   if (entry.command !== undefined && entry.command.trim().length > 0) return true;
@@ -280,10 +265,6 @@ export function toolGroupAction(entry: WorkLogPresentationEntry): ToolGroupActio
 
 function computeToolGroupAction(entry: WorkLogPresentationEntry): ToolGroupAction {
   if (entry.itemType === "thread_created") return "thread-create";
-  const presentation = resolveWorkEntryToolPresentation(entry);
-  if (presentation?.action !== undefined) return presentation.action;
-  if (presentation?.icon === "browser") return "browser";
-  if (presentation?.icon === "device") return "device";
   if (entry.requestKind === "file-read" || entry.viewedImagePath !== undefined) return "read";
   if (entry.itemType === "approval_request" || entry.itemType === "user_input_request") {
     return workLogEntryIsToolLike(entry) ? "other" : "update";
@@ -673,11 +654,6 @@ export function toolGroupSummaryKind(
   const toolEntries = entries.filter((entry) => entry.itemType !== "reasoning");
   if (entries.length > 0 && toolEntries.length === 0) return "reasoning";
   entries = summarizedSteps(toolEntries);
-  if (
-    entries.length > 0 &&
-    entries.every((entry) => resolveWorkEntryToolPresentation(entry)?.icon === "pull-request")
-  )
-    return "pull-request";
   const actions = new Set(entries.map(toolGroupAction));
   if (actions.size !== 1) return "mixed";
   const action = actions.values().next().value!;

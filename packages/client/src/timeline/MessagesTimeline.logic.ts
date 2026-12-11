@@ -23,7 +23,6 @@ import {
   genericCommandStatusLabel,
   liveActivityToolStatus,
   normalizeCompactToolLabel,
-  resolveWorkEntryToolPresentation,
   summarizeToolGroup,
   toolGroupAction,
   toolGroupSummaryKind,
@@ -134,8 +133,6 @@ function singleToolCallLabel(entry: WorkLogEntry, resolve: MessageResolver): str
   if (entry.itemType === "reasoning") {
     return entry.detail?.trim().replace(/\s+/g, " ") || resolve(msg("Thought"));
   }
-  const toolPresentation = resolveWorkEntryToolPresentation(entry, "completed", resolve);
-  if (toolPresentation) return toolPresentation.displayName;
   const item = entry.structuredPayload;
   const title =
     item?.type === "dynamic_tool"
@@ -182,8 +179,6 @@ export function workEntryDisplayLabel(
     const thought = entry.detail?.trim().replace(/\s+/g, " ");
     return thought || entry.label;
   }
-  const toolPresentation = resolveWorkEntryToolPresentation(entry, undefined, resolve);
-  if (toolPresentation) return toolPresentation.displayName;
   if (entry.command?.trim()) return commandDisplayText(entry.command);
   const commandless = commandlessCommandLabel(
     entry,
@@ -278,12 +273,6 @@ export function liveWorkEntryLabel(
       (status === "inProgress" ? resolve(msg("Thinking")) : resolve(msg("Thought")))
     );
   }
-  const toolPresentation = resolveWorkEntryToolPresentation(
-    { ...entry, toolLifecycleStatus: status },
-    undefined,
-    resolve,
-  );
-  if (toolPresentation) return toolPresentation.displayName;
   const command = entry.command?.trim();
   if (command) {
     const program = commandProgramName(command);

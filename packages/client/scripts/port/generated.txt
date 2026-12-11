@@ -39,7 +39,6 @@ src/state/turnItemPresentation.ts
 src/t3ToolSummary.ts
 src/timeline/MessagesTimeline.active-tools.test.ts
 src/timeline/TimelineToolActivityIcon.ts
-src/timeline/TimelineWorkEntryRow.logic.ts
 src/timeline/filePathDisplay.ts
 src/timeline/lib/contextChipAccents.ts
 src/timeline/lib/imageCanvas.ts
@@ -61,7 +60,6 @@ src/timeline/timelineViewport.ts
 src/userMessage.ts
 src/work-log/itemDetail.test.ts
 src/work-log/presentation.test.ts
-src/work-log/presentation.ts
 src/work-log/t3ToolSentences.ts
 src/work-log/toolPresentation.test.ts
 src/work-log/toolPresentation.ts

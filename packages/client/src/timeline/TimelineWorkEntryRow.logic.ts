@@ -1,7 +1,6 @@
 import { msg } from "../i18n";
 import type { MarkdownExtensions } from "./markdown/wordsHast";
 import {
-  resolveWorkEntryToolPresentation,
   toolGroupAction,
 } from "../work-log/presentation";
 import { splitsSurrogatePair } from "../shared/assistantCitations";
@@ -188,8 +187,6 @@ export function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconNa
     isJavaScriptReplTool(workEntry.structuredPayload.toolName)
   )
     return "code";
-  const toolPresentation = resolveWorkEntryToolPresentation(workEntry, undefined, m);
-  if (toolPresentation) return toolPresentation.icon;
   const action = toolGroupAction(workEntry);
   if (action !== "other") return toolGroupSummaryIconName(action);
 
