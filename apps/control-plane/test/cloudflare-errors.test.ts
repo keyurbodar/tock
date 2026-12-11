@@ -1,5 +1,5 @@
-import { describe, expect, it } from "bun:test"
-import { classifyCloudflareError } from "./Cloudflare"
+import { describe, expect, it } from "vitest"
+import { classifyCloudflareError } from "../src/Cloudflare"
 
 describe("classifyCloudflareError", () => {
   it("gives user faults a sentence and never leaks raw codes", () => {

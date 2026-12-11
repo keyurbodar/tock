@@ -1,5 +1,5 @@
 import { applyD1Migrations, env, runDurableObjectAlarm } from "cloudflare:test";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+// Vitest globals (canary/vitest.config.ts sets globals: true): this opt-in suite deploys real Workers and is not part of `vitest run`.
 import worker from "../src/index";
 import type { ControlPlaneEnv } from "../src/env";
 
