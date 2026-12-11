@@ -53,8 +53,8 @@ export function ComposerImageThumbnail({
         try {
           await image.decode()
           if (!disposed) setPreview({ file, src: thumbnail })
-        } catch {
-          // Keep the local preview if the thumbnail cannot be decoded.
+        } catch (error) {
+          if (!(error instanceof DOMException)) throw error
         }
       })
     }

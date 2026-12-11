@@ -803,8 +803,8 @@ function purgeThread(id: string): void {
       for (const item of items) {
         if (item.sessionId === id) void idb.del("outbox", item.id)
       }
-    } catch {
-      // Best-effort outbox sweep; the thread itself is already gone locally.
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error
     }
   })()
 }
@@ -1002,8 +1002,8 @@ async function hydrateThreadSubagents(sessionId: string): Promise<void> {
         childRes.parent ? { childThreadId: sessionId, parent: childRes.parent } : undefined,
       )
     }
-  } catch {
-    // Best-effort hydration; reconnect will retry.
+  } catch (error) {
+    if (!Schema.is(RequestError)(error)) throw error
   }
 }
 

@@ -1,4 +1,8 @@
 import { callBackend } from "~/backend/calls"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 
 export type KikoToolProvider = Record<
   string,
@@ -144,11 +148,7 @@ export function createKikoToolProvider(): KikoToolProvider {
       const content = typeof res?.content === "string" ? res.content : ""
       let parsedJson: unknown = undefined
       if (path.toLowerCase().endsWith(".json") || content.trim().startsWith("{") || content.trim().startsWith("[")) {
-        try {
-          parsedJson = JSON.parse(content)
-        } catch {
-          // Non-JSON text file; leave json undefined.
-        }
+        parsedJson = Option.getOrUndefined(decodeJson(content))
       }
       return {
         path: res?.path ?? path,

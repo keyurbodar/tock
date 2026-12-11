@@ -52,11 +52,9 @@ function createResizeDrag<T extends HTMLElement>() {
     if (commit) flush()
     // Release can synchronously dispatch lostpointercapture.
     drag = null
-    try {
-      if (active.target.hasPointerCapture(active.pointerId)) {
-        active.target.releasePointerCapture(active.pointerId)
-      }
-    } catch {}
+    if (active.target.hasPointerCapture(active.pointerId)) {
+      active.target.releasePointerCapture(active.pointerId)
+    }
     document.body.style.removeProperty("cursor")
     document.body.style.removeProperty("user-select")
     active.session.cleanup?.(commit)

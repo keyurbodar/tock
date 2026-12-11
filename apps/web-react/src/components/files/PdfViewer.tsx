@@ -414,11 +414,7 @@ function PdfPage({
       if (timer !== undefined) clearTimeout(timer)
       paintTask?.cancel()
       layer?.cancel()
-      void Promise.allSettled([paintTask?.promise]).then(() => {
-        try {
-          loadedPage?.cleanup()
-        } catch {}
-      })
+      void Promise.allSettled([paintTask?.promise]).then(() => loadedPage?.cleanup())
     }
   }, [pdfjs, pdf, index, width, onSize, onError])
 

@@ -443,7 +443,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
         .catch(() => undefined)
       return
     }
-    try {
+    if (URL.canParse(src, window.location.href)) {
       const fullUrl = new URL(src, window.location.href).href
       const timing = performance
         .getEntriesByName(fullUrl)
@@ -452,8 +452,6 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
         setSizes((prev) => ({ ...prev, [id]: timing.decodedBodySize }))
         return
       }
-    } catch {
-      // Ignore invalid URL
     }
     void fetch(src, { method: "HEAD" })
       .then((response) => {

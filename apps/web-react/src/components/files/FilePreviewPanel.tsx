@@ -35,6 +35,7 @@ import {
   useWorkspaceTreeDataQuery,
   useWorkspaceWriteMutation,
 } from "./workspaceRpc"
+import { withStorage } from "~/lib/web-storage"
 
 const FILE_EXPLORER_OPEN_STORAGE_KEY = "kiko.fileExplorerOpen"
 const AUTOSAVE_DEBOUNCE_MS = 500
@@ -78,12 +79,7 @@ function readExplorerOpen(): boolean {
 }
 
 function writeExplorerOpen(open: boolean): void {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(FILE_EXPLORER_OPEN_STORAGE_KEY, open ? "true" : "false")
-  } catch {
-    // Ignore storage errors.
-  }
+  withStorage("local", (storage) => storage.setItem(FILE_EXPLORER_OPEN_STORAGE_KEY, open ? "true" : "false"))
 }
 
 function triggerDownload(url: string, filename: string): void {

@@ -102,12 +102,17 @@ export async function readMediaPng(src: string, existingBlob?: Blob): Promise<Bl
       const isTiff = /^image\/tiff$/i.test(mime) || /\.tiff?(?:$|[?#])/i.test(src)
       if (isHeic || isTiff) {
         const controller = new AbortController()
-        try {
-          const { decodeImagePreview } = await loadDecodePreview()
-          return await runtime.runPromise(decodeImagePreview(url, isHeic), { signal: controller.signal })
-        } catch {
-          // Fall through to the standard decode error below.
-        }
+        const { decodeImagePreview } = await loadDecodePreview()
+        const transcoded = await runtime
+          .runPromise(decodeImagePreview(url, isHeic), { signal: controller.signal })
+          .then(
+            (value) => ({ ok: true as const, value }),
+            (transcodeCause: unknown) => ({ ok: false as const, transcodeCause }),
+          )
+        if (transcoded.ok) return transcoded.value
+        throw new Error("The browser could not decode this image for copying. Try saving it instead.", {
+          cause: new AggregateError([cause, transcoded.transcodeCause]),
+        })
       }
       throw new Error(
         "The browser could not decode this image for copying. Try saving it instead.",

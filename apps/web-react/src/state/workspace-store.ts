@@ -7,6 +7,7 @@ import {
   THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
 } from "~/lib/threadSidebarWidth"
 import * as Predicate from "effect/Predicate"
+import { withStorage } from "~/lib/web-storage"
 
 export type RightSidebarTabKind = "files" | "file"
 export type FileTabMode = "preview" | "kept"
@@ -84,12 +85,7 @@ function readStoredSidebarWidth(): number | null {
 }
 
 function writeStoredSidebarWidth(width: number): void {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY, String(width))
-  } catch {
-    // Ignore storage errors.
-  }
+  withStorage("local", (storage) => storage.setItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY, String(width)))
 }
 
 export function isPreviewFileTab(tab: RightSidebarTab): boolean {

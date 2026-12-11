@@ -18,7 +18,7 @@ import {
 import { Button, IconButton } from "~/components/ui/button"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { toastManager } from "~/components/ui/toast"
-import { writeTextToClipboard } from "~/lib/clipboard"
+import { isClipboardUnavailable, writeTextToClipboard } from "~/lib/clipboard"
 import {
   contextMenuSourceOf,
   showContextMenu,
@@ -850,8 +850,8 @@ export function FileBrowserPanel({
                     description: "Open a chat composer to insert directly.",
                   })
                   return
-                } catch {
-                  // Fall through to error toast.
+                } catch (error) {
+                  if (!isClipboardUnavailable(error)) throw error
                 }
               }
               toastManager.add({

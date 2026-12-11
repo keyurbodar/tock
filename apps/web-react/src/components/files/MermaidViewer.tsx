@@ -233,11 +233,7 @@ export default function MermaidViewer({ text, title, variant = "panel" }: Mermai
 
     return () => {
       cancelled = true
-      try {
-        mounted?.destroy()
-      } catch {
-        // Ignore cleanup failures from the renderer.
-      }
+      mounted?.destroy()
     }
   }, [text, unsafe, attempt, variant])
 

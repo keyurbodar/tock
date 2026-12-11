@@ -159,6 +159,8 @@ import {
 } from "./mention"
 import { editorAdapter, PROGRAM_EDIT, type EditorAdapter } from "./mention-input"
 import { QueueStrip } from "./QueueStrip"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 
 type Kit = typeof import("./editor-kit")
 
@@ -349,29 +351,27 @@ function treeBasename(value: string): string {
   return slash >= 0 ? trimmed.slice(slash + 1) : trimmed
 }
 
+const decodeDragJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
+
 function parseTreeDragPayload(dataTransfer: DataTransfer | null | undefined): TreeDragItemPayload[] {
   if (!dataTransfer) return []
   const rawJson = dataTransfer.getData(KIKO_TREE_DRAG_TYPE)
   if (rawJson) {
-    try {
-      const parsed = JSON.parse(rawJson) as Partial<TreeDragPayload> | null
-      if (parsed && Array.isArray(parsed.items)) {
-        const valid: TreeDragItemPayload[] = []
-        for (const item of parsed.items) {
-          if (
-            item &&
-            (item.source === "workspace" || item.source === "file") &&
-            (item.kind === "file" || item.kind === "directory") &&
-            typeof item.name === "string" &&
-            item.name.length > 0
-          ) {
-            valid.push(item)
-          }
+    const parsed = Option.getOrUndefined(decodeDragJson(rawJson)) as Partial<TreeDragPayload> | null | undefined
+    if (parsed && Array.isArray(parsed.items)) {
+      const valid: TreeDragItemPayload[] = []
+      for (const item of parsed.items) {
+        if (
+          item &&
+          (item.source === "workspace" || item.source === "file") &&
+          (item.kind === "file" || item.kind === "directory") &&
+          typeof item.name === "string" &&
+          item.name.length > 0
+        ) {
+          valid.push(item)
         }
-        if (valid.length > 0) return valid
       }
-    } catch {
-      // Fall through to wire mention fallback below.
+      if (valid.length > 0) return valid
     }
   }
   const rawMentions = dataTransfer.getData(COMPOSER_MENTION_DRAG_TYPE)
@@ -1113,10 +1113,12 @@ export function Composer({
       const kit = kitRef.current
       if (!ed || !kit) return
       let doc = ed.schema.topNodeType.createAndFill()!
-      try {
-        if (content) doc = ed.schema.nodeFromJSON(content)
-      } catch {
-        // Drop drafts from an older schema rather than crashing.
+      if (content) {
+        try {
+          doc = ed.schema.nodeFromJSON(content)
+        } catch (error) {
+          if (!(error instanceof RangeError)) throw error
+        }
       }
       programmaticAttachmentSyncRef.current = true
       ed.view.updateState(kit.EditorState.create({ doc, plugins: ed.state.plugins }))
@@ -1679,8 +1681,8 @@ export function Composer({
                 if (pasteFrom <= docSize && pasteTo <= docSize) {
                   try {
                     ed.commands.setTextSelection({ from: pasteFrom, to: pasteTo })
-                  } catch {
-                    // Caret range no longer resolves; paste at the live caret.
+                  } catch (error) {
+                    if (!(error instanceof RangeError)) throw error
                   }
                 }
               }

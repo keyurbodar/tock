@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 import type { ProviderOAuthFlowSnapshot } from "~/state/queries"
+import { isClipboardUnavailable, writeTextToClipboard } from "~/lib/clipboard"
 
 const OAUTH_MAX_POLL_ATTEMPTS = 90
 const OAUTH_MAX_CONSECUTIVE_ERRORS = 5
@@ -135,10 +136,10 @@ export function ProviderOAuthFlowPanel({
   const copyUserCode = async () => {
     if (!flow.deviceCode) return
     try {
-      await navigator.clipboard.writeText(flow.deviceCode.userCode)
+      await writeTextToClipboard(flow.deviceCode.userCode)
       flashCopied(true)
-    } catch {
-      // Clipboard unavailable; the code is still visible to copy manually.
+    } catch (error) {
+      if (!isClipboardUnavailable(error)) throw error
     }
   }
 

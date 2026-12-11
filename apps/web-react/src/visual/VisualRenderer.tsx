@@ -35,11 +35,9 @@ function hashCodeKey(input: string): string {
   return `inline:${(h >>> 0).toString(36)}:${input.length}`
 }
 
-const persistedVisuals = storedJson(
-  PERSIST_STORAGE_KEY,
-  Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Unknown)),
-  {},
-)
+const PersistedVisuals = Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Unknown))
+const NO_PERSISTED_VISUALS: typeof PersistedVisuals.Type = {}
+const persistedVisuals = storedJson(PERSIST_STORAGE_KEY, PersistedVisuals, NO_PERSISTED_VISUALS)
 
 function readPersistedState(key: string | null): Record<string, unknown> | undefined {
   return key ? persistedVisuals.read()[key] : undefined

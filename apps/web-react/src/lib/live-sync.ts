@@ -197,8 +197,8 @@ export function createLiveSyncHub(queries: QueryInvalidation): LiveSyncHub {
     for (const listener of Array.from(bucket)) {
       try {
         listener(change)
-      } catch {
-        // Isolate subscriber faults.
+      } catch (error) {
+        reportError(error)
       }
     }
   }
@@ -255,8 +255,8 @@ export function createLiveSyncHub(queries: QueryInvalidation): LiveSyncHub {
     for (const listener of Array.from(reconnectListeners)) {
       try {
         listener()
-      } catch {
-        // Isolate reconnect faults.
+      } catch (error) {
+        reportError(error)
       }
     }
   }

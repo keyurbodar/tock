@@ -1159,11 +1159,7 @@ function XlsxViewer({
       await xlsx.initWasm()
       if (cancelled) return
       const workbook = xlsx.openWorkbook(new Uint8Array(bytes))
-      disposeWorkbook = () => {
-        try {
-          workbook.dispose()
-        } catch {}
-      }
+      disposeWorkbook = () => workbook.dispose()
 
       const info = workbook.sheetInfo()
       const parsedSheets: SheetGrid[] = []
@@ -1220,9 +1216,7 @@ function XlsxViewer({
         })
       }
 
-      try {
-        workbook.dispose()
-      } catch {}
+      workbook.dispose()
       disposeWorkbook = undefined
 
       if (cancelled) return
@@ -1236,9 +1230,7 @@ function XlsxViewer({
 
     return () => {
       cancelled = true
-      try {
-        disposeWorkbook?.()
-      } catch {}
+      disposeWorkbook?.()
     }
   }, [bytes, onError])
 
@@ -1321,8 +1313,8 @@ function PptxViewer({
             italic: false,
           })
         }
-      } catch {
-        // Proceed with browser system fonts if bundled font loading fails.
+      } catch (error) {
+        reportError(error)
       }
 
       const snapshot = handle.snapshot()
@@ -1352,9 +1344,7 @@ function PptxViewer({
       cancelled = true
       handleRef.current = null
       imageCacheRef.current.clear()
-      try {
-        localHandle?.dispose()
-      } catch {}
+      localHandle?.dispose()
     }
   }, [bytes, onError])
 
