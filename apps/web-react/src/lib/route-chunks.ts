@@ -1,4 +1,5 @@
 import { preloadChunk } from "./chunkReloadGuard"
+import { markOnce } from "./rum"
 
 /** One loader per lazy route chunk, shared by the router and by prefetching so both hit the same module. */
 export const loadExplore = () => import("~/pages/explore")
@@ -10,6 +11,7 @@ export const loadSettings = () => import("~/shell/SettingsDialog")
 /** Chunks a user is likely to open next, fetched once the shell is idle (B7). Failures never reload the page. */
 export function prefetchWhenIdle(): () => void {
   const run = () => {
+    markOnce("interactive")
     for (const load of [loadCommandPalette, loadSettings, loadRoutines, loadExplore]) preloadChunk(load)
   }
   if (typeof requestIdleCallback === "function") {

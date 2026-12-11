@@ -470,7 +470,38 @@ const noEndlessMotion: Scenario = {
   },
 }
 
+/** P4.4: one beacon per page load with the boot marks and connection-failure counts, accepted by the real endpoint. */
+const rumBeacon: Scenario = {
+  name: "rum-beacon",
+  covers: "P4.4: RUM marks to the control plane",
+  run: async ({ open }) => {
+    const session = await open({
+      setup: async (context) => {
+        await returningUser.setup(context)
+        await signedInClerk(context)
+        await context.route(`${BACKEND}/**`, (route) => route.abort("namenotresolved"))
+        await context.route("https://cloudflare-dns.com/**", (route) =>
+          route.fulfill({ contentType: "application/dns-json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ Status: 3 }) }),
+        )
+      },
+    })
+    const { page } = session
+    await expectText(session, "Your backend's address isn't live yet")
+    const answered = page.waitForResponse((response) => response.url().endsWith("/api/control/rum"), { timeout: 5_000 })
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true })
+      document.dispatchEvent(new Event("visibilitychange"))
+    })
+    const response = await answered
+    const batch = JSON.parse(response.request().postData() ?? "{}") as { events?: Array<{ kind: string; name?: string; reason?: string }> }
+    const kinds = (batch.events ?? []).map((event) => event.name ?? event.reason)
+    for (const expected of ["html", "shell-painted", "dns_pending"]) assert(kinds.includes(expected), `the beacon lacks ${expected}: ${kinds.join(", ")}`)
+    assert(response.status() < 300, `the control plane refused the batch: ${response.status()}`)
+  },
+}
+
 export const scenarios: Scenario[] = [
+  rumBeacon,
   noEndlessMotion,
   idlePrefetch,
   commandPalette,

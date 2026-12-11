@@ -42,6 +42,7 @@ import { assistantCitationsToPlainText } from "@kiko/client/shared/assistantCita
 import { idb } from "~/lib/idb"
 import { limits } from "~/lib/limits"
 import { splitPageData } from "~/lib/page-data-codec"
+import { markOnce } from "~/lib/rum"
 import { threadIdFromPath } from "~/lib/thread-path"
 import { callBackend, isBackendConnected, subscribeBackend } from "~/backend/calls"
 import { isConnected, RequestError, type ConnectionPhase } from "~/backend/connection-model"
@@ -863,6 +864,7 @@ function streamChat(sessionId: string, reset = false): void {
       }
   const unsub = subscribeBackend("chat.subscribe", typeof payload === "function" ? payload : () => payload, (ev: ChatEvent) => {
     if (streamGenerations.get(sessionId) !== generation) return
+    if (ev.type === "snapshot") markOnce("first-snapshot")
     fresh.add(sessionId)
     const prev = chatOf(sessionId)
     const next = applyServerEvent(prev, ev)
