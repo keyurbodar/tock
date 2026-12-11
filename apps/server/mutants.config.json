@@ -1,0 +1,4 @@
+{
+  "include": ["src/do/**/*.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}
