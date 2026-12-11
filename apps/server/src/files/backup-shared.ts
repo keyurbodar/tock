@@ -23,6 +23,12 @@ export function isInvalidBackupError(error: unknown): error is Error {
   return error instanceof Error && error.message.startsWith("invalid_backup:");
 }
 
+export const SkippedRowSchema = Schema.Struct({
+  table: Schema.String,
+  key: Schema.String,
+  reason: Schema.String,
+});
+
 export const ManifestSchema = Schema.Struct({
   version: Schema.Literal(1),
   exportedAt: Schema.String.check(Schema.isMinLength(1)),
@@ -35,6 +41,7 @@ export const ManifestSchema = Schema.Struct({
     tasks: Schema.Number,
     webhooks: Schema.Number,
   }),
+  skipped: Schema.optional(Schema.Array(SkippedRowSchema)),
 });
 
 export const MemoryItemBackupSchema = Schema.Struct({
@@ -97,6 +104,7 @@ export const TasksArraySchema = Schema.Array(TaskBackupSchema);
 export const WebhooksArraySchema = Schema.Array(WebhookBackupSchema);
 
 export type BackupManifest = typeof ManifestSchema.Type;
+export type SkippedRow = typeof SkippedRowSchema.Type;
 export type MemoryItemBackup = typeof MemoryItemBackupSchema.Type;
 export type RoutineBackup = typeof RoutineBackupSchema.Type;
 export type TaskBackup = typeof TaskBackupSchema.Type;
