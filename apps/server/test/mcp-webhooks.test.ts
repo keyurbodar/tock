@@ -16,11 +16,9 @@ import {
 } from "../src/security/webhook-auth.js";
 import { Webhooks } from "../src/automation/Webhooks.js";
 import { runtimeFor } from "./support/domain.js";
-import { scriptModel } from "./support/rpc.js";
+import { connect, scriptModel, until } from "./support/rpc.js";
 import { createKikoExtension } from "../src/runtime/tools/index.js";
-import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { newChatId } from "@kiko/protocol";
-import { connect, until } from "./support/rpc.js";
 import { codemode } from "./support/services.js";
 
 const testEnv = env as unknown as Env;
