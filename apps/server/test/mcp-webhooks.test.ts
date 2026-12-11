@@ -16,6 +16,10 @@ import {
 import { Webhooks } from "../src/automation/Webhooks.js";
 import { runtimeFor } from "./support/domain.js";
 import { createKikoExtension } from "../src/runtime/tools/index.js";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai";
+import { newChatId } from "@kiko/protocol";
+import { connect, until } from "./support/rpc.js";
+import { codemode } from "./support/services.js";
 
 const testEnv = env as unknown as Env;
 
@@ -111,8 +115,10 @@ async function createWriteMcpToken(owner: string): Promise<string> {
 describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () => {
   it("indexes 100+ MCP tools in FTS5 and returns progressive compact matches + top schemas", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("mcp-fts@test"));
-    await stub.upsertMcpServer("crm", "https://crm.example.com/mcp");
-    await stub.upsertMcpServer("router", "https://router.example.com/mcp");
+    const kiko = await connect("mcp-fts@test");
+    await kiko.call("mcp.upsert", { name: "crm", url: "https://crm.example.com/mcp" });
+    await kiko.call("mcp.upsert", { name: "router", url: "https://router.example.com/mcp" });
+    kiko.close();
 
     const crmTools = [];
     for (let i = 0; i < 95; i++) {
@@ -154,7 +160,10 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     expect(isToolAllowed("billing_charge", { allowTools: ["issue_*"] })).toBe(false);
 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("mcp-policy@test"));
-    await stub.upsertMcpServer("tracker", "https://tracker.example.com/mcp", {}, "headers", {
+    const kiko = await connect("mcp-policy@test");
+    await kiko.call("mcp.upsert", {
+      name: "tracker",
+      url: "https://tracker.example.com/mcp",
       allowTools: ["issue_*", "search_docs"],
       denyTools: ["issue_delete", "*_admin"],
     });
@@ -176,29 +185,27 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     const searchBilling = await stub.searchMcpTools("billing charge");
     expect(searchBilling.matches.map((m) => m.name)).not.toContain("billing_charge");
 
-    const blockedDelete = await stub.runCodemode(
+    const blockedDelete = await codemode(
+      stub,
       `return await kiko.callMcp("tracker", "issue_delete", {});`,
     );
     expect(blockedDelete.ok).toBe(false);
     expect(blockedDelete.error).toContain("mcp_tool_blocked:tracker/issue_delete");
 
-    const blockedBilling = await stub.runCodemode(
+    const blockedBilling = await codemode(
+      stub,
       `return await kiko.callMcp("tracker", "billing_charge", {});`,
     );
     expect(blockedBilling.ok).toBe(false);
     expect(blockedBilling.error).toContain("mcp_tool_blocked:tracker/billing_charge");
 
-    await stub.upsertMcpServer("tracker", "https://tracker.example.com/mcp", {}, "headers", {
-      allowTools: ["issue_list"],
-      denyTools: null,
-    });
+    await kiko.call("mcp.upsert", { name: "tracker", url: "https://tracker.example.com/mcp", allowTools: ["issue_list"], denyTools: null });
     const afterNarrow = await stub.searchMcpTools("search workspace documentation", { serverName: "tracker" });
     expect(afterNarrow.matches).toHaveLength(0);
-    const blockedCreate = await stub.runCodemode(
-      `return await kiko.callMcp("tracker", "issue_create", {});`,
-    );
+    const blockedCreate = await codemode(stub, `return await kiko.callMcp("tracker", "issue_create", {});`);
     expect(blockedCreate.ok).toBe(false);
     expect(blockedCreate.error).toContain("mcp_tool_blocked:tracker/issue_create");
+    kiko.close();
   });
 
   it("supports mcp_discover progressive modes (list, compact >10, full <=10, FTS query)", async () => {
@@ -285,9 +292,11 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
 
   it("auto-deletes zero-token async watchers on state change when autoDeleteOnMatch is true", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("routine-autodelete@test"));
-    await stub.runCodemode(`await kiko.fsWrite("/workspace/job-state.txt", "pending");`);
+    const kiko = await connect("routine-autodelete@test");
+    await kiko.call("workspace.write", { path: "/workspace/job-state.txt", content: "pending" });
+    const listed = async () => ((await kiko.call("routine.list")) as readonly { id: string }[]).some((r) => r.id === routine.id);
 
-    const routine = await stub.upsertRoutine({
+    const routine = (await kiko.call("routine.upsert", { routine: {
       name: "Async Job Watcher",
       schedule: "300",
       scheduleType: "interval",
@@ -296,21 +305,22 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
       quietIfUnchanged: true,
       enabled: true,
       autoDeleteOnMatch: true,
-    });
+    } } as never)) as { id: string; autoDeleteOnMatch: boolean };
     expect(routine.autoDeleteOnMatch).toBe(true);
 
     const r1 = await stub.triggerRoutineNow(routine.id);
     expect(r1).toEqual({ ran: true, skippedUnchanged: true, wokeModel: false, runId: expect.any(String) });
-    expect((await stub.listRoutines()).some((r) => r.id === routine.id)).toBe(true);
+    expect(await listed()).toBe(true);
 
     const r2 = await stub.triggerRoutineNow(routine.id);
     expect(r2).toEqual({ ran: true, skippedUnchanged: true, wokeModel: false, runId: expect.any(String) });
-    expect((await stub.listRoutines()).some((r) => r.id === routine.id)).toBe(true);
+    expect(await listed()).toBe(true);
 
-    await stub.runCodemode(`await kiko.fsWrite("/workspace/job-state.txt", "completed:ok");`);
+    await kiko.call("workspace.write", { path: "/workspace/job-state.txt", content: "completed:ok" });
     const r3 = await stub.triggerRoutineNow(routine.id);
     expect(r3).toEqual({ ran: true, skippedUnchanged: false, wokeModel: true, runId: expect.any(String) });
-    expect((await stub.listRoutines()).some((r) => r.id === routine.id)).toBe(false);
+    expect(await listed()).toBe(false);
+    kiko.close();
   });
 
   it("fixes inbound MCP send_channel_message to resolve channelId and fail loudly on unknown channels", async () => {
@@ -492,18 +502,16 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     const secret = "vault-hmac-secret-42";
     await stub.setSecret("webhook_linear", secret);
 
-    const channels = await stub.listChannelsForMcp();
-    const targetChannel = channels[0]!.id;
-    await stub.runCodemode(
-      `await kiko.fsWrite("/workspace/scripts/route-linear.ts", ${JSON.stringify(
-        `const ev = headers["x-linear-event"] || "";
+    const kiko = await connect(owner, [fauxAssistantMessage("ok"), fauxAssistantMessage("ok")]);
+    const targetChannel = newChatId();
+    await kiko.call("session.create", { threadId: targetChannel });
+    await kiko.call("workspace.write", {
+      path: "/workspace/scripts/route-linear.ts",
+      content: `const ev = headers["x-linear-event"] || "";
          if (ev !== "Issue") return { pass: false };
          return { pass: true, summary: "Linear issue: " + payload.title, channelId: ${JSON.stringify(targetChannel)} };`,
-      )});`,
-    );
-    await stub.runCodemode(
-      `await kiko.fsWrite("/workspace/scripts/broken-filter.ts", 'throw new Error("filter_boom_123");');`,
-    );
+    });
+    await kiko.call("workspace.write", { path: "/workspace/scripts/broken-filter.ts", content: 'throw new Error("filter_boom_123");' });
 
     const payloadObj = { title: "Fix edge webhook dedupe" };
     const bodyStr = JSON.stringify(payloadObj);
@@ -543,36 +551,38 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     const bodyDup = (await resDup.json()) as { accepted: boolean; duplicate?: boolean; deliveryId?: string };
     expect(bodyDup).toEqual({ accepted: true, duplicate: true, deliveryId: "lin-deliv-001" });
 
-    const filteredOut = await stub.handleWebhook("linear", secret, payloadObj, "route-linear", undefined, {
-      headers: { "x-linear-event": "Comment" },
-      deliveryId: "lin-deliv-002",
-    });
-    expect(filteredOut).toEqual({ accepted: true, filtered: true });
+    const deliver = async (payload: object, deliveryId: string, filter: string, event?: string) => {
+      const body = JSON.stringify(payload);
+      const res = await SELF.fetch(`https://kiko.local/api/hooks/linear?owner=${encodeURIComponent(owner)}&filter=${filter}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "linear-signature": await signHmacSha256(secret, body, "hex"),
+          "x-linear-delivery": deliveryId,
+          ...(event ? { "x-linear-event": event } : {}),
+        },
+        body,
+      });
+      expect(res.status).toBe(202);
+    };
+    const said = async (text: string) => JSON.stringify(await kiko.messages(targetChannel)).includes(text);
 
-    const routed = await stub.handleWebhook("linear", secret, payloadObj, "route-linear", undefined, {
-      headers: { "x-linear-event": "Issue" },
-      deliveryId: "lin-deliv-003",
-    });
-    expect(routed).toEqual({ accepted: true, filtered: false, channelId: targetChannel });
+    await deliver({ title: "Only a comment" }, "lin-deliv-002", "route-linear", "Comment");
+    await deliver({ title: "Second issue" }, "lin-deliv-003", "route-linear", "Issue");
+    await deliver(payloadObj, "lin-deliv-004", "does-not-exist");
+    await deliver(payloadObj, "lin-deliv-005", "broken-filter");
 
-    const missingRes = await stub.handleWebhook("linear", secret, payloadObj, "does-not-exist", undefined, {
-      deliveryId: "lin-deliv-004",
-    });
-    expect(missingRes.accepted).toBe(true);
-    expect(missingRes.filtered).toBe(true);
-    expect(missingRes.error).toContain("webhook_filter_not_found:does-not-exist");
-
-    const brokenRes = await stub.handleWebhook("linear", secret, payloadObj, "broken-filter", undefined, {
-      deliveryId: "lin-deliv-005",
-    });
-    expect(brokenRes.accepted).toBe(true);
-    expect(brokenRes.filtered).toBe(true);
-    expect(brokenRes.error).toContain("filter_boom_123");
-
-    const errors = await stub.listWebhookErrors("linear");
-    expect(errors.length).toBeGreaterThanOrEqual(2);
-    expect(errors.map((e) => e.deliveryId)).toContain("lin-deliv-004");
-    expect(errors.map((e) => e.deliveryId)).toContain("lin-deliv-005");
+    await until(async () => ((await said("[webhook:linear] Linear issue: Fix edge webhook dedupe")) ? true : undefined), "the first routed issue");
+    await until(async () => ((await said("[webhook:linear] Linear issue: Second issue")) ? true : undefined), "the second routed issue");
+    const errors = await until(async () => {
+      const listed = await stub.listWebhookErrors("linear");
+      return listed.length >= 2 ? listed : undefined;
+    }, "the two filter errors");
+    const byDelivery = new Map(errors.map((e) => [e.deliveryId, e.error]));
+    expect(byDelivery.get("lin-deliv-004")).toContain("webhook_filter_not_found:does-not-exist");
+    expect(byDelivery.get("lin-deliv-005")).toContain("filter_boom_123");
+    expect(await said("Only a comment")).toBe(false);
+    kiko.close();
   });
 
   it("expires old webhook delivery deduplication rows after TTL", async () => {

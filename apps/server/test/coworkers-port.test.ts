@@ -3,6 +3,7 @@ import { SELF, env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { domainOf, routinesOf } from "./support/domain.js";
 import { freshGuards, workspaceOf } from "./support/domain.js";
+import { codemode } from "./support/services.js";
 import { classifyAppFailure, toolResultError } from "../src/mcp/policy.js";
 import { isOfficialRegistryEndpoint, sameEndpoint } from "../src/mcp/catalog-shared.js";
 import { clipToolResult, stableJson } from "../src/runtime/Guards.js";
@@ -156,7 +157,8 @@ describe("Coworkers port: Phases 1–5", () => {
       expect(routines.listRuns(r.id)[0]?.status).toBe("done");
     });
 
-    const runRes = await stub.runCodemode(
+    const runRes = await codemode(
+      stub,
       `await kiko.fsWrite("/workspace/notes/hello.txt", "world"); return await kiko.fsRead("/workspace/notes/hello.txt");`,
     );
     expect(runRes.ok).toBe(true);

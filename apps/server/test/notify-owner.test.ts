@@ -33,7 +33,7 @@ describe("notify_owner", () => {
     kiko.close();
   }, 20_000);
 
-  it("queues low and normal alerts during quiet hours and lets an urgent one through", async () => {
+  it("queues low and normal alerts during quiet hours for the digest, lets an urgent one through, and flushes the digest", async () => {
     const kiko = await connect(
       "notify-quiet@test",
       notifyCalls(
@@ -53,6 +53,9 @@ describe("notify_owner", () => {
     ]);
     const queued = () => kiko.events.filter((event) => event.event === "notification.queued").map((event) => (event.payload as { title: string }).title);
     expect(await until(() => (queued().length >= 2 ? queued() : undefined), "the queued announcements")).toEqual(["FYI", "Summary"]);
+    expect(((await kiko.call("notifications.list")) as { title: string }[]).map((note) => note.title)).toEqual(["FYI", "Summary"]);
+    expect(await kiko.call("notifications.flush")).toMatchObject({ flushed: 2 });
+    expect(await kiko.call("notifications.list")).toEqual([]);
     kiko.close();
   }, 20_000);
 });

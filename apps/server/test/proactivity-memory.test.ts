@@ -33,6 +33,8 @@ import type { Guards } from "../src/runtime/Guards.js";
 import type { Subagents } from "../src/runtime/Subagents.js";
 import { createKikoExtension } from "../src/runtime/tools/index.js";
 import { DEFAULT_OWNER, type TockDO } from "../src/do/index.js";
+import { Djs } from "../src/runtime/Djs.js";
+import { connect } from "./support/rpc.js";
 
 const testEnv = env as unknown as Env;
 
@@ -40,7 +42,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
   it("consolidates channel memory with topics, respects memoryPaused, records failures, and resets cleanly", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w5-memory-consolidate@test"));
     await runInDurableObject(stub, async (instance) => {
-      const doInst = instance as unknown as Pick<TockDO, "request" | "runCodemode"> & {
+      const doInst = instance as unknown as Pick<TockDO, "request"> & {
         memory: Memory["Service"];
         settingsStore: Settings["Service"];
   domain: DomainRuntime;
@@ -93,7 +95,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       expect(failures[0]?.error).toBe("consolidation_no_json_object");
 
       doInst.domain.runSync(doInst.settingsStore.update({ memoryPaused: true }));
-      const djsPaused = await doInst.runCodemode(`return await kiko.memorySave("fact", "should not save");`);
+      const djsPaused = await doInst.domain.runPromise(Djs.use((djs) => djs.runCode(`return await kiko.memorySave("fact", "should not save");`)));
       expect(djsPaused.ok).toBe(true);
       expect(JSON.parse(djsPaused.valueJson!)).toEqual({ paused: true, addedIds: [] });
 
@@ -410,7 +412,8 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         html: "<div><h2>Public Snapshot</h2></div>",
       }));
     });
-    const shared = await ownerStub.createVisualShareToken("public-report", 3600);
+    const kiko = await connect(DEFAULT_OWNER);
+    const shared = (await kiko.call("visual.share", { visualId: "public-report", ttlSeconds: 3600 })) as { urlPath: string };
     expect(shared.urlPath).toMatch(/^\/p\//);
     const okPage = await SELF.fetch(`https://kiko.local${shared.urlPath}`);
     expect(okPage.status).toBe(200);
@@ -419,9 +422,10 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     const tampered = await SELF.fetch(`https://kiko.local${shared.urlPath}x`);
     expect(tampered.status).toBe(404);
 
-    expect(await ownerStub.revokeVisualShareToken("public-report")).toBe(true);
+    expect(await kiko.call("visual.unshare", { visualId: "public-report" })).toEqual({ revoked: true });
     const revokedPage = await SELF.fetch(`https://kiko.local${shared.urlPath}`);
     expect(revokedPage.status).toBe(404);
+    kiko.close();
   });
 
   it("resumes paused pipelines past waiting_approval, enforces channel config & TurnBudget, and scopes background prompts", async () => {

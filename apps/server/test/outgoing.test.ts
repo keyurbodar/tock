@@ -77,8 +77,10 @@ describe("outgoing actions", () => {
 describe("built-in routine prompts", () => {
   it("rewrites a stored built-in prompt that still names propose_action", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("stale-routines@test"));
+    const kiko = await connect("stale-routines@test");
     await stub.updateSettings({ timezone: "UTC", proactiveHeartbeat: true, morningBriefTime: "08:00" });
-    await stub.syncProactiveRoutines();
+    type Synced = { heartbeat: { prompt: string }; morningBrief: { prompt: string } };
+    await kiko.call("proactive.sync");
     await runInDurableObject(stub, async (instance) => {
       const routines = routinesOf(instance);
       for (const id of [HEARTBEAT_ROUTINE_ID, MORNING_BRIEF_ROUTINE_ID]) {
@@ -87,11 +89,12 @@ describe("built-in routine prompts", () => {
         expect(routines.get(id)!.prompt).toContain("propose_action");
       }
     });
-    const synced = await stub.syncProactiveRoutines();
+    const synced = (await kiko.call("proactive.sync")) as Synced;
     for (const routine of [synced.heartbeat, synced.morningBrief]) {
       expect(routine.prompt).not.toContain("propose_action");
       expect(routine.prompt).toContain("task_write");
     }
+    kiko.close();
   });
 });
 
