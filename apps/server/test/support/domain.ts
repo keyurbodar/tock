@@ -376,7 +376,7 @@ export const pluginsWith = (
   };
 };
 
-const CATALOG_ASYNC = ["addSource", "refresh", "explore", "fetchItemTools"] as const;
+const CATALOG_ASYNC = ["addSource", "refresh", "explore", "fetchItemTools", "searchRegistry"] as const;
 
 /** Catalog on a fresh runtime over `state` (its Mcp, Plugins and Skills read the same SQLite), with `env` overrides, outbound requests sent to `fetch`, and time read from `clock`. */
 export const catalogWith = (

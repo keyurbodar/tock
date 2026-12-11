@@ -59,6 +59,42 @@ describe("catalog sources", () => {
     });
   });
 
+  it("names catalog items by slug and points marketplace plugins at their folder in the repo", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("catalog-normalize@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const catalog = catalogWith(state, {}, upstream().fetch);
+      await catalog.addSource(SOURCES[0]);
+      await catalog.addSource(SOURCES[1]);
+      const items = (await catalog.explore()).items;
+      expect(items.find((item) => item.name === "Linear")?.slug).toBe("com.linear-mcp");
+      expect(items.find((item) => item.name === "Fin Analysis")?.repoUrl).toBe("https://github.com/acme/market/tree/main/fin-analysis");
+    });
+  });
+
+  it("searches the MCP registry a page at a time for remote https servers", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("catalog-registry-search@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const requested: string[] = [];
+      const fetch = (async (input: RequestInfo | URL) => {
+        requested.push(String(input));
+        return Response.json({
+          servers: [
+            { server: { name: "com.notion/mcp", title: "Notion", description: "Docs", websiteUrl: "https://www.notion.so", remotes: [{ type: "streamable-http", url: "https://mcp.notion.com/mcp" }] } },
+            { server: { name: "io.local/mcp", remotes: [{ type: "streamable-http", url: "http://localhost:9000/mcp" }] } },
+          ],
+          metadata: { nextCursor: "page-3" },
+        });
+      }) as typeof globalThis.fetch;
+      const catalog = catalogWith(state, {}, fetch);
+      const page = await catalog.searchRegistry(" notion ", "page-2");
+      expect(new URL(requested[0]!).searchParams.toString()).toBe("limit=25&search=notion&cursor=page-2");
+      expect(page.cursor).toBe("page-3");
+      expect(page.results).toEqual([
+        expect.objectContaining({ id: "r:com.notion/mcp", name: "Notion", url: "https://mcp.notion.com/mcp", site: "notion.so", auth: "oauth" }),
+      ]);
+    });
+  });
+
   it("keeps every source's items and records why when a refresh cannot reach the network", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("catalog-refresh-offline@test"));
     await runInDurableObject(stub, async (_instance, state) => {
