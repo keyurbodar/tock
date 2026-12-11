@@ -1,3 +1,5 @@
+import * as Predicate from "effect/Predicate";
+
 export type ArtifactMode = "view" | "inspect" | "select";
 
 export type ArtifactAppearance = "dark" | "light";
@@ -127,10 +129,6 @@ export type ArtifactToHostMessage =
   | ArtifactInspectMessage
   | ArtifactRequestAgentMessage;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
@@ -152,7 +150,7 @@ function isPageDataScrollPosition(value: unknown): value is PageDataScrollPositi
 }
 
 function parsePageDataContext(value: unknown): PageDataContext | null {
-  if (!isRecord(value)) return null;
+  if (!Predicate.isObject(value)) return null;
   const mode = value["mode"];
   const dirty = value["dirty"];
   const scrollPosition = value["scrollPosition"];
@@ -176,7 +174,7 @@ function parsePageDataContext(value: unknown): PageDataContext | null {
 }
 
 export function parsePageDataPayload(value: unknown): PageDataPayload | null {
-  if (!isRecord(value)) return null;
+  if (!Predicate.isObject(value)) return null;
   const artifactId = value["artifactId"];
   const slug = value["slug"];
   const title = value["title"];
@@ -223,7 +221,7 @@ export function parsePageDataPayload(value: unknown): PageDataPayload | null {
   if (rawChildCount !== undefined && !isFiniteNumber(rawChildCount)) return null;
   let box: { readonly w: number; readonly h: number } | undefined;
   if (rawBox !== undefined) {
-    if (!isRecord(rawBox) || !isFiniteNumber(rawBox["w"]) || !isFiniteNumber(rawBox["h"])) return null;
+    if (!Predicate.isObject(rawBox) || !isFiniteNumber(rawBox["w"]) || !isFiniteNumber(rawBox["h"])) return null;
     box = { w: rawBox["w"], h: rawBox["h"] };
   }
 
@@ -246,7 +244,7 @@ export function parsePageDataPayload(value: unknown): PageDataPayload | null {
 }
 
 function parseStringRecord(value: unknown): Record<string, string> | null {
-  if (!isRecord(value)) return null;
+  if (!Predicate.isObject(value)) return null;
   const out: Record<string, string> = {};
   for (const [key, entry] of Object.entries(value)) {
     if (typeof entry !== "string") return null;
@@ -256,7 +254,7 @@ function parseStringRecord(value: unknown): Record<string, string> | null {
 }
 
 function parseProvenanceTable(value: unknown): ProvenanceTable | null {
-  if (!isRecord(value)) return null;
+  if (!Predicate.isObject(value)) return null;
   const rawColumns = value["columns"];
   const rawRows = value["rows"];
   const rawUpdatedAt = value["updatedAt"];
@@ -271,7 +269,7 @@ function parseProvenanceTable(value: unknown): ProvenanceTable | null {
 
   const rows: Record<string, unknown>[] = [];
   for (const row of rawRows) {
-    if (!isRecord(row)) return null;
+    if (!Predicate.isObject(row)) return null;
     rows.push({ ...row });
   }
 
@@ -283,7 +281,7 @@ function parseProvenanceTable(value: unknown): ProvenanceTable | null {
 }
 
 function parseProvenanceMap(value: unknown): Record<string, ProvenanceTable> | null {
-  if (!isRecord(value)) return null;
+  if (!Predicate.isObject(value)) return null;
   const out: Record<string, ProvenanceTable> = {};
   for (const [sourceId, tableValue] of Object.entries(value)) {
     const parsed = parseProvenanceTable(tableValue);
@@ -294,7 +292,7 @@ function parseProvenanceMap(value: unknown): Record<string, ProvenanceTable> | n
 }
 
 export function parseHostMessage(input: unknown): HostToArtifactMessage | null {
-  if (!isRecord(input)) return null;
+  if (!Predicate.isObject(input)) return null;
   const type = input["type"];
   if (typeof type !== "string") return null;
 
@@ -338,7 +336,7 @@ export function parseHostMessage(input: unknown): HostToArtifactMessage | null {
 }
 
 export function parseArtifactMessage(input: unknown): ArtifactToHostMessage | null {
-  if (!isRecord(input)) return null;
+  if (!Predicate.isObject(input)) return null;
   const type = input["type"];
   if (typeof type !== "string") return null;
 

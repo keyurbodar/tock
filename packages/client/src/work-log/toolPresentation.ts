@@ -1,3 +1,4 @@
+import * as Predicate from "effect/Predicate";
 import { isWorkspaceImagePreviewPath } from "../shared/mediaPreview";
 import { COMPUTER_USE_TOOL_SOURCE, dynamicToolSurface } from "../shared/toolActivity";
 import type {
@@ -14,11 +15,8 @@ export interface ExtractedToolActivityPresentation {
   readonly toolSource?: ToolActivitySource;
 }
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
+const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+  Predicate.isObject(value) ? value : undefined;
 
 function trimmedString(value: unknown, maxLength: number): string | undefined {
   if (typeof value !== "string") return undefined;

@@ -1,3 +1,4 @@
+import * as Predicate from "effect/Predicate";
 import {
   isOrchestrationV2WorkActive,
   isToolLifecycleItemType,
@@ -184,12 +185,6 @@ export function resolveWorkEntryToolPresentation(
   return null;
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function workLogEntryIsToolLike(entry: WorkLogPresentationEntry): boolean {
   if (entry.tone === "tool" || entry.tone === "thinking" || entry.tone === "error") return true;
   if (entry.command !== undefined && entry.command.trim().length > 0) return true;
@@ -293,7 +288,7 @@ function computeToolGroupAction(entry: WorkLogPresentationEntry): ToolGroupActio
   if (entry.itemType === "approval_request" || entry.itemType === "user_input_request") {
     return workLogEntryIsToolLike(entry) ? "other" : "update";
   }
-  const data = asRecord(entry.toolData) ?? {};
+  const data = Predicate.isObject(entry.toolData) ? entry.toolData : {};
   const toolName =
     entry.structuredPayload?.type === "dynamic_tool"
       ? entry.structuredPayload.toolName

@@ -1,3 +1,4 @@
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import { RpcProtocol, type AppEvent, type ChatEvent, type RequestTag } from "@kiko/protocol"
 
@@ -47,15 +48,12 @@ const asText = (data: unknown): string | null => {
   return null
 }
 
-const asRecord = (value: unknown): Record<string, unknown> | null =>
-  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null
-
 const isRequestId = (value: unknown): value is RpcRequestId =>
   typeof value === "string" || typeof value === "number"
 
 const frameProblem = (frame: unknown): { readonly id: RpcRequestId } | null => {
-  const value = asRecord(frame)
-  if (value === null) return { id: "invalid_frame" }
+  if (!Predicate.isObject(frame)) return { id: "invalid_frame" }
+  const value = frame
   const id: RpcRequestId = isRequestId(value.id) ? value.id : "invalid_frame"
   if (typeof value._tag !== "string" || !ENVELOPE.has(value._tag)) return { id }
   if (value._tag === "Request" && (!isRequestId(value.id) || typeof value.tag !== "string" || !RpcProtocol.requests.has(value.tag))) {
@@ -249,9 +247,8 @@ export const dispatchWebSocketMessage = async (
         let payload: Record<string, unknown>
         try {
           const parsed = decodePayload ? decodePayload(frame.payload ?? {}) : (frame.payload ?? {})
-          const record = asRecord(parsed)
-          if (record === null) throw new Error("RPC payload must be an object")
-          payload = record
+          if (!Predicate.isObject(parsed)) throw new Error("RPC payload must be an object")
+          payload = parsed
         } catch (cause) {
           if (!isNotification) {
             safeSend(ws, encodeFailure(id, "invalid_payload", cause instanceof Error ? cause.message : String(cause)))

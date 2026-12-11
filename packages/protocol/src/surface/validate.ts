@@ -1,3 +1,4 @@
+import * as Predicate from "effect/Predicate"
 import { VIZ_PALETTE_PRESETS } from "./palettes"
 import { isBinding, normalizePointer as normalizePointerRaw } from "./pointer"
 import type {
@@ -67,7 +68,6 @@ const CHART_VARIANTS = new Set<ChartVariant>([
 const SKETCH_FILL_STYLES = new Set<SketchFillStyle>(["hachure", "solid", "zigzag", "cross-hatch", "dots", "dashed", "zigzag-line"])
 const INPUT_KINDS = new Set(["text", "email", "number", "url"] as const)
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
 const str = (v: unknown, max = 400): string | undefined =>
   typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined)
@@ -164,7 +164,7 @@ function pairCoords(raw: unknown): readonly [number, number] | undefined {
     const y = clampCoord(num(raw[1]))
     if (x !== undefined && y !== undefined) return [x, y]
   }
-  if (isRecord(raw)) {
+  if (Predicate.isObject(raw)) {
     const x = clampCoord(num(raw.x))
     const y = clampCoord(num(raw.y))
     if (x !== undefined && y !== undefined) return [x, y]
@@ -173,7 +173,7 @@ function pairCoords(raw: unknown): readonly [number, number] | undefined {
 }
 
 function normalizeSketchElement(raw: unknown): SketchElement | undefined {
-  if (!isRecord(raw) || typeof raw.kind !== "string") return undefined
+  if (!Predicate.isObject(raw) || typeof raw.kind !== "string") return undefined
   const stroke = sketchColor(raw.stroke)
   const fill = sketchColor(raw.fill)
   const fillStyle =
@@ -276,7 +276,7 @@ function normalizeSketchElement(raw: unknown): SketchElement | undefined {
 }
 
 function normalizeCondition(raw: unknown): SurfaceCondition | undefined {
-  if (!isRecord(raw) || typeof raw.path !== "string" || !raw.path.trim()) return undefined
+  if (!Predicate.isObject(raw) || typeof raw.path !== "string" || !raw.path.trim()) return undefined
   const path = normalizePointer(raw.path)
   if (!path) return undefined
   const hasEquals = "equals" in raw && raw.equals !== undefined
@@ -296,7 +296,7 @@ function normalizeAction(
   path: string,
   problems: SurfaceProblem[],
 ): SurfaceAction | undefined {
-  if (!isRecord(raw)) {
+  if (!Predicate.isObject(raw)) {
     problems.push({ path, message: "Action must be an object: { say }, { event }, { link }, { set, value }, { toggle }, or { copy }." })
     return undefined
   }
@@ -381,7 +381,7 @@ interface Ctx {
 }
 
 function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: number, ctx: Ctx): SurfaceNode | undefined {
-  if (!isRecord(raw)) {
+  if (!Predicate.isObject(raw)) {
     ctx.problems.push({ path, message: "Node must be an object with a type." })
     return undefined
   }
@@ -419,7 +419,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
       }
       const items: StatItem[] = []
       raw.items.slice(0, 4).forEach((entry, i) => {
-        if (!isRecord(entry)) return
+        if (!Predicate.isObject(entry)) return
         const label = str(entry.label, 80)
         const value = bindableStr(entry.value, 60)
         if (!label || value === undefined) {
@@ -454,7 +454,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
         : Array.isArray(raw.series)
           ? raw.series
               .slice(0, 8)
-              .filter(isRecord)
+              .filter(Predicate.isObject)
               .map((s, i) => ({
                 name: str(s.name, 48) ?? `Series ${i + 1}`,
                 values: Array.isArray(s.values) ? s.values.slice(0, 48).map((n) => (typeof n === "number" && Number.isFinite(n) ? n : 0)) : [],
@@ -491,7 +491,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
         : Array.isArray(raw.items)
           ? raw.items
               .slice(0, 12)
-              .filter(isRecord)
+              .filter(Predicate.isObject)
               .flatMap((entry) => {
                 const label = str(entry.label, 80)
                 const value = num(entry.value)
@@ -524,7 +524,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
         : Array.isArray(raw.items)
           ? raw.items
               .slice(0, 24)
-              .filter(isRecord)
+              .filter(Predicate.isObject)
               .flatMap((entry, i) => {
                 const label = str(entry.label, 140)
                 if (!label) {
@@ -569,7 +569,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
       const columns: TableColumn[] = raw.columns.map((c, i) =>
         typeof c === "string"
           ? { label: c.slice(0, 60) }
-          : isRecord(c)
+          : Predicate.isObject(c)
             ? { label: str(c.label, 60) ?? `Col ${i + 1}`, ...(c.align === "end" ? { align: "end" as const } : { align: "start" as const }) }
             : { label: `Col ${i + 1}` },
       )
@@ -584,7 +584,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
               .filter(Array.isArray)
               .map((row) =>
                 (row as unknown[]).slice(0, columns.length).map((cell): TableCell => {
-                  if (isRecord(cell)) {
+                  if (Predicate.isObject(cell)) {
                     const text = String(cell.text ?? "").slice(0, 140)
                     const url = safeUrl(cell.url)
                     return { text, ...(url ? { url } : {}), ...(cell.tone ? { tone: toneOf(cell.tone) } : {}) }
@@ -616,7 +616,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
         : Array.isArray(raw.items)
           ? raw.items
               .slice(0, 16)
-              .filter(isRecord)
+              .filter(Predicate.isObject)
               .flatMap((entry) => {
                 const label = str(entry.label, 140)
                 if (!label) return []
@@ -631,7 +631,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
       const tick =
         typeof raw.tick === "string" && EVENT_NAME.test(raw.tick.trim())
           ? raw.tick.trim()
-          : isRecord(raw.tick) && typeof raw.tick.event === "string" && EVENT_NAME.test(raw.tick.event.trim())
+          : Predicate.isObject(raw.tick) && typeof raw.tick.event === "string" && EVENT_NAME.test(raw.tick.event.trim())
             ? raw.tick.event.trim()
             : undefined
       return { id, type, items, ...(tick ? { tick } : {}) }
@@ -728,7 +728,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
       }
       const items: TabItem[] = []
       raw.items.slice(0, 6).forEach((entry, i) => {
-        if (!isRecord(entry)) return
+        if (!Predicate.isObject(entry)) return
         const label = str(entry.label, 48)
         if (!label || !Array.isArray(entry.children) || entry.children.length === 0) {
           ctx.problems.push({ path: `${path}/items/${i}`, message: "Each tab needs label and 1-8 children." })
@@ -805,7 +805,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
         ctx.problems.push({ path: `${path}/children`, message: "Form needs 1-12 children." })
         return undefined
       }
-      const submitRaw = isRecord(raw.submit) ? raw.submit : undefined
+      const submitRaw = Predicate.isObject(raw.submit) ? raw.submit : undefined
       const submitLabel = submitRaw ? str(submitRaw.label, 60) : undefined
       const submitAction = submitRaw ? normalizeAction(submitRaw.action, `${path}/submit/action`, ctx.problems) : undefined
       if (!submitLabel || !submitAction || submitAction.kind !== "event") {
@@ -813,7 +813,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
         return undefined
       }
       let secondary: { readonly label: string; readonly action: SurfaceAction } | undefined
-      if (isRecord(raw.secondary)) {
+      if (Predicate.isObject(raw.secondary)) {
         const sLabel = str(raw.secondary.label, 60)
         const sAction = normalizeAction(raw.secondary.action, `${path}/secondary/action`, ctx.problems)
         if (sLabel && sAction) secondary = { label: sLabel, action: sAction }
@@ -868,7 +868,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
         : Array.isArray(raw.options)
           ? raw.options.slice(0, 16).flatMap((opt): ChoiceOption[] => {
               if (typeof opt === "string" && opt.trim()) return [{ label: opt.trim().slice(0, 80), value: opt.trim().slice(0, 80) }]
-              if (!isRecord(opt)) return []
+              if (!Predicate.isObject(opt)) return []
               const optLabel = str(opt.label, 80)
               const optVal = str(opt.value ?? opt.label, 80)
               if (!optLabel || !optVal) return []
@@ -1029,7 +1029,7 @@ function normalizeNode(raw: unknown, path: string, fallbackId: string, depth: nu
       }
       const items: ActionButton[] = []
       raw.items.slice(0, 4).forEach((entry, i) => {
-        if (!isRecord(entry)) return
+        if (!Predicate.isObject(entry)) return
         const label = str(entry.label, 60)
         const action = normalizeAction(entry.action, `${path}/items/${i}/action`, ctx.problems)
         if (!label || !action) return
@@ -1060,7 +1060,7 @@ export function validateSurface(rawLayout: unknown, rawData?: unknown): SurfaceV
     ctx.problems.push({ path: "/layout", message: `layout exceeds ${MAX_LAYOUT_BYTES} bytes.` })
     return { ok: false, layout: [], data: {}, problems: ctx.problems, warnings: ctx.warnings }
   }
-  const data: Record<string, unknown> = isRecord(rawData) ? { ...rawData } : {}
+  const data: Record<string, unknown> = Predicate.isObject(rawData) ? { ...rawData } : {}
   if (JSON.stringify(data).length > MAX_DATA_BYTES) {
     ctx.problems.push({ path: "/data", message: `data exceeds ${MAX_DATA_BYTES} bytes.` })
     return { ok: false, layout: [], data: {}, problems: ctx.problems, warnings: ctx.warnings }
@@ -1091,14 +1091,14 @@ export function parseStreamingSurface(args: Record<string, unknown>): {
   readonly pendingTail?: SurfaceNode["type"]
 } {
   const rawLayout = Array.isArray(args.layout) ? args.layout : []
-  const data: Record<string, unknown> = isRecord(args.data) ? { ...args.data } : {}
+  const data: Record<string, unknown> = Predicate.isObject(args.data) ? { ...args.data } : {}
   const ctx: Ctx = { nodes: 0, forms: 0, callouts: 0, ids: new Set(), problems: [], warnings: [] }
   const layout: SurfaceNode[] = []
   let pendingTail: SurfaceNode["type"] | undefined
 
   rawLayout.forEach((rawNode, i) => {
     const isLast = i === rawLayout.length - 1
-    const rawType = isRecord(rawNode) && typeof rawNode.type === "string" ? (rawNode.type as SurfaceNode["type"]) : undefined
+    const rawType = Predicate.isObject(rawNode) && typeof rawNode.type === "string" ? (rawNode.type as SurfaceNode["type"]) : undefined
     // Hold the trailing heavy node (Diagram/Sketch/Chart/Split) behind a shaped skullet blueprint while its JSON tokens are still streaming.
     if (isLast && rawType && STREAM_HEAVY_TYPES.has(rawType)) {
       pendingTail = rawType
