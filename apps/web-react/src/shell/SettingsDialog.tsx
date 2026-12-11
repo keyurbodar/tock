@@ -20,7 +20,8 @@ import { Switch } from "~/components/ui/controls"
 import { toast } from "~/components/ui/toast"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { ProviderLogo } from "~/components/ui/provider-logo"
-import { backendFetch } from "~/lib/backend-config"
+import * as Schema from "effect/Schema"
+import { BackendFileError, backendBlob } from "~/lib/backend-config"
 import { useKikoAuth } from "~/backend/auth-react"
 import {
   deployCloudflareBackend,
@@ -430,9 +431,9 @@ export function SettingsDialog() {
 
   const handleExportBackup = async () => {
     try {
-      const res = await backendFetch(KIKO_API.backupExport())
-      if (!res.ok) throw new Error(`Backup export failed (${res.status})`)
-      const blob = await res.blob()
+      const blob = await backendBlob(KIKO_API.backupExport()).catch((cause: unknown) => {
+        throw Schema.is(BackendFileError)(cause) && cause.status !== undefined ? new Error(`Backup export failed (${cause.status})`) : cause
+      })
       const url = URL.createObjectURL(blob)
       const a = document.createElement("a")
       a.href = url

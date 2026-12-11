@@ -42,7 +42,6 @@ export class ControlPlaneError extends Schema.TaggedError<ControlPlaneError>()("
   }
 }
 
-/** The fields a control-plane answer explains itself with; a refusal carries some of them. */
 const Answer = Schema.Struct({
   ok: Schema.optionalKey(Schema.Boolean),
   error: Schema.optionalKey(Schema.String),
