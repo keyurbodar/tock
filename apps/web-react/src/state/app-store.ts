@@ -43,7 +43,6 @@ import { chatStatus, isWorking as workingNow } from "@kiko/client/tock/status"
 import { assistantCitationsToPlainText } from "@kiko/client/shared/assistantCitations"
 import { idb } from "~/lib/idb"
 import { limits } from "~/lib/limits"
-import { splitPageData } from "~/lib/page-data-codec"
 import { markOnce } from "~/lib/rum"
 import { threadIdFromPath } from "~/lib/thread-path"
 import { callBackend, isBackendConnected, subscribeBackend } from "~/backend/calls"
@@ -458,21 +457,14 @@ function unescapeLinkLabel(label: string): string {
   return label.replace(/\\(.)/g, "$1")
 }
 
-function stripLeadingQuoteAndPageData(raw: string): string {
-  let text = raw
-  // Strip leading quote and/or [Page data] in either order so neither wire block ever leaks.
-  for (let pass = 0; pass < 2; pass += 1) {
-    text = text.replace(QUOTE_LEAD, "")
-    const split = splitPageData(text)
-    if (split.pageData) text = split.text
-  }
-  return text.replace(ROUTINE_LEAD, "")
+function stripLeadingQuote(raw: string): string {
+  return raw.replace(QUOTE_LEAD, "").replace(ROUTINE_LEAD, "")
 }
 
 export function plainText(text: string): string {
   if (!text) return ""
   const sessions = useAppStore.getState().sessions
-  const stripped = stripLeadingQuoteAndPageData(text)
+  const stripped = stripLeadingQuote(text)
   const cited = assistantCitationsToPlainText(stripped)
 
   const resolved = splitMentions(cited)
@@ -508,10 +500,6 @@ export function plainText(text: string): string {
   if (resolved) return resolved
   const files = [...stripped.matchAll(FILE_LINK)].map((m) => unescapeLinkLabel(m[1]!))
   if (files.length > 0) return files.join(", ")
-  const split = splitPageData(text.replace(QUOTE_LEAD, ""))
-  if (split.pageData) {
-    return split.pageData.title || split.pageData.kindLabel || "Page data"
-  }
   return ""
 }
 

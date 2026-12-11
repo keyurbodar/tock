@@ -62,7 +62,6 @@ export function Transcript({
   renderComposer,
   renderSurface,
   onOpenFile,
-  onOpenArtifact,
   onOpenThread,
   className,
 }: TranscriptProps) {
@@ -390,13 +389,6 @@ export function Transcript({
     [onOpenFile],
   )
 
-  const handleOpenArtifact = useCallback(
-    (artifactId: string, title?: string) => {
-      onOpenArtifact?.(artifactId, title)
-    },
-    [onOpenArtifact],
-  )
-
   const listHeaderContent = useMemo(() => {
     if (!subagentMeta) return null
     const parentTitle = subagentParent?.title || "Parent chat"
@@ -465,7 +457,6 @@ export function Transcript({
         renderMarkdown={renderMarkdown}
         renderSurface={renderSurface}
         onOpenFile={handleOpenFile}
-        onOpenArtifact={handleOpenArtifact}
         onOpenThread={onOpenThread}
         onOpenImage={handleOpenImage}
         onPreserveDisclosure={preserveDisclosure}

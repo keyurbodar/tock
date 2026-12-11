@@ -654,16 +654,15 @@ describe("tapback reactions", () => {
 })
 
 describe("zero-leak plainText & T3 Code interactive cards", () => {
-  test("plainText strips quotes, [Page data], citations, and resolves inline mention tokens", () => {
+  test("plainText strips quotes, citations, and resolves inline mention tokens", () => {
     const raw =
-      '> [Old message](tock-quote:e1:0)\n\n[Page data]\nWriteTo: artifacts/metrics\nFrom the viewer\'s page:\nKind: Selected element\nSource page: dashboard\nIn the page: Latency Chart\n\nCheck @file:f-123/report.pdf and [report \\[v2\\].pdf](tock-file:f-456) plus [Docs](https://example.com)!'
+      '> [Old message](tock-quote:e1:0)\n\nCheck @file:f-123/report.pdf and [report \\[v2\\].pdf](tock-file:f-456) plus [Docs](https://example.com)!'
     const clean = plainText(raw)
     expect(clean).not.toContain("@file:")
     expect(clean).not.toContain("kiko-file:")
     expect(clean).not.toContain("tock-file:")
     expect(clean).not.toContain("kiko-quote:")
     expect(clean).not.toContain("tock-quote:")
-    expect(clean).not.toContain("[Page data]")
     expect(clean).not.toContain("https://example.com")
     expect(clean).toContain("report.pdf")
     expect(clean).toContain("Docs")

@@ -148,7 +148,6 @@ export interface TimelineRendererCallbacks {
   readonly renderMarkdown?: (props: MarkdownRenderProps) => ReactNode
   readonly renderSurface?: (props: SurfaceRenderProps) => ReactNode
   readonly onOpenFile?: (file: OpenFileTarget) => void
-  readonly onOpenArtifact?: (artifactId: string, title?: string) => void
   readonly onOpenThread?: (threadId: string) => void
   readonly onOpenImage?: (src: string, alt: string) => void
 }
@@ -157,7 +156,7 @@ export function renderTimelineMarkdown(
   props: TimelineMarkdownProps,
   callbacks: Pick<
     TimelineRendererCallbacks,
-    "sessionId" | "renderMarkdown" | "onOpenFile" | "onOpenArtifact" | "onOpenThread" | "onOpenImage"
+    "sessionId" | "renderMarkdown" | "onOpenFile" | "onOpenThread" | "onOpenImage"
   >,
 ): ReactNode {
   if (props.inline) {
@@ -176,7 +175,6 @@ export function renderTimelineMarkdown(
       lineBreaks: props.lineBreaks,
       sessionId: callbacks.sessionId,
       onOpenFile: callbacks.onOpenFile,
-      onOpenArtifact: callbacks.onOpenArtifact,
       onOpenThread: callbacks.onOpenThread,
       onOpenImage: callbacks.onOpenImage,
     })
@@ -218,7 +216,6 @@ function StreamingAssistantMessage({
       groupedWithNext={Boolean(row.groupedWithNext)}
       renderMarkdown={callbacks.renderMarkdown}
       onOpenFile={callbacks.onOpenFile}
-      onOpenArtifact={callbacks.onOpenArtifact}
       onOpenThread={callbacks.onOpenThread}
       onOpenImage={callbacks.onOpenImage}
     />
@@ -287,7 +284,6 @@ export function renderTimelineMessage(
       groupedWithNext={Boolean(row.groupedWithNext)}
       renderMarkdown={callbacks.renderMarkdown}
       onOpenFile={callbacks.onOpenFile}
-      onOpenArtifact={callbacks.onOpenArtifact}
       onOpenThread={callbacks.onOpenThread}
       onOpenImage={callbacks.onOpenImage}
     />
@@ -413,7 +409,7 @@ export function renderTimelineProposedPlan(
   row: Row<"proposed-plan">,
   callbacks: Pick<
     TimelineRendererCallbacks,
-    "sessionId" | "renderMarkdown" | "onOpenFile" | "onOpenArtifact" | "onOpenThread"
+    "sessionId" | "renderMarkdown" | "onOpenFile" | "onOpenThread"
   >,
 ): ReactNode {
   const md = row.proposedPlan.planMarkdown
@@ -429,7 +425,6 @@ export function renderTimelineProposedPlan(
                 isStreaming: false,
                 sessionId: callbacks.sessionId,
                 onOpenFile: callbacks.onOpenFile,
-                onOpenArtifact: callbacks.onOpenArtifact,
                 onOpenThread: callbacks.onOpenThread,
               })
           : undefined

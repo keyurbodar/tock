@@ -26,15 +26,6 @@ describe("web-react live-sync + query invalidation", () => {
     expect(wsDelete?.domain).toBe("workspace")
     expect(wsDelete?.action).toBe("delete")
     expect(wsDelete?.id).toBe("/workspace/old.md")
-
-    const artifactDelete = normalizeAppEvent({
-      seq: 3,
-      event: "artifact.updated",
-      payload: { artifactId: "art-1", action: "delete", channelId: "ch-1" },
-    })
-    expect(artifactDelete?.domain).toBe("artifacts")
-    expect(artifactDelete?.action).toBe("delete")
-    expect(artifactDelete?.id).toBe("art-1")
   })
 
   it("invalidates query domains on domain.changed and isolates listener faults", () => {

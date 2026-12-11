@@ -644,7 +644,7 @@ export const KIKO_COMPONENT_DESCRIPTIONS: Record<VisualComponentName, string> = 
   Slider: "Range slider with live value display; bind value to a $variable for what-if modeling.",
   Switch: "Boolean toggle switch; bind checked to a $variable.",
   Checklist: "Interactive checklist with toggleable items.",
-  Button: "Action button triggering @ToAssistant, @Set, @Reset, @Run, @OpenUrl, @OpenFile, @OpenArtifact, or @Copy.",
+  Button: "Action button triggering @ToAssistant, @Set, @Reset, @Run, @OpenUrl, @OpenFile, or @Copy.",
   ActionBar: "Horizontal action row for buttons.",
   FollowUpBlock: "Row of clickable follow-up prompt chips that send the chosen prompt back to Yuki.",
   LineChart: "Multi-series D3 line chart with interactive crosshair tooltip.",
@@ -676,14 +676,6 @@ export const KIKO_OPENUI_ACTIONS = [
       path: z.string(),
       title: z.string().optional(),
       fileId: z.string().optional(),
-    }),
-  }),
-  defineAction({
-    name: "OpenArtifact",
-    description: "Open a saved artifact in Kiko's artifact viewer.",
-    params: z.object({
-      artifactId: z.string(),
-      title: z.string().optional(),
     }),
   }),
   defineAction({
@@ -744,7 +736,6 @@ export const VISUAL_ACTION_NAMES = [
   "Reset",
   "Run",
   "OpenFile",
-  "OpenArtifact",
   "Copy",
 ] as const
 export type VisualActionName = (typeof VISUAL_ACTION_NAMES)[number]
