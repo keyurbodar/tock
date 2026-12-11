@@ -92,8 +92,8 @@ export async function fakeOutbound(request: Request): Promise<Response> {
         return cf({ id: worker })
       }
     }
-    if (/\/workers\/subdomain$/.test(path)) return cf({ subdomain: "fake-sub" })
-    if (/\/r2\/buckets$/.test(path)) return request.method === "POST" ? cf({}) : cf({ buckets: [] })
+    if (path.endsWith("/workers/subdomain")) return cf({ subdomain: "fake-sub" })
+    if (path.endsWith("/r2/buckets")) return request.method === "POST" ? cf({}) : cf({ buckets: [] })
   }
   return new Response(`fake outbound: no route for ${request.method} ${url.href}`, { status: 599 })
 }
