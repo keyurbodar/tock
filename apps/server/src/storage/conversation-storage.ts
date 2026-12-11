@@ -61,10 +61,18 @@ import {
   type StoredRevision,
   toId,
   toSeq,
+  restoreConvState,
+  snapshotConvState,
   takePendingTurn,
+  type ConvStateSnapshot,
   type TranscriptHit,
   type TranscriptTurn,
 } from "./conversation-codec.js";
+import {
+  CONVERSATION_SCHEMA_VERSION,
+  createConversationSchema,
+  readConversationMeta,
+} from "./conversation-schema.js";
 
 export type { ConversationSqliteStorageOptions, TranscriptHit };
 
@@ -73,18 +81,6 @@ const MAX_CACHED_CONV_RECORDS = 32;
 const META_BLOCK = 256;
 const SESSION_STATE_ID = 0;
 const EPHEMERAL_DOC_KIND = "pi.live";
-const SCHEMA_VERSION = 1;
-
-type ConvStateSnapshot = {
-  readonly tasks: CachedConvState["tasks"];
-  readonly submissions: CachedConvState["submissions"];
-  readonly submissionsByRequest: Map<string, number>;
-  readonly documents: Map<number, StoredDocumentState>;
-  readonly documentAddresses: Map<string, AddressIndexEntry>;
-  readonly pendingTranscript: CachedConvState["pendingTranscript"];
-  readonly dirty: boolean;
-  readonly persistedActive: boolean;
-};
 
 type RollbackSnapshot = {
   readonly nextId: number;
@@ -536,99 +532,20 @@ export class ConversationSqliteStorage implements Storage {
 
   /** One schema version: an existing store at it loads its ID reservation, a fresh one is created, anything else is refused. */
   #openSchema(): void {
-    let row = this.#readMeta();
+    let row = readConversationMeta(this.#store.sql);
     if (row === undefined) {
-      this.#createSchema();
-      row = this.#readMeta();
+      this.#store.transactionSync(() =>
+        createConversationSchema(this.#store.sql, this.#nextId, this.#nextSeq),
+      );
+      row = readConversationMeta(this.#store.sql);
     }
-    if (row === undefined || row.schema_version !== SCHEMA_VERSION) {
+    if (row === undefined || row.schema_version !== CONVERSATION_SCHEMA_VERSION) {
       throw new Error(`conversation_storage_unknown_schema:${row?.schema_version ?? "none"}`);
     }
     this.#nextId = row.next_id;
     this.#nextSeq = row.next_seq;
     this.#reservedId = row.next_id;
     this.#reservedSeq = row.next_seq;
-  }
-
-  /** The meta row, or undefined on a store with no schema yet (reading sqlite_master would bill every table row). */
-  #readMeta(): { next_id: number; next_seq: number; schema_version: number } | undefined {
-    try {
-      return this.#read<{ next_id: number; next_seq: number; schema_version: number }>(
-        "SELECT next_id, next_seq, schema_version FROM pi_meta WHERE singleton = 1",
-        [],
-      )[0];
-    } catch (error) {
-      if (error instanceof Error && error.message.includes("no such table")) return undefined;
-      throw error;
-    }
-  }
-
-  #createSchema(): void {
-    this.#store.transactionSync(() => {
-      this.#write(
-        `CREATE TABLE pi_meta (
-          singleton      INTEGER PRIMARY KEY CHECK (singleton = 1),
-          next_id        INTEGER NOT NULL,
-          next_seq       INTEGER NOT NULL,
-          schema_version INTEGER NOT NULL
-        ) STRICT`,
-        [],
-      );
-      this.#write(
-        `CREATE TABLE pi_conversations (
-          id                 INTEGER PRIMARY KEY,
-          owner_task         INTEGER,
-          owner_conversation INTEGER,
-          record             BLOB NOT NULL
-        ) STRICT`,
-        [],
-      );
-      this.#write(
-        `CREATE INDEX idx_pi_conversations_owner_conv ON pi_conversations(owner_conversation, id) WHERE owner_conversation IS NOT NULL`,
-        [],
-      );
-      this.#write(
-        `CREATE TABLE pi_entries (
-          conversation_id INTEGER NOT NULL,
-          id              INTEGER NOT NULL,
-          commit_seq      INTEGER NOT NULL,
-          head            INTEGER,
-          record          BLOB NOT NULL,
-          PRIMARY KEY (conversation_id, id)
-        ) WITHOUT ROWID, STRICT`,
-        [],
-      );
-      this.#write(
-        `CREATE INDEX idx_pi_entries_head ON pi_entries(conversation_id, id DESC) WHERE head IS NOT NULL`,
-        [],
-      );
-      this.#write(
-        `CREATE TABLE pi_conv_state (
-          conversation_id INTEGER PRIMARY KEY,
-          active          INTEGER NOT NULL,
-          state           BLOB NOT NULL
-        ) WITHOUT ROWID, STRICT`,
-        [],
-      );
-      this.#write(
-        `CREATE INDEX idx_pi_conv_state_active ON pi_conv_state(conversation_id) WHERE active = 1`,
-        [],
-      );
-      this.#write(
-        `CREATE VIRTUAL TABLE tock_transcript_fts USING fts5(
-          conversation_id UNINDEXED,
-          entry_id UNINDEXED,
-          text,
-          timestamp UNINDEXED,
-          tokenize='porter unicode61'
-        )`,
-        [],
-      );
-      this.#write(
-        `INSERT INTO pi_meta (singleton, next_id, next_seq, schema_version) VALUES (1, ?, ?, ?)`,
-        [this.#nextId, this.#nextSeq, SCHEMA_VERSION],
-      );
-    });
   }
 
   #prepareBatch(writes: readonly StorageWrite[]): PreparedBatch {
@@ -1006,34 +923,7 @@ export class ConversationSqliteStorage implements Storage {
       taskConvIndex: new Map(this.#taskConvIndex),
       docConvIndex: new Map(this.#docConvIndex),
       convCache: new Map(this.#convCache),
-      states: new Map(
-        Array.from(states, (state) => [
-          state,
-          {
-            tasks: new Map(state.tasks),
-            submissions: new Map(state.submissions),
-            submissionsByRequest: new Map(state.submissionsByRequest),
-            documents: new Map(
-              Array.from(state.documents, ([id, doc]): [number, StoredDocumentState] => [
-                id,
-                clone(doc),
-              ]),
-            ),
-            documentAddresses: new Map(
-              Array.from(state.documentAddresses, ([key, entry]): [string, AddressIndexEntry] => [
-                key,
-                {
-                  ids: [...entry.ids],
-                  ...(entry.currentId !== undefined ? { currentId: entry.currentId } : {}),
-                },
-              ]),
-            ),
-            pendingTranscript: [...state.pendingTranscript],
-            dirty: state.dirty,
-            persistedActive: state.persistedActive,
-          } satisfies ConvStateSnapshot,
-        ]),
-      ),
+      states: new Map(Array.from(states, (state) => [state, snapshotConvState(state)])),
     };
   }
 
@@ -1052,21 +942,7 @@ export class ConversationSqliteStorage implements Storage {
     for (const [id, convId] of snapshot.docConvIndex) this.#docConvIndex.set(id, convId);
     this.#convCache.clear();
     for (const [id, state] of snapshot.convCache) this.#convCache.set(id, state);
-    for (const [state, snap] of snapshot.states) {
-      state.tasks.clear();
-      for (const [id, task] of snap.tasks) state.tasks.set(id, task);
-      state.submissions.clear();
-      for (const [id, submission] of snap.submissions) state.submissions.set(id, submission);
-      state.submissionsByRequest.clear();
-      for (const [key, id] of snap.submissionsByRequest) state.submissionsByRequest.set(key, id);
-      state.documents.clear();
-      for (const [id, doc] of snap.documents) state.documents.set(id, doc);
-      state.documentAddresses.clear();
-      for (const [key, entry] of snap.documentAddresses) state.documentAddresses.set(key, entry);
-      state.pendingTranscript.splice(0, state.pendingTranscript.length, ...snap.pendingTranscript);
-      state.dirty = snap.dirty;
-      state.persistedActive = snap.persistedActive;
-    }
+    for (const [state, snap] of snapshot.states) restoreConvState(state, snap);
   }
 
   #applyDocumentActionToStore(

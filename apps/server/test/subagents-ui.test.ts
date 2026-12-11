@@ -1,3 +1,4 @@
+import { newChatId } from "@kiko/protocol";
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { Threads } from "../src/channels/Threads.js";
@@ -8,6 +9,11 @@ import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect } from "./support/rpc.js";
+
+const CHAT_A = newChatId();
+const CHAT_B = newChatId();
+const CHAT_C = newChatId();
+const CHAT_D = newChatId();
 
 const testEnv = env as unknown as Env;
 
@@ -31,13 +37,13 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
         (rec) => updates.push({ taskId: rec.taskId, status: rec.status, progress: rec.progress }),
       );
 
-      const parentId = "11111111-1111-4111-8111-111111111111";
+      const parentId = CHAT_A;
       const r0 = await pool.acquire({
         taskId: "t-0",
         callId: "call-0",
         conversationId: "101",
         parentThreadId: parentId,
-        childThreadId: "22222222-2222-4222-8222-222222222200",
+        childThreadId: CHAT_B,
         title: "Audit auth",
         prompt: "Check auth routes",
         model: "anthropic/claude-sonnet-4-5",
@@ -48,7 +54,7 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
         callId: "call-1",
         conversationId: "102",
         parentThreadId: parentId,
-        childThreadId: "22222222-2222-4222-8222-222222222201",
+        childThreadId: CHAT_C,
         title: "Check tests",
         prompt: "Run unit tests",
       });
@@ -84,7 +90,7 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
         callId: "call-2",
         conversationId: "103",
         parentThreadId: parentId,
-        childThreadId: "22222222-2222-4222-8222-222222222202",
+        childThreadId: CHAT_D,
         title: "Verify deploy",
         prompt: "Check wrangler config",
       });

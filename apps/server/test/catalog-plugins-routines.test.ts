@@ -1,3 +1,4 @@
+import { newChatId } from "@kiko/protocol";
 import * as Effect from "effect/Effect";
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
@@ -15,7 +16,7 @@ import { CANONICAL_CATEGORIES, canonicalizeCategory } from "../src/mcp/catalog-c
 import {
   parseComposioManageResult,
   parseComposioSearchConnectionStatuses,
-} from "../src/mcp/Mcp.js";
+} from "../src/mcp/composio-parse.js";
 import { SubagentPool } from "../src/runtime/subagents.js";
 import { createCoreTools } from "../src/runtime/tools/core.js";
 import type { KikoToolsDeps } from "../src/runtime/tools/helpers.js";
@@ -37,6 +38,8 @@ import { connect } from "./support/rpc.js";
 
 /** The ZIP helpers as promises, for test fixtures. */
 const zipEntries = (...args: Parameters<typeof zipEntriesEffect>) => Effect.runPromise(zipEntriesEffect(...args));
+const CHAT_A = newChatId();
+const CHAT_B = newChatId();
 
 const testEnv = env as unknown as Env;
 
@@ -2054,7 +2057,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
           }) => Promise<{ operationId: string; sessionId?: string }>;
           harness: { conversation(id: string): Promise<unknown> };
         };
-        const orphanThreadId = "11111111-1111-4111-8111-111111111111";
+        const orphanThreadId = CHAT_A;
         inner.domain.runSync(inner.threads.bind(orphanThreadId, "999999"));
 
         const receipt = await inner.wakeSession({
@@ -2070,7 +2073,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         await expect(inner.harness.conversation(receipt.sessionId!)).resolves.toBeDefined();
 
         // Also heals non-numeric legacy session IDs ("Invalid pi session")
-        const legacyThreadId = "22222222-2222-4222-8222-222222222222";
+        const legacyThreadId = CHAT_B;
         inner.domain.runSync(inner.threads.bind(legacyThreadId, "legacy-nonexistent-session"));
         const legacyReceipt = await inner.wakeSession({
           sessionId: "legacy-nonexistent-session",

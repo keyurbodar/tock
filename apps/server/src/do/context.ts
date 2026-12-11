@@ -7,7 +7,7 @@ import {
   type TaskId,
 } from "@earendil-works/pi-durable";
 import { ROOT_SESSION, type PiHarness, type PiReceipt } from "agents/harness/pi";
-import { fileParts, type ArtifactRefreshResult, type Mention, type ThreadMeta } from "@kiko/protocol";
+import { fileParts, newChatId, type ArtifactRefreshResult, type Mention, type ThreadMeta } from "@kiko/protocol";
 import { executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
 import type { PipelineStore } from "../automation/pipelines.js";
 import type { PushNotifier } from "../automation/push.js";
@@ -22,7 +22,8 @@ import type { WebhookDeliveryPayload } from "../platform/DoTasks.js";
 import type { WebhookStore } from "../automation/webhooks.js";
 import type { EmailStore } from "../channels/email.js";
 import { replyOutboundEmail, sendOutboundEmail } from "../channels/email-service.js";
-import type { Threads, ThreadRow } from "../channels/Threads.js";
+import type { Threads } from "../channels/Threads.js";
+import type { ThreadRow } from "../channels/thread-row.js";
 import type { Env } from "../env.js";
 import type { Files } from "../files/Files.js";
 import type { Workspace } from "../files/Workspace.js";
@@ -503,7 +504,7 @@ export function buildKikoExtension(ctx: KikoContext) {
     bindSubagentThread: (childConvId, parentThreadId, title) => {
       const existing = ctx.domain.runSync(ctx.threads.threadOfSession(childConvId));
       if (existing) return existing;
-      const id = crypto.randomUUID();
+      const id = newChatId();
       ctx.domain.runSync(ctx.threads.bindSubagent(id, childConvId, parentThreadId, title));
       return id;
     },
