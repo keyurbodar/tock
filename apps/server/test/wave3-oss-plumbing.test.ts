@@ -1,5 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { ROOT_SESSION } from "agents/harness/pi";
+import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vitest";
 import { domainOf, filesOf, routinesOf } from "./support/domain.js";
 import { buildRawMime, parseMimeEmail } from "../src/channels/email-mime.js";
@@ -262,7 +263,7 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
     });
     const streamingFetcher: Fetcher = async () =>
       new Response(hugeStream, { headers: { "content-type": "text/html; charset=utf-8" } });
-    const preview = await resolveLink(new URL("https://stream.example.com/huge"), streamingFetcher);
+    const preview = await Effect.runPromise(resolveLink(new URL("https://stream.example.com/huge"), streamingFetcher));
     expect(preview.title).toBe("Fast Stream");
     expect(preview.site).toBe("StreamCo");
     expect(chunksServed).toBeLessThan(10);
@@ -280,10 +281,10 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
         uncappedCancelled = true;
       },
     });
-    const capped = await resolveLink(
+    const capped = await Effect.runPromise(resolveLink(
       new URL("https://stream.example.com/endless"),
       async () => new Response(endlessMeta, { headers: { "content-type": "text/html" } }),
-    );
+    ));
     expect(capped.title).toBeNull();
     expect(uncappedCancelled).toBe(true);
     expect(uncappedBytesRead).toBeLessThanOrEqual(320 * 1024);
