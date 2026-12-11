@@ -25,7 +25,7 @@ import {
   type McpToolPolicy,
   type McpToolSummary,
 } from "./policy.js";
-import { McpToolIndex } from "./tool-index.js";
+import { makeToolIndex } from "./tool-index.js";
 import { isComposioEndpoint } from "./composio-parse.js";
 import { COMPOSIO_CONNECTED_TOOLKITS_META_KEY, makeComposioToolkits } from "./mcp-composio.js";
 import { type McpConnectFailure, type McpFailure, McpServerError } from "./mcp-errors.js";
@@ -160,7 +160,7 @@ const make = Effect.gen(function* () {
   const guards = yield* Guards;
   const events = yield* DomainEvents;
   const client = yield* DoMcpClient;
-  const index = new McpToolIndex(sql);
+  const index = makeToolIndex(sql);
 
   const toolCache = new Map<string, McpToolDef[]>();
 

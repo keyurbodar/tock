@@ -4,7 +4,7 @@ import { decodeJsonOr, encodeJson } from "../platform/Json.js";
 import { DoMcpClient } from "../platform/DoMcpClient.js";
 import type { McpServerRecord } from "../types.js";
 import { isToolAllowed, type McpToolDef, type McpToolSummary } from "./policy.js";
-import { McpToolIndex } from "./tool-index.js";
+import type { McpToolIndex } from "./tool-index.js";
 import { McpServerError } from "./mcp-errors.js";
 
 export function makeToolDiscovery<E>({

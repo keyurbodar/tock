@@ -3,7 +3,7 @@ import { DomainEvents } from "../platform/DomainEvents.js";
 import * as Clock from "effect/Clock";
 import type { McpFailureKind, McpServerRecord } from "../types.js";
 import { classifyAppFailure, formatMcpCallError, type McpToolDef } from "./policy.js";
-import { McpToolIndex } from "./tool-index.js";
+import type { McpToolIndex } from "./tool-index.js";
 import { McpCallError } from "./mcp-errors.js";
 
 const FAILURE_NOTIFY_COOLDOWN_MS = 60_000;
