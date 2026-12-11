@@ -1,3 +1,4 @@
+import { historyPage, toolOutput } from "./chat-history.js";
 import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import { ROOT_SESSION } from "agents/harness/pi";
 import { MAIN_THREAD_ID, type RequestTag, type WorkspaceSearchHit } from "@kiko/protocol";
@@ -152,6 +153,10 @@ export async function dispatchRpcRequest(
     case "chat.subscribe":
     case "events.subscribe":
       throw new Error("streamed_method");
+    case "chat.history":
+      return await historyPage(ctx, frame.sessionId, frame.before, frame.limit);
+    case "chat.toolOutput":
+      return await toolOutput(ctx, frame.sessionId, frame.entryId);
     case "ask.answer":
       return await ctx.runState.answerAsk(frame.sessionId ?? ROOT_SESSION, frame.answer);
     case "session.configure":

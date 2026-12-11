@@ -50,11 +50,17 @@ const ThinkingBlock = Open({ type: Schema.Literal("thinking"), thinking: Schema.
 export type ThinkingBlock = typeof ThinkingBlock.Type
 const ImageBlock = Open({ type: Schema.Literal("image"), data: Schema.String, mimeType: Schema.String })
 export type ImageBlock = typeof ImageBlock.Type
+/** A tool body left out of a snapshot or history page because it is over 2 KB (contract C4); `chat.toolOutput` fetches it. */
+export const OmittedBody = Schema.Struct({ omitted: Schema.Literal(true), bytes: Schema.Number })
+export type OmittedBody = typeof OmittedBody.Type
+
 const ToolCallBlock = Open({
   type: Schema.Literal("toolCall"),
   id: Schema.String,
   name: Schema.String,
   arguments: Fallback(Schema.Record(Schema.String, Schema.Unknown), {}),
+  /** Present when `arguments` was left out; `arguments` is then empty. */
+  argumentsOmitted: LenientOptional(OmittedBody),
 })
 export type ToolCallBlock = typeof ToolCallBlock.Type
 
@@ -75,13 +81,18 @@ export const AssistantMessage = Open({
 })
 export type AssistantMessage = typeof AssistantMessage.Type
 
+export const ToolResultContent = LenientArray(Schema.Union([TextBlock, ImageBlock]))
+export type ToolResultContent = typeof ToolResultContent.Type
+
 export const ToolResultMessage = Open({
   role: Schema.Literal("toolResult"),
   toolCallId: Schema.String,
   toolName: Schema.String,
-  content: Fallback(LenientArray(Schema.Union([TextBlock, ImageBlock])), []),
+  content: Fallback(ToolResultContent, []),
   isError: Fallback(Schema.Boolean, false),
   timestamp: LenientOptional(Schema.Number),
+  /** Present when `content` was left out; `content` is then empty. */
+  body: LenientOptional(OmittedBody),
 })
 export type ToolResultMessage = typeof ToolResultMessage.Type
 

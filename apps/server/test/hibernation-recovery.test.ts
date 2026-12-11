@@ -117,7 +117,7 @@ describe("DO hibernation, eviction, and watch recovery", () => {
     kiko.close();
   }, 30_000);
 
-  it("forces a fresh snapshot instead of stale synced when resuming a cursor after DO eviction", async () => {
+  it("resumes a cursor across DO eviction with the deltas committed while unwatched, not a snapshot (C4)", async () => {
     const owner = "hibernation-stale-resume@test";
     const kiko = await connect(owner, [fauxAssistantMessage(fauxText("Before evict.")), fauxAssistantMessage(fauxText("While unwatched."))]);
     const threadId = crypto.randomUUID();
@@ -148,7 +148,8 @@ describe("DO hibernation, eviction, and watch recovery", () => {
       await instance.chatPrompt("turn 2 while unwatched", sid);
     });
 
-    // Raw WS subscribe passing the OLD streamId + seq cursor: server MUST send a fresh snapshot (not just `synced`)!
+    // Raw WS subscribe passing the OLD streamId + seq cursor: the log still covers it, so the server replays the
+    // turn that ran while unwatched as updates instead of resending the whole chat.
     const res = await SELF.fetch("https://kiko.local/ws", {
       headers: { upgrade: "websocket", "x-kiko-owner": owner },
     });
@@ -168,11 +169,12 @@ describe("DO hibernation, eviction, and watch recovery", () => {
       }),
     );
 
-    const freshSnap = await until(
-      () => received.find((ev): ev is Extract<ChatEvent, { type: "snapshot" }> => ev.type === "snapshot"),
-      "fresh snapshot on stale post-eviction cursor",
-    );
-    expect(JSON.stringify(freshSnap.entries)).toContain("While unwatched.");
+    await until(() => received.find((ev) => ev.type === "synced"), "synced after the replay");
+    expect(received.some((ev) => ev.type === "snapshot")).toBe(false);
+    const replayed = received.filter((ev) => ev.type === "update");
+    expect(replayed.length).toBeGreaterThan(0);
+    expect(replayed[0]!.seq).toBe(lastUpdate.seq + 1);
+    expect(JSON.stringify(replayed)).toContain("While unwatched.");
     ws.close();
   }, 30_000);
 

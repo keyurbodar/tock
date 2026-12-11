@@ -1,14 +1,10 @@
 import { useMemo } from "react"
 import { create } from "zustand"
-import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
-import * as FiberHandle from "effect/FiberHandle"
+import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
-import * as Scope from "effect/Scope"
-import * as Stream from "effect/Stream"
-import * as SubscriptionRef from "effect/SubscriptionRef"
 import {
   decodeEach,
   EntryRecord as EntrySchema,
@@ -47,7 +43,9 @@ import { idb } from "~/lib/idb"
 import { limits } from "~/lib/limits"
 import { splitPageData } from "~/lib/page-data-codec"
 import { threadIdFromPath } from "~/lib/thread-path"
-import { RequestError, rpc, type ConnectionState } from "~/lib/rpc"
+import { callBackend, isBackendConnected, subscribeBackend } from "~/backend/calls"
+import { isConnected, RequestError, type ConnectionPhase } from "~/backend/connection-model"
+import { runtime } from "~/lib/runtime"
 import type { ChatStatus } from "~/lib/status"
 import { mergeSessions } from "./sessions"
 
@@ -275,7 +273,7 @@ export interface SubagentParentRef {
 }
 
 export interface AppStoreState {
-  connection: ConnectionState
+  connection: ConnectionPhase
   owner: OwnerProfile | null
   sessions: readonly Session[]
   sessionsLoaded: boolean
@@ -298,7 +296,7 @@ export interface AppStoreState {
 }
 
 export const useAppStore = create<AppStoreState>()(() => ({
-  connection: rpc.state,
+  connection: { _tag: "Idle" },
   owner: null,
   sessions: [],
   sessionsLoaded: false,
@@ -559,7 +557,7 @@ function statusOfChat(
   const pending = chat ? pendingSends(chat) : []
   const working =
     session.busy ||
-    workingNow(chat ? { run: chat.live?.run, pending } : undefined, useAppStore.getState().connection === "open")
+    workingNow(chat ? { run: chat.live?.run, pending } : undefined, isConnected(useAppStore.getState().connection))
   return chatStatus({
     needs: session.needs ?? null,
     working,
@@ -738,7 +736,7 @@ export function isThreadWorking(sessionId: string): boolean {
   const comm = s.committed[sessionId]
   return workingNow(
     live || comm ? { run: live?.live?.run, pending: comm?.pending ?? [] } : undefined,
-    s.connection === "open",
+    isConnected(s.connection),
   )
 }
 
@@ -863,7 +861,7 @@ function streamChat(sessionId: string, reset = false): void {
         const c = chats.get(sessionId)
         return c?.streamId && c.seq > 0 ? { sessionId, streamId: c.streamId, seq: c.seq } : { sessionId }
       }
-  const unsub = rpc.subscribe(`chat:${sessionId}`, "chat.subscribe", payload, (ev: ChatEvent) => {
+  const unsub = subscribeBackend("chat.subscribe", typeof payload === "function" ? payload : () => payload, (ev: ChatEvent) => {
     if (streamGenerations.get(sessionId) !== generation) return
     fresh.add(sessionId)
     const prev = chatOf(sessionId)
@@ -993,16 +991,16 @@ function applySubagentBatch(
 }
 
 async function hydrateThreadSubagents(sessionId: string): Promise<void> {
-  if (rpc.state !== "open") return
+  if (!isBackendConnected()) return
   try {
-    const res = await rpc.call("subagent.list", { parentThreadId: sessionId })
+    const res = await callBackend("subagent.list", { parentThreadId: sessionId })
     applySubagentBatch(
       res.subagents,
       res.parent ? { childThreadId: sessionId, parent: res.parent } : undefined,
       sessionId,
     )
     if (res.parent) {
-      const childRes = await rpc.call("subagent.list", { childThreadId: sessionId })
+      const childRes = await callBackend("subagent.list", { childThreadId: sessionId })
       applySubagentBatch(
         childRes.subagents,
         childRes.parent ? { childThreadId: sessionId, parent: childRes.parent } : undefined,
@@ -1053,7 +1051,7 @@ function markRead(sessionId: string): void {
   if (!session?.meta?.unread) return
   if (useAppStore.getState().activeThreadId !== sessionId) return
   if (typeof document !== "undefined" && document.hidden) return
-  void rpc.call("thread.read", { threadId: sessionId, at: Date.now() }).catch(() => undefined)
+  void callBackend("thread.read", { threadId: sessionId, at: Date.now() }).catch(() => undefined)
 }
 
 if (typeof document !== "undefined") {
@@ -1067,8 +1065,7 @@ if (typeof document !== "undefined") {
 // Effect v4 serialized session list refresh + outbox
 // ============================================================================
 
-const appScope = Scope.makeUnsafe()
-const listHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(appScope)))
+let listFiber: Fiber.Fiber<void> | undefined
 const LIST_RETRY = Schedule.min([
   Schedule.exponential("1 second"),
   Schedule.spaced("30 seconds"),
@@ -1082,7 +1079,7 @@ const toRequestError = (cause: unknown): RequestError =>
 const fetchSessionsOnce: Effect.Effect<void, RequestError> = Effect.gen(function* () {
   const asked = yield* Clock.currentTimeMillis
   const list = yield* Effect.tryPromise({
-    try: () => rpc.call("session.list", {}),
+    try: () => callBackend("session.list", {}),
     catch: toRequestError,
   })
   const fromServer: Session[] = list.threads.map((session) => ({
@@ -1144,12 +1141,12 @@ function refreshSessions(): Promise<void> {
     Effect.retry(LIST_RETRY),
     Effect.ignore,
   )
-  return Effect.runPromise(
-    FiberHandle.run(listHandle, withFallback).pipe(
-      Effect.flatMap(() => FiberHandle.join(listHandle)),
-      Effect.ignore,
-    ),
-  )
+  // Latest wins: a newer refresh replaces one still in flight.
+  const previous = listFiber
+  if (previous) runtime.runFork(Fiber.interrupt(previous))
+  const fiber = runtime.runFork(withFallback)
+  listFiber = fiber
+  return runtime.runPromise(Fiber.await(fiber).pipe(Effect.asVoid))
 }
 
 function setMeta(threadId: string, patch: Partial<ThreadMeta>): void {
@@ -1163,7 +1160,7 @@ function setMeta(threadId: string, patch: Partial<ThreadMeta>): void {
   })
 }
 
-function handleAppEvent(ev: AppEvent): void {
+export function handleAppEvent(ev: AppEvent): void {
   switch (ev.event) {
     case "thread.meta":
       setMeta(ev.payload.threadId, ev.payload.meta)
@@ -1256,40 +1253,19 @@ function handleAppEvent(ev: AppEvent): void {
   }
 }
 
-// Single Effect v4 consumer for appEvents & connection transitions.
-Effect.runFork(
-  Stream.fromPubSub(rpc.appEvents).pipe(
-    Stream.runForEach((ev) =>
-      Effect.sync(() => handleAppEvent(ev)).pipe(
-        Effect.catchCauseIf(
-          (cause) => !Cause.hasInterruptsOnly(cause),
-          (cause) => Effect.logError(`[app-store] handleAppEvent(${ev.event}) failed`, cause),
-        ),
-      ),
-    ),
-  ),
-)
-
-Effect.runFork(
-  SubscriptionRef.changes(rpc.stateRef).pipe(
-    Stream.drop(1),
-    Stream.runForEach((connection) =>
-      Effect.sync(() => {
-        useAppStore.setState({ connection })
-        if (connection !== "open") return
-        void refreshSessions()
-        void hydrateThreadSubagents(useAppStore.getState().activeThreadId)
-        if (!useAppStore.getState().owner) {
-          void rpc
-            .call("owner.get", {})
-            .then((owner) => useAppStore.setState({ owner }))
-            .catch(() => undefined)
-        }
-        void flushOutbox()
-      }),
-    ),
-  ),
-)
+/** The store's reaction to the connection phase, called by the LiveSync service. */
+export function onConnectionPhase(connection: ConnectionPhase): void {
+  useAppStore.setState({ connection })
+  if (!isConnected(connection)) return
+  void refreshSessions()
+  void hydrateThreadSubagents(useAppStore.getState().activeThreadId)
+  if (!useAppStore.getState().owner) {
+    void callBackend("owner.get", {})
+      .then((owner) => useAppStore.setState({ owner }))
+      .catch(() => undefined)
+  }
+  void flushOutbox()
+}
 
 // ============================================================================
 // Mutations (Send, Abort, Queue, Ask, Channel CRUD)
@@ -1319,7 +1295,7 @@ async function deliverOutboxItem(item: Outgoing): Promise<void> {
     const override = useAppStore.getState().threadModelOverrides[item.sessionId]
     const model = item.model ?? override?.model
     const thinkingLevel = parseThinkingLevel(item.thinkingLevel ?? override?.thinkingLevel)
-    const res = await rpc.call("chat.send", {
+    const res = await callBackend("chat.send", {
       sessionId: item.sessionId,
       text: item.text,
       operationId: item.id,
@@ -1373,7 +1349,7 @@ export async function sendMessage(sessionId: string, text: string): Promise<void
   markChatDirty(sessionId)
   streamChat(sessionId)
   void idb.putOutbox(item.id, item)
-  if (rpc.state === "open") {
+  if (isBackendConnected()) {
     void deliverOutboxItem(item)
   }
 }
@@ -1385,7 +1361,7 @@ export async function abortThread(sessionId: string): Promise<void> {
     markChatDirty(sessionId)
   }
   try {
-    const res = await rpc.call("chat.abort", { sessionId })
+    const res = await callBackend("chat.abort", { sessionId })
     if (!res.aborted) {
       streamChat(sessionId, true)
       void refreshSessions()
@@ -1398,7 +1374,7 @@ export async function abortThread(sessionId: string): Promise<void> {
 
 export async function stopSubagent(taskId: string): Promise<boolean> {
   try {
-    const res = await rpc.call("subagent.stop", { taskId })
+    const res = await callBackend("subagent.stop", { taskId })
     return res.stopped
   } catch (err) {
     if (Schema.is(RequestError)(err) && err.code === "disconnected") return false
@@ -1413,7 +1389,7 @@ export async function stopSubagent(taskId: string): Promise<boolean> {
 
 export async function stopAllSubagents(parentThreadId: string): Promise<readonly string[]> {
   try {
-    const res = await rpc.call("subagent.stopAll", { parentThreadId })
+    const res = await callBackend("subagent.stopAll", { parentThreadId })
     return res.stoppedIds
   } catch (err) {
     if (Schema.is(RequestError)(err) && err.code === "disconnected") return []
@@ -1427,11 +1403,11 @@ export async function stopAllSubagents(parentThreadId: string): Promise<readonly
 }
 
 export async function steerQueued(sessionId: string, operationId: string): Promise<void> {
-  await rpc.call("chat.steer", { sessionId, operationId })
+  await callBackend("chat.steer", { sessionId, operationId })
 }
 
 export async function cancelQueued(sessionId: string, operationId: string): Promise<void> {
-  await rpc.call("chat.abort", { sessionId, operationId })
+  await callBackend("chat.abort", { sessionId, operationId })
 }
 
 export function clearError(sessionId: string): void {
@@ -1443,7 +1419,7 @@ export function clearError(sessionId: string): void {
 
 export async function answerAsk(sessionId: string, answer: string): Promise<void> {
   try {
-    await rpc.call("ask.answer", { sessionId, answer })
+    await callBackend("ask.answer", { sessionId, answer })
     clearThreadDock(sessionId)
   } catch (err) {
     if (Schema.is(RequestError)(err) && err.code === "disconnected") return
@@ -1474,7 +1450,7 @@ export function createChannel(name: string): string {
     needsKind: null,
   }
   useAppStore.setState((prev) => ({ sessions: ordered([created, ...prev.sessions.filter((s) => s.id !== id)]) }))
-  void rpc.call("session.create", { title: name, threadId: id }).catch((cause) => {
+  void callBackend("session.create", { title: name, threadId: id }).catch((cause) => {
     if (Schema.is(RequestError)(cause) && cause.code === "disconnected") return
     useAppStore.setState((prev) => ({ sessions: prev.sessions.filter((s) => s.id !== id) }))
     pushAppToast({
@@ -1495,7 +1471,7 @@ export async function updateThread(
   const prevMeta = useAppStore.getState().sessions.find((s) => s.id === threadId)?.meta
   setMeta(threadId, patch)
   try {
-    await rpc.call("thread.update", { threadId, ...patch })
+    await callBackend("thread.update", { threadId, ...patch })
   } catch (err) {
     if (prevMeta) {
       useAppStore.setState((prev) => {
@@ -1515,7 +1491,7 @@ export async function deleteThread(threadId: string): Promise<void> {
   const restore = prev.find((s) => s.id === threadId)
   useAppStore.setState({ sessions: prev.filter((s) => s.id !== threadId) })
   try {
-    await rpc.call("thread.delete", { threadId })
+    await callBackend("thread.delete", { threadId })
     purgeThread(threadId)
   } catch (err) {
     if (restore) {
@@ -1530,7 +1506,6 @@ export async function deleteThread(threadId: string): Promise<void> {
 export function bootApp(): void {
   if (booted) return
   booted = true
-  rpc.start()
 
   const activeId = typeof location !== "undefined" ? threadIdFromPath(location.pathname) : MAIN_THREAD_ID
 
@@ -1592,7 +1567,7 @@ export function bootApp(): void {
           applyLocalEvent(chatOf(item.sessionId), { type: "send", operationId: item.id, text: item.text, at: item.at }),
         )
         markChatDirty(item.sessionId)
-        if (rpc.state === "open") void deliverOutboxItem(item)
+        if (isBackendConnected()) void deliverOutboxItem(item)
       }
     }
   })

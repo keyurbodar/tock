@@ -60,4 +60,5 @@ export const CONTROL_API = {
   job: (jobId: string) => `/api/control/jobs/${encodeURIComponent(jobId)}`,
   jobAccount: (jobId: string) => `/api/control/jobs/${encodeURIComponent(jobId)}/account`,
   jobRetry: (jobId: string) => `/api/control/jobs/${encodeURIComponent(jobId)}/retry`,
+  rum: () => "/api/control/rum",
 } as const

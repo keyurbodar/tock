@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { assert, expectText, seedLocalStorage, type Scenario } from "./harness.ts"
 
 const fontBoot: Scenario = {
@@ -152,4 +153,197 @@ const signedOutSignIn: Scenario = {
   },
 }
 
-export const scenarios: Scenario[] = [fontBoot, oldSafari, bootChunkFails, clerkBlocked, clerkSlowReturning, signedOutSignIn]
+const BACKEND = returningUser.backend.backendOrigin
+const CORS = { "access-control-allow-origin": "https://app.kiko.works", "access-control-allow-headers": "*", "access-control-expose-headers": "retry-after" }
+const HEALTH_V3 = { ok: true, version: "0.3.0", protocol: 3, capabilities: { r2: false, maxFileBytes: 4_194_304, email: false, headless: true } }
+
+/** A returning user whose Clerk is unreachable (so only the cache and the session cookie speak), and a scripted backend. */
+const returningWithBackend =
+  (backend: (route: import("playwright").Route) => Promise<void>, dns: "nxdomain" | "resolves" = "resolves") =>
+  async (context: import("playwright").BrowserContext) => {
+    await returningUser.setup(context)
+    await blockClerk(context)
+    await context.route(`${BACKEND}/**`, backend)
+    await context.routeWebSocket(/returning-user\.workers\.dev/, (ws) => ws.close({ code: 1006 }))
+    await context.route("https://cloudflare-dns.com/**", (route) =>
+      route.fulfill({
+        contentType: "application/dns-json",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify(dns === "nxdomain" ? { Status: 3 } : { Status: 0, Answer: [{ data: "104.21.0.1" }] }),
+      }),
+    )
+  }
+
+const countRequests = (session: { readonly requests: import("playwright").Request[] }, pattern: RegExp) =>
+  session.requests.filter((request) => pattern.test(request.url())).length
+
+const dnsPending: Scenario = {
+  name: "dns-pending",
+  covers: "P0.11/P0.12 / H1: a new backend's workers.dev name doesn't resolve yet",
+  run: async ({ open }) => {
+    const session = await open({ setup: returningWithBackend((route) => route.abort("namenotresolved"), "nxdomain") })
+    await expectText(session, "Your backend's address isn't live yet")
+    const before = countRequests(session, /returning-user\.workers\.dev\/api\/v1\/health/)
+    await session.page.getByRole("button", { name: "Retry now" }).click()
+    await session.page.waitForTimeout(1_000)
+    assert(countRequests(session, /returning-user\.workers\.dev\/api\/v1\/health/) > before, "Retry now did not dial again")
+  },
+}
+
+/**
+ * Playwright's fulfilled responses skip the browser's CORS check, so this one dials a real server that sends no CORS
+ * headers: the local control-plane Worker, which is not a backend and answers this origin without them.
+ */
+const corsDenied: Scenario = {
+  name: "cors-denied",
+  covers: "P0.12 / H5: the backend's allowed origins exclude this site",
+  run: async ({ open, origin }) => {
+    const session = await open({
+      setup: async (context) => {
+        await context.addCookies(sessionCookie("user_ret"))
+        await seedLocalStorage({
+          "kiko.backend.config.v1": JSON.stringify({ ...returningUser.backend, backendOrigin: origin }),
+          "kiko.onboarding.done.v1.user_ret": "1",
+        })(context)
+        await blockClerk(context)
+      },
+    })
+    await expectText(session, "Your backend refused this site")
+    assert(await session.page.getByRole("button", { name: "Retry" }).isVisible(), "no Retry")
+  },
+}
+
+const protocolMismatch: Scenario = {
+  name: "protocol-mismatch",
+  covers: "C1: a backend on an older protocol",
+  run: async ({ open }) => {
+    const session = await open({
+      setup: returningWithBackend((route) => route.fulfill({ headers: CORS, json: { ...HEALTH_V3, version: "0.2.1", protocol: 2 } })),
+    })
+    await expectText(session, "Your backend needs an update")
+    assert(await session.page.getByRole("button", { name: "Update backend" }).isVisible(), "no one-click update")
+  },
+}
+
+const unauthorized: Scenario = {
+  name: "unauthorized",
+  covers: "P0.12: a rotated access key (401)",
+  run: async ({ open }) => {
+    const session = await open({
+      setup: returningWithBackend((route) =>
+        /\/api\/v1\/auth/.test(route.request().url())
+          ? route.fulfill({ status: 401, headers: CORS, json: { ok: false, error: "unauthorized", reason: "invalid_access_key" } })
+          : route.fulfill({ headers: CORS, json: HEALTH_V3 }),
+      ),
+    })
+    await expectText(session, "Your backend refused the access key")
+  },
+}
+
+const backendStarting: Scenario = {
+  name: "backend-starting",
+  covers: "C3: the DO is still starting (503 + Retry-After)",
+  run: async ({ open }) => {
+    const session = await open({
+      setup: returningWithBackend((route) =>
+        route.fulfill({ status: 503, headers: { ...CORS, "retry-after": "2" }, json: { ok: false, error: "starting" } }),
+      ),
+    })
+    await expectText(session, "Your backend is starting")
+  },
+}
+
+/** H4: a signed-out tab with a previous user's config must not dial anything, ever. */
+const signedOutStaleConfig: Scenario = {
+  name: "signed-out-stale-config",
+  covers: "P0.13 / H4: signed out with a stale config, zero background loops",
+  run: async ({ open }) => {
+    const session = await open({ setup: seedLocalStorage({ "kiko.backend.config.v1": JSON.stringify(returningUser.backend), "kiko.onboarding.done.v1": "1" }) })
+    await expectText(session, "Continue with Google", 10_000)
+    await session.page.waitForTimeout(20_000)
+    const dialed = session.requests.filter((request) => /workers\.dev|\/ws(\?|$)|\/api\/v1\//.test(request.url())).map((request) => request.url())
+    assert(dialed.length === 0, `a signed-out tab dialed ${dialed.length} times: ${dialed.slice(0, 3).join(", ")}`)
+  },
+}
+
+const fakeClerk = readFileSync(new URL("./fake-clerk.js", import.meta.url), "utf8")
+
+/** Clerk answers "signed in as user_ret" from a local stand-in, so signed-in flows run without production accounts. */
+const signedInClerk = async (context: import("playwright").BrowserContext) => {
+  await context.addCookies(sessionCookie("user_ret"))
+  await context.route(/clerk\.browser\.js/, (route) => route.fulfill({ contentType: "application/javascript", body: fakeClerk }))
+  await context.route(/^https:\/\/clerk\.kiko\.works\/v1\//, (route) => route.abort())
+}
+
+const clerkUiRequests = (session: { readonly requests: import("playwright").Request[] }) =>
+  session.requests.filter((request) => /\/npm\/@clerk\/ui@/.test(request.url())).map((request) => request.url())
+
+/** The Captain's target: a signed-in returning user downloads clerk-js only, never @clerk/ui (~266 KB). */
+const headlessClerk: Scenario = {
+  name: "returning-user-headless-clerk",
+  covers: "P0.8: @clerk/ui loads only when sign-in UI opens",
+  run: async ({ open }) => {
+    const session = await open({
+      setup: async (context) => {
+        await returningUser.setup(context)
+        await signedInClerk(context)
+        await context.route(`${BACKEND}/**`, (route) => route.abort("namenotresolved"))
+      },
+    })
+    await session.page.waitForTimeout(6_000)
+    assert(await session.page.locator("aside, nav, [data-sidebar]").first().isVisible(), "the app shell is not on screen")
+    const ui = clerkUiRequests(session)
+    assert(ui.length === 0, `a signed-in user fetched @clerk/ui: ${ui.slice(0, 3).join(", ")}`)
+  },
+}
+
+/** A connect job survives a closed tab: the next visit resumes it, shows its steps, and retries a failed step (C5). */
+const connectJobResume: Scenario = {
+  name: "connect-job-resume",
+  covers: "C5: progress steps, dns_pending, resumable retry",
+  run: async ({ open }) => {
+    let polls = 0
+    let retried = false
+    const job = (state: string, step: string, extra: object = {}) => ({ id: "job-1", state, step, startedAt: 1, updatedAt: 2, ...extra })
+    const session = await open({
+      setup: async (context) => {
+        await signedInClerk(context)
+        await seedLocalStorage({ "kiko.connect.job.v1": "job-1" })(context)
+        await context.route(/\/api\/control\/jobs\/job-1\/retry$/, (route) => {
+          retried = true
+          return route.fulfill({ json: { ok: true } })
+        })
+        await context.route(/\/api\/control\/jobs\/job-1$/, (route) => {
+          polls++
+          if (retried) return route.fulfill({ json: job("verifying_reachability", "dns_pending") })
+          return route.fulfill({
+            json: polls < 4 ? job("uploading", "uploading") : job("failed", "uploading", { error: { fault: "transient", message: "Cloudflare's API timed out uploading the script." } }),
+          })
+        })
+        await context.route(/\/api\/control\/backend$/, (route) => route.fulfill({ json: { ok: true, connected: false } }))
+      },
+    })
+    await expectText(session, "Uploading your private backend")
+    await expectText(session, "Cloudflare's API timed out uploading the script.", 8_000)
+    await session.page.getByRole("button", { name: "Retry from where it stopped" }).click()
+    await expectText({ ...session, startedAt: Date.now() }, "publishing its address (DNS)")
+    assert(retried, "Retry did not resume the job")
+  },
+}
+
+export const scenarios: Scenario[] = [
+  headlessClerk,
+  connectJobResume,
+  fontBoot,
+  oldSafari,
+  bootChunkFails,
+  clerkBlocked,
+  clerkSlowReturning,
+  signedOutSignIn,
+  dnsPending,
+  corsDenied,
+  protocolMismatch,
+  unauthorized,
+  backendStarting,
+  signedOutStaleConfig,
+]

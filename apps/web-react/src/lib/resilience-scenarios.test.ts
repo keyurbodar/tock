@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test"
 import {
   CF_OAUTH_SCOPES,
   CF_TOKEN_TEMPLATE_URL,
-  exchangeCloudflareCallback,
+  startConnectJob,
 } from "./cloudflare-onboarding"
 
 function makeMemoryStorage(): Storage {
@@ -70,13 +70,7 @@ describe("Resilience Scenarios (1,200+ edge-case & state-matrix checks)", () => 
     globalThis.fetch = (async () => {
       fetchCalls++
       await new Promise((r) => setTimeout(r, 5))
-      return Response.json({
-        ok: true,
-        cfAccessToken: "cf-tok-1",
-        cfRefreshToken: "cf-ref-1",
-        expiresIn: 3600,
-        accounts: [{ id: "acc-1", name: "Hub", subdomain: "hub", r2Enabled: true, existingWorker: false }],
-      })
+      return Response.json({ ok: true, jobId: "job-1" }, { status: 202 })
     }) as unknown as typeof fetch
 
     for (let i = 0; i < 100; i++) {
@@ -86,14 +80,12 @@ describe("Resilience Scenarios (1,200+ edge-case & state-matrix checks)", () => 
       sessionStorage.setItem("kiko.cf.pkce.state", state)
       fetchCalls = 0
       const [r1, r2, r3] = await Promise.all([
-        exchangeCloudflareCallback("clerk-jwt", { code, state }),
-        exchangeCloudflareCallback("clerk-jwt", { code, state }),
-        exchangeCloudflareCallback("clerk-jwt", { code, state }),
+        startConnectJob("clerk-jwt", { code, state }),
+        startConnectJob("clerk-jwt", { code, state }),
+        startConnectJob("clerk-jwt", { code, state }),
       ])
       expect(fetchCalls).toBe(1)
-      expect(r1.cfAccessToken).toBe("cf-tok-1")
-      expect(r2.cfRefreshToken).toBe("cf-ref-1")
-      expect(r3.accounts[0]?.id).toBe("acc-1")
+      expect([r1, r2, r3]).toEqual(["job-1", "job-1", "job-1"])
     }
 
     // Safari ITP / cross-tab: sessionStorage cleared, localStorage fallback recovers verifier
@@ -105,8 +97,8 @@ describe("Resilience Scenarios (1,200+ edge-case & state-matrix checks)", () => 
         "kiko.cf.pkce.v1",
         JSON.stringify({ verifier: `ver-ls-${i}`, state, expiresAt: Date.now() + 60_000 }),
       )
-      const res = await exchangeCloudflareCallback("clerk-jwt", { code, state })
-      expect(res.cfAccessToken).toBe("cf-tok-1")
+      const res = await startConnectJob("clerk-jwt", { code, state })
+      expect(res).toBe("job-1")
     }
 
     // State mismatch rejects BEFORE fetch
@@ -115,7 +107,7 @@ describe("Resilience Scenarios (1,200+ edge-case & state-matrix checks)", () => 
       sessionStorage.setItem("kiko.cf.pkce.verifier", `v-${i}`)
       sessionStorage.setItem("kiko.cf.pkce.state", `expected-${i}`)
       await expect(
-        exchangeCloudflareCallback("clerk-jwt", { code: `bad-state-${i}`, state: `wrong-${i}` }),
+        startConnectJob("clerk-jwt", { code: `bad-state-${i}`, state: `wrong-${i}` }),
       ).rejects.toThrow(/state mismatch/i)
     }
     expect(fetchCalls).toBe(0)
@@ -123,7 +115,7 @@ describe("Resilience Scenarios (1,200+ edge-case & state-matrix checks)", () => 
     // Stored state must be echoed: a missing callback state never bypasses the check.
     sessionStorage.setItem("kiko.cf.pkce.verifier", "v-missing-state")
     sessionStorage.setItem("kiko.cf.pkce.state", "expected-state")
-    await expect(exchangeCloudflareCallback("clerk-jwt", { code: "missing-state-code" })).rejects.toThrow(
+    await expect(startConnectJob("clerk-jwt", { code: "missing-state-code" })).rejects.toThrow(
       /state mismatch/i,
     )
     expect(fetchCalls).toBe(0)

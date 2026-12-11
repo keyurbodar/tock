@@ -28,9 +28,6 @@
     },
     {
       "files": [
-        "apps/web-react/src/lib/rpc.ts",
-        "apps/web-react/src/lib/live-sync.ts",
-        "apps/web-react/src/state/app-store.ts",
         "apps/web-react/src/fixtures/install.ts",
         "apps/server/src/files/zip.ts",
         "apps/server/src/files/extract.ts",
