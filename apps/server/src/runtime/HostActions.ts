@@ -8,7 +8,7 @@ import * as Schema from "effect/Schema";
 import { toStoredFileSummary, type StoredFileSummary } from "../files/file-model.js";
 import { Files } from "../files/Files.js";
 import { inferMimeFromName } from "../files/mime.js";
-import { Workspace } from "../files/Workspace.js";
+import { Workspace, WorkspaceInvalid } from "../files/Workspace.js";
 import { normalizeWorkspacePath, resolveWorkspacePath } from "../files/workspace-tree.js";
 import { Writers } from "../files/Writers.js";
 import { publicUrl } from "../lib/http.js";
@@ -141,6 +141,9 @@ export type ShareFileResult =
 
 const utf8Encoder = new TextEncoder();
 
+const workspacePath = (resolve: () => string) =>
+  Effect.try({ try: resolve, catch: (cause) => new WorkspaceInvalid({ reason: "path", detail: (cause as Error).message }) });
+
 const shareWorkspaceFile = Effect.fnUntraced(function* (input: {
   readonly path: string;
   readonly name?: string;
@@ -157,7 +160,7 @@ const shareWorkspaceFile = Effect.fnUntraced(function* (input: {
   }
   const workspace = yield* Workspace;
   const files = yield* Files;
-  const norm = normalizeWorkspacePath(input.path);
+  const norm = yield* workspacePath(() => normalizeWorkspacePath(input.path));
   const text = yield* workspace.read(norm);
   if (text === null) {
     return {
@@ -169,11 +172,8 @@ const shareWorkspaceFile = Effect.fnUntraced(function* (input: {
   }
   const fileName = input.name?.trim() || norm.split("/").pop() || "workspace-file.txt";
   const mime = input.mime?.trim() || inferMimeFromName(fileName);
-  const meta = yield* files.put(
-    fileName,
-    mime,
-    utf8Encoder.encode(text),
-    input.sourceSessionId ?? null,
+  const meta = yield* files.put(fileName, mime, utf8Encoder.encode(text), input.sourceSessionId ?? null).pipe(
+    Effect.orDie,
   );
   return { ok: true, file: toStoredFileSummary(meta) } satisfies ShareFileResult;
 });
@@ -248,7 +248,7 @@ export const resolveHtmlSource = Effect.fn("HostActions.resolveHtmlSource")(func
   if (rawPath === undefined) return { ok: true, html: rawHtml! } satisfies HtmlSourceResult;
   const workspace = yield* Workspace;
   const read = Effect.gen(function* () {
-    const resolved = resolveWorkspacePath(rawPath, channelId);
+    const resolved = yield* workspacePath(() => resolveWorkspacePath(rawPath, channelId));
     return (
       (yield* workspace.read(resolved)) ??
       (resolved !== normalizeWorkspacePath(rawPath) ? yield* workspace.read(rawPath) : null)

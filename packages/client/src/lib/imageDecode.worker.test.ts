@@ -27,7 +27,6 @@ const le16 = (value: number) => [value & 0xff, (value >> 8) & 0xff];
 const le32 = (value: number) => [...le16(value & 0xffff), ...le16(value >>> 16)];
 const be32 = (value: number) => [value >>> 24, (value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff];
 
-/** A little-endian grayscale TIFF with one strip. */
 function tiff(options: { width: number; height: number; strip: number[]; compression?: number; ifdOffset?: number }): Uint8Array<ArrayBuffer> {
   const SHORT = 3;
   const LONG = 4;

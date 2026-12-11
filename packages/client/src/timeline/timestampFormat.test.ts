@@ -6,7 +6,6 @@ import {
   formatShortTimestamp,
 } from "./timestampFormat";
 
-// India is UTC+5:30 with no DST, so a wall-clock time and its UTC instant differ in hour, minute and often day.
 beforeAll(() => {
   vi.stubEnv("TZ", "Asia/Kolkata");
 });

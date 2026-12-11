@@ -23,7 +23,6 @@ async function clerkToken(sub: string): Promise<string> {
   return `${input}.${b64url(signature)}`;
 }
 
-/** Steers the fake outbound world (see fake-outbound.ts) and returns what it has seen. */
 export const fake = async (patch?: Record<string, unknown>) =>
   (await (
     await fetch("https://fake.test/state", patch ? { method: "POST", body: JSON.stringify(patch) } : undefined)
@@ -36,7 +35,6 @@ export const fake = async (patch?: Record<string, unknown>) =>
     deletes: number;
   };
 
-/** A signed-in user's request to the control plane Worker, optionally under a different deployment env. */
 export const control = async (user: string, path: string, init: RequestInit = {}, deployment: ControlPlaneEnv = testEnv) =>
   worker.fetch(
     new Request(`https://app.kiko.works${path}`, {
@@ -94,7 +92,6 @@ export const connect = async (user: string, code: string) => {
   return { res, ms: Date.now() - startedAt, body: (await res.json()) as { jobId: string } };
 };
 
-/** The deploy events the control plane recorded for a user, oldest first. */
 export const deployEvents = async (user: string) =>
   (
     await testEnv.AUTH_DB.prepare("SELECT action, ok, fault, detail FROM deploy_events WHERE clerk_user_id = ?1 ORDER BY id")

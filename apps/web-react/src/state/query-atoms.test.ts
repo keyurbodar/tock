@@ -28,7 +28,6 @@ afterEach(async () => {
   localStorage.clear()
 })
 
-/** Renders `use` under the app registry and returns a reader for its latest result. */
 async function mount<T>(use: () => T): Promise<{ readonly current: () => T; readonly rerender: (next: () => T) => Promise<void> }> {
   let latest: T | undefined
   let hook = use
@@ -52,7 +51,6 @@ async function mount<T>(use: () => T): Promise<{ readonly current: () => T; read
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
 
 let keySeq = 0
-/** A fresh key per test: the atom family keeps one atom per key for the whole run. */
 const freshDomain = () => `test-domain-${++keySeq}`
 
 const counter = <A>(answers: (call: number) => A) => {

@@ -10,7 +10,6 @@ import ClerkBridge from "./ClerkBridge"
 
 const KEY = `pk_test_${btoa("clerk.example.test$")}`
 
-/** Clerk as the bridge sees it: the test sets what its hooks answer and records what the bridge asks of it. */
 const clerk = vi.hoisted(() => ({
   status: "ready" as string,
   auth: { isLoaded: false, isSignedIn: false as boolean | undefined, userId: null as string | null },

@@ -16,7 +16,6 @@ interface Seen {
   readonly body: unknown
 }
 
-/** A control plane on the other end of `HttpClient`: `answer` maps each request to a Response. */
 const server = (answer: (request: Seen) => Response | "network") => {
   const seen: Seen[] = []
   const client = HttpClient.make((request, url) =>

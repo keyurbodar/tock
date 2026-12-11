@@ -66,10 +66,7 @@ export class Models extends Context.Service<
     readonly oauthStatus: (flowId: string) => Effect.Effect<OAuthFlowSnapshot>;
     readonly disconnect: (
       providerId: string,
-    ) => Effect.Effect<
-      { readonly providerId: string; readonly disconnected: true },
-      ProviderAuthFailed
-    >;
+    ) => Effect.Effect<{ readonly providerId: string; readonly disconnected: true }>;
   }
 >()("@kiko/server/runtime/Models") {}
 
@@ -183,7 +180,7 @@ const make = Effect.gen(function* () {
     ),
     disconnect: Effect.fn("Models.disconnect")(function* (providerId: string) {
       yield* ready();
-      return yield* providerCall(() => disconnectProvider(registry, providerId));
+      return yield* Effect.promise(() => disconnectProvider(registry, providerId));
     }),
   });
 });

@@ -63,7 +63,6 @@ export function rehypeTextDirection() {
   };
 }
 
-/** Each top-level block's direction, from its prose. */
 function blockTextDirections(tree: HastNode) {
   for (const block of tree.children ?? []) {
     if (block.type !== "element" || block.tagName === "pre") continue;

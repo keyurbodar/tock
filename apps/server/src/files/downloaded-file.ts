@@ -124,8 +124,9 @@ export function isLikelyText(bytes: Uint8Array): boolean {
     if (sample[i] === 0) return false;
   }
   // Fatal UTF-8 validation (trimming a possibly split multi-byte tail of the sample).
+  if (sample.byteLength === 0) return true;
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
-  for (let trim = 0; trim <= 3 && trim <= sample.byteLength; trim += 1) {
+  for (let trim = 0; trim <= 3 && trim < sample.byteLength; trim += 1) {
     try {
       decoder.decode(sample.subarray(0, sample.byteLength - trim));
       return true;
