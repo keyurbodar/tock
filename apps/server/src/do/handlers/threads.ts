@@ -16,9 +16,7 @@ export const threadHandlers = {
   }),
   "thread.read": Effect.fn("Rpc.thread.read")(function* (payload: Payload<"thread.read">) {
     const threads = yield* Threads;
-    const meta = yield* threads
-      .read(payload.threadId, payload.at)
-      .pipe(Effect.mapError(toRpcFailure));
+    const meta = yield* threads.read(payload.threadId, payload.at);
     if (meta) yield* (yield* StreamHub).announce("thread.meta", { threadId: payload.threadId, meta });
     return {
       threadId: payload.threadId,
