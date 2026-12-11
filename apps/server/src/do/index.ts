@@ -40,7 +40,7 @@ import { NoteStore } from "../memory/notes.js";
 import { ReportLedger } from "../memory/reports.js";
 import { SkillStore } from "../memory/skills.js";
 import { createProviderEmbedder, UnifiedMemory } from "../memory/store.js";
-import { ChatLog } from "../runtime/chatlog.js";
+import { ChatLog } from "../runtime/ChatLog.js";
 import type { DjsRunResult, DjsRuntime } from "../runtime/djs.js";
 import {
   buildModels,
@@ -50,7 +50,7 @@ import {
   parseModelSpec,
 } from "../runtime/models.js";
 import { classifyProviderFailure } from "../runtime/resilience.js";
-import { StepLog } from "../runtime/steps.js";
+import { Steps } from "../runtime/Steps.js";
 import { SubagentPool } from "../runtime/subagents.js";
 import { DEFAULT_LOCAL_OWNER } from "../security/access.js";
 import { Vault } from "../storage/Vault.js";
@@ -118,9 +118,9 @@ export class TockDO extends DurableObject<Env> {
   private readonly models: MutableModels;
   private demoModels: Promise<void> | undefined;
   private readonly credentials: CredentialStore;
-  private readonly chatLog: ChatLog;
+  private readonly chatLog: ChatLog["Service"];
   private readonly threads: Threads["Service"];
-  private readonly steps: StepLog;
+  private readonly steps: Steps["Service"];
   private readonly stream: SessionStreamHub;
   private readonly runState: RunStateStore;
   private readonly kikoCtx: KikoContext;
@@ -203,7 +203,7 @@ export class TockDO extends DurableObject<Env> {
     });
     this.settingsStore = this.domain.runSync(Settings);
     this.threads = this.domain.runSync(Threads);
-    this.steps = new StepLog(ctx.storage.sql);
+    this.steps = this.domain.runSync(Steps);
     this.domain.runSync(this.threads.thread(ROOT_SESSION));
     this.vault = this.domain.runSync(Vault);
     const built = buildModels(this.domain, this.vault);
@@ -211,7 +211,7 @@ export class TockDO extends DurableObject<Env> {
     this.credentials = built.credentials;
     this.memory = new UnifiedMemory(ctx.storage, createProviderEmbedder(this.credentials, env));
     this.guards = this.domain.runSync(Guards);
-    this.chatLog = new ChatLog(ctx.storage.sql);
+    this.chatLog = this.domain.runSync(ChatLog);
     this.stream = new SessionStreamHub({
       domain: this.domain,
       ctx, harness: this.harness, threads: this.threads, chatLog: this.chatLog, steps: this.steps,

@@ -1,4 +1,5 @@
 import { env as testEnv } from "cloudflare:test";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Mcp from "../../src/mcp/Mcp.js";
 import type { McpClientCapability } from "../../src/platform/DoMcpClient.js";
@@ -158,3 +159,29 @@ export const mcpWith = (
   );
   return { domain, mcp: view(domain, domain.runSync(Mcp.Mcp), MCP_ASYNC) };
 };
+
+/** A Clock whose wall time is `now()`, for tests that step time by hand. */
+export const manualClock = (now: () => number): Clock.Clock => {
+  const base = Effect.runSync(Clock.clockWith(Effect.succeed));
+  return Object.assign(Object.create(base) as Clock.Clock, {
+    currentTimeMillisUnsafe: now,
+    currentTimeMillis: Effect.sync(now),
+  });
+};
+
+/** Every method of `service` run synchronously through `domain`, optionally on a given Clock. */
+export const syncView = <S extends object>(
+  domain: DomainRuntime,
+  service: S,
+  clock?: Clock.Clock,
+) =>
+  new Proxy(service, {
+    get: (target, key) => {
+      const method = Reflect.get(target, key);
+      if (typeof method !== "function") return method;
+      return (...args: unknown[]) => {
+        const effect = (method as (...a: unknown[]) => Effect.Effect<unknown>)(...args);
+        return domain.runSync(clock ? Effect.provideService(effect, Clock.Clock, clock) : effect);
+      };
+    },
+  }) as unknown as Mixed<S, never>;

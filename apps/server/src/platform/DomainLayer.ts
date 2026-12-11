@@ -1,4 +1,6 @@
 import * as Layer from "effect/Layer";
+import * as Steps from "../runtime/Steps.js";
+import * as ChatLog from "../runtime/ChatLog.js";
 import * as Threads from "../channels/Threads.js";
 import * as Mcp from "../mcp/Mcp.js";
 import * as Guards from "../runtime/Guards.js";
@@ -20,6 +22,8 @@ const Base = Layer.mergeAll(
   Vault.layer,
   Guards.layer,
   Threads.layer,
+  ChatLog.layer,
+  Steps.layer,
 );
 
 /** Services built on the base tier. */
