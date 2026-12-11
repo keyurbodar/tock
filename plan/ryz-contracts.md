@@ -123,3 +123,17 @@ The operator: "feel free to delete our worker to start newly. I don't want any k
   
   One current key set, and anything unknown is ignored and cleared.
 - **Canary proofs:** fresh deploy and upgrade from the new version to a newer build only. There is no upgrade-from-0.2.1 scenario.
+
+## Ruling R4 (03:37): the EDGE freeze lifts area by area
+
+DOMAIN's remaining areas take about 8 h, so the EDGE freeze from R1 lifts now, area by area:
+- **EDGE may now restructure `do/rpc.ts`:**
+  - Move the unary cases into `RpcProtocol.toLayer` handler modules under `do/handlers/<area>.ts`, served through `RpcServer.makeNoSerialization`, for every area DOMAIN has already converted: Settings, Tasks, Deliverables, Surfaces, Visuals, Vault, Guards, Schema, Threads and Mcp, plus any later area as soon as it is on `ryz/full-send`.
+  - Leave the cases for unconverted areas in a residual dispatcher, `do/rpc.ts`.
+  - Remove the `domain.runSync` wraps for every case it moves.
+- **EDGE may now restructure `do/index.ts`:**
+  - D2 startup and the 503 `starting` response.
+  - Composing the per-DO runtime.
+  - Making `agents/harness/pi` (pi-ai, about 1.1 MB) lazy in the harness wiring, which is EDGE's part of D1.
+- **DOMAIN, for each later area,** migrates call sites in the residual `do/rpc.ts` or in that area's handler module, whichever holds them, and in `do/index.ts` wiring as call-site edits only.
+- **Both lanes:** merge `ryz/full-send` before every `do/` edit, and keep `do/` commits small. The Captain integrates every ~30 min while both lanes are in `do/`.
