@@ -15,24 +15,32 @@ const out = arg("--out", "/tmp/kiko-shots")
 const label = arg("--label", "shot")
 mkdirSync(out, { recursive: true })
 
-const channels: ReadonlyArray<readonly [string, string, string | null]> = [
-  ["Design review", "palette", "plum"],
-  ["Q4 budget", "currency-dollar", "teal"],
-  ["Launch plan", "rocket-launch", "rose"],
-  ["Bug triage", "bug", "ochre"],
-  ["Research notes", "book-open", "sage"],
-  ["Travel", "airplane-tilt", "sky"],
-  ["Inbox zero", "envelope-simple", "lilac"],
-  ["Metrics", "chart-line-up", "sand"],
-  ["Team", "users", "slate"],
-  ["Ideas", "lightbulb", null],
+/** Mirrors the operator's reference sidebar: folder sections with pinned and unpinned threads, then recents. */
+const channels: ReadonlyArray<{ readonly title: string; readonly icon?: string; readonly tone?: string; readonly folder?: string; readonly pinned?: boolean }> = [
+  { title: "basehub daily posts", icon: "rocket-launch", tone: "sage", folder: "Base", pinned: true },
+  { title: "AlonBase threads", icon: "lightbulb", tone: "ochre", folder: "Base", pinned: true },
+  { title: "base insider news", icon: "globe", tone: "sky", folder: "Base" },
+  { title: "Robinhood earnings", icon: "chart-line-up", tone: "sage", folder: "Robinhood", pinned: true },
+  { title: "Robinhood app review", folder: "Robinhood" },
+  { title: "Design tokens", icon: "palette", tone: "rose", folder: "Design", pinned: true },
+  { title: "Design crits", folder: "Design" },
+  { title: "weekly posts", icon: "star", tone: "plum" },
+  { title: "mascot" },
+  { title: "weekly recap" },
+  { title: "base insider news" },
+  { title: "october x analytics" },
+]
+const sections = [
+  { name: "Base", tint: "green" },
+  { name: "Robinhood", tint: "blue" },
+  { name: "Design", tint: "rose" },
 ]
 const now = Date.now()
 const snapshot = {
   v: 1,
   schemaVersion: 5,
   savedAt: now,
-  sessions: channels.map(([title, icon, tone], index) => ({ id: `chan-${index}`, title, updatedAt: now - index * 60_000, icon, tone, preview: "" })),
+  sessions: channels.map((channel, index) => ({ id: `chan-${index}`, title: channel.title, updatedAt: now - index * 60_000, icon: channel.icon ?? null, tone: channel.tone ?? null, preview: "" })),
   active: null,
 }
 
@@ -41,9 +49,10 @@ const session = await env.open({
   host: "https://kiko.test",
   setup: async (context) => {
     await context.addInitScript((value) => {
-      localStorage.setItem("kiko:l0:v2", value)
       localStorage.setItem("kiko.onboarding.done.v1", "1")
-    }, JSON.stringify(snapshot))
+      localStorage.setItem("kiko.sidebar.sections.v1", value.sections)
+      localStorage.setItem("kiko:l0:v2", value.snapshot)
+    }, { snapshot: JSON.stringify(snapshot), sections: JSON.stringify(sections) })
   },
 })
 const { page } = session
@@ -67,24 +76,36 @@ await page.evaluate(
         tx.onerror = () => reject(tx.error)
       }
     }),
-  channels.map(([title, icon, tone], index) => ({
+  channels.map((channel, index) => ({
     id: `chan-${index}`,
-    title,
+    title: channel.title,
     preview: "",
     messageCount: 3,
     updatedAt: now - index * 60_000,
     busy: false,
     needs: null,
     needsKind: null,
-    meta: { title, icon, tone, pinned: true, pinnedAt: now - index, unread: false },
+    meta: {
+      title: channel.title,
+      icon: channel.icon ?? null,
+      tone: channel.tone ?? null,
+      pinned: channel.pinned ?? false,
+      pinnedAt: channel.pinned ? now - index : null,
+      folder: channel.folder ?? null,
+      unread: false,
+    },
   })),
 )
 await page.reload()
-await page.getByText("Design review").first().waitFor({ timeout: 15_000 })
+await page.getByText("basehub daily posts").first().waitFor({ timeout: 15_000 })
+// The reference shows Robinhood and Design collapsed, with their child counts.
+for (const folder of ["Robinhood", "Design"]) await page.getByText(folder, { exact: true }).first().click()
+await page.mouse.move(900, 400)
+await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
 await page.waitForTimeout(800)
 await page.locator("aside").first().screenshot({ path: join(out, `sidebar-${label}.png`) })
 await page.screenshot({ path: join(out, `app-${label}.png`) })
-await page.getByText("Design review").first().click({ button: "right" })
+await page.getByText("basehub daily posts").first().click({ button: "right" })
 await page.getByText("Icon & color…").click()
 await page.getByRole("dialog").waitFor()
 await page.waitForTimeout(500)

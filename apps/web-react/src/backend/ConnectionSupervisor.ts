@@ -18,6 +18,7 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as PubSub from "effect/PubSub"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -96,6 +97,8 @@ const isRpcFailure = (cause: Cause.Cause<unknown>): boolean =>
   cause.reasons.some(
     (reason) => reason._tag === "Fail" && typeof reason.error === "object" && reason.error !== null && "_tag" in reason.error && reason.error._tag === "RpcFailure",
   )
+
+const decodeHealth = Schema.decodeUnknownOption(BackendHealth)
 
 const DohAnswer = Schema.Struct({ Status: Schema.Number, Answer: Schema.optionalKey(Schema.Array(Schema.Unknown)) })
 
@@ -208,11 +211,16 @@ export const layer = Layer.effect(
       if (response.status === 401) return yield* new ConnectionBlockedError({ reason: "unauthorized", httpStatus: 401 })
       if (response.status === 426) return yield* new ConnectionBlockedError({ reason: "unsupported_version", httpStatus: 426 })
       if (response.status !== 200) return yield* new ConnectionTransientError({ reason: "network", httpStatus: response.status })
-      const health = yield* HttpClientResponse.schemaBodyJson(BackendHealth)(response).pipe(
-        Effect.mapError(() => new ConnectionBlockedError({ reason: "unsupported_version", httpStatus: 200 })),
-      )
-      if (health.protocol < KIKO_PROTOCOL)
-        return yield* new ConnectionBlockedError({ reason: "unsupported_version", backendProtocol: health.protocol })
+      // A 0.2.x backend answers JSON without `protocol`; anything that isn't a health answer isn't a backend.
+      const body = yield* response.json.pipe(Effect.mapError(() => new ConnectionBlockedError({ reason: "not_a_backend", httpStatus: 200 })))
+      const health = decodeHealth(body)
+      if (Option.isNone(health)) {
+        return yield* new ConnectionBlockedError(
+          Predicate.hasProperty(body, "ok") && body.ok === true ? { reason: "unsupported_version" } : { reason: "not_a_backend", httpStatus: 200 },
+        )
+      }
+      if (health.value.protocol < KIKO_PROTOCOL)
+        return yield* new ConnectionBlockedError({ reason: "unsupported_version", backendProtocol: health.value.protocol })
     })
 
     /** After a socket that never opened: a rejected key reads as 401 on an authenticated GET. */

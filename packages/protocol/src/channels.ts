@@ -5,6 +5,7 @@ export const CHANNEL_ICONS = [
   "rocket-launch", "lightbulb", "chat-circle", "list-checks", "file-text", "image", "pencil-simple", "check-circle",
   "lightning", "arrow-clockwise", "play", "map-trifold", "suitcase-rolling", "chart-bar", "envelope-simple", "lock-simple",
   "trash", "wrench", "question", "book-open", "terminal-window", "shopping-cart", "heart", "star", "clock", "users",
+  "megaphone", "brain",
 ] as const
 
 /** The Kiko palette a channel glyph is tinted with. */

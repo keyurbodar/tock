@@ -2,7 +2,7 @@ import { isChannelIcon, KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 import {
   Add01Icon,
-  AiFolder01Icon,
+  Folder01Icon,
   Archive01Icon,
   ArrowDown01Icon,
   ArrowRight01Icon,
@@ -625,7 +625,7 @@ function ChannelActionMenu({
         {!archived && (
           <MenuSubmenu>
             <MenuSubmenuTrigger className={menuItemClass}>
-              <AppIcon icon={AiFolder01Icon} size={15} strokeWidth={1.5} />
+              <AppIcon icon={Folder01Icon} size={15} strokeWidth={1.5} />
               <span data-slot="menu-item-label" className="min-w-0 flex-1 truncate">
                 Move to section
               </span>
@@ -642,7 +642,7 @@ function ChannelActionMenu({
                         if (!isCurrent) onMoveToSection(section.name)
                       }}
                     >
-                      <AppIcon icon={AiFolder01Icon} size={14} strokeWidth={1.5} className={section.inkClass} />
+                      <AppIcon icon={Folder01Icon} size={14} strokeWidth={1.5} className={section.inkClass} />
                       <span data-slot="menu-item-label" className="min-w-0 flex-1 truncate">
                         {section.name}
                       </span>
@@ -2189,7 +2189,7 @@ export function LeftSidebar({
                                           group.inkClass,
                                         )}
                                       >
-                                        <AppIcon icon={AiFolder01Icon} size={16} strokeWidth={1.5} />
+                                        <AppIcon icon={Folder01Icon} size={16} strokeWidth={1.5} />
                                       </span>
                                       <SectionRenameField
                                         currentName={group.name}
@@ -2216,7 +2216,7 @@ export function LeftSidebar({
                                           group.inkClass,
                                         )}
                                       >
-                                        <AppIcon icon={AiFolder01Icon} size={16} strokeWidth={1.5} />
+                                        <AppIcon icon={Folder01Icon} size={16} strokeWidth={1.5} />
                                       </span>
                                       <span
                                         className={cn(
@@ -2226,14 +2226,16 @@ export function LeftSidebar({
                                       >
                                         {group.name}
                                       </span>
-                                      <span
-                                        className={cn(
-                                          "flex-none text-caption tabular-nums text-muted",
-                                          rowBadgeHide,
-                                        )}
-                                      >
-                                        {group.sessions.length}
-                                      </span>
+                                      {collapsed && (
+                                        <span
+                                          className={cn(
+                                            "flex-none text-caption tabular-nums text-muted",
+                                            rowBadgeHide,
+                                          )}
+                                        >
+                                          {group.sessions.length}
+                                        </span>
+                                      )}
                                     </button>
                                   )}
                                   {!isRenamingThis && (

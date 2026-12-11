@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /**
- * Startup budget for the backend Worker: runs `wrangler check startup` three times on apps/server and fails when the
- * median CPU spent outside idle exceeds the budget (plan Phase 2 gate: 30 ms). Usage: bun scripts/startup-budget.ts
+ * Startup budget for the backend Worker: builds the code-split bundle (apps/server/scripts/build.ts), runs
+ * `wrangler check startup` on it three times and fails when the median CPU spent outside idle exceeds the budget
+ * (plan Phase 2 gate: 30 ms). Usage: bun scripts/startup-budget.ts
  */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -27,12 +28,15 @@ function activeMs(profile: CpuProfile): number {
   return micros / 1000
 }
 
+const built = Bun.spawnSync(["bun", "scripts/build.ts"], { cwd: server, stdout: "inherit", stderr: "inherit" })
+if (built.exitCode !== 0) throw new Error("apps/server build failed")
+
 const dir = mkdtempSync(join(tmpdir(), "kiko-startup-"))
 const runs: number[] = []
 try {
   for (let run = 0; run < RUNS; run++) {
     const outfile = join(dir, `startup-${run}.cpuprofile`)
-    const proc = Bun.spawnSync(["npx", "wrangler", "check", "startup", "--outfile", outfile], { cwd: server, stdout: "pipe", stderr: "pipe" })
+    const proc = Bun.spawnSync(["npx", "wrangler", "check", "startup", "--config", "wrangler.split.jsonc", "--outfile", outfile], { cwd: server, stdout: "pipe", stderr: "pipe" })
     if (proc.exitCode !== 0) {
       console.error(proc.stderr.toString())
       throw new Error("wrangler check startup failed")

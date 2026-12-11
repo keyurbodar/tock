@@ -331,7 +331,55 @@ const connectJobResume: Scenario = {
   },
 }
 
+/** Self-hosted (no sign-in) on an origin whose /api answers with the SPA, not a backend. */
+const notABackend: Scenario = {
+  name: "self-hosted-not-a-backend",
+  covers: "P0.12: the backend address answers HTML",
+  run: async ({ open }) => {
+    const session = await open({ host: "https://kiko.test", setup: seedLocalStorage({ "kiko.onboarding.done.v1": "1" }) })
+    await expectText(session, "No Yuki backend answers here")
+    assert(!(await session.page.getByText("needs an update").isVisible()), "an HTML answer reads as an old backend")
+  },
+}
+
+/**
+ * Sidebar drag-and-drop on a fixture build (VITE_FIXTURES=1, a fake backend that answers thread.update): a recent chat
+ * dragged onto a section folder files into it, and dragged onto Recents leaves it. Run with --origin file:<fixture dist>.
+ */
+export const sidebarDragAndDrop: Scenario = {
+  name: "sidebar-drag-and-drop",
+  covers: "sidebar: move a thread into and out of a section",
+  run: async ({ open }) => {
+    const session = await open({
+      host: "https://kiko.test",
+      setup: seedLocalStorage({ "kiko.onboarding.done.v1": "1", "kiko.sidebar.sections.v1": JSON.stringify([{ name: "Base", tint: "green" }]) }),
+    })
+    const { page } = session
+    const row = page.locator("li[data-row-wrap]", { hasText: "design" }).first()
+    const folder = page.getByText("Base", { exact: true }).first()
+    const recents = page.getByText("Recents", { exact: true }).first()
+    await row.waitFor({ timeout: 10_000 })
+    await folder.waitFor()
+    const y = async (locator: typeof row) => (await locator.boundingBox())?.y ?? Number.NaN
+    const until = async (check: () => Promise<boolean>, what: string) => {
+      const deadline = Date.now() + 5_000
+      while (Date.now() < deadline) {
+        if (await check()) return
+        await page.waitForTimeout(100)
+      }
+      throw new Error(what)
+    }
+    assert((await y(row)) > (await y(recents)), "the chat should start in Recents")
+    await row.dragTo(folder)
+    await until(async () => (await y(folder)) < (await y(row)) && (await y(row)) < (await y(recents)), "dropping on the Base folder did not file the chat under it")
+    // Recents' drop zone is its list; drop onto another recent chat.
+    await row.dragTo(page.locator("li[data-row-wrap]", { hasText: "engineering" }).first())
+    await until(async () => (await y(row)) > (await y(recents)), "dropping on Recents did not take the chat out of the section")
+  },
+}
+
 export const scenarios: Scenario[] = [
+  notABackend,
   headlessClerk,
   connectJobResume,
   fontBoot,
