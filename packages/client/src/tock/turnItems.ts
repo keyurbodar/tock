@@ -1468,7 +1468,6 @@ export function kikoTimelineInput(source: KikoTimelineSource): KikoTimelineInput
 }
 
 /** @deprecated Alias kept so existing `@kiko/client/tock/turnItems` (formerly `@tock/client`) imports keep working. */
-export const tockTimelineInput = kikoTimelineInput;
 
 const resultText = (message: ToolResultMessage) => message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
 
