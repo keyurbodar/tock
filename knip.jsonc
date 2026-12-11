@@ -15,8 +15,8 @@
       "entry": ["test/**/*.test.ts"]
     },
     "apps/control-plane": {
-      // The miniflare suite, and the fixture bundle it serves as assets.
-      "entry": ["test/**/*.test.ts"],
+      // The miniflare suite and the real-Cloudflare canary, and the fixture bundle the suite serves as assets.
+      "entry": ["test/**/*.test.ts", "canary/**/*.canary.ts"],
       "ignore": ["test/fixtures/**"]
     },
     "apps/web-react": {

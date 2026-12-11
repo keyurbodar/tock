@@ -2,6 +2,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 
 interface GuardBudget {
   readonly maxConsecutiveIdentical: number;
@@ -80,6 +81,15 @@ export class TurnBudget {
       };
     }
     return null;
+  }
+}
+
+/** The slice already made as many outbound subrequests as its budget allows. */
+export class SubrequestBudgetError extends Schema.TaggedError<SubrequestBudgetError>()("SubrequestBudgetError", {
+  limit: Schema.Number,
+}) {
+  override get message(): string {
+    return `subrequest_budget_exceeded_${this.limit}`;
   }
 }
 

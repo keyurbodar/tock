@@ -2,6 +2,8 @@
 import { lazyModule } from "~/lib/lazy"
 
 const MAX_COPY_IMAGE_PIXELS = 64_000_000
+import { runtime } from "~/lib/runtime"
+
 const loadDecodePreview = lazyModule(() => import("@kiko/client/lib/decodeImagePreview"))
 
 export type AttachPreviewFile = (readFile: () => Promise<File>) => Promise<void>
@@ -102,7 +104,7 @@ export async function readMediaPng(src: string, existingBlob?: Blob): Promise<Bl
         const controller = new AbortController()
         try {
           const { decodeImagePreview } = await loadDecodePreview()
-          return await decodeImagePreview(url, isHeic, controller.signal)
+          return await runtime.runPromise(decodeImagePreview(url, isHeic), { signal: controller.signal })
         } catch {
           // Fall through to the standard decode error below.
         }

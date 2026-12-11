@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema"
 
 const BINARY_PREVIEW_MAX_BYTES = 50 * 1024 * 1024
 
-class ImagePreviewError extends Schema.TaggedError<ImagePreviewError, { readonly brand: unique symbol }>()(
+export class ImagePreviewError extends Schema.TaggedError<ImagePreviewError, { readonly brand: unique symbol }>()(
   "ImagePreviewError",
   { message: Schema.String },
 ) {}
@@ -36,8 +36,12 @@ async function readBinaryPreview(src: string, signal: AbortSignal) {
   return new Blob(chunks).arrayBuffer()
 }
 
-export function decodeImagePreview(src: string, heif: boolean, signal: AbortSignal): Promise<Blob> {
-  const program = Effect.acquireUseRelease(
+/**
+ * Decodes a HEIC/HEIF or TIFF image into a PNG blob in a worker. Run it through the app runtime; interrupting the
+ * effect (e.g. `runtime.runPromise(decodeImagePreview(src, heif), { signal })`) aborts the download and stops the worker.
+ */
+export const decodeImagePreview = (src: string, heif: boolean): Effect.Effect<Blob, ImagePreviewError> =>
+  Effect.acquireUseRelease(
     Effect.sync(() => ({
       worker: new Worker(new URL("./imageDecode.worker.ts", import.meta.url), { type: "module" }),
       controller: new AbortController(),
@@ -45,12 +49,6 @@ export function decodeImagePreview(src: string, heif: boolean, signal: AbortSign
     ({ worker, controller }) =>
       Effect.callback<Blob, ImagePreviewError>((resume) => {
         const fail = (message: string) => resume(Effect.fail(new ImagePreviewError({ message })))
-        const abort = () => fail("Image decoding cancelled.")
-        signal.addEventListener("abort", abort, { signal: controller.signal })
-        if (signal.aborted) {
-          abort()
-          return
-        }
         worker.addEventListener("error", () => fail("Could not load the image decoder."), { signal: controller.signal })
         worker.addEventListener(
           "message",
@@ -75,6 +73,4 @@ export function decodeImagePreview(src: string, heif: boolean, signal: AbortSign
         controller.abort()
         worker.terminate()
       }),
-  )
-  return Effect.runPromise(program)
-}
+  ).pipe(Effect.withSpan("ImagePreview.decode"))
