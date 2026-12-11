@@ -13,7 +13,7 @@ import { RightPanelSheet } from "./RightPanelSheet"
 import { RightPanelSurfaceContent } from "./RightPanelSurfaceContent"
 import { RightPanelTabs, type RightPanelTabsHandle } from "./RightPanelTabs"
 
-export const RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY = "(max-width: 980px)"
+const RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY = "(max-width: 980px)"
 const DEFAULT_WIDTH_STORAGE_KEY = "kiko:right-panel-width"
 const DEFAULT_SHEET_ANIMATION_MS = 200
 const CHAT_HIDE_THRESHOLD_PX = 300

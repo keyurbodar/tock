@@ -566,16 +566,6 @@ export class RoutineStore {
     return this.get(id);
   }
 
-  async rescheduleDaily(
-    id: string,
-    timezone: string,
-    now = new Date(),
-  ): Promise<RoutineRecord | undefined> {
-    const routine = this.get(id);
-    if (!routine || !routine.enabled || routine.scheduleType !== "daily") return routine;
-    return this.reschedule(id, timezone, now);
-  }
-
   async rescheduleRrule(
     id: string,
     timezone: string,

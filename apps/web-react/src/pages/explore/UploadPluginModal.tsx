@@ -7,16 +7,8 @@ import {
   useRef,
   useState,
 } from "react"
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-  toast,
-} from "~/components/ui"
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import { toast } from "~/components/ui/toast"
 import { cn } from "~/lib/utils"
 import { usePluginUploadMutation } from "~/state/queries"
 import {

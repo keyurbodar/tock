@@ -38,7 +38,7 @@ export interface WorkspaceDeleteResult {
   readonly deletedCount?: number
 }
 
-export async function workspaceListTreeData(): Promise<WorkspaceTreeData> {
+async function workspaceListTreeData(): Promise<WorkspaceTreeData> {
   const res = await rpc.call("workspace.list", {})
   const rawFiles = Array.isArray(res.files) ? res.files : []
   const rawFolders = Array.isArray(res.folders) ? res.folders : []
@@ -54,7 +54,7 @@ export async function workspaceListTreeData(): Promise<WorkspaceTreeData> {
   return { files, folders }
 }
 
-export async function workspaceReadFile(path: string): Promise<WorkspaceReadData> {
+async function workspaceReadFile(path: string): Promise<WorkspaceReadData> {
   const res = await rpc.call("workspace.read", { path })
   if (res.content === null) {
     throw new Error(`File not found: ${path}`)
@@ -67,7 +67,7 @@ export async function workspaceReadFile(path: string): Promise<WorkspaceReadData
   }
 }
 
-export async function workspaceWriteFile(path: string, content: string): Promise<WorkspacePathEntry> {
+async function workspaceWriteFile(path: string, content: string): Promise<WorkspacePathEntry> {
   const res = await rpc.call("workspace.write", { path, content })
   return {
     path: res.path,
@@ -76,18 +76,18 @@ export async function workspaceWriteFile(path: string, content: string): Promise
   }
 }
 
-export async function workspaceMovePath(
+async function workspaceMovePath(
   fromPath: string,
   toPath: string,
 ): Promise<WorkspaceMoveResult> {
   return await rpc.call("workspace.move", { fromPath, toPath })
 }
 
-export async function workspaceMkdirPath(path: string): Promise<WorkspaceFolderEntry> {
+async function workspaceMkdirPath(path: string): Promise<WorkspaceFolderEntry> {
   return await rpc.call("workspace.mkdir", { path })
 }
 
-export async function workspaceDeletePath(
+async function workspaceDeletePath(
   path: string,
   recursive?: boolean,
 ): Promise<WorkspaceDeleteResult> {
@@ -97,13 +97,13 @@ export async function workspaceDeletePath(
   )
 }
 
-export async function storedFileDelete(fileId: string): Promise<void> {
+async function storedFileDelete(fileId: string): Promise<void> {
   await rpc.call("file.delete", { fileId })
 }
 
-export const workspaceTreeQueryKey = ["workspace", "tree"] as const
+const workspaceTreeQueryKey = ["workspace", "tree"] as const
 
-export function workspaceFileQueryKey(path: string) {
+function workspaceFileQueryKey(path: string) {
   return ["workspace", "read", path] as const
 }
 

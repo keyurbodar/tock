@@ -1,0 +1,99 @@
+import { mkdirSync, writeFileSync } from "node:fs"
+import { dirname } from "node:path"
+import type { Plugin, Rollup } from "vite"
+
+const chunks = (bundle: Rollup.OutputBundle): Rollup.OutputChunk[] =>
+  Object.values(bundle).filter((file): file is Rollup.OutputChunk => file.type === "chunk")
+
+/** A static import cycle between chunks can run a chunk before the values it imports exist, which blanks the app at boot (t3code). */
+export function chunkCycleGuard(): Plugin {
+  return {
+    name: "kiko:chunk-cycle-guard",
+    apply: "build",
+    generateBundle(_options, bundle) {
+      const done = new Set<string>()
+      const visit = (fileName: string, path: string[]) => {
+        if (done.has(fileName)) return
+        const start = path.indexOf(fileName)
+        if (start !== -1) this.error(`Chunk import cycle: ${[...path.slice(start), fileName].join(" -> ")}`)
+        const chunk = bundle[fileName]
+        if (chunk?.type !== "chunk") return
+        for (const imported of chunk.imports) visit(imported, [...path, fileName])
+        done.add(fileName)
+      }
+      for (const fileName of Object.keys(bundle)) visit(fileName, [])
+    },
+  }
+}
+
+/**
+ * Vite emits every `new URL("x.wasm", import.meta.url)` it sees before tree-shaking, so engines the app never calls still
+ * ship. A hashed asset can only be loaded by output that spells its name, so drop the ones nothing spells (t3code).
+ */
+export function dropUnreferencedAssets(): Plugin {
+  return {
+    name: "kiko:drop-unreferenced-assets",
+    apply: "build",
+    enforce: "post",
+    generateBundle(_options, bundle) {
+      const candidates = Object.values(bundle)
+        .filter((file) => file.type === "asset" && /\.(?:wasm|m?js)$/.test(file.fileName) && /-[\w-]{8}\.\w+$/.test(file.fileName))
+        .map((file) => file.fileName.slice(file.fileName.lastIndexOf("/") + 1))
+      if (candidates.length === 0) return
+      const decoder = new TextDecoder()
+      const sources = new Map<string, string>()
+      for (const file of Object.values(bundle)) {
+        if (file.type === "chunk") sources.set(file.fileName, file.code)
+        else if (/\.(?:m?js|css|html|json|webmanifest)$/.test(file.fileName))
+          sources.set(file.fileName, typeof file.source === "string" ? file.source : decoder.decode(file.source))
+      }
+      let removed = true
+      while (removed) {
+        removed = false
+        for (const name of candidates) {
+          const fileName = `assets/${name}`
+          if (!(fileName in bundle)) continue
+          const referenced = [...sources].some(([source, code]) => source !== fileName && source in bundle && code.includes(name))
+          if (referenced) continue
+          delete bundle[fileName]
+          removed = true
+        }
+      }
+    },
+  }
+}
+
+export interface BootClosureReport {
+  readonly entry: string
+  readonly files: ReadonlyArray<string>
+  readonly modules: ReadonlyArray<string>
+}
+
+/** Writes the entry chunk's static import closure (files and the modules inside them) for `scripts/boot-closure.ts`. */
+export function bootClosureReport(outFile: string): Plugin {
+  return {
+    name: "kiko:boot-closure-report",
+    apply: "build",
+    generateBundle(_options, bundle) {
+      const entry = chunks(bundle).find((chunk) => chunk.isEntry && chunk.facadeModuleId?.endsWith("/index.html") !== false)
+      if (!entry) return
+      const files = new Set<string>()
+      const stack = [entry.fileName]
+      while (stack.length > 0) {
+        const fileName = stack.pop()!
+        const chunk = bundle[fileName]
+        if (files.has(fileName) || chunk?.type !== "chunk") continue
+        files.add(fileName)
+        stack.push(...chunk.imports)
+        for (const css of chunk.viteMetadata?.importedCss ?? []) files.add(css)
+      }
+      const modules = [...files].flatMap((fileName) => {
+        const chunk = bundle[fileName]
+        return chunk?.type === "chunk" ? chunk.moduleIds : []
+      })
+      const report: BootClosureReport = { entry: entry.fileName, files: [...files].sort(), modules: modules.sort() }
+      mkdirSync(dirname(outFile), { recursive: true })
+      writeFileSync(outFile, JSON.stringify(report, null, 1))
+    },
+  }
+}

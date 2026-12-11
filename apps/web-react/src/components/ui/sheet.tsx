@@ -141,24 +141,14 @@ function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props) {
   )
 }
 
-function SheetDescription({ className, ...props }: SheetPrimitive.Description.Props) {
-  return (
-    <SheetPrimitive.Description
-      className={cn("text-body text-secondary", className)}
-      data-slot="sheet-description"
-      {...props}
-    />
-  )
-}
-
 export {
   Sheet,
-  SheetPortal,
-  SheetBackdrop,
-  SheetBackdrop as SheetOverlay,
+  
+  
+  
   SheetPopup,
-  SheetPopup as SheetContent,
+  
   SheetHeader,
   SheetTitle,
-  SheetDescription,
+  
 }

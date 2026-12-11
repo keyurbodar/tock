@@ -1,16 +1,8 @@
 import { MAIN_THREAD_ID } from "@kiko/protocol"
 import { Keyboard, Palette, Search, Settings, SquarePen } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
-import {
-  CommandDialog,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandShortcut,
-  Orb,
-} from "~/components/ui"
+import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "~/components/ui/command"
+import { Orb } from "~/components/ui/orb"
 import { MAIN_CHAT_NAME, getChatDisplayTitle, isEmptyDraftChat } from "~/lib/chat-identity"
 import { dirOf } from "~/lib/dir"
 import { glyphOf } from "~/lib/glyph"

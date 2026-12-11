@@ -33,26 +33,6 @@ function asDirectoryHandle(item: unknown): DirectoryHandle | null {
   return item as DirectoryHandle
 }
 
-export function subscribeOncePerTask(
-  model: { subscribe(listener: () => void): () => void },
-  listener: () => void,
-): () => void {
-  let queued = false
-  let subscribed = true
-  const unsubscribe = model.subscribe(() => {
-    if (queued) return
-    queued = true
-    queueMicrotask(() => {
-      queued = false
-      if (subscribed) listener()
-    })
-  })
-  return () => {
-    subscribed = false
-    unsubscribe()
-  }
-}
-
 export function areAllDirectoriesExpanded(
   model: FileTreeExpansionModel,
   directoryPaths: readonly string[],
@@ -77,17 +57,6 @@ export function setAllDirectoriesExpanded(
     if (expanded) item.expand()
     else item.collapse()
   }
-}
-
-export function onlyChildren<T extends FileTreeEntryLike>(
-  entries: readonly T[],
-): ReadonlyMap<string, T | null> {
-  const result = new Map<string, T | null>()
-  for (const entry of entries) {
-    const parent = entry.path.slice(0, Math.max(0, entry.path.lastIndexOf("/")))
-    result.set(parent, result.has(parent) ? null : entry)
-  }
-  return result
 }
 
 export function coalesceReentrantCalls(run: () => void): () => void {

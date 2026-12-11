@@ -22,11 +22,6 @@ export interface ExpandedImagePreview {
   index: number
 }
 
-export function expandedImageKey(preview: ExpandedImagePreview): string {
-  const item = preview.images[preview.index]
-  return `${item?.src ?? "image"}:${preview.index}`
-}
-
 /** Revoke any freshly created owned blob URLs on a preview when it will not be opened. */
 export function revokeExpandedImagePreview(preview: ExpandedImagePreview): void {
   if (typeof URL === "undefined" || typeof URL.revokeObjectURL !== "function") return

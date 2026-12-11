@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Check, Copy } from "lucide-react"
 import { ChatMarkdown } from "~/chat/markdown/ChatMarkdown"
-import { Button } from "~/components/ui"
+import { Button } from "~/components/ui/button"
 import { behavior } from "~/lib/behavior"
 import { writeTextToClipboard } from "~/lib/clipboard"
 import { cn } from "~/lib/utils"

@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from "react"
 import { Check, Copy, Mail } from "lucide-react"
-import { Button, Input, Textarea } from "~/components/ui"
+import { Button } from "~/components/ui/button"
+import { Input, Textarea } from "~/components/ui/controls"
 import { behavior } from "~/lib/behavior"
 import { writeTextToClipboard } from "~/lib/clipboard"
 import { sendMessage } from "~/state/app-store"

@@ -1384,4 +1384,3 @@ export function FileBrowserPanel({
   )
 }
 
-export default FileBrowserPanel

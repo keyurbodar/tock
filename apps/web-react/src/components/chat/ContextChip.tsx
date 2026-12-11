@@ -48,7 +48,7 @@ const CONTEXT_CHIP_KIND = {
 export type ContextChipKind = keyof typeof CONTEXT_CHIP_KIND
 
 /** t3code's chip states: unresolved falls back to the text colour; invalid takes the invalid accent. */
-export const CONTEXT_CHIP_STATE_CLASS =
+const CONTEXT_CHIP_STATE_CLASS =
   "data-[state=unresolved]:[--context-chip-accent:currentColor] data-[state=invalid]:[--context-chip-accent:var(--context-chip-invalid,var(--cds-text-danger))] data-[state=invalid]:[--context-chip-ink:var(--context-chip-message-ink,var(--context-chip-accent))]"
 
 export const contextChipStateClass = CONTEXT_CHIP_STATE_CLASS
@@ -65,7 +65,7 @@ export const chipLead = {
   selected: "[&.ProseMirror-selectednode]:bg-context-chip [&.ProseMirror-selectednode]:outline-none",
 } as const
 
-export const CONTEXT_CHIP_LABEL_CLASS =
+const CONTEXT_CHIP_LABEL_CLASS =
   "block min-w-0 self-baseline overflow-x-clip text-ellipsis whitespace-nowrap underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-colors [:is(button:enabled,a,[data-mention]):hover>&]:decoration-current"
 
 export const contextChipLabelClass = CONTEXT_CHIP_LABEL_CLASS
@@ -86,7 +86,7 @@ const SHEET_EXT = /\.(xlsx?|csv|tsv|ods|numbers)$/i
 const SLIDES_EXT = /\.(pptx?|key|odp)$/i
 const EPUB_EXT = /\.epub$/i
 
-export function documentChipKindForFileName(fileName: string): ContextChipKind | undefined {
+function documentChipKindForFileName(fileName: string): ContextChipKind | undefined {
   const fromPierre = pierreIcons()?.documentChipKindForFileName(fileName) as
     | Extract<ContextChipKind, `doc-${string}`>
     | undefined
@@ -101,7 +101,7 @@ export function documentChipKindForFileName(fileName: string): ContextChipKind |
 
 export const documentChipKind = documentChipKindForFileName
 
-export function chipKindForMention(
+function chipKindForMention(
   kind: MentionKind | "link" | "citation" | "code",
   label: string,
 ): ContextChipKind {
@@ -132,9 +132,9 @@ export function chipKindForMention(
   }
 }
 
-export const KNOWN_APPS: Readonly<Record<string, { readonly label: string; readonly note: string; readonly href: string }>> = {}
+const KNOWN_APPS: Readonly<Record<string, { readonly label: string; readonly note: string; readonly href: string }>> = {}
 
-export const KNOWN_HELPERS: Readonly<Record<string, { readonly label: string; readonly note: string }>> = {}
+const KNOWN_HELPERS: Readonly<Record<string, { readonly label: string; readonly note: string }>> = {}
 
 export const APP_BRAND_SVG_PATHS: Readonly<Record<string, string>> = {
   github:
@@ -160,13 +160,13 @@ export function AppBrandIcon({ app, className }: { readonly app: string; readonl
   )
 }
 
-export function formatMentionDate(value: string): string {
+function formatMentionDate(value: string): string {
   const at = new Date(value)
   if (Number.isNaN(at.getTime())) return value
   return `${at.toLocaleDateString("en-US", { weekday: "short" })} ${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}`
 }
 
-export function shortLinkHost(href: string): string {
+function shortLinkHost(href: string): string {
   const bare = href.replace(/^https?:\/\//i, "").replace(/^www\./, "").replace(/\/$/, "")
   return bare.length > 26 ? `${bare.slice(0, 26).replace(/[./-]+$/, "")}…` : bare
 }

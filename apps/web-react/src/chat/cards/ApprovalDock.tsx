@@ -15,7 +15,7 @@ import {
   ComposerBannerRow,
 } from "~/components/chat/composer-banner"
 import { ToolActivityIconView, WorkLogRow } from "~/components/chat/TimelineWorkLog"
-import { Button } from "~/components/ui"
+import { Button } from "~/components/ui/button"
 import { answerAsk } from "~/state/app-store"
 
 /** T3 Code's primary approval option pair for approvals that carry no custom options. */

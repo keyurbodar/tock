@@ -11,7 +11,7 @@ import { Plugin, TextSelection, type EditorState, type Transaction } from "@tipt
 import { SUGAR_HIGH } from "~/lib/code-highlight"
 
 /** What you type is what is sent: text goes out as typed, never backslash-escaped or entity-encoded (t3code serializes source the same way, composer-rich-text-doc.ts serializeEditorDoc). */
-export const SourceText = Extension.create({
+const SourceText = Extension.create({
   name: "sourceText",
   onCreate() {
     const manager = this.editor.markdown as unknown as { encodeTextForMarkdown: (text: string) => string } | undefined
@@ -203,7 +203,7 @@ export const RichTextExtensions = [
 ]
 
 /** t3code composer-rich-text-doc.ts parseOpeningFence. */
-export function parseOpeningFence(line: string): { fence: string; language: string } | null {
+function parseOpeningFence(line: string): { fence: string; language: string } | null {
   const match = /^(`{3,}|~{3,})([^\n]*)$/.exec(line)
   if (!match) return null
   const fence = match[1]!

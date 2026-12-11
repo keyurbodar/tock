@@ -46,6 +46,7 @@ import { assistantCitationsToPlainText } from "@kiko/client/shared/assistantCita
 import { idb } from "~/lib/idb"
 import { limits } from "~/lib/limits"
 import { splitPageData } from "~/lib/page-data-codec"
+import { threadIdFromPath } from "~/lib/thread-path"
 import { RequestError, rpc, type ConnectionState } from "~/lib/rpc"
 import type { ChatStatus } from "~/lib/status"
 import { mergeSessions } from "./sessions"
@@ -155,7 +156,7 @@ export const EMPTY_LIVE: ThreadLive = {
   runActive: false,
 }
 
-export const EMPTY_LIVE_STRUCTURE: ThreadLiveStructure = {
+const EMPTY_LIVE_STRUCTURE: ThreadLiveStructure = {
   live: null,
   parting: null,
   runActive: false,
@@ -510,7 +511,7 @@ export function plainText(text: string): string {
   return ""
 }
 
-export const plainTitle = (title: string | null | undefined) =>
+const plainTitle = (title: string | null | undefined) =>
   plainText(title ?? "").replace(ROUTINE_LEAD, "")
 
 export const titleOf = (session: Session | undefined) => {
@@ -519,7 +520,7 @@ export const titleOf = (session: Session | undefined) => {
   return metaTitle || session?.plainTitle || plainTitle(session?.title) || "New chat"
 }
 
-export const newThreadId = (): string => crypto.randomUUID()
+const newThreadId = (): string => crypto.randomUUID()
 
 // ============================================================================
 // Internal projection engine (single-frame rAF batched, 0 streaming cascades)
@@ -748,7 +749,7 @@ export function isThreadWorking(sessionId: string): boolean {
  * stream generation makes callbacks from the torn-down subscription stale, so a late event
  * from it is ignored instead of resurrecting the thread.
  */
-export function purgeThread(id: string): void {
+function purgeThread(id: string): void {
   streamGenerations.set(id, ++streamGenerationSeq)
   streams.get(id)?.()
   streams.delete(id)
@@ -1131,7 +1132,7 @@ const fetchSessionsOnce: Effect.Effect<void, RequestError> = Effect.gen(function
   for (const sessionId of drifted) streamChat(sessionId, true)
 })
 
-export function refreshSessions(): Promise<void> {
+function refreshSessions(): Promise<void> {
   const withFallback: Effect.Effect<void> = fetchSessionsOnce.pipe(
     Effect.tapError(() =>
       Effect.sync(() => {
@@ -1531,10 +1532,7 @@ export function bootApp(): void {
   booted = true
   rpc.start()
 
-  const activeId =
-    typeof location !== "undefined"
-      ? (location.pathname.match(/^\/t\/([^/?#]+)/)?.[1] ?? MAIN_THREAD_ID)
-      : MAIN_THREAD_ID
+  const activeId = typeof location !== "undefined" ? threadIdFromPath(location.pathname) : MAIN_THREAD_ID
 
   void idb.bootSnapshot<unknown, Outgoing, EntryRecord>(activeId).then((snap) => {
     const cached = decodeEach(ThreadRow)(snap.sessions).items as Session[]

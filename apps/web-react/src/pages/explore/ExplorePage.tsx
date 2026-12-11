@@ -12,23 +12,10 @@ import {
   Upload,
 } from "lucide-react"
 import { type FormEvent, type ReactElement, useMemo, useState } from "react"
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-  Input,
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuSeparator,
-  MenuTrigger,
-  Skeleton,
-  toast,
-} from "~/components/ui"
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import { Input, Skeleton } from "~/components/ui/controls"
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
+import { toast } from "~/components/ui/toast"
 import { MoreDotsIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 import { sendMessage } from "~/state/app-store"

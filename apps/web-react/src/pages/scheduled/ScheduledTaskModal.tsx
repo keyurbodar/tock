@@ -14,18 +14,9 @@ import {
 import { MAIN_THREAD_ID } from "@kiko/protocol"
 import { useNavigate } from "@tanstack/react-router"
 import { type FormEvent, type ReactElement, useEffect, useMemo, useRef, useState } from "react"
-import {
-  Checkbox,
-  Dialog,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-  Input,
-  Select,
-  Switch,
-  Textarea,
-  toast,
-} from "~/components/ui"
+import { Checkbox, Input, Select, Switch, Textarea } from "~/components/ui/controls"
+import { Dialog, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import { toast } from "~/components/ui/toast"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { getBackendConfig } from "~/lib/backend-config"
 import { cn } from "~/lib/utils"

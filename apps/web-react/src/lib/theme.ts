@@ -22,7 +22,6 @@ export function getStoredTheme(): YukiTheme {
   try {
     const stored = window.localStorage.getItem(THEME_STORAGE_KEY)
     if (isTheme(stored)) return stored
-    if (stored === "neutral") return "lighter"
   } catch {
     // Ignore storage errors
   }

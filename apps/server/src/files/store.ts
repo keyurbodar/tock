@@ -259,7 +259,7 @@ function resolvePreExtracted(
 const MAX_R2_KEY_SEGMENT_BYTES = 200;
 
 /** Sanitizes a file name for an R2 key segment, truncating to <=200 bytes while preserving the extension. */
-export function truncateR2KeySegment(name: string): string {
+function truncateR2KeySegment(name: string): string {
   const sanitized = name.replace(/[^a-zA-Z0-9._-]/g, "_") || "file";
   const encoder = new TextEncoder();
   if (encoder.encode(sanitized).byteLength <= MAX_R2_KEY_SEGMENT_BYTES) return sanitized;

@@ -680,4 +680,3 @@ export function FilePreviewPanel({
   )
 }
 
-export default FilePreviewPanel

@@ -2,7 +2,7 @@ import { format as d3Format } from "d3-format"
 import { useEffect, useState, type ReactNode, type RefObject } from "react"
 import { cn } from "~/lib/utils"
 
-export const CHART_COLORS = [
+const CHART_COLORS = [
   "var(--chart-1)",
   "var(--chart-2)",
   "var(--chart-3)",

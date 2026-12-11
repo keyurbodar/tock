@@ -14,7 +14,6 @@
       }
       try {
         var theme = localStorage.getItem("kiko.theme.v1");
-        if (theme === "neutral") theme = "lighter";
         if (theme === "lighter" || theme === "moss") {
           document.documentElement.setAttribute("data-theme", theme);
           var meta = document.querySelector('meta[name="theme-color"]');
@@ -31,23 +30,39 @@
   <body>
     <div id="app"><div id="yuki-boot" aria-hidden="true"><img src="/brand/yuki-fuji.svg" alt="" /></div></div>
     <script>
-      window.setTimeout(function () {
-        if (window.__kikoBooted) return;
-        var wrap = document.createElement("div");
-        wrap.id = "kiko-boot-watchdog";
-        wrap.style.cssText = "position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#141414;color:#F3F3F3;text-align:center;padding:24px;z-index:9999";
-        var msg = document.createElement("p");
-        msg.textContent = "Yuki is taking a while to start. Try reloading.";
-        msg.style.cssText = "margin:0";
-        var btn = document.createElement("button");
-        btn.type = "button";
-        btn.textContent = "Reload";
-        btn.style.cssText = "height:34px;cursor:pointer;border:0;border-radius:6px;background:#5B8CFF;color:#fff;padding:0 16px";
-        btn.addEventListener("click", function () { window.location.reload(); });
-        wrap.appendChild(msg);
-        wrap.appendChild(btn);
-        document.body.appendChild(wrap);
-      }, 10000);
+      (function (w, d) {
+        function screen(title, detail, label, act) {
+          var app = d.getElementById("app");
+          if (!app || w.__kikoBootScreen) return;
+          w.__kikoBootScreen = title;
+          app.innerHTML = '<div role="alert" style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center"><p style="margin:0;font-size:17px;font-weight:600"></p><p style="margin:0;max-width:420px;color:#A0A0A0;font-size:14px;line-height:1.45"></p><button type="button" style="height:34px;cursor:pointer;border:0;border-radius:6px;background:#5B8CFF;color:#fff;padding:0 16px;font:inherit"></button></div>';
+          var p = app.getElementsByTagName("p"), b = app.getElementsByTagName("button")[0];
+          p[0].textContent = title;
+          p[1].textContent = detail;
+          b.textContent = label;
+          b.onclick = function () { act(b); };
+        }
+        w.__kikoBootScreen = "";
+        w.__kikoShowBootScreen = screen;
+        var ok = false;
+        try {
+          ok = new RegExp("(?<=a)b").test("ab") && !!Array.prototype.findLast && typeof w.structuredClone === "function" && CSS.supports("color", "color-mix(in srgb, red, blue)");
+        } catch (e) {}
+        if (!ok) {
+          w.__kikoUnsupported = true;
+          screen("Yuki needs a newer browser", "Update to Safari 16.4, iOS 16.4, Chrome 111, Edge 111 or Firefox 114 or later, or open this link in another browser.", "Copy link", function (b) {
+            try { navigator.clipboard.writeText(location.href).then(function () { b.textContent = "Link copied"; }); } catch (e) {}
+          });
+        }
+        w.addEventListener("error", function (e) {
+          var t = e.target, src = t && (t.src || t.href);
+          if (w.__kikoBooted || w.__kikoUnsupported || !src || (t.tagName !== "SCRIPT" && t.tagName !== "LINK")) return;
+          screen("Yuki couldn't finish loading", "A file didn't download. Check your connection, then reload.", "Reload", function () { location.reload(); });
+        }, true);
+        w.setTimeout(function () {
+          if (!w.__kikoBooted) screen("Yuki is taking a while to start", "Check your connection, then reload.", "Reload", function () { location.reload(); });
+        }, 10000);
+      })(window, document);
     </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>

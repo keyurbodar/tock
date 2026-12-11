@@ -11,17 +11,17 @@ import {
   type SurfaceRenderProps,
 } from "~/chat/transcript"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
-import { lazyWithRetry } from "~/lib/lazyWithRetry"
+import { lazyChunk } from "~/lib/chunkReloadGuard"
 import { openThread, sendMessage } from "~/state/app-store"
 import { queryKeys } from "~/state/queries"
 import type { WorkspaceFile } from "~/state/workspace-source"
 import { useWorkspaceStore } from "~/state/workspace-store"
 import "~/visual/visual-store"
 
-const LazyInlineVisualBlock = lazyWithRetry(() =>
+const LazyInlineVisualBlock = lazyChunk(() =>
   import("~/visual/VisualRenderer").then((m) => ({ default: m.InlineVisualBlock })),
 )
-const LazyLiveVisualCard = lazyWithRetry(() =>
+const LazyLiveVisualCard = lazyChunk(() =>
   import("~/visual/VisualRenderer").then((m) => ({ default: m.LiveVisualCard })),
 )
 

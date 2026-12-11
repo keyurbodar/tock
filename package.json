@@ -27,9 +27,10 @@
     "fmt:check": "oxfmt --check apps packages scripts",
     "test": "bun run --cwd packages/artifacts test && bun run --cwd apps/control-plane test && bun run --cwd packages/artifact-runtime test && bun run --cwd apps/server test && bun run --cwd packages/client test",
     "budget": "bun scripts/budget.ts",
+    "boot-closure": "bun scripts/boot-closure.ts",
     "scroll-check": "bun scripts/scroll-drift.ts",
     "stability-check": "node scripts/stability-check.mjs",
-    "check": "bun test apps/web-react/src && bun run typecheck && bun run lint && bun run knip:check:files && bun run test && bun run build && bun run budget",
+    "check": "bun test apps/web-react/src && bun run typecheck && bun run lint && bun run knip:check:files && bun run test && bun run build && bun run budget && bun run boot-closure",
     "prepare": "git config core.hooksPath .githooks"
   },
   "devDependencies": {

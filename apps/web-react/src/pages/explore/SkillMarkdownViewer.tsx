@@ -11,7 +11,8 @@ import {
 import { type ReactElement, useEffect, useMemo, useState } from "react"
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
-import { Skeleton, toast } from "~/components/ui"
+import { Skeleton } from "~/components/ui/controls"
+import { toast } from "~/components/ui/toast"
 import { cn } from "~/lib/utils"
 import { ICON_BUTTON_CLASS, formatShortDate } from "./explore-shared"
 

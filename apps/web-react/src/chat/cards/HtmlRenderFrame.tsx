@@ -5,15 +5,9 @@ import {
   HTML_RENDER_MAX_HEIGHT,
   HTML_RENDER_MIN_HEIGHT,
 } from "@kiko/protocol/html-render"
-import {
-  Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-  Skeleton,
-  buttonClass,
-} from "~/components/ui"
+import { Button, buttonClass } from "~/components/ui/button"
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "~/components/ui/dialog"
+import { Skeleton } from "~/components/ui/controls"
 import { backendFetch, isCrossOriginBackend } from "~/lib/backend-config"
 
 /** How long a loaded frame may stay hidden waiting for its first height report before it is shown anyway. */

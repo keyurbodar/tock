@@ -1,4 +1,4 @@
-import { CURRENT_RELEASE, MAIN_THREAD_ID } from "@kiko/protocol"
+import { CURRENT_RELEASE, } from "@kiko/protocol"
 import {
   Alert02Icon,
   Cancel01Icon,
@@ -403,4 +403,3 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
   )
 }
 
-export const RELEASE_CHAT_THREAD_ID = MAIN_THREAD_ID

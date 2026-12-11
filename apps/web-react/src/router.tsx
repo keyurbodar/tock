@@ -15,43 +15,44 @@ import { Suspense, useCallback, useEffect, useState, type ReactNode } from "reac
 import { useKikoAuth } from "~/lib/clerk"
 import { cn } from "~/lib/utils"
 import { isOnboardingDone, OnboardingOverlay } from "~/shell/OnboardingOverlay"
-import { AnchoredToastProvider, ToastProvider, TooltipProvider } from "~/components/ui"
+import { AnchoredToastProvider, ToastProvider } from "~/components/ui/toast"
+import { TooltipProvider } from "~/components/ui/tooltip"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
-import { isChunkLoadError, lazyWithRetry } from "~/lib/lazyWithRetry"
+import { chunkLoadState, isChunkLoadError, lazyChunk } from "~/lib/chunkReloadGuard"
 import yukiFujiSvg from "../public/brand/yuki-fuji.svg?raw"
 
-const LazyAppShell = lazyWithRetry(() =>
+const LazyAppShell = lazyChunk(() =>
   import("~/shell").then((m) => ({ default: m.AppShell })),
 )
-const LazyLightboxHost = lazyWithRetry(() =>
+const LazyLightboxHost = lazyChunk(() =>
   import("~/chat/transcript/Lightbox").then((m) => ({ default: m.LightboxHost })),
 )
-const LazyThreadScreen = lazyWithRetry(() =>
+const LazyThreadScreen = lazyChunk(() =>
   import("~/chat/ThreadScreen").then((m) => ({ default: m.ThreadScreen })),
 )
 
-const LazyExplorePage = lazyWithRetry(() =>
+const LazyExplorePage = lazyChunk(() =>
   import("~/pages/explore").then((m) => ({ default: m.ExplorePage })),
 )
-const LazyExploreCategoryPage = lazyWithRetry(() =>
+const LazyExploreCategoryPage = lazyChunk(() =>
   import("~/pages/explore").then((m) => ({ default: m.ExploreCategoryPage })),
 )
-const LazyYourPluginsPage = lazyWithRetry(() =>
+const LazyYourPluginsPage = lazyChunk(() =>
   import("~/pages/explore").then((m) => ({ default: m.YourPluginsPage })),
 )
-const LazyConnectorDetailPage = lazyWithRetry(() =>
+const LazyConnectorDetailPage = lazyChunk(() =>
   import("~/pages/explore").then((m) => ({ default: m.ConnectorDetailPage })),
 )
-const LazyPluginDetailPage = lazyWithRetry(() =>
+const LazyPluginDetailPage = lazyChunk(() =>
   import("~/pages/explore").then((m) => ({ default: m.PluginDetailPage })),
 )
-const LazySkillDetailPage = lazyWithRetry(() =>
+const LazySkillDetailPage = lazyChunk(() =>
   import("~/pages/explore").then((m) => ({ default: m.SkillDetailPage })),
 )
-const LazyScheduledTasksPage = lazyWithRetry(() =>
+const LazyScheduledTasksPage = lazyChunk(() =>
   import("~/pages/scheduled").then((m) => ({ default: m.ScheduledTasksPage })),
 )
-const LazyRoutineDetailPage = lazyWithRetry(() =>
+const LazyRoutineDetailPage = lazyChunk(() =>
   import("~/pages/scheduled/RoutineDetailPage").then((m) => ({ default: m.RoutineDetailPage })),
 )
 
@@ -393,9 +394,9 @@ const routeTree = rootRoute.addChildren([
 
 function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
   const chunkError = isChunkLoadError(error)
-  const title = chunkError ? "App updated in the background" : "Something went wrong"
+  const title = chunkError ? "Part of Yuki didn't load" : "Something went wrong"
   const detail = chunkError
-    ? "A newer version of Kiko was deployed. Reload to load the latest bundle."
+    ? chunkLoadState.reloadScheduled ? "Yuki was updated. Reloading…" : "A file didn't download. Check your connection, then reload."
     : error instanceof Error && error.message
       ? error.message
       : "An unexpected error occurred."

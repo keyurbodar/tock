@@ -1,6 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react"
 import { RefreshCw, RotateCcw } from "lucide-react"
-import { isChunkLoadError } from "~/lib/lazyWithRetry"
+import { chunkLoadState, isChunkLoadError } from "~/lib/chunkReloadGuard"
 
 export interface ErrorBoundaryProps {
   readonly children: ReactNode
@@ -50,12 +50,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
     const chunkError = isChunkLoadError(error)
     const title = chunkError
-      ? "App updated in the background"
+      ? "Part of Yuki didn't load"
       : label
         ? `Couldn't render ${label}`
         : "Something went wrong"
     const detail = chunkError
-      ? "A newer version of Kiko was deployed. Reload to load the latest bundle."
+      ? chunkLoadState.reloadScheduled ? "Yuki was updated. Reloading…" : "A file didn't download. Check your connection, then reload."
       : error.message || "An unexpected error occurred."
 
     if (variant === "page") {

@@ -4,8 +4,8 @@ import { AppIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 import type { ProviderOAuthFlowSnapshot } from "~/state/queries"
 
-export const OAUTH_MAX_POLL_ATTEMPTS = 90
-export const OAUTH_MAX_CONSECUTIVE_ERRORS = 5
+const OAUTH_MAX_POLL_ATTEMPTS = 90
+const OAUTH_MAX_CONSECUTIVE_ERRORS = 5
 const OAUTH_POLL_INTERVAL_MS = 1800
 
 /**

@@ -18,12 +18,12 @@ import {
 } from "@kiko/client/timeline/session-logic"
 import type { ChatMessage } from "@kiko/client/timeline/types"
 import type { Pending } from "@kiko/client/tock/pending"
-import { tockTimelineInput as kikoTimelineInput, type TockTimelineInput as KikoTimelineInput } from "@kiko/client/tock/turnItems"
+import { kikoTimelineInput, type KikoTimelineInput } from "@kiko/client/tock/turnItems"
 
 const NO_OPTIMISTIC_MESSAGES: readonly ChatMessage[] = []
 
 /** Structural equality for derived data: plain records and arrays by content, Effect DateTimes by instant, anything else by identity. */
-export const sameValue = (a: unknown, b: unknown): boolean => {
+const sameValue = (a: unknown, b: unknown): boolean => {
   if (Object.is(a, b)) return true
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false
   if ("epochMilliseconds" in a && "epochMilliseconds" in b) {
@@ -47,7 +47,7 @@ export const sameValue = (a: unknown, b: unknown): boolean => {
  * Keeps each element of a derived list from the previous pass while it is unchanged, as t3code's projection keeps an
  * unchanged turn item's identity: the incremental row path and the rows themselves then see only what a delta changed.
  */
-export function keepUnchanged<T>(key: (value: T) => string): (next: readonly T[]) => T[] {
+function keepUnchanged<T>(key: (value: T) => string): (next: readonly T[]) => T[] {
   let previous = new Map<string, T>()
   return (next: readonly T[]): T[] => {
     const before = previous

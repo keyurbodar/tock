@@ -35,7 +35,8 @@ import remarkGfm from "remark-gfm"
 import { setSkillListCache, skillList, type SkillInfo } from "~/chat/composer/mention"
 import { ContextChip } from "~/components/chat/ContextChip"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
-import { lazyWithRetry } from "~/lib/lazyWithRetry"
+import { lazyChunk } from "~/lib/chunkReloadGuard"
+import { threadPath } from "~/lib/thread-path"
 import { safeHref } from "~/lib/safe-href"
 import { cn } from "~/lib/utils"
 import { titleOf, useSessions } from "~/state/app-store"
@@ -45,7 +46,7 @@ import { FogTextLeaf, FogTotalReporter, StreamPlayoutScope } from "./AiryStreami
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock"
 import { createIncrementalBlockSplitter, splitOpenUISegments } from "./splitOpenUISegments"
 
-const LazyMermaidViewer = lazyWithRetry(() => import("~/components/files/MermaidViewer"))
+const LazyMermaidViewer = lazyChunk(() => import("~/components/files/MermaidViewer"))
 
 export interface ChatMarkdownProps {
   readonly text: string
@@ -653,7 +654,7 @@ function MarkdownAnchor({
         value={citation.threadId}
         label={label}
         tooltip={tip}
-        href={actions.hasOpenThread ? undefined : `/t/${encodeURIComponent(citation.threadId)}`}
+        href={actions.hasOpenThread ? undefined : threadPath(citation.threadId)}
         onClick={actions.hasOpenThread ? () => actions.openThread(citation.threadId) : undefined}
       />
     )
@@ -692,7 +693,7 @@ function MarkdownAnchor({
         kind="channel"
         value={t3ThreadId}
         label={label}
-        href={actions.hasOpenThread ? undefined : `/t/${encodeURIComponent(t3ThreadId)}`}
+        href={actions.hasOpenThread ? undefined : threadPath(t3ThreadId)}
         onClick={actions.hasOpenThread ? () => actions.openThread(t3ThreadId) : undefined}
       />
     )
@@ -767,7 +768,7 @@ function MarkdownAnchor({
             kind="channel"
             value={contextRef.id}
             label={rawLabel.replace(/^#/, "") || (session ? titleOf(session) : contextRef.id)}
-            href={actions.hasOpenThread ? undefined : `/t/${encodeURIComponent(contextRef.id)}`}
+            href={actions.hasOpenThread ? undefined : threadPath(contextRef.id)}
             onClick={actions.hasOpenThread ? () => actions.openThread(contextRef.id) : undefined}
           />
         )
@@ -1066,7 +1067,7 @@ function MarkdownMentionChip({
         value={value}
         label={label}
         gone={gone}
-        href={!gone && !actions.hasOpenThread ? `/t/${encodeURIComponent(value)}` : undefined}
+        href={!gone && !actions.hasOpenThread ? threadPath(value) : undefined}
         onClick={!gone && actions.hasOpenThread ? () => actions.openThread(value) : undefined}
       />
     )

@@ -7,7 +7,7 @@ const loadDecodePreview = lazyModule(() => import("@kiko/client/lib/decodeImageP
 export type AttachPreviewFile = (readFile: () => Promise<File>) => Promise<void>
 
 /** Resolves protocol-relative web references without inheriting an unusual document scheme. */
-export function resolveProtocolRelativeMediaUrl(src: string): string {
+function resolveProtocolRelativeMediaUrl(src: string): string {
   if (!src.startsWith("//")) return src
   const protocol =
     typeof window !== "undefined" && window.location.protocol === "http:" ? "http:" : "https:"

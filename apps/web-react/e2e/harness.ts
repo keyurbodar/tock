@@ -1,0 +1,101 @@
+import { chromium, type Browser, type BrowserContext, type Page, type Request } from "playwright"
+
+/** The production origin the app believes it runs on; every request to it is served by the local stack. */
+const APP = "https://app.kiko.works"
+
+export interface Scenario {
+  readonly name: string
+  /** The §2.2 row or plan item this scenario proves. */
+  readonly covers: string
+  readonly run: (env: ScenarioEnv) => Promise<void>
+}
+
+export interface ScenarioEnv {
+  /** Local origin serving the build under test (wrangler dev of the control plane). */
+  readonly origin: string
+  readonly open: (options?: OpenOptions) => Promise<Session>
+}
+
+export interface OpenOptions {
+  readonly path?: string
+  readonly mobile?: boolean
+  /** Runs before navigation: routes, init scripts, cookies. */
+  readonly setup?: (context: BrowserContext) => Promise<void>
+}
+
+export interface Session {
+  readonly page: Page
+  readonly context: BrowserContext
+  readonly requests: Request[]
+  readonly errors: string[]
+  readonly startedAt: number
+}
+
+let browser: Browser | undefined
+const sessions: BrowserContext[] = []
+
+export async function makeEnv(origin: string): Promise<ScenarioEnv> {
+  browser ??= await chromium.launch({ headless: true })
+  const launched = browser
+  return {
+    origin,
+    open: async (options = {}) => {
+      const context = await launched.newContext(
+        options.mobile
+          ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 }
+          : { viewport: { width: 1280, height: 800 } },
+      )
+      sessions.push(context)
+      await context.route(`${APP}/**`, async (route) => {
+        const url = new URL(route.request().url())
+        try {
+          const response = await route.fetch({ url: `${origin}${url.pathname}${url.search}`, maxRedirects: 0 })
+          await route.fulfill({ response })
+        } catch {
+          await route.abort("connectionrefused").catch(() => undefined)
+        }
+      })
+      await options.setup?.(context)
+      const page = await context.newPage()
+      const requests: Request[] = []
+      const errors: string[] = []
+      page.on("request", (request) => requests.push(request))
+      page.on("pageerror", (error) => errors.push(error.message))
+      const startedAt = Date.now()
+      const response = await page.goto(`${APP}${options.path ?? "/"}`, { waitUntil: "commit" })
+      if (response?.status() !== 200) throw new Error(`the local stack answered ${response?.status()} for the document`)
+      return { page, context, requests, errors, startedAt }
+    },
+  }
+}
+
+export async function closeAll(): Promise<void> {
+  for (const context of sessions.splice(0)) await context.close().catch(() => undefined)
+  await browser?.close()
+  browser = undefined
+}
+
+export function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message)
+}
+
+/** Waits until the page shows `text` (string or pattern) within `ms` of the session start. */
+export async function expectText(session: Session, text: string | RegExp, ms = 5_000): Promise<number> {
+  const deadline = session.startedAt + ms
+  const locator = session.page.getByText(text).first()
+  await locator.waitFor({ state: "visible", timeout: Math.max(1, deadline - Date.now()) }).catch(() => undefined)
+  const visible = await locator.isVisible().catch(() => false)
+  if (!visible) {
+    const body = await session.page.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 200)).catch(() => "")
+    throw new Error(`expected ${String(text)} within ${ms} ms; page shows: ${JSON.stringify(body)}`)
+  }
+  return Date.now() - session.startedAt
+}
+
+export const seedLocalStorage = (entries: Record<string, string>) => async (context: BrowserContext) => {
+  await context.addInitScript((values) => {
+    try {
+      for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value)
+    } catch {}
+  }, entries)
+}

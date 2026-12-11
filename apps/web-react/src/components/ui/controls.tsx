@@ -264,7 +264,7 @@ export interface SelectItemProps
   children?: ReactNode
 }
 
-export function SelectItem({ className, children, ...props }: SelectItemProps) {
+function SelectItem({ className, children, ...props }: SelectItemProps) {
   return (
     <BaseSelect.Item
       data-slot="select-item"
@@ -333,7 +333,7 @@ export function Textarea({ bare = false, className, ...props }: TextareaProps) {
 // Badge
 // ============================================================================
 
-export const badgeVariants = cva(
+const badgeVariants = cva(
   "inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-caption font-badge leading-none select-none [&_svg]:pointer-events-none [&_svg]:size-3",
   {
     variants: {
@@ -443,7 +443,7 @@ export function Empty({
   )
 }
 
-export function EmptyHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+function EmptyHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       data-slot="empty-header"
@@ -453,7 +453,7 @@ export function EmptyHeader({ className, ...props }: HTMLAttributes<HTMLDivEleme
   )
 }
 
-export function EmptyMedia({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+function EmptyMedia({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       data-slot="empty-media"
@@ -466,7 +466,7 @@ export function EmptyMedia({ className, ...props }: HTMLAttributes<HTMLDivElemen
   )
 }
 
-export function EmptyTitle({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+function EmptyTitle({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       data-slot="empty-title"
@@ -476,7 +476,7 @@ export function EmptyTitle({ className, ...props }: HTMLAttributes<HTMLDivElemen
   )
 }
 
-export function EmptyDescription({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+function EmptyDescription({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       data-slot="empty-description"
@@ -489,7 +489,7 @@ export function EmptyDescription({ className, ...props }: HTMLAttributes<HTMLDiv
   )
 }
 
-export function EmptyContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+function EmptyContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       data-slot="empty-content"

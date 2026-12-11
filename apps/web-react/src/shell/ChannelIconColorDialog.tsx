@@ -1,17 +1,7 @@
 import { CHANNEL_ICONS, type ChannelIcon, type ChannelTone } from "@kiko/protocol"
 import { useEffect, useState } from "react"
-import {
-  Button,
-  Dialog,
-  DialogClose,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-  buttonClass,
-} from "~/components/ui"
+import { Button, buttonClass } from "~/components/ui/button"
+import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog"
 import {
   CHANNEL_PIN_TINT_VAR,
   DUET_COLOR,

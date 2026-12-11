@@ -20,7 +20,7 @@ const variantColors: Record<ComposerBannerVariant, string> = {
   warning: "[--chat-composer-attached-surface:var(--cds-bg-tint-yellow)]",
 }
 
-export function ComposerBannerSurface({
+function ComposerBannerSurface({
   variant = "default",
   detached = false,
   className,
