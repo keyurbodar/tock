@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -16,6 +17,7 @@ import { QuickPeekDialog } from "~/components/right-panel/QuickPeekDialog"
 import type { RightPanelTabsHandle } from "~/components/right-panel/RightPanelTabs"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { lazyChunk } from "~/lib/chunkReloadGuard"
+import { retireL0Paint } from "~/lib/l0"
 import { cn } from "~/lib/utils"
 import { createChannel, openThread, useActiveThreadId } from "~/state/app-store"
 import { useWorkspaceStore } from "~/state/workspace-store"
@@ -148,6 +150,8 @@ export function AppShell({
   }, [sidebarOpen, closeSidebarPeek])
 
   useEffect(() => clearPeekTimers, [clearPeekTimers])
+  // The shell is on screen: index.html's L0 paint of the cached sidebar and thread has done its job.
+  useLayoutEffect(retireL0Paint, [])
 
   const peekControl = useMemo<SidebarPeekControl>(
     () => ({

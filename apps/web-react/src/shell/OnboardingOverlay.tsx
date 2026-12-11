@@ -8,7 +8,7 @@ import {
   RotateClockwiseIcon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { toast } from "~/components/ui/toast"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { reconnectNow } from "~/backend/calls"
@@ -16,6 +16,7 @@ import { isConnected } from "~/backend/connection-model"
 import { useAppStore } from "~/state/app-store"
 import { useKikoAuth } from "~/backend/auth-react"
 import type { AuthState } from "~/backend/AuthSession"
+import { retireL0Paint } from "~/lib/l0"
 import { markOnboardingDone } from "~/lib/onboarding-flag"
 import { ConnectJobPanel } from "./ConnectJobPanel"
 import {
@@ -245,6 +246,8 @@ export function OnboardingOverlay({
   const { enabled, state: authState, hintUserId, isLoaded, isSignedIn, userId, backend, getToken, openSignIn, refreshBackend, signOut } =
     useKikoAuth()
   const authNotice = signInNotice(authState, hintUserId)
+  // Onboarding is on screen: the cached-app L0 paint must not cover it.
+  useLayoutEffect(retireL0Paint, [])
   const [step, setStep] = useState(0)
   const [emailMode, setEmailMode] = useState(false)
   const [email, setEmail] = useState("")

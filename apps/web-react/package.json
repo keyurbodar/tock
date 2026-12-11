@@ -10,7 +10,8 @@
     "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "bun test src",
     "e2e": "node e2e/run.ts",
-    "shots": "node e2e/shots.ts"
+    "shots": "node e2e/shots.ts",
+    "perf": "node e2e/perf.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.0.0",

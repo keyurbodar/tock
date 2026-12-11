@@ -19,7 +19,8 @@ import { installContextChipPalette } from "~/lib/context-chips"
 import { installKeyboardFocusModality } from "~/lib/keyboard-focus"
 import { initTheme } from "~/lib/theme"
 import { CACHE_SCHEMA_VERSION } from "~/lib/idb"
-import { handleChunkLoadErrors } from "~/lib/chunkReloadGuard"
+import { handleChunkLoadErrors, preloadChunk } from "~/lib/chunkReloadGuard"
+import "~/lib/l0"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
@@ -135,6 +136,17 @@ function installHotSnapshotSync(): void {
   })
 }
 
+/** The build loads the app stylesheet without blocking first paint (vite/build-guards.ts); React renders once it applies. */
+function appStylesheet(): Promise<void> {
+  const link = document.getElementById("kiko-app-css")
+  if (!(link instanceof HTMLLinkElement) || (link.rel === "stylesheet" && link.sheet)) return Promise.resolve()
+  return new Promise((resolve) => {
+    const done = () => resolve()
+    link.addEventListener("load", () => (link.rel === "stylesheet" ? done() : link.addEventListener("load", done, { once: true })), { once: true })
+    link.addEventListener("error", done, { once: true })
+  })
+}
+
 async function start(): Promise<void> {
   if (window.__kikoUnsupported) return
   handleChunkLoadErrors()
@@ -160,6 +172,12 @@ async function start(): Promise<void> {
     }
   }
 
+  // A returning user's L0 paint is up: fetch the shell and the thread screen now, in parallel with auth (B3).
+  if (window.__kikoL0) {
+    preloadChunk(() => import("~/shell"))
+    preloadChunk(() => import("~/chat/ThreadScreen"))
+  }
+
   // The app's services start now (B3: the socket dials in parallel with the first render). The store boots once a
   // backend is known: at once for a returning user's cached config, after onboarding for a new one.
   runtime.runFork(Layer.launch(LiveSync.layer))
@@ -173,6 +191,7 @@ async function start(): Promise<void> {
     ),
   )
 
+  await appStylesheet()
   const rootEl = document.getElementById("app")
   if (rootEl) {
     rootEl.innerHTML = ""
