@@ -268,8 +268,8 @@ const make = Effect.gen(function* () {
     const from = yield* fromAddress(input.channelId);
     if (!from)
       return { ok: false, error: "email_from_not_configured" } satisfies OutboundEmailResult;
-    return yield* Effect.tryPromise({
-      try: async (): Promise<OutboundEmailResult> => {
+    return yield* Effect.promise(async (): Promise<OutboundEmailResult> => {
+      try {
         const { messageId, raw } = buildRawMime({ ...input, from });
         const mod = (await import("cloudflare:email").catch(() => ({}))) as {
           EmailMessage?: new (from: string, to: string, raw: string) => unknown;
@@ -279,12 +279,10 @@ const make = Effect.gen(function* () {
           : { from, to: input.to, raw };
         await binding.send(msg as never);
         return { ok: true, messageId };
-      },
-      catch: (cause): OutboundEmailResult => ({
-        ok: false,
-        error: cause instanceof Error ? cause.message : String(cause),
-      }),
-    }).pipe(Effect.match({ onFailure: (failed) => failed, onSuccess: (sent) => sent }));
+      } catch (cause) {
+        return { ok: false, error: cause instanceof Error ? cause.message : String(cause) };
+      }
+    });
   });
 
   const reply = Effect.fn("Email.reply")(function* (input: {

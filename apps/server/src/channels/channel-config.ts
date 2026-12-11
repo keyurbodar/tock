@@ -32,12 +32,10 @@ export function makeChannelConfigs({
   sql,
   events,
   byId,
-  rememberSession,
 }: {
   readonly sql: SqlStorage;
   readonly events: DomainEvents["Service"];
   readonly byId: (threadId: string) => Row | undefined;
-  readonly rememberSession: (session: string, threadId: string) => void;
 }) {
   const channelConfig = Effect.fn("Threads.channelConfig")((threadId: string) =>
     Effect.sync((): ChannelConfig | undefined => {
@@ -53,7 +51,6 @@ export function makeChannelConfigs({
         .exec<Row>(`SELECT ${COLUMNS} FROM tock_threads WHERE session = ? AND deleted = 0`, session)
         .toArray()[0];
       if (!row) return undefined;
-      rememberSession(row.session, row.id);
       return {
         threadId: row.id,
         config: configOf(row),
@@ -72,7 +69,6 @@ export function makeChannelConfigs({
         )
         .toArray()[0];
       if (!row) return undefined;
-      rememberSession(row.session, row.id);
       return { threadId: row.id, session: row.session };
     }),
   );
