@@ -1,4 +1,4 @@
-import { CURRENT_RELEASE, RumBatch, type ConnectedBackend } from "@kiko/protocol";
+import { CURRENT_RELEASE, isTimeZone, RumBatch, type ConnectedBackend } from "@kiko/protocol";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -28,6 +28,7 @@ const json = (data: unknown, status = 200): Response =>
 class BadRequest extends Schema.TaggedError<BadRequest, { readonly brand: unique symbol }>()("BadRequest", {
   error: Schema.String,
   status: Schema.Literals([400, 404, 409, 413]),
+  detail: Schema.optional(Schema.String),
 }) {}
 
 const ConnectBody = Schema.Struct({
@@ -46,6 +47,20 @@ const DeployBody = Schema.Struct({
   timezone: Schema.optionalKey(Schema.String),
   preferR2: Schema.optionalKey(Schema.Boolean),
 });
+
+const ownerTimezone = (requested: string | undefined) => {
+  const zone = requested?.trim();
+  if (!zone) return Effect.succeed("UTC");
+  return isTimeZone(zone)
+    ? Effect.succeed(zone)
+    : Effect.fail(
+        new BadRequest({
+          error: "invalid_timezone",
+          status: 400,
+          detail: `"${zone}" is not a timezone Kiko knows. Pick one like Europe/London or America/New_York.`,
+        }),
+      );
+};
 
 /** Reads a JSON body of at most 64 KiB and decodes it; a missing, oversized or malformed body is a 4xx, never a throw. */
 const readBody = Effect.fn("ControlPlane.readBody")(function* <S extends Schema.Top>(request: Request, schema: S) {
@@ -92,6 +107,7 @@ const JOB_ROUTE = /^\/api\/control\/jobs\/([0-9a-f]{32})(\/account|\/retry)?$/;
  */
 const deploy = Effect.fn("Deploy.upgrade")(function* (request: Request, env: ControlPlaneEnv, user: ClerkVerifier.ClerkUser) {
   const body = yield* readBody(request, DeployBody);
+  const timezone = yield* ownerTimezone(body.timezone);
   const backends = yield* Backends.Backends;
   const cloudflare = yield* Cloudflare.CloudflareApi;
   const startedAt = yield* Clock.currentTimeMillis;
@@ -144,7 +160,7 @@ const deploy = Effect.fn("Deploy.upgrade")(function* (request: Request, env: Con
       ownerEmail: user.email,
       serverVersion: env.KIKO_SERVER_VERSION,
       allowedOrigins: ALLOWED_ORIGINS,
-      timezone: body.timezone ?? "UTC",
+      timezone,
       r2,
       mainModule: bundle.mainModule,
       modules: bundle.modules,
@@ -240,6 +256,7 @@ const route = Effect.fn("ControlPlane.fetch")(function* (request: Request, env: 
 
   if (url.pathname === "/api/control/cloudflare/connect" && request.method === "POST") {
     const body = yield* readBody(request, ConnectBody);
+    const timezone = yield* ownerTimezone(body.timezone);
     const jobId = (yield* sha256Hex(`connect\0${user.userId}\0${body.code}`)).slice(0, 32);
     const stub = env.CONNECT_JOBS.get(env.CONNECT_JOBS.idFromName(jobId));
     const job = yield* Effect.promise(() =>
@@ -250,7 +267,7 @@ const route = Effect.fn("ControlPlane.fetch")(function* (request: Request, env: 
         code: body.code,
         codeVerifier: body.codeVerifier,
         redirectUri: body.redirectUri || env.CF_OAUTH_REDIRECT_URI,
-        timezone: body.timezone || "UTC",
+        timezone,
       }),
     );
     return json({ ok: true, jobId: job.id }, 202);
@@ -297,7 +314,15 @@ export default {
     return controlRuntime.runPromise(
       route(request, env).pipe(
         Effect.catchTags({
-          BadRequest: (error) => Effect.succeed(json({ ok: false, error: error.error }, error.status)),
+          BadRequest: (error) =>
+            Effect.succeed(
+              json(
+                error.detail === undefined
+                  ? { ok: false, error: error.error }
+                  : { ok: false, fault: "user", code: error.error, error: error.detail },
+                error.status,
+              ),
+            ),
           SecretUnreadable: (error) =>
             Effect.logError("stored backend secret unreadable", error.message).pipe(
               Effect.as(json({ ok: false, error: "backend_record_unreadable" }, 500)),
