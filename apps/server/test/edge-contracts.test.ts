@@ -57,6 +57,14 @@ describe("C2 WebSocket auth by subprotocol", () => {
     expect(await res.json()).toEqual({ ok: false, error: "protocol_mismatch", protocol: 3 });
   });
 
+  it("takes the subprotocol key only on an upgrade; a plain request needs the bearer header", async () => {
+    const protocols = kikoWsProtocols(KEY).join(", ");
+    const plain = await call("/api/v1/status", { headers: { "sec-websocket-protocol": protocols } });
+    expect(plain.status).toBe(401);
+    expect(await plain.json()).toEqual({ ok: false, error: "unauthorized", reason: "invalid_access_key" });
+    expect((await call("/api/v1/status", { headers: { authorization: `Bearer ${KEY}` } })).status).toBe(200);
+  });
+
   it("no longer serves the ws-ticket or cookie-login endpoints", async () => {
     expect((await call("/api/v1/auth", { method: "POST", body: JSON.stringify({ key: KEY }) })).status).toBe(401);
     const res = await call("/api/v1/auth/ws-ticket", { method: "POST", headers: { authorization: `Bearer ${KEY}` } });
