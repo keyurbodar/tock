@@ -263,15 +263,8 @@ export class TockDO extends DurableObject<Env> {
     this.reports = this.domain.runSync(Reports);
     this.surfaces = this.domain.runSync(Surfaces);
     this.visuals = this.domain.runSync(Visuals);
-    this.artifacts = new ArtifactStore(ctx.storage.sql, {
-      workspace: {
-        read: (path) => this.domain.runSync(this.workspace.read(path)),
-        write: (path, content) => this.domain.runSync(this.workspace.write(path, content)),
-        delete: (path) => this.domain.runSync(this.workspace.delete(path)),
-        list: (prefix) => this.domain.runSync(this.workspace.list(prefix)),
-      },
-      scheduler: this.scheduler,
-    });
+    const ws = this.workspace;
+    this.artifacts = new ArtifactStore(ctx.storage.sql, { scheduler: this.scheduler, workspace: { read: (p) => this.domain.runSync(ws.read(p)), write: (p, c) => this.domain.runSync(ws.write(p, c)), delete: (p) => this.domain.runSync(ws.delete(p)), list: (p) => this.domain.runSync(ws.list(p)) } });
     this.emails = new EmailStore(ctx.storage.sql);
     this.webhooks = new WebhookStore(ctx.storage.sql);
     this.tasks = this.domain.runSync(Tasks);
