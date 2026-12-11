@@ -68,6 +68,16 @@ const decodeWellKnownIndex = decodeJsonOr(
   null,
 );
 
+/** No skill has that name or id. */
+export class SkillNotFound extends Schema.TaggedError<SkillNotFound>()("SkillNotFound", {
+  code: Schema.Literal("skill_not_found"),
+  skill: Schema.String,
+}) {
+  override get message(): string {
+    return `skill_not_found:${this.skill}`;
+  }
+}
+
 /** A skill source could not be imported; the message is the code tools and the UI already show. */
 export class SkillImportFailed extends Schema.TaggedError<SkillImportFailed>()(
   "SkillImportFailed",
@@ -133,7 +143,7 @@ export class Skills extends Context.Service<
     readonly update: (
       nameOrId: string,
       changes: { description: string; bodyMd: string; channels?: string[] | null },
-    ) => Effect.Effect<SkillRecord>;
+    ) => Effect.Effect<SkillRecord, SkillNotFound>;
     readonly delete: (nameOrId: string) => Effect.Effect<boolean>;
     readonly setEnabledBySource: (source: string, enabled: boolean) => Effect.Effect<number>;
     readonly deleteBySource: (source: string) => Effect.Effect<number>;
@@ -289,9 +299,9 @@ const make = Effect.gen(function* () {
   const update = Effect.fn("Skills.update")(function* (
     nameOrId: string,
     changes: { description: string; bodyMd: string; channels?: string[] | null },
-  ): Effect.fn.Return<SkillRecord> {
+  ): Effect.fn.Return<SkillRecord, SkillNotFound> {
     const name = resolveName(nameOrId);
-    if (!name) throw new Error(`skill_not_found:${nameOrId}`);
+    if (!name) return yield* new SkillNotFound({ code: "skill_not_found", skill: nameOrId });
     const channelsJson =
       changes.channels === undefined
         ? undefined
