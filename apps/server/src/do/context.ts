@@ -29,7 +29,7 @@ import type { WorkspaceStore } from "../files/workspace.js";
 import type { Guards } from "../runtime/Guards.js";
 import type { CatalogStore } from "../mcp/catalog-store.js";
 import type { Mcp } from "../mcp/Mcp.js";
-import type { PluginStore } from "../mcp/plugins.js";
+import type { Plugins } from "../mcp/Plugins.js";
 import type { Notes } from "../memory/Notes.js";
 import type { Reports } from "../memory/Reports.js";
 import type { Skills } from "../memory/Skills.js";
@@ -88,7 +88,7 @@ export interface KikoContext {
   readonly guards: Guards["Service"];
   readonly mcp: Mcp["Service"];
   readonly catalog: CatalogStore;
-  readonly plugins: PluginStore;
+  readonly plugins: Plugins["Service"];
   readonly subagents: SubagentPool;
   readonly files: FileStore;
   readonly skills: Skills["Service"];

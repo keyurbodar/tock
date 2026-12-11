@@ -3,7 +3,7 @@ import { defineTool, SubmissionSettled, type ToolRegistration } from "@earendil-
 import { arr, bool, map, num, obj, opt, str, unknown } from "@earendil-works/pi-schema";
 import { codeRunText } from "@kiko/protocol";
 import { SubrequestBudgetError } from "../Guards.js";
-import { findEnabledPluginAgentInSql, type PluginAgentMatch } from "../../mcp/plugins.js";
+import { findEnabledPluginAgentInSql, type PluginAgentMatch } from "../../mcp/plugin-bundle.js";
 import { saveRedactedMemory, vaultFetch } from "../host-actions.js";
 import { spillToolResult } from "../spillover.js";
 import {

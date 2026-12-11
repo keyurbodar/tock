@@ -103,14 +103,19 @@ export function parseMcpJsonConnectors(raw: unknown): CatalogConnectorSpec[] {
     if (!url || (!url.startsWith("https://") && !url.startsWith("http://"))) continue;
     const typeStr = typeof rec.type === "string" ? rec.type.toLowerCase() : "";
     const hasHeaders = Boolean(
-      rec.headers && typeof rec.headers === "object" && Object.keys(rec.headers as object).length > 0,
+      rec.headers &&
+      typeof rec.headers === "object" &&
+      Object.keys(rec.headers as object).length > 0,
     );
     const authMode: CatalogAuthMode =
       typeStr === "sse"
         ? "sse"
         : hasHeaders
           ? "headers"
-          : rec.authMode === "none" || rec.authMode === "headers" || rec.authMode === "sse" || rec.authMode === "oauth"
+          : rec.authMode === "none" ||
+              rec.authMode === "headers" ||
+              rec.authMode === "sse" ||
+              rec.authMode === "oauth"
             ? rec.authMode
             : "oauth";
     out.push({
@@ -118,7 +123,9 @@ export function parseMcpJsonConnectors(raw: unknown): CatalogConnectorSpec[] {
       url,
       authMode,
       description: typeof rec.description === "string" ? rec.description : "",
-      tools: Array.isArray(rec.tools) ? rec.tools.filter((t): t is string => typeof t === "string") : [],
+      tools: Array.isArray(rec.tools)
+        ? rec.tools.filter((t): t is string => typeof t === "string")
+        : [],
       capabilities: Array.isArray(rec.capabilities)
         ? rec.capabilities.filter((c): c is string => typeof c === "string")
         : [],

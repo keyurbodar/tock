@@ -1,12 +1,14 @@
 import { env as testEnv } from "cloudflare:test";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Mcp from "../../src/mcp/Mcp.js";
 import * as Embeddings from "../../src/memory/Embeddings.js";
 import * as Memory from "../../src/memory/Memory.js";
 import * as Skills from "../../src/memory/Skills.js";
+import * as Plugins from "../../src/mcp/Plugins.js";
 import { DoStorage } from "../../src/platform/DoStorage.js";
 import type { McpClientCapability } from "../../src/platform/DoMcpClient.js";
 import * as Guards from "../../src/runtime/Guards.js";
@@ -120,12 +122,16 @@ const view = <S extends object, Async extends keyof S>(
   domain: DomainRuntime,
   service: S,
   asyncMethods: ReadonlyArray<Async>,
+  fetch?: typeof globalThis.fetch,
 ): Mixed<S, Async> =>
   new Proxy(service, {
     get: (target, key) => {
       const method = Reflect.get(target, key);
       if (typeof method !== "function") return method;
-      const call = method as (...a: unknown[]) => Effect.Effect<unknown>;
+      const call = (...a: unknown[]) => {
+        const effect = (method as (...b: unknown[]) => Effect.Effect<unknown>)(...a);
+        return fetch ? Effect.provideService(effect, FetchHttpClient.Fetch, fetch) : effect;
+      };
       return asyncMethods.includes(key as Async)
         ? (...args: unknown[]) => domain.runPromise(call(...args))
         : (...args: unknown[]) => domain.runSync(call(...args));
@@ -249,4 +255,32 @@ export const skillsWith = (state: DurableObjectState, githubToken?: string) => {
   );
   const skills = domain.runSync(Skills.Skills);
   return { domain, skills, view: view(domain, skills, ["importSource"]) };
+};
+
+const PLUGINS_ASYNC = [
+  "inspectRemote",
+  "readRemoteFile",
+  "install",
+  "readFile",
+  "uploadArchive",
+  "refresh",
+] as const;
+
+/** Plugins (and its Skills) on a fresh runtime over `state`, with `env` overrides and outbound requests sent to `fetch`. */
+export const pluginsWith = (
+  state: DurableObjectState,
+  env: { readonly GITHUB_TOKEN?: string } = {},
+  fetch?: typeof globalThis.fetch,
+) => {
+  const domain = makeDomainRuntime(
+    testSeed({
+      ctx: state,
+      env: { ...(testEnv as unknown as WorkerEnv), GITHUB_TOKEN: env.GITHUB_TOKEN ?? "" },
+    }),
+  );
+  return {
+    domain,
+    plugins: view(domain, domain.runSync(Plugins.Plugins), PLUGINS_ASYNC, fetch),
+    skills: view(domain, domain.runSync(Skills.Skills), ["importSource"], fetch),
+  };
 };
