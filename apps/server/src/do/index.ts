@@ -19,16 +19,13 @@ import {
   scheduleFollowup,
   type FollowupWhenInput,
 } from "../automation/schedule.js";
-import {
-  ingestWebhook,
-  processWebhookDelivery,
-  type WebhookDeliveryPayload,
-} from "../automation/webhook-ingress.js";
+import { ingestWebhook, processWebhookDelivery } from "../automation/webhook-ingress.js";
+import type { WebhookDeliveryPayload } from "../platform/DoTasks.js";
 import { WebhookStore, type WebhookUpsertInput } from "../automation/webhooks.js";
 import { EmailStore } from "../channels/email.js";
 import { handleInboundEmail } from "../channels/email-service.js";
 import { summarizeEntries } from "../channels/summary.js";
-import { ThreadIds, type ThreadRow } from "../channels/threads.js";
+import { Threads, type ThreadRow } from "../channels/Threads.js";
 import type { Env } from "../env.js";
 import { exportPortableZip } from "../files/backup-export.js";
 import { FileStore } from "../files/store.js";
@@ -121,7 +118,7 @@ export class TockDO extends DurableObject<Env> {
   private demoModels: Promise<void> | undefined;
   private readonly credentials: CredentialStore;
   private readonly chatLog: ChatLog;
-  private readonly threads: ThreadIds;
+  private readonly threads: Threads["Service"];
   private readonly steps: StepLog;
   private readonly stream: SessionStreamHub;
   private readonly runState: RunStateStore;
@@ -170,7 +167,7 @@ export class TockDO extends DurableObject<Env> {
 
   readonly harness = new PiHarness({
     storage: async (doStorage) => {
-      this.piStorage = openPiStorage(doStorage, this.threads);
+      this.piStorage = openPiStorage(doStorage, this.domain, this.threads);
       return this.piStorage;
     },
     harness: async ({ storage, context, onWake }) => {
@@ -191,7 +188,8 @@ export class TockDO extends DurableObject<Env> {
     this.owner = env.EMAIL_OWNER?.trim() || DEFAULT_LOCAL_OWNER;
     this.domain = makeDomainRuntime({
       ctx, env, scheduler: this.scheduler,
-      announce: (ev, p) => this.stream.announce(ev, p),
+      // Changes made while the constructor is still wiring (before the stream hub exists) have no listener yet.
+      announce: (ev, p) => this.stream?.announce(ev, p),
       sessions: {
         owner: () => this.owner,
         wake: (o) => this.wakeSession(o),
@@ -203,9 +201,9 @@ export class TockDO extends DurableObject<Env> {
       },
     });
     this.settingsStore = this.domain.runSync(Settings);
-    this.threads = new ThreadIds(ctx.storage.sql);
+    this.threads = this.domain.runSync(Threads);
     this.steps = new StepLog(ctx.storage.sql);
-    this.threads.thread(ROOT_SESSION);
+    this.domain.runSync(this.threads.thread(ROOT_SESSION));
     this.vault = this.domain.runSync(Vault);
     const built = buildModels(this.domain, this.vault);
     this.models = built.models;
@@ -219,7 +217,7 @@ export class TockDO extends DurableObject<Env> {
       guards: this.guards, runningSessions: this.runningSessions, queuedSessions: this.queuedSessions,
       onRunView: (sid, view) => this.announceRun(sid, view),
       onPlaced: (sid, opId) => this.lastOperationId.set(sid, opId),
-      publicPayload: (p) => publicPayload(this.threads, p),
+      publicPayload: (p) => publicPayload(this.domain, this.threads, p),
       warn: (k, m, c) => this.warn(k, m, c),
     });
     this.runState = new RunStateStore({
@@ -306,7 +304,7 @@ export class TockDO extends DurableObject<Env> {
       consolidateSessionMemory: (sid, entries) => ops.consolidateSessionMemory(this.kikoCtx, sid, entries),
       warn: (k, m, c) => this.warn(k, m, c),
     };
-    attachDomainSync(this.kikoCtx, (ev, p) => this.stream.announce(ev, p));
+    attachDomainSync(this.kikoCtx, (ev, p) => this.stream.announce(ev, p), (session) => this.domain.runSync(this.threads.threadOfSession(session)));
   }
 
   async onStart(): Promise<void> {
@@ -419,7 +417,7 @@ export class TockDO extends DurableObject<Env> {
       unsubscribe: (s, id) => {
         const removedThreads = this.stream.unsubscribeSocket(s, id);
         for (const threadId of removedThreads) {
-          const sid = this.threads.session(threadId);
+          const sid = this.domain.runSync(this.threads.session(threadId));
           if (sid && this.canStopSessionWatch(sid)) {
             void this.stream.stopSessionWatch(sid);
           }
@@ -434,7 +432,7 @@ export class TockDO extends DurableObject<Env> {
       try { ws.close(code, reason); } catch (cause) { this.warn("ws:close", "webSocketClose failed", cause); }
     }
     for (const sub of attachment.chatSubs) {
-      const sid = this.threads.session(sub.threadId);
+      const sid = this.domain.runSync(this.threads.session(sub.threadId));
       if (sid && this.canStopSessionWatch(sid)) {
         void this.stream.stopSessionWatch(sid);
       }
@@ -512,12 +510,12 @@ export class TockDO extends DurableObject<Env> {
       const freshId = String(fresh.id);
       // Heal onto the caller's thread (or the thread already bound to the dead
       // session) so the fresh conversation never spawns a ghost thread.
-      const tid = threadId ?? this.threads.threadOfSession(sessionId);
+      const tid = threadId ?? this.domain.runSync(this.threads.threadOfSession(sessionId));
       if (tid && tid !== MAIN_THREAD_ID) {
-        if (this.threads.session(tid)) {
-          this.threads.rebind(tid, freshId);
+        if (this.domain.runSync(this.threads.session(tid))) {
+          this.domain.runSync(this.threads.rebind(tid, freshId));
         } else {
-          this.threads.bind(tid, freshId);
+          this.domain.runSync(this.threads.bind(tid, freshId));
         }
       }
       return freshId;
@@ -527,7 +525,7 @@ export class TockDO extends DurableObject<Env> {
   private async wakeSession(opts: WakeSessionOptions): Promise<PiReceipt & { readonly sessionId?: string }> {
     const liveSessionId = await this.ensureLiveSession(
       opts.sessionId,
-      opts.threadId ?? this.threads.threadOfSession(opts.sessionId),
+      opts.threadId ?? this.domain.runSync(this.threads.threadOfSession(opts.sessionId)),
     );
     this.wakingSessions.add(liveSessionId);
     try {
@@ -649,7 +647,7 @@ export class TockDO extends DurableObject<Env> {
       if (!wasRunning && !firstReconcile) return;
       if (wasRunning) {
         this.runningSessions.delete(sessionId);
-        this.stream.flushStreaming(this.threads.threadOfSession(sessionId) ?? sessionId);
+        this.stream.flushStreaming(this.domain.runSync(this.threads.threadOfSession(sessionId)) ?? sessionId);
         emitFailure = true;
       }
     }
@@ -669,11 +667,11 @@ export class TockDO extends DurableObject<Env> {
   private async settleTurn(sessionId: string, failure: { reason: string; detail?: string } | undefined): Promise<void> {
     const entries = await this.harness.session(sessionId).messages();
     const summary = summarizeEntries(entries);
-    const threadId = this.threads.threadOfSession(sessionId) ?? sessionId;
+    const threadId = this.domain.runSync(this.threads.threadOfSession(sessionId)) ?? sessionId;
     const reply = entries.flatMap((e) => e.model ?? []).findLast((m) => m.role === "assistant");
     if (reply) this.domain.runSync(this.guards.noteSpoke(sessionId));
     const at = failure?.reason === "aborted" ? 0 : typeof reply?.timestamp === "number" ? reply.timestamp : Date.now();
-    const meta = this.isTriageSessionId(sessionId) ? null : this.threads.replied(threadId, at, summary);
+    const meta = this.isTriageSessionId(sessionId) ? null : this.domain.runSync(this.threads.replied(threadId, at, summary));
     if (meta) this.broadcastMeta(threadId, meta);
     const settledRun = this.routines.settleByOperationOrSession(
       this.lastOperationId.get(sessionId),
@@ -783,9 +781,9 @@ export class TockDO extends DurableObject<Env> {
       if (
         !this.isTriageSessionId(sid) &&
         !this.subagents.isSubagentConversation(sid) &&
-        !this.threads.threadOfSession(sid)
+        !this.domain.runSync(this.threads.threadOfSession(sid))
       ) {
-        this.threads.thread(sid);
+        this.domain.runSync(this.threads.thread(sid));
       }
       if (s.busy) {
         this.runningSessions.add(sid);
@@ -809,7 +807,7 @@ export class TockDO extends DurableObject<Env> {
 
   private async listSessionSummaries() {
     const busy = await this.busySessions();
-    const unsummarized = this.threads.unsummarized();
+    const unsummarized = this.domain.runSync(this.threads.unsummarized());
     if (unsummarized.length > 0) {
       await Promise.all(unsummarized.slice(0, 3).map(({ id, session }) => this.backfillSummary(id, session)));
       if (unsummarized.length > 3) {
@@ -817,21 +815,21 @@ export class TockDO extends DurableObject<Env> {
       }
     }
     const asks = this.runState.listPendingAsks();
-    const settled = this.threads.autoSettle(Date.now(), (s) => busy.has(s) || asks.has(s) || this.queuedSessions.has(s));
+    const settled = this.domain.runSync(this.threads.autoSettle(Date.now(), (s) => busy.has(s) || asks.has(s) || this.queuedSessions.has(s)));
     if (settled.length) {
       this.stream.announce("threads.settled", { settled: settled.map(({ threadId, meta }) => ({ threadId, settledAt: meta.settledAt })) });
     }
-    const cut = this.threads.settledCut();
-    const rows = this.threads.list().filter((r) => !cut || !r.meta.archived || (r.meta.settledAt ?? 0) >= cut.before);
+    const cut = this.domain.runSync(this.threads.settledCut());
+    const rows = this.domain.runSync(this.threads.list()).filter((r) => !cut || !r.meta.archived || (r.meta.settledAt ?? 0) >= cut.before);
     return { threads: this.listed(rows, busy, asks), olderSettled: cut };
   }
 
   private async backfillSummary(threadId: string, session: string): Promise<void> {
     try {
-      this.threads.summarize(threadId, summarizeEntries(await this.harness.session(session).messages()));
+      this.domain.runSync(this.threads.summarize(threadId, summarizeEntries(await this.harness.session(session).messages())));
     } catch (cause) {
       this.warn(`session.list:${threadId}`, `pi session ${session} could not be read for ${threadId}`, cause);
-      this.threads.markSummaryAttempted(threadId, Date.now());
+      this.domain.runSync(this.threads.markSummaryAttempted(threadId, Date.now()));
     }
   }
 
@@ -845,7 +843,7 @@ export class TockDO extends DurableObject<Env> {
     this.domain.runSync(this.guards.resetSlice());
     await this.wakeSession({
       sessionId,
-      threadId: this.threads.threadOfSession(sessionId) ?? null,
+      threadId: this.domain.runSync(this.threads.threadOfSession(sessionId)) ?? null,
       text: `[scheduled-followup] ${note}`,
       runContextQuery: note,
       background: true,
@@ -973,7 +971,7 @@ export class TockDO extends DurableObject<Env> {
   async searchMemory(query: string, limit = 6, channelId?: string) { await this.lifecycle.start(); return this.memory.searchHybrid(query, limit, channelId); }
   async listChannelsForMcp() {
     await this.lifecycle.start();
-    return this.threads.list().map((c) => ({ id: c.id, title: c.meta.title ?? c.title, preview: c.preview, unread: c.meta.unread, archived: c.meta.archived, folder: c.meta.folder }));
+    return this.domain.runSync(this.threads.list()).map((c) => ({ id: c.id, title: c.meta.title ?? c.title, preview: c.preview, unread: c.meta.unread, archived: c.meta.archived, folder: c.meta.folder }));
   }
   async readWorkspaceFile(path: string) { await this.lifecycle.start(); return { path, content: this.workspace.read(path) }; }
   async readWorkspaceEntry(path: string) { await this.lifecycle.start(); return this.workspace.readEntry(path); }
@@ -983,7 +981,7 @@ export class TockDO extends DurableObject<Env> {
   async sendChannelMessageForMcp(text: string, channelId?: string) {
     await this.lifecycle.start();
     if (channelId !== undefined && channelId !== "") {
-      const targetSession = this.threads.session(channelId);
+      const targetSession = this.domain.runSync(this.threads.session(channelId));
       if (!targetSession) throw new Error(`unknown_channel:${channelId}`);
       return { ...(await this.chatPrompt(text, targetSession, { threadId: channelId })), channelId };
     }
@@ -997,7 +995,7 @@ export class TockDO extends DurableObject<Env> {
     await this.lifecycle.start();
     const liveSessionId = await this.ensureLiveSession(
       sessionId,
-      opts?.threadId ?? this.threads.threadOfSession(sessionId),
+      opts?.threadId ?? this.domain.runSync(this.threads.threadOfSession(sessionId)),
     );
     await this.prepareWake(
       { sessionId: liveSessionId, threadId: opts?.threadId ?? null, text, model: opts?.model, thinkingLevel: opts?.thinkingLevel },

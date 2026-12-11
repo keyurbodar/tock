@@ -2,7 +2,7 @@ import { ROOT_SESSION, type PiReceipt } from "agents/harness/pi";
 import type { SurfaceDataPatch } from "@kiko/protocol/surface";
 import { clipOneLine } from "../lib/text.js";
 import type { EmailThreadRecord, EmailStore } from "../channels/email.js";
-import type { ThreadIds } from "../channels/threads.js";
+import type { Threads } from "../channels/Threads.js";
 import type { DjsRuntime } from "../runtime/djs.js";
 import type { TaskRecord, Tasks } from "../storage/Tasks.js";
 import type { McpHub } from "../mcp/hub.js";
@@ -108,7 +108,7 @@ export interface RoutineRunnerDeps {
   readonly routines: RoutineStore;
   readonly domain: DomainRuntime;
   readonly settingsStore: Settings["Service"];
-  readonly threads: ThreadIds;
+  readonly threads: Threads["Service"];
   readonly push: PushNotifier;
   readonly tasks: Tasks["Service"];
   readonly emails: EmailStore;
@@ -315,7 +315,7 @@ export async function executeRoutine(
   const targetSession =
     routine.id === HEARTBEAT_ROUTINE_ID
       ? HEARTBEAT_TRIAGE_SESSION
-      : ((routine.channelId ? deps.threads.session(routine.channelId) : undefined) ?? ROOT_SESSION);
+      : ((routine.channelId ? deps.domain.runSync(deps.threads.session(routine.channelId)) : undefined) ?? ROOT_SESSION);
 
   try {
     let morningBriefSnapshot: MorningBriefSnapshot | null = null;

@@ -3,7 +3,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { CompactionTask, ToolTask, type HookRegistration } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import type { EmailStore } from "../src/channels/email.js";
-import type { ThreadIds } from "../src/channels/threads.js";
+import type { Threads } from "../src/channels/Threads.js";
 import { DjsRuntime } from "../src/runtime/djs.js";
 import type { Deliverables } from "../src/storage/Deliverables.js";
 import type { Tasks } from "../src/storage/Tasks.js";
@@ -50,7 +50,7 @@ interface DOInternals {
   tasks: Tasks["Service"];
   deliverables: Deliverables["Service"];
   djs: DjsRuntime;
-  threads: ThreadIds;
+  threads: Threads["Service"];
   emails: EmailStore;
   pipelines: PipelineStore;
 }
@@ -78,7 +78,7 @@ function makeDeps(
     getLastUserQuery: () => "",
     isBackgroundSession: () => false,
     getChannelForSession: () => undefined,
-    listChannels: () => doInst.threads.list(),
+    listChannels: () => doInst.domain.runSync(doInst.threads.list()),
     createChannel: async (input) => ({ channelId: "ch-new", title: input.title }),
     postToChannel: async (channelId) => ({ ok: true, channelId }),
     readChannelHistory: async () => [],
@@ -639,7 +639,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       };
       try {
         const chId = crypto.randomUUID();
-        doInst.threads.bind(chId, "sess-name-bg");
+        doInst.domain.runSync(doInst.threads.bind(chId, "sess-name-bg"));
         doInst.domain.runSync(doInst.settingsStore.update({
           model: "anthropic/claude-sonnet-4-5",
           backgroundModel: "opencode-go/deepseek-v4.1-flash",

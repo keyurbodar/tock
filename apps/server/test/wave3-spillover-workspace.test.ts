@@ -4,7 +4,7 @@ import { ToolTask, type Extension, type HookRegistration } from "@earendil-works
 import { compile, type JsonSchema } from "@earendil-works/pi-schema";
 import { describe, expect, it } from "vitest";
 import { TOOL_SENTENCES } from "@kiko/protocol/work-log/sentences";
-import type { ThreadIds } from "../src/channels/threads.js";
+import type { Threads } from "../src/channels/Threads.js";
 import type { DjsRuntime } from "../src/runtime/djs.js";
 import type { Tasks } from "../src/storage/Tasks.js";
 import type { TockDO } from "../src/do/index.js";
@@ -51,7 +51,7 @@ interface DOInternals {
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
   djs: DjsRuntime;
-  threads: ThreadIds;
+  threads: Threads["Service"];
   pipelines: PipelineStore;
   webhooks: WebhookStore;
 }
@@ -80,7 +80,7 @@ function makeDeps(
     getLastUserQuery: () => "",
     isBackgroundSession: () => false,
     getChannelForSession: () => undefined,
-    listChannels: () => doInst.threads.list(),
+    listChannels: () => doInst.domain.runSync(doInst.threads.list()),
     createChannel: async (input) => ({ channelId: "ch-new", title: input.title }),
     postToChannel: async (channelId) => ({ ok: true, channelId }),
     readChannelHistory: async () => [],

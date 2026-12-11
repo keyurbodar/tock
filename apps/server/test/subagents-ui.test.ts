@@ -1,6 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import type { ThreadIds } from "../src/channels/threads.js";
+import type { Threads } from "../src/channels/Threads.js";
 import { AGENT_HUES, SubagentPool } from "../src/runtime/subagents.js";
 import { createCoreTools } from "../src/runtime/tools/core.js";
 import type { KikoToolsDeps } from "../src/runtime/tools/helpers.js";
@@ -15,7 +15,7 @@ interface DOInternals {
   subagents: SubagentPool;
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
-  threads: ThreadIds;
+  threads: Threads["Service"];
 }
 
 describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
@@ -107,8 +107,8 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
 
       await runInDurableObject(kiko.stub, async (instance) => {
         const doInst = instance as unknown as DOInternals;
-        doInst.threads.bindSubagent(child1Id, "901", parentId, "Worker One");
-        doInst.threads.bindSubagent(child2Id, "902", parentId, "Worker Two");
+        doInst.domain.runSync(doInst.threads.bindSubagent(child1Id, "901", parentId, "Worker One"));
+        doInst.domain.runSync(doInst.threads.bindSubagent(child2Id, "902", parentId, "Worker Two"));
 
         await doInst.subagents.acquire({
           taskId: "sub-rpc-1",

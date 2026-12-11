@@ -10,7 +10,7 @@ import type {
   EntryRecord,
   LiveState,
 } from "@kiko/protocol";
-import { isThreadId, type ThreadIds } from "../channels/threads.js";
+import { isThreadId, type Threads } from "../channels/Threads.js";
 import type { ChatLog, ChatPatch } from "../runtime/chatlog.js";
 import type { Guards } from "../runtime/Guards.js";
 import type { StepLog } from "../runtime/steps.js";
@@ -43,7 +43,7 @@ export interface SessionStreamDeps {
   readonly domain: DomainRuntime;
   readonly ctx: DurableObjectState;
   readonly harness: PiHarness;
-  readonly threads: ThreadIds;
+  readonly threads: Threads["Service"];
   readonly chatLog: ChatLog;
   readonly steps: StepLog;
   readonly guards: Guards["Service"];
@@ -115,7 +115,7 @@ export class SessionStreamHub {
     }
     await Promise.allSettled(
       [...subscribed.entries()].map(async ([threadId, hadSeenSeq]) => {
-        const sessionId = this.deps.threads.session(threadId);
+        const sessionId = this.deps.domain.runSync(this.deps.threads.session(threadId));
         if (!sessionId) return;
         try {
           await this.ensureSessionWatch(sessionId, { reconcileInitial: true });
@@ -158,7 +158,7 @@ export class SessionStreamHub {
   releaseThreadState(sessionId: string): void {
     const threadId = isThreadId(sessionId)
       ? sessionId
-      : (this.deps.threads.threadOfSession(sessionId) ?? sessionId);
+      : (this.deps.domain.runSync(this.deps.threads.threadOfSession(sessionId)) ?? sessionId);
     for (const key of new Set([sessionId, threadId])) {
       this.revisions.delete(key);
       this.liveSent.delete(key);
@@ -180,7 +180,7 @@ export class SessionStreamHub {
   }
 
   viewed(sessionId: string): boolean {
-    const threadId = this.deps.threads.threadOfSession(sessionId) ?? sessionId;
+    const threadId = this.deps.domain.runSync(this.deps.threads.threadOfSession(sessionId)) ?? sessionId;
     for (const ws of this.deps.ctx.getWebSockets()) {
       const attachment = readAttachment(ws);
       if (attachment.chatSubs.some((sub) => sub.threadId === threadId)) return true;
@@ -195,7 +195,7 @@ export class SessionStreamHub {
     } catch (cause) {
       this.deps.warn(`watch:${sessionId}`, `onView failed for session ${sessionId}`, cause);
       this.change(
-        this.deps.threads.threadOfSession(sessionId) ?? sessionId,
+        this.deps.domain.runSync(this.deps.threads.threadOfSession(sessionId)) ?? sessionId,
         { error: cause instanceof Error ? cause.message : String(cause) },
         undefined,
         true,
@@ -248,7 +248,7 @@ export class SessionStreamHub {
             this.activeWatches.delete(sessionId);
           }
           void watch.stop().catch(() => undefined);
-          this.change(this.deps.threads.threadOfSession(sessionId) ?? sessionId, { error: String(call.error) }, undefined, true);
+          this.change(this.deps.domain.runSync(this.deps.threads.threadOfSession(sessionId)) ?? sessionId, { error: String(call.error) }, undefined, true);
           if (this.deps.runningSessions.has(sessionId) || this.viewed(sessionId)) {
             void this.ensureSessionWatch(sessionId, { reconcileInitial: true }).catch((cause) =>
               this.deps.warn(`watch-rearm:${sessionId}`, `failed to re-arm watch for ${sessionId}`, cause),
@@ -293,7 +293,7 @@ export class SessionStreamHub {
   async onView(sessionId: string, view: ConversationView): Promise<void> {
     // Read path: never create a phantom thread row for a session that has no
     // mapping (e.g. the triage conversation); key caches by the raw id then.
-    const threadId = this.deps.threads.threadOfSession(sessionId) ?? sessionId;
+    const threadId = this.deps.domain.runSync(this.deps.threads.threadOfSession(sessionId)) ?? sessionId;
     const stream = this.deps.chatLog.stream(threadId);
     const live = (view.docs["pi.live"] as LiveState | undefined) ?? null;
     const logged = loggedLive(live);
@@ -522,7 +522,7 @@ export class SessionStreamHub {
   }
 
   async announceQueue(sessionId: string): Promise<QueuedSend[]> {
-    const threadId = this.deps.threads.threadOfSession(sessionId) ?? sessionId;
+    const threadId = this.deps.domain.runSync(this.deps.threads.threadOfSession(sessionId)) ?? sessionId;
     const queued = await this.queuedSends(sessionId);
     const had = this.deps.queuedSessions.has(sessionId);
     if (queued.length > 0) this.deps.queuedSessions.add(sessionId);
@@ -616,8 +616,8 @@ export class SessionStreamHub {
     this.markPendingSubscribe(ws, requestId);
     try {
       const asked = payload.sessionId ?? ROOT_SESSION;
-      const threadId = isThreadId(asked) ? asked : (this.deps.threads.threadOfSession(asked) ?? asked);
-      const session = this.deps.threads.session(threadId);
+      const threadId = isThreadId(asked) ? asked : (this.deps.domain.runSync(this.deps.threads.threadOfSession(asked)) ?? asked);
+      const session = this.deps.domain.runSync(this.deps.threads.session(threadId));
       const watchWasLive = session === undefined || this.isWatchOpen(this.activeWatches.get(session));
 
       // Only resume from ChatLog if the watch was continuously active; after DO eviction/hibernation,
@@ -676,7 +676,7 @@ export class SessionStreamHub {
 
   async snapshotFor(threadId: string, preserveSharedBaselines = false): Promise<ChatSnapshot> {
     this.seedFromSockets();
-    const session = this.deps.threads.session(threadId);
+    const session = this.deps.domain.runSync(this.deps.threads.session(threadId));
     let live: LiveState | null = null;
     let rawEntries: readonly { readonly id: unknown }[] = [];
     let queued: QueuedSend[] = [];

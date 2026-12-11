@@ -1,7 +1,16 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type { WebhookDeliveryPayload } from "../automation/webhook-ingress.js";
+
+/** One accepted webhook delivery, processed later by the `processWebhook` alarm. */
+export interface WebhookDeliveryPayload {
+  readonly hookId: string;
+  readonly deliveryId: string;
+  readonly headers: Record<string, string>;
+  readonly payload: unknown;
+  readonly filterPlugin?: string;
+  readonly channelId?: string;
+}
 
 /** Payload of every alarm callback the Durable Object's scheduler dispatches. */
 export interface ScheduledCallbacks {

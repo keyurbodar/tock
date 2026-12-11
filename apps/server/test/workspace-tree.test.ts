@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { PipelineStore } from "../src/automation/pipelines.js";
 import type { RoutineStore } from "../src/automation/routines.js";
 import type { WebhookStore } from "../src/automation/webhooks.js";
-import type { ThreadIds } from "../src/channels/threads.js";
+import type { Threads } from "../src/channels/Threads.js";
 import type { TockDO } from "../src/do/index.js";
 import type { FileStore } from "../src/files/store.js";
 import { resolveWorkspacePath, type WorkspaceStore } from "../src/files/workspace.js";
@@ -46,7 +46,7 @@ interface DOInternals {
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
   djs: DjsRuntime;
-  threads: ThreadIds;
+  threads: Threads["Service"];
   pipelines: PipelineStore;
   webhooks: WebhookStore;
 }
@@ -72,7 +72,7 @@ function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): Kik
     getLastUserQuery: () => "",
     isBackgroundSession: () => false,
     getChannelForSession: () => undefined,
-    listChannels: () => doInst.threads.list(),
+    listChannels: () => doInst.domain.runSync(doInst.threads.list()),
     createChannel: async (input) => ({ channelId: "ch-new", title: input.title }),
     postToChannel: async (channelId) => ({ ok: true, channelId }),
     readChannelHistory: async () => [],

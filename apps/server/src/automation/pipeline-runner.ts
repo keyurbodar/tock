@@ -1,4 +1,5 @@
-import type { ThreadIds } from "../channels/threads.js";
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
+import type { Threads } from "../channels/Threads.js";
 import {
   pipelineStepPrompt,
   type PipelineRunRecord,
@@ -9,8 +10,9 @@ import type { NotificationUrgency, NotifyResult } from "../types.js";
 type PipelineStepRunRecord = PipelineRunRecord["steps"][number];
 
 export interface PipelineRunnerDeps {
+  readonly domain: DomainRuntime;
   readonly pipelines: PipelineStore;
-  readonly threads: ThreadIds;
+  readonly threads: Threads["Service"];
   readonly notifyOwner: (
     title: string,
     body: string,
@@ -158,7 +160,7 @@ export async function advancePipelineRun(
     if (prevRun?.kind === "channel" && prevRun.output !== undefined) {
       currentInput = prevRun.output;
       if (prevDef?.kind === "channel") {
-        fromLabel = deps.threads.meta(prevDef.channelId)?.title ?? prevDef.channelId;
+        fromLabel = deps.domain.runSync(deps.threads.meta(prevDef.channelId))?.title ?? prevDef.channelId;
       }
       break;
     }
@@ -169,7 +171,7 @@ export async function advancePipelineRun(
     const nextStep = snapshotDefs[i + 1];
     const nextLabel =
       nextStep?.kind === "channel"
-        ? (deps.threads.meta(nextStep.channelId)?.title ?? nextStep.channelId)
+        ? (deps.domain.runSync(deps.threads.meta(nextStep.channelId))?.title ?? nextStep.channelId)
         : "the user";
 
     if (step.kind === "approval") {
@@ -184,7 +186,7 @@ export async function advancePipelineRun(
       return run;
     }
 
-    const targetSession = deps.threads.session(step.channelId);
+    const targetSession = deps.domain.runSync(deps.threads.session(step.channelId));
     if (!targetSession) {
       return failStep(deps.pipelines, run, steps, i, `unknown_channel:${step.channelId}`);
     }
@@ -208,7 +210,7 @@ export async function advancePipelineRun(
         return failStep(deps.pipelines, run, steps, i, res.reason ?? res.status);
       }
       currentInput = res.text ?? "";
-      fromLabel = deps.threads.meta(step.channelId)?.title ?? step.channelId;
+      fromLabel = deps.domain.runSync(deps.threads.meta(step.channelId))?.title ?? step.channelId;
       steps[i] = { ...steps[i]!, status: "done", output: currentInput.slice(0, 4000), endedAt: Date.now() };
       run = { ...run, currentStep: i + 1, steps };
       deps.pipelines.saveRun(run);

@@ -1,7 +1,7 @@
 import { defineSignal, type TaskId } from "@earendil-works/pi-durable";
 import { lit, obj, str, union } from "@earendil-works/pi-schema";
 import { MEMORY_TOPICS, type Mention } from "@kiko/protocol";
-import type { ChannelConfig, ThreadRow } from "../../channels/threads.js";
+import type { ChannelConfig, ThreadRow } from "../../channels/Threads.js";
 import type { DjsRuntime } from "../djs.js";
 import type { TaskRecord, Tasks } from "../../storage/Tasks.js";
 import type { McpHub } from "../../mcp/hub.js";

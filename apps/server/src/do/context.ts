@@ -18,11 +18,11 @@ import {
   scheduleFollowup,
   type FollowupSchedulerLike,
 } from "../automation/schedule.js";
-import type { WebhookDeliveryPayload } from "../automation/webhook-ingress.js";
+import type { WebhookDeliveryPayload } from "../platform/DoTasks.js";
 import type { WebhookStore } from "../automation/webhooks.js";
 import type { EmailStore } from "../channels/email.js";
 import { replyOutboundEmail, sendOutboundEmail } from "../channels/email-service.js";
-import type { ThreadIds, ThreadRow } from "../channels/threads.js";
+import type { Threads, ThreadRow } from "../channels/Threads.js";
 import type { Env } from "../env.js";
 import type { FileStore } from "../files/store.js";
 import type { WorkspaceStore } from "../files/workspace.js";
@@ -107,7 +107,7 @@ export interface KikoContext {
   readonly djs: DjsRuntime;
   readonly models: MutableModels;
   readonly credentials: CredentialStore;
-  readonly threads: ThreadIds;
+  readonly threads: Threads["Service"];
   readonly stream: SessionStreamHub;
   readonly runState: RunStateStore;
   readonly runningSessions: Set<string>;
@@ -154,13 +154,14 @@ export interface KikoContext {
 
 export function openPiStorage(
   doStorage: DurableObjectStorage,
-  threads: ThreadIds,
+  domain: DomainRuntime,
+  threads: Threads["Service"],
 ): ConversationSqliteStorage {
   return ConversationSqliteStorage.open(doStorage, {
     resolveChannelId: (cid) =>
-      threads.threadOfSession(cid === ROOT_CONVERSATION_ID ? ROOT_SESSION : String(cid)) ?? ROOT_SESSION,
+      domain.runSync(threads.threadOfSession(cid === ROOT_CONVERSATION_ID ? ROOT_SESSION : String(cid))) ?? ROOT_SESSION,
     resolveConversationId: (ch) => {
-      const s = ch === ROOT_SESSION ? ROOT_SESSION : threads.session(ch);
+      const s = ch === ROOT_SESSION ? ROOT_SESSION : domain.runSync(threads.session(ch));
       if (!s) return undefined;
       if (s === ROOT_SESSION) return ROOT_CONVERSATION_ID;
       const n = Number(s);
@@ -203,17 +204,17 @@ async function createChannelByAgent(
 ) {
   const session = await ctx.harness.sessions.create();
   await ctx.syncSessionModel(session.id);
-  const channelId = ctx.threads.thread(String(session.id));
-  ctx.threads.update(channelId, { title: input.title, folder: input.folder ?? null });
+  const channelId = ctx.domain.runSync(ctx.threads.thread(String(session.id)));
+  ctx.domain.runSync(ctx.threads.update(channelId, { title: input.title, folder: input.folder ?? null }));
   if (input.brief || input.emailAlias) {
-    ctx.threads.configureChannel(channelId, { brief: input.brief ?? null, emailAlias: input.emailAlias ?? null });
+    ctx.domain.runSync(ctx.threads.configureChannel(channelId, { brief: input.brief ?? null, emailAlias: input.emailAlias ?? null }));
   }
   ctx.announce("thread.created", { threadId: channelId, title: input.title, folder: input.folder ?? null });
   return { channelId, title: input.title };
 }
 
 async function postToChannel(ctx: KikoContext, channelId: string, text: string) {
-  const targetSession = ctx.threads.session(channelId);
+  const targetSession = ctx.domain.runSync(ctx.threads.session(channelId));
   if (!targetSession) throw new Error(`unknown_channel:${channelId}`);
   await ctx.wakeSession({
     sessionId: targetSession,
@@ -227,7 +228,7 @@ async function postToChannel(ctx: KikoContext, channelId: string, text: string) 
 }
 
 async function readChannelHistory(ctx: KikoContext, channelId: string, limit = 15) {
-  const session = channelId ? ctx.threads.session(channelId) : ROOT_SESSION;
+  const session = channelId ? ctx.domain.runSync(ctx.threads.session(channelId)) : ROOT_SESSION;
   if (!session) return [];
   const clamped = Math.max(1, Math.min(50, limit));
   const page = await ctx.harness.session(session).entries({ order: "descending" }, Math.min(150, clamped * 3));
@@ -266,10 +267,10 @@ export function searchHistory(ctx: KikoContext, query: string, channelId?: strin
   }));
 }
 
-function describeMention(ctx: Pick<KikoContext, "threads" | "skills">, mention: Mention): string | null {
+function describeMention(ctx: Pick<KikoContext, "threads" | "skills" | "domain">, mention: Mention): string | null {
   switch (mention.kind) {
     case "channel": {
-      const meta = ctx.threads.meta(mention.value);
+      const meta = ctx.domain.runSync(ctx.threads.meta(mention.value));
       return meta ? `the chat "${meta.title || "untitled"}" (id ${mention.value})` : null;
     }
     case "file": {
@@ -335,7 +336,7 @@ async function configureSubagentModel(
   background: boolean,
 ): Promise<void> {
   const settings = ctx.domain.runSync(ctx.settingsStore.get());
-  const parentChannel = ctx.threads.channelConfigBySession(parentConvId);
+  const parentChannel = ctx.domain.runSync(ctx.threads.channelConfigBySession(parentConvId));
   const rawSpec = background
     ? settings.backgroundModel || ctx.env.BACKGROUND_MODEL || settings.model
     : parentChannel?.config.model || settings.model;
@@ -459,8 +460,8 @@ export function buildKikoExtension(ctx: KikoContext) {
     getLastUserQuery: (cid) => ctx.runState.readRunContext(cid).lastUserQuery,
     getVisualContext: (cid) => ctx.runState.readRunContext(cid).lastVisualContext,
     isBackgroundSession: (cid) => ctx.backgroundSessions.has(cid),
-    getChannelForSession: (cid) => ctx.threads.channelConfigBySession(cid),
-    listChannels: () => ctx.threads.list(),
+    getChannelForSession: (cid) => ctx.domain.runSync(ctx.threads.channelConfigBySession(cid)),
+    listChannels: () => ctx.domain.runSync(ctx.threads.list()),
     createChannel: (input) => createChannelByAgent(ctx, input),
     postToChannel: (ch, text) => postToChannel(ctx, ch, text),
     readChannelHistory: (ch, limit) => readChannelHistory(ctx, ch, limit),
@@ -497,12 +498,12 @@ export function buildKikoExtension(ctx: KikoContext) {
       configureSubagentModel(ctx, childConvId, parentConvId, background),
     readSubagentAnswer: (childConvId, answerEntryId) =>
       readSubagentAnswer(ctx, childConvId, answerEntryId),
-    resolveThreadId: (cid) => ctx.threads.thread(cid),
+    resolveThreadId: (cid) => ctx.domain.runSync(ctx.threads.thread(cid)),
     bindSubagentThread: (childConvId, parentThreadId, title) => {
-      const existing = ctx.threads.threadOfSession(childConvId);
+      const existing = ctx.domain.runSync(ctx.threads.threadOfSession(childConvId));
       if (existing) return existing;
       const id = crypto.randomUUID();
-      ctx.threads.bindSubagent(id, childConvId, parentThreadId, title);
+      ctx.domain.runSync(ctx.threads.bindSubagent(id, childConvId, parentThreadId, title));
       return id;
     },
     watchSubagentSession: (cid) =>
@@ -511,7 +512,7 @@ export function buildKikoExtension(ctx: KikoContext) {
         .catch((c) => ctx.warn(`watchSubagent:${cid}`, "watchSubagentSession failed", c)),
     resolveSubagentModelInfo: (parentConvId, background) => {
       const settings = ctx.domain.runSync(ctx.settingsStore.get());
-      const ch = ctx.threads.channelConfigBySession(parentConvId);
+      const ch = ctx.domain.runSync(ctx.threads.channelConfigBySession(parentConvId));
       const model = background
         ? (settings.backgroundModel || ctx.env.BACKGROUND_MODEL || settings.model || null)
         : (ch?.config.model || settings.model || null);

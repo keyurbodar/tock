@@ -6,7 +6,6 @@ export interface SyncableStore {
 }
 
 export interface DomainSyncStores {
-  readonly threads: SyncableStore & { threadOfSession(session: string): string | undefined };
   readonly workspace: SyncableStore;
   readonly files: SyncableStore;
   readonly routines: SyncableStore;
@@ -19,7 +18,6 @@ export interface DomainSyncStores {
 type AnnounceDomainChanged = (event: "domain.changed", payload: DomainChangedPayload) => void;
 
 const STORE_DOMAINS: readonly (readonly [keyof DomainSyncStores, SyncDomain])[] = [
-  ["threads", "threads"],
   ["workspace", "workspace"],
   ["files", "files"],
   ["routines", "schedules"],
@@ -30,11 +28,11 @@ const STORE_DOMAINS: readonly (readonly [keyof DomainSyncStores, SyncDomain])[] 
 ];
 
 function resolveChannelId(
-  threads: DomainSyncStores["threads"],
+  threadOfSession: (session: string) => string | undefined,
   raw: string | null | undefined,
 ): string | null {
   if (!raw) return null;
-  return threads.threadOfSession(raw) ?? raw;
+  return threadOfSession(raw) ?? raw;
 }
 
 /**
@@ -46,6 +44,7 @@ function resolveChannelId(
 export function attachDomainSync(
   stores: DomainSyncStores,
   announce: AnnounceDomainChanged,
+  threadOfSession: (session: string) => string | undefined,
 ): void {
   const emit = (domain: SyncDomain, change: StoreChange): void => {
     const payload: DomainChangedPayload = {
@@ -53,7 +52,7 @@ export function attachDomainSync(
       action: change.action,
       ...(change.id !== undefined ? { id: change.id } : {}),
       ...(change.channelId !== undefined
-        ? { channelId: resolveChannelId(stores.threads, change.channelId) }
+        ? { channelId: resolveChannelId(threadOfSession, change.channelId) }
         : {}),
     };
     announce("domain.changed", payload);

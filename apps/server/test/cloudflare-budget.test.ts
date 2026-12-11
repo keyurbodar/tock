@@ -1,5 +1,6 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { runtimeFor } from "./support/domain.js";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall, type MutableModels } from "@earendil-works/pi-ai";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -227,10 +228,11 @@ describe("Cloudflare cost budget gate", () => {
 
     const result = await runInDurableObject(stub, async (_instance, state) => {
       const meter = installSqlMeter(state.storage);
-      const { ThreadIds } = await import("../src/channels/threads.js");
-      const threads = new ThreadIds(state.storage.sql);
-      const mainId = threads.thread("main");
-      const meta = threads.meta(mainId);
+      const { Threads } = await import("../src/channels/Threads.js");
+      const domain = runtimeFor(state);
+      const threads = domain.runSync(Threads);
+      const mainId = domain.runSync(threads.thread("main"));
+      const meta = domain.runSync(threads.meta(mainId));
       return {
         mainId,
         hasMeta: Boolean(meta),

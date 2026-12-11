@@ -3,7 +3,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Extension } from "@earendil-works/pi-durable";
 import { compile, type JsonSchema } from "@earendil-works/pi-schema";
 import { describe, expect, it } from "vitest";
-import type { ThreadIds } from "../src/channels/threads.js";
+import type { Threads } from "../src/channels/Threads.js";
 import type { DjsRuntime } from "../src/runtime/djs.js";
 import type { Tasks } from "../src/storage/Tasks.js";
 import type { TockDO } from "../src/do/index.js";
@@ -47,7 +47,7 @@ interface DOInternals {
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
   djs: DjsRuntime;
-  threads: ThreadIds;
+  threads: Threads["Service"];
   pipelines: PipelineStore;
   webhooks: WebhookStore;
 }
@@ -73,7 +73,7 @@ function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): Kik
     getLastUserQuery: () => "",
     isBackgroundSession: () => false,
     getChannelForSession: () => undefined,
-    listChannels: () => doInst.threads.list(),
+    listChannels: () => doInst.domain.runSync(doInst.threads.list()),
     createChannel: async (input) => ({ channelId: "ch-new", title: input.title }),
     postToChannel: async (channelId) => ({ ok: true, channelId }),
     readChannelHistory: async () => [],

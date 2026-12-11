@@ -1,3 +1,4 @@
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import { ROOT_SESSION } from "agents/harness/pi";
 import { MAIN_THREAD_ID, type RequestTag, type WorkspaceSearchHit } from "@kiko/protocol";
 import { executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
@@ -11,7 +12,7 @@ import {
 } from "../runtime/provider-auth.js";
 import { executeRoutine } from "../automation/routine-runner.js";
 import { summarizeSend } from "../channels/summary.js";
-import { isThreadId, type SettledCursor, type ThreadIds } from "../channels/threads.js";
+import { isThreadId, type SettledCursor, type Threads } from "../channels/Threads.js";
 import { searchStoredFiles } from "../files/store.js";
 import {
   channelIdFromWorkspacePath,
@@ -37,12 +38,12 @@ export function isMissingPiSessionError(err: unknown): boolean {
   );
 }
 
-export function publicPayload(threads: ThreadIds, payload: unknown): unknown {
+export function publicPayload(domain: DomainRuntime, threads: Threads["Service"], payload: unknown): unknown {
   if (!payload || typeof payload !== "object" || !("sessionId" in payload)) return payload;
   const sessionId = (payload as { sessionId: unknown }).sessionId;
   if (typeof sessionId !== "string" || isThreadId(sessionId)) return payload;
   // Read path: never create a phantom thread row just to translate an id.
-  return { ...payload, sessionId: threads.threadOfSession(sessionId) ?? sessionId };
+  return { ...payload, sessionId: domain.runSync(threads.threadOfSession(sessionId)) ?? sessionId };
 }
 
 async function resolveThread(
@@ -52,7 +53,7 @@ async function resolveThread(
   if (!("sessionId" in frame) || typeof frame.sessionId !== "string" || !isThreadId(frame.sessionId)) {
     return { frame };
   }
-  const known = ctx.threads.session(frame.sessionId);
+  const known = ctx.domain.runSync(ctx.threads.session(frame.sessionId));
   if (known) {
     // Rebind orphaned legacy sessions (e.g. from pre-SQLite storage upgrades) before sending.
     if (known !== ROOT_SESSION && frame.type === "chat.send") {
@@ -62,7 +63,7 @@ async function resolveThread(
         if (isMissingPiSessionError(err)) {
           const fresh = await ctx.harness.sessions.create();
           await ctx.syncSessionModel(String(fresh.id));
-          ctx.threads.rebind(frame.sessionId, String(fresh.id));
+          ctx.domain.runSync(ctx.threads.rebind(frame.sessionId, String(fresh.id)));
           return { frame: { ...frame, sessionId: String(fresh.id) } as ClientFrame };
         }
       }
@@ -72,7 +73,7 @@ async function resolveThread(
   if (frame.type !== "chat.send") return { frame, draft: frame.sessionId };
   const session = await ctx.harness.sessions.create();
   await ctx.syncSessionModel(String(session.id));
-  ctx.threads.bind(frame.sessionId, String(session.id));
+  ctx.domain.runSync(ctx.threads.bind(frame.sessionId, String(session.id)));
   return { frame: { ...frame, sessionId: String(session.id) } as ClientFrame };
 }
 
@@ -119,7 +120,7 @@ async function takeOverAndFoldBacklog(
   );
   const foldedPlaced = backlog.map((send) => ({ operationId: send.operationId, entryId: "folded" }));
   if (foldedPlaced.length > 0) {
-    ctx.stream.change(ctx.threads.thread(sessionId), { placed: foldedPlaced, queued: [] });
+    ctx.stream.change(ctx.domain.runSync(ctx.threads.thread(sessionId)), { placed: foldedPlaced, queued: [] });
   }
   return [...backlog.map((send) => send.text), text].join("\n\n");
 }
@@ -161,8 +162,8 @@ export async function dispatchRpcRequest(
     case "chat.send": {
       const sessionId = frame.sessionId ?? ROOT_SESSION;
       const cleanCtx = sanitizeVisualContext(frame.visualContext);
-      const threadId = ctx.threads.thread(sessionId);
-      const resumed = ctx.threads.sent(threadId, summarizeSend(frame.text), Date.now());
+      const threadId = ctx.domain.runSync(ctx.threads.thread(sessionId));
+      const resumed = ctx.domain.runSync(ctx.threads.sent(threadId, summarizeSend(frame.text), Date.now()));
       if (resumed) ctx.broadcastMeta(threadId, resumed);
       const ask = ctx.runState.getPendingAsk(sessionId);
       const justAnswered = ask?.answered === true && Date.now() - (ask.answeredAt ?? 0) < ANSWER_SEND_WINDOW_MS;
@@ -204,7 +205,7 @@ export async function dispatchRpcRequest(
       }
       if (frame.operationId === undefined && !aborted) {
         ctx.runningSessions.delete(sessionId);
-        ctx.stream.clearLiveSent(ctx.threads.threadOfSession(sessionId) ?? sessionId);
+        ctx.stream.clearLiveSent(ctx.domain.runSync(ctx.threads.threadOfSession(sessionId)) ?? sessionId);
         ctx.announce("session.status", { sessionId, busy: false });
       }
       return { aborted, queued: await ctx.stream.announceQueue(sessionId) };
@@ -222,7 +223,7 @@ export async function dispatchRpcRequest(
         const steeredOpId = `${frame.operationId}:steer:${Date.now()}`;
         receipt = await ctx.wakeSession({
           sessionId,
-          threadId: ctx.threads.threadOfSession(sessionId) ?? null,
+          threadId: ctx.domain.runSync(ctx.threads.threadOfSession(sessionId)) ?? null,
           text: target.text,
           operationId: steeredOpId,
           onAbort: "keep",
@@ -237,12 +238,12 @@ export async function dispatchRpcRequest(
     case "session.settled":
       return {
         threads: ctx.listed(
-          ctx.threads.settledPage(frame.before satisfies SettledCursor, frame.limit),
+          ctx.domain.runSync(ctx.threads.settledPage(frame.before satisfies SettledCursor, frame.limit)),
           await ctx.busySessions(),
         ),
       };
     case "session.search":
-      return { threads: ctx.listed(ctx.threads.search(frame.query, frame.limit ?? 20), await ctx.busySessions()) };
+      return { threads: ctx.listed(ctx.domain.runSync(ctx.threads.search(frame.query, frame.limit ?? 20)), await ctx.busySessions()) };
     case "owner.get": {
       const email = ctx.getOwner();
       const local = email.split("@")[0] || email;
@@ -252,35 +253,35 @@ export async function dispatchRpcRequest(
       const session = await ctx.harness.sessions.create();
       await ctx.syncSessionModel(String(session.id));
       const threadId =
-        frame.threadId && isThreadId(frame.threadId) && !ctx.threads.session(frame.threadId)
-          ? (ctx.threads.bind(frame.threadId, String(session.id)), frame.threadId)
-          : ctx.threads.thread(String(session.id));
+        frame.threadId && isThreadId(frame.threadId) && !ctx.domain.runSync(ctx.threads.session(frame.threadId))
+          ? (ctx.domain.runSync(ctx.threads.bind(frame.threadId, String(session.id))), frame.threadId)
+          : ctx.domain.runSync(ctx.threads.thread(String(session.id)));
       const title = frame.title?.trim();
       if (title) {
-        const meta = ctx.threads.update(threadId, { title });
+        const meta = ctx.domain.runSync(ctx.threads.update(threadId, { title }));
         ctx.broadcastMeta(threadId, meta);
       }
       return { id: threadId };
     }
     case "thread.update": {
       const { type: _type, threadId, ...patch } = frame;
-      const meta = ctx.threads.update(threadId, patch);
+      const meta = ctx.domain.runSync(ctx.threads.update(threadId, patch));
       ctx.broadcastMeta(threadId, meta);
       return { threadId, meta };
     }
     case "thread.read": {
-      const meta = ctx.threads.read(frame.threadId, frame.at);
+      const meta = ctx.domain.runSync(ctx.threads.read(frame.threadId, frame.at));
       if (meta) ctx.broadcastMeta(frame.threadId, meta);
-      return { threadId: frame.threadId, meta: meta ?? ctx.threads.meta(frame.threadId) ?? null };
+      return { threadId: frame.threadId, meta: meta ?? ctx.domain.runSync(ctx.threads.meta(frame.threadId)) ?? null };
     }
     case "thread.delete": {
-      const sessionId = ctx.threads.session(frame.threadId);
+      const sessionId = ctx.domain.runSync(ctx.threads.session(frame.threadId));
       ctx.runState.clearRunContext(frame.threadId);
       if (sessionId) ctx.runState.clearRunContext(sessionId);
       // Release before removing the row so stream caches keyed by the
       // session/thread ids are dropped with the thread.
       ctx.stream.releaseThreadState(sessionId ?? frame.threadId);
-      return { deleted: ctx.threads.remove(frame.threadId) };
+      return { deleted: ctx.domain.runSync(ctx.threads.remove(frame.threadId)) };
     }
     case "session.messages":
       return publicEntries(await ctx.harness.messages({ session: frame.sessionId ?? ROOT_SESSION }));
@@ -356,7 +357,7 @@ export async function dispatchRpcRequest(
       return { deleted };
     }
     case "thread.configure": {
-      const config = ctx.threads.configureChannel(frame.threadId, frame.patch);
+      const config = ctx.domain.runSync(ctx.threads.configureChannel(frame.threadId, frame.patch));
       ctx.announce("thread.configured", { threadId: frame.threadId, config });
       return config;
     }
@@ -467,7 +468,7 @@ export async function dispatchRpcRequest(
       return ctx.routines.listRuns(frame.routineId, frame.limit ?? 25).map((r) => ({
         ...r,
         threadId: r.sessionId
-          ? (ctx.threads.threadOfSession(r.sessionId) ?? (r.sessionId === ROOT_SESSION ? MAIN_THREAD_ID : null))
+          ? (ctx.domain.runSync(ctx.threads.threadOfSession(r.sessionId)) ?? (r.sessionId === ROOT_SESSION ? MAIN_THREAD_ID : null))
           : null,
       }));
     case "routine.upsert": {
@@ -508,7 +509,7 @@ export async function dispatchRpcRequest(
     case "pipeline.list":
       return ctx.pipelines.list();
     case "pipeline.upsert":
-      return await ctx.pipelines.upsert(frame.pipeline, (channelId) => Boolean(ctx.threads.session(channelId)));
+      return await ctx.pipelines.upsert(frame.pipeline, (channelId) => Boolean(ctx.domain.runSync(ctx.threads.session(channelId))));
     case "pipeline.delete":
       return { deleted: await ctx.pipelines.delete(frame.pipelineId) };
     case "pipeline.run":
@@ -590,7 +591,7 @@ export async function dispatchRpcRequest(
     case "subagent.list": {
       if (frame.childThreadId) {
         const record = ctx.subagents.getByChildThreadId(frame.childThreadId);
-        const parent = ctx.threads.parentOf(frame.childThreadId);
+        const parent = ctx.domain.runSync(ctx.threads.parentOf(frame.childThreadId));
         const parentId = frame.parentThreadId ?? record?.parentThreadId;
         const subagents = parentId
           ? ctx.subagents.listByParent(parentId)
@@ -602,7 +603,7 @@ export async function dispatchRpcRequest(
       if (frame.parentThreadId) {
         return {
           subagents: ctx.subagents.listByParent(frame.parentThreadId),
-          parent: ctx.threads.parentOf(frame.parentThreadId),
+          parent: ctx.domain.runSync(ctx.threads.parentOf(frame.parentThreadId)),
         };
       }
       return { subagents: [], parent: null };
@@ -644,7 +645,7 @@ export async function dispatchRpcRequest(
       const toChannelId = (sid: string | null | undefined): string | null => {
         if (!sid) return null;
         if (isThreadId(sid)) return sid;
-        return ctx.threads.threadOfSession(sid) ?? (sid === ROOT_SESSION ? MAIN_THREAD_ID : sid);
+        return ctx.domain.runSync(ctx.threads.threadOfSession(sid)) ?? (sid === ROOT_SESSION ? MAIN_THREAD_ID : sid);
       };
       const wsHits = ctx.workspace.search(frame.query, limit);
       const fileHits = searchStoredFiles(ctx.files, frame.query, limit);
@@ -698,7 +699,7 @@ export async function dispatchRpcRequest(
       return { surface: ctx.domain.runSync(ctx.surfaces.get(frame.surfaceId)) ?? null };
     case "surface.action": {
       const sessionId = frame.sessionId;
-      const channelId = ctx.threads.channelConfigBySession(sessionId)?.threadId ?? null;
+      const channelId = ctx.domain.runSync(ctx.threads.channelConfigBySession(sessionId))?.threadId ?? null;
       const checked = ctx.domain.runSync(ctx.surfaces.validateAction(frame.surfaceId, frame.version, frame.target, frame.values, channelId));
       if (!checked.ok) return { ok: false, error: checked.error };
       ctx.announce("surface.updated", checked.surface);
@@ -838,7 +839,7 @@ export async function dispatchRpcRequest(
         sessionId: f.sessionId
           ? isThreadId(f.sessionId)
             ? f.sessionId
-            : (ctx.threads.threadOfSession(f.sessionId) ??
+            : (ctx.domain.runSync(ctx.threads.threadOfSession(f.sessionId)) ??
               (f.sessionId === ROOT_SESSION ? MAIN_THREAD_ID : f.sessionId))
           : null,
       }));

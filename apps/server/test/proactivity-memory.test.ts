@@ -25,7 +25,7 @@ import { parseMimeEmail, stripHtmlToText } from "../src/channels/email.js";
 import { signShareToken, verifyShareToken, type Visuals } from "../src/storage/Visuals.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { PipelineStore } from "../src/automation/pipelines.js";
-import type { ThreadIds } from "../src/channels/threads.js";
+import type { Threads } from "../src/channels/Threads.js";
 import type { Settings } from "../src/storage/Settings.js";
 import { domainOf } from "./support/domain.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
@@ -46,10 +46,10 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         memory: UnifiedMemory;
         settingsStore: Settings["Service"];
   domain: DomainRuntime;
-        threads: ThreadIds;
+        threads: Threads["Service"];
       };
       const chId = crypto.randomUUID();
-      doInst.threads.bind(chId, "sess-alpha");
+      doInst.domain.runSync(doInst.threads.bind(chId, "sess-alpha"));
 
       const faux = fauxProvider();
       const models = createModels();
@@ -175,7 +175,8 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       const doInst = instance as unknown as {
         lifecycle: { start: () => Promise<void> };
         harness: { sessions: { create: () => Promise<{ id: unknown }> } };
-        threads: ThreadIds;
+        threads: Threads["Service"];
+        domain: DomainRuntime;
         models: MutableModels;
         updateSettings: (patch: { model: string }) => Promise<unknown>;
       };
@@ -192,8 +193,8 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       const s2 = String((await doInst.harness.sessions.create()).id);
       const id1 = crypto.randomUUID();
       const id2 = crypto.randomUUID();
-      doInst.threads.bind(id1, s1);
-      doInst.threads.bind(id2, s2);
+      doInst.domain.runSync(doInst.threads.bind(id1, s1));
+      doInst.domain.runSync(doInst.threads.bind(id2, s2));
       return { engId: id1, engSession: s1, opsId: id2, opsSession: s2 };
     });
 
@@ -243,15 +244,16 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     await runInDurableObject(stub, async (instance) => {
       const { routines, threads } = instance as unknown as {
         routines: RoutineStore;
-        threads: ThreadIds;
+        threads: Threads["Service"];
       };
+      const domain = domainOf(instance);
       const runs = routines.listRuns(HEARTBEAT_ROUTINE_ID);
       expect(runs[0]?.status).toBe("skipped");
       expect(runs[0]?.summary).toBe("quiet_hours");
 
-      const triageThread = threads.thread(HEARTBEAT_TRIAGE_SESSION);
+      const triageThread = domain.runSync(threads.thread(HEARTBEAT_TRIAGE_SESSION));
       expect(triageThread).toBeTruthy();
-      expect(threads.list().some((t) => t.session === HEARTBEAT_TRIAGE_SESSION)).toBe(false);
+      expect(domain.runSync(threads.list()).some((t) => t.session === HEARTBEAT_TRIAGE_SESSION)).toBe(false);
 
       const custom = await routines.upsert({
         name: "Settlement Test",
@@ -438,7 +440,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as Pick<TockDO, "request" | "resumePipeline" | "domain"> & {
         pipelines: PipelineStore;
-        threads: ThreadIds;
+        threads: Threads["Service"];
         skills: SkillStore;
         guards: Guards["Service"];
         subagents: SubagentPool;
@@ -449,13 +451,13 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       const ch2Res = (await doInst.request("session.create", {})) as { id: string };
       const ch1 = ch1Res.id;
       const ch2 = ch2Res.id;
-      const ch1Session = doInst.threads.session(ch1)!;
+      const ch1Session = doInst.domain.runSync(doInst.threads.session(ch1))!;
 
       const pipeFaux = fauxProvider();
       doInst.models.setProvider(pipeFaux.provider);
       pipeFaux.setResponses([fauxAssistantMessage("Published final summary.")]);
       const pipeModel = pipeFaux.getModel();
-      doInst.threads.configureChannel(ch2, { model: `${pipeModel.provider}/${pipeModel.id}` });
+      doInst.domain.runSync(doInst.threads.configureChannel(ch2, { model: `${pipeModel.provider}/${pipeModel.id}` }));
 
       const pipe = await doInst.pipelines.upsert(
         {
@@ -466,7 +468,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
             { kind: "channel", channelId: ch2, instructions: "Publish final" },
           ],
         },
-        (id) => Boolean(doInst.threads.session(id)),
+        (id) => Boolean(doInst.domain.runSync(doInst.threads.session(id))),
       );
 
       const pausedRun = doInst.pipelines.createRun(pipe, "raw notes");
@@ -507,11 +509,11 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       expect(resumed.status).toBe("done");
       expect(resumed.steps[2]?.status).toBe("done");
 
-      doInst.threads.configureChannel(ch1, {
+      doInst.domain.runSync(doInst.threads.configureChannel(ch1, {
         allowedMcp: ["github"],
         allowedSkills: ["deploy"],
         thinkingLevel: "high",
-      });
+      }));
       doInst.skills.upsert({ name: "deploy", description: "Deploy app", bodyMd: "# Deploy" });
       doInst.skills.upsert({ name: "billing", description: "Billing ops", bodyMd: "# Billing" });
 
@@ -536,8 +538,8 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         getLastUserQuery: () => "",
         isBackgroundSession: (cid) => isBg.has(cid),
         getChannelForSession: (cid) =>
-          cid === ch1Session ? { threadId: ch1, config: doInst.threads.channelConfig(ch1)! } : undefined,
-        listChannels: () => doInst.threads.list(),
+          cid === ch1Session ? { threadId: ch1, config: doInst.domain.runSync(doInst.threads.channelConfig(ch1))! } : undefined,
+        listChannels: () => doInst.domain.runSync(doInst.threads.list()),
         createChannel: async () => ({ channelId: ch1, title: "t" }),
         postToChannel: async () => ({ ok: true, channelId: ch1 }),
         readChannelHistory: async () => [],

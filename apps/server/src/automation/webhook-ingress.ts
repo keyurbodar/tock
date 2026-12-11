@@ -1,6 +1,7 @@
+import type { WebhookDeliveryPayload } from "../platform/DoTasks.js";
 import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import { ROOT_SESSION, type PiReceipt } from "agents/harness/pi";
-import type { ThreadIds } from "../channels/threads.js";
+import type { Threads } from "../channels/Threads.js";
 import type { DjsRuntime } from "../runtime/djs.js";
 import type { Vault } from "../storage/Vault.js";
 import type { WakeSessionOptions } from "../types.js";
@@ -16,7 +17,7 @@ export interface WebhookIngressDeps {
   readonly webhooks: WebhookStore;
   readonly vault: Vault["Service"];
   readonly djs: DjsRuntime;
-  readonly threads: ThreadIds;
+  readonly threads: Threads["Service"];
   readonly scheduler: {
     set(
       when: Date | string | number,
@@ -25,15 +26,6 @@ export interface WebhookIngressDeps {
     ): Promise<unknown>;
   };
   readonly wakeSession: (opts: WakeSessionOptions) => Promise<PiReceipt>;
-}
-
-export interface WebhookDeliveryPayload {
-  readonly hookId: string;
-  readonly deliveryId: string;
-  readonly headers: Record<string, string>;
-  readonly payload: unknown;
-  readonly filterPlugin?: string;
-  readonly channelId?: string;
 }
 
 export interface WebhookIngestInput {
@@ -144,7 +136,7 @@ async function acceptWebhookDelivery(
 }
 
 export async function processWebhookDelivery(
-  deps: Pick<WebhookIngressDeps, "djs" | "webhooks" | "threads" | "wakeSession">,
+  deps: Pick<WebhookIngressDeps, "djs" | "webhooks" | "threads" | "wakeSession" | "domain">,
   input: WebhookDeliveryPayload,
 ): Promise<{ filtered: boolean; channelId?: string; error?: string }> {
   try {
@@ -161,7 +153,7 @@ export async function processWebhookDelivery(
 }
 
 async function processWebhookDeliveryInner(
-  deps: Pick<WebhookIngressDeps, "djs" | "webhooks" | "threads" | "wakeSession">,
+  deps: Pick<WebhookIngressDeps, "djs" | "webhooks" | "threads" | "wakeSession" | "domain">,
   input: WebhookDeliveryPayload,
 ): Promise<{ filtered: boolean; channelId?: string; error?: string }> {
   let summary: string | undefined;
@@ -190,7 +182,7 @@ async function processWebhookDeliveryInner(
   }
 
   const targetSession =
-    (routedChannelId ? deps.threads.session(routedChannelId) : undefined) ?? ROOT_SESSION;
+    (routedChannelId ? deps.domain.runSync(deps.threads.session(routedChannelId)) : undefined) ?? ROOT_SESSION;
   const text = summary
     ? `[webhook:${input.hookId}] ${summary}`
     : `[webhook:${input.hookId}] ${JSON.stringify(input.payload).slice(0, 4000)}`;

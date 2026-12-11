@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import { describe, expect, it, vi } from "vitest";
 import type { AssistantMessage, ChatEvent } from "@kiko/protocol";
 import { computeStreamingDiff, SessionStreamHub } from "../src/do/stream.js";
@@ -76,10 +77,10 @@ describe("streaming append deltas", () => {
 
       let seq = 0;
       const hub = new SessionStreamHub({
-        domain: { runSync: () => undefined } as never,
+        domain: { runSync: Effect.runSync } as never,
         ctx: { getWebSockets: () => [ws] } as unknown as DurableObjectState,
         harness: {} as never,
-        threads: { thread: () => "t1", threadOfSession: () => "t1", session: () => "s1" } as never,
+        threads: { thread: () => Effect.succeed("t1"), threadOfSession: () => Effect.succeed("t1"), session: () => Effect.succeed("s1") } as never,
         chatLog: {
           stream: () => ({ streamId: "st1", seq, sentEntry: null }),
           advanceSeq: () => undefined,
@@ -88,7 +89,7 @@ describe("streaming append deltas", () => {
           markSent: () => undefined,
         } as never,
         steps: { observe: () => [] } as never,
-        guards: { noteSpoke: () => undefined } as never,
+        guards: { noteSpoke: () => Effect.void } as never,
         runningSessions: new Set(),
         queuedSessions: new Set(),
         onRunView: () => undefined,

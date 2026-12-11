@@ -1,5 +1,8 @@
+import * as Effect from "effect/Effect";
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import type { Threads } from "../src/channels/Threads.js";
+import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { MCPClientManager } from "agents/mcp/client";
 import type { AppEvent, DomainChangedPayload } from "@kiko/protocol";
 import { executeRoutine, type RoutineRunnerDeps } from "../src/automation/routine-runner.js";
@@ -1199,7 +1202,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         routines,
         domain,
         settingsStore,
-        threads: { session: () => undefined },
+        threads: { session: () => Effect.undefined },
         push: { listQueued: () => [], drainQueued: () => [] },
         tasks: { list: () => [] },
         emails: { listRecent: () => [] },
@@ -1760,7 +1763,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         routines,
         domain,
         settingsStore,
-        threads: { session: (tid: string) => (tid === "chan-routine-1" ? "stale-session-1" : undefined) },
+        threads: { session: (tid: string) => Effect.succeed(tid === "chan-routine-1" ? "stale-session-1" : undefined) },
         push: { listQueued: () => [], drainQueued: () => [] },
         tasks: { list: () => [] },
         emails: { listRecent: () => [] },
@@ -1921,7 +1924,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       // 4. Orphaned / missing Pi session auto-healing in TockDO.wakeSession
       await runInDurableObject(client.stub, async (instance: TockDO, state) => {
         const inner = instance as unknown as {
-          threads: { bind(tid: string, sid: string): void; session(tid: string): string | undefined };
+          threads: Threads["Service"];
+          domain: DomainRuntime;
           wakeSession: (opts: {
             sessionId: string;
             threadId?: string | null;
@@ -1931,7 +1935,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
           harness: { conversation(id: string): Promise<unknown> };
         };
         const orphanThreadId = "11111111-1111-4111-8111-111111111111";
-        inner.threads.bind(orphanThreadId, "999999");
+        inner.domain.runSync(inner.threads.bind(orphanThreadId, "999999"));
 
         const receipt = await inner.wakeSession({
           sessionId: "999999",
@@ -1941,13 +1945,13 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         });
         expect(receipt.sessionId).toBeTruthy();
         expect(receipt.sessionId).not.toBe("999999");
-        expect(inner.threads.session(orphanThreadId)).toBe(receipt.sessionId);
+        expect(inner.domain.runSync(inner.threads.session(orphanThreadId))).toBe(receipt.sessionId);
         // The healed session actually exists in PiHarness
         await expect(inner.harness.conversation(receipt.sessionId!)).resolves.toBeDefined();
 
         // Also heals non-numeric legacy session IDs ("Invalid pi session")
         const legacyThreadId = "22222222-2222-4222-8222-222222222222";
-        inner.threads.bind(legacyThreadId, "legacy-nonexistent-session");
+        inner.domain.runSync(inner.threads.bind(legacyThreadId, "legacy-nonexistent-session"));
         const legacyReceipt = await inner.wakeSession({
           sessionId: "legacy-nonexistent-session",
           threadId: legacyThreadId,
@@ -1956,7 +1960,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         });
         expect(legacyReceipt.sessionId).toBeTruthy();
         expect(legacyReceipt.sessionId).not.toBe("legacy-nonexistent-session");
-        expect(inner.threads.session(legacyThreadId)).toBe(legacyReceipt.sessionId);
+        expect(inner.domain.runSync(inner.threads.session(legacyThreadId))).toBe(legacyReceipt.sessionId);
 
         // HEARTBEAT_TRIAGE_SESSION heals to a real Pi session stored in tock_meta and reuses it
         const hb1 = await inner.wakeSession({
