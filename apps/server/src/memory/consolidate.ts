@@ -37,12 +37,13 @@ export function recordConsolidationFailureRow(
   sql: SqlStorage,
   sessionId: string,
   error: string,
+  now: number,
 ): void {
   sql.exec(
     `INSERT INTO tock_memory_failures (session_id, error, created_at) VALUES (?, ?, ?)`,
     sessionId,
     error.slice(0, 1000),
-    Date.now(),
+    now,
   );
   pruneByCutoff(sql, {
     table: "tock_memory_failures",

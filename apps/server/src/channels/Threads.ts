@@ -287,11 +287,11 @@ const make = Effect.gen(function* () {
   );
 
   const markSummaryAttempted = Effect.fn("Threads.markSummaryAttempted")(
-    (threadId: string, at = Date.now()) =>
-      Effect.sync((): void => {
+    (threadId: string, at?: number) =>
+      Effect.map(at === undefined ? Clock.currentTimeMillis : Effect.succeed(at), (time): void => {
         sql.exec(
           "UPDATE tock_threads SET summary_at = ? WHERE id = ? AND summary_at IS NULL",
-          at,
+          time,
           threadId,
         );
       }),
@@ -449,7 +449,7 @@ const make = Effect.gen(function* () {
     if (!row || row.deleted) return null;
     pendingSent.delete(threadId);
     const meta = yield* write({
-      ...summarized(row, summary),
+      ...summarized(row, summary, yield* Clock.currentTimeMillis),
       reply_at: Math.max(row.reply_at, at),
     });
     return at > row.reply_at ? meta : null;
@@ -471,7 +471,7 @@ const make = Effect.gen(function* () {
     summary: SessionSummary,
   ): Effect.fn.Return<void> {
     const row = byId(threadId);
-    if (row && !row.deleted) yield* write(summarized(row, summary));
+    if (row && !row.deleted) yield* write(summarized(row, summary, yield* Clock.currentTimeMillis));
   });
 
   const sent = Effect.fn("Threads.sent")(function* (
@@ -502,7 +502,7 @@ const make = Effect.gen(function* () {
     });
   });
 
-  function summarized(row: Row, summary: SessionSummary): Row {
+  function summarized(row: Row, summary: SessionSummary, now: number): Row {
     return {
       ...row,
       summary_title: summary.title,
@@ -510,7 +510,7 @@ const make = Effect.gen(function* () {
       message_count: summary.messageCount,
       updated_at: summary.updatedAt,
       mine: Number(summary.mine),
-      summary_at: Date.now(),
+      summary_at: now,
     };
   }
 

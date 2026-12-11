@@ -49,7 +49,11 @@ export interface OAuthFlowSnapshot {
     readonly type: AuthPrompt["type"];
     readonly message: string;
     readonly placeholder?: string;
-    readonly options?: ReadonlyArray<{ readonly id: string; readonly label: string; readonly description?: string }>;
+    readonly options?: ReadonlyArray<{
+      readonly id: string;
+      readonly label: string;
+      readonly description?: string;
+    }>;
   } | null;
   readonly progress: string | null;
   readonly error: string | null;
@@ -77,11 +81,7 @@ function pruneStaleFlows(): void {
   }
 }
 
-function failedOAuthSnapshot(
-  flowId: string,
-  providerId: string,
-  error: string,
-): OAuthFlowSnapshot {
+function failedOAuthSnapshot(flowId: string, providerId: string, error: string): OAuthFlowSnapshot {
   return {
     flowId,
     providerId,
@@ -122,7 +122,7 @@ export async function listPiProviders(
   models: MutableModels,
   credentials: CredentialStore,
 ): Promise<readonly PiProviderView[]> {
-  const storedList = await credentials.list().catch(() => []);
+  const storedList = await credentials.list();
   const storedByProvider = new Map(storedList.map((c) => [c.providerId, c.type]));
   const providers = models.getProviders();
 
@@ -130,7 +130,7 @@ export async function listPiProviders(
     providers
       .filter((p) => p.id !== "kiko")
       .map(async (provider): Promise<PiProviderView> => {
-        const check = await models.checkAuth(provider.id).catch(() => undefined);
+        const check = await models.checkAuth(provider.id);
         const storedType = storedByProvider.get(provider.id) ?? null;
         const configured = Boolean(check || storedType);
         const providerModels = provider.getModels().map((m) => ({
@@ -149,7 +149,8 @@ export async function listPiProviders(
           supportsOAuth: Boolean(provider.auth.oauth),
           configured,
           authType: check?.type ?? storedType,
-          authSource: check?.source ?? (storedType ? (storedType === "oauth" ? "OAuth" : "API key") : null),
+          authSource:
+            check?.source ?? (storedType ? (storedType === "oauth" ? "OAuth" : "API key") : null),
           modelCount: providerModels.length,
           models: providerModels,
         };
@@ -169,10 +170,14 @@ export async function validateAndSaveProviderApiKey(
 ): Promise<{ readonly providerId: string; readonly modelCount: number }> {
   const provider = models.getProvider(providerId);
   if (!provider) {
-    throw new Error(`Unknown model provider "${providerId}". Refresh or update @earendil-works/pi-ai.`);
+    throw new Error(
+      `Unknown model provider "${providerId}". Refresh or update @earendil-works/pi-ai.`,
+    );
   }
   if (!provider.auth.apiKey) {
-    throw new Error(`Provider "${provider.name}" does not accept API keys. Use OAuth sign-in instead.`);
+    throw new Error(
+      `Provider "${provider.name}" does not accept API keys. Use OAuth sign-in instead.`,
+    );
   }
   const key = rawKey.trim();
   if (!key) {
@@ -199,7 +204,7 @@ export async function validateAndSaveProviderApiKey(
     // override above is not consulted by refresh). Save tentatively, and
     // roll back to the previous credential on any failure — aborted
     // refreshes included — so a rejected key is never left persisted.
-    const previous = await credentials.read(providerId).catch(() => undefined);
+    const previous = await credentials.read(providerId);
     await credentials.modify(providerId, async () => ({ type: "api_key", key }));
     try {
       const refresh = await models.refresh({
@@ -215,11 +220,9 @@ export async function validateAndSaveProviderApiKey(
         throw new Error(err.message || `Live validation failed for ${provider.name}`);
       }
     } catch (err) {
-      if (previous) {
-        await credentials.modify(providerId, async () => previous).catch(() => undefined);
-      } else {
-        await credentials.delete(providerId).catch(() => undefined);
-      }
+      await (previous
+        ? credentials.modify(providerId, async () => previous)
+        : credentials.delete(providerId));
       const msg = err instanceof Error ? err.message : String(err);
       throw new Error(`Validation failed for ${provider.name}: ${msg}`);
     }
@@ -399,7 +402,7 @@ export async function startProviderOAuth(
         wake();
         return;
       }
-      await models.refresh({ providers: [providerId], force: true, allowNetwork: true }).catch(() => undefined);
+      await models.refresh({ providers: [providerId], force: true, allowNetwork: true });
       if (abort.signal.aborted) {
         flow.snapshot = {
           ...flow.snapshot,
@@ -421,10 +424,9 @@ export async function startProviderOAuth(
     })
     .catch((err: unknown) => {
       const raw = err instanceof Error ? err.message : String(err);
-      const friendly =
-        /not implemented|createServer|listen|EACCES|did not bind to TCP/i.test(raw)
-          ? `${provider.name} browser callback OAuth requires a local loopback server (not supported in Cloudflare Workers). Use an API key${providerId === "openai" ? " or sign in with OpenAI Codex (device code)" : ""} instead.`
-          : raw;
+      const friendly = /not implemented|createServer|listen|EACCES|did not bind to TCP/i.test(raw)
+        ? `${provider.name} browser callback OAuth requires a local loopback server (not supported in Cloudflare Workers). Use an API key${providerId === "openai" ? " or sign in with OpenAI Codex (device code)" : ""} instead.`
+        : raw;
       flow.snapshot = {
         ...flow.snapshot,
         status: "failed",
@@ -448,16 +450,19 @@ export async function startProviderOAuth(
   return flow.snapshot;
 }
 
-export async function submitProviderOAuthPrompt(flowId: string, value: string): Promise<OAuthFlowSnapshot> {
+export async function submitProviderOAuthPrompt(
+  flowId: string,
+  value: string,
+): Promise<OAuthFlowSnapshot> {
   const flow = activeFlows.get(flowId);
   if (!flow) {
-    return failedOAuthSnapshot(
-      flowId,
-      "",
-      "Sign-in session expired. Please start sign-in again.",
-    );
+    return failedOAuthSnapshot(flowId, "", "Sign-in session expired. Please start sign-in again.");
   }
-  if (isStaleFlow(flow) && flow.snapshot.status !== "completed" && flow.snapshot.status !== "failed") {
+  if (
+    isStaleFlow(flow) &&
+    flow.snapshot.status !== "completed" &&
+    flow.snapshot.status !== "failed"
+  ) {
     abortFlow(flow, "Sign-in session expired. Please start sign-in again.");
     return flow.snapshot;
   }
@@ -494,7 +499,11 @@ export function getProviderOAuthStatus(flowId: string): OAuthFlowSnapshot {
       "Sign-in session not found or expired. Please start sign-in again.",
     );
   }
-  if (isStaleFlow(flow) && flow.snapshot.status !== "completed" && flow.snapshot.status !== "failed") {
+  if (
+    isStaleFlow(flow) &&
+    flow.snapshot.status !== "completed" &&
+    flow.snapshot.status !== "failed"
+  ) {
     abortFlow(flow, "Sign-in session expired. Please start sign-in again.");
   }
   return flow.snapshot;

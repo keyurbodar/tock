@@ -90,13 +90,9 @@ const NAV_ITEMS: readonly NavItem[] = [
 ]
 
 const TIMEZONE_OPTIONS: readonly string[] = (() => {
-  try {
-    const supported = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] })
-      .supportedValuesOf?.("timeZone")
-    if (supported && supported.length > 0) return supported
-  } catch {
-    // fallback below
-  }
+  const supported = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] })
+    .supportedValuesOf?.("timeZone")
+  if (supported && supported.length > 0) return supported
   return [
     "UTC",
     "America/Los_Angeles",

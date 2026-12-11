@@ -14,6 +14,7 @@ import { ChatMarkdown } from "~/chat/markdown/ChatMarkdown"
 import { Button, IconButton } from "~/components/ui/button"
 import { Select } from "~/components/ui/controls"
 import { cn } from "~/lib/utils"
+import * as Predicate from "effect/Predicate"
 
 export type OfficeDocumentKind = "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp" | "rtf" | "epub"
 
@@ -1158,11 +1159,7 @@ function XlsxViewer({
       await xlsx.initWasm()
       if (cancelled) return
       const workbook = xlsx.openWorkbook(new Uint8Array(bytes))
-      disposeWorkbook = () => {
-        try {
-          workbook.dispose()
-        } catch {}
-      }
+      disposeWorkbook = () => workbook.dispose()
 
       const info = workbook.sheetInfo()
       const parsedSheets: SheetGrid[] = []
@@ -1196,7 +1193,7 @@ function XlsxViewer({
           if (!cell.displayText && !cell.formula) continue
           if (pos.row > maxRow) maxRow = pos.row
           if (pos.col > maxCol) maxCol = pos.col
-          const numeric = typeof cell.value === "object" && cell.value !== null && "kind" in cell.value && cell.value.kind === "number"
+          const numeric = Predicate.hasProperty(cell.value, "kind") && cell.value.kind === "number"
           cellMap.set(`${pos.row}:${pos.col}`, {
             text: cell.displayText,
             formula: cell.formula,
@@ -1219,9 +1216,7 @@ function XlsxViewer({
         })
       }
 
-      try {
-        workbook.dispose()
-      } catch {}
+      workbook.dispose()
       disposeWorkbook = undefined
 
       if (cancelled) return
@@ -1235,9 +1230,7 @@ function XlsxViewer({
 
     return () => {
       cancelled = true
-      try {
-        disposeWorkbook?.()
-      } catch {}
+      disposeWorkbook?.()
     }
   }, [bytes, onError])
 
@@ -1320,8 +1313,8 @@ function PptxViewer({
             italic: false,
           })
         }
-      } catch {
-        // Proceed with browser system fonts if bundled font loading fails.
+      } catch (error) {
+        reportError(error)
       }
 
       const snapshot = handle.snapshot()
@@ -1351,9 +1344,7 @@ function PptxViewer({
       cancelled = true
       handleRef.current = null
       imageCacheRef.current.clear()
-      try {
-        localHandle?.dispose()
-      } catch {}
+      localHandle?.dispose()
     }
   }, [bytes, onError])
 

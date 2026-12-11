@@ -84,6 +84,9 @@ import { hold } from "./resize"
 import { SidebarPeek, hidePeek, peekEnter, peekLeave } from "./SidebarPeek"
 import { ReleasePeekCard } from "./ReleasePeekCard"
 import { YukiMonoFace } from "~/components/chat/YukiMonoFace"
+import * as Schema from "effect/Schema"
+import * as Predicate from "effect/Predicate"
+import { storedJson, withStorage } from "../lib/web-storage"
 
 export interface LeftSidebarProps {
   readonly onNavigateThread: (id: string) => void
@@ -164,42 +167,30 @@ function defaultTintForSectionName(name: string): SectionTintId {
   return SECTION_TINTS[hash % SECTION_TINTS.length]?.id ?? "green"
 }
 
+const storedSections = storedJson(SIDEBAR_SECTIONS_STORAGE_KEY, Schema.Array(Schema.Unknown), [])
+
 function readStoredSections(): readonly StoredSection[] {
-  if (typeof window === "undefined") return []
-  try {
-    const raw = window.localStorage.getItem(SIDEBAR_SECTIONS_STORAGE_KEY)
-    if (!raw) return []
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    const seen = new Set<string>()
-    const result: StoredSection[] = []
-    for (const item of parsed) {
-      if (typeof item !== "object" || item === null) continue
-      const candidate = item as { readonly name?: unknown; readonly tint?: unknown }
-      if (typeof candidate.name !== "string") continue
-      const name = candidate.name.trim().slice(0, 80)
-      if (!name) continue
-      const key = name.toLowerCase()
-      if (seen.has(key)) continue
-      seen.add(key)
-      result.push({
-        name,
-        tint: isSectionTintId(candidate.tint) ? candidate.tint : defaultTintForSectionName(name),
-      })
-    }
-    return result
-  } catch {
-    return []
+  const seen = new Set<string>()
+  const result: StoredSection[] = []
+  for (const item of storedSections.read()) {
+    if (!Predicate.isObject(item)) continue
+    const candidate = item as { readonly name?: unknown; readonly tint?: unknown }
+    if (typeof candidate.name !== "string") continue
+    const name = candidate.name.trim().slice(0, 80)
+    if (!name) continue
+    const key = name.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push({
+      name,
+      tint: isSectionTintId(candidate.tint) ? candidate.tint : defaultTintForSectionName(name),
+    })
   }
+  return result
 }
 
 function writeStoredSections(sections: readonly StoredSection[]): void {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(SIDEBAR_SECTIONS_STORAGE_KEY, JSON.stringify(sections))
-  } catch {
-    // Ignore storage quota errors.
-  }
+  storedSections.write(sections)
 }
 
 // Shared module-level subscriber store so the main sidebar and the peek
@@ -291,24 +282,14 @@ const rowTitleMask =
   "[--row-actions:--spacing(7)] group-hover/row:[mask-image:linear-gradient(to_left,transparent_var(--row-actions),black_calc(var(--row-actions)+--spacing(4)))] group-focus-within/row:[mask-image:linear-gradient(to_left,transparent_var(--row-actions),black_calc(var(--row-actions)+--spacing(4)))] group-has-[[data-popup-open]]/row:[mask-image:linear-gradient(to_left,transparent_var(--row-actions),black_calc(var(--row-actions)+--spacing(4)))]"
 
 function readStoredNumber(key: string): number | null {
-  if (typeof window === "undefined") return null
-  try {
-    const raw = window.localStorage.getItem(key)
-    if (raw === null) return null
-    const parsed = Number(raw)
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null
-  } catch {
-    return null
-  }
+  const raw = withStorage("local", (storage) => storage.getItem(key))
+  if (raw === null || raw === undefined) return null
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null
 }
 
 function writeStoredNumber(key: string, value: number): void {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(key, String(Math.round(value)))
-  } catch {
-    // Ignore storage quota errors.
-  }
+  withStorage("local", (storage) => storage.setItem(key, String(Math.round(value))))
 }
 
 function isSubagentThreadSession(session: Session): boolean {

@@ -27,6 +27,8 @@ import {
   vaultFetch,
 } from "./HostActions.js";
 import type { Sandbox, SandboxOptions } from "./djs-wasm.js";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 const KIKO_CODEMODE_METHODS = `
   function fetch(url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }): Promise<{ status: number; ok: boolean; body: string }>;
@@ -99,6 +101,8 @@ async function checkScriptInSandbox(
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
+
+const decodeUnknownJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 type DjsRequirements =
   | Vault
@@ -266,12 +270,9 @@ const make = Effect.gen(function* () {
     if (res.valueJson === undefined) {
       return { ok: false, error: "webhook_filter_empty_return" };
     }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(res.valueJson);
-    } catch {
-      return { ok: false, error: "webhook_filter_invalid_json" };
-    }
+    const decoded = decodeUnknownJson(res.valueJson);
+    if (Option.isNone(decoded)) return { ok: false, error: "webhook_filter_invalid_json" };
+    const parsed = decoded.value;
     if (typeof parsed === "boolean") {
       return { ok: true, pass: parsed };
     }

@@ -37,12 +37,9 @@ export function isMemoryItemKind(value: unknown): value is MemoryItemKind {
 }
 
 /** A host action this turn may not take (a write in a background turn, or a private URL). */
-class HostActionRefused extends Schema.TaggedError<HostActionRefused>()(
-  "HostActionRefused",
-  {
-    reason: Schema.String,
-  },
-) {
+class HostActionRefused extends Schema.TaggedError<HostActionRefused>()("HostActionRefused", {
+  reason: Schema.String,
+}) {
   override get message(): string {
     return this.reason;
   }

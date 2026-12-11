@@ -122,7 +122,10 @@ export const layer = Layer.effect(
       const user = yield* settledUser()
       if (Option.isNone(user)) return yield* new AuthUnavailable({ reason: "signed_out" })
       const handle = yield* Deferred.await(clerk)
-      const jwt = yield* Effect.promise(() => handle.getToken().catch(() => null))
+      const jwt = yield* Effect.tryPromise({
+        try: () => handle.getToken(),
+        catch: () => new AuthUnavailable({ reason: "signed_out" }),
+      })
       if (!jwt) return yield* new AuthUnavailable({ reason: "signed_out" })
       return jwt
     })

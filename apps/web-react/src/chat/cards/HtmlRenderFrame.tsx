@@ -10,6 +10,9 @@ import { Button, buttonClass } from "~/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "~/components/ui/dialog"
 import { Skeleton } from "~/components/ui/controls"
 import { backendFetch, isCrossOriginBackend } from "~/lib/backend-config"
+import * as Schema from "effect/Schema"
+import { storedJson } from "../../lib/web-storage"
+import { isFetchFailure, isRequestError, reportAndNull, unless } from "~/lib/expected"
 
 /** How long a loaded frame may stay hidden waiting for its first height report before it is shown anyway. */
 const FIRST_HEIGHT_WAIT_MS = 600
@@ -142,43 +145,36 @@ let persistTimer: ReturnType<typeof setTimeout> | undefined
 const bucketOf = (width: number): number => Math.round(width / WIDTH_BUCKET_PX)
 const compositeKey = (key: string, bucket: number): string => `${key}\u0001${bucket}`
 
+const storedHeights = storedJson(STORAGE_KEY, Schema.Array(Schema.Unknown), [], "session")
+
 function loadHeightsOnce(): void {
   if (heightsLoaded) return
   heightsLoaded = true
-  try {
-    const raw = sessionStorage.getItem(STORAGE_KEY)
-    const rows: unknown = raw ? JSON.parse(raw) : []
-    if (!Array.isArray(rows)) return
-    for (const row of rows.slice(-MAX_HEIGHT_ENTRIES)) {
-      if (!Array.isArray(row)) continue
-      const [key, bucket, height] = row as unknown[]
-      if (
-        typeof key !== "string" ||
-        typeof bucket !== "number" ||
-        typeof height !== "number" ||
-        !(height > 0)
-      ) {
-        continue
-      }
-      heightEntries.set(compositeKey(key, bucket), height)
-      latestHeightBucket.set(key, bucket)
+  const rows = storedHeights.read()
+  for (const row of rows.slice(-MAX_HEIGHT_ENTRIES)) {
+    if (!Array.isArray(row)) continue
+    const [key, bucket, height] = row as unknown[]
+    if (
+      typeof key !== "string" ||
+      typeof bucket !== "number" ||
+      typeof height !== "number" ||
+      !(height > 0)
+    ) {
+      continue
     }
-  } catch {
-    // Storage unavailable: keep heights in memory.
+    heightEntries.set(compositeKey(key, bucket), height)
+    latestHeightBucket.set(key, bucket)
   }
 }
 
 function persistHeights(): void {
   persistTimer = undefined
-  try {
-    const rows = [...heightEntries].map(([composite, height]) => {
+  storedHeights.write(
+    [...heightEntries].map(([composite, height]) => {
       const at = composite.lastIndexOf("\u0001")
       return [composite.slice(0, at), Number(composite.slice(at + 1)), height]
-    })
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(rows))
-  } catch {
-    // Over quota or unavailable: keep heights in memory.
-  }
+    }),
+  )
 }
 
 if (typeof window !== "undefined") {
@@ -507,9 +503,7 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
         })
         setActiveKey((prev) => prev ?? slotKey)
       })
-      .catch(() => {
-        // Ignore aborts / transient fetch failures; skeleton stays until retry.
-      })
+      .catch(unless((error) => controller.signal.aborted || isFetchFailure(error) || isRequestError(error)))
     return () => controller.abort()
   }, [id, slotKey, streaming, version])
 
@@ -525,7 +519,7 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
         modalBlobUrlRef.current = blobUrl
         setModalSrc(src)
       })
-      .catch(() => undefined)
+      .catch(reportAndNull)
   }, [id, version])
 
   return (

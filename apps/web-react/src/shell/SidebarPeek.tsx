@@ -15,6 +15,7 @@ import {
   type ThreadCommitted,
   type ThreadLive,
 } from "~/state/app-store"
+import * as Predicate from "effect/Predicate"
 
 /** side: beside the sidebar, level with a roster row. below: under a pin, over the roster. */
 export type PeekPlace = "side" | "below"
@@ -123,16 +124,13 @@ export function peekToggle(fallback?: PeekTarget) {
 /** Non-reactive read for shell key handlers. */
 export const peeking = () => state.open
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null
-}
 
 function textOfContent(content: unknown): string {
   if (typeof content === "string") return content
   if (!Array.isArray(content)) return ""
   return content
     .map((part) =>
-      isRecord(part) && part.type === "text" && typeof part.text === "string" ? part.text : "",
+      Predicate.isObject(part) && part.type === "text" && typeof part.text === "string" ? part.text : "",
     )
     .join(" ")
 }

@@ -14,6 +14,8 @@ import {
   shouldHideCollapsedToastContent,
   shouldRenderThreadScopedToast,
 } from "./toast.logic"
+import { isClipboardUnavailable, writeTextToClipboard } from "~/lib/clipboard"
+import { unless } from "~/lib/expected"
 
 /**
  * Thread-aware toast payload, ported 1:1 from T3 Code's `ThreadToastData`.
@@ -127,13 +129,9 @@ function CopyErrorButton({ text }: { text: string }) {
   const label = isCopied ? "Copied error" : "Copy error"
 
   const handleCopy = () => {
-    void (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error("Clipboard unavailable")))
-      .then(() => {
-        flashIsCopied(true)
-      })
-      .catch(() => {
-        // Clipboard access is best-effort; leave the control in its resting state.
-      })
+    void writeTextToClipboard(text)
+      .then(() => flashIsCopied(true))
+      .catch(unless(isClipboardUnavailable))
   }
 
   return (

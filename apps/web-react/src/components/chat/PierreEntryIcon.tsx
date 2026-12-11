@@ -42,7 +42,7 @@ export function usePierreIcons(): Pierre | undefined {
   const mod = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
   // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- loads the Pierre icon chunk on first render of an icon
   useEffect(() => {
-    if (!mod) void loadPierreIcons().catch(() => {})
+    if (!mod) void loadPierreIcons()
   }, [mod])
   return mod
 }

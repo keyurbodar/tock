@@ -6,6 +6,8 @@ import {
   resolveInitialThreadSidebarWidth,
   THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
 } from "~/lib/threadSidebarWidth"
+import * as Predicate from "effect/Predicate"
+import { withStorage } from "~/lib/web-storage"
 
 export type RightSidebarTabKind = "files" | "file"
 export type FileTabMode = "preview" | "kept"
@@ -83,12 +85,7 @@ function readStoredSidebarWidth(): number | null {
 }
 
 function writeStoredSidebarWidth(width: number): void {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY, String(width))
-  } catch {
-    // Ignore storage errors.
-  }
+  withStorage("local", (storage) => storage.setItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY, String(width)))
 }
 
 export function isPreviewFileTab(tab: RightSidebarTab): boolean {
@@ -340,12 +337,9 @@ export function partializeWorkspaceState(state: WorkspaceUIState) {
 
 const MAX_PERSISTED_RIGHT_TABS = 40
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
 
 function sanitizePersistedRightTab(value: unknown): RightSidebarTab | null {
-  if (!isRecord(value)) return null
+  if (!Predicate.isObject(value)) return null
   if (typeof value.id !== "string" || value.id.length === 0) return null
   if (typeof value.title !== "string" || value.title.length === 0) return null
   if (value.kind !== "files" && value.kind !== "file") return null
@@ -392,7 +386,7 @@ export function mergePersistedWorkspaceState(
   persistedState: unknown,
   currentState: WorkspaceUIState,
 ): WorkspaceUIState {
-  const persisted: Record<string, unknown> = isRecord(persistedState) ? persistedState : {}
+  const persisted: Record<string, unknown> = Predicate.isObject(persistedState) ? persistedState : {}
   const rawTabs: readonly unknown[] = Array.isArray(persisted.rightTabs)
     ? persisted.rightTabs
     : currentState.rightTabs

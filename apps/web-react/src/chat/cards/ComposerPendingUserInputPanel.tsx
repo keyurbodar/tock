@@ -39,6 +39,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/
 import { Kbd } from "~/components/ui/controls"
 import { cn } from "~/lib/utils"
 import { answerAsk } from "~/state/app-store"
+import { isRequestError, unless } from "~/lib/expected"
 
 const OVERLAY_SELECTORS = [
   '[role="dialog"]',
@@ -178,7 +179,7 @@ export function usePendingQuestionController(
     if (built === null) return
     setIsResponding(true)
     void answerAsk(cur.sessionId, askAnswerText(cur.pendingQuestion, built))
-      .catch(() => undefined)
+      .catch(unless(isRequestError))
       .finally(() => setIsResponding(false))
   }, [])
 
@@ -217,7 +218,7 @@ export function usePendingQuestionController(
     if (!cur.pendingQuestion || cur.isResponding || cur.disabled) return
     setIsResponding(true)
     void answerAsk(cur.sessionId, "declined")
-      .catch(() => undefined)
+      .catch(unless(isRequestError))
       .finally(() => setIsResponding(false))
   }, [])
 
@@ -258,7 +259,7 @@ export function usePendingQuestionController(
       )
       setIsResponding(true)
       void answerAsk(cur.sessionId, askAnswerText(cur.pendingQuestion, partial))
-        .catch(() => undefined)
+        .catch(unless(isRequestError))
         .finally(() => setIsResponding(false))
       return false
     },

@@ -17,6 +17,7 @@ import type {
   WorkspacePathEntry,
 } from "./workspace-source"
 import { fileKindFromName, formatFileSize } from "./workspace-tree"
+import * as Predicate from "effect/Predicate"
 
 interface ServerFile {
   readonly id: string
@@ -27,8 +28,6 @@ interface ServerFile {
   readonly createdAt?: number
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null
 
 function toWorkspaceFile(raw: ServerFile): WorkspaceFile {
   return {
@@ -334,9 +333,9 @@ function parseThinkingLevel(value: string | undefined): ThinkingLevel | undefine
 }
 
 function toModelListEntry(raw: unknown): ModelListEntry | null {
-  if (!isRecord(raw)) return null
+  if (!Predicate.isObject(raw)) return null
   if (typeof raw.provider !== "string" || typeof raw.id !== "string") return null
-  const costRaw = isRecord(raw.cost) ? raw.cost : null
+  const costRaw = Predicate.isObject(raw.cost) ? raw.cost : null
   return {
     provider: raw.provider,
     id: raw.id,
@@ -395,7 +394,7 @@ export function useSettingsQuery() {
     persist: true,
     queryFn: async (): Promise<SettingsRecord> => {
       const res = await callBackend("settings.get", {})
-      if (!isRecord(res)) return {}
+      if (!Predicate.isObject(res)) return {}
       return {
         ...(typeof res.maxSubagents === "number" ? { maxSubagents: res.maxSubagents } : {}),
         ...(typeof res.model === "string" || res.model === null ? { model: res.model } : {}),
@@ -458,7 +457,7 @@ export function useStoredFilesQuery() {
       const res = await callBackend("file.list", {})
       if (!Array.isArray(res)) return []
       return (res as ServerFile[])
-        .filter((f) => isRecord(f) && typeof f.id === "string" && typeof f.name === "string")
+        .filter((f) => Predicate.isObject(f) && typeof f.id === "string" && typeof f.name === "string")
         .map(toWorkspaceFile)
         .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
     },
@@ -478,7 +477,7 @@ export function useWorkspaceTreeDataQuery() {
       const files: WorkspacePathEntry[] =
         res && Array.isArray(res.files)
           ? res.files
-              .filter((entry) => isRecord(entry) && typeof entry.path === "string")
+              .filter((entry) => Predicate.isObject(entry) && typeof entry.path === "string")
               .map((entry) => ({
                 path: entry.path,
                 size: typeof entry.size === "number" ? entry.size : 0,
@@ -488,7 +487,7 @@ export function useWorkspaceTreeDataQuery() {
       const folders: WorkspaceFolderEntry[] =
         res && Array.isArray(res.folders)
           ? res.folders
-              .filter((entry) => isRecord(entry) && typeof entry.path === "string")
+              .filter((entry) => Predicate.isObject(entry) && typeof entry.path === "string")
               .map((entry) => ({
                 path: entry.path,
                 createdAt: typeof entry.createdAt === "number" ? entry.createdAt : 0,
@@ -506,7 +505,7 @@ export function useSkillsQuery() {
       const res = await callBackend("skill.list", {})
       const skills = Array.isArray(res)
         ? res
-            .filter((s): s is { name: string; description?: string } => isRecord(s) && typeof s.name === "string")
+            .filter((s): s is { name: string; description?: string } => Predicate.isObject(s) && typeof s.name === "string")
             .map((s) => ({ name: s.name, description: typeof s.description === "string" ? s.description : "" }))
         : []
       setSkillListCache(skills)
@@ -541,7 +540,7 @@ export function useCatalogExploreQuery(params?: CatalogExploreParams, enabled = 
         ...(params?.category ? { category: params.category } : {}),
         ...(params?.forceRefresh ? { forceRefresh: params.forceRefresh } : {}),
       })
-      if (!isRecord(res)) {
+      if (!Predicate.isObject(res)) {
         return { items: [], categories: [], sources: [], managedHubs: [], fetchedAt: 0 }
       }
       return {
@@ -633,7 +632,7 @@ export function useMcpToolsQuery(serverName: string, enabled = true) {
     enabled: enabled && serverName.trim().length > 0,
     queryFn: async (): Promise<readonly McpToolInfo[]> => {
       const res = await callBackend("mcp.tools", { serverName })
-      if (isRecord(res) && Array.isArray(res.tools)) {
+      if (Predicate.isObject(res) && Array.isArray(res.tools)) {
         return res.tools as readonly McpToolInfo[]
       }
       return Array.isArray(res) ? (res as readonly McpToolInfo[]) : []
@@ -648,7 +647,7 @@ export function useSkillsDetailQuery() {
       const res = await callBackend("skill.list", {})
       if (!Array.isArray(res)) return []
       return (res as readonly unknown[])
-        .filter((s): s is Record<string, unknown> => isRecord(s) && typeof s.name === "string")
+        .filter((s): s is Record<string, unknown> => Predicate.isObject(s) && typeof s.name === "string")
         .map((s) => ({
           name: s.name as string,
           description: typeof s.description === "string" ? s.description : "",
@@ -671,7 +670,7 @@ export function useRoutinesQuery() {
       const res = await callBackend("routine.list", {})
       if (!Array.isArray(res)) return []
       return (res as readonly unknown[])
-        .filter((r): r is Record<string, unknown> => isRecord(r) && typeof r.id === "string")
+        .filter((r): r is Record<string, unknown> => Predicate.isObject(r) && typeof r.id === "string")
         .map((r) => ({
           ...(r as unknown as RoutineView),
           nextRunAt: typeof r.nextRunAt === "number" ? r.nextRunAt : null,

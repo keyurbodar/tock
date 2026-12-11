@@ -1,6 +1,9 @@
 import { CONTROL_API } from "@kiko/protocol"
 import { forgetBackend, getAuthToken, refreshBackend } from "~/backend/actions"
 import { getBackendConfig } from "./backend-config"
+import * as Schema from "effect/Schema"
+import { storedJson, withStorage } from "./web-storage"
+import { unless } from "~/lib/expected"
 
 const CF_OAUTH_AUTH_URL = "https://dash.cloudflare.com/oauth2/auth"
 const PKCE_VERIFIER_KEY = "kiko.cf.pkce.verifier"
@@ -8,21 +11,19 @@ const PKCE_STATE_KEY = "kiko.cf.pkce.state"
 const PKCE_FALLBACK_KEY = "kiko.cf.pkce.v1"
 const PKCE_TTL_MS = 10 * 60 * 1000
 
+/** The PKCE grant kept in localStorage too, for a callback that lands in a fresh tab (sessionStorage is per tab). */
+const pkceFallback = storedJson(
+  PKCE_FALLBACK_KEY,
+  Schema.Struct({ verifier: Schema.String, state: Schema.String, expiresAt: Schema.Number }),
+  undefined,
+)
+
 function savePkceGrant(verifier: string, state: string): void {
-  try {
-    sessionStorage.setItem(PKCE_VERIFIER_KEY, verifier)
-    sessionStorage.setItem(PKCE_STATE_KEY, state)
-  } catch {
-    // ignore storage errors
-  }
-  try {
-    localStorage.setItem(
-      PKCE_FALLBACK_KEY,
-      JSON.stringify({ verifier, state, expiresAt: Date.now() + PKCE_TTL_MS }),
-    )
-  } catch {
-    // ignore storage errors
-  }
+  withStorage("session", (storage) => {
+    storage.setItem(PKCE_VERIFIER_KEY, verifier)
+    storage.setItem(PKCE_STATE_KEY, state)
+  })
+  pkceFallback.write({ verifier, state, expiresAt: Date.now() + PKCE_TTL_MS })
 }
 
 export type ControlPlaneFault = "user" | "platform" | "unknown"
@@ -56,30 +57,19 @@ function assertOAuthState(paramsState: string | null | undefined, expectedState:
 }
 
 function consumePkceGrant(): { readonly verifier: string | null; readonly state: string | null } {
-  let verifier: string | null = null
-  let state: string | null = null
-  try {
-    verifier = sessionStorage.getItem(PKCE_VERIFIER_KEY)
-    state = sessionStorage.getItem(PKCE_STATE_KEY)
-    sessionStorage.removeItem(PKCE_VERIFIER_KEY)
-    sessionStorage.removeItem(PKCE_STATE_KEY)
-  } catch {
-    // ignore
+  const session = withStorage("session", (storage) => {
+    const grant = { verifier: storage.getItem(PKCE_VERIFIER_KEY), state: storage.getItem(PKCE_STATE_KEY) }
+    storage.removeItem(PKCE_VERIFIER_KEY)
+    storage.removeItem(PKCE_STATE_KEY)
+    return grant
+  })
+  const fallback = pkceFallback.read()
+  pkceFallback.remove()
+  if (session?.verifier) return { verifier: session.verifier, state: session.state }
+  if (fallback && Date.now() <= fallback.expiresAt) {
+    return { verifier: fallback.verifier, state: session?.state ?? fallback.state }
   }
-  try {
-    const raw = localStorage.getItem(PKCE_FALLBACK_KEY)
-    localStorage.removeItem(PKCE_FALLBACK_KEY)
-    if (!verifier && raw) {
-      const parsed = JSON.parse(raw) as { verifier?: string; state?: string; expiresAt?: number } | null
-      if (parsed?.verifier && (!parsed.expiresAt || Date.now() <= parsed.expiresAt)) {
-        verifier = parsed.verifier
-        state = state ?? parsed.state ?? null
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return { verifier, state }
+  return { verifier: null, state: session?.state ?? null }
 }
 
 /** Scopes required to deploy a Kiko Worker + SQLite Durable Object + optional R2 bucket into the user's CF account. */
@@ -138,9 +128,10 @@ async function controlPlaneFetch<T>(
   const signal =
     init.signal ?? (typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(35_000) : undefined)
   const res = await fetch(path, { ...init, headers, ...(signal ? { signal } : {}) })
-  const json = (await res.json().catch(() => null)) as
+  const json = (await res.json().catch(unless((error) => error instanceof SyntaxError))) as
     | (T & { ok?: boolean; error?: string; code?: string; errorCode?: string; fault?: string; message?: string; detail?: string })
     | null
+    | undefined
   if (!res.ok || !json || json.ok === false) {
     const rawMessage = json?.error || json?.message || json?.detail || `Control plane request failed (${res.status})`
     const fault: ControlPlaneFault =
@@ -190,17 +181,11 @@ const CONNECT_JOB_KEY = "kiko.connect.job.v1"
 
 /** The connect job this browser started and has not finished watching: it survives a reload or a closed tab (C5). */
 export function pendingConnectJob(): string | null {
-  try {
-    return localStorage.getItem(CONNECT_JOB_KEY)
-  } catch {
-    return null
-  }
+  return withStorage("local", (storage) => storage.getItem(CONNECT_JOB_KEY)) ?? null
 }
 
 export function clearPendingConnectJob(): void {
-  try {
-    localStorage.removeItem(CONNECT_JOB_KEY)
-  } catch {}
+  withStorage("local", (storage) => storage.removeItem(CONNECT_JOB_KEY))
 }
 
 // StrictMode double effects and remounts must never spend the single-use authorization code twice.
@@ -227,9 +212,7 @@ export function startConnectJob(clerkToken: string, params: { readonly code: str
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
       }),
     })
-    try {
-      localStorage.setItem(CONNECT_JOB_KEY, jobId)
-    } catch {}
+    withStorage("local", (storage) => storage.setItem(CONNECT_JOB_KEY, jobId))
     return jobId
   })()
 

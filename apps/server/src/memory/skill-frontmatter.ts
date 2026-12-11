@@ -1,3 +1,4 @@
+import * as Predicate from "effect/Predicate";
 import { parseSkill, parseSkillName } from "agents/skills";
 import * as Yaml from "effect/encoding/Yaml";
 import * as Result from "effect/Result";
@@ -27,46 +28,46 @@ export function slugifySkillName(raw: string): string {
     .replace(/^-|-$/g, "");
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export function parseFrontmatter(md: string): ParsedSkillFrontmatter {
+/** A SKILL.md's frontmatter, or why its YAML is not a mapping. */
+function decodeFrontmatter(md: string): Result.Result<ParsedSkillFrontmatter, string> {
   const emptyMatch = EMPTY_FRONTMATTER_RE.exec(md);
-  if (emptyMatch) {
-    return { fields: {}, body: emptyMatch[1] ?? "" };
-  }
+  if (emptyMatch) return Result.succeed({ fields: {}, body: emptyMatch[1] ?? "" });
   const m = FRONTMATTER_RE.exec(md);
-  if (!m) return { fields: {}, body: md };
-  const rawYaml = m[1] ?? "";
+  if (!m) return Result.succeed({ fields: {}, body: md });
   const body = m[2] ?? "";
-  const outcome = Yaml.parse(rawYaml);
-  if (Result.isFailure(outcome)) {
-    throw new Error(`invalid_skill_frontmatter:${outcome.failure.message}`);
-  }
+  const outcome = Yaml.parse(m[1] ?? "");
+  if (Result.isFailure(outcome))
+    return Result.fail(`invalid_skill_frontmatter:${outcome.failure.message}`);
   const parsed = outcome.success;
-  if (parsed === null || parsed === undefined) {
-    return { fields: {}, body };
-  }
-  if (!isRecord(parsed)) {
-    throw new Error("invalid_skill_frontmatter:expected_mapping");
-  }
+  if (parsed === null || parsed === undefined) return Result.succeed({ fields: {}, body });
+  if (!Predicate.isObject(parsed)) return Result.fail("invalid_skill_frontmatter:expected_mapping");
   const spec = parseSkill(md);
   if (spec.ok) {
-    return {
+    return Result.succeed({
       name: spec.value.name,
       description: spec.value.description,
       fields: parsed,
       body: spec.value.body,
-    };
+    });
   }
   const rawName = typeof parsed.name === "string" ? parsed.name.trim() || undefined : undefined;
   const specName = rawName ? parseSkillName(rawName) : null;
   const name = specName && specName.ok ? specName.value : rawName;
   const description =
     typeof parsed.description === "string" ? parsed.description.trim() || undefined : undefined;
-  return { name, description, fields: parsed, body };
+  return Result.succeed({ name, description, fields: parsed, body });
 }
+
+/** The frontmatter of a SKILL.md the owner is saving; invalid YAML is refused with its reason. */
+export function parseFrontmatter(md: string): ParsedSkillFrontmatter {
+  const decoded = decodeFrontmatter(md);
+  if (Result.isFailure(decoded)) throw new Error(decoded.failure);
+  return decoded.success;
+}
+
+/** The frontmatter of an upstream or uploaded file, or undefined when it does not parse (the caller falls back). */
+export const frontmatterOrUndefined = (md: string): ParsedSkillFrontmatter | undefined =>
+  Result.getOrUndefined(decodeFrontmatter(md));
 
 export function parseGitHubSkillTarget(
   input: string,

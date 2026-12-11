@@ -3,6 +3,7 @@ import { lazyModule } from "~/lib/lazy"
 
 const MAX_COPY_IMAGE_PIXELS = 64_000_000
 import { runtime } from "~/lib/runtime"
+import { isFetchFailure, unless } from "~/lib/expected"
 
 const loadDecodePreview = lazyModule(() => import("@kiko/client/lib/decodeImagePreview"))
 
@@ -51,7 +52,7 @@ function readDataUrlBlob(src: string): Blob {
 }
 
 async function fetchMediaBlob(src: string): Promise<Blob> {
-  const response = await fetch(src).catch(() => null)
+  const response = await fetch(src).catch(unless(isFetchFailure))
   if (response?.ok) return response.blob()
   const status = response?.status
   if (status !== undefined) {
@@ -102,12 +103,17 @@ export async function readMediaPng(src: string, existingBlob?: Blob): Promise<Bl
       const isTiff = /^image\/tiff$/i.test(mime) || /\.tiff?(?:$|[?#])/i.test(src)
       if (isHeic || isTiff) {
         const controller = new AbortController()
-        try {
-          const { decodeImagePreview } = await loadDecodePreview()
-          return await runtime.runPromise(decodeImagePreview(url, isHeic), { signal: controller.signal })
-        } catch {
-          // Fall through to the standard decode error below.
-        }
+        const { decodeImagePreview } = await loadDecodePreview()
+        const transcoded = await runtime
+          .runPromise(decodeImagePreview(url, isHeic), { signal: controller.signal })
+          .then(
+            (value) => ({ ok: true as const, value }),
+            (transcodeCause: unknown) => ({ ok: false as const, transcodeCause }),
+          )
+        if (transcoded.ok) return transcoded.value
+        throw new Error("The browser could not decode this image for copying. Try saving it instead.", {
+          cause: new AggregateError([cause, transcoded.transcodeCause]),
+        })
       }
       throw new Error(
         "The browser could not decode this image for copying. Try saving it instead.",

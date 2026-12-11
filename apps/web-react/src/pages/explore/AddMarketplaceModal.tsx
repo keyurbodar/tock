@@ -14,6 +14,7 @@ import {
   PRIMARY_PILL_BUTTON_CLASS,
   SECONDARY_PILL_BUTTON_CLASS,
 } from "./explore-shared"
+import * as Predicate from "effect/Predicate"
 
 type ModalStep = "choose" | "curated" | "repo"
 
@@ -177,8 +178,8 @@ function formatRepoLabel(raw: string): string {
 function extractErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof Error && err.message.trim()) return err.message
   if (typeof err === "string" && err.trim()) return err
-  if (typeof err === "object" && err !== null && "message" in err) {
-    const msg = (err as { readonly message?: unknown }).message
+  if (Predicate.hasProperty(err, "message")) {
+    const msg = err.message
     if (typeof msg === "string" && msg.trim()) return msg
   }
   return fallback

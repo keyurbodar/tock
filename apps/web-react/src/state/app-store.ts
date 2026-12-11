@@ -50,6 +50,7 @@ import { isConnected, RequestError, type ConnectionPhase } from "~/backend/conne
 import { runtime } from "~/lib/runtime"
 import type { ChatStatus } from "~/lib/status"
 import { mergeSessions } from "./sessions"
+import { isRequestError, unless } from "~/lib/expected"
 
 export interface Outgoing {
   readonly id: string
@@ -803,8 +804,8 @@ function purgeThread(id: string): void {
       for (const item of items) {
         if (item.sessionId === id) void idb.del("outbox", item.id)
       }
-    } catch {
-      // Best-effort outbox sweep; the thread itself is already gone locally.
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error
     }
   })()
 }
@@ -1002,8 +1003,8 @@ async function hydrateThreadSubagents(sessionId: string): Promise<void> {
         childRes.parent ? { childThreadId: sessionId, parent: childRes.parent } : undefined,
       )
     }
-  } catch {
-    // Best-effort hydration; reconnect will retry.
+  } catch (error) {
+    if (!Schema.is(RequestError)(error)) throw error
   }
 }
 
@@ -1056,7 +1057,7 @@ function markRead(sessionId: string): void {
   if (!session?.meta?.unread) return
   if (useAppStore.getState().activeThreadId !== sessionId) return
   if (typeof document !== "undefined" && document.hidden) return
-  void callBackend("thread.read", { threadId: sessionId, at: Date.now() }).catch(() => undefined)
+  void callBackend("thread.read", { threadId: sessionId, at: Date.now() }).catch(unless(isRequestError))
 }
 
 if (typeof document !== "undefined") {
@@ -1267,7 +1268,7 @@ export function onConnectionPhase(connection: ConnectionPhase): void {
   if (!useAppStore.getState().owner) {
     void callBackend("owner.get", {})
       .then((owner) => useAppStore.setState({ owner }))
-      .catch(() => undefined)
+      .catch(unless(isRequestError))
   }
   void flushOutbox()
 }

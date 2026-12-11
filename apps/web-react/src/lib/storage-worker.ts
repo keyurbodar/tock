@@ -1,3 +1,4 @@
+import * as Predicate from "effect/Predicate"
 /**
  * IndexedDB v3 persistence engine: runs inside a Dedicated Web Worker off the main thread when available, and is also
  * directly callable on the main thread as a transparent fallback (Vitest/Bun tests, unsupported environments).
@@ -73,7 +74,6 @@ export type StorageWorkerResponse =
   | { readonly id: number; readonly ok: true; readonly value: unknown }
   | { readonly id: number; readonly ok: false; readonly error: string }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
 
 let opening: Promise<IDBDatabase | null> | undefined
 
@@ -81,7 +81,7 @@ export function resetIdbConnectionForTests(): void {
   opening = undefined
 }
 
-const isInvalidStateError = (value: unknown): boolean => isRecord(value) && value.name === "InvalidStateError"
+const isInvalidStateError = (value: unknown): boolean => Predicate.isObject(value) && value.name === "InvalidStateError"
 
 function openDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === "undefined") return Promise.resolve(null)
@@ -199,8 +199,8 @@ function threadKeyRange(sessionId: string, startSeq = 0): IDBKeyRange {
 
 function sortSessionsDesc(sessions: readonly unknown[]): unknown[] {
   return [...sessions].sort((a, b) => {
-    const at = isRecord(a) && typeof a.updatedAt === "number" ? a.updatedAt : 0
-    const bt = isRecord(b) && typeof b.updatedAt === "number" ? b.updatedAt : 0
+    const at = Predicate.isObject(a) && typeof a.updatedAt === "number" ? a.updatedAt : 0
+    const bt = Predicate.isObject(b) && typeof b.updatedAt === "number" ? b.updatedAt : 0
     return bt - at
   })
 }
@@ -351,7 +351,7 @@ async function execPutSessions(db: IDBDatabase, sessions: readonly unknown[], ol
   const metaStore = tx.objectStore("meta")
   sessionsStore.clear()
   for (const item of sessions) {
-    if (isRecord(item) && typeof item.id === "string") {
+    if (Predicate.isObject(item) && typeof item.id === "string") {
       sessionsStore.put(item)
     }
   }
@@ -493,7 +493,7 @@ export async function executeStorageOp(op: StorageOp): Promise<unknown> {
         return res
       }
       if (op.store === "sessions") {
-        if (!isRecord(op.value)) return undefined
+        if (!Predicate.isObject(op.value)) return undefined
         const record = typeof op.value.id === "string" ? op.value : { ...op.value, id: op.key }
         const tx = createTx(db, ["sessions", "meta"], "readwrite", "relaxed")
         const res = await reqPromise(tx.objectStore("sessions").put(record))
@@ -505,9 +505,9 @@ export async function executeStorageOp(op: StorageOp): Promise<unknown> {
         if (Array.isArray(op.value)) {
           return execAppendEntries(db, op.key, op.value, { stream: null })
         }
-        if (isRecord(op.value) && Array.isArray(op.value.entries)) {
+        if (Predicate.isObject(op.value) && Array.isArray(op.value.entries)) {
           const stream =
-            isRecord(op.value.stream) && typeof op.value.stream.streamId === "string" && typeof op.value.stream.seq === "number"
+            Predicate.isObject(op.value.stream) && typeof op.value.stream.streamId === "string" && typeof op.value.stream.seq === "number"
               ? { streamId: op.value.stream.streamId, seq: op.value.stream.seq }
               : null
           return execAppendEntries(db, op.key, op.value.entries, { stream })

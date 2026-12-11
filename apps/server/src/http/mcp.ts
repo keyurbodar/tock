@@ -2,6 +2,11 @@ import { resolveRequestOwner } from "../security/access.js";
 import { authenticateRequest } from "../security/runtime.js";
 import { bytesToBase64Url, constantTimeEqual } from "../lib/crypto.js";
 import { escapeHtml } from "../lib/text.js";
+import { decodeJsonOr } from "../platform/Json.js";
+import * as Schema from "effect/Schema";
+
+/** A request body as JSON; anything that does not parse is treated as no body. */
+const decodeJsonBody = decodeJsonOr(Schema.Unknown, undefined);
 import type { WorkerEnv as Env } from "../worker-env.js";
 import { signOAuthEnvelope, verifyOAuthEnvelope, type McpScope } from "../mcp/McpOAuth.js";
 
@@ -106,7 +111,13 @@ async function verifyCsrfToken(token: string, owner: string, secret: string): Pr
   if (parts.length !== 3) return false;
   const [nonce, expStr, sig] = parts as [string, string, string];
   const expiresAt = Number(expStr);
-  if (!nonce || !sig || !Number.isFinite(expiresAt) || expiresAt < Date.now() || expiresAt > Date.now() + CSRF_TTL_MS) {
+  if (
+    !nonce ||
+    !sig ||
+    !Number.isFinite(expiresAt) ||
+    expiresAt < Date.now() ||
+    expiresAt > Date.now() + CSRF_TTL_MS
+  ) {
     return false;
   }
   const expected = await signCsrfPayload(`${owner}.${expStr}.${nonce}`, secret);
@@ -172,10 +183,12 @@ export async function handleInboundMcpRequest(
     if (!signingKey.trim()) {
       return Response.json({ error: "oauth_not_configured" }, { status: 503 });
     }
-    const body = (await request.json().catch(() => null)) as {
-      client_name?: string;
-      redirect_uris?: string[];
-    } | null;
+    const body = decodeJsonBody(await request.text()) as
+      | {
+          client_name?: string;
+          redirect_uris?: string[];
+        }
+      | undefined;
     if (!body?.redirect_uris?.length) {
       return Response.json({ error: "invalid_client_metadata" }, { status: 400 });
     }
@@ -254,7 +267,11 @@ export async function handleInboundMcpRequest(
       }
       const form = await request.formData();
       const csrfToken = String(
-        form.get("csrf_token") ?? form.get("csrf_nonce") ?? form.get("nonce") ?? form.get("_csrf") ?? "",
+        form.get("csrf_token") ??
+          form.get("csrf_nonce") ??
+          form.get("nonce") ??
+          form.get("_csrf") ??
+          "",
       );
       if (!csrfToken || !(await verifyCsrfToken(csrfToken, auth.owner, signingKey))) {
         return new Response("Forbidden", { status: 403 });
@@ -300,12 +317,11 @@ export async function handleInboundMcpRequest(
     const ct = request.headers.get("content-type") ?? "";
     let params: Record<string, string> = {};
     if (ct.includes("application/json")) {
-      params = (await request.json().catch(() => ({}))) as Record<string, string>;
+      params = (decodeJsonBody(await request.text()) ?? {}) as Record<string, string>;
+    } else if (ct.includes("multipart/form-data")) {
+      for (const [k, v] of (await request.formData()).entries()) params[k] = String(v);
     } else {
-      const fd = await request.formData().catch(() => null);
-      if (fd) {
-        for (const [k, v] of fd.entries()) params[k] = String(v);
-      }
+      for (const [k, v] of new URLSearchParams(await request.text())) params[k] = v;
     }
     if (params.grant_type !== "authorization_code") {
       return Response.json({ error: "unsupported_grant_type" }, { status: 400 });
@@ -356,7 +372,7 @@ export async function handleInboundMcpRequest(
     if (request.method !== "POST") {
       return new Response(null, { status: 405 });
     }
-    const body = (await request.json().catch(() => null)) as JsonRpcRequest | null;
+    const body = decodeJsonBody(await request.text()) as JsonRpcRequest | undefined;
     if (!body?.method) {
       return rpcErr(body?.id, -32600, "Invalid Request");
     }
@@ -370,9 +386,7 @@ export async function handleInboundMcpRequest(
     if (body.method === "notifications/initialized") {
       return new Response(null, { status: 202 });
     }
-    const visibleTools = MCP_TOOLS.filter(
-      (t) => grant.scope === "write" || t.scope === "read",
-    );
+    const visibleTools = MCP_TOOLS.filter((t) => grant.scope === "write" || t.scope === "read");
     if (body.method === "tools/list") {
       return rpcOk(body.id, {
         tools: visibleTools.map((t) => ({

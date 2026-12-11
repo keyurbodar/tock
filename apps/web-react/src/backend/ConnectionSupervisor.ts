@@ -82,8 +82,8 @@ const connectionLost = () => new RequestError({ code: "disconnected", message: "
 
 const asRequestError = (cause: unknown): RequestError => {
   if (Schema.is(RequestError)(cause)) return cause
-  if (typeof cause === "object" && cause !== null && "code" in cause && typeof cause.code === "string") {
-    const message = "message" in cause && typeof cause.message === "string" ? cause.message : String(cause)
+  if (Predicate.hasProperty(cause, "code") && typeof cause.code === "string") {
+    const message = Predicate.hasProperty(cause, "message") && typeof cause.message === "string" ? cause.message : String(cause)
     return new RequestError({ code: cause.code, message })
   }
   return new RequestError({ code: "failed", message: cause instanceof Error ? cause.message : String(cause) })
@@ -95,7 +95,7 @@ const isTransportFailure = (cause: Cause.Cause<unknown>): boolean =>
 /** A server refusal ends a stream for this session: retrying re-asks the same refusal forever. */
 const isRpcFailure = (cause: Cause.Cause<unknown>): boolean =>
   cause.reasons.some(
-    (reason) => reason._tag === "Fail" && typeof reason.error === "object" && reason.error !== null && "_tag" in reason.error && reason.error._tag === "RpcFailure",
+    (reason) => reason._tag === "Fail" && Predicate.isTagged(reason.error, "RpcFailure"),
   )
 
 const decodeHealth = Schema.decodeUnknownOption(BackendHealth)

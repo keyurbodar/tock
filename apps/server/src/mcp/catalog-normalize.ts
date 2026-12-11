@@ -11,6 +11,8 @@ import {
   canonicalizeCategory,
   UPPERCASE_WORDS,
 } from "./catalog-categories.js";
+import * as Schema from "effect/Schema";
+import { decodeJsonOr } from "../platform/Json.js";
 
 /** Pure normalisation of upstream catalog payloads (registries, marketplaces, Composio) into catalog items. */
 export const SOURCE_COLUMNS =
@@ -221,14 +223,11 @@ export function slugify(value: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+const decodeCachedItems = decodeJsonOr(Schema.Array(Schema.Unknown), []);
+
+/** A source's cached items, which this store wrote; a corrupt cache reads as empty. */
 export function parseCachedItems(raw: string | null): CatalogItem[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as CatalogItem[]) : [];
-  } catch {
-    return [];
-  }
+  return decodeCachedItems(raw) as CatalogItem[];
 }
 
 export function normalizeRegistryServers(

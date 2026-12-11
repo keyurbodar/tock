@@ -7,6 +7,14 @@ import {
   type McpToolPolicy,
   type McpToolSummary,
 } from "./policy.js";
+import * as Schema from "effect/Schema";
+import { decodeJsonOr } from "../platform/Json.js";
+
+const EMPTY_INPUT_SCHEMA: Record<string, unknown> = { type: "object", properties: {} };
+const decodeInputSchema = decodeJsonOr(
+  Schema.Record(Schema.String, Schema.Unknown),
+  EMPTY_INPUT_SCHEMA,
+);
 
 /** The SQLite index of each MCP server's tools (with an FTS table for search), filtered by the server's policy. */
 export function makeToolIndex(sql: SqlStorage) {
@@ -48,11 +56,11 @@ export function makeToolIndex(sql: SqlStorage) {
     serverName: string,
     policy: McpToolPolicy,
     rawTools: readonly McpToolDef[],
+    now: number,
   ): McpToolDef[] {
     const filtered = rawTools
       .filter((t) => isToolAllowed(t.name, policy))
       .map((t) => ({ ...t, serverName }));
-    const now = Date.now();
     clear(serverName);
     for (const tool of filtered) {
       sql.exec(
@@ -105,12 +113,7 @@ export function makeToolIndex(sql: SqlStorage) {
     for (const r of rows) {
       const name = String(r.tool_name);
       if (!isToolAllowed(name, policy)) continue;
-      let inputSchema: Record<string, unknown> = { type: "object", properties: {} };
-      try {
-        inputSchema = JSON.parse(String(r.input_schema_json ?? "{}")) as Record<string, unknown>;
-      } catch {
-        inputSchema = { type: "object", properties: {} };
-      }
+      const inputSchema = decodeInputSchema(r.input_schema_json);
       out.push({
         serverName: String(r.server_name),
         name,
@@ -161,14 +164,7 @@ export function makeToolIndex(sql: SqlStorage) {
       const readOnly = Number(r.read_only) === 1;
       matches.push({ serverName, name, description: clipOneLine(description, 160), readOnly });
       if (tools.length < topSchemaLimit) {
-        let inputSchema: Record<string, unknown>;
-        try {
-          inputSchema = JSON.parse(String(r.input_schema_json ?? "{}")) as Record<string, unknown>;
-        } catch (err) {
-          throw new Error(
-            `corrupt_mcp_tool_schema:${serverName}/${name}:${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
+        const inputSchema = decodeInputSchema(r.input_schema_json);
         tools.push({ serverName, name, description, inputSchema, readOnly });
       }
     }

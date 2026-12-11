@@ -4,6 +4,7 @@ import { AppIcon } from "~/components/ui/huge-icon"
 import { memo, useState } from "react"
 import { cn } from "~/lib/utils"
 import { highlightCode, SUGAR_HIGH } from "~/lib/code-highlight"
+import { isClipboardUnavailable, writeTextToClipboard } from "~/lib/clipboard"
 
 export interface MarkdownCodeBlockProps {
   readonly code: string
@@ -16,31 +17,13 @@ export interface MarkdownCodeBlockProps {
 const COPY_FEEDBACK_MS = 1500
 
 async function copyText(text: string): Promise<boolean> {
-  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text)
-      return true
-    } catch {
-      // Fall through to execCommand fallback below.
-    }
-  }
-  if (typeof document === "undefined") return false
-  const textarea = document.createElement("textarea")
-  textarea.value = text
-  textarea.setAttribute("readonly", "")
-  textarea.style.position = "fixed"
-  textarea.style.opacity = "0"
-  textarea.style.pointerEvents = "none"
-  document.body.appendChild(textarea)
-  textarea.select()
-  let ok = false
   try {
-    ok = document.execCommand("copy")
-  } catch {
-    ok = false
+    await writeTextToClipboard(text)
+    return true
+  } catch (error) {
+    if (isClipboardUnavailable(error)) return false
+    throw error
   }
-  document.body.removeChild(textarea)
-  return ok
 }
 
 export const MarkdownCodeBlock = memo(function MarkdownCodeBlock({

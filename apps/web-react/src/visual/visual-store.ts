@@ -3,15 +3,14 @@ import { isOpenUICode, isVisualSpec, mergeOpenUI } from "@kiko/protocol/visual/p
 import { create } from "zustand"
 import { onDomainChange } from "~/lib/live-sync"
 import { callBackend } from "~/backend/calls"
+import * as Predicate from "effect/Predicate"
+import { isRequestError, unless } from "~/lib/expected"
 
 const MAX_CACHED_VISUALS = 100
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
 
 function isSurfaceOrVisualDoc(value: unknown): value is SurfaceDocument {
-  if (!isRecord(value)) return false
+  if (!Predicate.isObject(value)) return false
   if (typeof value.id !== "string" || value.id.length === 0) return false
   if (typeof value.version !== "number") return false
   if (value.status !== "open" && value.status !== "closed") return false
@@ -27,9 +26,9 @@ function normalizeIncomingDoc(raw: unknown): SurfaceDocument | null {
   const candidate =
     isSurfaceOrVisualDoc(raw)
       ? raw
-      : isRecord(raw) && isSurfaceOrVisualDoc(raw.surface)
+      : Predicate.isObject(raw) && isSurfaceOrVisualDoc(raw.surface)
         ? raw.surface
-        : isRecord(raw) && isSurfaceOrVisualDoc(raw.visual)
+        : Predicate.isObject(raw) && isSurfaceOrVisualDoc(raw.visual)
           ? raw.visual
           : null
   if (!candidate) return null
@@ -41,9 +40,9 @@ function normalizeIncomingDoc(raw: unknown): SurfaceDocument | null {
     : isVisualSpec(rawRec.spec)
       ? rawRec.spec
       : undefined
-  const state = isRecord(rawRec.state)
+  const state = Predicate.isObject(rawRec.state)
     ? rawRec.state
-    : isRecord(candidate.data)
+    : Predicate.isObject(candidate.data)
       ? candidate.data
       : (spec?.state ?? {})
 
@@ -178,8 +177,6 @@ onDomainChange("surfaces", (event) => {
         const fetched = normalizeIncomingDoc(res)
         if (fetched) useVisualStore.getState().receiveVisualUpdate(fetched)
       })
-      .catch(() => {
-        // Ignore transient fetch errors; subsequent domain updates reconcile state.
-      })
+      .catch(unless(isRequestError))
   }
 })

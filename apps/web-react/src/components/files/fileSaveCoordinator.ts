@@ -103,8 +103,8 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
       } else {
         try {
           this.options.onFailed?.(result)
-        } catch {
-          // Ignore failures from the failure callback so autosave keeps moving.
+        } catch (error) {
+          reportError(error)
         }
       }
     } finally {

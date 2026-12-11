@@ -352,8 +352,8 @@ const make = Effect.gen(function* () {
 
   const recordConsolidationFailure = Effect.fn("Memory.recordConsolidationFailure")(
     (sessionId: string, error: string) =>
-      Effect.sync((): void => {
-        recordConsolidationFailureRow(sql, sessionId, error);
+      Effect.map(Clock.currentTimeMillis, (now): void => {
+        recordConsolidationFailureRow(sql, sessionId, error, now);
       }),
   );
 

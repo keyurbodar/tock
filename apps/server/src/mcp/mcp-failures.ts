@@ -15,7 +15,9 @@ export function makeFailureReporting({
   toolCache,
   cachedServer,
   evictConnection,
+  clock,
 }: {
+  readonly clock: Clock.Clock;
   readonly sql: SqlStorage;
   readonly events: DomainEvents["Service"];
   readonly index: McpToolIndex;
@@ -31,7 +33,7 @@ export function makeFailureReporting({
     error: string | null,
     failureKind: McpFailureKind | null = null,
   ): void {
-    const now = Date.now();
+    const now = clock.currentTimeMillisUnsafe();
     sql.exec(
       `UPDATE tock_mcp_servers SET tool_count = ?, checked_at = ?, last_error = ?, last_failure_kind = ? WHERE name = ?`,
       toolCount,

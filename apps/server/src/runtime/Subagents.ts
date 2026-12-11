@@ -165,6 +165,7 @@ const make = Effect.gen(function* () {
   const { sql } = yield* DoStorage;
   const events = yield* DomainEvents;
   const settings = yield* Settings;
+  const clock = yield* Clock.Clock;
   const waiters: Array<() => void> = [];
   const lastProgressAt = new Map<string, { at: number; kind: string }>();
 
@@ -180,7 +181,7 @@ const make = Effect.gen(function* () {
   });
 
   function pruneStale(): void {
-    const now = Date.now();
+    const now = clock.currentTimeMillisUnsafe();
     const cutoff = now - STALE_SLOT_MS;
     sql.exec(
       `UPDATE tock_subagents

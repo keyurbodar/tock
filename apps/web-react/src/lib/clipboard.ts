@@ -1,3 +1,14 @@
+import * as Schema from "effect/Schema"
+/** The page may not write the clipboard: no API here, or the browser denied it (NotAllowedError). */
+export class ClipboardUnavailable extends Schema.TaggedError<ClipboardUnavailable>()("ClipboardUnavailable", {
+  message: Schema.String,
+}) {}
+
+/** The browser refused a clipboard write (permission or focus). */
+const isClipboardRefused = (error: unknown): boolean => error instanceof DOMException
+
+export const isClipboardUnavailable = Schema.is(ClipboardUnavailable)
+
 export interface ClipboardTarget {
   readonly target: string
   readonly unavailable: string
@@ -10,8 +21,8 @@ export async function writeTextToClipboard(value: string, target?: ClipboardTarg
     try {
       await navigator.clipboard.writeText(value)
       return
-    } catch {
-      // Fall through to execCommand fallback
+    } catch (error) {
+      if (!isClipboardRefused(error)) throw error
     }
   }
   if (typeof document !== "undefined") {
@@ -23,16 +34,11 @@ export async function writeTextToClipboard(value: string, target?: ClipboardTarg
     textarea.style.pointerEvents = "none"
     document.body.appendChild(textarea)
     textarea.select()
-    let ok = false
-    try {
-      ok = document.execCommand("copy")
-    } catch {
-      ok = false
-    }
+    const ok = document.execCommand("copy")
     document.body.removeChild(textarea)
     if (ok) return
   }
-  throw new Error(target?.unavailable ?? "Clipboard API is unavailable.")
+  throw new ClipboardUnavailable({ message: target?.unavailable ?? "Clipboard API is unavailable." })
 }
 
 /** Writes a binary blob (such as an image) to the clipboard under its MIME type. */
@@ -49,7 +55,6 @@ export async function writeBlobToClipboard(
   }
   try {
     const bytes = Promise.resolve(blob)
-    void bytes.catch(() => undefined)
     const resolved = await bytes
     const type = resolved.type || "image/png"
     await navigator.clipboard.write([new ClipboardItem({ [type]: resolved })])

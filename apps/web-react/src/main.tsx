@@ -36,6 +36,7 @@ import { appRegistry, BackendQueriesContext } from "~/state/query-atoms"
 import { router } from "~/router"
 import { installLiveResize } from "~/shell/resize"
 import { bootApp, noMeta, useAppStore, type Session } from "~/state/app-store"
+import { reportAndNull } from "~/lib/expected"
 
 declare global {
   interface Window {
@@ -167,7 +168,7 @@ async function start(): Promise<void> {
     installHotSnapshotSync()
     // Production builds ship a versioned shell worker (vite/service-worker.ts): offline reloads still paint from cache.
     if (import.meta.env.PROD && "serviceWorker" in navigator) {
-      addEventListener("load", () => void navigator.serviceWorker.register("/sw.js").catch(() => undefined), { once: true })
+      addEventListener("load", () => void navigator.serviceWorker.register("/sw.js").catch(reportAndNull), { once: true })
     }
   }
 

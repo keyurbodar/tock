@@ -615,6 +615,7 @@ const make = Effect.gen(function* () {
       toolCache,
       cachedServer: (name) => serverCache?.get(name),
       evictConnection,
+      clock: yield* Clock.Clock,
     });
   const {
     discover,

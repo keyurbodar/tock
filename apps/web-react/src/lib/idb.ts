@@ -38,13 +38,7 @@ function disableWorkerAndFallback(): void {
   workerUnavailable = true
   const active = worker
   worker = null
-  if (active) {
-    try {
-      active.terminate()
-    } catch {
-      // Ignore terminate failures on already-broken workers.
-    }
-  }
+  active?.terminate()
   fallbackAllPending()
 }
 

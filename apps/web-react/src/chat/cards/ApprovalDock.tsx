@@ -18,6 +18,7 @@ import {
 import { ToolActivityIconView, WorkLogRow } from "~/components/chat/TimelineWorkLog"
 import { Button } from "~/components/ui/button"
 import { answerAsk } from "~/state/app-store"
+import { isRequestError, unless } from "~/lib/expected"
 
 /** T3 Code's primary approval option pair for approvals that carry no custom options. */
 const DEFAULT_OPTIONS: readonly ProviderApprovalOption[] = [
@@ -116,7 +117,7 @@ export const ApprovalDock = memo(function ApprovalDock({
       if (!answer || isResponding) return
       setIsResponding(true)
       void answerAsk(sessionId, answer)
-        .catch(() => undefined)
+        .catch(unless(isRequestError))
         .finally(() => setIsResponding(false))
     },
     [isResponding, sessionId],
@@ -188,7 +189,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
       if (!answer || isResponding) return
       setIsResponding(true)
       void answerAsk(sessionId, answer)
-        .catch(() => undefined)
+        .catch(unless(isRequestError))
         .finally(() => setIsResponding(false))
     },
     [isResponding, sessionId],

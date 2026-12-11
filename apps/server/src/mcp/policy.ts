@@ -1,5 +1,7 @@
 import { clipOneLine } from "../lib/text.js";
 import type { McpFailureKind, McpServerRecord, McpServerView } from "../types.js";
+import * as Schema from "effect/Schema";
+import { decodeJsonOr } from "../platform/Json.js";
 
 export type { McpFailureKind };
 
@@ -141,6 +143,8 @@ export function referencedSecrets(headersJson: string): string[] {
   return [...names];
 }
 
+const decodeHeaders = decodeJsonOr(Schema.Record(Schema.String, Schema.Unknown), {});
+
 export function mcpServerView(
   server: McpServerRecord,
   live?: { state?: string; authUrl?: string },
@@ -148,7 +152,7 @@ export function mcpServerView(
   const { headersJson, managerServerId: _manager, ...rest } = server;
   return {
     ...rest,
-    headerNames: Object.keys(JSON.parse(headersJson || "{}") as object),
+    headerNames: Object.keys(decodeHeaders(headersJson)),
     ...(live?.state ? { connectionState: live.state } : {}),
     ...(live?.authUrl ? { authUrl: live.authUrl } : {}),
   };

@@ -34,7 +34,10 @@ describe("web-react live-sync + query invalidation", () => {
       invalidate: (...keys) => invalidated.push(...keys),
       invalidateAll: () => invalidated.push("all"),
     })
-    {
+    const reportErrorBefore = globalThis.reportError
+    const reported: unknown[] = []
+    globalThis.reportError = (error) => reported.push(error)
+    try {
       const seen: DomainChangeEvent[] = []
       hub.onDomainChange("files", () => {
         throw new Error("boom")
@@ -58,8 +61,11 @@ describe("web-react live-sync + query invalidation", () => {
         "schedules:delete:sched-1",
       ])
       expect(invalidated).toEqual([["files"], ["schedules"], "all"])
+      expect(reported.map((error) => (error as Error).message)).toEqual(["boom"])
 
       off()
+    } finally {
+      globalThis.reportError = reportErrorBefore
     }
   })
 })
