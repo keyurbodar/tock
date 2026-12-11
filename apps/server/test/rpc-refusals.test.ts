@@ -48,8 +48,6 @@ describe("RPCs refuse what they cannot find", () => {
 describe("connecting a provider by API key", () => {
   it("validates and saves the key, then tells clients to refetch models", async () => {
     const kiko = await connect("rpc-provider-key@test", [fauxAssistantMessage(fauxText("ok"))]);
-    await kiko.call("notes.read", { chat: "ready" });
-    await kiko.until(() => kiko.events.find((event) => event.event === "notes.sync"), "the app event subscription");
     expect(await kiko.call("providers.setApiKey", { providerId: "faux", apiKey: "k-1" })).toEqual({ providerId: "faux", modelCount: 1 });
     expect(await kiko.call("providers.list")).toContainEqual(expect.objectContaining({ id: "faux", configured: true, authType: "api_key" }));
     await kiko.until(
