@@ -51,15 +51,18 @@ export const layer = Layer.effect(
       return next
     })
 
+    /** A failed check changes nothing: the next interval or tab switch checks again. */
     const checkRelease = Effect.fn("BackendSync.checkRelease")(function* () {
       if (document.visibilityState === "hidden") return
-      const health = yield* controlPlane.health
+      const answer = yield* Effect.option(controlPlane.health)
+      if (Option.isNone(answer)) return
+      const health = answer.value
       const remote = health.webBuildId?.trim()
       if (remote && __KIKO_WEB_BUILD_ID__ !== "dev" && remote !== __KIKO_WEB_BUILD_ID__) {
         yield* SubscriptionRef.set(latestWebBuildId, Option.some(remote))
       }
       const stored = yield* SubscriptionRef.get(config.current)
-      if (Option.isSome(stored) && stored.value.latestVersion !== health.latestServerVersion) yield* refresh()
+      if (Option.isSome(stored) && stored.value.latestVersion !== health.latestServerVersion) yield* Effect.ignore(refresh())
     })
 
     const whileSignedIn = (userId: string): Stream.Stream<void> => {
@@ -73,7 +76,7 @@ export const layer = Layer.effect(
       const releaseChecks = Stream.merge(
         Stream.fromSchedule(Schedule.spaced(RELEASE_CHECK_EVERY)),
         Stream.fromEventListener(document, "visibilitychange"),
-      ).pipe(Stream.mapEffect(() => checkRelease().pipe(Effect.ignore)))
+      ).pipe(Stream.mapEffect(() => checkRelease()))
       return Stream.fromEffect(confirm).pipe(Stream.concat(releaseChecks))
     }
 
