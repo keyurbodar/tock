@@ -92,6 +92,17 @@ export function bootClosureReport(outFile: string): Plugin {
         return chunk?.type === "chunk" ? chunk.moduleIds : []
       })
       const report: BootClosureReport = { entry: entry.fileName, files: [...files].sort(), modules: modules.sort() }
+      // Per-chunk module sizes, for finding what makes a lazy chunk heavy.
+      const sizes = Object.fromEntries(
+        chunks(bundle).map((chunk) => [
+          chunk.fileName,
+          Object.entries(chunk.modules)
+            .map(([id, info]) => [id.replace(/.*node_modules\//, "").replace(/.*\/src\//, "src/"), info.renderedLength] as const)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 25),
+        ]),
+      )
+      writeFileSync(outFile.replace(/\.json$/, ".chunks.json"), JSON.stringify(sizes, null, 1))
       mkdirSync(dirname(outFile), { recursive: true })
       writeFileSync(outFile, JSON.stringify(report, null, 1))
     },

@@ -164,11 +164,9 @@ async function start(): Promise<void> {
   } else {
     hydrateFromHotSnapshot()
     installHotSnapshotSync()
-    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
-      void navigator.serviceWorker
-        .getRegistrations()
-        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
-        .catch(() => undefined)
+    // Production builds ship a versioned shell worker (vite/service-worker.ts): offline reloads still paint from cache.
+    if (import.meta.env.PROD && "serviceWorker" in navigator) {
+      addEventListener("load", () => void navigator.serviceWorker.register("/sw.js").catch(() => undefined), { once: true })
     }
   }
 

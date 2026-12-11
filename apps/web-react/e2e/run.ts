@@ -4,14 +4,14 @@
  * Exits 1 when any selected scenario fails.
  */
 import { closeAll, makeEnv, type Scenario } from "./harness.ts"
-import { scenarios as stackScenarios, sidebarDragAndDrop } from "./scenarios.ts"
+import { loadOlderHistory, scenarios as stackScenarios, sidebarDragAndDrop } from "./scenarios.ts"
 
 const args = process.argv.slice(2)
 const originAt = args.indexOf("--origin")
 const origin = originAt >= 0 ? args[originAt + 1]! : "http://localhost:8801"
 const names = args.filter((arg, index) => !arg.startsWith("--") && args[index - 1] !== "--origin")
 // A dist directory (file:<dir>) is a fixture build with a fake backend; the stack scenarios need the real Worker.
-const scenarios = origin.startsWith("file:") ? [sidebarDragAndDrop] : stackScenarios
+const scenarios = origin.startsWith("file:") ? [sidebarDragAndDrop, loadOlderHistory] : stackScenarios
 const selected: Scenario[] = names.length ? scenarios.filter((scenario) => names.includes(scenario.name)) : scenarios
 
 const env = await makeEnv(origin)
