@@ -43,6 +43,8 @@ import type { DisclosureRevealTarget, OpenFileTarget, TranscriptCallbacks } from
 
 const BOTTOM_THRESHOLD_PX = 40
 
+const newWorkGroupViewState = (): WorkGroupViewState => ({ scrollPositions: new Map(), expandedEntries: new Set() })
+
 function distanceFromBottom(scrollTop: number, scrollHeight: number, clientHeight: number): number {
   return Math.max(0, scrollHeight - clientHeight - scrollTop)
 }
@@ -301,21 +303,15 @@ export function Transcript({
   const [expandedAttemptIds, setExpandedAttemptIds] = useState<ReadonlySet<RunAttemptId>>(
     () => new Set(),
   )
-  const workGroupViewStateRef = useRef<WorkGroupViewState>({
-    scrollPositions: new Map(),
-    expandedEntries: new Set(),
-  })
-
-  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- the transcript stays mounted across thread switches, so shared disclosure resets with the session
-  useEffect(() => {
+  const [workGroupViewState, setWorkGroupViewState] = useState(newWorkGroupViewState)
+  const [disclosureSession, setDisclosureSession] = useState(sessionId)
+  if (disclosureSession !== sessionId) {
+    setDisclosureSession(sessionId)
     setExpandedWorkGroupIds(new Set())
     setExpandedRunIds(new Set())
     setExpandedAttemptIds(new Set())
-    workGroupViewStateRef.current = {
-      scrollPositions: new Map(),
-      expandedEntries: new Set(),
-    }
-  }, [sessionId])
+    setWorkGroupViewState(newWorkGroupViewState())
+  }
 
   const onToggleWorkGroup = useCallback(
     (groupId: string, rowId: string) => {
@@ -365,7 +361,7 @@ export function Transcript({
       expandedWorkGroupIds,
       expandedRunIds,
       expandedAttemptIds,
-      workGroupViewState: workGroupViewStateRef.current,
+      workGroupViewState,
       onToggleWorkGroup,
       onToggleTurnFold,
       onToggleAttemptFold,
@@ -379,6 +375,7 @@ export function Transcript({
       onToggleTurnFold,
       onToggleWorkEntry,
       onToggleWorkGroup,
+      workGroupViewState,
     ],
   )
 
