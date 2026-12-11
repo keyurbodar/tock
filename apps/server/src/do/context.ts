@@ -195,7 +195,7 @@ export const cancelSubagentTask = Effect.fnUntraced(function* (ctx: KikoContext,
     }
   }
   const numericTask = Number(taskId);
-  if (Number.isSafeInteger(numericTask) && numericTask >= 1) {
+  if (Number.isSafeInteger(numericTask) && numericTask >= 1 && (yield* pi(() => harness.getTask(numericTask as TaskId, BACKGROUND_CONTEXT)))) {
     if ((yield* pi(() => harness.abortTask(numericTask as TaskId, BACKGROUND_CONTEXT))) === "marked") cancelled = true;
   }
   return cancelled;
