@@ -144,8 +144,8 @@ describe("routine watches", () => {
           }).pipe(Effect.provide(TestClock.layer())),
         );
 
-        expect(routines.listRuns(refused.id)[0]).toMatchObject({ status: "failed", error: expect.stringContaining("https://status.example.com/refused") });
-        expect(routines.listRuns(silent.id)[0]).toMatchObject({ status: "failed", error: "watch_url_timeout" });
+        expect(routines.listRuns(refused.id)[0]).toMatchObject({ status: "failed", error: "watch_url_failed:https://status.example.com/refused" });
+        expect(routines.listRuns(silent.id)[0]).toMatchObject({ status: "failed", error: "watch_url_timeout:https://status.example.com/silent" });
         expect(woke).toEqual([]);
       });
     } finally {
