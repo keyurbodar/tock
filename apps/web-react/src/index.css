@@ -1,6 +1,6 @@
 /* Kiko React stylesheet: exact 1:1 Duet CSS from apps/web/src/index.css + cheap GPU backdrop blur & 4-slot fog streaming. */
 @layer theme, base, components, utilities;
-@import "allo-font/allo.css";
+@import "./fonts/allo.css";
 @import "@fontsource-variable/source-serif-4";
 
 @font-face {

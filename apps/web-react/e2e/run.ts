@@ -1,0 +1,29 @@
+/**
+ * Failure-mode E2E suite: drives the built app through the local control-plane Worker as if it were app.kiko.works.
+ *   node apps/web-react/e2e/run.ts --origin http://localhost:8801 [scenario-name ...]
+ * Exits 1 when any selected scenario fails.
+ */
+import { closeAll, makeEnv, type Scenario } from "./harness.ts"
+import { scenarios } from "./scenarios.ts"
+
+const args = process.argv.slice(2)
+const originAt = args.indexOf("--origin")
+const origin = originAt >= 0 ? args[originAt + 1]! : "http://localhost:8801"
+const names = args.filter((arg, index) => !arg.startsWith("--") && args[index - 1] !== "--origin")
+const selected: Scenario[] = names.length ? scenarios.filter((scenario) => names.includes(scenario.name)) : scenarios
+
+const env = await makeEnv(origin)
+let failed = 0
+for (const scenario of selected) {
+  const started = Date.now()
+  try {
+    await scenario.run(env)
+    console.log(`PASS ${scenario.name} (${Date.now() - started} ms) [${scenario.covers}]`)
+  } catch (error) {
+    failed++
+    console.log(`FAIL ${scenario.name} (${Date.now() - started} ms) [${scenario.covers}]\n     ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+await closeAll()
+console.log(`${selected.length - failed}/${selected.length} passed against ${origin}`)
+process.exit(failed > 0 ? 1 : 0)

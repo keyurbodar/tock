@@ -79,10 +79,7 @@ function preloadFonts(): Plugin {
         const existingHrefs = new Set(
           [...html.matchAll(/\bhref="\/([^"]+)"/g)].map((match) => match[1]!),
         )
-        const fontPatterns = [
-          /AlloVariable-[\w-]+\.woff2$/,
-          /source-serif-4-latin-wght-normal-[\w-]+\.woff2$/,
-        ]
+        const fontPatterns = [/allo-latin-[\w-]{8}\.woff2$/]
         const fonts = fontPatterns
           .map((pattern) => bundleFiles.find((file) => pattern.test(file)))
           .filter((file): file is string => Boolean(file) && !existingHrefs.has(file))

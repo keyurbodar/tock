@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview --port 4174",
     "typecheck": "effect-tsgo tsrs --noEmit",
-    "test": "bun test src"
+    "test": "bun test src",
+    "e2e": "node e2e/run.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.0.0",
@@ -44,7 +45,6 @@
     "@tiptap/markdown": "^3.35",
     "@tiptap/pm": "^3.35",
     "@tiptap/starter-kit": "^3.35",
-    "allo-font": "^1.2.3",
     "class-variance-authority": "0.7",
     "cmdk": "^1.1.1",
     "d3-array": "^3.2.5",
@@ -92,6 +92,7 @@
     "@types/react-dom": "^19.1.2",
     "@types/sql.js": "1.4.11",
     "@vitejs/plugin-react": "^4.5.0",
+    "allo-font": "^1.2.3",
     "babel-plugin-react-compiler": "^19.1.0-rc.2",
     "tailwindcss": "4.3.5",
     "vite": "8.4.0"
