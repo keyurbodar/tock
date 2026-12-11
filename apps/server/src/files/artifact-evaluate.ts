@@ -5,6 +5,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { publicUrl, readCappedStream } from "../lib/http.js";
+import { getFollowingPublicRedirects } from "../lib/public-fetch.js";
 import { formulasOf, isPlainRecord, sourcesOf, type ArtifactSourceSpec } from "./artifact-model.js";
 import { Workspace } from "./Workspace.js";
 
@@ -58,7 +59,9 @@ export const makeEvaluate = Effect.gen(function* () {
     const url = publicUrl(rawUrl);
     if (!url) return yield* failed("disallowed_url");
     const body = yield* Effect.gen(function* () {
-      const response = yield* http.get(url.href, { headers: { ...source.headers } });
+      const fetched = yield* getFollowingPublicRedirects(http, url, { ...source.headers });
+      if (!fetched.ok) return yield* failed("disallowed_url", fetched.status);
+      const { response } = fetched;
       if (response.status < 200 || response.status >= 300) return yield* failed("http", response.status);
       const bytes = yield* readCappedStream(response.stream, MAX_SOURCE_HTTP_BYTES);
       if (bytes === null) return yield* failed("too_large");
