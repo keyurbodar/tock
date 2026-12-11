@@ -1,0 +1,141 @@
+import { entryWindow, RpcFailure } from "@kiko/protocol";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import { summarizeSend } from "../../channels/summary.js";
+import { Threads } from "../../channels/Threads.js";
+import { DomainEvents } from "../../platform/DomainEvents.js";
+import { ANSWER_SEND_WINDOW_MS } from "../run-state.js";
+import * as ops from "../session-ops.js";
+import { publicEntries } from "../stream-diff.js";
+import { boundSession, sendSession, sessionOf, takeOverAndFoldBacklog } from "./chat-session.js";
+import { DoContext } from "./DoContext.js";
+import { promised } from "./failure.js";
+import type { Payload } from "./types.js";
+
+const sanitizeVisualContext = (visualContext: string | undefined): string => {
+  if (!visualContext) return "";
+  return [...visualContext]
+    .map((ch) => {
+      const c = ch.charCodeAt(0);
+      return c < 32 && c !== 10 && c !== 9 ? " " : ch;
+    })
+    .join("")
+    .trim()
+    .slice(0, 2000);
+};
+
+/** Runs `work` with the session marked waking, so neither the MCP idle closer nor a watch stop treats it as idle. */
+const waking = <A, E, R>(ctx: DoContext["Service"], session: string, work: Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => ctx.beginWake(session)),
+    () => work,
+    () => Effect.sync(() => ctx.endWake(session)),
+  );
+
+/** A chat's public transcript; a session no thread names has none. */
+const transcript = Effect.fn("Rpc.chat.transcript")(function* (session: string) {
+  const ctx = yield* DoContext;
+  const threads = yield* Threads;
+  const bound = yield* threads.session((yield* threads.threadOfSession(session)) ?? session);
+  return bound === undefined ? [] : publicEntries(yield* promised(() => ctx.harness.session(bound).messages()));
+});
+
+export const chatHandlers = {
+  "chat.send": Effect.fn("Rpc.chat.send")(function* (payload: Payload<"chat.send">) {
+    const ctx = yield* DoContext;
+    const threads = yield* Threads;
+    const session = yield* sendSession(payload.sessionId);
+    const visualContext = sanitizeVisualContext(payload.visualContext);
+    const threadId = yield* threads.thread(session);
+    const now = yield* Clock.currentTimeMillis;
+    const resumed = yield* threads.sent(threadId, summarizeSend(payload.text), now);
+    if (resumed) ctx.broadcastMeta(threadId, resumed);
+    const ask = ctx.runState.getPendingAsk(session);
+    const answeredAsk = ask?.answered === true && now - (ask.answeredAt ?? 0) < ANSWER_SEND_WINDOW_MS;
+    const receipt = yield* waking(
+      ctx,
+      session,
+      Effect.gen(function* () {
+        const text = yield* takeOverAndFoldBacklog(session, payload.text, answeredAsk);
+        return yield* promised(() =>
+          ctx.wakeSession({
+            sessionId: session,
+            // Always carry the thread id so ensureLiveSession rebinds a healed fresh pi session to this thread
+            // instead of spawning a ghost.
+            threadId,
+            text,
+            runContextQuery: payload.text,
+            visualContext,
+            model: payload.model,
+            thinkingLevel: payload.thinkingLevel,
+            operationId: payload.operationId,
+            onAbort: "keep",
+          }),
+        );
+      }),
+    );
+    // Started at once, not on a forked fiber's later tick, so a quick turn's settle never broadcasts the thread before its name.
+    yield* Effect.sync(() =>
+      ctx.ctx.waitUntil(
+        ops.nameThread(ctx, session, payload.text, payload.model).catch((err) => console.warn(`nameThread(${session}) failed:`, err)),
+      ),
+    );
+    return { ...receipt, queued: yield* promised(() => ctx.stream.announceQueue(session)) };
+  }),
+  "chat.steer": Effect.fn("Rpc.chat.steer")(function* (payload: Payload<"chat.steer">) {
+    const ctx = yield* DoContext;
+    const threads = yield* Threads;
+    const session = yield* boundSession(payload.sessionId);
+    const queued = yield* promised(() => ctx.stream.queuedSends(session));
+    const target = queued.find((send) => send.operationId === payload.operationId);
+    if (!target) return { accepted: false, queued };
+    const receipt = yield* waking(
+      ctx,
+      session,
+      Effect.gen(function* () {
+        yield* promised(() => ctx.harness.abort({ session, operationId: payload.operationId }));
+        yield* promised(() => ctx.harness.abort({ session }));
+        const threadId = (yield* threads.threadOfSession(session)) ?? null;
+        const operationId = `${payload.operationId}:steer:${yield* Clock.currentTimeMillis}`;
+        return yield* promised(() => ctx.wakeSession({ sessionId: session, threadId, text: target.text, operationId, onAbort: "keep" }));
+      }),
+    );
+    return { ...receipt, queued: yield* promised(() => ctx.stream.announceQueue(session)) };
+  }),
+  "chat.abort": Effect.fn("Rpc.chat.abort")(function* (payload: Payload<"chat.abort">) {
+    const ctx = yield* DoContext;
+    const session = yield* sessionOf(payload.sessionId);
+    if (session === undefined) return { aborted: false };
+    const aborted = yield* promised(() => ctx.harness.abort({ session, operationId: payload.operationId }));
+    if (payload.operationId === undefined) {
+      const ask = ctx.runState.getPendingAsk(session);
+      if (ask) ctx.runState.trackAsk(session, ask.taskId, null);
+      if ((yield* promised(() => ctx.stream.queuedSends(session))).length > 0) {
+        yield* promised(() => ctx.stream.ensureSessionWatch(session));
+        yield* promised(() => ctx.harness.session(session).continue());
+      }
+      if (!aborted) {
+        ctx.runningSessions.delete(session);
+        ctx.stream.clearLiveSent((yield* (yield* Threads).threadOfSession(session)) ?? session);
+        yield* (yield* DomainEvents).announce("session.status", { sessionId: session, busy: false });
+      }
+    }
+    return { aborted, queued: yield* promised(() => ctx.stream.announceQueue(session)) };
+  }),
+  "chat.history": Effect.fn("Rpc.chat.history")(function* (payload: Payload<"chat.history">) {
+    const entries = yield* transcript(yield* boundSession(payload.sessionId));
+    return entryWindow(entries, { before: payload.before, limit: payload.limit });
+  }),
+  "chat.toolOutput": Effect.fn("Rpc.chat.toolOutput")(function* (payload: Payload<"chat.toolOutput">) {
+    const entries = yield* transcript(yield* boundSession(payload.sessionId));
+    const entry = entries.find((candidate) => candidate.id === payload.entryId);
+    if (!entry) return yield* new RpcFailure({ code: "request_failed", message: "tool_output_not_found" });
+    const result = entry.model?.find((message) => message.role === "toolResult");
+    return { body: result?.role === "toolResult" ? result.content : [], entry };
+  }),
+  "ask.answer": Effect.fn("Rpc.ask.answer")(function* (payload: Payload<"ask.answer">) {
+    const ctx = yield* DoContext;
+    const session = yield* boundSession(payload.sessionId);
+    return yield* promised(() => ctx.runState.answerAsk(session, payload.answer));
+  }),
+};

@@ -2,12 +2,14 @@ import { RpcFailure, RpcProtocol } from "@kiko/protocol";
 import * as Stream from "effect/Stream";
 import { artifactHandlers } from "./artifacts.js";
 import { pipelineHandlers, pushHandlers, routineHandlers } from "./automation.js";
+import { chatHandlers } from "./chat.js";
 import { fileHandlers, workspaceHandlers } from "./files.js";
 import { catalogHandlers, pluginHandlers } from "./catalog.js";
 import { mcpHandlers } from "./mcp.js";
 import { providerHandlers } from "./providers.js";
 import { memoryHandlers, notesHandlers, vaultHandlers } from "./memory.js";
-import { residualHandlers } from "./residual.js";
+import { modelHandlers } from "./models.js";
+import { sessionHandlers } from "./session.js";
 import { settingsHandlers } from "./settings.js";
 import { skillHandlers } from "./skills.js";
 import { subagentHandlers } from "./subagents.js";
@@ -26,10 +28,12 @@ const notThroughRpcServer = () =>
 
 /** Every RpcProtocol method's handler; the compiler rejects a missing or mistyped one. */
 export const HandlersLayer = RpcProtocol.toLayer({
-  ...residualHandlers,
+  ...chatHandlers,
+  ...sessionHandlers,
   ...taskHandlers,
   ...surfaceHandlers,
   ...settingsHandlers,
+  ...modelHandlers,
   ...mcpHandlers,
   ...catalogHandlers,
   ...pluginHandlers,
