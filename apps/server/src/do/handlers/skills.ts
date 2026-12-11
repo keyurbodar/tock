@@ -19,7 +19,9 @@ export const skillHandlers = {
   }),
   "skill.update": Effect.fn("Rpc.skill.update")(function* (payload: Payload<"skill.update">) {
     const skills = yield* Skills;
-    return yield* skills.update(payload.name, { description: payload.description, bodyMd: payload.bodyMd });
+    return yield* skills
+      .update(payload.name, { description: payload.description, bodyMd: payload.bodyMd })
+      .pipe(Effect.mapError(toRpcFailure));
   }),
   "skill.import": Effect.fn("Rpc.skill.import")(function* (payload: Payload<"skill.import">) {
     const skills = yield* Skills;

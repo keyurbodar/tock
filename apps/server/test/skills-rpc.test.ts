@@ -35,7 +35,7 @@ describe("skills over RPC", () => {
     expect(await kiko.call("skill.delete", { name: "trip-planner" })).toEqual({ deleted: true });
     expect(await listed()).toEqual([]);
     expect(await kiko.call("skill.delete", { name: "trip-planner" })).toEqual({ deleted: false });
-    expect(await kiko.fails("skill.update", { name: "nobody", description: "x", bodyMd: "# x" })).toEqual({ code: "request_failed", message: "skill_not_found:nobody" });
+    expect(await kiko.fails("skill.update", { name: "nobody", description: "x", bodyMd: "# x" })).toEqual({ code: "skill_not_found", message: "skill_not_found:nobody" });
     kiko.close();
   }, 30_000);
 
