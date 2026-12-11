@@ -94,7 +94,7 @@ const PELE_VARS = [
 ] as const
 
 const UNSAFE_MERMAID_SYNTAX =
-  /%%\s*\{|^\s*---|<\/?(?!br\b\s*\/?>)[A-Za-z]|<[!?]|@\s*\{|\b(?:img|image)\s*:|url\s*\(|@import|(?:https?|data|blob|file):/im
+  /%%\s*\{|^\s*---|<\/?(?!(?:br|b|strong|i|em|code|sub|sup)\b\s*\/?>)[A-Za-z]|<[!?]|@\s*\{|\b(?:img|image)\s*:|url\s*\(|@import|(?:https?|data|blob|file):/im
 
 function serializeSvgToBlobUrl(svg: SVGSVGElement, host: HTMLElement): string {
   const clone = svg.cloneNode(true) as SVGSVGElement
@@ -210,7 +210,7 @@ export default function MermaidViewer({ text, title, variant = "panel" }: Mermai
         return
       }
 
-      const fontSize = Number.parseFloat(getComputedStyle(mountRef.current).fontSize) || 14
+      const fontSize = variant === "inline" ? 12 : 13
       mounted = loaded.pele.mount(mountRef.current, trimmed, {
         links: false,
         images: false,
@@ -243,7 +243,7 @@ export default function MermaidViewer({ text, title, variant = "panel" }: Mermai
         // Ignore cleanup failures from the renderer.
       }
     }
-  }, [text, unsafe, attempt])
+  }, [text, unsafe, attempt, variant])
 
   if (unsafe) {
     return (

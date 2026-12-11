@@ -1487,7 +1487,7 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   --pele-error: var(--cds-text-danger);
   --pele-font: var(--font-sans);
   --pele-font-mono: var(--font-mono);
-  --pele-radius: var(--radius-lg);
+  --pele-radius: 0px;
   --pele-series-1: var(--cds-chart-categorical-1);
   --pele-series-2: var(--cds-chart-categorical-2);
   --pele-series-3: var(--cds-chart-categorical-3);
@@ -1496,10 +1496,10 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   --pele-series-6: var(--cds-chart-categorical-6);
   --pele-series-7: var(--cds-chart-categorical-7);
   --pele-series-8: var(--cds-chart-categorical-8);
-  --pele-surface: color-mix(in srgb, var(--pele-accent) 11%, var(--cds-surface-panel));
-  --pele-surface-alt: color-mix(in srgb, var(--pele-series-2) 12%, var(--cds-surface-panel));
-  --pele-border: color-mix(in srgb, var(--pele-accent) 56%, var(--cds-border-strong));
-  --pele-line: color-mix(in srgb, var(--pele-series-2) 58%, var(--cds-text-secondary));
+  --pele-surface: color-mix(in srgb, var(--cds-text-primary) 3%, var(--cds-surface-panel));
+  --pele-surface-alt: color-mix(in srgb, var(--cds-text-primary) 5%, var(--cds-surface-panel));
+  --pele-border: color-mix(in srgb, var(--cds-text-primary) 24%, transparent);
+  --pele-line: color-mix(in srgb, var(--cds-text-primary) 38%, transparent);
 }
 
 .tk-pele[data-rough-active="true"] svg text {
