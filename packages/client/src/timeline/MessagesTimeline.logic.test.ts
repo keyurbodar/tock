@@ -5943,3 +5943,62 @@ describe("a streamed answer never stands in for a thought", () => {
     expect(fold?.label).not.toBe("Worked");
   });
 });
+
+describe("own user message grouping", () => {
+  const at = "2026-12-01T00:00:00.000Z";
+  const userEntry = (
+    id: string,
+    inputIntent: "turn_start" | "steer" | "promoted_queued_to_steer",
+  ): TimelineEntry => ({
+    kind: "message",
+    id,
+    createdAt: at,
+    message: {
+      id: MessageId.make(id),
+      role: "user",
+      text: id,
+      runId: null,
+      inputIntent,
+      streaming: false,
+      createdAt: at,
+      updatedAt: at,
+    },
+  });
+  const input = (timelineEntries: ReadonlyArray<TimelineEntry>) => ({
+    timelineEntries,
+    isWorking: false,
+    activeTurnStartedAt: null,
+    turnDiffSummaries: [],
+    supportsConversationRollback: false,
+  });
+  const secondRow = (rows: ReadonlyArray<MessagesTimelineRow>) =>
+    rows.find((row) => row.id === "second");
+
+  it.each([
+    ["steer", "steer", true],
+    ["steer", "promoted_queued_to_steer", true],
+    ["turn_start", "steer", false],
+    ["steer", "turn_start", false],
+  ] as const)("a %s then a %s continue one steer: %s", (first, second, continuesSteer) => {
+    const rows = deriveMessagesTimelineRows(
+      input([userEntry("first", first), userEntry("second", second)]),
+    );
+    expect(secondRow(rows)).toMatchObject({
+      groupedWithPrevious: true,
+      groupedWithNext: false,
+      continuesSteer,
+    });
+  });
+
+  it("regroups when a queued message changes intent without a streamed text change", () => {
+    const previous = deriveMessagesTimelineRowsWithState(
+      input([userEntry("first", "steer"), userEntry("second", "steer")]),
+    );
+    expect(secondRow(previous.rows)).toMatchObject({ continuesSteer: true });
+    const next = deriveMessagesTimelineRowsWithState(
+      input([userEntry("first", "steer"), userEntry("second", "turn_start")]),
+      previous,
+    );
+    expect(secondRow(next.rows)).toMatchObject({ continuesSteer: false });
+  });
+});
