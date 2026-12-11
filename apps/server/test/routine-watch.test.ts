@@ -9,6 +9,7 @@ import { Mcp } from "../src/mcp/Mcp.js";
 import * as Guards from "../src/runtime/Guards.js";
 import { memoryScheduler, routinesOf, routinesWith } from "./support/domain.js";
 import { remote } from "./support/mcp-remote.js";
+import { connect } from "./support/rpc.js";
 
 const testEnv = env as unknown as Env;
 const realFetch = globalThis.fetch;
@@ -158,10 +159,13 @@ describe("routine watches", () => {
     serveMcp(calls);
     try {
       const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("routine-mcp-target@test"));
-      await stub.upsertMcpServer("tracker", "https://tracker.watch.test/mcp");
-      const json = await stub.upsertRoutine({ ...watch, name: "Bugs", watchKind: "mcp", watchTarget: '{"server":"tracker","tool":"search","args":{"q":"bug"}}' });
-      const pair = await stub.upsertRoutine({ ...watch, name: "Issues", watchKind: "mcp", watchTarget: "tracker:list_issues" });
-      const bare = await stub.upsertRoutine({ ...watch, name: "Nothing", watchKind: "mcp", watchTarget: "tracker" });
+      const kiko = await connect("routine-mcp-target@test");
+      await kiko.call("mcp.upsert", { name: "tracker", url: "https://tracker.watch.test/mcp" });
+      const upsert = async (routine: object) => (await kiko.call("routine.upsert", { routine } as never)) as { id: string };
+      const json = await upsert({ ...watch, name: "Bugs", watchKind: "mcp", watchTarget: '{"server":"tracker","tool":"search","args":{"q":"bug"}}' });
+      const pair = await upsert({ ...watch, name: "Issues", watchKind: "mcp", watchTarget: "tracker:list_issues" });
+      const bare = await upsert({ ...watch, name: "Nothing", watchKind: "mcp", watchTarget: "tracker" });
+      kiko.close();
       for (const routine of [json, pair, bare]) await stub.triggerRoutineNow(routine.id);
 
       expect(calls).toEqual([

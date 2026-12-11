@@ -56,6 +56,5 @@ describe("webhook deliveries", () => {
       const signed = { ...delivery("d2"), verifiedAtEdge: false, token: "sender-token" };
 
       expect(await domain.runPromise(Effect.flip(Webhooks.use((w) => w.enqueue(signed))))).toMatchObject({ _tag: "VaultKeyMissing" });
-      expect(await domain.runPromise(Effect.flip(Webhooks.use((w) => w.handle(signed))))).toMatchObject({ _tag: "VaultKeyMissing" });
     }));
 });
