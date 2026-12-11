@@ -378,7 +378,31 @@ export const sidebarDragAndDrop: Scenario = {
   },
 }
 
+/** The command palette without cmdk: Mod+K opens it, typing filters, arrows and Enter run the active command. */
+const commandPalette: Scenario = {
+  name: "command-palette",
+  covers: "A5: Base UI command palette",
+  run: async ({ open }) => {
+    const session = await open({ host: "https://kiko.test", setup: seedLocalStorage({ "kiko.onboarding.done.v1": "1", "kiko.theme.v1": "lighter" }) })
+    const { page } = session
+    await page.locator("aside").first().waitFor({ timeout: 10_000 })
+    await page.keyboard.press("ControlOrMeta+k")
+    const input = page.getByRole("combobox", { name: "Search or run a command" })
+    await input.waitFor({ timeout: 3_000 })
+    await input.fill("theme")
+    assert(!(await page.getByRole("option", { name: /New chat/ }).isVisible()), "the query did not filter the list")
+    await input.fill("zzz-no-such-command")
+    await expectText({ ...session, startedAt: Date.now() }, "No matches", 2_000)
+    await input.fill("theme")
+    await page.keyboard.press("ArrowDown")
+    await page.keyboard.press("ArrowUp")
+    await page.keyboard.press("Enter")
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "moss", null, { timeout: 3_000 })
+  },
+}
+
 export const scenarios: Scenario[] = [
+  commandPalette,
   notABackend,
   headlessClerk,
   connectJobResume,
