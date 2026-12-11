@@ -17,7 +17,8 @@ const residual = <Current extends Rpc.AnyWithProps>(
   Effect.gen(function* () {
     const ctx = yield* DoContext;
     const answer = yield* Effect.tryPromise({
-      try: () => dispatchRpcRequest(ctx, options.rpc._tag as RequestTag, payload as Record<string, unknown>),
+      try: () =>
+        dispatchRpcRequest(ctx, options.rpc._tag as RequestTag, payload as Record<string, unknown>),
       catch: toRpcFailure,
     });
     const success = options.rpc.successSchema as Schema.Codec<Rpc.Success<Current>, unknown>;
@@ -48,29 +49,6 @@ export const residualHandlers = {
   "providers.oauthSubmit": residual,
   "providers.oauthStatus": residual,
   "providers.disconnect": residual,
-  "mcp.upsert": residual,
-  "mcp.connectOAuth": residual,
-  "mcp.freshSignIn": residual,
-  "mcp.reconnect": residual,
-  "mcp.tools": residual,
-  "mcp.composioToolkit": residual,
-  "mcp.registrySearch": residual,
-  "catalog.sources.list": residual,
-  "catalog.sources.add": residual,
-  "catalog.sources.toggle": residual,
-  "catalog.sources.remove": residual,
-  "catalog.explore": residual,
-  "catalog.refresh": residual,
-  "catalog.tools": residual,
-  "catalog.inspectPlugin": residual,
-  "catalog.readRepoFile": residual,
-  "plugin.list": residual,
-  "plugin.install": residual,
-  "plugin.toggle": residual,
-  "plugin.uninstall": residual,
-  "plugin.refresh": residual,
-  "plugin.readFile": residual,
-  "plugin.upload": residual,
   "subagent.list": residual,
   "subagent.stop": residual,
   "subagent.stopAll": residual,
@@ -84,9 +62,4 @@ export const residualHandlers = {
   "artifact.versions": residual,
   "artifact.rollback": residual,
   "artifact.delete": residual,
-  "skill.list": residual,
-  "skill.upsert": residual,
-  "skill.update": residual,
-  "skill.import": residual,
-  "skill.delete": residual,
 };

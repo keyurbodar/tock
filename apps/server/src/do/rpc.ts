@@ -11,8 +11,6 @@ import {
 } from "../runtime/provider-auth.js";
 import { summarizeSend } from "../channels/summary.js";
 import { isThreadId, type SettledCursor } from "../channels/Threads.js";
-import { searchMcpRegistry } from "../mcp/catalog-shared.js";
-import { mcpServerView } from "../mcp/policy.js";
 import type { ClientFrame } from "../types.js";
 import { cancelSubagentTask, refreshArtifactWithBroadcast, type KikoContext } from "./context.js";
 import { ANSWER_SEND_WINDOW_MS } from "./run-state.js";
@@ -201,90 +199,6 @@ export async function dispatchRpcRequest(
       ctx.announce("domain.changed", { domain: "models", action: "delete", id: frame.providerId });
       return res;
     }
-    case "mcp.upsert": {
-      const view = mcpServerView(
-        await ctx.domain.runPromise(ctx.mcp.upsertServer(frame.name, frame.url, frame.headers, frame.authMode, {
-          allowTools: frame.allowTools,
-          denyTools: frame.denyTools,
-        })),
-      );
-      ctx.announce("domain.changed", { domain: "mcp", action: "upsert", id: view.name });
-      return view;
-    }
-    case "mcp.connectOAuth": {
-      const res = await ctx.domain.runPromise(ctx.mcp.connectOAuth(frame.name, frame.url, frame.callbackHost));
-      ctx.announce("domain.changed", { domain: "mcp", action: "upsert", id: frame.name });
-      return res;
-    }
-    case "mcp.freshSignIn": {
-      const res = await ctx.domain.runPromise(ctx.mcp.freshSignIn(frame.idOrName, frame.callbackHost));
-      ctx.announce("domain.changed", { domain: "mcp", action: "refresh", id: frame.idOrName });
-      return res;
-    }
-    case "mcp.reconnect": {
-      const res = await ctx.domain.runPromise(ctx.mcp.reconnect(frame.idOrName, frame.callbackHost));
-      ctx.announce("domain.changed", { domain: "mcp", action: "refresh", id: frame.idOrName });
-      return res;
-    }
-    case "mcp.tools":
-      return { tools: await ctx.domain.runPromise(ctx.mcp.discoverTools(frame.serverName, frame.force ?? false)) };
-    case "mcp.composioToolkit": {
-      const res = await ctx.domain.runPromise(ctx.mcp.manageComposioToolkit(frame.slug, frame.action ?? "connect"));
-      ctx.announce("domain.changed", { domain: "catalog", action: "refresh" });
-      return res;
-    }
-    case "mcp.registrySearch":
-      return await searchMcpRegistry(frame.query, frame.cursor);
-    case "catalog.sources.list":
-      return ctx.domain.runSync(ctx.catalog.listSources());
-    case "catalog.sources.add":
-      return await ctx.domain.runPromise(ctx.catalog.addSource({ kind: frame.kind, label: frame.label, url: frame.url }));
-    case "catalog.sources.toggle":
-      return ctx.domain.runSync(ctx.catalog.toggleSource(frame.id, { enabled: frame.enabled, autoSync: frame.autoSync }));
-    case "catalog.sources.remove": {
-      const deleted = ctx.domain.runSync(ctx.catalog.removeSource(frame.id));
-      if (deleted && frame.uninstallPlugins !== false) {
-        const removedCount = ctx.domain.runSync(ctx.plugins.uninstallBySource(frame.id));
-        if (removedCount > 0) {
-          ctx.announce("domain.changed", { domain: "plugins", action: "delete", id: frame.id });
-          ctx.announce("domain.changed", { domain: "skills", action: "refresh" });
-        }
-      }
-      return { deleted };
-    }
-    case "catalog.explore":
-      return await ctx.domain.runPromise(ctx.catalog.explore({
-        query: frame.query,
-        kind: frame.kind,
-        category: frame.category,
-        forceRefresh: frame.forceRefresh,
-      }));
-    case "catalog.refresh":
-      return await ctx.domain.runPromise(ctx.catalog.refresh(frame.sourceId));
-    case "catalog.tools":
-      return { tools: await ctx.domain.runPromise(ctx.catalog.fetchItemTools(frame.itemId)) };
-    case "catalog.inspectPlugin":
-      return await ctx.domain.runPromise(ctx.plugins.inspectRemote({ slug: frame.slug, repoUrl: frame.repoUrl }));
-    case "catalog.readRepoFile":
-      return await ctx.domain.runPromise(ctx.plugins.readRemoteFile(frame.repoUrl, frame.path));
-    case "plugin.list":
-      return ctx.domain.runSync(ctx.plugins.list());
-    case "plugin.install":
-      return await ctx.domain.runPromise(ctx.plugins.install({
-        slug: frame.slug,
-        repoUrl: frame.repoUrl,
-        sourceId: frame.sourceId,
-      }));
-    case "plugin.toggle":
-      return ctx.domain.runSync(ctx.plugins.toggle(frame.slug, frame.enabled));
-    case "plugin.uninstall":
-      return { deleted: ctx.domain.runSync(ctx.plugins.uninstall(frame.slug)) };
-    case "plugin.refresh":
-      return await ctx.domain.runPromise(ctx.plugins.refresh(frame.slug));
-    case "plugin.readFile":
-      return await ctx.domain.runPromise(ctx.plugins.readFile(frame.slug, frame.path));
-    case "plugin.upload":
-      return await ctx.domain.runPromise(ctx.plugins.uploadArchive(frame.filename, frame.contentBase64));
     case "subagent.list": {
       if (frame.childThreadId) {
         const record = ctx.subagents.getByChildThreadId(frame.childThreadId);
@@ -403,20 +317,5 @@ export async function dispatchRpcRequest(
       }
       return { deleted };
     }
-    case "skill.list":
-      return ctx.domain.runSync(ctx.skills.list());
-    case "skill.upsert":
-      return ctx.domain.runSync(ctx.skills.upsert({
-        name: frame.name,
-        description: frame.description,
-        bodyMd: frame.bodyMd,
-        files: frame.files,
-      }));
-    case "skill.update":
-      return ctx.domain.runSync(ctx.skills.update(frame.name, { description: frame.description, bodyMd: frame.bodyMd }));
-    case "skill.import":
-      return await ctx.domain.runPromise(ctx.skills.importSource(frame.source));
-    case "skill.delete":
-      return { deleted: ctx.domain.runSync(ctx.skills.delete(frame.name)) };
   }
 }

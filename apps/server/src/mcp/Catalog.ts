@@ -36,7 +36,14 @@ import type {
 } from "@kiko/protocol";
 import { Guards } from "../runtime/Guards.js";
 import { deleteReturningChanged } from "../lib/sql.js";
-import { MANAGED_HUBS, sameEndpoint } from "./catalog-shared.js";
+import {
+  type IntegrationEntry,
+  MANAGED_HUBS,
+  type RegistryResponse,
+  registryResults,
+  registrySearchUrl,
+  sameEndpoint,
+} from "./catalog-shared.js";
 
 /** A catalog request named no label, or a source that does not exist. */
 export class CatalogInvalid extends Schema.TaggedError<CatalogInvalid>()("CatalogInvalid", {
@@ -103,6 +110,10 @@ export class Catalog extends Context.Service<
       Array<{ name: string; slug?: string; description?: string }>,
       CatalogFailure
     >;
+    readonly searchRegistry: (
+      query: string,
+      cursor?: string,
+    ) => Effect.Effect<{ results: IntegrationEntry[]; cursor?: string }, CatalogFailure>;
   }
 >()("@kiko/server/mcp/Catalog") {}
 
@@ -564,7 +575,33 @@ const make = Effect.gen(function* () {
     };
   }
 
+  const searchRegistry = Effect.fn("Catalog.searchRegistry")(function* (
+    query: string,
+    cursor?: string,
+  ) {
+    const res = yield* httpFetch(registrySearchUrl(query, cursor), {
+      headers: { accept: "application/json" },
+    }).pipe(
+      Effect.mapError(
+        (error) => new CatalogFetchFailed({ sourceId: "mcp-registry", detail: error.message }),
+      ),
+    );
+    if (!res.ok) {
+      return yield* new CatalogFetchFailed({
+        sourceId: "mcp-registry",
+        detail: `mcp_registry_http_${res.status}`,
+      });
+    }
+    const body = (yield* Effect.tryPromise({
+      try: () => res.json(),
+      catch: () =>
+        new CatalogFetchFailed({ sourceId: "mcp-registry", detail: "mcp_registry_invalid_json" }),
+    })) as RegistryResponse;
+    return registryResults(body);
+  });
+
   return Catalog.of({
+    searchRegistry,
     listSources,
     addSource,
     toggleSource,
