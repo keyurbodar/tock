@@ -2,8 +2,8 @@ import { newChatId } from "@kiko/protocol";
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { domainOf } from "./support/domain.js";
-import { buildRawMime } from "../src/channels/email.js";
-import type { EmailStore } from "../src/channels/email.js";
+import { buildRawMime } from "../src/channels/email-mime.js";
+import type { Email } from "../src/channels/Email.js";
 import type { Reports } from "../src/memory/Reports.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { Skills } from "../src/memory/Skills.js";
@@ -39,7 +39,7 @@ describe("Core tools: reports, surfaces, email, learned skills, history", () => 
       const { reports, surfaces, emails, skills, threads } = instance as unknown as {
         reports: Reports["Service"];
         surfaces: Surfaces["Service"];
-        emails: EmailStore;
+        emails: Email["Service"];
         skills: Skills["Service"];
         threads: Threads["Service"];
       };
@@ -82,15 +82,15 @@ describe("Core tools: reports, surfaces, email, learned skills, history", () => 
       expect((await domain.runPromise(surfaces.close("portfolio-board")))?.status).toBe("closed");
       expect((await domain.runPromise(surfaces.list({ channelId: chId, status: "open" })))).toHaveLength(0);
 
-      const rec = emails.recordInbound({
+      const rec = domain.runSync(emails.recordInbound({
         channelId: chId,
         messageId: "<abc@sender.example>",
         fromAddr: "sender@sender.example",
         toAddr: "finance@kiko.example",
         subject: "Invoice Q4",
-      });
-      expect(emails.latestForChannel(chId)?.id).toBe(rec.id);
-      expect(emails.get(rec.id)?.messageId).toBe("<abc@sender.example>");
+      }));
+      expect(domain.runSync(emails.latestForChannel(chId))?.id).toBe(rec.id);
+      expect(domain.runSync(emails.get(rec.id))?.messageId).toBe("<abc@sender.example>");
 
       const learned = domain.runSync(skills.upsert({
         name: "reconcile-invoices",

@@ -1,7 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type { EmailThreadRecord } from "../channels/email.js";
+import type { EmailThreadRecord } from "../channels/email-mime.js";
 
 export interface CheckScriptResult {
   readonly ok: boolean;

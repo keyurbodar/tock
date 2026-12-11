@@ -5,7 +5,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { CompactionTask, ToolTask, type HookRegistration } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { memoryRuntime, filesOf } from "./support/domain.js";
-import type { EmailStore } from "../src/channels/email.js";
+import type { Email } from "../src/channels/Email.js";
 import type { Threads } from "../src/channels/Threads.js";
 import { DjsRuntime } from "../src/runtime/djs.js";
 import type { Deliverables } from "../src/storage/Deliverables.js";
@@ -56,7 +56,7 @@ interface DOInternals {
   deliverables: Deliverables["Service"];
   djs: DjsRuntime;
   threads: Threads["Service"];
-  emails: EmailStore;
+  emails: Email["Service"];
   pipelines: Pipelines["Service"];
 }
 

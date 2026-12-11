@@ -20,7 +20,7 @@ import { resolveFollowupWhen } from "../src/automation/schedule.js";
 import type { Push } from "../src/automation/Push.js";
 import type { Tasks } from "../src/storage/Tasks.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
-import type { EmailStore } from "../src/channels/email.js";
+import type { Email } from "../src/channels/Email.js";
 import type { Webhooks } from "../src/automation/Webhooks.js";
 import type { TockDO } from "../src/do/index.js";
 
@@ -423,7 +423,7 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
         push: Push["Service"];
         tasks: Tasks["Service"];
         domain: DomainRuntime;
-        emails: EmailStore;
+        emails: Email["Service"];
         webhooks: Webhooks["Service"];
         harness: { messages: (opts: { session: string }) => Promise<unknown[]> };
       };
@@ -444,13 +444,15 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
           dueAt: Date.now() + 2 * 60 * 60_000,
         }),
       );
-      doInst.emails.recordInbound({
-        channelId: null,
-        messageId: "<m-brief-1@example.com>",
-        fromAddr: "ops@example.com",
-        toAddr: "owner@kiko.local",
-        subject: "Nightly backup report",
-      });
+      doInst.domain.runSync(
+        doInst.emails.recordInbound({
+          channelId: null,
+          messageId: "<m-brief-1@example.com>",
+          fromAddr: "ops@example.com",
+          toAddr: "owner@kiko.local",
+          subject: "Nightly backup report",
+        }),
+      );
       doInst.domain.runSync(
         doInst.webhooks.recordError({
           hookId: "stripe",

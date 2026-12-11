@@ -13,8 +13,7 @@ import type { Followups } from "../automation/Followups.js";
 import type { Push } from "../automation/Push.js";
 import type { Routines } from "../automation/Routines.js";
 import type { Webhooks } from "../automation/Webhooks.js";
-import type { EmailStore } from "../channels/email.js";
-import { replyOutboundEmail, sendOutboundEmail } from "../channels/email-service.js";
+import type { Email } from "../channels/Email.js";
 import type { Threads } from "../channels/Threads.js";
 import type { ThreadRow } from "../channels/thread-row.js";
 import type { Env } from "../env.js";
@@ -74,7 +73,7 @@ export interface KikoContext {
   readonly surfaces: Surfaces["Service"];
   readonly visuals: Visuals["Service"];
   readonly artifacts: ArtifactStore;
-  readonly emails: EmailStore;
+  readonly emails: Email["Service"];
   readonly webhooks: Webhooks["Service"];
   readonly tasks: Tasks["Service"];
   readonly deliverables: Deliverables["Service"];
@@ -447,8 +446,8 @@ export function buildKikoExtension(ctx: KikoContext) {
       await ctx.startLifecycle();
       return searchHistory(ctx, q, ch, limit);
     },
-    sendEmail: (input) => sendOutboundEmail(ctx, input),
-    replyEmail: (input) => replyOutboundEmail(ctx, input),
+    sendEmail: (input) => ctx.domain.runPromise(ctx.emails.send(input)),
+    replyEmail: (input) => ctx.domain.runPromise(ctx.emails.reply(input)),
     listPipelines: () => ctx.domain.runSync(ctx.pipelines.list()),
     runPipeline: (id, input) => ctx.domain.runPromise(ctx.pipelines.run(id, input ?? "")),
     resumePipeline: (id, ok, note) => ctx.domain.runPromise(ctx.pipelines.resume(id, ok, note)),

@@ -1,4 +1,4 @@
-import type { EmailThreadRecord } from "../channels/email.js";
+import type { EmailThreadRecord } from "../channels/email-mime.js";
 import { clipOneLine } from "../lib/text.js";
 import type { TaskRecord } from "../storage/Tasks.js";
 import type { QueuedNotificationRecord } from "../types.js";
