@@ -80,7 +80,7 @@ export class SessionOps extends Context.Service<
     ) => Effect.Effect<{ sessionId: string; model?: { provider: string; id: string }; thinkingLevel?: ThinkingLevelOption }, TurnError>;
     readonly updateSettings: (
       patch: Partial<Omit<OwnerSettings, "updatedAt">>,
-    ) => Effect.Effect<OwnerSettings, InvalidModelSpec | InvalidSetting | PiError | ScheduleError>;
+    ) => Effect.Effect<OwnerSettings, InvalidModelSpec | InvalidSetting | PiError>;
     readonly listModels: (provider?: string) => Effect.Effect<ModelChoice[], PiError>;
     readonly refreshModels: (providers?: readonly string[]) => Effect.Effect<{ refreshed: boolean; errorCount: number }, PiError>;
     /** A newly connected provider becomes the default model when the current one is unset or not connected. */
