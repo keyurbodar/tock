@@ -238,6 +238,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         "pipeline_resume",
         "memory_topics",
         "memory_save",
+        "save_skill",
         "memory_delete_topic",
         "memory_reset",
         "mcp_watch_event",
@@ -309,6 +310,12 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         BACKGROUND_CONTEXT,
       );
       expect(saveRes.isError).not.toBe(true);
+      const skillRes = await toolByName("memory_manage").execute(
+        { action: "save_skill", name: "weekly-report", description: "Draft the weekly report", bodyMd: "# Weekly report" } as never,
+        api,
+        BACKGROUND_CONTEXT,
+      );
+      expect(JSON.parse(firstText(skillRes))).toMatchObject({ saved: true, name: "weekly-report" });
       doInst.domain.runSync(doInst.memory.applyBatch({
         addItems: [{ kind: "preference", topic: "preferences", content: "Concise replies" }],
       }));

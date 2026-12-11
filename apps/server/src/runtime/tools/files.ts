@@ -81,12 +81,6 @@ const DownloadUrlParams = obj({
   extractTo: opt(str({ minLength: 1 })),
 });
 const SkillReadParams = obj({ name: str(), file: opt(str()) });
-const SaveSkillParams = obj({
-  name: str({ minLength: 1 }),
-  description: str({ minLength: 1 }),
-  bodyMd: str({ minLength: 1 }),
-  channels: opt(arr(str({ minLength: 1 }))),
-});
 
 const VISION_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const MAX_VISION_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -109,7 +103,10 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
         if (!extracted) return okJson({ error: "file_not_found" });
         const summary = toStoredFileSummary(extracted.meta);
         if (extracted.text === null) {
-          if (isVisionImageMime(extracted.meta.mime) && extracted.meta.size <= MAX_VISION_IMAGE_BYTES) {
+          if (
+            isVisionImageMime(extracted.meta.mime) &&
+            extracted.meta.size <= MAX_VISION_IMAGE_BYTES
+          ) {
             const loaded = await deps.domain.runPromise(deps.files.get(args.id));
             if (loaded) {
               return {
@@ -137,7 +134,9 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
             ...(extracted.dimensions ? { dimensions: extracted.dimensions } : {}),
           });
         }
-        const safe = await deps.domain.runPromise(deps.vault.redact(extracted.text.slice(0, 24_000)));
+        const safe = await deps.domain.runPromise(
+          deps.vault.redact(extracted.text.slice(0, 24_000)),
+        );
         return okJson({
           ...summary,
           kind: extracted.kind,
@@ -147,18 +146,28 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
       }
       if (args.query) {
         return okJson(
-          { query: args.query, files: deps.domain.runSync(deps.files.searchStored(args.query, args.limit ?? 20)) },
+          {
+            query: args.query,
+            files: deps.domain.runSync(deps.files.searchStored(args.query, args.limit ?? 20)),
+          },
           true,
         );
       }
       if (args.tree) {
         const rawPrefix = args.prefix?.trim() ? args.prefix : args.path;
         const prefix = rawPrefix ? normalizeWorkspacePrefix(rawPrefix, channelId) : "/workspace";
-        return okText(deps.domain.runSync(deps.workspace.tree(prefix, args.depth)) || "(empty)", true);
+        return okText(
+          deps.domain.runSync(deps.workspace.tree(prefix, args.depth)) || "(empty)",
+          true,
+        );
       }
       if (args.grep) {
-        const prefix = args.prefix !== undefined ? normalizeWorkspacePrefix(args.prefix, channelId) : undefined;
-        return okJson({ grep: args.grep, matches: deps.domain.runSync(deps.workspace.grep(args.grep, prefix)) }, true);
+        const prefix =
+          args.prefix !== undefined ? normalizeWorkspacePrefix(args.prefix, channelId) : undefined;
+        return okJson(
+          { grep: args.grep, matches: deps.domain.runSync(deps.workspace.grep(args.grep, prefix)) },
+          true,
+        );
       }
       if (args.path && args.history) {
         const norm = resolveWorkspacePath(args.path, channelId);
@@ -167,20 +176,22 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
       if (args.path) {
         const norm = resolveWorkspacePath(args.path, channelId);
         const text = deps.domain.runSync(deps.workspace.read(norm));
-        return text === null
-          ? okJson({ error: "not_found", path: norm })
-          : okText(text, true);
+        return text === null ? okJson({ error: "not_found", path: norm }) : okText(text, true);
       }
       if (args.find !== undefined) {
         return okJson({ workspace: deps.domain.runSync(deps.workspace.find(args.find)) });
       }
       if (args.glob || args.prefix !== undefined) {
         const entries = deps.domain.runSync(
-          args.glob ? deps.workspace.glob(args.glob) : deps.workspace.list(normalizeWorkspacePrefix(args.prefix, channelId)),
+          args.glob
+            ? deps.workspace.glob(args.glob)
+            : deps.workspace.list(normalizeWorkspacePrefix(args.prefix, channelId)),
         );
         return okJson({ workspace: entries });
       }
-      const files = deps.domain.runSync(deps.files.list()).map((f) => ({ ...f, ...toStoredFileSummary(f) }));
+      const files = deps.domain
+        .runSync(deps.files.list())
+        .map((f) => ({ ...f, ...toStoredFileSummary(f) }));
       return okJson({ files, workspace: deps.domain.runSync(deps.workspace.list()) });
     },
   });
@@ -235,7 +246,12 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
         }
         if (args.oldString !== undefined) {
           const entry = deps.domain.runSync(
-            deps.workspace.edit(norm, args.oldString, args.newString ?? "", args.replaceAll ?? false),
+            deps.workspace.edit(
+              norm,
+              args.oldString,
+              args.newString ?? "",
+              args.replaceAll ?? false,
+            ),
           );
           deps.onWorkspaceUpdated?.({
             path: entry.path,
@@ -295,28 +311,14 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
 
   const skillReadTool = defineTool({
     name: "skill_read",
-    description:
-      "Load the full instructions or a reference file of an installed skill on demand.",
+    description: "Load the full instructions or a reference file of an installed skill on demand.",
     parameters: SkillReadParams,
     replay: "safe",
     async execute(args) {
-      return okText(deps.domain.runSync(deps.skills.readFile(args.name, args.file)) ?? `skill_not_found:${args.name}`);
-    },
-  });
-
-  const saveSkillTool = defineTool({
-    name: "save_skill",
-    description: "Save or refine a reusable learned skill from a completed workflow.",
-    parameters: SaveSkillParams,
-    async execute(args) {
-      const saved = deps.domain.runSync(deps.skills.upsert({
-        name: args.name,
-        description: args.description,
-        source: "learned",
-        bodyMd: args.bodyMd,
-        channels: args.channels ?? null,
-      }));
-      return okJson({ saved: true, name: saved.name, channels: saved.channels });
+      return okText(
+        deps.domain.runSync(deps.skills.readFile(args.name, args.file)) ??
+          `skill_not_found:${args.name}`,
+      );
     },
   });
 
@@ -351,5 +353,5 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
     },
   });
 
-  return [fileReadTool, fileWriteTool, downloadUrlTool, skillReadTool, saveSkillTool];
+  return [fileReadTool, fileWriteTool, downloadUrlTool, skillReadTool];
 }
