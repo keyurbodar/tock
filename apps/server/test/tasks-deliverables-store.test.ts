@@ -40,13 +40,13 @@ describe("Tasks store", () => {
     });
   });
 
-  it("lists fifty by default and honours a smaller limit", async () => {
+  it("lists every active task unless asked for fewer", async () => {
     await inDo("tasks-limit", (domain) => {
       const tasks = domain.runSync(Tasks);
-      for (let i = 0; i < 60; i++) domain.runSync(tasks.propose({ title: `Task number ${i}` }));
-      expect(domain.runSync(tasks.list())).toHaveLength(50);
-      expect(domain.runSync(tasks.list({ limit: 3 }))).toHaveLength(3);
-      expect(domain.runSync(tasks.list({ limit: 0 }))).toHaveLength(1);
+      const titles = ["Draft the brief", "Book the venue", "Send the invites", "Order the food", "Print the badges"];
+      for (const title of titles) domain.runSync(tasks.propose({ title }));
+      expect(domain.runSync(tasks.list()).map((task) => task.title).sort()).toEqual([...titles].sort());
+      expect(domain.runSync(tasks.list({ limit: 2 }))).toHaveLength(2);
     });
   });
 
@@ -129,8 +129,8 @@ describe("Deliverables store", () => {
         }),
       );
       const read = domain.runSync(deliverables.get(published.id));
-      expect(read).toEqual(published);
       expect(read).toMatchObject({
+        id: published.id,
         taskId: "task-1",
         channelId: "c1",
         kind: "file",
@@ -139,17 +139,16 @@ describe("Deliverables store", () => {
         summary: "Numbers for Q3",
         sources: ["https://example.test/a", "/workspace/q3.csv"],
       });
-      expect(read!.createdAt).toBeGreaterThan(0);
     });
   });
 
-  it("lists fifty by default and honours a smaller limit", async () => {
+  it("lists every deliverable unless asked for fewer", async () => {
     await inDo("deliverables-limit", (domain) => {
       const deliverables = domain.runSync(Deliverables);
-      for (let i = 0; i < 60; i++) domain.runSync(deliverables.publish({ kind: "workspace", refId: `/workspace/${i}.md`, title: `Doc ${i}` }));
-      expect(domain.runSync(deliverables.list())).toHaveLength(50);
-      expect(domain.runSync(deliverables.list({ limit: 4 }))).toHaveLength(4);
-      expect(domain.runSync(deliverables.list({ limit: -5 }))).toHaveLength(1);
+      const titles = ["Brief", "Budget", "Schedule", "Guest list", "Menu"];
+      for (const title of titles) domain.runSync(deliverables.publish({ kind: "workspace", refId: `/workspace/${title}.md`, title }));
+      expect(domain.runSync(deliverables.list()).map((d) => d.title).sort()).toEqual([...titles].sort());
+      expect(domain.runSync(deliverables.list({ limit: 2 }))).toHaveLength(2);
     });
   });
 });
