@@ -65,7 +65,7 @@ export function describeVisualCatalog(): string {
       "Prefer inline ```openui fenced blocks for normal in-chat visualizations so the user sees elements stream progressively.",
       "Use $variables with reactive controls (Tabs, SegmentedControl, Select, Slider, Switch, TextInput, RadioGroup, CheckBoxGroup) and built-ins (@Filter, @Sort, @Count, @Sum, @Avg, @Percent) so interactions update instantaneously on the client.",
       "Use Query(toolName, args, defaultValue) for live workspace dashboards, and Mutation + @Run(ref) on Button actions for explicit user-triggered mutations.",
-      "Use @ToAssistant(\"message\") on Button or FollowUpBlock for follow-up actions, @OpenFile(path) to open workspace files, @OpenArtifact(id) to open artifacts, and @Copy(text) to copy.",
+      "Use @ToAssistant(\"message\") on Button or FollowUpBlock for follow-up actions, @OpenFile(path) to open workspace files, and @Copy(text) to copy.",
     ],
   })
   return cachedPrompt

@@ -1,7 +1,5 @@
 import { invalidateQueries, useBackendMutation, useBackendQuery } from "./query-atoms"
 import type {
-  ArtifactRefreshPolicy,
-  ArtifactTheme,
   PluginAgentSpec,
   PluginCommandSpec,
   PluginHookSpec,
@@ -15,7 +13,6 @@ import { callBackend } from "~/backend/calls"
 import { setSkillListCache, type SkillInfo } from "./skills"
 import { pushAppToast, setThreadModelOverride } from "./app-store"
 import type {
-  ArtifactSummary,
   WorkspaceFile,
   WorkspacePathEntry,
 } from "./workspace-source"
@@ -32,44 +29,6 @@ interface ServerFile {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null
-
-const VALID_REFRESH_POLICIES: ReadonlySet<string> = new Set([
-  "on-visit",
-  "5m",
-  "1h",
-  "1d",
-  "1w",
-  "manual",
-])
-
-function toArtifactSummary(raw: Record<string, unknown>): ArtifactSummary | null {
-  if (typeof raw.id !== "string" || typeof raw.title !== "string") return null
-  const policy =
-    typeof raw.refreshPolicy === "string" && VALID_REFRESH_POLICIES.has(raw.refreshPolicy)
-      ? (raw.refreshPolicy as ArtifactRefreshPolicy)
-      : "on-visit"
-  const theme: ArtifactTheme =
-    isRecord(raw.theme) && typeof raw.theme.palette === "string"
-      ? (raw.theme as unknown as ArtifactTheme)
-      : { palette: "sunset" }
-  return {
-    id: raw.id,
-    slug: typeof raw.slug === "string" ? raw.slug : raw.id,
-    title: raw.title,
-    kind: typeof raw.kind === "string" ? raw.kind : "document",
-    format: typeof raw.format === "string" ? raw.format : "html",
-    channelId: typeof raw.channelId === "string" ? raw.channelId : null,
-    publishedVersion: typeof raw.publishedVersion === "number" ? raw.publishedVersion : 0,
-    activeDraftId: typeof raw.activeDraftId === "string" ? raw.activeDraftId : null,
-    theme,
-    manifest: isRecord(raw.manifest) ? raw.manifest : {},
-    provenance: isRecord(raw.provenance) ? raw.provenance : {},
-    refreshPolicy: policy,
-    updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : 0,
-    createdAt: typeof raw.createdAt === "number" ? raw.createdAt : 0,
-    lastRefreshedAt: typeof raw.lastRefreshedAt === "number" ? raw.lastRefreshedAt : null,
-  }
-}
 
 function toWorkspaceFile(raw: ServerFile): WorkspaceFile {
   return {
@@ -395,7 +354,6 @@ function toModelListEntry(raw: unknown): ModelListEntry | null {
 }
 
 export const queryKeys = {
-  artifacts: ["artifacts"] as const,
   files: ["files"] as const,
   models: ["models"] as const,
   settings: ["settings"] as const,
@@ -489,23 +447,6 @@ export function useSessionConfigureMutation() {
         })
       }
       invalidateQueries(queryKeys.settings)
-    },
-  })
-}
-
-export function useArtifactsQuery() {
-  return useBackendQuery({
-    queryKey: queryKeys.artifacts,
-    queryFn: async (): Promise<readonly ArtifactSummary[]> => {
-      const res = await callBackend("artifact.list", {})
-      if (!res || !Array.isArray(res.artifacts)) return []
-      const summaries: ArtifactSummary[] = []
-      for (const item of res.artifacts) {
-        if (!isRecord(item)) continue
-        const summary = toArtifactSummary(item)
-        if (summary) summaries.push(summary)
-      }
-      return summaries
     },
   })
 }

@@ -348,109 +348,12 @@ export const WorkspaceUpdatedPayload = Open({
 })
 export type WorkspaceUpdatedPayload = typeof WorkspaceUpdatedPayload.Type
 
-const ARTIFACT_KINDS = ["data", "webpage", "markdown", "document", "dashboard", "presentation", "design"] as const
-const ArtifactKind = Schema.Literals(ARTIFACT_KINDS)
-export type ArtifactKind = typeof ArtifactKind.Type
-
-const ARTIFACT_FORMATS = ["html", "markdown", "json"] as const
-const ArtifactFormat = Schema.Literals(ARTIFACT_FORMATS)
-export type ArtifactFormat = typeof ArtifactFormat.Type
-
-export const ARTIFACT_REFRESH_POLICIES = ["on-visit", "5m", "1h", "1d", "1w", "manual"] as const
-export const ArtifactRefreshPolicy = Schema.Literals(ARTIFACT_REFRESH_POLICIES)
-export type ArtifactRefreshPolicy = typeof ArtifactRefreshPolicy.Type
-
-export const ArtifactTheme = Open({
-  palette: Fallback(Schema.String, "sunset"),
-  mode: LenientOptional(Schema.Literals(["light", "dark", "auto"])),
-  accent: LenientOptional(Schema.String),
-  background: LenientOptional(Schema.String),
-  surface: LenientOptional(Schema.String),
-  foreground: LenientOptional(Schema.String),
-  fontSans: LenientOptional(Schema.String),
-  fontMono: LenientOptional(Schema.String),
-  radius: LenientOptional(Schema.String),
-  density: LenientOptional(Schema.Literals(["compact", "comfortable", "spacious"])),
-  customVars: LenientOptional(Schema.Record(Schema.String, Schema.String)),
-})
-export type ArtifactTheme = typeof ArtifactTheme.Type
-
-export const ArtifactThemePatch = Schema.Struct({
-  palette: Schema.optional(Schema.String),
-  mode: Schema.optional(Schema.Literals(["light", "dark", "auto"])),
-  accent: Schema.optional(Schema.NullOr(Schema.String)),
-  background: Schema.optional(Schema.NullOr(Schema.String)),
-  surface: Schema.optional(Schema.NullOr(Schema.String)),
-  foreground: Schema.optional(Schema.NullOr(Schema.String)),
-  fontSans: Schema.optional(Schema.NullOr(Schema.String)),
-  fontMono: Schema.optional(Schema.NullOr(Schema.String)),
-  radius: Schema.optional(Schema.NullOr(Schema.String)),
-  density: Schema.optional(Schema.Literals(["compact", "comfortable", "spacious"])),
-  customVars: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-})
-export type ArtifactThemePatch = typeof ArtifactThemePatch.Type
-
-export const ArtifactRecordSchema = Open({
-  id: Schema.String,
-  slug: Schema.String,
-  title: Schema.String,
-  kind: Schema.String,
-  format: Schema.String,
-  channelId: Fallback(Schema.NullOr(Schema.String), null),
-  refreshPolicy: Fallback(ArtifactRefreshPolicy, "on-visit"),
-  publishedVersion: Fallback(Schema.Number, 0),
-  activeDraftId: Fallback(Schema.NullOr(Schema.String), null),
-  theme: Fallback(ArtifactTheme, { palette: "sunset" }),
-  manifest: Fallback(Schema.Record(Schema.String, Schema.Unknown), {}),
-  provenance: Fallback(Schema.Record(Schema.String, Schema.Unknown), {}),
-  lastRefreshedAt: Fallback(Schema.NullOr(Schema.Number), null),
-  createdAt: Fallback(Schema.Number, 0),
-  updatedAt: Fallback(Schema.Number, 0),
-})
-export type ArtifactRecord = typeof ArtifactRecordSchema.Type
-export const ArtifactRecords = LenientArray(ArtifactRecordSchema)
-
-export const ArtifactVersionSchema = Open({
-  artifactId: Schema.String,
-  version: Schema.Number,
-  summary: Fallback(Schema.String, ""),
-  manifest: Fallback(Schema.Record(Schema.String, Schema.Unknown), {}),
-  theme: Fallback(ArtifactTheme, { palette: "sunset" }),
-  html: Schema.String,
-  provenance: Fallback(Schema.Record(Schema.String, Schema.Unknown), {}),
-  manifestHash: Schema.String,
-  createdAt: Fallback(Schema.Number, 0),
-})
-export type ArtifactVersion = typeof ArtifactVersionSchema.Type
-export const ArtifactVersions = LenientArray(ArtifactVersionSchema)
-
-export const ArtifactRefreshResultSchema = Open({
-  artifactId: Schema.String,
-  changed: Schema.Boolean,
-  skipped: Schema.Boolean,
-  version: Schema.Number,
-  hash: Schema.String,
-  refreshedAt: Schema.Number,
-  error: LenientOptional(Schema.String),
-})
-export type ArtifactRefreshResult = typeof ArtifactRefreshResultSchema.Type
-
-export const ArtifactUpdatedPayload = Open({
-  artifactId: Schema.String,
-  action: Schema.Literals(["draft", "publish", "theme", "refresh", "rollback", "delete"]),
-  channelId: Fallback(Schema.NullOr(Schema.String), null),
-  publishedVersion: LenientOptional(Schema.Number),
-  artifact: LenientOptionalNullOr(ArtifactRecordSchema, null),
-})
-export type ArtifactUpdatedPayload = typeof ArtifactUpdatedPayload.Type
-
 const SYNC_DOMAINS = [
   "threads",
   "tasks",
   "schedules",
   "workspace",
   "files",
-  "artifacts",
   "deliverables",
   "surfaces",
   "skills",

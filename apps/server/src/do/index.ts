@@ -18,7 +18,6 @@ import * as Webhooks from "../automation/Webhooks.js";
 import { Email } from "../channels/Email.js";
 import { Threads } from "../channels/Threads.js";
 import type { Env } from "../env.js";
-import { Artifacts } from "../files/Artifacts.js";
 import { Backup } from "../files/Backup.js";
 import { Files } from "../files/Files.js";
 import { Workspace } from "../files/Workspace.js";
@@ -60,7 +59,6 @@ import type {
 } from "../types.js";
 import { createWebFetchExtension } from "../runtime/tools/webfetch.js";
 import { buildKikoExtension, type KikoContext } from "./context.js";
-import { djsFormulas } from "./handlers/artifacts.js";
 import { publicPayload } from "./frames.js";
 import { makeDoRpc, type DoRpc } from "./rpc-server.js";
 import { RunStateStore } from "./run-state.js";
@@ -148,7 +146,6 @@ export class TockDO extends DurableObject<Env> {
       sweepAnswered: async () => { this.domain.runSync(this.guards.resetSlice()); await this.runState.sweepStuck(); },
       runFollowup: async (p: { sessionId: string; note: string }) => { this.domain.runSync(this.guards.resetSlice()); await this.executeFollowup(p.sessionId, p.note); },
       consolidateMemory: async (p: { sessionId: string }) => { this.domain.runSync(this.guards.resetSlice()); await ops.consolidateSessionMemory(this.kikoCtx, p.sessionId); },
-      refreshArtifact: async (p: { artifactId: string }) => { this.domain.runSync(this.guards.resetSlice()); await this.domain.runPromise(Artifacts.use((a) => a.refresh(p.artifactId, djsFormulas(this.djs)))); },
       processWebhook: async (payload: WebhookDeliveryPayload) => { this.domain.runSync(this.guards.resetSlice()); await this.domain.runPromise(this.webhooks.processQueued(payload)); },
     },
   });
@@ -566,7 +563,6 @@ export class TockDO extends DurableObject<Env> {
   async readExtractedFile(id: string) { await this.lifecycle.start(); return this.domain.runPromise(this.files.readExtracted(id)); }
   renderHtmlVisual(visualId: string, origin?: string) { return this.domain.runSync(this.visuals.renderDocument(visualId, origin)); }
   renderSharedHtmlVisual(visualId: string, nonce: string, origin?: string) { return this.domain.runSync(this.visuals.renderDocument(visualId, origin, nonce)); }
-  async renderArtifact(artifactId: string, version?: number) { await this.lifecycle.start(); return this.domain.runPromise(Artifacts.use((a) => a.render(artifactId, version, djsFormulas(this.djs)))); }
   async createVisualShareToken(visualId: string, ttlSeconds?: number) {
     await this.lifecycle.start();
     return this.domain.runPromise(this.visuals.createShareToken(visualId, this.owner, this.env.VAULT_MASTER_KEY ?? "", ttlSeconds));

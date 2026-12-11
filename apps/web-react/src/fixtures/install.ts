@@ -170,8 +170,6 @@ class FixtureRpcTransport {
         if (idx >= 0) fixtureRoutines.splice(idx, 1)
         return answer({ deleted: true })
       }
-      case "artifact.list":
-        return answer({ artifacts: [] })
       case "deliverable.list":
         return answer({ deliverables: [] })
       case "file.list":

@@ -27,7 +27,6 @@ describe("storage schema", () => {
         "tock_threads",
         "tock_tasks",
         "pending_asks",
-        "tock_artifacts",
         "tock_plugins",
         "idx_tasks_status",
       ]) {

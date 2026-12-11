@@ -1,6 +1,5 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
-import type { PageDataPayload } from "@kiko/artifact-runtime"
 import { KIKO_API } from "@kiko/protocol"
 import { relativeBasename, stripTrailingSlash } from "~/components/files/filePath"
 import {
@@ -279,7 +278,6 @@ export interface WorkspaceUIState {
   shortcutsOpen: boolean
   settingsOpen: boolean
   settingsSection: SettingsSectionId
-  pageDataAttachment: PageDataPayload | null
 
   rightSidebarOpen: boolean
   rightSidebarExpanded: boolean
@@ -295,7 +293,6 @@ export interface WorkspaceUIState {
   setShortcutsOpen: (open: boolean) => void
   setSettingsOpen: (open: boolean) => void
   openSettings: (section?: SettingsSectionId) => void
-  setPageDataAttachment: (payload: PageDataPayload | null) => void
 
   toggleRightSidebar: (next?: boolean) => void
   toggleRightSidebarExpanded: (next?: boolean) => void
@@ -479,7 +476,6 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
       shortcutsOpen: false,
       settingsOpen: false,
       settingsSection: "general" as SettingsSectionId,
-      pageDataAttachment: null,
 
       rightSidebarOpen: false,
       rightSidebarExpanded: false,
@@ -506,7 +502,6 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
           settingsOpen: true,
           settingsSection: section ?? s.settingsSection,
         })),
-      setPageDataAttachment: (pageDataAttachment) => set({ pageDataAttachment }),
 
       toggleRightSidebar: (next) =>
         set((s) => {

@@ -17,7 +17,6 @@ export interface MarkdownRenderProps {
   readonly lineBreaks?: boolean
   readonly sessionId?: string
   readonly onOpenFile?: (file: OpenFileTarget) => void
-  readonly onOpenArtifact?: (artifactId: string, title?: string) => void
   readonly onOpenThread?: (threadId: string) => void
   readonly onOpenImage?: (src: string, alt: string) => void
 }
@@ -32,7 +31,6 @@ export interface TranscriptCallbacks {
   readonly renderComposer?: (sessionId: string) => ReactNode
   readonly renderSurface?: (props: SurfaceRenderProps) => ReactNode
   readonly onOpenFile?: (file: OpenFileTarget) => void
-  readonly onOpenArtifact?: (artifactId: string, title?: string) => void
   readonly onOpenThread?: (threadId: string) => void
 }
 
