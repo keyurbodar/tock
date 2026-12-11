@@ -121,18 +121,17 @@ function serializeTable(table: Element): string {
     const headerCells: Array<Element | undefined> = [];
     let column = 0;
     let cellIndex = 0;
-    const takeCarried = () => {
-      const remaining = carried.get(column) ?? 0;
-      if (remaining <= 0) return false;
-      expanded.push("");
-      headerCells.push(undefined);
-      carried.set(column, remaining - 1);
-      if (carried.get(column) === 0) carried.delete(column);
-      column += 1;
-      return true;
+    const fillCarried = () => {
+      for (let remaining = carried.get(column) ?? 0; remaining > 0; remaining = carried.get(column) ?? 0) {
+        expanded.push("");
+        headerCells.push(undefined);
+        if (remaining === 1) carried.delete(column);
+        else carried.set(column, remaining - 1);
+        column += 1;
+      }
     };
     while (cellIndex < cells.length) {
-      if (takeCarried()) continue;
+      fillCarried();
       const cell = cells[cellIndex++]!;
       const colspan = tableCellSpan(cell, "colspan");
       const rowspan = tableCellSpan(cell, "rowspan");
@@ -149,9 +148,7 @@ function serializeTable(table: Element): string {
       }
       column += colspan;
     }
-    while (takeCarried()) {
-      // Rowspans still covering this row past its last cell emit trailing placeholders.
-    }
+    fillCarried();
     if (expanded.length === 0) continue;
     lines.push(`| ${expanded.join(" | ")} |`);
     if (!emittedSeparator) {
