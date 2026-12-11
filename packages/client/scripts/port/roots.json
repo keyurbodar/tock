@@ -37,8 +37,7 @@
  "stubs": {
   "@t3tools/client-runtime/source-control-clients": "stubs/sourceControlClients.ts",
   "../threadPullRequests.ts": "stubs/threadPullRequests.ts",
-  "./i18n/locales": "i18n.ts",
-  "react": "stubs/react.ts"
+  "./i18n/locales": "i18n.ts"
  },
  "keep": [
   "shared/assistantCitations.ts",

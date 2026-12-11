@@ -2,24 +2,9 @@ import { UNFINISHED_DRIVE_PATH } from "../shared/markdownLinks";
 
 const SKIPPED_TAGS = new Set(["BUTTON", "INPUT", "SCRIPT", "STYLE", "TEMPLATE"]);
 const SKIPPED_CLASS_NAMES = ["select-none", "sr-only"];
-const SANITIZED_HTML_SELECTOR = [
-  "button",
-  "input",
-  "script",
-  "style",
-  "svg",
-  '[aria-hidden="true"]',
-  ...SKIPPED_CLASS_NAMES.map((className) => `.${className}`),
-].join(", ");
-
 const ALERT_ATTRIBUTE = "data-markdown-alert";
 const ALERT_LABEL = "data-markdown-alert-label";
 const LIST_ITEM_CHECKBOX = ':scope > input[type="checkbox"], :scope > p > input[type="checkbox"]';
-
-export interface MarkdownClipboardPayload {
-  text: string;
-  html: string;
-}
 
 function isSkippedElement(element: Element): boolean {
   if (SKIPPED_TAGS.has(element.tagName) || element.localName === "svg") return true;
@@ -136,18 +121,17 @@ function serializeTable(table: Element): string {
     const headerCells: Array<Element | undefined> = [];
     let column = 0;
     let cellIndex = 0;
-    const takeCarried = () => {
-      const remaining = carried.get(column) ?? 0;
-      if (remaining <= 0) return false;
-      expanded.push("");
-      headerCells.push(undefined);
-      carried.set(column, remaining - 1);
-      if (carried.get(column) === 0) carried.delete(column);
-      column += 1;
-      return true;
+    const fillCarried = () => {
+      for (let remaining = carried.get(column) ?? 0; remaining > 0; remaining = carried.get(column) ?? 0) {
+        expanded.push("");
+        headerCells.push(undefined);
+        if (remaining === 1) carried.delete(column);
+        else carried.set(column, remaining - 1);
+        column += 1;
+      }
     };
     while (cellIndex < cells.length) {
-      if (takeCarried()) continue;
+      fillCarried();
       const cell = cells[cellIndex++]!;
       const colspan = tableCellSpan(cell, "colspan");
       const rowspan = tableCellSpan(cell, "rowspan");
@@ -164,9 +148,7 @@ function serializeTable(table: Element): string {
       }
       column += colspan;
     }
-    while (takeCarried()) {
-      // Rowspans still covering this row past its last cell emit trailing placeholders.
-    }
+    fillCarried();
     if (expanded.length === 0) continue;
     lines.push(`| ${expanded.join(" | ")} |`);
     if (!emittedSeparator) {
@@ -286,89 +268,6 @@ function escapeProse(text: string): string {
       return match.replace(/[\s\S]/g, "\\$&");
     });
   });
-}
-
-/** Restores link destinations only when the HTML and plain clipboard describe the same text. */
-export function restorePastedMarkdownLinks(plain: string, html: string): string {
-  if (!plain || !/<a[\s>]/i.test(html)) return plain;
-  // Template contents stay inert, including resources and custom elements.
-  const template = document.createElement("template");
-  template.innerHTML = html;
-  const fragment = template.content;
-  const destinations = new Map<Node, string>();
-  for (const element of fragment.querySelectorAll("script, style, [hidden]")) element.remove();
-  for (const element of fragment.querySelectorAll<HTMLElement | SVGElement>("[style]")) {
-    if (element.style.display === "none") element.remove();
-  }
-  // Visibility inherits, but a visible descendant can override a hidden ancestor.
-  const invisible = new WeakSet<Element>();
-  const nodes = document.createNodeIterator(
-    fragment,
-    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
-  );
-  for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
-    const inheritsHidden = node.parentElement !== null && invisible.has(node.parentElement);
-    if (node instanceof Text) {
-      if (inheritsHidden) node.remove();
-    } else if (node instanceof Element) {
-      const visibility =
-        node instanceof HTMLElement || node instanceof SVGElement ? node.style.visibility : "";
-      if (
-        visibility === "hidden" ||
-        visibility === "collapse" ||
-        (inheritsHidden && visibility !== "visible" && visibility !== "initial")
-      ) {
-        invisible.add(node);
-      }
-    }
-  }
-  for (const anchor of fragment.querySelectorAll("a[href]")) {
-    // Linked identifiers in API docs code samples must stay literal code.
-    if (anchor.closest("pre, code")) continue;
-    const href = anchor.getAttribute("href")?.trim() ?? "";
-    if (!/^(?:https?:\/\/|mailto:)/i.test(href)) continue;
-    let url: URL;
-    try {
-      url = new URL(href);
-    } catch {
-      continue;
-    }
-    const label = document.createTextNode(anchor.textContent ?? "");
-    anchor.replaceWith(label);
-    destinations.set(label, url.href);
-  }
-  if (destinations.size === 0) return plain;
-
-  // Match visible characters in order. The plain rendition owns line breaks and spacing.
-  const walker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
-  const characters = plain.matchAll(/\S/g);
-  const parts: string[] = [];
-  let resultEnd = 0;
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    let start: number | undefined;
-    let end = 0;
-    for (const character of (node.textContent ?? "").matchAll(/\S/g)) {
-      const match = characters.next().value;
-      if (match?.[0] !== character[0]) return plain;
-      start ??= match.index;
-      end = match.index + 1;
-    }
-    const href = destinations.get(node);
-    if (href === undefined || start === undefined) continue;
-    const label = plain.slice(start, end);
-    if (label === href) continue;
-    const prefix = plain.slice(resultEnd, start).replace(/(?<!\\)((?:\\\\)*)([!\\])$/, "$1\\$2");
-    const destination = href.replaceAll("&", "&amp;");
-    parts.push(
-      prefix,
-      label.replace(/\S(?:[^\n]*\S)?/g, (line) =>
-        markdownAnchor(escapeProse(line), destination, false),
-      ),
-    );
-    resultEnd = end;
-  }
-  if (!characters.next().done || parts.length === 0) return plain;
-  return parts.join("") + plain.slice(resultEnd);
 }
 
 function markdownAnchor(label: string, href: string, inTableCell: boolean): string {
@@ -574,14 +473,6 @@ export function serializeRenderedMarkdownFragment(container: Node): string {
 export function serializeTableElementToMarkdown(table: Element): string {
   // Raw HTML can put a pre in a cell; with no tidy pass here, drop its markers.
   return serializeTable(table).replaceAll(CODE_BOUNDARY, "").trim();
-}
-
-// The wrapper wordsHast puts on every formula it renders. The sanitizer drops
-// the attribute from authored HTML.
-const MATH_SELECTOR = "[data-markdown-math]";
-
-export function mathWrapperOf(element: Element | null): Element | null {
-  return element?.closest(MATH_SELECTOR) ?? null;
 }
 
 /** A cell's text on one line, with each formula as its TeX. */
@@ -823,201 +714,4 @@ export function serializeTableElementToHtml(table: Element): string {
   flushLooseRows();
   const open = `<table dir="${rtl ? "rtl" : "ltr"}" style="${HTML_TABLE_STYLE}">`;
   return lines.length > 0 ? [open, ...lines, "</table>"].join("\n") : "";
-}
-
-function mermaidSourceHtml(source: string) {
-  const pre = document.createElement("pre");
-  const code = document.createElement("code");
-  code.textContent = source.trim();
-  pre.appendChild(code);
-  return pre;
-}
-
-function mathSourceElement(wrapper: Element): Element {
-  const code = document.createElement("code");
-  code.textContent = wrapper.getAttribute("data-markdown-copy")?.trim() ?? "";
-  if (wrapper.getAttribute("data-markdown-math") !== "display") return code;
-  const pre = document.createElement("pre");
-  pre.append(code);
-  return pre;
-}
-
-function sanitizedHtmlFrom(container: Element): string {
-  for (const diagram of container.querySelectorAll("[data-markdown-mermaid]")) {
-    const source = diagram.getAttribute("data-markdown-copy");
-    if (source !== null) diagram.replaceChildren(mermaidSourceHtml(source));
-  }
-  for (const wrapper of container.querySelectorAll(MATH_SELECTOR)) {
-    wrapper.replaceWith(mathSourceElement(wrapper));
-  }
-  for (const node of container.querySelectorAll(SANITIZED_HTML_SELECTOR)) {
-    if (
-      node.classList.contains("chat-markdown-file-link") ||
-      node.closest(".chat-markdown-file-link")
-    ) {
-      if (node.getAttribute("aria-hidden") === "true" || node.localName === "svg") {
-        node.remove();
-      }
-      continue;
-    }
-    node.remove();
-  }
-  return `<meta charset="utf-8">${container.innerHTML}`;
-}
-
-function isList(node: Node): node is HTMLOListElement | HTMLUListElement {
-  return node instanceof Element && (node.tagName === "OL" || node.tagName === "UL");
-}
-
-// An endpoint can clone empty item wrappers at any nesting depth.
-function emptyListBoundary(
-  ancestor: Node,
-  node: Node,
-  offset: number,
-  side: "start" | "end",
-): Element | null {
-  const next = (node: Node) => (side === "start" ? node.nextSibling : node.previousSibling);
-  if (node instanceof Text && offset !== (side === "start" ? node.length : 0)) return null;
-
-  let boundary: Element | null = null;
-  let remaining = node.childNodes[side === "start" ? offset : offset - 1] ?? null;
-  while (node !== ancestor && node.parentNode) {
-    for (let sibling = remaining; sibling; sibling = next(sibling)) {
-      if (sibling instanceof Text && !sibling.data.trim()) continue;
-      if (
-        sibling instanceof Element &&
-        isSkippedElement(sibling) &&
-        !sibling.hasAttribute("data-markdown-copy") &&
-        !sibling.hasAttribute("data-markdown-details")
-      ) {
-        continue;
-      }
-      return boundary;
-    }
-    if (node instanceof Element && node.tagName === "LI" && isList(node.parentNode)) {
-      boundary = node;
-    } else if (boundary && isList(node)) {
-      boundary = node;
-    }
-    remaining = next(node);
-    node = node.parentNode;
-  }
-  return boundary;
-}
-
-/** Clones the selection and restores the markers shown for its copied list items. */
-function cloneWithListMarkers(range: Range, container: Element): void {
-  const originalAncestor = range.commonAncestorContainer;
-  const start = emptyListBoundary(
-    originalAncestor,
-    range.startContainer,
-    range.startOffset,
-    "start",
-  );
-  const end = emptyListBoundary(originalAncestor, range.endContainer, range.endOffset, "end");
-  if (start || end) {
-    range = range.cloneRange();
-    if (start) range.setStartAfter(start);
-    if (end) range.setEndBefore(end);
-  }
-  const ancestor = range.commonAncestorContainer;
-  const withinList = isList(ancestor);
-  container.appendChild(range.cloneContents());
-  if (withinList) {
-    // Items copied within one list clone without the list around them.
-    const list = ancestor.cloneNode(false) as Element;
-    list.append(...container.childNodes);
-    container.replaceChildren(list);
-  }
-  // The start's ancestors below the cloned top clone as the fragment's first-child chain.
-  const top = withinList ? ancestor.parentNode : ancestor;
-  const chain: Node[] = [];
-  for (let node: Node | null = range.startContainer; node && node !== top; node = node.parentNode) {
-    chain.unshift(node);
-  }
-  let clone: Node | null = container;
-  for (const [depth, source] of chain.entries()) {
-    clone = clone?.firstChild ?? null;
-    if (!(clone instanceof Element) || !(source instanceof Element)) continue;
-    if (source.tagName === "LI" && clone.tagName === "LI") {
-      const checkbox = source.querySelector(LIST_ITEM_CHECKBOX);
-      if (checkbox && !clone.querySelector(LIST_ITEM_CHECKBOX)) {
-        // Keep the first-child chain intact for nested items.
-        clone.append(checkbox.cloneNode(false));
-      }
-      continue;
-    }
-    if (source.tagName !== "OL") continue;
-    const firstCopied = chain[depth + 1] ?? source.childNodes[range.startOffset];
-    if (!firstCopied) continue;
-    const shown = numberedListItems(source).find(
-      ({ item }) =>
-        item === firstCopied ||
-        firstCopied.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-    const cloned = numberedListItems(clone)[0];
-    if (shown && cloned && shown.number !== cloned.number) {
-      clone.setAttribute("start", String(shown.number));
-    }
-  }
-}
-
-export function chatMarkdownClipboardPayload(
-  selection: Selection,
-): MarkdownClipboardPayload | null {
-  const texts: string[] = [];
-  const htmls: string[] = [];
-  for (let index = 0; index < selection.rangeCount; index += 1) {
-    const range = selection.getRangeAt(index);
-    if (range.collapsed) continue;
-    const container = document.createElement("div");
-    cloneWithListMarkers(range, container);
-    // The indentation typed at a line start only shows; pasted, it would turn lines into code.
-    for (const indentation of container.querySelectorAll("[data-leading-whitespace]")) {
-      indentation.remove();
-    }
-    const ancestor = range.commonAncestorContainer;
-    const ancestorElement =
-      ancestor.nodeType === Node.ELEMENT_NODE ? (ancestor as Element) : ancestor.parentElement;
-    const diagramSource = ancestorElement
-      ?.closest("[data-markdown-mermaid]")
-      ?.getAttribute("data-markdown-copy");
-    if (diagramSource != null) {
-      const text = diagramSource.trim();
-      if (!text) continue;
-      texts.push(text);
-      container.replaceChildren(mermaidSourceHtml(diagramSource));
-      htmls.push(sanitizedHtmlFrom(container));
-      continue;
-    }
-    // A range inside a formula would clone only KaTeX's glyphs, not the wrapper holding the TeX.
-    const math = mathWrapperOf(ancestorElement);
-    if (math) {
-      texts.push(math.getAttribute("data-markdown-copy")?.trim() ?? "");
-      htmls.push(`<meta charset="utf-8">${mathSourceElement(math).outerHTML}`);
-      continue;
-    }
-    // A range inside one code element clones only its text, which would otherwise be escaped as prose.
-    if (ancestorElement?.closest("pre, code")) {
-      const text = range.toString();
-      if (text) {
-        texts.push(text);
-        htmls.push(sanitizedHtmlFrom(container));
-      }
-      continue;
-    }
-    // A range spanning exactly one callout's text clones its contents but not the callout.
-    const callout = ancestorElement?.closest(`[${ALERT_ATTRIBUTE}]`);
-    if (callout && range.toString().trim() === (callout.textContent ?? "").trim()) {
-      const wrapper = callout.cloneNode(false) as Element;
-      wrapper.append(...container.childNodes);
-      container.replaceChildren(wrapper);
-    }
-    const text = serializeRenderedMarkdownFragment(container);
-    if (!text) continue;
-    texts.push(text);
-    htmls.push(sanitizedHtmlFrom(container));
-  }
-  if (texts.length === 0) return null;
-  return { text: texts.join("\n\n"), html: htmls.join("") };
 }
