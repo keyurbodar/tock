@@ -85,21 +85,23 @@ describe("providers over RPC", () => {
       const models = instance.domain.runSync(Models);
       const harnessDown = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         Effect.provideService(effect, SessionOps, SessionOps.of({ ...ops, adoptConnectedProvider: () => Effect.fail(new PiError({ message: "harness unavailable" })) }));
-      const signedIn = Models.of({
-        ...models,
-        oauthStatus: (flowId) =>
-          Effect.succeed({ flowId, providerId: "anthropic", status: "completed", authUrl: null, instructions: null, deviceCode: null, prompt: null, progress: null, error: null }),
-      });
+      const completed = (flowId: string) =>
+        Effect.succeed({ flowId, providerId: "anthropic", status: "completed" as const, authUrl: null, instructions: null, deviceCode: null, prompt: null, progress: null, error: null });
+      const signedIn = Models.of({ ...models, oauthStatus: completed, oauthSubmit: completed });
       const failureOf = (exit: Exit.Exit<unknown, unknown>) => (Exit.isFailure(exit) ? exit.cause.reasons.find((reason) => reason._tag === "Fail")?.error : undefined);
       return {
         viaKey: failureOf(await instance.domain.runPromiseExit(harnessDown(providerHandlers["providers.setApiKey"]({ providerId: "anthropic", apiKey: "sk-ant-test" })))),
         viaPoll: failureOf(
           await instance.domain.runPromiseExit(Effect.provideService(harnessDown(providerHandlers["providers.oauthStatus"]({ flowId: "flow_1" })), Models, signedIn)),
         ),
+        viaSubmit: failureOf(
+          await instance.domain.runPromiseExit(Effect.provideService(harnessDown(providerHandlers["providers.oauthSubmit"]({ flowId: "flow_1", value: "code" })), Models, signedIn)),
+        ),
       };
     });
     expect(failures.viaKey).toMatchObject({ message: "harness unavailable" });
     expect(failures.viaPoll).toMatchObject({ message: "harness unavailable" });
+    expect(failures.viaSubmit).toMatchObject({ message: "harness unavailable" });
     kiko.close();
   }, 30_000);
 
