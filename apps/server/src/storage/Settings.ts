@@ -56,29 +56,31 @@ const make = Effect.gen(function* () {
   const events = yield* DomainEvents;
   let cache: OwnerSettings | null = null;
 
-  const get = Effect.fn("Settings.get")(function* () {
-    if (cache) return cache;
-    const row = sql
-      .exec(
-        `SELECT max_subagents, model, background_model, timezone,
+  const get = Effect.fn("Settings.get")(() =>
+    Effect.sync(() => {
+      if (cache) return cache;
+      const row = sql
+        .exec(
+          `SELECT max_subagents, model, background_model, timezone,
                 proactive_heartbeat, quiet_hours_start, quiet_hours_end, morning_brief_time, memory_paused, updated_at
          FROM tock_settings WHERE id = 1`,
-      )
-      .one();
-    cache = {
-      maxSubagents: Math.max(1, Math.min(10, Number(row.max_subagents ?? 3))),
-      model: row.model ? String(row.model) : null,
-      backgroundModel: row.background_model ? String(row.background_model) : null,
-      timezone: String(row.timezone ?? "UTC"),
-      proactiveHeartbeat: Number(row.proactive_heartbeat ?? 0) === 1,
-      quietHoursStart: row.quiet_hours_start ? String(row.quiet_hours_start) : null,
-      quietHoursEnd: row.quiet_hours_end ? String(row.quiet_hours_end) : null,
-      morningBriefTime: row.morning_brief_time ? String(row.morning_brief_time) : null,
-      memoryPaused: Number(row.memory_paused ?? 0) === 1,
-      updatedAt: Number(row.updated_at),
-    };
-    return cache;
-  });
+        )
+        .one();
+      cache = {
+        maxSubagents: Math.max(1, Math.min(10, Number(row.max_subagents ?? 3))),
+        model: row.model ? String(row.model) : null,
+        backgroundModel: row.background_model ? String(row.background_model) : null,
+        timezone: String(row.timezone ?? "UTC"),
+        proactiveHeartbeat: Number(row.proactive_heartbeat ?? 0) === 1,
+        quietHoursStart: row.quiet_hours_start ? String(row.quiet_hours_start) : null,
+        quietHoursEnd: row.quiet_hours_end ? String(row.quiet_hours_end) : null,
+        morningBriefTime: row.morning_brief_time ? String(row.morning_brief_time) : null,
+        memoryPaused: Number(row.memory_paused ?? 0) === 1,
+        updatedAt: Number(row.updated_at),
+      };
+      return cache;
+    }),
+  );
 
   const update = Effect.fn("Settings.update")(function* (patch: SettingsPatch) {
     let timezone = patch.timezone;

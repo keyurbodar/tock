@@ -549,7 +549,7 @@ const INDEX_STATEMENTS: readonly string[] = [
   WORKSPACE_REVISIONS_STATEMENTS[1]!,
 ];
 
-export class SchemaVersionUnsupported extends Schema.TaggedError<SchemaVersionUnsupported>()(
+class SchemaVersionUnsupported extends Schema.TaggedError<SchemaVersionUnsupported>()(
   "SchemaVersionUnsupported",
   { found: Schema.String, expected: Schema.String },
 ) {
