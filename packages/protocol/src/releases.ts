@@ -18,7 +18,7 @@ export interface ReleaseNote {
  * Read by the sidebar Release Peek (Option 1 + Option 4), the control plane,
  * and Yuki's runtime context so Yuki always knows what changed in the current release.
  */
-export const RELEASE_CHANGELOG: readonly ReleaseNote[] = [
+const RELEASE_CHANGELOG: readonly ReleaseNote[] = [
   {
     version: "0.2.1",
     releasedAt: "2026-12-10",

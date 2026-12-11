@@ -12,7 +12,7 @@ import {
   type TableState,
   type Updater,
 } from "@tanstack/table-core";
-import { createParts, formatNumber, type NumberFormat } from "@ui-sdk/web";
+import { formatNumber, type NumberFormat } from "@ui-sdk/web";
 
 export const SUNSET_DARK_PALETTE = [
   "oklch(0.75 0.183 55.934)",
@@ -21,8 +21,6 @@ export const SUNSET_DARK_PALETTE = [
   "oklch(0.714 0.203 305.504)",
   "oklch(0.899 0.061 343.231)",
 ] as const;
-
-export const defineArtifactParts = createParts;
 
 export const ARTIFACT_RUNTIME_CSS = `
 @layer art-base {

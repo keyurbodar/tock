@@ -56,25 +56,6 @@ export function attachmentDisposition(name: string): string {
   return formatContentDisposition("attachment", name);
 }
 
-const ACTIVE_CONTENT_MIME_TYPES: ReadonlySet<string> = new Set([
-  "text/html",
-  "image/svg+xml",
-  "application/xhtml+xml",
-]);
-
-/**
- * Content-Disposition for stored-file responses: active-content MIME types
- * (HTML/SVG/XHTML) are always served as attachments so they cannot execute
- * inline in the app origin; everything else is inline.
- */
-export function safeContentDisposition(name: string, mime: string): string {
-  const normalized = mime.split(";")[0]!.trim().toLowerCase();
-  return ACTIVE_CONTENT_MIME_TYPES.has(normalized) ? attachmentDisposition(name) : inlineDisposition(name);
-}
-
-export const storedFileContentDisposition = safeContentDisposition;
-export const contentDispositionForStoredFile = safeContentDisposition;
-
 export async function readCapped(
   body: ReadableStream<Uint8Array> | null,
   maxBytes: number,
@@ -136,7 +117,7 @@ export function decodePathId(
   }
 }
 
-export const DEFAULT_MAX_JSON_BODY_BYTES = 10 * 1024 * 1024;
+const DEFAULT_MAX_JSON_BODY_BYTES = 10 * 1024 * 1024;
 
 export async function parseJsonBody<A>(
   request: Request,

@@ -87,3 +87,39 @@ EDGE turns on the Effect language service for every package (it owns the `tsconf
 3. **Perf:** the before number on `44428255` and the after number, measured with the same probe (`graph.mjs`, `trace.mjs`, `scan.py`, `bun scripts/budget.ts`, `wrangler check startup`, bytes per cold open). Apply `benchmark-checklist` before reporting any number.
 4. Real Cloudflare (EDGE): only throwaway Workers named `kiko-canary-ryz-*`, deleted in a `finally`. Credentials come from `source /home/ubuntu/.capy/work/ryz/cf.env`; never print or commit them. No change to the zone, the D1 database, `kiko-app` or any production resource. Production configuration changes are written as scripts for the operator to run.
 5. Commit each verified unit on the lane branch with a `type(scope): subject` message. Append a row per decision to `~/.capy/drive/captain-ryz/handoffs/<lane>-trail.tsv` (show-me-your-work).
+
+## Ruling R1 (02:35): DOMAIN migrates its callers in EDGE files
+
+- When DOMAIN converts an area, the **same commit** migrates that area's call sites everywhere, including `do/**` and `http/**`, and deletes the old class. No old class survives next to its service. Inside EDGE files these are call-site edits only: replace the store access with the service call, and replace constructor wiring with the per-DO runtime from `apps/server/src/platform/DomainRuntime.ts`. No restructuring or reformatting.
+- **EDGE freeze:** until the Captain announces "DOMAIN conversions integrated", EDGE makes no structural edits to `do/index.ts`, `do/rpc.ts`, `do/session-ops.ts`, `do/context.ts` or `http/**`. Frozen work: the DO runtime composition, startup/`blockConcurrencyWhile` (D2), and the `RpcProtocol.toLayer` handler rewrite. EDGE works first on the lint and tsconfig, `security/` (AccessVerifier), the Worker-entry parts of C1–C3 and C6, C5 in the control plane, the C4 protocol and `packages/client` reducer, and the deploy guardrails.
+- **EDGE-owned `do/` files outside the freeze** (`stream.ts`, `ws-codec.ts`, `run-state.ts`, `stream-diff.ts`, `domain-sync.ts`): DOMAIN's call-site edits there go in their own small commits. The Captain integrates often and resolves conflicts.
+- **Integration rhythm:** every lane merges `ryz/full-send` before starting work on any `apps/server/src/do/**` file, and the Captain merges finished lane units into `ryz/full-send` at least hourly.
+
+## Ruling R2 (02:38): Vault, ExecutionGuards and the domain errors move to DOMAIN
+
+- DOMAIN moves `security/vault.ts` to `storage/Vault.ts` and `lib/guards.ts` to `runtime/Guards.ts`, and moves the four domain errors in `lib/effect.ts` into their areas. Each move deletes the old file and migrates every caller in the same commit, with no shim.
+- EDGE keeps `security/access.ts`, `security/webhook-auth.ts`, the rest of `lib/` and anything left in `lib/effect.ts`. EDGE does not edit the three moved files.
+
+## Ruling R3 (02:43): fresh start, no legacy code anywhere
+
+The operator: "feel free to delete our worker to start newly. I don't want any kind of code for legacy stuff." So there is nothing to migrate from. Every lane deletes legacy paths instead of carrying them.
+
+- **Backend Worker:** new deploys use a fresh Worker name (`yuki`) with a single DO migration (`v1`, `new_sqlite_classes: ["TockDO"]`). Delete:
+  - the `[10061]`/`[10064]` legacy-class recovery and the DELETE-and-redeploy path
+  - the OwnerDO handling and the `v2`/`v3` OAuthStore migrations
+  - `keep_bindings` workarounds that exist only for old versions
+  
+  P0.10 is moot. The old `kiko` Worker in the operator's account gets deleted at cutover; the operator approved that.
+- **Storage schemas:** each one is a single current schema with no upgrade steps:
+  - DO SQLite (`ensureSchema`, `conversation-storage` `#migrate`, the default catalog-source cleanup `DELETE`s, `ensureColumns`)
+  - control-plane D1, including the dead better-auth tables `user`/`session`/`account`/`verification`, dropped by a migration that runs at cutover
+  
+  A schema version check stays only as a guard that rebuilds or refuses unknown versions.
+- **Protocol:** C1's gate stays, for future skew between the web app and a backend. Nothing special-cases 0.2.x. `ws-ticket` is gone, with no fallback. C2's cookie path stays only if local dev or tests need it; otherwise delete it.
+- **Client storage:** no key migrations. Delete them:
+  - the `neutral` → `lighter` theme mapping
+  - old `kiko.*`/`tock:*` keys and `tock:shell-updated`
+  - legacy cache schema handling in `idb` and `hot-snapshot`
+  
+  One current key set, and anything unknown is ignored and cleared.
+- **Canary proofs:** fresh deploy and upgrade from the new version to a newer build only. There is no upgrade-from-0.2.1 scenario.

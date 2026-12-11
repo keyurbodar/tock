@@ -23,7 +23,7 @@ export const RefreshPolicy = Schema.Literals([
 ]);
 export type RefreshPolicy = typeof RefreshPolicy.Type;
 
-export const SourceKind = Schema.Literals([
+const SourceKind = Schema.Literals([
   "inline",
   "csv",
   "json",
@@ -65,7 +65,7 @@ export const CustomPaletteColors = Schema.Struct({
 });
 export type CustomPaletteColors = typeof CustomPaletteColors.Type;
 
-export const CustomPalette = Schema.Struct({
+const CustomPalette = Schema.Struct({
   light: CustomPaletteColors,
   dark: CustomPaletteColors,
 });
@@ -104,10 +104,10 @@ export const ArtifactManifest = Schema.Struct({
 });
 export type ArtifactManifest = typeof ArtifactManifest.Type;
 
-export const DataRow = Schema.Record(Schema.String, Schema.Unknown);
+const DataRow = Schema.Record(Schema.String, Schema.Unknown);
 export type DataRow = typeof DataRow.Type;
 
-export const ProvenanceNodeKind = Schema.Literals(["source", "formula"]);
+const ProvenanceNodeKind = Schema.Literals(["source", "formula"]);
 export type ProvenanceNodeKind = typeof ProvenanceNodeKind.Type;
 
 export const ProvenanceEntry = Schema.Struct({

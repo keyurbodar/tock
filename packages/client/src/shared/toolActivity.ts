@@ -1,11 +1,9 @@
-// Ported verbatim from t3code:packages/shared/src/toolActivity.ts @ f0a25747; only the import path differs.
+// Ported from t3code:packages/shared/src/toolActivity.ts @ f0a25747; the import path differs and the guard uses Predicate.
+import * as Predicate from "effect/Predicate";
 import type { ToolLifecycleItemType } from "../contracts";
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
+const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+  Predicate.isObject(value) ? value : undefined;
 
 function asTrimmedString(value: unknown): string | undefined {
   if (typeof value !== "string") {

@@ -41,7 +41,6 @@ import {
   least,
   mean,
   median,
-  num,
   quantile,
   resolveThemeVars,
   rollup,
@@ -258,7 +257,7 @@ describe("theme", () => {
 describe("d3-helpers", () => {
   test("parses CSV/TSV, coerces row numbers safely, and runs d3-array stats", () => {
     const rawCsv = "date,zip,region,revenue,growth\n2026-01-01,00123,US,1250.5,0.12\n2026-01-02,07001,EU,850,-0.05";
-    const parsed = csvParse(rawCsv).map(num);
+    const parsed = csvParse(rawCsv).map(coerceRowNumbers);
     expect(parsed).toHaveLength(2);
     expect(parsed[0]).toEqual({
       date: "2026-01-01",
