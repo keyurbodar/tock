@@ -14,10 +14,9 @@ import { newConnectorId } from "@kiko/protocol";
 import { parseJsonStringList } from "../lib/sql.js";
 import { Guards, SubrequestBudgetError } from "../runtime/Guards.js";
 import { Vault, type SecretRefused, type VaultKeyMissing } from "../storage/Vault.js";
-import type { McpFailureKind, McpServerRecord, McpServerView } from "../types.js";
+import type { McpServerRecord, McpServerView } from "../types.js";
 import {
   classifyAppFailure,
-  formatMcpCallError,
   isToolAllowed,
   mcpServerView,
   normalizePatternList,
@@ -31,17 +30,12 @@ import {
 import { McpToolIndex } from "./tool-index.js";
 import { isComposioEndpoint } from "./composio-parse.js";
 import { COMPOSIO_CONNECTED_TOOLKITS_META_KEY, makeComposioToolkits } from "./mcp-composio.js";
-import {
-  McpCallError,
-  type McpConnectFailure,
-  type McpFailure,
-  McpServerError,
-} from "./mcp-errors.js";
+import { type McpConnectFailure, type McpFailure, McpServerError } from "./mcp-errors.js";
 import { makeToolDiscovery } from "./mcp-tools.js";
+import { makeFailureReporting } from "./mcp-failures.js";
 
 const COLUMNS =
   "id, name, url, headers_json, auth_mode, manager_server_id, enabled, updated_at, tool_count, checked_at, last_error, last_failure_kind, allow_tools_json, deny_tools_json";
-const FAILURE_NOTIFY_COOLDOWN_MS = 60_000;
 
 const failureMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -188,7 +182,6 @@ const make = Effect.gen(function* () {
   const events = yield* DomainEvents;
   const client = yield* DoMcpClient;
   const index = new McpToolIndex(sql);
-  const lastFailureNotifiedAt = new Map<string, number>();
 
   const toolCache = new Map<string, McpToolDef[]>();
 
@@ -648,31 +641,6 @@ const make = Effect.gen(function* () {
     return server;
   });
 
-  function recordCheck(
-    name: string,
-    toolCount: number | null,
-    error: string | null,
-    failureKind: McpFailureKind | null = null,
-  ): void {
-    const now = Date.now();
-    sql.exec(
-      `UPDATE tock_mcp_servers SET tool_count = ?, checked_at = ?, last_error = ?, last_failure_kind = ? WHERE name = ?`,
-      toolCount,
-      now,
-      error,
-      failureKind,
-      name,
-    );
-    const cached = serverCache?.get(name);
-    if (cached)
-      Object.assign(cached, {
-        toolCount,
-        checkedAt: now,
-        lastError: error,
-        lastFailureKind: failureKind,
-      });
-  }
-
   function mapRow(r: Record<string, SqlStorageValue>): McpServerRecord {
     const kind = r.last_failure_kind;
     return {
@@ -712,33 +680,6 @@ const make = Effect.gen(function* () {
   function isConnectionReady(serverId: string): boolean {
     const state = connections()[serverId]?.connectionState;
     return state === "ready" || state === "connected";
-  }
-
-  function clearFailureCooldown(serverId: string): void {
-    const prefix = `${serverId}:`;
-    for (const key of lastFailureNotifiedAt.keys()) {
-      if (key.startsWith(prefix)) {
-        lastFailureNotifiedAt.delete(key);
-      }
-    }
-  }
-
-  function clearLastError(name: string): void {
-    const cached = serverCache?.get(name);
-    if (cached) {
-      clearFailureCooldown(cached.id);
-    }
-    if (cached && cached.lastError === null && cached.lastFailureKind === null) {
-      return;
-    }
-    sql.exec(
-      `UPDATE tock_mcp_servers SET last_error = NULL, last_failure_kind = NULL WHERE name = ?`,
-      name,
-    );
-    if (cached) {
-      cached.lastError = null;
-      cached.lastFailureKind = null;
-    }
   }
 
   const ensureConnected = Effect.fnUntraced(function* (
@@ -911,77 +852,6 @@ const make = Effect.gen(function* () {
     return serverId;
   });
 
-  function formatFailureNotification(
-    serverName: string,
-    kind: McpFailureKind,
-    rawMessage: string,
-  ): string {
-    switch (kind) {
-      case "auth":
-        return `${serverName} needs reconnection`;
-      case "rate_limited":
-        return `${serverName} is rate-limited; try again shortly`;
-      case "unreachable":
-        return `${serverName} is unreachable`;
-      case "tool":
-        return rawMessage.slice(0, 300);
-      default: {
-        const _exhaustive: never = kind;
-        return _exhaustive;
-      }
-    }
-  }
-
-  const emitFailureNotification = Effect.fnUntraced(function* (
-    server: McpServerRecord,
-    kind: McpFailureKind,
-    rawMessage: string,
-  ) {
-    const key = `${server.id}:${kind}`;
-    const now = yield* Clock.currentTimeMillis;
-    const lastNotified = lastFailureNotifiedAt.get(key);
-    if (lastNotified !== undefined && now - lastNotified < FAILURE_NOTIFY_COOLDOWN_MS) {
-      return;
-    }
-    lastFailureNotifiedAt.set(key, now);
-    yield* events.announce("mcp.failure", {
-      serverName: server.name,
-      kind,
-      message: formatFailureNotification(server.name, kind, rawMessage),
-      authMode: server.authMode,
-    });
-  });
-
-  const handleToolFailure = Effect.fnUntraced(function* (
-    server: McpServerRecord,
-    message: string,
-    rawErr: unknown,
-    evict = false,
-    silent = false,
-  ) {
-    const kind = classifyAppFailure(message);
-    if (evict || kind === "auth") {
-      yield* evictConnection(server);
-      if (kind === "auth") {
-        toolCache.delete(server.name);
-        index.clear(server.name);
-      }
-    }
-    const clipped = message.slice(0, 300);
-    recordCheck(server.name, kind === "auth" ? null : server.toolCount, clipped, kind);
-    if (!silent) {
-      yield* emitFailureNotification(server, kind, clipped);
-    }
-    if (kind !== "tool") {
-      return yield* new McpCallError({
-        serverName: server.name,
-        kind,
-        detail: formatMcpCallError(server.name, kind, message),
-      });
-    }
-    return yield* Effect.die(rawErr);
-  });
-
   const callTool = Effect.fn("Mcp.callTool")(function* (
     serverName: string,
     toolName: string,
@@ -1055,6 +925,15 @@ const make = Effect.gen(function* () {
   const { listConnectedComposioToolkits, manageComposioToolkit, syncComposioConnectedToolkits } =
     makeComposioToolkits({ sql, servers: () => ensureCache().values(), callTool });
 
+  const { recordCheck, clearFailureCooldown, clearLastError, handleToolFailure } =
+    makeFailureReporting({
+      sql,
+      events,
+      index,
+      toolCache,
+      cachedServer: (name) => serverCache?.get(name),
+      evictConnection,
+    });
   const {
     discover,
     indexTools,
