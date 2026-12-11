@@ -102,8 +102,8 @@ export function bootClosureReport(outFile: string): Plugin {
             .slice(0, 25),
         ]),
       )
-      writeFileSync(outFile.replace(/\.json$/, ".chunks.json"), JSON.stringify(sizes, null, 1))
       mkdirSync(dirname(outFile), { recursive: true })
+      writeFileSync(outFile.replace(/\.json$/, ".chunks.json"), JSON.stringify(sizes, null, 1))
       writeFileSync(outFile, JSON.stringify(report, null, 1))
     },
   }
