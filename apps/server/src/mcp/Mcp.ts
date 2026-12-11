@@ -130,7 +130,7 @@ export class Mcp extends Context.Service<
       toolName: string,
       args?: Record<string, unknown>,
       opts?: { silent?: boolean },
-    ) => Effect.Effect<unknown, McpFailure>;
+    ) => Effect.Effect<unknown, Exclude<McpFailure, SecretRefused>>;
     readonly listConnectedComposioToolkits: () => Effect.Effect<string[]>;
     readonly manageComposioToolkit: (
       slug: string,

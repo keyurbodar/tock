@@ -26,7 +26,7 @@ import type { DoScheduler, ScheduledTask } from "../../src/platform/DoTasks.js";
 import type { SessionCommands } from "../../src/platform/DoSessions.js";
 
 /** An in-memory stand-in for the agents Scheduler: records jobs, never fires them. */
-const memoryScheduler = (): DoScheduler & { readonly jobs: Map<string, ScheduledTask> } => {
+export const memoryScheduler = (): DoScheduler & { readonly jobs: Map<string, ScheduledTask> } => {
   const jobs = new Map<string, ScheduledTask>();
   let next = 0;
   const add = (time: number, callback: string, payload: unknown) => {
@@ -221,12 +221,19 @@ export const routinesOf = (instance: unknown) => {
   return view(domain, domain.runSync(Routines.Routines), ROUTINES_ASYNC);
 };
 
-/** Routines on a fresh runtime over `state`, with the seed's scheduler or event sink, and any session callbacks, replaced. */
+/** Routines on a fresh runtime over `state`, with the seed's scheduler, event sink, session callbacks or MCP client manager replaced, and `env` overrides. */
 export const routinesWith = (
   state: DurableObjectState,
-  overrides: Partial<Pick<TestSeedOverrides, "scheduler" | "announce" | "sessions">> = {},
+  overrides: Partial<Pick<TestSeedOverrides, "scheduler" | "announce" | "sessions">> & {
+    readonly mcp?: unknown;
+    readonly env?: Partial<WorkerEnv>;
+  } = {},
 ) => {
-  const domain = makeDomainRuntime(testSeed({ ctx: state, env: testEnv as unknown as WorkerEnv, ...overrides }));
+  const { mcp, env, ...seed } = overrides;
+  const mcpClient = mcp === undefined ? undefined : ({ load: async () => mcp, loaded: () => mcp } as unknown as McpClientCapability);
+  const domain = makeDomainRuntime(
+    testSeed({ ctx: state, env: { ...(testEnv as unknown as WorkerEnv), ...env }, ...seed, ...(mcpClient ? { mcpClient } : {}) }),
+  );
   return { domain, routines: view(domain, domain.runSync(Routines.Routines), ROUTINES_ASYNC) };
 };
 
