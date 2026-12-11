@@ -10,6 +10,7 @@ import {
 } from "@kiko/protocol";
 import * as Effect from "effect/Effect";
 import * as Cookies from "effect/http/Cookies";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { DEFAULT_LOCAL_OWNER, isWebSocketUpgrade, resolveRequestOwner } from "./security/access.js";
@@ -35,6 +36,8 @@ export { TockDO } from "./do/index.js";
 
 const MAX_WEBHOOK_BYTES = 256 * 1024;
 const MAX_BACKUP_IMPORT_BYTES = 10 * 1024 * 1024;
+/** How long a WebSocket upgrade waits for the owner's Durable Object before answering 503 starting (contract C3). */
+const DO_START_BUDGET_MS = 8_000;
 
 /** Spans that become Server-Timing metrics (contract C6). */
 const SERVER_TIMING_METRICS = {
@@ -268,8 +271,6 @@ async function handleAuthed(request: Request, url: URL, env: Env, owner: string,
   const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(owner), hint ? { locationHint: hint } : undefined);
 
   if (url.pathname.startsWith("/mcp/oauth/")) return stub.fetch(request);
-
-  if (url.pathname === "/ws" && isWebSocketUpgrade(request)) return upgradeWebSocket(request, stub, owner);
 
   if (url.pathname === "/api/status" && request.method === "GET") return Response.json(await stub.getHealth());
 
@@ -520,6 +521,18 @@ const route = Effect.fn("Worker.fetch")(function* (request: Request, env: Env, c
     return yield* handler(() => stub.fetch(request));
   }
   if (Result.isFailure(auth)) return unauthorized(auth.failure.reason);
+
+  if (url.pathname === "/ws" && isWebSocketUpgrade(request)) {
+    const hint = locationHintFor(request);
+    const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(auth.success), hint ? { locationHint: hint } : undefined);
+    // A Durable Object still starting up holds the upgrade; past the budget the client gets a typed 503 and retries.
+    const upgraded = yield* handler(() => upgradeWebSocket(request, stub, auth.success)).pipe(
+      Effect.timeoutOption(Number(env.DO_START_BUDGET_MS ?? DO_START_BUDGET_MS)),
+    );
+    return Option.isSome(upgraded)
+      ? upgraded.value
+      : failure({ ok: false, error: "starting" }, 503, { "retry-after": "1" });
+  }
 
   return yield* handler(() => handleAuthed(request, url, env, auth.success, ctx));
 });

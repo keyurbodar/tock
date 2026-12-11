@@ -115,6 +115,25 @@ describe("C3 typed failures and CORS", () => {
   });
 });
 
+describe("C3 503 starting", () => {
+  it("answers a typed 503 with Retry-After when the Durable Object does not take the upgrade within the budget", async () => {
+    const stuck = {
+      ...keyEnv,
+      DO_START_BUDGET_MS: "50",
+      TOCK_DO: { idFromName: () => ({}), get: () => ({ fetch: () => new Promise(() => undefined) }) },
+    } as unknown as Env;
+    const res = await call(
+      "/ws",
+      { headers: { upgrade: "websocket", "sec-websocket-protocol": kikoWsProtocols(KEY).join(", "), origin: "https://app.kiko.works" } },
+      stuck,
+    );
+    expect(res.status).toBe(503);
+    expect(res.headers.get("retry-after")).toBe("1");
+    expect(res.headers.get("access-control-allow-origin")).toBe("https://app.kiko.works");
+    expect(await res.json()).toEqual({ ok: false, error: "starting" });
+  });
+});
+
 describe("C6 Server-Timing", () => {
   it("reports auth, handler and total on an authenticated request", async () => {
     const res = await call("/api/v1/status", { headers: { authorization: `Bearer ${KEY}` } });
