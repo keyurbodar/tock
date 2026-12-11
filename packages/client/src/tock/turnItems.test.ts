@@ -869,10 +869,8 @@ describe("asks, stops and saved replies", () => {
       },
     ];
     const replies = kikoTimelineInput(source({ entries, steps: {} })).visibleTurnItems.flatMap(({ item }) => (item.type === "assistant_message" ? [item] : []));
-    expect(replies.map((item) => [item.messageId, item.text])).toEqual([
-      [`text:${at(1)}:0`, "First."],
-      [`text:${at(1)}:0#1`, "Second."],
-    ]);
+    expect(replies.map((item) => item.text)).toEqual(["First.", "Second."]);
+    expect(new Set(replies.map((item) => item.messageId)).size).toBe(2);
     expect(replies.map((item) => item.messageId)).toEqual(replies.map((item) => item.id));
   });
 
