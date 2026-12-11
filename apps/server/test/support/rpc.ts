@@ -141,18 +141,13 @@ export async function connect(owner: string, responses?: ReturnType<typeof fauxA
     ));
   };
 
-  const marker = `subscribed-${crypto.randomUUID()}`;
-  const isMarker = (event: AppEvent) => event.event === "notes.sync" && (event.payload as { read?: { chat?: string } }).read?.chat === marker;
   const events: AppEvent[] = [];
   let live = false;
   collect<AppEvent>("events.subscribe", {}, [], (event) => {
-    if (isMarker(event)) live = true;
-    else if (live) events.push(event);
+    if (event.event === "events.subscribed") live = true;
+    else events.push(event);
   });
-  await until(async () => {
-    await unary("notes.read", { chat: marker });
-    return live || undefined;
-  }, "the app event subscription");
+  await until(() => live || undefined, "the app event subscription");
 
   const messages = async (sessionId?: string): Promise<Message[]> => {
     const entries = (await unary("session.messages", { sessionId })) as Entry[];
