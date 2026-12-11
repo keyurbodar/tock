@@ -184,7 +184,7 @@ describe("SSR smoke renders", () => {
         ),
         createElement(
           UI.Command,
-          { label: "Commands" },
+          null,
           createElement(UI.CommandInput, { placeholder: "Type a command" }),
           createElement(
             UI.CommandList,
@@ -200,7 +200,6 @@ describe("SSR smoke renders", () => {
                 createElement(UI.CommandShortcut, { keys: "mod+n" }),
               ),
             ),
-            createElement(UI.CommandSeparator, null),
           ),
         ),
       ),

@@ -4,9 +4,9 @@ import { QueryClientContext } from "@tanstack/react-query"
 import { assistantCitationLabel, parseAssistantCitationHref } from "@kiko/client/shared/assistantCitations"
 import { parseMarkdownFileLink, safeDecodeURIComponent } from "@kiko/client/shared/markdownLinks"
 import { fileParts, type MentionKind } from "@kiko/protocol"
-import "katex/dist/katex.min.css"
-import rehypeKatex from "rehype-katex"
 import remarkMath from "remark-math"
+
+import { useKatexPlugin, type Pluggable } from "./math"
 import {
   Children,
   Suspense,
@@ -383,27 +383,15 @@ function rehypeLineBreaks() {
 }
 
 const REMARK_PLUGINS: NonNullable<Options["remarkPlugins"]> = [remarkGfm, remarkMath]
-const KATEX_PLUGIN = [rehypeKatex, { strict: false, throwOnError: false }] as const
-const SETTLED_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
-  KATEX_PLUGIN as never,
-  rehypeMentions as never,
-]
-const SETTLED_BREAKS_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
-  KATEX_PLUGIN as never,
-  rehypeMentions as never,
-  rehypeLineBreaks as never,
-]
-const FOG_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
-  KATEX_PLUGIN as never,
-  rehypeMentions as never,
-  rehypeFogText as never,
-]
-const FOG_BREAKS_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
-  KATEX_PLUGIN as never,
-  rehypeMentions as never,
-  rehypeLineBreaks as never,
-  rehypeFogText as never,
-]
+/** rehype plugins per mode; KaTeX joins once it has loaded (chat/markdown/math.ts). */
+function rehypePlugins(katex: Pluggable | null, lineBreaks: boolean | undefined, fog: boolean): NonNullable<Options["rehypePlugins"]> {
+  return [
+    ...(katex ? [katex] : []),
+    rehypeMentions as never,
+    ...(lineBreaks ? [rehypeLineBreaks as never] : []),
+    ...(fog ? [rehypeFogText as never] : []),
+  ]
+}
 
 const KIKO_FILE_HREF = /^(?:(?:kiko|tock)-file:|\/(?:kiko|tock)-file\/)([\w.-]+)$/i
 const KIKO_THREAD_HREF = /^(?:(?:kiko|tock)-thread:|\/(?:kiko|tock)-thread\/)([\w.-]+)$/i
@@ -1368,10 +1356,12 @@ const SealedMarkdownBlock = memo(function SealedMarkdownBlock({
   readonly content: string
   readonly lineBreaks?: boolean
 }) {
+  const katex = useKatexPlugin(content)
+  const plugins = useMemo(() => rehypePlugins(katex, lineBreaks, false), [katex, lineBreaks])
   return (
     <Markdown
       remarkPlugins={REMARK_PLUGINS}
-      rehypePlugins={lineBreaks ? SETTLED_BREAKS_REHYPE_PLUGINS : SETTLED_REHYPE_PLUGINS}
+      rehypePlugins={plugins}
       components={SETTLED_COMPONENTS}
       urlTransform={kikoUrlTransform}
     >
@@ -1389,13 +1379,15 @@ function TrailingMarkdownBlock({
   readonly isStreaming: boolean
   readonly lineBreaks?: boolean
 }) {
+  const katex = useKatexPlugin(content)
+  const fogPlugins = useMemo(() => rehypePlugins(katex, lineBreaks, true), [katex, lineBreaks])
   return (
     <StreamPlayoutScope isStreaming={isStreaming} initialEstimate={content.length}>
       {(live) =>
         live ? (
           <Markdown
             remarkPlugins={REMARK_PLUGINS}
-            rehypePlugins={lineBreaks ? FOG_BREAKS_REHYPE_PLUGINS : FOG_REHYPE_PLUGINS}
+            rehypePlugins={fogPlugins}
             components={isStreaming ? STREAMING_FOG_COMPONENTS : DRAINING_FOG_COMPONENTS}
             urlTransform={kikoUrlTransform}
           >
