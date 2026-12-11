@@ -83,6 +83,24 @@ describe("Rum", () => {
     ])
   })
 
+  it("counts the blocked screens that send the user elsewhere: an outdated app and an address that is not a backend", async () => {
+    await runRum((phase) =>
+      Effect.gen(function* () {
+        for (const next of [blocked("app_outdated"), transient("network"), blocked("not_a_backend")]) {
+          yield* SubscriptionRef.set(phase, next)
+          yield* settle
+        }
+        hide()
+        yield* settle
+      }),
+    )
+    expect((beacons[0]!.body as { events: unknown[] }).events).toEqual([
+      { kind: "connection_failure", reason: "app_outdated", count: 1 },
+      { kind: "connection_failure", reason: "network", count: 1 },
+      { kind: "connection_failure", reason: "not_a_backend", count: 1 },
+    ])
+  })
+
   it("sends on pagehide too", async () => {
     performance.mark("html")
     await runRum(() =>

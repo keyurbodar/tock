@@ -11,22 +11,9 @@ import { ConnectionSupervisor } from "./ConnectionSupervisor"
 declare const __KIKO_WEB_BUILD_ID__: string
 
 const MARKS: readonly RumMark[] = ["html", "shell-painted", "ws-open", "first-snapshot", "interactive"]
-const REPORTED: ReadonlySet<string> = new Set<ConnectionFailureReason>([
-  "network",
-  "timeout",
-  "backend_starting",
-  "dns_pending",
-  "signed_out",
-  "no_backend",
-  "foreign_backend",
-  "unauthorized",
-  "cors_blocked",
-  "unsupported_version",
-])
-
 const encodeBatch = Schema.encodeEffect(Schema.fromJsonString(RumBatch))
 
-const failureOf = (phase: ConnectionPhase): string | null =>
+const failureOf = (phase: ConnectionPhase): ConnectionFailureReason | null =>
   phase._tag === "Backoff" || phase._tag === "Blocked" ? phase.error.reason : null
 
 /**
@@ -45,10 +32,7 @@ export const layer = Layer.effectDiscard(
         Effect.sync(() => {
           if (phase._tag === "Connected") markOnce("ws-open")
           const reason = failureOf(phase)
-          if (reason !== null && REPORTED.has(reason)) {
-            const key = reason as ConnectionFailureReason
-            failures.set(key, Math.min((failures.get(key) ?? 0) + 1, 1_000))
-          }
+          if (reason !== null && reason !== "socket_closed") failures.set(reason, Math.min((failures.get(reason) ?? 0) + 1, 1_000))
         }),
       ),
       Effect.forkScoped,
