@@ -1,6 +1,6 @@
 import { MAIN_THREAD_ID } from "@kiko/protocol";
 import { ROOT_SESSION } from "agents/harness/pi";
-import { HEARTBEAT_TRIAGE_SESSION } from "../automation/routines.js";
+import { HEARTBEAT_TRIAGE_SESSION } from "../automation/routine-records.js";
 import type { KikoContext } from "./context.js";
 import { isMissingPiSessionError } from "./frames.js";
 
@@ -10,7 +10,11 @@ const metaValue = (sql: SqlStorage, key: string): string | undefined =>
   sql.exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = ?`, key).toArray()[0]?.value;
 
 const setMetaValue = (sql: SqlStorage, key: string, value: string): void => {
-  sql.exec(`INSERT OR REPLACE INTO tock_meta (key, value) VALUES (?, ?)`, key, value);
+  sql.exec(
+    `INSERT INTO tock_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    key,
+    value,
+  );
 };
 
 /** The real pi conversation id behind the heartbeat triage placeholder, if one was ever created. */

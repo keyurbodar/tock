@@ -3,7 +3,8 @@ import { ROOT_SESSION, type PiReceipt } from "agents/harness/pi";
 import { buildRawMime, parseMimeEmail, type EmailStore } from "./email.js";
 import type { Threads } from "./Threads.js";
 import type { Env } from "../env.js";
-import { formatFileRef, type FileStore } from "../files/store.js";
+import { formatFileRef } from "../files/file-model.js";
+import type { Files } from "../files/Files.js";
 import type { WakeSessionOptions } from "../types.js";
 
 export interface EmailServiceDeps {
@@ -11,7 +12,7 @@ export interface EmailServiceDeps {
   readonly env: Env;
   readonly threads: Threads["Service"];
   readonly emails: EmailStore;
-  readonly files: FileStore;
+  readonly files: Files["Service"];
   readonly syncSessionModel: (sessionId: string) => Promise<void>;
   readonly wakeSession: (opts: WakeSessionOptions) => Promise<PiReceipt>;
 }
@@ -79,7 +80,7 @@ export async function handleInboundEmail(
 
   const [storedAttachments] = await Promise.all([
     Promise.all(
-      parsed.attachments.map((att) => deps.files.put(att.filename, att.mime, att.bytes, targetSession)),
+      parsed.attachments.map((att) => deps.domain.runPromise(deps.files.put(att.filename, att.mime, att.bytes, targetSession))),
     ),
     deps.syncSessionModel(targetSession),
   ]);

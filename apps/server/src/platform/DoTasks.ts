@@ -17,7 +17,6 @@ export interface ScheduledCallbacks {
   readonly runRoutine: { readonly routineId: string };
   readonly retryRoutine: { readonly routineId: string };
   readonly runPipeline: { readonly pipelineId: string; readonly input?: string };
-  readonly advancePipeline: { readonly runId: string };
   readonly runFollowup: { readonly sessionId: string; readonly note: string };
   readonly consolidateMemory: { readonly sessionId: string };
   readonly refreshArtifact: { readonly artifactId: string };
@@ -50,6 +49,8 @@ export interface ScheduledTask {
   readonly callback: string;
   readonly payload: unknown;
   readonly time: number;
+  /** How the job was armed: "delayed" for a delay in seconds, "scheduled" for a date, or a cron/interval kind. */
+  readonly type?: string;
 }
 
 /** Background work and alarms owned by the Durable Object: forked fibers and the alarm scheduler. */

@@ -1226,7 +1226,7 @@ export function kikoTimelineInput(source: KikoTimelineSource): KikoTimelineInput
           }
         }
 
-        if (block.name === "save_skill") {
+        if (block.name === "memory_manage" && args.action === "save_skill") {
           const name = strArg(parsed?.name) || strArg(args.name);
           if (name) {
             const channels = Array.isArray(parsed?.channels) ? parsed.channels.map(String) : undefined;

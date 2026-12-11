@@ -3,9 +3,9 @@ import { getSupportedThinkingLevels, type ModelThinkingLevel } from "@earendil-w
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import { ROOT_SESSION } from "agents/harness/pi";
 import { fileParts, MAIN_THREAD_ID, splitMentions } from "@kiko/protocol";
-import { isWithinQuietHours } from "../automation/push.js";
+import { isWithinQuietHours } from "../automation/schedule.js";
 import { nameChannel } from "../channels/namer.js";
-import { importPortableZip } from "../files/backup-import.js";
+import { Backup } from "../files/Backup.js";
 import {
   allowedSpec,
   chatModelSpec,
@@ -18,7 +18,6 @@ import type {
   NotificationUrgency,
   NotifyResult,
   OwnerSettings,
-  QueuedNotificationRecord,
   ThinkingLevelOption,
 } from "../types.js";
 import { createCloudflarePhotonImages } from "@earendil-works/pi-durable/images/cloudflare";
@@ -48,7 +47,7 @@ export async function buildUserInput(
   const images: Array<{ type: "image"; data: string; mimeType: string }> = [];
   const notes: string[] = [];
   for (const id of fileIds) {
-    const loaded = await ctx.files.get(id).catch(() => null);
+    const loaded = await ctx.domain.runPromise(ctx.files.get(id)).catch(() => null);
     if (!loaded) continue;
     if (!isVisionImageMime(loaded.meta.mime) || loaded.bytes.byteLength > MAX_RAW_USER_IMAGE_BYTES) continue;
     const fitted = await fitImage(loaded.bytes, loaded.meta.mime, USER_IMAGE_LIMITS, photonImages);
@@ -195,36 +194,24 @@ export async function notifyOwner(
 ): Promise<NotifyResult> {
   const cfg = ctx.domain.runSync(ctx.settingsStore.get());
   if (isWithinQuietHours(new Date(), cfg.timezone, cfg.quietHoursStart, cfg.quietHoursEnd) && urgency !== "urgent") {
-    const queued = ctx.push.enqueue(title, body, urgency);
+    const queued = ctx.domain.runSync(ctx.push.enqueue(title, body, urgency));
     ctx.announce("notification.queued", queued);
     return { delivered: false, queued: true, urgency };
   }
   const ts = Date.now();
   ctx.domain.runSync(ctx.notes.put([{ id: `push:${ts}`, chat: sessionId ?? null, tone: urgency === "urgent" ? "needs" : "done", title, body, at: ts }]));
   ctx.announce("notification.push", { title, body, urgency, ts, ...(sessionId ? { sessionId } : {}) });
-  if (ctx.stream.watchers() === 0) await ctx.push.deliverOffline(title, body, urgency, sessionId);
+  if (ctx.stream.watchers() === 0) await ctx.domain.runPromise(ctx.push.deliverOffline(title, body, urgency, sessionId));
   return { delivered: true, queued: false, urgency };
-}
-
-export async function flushQueuedNotifications(
-  ctx: KikoContext,
-): Promise<{ flushed: number; items: QueuedNotificationRecord[] }> {
-  const items = ctx.push.drainQueued();
-  if (items.length > 0) {
-    const summary = items.map((n) => `- [${n.urgency}] ${n.title}: ${n.body}`).join("\n");
-    ctx.announce("notification.digest", { count: items.length, items, ts: Date.now() });
-    await ctx.push.deliverOffline(`Kiko Digest (${items.length})`, summary, "normal");
-  }
-  return { flushed: items.length, items };
 }
 
 export async function importBackupAndSync(
   ctx: KikoContext,
   bytes: Uint8Array,
 ): Promise<{ restored: Record<string, number> }> {
-  const result = await importPortableZip(ctx.ctx.storage, bytes);
+  const result = await ctx.domain.runPromise(Backup.use((backup) => backup.importZip(bytes)));
   ctx.domain.runSync(ctx.memory.invalidateCaches());
-  await ctx.routines.resyncAll(ctx.domain.runSync(ctx.settingsStore.get()).timezone);
+  await ctx.domain.runPromise(ctx.routines.resyncAll(ctx.domain.runSync(ctx.settingsStore.get()).timezone));
   return result;
 }
 
@@ -330,7 +317,7 @@ export async function updateSettings(
     }
   }
   if (patch.proactiveHeartbeat !== undefined || patch.morningBriefTime !== undefined || patch.timezone !== undefined) {
-    await ctx.routines.syncBuiltins(updated, patch.timezone !== undefined);
+    await ctx.domain.runPromise(ctx.routines.syncBuiltins(updated, patch.timezone !== undefined));
   }
   return updated;
 }

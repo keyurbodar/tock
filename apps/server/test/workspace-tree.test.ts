@@ -4,13 +4,14 @@ import type { Extension } from "@earendil-works/pi-durable";
 import { compile, type JsonSchema } from "@earendil-works/pi-schema";
 import { MAIN_THREAD_ID } from "@kiko/protocol";
 import { describe, expect, it } from "vitest";
-import type { PipelineStore } from "../src/automation/pipelines.js";
-import type { RoutineStore } from "../src/automation/routines.js";
-import type { WebhookStore } from "../src/automation/webhooks.js";
+import type { Pipelines } from "../src/automation/Pipelines.js";
+import type { Routines } from "../src/automation/Routines.js";
+import type { Webhooks } from "../src/automation/Webhooks.js";
 import type { Threads } from "../src/channels/Threads.js";
 import type { TockDO } from "../src/do/index.js";
-import type { FileStore } from "../src/files/store.js";
-import { resolveWorkspacePath, type WorkspaceStore } from "../src/files/workspace.js";
+import type { Files } from "../src/files/Files.js";
+import type { Workspace } from "../src/files/Workspace.js";
+import { resolveWorkspacePath } from "../src/files/workspace-tree.js";
 import type { Guards } from "../src/runtime/Guards.js";
 import type { Mcp } from "../src/mcp/Mcp.js";
 import type { Skills } from "../src/memory/Skills.js";
@@ -27,6 +28,7 @@ import type { Tasks } from "../src/storage/Tasks.js";
 import type { Visuals } from "../src/storage/Visuals.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect } from "./support/rpc.js";
+import { workspaceOf, filesOf } from "./support/domain.js";
 
 const testEnv = env as unknown as Env;
 
@@ -38,17 +40,17 @@ interface DOInternals {
   subagents: SubagentPool;
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
-  routines: RoutineStore;
-  files: FileStore;
+  routines: Routines["Service"];
+  files: Files["Service"];
   skills: Skills["Service"];
-  workspace: WorkspaceStore;
+  workspace: Workspace["Service"];
   surfaces: Surfaces["Service"];
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
   djs: DjsRuntime;
   threads: Threads["Service"];
-  pipelines: PipelineStore;
-  webhooks: WebhookStore;
+  pipelines: Pipelines["Service"];
+  webhooks: Webhooks["Service"];
 }
 
 function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): KikoToolsDeps {
@@ -79,7 +81,7 @@ function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): Kik
     searchHistory: async () => [],
     sendEmail: async () => ({ ok: true, messageId: "<sent@kiko.test>" }),
     replyEmail: async () => ({ ok: true, messageId: "<reply@kiko.test>" }),
-    listPipelines: () => doInst.pipelines.list(),
+    listPipelines: () => doInst.domain.runSync(doInst.pipelines.list()),
     runPipeline: async () => {
       throw new Error("unused");
     },
@@ -141,7 +143,7 @@ describe("Structured workspace tree filesystem", () => {
   it("renders compact ASCII tree, hides .scratch unless prefixed, and supports atomic single-file & folder move", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("ws-tree-store@test")) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (instance) => {
-      const ws = (instance as unknown as DOInternals).workspace;
+      const ws = workspaceOf(instance);
       ws.write("/workspace/channels/test/drafts/hominin.html", "x".repeat(28 * 1024));
       ws.write("/workspace/channels/test/drafts/notes.md", "v1\nline");
       ws.write("/workspace/channels/test/drafts/notes.md", "v2\nline");
@@ -308,14 +310,14 @@ describe("Structured workspace tree filesystem", () => {
       // Seed a scratch file and stored files (one duplicate name in same channel, one unique PDF/text)
       await runInDurableObject(kiko.stub, async (instance) => {
         const doInst = instance as unknown as DOInternals;
-        doInst.workspace.writeScratch("/workspace/.scratch/temp.json", '{"quantum": true}');
-        await doInst.files.put(
+        workspaceOf(doInst).writeScratch("/workspace/.scratch/temp.json", '{"quantum": true}');
+        await filesOf(doInst).put(
           "spec.md",
           "text/markdown",
           new TextEncoder().encode("# Spec v2\nQuantum telescope design updated"),
           channelId,
         );
-        await doInst.files.put(
+        await filesOf(doInst).put(
           "telemetry.txt",
           "text/plain",
           new TextEncoder().encode("Quantum sensor calibration log"),

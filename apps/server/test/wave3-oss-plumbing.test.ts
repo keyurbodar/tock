@@ -1,13 +1,11 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { ROOT_SESSION } from "agents/harness/pi";
 import { describe, expect, it } from "vitest";
-import { domainOf } from "./support/domain.js";
+import { domainOf, filesOf, routinesOf } from "./support/domain.js";
 import { buildRawMime, parseMimeEmail, type EmailStore } from "../src/channels/email.js";
 import { parseHead, resolveLink, type Fetcher } from "../src/http/links.js";
 import { parseFrontmatter } from "../src/memory/skill-frontmatter.js";
 import type { Skills } from "../src/memory/Skills.js";
-import type { FileStore } from "../src/files/store.js";
-import type { RoutineStore } from "../src/automation/routines.js";
 import {
   nextLocalOccurrence,
   nextRruleOccurrence,
@@ -154,7 +152,7 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
     expect(multiRes.attachmentIds).toHaveLength(2);
 
     await runInDurableObject(stub, async (instance) => {
-      const { files } = instance as unknown as { files: FileStore };
+      const files = filesOf(instance);
       const storedNames = await Promise.all(
         multiRes.attachmentIds!.map(async (id) => (await files.get(id))?.meta.name),
       );
@@ -347,7 +345,7 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w9-rrule-routines@test"));
     await runInDurableObject(stub, async (instance) => {
-      const { routines } = instance as unknown as { routines: RoutineStore };
+      const routines = routinesOf(instance);
       const finite = await routines.upsert(
         {
           name: "Two-day Standup",
@@ -365,7 +363,7 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
       expect(finite.enabled).toBe(true);
       expect(finite.schedulerJobId).toBeTruthy();
 
-      const afterFirst = await routines.rescheduleRrule(
+      const afterFirst = await routines.reschedule(
         finite.id,
         "UTC",
         new Date("2026-06-01T09:00:00Z"),
@@ -374,7 +372,7 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
       expect(afterFirst?.schedulerJobId).toBeTruthy();
       expect(afterFirst?.schedulerJobId).not.toBe(finite.schedulerJobId);
 
-      const afterSecond = await routines.rescheduleRrule(
+      const afterSecond = await routines.reschedule(
         finite.id,
         "UTC",
         new Date("2026-06-02T09:00:00Z"),
@@ -396,13 +394,13 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
         new Date("2026-06-01T08:00:00Z"),
       );
       expect(bareCount.enabled).toBe(true);
-      const bareAfter1 = await routines.rescheduleRrule(
+      const bareAfter1 = await routines.reschedule(
         bareCount.id,
         "UTC",
         new Date("2026-06-01T09:00:00Z"),
       );
       expect(bareAfter1?.enabled).toBe(true);
-      const bareAfter2 = await routines.rescheduleRrule(
+      const bareAfter2 = await routines.reschedule(
         bareCount.id,
         "UTC",
         new Date("2026-06-02T09:00:00Z"),

@@ -58,7 +58,6 @@ export async function resolveThread(
 export function draftFrame(frame: ClientFrame): unknown {
   switch (frame.type) {
     case "session.messages":
-    case "file.list":
       return [];
     case "chat.abort":
       return { aborted: false };

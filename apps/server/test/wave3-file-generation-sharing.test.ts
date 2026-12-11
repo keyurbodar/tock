@@ -11,23 +11,28 @@ import type { Mcp } from "../src/mcp/Mcp.js";
 import type { Memory } from "../src/memory/Memory.js";
 import type { Skills } from "../src/memory/Skills.js";
 import { inferMimeFromName } from "../src/files/mime.js";
-import { formatFileRef } from "../src/files/store.js";
-import { generateArtifact } from "../src/files/writers/index.js";
-import type { FileStore } from "../src/files/store.js";
+import { formatFileRef } from "../src/files/file-model.js";
+import { Writers } from "../src/files/Writers.js";
+import type { Files } from "../src/files/Files.js";
 import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { Visuals } from "../src/storage/Visuals.js";
-import type { WorkspaceStore } from "../src/files/workspace.js";
-import { unzipFiltered } from "../src/files/zip.js";
+import type { Workspace } from "../src/files/Workspace.js";
+import * as Effect from "effect/Effect";
+import { unzipFiltered as unzipFilteredEffect } from "../src/files/zip.js";
 import type { Guards } from "../src/runtime/Guards.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
-import type { PipelineStore } from "../src/automation/pipelines.js";
-import type { RoutineStore } from "../src/automation/routines.js";
+import type { Pipelines } from "../src/automation/Pipelines.js";
+import type { Routines } from "../src/automation/Routines.js";
 import type { Vault } from "../src/storage/Vault.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
-import type { WebhookStore } from "../src/automation/webhooks.js";
+import type { Webhooks } from "../src/automation/Webhooks.js";
+import { domainOf, filesOf, workspaceOf } from "./support/domain.js";
+
+/** The ZIP helpers as promises, for test fixtures. */
+const unzipFiltered = (...args: Parameters<typeof unzipFilteredEffect>) => Effect.runPromise(unzipFilteredEffect(...args));
 
 const testEnv = env as unknown as Env;
 
@@ -39,17 +44,17 @@ interface DOInternals {
   subagents: SubagentPool;
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
-  routines: RoutineStore;
-  files: FileStore;
+  routines: Routines["Service"];
+  files: Files["Service"];
   skills: Skills["Service"];
-  workspace: WorkspaceStore;
+  workspace: Workspace["Service"];
   surfaces: Surfaces["Service"];
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
   djs: DjsRuntime;
   threads: Threads["Service"];
-  pipelines: PipelineStore;
-  webhooks: WebhookStore;
+  pipelines: Pipelines["Service"];
+  webhooks: Webhooks["Service"];
 }
 
 function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): KikoToolsDeps {
@@ -80,7 +85,7 @@ function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): Kik
     searchHistory: async () => [],
     sendEmail: async () => ({ ok: true, messageId: "<sent@kiko.test>" }),
     replyEmail: async () => ({ ok: true, messageId: "<reply@kiko.test>" }),
-    listPipelines: () => doInst.pipelines.list(),
+    listPipelines: () => doInst.domain.runSync(doInst.pipelines.list()),
     runPipeline: async () => {
       throw new Error("unused");
     },
@@ -204,9 +209,9 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       expect(csvFile.mime).toBe("text/csv");
       expect(csvFile.ref).toBe(`@file:${csvFile.id}/sales.csv`);
 
-      const storedJson = await doInst.files.readText(jsonFile.id);
-      const storedMd = await doInst.files.readText(mdFile.id);
-      const storedCsv = await doInst.files.readText(csvFile.id);
+      const storedJson = await filesOf(doInst).readText(jsonFile.id);
+      const storedMd = await filesOf(doInst).readText(mdFile.id);
+      const storedCsv = await filesOf(doInst).readText(csvFile.id);
 
       expect(storedJson?.text).toBe(JSON.stringify({ latencyMs: 12, ok: true }, null, 2));
       expect(storedMd?.text).toBe("# Q4 Summary\n- Fast path confirmed.");
@@ -252,11 +257,11 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       expect(created.mime).toBe("application/pdf");
       expect(created.ref).toBe(`@file:${created.id}/launch-brief.pdf`);
 
-      const raw = await doInst.files.get(created.id);
+      const raw = await filesOf(doInst).get(created.id);
       expect(raw).not.toBeNull();
       expect(new TextDecoder().decode(raw!.bytes.subarray(0, 5))).toBe("%PDF-");
 
-      const extracted = await doInst.files.readExtracted(created.id);
+      const extracted = await filesOf(doInst).readExtracted(created.id);
       expect(extracted?.kind).toBe("pdf");
       expect(extracted?.text).toContain("Launch Readiness -- Q4");
       expect(extracted?.text).toContain("Executive Overview");
@@ -314,11 +319,11 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       );
       expect(created.ref).toBe(`@file:${created.id}/architecture-memo.docx`);
 
-      const raw = await doInst.files.get(created.id);
+      const raw = await filesOf(doInst).get(created.id);
       expect(raw!.bytes[0]).toBe(0x50);
       expect(raw!.bytes[1]).toBe(0x4b);
 
-      const extracted = await doInst.files.readExtracted(created.id);
+      const extracted = await filesOf(doInst).readExtracted(created.id);
       expect(extracted?.kind).toBe("docx");
       expect(extracted?.text).toContain("Cloudflare Edge Memo");
       expect(extracted?.text).toContain("Keep cold starts lean with lazy imports.");
@@ -370,11 +375,11 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       );
 
-      const raw = await doInst.files.get(created.id);
+      const raw = await filesOf(doInst).get(created.id);
       expect(raw!.bytes[0]).toBe(0x50);
       expect(raw!.bytes[1]).toBe(0x4b);
 
-      const extracted = await doInst.files.readExtracted(created.id);
+      const extracted = await filesOf(doInst).readExtracted(created.id);
       expect(extracted?.kind).toBe("xlsx");
       expect(extracted?.text).toContain("## Revenue & ARR");
       expect(extracted?.text).toContain("| Quarter | ARR | Profitable |");
@@ -393,8 +398,8 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       const ext = createKikoExtension(makeDeps(instance));
 
       const pngBytes = makeTestPng(800, 600);
-      const pngMeta = await doInst.files.put("diagram.png", "image/png", pngBytes, "sess-zip");
-      doInst.workspace.write("/workspace/notes.md", "# Bundle Notes\nIncluded from workspace.");
+      const pngMeta = await filesOf(doInst).put("diagram.png", "image/png", pngBytes, "sess-zip");
+      workspaceOf(doInst).write("/workspace/notes.md", "# Bundle Notes\nIncluded from workspace.");
       const inlineJson = JSON.stringify({ bundled: true, count: 3 }, null, 2);
 
       const zipRes = await callTool(
@@ -416,7 +421,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       expect(created.mime).toBe("application/zip");
       expect(created.ref).toBe(`@file:${created.id}/deliverable.zip`);
 
-      const storedZip = await doInst.files.get(created.id);
+      const storedZip = await filesOf(doInst).get(created.id);
       const unzipped = await unzipFiltered(storedZip!.bytes, { maxTotalBytes: 20 * 1024 * 1024 });
       const utf8 = new TextDecoder();
       expect(Object.keys(unzipped).sort()).toEqual(["assets/diagram.png", "data.json", "notes.md"]);
@@ -474,7 +479,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
         expect(f.ref).toBe(formatFileRef(f.id, f.name));
       }
 
-      const countBeforeFail = doInst.files.list().length;
+      const countBeforeFail = filesOf(doInst).list().length;
       const failedBatch = await callTool(
         ext,
         "file_write",
@@ -487,7 +492,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
         "sess-batch",
       );
       expect(failedBatch.isError).toBe(true);
-      expect(doInst.files.list().length).toBe(countBeforeFail);
+      expect(filesOf(doInst).list().length).toBe(countBeforeFail);
     });
   });
 
@@ -502,9 +507,9 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       const doInst = instance as unknown as DOInternals;
       const ext = createKikoExtension(makeDeps(instance));
 
-      const pngMeta = await doInst.files.put("hero screenshot.png", "image/png", pngBytes, "sess-media");
-      const mp4Meta = await doInst.files.put("product-demo.mp4", "video/mp4", mp4Bytes, "sess-media");
-      doInst.workspace.write("/workspace/release-notes.md", "# Release 2.0\nRange streaming ready.");
+      const pngMeta = await filesOf(doInst).put("hero screenshot.png", "image/png", pngBytes, "sess-media");
+      const mp4Meta = await filesOf(doInst).put("product-demo.mp4", "video/mp4", mp4Bytes, "sess-media");
+      workspaceOf(doInst).write("/workspace/release-notes.md", "# Release 2.0\nRange streaming ready.");
 
       const pngSearch = JSON.parse(
         firstText(await callTool(ext, "file_read", { query: "png" }, "sess-media")),
@@ -530,7 +535,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       expect(mp4Read.mime).toBe("video/mp4");
       expect(mp4Read.ref).toBe(`@file:${mp4Meta.id}/product-demo.mp4`);
 
-      const countBeforeShare = doInst.files.list().length;
+      const countBeforeShare = filesOf(doInst).list().length;
       const sharedMp4 = JSON.parse(
         firstText(await callTool(ext, "file_write", { shareFileId: mp4Meta.id }, "sess-media")),
       ) as { id: string; name: string; mime: string; size: number; url: string; ref: string };
@@ -542,7 +547,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
         url: `/api/files/${mp4Meta.id}`,
         ref: `@file:${mp4Meta.id}/product-demo.mp4`,
       });
-      expect(doInst.files.list().length).toBe(countBeforeShare);
+      expect(filesOf(doInst).list().length).toBe(countBeforeShare);
 
       const sharedWs = JSON.parse(
         firstText(
@@ -552,7 +557,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       expect(sharedWs.name).toBe("release-notes.md");
       expect(sharedWs.mime).toBe("text/markdown");
       expect(sharedWs.ref).toBe(`@file:${sharedWs.id}/release-notes.md`);
-      const sharedWsText = await doInst.files.readText(sharedWs.id);
+      const sharedWsText = await filesOf(doInst).readText(sharedWs.id);
       expect(sharedWsText?.text).toContain("Range streaming ready.");
 
       const listing = JSON.parse(
@@ -611,7 +616,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w12-djs@test")) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
-      doInst.workspace.write("/workspace/draft.md", "# Codemode Draft\nShared via djs.");
+      workspaceOf(doInst).write("/workspace/draft.md", "# Codemode Draft\nShared via djs.");
 
       const run = await doInst.djs.runCode(`
         const single = await kiko.createFile({
@@ -670,16 +675,14 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
   });
 
   it("supports base64 binary artifacts and keeps tool count <= 32 with @file guidance in kiko_static", async () => {
-    const bin = await generateArtifact({
-      name: "pixel.png",
-      format: "binary",
-      base64: "iVBORw0KGgo=",
-    });
-    expect(bin.mime).toBe("image/png");
-    expect(Array.from(bin.bytes)).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w12-budget@test")) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (instance) => {
+      const bin = await domainOf(instance).runPromise(
+        Writers.use((writers) => writers.generate({ name: "pixel.png", format: "binary", base64: "iVBORw0KGgo=" })),
+      );
+      expect(bin.mime).toBe("image/png");
+      expect(Array.from(bin.bytes)).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
       const ext = createKikoExtension(makeDeps(instance));
       expect((ext.tools ?? []).length).toBeLessThanOrEqual(32);
 
@@ -696,9 +699,9 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
 
       const doInst = instance as unknown as DOInternals;
       // Workspace edit preserves literal "$" patterns ($&, $$, $1).
-      doInst.workspace.write("/workspace/price.txt", "price: PLACEHOLDER");
-      doInst.workspace.edit("/workspace/price.txt", "PLACEHOLDER", "$& $$ $1 $99");
-      expect(doInst.workspace.read("/workspace/price.txt")).toBe("price: $& $$ $1 $99");
+      workspaceOf(doInst).write("/workspace/price.txt", "price: PLACEHOLDER");
+      workspaceOf(doInst).edit("/workspace/price.txt", "PLACEHOLDER", "$& $$ $1 $99");
+      expect(workspaceOf(doInst).read("/workspace/price.txt")).toBe("price: $& $$ $1 $99");
 
       // Visuals["Service"].renderDocument checks expectedNonce when supplied.
       const vis = doInst.domain.runSync(doInst.visuals.upsert({

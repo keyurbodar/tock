@@ -3,7 +3,7 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { CompactionTask, ToolTask, type HookRegistration } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
-import { memoryRuntime } from "./support/domain.js";
+import { memoryRuntime, filesOf } from "./support/domain.js";
 import type { EmailStore } from "../src/channels/email.js";
 import type { Threads } from "../src/channels/Threads.js";
 import { DjsRuntime } from "../src/runtime/djs.js";
@@ -12,12 +12,12 @@ import type { Tasks } from "../src/storage/Tasks.js";
 import type { Mcp } from "../src/mcp/Mcp.js";
 import type { Memory } from "../src/memory/Memory.js";
 import type { Skills } from "../src/memory/Skills.js";
-import type { FileStore } from "../src/files/store.js";
+import type { Files } from "../src/files/Files.js";
 import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { Visuals } from "../src/storage/Visuals.js";
-import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "../src/files/workspace.js";
+import { MAX_WORKSPACE_FILE_BYTES, type Workspace } from "../src/files/Workspace.js";
 import {
   UPDATE_AFTER_MS,
   Guards,
@@ -26,8 +26,8 @@ import { spillToolResult } from "../src/runtime/spillover.js";
 import { isBackgroundReadOnlyViolation } from "../src/runtime/resilience.js";
 import { SubagentPool, type SubagentStatusEvent } from "../src/runtime/subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
-import type { PipelineRunRecord, PipelineStore } from "../src/automation/pipelines.js";
-import type { RoutineStore } from "../src/automation/routines.js";
+import type { PipelineRunRecord, Pipelines } from "../src/automation/Pipelines.js";
+import type { Routines } from "../src/automation/Routines.js";
 import type { Vault } from "../src/storage/Vault.js";
 import type { KikoContext } from "../src/do/context.js";
 import { nameThread } from "../src/do/session-ops.js";
@@ -43,10 +43,10 @@ interface DOInternals {
   subagents: SubagentPool;
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
-  routines: RoutineStore;
-  files: FileStore;
+  routines: Routines["Service"];
+  files: Files["Service"];
   skills: Skills["Service"];
-  workspace: WorkspaceStore;
+  workspace: Workspace["Service"];
   surfaces: Surfaces["Service"];
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
@@ -54,7 +54,7 @@ interface DOInternals {
   djs: DjsRuntime;
   threads: Threads["Service"];
   emails: EmailStore;
-  pipelines: PipelineStore;
+  pipelines: Pipelines["Service"];
 }
 
 function makeDeps(
@@ -87,7 +87,7 @@ function makeDeps(
     searchHistory: async () => [],
     sendEmail: async () => ({ ok: true, messageId: "<sent@kiko.test>" }),
     replyEmail: async () => ({ ok: true, messageId: "<reply@kiko.test>" }),
-    listPipelines: () => doInst.pipelines.list(),
+    listPipelines: () => doInst.domain.runSync(doInst.pipelines.list()),
     runPipeline: async (pipelineId) =>
       ({
         id: "run-1",
@@ -238,6 +238,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         "pipeline_resume",
         "memory_topics",
         "memory_save",
+        "save_skill",
         "memory_delete_topic",
         "memory_reset",
         "mcp_watch_event",
@@ -309,6 +310,12 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         BACKGROUND_CONTEXT,
       );
       expect(saveRes.isError).not.toBe(true);
+      const skillRes = await toolByName("memory_manage").execute(
+        { action: "save_skill", name: "weekly-report", description: "Draft the weekly report", bodyMd: "# Weekly report" } as never,
+        api,
+        BACKGROUND_CONTEXT,
+      );
+      expect(JSON.parse(firstText(skillRes))).toMatchObject({ saved: true, name: "weekly-report" });
       doInst.domain.runSync(doInst.memory.applyBatch({
         addItems: [{ kind: "preference", topic: "preferences", content: "Concise replies" }],
       }));
@@ -739,7 +746,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       expect(recent[0]?.content).toContain("[REDACTED");
 
       // 2. previewHtml validates multiple inline scripts in one sandbox and checks attachments via getMeta
-      const existingFile = await doInst.files.put(
+      const existingFile = await filesOf(doInst).put(
         "chart.png",
         "image/png",
         new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
@@ -758,7 +765,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
 
       // 3. spillover marks truncated: true + storedBytes and honest hint when exceeding MAX_WORKSPACE_FILE_BYTES
       const hugePayload = "😀".repeat(Math.ceil((MAX_WORKSPACE_FILE_BYTES + 2048) / 4));
-      const spilled = spillToolResult(doInst.workspace, hugePayload, { prefix: "huge" });
+      const spilled = doInst.domain.runSync(spillToolResult(doInst.workspace, hugePayload, { prefix: "huge" }));
       expect(spilled.spilled).toBe(true);
       if (spilled.spilled) {
         expect(spilled.envelope.truncated).toBe(true);

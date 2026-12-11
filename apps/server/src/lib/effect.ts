@@ -13,29 +13,6 @@ class AsyncOpError extends Schema.TaggedError<AsyncOpError, { readonly brand: un
   },
 ) {}
 
-export class FileTooLargeError extends Schema.TaggedError<FileTooLargeError, { readonly brand: unique symbol }>()(
-  "FileTooLargeError",
-  {
-    limit: Schema.Number,
-    actual: Schema.Number,
-  },
-) {
-  override get message(): string {
-    return `file_too_large_without_r2_max_${this.limit}`;
-  }
-}
-
-export class InvalidBackupError extends Schema.TaggedError<InvalidBackupError, { readonly brand: unique symbol }>()(
-  "InvalidBackupError",
-  {
-    reason: Schema.String,
-  },
-) {
-  override get message(): string {
-    return `invalid_backup: ${this.reason}`;
-  }
-}
-
 function wrapPromise<A>(fn: (signal: AbortSignal) => Promise<A>): Effect.Effect<A, AsyncOpError> {
   return Effect.tryPromise({
     try: fn,
@@ -48,46 +25,6 @@ function unwrapAsyncOp<A>(effect: Effect.Effect<A, AsyncOpError>): Promise<A> {
     if (Result.isSuccess(res)) return res.success;
     throw res.failure.cause;
   });
-}
-
-/** Runs an async mapper across items with Effect v4 structured bounded concurrency. */
-export function runBounded<A, B>(
-  items: readonly A[],
-  concurrency: number | "unbounded",
-  fn: (item: A, index: number) => Promise<B>,
-): Promise<B[]> {
-  if (items.length === 0) return Promise.resolve([]);
-  return unwrapAsyncOp(
-    Effect.forEach(items, (item, index) => wrapPromise(() => fn(item, index)), { concurrency }),
-  );
-}
-
-export type SettledItem<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: unknown };
-
-/** Runs an async mapper with bounded concurrency, capturing per-item failures without aborting siblings. */
-export function runSettledBounded<A, B>(
-  items: readonly A[],
-  concurrency: number | "unbounded",
-  fn: (item: A, index: number) => Promise<B>,
-): Promise<SettledItem<B>[]> {
-  if (items.length === 0) return Promise.resolve([]);
-  return Effect.runPromise(
-    Effect.forEach(
-      items,
-      (item, index) =>
-        Effect.result(wrapPromise(() => fn(item, index))).pipe(
-          Effect.map(
-            (res): SettledItem<B> =>
-              Result.isSuccess(res)
-                ? { ok: true, value: res.success }
-                : { ok: false, error: res.failure.cause },
-          ),
-        ),
-      { concurrency },
-    ),
-  );
 }
 
 /**

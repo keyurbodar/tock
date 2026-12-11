@@ -4,6 +4,10 @@ import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Routines from "../../src/automation/Routines.js";
+import * as Extract from "../../src/files/Extract.js";
+import * as Files from "../../src/files/Files.js";
+import type { Workspace } from "../../src/files/Workspace.js";
 import * as Mcp from "../../src/mcp/Mcp.js";
 import * as Embeddings from "../../src/memory/Embeddings.js";
 import * as Memory from "../../src/memory/Memory.js";
@@ -58,6 +62,11 @@ export const testSeed = (
       notifyOwner: (_title, _body, urgency = "normal") =>
         Promise.resolve({ delivered: false, queued: true, urgency }),
       refreshModels: () => Promise.resolve({ refreshed: false, errorCount: 0 }),
+    },
+    automation: overrides.automation ?? {
+      runCheckScript: () => Promise.reject(new Error("runCheckScript not stubbed")),
+      runWebhookFilter: () => Promise.reject(new Error("runWebhookFilter not stubbed")),
+      recentEmails: () => [],
     },
     mcpClient:
       overrides.mcpClient ??
@@ -177,6 +186,45 @@ export const mcpWith = (
   return { domain, mcp: view(domain, domain.runSync(Mcp.Mcp), MCP_ASYNC) };
 };
 
+const ROUTINES_ASYNC = [
+  "toView",
+  "listViews",
+  "upsert",
+  "resyncAll",
+  "reschedule",
+  "syncBuiltins",
+  "delete",
+  "execute",
+] as const;
+
+/** The Routines service of a TockDO instance's own runtime: alarm-touching methods return promises, the rest run synchronously. */
+export const routinesOf = (instance: unknown) => {
+  const domain = domainOf(instance);
+  return view(domain, domain.runSync(Routines.Routines), ROUTINES_ASYNC);
+};
+
+/** Routines on a fresh runtime over `state`, with the seed's scheduler or event sink, and any session or automation callbacks, replaced. */
+export const routinesWith = (
+  state: DurableObjectState,
+  overrides: Partial<Pick<DoSeed, "scheduler" | "announce">> & {
+    readonly sessions?: Partial<DoSeed["sessions"]>;
+    readonly automation?: Partial<DoSeed["automation"]>;
+  } = {},
+) => {
+  const seed = testSeed({
+    ctx: state,
+    env: testEnv as unknown as WorkerEnv,
+    ...(overrides.scheduler ? { scheduler: overrides.scheduler } : {}),
+    ...(overrides.announce ? { announce: overrides.announce } : {}),
+  });
+  const domain = makeDomainRuntime({
+    ...seed,
+    sessions: { ...seed.sessions, ...overrides.sessions },
+    automation: { ...seed.automation, ...overrides.automation },
+  });
+  return { domain, routines: view(domain, domain.runSync(Routines.Routines), ROUTINES_ASYNC) };
+};
+
 /** A Clock whose wall time is `now()`, for tests that step time by hand. */
 export const manualClock = (now: () => number): Clock.Clock => {
   const base = Effect.runSync(Clock.clockWith(Effect.succeed));
@@ -202,6 +250,34 @@ export const syncView = <S extends object>(
       };
     },
   }) as unknown as Mixed<S, never>;
+
+/** A TockDO instance's Workspace with every method run synchronously, for tests written against WorkspaceStore. */
+export const workspaceOf = (instance: unknown) => {
+  const { domain, workspace } = instance as { readonly domain: DomainRuntime; readonly workspace: Workspace["Service"] };
+  return syncView(domain, workspace);
+};
+
+const FILES_ASYNC = ["put", "get", "readText", "readExtracted", "delete", "registerR2"] as const;
+
+/** A TockDO instance's Files: methods that touch R2 or extraction return promises, the rest run synchronously. */
+export const filesOf = (instance: unknown) => {
+  const { domain, files } = instance as { readonly domain: DomainRuntime; readonly files: Files.Files["Service"] };
+  return view(domain, files, FILES_ASYNC);
+};
+
+/** The Files service of a fresh runtime over `state`, storing bytes in `bucket` (SQLite blobs when omitted). */
+export const filesWith = (state: DurableObjectState, bucket?: R2Bucket) => {
+  const domain = makeDomainRuntime(
+    testSeed({ ctx: state, env: { ...(testEnv as unknown as WorkerEnv), FILES: bucket } }),
+  );
+  return view(domain, domain.runSync(Files.Files), FILES_ASYNC);
+};
+
+/** Text and metadata of a document, read by a standalone Extract service. */
+export const extractDocument = (bytes: Uint8Array, name: string, mime: string) =>
+  Effect.runPromise(
+    Extract.Extract.use((extract) => extract.extract(bytes, name, mime)).pipe(Effect.provide(Extract.layer)),
+  );
 
 const MEMORY_ASYNC = [
   "searchHybrid",

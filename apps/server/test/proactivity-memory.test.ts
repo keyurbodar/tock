@@ -13,22 +13,19 @@ import type { WorkerEnv as Env } from "../src/worker-env.js";
 import {
   type Memory,
 } from "../src/memory/Memory.js";
-import {
-  HEARTBEAT_ROUTINE_ID,
-  HEARTBEAT_TRIAGE_SESSION,
-  type RoutineStore,
-} from "../src/automation/routines.js";
+import { HEARTBEAT_ROUTINE_ID, HEARTBEAT_TRIAGE_SESSION } from "../src/automation/routine-records.js";
 import { nextLocalOccurrence } from "../src/automation/schedule.js";
 import { parseMimeEmail, stripHtmlToText } from "../src/channels/email.js";
 import { signShareToken, verifyShareToken, type Visuals } from "../src/storage/Visuals.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
-import type { PipelineStore } from "../src/automation/pipelines.js";
+import type { Pipelines } from "../src/automation/Pipelines.js";
+import type { Routines } from "../src/automation/Routines.js";
 import type { Threads } from "../src/channels/Threads.js";
 import type { Settings } from "../src/storage/Settings.js";
-import { domainOf, memoryWith } from "./support/domain.js";
+import { domainOf, filesOf, memoryWith, routinesOf } from "./support/domain.js";
 import { cosineSimilarity, reciprocalRankFusion } from "../src/memory/Embeddings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
-import type { FileStore } from "../src/files/store.js";
+import type { Files } from "../src/files/Files.js";
 import type { Skills } from "../src/memory/Skills.js";
 import type { Guards } from "../src/runtime/Guards.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
@@ -238,10 +235,8 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     expect(quietRes).toEqual({ ran: true, skippedUnchanged: false, wokeModel: false, runId: expect.any(String) });
 
     await runInDurableObject(stub, async (instance) => {
-      const { routines, threads } = instance as unknown as {
-        routines: RoutineStore;
-        threads: Threads["Service"];
-      };
+      const routines = routinesOf(instance);
+      const { threads } = instance as unknown as { threads: Threads["Service"] };
       const domain = domainOf(instance);
       const runs = routines.listRuns(HEARTBEAT_ROUTINE_ID);
       expect(runs[0]?.status).toBe("skipped");
@@ -265,7 +260,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       expect(routines.listRuns(custom.id)[0]?.status).toBe("running");
       expect(routines.listRuns(custom.id)[0]?.operationId).toBe("op-123");
 
-      const settled = routines.settleBySession("sess-r1", { status: "failed", error: "provider_500" });
+      const settled = routines.settleByOperationOrSession(null, "sess-r1", { status: "failed", error: "provider_500" });
       expect(settled?.status).toBe("failed");
       expect(settled?.error).toBe("provider_500");
     });
@@ -334,7 +329,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     expect(res.attachmentIds).toHaveLength(1);
 
     await runInDurableObject(stub, async (instance) => {
-      const { files } = instance as unknown as { files: FileStore };
+      const files = filesOf(instance);
       const stored = await files.get(res.attachmentIds![0]!);
       expect(stored?.meta.name).toBe("chart.png");
       expect(stored?.meta.mime).toBe("image/png");
@@ -346,10 +341,8 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w5-surfaces-pages@test"));
     let routineId = "";
     await runInDurableObject(stub, async (instance) => {
-      const { surfaces, routines } = instance as unknown as {
-        surfaces: Surfaces["Service"];
-        routines: RoutineStore;
-      };
+      const routines = routinesOf(instance);
+      const { surfaces } = instance as unknown as { surfaces: Surfaces["Service"] };
       const domain = domainOf(instance);
       const created = (await domain.runPromise(surfaces.upsert({
         id: "metrics-panel",
@@ -376,9 +369,9 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     expect(runRes).toEqual({ ran: true, skippedUnchanged: false, wokeModel: false, runId: expect.any(String) });
 
     await runInDurableObject(stub, async (instance) => {
-      const { surfaces, routines, visuals } = instance as unknown as {
+      const routines = routinesOf(instance);
+      const { surfaces, visuals } = instance as unknown as {
         surfaces: Surfaces["Service"];
-        routines: RoutineStore;
         visuals: Visuals["Service"];
       };
       const domain = domainOf(instance);
@@ -433,7 +426,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w5-pipelines-config@test"));
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as Pick<TockDO, "request" | "resumePipeline" | "domain"> & {
-        pipelines: PipelineStore;
+        pipelines: Pipelines["Service"];
         threads: Threads["Service"];
         skills: Skills["Service"];
         guards: Guards["Service"];
@@ -453,46 +446,45 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       const pipeModel = pipeFaux.getModel();
       doInst.domain.runSync(doInst.threads.configureChannel(ch2, { model: `${pipeModel.provider}/${pipeModel.id}` }));
 
-      const pipe = await doInst.pipelines.upsert(
-        {
+      const pipe = await doInst.domain.runPromise(
+        doInst.pipelines.upsert({
           name: "Review & Publish",
           steps: [
             { kind: "channel", channelId: ch1, instructions: "Draft summary" },
             { kind: "approval", note: "Approve before publishing" },
             { kind: "channel", channelId: ch2, instructions: "Publish final" },
           ],
-        },
-        (id) => Boolean(doInst.domain.runSync(doInst.threads.session(id))),
+        }),
       );
 
-      const pausedRun = doInst.pipelines.createRun(pipe, "raw notes");
-      doInst.pipelines.saveRun({
+      const pausedRun = doInst.domain.runSync(doInst.pipelines.createRun(pipe, "raw notes"));
+      doInst.domain.runSync(doInst.pipelines.saveRun({
         ...pausedRun,
         status: "waiting_approval",
         currentStep: 1,
         steps: [
-          { index: 0, kind: "channel", channelId: ch1, status: "done", output: "Drafted summary text" },
-          { index: 1, kind: "approval", status: "waiting_approval", startedAt: Date.now() },
-          { index: 2, kind: "channel", channelId: ch2, status: "pending" },
+          { index: 0, kind: "channel", channelId: ch1, instructions: "Draft summary", status: "done", output: "Drafted summary text" },
+          { index: 1, kind: "approval", note: "Approve before publishing", status: "waiting_approval", startedAt: Date.now() },
+          { index: 2, kind: "channel", channelId: ch2, instructions: "Publish final", status: "pending" },
         ],
-      });
+      }));
 
       const denied = await doInst.resumePipeline(pausedRun.id, false, "Hold off");
       expect(denied.status).toBe("cancelled");
       expect(denied.error).toBe("Hold off");
       expect(denied.steps[1]?.status).toBe("skipped");
 
-      const pausedRun2 = doInst.pipelines.createRun(pipe, "raw notes");
-      doInst.pipelines.saveRun({
+      const pausedRun2 = doInst.domain.runSync(doInst.pipelines.createRun(pipe, "raw notes"));
+      doInst.domain.runSync(doInst.pipelines.saveRun({
         ...pausedRun2,
         status: "waiting_approval",
         currentStep: 1,
         steps: [
-          { index: 0, kind: "channel", channelId: ch1, status: "done", output: "Drafted summary text" },
-          { index: 1, kind: "approval", status: "waiting_approval", startedAt: Date.now() },
-          { index: 2, kind: "channel", channelId: ch2, status: "pending" },
+          { index: 0, kind: "channel", channelId: ch1, instructions: "Draft summary", status: "done", output: "Drafted summary text" },
+          { index: 1, kind: "approval", note: "Approve before publishing", status: "waiting_approval", startedAt: Date.now() },
+          { index: 2, kind: "channel", channelId: ch2, instructions: "Publish final", status: "pending" },
         ],
-      });
+      }));
       const resumed = await doInst.request("pipeline.resume", {
         runId: pausedRun2.id,
         approved: true,
@@ -521,8 +513,8 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         subagents: doInst.subagents,
         domain: domainOf(instance),
         settings: (instance as unknown as { settingsStore: Settings["Service"] }).settingsStore,
-        routines: (instance as unknown as { routines: RoutineStore }).routines,
-        files: (instance as unknown as { files: FileStore }).files,
+        routines: (instance as unknown as { routines: Routines["Service"] }).routines,
+        files: (instance as unknown as { files: Files["Service"] }).files,
         skills: doInst.skills,
         workspace: (instance as unknown as { workspace: never }).workspace,
         surfaces: (instance as unknown as { surfaces: Surfaces["Service"] }).surfaces,
@@ -540,7 +532,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         searchHistory: async () => [],
         sendEmail: async () => ({ ok: true }),
         replyEmail: async () => ({ ok: true }),
-        listPipelines: () => doInst.pipelines.list(),
+        listPipelines: () => doInst.domain.runSync(doInst.pipelines.list()),
         runPipeline: async () => pausedRun,
         resumePipeline: (id, approved, note) => doInst.resumePipeline(id, approved, note),
         onSurfaceUpdated: () => {},

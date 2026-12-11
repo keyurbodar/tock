@@ -113,15 +113,15 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
         const action = args.action ?? "upsert";
         switch (action) {
           case "list":
-            return okJson(deps.routines.list());
+            return okJson(deps.domain.runSync(deps.routines.list()));
           case "delete":
             if (!args.id) return errJson("routine_id_required");
-            return okJson({ deleted: await deps.routines.delete(args.id) });
+            return okJson({ deleted: await deps.domain.runPromise(deps.routines.delete(args.id)) });
           case "upsert": {
             if (!args.name || !args.schedule || !args.scheduleType || !args.prompt) {
               return errJson("routine_fields_required");
             }
-            const saved = await deps.routines.upsert(
+            const saved = await deps.domain.runPromise(deps.routines.upsert(
               {
                 id: args.id,
                 name: args.name,
@@ -138,7 +138,7 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
                 surfaceId: args.surfaceId ?? null,
               },
               deps.domain.runSync(deps.settings.get()).timezone,
-            );
+            ));
             return okJson(saved);
           }
           default: {
@@ -254,7 +254,7 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
       async execute(args) {
         const result = await deps.domain.runPromise(deps.mcp.callTool(args.server, args.tool, args.args ?? {}));
         const raw = typeof result === "string" ? result : JSON.stringify(result);
-        return okText(spillToolResult(deps.workspace, raw, { prefix: `mcp-${args.server}-${args.tool}` }).text);
+        return okText(deps.domain.runSync(spillToolResult(deps.workspace, raw, { prefix: `mcp-${args.server}-${args.tool}` })).text);
       },
     }),
     defineTool({
