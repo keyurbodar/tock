@@ -167,21 +167,25 @@ describe("workspace-store multi-tabbing", () => {
     ])
   })
 
-  it("clears initialEditMode via consumeInitialEditMode and strips it from partialize", () => {
+  it("keeps each tab's edit mode, starting in edit mode when asked, and never persists it", () => {
     const store = useWorkspaceStore.getState()
-    store.openFile(
-      { source: "workspace", path: "/workspace/channels/main/new.md", initialEditMode: true },
-      "kept",
-    )
+    const created = "file:/workspace/channels/main/new.md"
+    const notes = "file:/workspace/channels/main/notes.md"
+    store.openFile({ source: "workspace", path: "/workspace/channels/main/new.md", editing: true }, "kept")
+    store.openFile({ source: "workspace", path: "/workspace/channels/main/notes.md" }, "kept")
+    const editingOf = (id: string) => useWorkspaceStore.getState().rightTabs.find((tab) => tab.id === id)?.editing ?? false
+    expect([editingOf(created), editingOf(notes)]).toEqual([true, false])
+
+    store.setTabEditing(notes, true)
+    store.setTabEditing(created, false)
+    store.openFile({ source: "workspace", path: "/workspace/channels/main/notes.md" }, "kept")
+    expect([editingOf(created), editingOf(notes)]).toEqual([false, true])
 
     const persisted = partializeWorkspaceState(useWorkspaceStore.getState())
-    expect(persisted.rightTabs[0]).not.toHaveProperty("initialEditMode")
-
-    store.consumeInitialEditMode("file:/workspace/channels/main/new.md")
-    expect(useWorkspaceStore.getState().rightTabs[0]?.initialEditMode).toBeUndefined()
+    expect(persisted.rightTabs.some((tab) => "editing" in tab)).toBe(false)
   })
 
-  it("sanitizes persisted tabs on merge (preview cap, stored files, initialEditMode, activeTab, empty panel)", () => {
+  it("sanitizes persisted tabs on merge (preview cap, stored files, edit mode, activeTab, empty panel)", () => {
     const current = useWorkspaceStore.getState()
 
     const persistedTabs: RightSidebarTab[] = [
@@ -191,7 +195,7 @@ describe("workspace-store multi-tabbing", () => {
         title: "p1.md",
         filePath: "/workspace/channels/main/p1.md",
         tabMode: "preview",
-        initialEditMode: true,
+        editing: true,
       },
       {
         id: "file:/workspace/channels/main/p2.md",
@@ -224,7 +228,7 @@ describe("workspace-store multi-tabbing", () => {
       { id: "file:/workspace/channels/main/p2.md", tabMode: "preview" },
       { id: "stored-file:s1", tabMode: "kept" },
     ])
-    expect(merged.rightTabs[0]).not.toHaveProperty("initialEditMode")
+    expect(merged.rightTabs[0]).not.toHaveProperty("editing")
     expect(merged.activeRightTabId).toBe("file:/workspace/channels/main/p2.md")
     expect(merged.rightSidebarOpen).toBe(true)
 

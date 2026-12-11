@@ -56,9 +56,9 @@ export interface FilePreviewPanelProps {
   readonly storedFile?: StoredFileTarget | null
   /** Retained descendant breadcrumb path after navigating up. */
   readonly folderTrail?: string
-  /** Optional initial mode: starts in edit mode when true (e.g. newly created workspace file). */
-  readonly initialEditMode?: boolean
-  readonly onConsumeInitialEditMode?: () => void
+  /** The tab's edit mode, owned by the workspace store so each tab keeps its own. */
+  readonly editing?: boolean
+  readonly onEditingChange?: (editing: boolean) => void
   readonly onOpenFile: (target: FileOpenTarget, tabMode?: "preview" | "kept") => void
   readonly onQuickPeek?: (target: FileOpenTarget, siblings?: readonly FileOpenTarget[]) => void
   readonly onOpenFilePreview?: (wsPath: string) => void
@@ -103,8 +103,8 @@ export function FilePreviewPanel({
   filePath,
   storedFile = null,
   folderTrail,
-  initialEditMode = false,
-  onConsumeInitialEditMode,
+  editing: tabEditing = false,
+  onEditingChange,
   onOpenFile,
   onQuickPeek,
   onOpenFilePreview,
@@ -115,13 +115,13 @@ export function FilePreviewPanel({
   onPathDeleted,
 }: FilePreviewPanelProps) {
   const isWorkspaceFile = Boolean(filePath)
+  const editing = tabEditing && isWorkspaceFile
   const workspaceReadQuery = useWorkspaceFileReadQuery(filePath)
   const workspaceTreeQuery = useWorkspaceTreeDataQuery()
   const storedFilesQuery = useStoredFilesQuery()
   const writeMutation = useWorkspaceWriteMutation()
 
   const [explorerOpen, setExplorerOpen] = useState<boolean>(readExplorerOpen)
-  const [editing, setEditing] = useState<boolean>(initialEditMode && isWorkspaceFile)
   const [wordWrap, setWordWrap] = useState<boolean>(false)
   const [draft, setDraft] = useState<string>("")
   const [pendingSave, setPendingSave] = useState<boolean>(false)
@@ -142,15 +142,12 @@ export function FilePreviewPanel({
   onPendingChangeRef.current = onPendingChange
   const onKeepFileRef = useRef(onKeepFile)
   onKeepFileRef.current = onKeepFile
-  const onConsumeInitialEditModeRef = useRef(onConsumeInitialEditMode)
-  onConsumeInitialEditModeRef.current = onConsumeInitialEditMode
   const writeMutateRef = useRef(writeMutation.mutateAsync)
   writeMutateRef.current = writeMutation.mutateAsync
 
   // Dispose & flush the previous file's FileSaveCoordinator when switching files or unmounting.
   // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- owns the file's autosave coordinator, flushing and disposing it when the file changes
   useEffect(() => {
-    setEditing(false)
     setRevealedFolderPath(null)
     setSaveError(null)
     setPendingSave(false)
@@ -204,13 +201,6 @@ export function FilePreviewPanel({
       }
     }
   }, [filePath])
-
-  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- acknowledges the parent's one-shot open-in-edit request for this file
-  useEffect(() => {
-    if (!filePath || !initialEditMode) return
-    setEditing(true)
-    onConsumeInitialEditModeRef.current?.()
-  }, [filePath, initialEditMode])
 
   // Sync loaded server contents into draft when there is no unconfirmed local edit.
   // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- adopts server contents only while the save coordinator holds no unconfirmed edit
@@ -359,10 +349,10 @@ export function FilePreviewPanel({
     if (!filePath) return
     if (editing) {
       coordinatorRef.current?.flush()
-      setEditing(false)
+      onEditingChange?.(false)
     } else {
       onKeepFileRef.current?.()
-      setEditing(true)
+      onEditingChange?.(true)
     }
   }
 
