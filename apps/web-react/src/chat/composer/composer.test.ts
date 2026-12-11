@@ -1,5 +1,5 @@
 /// <reference types="bun" />
-import { describe, expect, it } from "bun:test"
+import { describe, expect, it } from "vitest"
 import { getSchema, type AnyExtension, type JSONContent } from "@tiptap/core"
 import { MarkdownManager } from "@tiptap/markdown"
 import { EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state"

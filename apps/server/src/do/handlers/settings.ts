@@ -1,8 +1,7 @@
 import * as Effect from "effect/Effect";
 import { Settings } from "../../storage/Settings.js";
-import * as ops from "../session-ops.js";
-import { DoContext } from "./DoContext.js";
-import { promised } from "./failure.js";
+import { SessionOps } from "../SessionOps.js";
+import { toRpcFailure } from "./failure.js";
 import type { Payload } from "./types.js";
 
 export const settingsHandlers = {
@@ -11,7 +10,6 @@ export const settingsHandlers = {
     return yield* settings.get();
   }),
   "settings.update": Effect.fn("Rpc.settings.update")(function* (payload: Payload<"settings.update">) {
-    const ctx = yield* DoContext;
-    return yield* promised(() => ops.updateSettings(ctx, payload.patch));
+    return yield* (yield* SessionOps).updateSettings(payload.patch).pipe(Effect.mapError(toRpcFailure));
   }),
 };

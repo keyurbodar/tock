@@ -1,8 +1,8 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
-import { type ConversationId, type EntryRecord, type TaskId } from "@earendil-works/pi-durable";
-import { ROOT_SESSION, type PiHarness, type PiReceipt } from "agents/harness/pi";
-import { fileParts, newChatId, type Mention, type ThreadMeta } from "@kiko/protocol";
+import { type ConversationId, type TaskId } from "@earendil-works/pi-durable";
+import { ROOT_SESSION, type PiHarness } from "agents/harness/pi";
+import { fileParts, newChatId, type Mention } from "@kiko/protocol";
 import type { Pipelines } from "../automation/Pipelines.js";
 import type { Followups } from "../automation/Followups.js";
 import type { Push } from "../automation/Push.js";
@@ -10,7 +10,6 @@ import type { Routines } from "../automation/Routines.js";
 import type { Webhooks } from "../automation/Webhooks.js";
 import type { Email } from "../channels/Email.js";
 import type { Threads } from "../channels/Threads.js";
-import type { ThreadRow } from "../channels/thread-row.js";
 import type { Env } from "../env.js";
 import type { Files } from "../files/Files.js";
 import type { Workspace } from "../files/Workspace.js";
@@ -30,25 +29,21 @@ import type { Vault } from "../storage/Vault.js";
 import type { Conversations } from "../channels/Conversations.js";
 import type { Deliverables } from "../storage/Deliverables.js";
 import type { Settings } from "../storage/Settings.js";
-import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type { SurfaceRecord, Surfaces } from "../storage/Surfaces.js";
 import type { TaskRecord, Tasks } from "../storage/Tasks.js";
 import type { Visuals } from "../storage/Visuals.js";
-import type {
-  NotificationUrgency,
-  NotifyResult,
-  ThinkingLevelOption,
-  WakeSessionOptions,
-} from "../types.js";
-import type { PendingAskRecord, RunStateStore } from "./run-state.js";
+import type { ThinkingLevelOption } from "../types.js";
+import type { RunState } from "./RunState.js";
 import { inputText } from "./stream-diff.js";
-import type { SessionStreamHub } from "./stream.js";
+import type { DoRuntime } from "./runtime.js";
+import type { SessionOps } from "./SessionOps.js";
+import type { StreamHub } from "./StreamHub.js";
 
 /** Single immutable dependency context constructed once per TockDO instance. */
 export interface KikoContext {
   readonly ctx: DurableObjectState;
   readonly env: Env;
-  readonly domain: DomainRuntime;
+  readonly domain: DoRuntime;
   readonly harness: PiHarness;
   readonly settingsStore: Settings["Service"];
   readonly vault: Vault["Service"];
@@ -77,8 +72,8 @@ export interface KikoContext {
   readonly models: MutableModels;
   readonly credentials: CredentialStore;
   readonly threads: Threads["Service"];
-  readonly stream: SessionStreamHub;
-  readonly runState: RunStateStore;
+  readonly stream: StreamHub["Service"];
+  readonly runState: RunState["Service"];
   readonly runningSessions: Set<string>;
   readonly backgroundSessions: Set<string>;
   readonly syncedModels: Map<string, string>;
@@ -86,38 +81,7 @@ export interface KikoContext {
   readonly getOwner: () => string;
   readonly conversations: Conversations["Service"];
   readonly startLifecycle: () => Promise<void>;
-  readonly modelsReadyNow: () => Promise<void>;
-  readonly announce: (event: string, payload: unknown) => void;
-  readonly broadcastMeta: (threadId: string, meta: ThreadMeta) => void;
-  readonly wakeSession: (opts: WakeSessionOptions) => Promise<PiReceipt>;
-  readonly beginWake: (sessionId: string) => void;
-  readonly endWake: (sessionId: string) => void;
-  readonly chatPrompt: (
-    text: string,
-    sessionId: string,
-  ) => Promise<{ status: string; text?: string; reason?: string }>;
-  readonly endRun: (sessionId: string) => Promise<void>;
-  readonly listSessionSummaries: () => Promise<unknown>;
-  readonly busySessions: () => Promise<ReadonlySet<string>>;
-  readonly listed: (
-    rows: readonly ThreadRow[],
-    busy: ReadonlySet<string>,
-    asks?: ReadonlyMap<string, PendingAskRecord>,
-  ) => unknown[];
-  readonly refreshModels: (
-    providers?: readonly string[],
-  ) => Promise<{ refreshed: boolean; errorCount: number }>;
-  readonly syncSessionModel: (sessionId: string) => Promise<void>;
-  readonly notifyOwner: (
-    title: string,
-    body: string,
-    urgency?: NotificationUrgency,
-    sessionId?: string,
-  ) => Promise<NotifyResult>;
-  readonly consolidateSessionMemory: (
-    sessionId: string,
-    preloadedEntries?: readonly EntryRecord[],
-  ) => Promise<void>;
+  readonly ops: SessionOps["Service"];
   readonly warn: (key: string, message: string, cause: unknown) => void;
 }
 
@@ -126,27 +90,27 @@ async function createChannelByAgent(
   input: { title: string; folder?: string | null; brief?: string | null; emailAlias?: string | null },
 ) {
   const session = await ctx.harness.sessions.create();
-  await ctx.syncSessionModel(session.id);
+  await ctx.domain.runPromise(ctx.ops.syncModel(session.id));
   const channelId = ctx.domain.runSync(ctx.threads.thread(String(session.id)));
   ctx.domain.runSync(ctx.threads.update(channelId, { title: input.title, folder: input.folder ?? null }));
   if (input.brief || input.emailAlias) {
     ctx.domain.runSync(ctx.threads.configureChannel(channelId, { brief: input.brief ?? null, emailAlias: input.emailAlias ?? null }));
   }
-  ctx.announce("thread.created", { threadId: channelId, title: input.title, folder: input.folder ?? null });
+  ctx.domain.runSync(ctx.stream.announce("thread.created", { threadId: channelId, title: input.title, folder: input.folder ?? null }));
   return { channelId, title: input.title };
 }
 
 async function postToChannel(ctx: KikoContext, channelId: string, text: string) {
   const targetSession = ctx.domain.runSync(ctx.threads.session(channelId));
   if (!targetSession) throw new Error(`unknown_channel:${channelId}`);
-  await ctx.wakeSession({
+  await ctx.domain.runPromise(ctx.ops.wake({
     sessionId: targetSession,
     threadId: channelId,
     text: `[channel-handoff] ${text}`,
     runContextQuery: text,
     background: true,
     entry: { kind: "kiko.handoff", data: { channelId } },
-  });
+  }));
   return { ok: true, channelId };
 }
 
@@ -379,8 +343,8 @@ export function buildKikoExtension(ctx: KikoContext) {
     visuals: ctx.visuals,
     tasks: ctx.tasks,
     djs: ctx.djs,
-    getLastUserQuery: (cid) => ctx.runState.readRunContext(cid).lastUserQuery,
-    getVisualContext: (cid) => ctx.runState.readRunContext(cid).lastVisualContext,
+    getLastUserQuery: (cid) => ctx.domain.runSync(ctx.runState.readRunContext(cid)).lastUserQuery,
+    getVisualContext: (cid) => ctx.domain.runSync(ctx.runState.readRunContext(cid)).lastVisualContext,
     isBackgroundSession: (cid) => ctx.backgroundSessions.has(cid),
     getChannelForSession: (cid) => ctx.domain.runSync(ctx.threads.channelConfigBySession(cid)),
     listChannels: () => ctx.domain.runSync(ctx.threads.list()),
@@ -396,10 +360,10 @@ export function buildKikoExtension(ctx: KikoContext) {
     listPipelines: () => ctx.domain.runSync(ctx.pipelines.list()),
     runPipeline: (id, input) => ctx.domain.runPromise(ctx.pipelines.run(id, input ?? "")),
     resumePipeline: (id, ok, note) => ctx.domain.runPromise(ctx.pipelines.resume(id, ok, note)),
-    onSurfaceUpdated: (s: SurfaceRecord) => ctx.announce("surface.updated", s),
-    onTaskUpdated: (t: TaskRecord) => ctx.announce("task.updated", t),
-    onWorkspaceUpdated: (ev) => ctx.announce("workspace.updated", ev),
-    notifyOwner: (t, b, u, sid) => ctx.notifyOwner(t, b, u, sid),
+    onSurfaceUpdated: (s: SurfaceRecord) => ctx.domain.runSync(ctx.stream.announce("surface.updated", s)),
+    onTaskUpdated: (t: TaskRecord) => ctx.domain.runSync(ctx.stream.announce("task.updated", t)),
+    onWorkspaceUpdated: (ev) => ctx.domain.runSync(ctx.stream.announce("workspace.updated", ev)),
+    notifyOwner: (t, b, u, sid) => ctx.domain.runPromise(ctx.ops.notifyOwner(t, b, u, sid)),
     scheduleFollowup: (w, n, sid) => ctx.domain.runPromise(ctx.followups.schedule(w, n, sid)),
     listFollowups: (sid) => ctx.domain.runPromise(ctx.followups.list(sid)),
     cancelFollowup: (id) => ctx.domain.runPromise(ctx.followups.cancel(id)),
@@ -407,11 +371,11 @@ export function buildKikoExtension(ctx: KikoContext) {
     upsertWebhook: async (i) => { await ctx.startLifecycle(); return ctx.domain.runPromise(ctx.webhooks.upsertHook(i)); },
     deleteWebhook: async (id) => { await ctx.startLifecycle(); return ctx.domain.runPromise(ctx.webhooks.deleteHook(id)); },
     listWebhookErrors: async (id, limit) => { await ctx.startLifecycle(); return ctx.domain.runPromise(ctx.webhooks.listErrors(id, limit)); },
-    onAsk: (sid, tid, ask) => ctx.runState.trackAsk(sid, tid, ask),
+    onAsk: (sid, tid, ask) => ctx.domain.runSync(ctx.runState.trackAsk(sid, tid, ask)),
     describeMention: (m) => describeMention(ctx, m),
     onBeforeCompact: async (sid) => {
-      await ctx
-        .consolidateSessionMemory(sid)
+      await ctx.domain
+        .runPromise(ctx.ops.consolidateMemory(sid))
         .catch((c) => ctx.warn(`beforeCompact:${sid}`, "consolidateSessionMemory failed", c));
     },
     cancelSubagent: (tid, cid) => cancelSubagentTask(ctx, tid, cid),
@@ -429,8 +393,8 @@ export function buildKikoExtension(ctx: KikoContext) {
       return id;
     },
     watchSubagentSession: (cid) =>
-      ctx.stream
-        .ensureSessionWatch(cid)
+      ctx.domain
+        .runPromise(ctx.stream.ensureSessionWatch(cid))
         .catch((c) => ctx.warn(`watchSubagent:${cid}`, "watchSubagentSession failed", c)),
     resolveSubagentModelInfo: (parentConvId, background) => {
       const settings = ctx.domain.runSync(ctx.settingsStore.get());

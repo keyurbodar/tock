@@ -1,5 +1,5 @@
 /// <reference types="bun" />
-import { describe, expect, it } from "bun:test"
+import { describe, expect, it } from "vitest"
 import { createLiveSyncHub, normalizeAppEvent, type DomainChangeEvent } from "./live-sync"
 
 describe("web-react live-sync + query invalidation", () => {

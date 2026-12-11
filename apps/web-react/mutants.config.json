@@ -1,0 +1,11 @@
+{
+  "include": [
+    "src/lib/runtime.ts",
+    "src/lib/web-storage.ts",
+    "src/lib/expected.ts",
+    "src/state/query-atoms.ts",
+    "src/backend/*.ts",
+    "src/backend/*.tsx"
+  ],
+  "exclude": ["src/**/*.test.ts"]
+}

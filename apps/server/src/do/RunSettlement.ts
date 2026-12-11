@@ -1,0 +1,161 @@
+import type { ConversationView } from "@earendil-works/pi-durable";
+import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { Routines } from "../automation/Routines.js";
+import { summarizeEntries } from "../channels/summary.js";
+import { Threads } from "../channels/Threads.js";
+import { isTriageSession } from "../lib/text.js";
+import { DoStorage } from "../platform/DoStorage.js";
+import { DoTasks } from "../platform/DoTasks.js";
+import { Guards } from "../runtime/Guards.js";
+import { classifyProviderFailure } from "../runtime/resilience.js";
+import { Subagents } from "../runtime/Subagents.js";
+import { DoInstance, pi } from "./DoInstance.js";
+import { DoState } from "./DoState.js";
+import { McpIdle } from "./McpIdle.js";
+import { heartbeatSessionId, persistSettledTurnMarker, settledTurnMarker } from "./session-meta.js";
+import { StreamHub } from "./StreamHub.js";
+import { SessionOps } from "./SessionOps.js";
+import { subagentProgress } from "./subagent-progress.js";
+
+const CONSOLIDATE_EVERY_MESSAGES = 10;
+
+/**
+ * Turns pi run views into run state: busy and idle transitions, the session.status announcement, and settling a finished
+ * turn (thread meta, routine runs, owner notification, memory consolidation) exactly once per conversation tail.
+ */
+export class RunSettlement extends Context.Service<
+  RunSettlement,
+  {
+    /** A run's view changed: track busy/idle, report subagent progress, and settle a finished turn once. */
+    readonly observe: (sessionId: string, view: ConversationView) => Effect.Effect<void>;
+  }
+>()("@kiko/server/do/RunSettlement") {}
+
+export const layer = Layer.effect(
+    RunSettlement,
+    Effect.gen(function* () {
+      const { sql } = yield* DoStorage;
+      const { harness } = yield* DoInstance;
+      const state = yield* DoState;
+      const hub = yield* StreamHub;
+      const threads = yield* Threads;
+      const guards = yield* Guards;
+      const subagents = yield* Subagents;
+      const routines = yield* Routines;
+      const sessions = yield* SessionOps;
+      const tasks = yield* DoTasks;
+      const mcpIdle = yield* McpIdle;
+
+      /** Background work a settled turn starts; a failure is logged once per key and never fails the turn. */
+      const background = <A, E>(effect: Effect.Effect<A, E>, key: string, message: string) =>
+        tasks.fork(
+          effect.pipe(
+            Effect.asVoid,
+            Effect.catchCause((cause) => (Cause.hasInterruptsOnly(cause) ? Effect.interrupt : state.warn(key, message, Cause.squash(cause)))),
+          ),
+        );
+
+      const settle = Effect.fn("RunSettlement.settle")(function* (sessionId: string, failure: { reason: string; detail?: string } | undefined) {
+        const entries = yield* pi(() => harness.session(sessionId).messages());
+        const summary = summarizeEntries(entries);
+        const threadId = (yield* threads.threadOfSession(sessionId)) ?? sessionId;
+        const reply = entries.flatMap((e) => e.model ?? []).findLast((m) => m.role === "assistant");
+        if (reply) yield* guards.noteSpoke(sessionId);
+        const at = failure?.reason === "aborted" ? 0 : typeof reply?.timestamp === "number" ? reply.timestamp : yield* Clock.currentTimeMillis;
+        const triage = isTriageSession(sessionId) || sessionId === heartbeatSessionId(sql);
+        const meta = triage ? null : yield* threads.replied(threadId, at, summary);
+        if (meta) yield* hub.announce("thread.meta", { threadId, meta });
+        const settledRun = yield* routines.settleByOperationOrSession(
+          state.lastOperationId.get(sessionId),
+          sessionId,
+          failure ? { status: "failed", error: failure.detail ?? failure.reason } : { status: "done", summary: summary.preview || null },
+        );
+        if (settledRun) yield* hub.announce("domain.changed", { domain: "schedules", action: "refresh", id: settledRun.routineId });
+        // Persisted settled-entry marker: a post-hibernation reconcile of the
+        // same conversation tail must not re-notify or re-consolidate.
+        const lastEntryId = (entries.at(-1) as { readonly id?: unknown } | undefined)?.id;
+        const marker = `${lastEntryId !== undefined && lastEntryId !== null ? String(lastEntryId) : ""}|${failure?.reason ?? ""}|${typeof reply?.timestamp === "number" ? reply.timestamp : ""}`;
+        const alreadySettled = settledTurnMarker(sql, sessionId) === marker;
+        persistSettledTurnMarker(sql, sessionId, marker);
+        yield* hub.stopIdleWatch(sessionId);
+        if (!state.runningSessions.has(sessionId) && !state.queuedSessions.has(sessionId)) yield* mcpIdle.schedule;
+        if (
+          !alreadySettled &&
+          summary.messageCount > 0 &&
+          failure?.reason !== "aborted" &&
+          !(yield* hub.viewed(sessionId)) &&
+          (yield* hub.watchers) === 0 &&
+          !state.backgroundSessions.has(sessionId)
+        ) {
+          yield* background(
+            sessions.notifyOwner(
+              meta?.title || summary.title || "Kiko",
+              failure ? (failure.detail ?? failure.reason) : summary.preview || "Finished",
+              failure ? "urgent" : "normal",
+              sessionId,
+            ),
+            `notify:${sessionId}`,
+            "notifyOwner failed",
+          );
+        }
+        if (!alreadySettled && summary.messageCount > 0 && summary.messageCount % CONSOLIDATE_EVERY_MESSAGES === 0) {
+          yield* background(
+            sessions.consolidateMemory(sessionId, entries),
+            `consolidate:${sessionId}`,
+            "consolidateSessionMemory failed",
+          );
+        }
+      });
+
+      const observe = Effect.fn("RunSettlement.observe")(function* (sessionId: string, view: ConversationView) {
+        const docs = view.docs as Record<string, unknown> | undefined;
+        if (!docs || !("pi.live" in docs)) return;
+        const live = docs["pi.live"] as { run?: unknown; runFailure?: { reason: string; detail?: string } } | undefined;
+        const subagent = yield* subagents.getByConversationId(sessionId);
+        if (subagent && (subagent.status === "running" || subagent.status === "queued")) {
+          const prog = subagentProgress(view);
+          if (prog) yield* subagents.updateProgress(subagent.taskId, prog.text, prog.kind);
+        }
+        const busy = live?.run !== undefined;
+        let emitFailure = false;
+        if (busy) {
+          // A live run invalidates any earlier idle reconcile for this session.
+          state.reconciledSessions.delete(sessionId);
+          if (state.runningSessions.has(sessionId)) return;
+          yield* mcpIdle.cancel;
+          state.runningSessions.add(sessionId);
+          yield* guards.startTurn(sessionId);
+        } else {
+          // First !busy reconcile in this instance (e.g. after hibernation, when
+          // runningSessions was reset and a plain transition check would skip
+          // settlement) must still run settleTurn below, exactly once — without
+          // re-broadcasting a stale failure toast to reconnecting clients.
+          const firstReconcile = !state.reconciledSessions.has(sessionId);
+          state.reconciledSessions.add(sessionId);
+          const wasRunning = state.runningSessions.has(sessionId);
+          if (!wasRunning && !firstReconcile) return;
+          if (wasRunning) {
+            state.runningSessions.delete(sessionId);
+            yield* hub.flushStreaming((yield* threads.threadOfSession(sessionId)) ?? sessionId);
+            emitFailure = true;
+          }
+        }
+        const announcedFailure = !busy && emitFailure ? live?.runFailure : undefined;
+        const fail = announcedFailure ? classifyProviderFailure(announcedFailure.detail ?? announcedFailure.reason) : undefined;
+        yield* hub.announce("session.status", {
+          sessionId,
+          busy,
+          failure: announcedFailure,
+          ...(fail ? { failureKind: fail.kind, failureHint: fail.hint, retryable: fail.retryable } : {}),
+        });
+        if (!busy) yield* background(settle(sessionId, live?.runFailure), `settleTurn:${sessionId}`, `settleTurn(${sessionId}) failed`);
+      });
+
+      yield* hub.observeRuns(observe);
+      return RunSettlement.of({ observe });
+    }),
+  );
