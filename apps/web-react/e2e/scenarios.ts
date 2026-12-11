@@ -631,6 +631,22 @@ export const dialogFreshOnOpen: Scenario = {
   },
 }
 
+export const newChatId: Scenario = {
+  name: "new-chat-id",
+  covers: "DOMAIN request: a new channel gets a prefixed ULID chat id, not a UUID",
+  run: async ({ open }) => {
+    const session = await open({ host: "https://kiko.test", setup: seedLocalStorage({ "kiko.onboarding.done.v1": "1" }) })
+    const { page } = session
+    await page.locator("aside").first().waitFor({ timeout: 10_000 })
+    await page.locator("body").click({ position: { x: 5, y: 5 } })
+    await page.keyboard.press("ControlOrMeta+n")
+    const deadline = Date.now() + 5_000
+    while (!/\/c\//.test(page.url()) && Date.now() < deadline) await page.waitForTimeout(100)
+    const id = decodeURIComponent(page.url().split("/c/")[1] ?? "")
+    assert(/^chat_[0-9A-HJKMNP-TV-Z]{26}$/.test(id), `the new channel's id is not a chat ULID: "${id}"`)
+  },
+}
+
 export const scenarios: Scenario[] = [
   offlineReload,
   rumBeacon,
