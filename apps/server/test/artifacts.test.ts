@@ -1,31 +1,36 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vitest";
+import { Artifacts } from "../src/files/Artifacts.js";
+import { ArtifactFormulaFailed, type FormulaRunner } from "../src/files/artifact-evaluate.js";
+import { artifactDraftDir, artifactWorkspaceDir } from "../src/files/artifact-model.js";
 import { Workspace } from "../src/files/Workspace.js";
-import {
-  ArtifactStore,
-  artifactDraftDir,
-  artifactWorkspaceDir,
-  type ArtifactSchedulerLike,
-} from "../src/storage/artifacts.js";
 import type { TockDO } from "../src/do/index.js";
+import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
+import type { DoScheduler } from "../src/platform/DoTasks.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
-import { runtimeFor, syncView } from "./support/domain.js";
+import { domainOf, manualClock, promised, runtimeFor, syncView, testSeed } from "./support/domain.js";
 import { connect } from "./support/rpc.js";
 
 const testEnv = env as unknown as Env;
 
 function createMockScheduler(): {
-  readonly scheduler: ArtifactSchedulerLike;
+  readonly scheduler: DoScheduler;
   readonly activeJobs: Map<string, { intervalSeconds: number; artifactId: string }>;
   readonly cancelled: string[];
 } {
   let seq = 0;
   const activeJobs = new Map<string, { intervalSeconds: number; artifactId: string }>();
   const cancelled: string[] = [];
-  const scheduler: ArtifactSchedulerLike = {
+  const unused = () => Promise.reject(new Error("artifacts only schedule recurring refreshes"));
+  const scheduler: DoScheduler = {
+    set: unused,
+    get: unused,
+    list: unused,
     async every(intervalSeconds, _callback, payload) {
       const id = `job-${++seq}`;
-      activeJobs.set(id, { intervalSeconds, artifactId: payload.artifactId });
+      activeJobs.set(id, { intervalSeconds, artifactId: (payload as { artifactId: string }).artifactId });
       return { id };
     },
     async cancel(id) {
@@ -64,10 +69,15 @@ describe("Server Artifact Engine", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("artifact-lifecycle@test"));
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
-      const domain = runtimeFor(state);
-      const workspace = syncView(domain, domain.runSync(Workspace));
       const mockSched = createMockScheduler();
-      const store = new ArtifactStore(sql, { workspace, scheduler: mockSched.scheduler });
+      const domain = makeDomainRuntime(testSeed({ ctx: state, env: testEnv, scheduler: mockSched.scheduler }));
+      const workspace = syncView(domain, domain.runSync(Workspace));
+      const store = promised(domain, domain.runSync(Artifacts));
+      const runFormula: FormulaRunner = (_code, params) =>
+        Effect.sync(() => {
+          const sources = params.sources as { metrics: { revenue: number; cost: number } };
+          return sources.metrics.revenue - sources.metrics.cost;
+        });
 
       workspace.write("/workspace/channels/ch-analytics/data/metrics.json", JSON.stringify({ revenue: 100, cost: 40 }));
 
@@ -91,26 +101,27 @@ describe("Server Artifact Engine", () => {
       expect(draft.activeDraftId).toBeTruthy();
       expect(mockSched.activeJobs.size).toBe(0);
 
-      // Verify draft mirrored into tree filesystem
-      const draftDir = artifactDraftDir("ch-analytics", "revenue-dashboard", draft.activeDraftId!);
-      expect(workspace.read(`${draftDir}/manifest.json`)).toContain("revenue-dashboard".slice(0, 0));
+      // Verify draft mirrored into tree filesystem, under a directory that carries the artifact id
+      const draftDir = artifactDraftDir(draft, draft.activeDraftId!);
+      expect(draftDir).toBe(`/workspace/channels/ch-analytics/artifacts/revenue-dashboard-rev-dash/drafts/${draft.activeDraftId}`);
+      expect(workspace.read(`${draftDir}/manifest.json`)).toContain('"profit"');
       expect(workspace.read(`${draftDir}/theme.json`)).toContain('"palette": "sunset"');
       expect(workspace.read(`${draftDir}/content.md`)).toContain("Weekly Revenue");
 
-      // 2. Publish immutable checkpoint v1
-      const v1 = await store.publish("rev-dash", "Initial publish");
+      // 2. Publish immutable checkpoint v1; its formulas are evaluated, so v1 already carries their values
+      const { version: v1, artifact: afterPublish } = await store.publish("rev-dash", "Initial publish", runFormula);
       expect(v1.version).toBe(1);
       expect(v1.summary).toBe("Initial publish");
       expect(v1.theme.palette).toBe("sunset");
       expect(v1.html).toContain("Revenue Dashboard");
       expect(v1.html).toContain('data-artifact-palette="sunset"');
       expect(v1.html).toContain('"metrics"');
+      expect((v1.manifest.data as Record<string, unknown>).profit).toBe(60);
       expect(v1.manifestHash).toMatch(/^[a-f0-9]{64}$/);
 
-      const afterPublish = store.get("rev-dash")!;
       expect(afterPublish.publishedVersion).toBe(1);
       expect(afterPublish.activeDraftId).toBeNull();
-      const pubDir = artifactWorkspaceDir("ch-analytics", "revenue-dashboard");
+      const pubDir = artifactWorkspaceDir(afterPublish);
       expect(workspace.read(`${pubDir}/index.html`)).toBe(v1.html);
 
       // 3. Zero-LLM theme patch updates in-place WITHOUT creating fake checkpoint version churn!
@@ -119,54 +130,54 @@ describe("Server Artifact Engine", () => {
       expect(themed.theme.accent).toBe("#0284c7");
       expect(themed.publishedVersion).toBe(1);
 
-      const v1Themed = store.getVersion("rev-dash", 1)!;
+      const v1Themed = (await store.getVersion("rev-dash", 1))!;
       expect(v1Themed.theme.palette).toBe("ocean");
       expect(v1Themed.html).toContain("#0284c7");
       expect(v1Themed.manifestHash).not.toBe(v1.manifestHash);
 
-      // 4. Zero-LLM refresh with formula execution + SHA-256 unchanged skip (0 SQLite writes!)
-      const runFormula = async (_code: string, params: Record<string, unknown>) => {
-        const sources = params.sources as { metrics: { revenue: number; cost: number } };
-        return sources.metrics.revenue - sources.metrics.cost;
-      };
-
-      const r1 = await store.refresh("rev-dash", runFormula);
-      expect(r1.changed).toBe(true);
-      expect(r1.skipped).toBe(false);
-      expect(r1.version).toBe(2);
-      const v2 = store.getVersion("rev-dash", 2)!;
-      expect((v2.manifest.data as Record<string, unknown>).profit).toBe(60);
-      expect(v2.html).toContain("60");
-
-      // Unchanged refresh MUST execute 0 SQLite writes!
+      // 4. Zero-LLM refresh: unchanged data is a SHA-256 skip with 0 SQLite writes; changed data writes a version
       const counter = installWriteCounter(sql);
       try {
-        const r2 = await store.refresh("rev-dash", runFormula);
-        expect(r2.changed).toBe(false);
-        expect(r2.skipped).toBe(true);
-        expect(r2.version).toBe(2);
-        expect(r2.hash).toBe(r1.hash);
+        const unchanged = await store.refresh("rev-dash", runFormula);
+        expect(unchanged.changed).toBe(false);
+        expect(unchanged.skipped).toBe(true);
+        expect(unchanged.version).toBe(1);
         expect(counter.rowsWritten()).toBe(0);
       } finally {
         counter.restore();
       }
 
-      // Mutate source data -> refresh detects SHA-256 change and writes v3
       workspace.write("/workspace/channels/ch-analytics/data/metrics.json", JSON.stringify({ revenue: 150, cost: 40 }));
+      const r1 = await store.refresh("rev-dash", runFormula);
+      expect(r1.changed).toBe(true);
+      expect(r1.skipped).toBe(false);
+      expect(r1.version).toBe(2);
+      const v2 = (await store.getVersion("rev-dash", 2))!;
+      expect((v2.manifest.data as Record<string, unknown>).profit).toBe(110);
+      expect(v2.html).toContain("110");
+
+      const r2 = await store.refresh("rev-dash", runFormula);
+      expect(r2.changed).toBe(false);
+      expect(r2.skipped).toBe(true);
+      expect(r2.version).toBe(2);
+      expect(r2.hash).toBe(r1.hash);
+
+      // Mutate source data -> refresh detects SHA-256 change and writes v3
+      workspace.write("/workspace/channels/ch-analytics/data/metrics.json", JSON.stringify({ revenue: 200, cost: 40 }));
       const r3 = await store.refresh("rev-dash", runFormula);
       expect(r3.changed).toBe(true);
       expect(r3.skipped).toBe(false);
       expect(r3.version).toBe(3);
       expect(r3.hash).not.toBe(r1.hash);
-      expect((store.getVersion("rev-dash", 3)!.manifest.data as Record<string, unknown>).profit).toBe(110);
+      expect(((await store.getVersion("rev-dash", 3))!.manifest.data as Record<string, unknown>).profit).toBe(160);
 
       // 5. Rollback to v1 creates new version v4 cleanly without mutating v1..v3
-      const rolled = await store.rollback("rev-dash", 1);
+      const { version: rolled } = await store.rollback("rev-dash", 1);
       expect(rolled.version).toBe(4);
       expect(rolled.theme.palette).toBe("ocean");
       expect(rolled.manifestHash).toBe(v1Themed.manifestHash);
-      expect(store.get("rev-dash")!.theme.palette).toBe("ocean");
-      expect(store.listVersions("rev-dash").map((v) => v.version)).toEqual([4, 3, 2, 1]);
+      expect((await store.get("rev-dash"))!.theme.palette).toBe("ocean");
+      expect((await store.listVersions("rev-dash")).map((v) => v.version)).toEqual([4, 3, 2, 1]);
 
       // 6. Refresh policy scheduling: only 5m/1h/1d/1w schedule alarms; on-visit cancels
       await store.createOrUpdateDraft({
@@ -190,32 +201,71 @@ describe("Server Artifact Engine", () => {
 
       // 7. Delete cleans up DB tables and workspace files
       expect(await store.delete("rev-dash")).toBe(true);
-      expect(store.get("rev-dash")).toBeUndefined();
-      expect(store.listVersions("rev-dash")).toEqual([]);
+      expect(await store.get("rev-dash")).toBeUndefined();
+      expect(await store.listVersions("rev-dash")).toEqual([]);
       expect(workspace.list("/workspace/channels").filter((e) => e.path.startsWith(pubDir))).toEqual([]);
       expect(await store.delete("rev-dash")).toBe(false);
+    });
+  });
+
+  it("re-evaluates a stale on-visit artifact once per staleness window and serves the last version when that fails", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("artifact-on-visit@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const domain = runtimeFor(state);
+      let now = Date.now();
+      const clock = manualClock(() => now);
+      const run = <A, E>(effect: Effect.Effect<A, E>) =>
+        domain.runPromise(effect.pipe(Effect.provideService(Clock.Clock, clock)));
+      const artifacts = domain.runSync(Artifacts);
+      let evaluations = 0;
+      const seven: FormulaRunner = () =>
+        Effect.sync(() => {
+          evaluations += 1;
+          return 7;
+        });
+
+      await run(artifacts.createOrUpdateDraft({ id: "visit", title: "Visit", kind: "data", formulas: [{ id: "seven", code: "return 7;" }] }));
+      const { version } = await run(artifacts.publish("visit", "", seven));
+      expect(evaluations).toBe(1);
+
+      now += 6 * 60_000;
+      expect((await run(artifacts.render("visit", undefined, seven)))?.version).toBe(1);
+      expect(evaluations).toBe(2);
+
+      // The unchanged check counts as a refresh, so the next view inside the window serves without evaluating.
+      now += 60_000;
+      expect((await run(artifacts.render("visit", undefined, seven)))?.version).toBe(1);
+      expect(evaluations).toBe(2);
+
+      now += 6 * 60_000;
+      const failing: FormulaRunner = () => Effect.fail(new ArtifactFormulaFailed({ detail: "boom" }));
+      expect(await run(artifacts.render("visit", undefined, failing))).toEqual({
+        html: version.html,
+        version: 1,
+        manifestHash: version.manifestHash,
+      });
     });
   });
 
   it("serves immutable edge-cached HTTP /api/artifacts/:id/v/:version, latest /api/artifacts/:id, WS RPCs, and broadcasts", async () => {
     const owner = "artifact-http-rpc@test";
     const kiko = await connect(owner);
+    const statsPath = "/workspace/channels/ch-main/data/stats.json";
+    await kiko.call("workspace.write", { path: statsPath, content: JSON.stringify({ signups: 42, active: 28 }) });
 
     const createdId = await runInDurableObject(kiko.stub as DurableObjectStub<TockDO>, async (instance) => {
-      const ctx = (instance as unknown as {
-        kikoCtx: {
-          artifacts: ArtifactStore;
-        };
-      }).kikoCtx;
-
-      const artifact = await ctx.artifacts.createOrUpdateDraft({
-        id: "kpi-page",
-        title: "Launch KPI Page",
-        kind: "data",
-        channelId: "ch-main",
-        sources: [{ id: "stats", kind: "inline", data: { signups: 42, active: 28 } }],
-        formulas: [{ id: "activationPct", code: "return Math.round((params.sources.stats.active / params.sources.stats.signups) * 100);" }],
-      });
+      const artifact = await domainOf(instance).runPromise(
+        Artifacts.use((artifacts) =>
+          artifacts.createOrUpdateDraft({
+            id: "kpi-page",
+            title: "Launch KPI Page",
+            kind: "data",
+            channelId: "ch-main",
+            sources: [{ id: "stats", kind: "workspace", path: statsPath }],
+            formulas: [{ id: "activationPct", code: "return Math.round((params.sources.stats.active / params.sources.stats.signups) * 100);" }],
+          }),
+        ),
+      );
       expect(artifact.theme.palette).toBe("sunset");
       return artifact.id;
     });
@@ -258,6 +308,8 @@ describe("Server Artifact Engine", () => {
     const v1Html = await v1Res.text();
     expect(v1Html).toContain("Launch KPI Page");
     expect(v1Html).toContain('data-artifact-palette="sunset"');
+    // Publishing runs the formula in the djs WASM sandbox: 28 / 42 -> 67
+    expect(v1Html).toContain("67");
 
     const v1NotModified = await SELF.fetch("https://kiko.local/api/artifacts/kpi-page/v/1", {
       headers: { "x-kiko-owner": owner, "if-none-match": v1Etag! },
@@ -273,7 +325,8 @@ describe("Server Artifact Engine", () => {
     expect(latestRes.headers.get("cache-control")).toBe("private, no-cache");
     expect(latestRes.headers.get("etag")).toBe(v1Etag);
 
-    // Zero-LLM refresh via WS RPC (executes djs WASM formula!)
+    // Zero-LLM refresh via WS RPC after the source changes (executes djs WASM formula!)
+    await kiko.call("workspace.write", { path: statsPath, content: JSON.stringify({ signups: 40, active: 30 }) });
     const refreshed = await kiko.call("artifact.refresh", { artifactId: "kpi-page" });
     expect(refreshed.changed).toBe(true);
     expect(refreshed.skipped).toBe(false);
@@ -284,12 +337,12 @@ describe("Server Artifact Engine", () => {
     expect(skippedRefresh.skipped).toBe(true);
     expect(skippedRefresh.version).toBe(2);
 
-    // Verify v2 HTML contains computed formula value (67)
+    // Verify v2 HTML contains the recomputed formula value (30 / 40 -> 75)
     const v2Res = await SELF.fetch("https://kiko.local/api/artifacts/kpi-page/v/2", {
       headers: { "x-kiko-owner": owner },
     });
     expect(v2Res.status).toBe(200);
-    expect(await v2Res.text()).toContain("67");
+    expect(await v2Res.text()).toContain("75");
 
     // Patch theme via WS RPC -> updates in-place (still v2, zero version churn!)
     const themed = await kiko.call("artifact.theme.update", {

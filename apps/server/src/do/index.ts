@@ -19,6 +19,7 @@ import { EmailStore } from "../channels/email.js";
 import { handleInboundEmail } from "../channels/email-service.js";
 import { Threads } from "../channels/Threads.js";
 import type { Env } from "../env.js";
+import { Artifacts } from "../files/Artifacts.js";
 import { Backup } from "../files/Backup.js";
 import { Files } from "../files/Files.js";
 import { Workspace } from "../files/Workspace.js";
@@ -54,7 +55,6 @@ import { makeDomainRuntime, type DomainRuntime } from "../platform/DomainRuntime
 import { McpClientCapability } from "../platform/DoMcpClient.js";
 import { Surfaces } from "../storage/Surfaces.js";
 import { Tasks } from "../storage/Tasks.js";
-import { ArtifactStore } from "../storage/artifacts.js";
 import { Visuals } from "../storage/Visuals.js";
 import type {
   FileMeta,
@@ -65,8 +65,8 @@ import type {
   WakeSessionOptions,
 } from "../types.js";
 import { createWebFetchExtension } from "../runtime/tools/webfetch.js";
-import { buildKikoExtension, createDjsRuntime, openPiStorage, refreshArtifactWithBroadcast, renderArtifactForHttp, type KikoContext } from "./context.js";
-import { attachDomainSync } from "./domain-sync.js";
+import { buildKikoExtension, createDjsRuntime, openPiStorage, type KikoContext } from "./context.js";
+import { djsFormulas } from "./handlers/artifacts.js";
 import { publicPayload } from "./frames.js";
 import { makeDoRpc, type DoRpc } from "./rpc-server.js";
 import { RunStateStore } from "./run-state.js";
@@ -103,7 +103,6 @@ export class TockDO extends DurableObject<Env> {
   private readonly reports: Reports["Service"];
   private readonly surfaces: Surfaces["Service"];
   private readonly visuals: Visuals["Service"];
-  private readonly artifacts: ArtifactStore;
   private readonly emails: EmailStore;
   private readonly webhooks: Webhooks.Webhooks["Service"];
   private readonly tasks: Tasks["Service"];
@@ -154,7 +153,7 @@ export class TockDO extends DurableObject<Env> {
       sweepAnswered: async () => { this.domain.runSync(this.guards.resetSlice()); await this.runState.sweepStuck(); },
       runFollowup: async (p: { sessionId: string; note: string }) => { this.domain.runSync(this.guards.resetSlice()); await this.executeFollowup(p.sessionId, p.note); },
       consolidateMemory: async (p: { sessionId: string }) => { this.domain.runSync(this.guards.resetSlice()); await ops.consolidateSessionMemory(this.kikoCtx, p.sessionId); },
-      refreshArtifact: async (p: { artifactId: string }) => { this.domain.runSync(this.guards.resetSlice()); await refreshArtifactWithBroadcast(this.kikoCtx, p.artifactId); },
+      refreshArtifact: async (p: { artifactId: string }) => { this.domain.runSync(this.guards.resetSlice()); await this.domain.runPromise(Artifacts.use((a) => a.refresh(p.artifactId, djsFormulas(this.djs)))); },
       processWebhook: async (payload: WebhookDeliveryPayload) => { this.domain.runSync(this.guards.resetSlice()); await this.domain.runPromise(this.webhooks.processQueued(payload)); },
     },
   });
@@ -247,8 +246,6 @@ export class TockDO extends DurableObject<Env> {
     this.reports = this.domain.runSync(Reports);
     this.surfaces = this.domain.runSync(Surfaces);
     this.visuals = this.domain.runSync(Visuals);
-    const ws = this.workspace;
-    this.artifacts = new ArtifactStore(ctx.storage.sql, { scheduler: this.scheduler, workspace: { read: (p) => this.domain.runSync(ws.read(p)), write: (p, c) => this.domain.runSync(ws.write(p, c)), delete: (p) => this.domain.runSync(ws.delete(p)), list: (p) => this.domain.runSync(ws.list(p)) } });
     this.emails = new EmailStore(ctx.storage.sql);
     this.webhooks = this.domain.runSync(Webhooks.Webhooks);
     this.tasks = this.domain.runSync(Tasks);
@@ -272,7 +269,7 @@ export class TockDO extends DurableObject<Env> {
       settingsStore: this.settingsStore, vault: this.vault, memory: this.memory, guards: this.guards,
       mcp: this.mcp, catalog: this.catalog, plugins: this.plugins, subagents: this.subagents, files: this.files, skills: this.skills,
       workspace: this.workspace, routines: this.routines, pipelines: this.pipelines, reports: this.reports,
-      surfaces: this.surfaces, visuals: this.visuals, artifacts: this.artifacts, emails: this.emails, webhooks: this.webhooks,
+      surfaces: this.surfaces, visuals: this.visuals, emails: this.emails, webhooks: this.webhooks,
       tasks: this.tasks, deliverables: this.deliverables, push: this.push, followups: this.followups, notes: this.notes,
       djs: this.djs, models: this.models, credentials: this.credentials, threads: this.threads,
       stream: this.stream, runState: this.runState, runningSessions: this.runningSessions,
@@ -312,7 +309,6 @@ export class TockDO extends DurableObject<Env> {
       persistSettledTurnMarker: (sid, marker) => persistSettledTurnMarker(this.ctx.storage.sql, sid, marker),
       canStopSessionWatch: (sid) => this.canStopSessionWatch(sid),
     });
-    attachDomainSync(this.kikoCtx, (ev, p) => this.stream.announce(ev, p), (session) => this.domain.runSync(this.threads.threadOfSession(session)));
   }
 
   /**
@@ -593,7 +589,7 @@ export class TockDO extends DurableObject<Env> {
   async readExtractedFile(id: string) { await this.lifecycle.start(); return this.domain.runPromise(this.files.readExtracted(id)); }
   renderHtmlVisual(visualId: string, origin?: string) { return this.domain.runSync(this.visuals.renderDocument(visualId, origin)); }
   renderSharedHtmlVisual(visualId: string, nonce: string, origin?: string) { return this.domain.runSync(this.visuals.renderDocument(visualId, origin, nonce)); }
-  async renderArtifact(artifactId: string, version?: number) { await this.lifecycle.start(); return renderArtifactForHttp(this.kikoCtx, artifactId, version); }
+  async renderArtifact(artifactId: string, version?: number) { await this.lifecycle.start(); return this.domain.runPromise(Artifacts.use((a) => a.render(artifactId, version, djsFormulas(this.djs)))); }
   async createVisualShareToken(visualId: string, ttlSeconds?: number) {
     await this.lifecycle.start();
     return this.domain.runPromise(this.visuals.createShareToken(visualId, this.owner, this.env.VAULT_MASTER_KEY ?? "", ttlSeconds));

@@ -3,11 +3,9 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
-import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
-import * as Stream from "effect/Stream";
-import { publicUrl } from "../lib/http.js";
+import { publicUrl, readCappedStream } from "../lib/http.js";
 import { Vault, type SecretRefused, type VaultKeyMissing } from "../storage/Vault.js";
 import {
   decodeUtf8Strict,
@@ -81,32 +79,6 @@ export class Download extends Context.Service<
     readonly download: (input: DownloadUrlInput) => Effect.Effect<DownloadUrlResult, SecretRefused | VaultKeyMissing>;
   }
 >()("@kiko/server/files/Download") {}
-
-/** The body, or null once it passes `maxBytes`. */
-const readCapped = (response: HttpClientResponse.HttpClientResponse, maxBytes: number) =>
-  Effect.suspend(() => {
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    return response.stream.pipe(
-      Stream.runForEachWhile((chunk) =>
-        Effect.sync(() => {
-          total += chunk.byteLength;
-          chunks.push(chunk);
-          return total <= maxBytes;
-        }),
-      ),
-      Effect.map(() => {
-        if (total > maxBytes) return null;
-        const out = new Uint8Array(total);
-        let offset = 0;
-        for (const chunk of chunks) {
-          out.set(chunk, offset);
-          offset += chunk.byteLength;
-        }
-        return out;
-      }),
-    );
-  });
 
 const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
@@ -183,7 +155,7 @@ const make = Effect.gen(function* () {
     const maxBytes = Math.min(input.maxBytes ?? MAX_DOWNLOAD_BYTES, MAX_DOWNLOAD_BYTES);
     const contentLength = Number(response.headers["content-length"] ?? "0");
     if (Number.isFinite(contentLength) && contentLength > maxBytes) return failed("file_too_large");
-    const bytes = yield* readCapped(response, maxBytes);
+    const bytes = yield* readCappedStream(response.stream, maxBytes);
     if (bytes === null) return failed("file_too_large");
 
     const contentType = response.headers["content-type"] ?? null;

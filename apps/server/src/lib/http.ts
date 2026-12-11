@@ -1,5 +1,7 @@
+import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import { concatBytes } from "./crypto.js";
 
 export type ByteRangeResult =
@@ -80,6 +82,23 @@ export async function readCapped(
   }
   return concatBytes(...chunks);
 }
+
+/** The stream's bytes, or null once they pass `maxBytes` (reading stops there). */
+export const readCappedStream = <E>(stream: Stream.Stream<Uint8Array, E>, maxBytes: number) =>
+  Effect.suspend(() => {
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    return stream.pipe(
+      Stream.runForEachWhile((chunk) =>
+        Effect.sync(() => {
+          total += chunk.byteLength;
+          chunks.push(chunk);
+          return total <= maxBytes;
+        }),
+      ),
+      Effect.map(() => (total > maxBytes ? null : concatBytes(...chunks))),
+    );
+  });
 
 export async function readCappedOr413(
   request: Request,
