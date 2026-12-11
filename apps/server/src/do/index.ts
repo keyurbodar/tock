@@ -14,9 +14,8 @@ import * as Followups from "../automation/Followups.js";
 import { executeRoutine as runExecuteRoutine } from "../automation/routine-runner.js";
 import { HEARTBEAT_TRIAGE_SESSION, RoutineStore, type RoutineInput } from "../automation/routines.js";
 import type { FollowupWhenInput } from "../automation/schedule.js";
-import { ingestWebhook, processWebhookDelivery } from "../automation/webhook-ingress.js";
 import type { WebhookDeliveryPayload } from "../platform/DoTasks.js";
-import { WebhookStore, type WebhookUpsertInput } from "../automation/webhooks.js";
+import * as Webhooks from "../automation/Webhooks.js";
 import { EmailStore } from "../channels/email.js";
 import { handleInboundEmail } from "../channels/email-service.js";
 import { Threads } from "../channels/Threads.js";
@@ -107,7 +106,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly visuals: Visuals["Service"];
   private readonly artifacts: ArtifactStore;
   private readonly emails: EmailStore;
-  private readonly webhooks: WebhookStore;
+  private readonly webhooks: Webhooks.Webhooks["Service"];
   private readonly tasks: Tasks["Service"];
   private readonly deliverables: Deliverables["Service"];
   private readonly djs: DjsRuntime;
@@ -158,16 +157,7 @@ export class TockDO extends DurableObject<Env> {
       runFollowup: async (p: { sessionId: string; note: string }) => { this.domain.runSync(this.guards.resetSlice()); await this.executeFollowup(p.sessionId, p.note); },
       consolidateMemory: async (p: { sessionId: string }) => { this.domain.runSync(this.guards.resetSlice()); await ops.consolidateSessionMemory(this.kikoCtx, p.sessionId); },
       refreshArtifact: async (p: { artifactId: string }) => { this.domain.runSync(this.guards.resetSlice()); await refreshArtifactWithBroadcast(this.kikoCtx, p.artifactId); },
-      processWebhook: async (payload: WebhookDeliveryPayload) => {
-        this.domain.runSync(this.guards.resetSlice());
-        try {
-          await processWebhookDelivery(this.kikoCtx, payload);
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          this.webhooks.recordError({ hookId: payload.hookId, deliveryId: payload.deliveryId, filterScript: payload.filterPlugin ?? null, error: `webhook_delivery_failed:${msg}` });
-          console.warn(`processWebhook(${payload.hookId}/${payload.deliveryId}) failed:`, msg);
-        }
-      },
+      processWebhook: async (payload: WebhookDeliveryPayload) => { this.domain.runSync(this.guards.resetSlice()); await this.domain.runPromise(this.webhooks.processQueued(payload)); },
     },
   });
 
@@ -204,6 +194,12 @@ export class TockDO extends DurableObject<Env> {
         syncModel: (sid) => ops.syncSessionModel(this.kikoCtx, sid),
         notifyOwner: (t, b, u, sid) => ops.notifyOwner(this.kikoCtx, t, b, u, sid),
         refreshModels: (providers) => this.refreshModels(providers),
+      },
+      automation: {
+        runCheckScript: (source) => this.djs.runCode(source, {}, { readOnly: true }),
+        runWebhookFilter: (script, input) => this.djs.runWebhookFilter(script, { headers: input.headers, payload: input.payload }),
+        readScript: (nameOrPath) => this.workspace.readScript(nameOrPath),
+        recentEmails: (sinceMs, limit) => this.emails.listRecent(sinceMs, limit),
       },
     });
     this.settingsStore = this.domain.runSync(Settings);
@@ -262,7 +258,7 @@ export class TockDO extends DurableObject<Env> {
     this.visuals = this.domain.runSync(Visuals);
     this.artifacts = new ArtifactStore(ctx.storage.sql, { workspace: this.workspace, scheduler: this.scheduler });
     this.emails = new EmailStore(ctx.storage.sql);
-    this.webhooks = new WebhookStore(ctx.storage.sql);
+    this.webhooks = this.domain.runSync(Webhooks.Webhooks);
     this.tasks = this.domain.runSync(Tasks);
     this.deliverables = this.domain.runSync(Deliverables);
     this.notes = this.domain.runSync(Notes);
@@ -624,20 +620,20 @@ export class TockDO extends DurableObject<Env> {
   async listRoutines() { await this.lifecycle.start(); return this.routines.list(); }
   async upsertRoutine(input: RoutineInput) { await this.lifecycle.start(); return this.routines.upsert(input, this.domain.runSync(this.settingsStore.get()).timezone); }
   async triggerRoutineNow(routineId: string) { await this.lifecycle.start(); return runExecuteRoutine(this.kikoCtx, routineId, false); }
-  async upsertWebhook(input: WebhookUpsertInput) { await this.lifecycle.start(); return this.webhooks.upsertHook(input); }
-  async listWebhooks() { await this.lifecycle.start(); return this.webhooks.listHooks(); }
-  async deleteWebhook(id: string) { await this.lifecycle.start(); return this.webhooks.deleteHook(id); }
-  async listWebhookErrors(hookId?: string, limit = 25) { await this.lifecycle.start(); return this.webhooks.listErrors(hookId, limit); }
+  async upsertWebhook(input: Webhooks.WebhookUpsertInput) { await this.lifecycle.start(); return this.domain.runPromise(this.webhooks.upsertHook(input)); }
+  async listWebhooks() { await this.lifecycle.start(); return this.domain.runPromise(this.webhooks.listHooks()); }
+  async deleteWebhook(id: string) { await this.lifecycle.start(); return this.domain.runPromise(this.webhooks.deleteHook(id)); }
+  async listWebhookErrors(hookId?: string, limit = 25) { await this.lifecycle.start(); return this.domain.runPromise(this.webhooks.listErrors(hookId, limit)); }
   async enqueueWebhook(input: { hookId: string; deliveryId: string; token: string; headers: Record<string, string>; rawBody: string; payload: unknown; verifiedAtEdge: boolean; filterPlugin?: string; channelId?: string }) {
     await this.lifecycle.start();
-    return ingestWebhook(this.kikoCtx, { ...input, rawBody: new TextEncoder().encode(input.rawBody) }, { mode: "enqueue" });
+    return this.domain.runPromise(this.webhooks.enqueue({ ...input, rawBody: new TextEncoder().encode(input.rawBody) }));
   }
   async handleWebhook(hookId: string, token: string, payload: unknown, filterPlugin?: string, channelId?: string, opts?: { headers?: Record<string, string>; deliveryId?: string; rawBody?: string }) {
     await this.lifecycle.start();
     const headers = opts?.headers ?? {};
     const rawBody = new TextEncoder().encode(opts?.rawBody ?? JSON.stringify(payload ?? {}));
     const deliveryId = opts?.deliveryId ?? (await extractDeliveryId(headers, rawBody));
-    return ingestWebhook(this.kikoCtx, { hookId, deliveryId, token, headers, rawBody, payload, verifiedAtEdge: false, filterPlugin, channelId }, { mode: "inline" });
+    return this.domain.runPromise(this.webhooks.handle({ hookId, deliveryId, token, headers, rawBody, payload, verifiedAtEdge: false, filterPlugin, channelId }));
   }
   async handleEmail(from: string, to: string, subject: string, rawBody: string, messageId?: string | null) { await this.lifecycle.start(); return handleInboundEmail(this.kikoCtx, from, to, subject, rawBody, messageId); }
   async resumePipeline(runId: string, approved = true, note?: string): Promise<PipelineRunRecord> { await this.lifecycle.start(); return resumePipeline(this.kikoCtx, runId, approved, note); }

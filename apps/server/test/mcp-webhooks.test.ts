@@ -13,7 +13,8 @@ import {
   verifyEdgeWebhookRequest,
   verifyWebhookAuth,
 } from "../src/security/webhook-auth.js";
-import { WebhookStore } from "../src/automation/webhooks.js";
+import { Webhooks } from "../src/automation/Webhooks.js";
+import { runtimeFor } from "./support/domain.js";
 import { createKikoExtension } from "../src/runtime/tools/index.js";
 
 const testEnv = env as unknown as Env;
@@ -570,10 +571,11 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
   it("expires old webhook delivery deduplication rows after TTL", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("webhook-ttl@test"));
     await runInDurableObject(stub, (_instance, state) => {
-      const store = new WebhookStore(state.storage.sql);
-      expect(store.recordDelivery("gh", "d1", 10_000, 60_000)).toBe(true);
-      expect(store.recordDelivery("gh", "d1", 20_000, 60_000)).toBe(false);
-      expect(store.recordDelivery("gh", "d1", 80_000, 60_000)).toBe(true);
+      const domain = runtimeFor(state);
+      const webhooks = domain.runSync(Webhooks);
+      expect(domain.runSync(webhooks.recordDelivery("gh", "d1", 10_000, 60_000))).toBe(true);
+      expect(domain.runSync(webhooks.recordDelivery("gh", "d1", 20_000, 60_000))).toBe(false);
+      expect(domain.runSync(webhooks.recordDelivery("gh", "d1", 80_000, 60_000))).toBe(true);
     });
   });
 });

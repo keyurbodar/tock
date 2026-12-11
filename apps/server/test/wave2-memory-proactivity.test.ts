@@ -21,7 +21,7 @@ import type { Push } from "../src/automation/Push.js";
 import type { Tasks } from "../src/storage/Tasks.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { EmailStore } from "../src/channels/email.js";
-import type { WebhookStore } from "../src/automation/webhooks.js";
+import type { Webhooks } from "../src/automation/Webhooks.js";
 import type { TockDO } from "../src/do/index.js";
 
 const testEnv = env as unknown as Env;
@@ -427,7 +427,7 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
         tasks: Tasks["Service"];
         domain: DomainRuntime;
         emails: EmailStore;
-        webhooks: WebhookStore;
+        webhooks: Webhooks["Service"];
         harness: { messages: (opts: { session: string }) => Promise<unknown[]> };
       };
       const runs = doInst.routines.listRuns(MORNING_BRIEF_ROUTINE_ID);
@@ -454,11 +454,13 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
         toAddr: "owner@kiko.local",
         subject: "Nightly backup report",
       });
-      doInst.webhooks.recordError({
-        hookId: "stripe",
-        deliveryId: "del-1",
-        error: "filter_timeout",
-      });
+      doInst.domain.runSync(
+        doInst.webhooks.recordError({
+          hookId: "stripe",
+          deliveryId: "del-1",
+          error: "filter_timeout",
+        }),
+      );
     });
 
     const nonEmptyRun = await stub.triggerRoutineNow(MORNING_BRIEF_ROUTINE_ID);

@@ -13,8 +13,7 @@ import type { PipelineStore } from "../automation/pipelines.js";
 import type { Followups } from "../automation/Followups.js";
 import type { Push } from "../automation/Push.js";
 import type { RoutineStore } from "../automation/routines.js";
-import type { WebhookDeliveryPayload } from "../platform/DoTasks.js";
-import type { WebhookStore } from "../automation/webhooks.js";
+import type { Webhooks } from "../automation/Webhooks.js";
 import type { EmailStore } from "../channels/email.js";
 import { replyOutboundEmail, sendOutboundEmail } from "../channels/email-service.js";
 import type { Threads, ThreadRow } from "../channels/Threads.js";
@@ -58,11 +57,6 @@ export interface KikoScheduler {
     callback: "retryRoutine",
     payload: { routineId: string },
   ): Promise<unknown>;
-  set(
-    when: Date | string | number,
-    callback: "processWebhook",
-    payload: WebhookDeliveryPayload,
-  ): Promise<unknown>;
 }
 
 /** Single immutable dependency context constructed once per TockDO instance. */
@@ -90,7 +84,7 @@ export interface KikoContext {
   readonly visuals: Visuals["Service"];
   readonly artifacts: ArtifactStore;
   readonly emails: EmailStore;
-  readonly webhooks: WebhookStore;
+  readonly webhooks: Webhooks["Service"];
   readonly tasks: Tasks["Service"];
   readonly deliverables: Deliverables["Service"];
   readonly push: Push["Service"];
@@ -473,10 +467,10 @@ export function buildKikoExtension(ctx: KikoContext) {
     scheduleFollowup: (w, n, sid) => ctx.domain.runPromise(ctx.followups.schedule(w, n, sid)),
     listFollowups: (sid) => ctx.domain.runPromise(ctx.followups.list(sid)),
     cancelFollowup: (id) => ctx.domain.runPromise(ctx.followups.cancel(id)),
-    listWebhooks: async () => { await ctx.startLifecycle(); return ctx.webhooks.listHooks(); },
-    upsertWebhook: async (i) => { await ctx.startLifecycle(); return ctx.webhooks.upsertHook(i); },
-    deleteWebhook: async (id) => { await ctx.startLifecycle(); return ctx.webhooks.deleteHook(id); },
-    listWebhookErrors: async (id, limit) => { await ctx.startLifecycle(); return ctx.webhooks.listErrors(id, limit); },
+    listWebhooks: async () => { await ctx.startLifecycle(); return ctx.domain.runPromise(ctx.webhooks.listHooks()); },
+    upsertWebhook: async (i) => { await ctx.startLifecycle(); return ctx.domain.runPromise(ctx.webhooks.upsertHook(i)); },
+    deleteWebhook: async (id) => { await ctx.startLifecycle(); return ctx.domain.runPromise(ctx.webhooks.deleteHook(id)); },
+    listWebhookErrors: async (id, limit) => { await ctx.startLifecycle(); return ctx.domain.runPromise(ctx.webhooks.listErrors(id, limit)); },
     onAsk: (sid, tid, ask) => ctx.runState.trackAsk(sid, tid, ask),
     describeMention: (m) => describeMention(ctx, m),
     onBeforeCompact: async (sid) => {

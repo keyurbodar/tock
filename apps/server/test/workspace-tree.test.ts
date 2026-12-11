@@ -6,7 +6,7 @@ import { MAIN_THREAD_ID } from "@kiko/protocol";
 import { describe, expect, it } from "vitest";
 import type { PipelineStore } from "../src/automation/pipelines.js";
 import type { RoutineStore } from "../src/automation/routines.js";
-import type { WebhookStore } from "../src/automation/webhooks.js";
+import type { Webhooks } from "../src/automation/Webhooks.js";
 import type { Threads } from "../src/channels/Threads.js";
 import type { TockDO } from "../src/do/index.js";
 import type { FileStore } from "../src/files/store.js";
@@ -48,7 +48,7 @@ interface DOInternals {
   djs: DjsRuntime;
   threads: Threads["Service"];
   pipelines: PipelineStore;
-  webhooks: WebhookStore;
+  webhooks: Webhooks["Service"];
 }
 
 function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): KikoToolsDeps {

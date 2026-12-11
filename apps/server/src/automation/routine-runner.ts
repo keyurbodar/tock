@@ -22,7 +22,7 @@ import {
   type RoutineStore,
 } from "./routines.js";
 import type { QueuedNotificationRecord, RoutineRecord, WakeSessionOptions } from "../types.js";
-import type { WebhookErrorRecord, WebhookStore } from "./webhooks.js";
+import type { WebhookErrorRecord, Webhooks } from "./Webhooks.js";
 
 export interface MorningBriefSnapshotInput {
   readonly queuedNotifications: readonly Pick<QueuedNotificationRecord, "title" | "body" | "urgency">[];
@@ -113,7 +113,7 @@ export interface RoutineRunnerDeps {
   readonly push: Push["Service"];
   readonly tasks: Tasks["Service"];
   readonly emails: EmailStore;
-  readonly webhooks: WebhookStore;
+  readonly webhooks: Webhooks["Service"];
   readonly workspace: WorkspaceStore;
   readonly mcp: Mcp["Service"];
   readonly djs: DjsRuntime;
@@ -331,8 +331,8 @@ export async function executeRoutine(
         .filter((t) => t.dueAt !== null && t.dueAt <= dueHorizon)
         .sort((a, b) => (a.dueAt ?? 0) - (b.dueAt ?? 0));
       const recentEmails = deps.emails.listRecent(sinceMs, 50);
-      const webhookErrors = deps.webhooks
-        .listErrors(undefined, 50)
+      const webhookErrors = deps.domain
+        .runSync(deps.webhooks.listErrors(undefined, 50))
         .filter((e) => e.createdAt >= sinceMs);
       morningBriefSnapshot = assembleMorningBriefSnapshot({
         queuedNotifications,

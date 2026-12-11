@@ -19,7 +19,7 @@ import type { FollowupRecord } from "../../automation/Followups.js";
 import type { FollowupWhenInput } from "../../automation/schedule.js";
 import type { Vault } from "../../storage/Vault.js";
 import type { NotificationUrgency, NotifyResult } from "../../types.js";
-import type { WebhookErrorRecord, WebhookRecord, WebhookUpsertInput } from "../../automation/webhooks.js";
+import type { WebhookErrorRecord, WebhookRecord, WebhookUpsertInput } from "../../automation/Webhooks.js";
 import { clipToolResult, type Guards } from "../Guards.js";
 import type { SubagentPool } from "../subagents.js";
 

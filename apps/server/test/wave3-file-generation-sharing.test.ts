@@ -27,7 +27,7 @@ import type { PipelineStore } from "../src/automation/pipelines.js";
 import type { RoutineStore } from "../src/automation/routines.js";
 import type { Vault } from "../src/storage/Vault.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
-import type { WebhookStore } from "../src/automation/webhooks.js";
+import type { Webhooks } from "../src/automation/Webhooks.js";
 
 const testEnv = env as unknown as Env;
 
@@ -49,7 +49,7 @@ interface DOInternals {
   djs: DjsRuntime;
   threads: Threads["Service"];
   pipelines: PipelineStore;
-  webhooks: WebhookStore;
+  webhooks: Webhooks["Service"];
 }
 
 function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): KikoToolsDeps {

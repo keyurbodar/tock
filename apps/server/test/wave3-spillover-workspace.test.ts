@@ -32,7 +32,7 @@ import type { PipelineStore } from "../src/automation/pipelines.js";
 import type { RoutineStore } from "../src/automation/routines.js";
 import type { Vault } from "../src/storage/Vault.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
-import type { WebhookStore } from "../src/automation/webhooks.js";
+import type { Webhooks } from "../src/automation/Webhooks.js";
 
 const testEnv = env as unknown as Env;
 
@@ -54,7 +54,7 @@ interface DOInternals {
   djs: DjsRuntime;
   threads: Threads["Service"];
   pipelines: PipelineStore;
-  webhooks: WebhookStore;
+  webhooks: Webhooks["Service"];
 }
 
 function makeDeps(
@@ -362,12 +362,14 @@ describe("Wave 3 W11: tool spillover, webhook/followup tools, and workspace upgr
       const listed = JSON.parse(firstText(listRes)) as { webhooks: Array<{ id: string }> };
       expect(listed.webhooks.map((h) => h.id)).toContain("github-ci");
 
-      doInst.webhooks.recordError({
-        hookId: "github-ci",
-        deliveryId: "deliv-1",
-        filterScript: "ci-filter",
-        error: "filter_syntax_error",
-      });
+      doInst.domain.runSync(
+        doInst.webhooks.recordError({
+          hookId: "github-ci",
+          deliveryId: "deliv-1",
+          filterScript: "ci-filter",
+          error: "filter_syntax_error",
+        }),
+      );
       const errRes = await callTool(
         ext,
         "webhook",
