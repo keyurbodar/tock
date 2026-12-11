@@ -214,6 +214,7 @@ const entryChecks = new WeakMap<
   { failure?: boolean; displayFailure?: boolean; action?: ToolGroupAction }
 >();
 
+/** @mutants-skip A fresh record per call only drops the memo; every caller gets the same answers. */
 function checksFor(entry: WorkLogPresentationEntry) {
   let checks = entryChecks.get(entry);
   if (!checks) {
