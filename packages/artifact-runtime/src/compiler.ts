@@ -16,7 +16,7 @@ export interface CompileArtifactOptions {
   readonly includeEchartsCdn?: boolean;
 }
 
-export function escapeHtmlText(value: string): string {
+function escapeHtmlText(value: string): string {
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -80,11 +80,11 @@ function validateMode(value: unknown): ArtifactMode {
   return value === "view" || value === "inspect" || value === "select" ? value : "view";
 }
 
-export function escapeInlineStyleContent(css: string): string {
+function escapeInlineStyleContent(css: string): string {
   return css.replace(/<\/style/gi, "<\\/style");
 }
 
-export function escapeInlineScriptContent(script: string): string {
+function escapeInlineScriptContent(script: string): string {
   return script.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--");
 }
 

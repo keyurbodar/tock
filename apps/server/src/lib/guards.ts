@@ -91,7 +91,7 @@ export class TurnBudget {
   }
 }
 
-export const MAX_GUARD_TRACKED_SESSIONS = 1024;
+const MAX_GUARD_TRACKED_SESSIONS = 1024;
 
 export class ExecutionGuards {
   private readonly budget: GuardBudget;

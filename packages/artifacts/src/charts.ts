@@ -85,7 +85,7 @@ export type ChartSpec =
   | ({ readonly kind: "radar" } & RadarChartSpec)
   | ({ readonly kind: "scatter" } & ScatterChartSpec);
 
-export function withColorAlpha(color: string, alpha: number): string {
+function withColorAlpha(color: string, alpha: number): string {
   const clamped = Math.max(0, Math.min(1, alpha));
   const alphaStr = Number(clamped.toFixed(3)).toString();
   const trimmed = color.trim();

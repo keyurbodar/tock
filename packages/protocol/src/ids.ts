@@ -50,7 +50,7 @@ function incrementRandom80(bytes: Uint8Array): void {
 }
 
 /** Generate a monotonic 26-char Crockford Base32 ULID using Web Crypto. */
-export function generateUlid(now = Date.now()): string {
+function generateUlid(now = Date.now()): string {
   const ts = Math.max(0, Math.floor(now), lastTimestamp)
   if (ts === lastTimestamp) {
     incrementRandom80(lastRandom)
@@ -62,7 +62,7 @@ export function generateUlid(now = Date.now()): string {
 }
 
 /** All canonical Kiko entity ID prefixes. */
-export const ID_PREFIXES = {
+const ID_PREFIXES = {
   chat: "chat",
   agent: "agent",
   routine: "rtn",
@@ -81,7 +81,7 @@ export type IdKind = keyof typeof ID_PREFIXES
 export type IdPrefix = (typeof ID_PREFIXES)[IdKind]
 
 /** Create an Effect 4.2 Schema for a strictly prefixed ULID (`<prefix>_<26-char ULID>`). */
-export function prefixedIdSchema<const P extends string>(prefix: P) {
+function prefixedIdSchema<const P extends string>(prefix: P) {
   const regex = new RegExp(`^${prefix}_${ULID_BODY_PATTERN}$`)
   return Schema.String.check(
     Schema.isPattern(regex, {
@@ -129,7 +129,7 @@ export const PipelineId = prefixedIdSchema(ID_PREFIXES.pipeline).pipe(Schema.bra
 export type PipelineId = typeof PipelineId.Type
 
 /** Generate a prefixed ULID for any Kiko entity kind. */
-export function makePrefixedId<const P extends string>(prefix: P, now?: number): `${P}_${string}` {
+function makePrefixedId<const P extends string>(prefix: P, now?: number): `${P}_${string}` {
   return `${prefix}_${generateUlid(now)}`
 }
 

@@ -1,5 +1,4 @@
 import {
-  bin,
   cumsum,
   deviation,
   extent,
@@ -18,7 +17,6 @@ import { format } from "d3-format";
 import { timeFormat, timeParse } from "d3-time-format";
 
 export {
-  bin,
   csvParse,
   cumsum,
   deviation,
@@ -70,7 +68,6 @@ export function coerceRowNumbers<T extends Record<string, unknown>>(
   return out;
 }
 
-export const num = coerceRowNumbers;
 
 function toFiniteNumber(value: unknown): number | undefined {
   if (typeof value === "number") {

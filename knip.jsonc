@@ -3,23 +3,23 @@
   // Exported types are part of the contracts even before they have consumers.
   "rules": { "types": "off", "nsTypes": "off" },
   // effect-tsgo runs the installed TypeScript-Go (the typecheck scripts), which knip cannot see.
-  // @effect/platform-bun is a peer dependency of alchemy / @alchemy.run/cloudflare.
-  "ignoreDependencies": ["@typescript/native-preview", "@effect/platform-bun"],
+  // @effect/language-service is the tsconfig plugin name that @effect/tsgo implements.
+  // `cloudflare:workers` is a runtime built-in that knip reads as a package named "cloudflare".
+  "ignoreDependencies": ["@typescript/native-preview", "@effect/language-service", "cloudflare"],
   "workspaces": {
     ".": {
       "entry": ["alchemy.run.ts", "scripts/verify-composer-parity.mjs", "scripts/verify-fix-lightbox-reply.mjs"]
     },
     "apps/server": {
       // The Worker entry, and the miniflare suite (the Cloudflare vitest plugin hides tests from knip).
-      "entry": ["src/index.ts", "test/**/*.test.ts"]
+      "entry": ["test/**/*.test.ts"]
     },
     "apps/web-react": {
-      "entry": ["src/main.tsx", "src/**/*.test.ts", "public/sw.js", "public/vendor/rough.js", "public/vendor/echarts.min.js"],
-      "ignoreDependencies": ["babel-plugin-react-compiler", "pdfjs-dist"]
+      "entry": ["src/**/*.test.ts", "public/sw.js", "public/vendor/rough.js", "public/vendor/echarts.min.js"]
     },
     "packages/*": { "includeEntryExports": true },
     "packages/lint": {
-      "entry": ["index.ts", "check.ts", "lint.test.ts"]
+      "entry": ["lint.test.ts"]
     },
     "packages/client": {
       // Dead-file reachability in packages/client/src is enforced by packages/lint/check.ts

@@ -1,5 +1,5 @@
 // Ported from t3code:packages/shared/src/toolActivityCopy.ts (declarations Kiko reaches; bodies verbatim).
-import { mFallback, msg } from "../i18n";
+import { m, msg } from "../i18n";
 import type { MFunctionType } from "../i18n";
 
 import { describeDynamicToolTitle, searchToolLabelParts } from "./toolActivity";
@@ -9,7 +9,7 @@ export function dynamicToolTitle(
   toolName: string | null | undefined,
   input: unknown,
   retainedTitle?: string | null,
-  resolve: MFunctionType = mFallback,
+  resolve: MFunctionType = m,
 ): string | undefined {
   const title = describeDynamicToolTitle(toolName, input, retainedTitle);
   switch (title?.kind) {
@@ -29,7 +29,7 @@ export function dynamicToolTitle(
 /** @public */
 export function formatSearchToolLabel(
   data: Record<string, unknown> | undefined,
-  resolve: MFunctionType = mFallback,
+  resolve: MFunctionType = m,
 ): string | undefined {
   const { query, glob, target } = searchToolLabelParts(data);
   if (query && target) return resolve(msg("Searched {query} in {target}", { query, target }));
@@ -44,7 +44,7 @@ export function formatSearchToolLabel(
 export function formatReadToolLabel(
   path: string,
   extraCount = 0,
-  resolve: MFunctionType = mFallback,
+  resolve: MFunctionType = m,
 ): string {
   const trimmed = path.trim();
   if (!trimmed) {

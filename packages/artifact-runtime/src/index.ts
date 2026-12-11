@@ -36,7 +36,6 @@ export {
   ARTIFACT_RUNTIME_SCRIPT,
   SUNSET_DARK_PALETTE,
   createHeadlessTableModel,
-  defineArtifactParts,
   formatArtifactValue,
   type FormatArtifactValueOptions,
   type HeadlessColumnInput,
@@ -48,9 +47,6 @@ export {
 export {
   DEFAULT_ECHARTS_CDN_URL,
   compileArtifactHtml,
-  escapeHtmlText,
-  escapeInlineScriptContent,
-  escapeInlineStyleContent,
   escapeJsonForHtmlScript,
   type CompileArtifactOptions,
 } from "./compiler";

@@ -136,7 +136,7 @@ async function encryptSecret(plaintext: string, masterKey?: string): Promise<str
 
 /** Thrown when a stored secret cannot be decrypted (bad shape, missing key, or auth failure). */
 // @effect-diagnostics extendsNativeError:off
-export class SecretDecryptionError extends Error {
+class SecretDecryptionError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "SecretDecryptionError";

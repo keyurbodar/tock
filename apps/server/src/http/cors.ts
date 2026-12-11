@@ -10,7 +10,7 @@ function parseAllowedOrigins(env: Env): readonly string[] {
   return configured.length > 0 ? configured : DEFAULT_ALLOWED_ORIGINS;
 }
 
-export function resolveAllowedOrigin(request: Request, env: Env): string | null {
+function resolveAllowedOrigin(request: Request, env: Env): string | null {
   const origin = request.headers.get("origin")?.trim();
   if (!origin) return null;
 
