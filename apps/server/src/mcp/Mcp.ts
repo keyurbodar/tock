@@ -38,6 +38,7 @@ import {
   readStoredAuthUrls,
   readStoredClientServerIds,
 } from "./mcp-row.js";
+import { makeConnectionHousekeeping } from "./mcp-connections.js";
 
 const failureMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -217,54 +218,6 @@ const make = Effect.gen(function* () {
         authUrl: authUrls.get(sid),
       });
     });
-  });
-
-  const removeConnection = Effect.fnUntraced(function* (serverId: string, label: string) {
-    yield* Effect.promise(async () =>
-      (await client.load()).removeServer(serverId).catch((err) => {
-        console.warn(`mcp.${label} removeServer(${serverId}) failed:`, err);
-      }),
-    );
-  });
-
-  const evictConnection = Effect.fnUntraced(function* (server: McpServerRecord) {
-    const serverId = server.managerServerId ?? server.id;
-    if (server.authMode === "oauth") {
-      if (connections()[serverId]) {
-        yield* Effect.promise(async () =>
-          (await client.load()).closeConnection(serverId).catch((err) => {
-            console.warn(`mcp.evictConnection closeConnection(${server.name}) failed:`, err);
-          }),
-        );
-      }
-      return;
-    }
-    yield* removeConnection(serverId, `evictConnection(${server.name})`);
-  });
-
-  const dropOrphanServers = Effect.fn("Mcp.dropOrphanServers")(function* () {
-    const knownIds = new Set((yield* listServers()).map((s) => s.managerServerId ?? s.id));
-    for (const s of (yield* Effect.promise(() => client.load())).listServers() ?? []) {
-      if (!knownIds.has(s.id)) {
-        yield* removeConnection(s.id, "dropOrphanServers");
-      }
-    }
-  });
-
-  const invalidateSecret = Effect.fn("Mcp.invalidateSecret")(function* (secretName: string) {
-    const affected = new Set<string>(secretBoundServers.get(secretName) ?? []);
-    for (const server of yield* listServers()) {
-      if (referencedSecrets(server.headersJson).includes(secretName)) {
-        affected.add(server.name);
-      }
-    }
-    for (const name of affected) {
-      const server = ensureCache().get(name);
-      if (!server) continue;
-      toolCache.delete(name);
-      yield* evictConnection(server);
-    }
-    secretBoundServers.delete(secretName);
   });
 
   const upsertServer = Effect.fn("Mcp.upsertServer")(function* (
@@ -519,27 +472,16 @@ const make = Effect.gen(function* () {
     const rawHeaders = decodeStoredHeaders(server.headersJson || "{}");
     const secretRefs = referencedSecrets(server.headersJson);
     const resolvedHeaders = yield* vault.injectRecordForUrl(server.url, rawHeaders);
-    // Detect unresolved {{secret:...}} templates before connecting: sending the
-    // literal placeholder would fail with a misleading auth error (and the
-    // placeholder must never reach the remote server).
-    const unresolvedSecret = (value: string) => /\{\{\s*secret:[^}]+\}\}/i.exec(value)?.[0];
-    const unresolvedInUrl = unresolvedSecret(server.url);
-    if (unresolvedInUrl) {
+    // A {{secret:...}} left unresolved would reach the remote server and fail with a misleading auth error.
+    const unresolved = [server.url, ...Object.values(resolvedHeaders)]
+      .map((value) => /\{\{\s*secret:[^}]+\}\}/i.exec(value)?.[0])
+      .find((match) => match !== undefined);
+    if (unresolved) {
       return yield* new McpServerError({
         code: "unresolved_secret",
         server: server.name,
-        detail: unresolvedInUrl,
+        detail: unresolved,
       });
-    }
-    for (const value of Object.values(resolvedHeaders)) {
-      const unresolved = unresolvedSecret(value);
-      if (unresolved) {
-        return yield* new McpServerError({
-          code: "unresolved_secret",
-          server: server.name,
-          detail: unresolved,
-        });
-      }
     }
     if (secretRefs.length > 0 && connections()[serverId] && !isConnectionReady(serverId)) {
       yield* evictConnection(server);
@@ -557,12 +499,10 @@ const make = Effect.gen(function* () {
     if (secretRefs.length > 0) {
       stripPersistedSecrets(serverId);
       for (const secretName of secretRefs) {
-        let bound = secretBoundServers.get(secretName);
-        if (!bound) {
-          bound = new Set();
-          secretBoundServers.set(secretName, bound);
-        }
-        bound.add(server.name);
+        secretBoundServers.set(
+          secretName,
+          (secretBoundServers.get(secretName) ?? new Set<string>()).add(server.name),
+        );
       }
     }
     const conn = yield* Effect.promise(async () => (await client.load()).connectToServer(serverId));
@@ -653,6 +593,16 @@ const make = Effect.gen(function* () {
     const safe = yield* vault.redact(serialized);
     return decodeJsonValue(safe) ?? safe;
   });
+
+  const { evictConnection, removeConnection, dropOrphanServers, invalidateSecret } =
+    makeConnectionHousekeeping({
+      client,
+      toolCache,
+      secretBoundServers,
+      connections,
+      ensureCache,
+      listServers,
+    });
 
   const { listConnectedComposioToolkits, manageComposioToolkit, syncComposioConnectedToolkits } =
     makeComposioToolkits({ sql, servers: () => ensureCache().values(), callTool });
