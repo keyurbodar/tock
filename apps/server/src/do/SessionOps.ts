@@ -80,12 +80,12 @@ export class SessionOps extends Context.Service<
     ) => Effect.Effect<{ sessionId: string; model?: { provider: string; id: string }; thinkingLevel?: ThinkingLevelOption }, TurnError>;
     readonly updateSettings: (
       patch: Partial<Omit<OwnerSettings, "updatedAt">>,
-    ) => Effect.Effect<OwnerSettings, InvalidModelSpec | InvalidSetting | PiError | ScheduleError>;
+    ) => Effect.Effect<OwnerSettings, InvalidModelSpec | InvalidSetting | PiError>;
     readonly listModels: (provider?: string) => Effect.Effect<ModelChoice[], PiError>;
     readonly refreshModels: (providers?: readonly string[]) => Effect.Effect<{ refreshed: boolean; errorCount: number }, PiError>;
     /** A newly connected provider becomes the default model when the current one is unset or not connected. */
-    readonly adoptConnectedProvider: (providerId: string) => Effect.Effect<void, PiError | InvalidSetting>;
-    readonly nameThread: (sessionId: string, text: string, preferredModel?: string) => Effect.Effect<void, PiError>;
+    readonly adoptConnectedProvider: (providerId: string) => Effect.Effect<void, PiError>;
+    readonly nameThread: (sessionId: string, text: string, preferredModel?: string) => Effect.Effect<void>;
     readonly notifyOwner: (title: string, body: string, urgency?: NotificationUrgency, sessionId?: string) => Effect.Effect<NotifyResult>;
     readonly consolidateMemory: (sessionId: string, preloaded?: readonly EntryRecord[]) => Effect.Effect<void, PiError>;
     readonly importBackup: (bytes: Uint8Array) => Effect.Effect<{ restored: Record<string, number> }, InvalidBackup | ScheduleError | PiError>;
@@ -329,7 +329,7 @@ export const layer = Layer.effect(
           const plain = splitMentions(text)
             .map((p) => (typeof p === "string" ? p : p.kind === "file" ? fileParts(p.value).name : p.kind === "channel" ? "" : p.value))
             .join("");
-          const named = yield* pi(() =>
+          const named = yield* Effect.promise(() =>
             nameChannel(
               plain,
               model
@@ -398,7 +398,7 @@ export const layer = Layer.effect(
             state.syncedModels.set(ROOT_SESSION, `${parsed.provider}/${parsed.id}`);
           }
           if (patch.proactiveHeartbeat !== undefined || patch.morningBriefTime !== undefined || patch.timezone !== undefined) {
-            yield* routines.syncBuiltins(updated, patch.timezone !== undefined);
+            yield* routines.syncBuiltins(updated, patch.timezone !== undefined).pipe(Effect.orDie);
           }
           return updated;
         }),
@@ -418,7 +418,7 @@ export const layer = Layer.effect(
           const currentProvider = current ? parseModelSpec(current)?.provider : undefined;
           if (currentProvider && connected.has(currentProvider)) return;
           const preferred = providerModels.find((m) => m.reasoning) ?? providerModels[0]!;
-          yield* settings.update({ model: `${preferred.provider}/${preferred.id}` });
+          yield* settings.update({ model: `${preferred.provider}/${preferred.id}` }).pipe(Effect.orDie);
           yield* hub.announce("domain.changed", { domain: "settings", action: "upsert", id: "default" });
         }),
         nameThread,
