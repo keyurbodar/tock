@@ -5,7 +5,7 @@ import { domainOf, routinesOf } from "./support/domain.js";
 import { freshGuards, workspaceOf } from "./support/domain.js";
 import { classifyAppFailure, toolResultError } from "../src/mcp/policy.js";
 import { isOfficialRegistryEndpoint, sameEndpoint } from "../src/mcp/catalog-shared.js";
-import { clipToolResult, stableJson, TurnBudget } from "../src/runtime/Guards.js";
+import { clipToolResult, stableJson } from "../src/runtime/Guards.js";
 import { normalizeWorkspacePath } from "../src/files/workspace-tree.js";
 import { validatePipeline } from "../src/automation/Pipelines.js";
 import { sha256Base64Url } from "../src/lib/crypto.js";
@@ -29,23 +29,24 @@ describe("Coworkers port: Phases 1–5", () => {
 
     expect(sameEndpoint("https://mcp.linear.app/mcp/", "https://mcp.linear.app/mcp")).toBe(true);
     expect(isOfficialRegistryEndpoint("com.stripe/mcp", "https://mcp.stripe.com/v1")).toBe(true);
-    expect(isOfficialRegistryEndpoint("io.github.foo/bar", "https://foo.github.io/mcp")).toBe(false);
+    expect(isOfficialRegistryEndpoint("io.github.foo/bar", "https://foo.github.io/mcp")).toBe(
+      false,
+    );
   });
 
-  it("enforces stableJson loop detection, TurnBudget stages, and tool result clipping", () => {
+  it("enforces stableJson loop detection, turn-budget nudges, and tool result clipping", () => {
     expect(stableJson({ b: 2, a: 1 })).toBe(stableJson({ a: 1, b: 2 }));
     const guards = freshGuards({ maxConsecutiveIdentical: 2, maxSubrequestsPerSlice: 10 });
     expect(Effect.runSync(guards.checkLoop("s1", "fetch", { a: 1, b: 2 })).blocked).toBe(false);
     expect(Effect.runSync(guards.checkLoop("s1", "fetch", { b: 2, a: 1 })).blocked).toBe(false);
     expect(Effect.runSync(guards.checkLoop("s1", "fetch", { a: 1, b: 2 })).blocked).toBe(true);
 
-    const budget = new TurnBudget();
-    budget.start(0);
-    expect(budget.checkNudge(30_000)).toBeNull();
-    expect(budget.checkNudge(65_000)?.kind).toBe("update");
-    expect(budget.checkNudge(70_000)).toBeNull();
-    budget.spoke(70_000);
-    expect(budget.checkNudge(185_000)?.kind).toBe("update");
+    Effect.runSync(guards.startTurn("s1", 0));
+    expect(Effect.runSync(guards.checkTurnNudge("s1", 30_000))).toBeNull();
+    expect(Effect.runSync(guards.checkTurnNudge("s1", 65_000))?.kind).toBe("update");
+    expect(Effect.runSync(guards.checkTurnNudge("s1", 70_000))).toBeNull();
+    Effect.runSync(guards.noteSpoke("s1", 70_000));
+    expect(Effect.runSync(guards.checkTurnNudge("s1", 185_000))?.kind).toBe("update");
 
     const clipped = clipToolResult("x".repeat(200), 50);
     expect(clipped).toContain("truncated 150 chars");
@@ -61,11 +62,13 @@ describe("Coworkers port: Phases 1–5", () => {
       const domain = domainOf(instance);
       const chId = crypto.randomUUID();
       domain.runSync(threads.bind(chId, "sess-finance"));
-      const cfg = domain.runSync(threads.configureChannel(chId, {
-        brief: "Track quarterly budgets and invoices.",
-        emailAlias: "finance",
-        allowedMcp: ["stripe"],
-      }));
+      const cfg = domain.runSync(
+        threads.configureChannel(chId, {
+          brief: "Track quarterly budgets and invoices.",
+          emailAlias: "finance",
+          allowedMcp: ["stripe"],
+        }),
+      );
       expect(cfg.brief).toBe("Track quarterly budgets and invoices.");
       expect(cfg.emailAlias).toBe("finance");
       expect(cfg.allowedMcp).toEqual(["stripe"]);
@@ -73,18 +76,22 @@ describe("Coworkers port: Phases 1–5", () => {
 
       const ch2 = crypto.randomUUID();
       domain.runSync(threads.bind(ch2, "sess-other"));
-      expect(() => domain.runSync(threads.configureChannel(ch2, { emailAlias: "finance" }))).toThrow("email_alias_taken");
+      expect(() =>
+        domain.runSync(threads.configureChannel(ch2, { emailAlias: "finance" })),
+      ).toThrow("email_alias_taken");
 
-      domain.runSync(memory.applyBatch({
-        coreContent: "Owner lives in SF.",
-        channelId: chId,
-        channelContent: "Q4 budget is $50k.",
-        addItems: [
-          { kind: "fact", content: "Prefers concise updates." },
-          { kind: "decision", content: "Use Stripe for Q4 invoicing.", channelId: chId },
-          { kind: "fact", content: "Unrelated ch2 secret project.", channelId: ch2 },
-        ],
-      }));
+      domain.runSync(
+        memory.applyBatch({
+          coreContent: "Owner lives in SF.",
+          channelId: chId,
+          channelContent: "Q4 budget is $50k.",
+          addItems: [
+            { kind: "fact", content: "Prefers concise updates." },
+            { kind: "decision", content: "Use Stripe for Q4 invoicing.", channelId: chId },
+            { kind: "fact", content: "Unrelated ch2 secret project.", channelId: ch2 },
+          ],
+        }),
+      );
 
       expect(domain.runSync(memory.getChannelMemory(chId)).content).toBe("Q4 budget is $50k.");
 
@@ -97,10 +104,14 @@ describe("Coworkers port: Phases 1–5", () => {
       expect(ctx).toContain("## Channel Memory");
       expect(ctx).toContain("Q4 budget is $50k.");
 
-      domain.runSync(memory.applyBatch({ channelId: chId, channelContent: "Q4 budget revised to $60k." }));
+      domain.runSync(
+        memory.applyBatch({ channelId: chId, channelContent: "Q4 budget revised to $60k." }),
+      );
       const revs = domain.runSync(memory.listChannelRevisions(chId));
       expect(revs.length).toBeGreaterThanOrEqual(2);
-      const restored = domain.runSync(memory.restoreChannelRevision(chId, revs[revs.length - 1]!.id));
+      const restored = domain.runSync(
+        memory.restoreChannelRevision(chId, revs[revs.length - 1]!.id),
+      );
       expect(restored.restored).toBe(true);
       expect(domain.runSync(memory.getChannelMemory(chId)).content).toBe("Q4 budget is $50k.");
     });
@@ -108,13 +119,12 @@ describe("Coworkers port: Phases 1–5", () => {
 
   it("validates channel pipelines, tracks routine runs, and runs /workspace FS in djs codemode", async () => {
     expect(() =>
-      validatePipeline(
-        { name: "Bad", steps: [{ kind: "approval", note: "nope" }] },
-        () => true,
-      ),
+      validatePipeline({ name: "Bad", steps: [{ kind: "approval", note: "nope" }] }, () => true),
     ).toThrow("pipeline_first_step_must_be_channel");
 
-    expect(() => normalizeWorkspacePath("/workspace/../etc/passwd")).toThrow("workspace_path_invalid");
+    expect(() => normalizeWorkspacePath("/workspace/../etc/passwd")).toThrow(
+      "workspace_path_invalid",
+    );
 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("ws-routines@test"));
     await runInDurableObject(stub, async (instance) => {
@@ -124,7 +134,9 @@ describe("Coworkers port: Phases 1–5", () => {
       expect(workspace.readScript("check")).toContain("count: 42");
       workspace.edit("/workspace/scripts/check.ts", "42", "99");
       expect(workspace.read("/workspace/scripts/check.ts")).toContain("99");
-      expect(workspace.glob("scripts/*.ts").map((f) => f.path)).toEqual(["/workspace/scripts/check.ts"]);
+      expect(workspace.glob("scripts/*.ts").map((f) => f.path)).toEqual([
+        "/workspace/scripts/check.ts",
+      ]);
 
       const r = await routines.upsert({
         name: "Watcher",

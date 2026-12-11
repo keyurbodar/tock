@@ -49,45 +49,19 @@ export function clipToolResult(text: string, maxChars = MAX_TOOL_RESULT_CHARS): 
   return `${text.slice(0, maxChars)}\n...[truncated ${omitted} chars]`;
 }
 
-export class TurnBudget {
-  #startedAt: number | null = null;
-  #lastUpdateAt = 0;
-  #nudged = false;
-
-  start(now = Date.now()): void {
-    this.#startedAt = now;
-    this.#lastUpdateAt = now;
-    this.#nudged = false;
-  }
-
-  spoke(now = Date.now()): void {
-    this.#lastUpdateAt = now;
-    this.#nudged = false;
-  }
-
-  reset(): void {
-    this.#startedAt = null;
-    this.#lastUpdateAt = 0;
-    this.#nudged = false;
-  }
-
-  checkNudge(now = Date.now()): BudgetNudgeAction | null {
-    if (this.#startedAt === null) return null;
-    if (now - this.#lastUpdateAt >= UPDATE_AFTER_MS && !this.#nudged) {
-      this.#nudged = true;
-      return {
-        kind: "update",
-        note: "turn_budget_update: Over a minute has passed without a status update. Briefly tell the owner what you found so far and what you are trying next.",
-      };
-    }
-    return null;
-  }
+/** When the agent last told the owner something this turn, and whether it was already nudged since. */
+interface TurnBudget {
+  lastUpdateAt: number;
+  nudged: boolean;
 }
 
 /** The slice already made as many outbound subrequests as its budget allows. */
-export class SubrequestBudgetError extends Schema.TaggedError<SubrequestBudgetError>()("SubrequestBudgetError", {
-  limit: Schema.Number,
-}) {
+export class SubrequestBudgetError extends Schema.TaggedError<SubrequestBudgetError>()(
+  "SubrequestBudgetError",
+  {
+    limit: Schema.Number,
+  },
+) {
   override get message(): string {
     return `subrequest_budget_exceeded_${this.limit}`;
   }
@@ -152,24 +126,30 @@ export const layerWith = (budget: GuardBudget) =>
       ),
       startTurn: Effect.fn("Guards.startTurn")(function* (sessionId: string, now?: number) {
         const time = yield* at(now);
-        let tb = turnBudgets.get(sessionId);
-        if (!tb) {
-          tb = new TurnBudget();
-          turnBudgets.set(sessionId, tb);
-          boundFifo(turnBudgets);
-        }
-        tb.start(time);
+        turnBudgets.delete(sessionId);
+        turnBudgets.set(sessionId, { lastUpdateAt: time, nudged: false });
+        boundFifo(turnBudgets);
       }),
       noteSpoke: Effect.fn("Guards.noteSpoke")(function* (sessionId: string, now?: number) {
         const time = yield* at(now);
-        turnBudgets.get(sessionId)?.spoke(time);
+        const tb = turnBudgets.get(sessionId);
+        if (tb) {
+          tb.lastUpdateAt = time;
+          tb.nudged = false;
+        }
       }),
       checkTurnNudge: Effect.fn("Guards.checkTurnNudge")(function* (
         sessionId: string,
         now?: number,
       ) {
         const time = yield* at(now);
-        return turnBudgets.get(sessionId)?.checkNudge(time) ?? null;
+        const tb = turnBudgets.get(sessionId);
+        if (!tb || tb.nudged || time - tb.lastUpdateAt < UPDATE_AFTER_MS) return null;
+        tb.nudged = true;
+        return {
+          kind: "update",
+          note: "turn_budget_update: Over a minute has passed without a status update. Briefly tell the owner what you found so far and what you are trying next.",
+        } satisfies BudgetNudgeAction;
       }),
       checkLoop: Effect.fn("Guards.checkLoop")(
         (sessionId: string, toolName: string, args: unknown) =>
