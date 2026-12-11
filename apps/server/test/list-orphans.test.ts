@@ -1,6 +1,6 @@
 import { newChatId } from "@kiko/protocol";
 import { runInDurableObject } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { Threads } from "../src/channels/Threads.js";
 import { runtimeFor } from "./support/domain.js";
@@ -65,6 +65,21 @@ describe("a thread whose pi session is gone", () => {
     expect(settled.map((row: Row) => row.id)).not.toContain(CHAT_B);
     const again = await kiko.call("session.list");
     expect(again.threads.map((row) => row.id)).toContain(real);
+    kiko.close();
+  }, 20_000);
+});
+
+describe("listing a thread whose pi session is gone", () => {
+  it("warns that the thread's pi session could not be read", async () => {
+    const warn = vi.spyOn(console, "warn");
+    const kiko = await connect("orphan-warn@test");
+    const orphan = newChatId();
+    await addOrphan(kiko.stub, orphan, "555555555", "Lost chat");
+    await kiko.call("session.list");
+    expect(warn.mock.calls.map((call) => call.map(String).join(" "))).toContainEqual(
+      expect.stringContaining(`pi session 555555555 could not be read for ${orphan}`),
+    );
+    warn.mockRestore();
     kiko.close();
   }, 20_000);
 });
