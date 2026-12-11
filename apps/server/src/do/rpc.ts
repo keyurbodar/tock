@@ -268,26 +268,6 @@ export async function dispatchRpcRequest(
       }
       return { id: threadId };
     }
-    case "thread.update": {
-      const { type: _type, threadId, ...patch } = frame;
-      const meta = ctx.domain.runSync(ctx.threads.update(threadId, patch));
-      ctx.broadcastMeta(threadId, meta);
-      return { threadId, meta };
-    }
-    case "thread.read": {
-      const meta = ctx.domain.runSync(ctx.threads.read(frame.threadId, frame.at));
-      if (meta) ctx.broadcastMeta(frame.threadId, meta);
-      return { threadId: frame.threadId, meta: meta ?? ctx.domain.runSync(ctx.threads.meta(frame.threadId)) ?? null };
-    }
-    case "thread.delete": {
-      const sessionId = ctx.domain.runSync(ctx.threads.session(frame.threadId));
-      ctx.runState.clearRunContext(frame.threadId);
-      if (sessionId) ctx.runState.clearRunContext(sessionId);
-      // Release before removing the row so stream caches keyed by the
-      // session/thread ids are dropped with the thread.
-      ctx.stream.releaseThreadState(sessionId ?? frame.threadId);
-      return { deleted: ctx.domain.runSync(ctx.threads.remove(frame.threadId)) };
-    }
     case "session.messages":
       return publicEntries(await ctx.harness.messages({ session: frame.sessionId ?? ROOT_SESSION }));
     case "settings.update":
@@ -338,11 +318,6 @@ export async function dispatchRpcRequest(
       const res = await disconnectProvider(ctx.models, frame.providerId);
       ctx.announce("domain.changed", { domain: "models", action: "delete", id: frame.providerId });
       return res;
-    }
-    case "thread.configure": {
-      const config = ctx.domain.runSync(ctx.threads.configureChannel(frame.threadId, frame.patch));
-      ctx.announce("thread.configured", { threadId: frame.threadId, config });
-      return config;
     }
     case "mcp.upsert": {
       const view = mcpServerView(

@@ -6,6 +6,7 @@ import { residualHandlers } from "./residual.js";
 import { settingsHandlers } from "./settings.js";
 import { surfaceHandlers } from "./surfaces.js";
 import { taskHandlers } from "./tasks.js";
+import { threadHandlers } from "./threads.js";
 
 /** Subscriptions are served by the hibernation-safe broadcast in do/stream.ts, never through the RPC server. */
 const notThroughRpcServer = () =>
@@ -21,6 +22,7 @@ export const HandlersLayer = RpcProtocol.toLayer({
   ...memoryHandlers,
   ...notesHandlers,
   ...vaultHandlers,
+  ...threadHandlers,
   "chat.subscribe": notThroughRpcServer,
   "events.subscribe": notThroughRpcServer,
 });

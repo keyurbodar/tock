@@ -1,0 +1,41 @@
+import * as Effect from "effect/Effect";
+import { Threads } from "../../channels/Threads.js";
+import { DomainEvents } from "../../platform/DomainEvents.js";
+import { DoContext } from "./DoContext.js";
+import { toRpcFailure } from "./failure.js";
+import type { Payload } from "./types.js";
+
+export const threadHandlers = {
+  "thread.update": Effect.fn("Rpc.thread.update")(function* (payload: Payload<"thread.update">) {
+    const threads = yield* Threads;
+    const ctx = yield* DoContext;
+    const { threadId, ...patch } = payload;
+    const meta = yield* threads.update(threadId, patch).pipe(Effect.mapError(toRpcFailure));
+    ctx.broadcastMeta(threadId, meta);
+    return { threadId, meta };
+  }),
+  "thread.read": Effect.fn("Rpc.thread.read")(function* (payload: Payload<"thread.read">) {
+    const threads = yield* Threads;
+    const ctx = yield* DoContext;
+    const meta = yield* threads.read(payload.threadId, payload.at).pipe(Effect.mapError(toRpcFailure));
+    if (meta) ctx.broadcastMeta(payload.threadId, meta);
+    return { threadId: payload.threadId, meta: meta ?? (yield* threads.meta(payload.threadId)) ?? null };
+  }),
+  "thread.delete": Effect.fn("Rpc.thread.delete")(function* (payload: Payload<"thread.delete">) {
+    const threads = yield* Threads;
+    const ctx = yield* DoContext;
+    const sessionId = yield* threads.session(payload.threadId);
+    ctx.runState.clearRunContext(payload.threadId);
+    if (sessionId) ctx.runState.clearRunContext(sessionId);
+    // Release before removing the row so stream caches keyed by the session/thread ids are dropped with the thread.
+    ctx.stream.releaseThreadState(sessionId ?? payload.threadId);
+    return { deleted: yield* threads.remove(payload.threadId) };
+  }),
+  "thread.configure": Effect.fn("Rpc.thread.configure")(function* (payload: Payload<"thread.configure">) {
+    const threads = yield* Threads;
+    const events = yield* DomainEvents;
+    const config = yield* threads.configureChannel(payload.threadId, payload.patch).pipe(Effect.mapError(toRpcFailure));
+    yield* events.announce("thread.configured", { threadId: payload.threadId, config });
+    return { ...config };
+  }),
+};
