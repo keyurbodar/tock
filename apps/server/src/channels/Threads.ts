@@ -19,9 +19,11 @@ import { parseJsonStringList } from "../lib/sql.js";
 import { isTriageSession } from "../lib/text.js";
 import type { SessionSummary } from "./summary.js";
 
-/** Accepts `chat_…` ULIDs and `MAIN_THREAD_ID`. */
+const UUID_THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Accepts `chat_…` ULIDs, the UUIDs the web app still mints for new channels, and `MAIN_THREAD_ID`. */
 export const isThreadId = (value: string): boolean =>
-  value === MAIN_THREAD_ID || isPrefixedId(value, "chat");
+  value === MAIN_THREAD_ID || UUID_THREAD_ID.test(value) || isPrefixedId(value, "chat");
 
 export type ThreadPatch = Partial<
   Pick<
