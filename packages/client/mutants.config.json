@@ -1,4 +1,8 @@
 {
+  "exclude": ["src/**/test-fixtures.ts"],
+  "excludeReasons": {
+    "src/**/test-fixtures.ts": "Test doubles (fake canvas, bitmap, worker) that only tests import; mutating them tests the tests, not the client."
+  },
   "skipped": {
     "src/work-log/presentation.ts checksFor": "Equivalent mutant: returning a fresh record only drops the per-entry memo of the failure and action checks; every caller still gets the same answers. Marked @mutants-skip in place."
   }
