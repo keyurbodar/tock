@@ -18,7 +18,7 @@ import {
   type SurfaceNode,
   type SurfacePalette,
 } from "@kiko/protocol/surface";
-import { isVisualSpec, mergeOpenUI, validateOpenUI, type VisualSpec } from "@kiko/protocol/visual";
+import type { VisualSpec } from "@kiko/protocol/visual/patch";
 import { deleteReturningChanged, pruneByCutoff } from "../lib/sql.js";
 
 const MAX_OPEN_SURFACES = 50;
@@ -38,7 +38,10 @@ interface StoredSpec {
 
 const decodeStoredJson = decodeJsonOr(Schema.Unknown, null);
 
-function parseStoredSpec(raw: string): StoredSpec {
+function parseStoredSpec(
+  raw: string,
+  isVisualSpec: (value: unknown) => value is VisualSpec,
+): StoredSpec {
   const parsed = decodeStoredJson(raw);
   if (!Predicate.isObject(parsed)) {
     throw new Error("invalid_surface_spec");
@@ -174,44 +177,47 @@ const make = Effect.gen(function* () {
   const { sql } = yield* DoStorage;
   const events = yield* DomainEvents;
   const random = yield* SecureRandom.SecureRandom;
-  const get = Effect.fn("Surfaces.get")((id: string) =>
-    Effect.sync((): SurfaceRecord | undefined => {
-      const row = sql
-        .exec(`SELECT ${SURFACE_COLUMNS} FROM tock_surfaces WHERE id = ?`, id)
-        .toArray()[0];
-      return row ? mapRow(row) : undefined;
-    }),
-  );
+  /** OpenUI parsing and validation (the visual catalog, lang-core and zod) load with the first surface read, not at startup. */
+  const visual = yield* Effect.cached(Effect.promise(() => import("@kiko/protocol/visual")));
+  const get = Effect.fn("Surfaces.get")(function* (id: string) {
+    const { isVisualSpec } = yield* visual;
+    const row = sql
+      .exec(`SELECT ${SURFACE_COLUMNS} FROM tock_surfaces WHERE id = ?`, id)
+      .toArray()[0];
+    return row ? mapRow(row, isVisualSpec) : undefined;
+  });
 
-  const list = Effect.fn("Surfaces.list")(
-    (opts?: { channelId?: string | null; status?: "open" | "closed" | "all"; limit?: number }) =>
-      Effect.sync((): SurfaceRecord[] => {
-        const status = opts?.status ?? "open";
-        const limit =
-          opts?.limit === undefined || !Number.isFinite(opts.limit)
-            ? 200
-            : Math.max(1, Math.min(200, Math.floor(opts.limit)));
-        const where: string[] = [];
-        const params: unknown[] = [];
-        if (status !== "all") {
-          where.push("status = ?");
-          params.push(status);
-        }
-        if (opts?.channelId) {
-          where.push("channel_id = ?");
-          params.push(opts.channelId);
-        }
-        const clause = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
-        const rows = sql
-          .exec(
-            `SELECT ${SURFACE_COLUMNS} FROM tock_surfaces ${clause} ORDER BY updated_at DESC, id DESC LIMIT ?`,
-            ...params,
-            limit,
-          )
-          .toArray();
-        return rows.map((r) => mapRow(r));
-      }),
-  );
+  const list = Effect.fn("Surfaces.list")(function* (opts?: {
+    channelId?: string | null;
+    status?: "open" | "closed" | "all";
+    limit?: number;
+  }) {
+    const { isVisualSpec } = yield* visual;
+    const status = opts?.status ?? "open";
+    const limit =
+      opts?.limit === undefined || !Number.isFinite(opts.limit)
+        ? 200
+        : Math.max(1, Math.min(200, Math.floor(opts.limit)));
+    const where: string[] = [];
+    const params: unknown[] = [];
+    if (status !== "all") {
+      where.push("status = ?");
+      params.push(status);
+    }
+    if (opts?.channelId) {
+      where.push("channel_id = ?");
+      params.push(opts.channelId);
+    }
+    const clause = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
+    const rows = sql
+      .exec(
+        `SELECT ${SURFACE_COLUMNS} FROM tock_surfaces ${clause} ORDER BY updated_at DESC, id DESC LIMIT ?`,
+        ...params,
+        limit,
+      )
+      .toArray();
+    return rows.map((r) => mapRow(r, isVisualSpec));
+  });
 
   /**
    * Close open surfaces beyond the newest MAX_OPEN_SURFACES. Selects by an
@@ -338,7 +344,7 @@ const make = Effect.gen(function* () {
         readonly problems: readonly { readonly path: string; readonly message: string }[];
       }
   > {
-    const checked = validateOpenUI(input.code);
+    const checked = (yield* visual).validateOpenUI(input.code);
     if (!checked.ok) return { ok: false, problems: checked.problems };
 
     const id = (
@@ -442,14 +448,14 @@ const make = Effect.gen(function* () {
     let warnings: readonly string[] = [];
 
     if (input.code !== undefined) {
-      const checked = validateOpenUI(input.code);
+      const checked = (yield* visual).validateOpenUI(input.code);
       if (!checked.ok)
         return { ok: false, error: "Invalid OpenUI program.", problems: checked.problems };
       nextCode = checked.code;
       warnings = checked.warnings;
     } else if (input.patch !== undefined && input.patch.trim().length > 0) {
-      const merged = mergeOpenUI(nextCode, input.patch);
-      const checked = validateOpenUI(merged);
+      const merged = (yield* visual).mergeOpenUI(nextCode, input.patch);
+      const checked = (yield* visual).validateOpenUI(merged);
       if (!checked.ok) {
         return {
           ok: false,
@@ -670,8 +676,11 @@ const make = Effect.gen(function* () {
     return deleted;
   });
 
-  function mapRow(r: Record<string, unknown>): SurfaceRecord {
-    const spec = parseStoredSpec(String(r.spec_json ?? ""));
+  function mapRow(
+    r: Record<string, unknown>,
+    isVisualSpec: (value: unknown) => value is VisualSpec,
+  ): SurfaceRecord {
+    const spec = parseStoredSpec(String(r.spec_json ?? ""), isVisualSpec);
     const title = String(r.title ?? "");
     return {
       id: String(r.id),

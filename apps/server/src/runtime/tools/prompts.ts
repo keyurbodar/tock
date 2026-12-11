@@ -1,6 +1,5 @@
 import { expandAssistantCitationsForProvider } from "@kiko/client/shared/assistantCitations";
 import { formatMention, formatReleaseSummaryForAgent, parseMentions } from "@kiko/protocol";
-import { describeVisualCatalog } from "@kiko/protocol/visual";
 import {
   CompactionTask,
   hook,
@@ -31,10 +30,11 @@ const WORKSPACE_FILES_PROMPT =
 
 const CODEMODE_API_PROMPT = `## Codemode Runtime API\n\`\`\`ts\n${KIKO_CODEMODE_DTS}\n\`\`\``;
 
-let cachedStaticInteractivePrompt: string | null = null;
-function getStaticInteractivePrompt(): string {
-  if (!cachedStaticInteractivePrompt) {
-    cachedStaticInteractivePrompt = [
+let staticInteractivePrompt: Promise<string> | undefined;
+/** The visual catalog (OpenUI and zod) loads with the first interactive turn, not at Worker startup. */
+function getStaticInteractivePrompt(): Promise<string> {
+  staticInteractivePrompt ??= import("@kiko/protocol/visual").then(({ describeVisualCatalog }) =>
+    [
       MENTIONS_PROMPT,
       QUOTED_REPLIES_PROMPT,
       ASKING_OWNER_PROMPT,
@@ -42,9 +42,9 @@ function getStaticInteractivePrompt(): string {
       WORKSPACE_FILES_PROMPT,
       describeVisualCatalog(),
       CODEMODE_API_PROMPT,
-    ].join("\n\n");
-  }
-  return cachedStaticInteractivePrompt;
+    ].join("\n\n"),
+  );
+  return staticInteractivePrompt;
 }
 
 const STATIC_BACKGROUND_PROMPT = [

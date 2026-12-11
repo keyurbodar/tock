@@ -58,28 +58,28 @@ describe("Core tools: reports, surfaces, email, learned skills, history", () => 
       expect(reports.wasReported("alert:btc-100k")?.summary).toBe("BTC crossed 100k");
       expect(reports.wasReported("alert:btc-100k", Date.now() + 7200_000)).toBeNull();
 
-      const s1 = domain.runSync(surfaces.upsert({
+      const s1 = (await domain.runPromise(surfaces.upsert({
         id: "portfolio-board",
         channelId: chId,
         title: "Portfolio",
         layout: [{ type: "Stats", items: [{ label: "Total", value: { $bind: "/total" } }] }],
         data: { total: "$10,000" },
-      }));
+      })));
       expect(s1.ok).toBe(true);
       if (!s1.ok) throw new Error("expected s1 ok");
       expect(s1.surface.version).toBe(1);
       expect(s1.surface.status).toBe("open");
 
-      const s2 = domain.runSync(surfaces.update({
+      const s2 = (await domain.runPromise(surfaces.update({
         id: "portfolio-board",
         dataPatches: [{ path: "/total", value: "$12,500" }],
-      }));
+      })));
       expect(s2.ok).toBe(true);
       if (!s2.ok) throw new Error("expected s2 ok");
       expect(s2.surface.version).toBe(2);
-      expect(domain.runSync(surfaces.list({ channelId: chId }))).toHaveLength(1);
-      expect(domain.runSync(surfaces.close("portfolio-board"))?.status).toBe("closed");
-      expect(domain.runSync(surfaces.list({ channelId: chId, status: "open" }))).toHaveLength(0);
+      expect((await domain.runPromise(surfaces.list({ channelId: chId })))).toHaveLength(1);
+      expect((await domain.runPromise(surfaces.close("portfolio-board")))?.status).toBe("closed");
+      expect((await domain.runPromise(surfaces.list({ channelId: chId, status: "open" })))).toHaveLength(0);
 
       const rec = emails.recordInbound({
         channelId: chId,
