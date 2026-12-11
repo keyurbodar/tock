@@ -4,7 +4,8 @@
 // store, and previewable-video helpers need its ComposerFileAttachment upload fields.
 import { isProviderSendTurnSupportedImageMimeType } from "../contracts"
 import { isHeicImageFile } from "../timeline/lib/imageCompression"
-import { isVideoAttachment, videoMimeType, type ChatFileAttachment } from "../timeline/types"
+import { videoMimeType } from "../shared/video"
+import type { ChatFileAttachment } from "../timeline/types"
 import { isSvgAttachment } from "../shared/image"
 import { isWorkspaceImagePreviewPath } from "../shared/mediaPreview"
 
@@ -215,5 +216,3 @@ export function shouldHandleComposerAttachmentPaste(input: {
   // text beside an <img>, and a Finder copy adds the file names.
   return hasImage && (input.htmlIsOnlyImage === true || isOnlyFileNames(input.plainText, input.files))
 }
-
-export { isVideoAttachment }
