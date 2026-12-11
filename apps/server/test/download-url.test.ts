@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
@@ -6,9 +6,9 @@ import * as Download from "../src/files/Download.js";
 import { zipEntries as zipEntriesEffect } from "../src/files/zip.js";
 import { Files } from "../src/files/Files.js";
 import type { FileMeta } from "../src/types.js";
-import { Workspace } from "../src/files/Workspace.js";
+import { Workspace, WorkspaceInvalid } from "../src/files/Workspace.js";
 import * as Outbound from "../src/platform/Outbound.js";
-import { Vault } from "../src/storage/Vault.js";
+import { SecretRefused, Vault } from "../src/storage/Vault.js";
 
 /** The ZIP helpers as promises, for test fixtures. */
 const zipEntries = (...args: Parameters<typeof zipEntriesEffect>) => Effect.runPromise(zipEntriesEffect(...args));
@@ -291,5 +291,65 @@ describe("downloadUrlToKiko", () => {
       expect(res.status).toBeUndefined();
       expect(["redirect_to_disallowed_url", "https_to_http_redirect_blocked"]).not.toContain(res.error);
     });
+  });
+});
+
+describe("download failures", () => {
+  const ok = (body: BodyInit, type = "text/plain") =>
+    (async () => new Response(body, { status: 200, headers: { "content-type": type } })) as typeof fetch;
+
+  it("fails with the workspace's reason when it refuses the target path", async () => {
+    const deps = makeMemoryDeps();
+    const workspace = {
+      write: () => Effect.fail(new WorkspaceInvalid({ reason: "path", detail: "workspace_path_invalid:../notes.md" })),
+    } as unknown as Workspace["Service"];
+    const res = await downloadUrlToKiko({ ...deps, workspace, fetcher: ok("notes") }, { url: "https://example.com/notes.md", workspacePath: "../notes.md" });
+    expect(res).toEqual({ ok: false, error: "workspace_path_invalid:../notes.md" });
+  });
+
+  it("refuses to send a header secret the vault will not release for the URL", async () => {
+    const refused = new SecretRefused({ reason: "origin_mismatch", secret: "api_key", origin: "https://api.example.com", target: "https://example.com" });
+    const deps = makeMemoryDeps();
+    const vault = {
+      injectForUrl: (_target: string, value: string) => Effect.succeed(value),
+      injectRecordForUrl: () => Effect.fail(refused),
+    } as unknown as Vault["Service"];
+    await expect(
+      downloadUrlToKiko({ ...deps, vault, fetcher: ok("data") }, { url: "https://example.com/data.csv", headers: { authorization: "Bearer {{secret:api_key}}" } }),
+    ).rejects.toMatchObject({ _tag: "SecretRefused", reason: "origin_mismatch", secret: "api_key" });
+  });
+
+  it("reports a body that breaks off mid-download as a failed download with a reason", async () => {
+    const broken = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        controller.enqueue(new TextEncoder().encode("partial"));
+        controller.error(new TypeError("connection reset"));
+      },
+    });
+    const res = await downloadUrlToKiko({ ...makeMemoryDeps(), fetcher: ok(broken) }, { url: "https://example.com/big.csv" });
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error).not.toBe("");
+  });
+
+  it("gives up on a server that never answers after the download timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = downloadUrlToKiko({ ...makeMemoryDeps(), fetcher: (() => new Promise<Response>(() => {})) as typeof fetch }, { url: "https://example.com/slow.csv" });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await pending).toEqual({ ok: false, error: "download_timeout" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("skips archive entries it would never unpack, however large, instead of failing the whole archive", async () => {
+    const deps = makeMemoryDeps();
+    const noise = new Uint8Array(2 * 1024 * 1024 + 1);
+    for (let at = 0; at < noise.byteLength; at += 65_536) crypto.getRandomValues(noise.subarray(at, Math.min(noise.byteLength, at + 65_536)));
+    const zip = await zipEntries({ "kit/README.md": "# Kit", "__MACOSX/kit/._icon.png": noise });
+    const res = await downloadUrlToKiko({ ...deps, fetcher: ok(zip, "application/zip") }, { url: "https://example.com/kit.zip", extractTo: "kit" });
+    expect(res).toMatchObject({ ok: true, extracted: { count: 1, skipped: 0 } });
+    expect(deps.workspaceFiles.get("kit/README.md")).toBe("# Kit");
   });
 });
