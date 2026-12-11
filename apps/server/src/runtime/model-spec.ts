@@ -1,5 +1,6 @@
 import type { Api, Model, Models, MutableModels } from "@earendil-works/pi-ai";
 import type { Env } from "../env.js";
+import type { ModelSpec } from "../types.js";
 /** The scripted demo model's spec (apps/server/.dev.vars DEV_ALLOW_ANON=1); never allowed outside dev. */
 const DEMO_MODEL = "kiko/demo";
 
@@ -47,9 +48,7 @@ export function installDemoModels(
   return import("./demo.js").then(({ installDemoModel }) => installDemoModel(models));
 }
 
-export function parseModelSpec(
-  spec: string | null | undefined,
-): { provider: string; id: string } | null {
+export function parseModelSpec(spec: string | null | undefined): ModelSpec | null {
   if (!spec) return null;
   const idx = spec.indexOf("/");
   if (idx <= 0 || idx === spec.length - 1) return null;

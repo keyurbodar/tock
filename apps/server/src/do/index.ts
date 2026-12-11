@@ -59,7 +59,7 @@ import { createWebFetchExtension } from "../runtime/tools/webfetch.js";
 import { buildKikoExtension, type KikoContext } from "./context.js";
 import { makeDoRpc, type DoRpc } from "./rpc-server.js";
 import { RunState } from "./RunState.js";
-import { SessionOps } from "./SessionOps.js";
+import { requestedModel, SessionOps } from "./SessionOps.js";
 import { heartbeatSessionId } from "./session-meta.js";
 import { SessionList } from "./SessionList.js";
 import { StreamHub } from "./StreamHub.js";
@@ -413,7 +413,7 @@ export class TockDO extends DurableObject<Env> {
   }
   async deleteProviderCredential(providerId: string) { await this.lifecycle.start(); await this.credentials.delete(providerId); return { deleted: true as const, providerId }; }
   async configureSession(sessionId: string, opts: { model?: string; thinkingLevel?: ThinkingLevelOption }) {
-    return this.domain.runPromise(this.ops.configure(sessionId, opts));
+    return this.domain.runPromise(Effect.flatMap(requestedModel(opts.model), (model) => this.ops.configure(sessionId, { ...opts, model })));
   }
   async getHealth() {
     await this.lifecycle.start();
@@ -534,6 +534,6 @@ export class TockDO extends DurableObject<Env> {
     sessionId = ROOT_SESSION,
     opts?: { model?: string; thinkingLevel?: ThinkingLevelOption; threadId?: string | null },
   ) {
-    return this.domain.runPromise(this.ops.prompt(text, sessionId, opts));
+    return this.domain.runPromise(Effect.flatMap(requestedModel(opts?.model), (model) => this.ops.prompt(text, sessionId, { ...opts, model })));
   }
 }
