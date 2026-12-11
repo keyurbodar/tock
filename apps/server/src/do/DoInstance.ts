@@ -1,3 +1,5 @@
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import type { PiHarness } from "agents/harness/pi";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -44,3 +46,22 @@ export function isMissingPiSessionError(err: unknown): boolean {
     msg.includes("not found")
   );
 }
+
+/** Aborts a child subagent's conversation and its task in the harness; true when either was running. */
+export const cancelSubagentTask = Effect.fnUntraced(function* (piHarness: PiHarness, taskId: string, conversationId?: string) {
+  const harness = yield* pi(() => piHarness.pi());
+  let cancelled = false;
+  const numericConv = conversationId ? Number(conversationId) : NaN;
+  if (Number.isSafeInteger(numericConv) && numericConv >= 1) {
+    const conv = yield* pi(() => harness.conversation(numericConv as ConversationId, BACKGROUND_CONTEXT));
+    if (conv) {
+      yield* pi(() => conv.abort(BACKGROUND_CONTEXT, { background: true }));
+      cancelled = true;
+    }
+  }
+  const numericTask = Number(taskId);
+  if (Number.isSafeInteger(numericTask) && numericTask >= 1 && (yield* pi(() => harness.getTask(numericTask as TaskId, BACKGROUND_CONTEXT)))) {
+    if ((yield* pi(() => harness.abortTask(numericTask as TaskId, BACKGROUND_CONTEXT))) === "marked") cancelled = true;
+  }
+  return cancelled;
+});

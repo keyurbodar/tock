@@ -3,7 +3,6 @@ import * as Exit from "effect/Exit";
 import { describe, expect, it } from "vitest";
 import { Threads } from "../src/channels/Threads.js";
 import { DoInstance, PiError } from "../src/do/DoInstance.js";
-import { DoContext } from "../src/do/handlers/DoContext.js";
 import { modelHandlers } from "../src/do/handlers/models.js";
 import { sessionHandlers } from "../src/do/handlers/session.js";
 import { subagentHandlers } from "../src/do/handlers/subagents.js";
@@ -37,10 +36,10 @@ describe("stopping subagents", () => {
     listActiveByParent: () => Effect.succeed(active),
     release: (taskId: string, outcome: { status: string }) => Effect.sync(() => void released.push(`${taskId}:${outcome.status}`)),
   });
-  const run = <A, E>(effect: Effect.Effect<A, E, DoContext | Subagents | Threads>, ctx: object, subs: object) =>
+  const run = <A, E>(effect: Effect.Effect<A, E, DoInstance | Subagents | Threads>, ctx: object, subs: object) =>
     Effect.runPromiseExit(
       effect.pipe(
-        Effect.provideService(DoContext, ctx as never),
+        Effect.provideService(DoInstance, ctx as never),
         Effect.provideService(Subagents, subs as never),
         Effect.provideService(Threads, {} as never),
       ),

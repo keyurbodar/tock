@@ -54,7 +54,7 @@ import type {
 } from "../types.js";
 import { createWebFetchExtension } from "../runtime/tools/webfetch.js";
 import { buildKikoExtension, type KikoContext } from "./context.js";
-import { makeDoRpc, type DoRpc } from "./rpc-server.js";
+import { DoRpc } from "./rpc-server.js";
 import { RunState } from "./RunState.js";
 import { requestedModel, SessionOps } from "./SessionOps.js";
 import { heartbeatSessionId } from "./session-meta.js";
@@ -77,7 +77,7 @@ export const DEFAULT_OWNER = DEFAULT_LOCAL_OWNER;
 
 export class TockDO extends DurableObject<Env> {
   readonly domain: DoRuntime;
-  private readonly rpc: DoRpc;
+  private readonly rpc: DoRpc["Service"];
   private readonly sessionList: SessionList["Service"];
   private readonly settingsStore: Settings["Service"];
   private readonly vault: Vault["Service"];
@@ -206,6 +206,7 @@ export class TockDO extends DurableObject<Env> {
           push: yield* Push.Push,
           followups: yield* Followups.Followups,
           djs: yield* Djs,
+          rpc: yield* DoRpc,
         };
       }),
     );
@@ -241,6 +242,7 @@ export class TockDO extends DurableObject<Env> {
     this.push = services.push;
     this.followups = services.followups;
     this.djs = services.djs;
+    this.rpc = services.rpc;
     this.models = this.modelService.registry;
     this.credentials = this.modelService.credentials;
     this.kikoCtx = {
@@ -259,7 +261,6 @@ export class TockDO extends DurableObject<Env> {
       ops: this.ops,
       warn: (k, m, c) => this.warn(k, m, c),
     };
-    this.rpc = makeDoRpc(this.domain, this.kikoCtx);
   }
 
   /**
@@ -349,7 +350,7 @@ export class TockDO extends DurableObject<Env> {
       Effect.andThen(
         resetSlice,
         dispatchWebSocketMessage(ws, message, {
-          request: (tag, payload) => Effect.promise(() => this.rpc.call(tag, payload)),
+          request: (tag, payload) => this.rpc.call(tag, payload),
           subscribeChat: (s, id, p) => this.stream.subscribeChat(s, id, p),
           subscribeEvents: (s, id) => this.stream.subscribeEvents(s, id),
           unsubscribe: (s, id) => Effect.flatMap(this.stream.unsubscribeSocket(s, id), (threads) => this.stopIdleWatches(threads)),
@@ -391,7 +392,7 @@ export class TockDO extends DurableObject<Env> {
   // --- Public DO RPC surface ---
 
   /** Unary socket methods, answered by the RpcProtocol handlers (do/handlers) through the DO's RpcServer. */
-  async request(tag: RequestTag, body: Record<string, unknown>): Promise<unknown> { return this.rpc.call(tag, body); }
+  async request(tag: RequestTag, body: Record<string, unknown>): Promise<unknown> { return this.domain.runPromise(this.rpc.call(tag, body)); }
   async answerAsk(sessionId: string, answer: string) { return this.domain.runPromise(this.runState.answerAsk(sessionId, answer)); }
   async listSessions() { await this.lifecycle.start(); return this.domain.runPromise(this.sessionList.list); }
   async listAvailableModels(provider?: string) { return this.domain.runPromise(this.ops.listModels(provider)); }

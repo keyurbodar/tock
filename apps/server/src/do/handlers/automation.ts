@@ -8,7 +8,7 @@ import { Threads } from "../../channels/Threads.js";
 import { DoSessions } from "../../platform/DoSessions.js";
 import { DomainEvents } from "../../platform/DomainEvents.js";
 import { Settings } from "../../storage/Settings.js";
-import { DoContext } from "./DoContext.js";
+import { DoInstance } from "../DoInstance.js";
 import { asRpcFailure } from "./failure.js";
 import type { Payload } from "./types.js";
 
@@ -73,10 +73,10 @@ export const routineHandlers = {
     if (!run) return { stopped: false, routineId: payload.routineId };
     if (run.sessionId) {
       const { sessionId, operationId } = run;
-      const ctx = yield* DoContext;
+      const { harness } = yield* DoInstance;
       const withdrawn = operationId
         ? yield* Effect.promise(() =>
-            ctx.harness.withdraw(sessionId, operationId).catch(() => false),
+            harness.withdraw(sessionId, operationId).catch(() => false),
           )
         : false;
       if (!withdrawn) yield* (yield* DoSessions).endRun(sessionId).pipe(Effect.ignoreCause);

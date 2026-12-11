@@ -1,7 +1,6 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import * as Effect from "effect/Effect";
 import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
-import { type ConversationId, type TaskId } from "@earendil-works/pi-durable";
 import { ROOT_SESSION, type PiHarness } from "agents/harness/pi";
 import { fileParts, newChatId, type Mention } from "@kiko/protocol";
 import type { Pipelines } from "../automation/Pipelines.js";
@@ -38,7 +37,7 @@ import type { ThinkingLevelOption } from "../types.js";
 import type { RunState } from "./RunState.js";
 import { inputText } from "./stream-diff.js";
 import type { DoRuntime } from "./runtime.js";
-import { pi } from "./DoInstance.js";
+import { cancelSubagentTask, pi } from "./DoInstance.js";
 import type { SessionOps } from "./SessionOps.js";
 import type { StreamHub } from "./StreamHub.js";
 
@@ -180,25 +179,6 @@ const describeMention = Effect.fnUntraced(function* (ctx: Pick<KikoContext, "thr
     default:
       return `a ${mention.kind} named ${mention.value}`;
   }
-});
-
-/** Aborts a child subagent's conversation and its task in the harness; true when either was running. */
-export const cancelSubagentTask = Effect.fnUntraced(function* (ctx: KikoContext, taskId: string, conversationId?: string) {
-  const harness = yield* pi(() => ctx.harness.pi());
-  let cancelled = false;
-  const numericConv = conversationId ? Number(conversationId) : NaN;
-  if (Number.isSafeInteger(numericConv) && numericConv >= 1) {
-    const conv = yield* pi(() => harness.conversation(numericConv as ConversationId, BACKGROUND_CONTEXT));
-    if (conv) {
-      yield* pi(() => conv.abort(BACKGROUND_CONTEXT, { background: true }));
-      cancelled = true;
-    }
-  }
-  const numericTask = Number(taskId);
-  if (Number.isSafeInteger(numericTask) && numericTask >= 1 && (yield* pi(() => harness.getTask(numericTask as TaskId, BACKGROUND_CONTEXT)))) {
-    if ((yield* pi(() => harness.abortTask(numericTask as TaskId, BACKGROUND_CONTEXT))) === "marked") cancelled = true;
-  }
-  return cancelled;
 });
 
 const VALID_THINKING_LEVELS = new Set<ThinkingLevelOption>([
@@ -366,7 +346,7 @@ export function kikoToolsDeps(ctx: KikoContext): KikoToolsDeps {
       ctx.ops
         .consolidateMemory(sid)
         .pipe(Effect.catch((c) => Effect.sync(() => ctx.warn(`beforeCompact:${sid}`, "consolidateSessionMemory failed", c)))),
-    cancelSubagent: (tid, cid) => Effect.orDie(cancelSubagentTask(ctx, tid, cid)),
+    cancelSubagent: (tid, cid) => Effect.orDie(cancelSubagentTask(ctx.harness, tid, cid)),
     configureSubagentModel: (childConvId, parentConvId, background) =>
       configureSubagentModel(ctx, childConvId, parentConvId, background),
     readSubagentAnswer: (childConvId, answerEntryId) => readSubagentAnswer(ctx, childConvId, answerEntryId),

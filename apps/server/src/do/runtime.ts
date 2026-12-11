@@ -14,6 +14,7 @@ import * as Outbound from "../platform/Outbound.js";
 import { DoInstance } from "./DoInstance.js";
 import { DoState } from "./DoState.js";
 import * as McpIdle from "./McpIdle.js";
+import * as DoRpc from "./rpc-server.js";
 import * as RunSettlement from "./RunSettlement.js";
 import * as RunState from "./RunState.js";
 import * as SessionList from "./SessionList.js";
@@ -53,7 +54,8 @@ export const makeDoRuntime = (seed: DoSeed) => {
     ),
   );
   return ManagedRuntime.make(
-    Layer.merge(SessionList.layer, RunSettlement.layer).pipe(
+    DoRpc.layer.pipe(
+      Layer.provideMerge(Layer.merge(SessionList.layer, RunSettlement.layer)),
       Layer.provideMerge(SessionOps.layer),
       Layer.provideMerge(Layer.mergeAll(RunState.layer(seed.scheduler), DoWork.layer, McpIdle.layer)),
       Layer.provideMerge(StreamHub.layer),
