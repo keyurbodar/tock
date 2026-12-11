@@ -10,7 +10,6 @@ import {
 } from "../src/do/socket-subscriptions.js";
 import type { SocketAttachment } from "../src/do/ws-codec.js";
 
-/** A hibernatable socket that records what it was sent and what its attachment became. */
 function socket(attachment: SocketAttachment, opts: { readonly failSend?: boolean; readonly throwOnRead?: boolean } = {}) {
   const sent: unknown[] = [];
   let held: SocketAttachment = attachment;
@@ -62,7 +61,6 @@ describe("chat broadcast to socket subscriptions", () => {
     expect(a.attachment().chatSubs).toEqual([sub("r1", "t1", 4, 2)]);
     await run(broadcastChatEvent([a.ws], held, "t1", streaming(3), noFailure));
     expect(a.sent).toHaveLength(1);
-    // The next persisted update carries the revision the socket has seen.
     await run(broadcastChatEvent([a.ws], held, "t1", update(5), noFailure));
     expect(a.attachment().chatSubs).toEqual([sub("r1", "t1", 5, 3)]);
   });

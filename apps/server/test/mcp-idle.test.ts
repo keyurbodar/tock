@@ -20,7 +20,6 @@ const doState = () =>
   });
 
 describe("McpIdle", () => {
-  /** An MCP client with one open and one authenticating connection, recording what it closes. */
   const client = () => {
     const closed: string[] = [];
     const manager = {

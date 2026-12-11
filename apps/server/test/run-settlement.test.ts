@@ -16,7 +16,6 @@ import { Guards } from "../src/runtime/Guards.js";
 import { Subagents } from "../src/runtime/Subagents.js";
 import { doState } from "./support/hub-fakes.js";
 
-/** RunSettlement on fakes whose transcript read fails, recording what it announces and warns. */
 function settlement() {
   const warnings: string[] = [];
   const announced: string[] = [];

@@ -13,7 +13,6 @@ import type { WorkerEnv } from "../src/worker-env.js";
 
 const env = testEnv as unknown as WorkerEnv;
 
-/** A harness that knows some conversations, refuses others with a given error, and creates numbered sessions. */
 function harness(known: Set<string>, refusal = "Unknown pi session") {
   let next = 100;
   const created: string[] = [];
@@ -71,7 +70,6 @@ describe("the live session a turn runs in", () => {
       const unbound = newChatId();
       expect(ok(await live(instance, fake, "9", unbound))).toBe("102");
       expect(instance.domain.runSync(threads.session(unbound))).toBe("102");
-      // A lost session that claims the main chat gets a fresh conversation, but the main chat is never rebound to it.
       const mainBefore = instance.domain.runSync(threads.session(MAIN_THREAD_ID));
       expect(ok(await live(instance, fake, "10", MAIN_THREAD_ID))).toBe("103");
       expect(instance.domain.runSync(threads.session(MAIN_THREAD_ID))).toBe(mainBefore);

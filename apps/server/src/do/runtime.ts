@@ -39,7 +39,6 @@ export interface DoSeed {
   readonly state: DoState["Service"];
 }
 
-/** The DO services the domain calls back into, bound once they are built: the domain is built first. */
 interface Ports {
   announce?: (event: string, payload: unknown) => Effect.Effect<void>;
   sessions?: SessionOps.SessionOps["Service"];

@@ -22,7 +22,6 @@ interface Script {
   readonly failingWatch?: ReadonlySet<string>;
 }
 
-/** SessionList over fakes: pi's sessions and transcripts, a hub that records the watches it is asked for, and threads that record summaries. */
 function makeList(script: Script) {
   const warnings: string[] = [];
   const watched: Array<{ session: string; reconcileInitial: boolean | undefined }> = [];

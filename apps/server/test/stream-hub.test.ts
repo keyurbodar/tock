@@ -77,11 +77,9 @@ describe("StreamHub watches", () => {
     expect(chatLog.appended).toHaveLength(1);
     expect(chatLog.appended[0]).toMatchObject({ threadId: "t1", durable: true, update: { seq: 1, entries: [{ id: "e1" }] } });
     expect(socket.events().filter((event) => event.type === "update")).toEqual([expect.objectContaining({ type: "update", seq: 1 })]);
-    // Nothing is generating, so subscribers hear once that no answer is streaming.
     expect(socket.events().filter((event) => event.type === "streaming")).toEqual([{ type: "streaming", seq: 1, rev: 1, message: null }]);
     expect(seen).toEqual(["s1"]);
     expect(spoke).toEqual(["s1"]);
-    // An open watch is reused; asking again only reconciles its current view, which changed nothing.
     value(await run(hub.ensureSessionWatch("s1", { reconcileInitial: true })));
     expect(seen).toEqual(["s1", "s1"]);
     expect(chatLog.appended).toHaveLength(1);

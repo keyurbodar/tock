@@ -32,7 +32,6 @@ interface Script {
   queued?: Array<{ operationId: string; text: string }>;
 }
 
-/** RunState on a real DO's SQLite, with the hub, the session port, the scheduler and pi recorded. */
 function harness(storage: DurableObjectStorage, script: Script = {}) {
   const calls = {
     armed: [] as Array<{ when: unknown; callback: string; idempotent?: boolean }>,
@@ -93,7 +92,6 @@ function harness(storage: DurableObjectStorage, script: Script = {}) {
 const ask = (question: string, kind: "question" | "approval" = "question") => ({ kind, question, options: ["a", "b"] });
 const task = (n: number) => n as unknown as TaskId;
 
-/** Runs `body` against RunState on a fresh DO's storage, on the TestClock (time starts at 0). */
 async function withRunState(
   name: string,
   script: Script,
@@ -218,7 +216,6 @@ describe("RunState sweep", () => {
         yield* runs.sweepStuck;
         expect(calls.notified).toEqual([{ title: "Waiting on your answer", body: "Pick a date for the launch review meeting", sessionId: "s1" }]);
         expect((yield* runs.getPendingAsk("s1"))?.reminded).toBe(true);
-        // Every sweep that leaves an ask waiting re-arms itself.
         expect(calls.armed.filter((job) => job.idempotent === false)).toHaveLength(3);
         yield* TestClock.setTime(24 * HOUR);
         yield* runs.sweepStuck;
@@ -267,7 +264,6 @@ describe("RunState run context", () => {
         ),
       );
       await runtime.dispose();
-      // A fresh instance (after an eviction) has only what was persisted.
       expect(await read("s1")).toEqual({ lastUserQuery: "", lastVisualContext: "" });
       expect(await read("s2")).toEqual({ lastUserQuery: "about the chart", lastVisualContext: "chart: revenue" });
       const again = ManagedRuntime.make(Layer.merge(harness(state.storage).layer, TestClock.layer()));

@@ -12,7 +12,6 @@ describe("DoWork", () => {
     const steps: string[] = [];
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
-    // The DO's runtime owns the work, so it outlives the request that started it.
     const runtime = ManagedRuntime.make(
       DoWork.layer.pipe(Layer.provide(Layer.succeed(DoInstance, DoInstance.of({ ctx, harness: {} as never, lifecycle: { start: async () => undefined }, owner: () => "o" })))),
     );

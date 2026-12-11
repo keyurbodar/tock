@@ -32,7 +32,6 @@ async function signJwt(privateKey: CryptoKey, claims: object, header: object = {
 const now = () => Math.floor(Date.now() / 1000);
 const claims = (extra: object = {}) => ({ aud: AUD, iat: now(), exp: now() + 600, ...extra });
 
-/** A Cloudflare Access team: its certs endpoint serves `keys` (or `status`), and every request to it is counted. */
 async function accessTeam(options: { status?: number } = {}) {
   const team = `team-${++domains}-${crypto.randomUUID()}.cloudflareaccess.com`;
   const pair = await rsaKey();

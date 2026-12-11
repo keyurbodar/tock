@@ -12,7 +12,6 @@ import { ChatLog, type ChatPatch } from "../../src/runtime/ChatLog.js";
 import { Guards } from "../../src/runtime/Guards.js";
 import { Steps } from "../../src/runtime/Steps.js";
 
-/** A hibernatable socket that records the chunks it was sent. */
 export function fakeSocket(attachment: SocketAttachment) {
   const frames: Array<{ _tag: string; requestId?: unknown; values?: unknown[] }> = [];
   let held = attachment;
@@ -28,7 +27,6 @@ export function fakeSocket(attachment: SocketAttachment) {
   return { ws, frames, attachment: () => held, events: () => frames.flatMap((frame) => (frame.values ?? []) as ChatEvent[]) };
 }
 
-/** A pi watch whose calls the test pushes and whose end the test decides. */
 export function fakeWatch(value: ConversationView) {
   let listener: ((call: WatchCall<ConversationView>) => Promise<void>) | undefined;
   let finish: (end: { kind: string }) => void = () => undefined;
@@ -56,13 +54,10 @@ export const view = (entries: unknown[], live?: unknown, inbox?: unknown): Conve
   ({ entries, docs: { ...(live === undefined ? {} : { "pi.live": live }), ...(inbox === undefined ? {} : { "pi.inbox": inbox }) } }) as never;
 
 export interface HarnessScript {
-  /** Each session's watches, opened in order. */
   readonly watches?: Record<string, ReturnType<typeof fakeWatch>[]>;
   readonly messages?: Record<string, unknown[]>;
-  /** Documents by `${session}:${kind}`. */
   readonly docs?: Record<string, unknown>;
   readonly submissions?: Record<string, { requestId?: string; entry?: string }>;
-  /** Harness calls that reject, by name. */
   readonly failing?: ReadonlySet<"watch" | "messages" | "conversation" | "storage" | "submission">;
 }
 
@@ -97,7 +92,6 @@ export function fakeHarness(script: HarnessScript) {
   return harness;
 }
 
-/** An in-memory chat log: every durable or ephemeral change gets the next sequence number. */
 export function fakeChatLog() {
   const appended: Array<{ threadId: string; update: ChatUpdate; durable: boolean }> = [];
   const seqs = new Map<string, number>();
@@ -136,7 +130,6 @@ export const doState = (warnings: string[] = []) =>
     warn: (key) => Effect.sync(() => void warnings.push(key)),
   });
 
-/** A StreamHub on fakes: sessions map to threads through `threadOf`, sockets are the ones given. */
 export function makeHub(opts: {
   readonly harness: ReturnType<typeof fakeHarness>;
   readonly sockets?: () => WebSocket[];

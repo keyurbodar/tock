@@ -117,7 +117,6 @@ describe("stream diffing", () => {
       kind: "append",
       append: [{ index: 0, text: "cd" }],
     });
-    // The emitted length, not the previous text, is where the next append starts.
     expect(computeStreamingDiff({ message: text("ab"), blockLengths: [1] }, text("abc"))).toEqual({
       kind: "append",
       append: [{ index: 0, text: "bc" }],
