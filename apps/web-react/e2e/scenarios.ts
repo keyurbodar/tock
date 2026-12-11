@@ -537,6 +537,29 @@ const offlineReload: Scenario = {
   },
 }
 
+/** C4 on a fixture build: a snapshot that says older history exists offers "Load earlier messages", which prepends it. */
+export const loadOlderHistory: Scenario = {
+  name: "load-older",
+  covers: "C4: load older through window.hasOlder and chat.history",
+  run: async ({ open }) => {
+    const session = await open({
+      host: "https://kiko.test",
+      setup: async (context) => {
+        await seedLocalStorage({ "kiko.onboarding.done.v1": "1" })(context)
+        await context.addInitScript(() => Object.assign(window, { __kikoFixtureOlder: { "00000000-0000-4000-8000-000000000001": ["The very first message, from long ago"] } }))
+      },
+    })
+    const { page } = session
+    const button = page.getByRole("button", { name: "Load earlier messages" })
+    await button.waitFor({ timeout: 10_000 })
+    assert(!(await page.getByText("The very first message, from long ago").isVisible()), "older history showed before it was asked for")
+    await button.click()
+    await expectText({ ...session, startedAt: Date.now() }, "The very first message, from long ago", 5_000)
+    await page.waitForTimeout(300)
+    assert(!(await button.isVisible()), "the button stays after the start of the chat is loaded")
+  },
+}
+
 export const scenarios: Scenario[] = [
   offlineReload,
   rumBeacon,
