@@ -112,6 +112,8 @@ export class ConnectionSupervisor extends Context.Service<
     readonly phase: SubscriptionRef.SubscriptionRef<ConnectionPhase>
     /** Every app announcement, from one shared `events.subscribe` per session. */
     readonly appEvents: PubSub.PubSub<AppEvent>
+    /** How many sessions' app-event subscriptions have gone live; state read after it changes misses no announcement. */
+    readonly appEventsLive: SubscriptionRef.SubscriptionRef<number>
     /** One unary call on the live session; waits briefly for a socket, then fails `disconnected`. */
     readonly call: <Tag extends RequestTag>(tag: Tag, payload: PayloadOf<Tag>) => Effect.Effect<ResponseOf<Tag>, RequestError>
     /** A subscription that follows the connection: it restarts on every new session and ends only when interrupted. */
@@ -130,6 +132,7 @@ export const layer = Layer.effect(
     const phase = yield* SubscriptionRef.make<ConnectionPhase>({ _tag: "Idle" })
     const session = yield* SubscriptionRef.make(Option.none<Session>())
     const appEvents = yield* PubSub.unbounded<AppEvent>()
+    const appEventsLive = yield* SubscriptionRef.make(0)
     const wakeups = yield* SubscriptionRef.make(0)
     const wake = SubscriptionRef.update(wakeups, (n) => n + 1)
     const wokenSince = (seen: number) =>
@@ -212,7 +215,15 @@ export const layer = Layer.effect(
         })
       }
       if (response.status === 401) return yield* new ConnectionBlockedError({ reason: "unauthorized", httpStatus: 401 })
-      if (response.status === 426) return yield* new ConnectionBlockedError({ reason: "unsupported_version", httpStatus: 426 })
+      if (response.status === 426) {
+        const refusal = yield* response.json.pipe(Effect.orElseSucceed(() => null))
+        const backendProtocol = Predicate.hasProperty(refusal, "protocol") && typeof refusal.protocol === "number" ? refusal.protocol : undefined
+        return yield* new ConnectionBlockedError({
+          reason: backendProtocol !== undefined && backendProtocol > KIKO_PROTOCOL ? "app_outdated" : "unsupported_version",
+          httpStatus: 426,
+          ...(backendProtocol !== undefined ? { backendProtocol } : {}),
+        })
+      }
       if (response.status !== 200) return yield* new ConnectionTransientError({ reason: "network", httpStatus: response.status })
       // A 0.2.x backend answers JSON without `protocol`; anything that isn't a health answer isn't a backend.
       const body = yield* response.json.pipe(Effect.mapError(() => new ConnectionBlockedError({ reason: "not_a_backend", httpStatus: 200 })))
@@ -224,6 +235,8 @@ export const layer = Layer.effect(
       }
       if (health.value.protocol < KIKO_PROTOCOL)
         return yield* new ConnectionBlockedError({ reason: "unsupported_version", backendProtocol: health.value.protocol })
+      if (health.value.protocol > KIKO_PROTOCOL)
+        return yield* new ConnectionBlockedError({ reason: "app_outdated", backendProtocol: health.value.protocol })
     })
 
     /** After a socket that never opened: a rejected key reads as 401 on an authenticated GET. */
@@ -408,7 +421,11 @@ export const layer = Layer.effect(
     }
 
     yield* sessionStream("events.subscribe", () => ({})).pipe(
-      Stream.runForEach((event) => PubSub.publish(appEvents, event as AppEvent)),
+      Stream.runForEach((event) =>
+        (event as AppEvent).event === "events.subscribed"
+          ? SubscriptionRef.update(appEventsLive, (live) => live + 1)
+          : PubSub.publish(appEvents, event as AppEvent),
+      ),
       Effect.forkScoped,
     )
 
@@ -435,6 +452,7 @@ export const layer = Layer.effect(
     return ConnectionSupervisor.of({
       phase,
       appEvents,
+      appEventsLive,
       call,
       // oxlint-disable-next-line kiko/no-as-cast -- the stream carries the tag's event schema type
       stream: (tag, payload) => sessionStream(tag, payload) as Stream.Stream<EventOf<typeof tag>>,
