@@ -11,7 +11,7 @@ import { canaryOutbound, CANARY } from "./outbound.ts";
  *   set -a; source /home/ubuntu/.capy/work/ryz/cf.env; set +a; bun run --cwd apps/control-plane canary
  */
 export default defineConfig(async () => ({
-  test: { include: ["canary/**/*.canary.ts"], testTimeout: 600_000, hookTimeout: 300_000 },
+  test: { include: ["canary/**/*.canary.ts"], globals: true, testTimeout: 600_000, hookTimeout: 300_000 },
   plugins: [
     cloudflareTest({
       wrangler: { configPath: fileURLToPath(new URL("./wrangler.canary.jsonc", import.meta.url)) },
