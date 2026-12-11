@@ -370,7 +370,7 @@ describe("ChatMarkdown & AiryStreamingText rendering", () => {
     expect(html).toContain('rel="noopener noreferrer"')
     expect(html).not.toContain("javascript:")
     expect(html).toContain("/api/files/file-9")
-    expect(html).toContain("/t/thr-9")
+    expect(html).toContain("/c/thr-9")
     expect(html).toContain("quoted fact")
     expect(html).toContain("<table>")
     expect(html).toContain("chat-markdown-codeblock")

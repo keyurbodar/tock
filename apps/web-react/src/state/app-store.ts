@@ -46,6 +46,7 @@ import { assistantCitationsToPlainText } from "@kiko/client/shared/assistantCita
 import { idb } from "~/lib/idb"
 import { limits } from "~/lib/limits"
 import { splitPageData } from "~/lib/page-data-codec"
+import { threadIdFromPath } from "~/lib/thread-path"
 import { RequestError, rpc, type ConnectionState } from "~/lib/rpc"
 import type { ChatStatus } from "~/lib/status"
 import { mergeSessions } from "./sessions"
@@ -1531,10 +1532,7 @@ export function bootApp(): void {
   booted = true
   rpc.start()
 
-  const activeId =
-    typeof location !== "undefined"
-      ? (location.pathname.match(/^\/t\/([^/?#]+)/)?.[1] ?? MAIN_THREAD_ID)
-      : MAIN_THREAD_ID
+  const activeId = typeof location !== "undefined" ? threadIdFromPath(location.pathname) : MAIN_THREAD_ID
 
   void idb.bootSnapshot<unknown, Outgoing, EntryRecord>(activeId).then((snap) => {
     const cached = decodeEach(ThreadRow)(snap.sessions).items as Session[]
