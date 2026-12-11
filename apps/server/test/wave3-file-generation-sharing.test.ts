@@ -5,7 +5,7 @@ import type { Extension } from "@earendil-works/pi-durable";
 import { compile, type JsonSchema } from "@earendil-works/pi-schema";
 import { describe, expect, it } from "vitest";
 import type { Threads } from "../src/channels/Threads.js";
-import type { DjsRuntime } from "../src/runtime/djs.js";
+import type { Djs } from "../src/runtime/Djs.js";
 import type { Tasks } from "../src/storage/Tasks.js";
 import type { TockDO } from "../src/do/index.js";
 import type { Mcp } from "../src/mcp/Mcp.js";
@@ -53,7 +53,7 @@ interface DOInternals {
   surfaces: Surfaces["Service"];
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
-  djs: DjsRuntime;
+  djs: Djs["Service"];
   threads: Threads["Service"];
   pipelines: Pipelines["Service"];
   webhooks: Webhooks["Service"];
@@ -621,7 +621,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       const doInst = instance as unknown as DOInternals;
       workspaceOf(doInst).write("/workspace/draft.md", "# Codemode Draft\nShared via djs.");
 
-      const run = await doInst.djs.runCode(`
+      const run = await doInst.domain.runPromise(doInst.djs.runCode(`
         const single = await kiko.createFile({
           name: "single.json",
           format: "json",
@@ -635,7 +635,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
         const sharedWs = await kiko.shareFile("/workspace/draft.md");
         const hits = await kiko.searchFiles("Codemode");
         return { single, batch, sharedExisting, sharedWs, hits };
-      `);
+      `));
       expect(run.ok, run.error).toBe(true);
       const val = JSON.parse(run.valueJson!) as {
         single: { id: string; ref: string };
@@ -651,27 +651,27 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       expect(val.sharedWs.mime).toBe("text/markdown");
       expect(val.hits.some((h) => h.id === val.sharedWs.id)).toBe(true);
 
-      const blockedCreate = await doInst.djs.runCode(
+      const blockedCreate = await doInst.domain.runPromise(doInst.djs.runCode(
         `return await kiko.createFile({ name: "nope.txt", content: "blocked" });`,
         {},
         { readOnly: true },
-      );
+      ));
       expect(blockedCreate.ok).toBe(false);
       expect(blockedCreate.error).toContain("background_read_only");
 
-      const blockedBatch = await doInst.djs.runCode(
+      const blockedBatch = await doInst.domain.runPromise(doInst.djs.runCode(
         `return await kiko.createFiles([{ name: "nope.txt", content: "blocked" }]);`,
         {},
         { readOnly: true },
-      );
+      ));
       expect(blockedBatch.ok).toBe(false);
       expect(blockedBatch.error).toContain("background_read_only");
 
-      const blockedShareWs = await doInst.djs.runCode(
+      const blockedShareWs = await doInst.domain.runPromise(doInst.djs.runCode(
         `return await kiko.shareFile("/workspace/draft.md");`,
         {},
         { readOnly: true },
-      );
+      ));
       expect(blockedShareWs.ok).toBe(false);
       expect(blockedShareWs.error).toContain("background_read_only");
     });

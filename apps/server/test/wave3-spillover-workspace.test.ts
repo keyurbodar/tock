@@ -7,7 +7,7 @@ import { compile, type JsonSchema } from "@earendil-works/pi-schema";
 import { describe, expect, it } from "vitest";
 import { TOOL_SENTENCES } from "@kiko/protocol/work-log/sentences";
 import type { Threads } from "../src/channels/Threads.js";
-import type { DjsRuntime } from "../src/runtime/djs.js";
+import type { Djs } from "../src/runtime/Djs.js";
 import type { Tasks } from "../src/storage/Tasks.js";
 import type { TockDO } from "../src/do/index.js";
 import type { Mcp } from "../src/mcp/Mcp.js";
@@ -54,7 +54,7 @@ interface DOInternals {
   surfaces: Surfaces["Service"];
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
-  djs: DjsRuntime;
+  djs: Djs["Service"];
   threads: Threads["Service"];
   pipelines: Pipelines["Service"];
   webhooks: Webhooks["Service"];

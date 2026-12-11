@@ -3,7 +3,7 @@ import { lit, obj, str, union } from "@earendil-works/pi-schema";
 import { MEMORY_TOPICS, type Mention } from "@kiko/protocol";
 import type { ChannelConfig } from "../../channels/channel-config.js";
 import type { ThreadRow } from "../../channels/thread-row.js";
-import type { DjsRuntime } from "../djs.js";
+import type { Djs } from "../Djs.js";
 import type { TaskRecord, Tasks } from "../../storage/Tasks.js";
 import type { Mcp } from "../../mcp/Mcp.js";
 import type { Memory } from "../../memory/Memory.js";
@@ -69,7 +69,7 @@ export interface KikoToolsDeps {
   surfaces: Surfaces["Service"];
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
-  djs: DjsRuntime;
+  djs: Djs["Service"];
   getLastUserQuery: (conversationId: string) => string;
   getVisualContext?: (conversationId: string) => string;
   isBackgroundSession: (conversationId: string) => boolean;

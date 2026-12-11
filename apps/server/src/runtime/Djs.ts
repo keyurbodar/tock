@@ -1,12 +1,22 @@
 import { auditHtmlRender } from "@kiko/protocol/html-render";
 import { sha256Hex } from "../lib/crypto.js";
-import type { DomainRuntime } from "../platform/DomainRuntime.js";
-import type { DeliverableRecord, Deliverables } from "../storage/Deliverables.js";
-import type { Memory } from "../memory/Memory.js";
-import type { Reports } from "../memory/Reports.js";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import type * as HttpClient from "effect/http/HttpClient";
+import * as Layer from "effect/Layer";
+import { Followups } from "../automation/Followups.js";
 import { toStoredFileSummary } from "../files/file-model.js";
-import type { Files } from "../files/Files.js";
-import type { Workspace } from "../files/Workspace.js";
+import { Files } from "../files/Files.js";
+import { Workspace } from "../files/Workspace.js";
+import type { Writers } from "../files/Writers.js";
+import { Mcp } from "../mcp/Mcp.js";
+import { Memory } from "../memory/Memory.js";
+import { Reports } from "../memory/Reports.js";
+import { DoSessions } from "../platform/DoSessions.js";
+import { DomainEvents } from "../platform/DomainEvents.js";
+import { Deliverables } from "../storage/Deliverables.js";
+import type { Settings } from "../storage/Settings.js";
+import { Vault } from "../storage/Vault.js";
 import type { Guards } from "./Guards.js";
 import {
   createArtifacts,
@@ -15,9 +25,7 @@ import {
   saveRedactedMemory,
   shareFile,
   vaultFetch,
-} from "./host-actions.js";
-import type { Vault } from "../storage/Vault.js";
-import type { NotificationUrgency, NotifyResult } from "../types.js";
+} from "./HostActions.js";
 import type { Sandbox, SandboxOptions } from "./djs-wasm.js";
 
 const KIKO_CODEMODE_METHODS = `
@@ -46,27 +54,7 @@ const KIKO_CODEMODE_METHODS = `
   function scheduleFollowup(delaySeconds: number, note: string): Promise<{ scheduleId: string }>;
   function notify(title: string, body: string, urgency?: "low" | "normal" | "urgent"): Promise<{ delivered: boolean; queued: boolean; urgency: string }>;`;
 
-// `tock` was the pre-rename namespace: declared alongside `kiko` so codemode scripts written
-// against it keep typechecking, and the legacy host functions stay registered below.
-export const KIKO_CODEMODE_DTS = `declare namespace kiko {${KIKO_CODEMODE_METHODS}}\ndeclare namespace tock {${KIKO_CODEMODE_METHODS}}`;
-
-
-export interface DjsHostBridge {
-  domain: DomainRuntime;
-  vault: Vault["Service"];
-  memory: Memory["Service"];
-  guards: Guards["Service"];
-  files: Files["Service"];
-  workspace?: Workspace["Service"];
-  reports?: Reports["Service"];
-  deliverables?: Deliverables["Service"];
-  onDeliverablePublished?: (deliverable: DeliverableRecord) => void;
-  notifyOwner: (title: string, body: string, urgency?: NotificationUrgency) => Promise<NotifyResult>;
-  scheduleFollowup: (delaySeconds: number, note: string) => Promise<string>;
-  callMcpTool?: (server: string, tool: string, args: Record<string, unknown>) => Promise<unknown>;
-  isMcpToolReadOnly?: (server: string, tool: string) => Promise<boolean>;
-  isMemoryPaused?: () => boolean;
-}
+export const KIKO_CODEMODE_DTS = `declare namespace kiko {${KIKO_CODEMODE_METHODS}}`;
 
 export interface DjsRunResult {
   ok: boolean;
@@ -112,15 +100,83 @@ async function checkScriptInSandbox(
   }
 }
 
-export class DjsRuntime {
-  private readonly bridge: DjsHostBridge;
-  private readonly scriptAuditCache = new Map<string, readonly string[]>();
+type DjsRequirements =
+  | Vault
+  | Memory
+  | Guards
+  | Files
+  | Workspace
+  | Writers
+  | Reports
+  | Deliverables
+  | DomainEvents
+  | DoSessions
+  | Followups
+  | Mcp
+  | Settings
+  | HttpClient.HttpClient;
 
-  constructor(bridge: DjsHostBridge) {
-    this.bridge = bridge;
+export interface DjsRunOptions {
+  readonly maxFuel?: number;
+  readonly memoryLimit?: number;
+  readonly readOnly?: boolean;
+  readonly allowedMcp?: readonly string[] | null;
+  readonly channelId?: string | null;
+}
+
+export type HtmlPreview = {
+  readonly ok: boolean;
+  readonly problems: readonly string[];
+  readonly warnings: readonly string[];
+  readonly stats: ReturnType<typeof auditHtmlRender>["stats"];
+};
+
+export type WebhookFilterResult =
+  | {
+      readonly ok: true;
+      readonly pass: boolean;
+      readonly summary?: string;
+      readonly channelId?: string;
+    }
+  | { readonly ok: false; readonly error: string };
+
+/**
+ * The djs sandbox (QuickJS in WASM, loaded on first run) for codemode scripts, routine checks and webhook filters.
+ * Scripts call the `kiko.*` host functions, which run domain effects: the sandbox boundary is where they execute.
+ */
+export class Djs extends Context.Service<
+  Djs,
+  {
+    readonly runCode: (
+      tsSource: string,
+      params?: Record<string, unknown>,
+      opts?: DjsRunOptions,
+    ) => Effect.Effect<DjsRunResult>;
+    readonly runWebhookFilter: (
+      scriptNameOrPath: string,
+      input: { headers: Record<string, string>; payload: unknown },
+    ) => Effect.Effect<WebhookFilterResult>;
+    readonly previewHtml: (source: string) => Effect.Effect<HtmlPreview>;
   }
+>()("@kiko/server/runtime/Djs") {}
 
-  async previewHtml(source: string): Promise<{
+const make = Effect.gen(function* () {
+  const context = yield* Effect.context<DjsRequirements>();
+  const run = <A, E>(effect: Effect.Effect<A, E, DjsRequirements>): Promise<A> =>
+    Effect.runPromiseWith(context)(effect);
+  const files = yield* Files;
+  const workspace = yield* Workspace;
+  const memory = yield* Memory;
+  const vault = yield* Vault;
+  const reports = yield* Reports;
+  const deliverables = yield* Deliverables;
+  const events = yield* DomainEvents;
+  const sessions = yield* DoSessions;
+  const followups = yield* Followups;
+  const mcp = yield* Mcp;
+  const scriptAuditCache = new Map<string, readonly string[]>();
+
+  async function previewHtml(source: string): Promise<{
     readonly ok: boolean;
     readonly problems: readonly string[];
     readonly warnings: readonly string[];
@@ -132,9 +188,11 @@ export class DjsRuntime {
 
     if (audit.inlineScripts.length > 0) {
       const cacheKey = await sha256Hex(
-        audit.inlineScripts.map((s) => `${s.index}:${s.line}:${s.isModule ? 1 : 0}:${s.code}`).join("\0"),
+        audit.inlineScripts
+          .map((s) => `${s.index}:${s.line}:${s.isModule ? 1 : 0}:${s.code}`)
+          .join("\0"),
       );
-      const cached = this.scriptAuditCache.get(cacheKey);
+      const cached = scriptAuditCache.get(cacheKey);
       if (cached) {
         problems.push(...cached);
       } else {
@@ -158,17 +216,17 @@ export class DjsRuntime {
         } finally {
           sb.dispose();
         }
-        if (this.scriptAuditCache.size >= 16) {
-          const oldest = this.scriptAuditCache.keys().next().value;
-          if (oldest !== undefined) this.scriptAuditCache.delete(oldest);
+        if (scriptAuditCache.size >= 16) {
+          const oldest = scriptAuditCache.keys().next().value;
+          if (oldest !== undefined) scriptAuditCache.delete(oldest);
         }
-        this.scriptAuditCache.set(cacheKey, scriptProblems);
+        scriptAuditCache.set(cacheKey, scriptProblems);
         problems.push(...scriptProblems);
       }
     }
 
     for (const fileId of audit.stats.fileRefs) {
-      if (!this.bridge.domain.runSync(this.bridge.files.getMeta(fileId))) {
+      if (!(await run(files.getMeta(fileId)))) {
         problems.push(`Referenced attachment /api/files/${fileId} does not exist.`);
       }
     }
@@ -181,18 +239,23 @@ export class DjsRuntime {
     };
   }
 
-  async runWebhookFilter(
+  async function runWebhookFilter(
     scriptNameOrPath: string,
     input: { headers: Record<string, string>; payload: unknown },
   ): Promise<
-    | { readonly ok: true; readonly pass: boolean; readonly summary?: string; readonly channelId?: string }
+    | {
+        readonly ok: true;
+        readonly pass: boolean;
+        readonly summary?: string;
+        readonly channelId?: string;
+      }
     | { readonly ok: false; readonly error: string }
   > {
-    const tsSource = this.bridge.workspace && this.bridge.domain.runSync(this.bridge.workspace.readScript(scriptNameOrPath));
+    const tsSource = await run(workspace.readScript(scriptNameOrPath));
     if (!tsSource) {
       return { ok: false, error: `webhook_filter_not_found:${scriptNameOrPath}` };
     }
-    const res = await this.runCode(
+    const res = await runCode(
       tsSource,
       { headers: input.headers, payload: input.payload },
       { readOnly: true },
@@ -232,16 +295,10 @@ export class DjsRuntime {
     };
   }
 
-  async runCode(
+  async function runCode(
     tsSource: string,
     params: Record<string, unknown> = {},
-    opts?: {
-      maxFuel?: number;
-      memoryLimit?: number;
-      readOnly?: boolean;
-      allowedMcp?: readonly string[] | null;
-      channelId?: string | null;
-    },
+    opts?: DjsRunOptions,
   ): Promise<DjsRunResult> {
     const logs: string[] = [];
     const pushLog = (...args: unknown[]) => {
@@ -257,109 +314,100 @@ export class DjsRuntime {
           headers?: Record<string, string>;
           body?: string;
         };
-        return vaultFetch(this.bridge, {
-          url: String(url),
-          method: reqInit.method,
-          headers: reqInit.headers,
-          body: typeof reqInit.body === "string" ? reqInit.body : undefined,
-          readOnly: opts?.readOnly,
-        });
+        return run(
+          vaultFetch({
+            url: String(url),
+            method: reqInit.method,
+            headers: reqInit.headers,
+            body: typeof reqInit.body === "string" ? reqInit.body : undefined,
+            readOnly: opts?.readOnly,
+          }),
+        );
       },
       "kiko.memorySearch": (query: unknown, limit?: unknown) => {
         const rawLimit = typeof limit === "number" && Number.isFinite(limit) ? limit : 6;
-        return this.bridge.domain.runPromise(this.bridge.memory.searchHybrid(
-          String(query),
-          Math.min(50, Math.max(1, Math.floor(rawLimit))),
-        ));
+        return run(
+          memory.searchHybrid(String(query), Math.min(50, Math.max(1, Math.floor(rawLimit)))),
+        );
       },
       "kiko.memorySave": (kind: unknown, content: unknown) => {
         const rawKind = String(kind);
         if (!isMemoryItemKind(rawKind)) {
           throw new Error(`invalid_memory_kind:${rawKind}`);
         }
-        return saveRedactedMemory(this.bridge, {
-          kind: rawKind,
-          content: String(content),
-          channelId: opts?.channelId ?? null,
-          readOnly: opts?.readOnly,
-        });
+        return run(
+          saveRedactedMemory({
+            kind: rawKind,
+            content: String(content),
+            channelId: opts?.channelId ?? null,
+            readOnly: opts?.readOnly,
+          }),
+        );
       },
       "kiko.readFile": async (id: unknown) => {
-        const found = await this.bridge.domain.runPromise(this.bridge.files.readText(String(id)));
+        const found = await run(files.readText(String(id)));
         if (!found) return null;
         return { name: found.meta.name, mime: found.meta.mime, text: found.text };
       },
       "kiko.writeFile": async (name: unknown, content: unknown, mime?: unknown) => {
         if (opts?.readOnly) throw new Error("background_read_only: writeFile blocked");
         const bytes = utf8Encoder.encode(String(content));
-        const meta = await this.bridge.domain.runPromise(
-          this.bridge.files.put(String(name), String(mime ?? "text/plain"), bytes),
-        );
+        const meta = await run(files.put(String(name), String(mime ?? "text/plain"), bytes));
         return { id: meta.id, name: meta.name, size: meta.size };
       },
-      "kiko.listFiles": () => {
-        return this.bridge.domain.runSync(this.bridge.files.list()).map((f) => toStoredFileSummary(f));
+      "kiko.listFiles": async () => {
+        return (await run(files.list())).map((f) => toStoredFileSummary(f));
       },
       "kiko.searchFiles": (query: unknown, limit?: unknown) => {
-        return this.bridge.domain.runSync(
-          this.bridge.files.searchStored(String(query), typeof limit === "number" ? limit : 20),
-        );
+        return run(files.searchStored(String(query), typeof limit === "number" ? limit : 20));
       },
       "kiko.createFile": async (spec: unknown) => {
-        const [created] = await createArtifacts(this.bridge, [spec], {
-          readOnly: opts?.readOnly,
-        });
+        const [created] = await run(createArtifacts([spec], { readOnly: opts?.readOnly }));
         return created!;
       },
       "kiko.createFiles": async (specs: unknown) => {
         if (opts?.readOnly) throw new Error("background_read_only: createFiles blocked");
         if (!Array.isArray(specs)) throw new Error("files_array_required");
-        return createArtifacts(this.bridge, specs, { readOnly: opts?.readOnly });
+        return run(createArtifacts(specs, { readOnly: opts?.readOnly }));
       },
       "kiko.shareFile": async (idOrWorkspacePath: unknown) => {
-        const shared = await shareFile(this.bridge, {
-          kind: "auto",
-          target: String(idOrWorkspacePath),
-          readOnly: opts?.readOnly,
-        });
+        const shared = await run(
+          shareFile({
+            kind: "auto",
+            target: String(idOrWorkspacePath),
+            readOnly: opts?.readOnly,
+          }),
+        );
         if (!shared.ok) throw new Error(shared.message);
         return shared.file;
       },
       "kiko.fsRead": (path: unknown) => {
-        if (!this.bridge.workspace) throw new Error("workspace_not_available");
-        return this.bridge.domain.runSync(this.bridge.workspace.read(String(path)));
+        return run(workspace.read(String(path)));
       },
       "kiko.fsWrite": (path: unknown, content: unknown) => {
-        if (!this.bridge.workspace) throw new Error("workspace_not_available");
         if (opts?.readOnly) throw new Error("background_read_only: fsWrite blocked");
-        return this.bridge.domain.runSync(this.bridge.workspace.write(String(path), String(content)));
+        return run(workspace.write(String(path), String(content)));
       },
       "kiko.fsEdit": (path: unknown, oldStr: unknown, newStr: unknown, replaceAll?: unknown) => {
-        if (!this.bridge.workspace) throw new Error("workspace_not_available");
         if (opts?.readOnly) throw new Error("background_read_only: fsEdit blocked");
-        return this.bridge.domain.runSync(
-          this.bridge.workspace.edit(String(path), String(oldStr), String(newStr), Boolean(replaceAll)),
+        return run(
+          workspace.edit(String(path), String(oldStr), String(newStr), Boolean(replaceAll)),
         );
       },
       "kiko.fsDelete": (path: unknown) => {
-        if (!this.bridge.workspace) throw new Error("workspace_not_available");
         if (opts?.readOnly) throw new Error("background_read_only: fsDelete blocked");
-        return this.bridge.domain.runSync(this.bridge.workspace.delete(String(path)));
+        return run(workspace.delete(String(path)));
       },
       "kiko.fsList": (prefix?: unknown) => {
-        if (!this.bridge.workspace) throw new Error("workspace_not_available");
-        return this.bridge.domain.runSync(this.bridge.workspace.list(prefix ? String(prefix) : undefined));
+        return run(workspace.list(prefix ? String(prefix) : undefined));
       },
       "kiko.fsGlob": (pattern: unknown) => {
-        if (!this.bridge.workspace) throw new Error("workspace_not_available");
-        return this.bridge.domain.runSync(this.bridge.workspace.glob(String(pattern)));
+        return run(workspace.glob(String(pattern)));
       },
       "kiko.htmlPreview": async (input: unknown) => {
         const obj =
-          input && typeof input === "object"
-            ? (input as { html?: unknown; path?: unknown })
-            : {};
-        const source = resolveHtmlSource(this.bridge.domain, this.bridge.workspace, obj);
+          input && typeof input === "object" ? (input as { html?: unknown; path?: unknown }) : {};
+        const source = await run(resolveHtmlSource(obj));
         if (!source.ok) {
           return {
             ok: false,
@@ -368,31 +416,30 @@ export class DjsRuntime {
             stats: EMPTY_HTML_STATS,
           };
         }
-        return this.previewHtml(source.html);
+        return previewHtml(source.html);
       },
       "kiko.notify": async (title: unknown, body: unknown, urgency?: unknown) => {
         if (opts?.readOnly) throw new Error("background_read_only: notify blocked");
         const u = urgency === "low" || urgency === "urgent" ? urgency : "normal";
-        return this.bridge.notifyOwner(String(title), String(body), u);
+        return run(sessions.notifyOwner(String(title), String(body), u));
       },
-      "kiko.wasReported": (key: unknown) => {
-        if (!this.bridge.reports) throw new Error("reports_not_available");
-        const item = this.bridge.reports.wasReported(String(key));
+      "kiko.wasReported": async (key: unknown) => {
+        const item = await run(reports.wasReported(String(key)));
         return { reported: Boolean(item), item };
       },
       "kiko.markReported": (key: unknown, summary?: unknown, ttlSeconds?: unknown) => {
         if (opts?.readOnly) throw new Error("background_read_only: markReported blocked");
-        if (!this.bridge.reports) throw new Error("reports_not_available");
-        return this.bridge.reports.markReported({
-          key: String(key),
-          summary: typeof summary === "string" ? summary : undefined,
-          channelId: opts?.channelId ?? null,
-          ttlSeconds: typeof ttlSeconds === "number" ? ttlSeconds : undefined,
-        });
+        return run(
+          reports.markReported({
+            key: String(key),
+            summary: typeof summary === "string" ? summary : undefined,
+            channelId: opts?.channelId ?? null,
+            ttlSeconds: typeof ttlSeconds === "number" ? ttlSeconds : undefined,
+          }),
+        );
       },
-      "kiko.publishDeliverable": (input: unknown) => {
+      "kiko.publishDeliverable": async (input: unknown) => {
         if (opts?.readOnly) throw new Error("background_read_only: publishDeliverable blocked");
-        if (!this.bridge.deliverables) throw new Error("deliverables_not_available");
         if (!input || typeof input !== "object") throw new Error("deliverable_input_required");
         const raw = input as Record<string, unknown>;
         const kind =
@@ -400,62 +447,56 @@ export class DjsRuntime {
             ? raw.kind
             : null;
         if (!kind) throw new Error("deliverable_invalid_kind");
-        const deliverable = this.bridge.domain.runSync(this.bridge.deliverables.publish({
-          id: typeof raw.id === "string" ? raw.id : undefined,
-          taskId: typeof raw.taskId === "string" ? raw.taskId : null,
-          channelId:
-            typeof raw.channelId === "string" ? raw.channelId : (opts?.channelId ?? null),
-          kind,
-          refId: String(raw.refId ?? ""),
-          title: String(raw.title ?? ""),
-          summary: typeof raw.summary === "string" ? raw.summary : undefined,
-          sources: Array.isArray(raw.sources) ? raw.sources.map(String) : undefined,
-        }));
-        this.bridge.onDeliverablePublished?.(deliverable);
+        const deliverable = await run(
+          deliverables.publish({
+            id: typeof raw.id === "string" ? raw.id : undefined,
+            taskId: typeof raw.taskId === "string" ? raw.taskId : null,
+            channelId:
+              typeof raw.channelId === "string" ? raw.channelId : (opts?.channelId ?? null),
+            kind,
+            refId: String(raw.refId ?? ""),
+            title: String(raw.title ?? ""),
+            summary: typeof raw.summary === "string" ? raw.summary : undefined,
+            sources: Array.isArray(raw.sources) ? raw.sources.map(String) : undefined,
+          }),
+        );
+        await run(events.announce("deliverable.published", deliverable));
         return deliverable;
       },
       "kiko.listDeliverables": (filter?: unknown) => {
-        if (!this.bridge.deliverables) throw new Error("deliverables_not_available");
         const raw = filter && typeof filter === "object" ? (filter as Record<string, unknown>) : {};
-        return this.bridge.domain.runSync(this.bridge.deliverables.list({
-          channelId: typeof raw.channelId === "string" ? raw.channelId : undefined,
-          taskId: typeof raw.taskId === "string" ? raw.taskId : undefined,
-        }));
+        return run(
+          deliverables.list({
+            channelId: typeof raw.channelId === "string" ? raw.channelId : undefined,
+            taskId: typeof raw.taskId === "string" ? raw.taskId : undefined,
+          }),
+        );
       },
       "kiko.scheduleFollowup": async (delaySeconds: unknown, note: unknown) => {
         if (opts?.readOnly) throw new Error("background_read_only: scheduleFollowup blocked");
-        const id = await this.bridge.scheduleFollowup(Number(delaySeconds), String(note));
+        const id = await run(
+          followups.schedule({ delaySeconds: Number(delaySeconds) }, String(note)),
+        );
         return { scheduleId: id };
       },
       "kiko.callMcp": async (server: unknown, tool: unknown, args?: unknown) => {
-        if (!this.bridge.callMcpTool) {
-          throw new Error("mcp_not_available");
-        }
         const serverName = String(server);
         if (opts?.allowedMcp && !opts.allowedMcp.includes(serverName)) {
           throw new Error(`channel_mcp_not_allowed:${serverName}`);
         }
-        if (
-          opts?.readOnly &&
-          !(await this.bridge.isMcpToolReadOnly?.(serverName, String(tool)))
-        ) {
+        if (opts?.readOnly && !(await run(mcp.isToolReadOnly(serverName, String(tool))))) {
           throw new Error(
             `background_read_only: MCP tool "${String(tool)}" lacks readOnlyHint=true and is blocked during background turns`,
           );
         }
-        return this.bridge.callMcpTool(
-          serverName,
-          String(tool),
-          (args && typeof args === "object" ? args : {}) as Record<string, unknown>,
+        return run(
+          mcp.callTool(
+            serverName,
+            String(tool),
+            (args && typeof args === "object" ? args : {}) as Record<string, unknown>,
+          ),
         );
       },
-    };
-    // Pre-rename `tock.*` names stay registered so codemode scripts stored before the rename keep running.
-    const asyncFunctions = {
-      ...hostFunctions,
-      ...Object.fromEntries(
-        Object.entries(hostFunctions).map(([name, fn]) => [name.replace(/^kiko\./, "tock."), fn]),
-      ),
     };
     const sb = await createDjsSandbox({
       memoryLimit: opts?.memoryLimit ?? DEFAULT_MEMORY_LIMIT,
@@ -469,12 +510,12 @@ export class DjsRuntime {
         error: pushLog,
         debug: pushLog,
       },
-      asyncFunctions,
+      asyncFunctions: hostFunctions,
     });
 
     try {
       const value = await sb.runAsync(tsSource, params);
-      const safeLogs = await Promise.all(logs.map((l) => this.bridge.domain.runPromise(this.bridge.vault.redact(l))));
+      const safeLogs = await Promise.all(logs.map((l) => run(vault.redact(l))));
       return {
         ok: true,
         valueJson: value === undefined ? undefined : JSON.stringify(value),
@@ -482,11 +523,27 @@ export class DjsRuntime {
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      const safeError = await this.bridge.domain.runPromise(this.bridge.vault.redact(msg));
-      const safeLogs = await Promise.all(logs.map((l) => this.bridge.domain.runPromise(this.bridge.vault.redact(l))));
+      const safeError = await run(vault.redact(msg));
+      const safeLogs = await Promise.all(logs.map((l) => run(vault.redact(l))));
       return { ok: false, error: safeError, logs: safeLogs };
     } finally {
       sb.dispose();
     }
   }
-}
+
+  return Djs.of({
+    runCode: Effect.fn("Djs.runCode")(
+      (tsSource: string, params?: Record<string, unknown>, opts?: DjsRunOptions) =>
+        Effect.promise(() => runCode(tsSource, params, opts)),
+    ),
+    runWebhookFilter: Effect.fn("Djs.runWebhookFilter")(
+      (scriptNameOrPath: string, input: { headers: Record<string, string>; payload: unknown }) =>
+        Effect.promise(() => runWebhookFilter(scriptNameOrPath, input)),
+    ),
+    previewHtml: Effect.fn("Djs.previewHtml")((source: string) =>
+      Effect.promise(() => previewHtml(source)),
+    ),
+  });
+});
+
+export const layer = Layer.effect(Djs, make);
