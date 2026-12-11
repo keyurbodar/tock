@@ -92,17 +92,18 @@ describe("web_fetch", () => {
       },
     ));
 
-  it("refuses private addresses, redirects down to http, endless redirects and oversized pages", () => {
+  it("refuses private addresses, redirects down to http, endless redirects and oversized pages, and reports an unreachable one as retryable", () => {
     let loops = 0;
     return withFetch(
       (url) =>
-        url.endsWith("/down") ? redirectTo("http://example.com/plain") : url.includes("/loop") ? redirectTo(`https://example.com/loop${loops++}`) : new Response("x".repeat(2 * 1024 * 1024 + 1)),
+        url.endsWith("/offline") ? (() => { throw new TypeError("fetch failed"); })() : url.endsWith("/down") ? redirectTo("http://example.com/plain") : url.includes("/loop") ? redirectTo(`https://example.com/loop${loops++}`) : new Response("x".repeat(2 * 1024 * 1024 + 1)),
       async (fetchPage, requested) => {
         expect((await fetchPage("http://127.0.0.1/admin")).code).toBe("web_fetch_disallowed_url");
         expect(requested).toEqual([]);
         expect((await fetchPage("https://example.com/down")).code).toBe("web_fetch_disallowed_redirect");
         expect((await fetchPage("https://example.com/loop")).code).toBe("web_fetch_too_many_redirects");
         expect((await fetchPage("https://example.com/huge")).code).toBe("web_fetch_too_large");
+        expect(await fetchPage("https://example.com/offline")).toMatchObject({ ok: false, code: "web_fetch_unavailable", retryable: true });
       },
     );
   });

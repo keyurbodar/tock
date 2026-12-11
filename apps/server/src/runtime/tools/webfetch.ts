@@ -47,9 +47,6 @@ function extractHtml(html: string): { title?: string; content: string } {
   return { ...(title ? { title } : {}), content };
 }
 
-const unavailable = (url: string) =>
-  new WebFetchError(`No response for ${url}`, { status: 502, code: "web_fetch_unavailable", retryable: true, url });
-
 /** GETs a public page, following up to five public redirects by hand, and reads at most MAX_BYTES of it. */
 const fetchPublicPage = Effect.fn("WebFetch.fetch")(function* (request: WebFetchRequest) {
   const http = yield* HttpClient.HttpClient;
@@ -67,13 +64,9 @@ const fetchPublicPage = Effect.fn("WebFetch.fetch")(function* (request: WebFetch
   }
   const redirects: string[] = [];
   for (let hop = 0; ; hop += 1) {
-    const hopUrl = current.href;
     const response = yield* http
-      .get(hopUrl, { headers: REQUEST_HEADERS })
-      .pipe(
-        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-        Effect.mapError(() => unavailable(hopUrl)),
-      );
+      .get(current.href, { headers: REQUEST_HEADERS })
+      .pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }));
     const location = response.status >= 300 && response.status < 400 ? response.headers["location"] : undefined;
     if (location !== undefined) {
       if (hop === MAX_REDIRECTS) {
@@ -107,7 +100,7 @@ const fetchPublicPage = Effect.fn("WebFetch.fetch")(function* (request: WebFetch
       if (KEPT_HEADERS.has(key.toLowerCase())) headers[key.toLowerCase()] = value;
     }
     const finalUrl = current.href;
-    const bytes = yield* readCappedStream(response.stream, MAX_BYTES).pipe(Effect.mapError(() => unavailable(finalUrl)));
+    const bytes = yield* readCappedStream(response.stream, MAX_BYTES);
     if (bytes === null) {
       return yield* Effect.fail(
         new WebFetchError(`Response exceeded ${MAX_BYTES} bytes for ${finalUrl}`, {
