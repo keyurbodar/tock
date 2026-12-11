@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -56,5 +57,23 @@ describe("getFollowingPublicRedirects", () => {
       { url: "https://example.com/feed.json", redirect: "manual", authorization: "Bearer first-hop" },
       { url: "https://cdn.example.net/feed.json", redirect: "manual", authorization: null },
     ]);
+  });
+});
+
+describe("getFollowingPublicRedirects on a network failure", () => {
+  it("fails with the HttpClientError of the hop that could not be reached, not a refused redirect", async () => {
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = new Request(input).url;
+      if (url === "https://example.com/feed.json") return redirectTo("https://down.example.net/feed.json");
+      throw new TypeError("network connection lost");
+    }) as typeof fetch;
+    const exit = await Effect.runPromiseExit(
+      Effect.gen(function* () {
+        const http = yield* HttpClient.HttpClient;
+        return yield* getFollowingPublicRedirects(http, new URL("https://example.com/feed.json"), {});
+      }).pipe(Effect.provide(Outbound.layer), Effect.provideService(FetchHttpClient.Fetch, fetcher)),
+    );
+    expect(exit._tag).toBe("Failure");
+    if (exit._tag === "Failure") expect(Cause.findErrorOption(exit.cause)).toMatchObject({ _tag: "Some", value: { _tag: "HttpClientError" } });
   });
 });
