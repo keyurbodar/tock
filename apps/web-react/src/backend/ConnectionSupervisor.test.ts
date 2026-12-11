@@ -60,7 +60,6 @@ const run = <A, E>(program: Effect.Effect<A, E, Services>) =>
     ),
   )
 
-/** Waits (real time) until the connection reaches a phase `match` accepts, and answers it. */
 const phaseWhere = (match: (phase: ConnectionPhase) => boolean, ms = 3_000) =>
   Effect.flatMap(ConnectionSupervisor, (connection) =>
     SubscriptionRef.changes(connection.phase).pipe(
@@ -72,7 +71,6 @@ const phaseWhere = (match: (phase: ConnectionPhase) => boolean, ms = 3_000) =>
   )
 const phaseTag = (tag: ConnectionPhase["_tag"], ms?: number) => phaseWhere((phase) => phase._tag === tag, ms)
 
-/** Waits until the open socket carries an `events.subscribe`. */
 const subscribed = Effect.gen(function* () {
   while (!backend.open.some((socket) => socket.streams.size > 0)) yield* Effect.sleep("5 millis")
 })
@@ -362,7 +360,6 @@ describe("ConnectionSupervisor calls and streams", () => {
 })
 
 describe("ConnectionSupervisor waiting", () => {
-  /** Records every phase the supervisor enters. */
   const recordPhases = Effect.gen(function* () {
     const seen: ConnectionPhase[] = []
     const connection = yield* ConnectionSupervisor

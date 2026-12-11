@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-/**
- * The promise and atom boundaries React and the stores use, run through the app's one runtime against a fake
- * backend and control plane. The runtime is a module singleton, so these tests run in order and share it.
- */
 import * as Effect from "effect/Effect"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"

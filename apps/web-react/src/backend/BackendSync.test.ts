@@ -31,7 +31,6 @@ const backendFor = (clerkUserId: string, accessKey = "key-1"): BackendConfig.Sto
 
 const user = (id: string) => ({ _tag: "SignedIn" as const, user: { id, name: null, email: null } })
 
-/** A control plane that answers from `remote` and records every request. */
 const fakeControlPlane = (remote: {
   backend: (userId: string) => Effect.Effect<Option.Option<BackendConfig.StoredBackend>, ControlPlaneError>
   health?: () => ControlPlaneHealth

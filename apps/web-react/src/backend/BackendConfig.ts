@@ -47,7 +47,6 @@ function readStoredBackend(): Option.Option<StoredBackend> {
   return decoded
 }
 
-/** Same endpoint, key and owner: what a connection depends on (version metadata aside). */
 export const sameConnection = (a: Option.Option<StoredBackend>, b: Option.Option<StoredBackend>): boolean =>
   Option.isSome(a) && Option.isSome(b)
     ? a.value.backendOrigin === b.value.backendOrigin && a.value.accessKey === b.value.accessKey && a.value.clerkUserId === b.value.clerkUserId

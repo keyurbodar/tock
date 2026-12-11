@@ -51,7 +51,6 @@ export const layer = Layer.effect(
       return next
     })
 
-    /** A failed check changes nothing: the next interval or tab switch checks again. */
     const checkRelease = Effect.fn("BackendSync.checkRelease")(function* () {
       if (document.visibilityState === "hidden") return
       const answer = yield* Effect.option(controlPlane.health)
