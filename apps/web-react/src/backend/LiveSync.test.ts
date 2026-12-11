@@ -1,0 +1,93 @@
+// @vitest-environment happy-dom
+import type { AppEvent } from "@kiko/protocol"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as PubSub from "effect/PubSub"
+import * as SubscriptionRef from "effect/SubscriptionRef"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { liveSyncHub } from "~/lib/live-sync"
+import { useAppStore } from "~/state/app-store"
+import type { ConnectionPhase } from "./connection-model"
+import { ConnectionSupervisor } from "./ConnectionSupervisor"
+import * as LiveSync from "./LiveSync"
+
+const KEY = `pk_test_${btoa("clerk.example.test$")}`
+
+const changed = (seq: number, domain: string): AppEvent =>
+  ({ seq, event: "domain.changed", payload: { domain, action: "upsert", id: `${domain}-${seq}` } }) as AppEvent
+
+const runLiveSync = (drive: (fake: { phase: SubscriptionRef.SubscriptionRef<ConnectionPhase>; events: PubSub.PubSub<AppEvent> }) => Effect.Effect<void>) =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const phase = yield* SubscriptionRef.make<ConnectionPhase>({ _tag: "Idle" })
+        const events = yield* PubSub.unbounded<AppEvent>()
+        const supervisor = Layer.succeed(
+          ConnectionSupervisor,
+          ConnectionSupervisor.of({ phase, appEvents: events, call: () => Effect.die("unused"), stream: () => Effect.die("unused") as never, wake: Effect.void }),
+        )
+        yield* Layer.build(LiveSync.layer.pipe(Layer.provide(supervisor)))
+        yield* Effect.sleep("2 millis")
+        yield* drive({ phase, events })
+      }),
+    ),
+  )
+
+beforeEach(() => vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", KEY))
+afterEach(() => vi.unstubAllEnvs())
+
+describe("LiveSync", () => {
+  it("hands every backend announcement to the live-sync hub, in order", async () => {
+    const seen: string[] = []
+    const stop = liveSyncHub.onDomainChange(["skills", "schedules"], (change) => void seen.push(`${change.domain} ${change.id}`))
+    await runLiveSync(({ events }) =>
+      Effect.gen(function* () {
+        yield* PubSub.publish(events, changed(1, "skills"))
+        yield* PubSub.publish(events, changed(2, "schedules"))
+        yield* Effect.sleep("5 millis")
+      }),
+    )
+    stop()
+    expect(seen).toEqual(["skills skills-1", "schedules schedules-2"])
+  })
+
+  it("mirrors the connection phase into the app store and announces each reconnect", async () => {
+    let reconnects = 0
+    const stop = liveSyncHub.onReconnect(() => void reconnects++)
+    const phases: string[] = []
+    await runLiveSync(({ phase }) =>
+      Effect.gen(function* () {
+        for (const next of [
+          { _tag: "Connecting", attempt: 1, stage: "checking" },
+          { _tag: "Connected", generation: 1 },
+          { _tag: "Connecting", attempt: 1, stage: "opening" },
+          { _tag: "Connected", generation: 2 },
+        ] as const) {
+          yield* SubscriptionRef.set(phase, next)
+          yield* Effect.sleep("2 millis")
+          phases.push(useAppStore.getState().connection._tag)
+        }
+      }),
+    )
+    stop()
+    expect(phases).toEqual(["Connecting", "Connected", "Connecting", "Connected"])
+    expect(reconnects).toBe(2)
+  })
+
+  it("stops when its scope closes", async () => {
+    const seen: number[] = []
+    const stop = liveSyncHub.onDomainChange("skills", (change) => void seen.push(Number(change.id?.split("-")[1])))
+    let events!: PubSub.PubSub<AppEvent>
+    await runLiveSync((fake) =>
+      Effect.gen(function* () {
+        events = fake.events
+        yield* PubSub.publish(fake.events, changed(1, "skills"))
+        yield* Effect.sleep("5 millis")
+      }),
+    )
+    await Effect.runPromise(PubSub.publish(events, changed(2, "skills")))
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    stop()
+    expect(seen).toEqual([1])
+  })
+})

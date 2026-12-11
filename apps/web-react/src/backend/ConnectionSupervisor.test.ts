@@ -13,6 +13,7 @@ import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientError from "effect/http/HttpClientError"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { FakeBackend, FakeWebSocket, HEALTHY, json, useBackend } from "~/testing/fake-backend"
 import * as AuthSession from "./AuthSession"
 import * as BackendConfig from "./BackendConfig"
 import type { ConnectionPhase } from "./connection-model"
@@ -20,98 +21,14 @@ import { ConnectionSupervisor, layer } from "./ConnectionSupervisor"
 
 const KEY = `pk_test_${btoa("clerk.example.test$")}`
 const ORIGIN = "https://kiko.user.workers.dev"
-const HEALTHY = { ok: true, version: "0.4.0", protocol: 3, capabilities: { r2: false, maxFileBytes: 1, email: false, headless: false } }
-
-type Reply = { readonly value: unknown } | { readonly failure: { readonly code: string; readonly message: string } } | "hang"
-
-/** The backend on the far side: HTTP routes by path, and an Effect RPC server over a fake WebSocket. */
-class FakeBackend {
-  readonly sockets: FakeWebSocket[] = []
-  readonly requests: string[] = []
-  refuseSocket = false
-  http: (url: URL, init: { readonly authorization?: string; readonly noCors: boolean }) => Response | "network" = (url) =>
-    url.pathname === "/api/v1/health" ? json(HEALTHY) : new Response(null, { status: 404 })
-  rpc: (tag: string, payload: unknown) => Reply = (tag) => ({ value: { tag } })
-  /** Sends one app event to every open `events.subscribe`. */
-  emit(event: AppEvent) {
-    for (const socket of this.sockets) for (const id of socket.eventStreams) socket.reply({ _tag: "Chunk", requestId: id, values: [event] })
-  }
-  get open() {
-    return this.sockets.filter((socket) => socket.readyState === 1)
-  }
-}
 
 let backend: FakeBackend
-
-class FakeWebSocket extends EventTarget {
-  readyState = 0
-  readonly eventStreams: Array<string | number> = []
-  constructor(
-    readonly url: string,
-    readonly protocols?: string | string[],
-  ) {
-    super()
-    backend.sockets.push(this)
-    setTimeout(() => {
-      if (backend.refuseSocket) {
-        this.readyState = 3
-        this.dispatchEvent(new Event("error"))
-        this.dispatchEvent(Object.assign(new Event("close"), { code: 1006, reason: "" }))
-        return
-      }
-      this.readyState = 1
-      this.dispatchEvent(new Event("open"))
-    }, 0)
-  }
-  reply(message: unknown) {
-    setTimeout(() => {
-      if (this.readyState === 1) this.dispatchEvent(Object.assign(new Event("message"), { data: JSON.stringify(message) }))
-    }, 0)
-  }
-  send(data: string) {
-    const decoded: unknown = JSON.parse(data)
-    for (const message of (Array.isArray(decoded) ? decoded : [decoded]) as Array<{ _tag: string; id: string; tag: string; payload: unknown }>) {
-      if (message._tag === "Ping") this.reply({ _tag: "Pong" })
-      if (message._tag !== "Request") continue
-      backend.requests.push(message.tag)
-      if (message.tag === "events.subscribe") {
-        this.eventStreams.push(message.id)
-        continue
-      }
-      const answer = backend.rpc(message.tag, message.payload)
-      if (answer === "hang") continue
-      this.reply({
-        _tag: "Exit",
-        requestId: message.id,
-        exit:
-          "value" in answer
-            ? { _tag: "Success", value: answer.value }
-            : { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "RpcFailure", ...answer.failure } }] },
-      })
-    }
-  }
-  close(code = 1000) {
-    if (this.readyState >= 2) return
-    this.readyState = 3
-    this.dispatchEvent(Object.assign(new Event("close"), { code, reason: "" }))
-  }
-  /** The backend drops the connection. */
-  drop() {
-    this.close(1006)
-  }
-}
-
-const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
-  new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } })
 
 const httpLayer = Layer.succeed(
   HttpClient.HttpClient,
   HttpClient.make((request, url) =>
     Effect.gen(function* () {
-      const answer = backend.http(url, {
-        ...(request.headers.authorization ? { authorization: request.headers.authorization } : {}),
-        noCors: false,
-      })
+      const answer = backend.http(url, request.headers.authorization ? { authorization: request.headers.authorization } : {})
       if (answer === "network")
         return yield* new HttpClientError.HttpClientError({ reason: new HttpClientError.TransportError({ request, description: "offline" }) })
       return HttpClientResponse.fromWeb(request, answer)
@@ -157,7 +74,7 @@ const phaseTag = (tag: ConnectionPhase["_tag"], ms?: number) => phaseWhere((phas
 
 /** Waits until the open socket carries an `events.subscribe`. */
 const subscribed = Effect.gen(function* () {
-  while (!backend.open.some((socket) => socket.eventStreams.length > 0)) yield* Effect.sleep("5 millis")
+  while (!backend.open.some((socket) => socket.streams.size > 0)) yield* Effect.sleep("5 millis")
 })
 
 const requestErrorOf = (error: unknown) => {
@@ -173,7 +90,7 @@ const signedInWithBackend = Effect.gen(function* () {
 })
 
 beforeEach(() => {
-  backend = new FakeBackend()
+  backend = useBackend(new FakeBackend())
   vi.stubGlobal("WebSocket", FakeWebSocket)
   vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", KEY)
 })
@@ -429,12 +346,12 @@ describe("ConnectionSupervisor calls and streams", () => {
         yield* signedInWithBackend
         yield* phaseTag("Connected")
         yield* subscribed
-        backend.emit({ seq: 1, event: "thread.created", payload: { id: "t1" } } as AppEvent)
+        backend.emitAppEvent({ seq: 1, event: "thread.created", payload: { id: "t1" } } as AppEvent)
         const first = yield* PubSub.take(subscription)
         backend.open[0]!.drop()
         yield* phaseWhere((phase) => phase._tag === "Connected" && phase.generation === 2, 5_000)
         yield* subscribed
-        backend.emit({ seq: 2, event: "thread.created", payload: { id: "t2" } } as AppEvent)
+        backend.emitAppEvent({ seq: 2, event: "thread.created", payload: { id: "t2" } } as AppEvent)
         const second = yield* PubSub.take(subscription)
         return [first, second].map((event) => event.seq)
       }),
