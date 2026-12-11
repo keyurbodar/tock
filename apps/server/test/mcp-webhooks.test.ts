@@ -68,7 +68,14 @@ async function createWriteMcpToken(owner: string): Promise<string> {
     .replace(/\//g, "_")
     .replace(/=+$/, "");
 
+  const consentHtml = await (
+    await SELF.fetch(
+      `https://kiko.local/oauth/authorize?client_id=${encodeURIComponent(client_id)}&redirect_uri=${encodeURIComponent("https://client.example/cb")}&code_challenge=${encodeURIComponent(challenge)}&scope=write`,
+      { headers: { "x-kiko-owner": owner } },
+    )
+  ).text();
   const form = new FormData();
+  form.set("csrf_token", /name="csrf_token" value="([^"]+)"/.exec(consentHtml)?.[1] ?? "");
   form.set("client_id", client_id);
   form.set("redirect_uri", "https://client.example/cb");
   form.set("code_challenge", challenge);
@@ -292,16 +299,16 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     expect(routine.autoDeleteOnMatch).toBe(true);
 
     const r1 = await stub.triggerRoutineNow(routine.id);
-    expect(r1).toEqual({ ran: true, skippedUnchanged: true, wokeModel: false });
+    expect(r1).toEqual({ ran: true, skippedUnchanged: true, wokeModel: false, runId: expect.any(String) });
     expect((await stub.listRoutines()).some((r) => r.id === routine.id)).toBe(true);
 
     const r2 = await stub.triggerRoutineNow(routine.id);
-    expect(r2).toEqual({ ran: true, skippedUnchanged: true, wokeModel: false });
+    expect(r2).toEqual({ ran: true, skippedUnchanged: true, wokeModel: false, runId: expect.any(String) });
     expect((await stub.listRoutines()).some((r) => r.id === routine.id)).toBe(true);
 
     await stub.runCodemode(`await kiko.fsWrite("/workspace/job-state.txt", "completed:ok");`);
     const r3 = await stub.triggerRoutineNow(routine.id);
-    expect(r3).toEqual({ ran: true, skippedUnchanged: false, wokeModel: true });
+    expect(r3).toEqual({ ran: true, skippedUnchanged: false, wokeModel: true, runId: expect.any(String) });
     expect((await stub.listRoutines()).some((r) => r.id === routine.id)).toBe(false);
   });
 

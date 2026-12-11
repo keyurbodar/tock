@@ -871,9 +871,13 @@ export class ConversationSqliteStorage implements Storage {
     // Pre-resolve every writable state, then snapshot RAM before mutating it.
     // If the SQLite transaction below fails, the snapshot is restored so RAM
     // never diverges from SQLite (and #nextSeq/#nextId are not advanced).
+    const batchTaskConv = new Map<number, number>();
+    for (const write of prepared.writes) {
+      if (write.type === "task") batchTaskConv.set(write.value.id, write.value.conversationId);
+    }
     const docStates = new Map<number, CachedConvState>();
     for (const [id, action] of prepared.documentActions) {
-      docStates.set(id, this.#resolveWritableStateForDocument(id, action));
+      docStates.set(id, this.#resolveWritableStateForDocument(id, action, batchTaskConv));
     }
     const affectedStates = new Set<CachedConvState>([this.#sessionState, ...docStates.values()]);
     for (const write of prepared.writes) {
@@ -1137,12 +1141,16 @@ export class ConversationSqliteStorage implements Storage {
     }
   }
 
-  #resolveWritableStateForDocument(id: number, action: DocumentAction): CachedConvState {
+  #resolveWritableStateForDocument(
+    id: number,
+    action: DocumentAction,
+    batchTaskConv: ReadonlyMap<number, number>,
+  ): CachedConvState {
     if (action.create !== undefined) {
       const scope = action.create.scope;
       if (scope.kind === "session") return this.#sessionState;
       if (scope.kind === "conversation") return this.#getConvState(scope.conversationId);
-      const convId = this.#conversationIdForTask(scope.taskId);
+      const convId = batchTaskConv.get(scope.taskId) ?? this.#conversationIdForTask(scope.taskId);
       return convId !== undefined ? this.#getConvState(convId) : this.#sessionState;
     }
     if (this.#sessionState.documents.has(id)) return this.#sessionState;

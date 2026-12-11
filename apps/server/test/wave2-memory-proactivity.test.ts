@@ -418,7 +418,7 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
     });
 
     const emptyRun = await stub.triggerRoutineNow(MORNING_BRIEF_ROUTINE_ID);
-    expect(emptyRun).toEqual({ ran: true, skippedUnchanged: false, wokeModel: false });
+    expect(emptyRun).toEqual({ ran: true, skippedUnchanged: false, wokeModel: false, runId: expect.any(String) });
 
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as {
@@ -462,7 +462,7 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
     });
 
     const nonEmptyRun = await stub.triggerRoutineNow(MORNING_BRIEF_ROUTINE_ID);
-    expect(nonEmptyRun).toEqual({ ran: true, skippedUnchanged: false, wokeModel: true });
+    expect(nonEmptyRun).toEqual({ ran: true, skippedUnchanged: false, wokeModel: true, runId: expect.any(String) });
 
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as {

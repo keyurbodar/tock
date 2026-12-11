@@ -209,7 +209,17 @@ describe("MCP and provider error resilience", () => {
       expect(restoredResult).toEqual({ events: ["standup"] });
       expect(restoreCalls).toBe(1);
 
-      // 4. Warm SQLite discoverTools(serverName, false) skips network discovery when toolCache is cold
+      // 4. Warm SQLite discoverTools(serverName, false) skips network discovery when toolCache is cold.
+      // The auth failure in step 1 cleared the index, so warm it again first.
+      hub.indexTools("gcal", [
+        {
+          serverName: "gcal",
+          name: "list_calendar",
+          description: "List calendar events",
+          inputSchema: { type: "object", properties: {} },
+          readOnly: true,
+        },
+      ]);
       const coldHub = mcpWith(state, fakeManager).mcp;
       const waitBeforeWarm = waitCalls;
       const discoverBeforeWarm = discoverCalls;
