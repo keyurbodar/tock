@@ -89,7 +89,7 @@ export const vaultHandlers = {
     yield* vault
       .set(payload.name, payload.value, payload.description, payload.scopes, payload.origin)
       .pipe(Effect.mapError(toRpcFailure));
-    yield* mcp.invalidateSecret(payload.name).pipe(Effect.mapError(toRpcFailure));
+    yield* mcp.invalidateSecret(payload.name);
     return { name: payload.name, saved: true };
   }),
   "vault.update": Effect.fn("Rpc.vault.update")(function* (payload: Payload<"vault.update">) {
@@ -103,16 +103,16 @@ export const vaultHandlers = {
         origin: payload.origin,
       })
       .pipe(Effect.mapError(toRpcFailure));
-    yield* mcp.invalidateSecret(payload.name).pipe(Effect.mapError(toRpcFailure));
+    yield* mcp.invalidateSecret(payload.name);
     if (payload.rename)
-      yield* mcp.invalidateSecret(payload.rename).pipe(Effect.mapError(toRpcFailure));
+      yield* mcp.invalidateSecret(payload.rename);
     return { name: payload.rename ?? payload.name, saved: true };
   }),
   "vault.delete": Effect.fn("Rpc.vault.delete")(function* (payload: Payload<"vault.delete">) {
     const vault = yield* Vault;
     const mcp = yield* Mcp;
     const deleted = yield* vault.delete(payload.name);
-    if (deleted) yield* mcp.invalidateSecret(payload.name).pipe(Effect.mapError(toRpcFailure));
+    if (deleted) yield* mcp.invalidateSecret(payload.name);
     return { deleted };
   }),
 };
