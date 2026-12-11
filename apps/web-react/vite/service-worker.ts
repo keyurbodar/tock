@@ -4,8 +4,8 @@ import type { Plugin } from "vite"
 import type { BootClosureReport } from "./build-guards"
 
 /**
- * Writes dist/sw.js with this build's id and its shell: index.html, the boot closure (JS and
- * CSS) and the Latin font face. The worker precaches the shell, serves navigations from the network with navigation
+ * Writes dist/sw.js with this build's id and its shell: the document at `/` (Workers assets redirects `/index.html`
+ * there, and Chromium refuses a redirected response for a navigation), the boot closure (JS and CSS) and the Latin font face. The worker precaches the shell, serves navigations from the network with navigation
  * preload and falls back to the cached shell offline (Phase 5).
  */
 export function serviceWorker(options: { readonly buildId: string; readonly reportFile: string; readonly outDir: string }): Plugin {
@@ -15,7 +15,7 @@ export function serviceWorker(options: { readonly buildId: string; readonly repo
     closeBundle() {
       const report = JSON.parse(readFileSync(options.reportFile, "utf8")) as BootClosureReport
       const font = readFileSync(join(options.outDir, "index.html"), "utf8").match(/\/assets\/allo-latin-[\w-]+\.woff2/)?.[0]
-      const shell = ["/index.html", ...report.files.map((file) => `/${file}`), ...(font ? [font] : [])]
+      const shell = ["/", ...report.files.map((file) => `/${file}`), ...(font ? [font] : [])]
       writeFileSync(
         join(options.outDir, "sw.js"),
         WORKER.replace("__BUILD_ID__", JSON.stringify(options.buildId)).replace("__SHELL__", JSON.stringify(shell)),
@@ -63,7 +63,7 @@ self.addEventListener("fetch", (event) => {
           const preloaded = await event.preloadResponse
           return preloaded || (await fetch(request))
         } catch {
-          const shell = await caches.match("/index.html", { cacheName: CACHE })
+          const shell = await caches.match("/", { cacheName: CACHE })
           return shell || Response.error()
         }
       })(),
