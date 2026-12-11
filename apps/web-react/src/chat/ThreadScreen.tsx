@@ -16,7 +16,6 @@ import { openThread, sendMessage } from "~/state/app-store"
 import { queryKeys } from "~/state/queries"
 import type { WorkspaceFile } from "~/state/workspace-source"
 import { useWorkspaceStore } from "~/state/workspace-store"
-import "~/visual/visual-store"
 
 const LazyInlineVisualBlock = lazyChunk(() =>
   import("~/visual/VisualRenderer").then((m) => ({ default: m.InlineVisualBlock })),
