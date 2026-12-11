@@ -1,4 +1,19 @@
-import { chromium, type Browser, type BrowserContext, type Page, type Request } from "playwright"
+import { existsSync, readFileSync, statSync } from "node:fs"
+import { extname, join } from "node:path"
+import { chromium, type Browser, type BrowserContext, type Page, type Request, type Route } from "playwright"
+
+const MIME: Record<string, string> = {
+  ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml",
+  ".json": "application/json", ".wasm": "application/wasm", ".png": "image/png",
+}
+
+/** Serves a built dist directory the way Workers assets do: files by path, the SPA shell for anything else. */
+async function serveDist(route: Route, dir: string): Promise<void> {
+  const path = new URL(route.request().url()).pathname
+  const file = join(dir, decodeURIComponent(path))
+  const target = existsSync(file) && statSync(file).isFile() ? file : join(dir, "index.html")
+  await route.fulfill({ body: readFileSync(target), contentType: MIME[extname(target)] ?? "application/octet-stream" })
+}
 
 /** The production origin the app believes it runs on; every request to it is served by the local stack. */
 const APP = "https://app.kiko.works"
@@ -55,6 +70,7 @@ export async function makeEnv(origin: string): Promise<ScenarioEnv> {
       sessions.push(context)
       const host = options.host ?? APP
       await context.route(`${host}/**`, async (route) => {
+        if (origin.startsWith("file:")) return serveDist(route, origin.slice("file:".length))
         const url = new URL(route.request().url())
         try {
           const response = await route.fetch({ url: `${origin}${url.pathname}${url.search}`, maxRedirects: 0 })
