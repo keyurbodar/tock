@@ -45,6 +45,7 @@ import {
   applyFlowSnapshot,
   useBoundedOAuthPolling,
 } from "./provider-oauth"
+import { reloadPage } from "~/lib/reload"
 
 interface OnboardingProviderOption {
   readonly id: string
@@ -227,7 +228,7 @@ function SignInNotice({ notice }: { readonly notice: SignInNoticeContent }) {
       {notice.retry && (
         <button
           type="button"
-          onClick={() => window.location.reload()}
+          onClick={() => reloadPage("sign-in-unavailable")}
           className="inline-flex h-8 shrink-0 cursor-pointer items-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-3 text-footnote font-medium text-primary transition-colors duration-base hover:bg-hover"
         >
           Retry

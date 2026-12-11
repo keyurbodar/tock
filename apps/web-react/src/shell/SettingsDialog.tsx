@@ -48,6 +48,8 @@ import {
   useBoundedOAuthPolling,
 } from "./provider-oauth"
 import { useWorkspaceStore, type SettingsSectionId } from "~/state/workspace-store"
+import { reconnectNow } from "~/backend/calls"
+import { reloadPage } from "~/lib/reload"
 
 interface NavItem {
   readonly id: SettingsSectionId
@@ -411,8 +413,8 @@ export function SettingsDialog() {
         ...(backend?.cfAccountId ? { accountId: backend.cfAccountId } : {}),
         ...(backend?.workerName ? { workerName: backend.workerName } : {}),
       } as Parameters<typeof deployCloudflareBackend>[1])
-      toast.info("Backend updated. Reloading to finish…")
-      window.setTimeout(() => window.location.reload(), 600)
+      toast.info("Backend updated.")
+      reconnectNow()
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       if (msg.includes("cf_reconnect_required")) {
@@ -456,7 +458,7 @@ export function SettingsDialog() {
         const keys = await caches.keys()
         await Promise.all(keys.map((k) => caches.delete(k)))
       }
-      window.location.reload()
+      reloadPage("browser-cache-cleared")
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not clear browser cache.")
     }
@@ -467,7 +469,7 @@ export function SettingsDialog() {
       return
     }
     clearOnboardingDone(userId)
-    window.location.reload()
+    reloadPage("onboarding-restarted")
   }
 
   const handleCopyDiagnostics = async () => {

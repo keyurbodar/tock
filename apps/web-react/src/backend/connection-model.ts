@@ -32,7 +32,7 @@ export interface PhaseCopy {
   readonly title: string
   readonly detail: string
   /** The one action the notice offers; `reload` reloads the page, `retry` asks the supervisor to dial now. */
-  readonly action: { readonly label: string; readonly kind: "retry" | "reload" | "sign_in" | "update" | "update_app" } | null
+  readonly action: { readonly label: string; readonly kind: "retry" | "refresh_backend" | "sign_in" | "update" | "update_app" } | null
 }
 
 const TRANSIENT_COPY: Record<TransientConnectionReason, Omit<PhaseCopy, "action">> = {
@@ -48,11 +48,11 @@ const TRANSIENT_COPY: Record<TransientConnectionReason, Omit<PhaseCopy, "action"
 
 const BLOCKED_COPY: Record<BlockedConnectionReason, PhaseCopy> = {
   signed_out: { title: "You're signed out", detail: "Sign in to reach your backend.", action: { label: "Sign in", kind: "sign_in" } },
-  no_backend: { title: "No backend connected", detail: "Connect your Cloudflare account to set one up.", action: { label: "Reload", kind: "reload" } },
+  no_backend: { title: "No backend connected", detail: "Connect your Cloudflare account to set one up.", action: { label: "Check again", kind: "refresh_backend" } },
   foreign_backend: {
     title: "This backend belongs to another account",
     detail: "Yuki won't use a backend saved by a different sign-in.",
-    action: { label: "Reload", kind: "reload" },
+    action: { label: "Check again", kind: "refresh_backend" },
   },
   unauthorized: {
     title: "Your backend refused the access key",

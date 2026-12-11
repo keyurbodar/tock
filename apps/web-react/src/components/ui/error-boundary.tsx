@@ -2,6 +2,7 @@ import { ArrowTurnBackwardIcon, RefreshIcon } from "@hugeicons/core-free-icons"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { Component, type ErrorInfo, type ReactNode } from "react"
 import { chunkLoadState, isChunkLoadError } from "~/lib/chunkReloadGuard"
+import { reloadPage } from "~/lib/reload"
 
 export interface ErrorBoundaryProps {
   readonly children: ReactNode
@@ -69,7 +70,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               {chunkError ? (
                 <button
                   type="button"
-                  onClick={() => window.location.reload()}
+                  onClick={() => reloadPage(chunkError ? "chunk-load-failed" : "crashed")}
                   className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-primary-cta px-3.5 text-footnote text-on-primary-cta transition-opacity duration-fast hover:opacity-90"
                 >
                   <AppIcon icon={RefreshIcon} className="size-3.5" />
@@ -87,7 +88,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                   </button>
                   <button
                     type="button"
-                    onClick={() => window.location.reload()}
+                    onClick={() => reloadPage(chunkError ? "chunk-load-failed" : "crashed")}
                     className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-ghost-selected px-3.5 text-footnote text-primary transition-colors duration-fast hover:bg-fill-control"
                   >
                     <AppIcon icon={RefreshIcon} className="size-3.5" />
@@ -108,7 +109,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           <p className="m-0 max-w-xs break-words text-caption text-secondary">{detail}</p>
           <button
             type="button"
-            onClick={chunkError ? () => window.location.reload() : this.reset}
+            onClick={chunkError ? () => reloadPage("chunk-load-failed") : this.reset}
             className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-ghost-selected px-3 text-caption text-primary hover:bg-fill-control"
           >
             {chunkError ? <AppIcon icon={RefreshIcon} className="size-3" /> : <AppIcon icon={ArrowTurnBackwardIcon} className="size-3" />}
@@ -126,7 +127,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         </div>
         <button
           type="button"
-          onClick={chunkError ? () => window.location.reload() : this.reset}
+          onClick={chunkError ? () => reloadPage("chunk-load-failed") : this.reset}
           className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md bg-fill-ghost-selected px-2.5 text-caption text-primary hover:bg-fill-control"
         >
           {chunkError ? <AppIcon icon={RefreshIcon} className="size-3" /> : <AppIcon icon={ArrowTurnBackwardIcon} className="size-3" />}

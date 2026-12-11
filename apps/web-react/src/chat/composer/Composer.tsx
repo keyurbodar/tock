@@ -99,7 +99,7 @@ import { idb } from "~/lib/idb"
 import { isChunkLoadError, reloadOnceForChunkLoadError } from "~/lib/chunkReloadGuard"
 import { limits } from "~/lib/limits"
 import { reconnectNow } from "~/backend/calls"
-import { openSignIn } from "~/backend/actions"
+import { openSignIn, refreshBackend } from "~/backend/actions"
 import { isConnected, phaseCopy } from "~/backend/connection-model"
 import { toast } from "~/components/ui/toast"
 import { updateBackend } from "~/lib/cloudflare-onboarding"
@@ -549,8 +549,8 @@ const ConnectionNotice = memo(function ConnectionNotice() {
     switch (copy.action?.kind) {
       case "retry":
         return reconnectNow()
-      case "reload":
-        return window.location.reload()
+      case "refresh_backend":
+        return void refreshBackend().then(reconnectNow)
       case "sign_in":
         return openSignIn()
       case "update_app":
@@ -560,7 +560,7 @@ const ConnectionNotice = memo(function ConnectionNotice() {
       case "update":
         setUpdating(true)
         void updateBackend()
-          .then(() => window.location.reload())
+          .then(reconnectNow)
           .catch((err: unknown) => toast.error(err instanceof Error ? err.message : "Could not update your backend."))
           .finally(() => setUpdating(false))
         return

@@ -52,12 +52,13 @@ describe("phaseCopy", () => {
     const action = (reason: ConnectionBlockedError["reason"]) =>
       phaseCopy({ _tag: "Blocked", error: new ConnectionBlockedError({ reason }) }, 0)?.action?.kind
     expect(action("signed_out")).toBe("sign_in")
-    expect(action("no_backend")).toBe("reload")
-    expect(action("foreign_backend")).toBe("reload")
+    expect(action("no_backend")).toBe("refresh_backend")
+    expect(action("foreign_backend")).toBe("refresh_backend")
     expect(action("unauthorized")).toBe("retry")
     expect(action("cors_blocked")).toBe("retry")
     expect(action("not_a_backend")).toBe("retry")
     expect(action("unsupported_version")).toBe("update")
+    expect(action("app_outdated")).toBe("update_app")
     expect(phaseCopy({ _tag: "Blocked", error: new ConnectionBlockedError({ reason: "unsupported_version" }) }, 0)?.title).toBe(
       "Your backend needs an update",
     )
