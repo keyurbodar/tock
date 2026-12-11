@@ -4,6 +4,7 @@ import { pipelineHandlers, pushHandlers, routineHandlers } from "./automation.js
 import { fileHandlers, workspaceHandlers } from "./files.js";
 import { catalogHandlers, pluginHandlers } from "./catalog.js";
 import { mcpHandlers } from "./mcp.js";
+import { providerHandlers } from "./providers.js";
 import { memoryHandlers, notesHandlers, vaultHandlers } from "./memory.js";
 import { residualHandlers } from "./residual.js";
 import { settingsHandlers } from "./settings.js";
@@ -33,6 +34,7 @@ export const HandlersLayer = RpcProtocol.toLayer({
   ...pluginHandlers,
   ...skillHandlers,
   ...subagentHandlers,
+  ...providerHandlers,
   ...memoryHandlers,
   ...notesHandlers,
   ...vaultHandlers,

@@ -29,7 +29,7 @@ import type { Reports } from "../memory/Reports.js";
 import type { Skills } from "../memory/Skills.js";
 import type { Memory } from "../memory/Memory.js";
 import { DjsRuntime } from "../runtime/djs.js";
-import { allowedSpec, parseModelSpec } from "../runtime/models.js";
+import { allowedSpec, parseModelSpec } from "../runtime/model-spec.js";
 import type { Subagents } from "../runtime/Subagents.js";
 import { createKikoExtension } from "../runtime/tools/index.js";
 import type { Vault } from "../storage/Vault.js";

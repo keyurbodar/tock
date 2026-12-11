@@ -1,14 +1,6 @@
 import { historyPage, toolOutput } from "./chat-history.js";
 import { ROOT_SESSION } from "agents/harness/pi";
 import type { RequestTag } from "@kiko/protocol";
-import {
-  disconnectProvider,
-  getProviderOAuthStatus,
-  listPiProviders,
-  startProviderOAuth,
-  submitProviderOAuthPrompt,
-  validateAndSaveProviderApiKey,
-} from "../runtime/provider-auth.js";
 import { summarizeSend } from "../channels/summary.js";
 import { isThreadId, type SettledCursor } from "../channels/Threads.js";
 import type { ClientFrame } from "../types.js";
@@ -158,46 +150,6 @@ export async function dispatchRpcRequest(
       const refreshed = await ctx.refreshModels(frame.providers);
       ctx.announce("domain.changed", { domain: "models", action: "upsert", id: "refresh" });
       return refreshed;
-    }
-    case "providers.list":
-      await ctx.modelsReadyNow();
-      return await listPiProviders(ctx.models, ctx.credentials);
-    case "providers.setApiKey": {
-      await ctx.modelsReadyNow();
-      const saved = await validateAndSaveProviderApiKey(
-        ctx.models,
-        ctx.credentials,
-        frame.providerId,
-        frame.apiKey,
-      );
-      await ops.syncDefaultModelOnProviderConnect(ctx, frame.providerId);
-      ctx.announce("domain.changed", { domain: "models", action: "upsert", id: frame.providerId });
-      return saved;
-    }
-    case "providers.oauthStart":
-      await ctx.modelsReadyNow();
-      return await startProviderOAuth(ctx.models, frame.providerId);
-    case "providers.oauthSubmit": {
-      const res = await submitProviderOAuthPrompt(frame.flowId, frame.value);
-      if (res.status === "completed") {
-        await ops.syncDefaultModelOnProviderConnect(ctx, res.providerId);
-        ctx.announce("domain.changed", { domain: "models", action: "upsert", id: res.providerId });
-      }
-      return res;
-    }
-    case "providers.oauthStatus": {
-      const res = getProviderOAuthStatus(frame.flowId);
-      if (res.status === "completed") {
-        await ops.syncDefaultModelOnProviderConnect(ctx, res.providerId);
-        ctx.announce("domain.changed", { domain: "models", action: "upsert", id: res.providerId });
-      }
-      return res;
-    }
-    case "providers.disconnect": {
-      await ctx.modelsReadyNow();
-      const res = await disconnectProvider(ctx.models, frame.providerId);
-      ctx.announce("domain.changed", { domain: "models", action: "delete", id: frame.providerId });
-      return res;
     }
     case "surface.action": {
       const sessionId = frame.sessionId;

@@ -13,7 +13,7 @@ import {
   parseModelSpec,
   resolveModel,
   usesDemo,
-} from "../runtime/models.js";
+} from "../runtime/model-spec.js";
 import type {
   NotificationUrgency,
   NotifyResult,

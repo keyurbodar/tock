@@ -35,13 +35,8 @@ import { Skills } from "../memory/Skills.js";
 import { Memory } from "../memory/Memory.js";
 import { ChatLog } from "../runtime/ChatLog.js";
 import type { DjsRunResult, DjsRuntime } from "../runtime/djs.js";
-import {
-  buildModels,
-  chatModelSpec,
-  installDemoModels,
-  OPENCODE_PROVIDER,
-  parseModelSpec,
-} from "../runtime/models.js";
+import { chatModelSpec, OPENCODE_PROVIDER, parseModelSpec } from "../runtime/model-spec.js";
+import { Models } from "../runtime/Models.js";
 import { Steps } from "../runtime/Steps.js";
 import { Subagents } from "../runtime/Subagents.js";
 import { DEFAULT_LOCAL_OWNER } from "../security/access.js";
@@ -114,9 +109,8 @@ export class TockDO extends DurableObject<Env> {
   private readonly followups: Followups.Followups["Service"];
   private readonly notes: Notes["Service"];
   private readonly models: MutableModels;
-  private demoModels: Promise<void> | undefined;
   private readonly credentials: CredentialStore;
-  private readonly loadModelCatalog: () => Promise<void>;
+  private readonly modelService: Models["Service"];
   private readonly chatLog: ChatLog["Service"];
   private readonly threads: Threads["Service"];
   private readonly steps: Steps["Service"];
@@ -136,7 +130,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly warned = new Set<string>();
   private piStorage: ConversationSqliteStorage | null = null;
   private readonly modelsReadyNow = (): Promise<void> =>
-    (this.demoModels ??= this.loadModelCatalog().then(() => installDemoModels(this.models, this.env)));
+    this.domain.runPromise(this.modelService.ready()).then(() => undefined);
 
   readonly mcpClient = new McpClientCapability();
   private readonly mcpIdle = new McpIdleCloser({
@@ -204,10 +198,9 @@ export class TockDO extends DurableObject<Env> {
     this.steps = this.domain.runSync(Steps);
     this.domain.runSync(this.threads.thread(ROOT_SESSION));
     this.vault = this.domain.runSync(Vault);
-    const built = buildModels(this.domain, this.vault);
-    this.models = built.models;
-    this.credentials = built.credentials;
-    this.loadModelCatalog = built.loadCatalog;
+    this.modelService = this.domain.runSync(Models);
+    this.models = this.modelService.registry;
+    this.credentials = this.modelService.credentials;
     this.memory = this.domain.runSync(Memory);
     this.guards = this.domain.runSync(Guards);
     this.chatLog = this.domain.runSync(ChatLog);
