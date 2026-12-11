@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Signature from "effect/crypto/Signature";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Exit from "effect/Exit";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -197,20 +198,20 @@ const make = Effect.gen(function* () {
     const x = bytesToBase64Url(pubBytes.slice(1, 33));
     const y = bytesToBase64Url(pubBytes.slice(33, 65));
     const nowMs = yield* Clock.currentTimeMillis;
-    const key = yield* Jwk.importPrivate(
-      Redacted.make({ kty: "EC", crv: "P-256", x, y, d: privateKey } as const),
-      "ES256",
+    const key = yield* Effect.option(
+      Jwk.importPrivate(Redacted.make({ kty: "EC", crv: "P-256", x, y, d: privateKey } as const), "ES256"),
     );
-    const token = yield* Jwt.sign(
-      VapidClaims,
-      { aud: audience, exp: Math.floor(nowMs / 1000) + 12 * 3600, sub: vapid.subject || "mailto:kiko@local" },
-      key,
-      { typ: "JWT" },
+    if (Option.isNone(key)) return null;
+    const token = yield* Effect.option(
+      Jwt.sign(
+        VapidClaims,
+        { aud: audience, exp: Math.floor(nowMs / 1000) + 12 * 3600, sub: vapid.subject || "mailto:kiko@local" },
+        key.value,
+        { typ: "JWT" },
+      ),
     );
-    return Redacted.value(token);
-  }, (effect) =>
-    effect.pipe(Effect.provideService(Signature.Signature, signature), Effect.orElseSucceed(() => null)),
-  );
+    return Option.isSome(token) ? Redacted.value(token.value) : null;
+  }, Effect.provideService(Signature.Signature, signature));
 
   const send = Effect.fnUntraced(function* (
     sub: PushSubscriptionRecord,

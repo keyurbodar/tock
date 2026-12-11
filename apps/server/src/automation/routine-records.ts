@@ -116,26 +116,6 @@ export function deriveTriggerKind(
   return "schedule";
 }
 
-export function toRoutineInput(routine: RoutineRecord): RoutineInput {
-  return {
-    id: routine.id,
-    name: routine.name,
-    description: routine.description,
-    triggerKind: routine.triggerKind,
-    schedule: routine.schedule,
-    scheduleType: routine.scheduleType,
-    prompt: routine.prompt,
-    checkScript: routine.checkScript ?? null,
-    quietIfUnchanged: routine.quietIfUnchanged,
-    enabled: routine.enabled,
-    channelId: routine.channelId,
-    watchKind: routine.watchKind,
-    watchTarget: routine.watchTarget,
-    autoDeleteOnMatch: routine.autoDeleteOnMatch,
-    surfaceId: routine.surfaceId,
-  };
-}
-
 /** The two built-in routines, as the owner's proactivity settings define them. */
 export function builtinRoutines(settings: OwnerSettings): { heartbeat: RoutineInput; morningBrief: RoutineInput } {
   return {

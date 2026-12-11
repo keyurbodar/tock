@@ -18,7 +18,6 @@ import {
   mapRoutineRow,
   ROUTINE_COLUMNS,
   RoutineInvalid,
-  toRoutineInput,
   type RoutineExecution,
   type RoutineInput,
   type RoutineRunOutcome,
@@ -304,7 +303,7 @@ const make = Effect.gen(function* () {
         yield* disable(routine);
         continue;
       }
-      yield* upsert(toRoutineInput(routine), timezone);
+      yield* upsert(routine, timezone);
     }
   });
 
