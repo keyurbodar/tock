@@ -3,6 +3,10 @@ import * as Effect from "effect/Effect";
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { freshGuards } from "./support/domain.js";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai";
+import { newChatId } from "@kiko/protocol";
+import { connect, until } from "./support/rpc.js";
+import { codemode, remember } from "./support/services.js";
 
 import { isWithinQuietHours } from "../src/automation/schedule.js";
 import {
@@ -20,7 +24,7 @@ describe("kiko backend", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
       ok: true,
-      protocol: 3,
+      protocol: 4,
       capabilities: { headless: false },
     });
   });
@@ -157,7 +161,8 @@ describe("kiko backend", () => {
     expect(await dlRes.text()).toBe("Hub Block launch checklist: 1. Ship kiko.");
 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("files@test"));
-    const cm = await stub.runCodemode(
+    const cm = await codemode(
+      stub,
       `
       const f = await kiko.readFile(id);
       const saved = await kiko.writeFile("out.txt", f.text.toUpperCase(), "text/plain");
@@ -193,46 +198,45 @@ describe("kiko backend", () => {
   });
 
   it("filters webhooks deterministically via /workspace scripts and routes to target channel", async () => {
-    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("hooks@test"));
+    const owner = "hooks@test";
+    const kiko = await connect(owner, [fauxAssistantMessage("ok")]);
+    const finance = newChatId();
+    await kiko.call("session.create", { threadId: finance });
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner));
     await stub.setSecret("webhook_gh", "hook-secret-123");
-    await stub.runCodemode(
-      `await kiko.fsWrite("/workspace/scripts/only-main-push.ts", 'return { pass: payload.ref === "refs/heads/main", summary: "Push to main by " + payload.pusher };');`,
-    );
-
-    const skipRes = await stub.handleWebhook(
-      "gh",
-      "hook-secret-123",
-      { ref: "refs/heads/dev", pusher: "bot" },
-      "only-main-push",
-    );
-    expect(skipRes).toEqual({ accepted: true, filtered: true });
-
-    const passRes = await stub.handleWebhook(
-      "gh",
-      "hook-secret-123",
-      { ref: "refs/heads/main", pusher: "keyur" },
-      "only-main-push",
-      "channel-finance",
-    );
-    expect(passRes).toEqual({ accepted: true, filtered: false, channelId: "channel-finance" });
-
-    const missingFilterRes = await stub.handleWebhook(
-      "gh",
-      "hook-secret-123",
-      { ref: "refs/heads/main" },
-      "nonexistent-filter",
-      "channel-finance",
-    );
-    expect(missingFilterRes).toEqual({
-      accepted: true,
-      filtered: true,
-      error: "webhook_filter_not_found:nonexistent-filter",
+    await kiko.call("workspace.write", {
+      path: "/workspace/scripts/only-main-push.ts",
+      content: 'return { pass: payload.ref === "refs/heads/main", summary: "Push to main by " + payload.pusher };',
     });
+    const deliver = async (payload: object, query: string) => {
+      const res = await SELF.fetch(`https://kiko.local/api/hooks/gh?owner=${owner}&${query}`, {
+        method: "POST",
+        headers: { "x-kiko-hook-token": "hook-secret-123", "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      expect(res.status).toBe(202);
+    };
+    const said = async (sessionId: string | undefined, text: string) =>
+      JSON.stringify(await kiko.messages(sessionId)).includes(text);
+
+    await deliver({ ref: "refs/heads/dev", pusher: "bot" }, "filter=only-main-push");
+    await deliver({ ref: "refs/heads/main", pusher: "keyur" }, `filter=only-main-push&channel=${finance}`);
+    await until(async () => ((await said(finance, "[webhook:gh] Push to main by keyur")) ? true : undefined), "the routed delivery in its channel");
+
+    await deliver({ ref: "refs/heads/main" }, `filter=nonexistent-filter&channel=${finance}`);
+    const errors = await until(async () => {
+      const listed = await stub.listWebhookErrors("gh");
+      return listed.length > 0 ? listed : undefined;
+    }, "the missing filter's error");
+    expect(errors.map((error) => error.error)).toEqual(["webhook_filter_not_found:nonexistent-filter"]);
+    expect(await said(undefined, "Push to main by bot")).toBe(false);
+    expect(await said(finance, "Push to main by bot")).toBe(false);
+    kiko.close();
   });
 
   it("provides unified cross-thread FTS5 memory via batched writes", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("memory@test"));
-    const write1 = await stub.writeMemory({
+    const write1 = await remember(stub, {
       coreContent: "User manages Hub Block content tasks every Tuesday.",
       addItems: [
         {
@@ -255,7 +259,9 @@ describe("kiko backend", () => {
 
   it("runs zero-LLM djs watch routines and only wakes the model when state changes", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("watch@test"));
-    const r1 = await stub.upsertRoutine({
+    const kiko = await connect("watch@test");
+    const upsert = (routine: object) => kiko.call("routine.upsert", { routine } as never) as Promise<{ id: string; schedulerJobId: string | null }>;
+    const r1 = await upsert({
       name: "repo-watch",
       schedule: "600",
       scheduleType: "interval",
@@ -271,7 +277,7 @@ describe("kiko backend", () => {
     const second = await stub.triggerRoutineNow(r1.id);
     expect(second).toMatchObject({ ran: true, skippedUnchanged: true, wokeModel: false });
 
-    const r2 = await stub.upsertRoutine({
+    const r2 = await upsert({
       id: r1.id,
       name: "repo-watch",
       schedule: "600",
@@ -289,15 +295,17 @@ describe("kiko backend", () => {
       (await instance.scheduler.list()).map((job) => job.id),
     );
     expect(scheduled).toContain(r2.schedulerJobId);
+    kiko.close();
   });
 
   it("executes TypeScript codemode inside @earendil-works/djs WASM sandbox with memory access and fuel caps", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("djs@test"));
-    await stub.writeMemory({
+    await remember(stub, {
       addItems: [{ kind: "fact", content: "Project kiko runs on Cloudflare Workers Free Plan" }],
     });
 
-    const okRun = await stub.runCodemode(
+    const okRun = await codemode(
+      stub,
       `
       const items: Array<{ content: string }> = await kiko.memorySearch("Cloudflare Free Plan", 3);
       const count: number = items.length;
@@ -312,7 +320,7 @@ describe("kiko backend", () => {
     expect(parsed.first).toContain("Cloudflare Workers Free Plan");
     expect(okRun.logs[0]).toBe("found 1");
 
-    const fuelRun = await stub.runCodemode(`let x = 0; while (true) { x++; } return x;`);
+    const fuelRun = await codemode(stub, `let x = 0; while (true) { x++; } return x;`);
     expect(fuelRun.ok).toBe(false);
     expect(fuelRun.error?.toLowerCase()).toContain("fuel");
   });
@@ -369,41 +377,6 @@ describe("kiko backend", () => {
     );
   });
 
-  it("gates notifications during quiet hours, lets urgent break through, and flushes digest", async () => {
-    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("proactive-quiet@test"));
-    // Set an always-active 23h59m quiet window around current UTC minute
-    const now = new Date();
-    const curMin = now.getUTCHours() * 60 + now.getUTCMinutes();
-    const startMin = (curMin + 1430) % 1440; // 10 mins ago
-    const endMin = (curMin + 60) % 1440; // 60 mins ahead
-    const fmt = (m: number) =>
-      `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-
-    await stub.updateSettings({
-      timezone: "UTC",
-      quietHoursStart: fmt(startMin),
-      quietHoursEnd: fmt(endMin),
-    });
-
-    const lowRes = await stub.notifyOwnerNow("FYI", "Non-urgent update", "low");
-    expect(lowRes).toEqual({ delivered: false, queued: true, urgency: "low" });
-
-    const normalRes = await stub.notifyOwnerNow("Summary", "Normal update", "normal");
-    expect(normalRes).toEqual({ delivered: false, queued: true, urgency: "normal" });
-
-    const urgentRes = await stub.notifyOwnerNow("Prod Down", "Immediate alert", "urgent");
-    expect(urgentRes).toEqual({ delivered: true, queued: false, urgency: "urgent" });
-
-    const queued = await stub.listQueuedNotifications();
-    expect(queued.length).toBe(2);
-    expect(queued[0]!.title).toBe("FYI");
-    expect(queued[1]!.title).toBe("Summary");
-
-    const flushed = await stub.flushQueuedNotifications();
-    expect(flushed.flushed).toBe(2);
-    expect((await stub.listQueuedNotifications()).length).toBe(0);
-  });
-
   it("syncs built-in Ambient Heartbeat and Morning Brief routines with settings", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("proactive-builtins@test"));
     await stub.updateSettings({
@@ -411,7 +384,10 @@ describe("kiko backend", () => {
       proactiveHeartbeat: true,
       morningBriefTime: "08:00",
     });
-    const synced = await stub.syncProactiveRoutines();
+    const kiko = await connect("proactive-builtins@test");
+    type Synced = { heartbeat: { id: string; enabled: boolean; schedule: string; scheduleType: string; schedulerJobId: string | null }; morningBrief: { id: string; enabled: boolean; schedule: string; scheduleType: string; schedulerJobId: string | null } };
+    const sync = () => kiko.call("proactive.sync") as Promise<Synced>;
+    const synced = await sync();
     expect(synced.heartbeat.id).toBe(HEARTBEAT_ROUTINE_ID);
     expect(synced.heartbeat.enabled).toBe(true);
     expect(synced.heartbeat.schedule).toBe("0 */3 * * *");
@@ -423,15 +399,16 @@ describe("kiko backend", () => {
     expect(synced.morningBrief.schedule).toBe("08:00");
     expect(synced.morningBrief.schedulerJobId).toBeTruthy();
 
-    const syncedAgain = await stub.syncProactiveRoutines();
+    const syncedAgain = await sync();
     expect(syncedAgain.heartbeat.schedulerJobId).toBe(synced.heartbeat.schedulerJobId);
     expect(syncedAgain.morningBrief.schedulerJobId).toBe(synced.morningBrief.schedulerJobId);
 
     await stub.updateSettings({ proactiveHeartbeat: false });
-    const paused = await stub.syncProactiveRoutines();
+    const paused = await sync();
     expect(paused.heartbeat.enabled).toBe(false);
     expect(paused.heartbeat.schedulerJobId).toBeNull();
     expect(paused.morningBrief.enabled).toBe(false);
     expect(paused.morningBrief.schedulerJobId).toBeNull();
+    kiko.close();
   });
 });

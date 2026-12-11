@@ -23,6 +23,7 @@ import { isBackgroundReadOnlyViolation, needsRetry } from "../src/runtime/resili
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import worker from "../src/index.js";
 import { connect } from "./support/rpc.js";
+import { remember } from "./support/services.js";
 
 const testEnv = env as unknown as Env;
 
@@ -226,7 +227,7 @@ describe("kiko production hardening", () => {
     kiko.close();
 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner));
-    await stub.writeMemory({
+    await remember(stub, {
       coreContent: "Durable fact before eviction",
       addItems: [{ kind: "fact", content: "Eviction survival test item" }],
     });
@@ -245,16 +246,13 @@ describe("kiko production hardening", () => {
     });
   });
 
-  it("rejects insecure non-HTTPS MCP server URLs and persists managerServerId", async () => {
-    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("mcp@test"));
-    await runInDurableObject(stub, async (instance) => {
-      await expect(instance.upsertMcpServer("bad", "http://evil.example.com/mcp")).rejects.toThrow(
-        "https://",
-      );
-    });
-    const saved = await stub.upsertMcpServer("good", "https://mcp.example.com/v1");
-    expect(saved.managerServerId).toBe(saved.id);
-    expect(saved.url).toBe("https://mcp.example.com/v1");
+  it("rejects insecure non-HTTPS MCP server URLs and saves an HTTPS one", async () => {
+    const kiko = await connect("mcp@test");
+    expect((await kiko.fails("mcp.upsert", { name: "bad", url: "http://evil.example.com/mcp" })).message).toContain("https://");
+    const saved = (await kiko.call("mcp.upsert", { name: "good", url: "https://mcp.example.com/v1" })) as { name: string; url: string };
+    expect(saved).toMatchObject({ name: "good", url: "https://mcp.example.com/v1" });
+    expect(((await kiko.call("mcp.list")) as readonly { name: string }[]).map((server) => server.name)).toEqual(["good"]);
+    kiko.close();
   });
 
   it("runs a full pi-durable turn on upstream PiHarness store and survives DO eviction", async () => {
@@ -480,12 +478,7 @@ describe("kiko production hardening", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("mcp-signin@test"));
     await runInDurableObject(stub, async (instance) => {
       const { mcp } = instance as unknown as { mcp: Mcp["Service"] };
-      const server = await instance.upsertMcpServer(
-        "signin",
-        "https://mcp.example.com/mcp",
-        {},
-        "oauth",
-      );
+      const server = await instance.domain.runPromise(mcp.upsertServer("signin", "https://mcp.example.com/mcp", {}, "oauth"));
       const id = server.managerServerId ?? server.id;
       const client = await (instance as unknown as { mcpClient: McpClientCapability }).mcpClient.load();
       await client.registerServer(id, {
@@ -589,7 +582,7 @@ describe("kiko production hardening", () => {
   it("supports Unicode and Porter-stemmed FTS5 search, exact-fact dedupe, and core memory revisions/rollback", async () => {
     const owner = "mem-upgrades@test";
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner));
-    const r1 = await stub.writeMemory({
+    const r1 = await remember(stub, {
       coreContent: "Version one dossier",
       addItems: [
         { kind: "fact", content: "Keyur deploys Kiko on Cloudflare Workers." },
@@ -609,7 +602,7 @@ describe("kiko production hardening", () => {
     const unicodeHits = await stub.searchMemory("会議は毎週火曜日の東京時間に行います");
     expect(unicodeHits.some((h) => h.content.includes("東京"))).toBe(true);
 
-    await stub.writeMemory({ coreContent: "Version two bad overwrite" });
+    await remember(stub, { coreContent: "Version two bad overwrite" });
 
     const revRes = await SELF.fetch("https://kiko.local/api/memory/revisions", {
       headers: { "x-kiko-owner": owner },

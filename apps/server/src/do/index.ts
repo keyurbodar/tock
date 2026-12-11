@@ -13,7 +13,7 @@ import * as Schema from "effect/Schema";
 import * as Pipelines from "../automation/Pipelines.js";
 import * as Push from "../automation/Push.js";
 import * as Followups from "../automation/Followups.js";
-import { HEARTBEAT_TRIAGE_SESSION, type RoutineInput } from "../automation/routine-records.js";
+import { HEARTBEAT_TRIAGE_SESSION } from "../automation/routine-records.js";
 import * as Routines from "../automation/Routines.js";
 import type { FollowupWhenInput } from "../automation/schedule.js";
 import type { WebhookDeliveryPayload } from "../platform/DoTasks.js";
@@ -27,20 +27,18 @@ import { Workspace } from "../files/Workspace.js";
 import { Guards } from "../runtime/Guards.js";
 import { Catalog } from "../mcp/Catalog.js";
 import { Mcp } from "../mcp/Mcp.js";
-import { type McpToolPolicy } from "../mcp/policy.js";
 import { McpOAuth, type McpScope } from "../mcp/McpOAuth.js";
 import { Plugins } from "../mcp/Plugins.js";
 import { Notes } from "../memory/Notes.js";
 import { Reports } from "../memory/Reports.js";
 import { Skills } from "../memory/Skills.js";
 import { Memory } from "../memory/Memory.js";
-import { Djs, type DjsRunResult } from "../runtime/Djs.js";
+import { Djs } from "../runtime/Djs.js";
 import { OPENCODE_PROVIDER } from "../runtime/model-spec.js";
 import { Models } from "../runtime/Models.js";
 import { Subagents } from "../runtime/Subagents.js";
 import { DEFAULT_LOCAL_OWNER } from "../security/access.js";
 import { Vault } from "../storage/Vault.js";
-import { extractDeliveryId } from "../security/webhook-auth.js";
 import { Conversations } from "../channels/Conversations.js";
 import { Deliverables } from "../storage/Deliverables.js";
 import { Settings } from "../storage/Settings.js";
@@ -50,7 +48,6 @@ import { Tasks } from "../storage/Tasks.js";
 import { Visuals } from "../storage/Visuals.js";
 import type {
   FileMeta,
-  NotificationUrgency,
   OwnerSettings,
   SkillRecord,
   ThinkingLevelOption,
@@ -138,7 +135,6 @@ export class TockDO extends DurableObject<Env> {
       sweepStuck: async () => { await this.domain.runPromise(Effect.andThen(resetSlice, RunState.use((runs) => runs.sweepStuck))); },
       sweepAnswered: async () => { await this.domain.runPromise(Effect.andThen(resetSlice, RunState.use((runs) => runs.sweepStuck))); },
       runFollowup: async (p: { sessionId: string; note: string }) => { await this.domain.runPromise(SessionOps.use((ops) => ops.followup(p.sessionId, p.note))); },
-      consolidateMemory: async (p: { sessionId: string }) => { await this.domain.runPromise(Effect.andThen(resetSlice, SessionOps.use((ops) => ops.consolidateMemory(p.sessionId)))); },
       processWebhook: async (payload: WebhookDeliveryPayload) => { await this.domain.runPromise(Effect.andThen(resetSlice, Webhooks.Webhooks.use((webhooks) => webhooks.processQueued(payload)))); },
     },
   });
@@ -430,10 +426,6 @@ export class TockDO extends DurableObject<Env> {
   async updateSettings(patch: Partial<Omit<OwnerSettings, "updatedAt">>): Promise<OwnerSettings> {
     return this.domain.runPromise(this.ops.updateSettings(patch));
   }
-  async syncProactiveRoutines() { await this.lifecycle.start(); return this.domain.runPromise(Effect.flatMap(this.settingsStore.get(), (settings) => this.routines.syncBuiltins(settings))); }
-  async notifyOwnerNow(title: string, body: string, urgency: NotificationUrgency = "normal") { await this.lifecycle.start(); return this.domain.runPromise(this.ops.notifyOwner(title, body, urgency)); }
-  async listQueuedNotifications() { await this.lifecycle.start(); return this.domain.runSync(this.push.listQueued()); }
-  async flushQueuedNotifications() { await this.lifecycle.start(); return this.domain.runPromise(this.push.flush()); }
   async setSecret(name: string, value: string, description = "", scopes = "", origin = "") {
     await this.lifecycle.start();
     await this.domain.runPromise(Effect.andThen(this.vault.set(name, value, description, scopes, origin), this.mcp.invalidateSecret(name)));
@@ -460,23 +452,14 @@ export class TockDO extends DurableObject<Env> {
   }
   async listFiles(sessionId?: string) { await this.lifecycle.start(); return this.domain.runSync(this.files.list(sessionId)); }
   async searchFiles(query: string, limit = 10) { await this.lifecycle.start(); return this.domain.runSync(this.files.search(query, limit)); }
-  async readExtractedFile(id: string) { await this.lifecycle.start(); return this.domain.runPromise(this.files.readExtracted(id)); }
   renderHtmlVisual(visualId: string, origin?: string) { return this.domain.runSync(this.visuals.renderDocument(visualId, origin)); }
   renderSharedHtmlVisual(visualId: string, nonce: string, origin?: string) { return this.domain.runSync(this.visuals.renderDocument(visualId, origin, nonce)); }
-  async createVisualShareToken(visualId: string, ttlSeconds?: number) {
-    await this.lifecycle.start();
-    return this.domain.runPromise(this.visuals.createShareToken(visualId, this.owner, this.env.VAULT_MASTER_KEY ?? "", ttlSeconds));
-  }
-  revokeVisualShareToken(visualId: string): boolean { return this.domain.runSync(this.visuals.setShareToken(visualId, null)) !== null; }
   async exportBackup(): Promise<Uint8Array> { await this.lifecycle.start(); return this.domain.runPromise(Backup.use((backup) => backup.exportZip())); }
   async importBackup(bytes: Uint8Array) { return this.domain.runPromise(this.ops.importBackup(bytes)); }
   async upsertSkill(input: { name?: string; description?: string; bodyMd: string; files?: Record<string, string> }): Promise<SkillRecord> { await this.lifecycle.start(); return this.domain.runSync(this.skills.upsert(input)); }
   async listSkills(): Promise<SkillRecord[]> { await this.lifecycle.start(); return this.domain.runSync(this.skills.list()); }
-  async upsertMcpServer(name: string, url: string, headers: Record<string, string> = {}, authMode: "headers" | "oauth" | "sse" = "headers", policy?: McpToolPolicy) { await this.lifecycle.start(); return this.domain.runPromise(this.mcp.upsertServer(name, url, headers, authMode, policy)); }
   async indexMcpTools(serverName: string, tools: ReadonlyArray<{ name: string; description: string; inputSchemaJson: string; readOnly: boolean }>) { await this.lifecycle.start(); return this.domain.runSync(this.mcp.indexMcpTools(serverName, tools)); }
   async searchMcpTools(query: string, opts?: { serverName?: string; limit?: number }) { await this.lifecycle.start(); return this.domain.runSync(this.mcp.searchMcpTools(query, opts)); }
-  async listRoutines() { await this.lifecycle.start(); return this.domain.runSync(this.routines.list()); }
-  async upsertRoutine(input: RoutineInput) { await this.lifecycle.start(); return this.domain.runPromise(Effect.flatMap(this.settingsStore.get(), (settings) => this.routines.upsert(input, settings.timezone))); }
   async triggerRoutineNow(routineId: string) { await this.lifecycle.start(); return this.domain.runPromise(this.routines.execute(routineId, false)); }
   async upsertWebhook(input: Webhooks.WebhookUpsertInput) { await this.lifecycle.start(); return this.domain.runPromise(this.webhooks.upsertHook(input)); }
   async listWebhooks() { await this.lifecycle.start(); return this.domain.runPromise(this.webhooks.listHooks()); }
@@ -485,13 +468,6 @@ export class TockDO extends DurableObject<Env> {
   async enqueueWebhook(input: { hookId: string; deliveryId: string; token: string; headers: Record<string, string>; rawBody: string; payload: unknown; verifiedAtEdge: boolean; filterPlugin?: string; channelId?: string }) {
     await this.lifecycle.start();
     return this.domain.runPromise(this.webhooks.enqueue({ ...input, rawBody: new TextEncoder().encode(input.rawBody) }));
-  }
-  async handleWebhook(hookId: string, token: string, payload: unknown, filterPlugin?: string, channelId?: string, opts?: { headers?: Record<string, string>; deliveryId?: string; rawBody?: string }) {
-    await this.lifecycle.start();
-    const headers = opts?.headers ?? {};
-    const rawBody = new TextEncoder().encode(opts?.rawBody ?? JSON.stringify(payload ?? {}));
-    const deliveryId = opts?.deliveryId ?? (await extractDeliveryId(headers, rawBody));
-    return this.domain.runPromise(this.webhooks.handle({ hookId, deliveryId, token, headers, rawBody, payload, verifiedAtEdge: false, filterPlugin, channelId }));
   }
   async handleEmail(from: string, to: string, subject: string, rawBody: string, messageId?: string | null) { await this.lifecycle.start(); return this.domain.runPromise(this.emails.handleInbound(from, to, subject, rawBody, messageId)); }
   async resumePipeline(runId: string, approved = true, note?: string): Promise<Pipelines.PipelineRunRecord> { await this.lifecycle.start(); return this.domain.runPromise(this.pipelines.resume(runId, approved, note)); }
@@ -505,9 +481,6 @@ export class TockDO extends DurableObject<Env> {
   async oauthVerifyToken(accessToken: string) { await this.lifecycle.start(); return this.domain.runPromise(this.oauth.verifyToken(accessToken)); }
   async oauthListGrants(owner: string) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.listGrants(owner)); }
   async oauthRevokeGrant(owner: string, idPrefix: string) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.revokeGrant(owner, idPrefix)); }
-  async connectMcpOAuth(name: string, url: string, callbackHost: string) { await this.lifecycle.start(); return this.domain.runPromise(this.mcp.connectOAuth(name, url, callbackHost)); }
-  async runCodemode(code: string, params: Record<string, unknown> = {}): Promise<DjsRunResult> { await this.lifecycle.start(); return this.domain.runPromise(Effect.andThen(resetSlice, this.djs.runCode(code, params))); }
-  async writeMemory(batch: Parameters<Memory["Service"]["applyBatch"]>[0]) { await this.lifecycle.start(); return this.domain.runSync(this.memory.applyBatch(batch)); }
   async searchMemory(query: string, limit = 6, channelId?: string) { await this.lifecycle.start(); return this.domain.runPromise(this.memory.searchHybrid(query, limit, channelId)); }
   async listChannelsForMcp() {
     await this.lifecycle.start();

@@ -77,6 +77,46 @@ async function deleteWorker(name: string) {
   report("cleanup", { worker: name, status: res.status });
 }
 
+type Read = (file: string) => Promise<ArrayBuffer>;
+const readBranch: Read = async (file) => (await canary.ASSETS.fetch(`https://assets.local/_bundles/${file}`)).arrayBuffer();
+const readBase: Read = async (file) => (await fetch(`https://base-bundle.test/${file}`)).arrayBuffer();
+const upload = async (name: string, read: Read, fresh: boolean) => {
+  const manifest = JSON.parse(new TextDecoder().decode(await read("manifest.json"))) as {
+    compatibilityDate: string;
+    compatibilityFlags: string[];
+    modules: Array<{ name: string; contentType: string }>;
+  };
+  const form = new FormData();
+  form.append(
+    "metadata",
+    new Blob(
+      [
+        JSON.stringify({
+          main_module: "index.mjs",
+          compatibility_date: manifest.compatibilityDate,
+          compatibility_flags: manifest.compatibilityFlags,
+          ...(fresh ? { migrations: { new_tag: "v1", new_sqlite_classes: ["TockDO"] } } : { keep_bindings: ["secret_text"] }),
+          bindings: [
+            { type: "durable_object_namespace", name: "TOCK_DO", class_name: "TockDO" },
+            ...(fresh
+              ? [
+                  { type: "secret_text", name: "KIKO_ACCESS_KEY", text: "canary-cold-key" },
+                  { type: "secret_text", name: "VAULT_MASTER_KEY", text: "canary-cold-vault-key-0123456789" },
+                ]
+              : []),
+          ],
+        }),
+      ],
+      { type: "application/json" },
+    ),
+  );
+  form.append("index.mjs", new Blob([await read("kiko-server.mjs")], { type: "application/javascript+module" }), "index.mjs");
+  for (const mod of manifest.modules) form.append(mod.name, new Blob([await read(mod.name)], { type: mod.contentType }), mod.name);
+  const put = await fetch(`${CF}/scripts/${name}`, { method: "PUT", headers: cfHeaders, body: form });
+  expect(put.ok).toBe(true);
+};
+const readPrevious: Read = async (file) => (await fetch(`https://previous-bundle.test/${file}`)).arrayBuffer();
+
 let backend: { backendOrigin: string; accessKey: string } | null = null;
 
 beforeAll(async () => {
@@ -91,7 +131,7 @@ afterAll(async () => {
 });
 
 describe("canary on real Cloudflare", () => {
-  it("fresh: the connect job deploys, waits for reachability, and serves protocol 3 with subprotocol auth", async () => {
+  it("fresh: the connect job deploys, waits for reachability, and serves protocol 4 with subprotocol auth", async () => {
     const posted = performance.now();
     const res = await control("/api/control/cloudflare/connect", {
       method: "POST",
@@ -123,12 +163,12 @@ describe("canary on real Cloudflare", () => {
     expect(backend.backendOrigin).toBe(`https://${canary.BACKEND_WORKER_NAME}.hubblock.workers.dev`);
 
     const { cold } = await coldThenWarm(backend.backendOrigin, "fresh 0.3.0");
-    expect(JSON.parse(cold.body)).toMatchObject({ ok: true, protocol: 3, version: "0.3.0" });
+    expect(JSON.parse(cold.body)).toMatchObject({ ok: true, protocol: 4, version: "0.3.0" });
     report("server_timing", { timing: cold.timing });
 
     const socket = await socketRpc(backend.backendOrigin, backend.accessKey);
     report("subprotocol_rpc", socket);
-    expect(socket).toMatchObject({ status: 101, protocol: "kiko.v3", exit: "Success" });
+    expect(socket).toMatchObject({ status: 101, protocol: "kiko.v4", exit: "Success" });
     const refused = await handshake(backend.backendOrigin, "not-the-key");
     report("subprotocol_wrong_key", refused);
     expect(refused.status).toBe(401);
@@ -159,7 +199,44 @@ describe("canary on real Cloudflare", () => {
     report("handshake_after_upgrade", await handshake(backend!.backendOrigin, backend!.accessKey));
     const socket = await socketRpc(backend!.backendOrigin, backend!.accessKey);
     report("subprotocol_rpc_after_upgrade", socket);
-    expect(socket).toMatchObject({ status: 101, protocol: "kiko.v3", exit: "Success" });
+    expect(socket).toMatchObject({ status: 101, protocol: "kiko.v4", exit: "Success" });
+  });
+
+  it("previous protocol: a v4 client is refused by a v3 backend, and the app's one-click update lands it on v4 in place", async () => {
+    expect(backend).not.toBeNull();
+    await upload(canary.BACKEND_WORKER_NAME, readPrevious, false);
+    let protocol = 0;
+    for (let i = 0; i < 30 && protocol !== 3; i++) {
+      protocol = ((await (await fetch(`${backend!.backendOrigin}/api/v1/health`)).json()) as { protocol: number }).protocol;
+      if (protocol !== 3) await sleep(2_000);
+    }
+    report("previous_live", { protocol });
+    expect(protocol).toBe(3);
+    const refused = await handshake(backend!.backendOrigin, backend!.accessKey);
+    report("v4_client_on_v3_backend", refused);
+    expect(refused.status).toBe(426);
+
+    const res = await control("/api/control/cloudflare/deploy", {
+      method: "POST",
+      body: JSON.stringify({ accountId: canary.CANARY_ACCOUNT_ID, workerName: canary.BACKEND_WORKER_NAME, timezone: "UTC" }),
+    });
+    const body = (await res.json()) as { error?: string; backend?: { accessKey: string } };
+    report("one_click_update", { status: res.status, error: body.error });
+    expect(res.status).toBe(200);
+    expect(body.backend?.accessKey).toBe(backend!.accessKey);
+    for (let i = 0; i < 30 && protocol !== 4; i++) {
+      protocol = ((await (await fetch(`${backend!.backendOrigin}/api/v1/health`)).json()) as { protocol: number }).protocol;
+      if (protocol !== 4) await sleep(2_000);
+    }
+    report("updated_live", { protocol });
+    expect(protocol).toBe(4);
+    const attempts: Array<Awaited<ReturnType<typeof socketRpc>>> = [];
+    while (attempts.length < 15 && attempts.at(-1)?.exit !== "Success") {
+      if (attempts.length > 0) await sleep(2_000);
+      attempts.push(await socketRpc(backend!.backendOrigin, backend!.accessKey));
+    }
+    report("subprotocol_rpc_after_update", { attempts });
+    expect(attempts.at(-1)).toMatchObject({ status: 101, protocol: "kiko.v4", exit: "Success" });
   });
 
   it("upgrade race: what a socket sees in the seconds right after an in-place upgrade", async () => {
@@ -226,44 +303,6 @@ describe("canary on real Cloudflare", () => {
   });
 
   it("cold isolate: this branch's bundle vs 44428255's, alternating, each on a freshly uploaded script", async () => {
-    type Read = (file: string) => Promise<ArrayBuffer>;
-    const readBranch: Read = async (file) => (await canary.ASSETS.fetch(`https://assets.local/_bundles/${file}`)).arrayBuffer();
-    const readBase: Read = async (file) => (await fetch(`https://base-bundle.test/${file}`)).arrayBuffer();
-    const upload = async (name: string, read: Read, fresh: boolean) => {
-      const manifest = JSON.parse(new TextDecoder().decode(await read("manifest.json"))) as {
-        compatibilityDate: string;
-        compatibilityFlags: string[];
-        modules: Array<{ name: string; contentType: string }>;
-      };
-      const form = new FormData();
-      form.append(
-        "metadata",
-        new Blob(
-          [
-            JSON.stringify({
-              main_module: "index.mjs",
-              compatibility_date: manifest.compatibilityDate,
-              compatibility_flags: manifest.compatibilityFlags,
-              ...(fresh ? { migrations: { new_tag: "v1", new_sqlite_classes: ["TockDO"] } } : { keep_bindings: ["secret_text"] }),
-              bindings: [
-                { type: "durable_object_namespace", name: "TOCK_DO", class_name: "TockDO" },
-                ...(fresh
-                  ? [
-                      { type: "secret_text", name: "KIKO_ACCESS_KEY", text: "canary-cold-key" },
-                      { type: "secret_text", name: "VAULT_MASTER_KEY", text: "canary-cold-vault-key-0123456789" },
-                    ]
-                  : []),
-              ],
-            }),
-          ],
-          { type: "application/json" },
-        ),
-      );
-      form.append("index.mjs", new Blob([await read("kiko-server.mjs")], { type: "application/javascript+module" }), "index.mjs");
-      for (const mod of manifest.modules) form.append(mod.name, new Blob([await read(mod.name)], { type: mod.contentType }), mod.name);
-      const put = await fetch(`${CF}/scripts/${name}`, { method: "PUT", headers: cfHeaders, body: form });
-      expect(put.ok).toBe(true);
-    };
     const sides = [
       { label: "base 44428255", name: canary.CANARY_BASE, read: readBase },
       { label: "branch", name: canary.CANARY_COLD, read: readBranch },

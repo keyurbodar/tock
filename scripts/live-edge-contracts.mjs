@@ -50,11 +50,11 @@ const scenarios = {
             const frame = JSON.parse(event.data)
             if (frame._tag !== "Exit") return
             clearTimeout(timer)
-            resolve({ pass: ws.protocol === "kiko.v3" && frame.exit._tag === "Success", detail: { protocol: ws.protocol, exit: frame.exit._tag } })
+            resolve({ pass: ws.protocol === "kiko.v4" && frame.exit._tag === "Success", detail: { protocol: ws.protocol, exit: frame.exit._tag } })
             ws.close()
           }
         }),
-      { origin: backend, protocols: ["kiko.v3", "kiko.auth." + b64url(accessKey)] },
+      { origin: backend, protocols: ["kiko.v4", "kiko.auth." + b64url(accessKey)] },
     ),
   "C3 401 is typed and readable cross-origin": async () =>
     page.evaluate(async (origin) => {

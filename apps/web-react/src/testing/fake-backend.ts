@@ -1,6 +1,6 @@
 import type { AppEvent } from "@kiko/protocol"
 
-export const HEALTHY = { ok: true, version: "0.4.0", protocol: 3, capabilities: { r2: false, maxFileBytes: 1, email: false, headless: false } }
+export const HEALTHY = { ok: true, version: "0.4.0", protocol: 4, capabilities: { r2: false, maxFileBytes: 1, email: false, headless: false } }
 
 export type Reply = { readonly value: unknown } | { readonly failure: { readonly code: string; readonly message: string } } | "hang"
 
