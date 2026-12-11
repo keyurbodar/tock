@@ -7,7 +7,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import { DoEnv } from "../platform/DoEnv.js";
 import { DoStorage } from "../platform/DoStorage.js";
 import { DomainEvents } from "../platform/DomainEvents.js";
-import { decodeJsonOr, encodeJson } from "../platform/Json.js";
+import { encodeJson } from "../platform/Json.js";
 import { fetchRemoteBundle, PluginFetchFailed } from "./plugin-remote.js";
 import {
   decodeBase64,
@@ -16,22 +16,14 @@ import {
   extractCategories,
   fileStem,
   findEnabledPluginAgentInSql,
-  HOOKS_CANDIDATES,
-  isAgentMdPath,
-  isCommandMdPath,
   isPluginId,
   isSkillMdPath,
-  MANIFEST_CANDIDATES,
   MAX_FILE_CHARS,
   MAX_LAZY_CACHE_BYTES,
   MAX_UNPACKED_ENTRY_BYTES,
   MAX_UNPACKED_TOTAL_BYTES,
   normalizePluginFilePath,
   normalizeSlug,
-  parseAgentEntry,
-  parseCommandEntry,
-  parseHooksJson,
-  parseJsonSafe,
   parseSkillEntry,
   PLUGIN_COLUMNS,
   type PluginAgentMatch,
@@ -58,8 +50,11 @@ import { unzipFiltered } from "../files/zip.js";
 import type { InvalidBackupError } from "../lib/effect.js";
 import { Guards, SubrequestBudgetError } from "../runtime/Guards.js";
 import { deleteReturningChanged } from "../lib/sql.js";
-import { parseFrontmatter, Skills } from "../memory/Skills.js";
-import { parseGitHubRepoUrl, parseMcpJsonConnectors } from "./catalog-shared.js";
+import { parseFrontmatter } from "../memory/skill-frontmatter.js";
+import { Skills } from "../memory/Skills.js";
+import { parseGitHubRepoUrl } from "./catalog-shared.js";
+import { pluginFromRow } from "./plugin-row.js";
+import { archiveBundle, companionFilesOf } from "./plugin-archive.js";
 
 const safeFrontmatter = (text: string) => {
   try {
@@ -68,8 +63,6 @@ const safeFrontmatter = (text: string) => {
     return null;
   }
 };
-
-const decodeManifest = decodeJsonOr(Schema.Record(Schema.String, Schema.Unknown), {});
 
 /** A plugin request named nothing usable, or a plugin, file or archive that is not there. */
 export class PluginInvalid extends Schema.TaggedError<PluginInvalid>()("PluginInvalid", {
@@ -185,7 +178,7 @@ const make = Effect.gen(function* () {
       return sql
         .exec(`SELECT ${PLUGIN_COLUMNS} FROM tock_plugins ORDER BY updated_at DESC`)
         .toArray()
-        .map((r) => mapRow(r));
+        .map((r) => pluginFromRow(r));
     }),
   );
 
@@ -193,7 +186,7 @@ const make = Effect.gen(function* () {
     const row = sql
       .exec(`SELECT ${PLUGIN_COLUMNS} FROM tock_plugins WHERE slug = ?`, slug)
       .toArray()[0];
-    return row ? mapRow(row) : undefined;
+    return row ? pluginFromRow(row) : undefined;
   }
 
   /**
@@ -218,7 +211,7 @@ const make = Effect.gen(function* () {
         const byName = sql
           .exec(`SELECT ${PLUGIN_COLUMNS} FROM tock_plugins WHERE LOWER(name) = LOWER(?)`, trimmed)
           .toArray()[0];
-        if (byName) return mapRow(byName);
+        if (byName) return pluginFromRow(byName);
       }
       return undefined;
     }),
@@ -518,79 +511,17 @@ const make = Effect.gen(function* () {
       }
     }
 
-    const manifestPath = MANIFEST_CANDIDATES.find((c) => c in files);
-    const hooksPath = HOOKS_CANDIDATES.find((c) => c in files);
-    const commandPaths = filePaths.filter(isCommandMdPath);
-    const agentPaths = filePaths.filter(isAgentMdPath);
     const skillPaths = filePaths.filter(isSkillMdPath);
-    const nestedSkillPaths = skillPaths.filter((p) => p !== "SKILL.md");
+    const bundle = archiveBundle(files, filePaths, cleanFilename);
 
-    const isPluginArchive =
-      Boolean(manifestPath) ||
-      Boolean(hooksPath) ||
-      ".mcp.json" in files ||
-      commandPaths.length > 0 ||
-      agentPaths.length > 0 ||
-      nestedSkillPaths.length > 1;
-
-    if (isPluginArchive) {
-      let manifest: PluginManifestShape = {};
-      if (manifestPath && files[manifestPath])
-        manifest = decodeManifest(files[manifestPath]!) as PluginManifestShape;
-      const slug = normalizeSlug(manifest.name || fileStem(cleanFilename)) || newPluginId();
-
-      const connectors: CatalogConnectorSpec[] = [
-        ...parseMcpJsonConnectors(files[".mcp.json"]),
-        ...(manifest.mcpServers ? parseMcpJsonConnectors({ mcpServers: manifest.mcpServers }) : []),
-      ];
-      const dedupedConnectors = connectors.filter(
-        (c, i, arr) => arr.findIndex((x) => x.name === c.name && x.url === c.url) === i,
-      );
-
-      const pluginSkills: CatalogSkillSpec[] = [];
-      for (const sp of skillPaths) {
-        const bodyMd = files[sp];
-        if (!bodyMd) continue;
-        const skillDir = sp.includes("/") ? sp.slice(0, sp.lastIndexOf("/") + 1) : "";
-        const companionFiles: Record<string, string> = {};
-        if (skillDir) {
-          for (const [fp, content] of Object.entries(files)) {
-            if (fp !== sp && fp.startsWith(skillDir)) {
-              companionFiles[fp.slice(skillDir.length)] = content;
-            }
-          }
-        }
-        const entry = parseSkillEntry(sp, bodyMd, skillFallbackName(sp, slug));
-        pluginSkills.push({
-          ...entry,
-          ...(Object.keys(companionFiles).length > 0 ? { files: companionFiles } : {}),
-        });
-      }
-
-      const pluginCommands = commandPaths
-        .filter((p) => p in files)
-        .map((p) => parseCommandEntry(p, files[p]!));
-      const pluginAgents = agentPaths
-        .filter((p) => p in files)
-        .map((p) => parseAgentEntry(p, files[p]!));
-      const hooks: PluginHookSpec[] = [
-        ...(hooksPath ? parseHooksJson(files[hooksPath]) : []),
-        ...(manifest.hooks ? parseHooksJson(manifest.hooks) : []),
-      ];
-
+    if (bundle) {
       const saved = yield* persistPlugin({
-        slug,
+        ...bundle,
         repoUrl: `upload://${cleanFilename}`,
         sourceId: null,
         commitSha: null,
-        manifest,
         files,
         filePaths,
-        connectors: dedupedConnectors,
-        skills: pluginSkills,
-        commands: pluginCommands,
-        agents: pluginAgents,
-        hooks,
       });
       return { kind: "plugin", slug: saved.slug, name: saved.name };
     }
@@ -604,18 +535,7 @@ const make = Effect.gen(function* () {
           subject: "",
         });
       }
-      const skillDir = skillPath.includes("/")
-        ? skillPath.slice(0, skillPath.lastIndexOf("/") + 1)
-        : "";
-      const companionFiles: Record<string, string> = {};
-      for (const [fp, content] of Object.entries(files)) {
-        if (fp === skillPath) continue;
-        if (skillDir) {
-          if (fp.startsWith(skillDir)) companionFiles[fp.slice(skillDir.length)] = content;
-        } else {
-          companionFiles[fp] = content;
-        }
-      }
+      const companionFiles = companionFilesOf(files, skillPath, true);
       const fallback =
         normalizeSlug(skillFallbackName(skillPath, fileStem(cleanFilename))) || newSkillId();
       const parsed = parseSkillEntry(skillPath, bodyMd, fallback);
@@ -688,34 +608,6 @@ const make = Effect.gen(function* () {
       preserveInstalledAt: existing.installedAt,
     });
   });
-
-  function mapRow(r: Record<string, SqlStorageValue>): PluginRecord {
-    const files = parseJsonSafe<Record<string, string>>(r.files_json, {});
-    const storedFilePaths = parseJsonSafe<string[]>(r.file_paths_json, []);
-    const filePaths = storedFilePaths.length > 0 ? storedFilePaths : Object.keys(files).sort();
-    const author = typeof r.author === "string" && r.author.trim() ? r.author.trim() : undefined;
-    return {
-      slug: String(r.slug),
-      name: String(r.name),
-      description: String(r.description ?? ""),
-      version: String(r.version ?? "0.0.0"),
-      sourceId: r.source_id ? String(r.source_id) : null,
-      repoUrl: String(r.repo_url),
-      commitSha: r.commit_sha ? String(r.commit_sha) : null,
-      files,
-      filePaths,
-      connectors: parseJsonSafe<CatalogConnectorSpec[]>(r.connectors_json, []),
-      skills: parseJsonSafe<CatalogSkillSpec[]>(r.skills_json, []),
-      commands: parseJsonSafe<PluginCommandSpec[]>(r.commands_json, []),
-      agents: parseJsonSafe<PluginAgentSpec[]>(r.agents_json, []),
-      hooks: parseJsonSafe<PluginHookSpec[]>(r.hooks_json, []),
-      categories: parseJsonSafe<string[]>(r.categories_json, []),
-      ...(author ? { author } : {}),
-      enabled: Number(r.enabled) === 1,
-      installedAt: Number(r.installed_at),
-      updatedAt: Number(r.updated_at),
-    };
-  }
 
   return Plugins.of({
     list,

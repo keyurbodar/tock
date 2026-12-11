@@ -52,10 +52,27 @@ export type AddressIndexEntry = {
   currentId?: number;
 };
 
+/** One transcript message of a turn that has not been indexed yet. */
+export type PendingTranscriptRow = {
+  readonly entryId: number;
+  readonly role: "user" | "assistant";
+  readonly text: string;
+  readonly timestamp: number | null;
+};
+
+/** A finished turn as one full-text row: every message, role-prefixed, under the turn's last entry. */
+export type TranscriptTurn = {
+  readonly conversationId: number;
+  readonly entryId: number;
+  readonly text: string;
+  readonly timestamp: number | null;
+};
+
 export type SerializedConvState = {
   tasks: TaskRecord<JsonValue, JsonValue, JsonValue>[];
   submissions: SubmissionRecord[];
   documents: StoredDocumentState[];
+  pendingTranscript: PendingTranscriptRow[];
 };
 
 export type CachedConvState = {
@@ -65,6 +82,7 @@ export type CachedConvState = {
   readonly submissionsByRequest: Map<string, number>;
   readonly documents: Map<number, StoredDocumentState>;
   readonly documentAddresses: Map<string, AddressIndexEntry>;
+  readonly pendingTranscript: PendingTranscriptRow[];
   dirty: boolean;
   persistedActive: boolean;
 };
@@ -84,7 +102,6 @@ export type TranscriptHit = {
   readonly conversationId: ConversationId;
   readonly channelId: string;
   readonly entryId: EntryId;
-  readonly role: "user" | "assistant";
   readonly text: string;
   readonly timestamp?: number;
 };
@@ -330,8 +347,20 @@ export function createEmptyConvState(
     submissionsByRequest: new Map(),
     documents: new Map(),
     documentAddresses: new Map(),
+    pendingTranscript: [],
     dirty: false,
     persistedActive,
+  };
+}
+
+/** Empties `state`'s pending transcript into the one row its turn is indexed as. */
+export function takePendingTurn(state: CachedConvState): TranscriptTurn {
+  const rows = state.pendingTranscript.splice(0, state.pendingTranscript.length);
+  return {
+    conversationId: state.conversationId,
+    entryId: rows[rows.length - 1]!.entryId,
+    text: rows.map((row) => `${row.role}: ${row.text}`).join("\n\n"),
+    timestamp: rows.find((row) => row.timestamp !== null)?.timestamp ?? null,
   };
 }
 
@@ -362,6 +391,7 @@ export function hydrateConvState(
     insertSorted(entry.ids, doc.record.id);
     if (doc.record.retiredAt === undefined) entry.currentId = doc.record.id;
   }
+  state.pendingTranscript.push(...parsed.pendingTranscript);
   return state;
 }
 
@@ -370,6 +400,7 @@ export function serializeConvState(state: CachedConvState): ArrayBuffer {
     tasks: Array.from(state.tasks.values()),
     submissions: Array.from(state.submissions.values()),
     documents: Array.from(state.documents.values()),
+    pendingTranscript: state.pendingTranscript,
   };
   return encodeBlob(payload);
 }
@@ -393,9 +424,7 @@ export function hasActiveWork(state: CachedConvState, scope: "all" | "parked"): 
   return false;
 }
 
-export function extractTranscriptRows(
-  entry: EntryRecord,
-): Array<{
+export function extractTranscriptRows(entry: EntryRecord): Array<{
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly timestamp: number | null;

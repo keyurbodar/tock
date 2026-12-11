@@ -262,7 +262,7 @@ export function searchHistory(ctx: KikoContext, query: string, channelId?: strin
   if (!piStorage) throw new Error("pi_storage_not_initialized");
   return piStorage.searchTranscript(needle, channelId, limit).map((hit) => ({
     channelId: hit.channelId,
-    role: hit.role,
+    role: "turn",
     text: hit.text.slice(0, 1200),
     ...(hit.timestamp !== undefined ? { timestamp: hit.timestamp } : {}),
   }));

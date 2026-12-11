@@ -61,7 +61,9 @@ import {
   type StoredRevision,
   toId,
   toSeq,
+  takePendingTurn,
   type TranscriptHit,
+  type TranscriptTurn,
 } from "./conversation-codec.js";
 
 export type { ConversationSqliteStorageOptions, TranscriptHit };
@@ -71,6 +73,7 @@ const MAX_CACHED_CONV_RECORDS = 32;
 const META_BLOCK = 256;
 const SESSION_STATE_ID = 0;
 const EPHEMERAL_DOC_KIND = "pi.live";
+const SCHEMA_VERSION = 1;
 
 type ConvStateSnapshot = {
   readonly tasks: CachedConvState["tasks"];
@@ -78,6 +81,7 @@ type ConvStateSnapshot = {
   readonly submissionsByRequest: Map<string, number>;
   readonly documents: Map<number, StoredDocumentState>;
   readonly documentAddresses: Map<string, AddressIndexEntry>;
+  readonly pendingTranscript: CachedConvState["pendingTranscript"];
   readonly dirty: boolean;
   readonly persistedActive: boolean;
 };
@@ -123,9 +127,8 @@ export class ConversationSqliteStorage implements Storage {
       options.maxCachedConversations ?? DEFAULT_MAX_CACHED_CONVERSATIONS,
     );
     this.#sessionState = createEmptyConvState(SESSION_STATE_ID, false);
-    this.#migrate();
-    this.#loadMeta();
-    this.#sessionState = this.#readConvStateRow(SESSION_STATE_ID, false);
+    this.#openSchema();
+    this.#sessionState = this.#readConvStateRow(SESSION_STATE_ID);
   }
 
   static open(
@@ -499,11 +502,10 @@ export class ConversationSqliteStorage implements Storage {
     const rows = this.#read<{
       conversation_id: number;
       entry_id: number;
-      role: string;
       text: string;
       timestamp: number | null;
     }>(
-      `SELECT conversation_id, entry_id, role, text, timestamp
+      `SELECT conversation_id, entry_id, text, timestamp
        FROM tock_transcript_fts
        ${whereClause}
        ORDER BY bm25(tock_transcript_fts) ASC, CAST(entry_id AS INTEGER) DESC
@@ -511,9 +513,6 @@ export class ConversationSqliteStorage implements Storage {
       params,
     );
     return rows.map((row) => {
-      if (row.role !== "user" && row.role !== "assistant") {
-        throw new Error(`Unexpected transcript role: ${row.role}`);
-      }
       const conversationId = toId<ConversationId>(Number(row.conversation_id));
       const resolvedChannelId =
         this.#options.resolveChannelId !== undefined
@@ -523,7 +522,6 @@ export class ConversationSqliteStorage implements Storage {
         conversationId,
         channelId: resolvedChannelId,
         entryId: toId<EntryId>(Number(row.entry_id)),
-        role: row.role,
         text: row.text,
         ...(row.timestamp !== null ? { timestamp: Number(row.timestamp) } : {}),
       };
@@ -536,123 +534,101 @@ export class ConversationSqliteStorage implements Storage {
     this.#closed = true;
   }
 
-  #migrate(): void {
+  /** One schema version: an existing store at it loads its ID reservation, a fresh one is created, anything else is refused. */
+  #openSchema(): void {
+    let row = this.#readMeta();
+    if (row === undefined) {
+      this.#createSchema();
+      row = this.#readMeta();
+    }
+    if (row === undefined || row.schema_version !== SCHEMA_VERSION) {
+      throw new Error(`conversation_storage_unknown_schema:${row?.schema_version ?? "none"}`);
+    }
+    this.#nextId = row.next_id;
+    this.#nextSeq = row.next_seq;
+    this.#reservedId = row.next_id;
+    this.#reservedSeq = row.next_seq;
+  }
+
+  /** The meta row, or undefined on a store with no schema yet (reading sqlite_master would bill every table row). */
+  #readMeta(): { next_id: number; next_seq: number; schema_version: number } | undefined {
     try {
-      const row = this.#read<{ next_id: number; next_seq: number; schema_version: number }>(
+      return this.#read<{ next_id: number; next_seq: number; schema_version: number }>(
         "SELECT next_id, next_seq, schema_version FROM pi_meta WHERE singleton = 1",
         [],
       )[0];
-      if (row !== undefined && row.schema_version >= 2) {
-        this.#nextId = row.next_id;
-        this.#nextSeq = row.next_seq;
-        this.#reservedId = row.next_id;
-        this.#reservedSeq = row.next_seq;
-        return;
-      }
-    } catch {
-      // Fresh DB or pre-v2 pi_meta without schema_version column.
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("no such table")) return undefined;
+      throw error;
     }
-
-    this.#write(
-      `CREATE TABLE IF NOT EXISTS pi_meta (
-        singleton      INTEGER PRIMARY KEY CHECK (singleton = 1),
-        next_id        INTEGER NOT NULL,
-        next_seq       INTEGER NOT NULL,
-        schema_version INTEGER NOT NULL DEFAULT 2
-      ) STRICT`,
-      [],
-    );
-    const metaCols = this.#read<{ name: string }>("PRAGMA table_info(pi_meta)", []);
-    if (!metaCols.some((c) => c.name === "schema_version")) {
-      this.#write("ALTER TABLE pi_meta ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 1", []);
-    }
-    this.#write(
-      `CREATE TABLE IF NOT EXISTS pi_conversations (
-        id                 INTEGER PRIMARY KEY,
-        owner_task         INTEGER,
-        owner_conversation INTEGER,
-        active             INTEGER NOT NULL DEFAULT 0,
-        record             BLOB NOT NULL
-      ) STRICT`,
-      [],
-    );
-    const convCols = this.#read<{ name: string }>("PRAGMA table_info(pi_conversations)", []);
-    if (!convCols.some((c) => c.name === "owner_conversation")) {
-      this.#write("ALTER TABLE pi_conversations ADD COLUMN owner_conversation INTEGER", []);
-      const existing = this.#read<{ id: number; record: ArrayBuffer }>(
-        "SELECT id, record FROM pi_conversations",
-        [],
-      );
-      for (const row of existing) {
-        const rec = decodeBlob<ConversationRecord>(row.record);
-        if (rec.owner?.conversationId !== undefined) {
-          this.#write("UPDATE pi_conversations SET owner_conversation = ? WHERE id = ?", [
-            rec.owner.conversationId,
-            row.id,
-          ]);
-        }
-      }
-    }
-    this.#write(
-      `CREATE INDEX IF NOT EXISTS idx_pi_conversations_active ON pi_conversations(id) WHERE active = 1`,
-      [],
-    );
-    this.#write(
-      `CREATE INDEX IF NOT EXISTS idx_pi_conversations_owner_conv ON pi_conversations(owner_conversation, id) WHERE owner_conversation IS NOT NULL`,
-      [],
-    );
-    this.#write(
-      `CREATE TABLE IF NOT EXISTS pi_entries (
-        conversation_id INTEGER NOT NULL,
-        id              INTEGER NOT NULL,
-        commit_seq      INTEGER NOT NULL,
-        head            INTEGER,
-        record          BLOB NOT NULL,
-        PRIMARY KEY (conversation_id, id)
-      ) WITHOUT ROWID, STRICT`,
-      [],
-    );
-    this.#write(
-      `CREATE INDEX IF NOT EXISTS idx_pi_entries_head ON pi_entries(conversation_id, id DESC) WHERE head IS NOT NULL`,
-      [],
-    );
-    this.#write(
-      `CREATE TABLE IF NOT EXISTS pi_conv_state (
-        conversation_id INTEGER PRIMARY KEY,
-        state           BLOB NOT NULL
-      ) WITHOUT ROWID, STRICT`,
-      [],
-    );
-    this.#write(
-      `CREATE VIRTUAL TABLE IF NOT EXISTS tock_transcript_fts USING fts5(
-        conversation_id UNINDEXED,
-        entry_id UNINDEXED,
-        role UNINDEXED,
-        text,
-        timestamp UNINDEXED,
-        tokenize='porter unicode61'
-      )`,
-      [],
-    );
-    this.#write("ANALYZE", []);
-    this.#write(
-      `INSERT INTO pi_meta (singleton, next_id, next_seq, schema_version) VALUES (1, ?, ?, 2)
-       ON CONFLICT (singleton) DO UPDATE SET schema_version = 2`,
-      [this.#nextId, this.#nextSeq],
-    );
   }
 
-  #loadMeta(): void {
-    const row = this.#read<{ next_id: number; next_seq: number }>(
-      "SELECT next_id, next_seq FROM pi_meta WHERE singleton = 1",
-      [],
-    )[0];
-    if (row !== undefined) {
-      this.#nextId = row.next_id;
-      this.#nextSeq = row.next_seq;
-      this.#reservedId = row.next_id;
-      this.#reservedSeq = row.next_seq;
-    }
+  #createSchema(): void {
+    this.#store.transactionSync(() => {
+      this.#write(
+        `CREATE TABLE pi_meta (
+          singleton      INTEGER PRIMARY KEY CHECK (singleton = 1),
+          next_id        INTEGER NOT NULL,
+          next_seq       INTEGER NOT NULL,
+          schema_version INTEGER NOT NULL
+        ) STRICT`,
+        [],
+      );
+      this.#write(
+        `CREATE TABLE pi_conversations (
+          id                 INTEGER PRIMARY KEY,
+          owner_task         INTEGER,
+          owner_conversation INTEGER,
+          record             BLOB NOT NULL
+        ) STRICT`,
+        [],
+      );
+      this.#write(
+        `CREATE INDEX idx_pi_conversations_owner_conv ON pi_conversations(owner_conversation, id) WHERE owner_conversation IS NOT NULL`,
+        [],
+      );
+      this.#write(
+        `CREATE TABLE pi_entries (
+          conversation_id INTEGER NOT NULL,
+          id              INTEGER NOT NULL,
+          commit_seq      INTEGER NOT NULL,
+          head            INTEGER,
+          record          BLOB NOT NULL,
+          PRIMARY KEY (conversation_id, id)
+        ) WITHOUT ROWID, STRICT`,
+        [],
+      );
+      this.#write(
+        `CREATE INDEX idx_pi_entries_head ON pi_entries(conversation_id, id DESC) WHERE head IS NOT NULL`,
+        [],
+      );
+      this.#write(
+        `CREATE TABLE pi_conv_state (
+          conversation_id INTEGER PRIMARY KEY,
+          active          INTEGER NOT NULL,
+          state           BLOB NOT NULL
+        ) WITHOUT ROWID, STRICT`,
+        [],
+      );
+      this.#write(
+        `CREATE INDEX idx_pi_conv_state_active ON pi_conv_state(conversation_id) WHERE active = 1`,
+        [],
+      );
+      this.#write(
+        `CREATE VIRTUAL TABLE tock_transcript_fts USING fts5(
+          conversation_id UNINDEXED,
+          entry_id UNINDEXED,
+          text,
+          timestamp UNINDEXED,
+          tokenize='porter unicode61'
+        )`,
+        [],
+      );
+      this.#write(
+        `INSERT INTO pi_meta (singleton, next_id, next_seq, schema_version) VALUES (1, ?, ?, ?)`,
+        [this.#nextId, this.#nextSeq, SCHEMA_VERSION],
+      );
+    });
   }
 
   #prepareBatch(writes: readonly StorageWrite[]): PreparedBatch {
@@ -881,7 +857,7 @@ export class ConversationSqliteStorage implements Storage {
     }
     const affectedStates = new Set<CachedConvState>([this.#sessionState, ...docStates.values()]);
     for (const write of prepared.writes) {
-      if (write.type === "task" || write.type === "submission") {
+      if (write.type === "task" || write.type === "submission" || write.type === "entry") {
         affectedStates.add(this.#getConvState(write.value.conversationId));
       } else if (write.type === "conversation") {
         const cached = this.#convCache.get(write.value.id);
@@ -978,9 +954,13 @@ export class ConversationSqliteStorage implements Storage {
 
       this.#nextSeq = seq + 1;
 
+      const turnsToIndex = this.#settleTranscript(entriesToWrite, dirtyStates);
       const statesToFlush = flushBoundary ? Array.from(dirtyStates) : [];
       const needsSqlite =
-        conversationsToWrite.length > 0 || entriesToWrite.length > 0 || statesToFlush.length > 0;
+        conversationsToWrite.length > 0 ||
+        entriesToWrite.length > 0 ||
+        statesToFlush.length > 0 ||
+        turnsToIndex.length > 0;
 
       if (!needsSqlite) return;
 
@@ -988,16 +968,12 @@ export class ConversationSqliteStorage implements Storage {
       this.#store.transactionSync(() => {
         if (needsMeta) this.#persistMetaReservation();
         for (const conv of conversationsToWrite) {
-          const cached = this.#convCache.get(conv.id);
-          const active = cached !== undefined && hasActiveWork(cached, "all") ? 1 : 0;
-          if (cached !== undefined) cached.persistedActive = active === 1;
           this.#write(
-            "INSERT INTO pi_conversations (id, owner_task, owner_conversation, active, record) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO pi_conversations (id, owner_task, owner_conversation, record) VALUES (?, ?, ?, ?)",
             [
               conv.id,
               conv.owner?.taskId ?? null,
               conv.owner?.conversationId ?? null,
-              active,
               encodeBlob(conv),
             ],
           );
@@ -1007,13 +983,8 @@ export class ConversationSqliteStorage implements Storage {
             "INSERT INTO pi_entries (conversation_id, id, commit_seq, head, record) VALUES (?, ?, ?, ?, ?)",
             [entry.conversationId, entry.id, seq, entry.head ?? null, encodeBlob(entry)],
           );
-          for (const row of extractTranscriptRows(entry)) {
-            this.#write(
-              "INSERT INTO tock_transcript_fts (conversation_id, entry_id, role, text, timestamp) VALUES (?, ?, ?, ?, ?)",
-              [entry.conversationId, entry.id, row.role, row.text, row.timestamp],
-            );
-          }
         }
+        for (const turn of turnsToIndex) this.#indexTurn(turn);
         for (const state of statesToFlush) {
           this.#persistConvState(state);
         }
@@ -1057,6 +1028,7 @@ export class ConversationSqliteStorage implements Storage {
                 },
               ]),
             ),
+            pendingTranscript: [...state.pendingTranscript],
             dirty: state.dirty,
             persistedActive: state.persistedActive,
           } satisfies ConvStateSnapshot,
@@ -1091,6 +1063,7 @@ export class ConversationSqliteStorage implements Storage {
       for (const [id, doc] of snap.documents) state.documents.set(id, doc);
       state.documentAddresses.clear();
       for (const [key, entry] of snap.documentAddresses) state.documentAddresses.set(key, entry);
+      state.pendingTranscript.splice(0, state.pendingTranscript.length, ...snap.pendingTranscript);
       state.dirty = snap.dirty;
       state.persistedActive = snap.persistedActive;
     }
@@ -1180,44 +1153,78 @@ export class ConversationSqliteStorage implements Storage {
     const nextReservedSeq = Math.max(this.#reservedSeq, this.#nextSeq + META_BLOCK);
     this.#reservedId = nextReservedId;
     this.#reservedSeq = nextReservedSeq;
-    this.#write(
-      `INSERT INTO pi_meta (singleton, next_id, next_seq, schema_version) VALUES (1, ?, ?, 2)
-       ON CONFLICT (singleton) DO UPDATE SET next_id = excluded.next_id, next_seq = excluded.next_seq`,
-      [this.#reservedId, this.#reservedSeq],
-    );
+    this.#write("UPDATE pi_meta SET next_id = ?, next_seq = ? WHERE singleton = 1", [
+      this.#reservedId,
+      this.#reservedSeq,
+    ]);
   }
 
-  #persistConvState(state: CachedConvState, _forceActive = false): void {
+  #persistConvState(state: CachedConvState): void {
+    const active = state.conversationId !== SESSION_STATE_ID && hasActiveWork(state, "all");
     this.#write(
-      `INSERT INTO pi_conv_state (conversation_id, state) VALUES (?, ?)
-       ON CONFLICT (conversation_id) DO UPDATE SET state = excluded.state`,
-      [state.conversationId, serializeConvState(state)],
+      `INSERT INTO pi_conv_state (conversation_id, active, state) VALUES (?, ?, ?)
+       ON CONFLICT (conversation_id) DO UPDATE SET active = excluded.active, state = excluded.state`,
+      [state.conversationId, active ? 1 : 0, serializeConvState(state)],
     );
     state.dirty = false;
-    if (state.conversationId !== SESSION_STATE_ID) {
-      const wantActive = hasActiveWork(state, "all");
-      if (wantActive !== state.persistedActive) {
-        this.#write("UPDATE pi_conversations SET active = ? WHERE id = ?", [
-          wantActive ? 1 : 0,
-          state.conversationId,
-        ]);
-        state.persistedActive = wantActive;
-      }
-    }
+    state.persistedActive = active;
   }
 
   #flushAllDirty(): void {
     const dirty: CachedConvState[] = [];
+    const turns: TranscriptTurn[] = [];
     if (this.#sessionState.dirty) dirty.push(this.#sessionState);
     for (const state of this.#convCache.values()) {
+      if (state.pendingTranscript.length > 0) {
+        turns.push(takePendingTurn(state));
+        state.dirty = true;
+      }
       if (state.dirty || hasActiveWork(state, "all") !== state.persistedActive) dirty.push(state);
     }
     const needsMeta = this.#nextId > this.#reservedId || this.#nextSeq > this.#reservedSeq;
     if (dirty.length === 0 && !needsMeta) return;
     this.#store.transactionSync(() => {
       if (needsMeta) this.#persistMetaReservation();
-      for (const state of dirty) this.#persistConvState(state, true);
+      for (const turn of turns) this.#indexTurn(turn);
+      for (const state of dirty) this.#persistConvState(state);
     });
+  }
+
+  /**
+   * Transcript rows of a turn still running wait in its conversation state and are indexed as one FTS row when the
+   * conversation goes idle, so a turn bills one index row instead of one per entry.
+   */
+  #settleTranscript(
+    entries: readonly EntryRecord[],
+    dirtyStates: Set<CachedConvState>,
+  ): TranscriptTurn[] {
+    const touched = new Set<CachedConvState>(dirtyStates);
+    for (const entry of entries) touched.add(this.#getConvState(entry.conversationId));
+    const carried = new Set([...touched].filter((state) => state.pendingTranscript.length > 0));
+    for (const entry of entries) {
+      const state = this.#getConvState(entry.conversationId);
+      for (const row of extractTranscriptRows(entry)) {
+        state.pendingTranscript.push({ ...row, entryId: entry.id });
+      }
+    }
+    const turns: TranscriptTurn[] = [];
+    for (const state of touched) {
+      if (state.pendingTranscript.length === 0) continue;
+      const idle = !hasActiveWork(state, "all");
+      if (idle) turns.push(takePendingTurn(state));
+      if (!idle || carried.has(state)) {
+        state.dirty = true;
+        dirtyStates.add(state);
+      }
+    }
+    return turns;
+  }
+
+  #indexTurn(turn: TranscriptTurn): void {
+    this.#write(
+      "INSERT INTO tock_transcript_fts (conversation_id, entry_id, text, timestamp) VALUES (?, ?, ?, ?)",
+      [turn.conversationId, turn.entryId, turn.text, turn.timestamp],
+    );
   }
 
   #getConvState(conversationId: number): CachedConvState {
@@ -1228,11 +1235,7 @@ export class ConversationSqliteStorage implements Storage {
       this.#convCache.set(conversationId, existing);
       return existing;
     }
-    const activeRow = this.#read<{ active: number }>(
-      "SELECT active FROM pi_conversations WHERE id = ?",
-      [conversationId],
-    )[0];
-    const state = this.#readConvStateRow(conversationId, activeRow?.active === 1);
+    const state = this.#readConvStateRow(conversationId);
     this.#insertConvCache(conversationId, state);
     return state;
   }
@@ -1263,19 +1266,19 @@ export class ConversationSqliteStorage implements Storage {
       const needsMeta = this.#nextId > this.#reservedId || this.#nextSeq > this.#reservedSeq;
       this.#store.transactionSync(() => {
         if (needsMeta) this.#persistMetaReservation();
-        this.#persistConvState(victim, true);
+        this.#persistConvState(victim);
       });
     }
     this.#convCache.delete(victimKey);
   }
 
-  #readConvStateRow(conversationId: number, persistedActive: boolean): CachedConvState {
-    const row = this.#read<{ state: ArrayBuffer }>(
-      "SELECT state FROM pi_conv_state WHERE conversation_id = ?",
+  #readConvStateRow(conversationId: number): CachedConvState {
+    const row = this.#read<{ active: number; state: ArrayBuffer }>(
+      "SELECT active, state FROM pi_conv_state WHERE conversation_id = ?",
       [conversationId],
     )[0];
-    if (row === undefined) return createEmptyConvState(conversationId, persistedActive);
-    return hydrateConvState(conversationId, row.state, persistedActive);
+    if (row === undefined) return createEmptyConvState(conversationId, false);
+    return hydrateConvState(conversationId, row.state, row.active === 1);
   }
 
   #loadConversationRecord(id: number): ConversationRecord | undefined {
@@ -1330,13 +1333,13 @@ export class ConversationSqliteStorage implements Storage {
     for (const [id, cached] of this.#convCache) {
       if (hasActiveWork(cached, "all")) states.set(id, cached);
     }
-    const activeRows = this.#read<{ id: number }>(
-      "SELECT id FROM pi_conversations WHERE active = 1",
+    const activeRows = this.#read<{ id: number; state: ArrayBuffer }>(
+      "SELECT conversation_id AS id, state FROM pi_conv_state WHERE active = 1",
       [],
     );
     for (const row of activeRows) {
       if (states.has(row.id) || this.#convCache.has(row.id)) continue;
-      states.set(row.id, this.#readConvStateRow(row.id, true));
+      states.set(row.id, hydrateConvState(row.id, row.state, true));
     }
     return Array.from(states.values());
   }
