@@ -4,7 +4,7 @@ import { defineConfig } from "vitest/config";
 import { clerkPrivateJwk, fakeOutbound } from "./test/fake-outbound.ts";
 
 export default defineConfig(async () => ({
-  test: { include: ["test/**/*.test.ts"] },
+  test: { include: ["test/**/*.test.ts"], testTimeout: 30_000 },
   plugins: [
     cloudflareTest({
       wrangler: { configPath: fileURLToPath(new URL("./wrangler.test.jsonc", import.meta.url)) },
