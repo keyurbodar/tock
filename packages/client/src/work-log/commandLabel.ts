@@ -548,11 +548,12 @@ function commandWithoutShellComments(
   return result + command.slice(cursor, end);
 }
 
+/** The heredoc delimiter word at `start`, and how many characters it spans with the blanks before it. */
 function readHeredocDelimiter(
   command: string,
   start: number,
   stripTabs: boolean,
-): { readonly heredoc: Heredoc; readonly end: number } | null {
+): { readonly heredoc: Heredoc; readonly length: number } | null {
   let index = start;
   while (command[index] === " " || command[index] === "\t") index += 1;
 
@@ -585,7 +586,7 @@ function readHeredocDelimiter(
   }
 
   if (index === wordStart || quote !== null || escaping) return null;
-  return { heredoc: { delimiter, stripTabs }, end: index };
+  return { heredoc: { delimiter, stripTabs }, length: index - start };
 }
 
 function commandAfterHeredocs(
@@ -720,12 +721,13 @@ function splitFirstShellCommand(command: string): ShellCommandSplit {
         continue;
       }
       const stripTabs = command[index + 2] === "-";
-      const delimiter = readHeredocDelimiter(command, index + (stripTabs ? 3 : 2), stripTabs);
+      const delimiterStart = index + (stripTabs ? 3 : 2);
+      const delimiter = readHeredocDelimiter(command, delimiterStart, stripTabs);
       if (delimiter === null) {
         return { firstCommand: command.trim(), remainingCommand: null, separator: null };
       }
       heredocs.push(delimiter.heredoc);
-      index = delimiter.end - 1;
+      index = delimiterStart + delimiter.length - 1;
       continue;
     }
 
@@ -845,15 +847,22 @@ function withoutShellLineContinuations(command: string, joinCrlf = true): string
   return normalizedCommand;
 }
 
-function indexAfterShellRedirection(tokens: ReadonlyArray<string>, index: number): number | null {
+/**
+ * How many tokens the redirection at `index` spans: 1 when its target is attached (`>out`), 2 when
+ * the target is the next token, "missing-target" when nothing follows it, or null for a non-redirection.
+ */
+function shellRedirectionWidth(
+  tokens: ReadonlyArray<string>,
+  index: number,
+): 1 | 2 | "missing-target" | null {
   const token = tokens[index];
   if (!token || /^[<>]\(/u.test(token)) return null;
   const match = token.match(
     /^(?:(?:(?:\d+|\*|\{[A-Za-z_][A-Za-z0-9_]*\})?(?:<<<|<<-|<<|<>|>>|>\||<&|>&|<|>))|&>>|&>)(.*)$/u,
   );
   if (!match) return null;
-  if (match[1]) return index + 1;
-  return tokens[index + 1] === undefined ? tokens.length + 1 : index + 2;
+  if (match[1]) return 1;
+  return tokens[index + 1] === undefined ? "missing-target" : 2;
 }
 
 function serializeShellTokens(tokens: ReadonlyArray<string>): string {
@@ -1129,9 +1138,9 @@ function literalCommandAliasProgramName(command: string): string | null {
 
     let commandIndex = tokens[0] === "do" || tokens[0] === "then" ? 1 : 0;
     while (commandIndex < tokens.length) {
-      const indexAfterRedirection = indexAfterShellRedirection(tokens, commandIndex);
-      if (indexAfterRedirection !== null && indexAfterRedirection <= tokens.length) {
-        commandIndex = indexAfterRedirection;
+      const redirection = shellRedirectionWidth(tokens, commandIndex);
+      if (redirection === 1 || redirection === 2) {
+        commandIndex += redirection;
         continue;
       }
       if (/^[A-Za-z_][A-Za-z0-9_]*\+?=/u.test(tokens[commandIndex] ?? "")) {
@@ -1240,9 +1249,9 @@ function wrappedShellCommandProgramName(
   if (wrappedTokens.length === 0) return null;
   let targetIndex = 0;
   while (targetIndex < wrappedTokens.length) {
-    const indexAfterRedirection = indexAfterShellRedirection(wrappedTokens, targetIndex);
-    if (indexAfterRedirection === null || indexAfterRedirection > wrappedTokens.length) break;
-    targetIndex = indexAfterRedirection;
+    const redirection = shellRedirectionWidth(wrappedTokens, targetIndex);
+    if (redirection !== 1 && redirection !== 2) break;
+    targetIndex += redirection;
   }
   const target = wrappedTokens[targetIndex];
   if (target && /^[A-Za-z_][A-Za-z0-9_]*\+?=/u.test(target)) return null;
@@ -1344,11 +1353,11 @@ function parseCommandProgramName(
   while (index < tokens.length) {
     const token = tokens[index];
     if (!token) return null;
-    const indexAfterRedirection = indexAfterShellRedirection(tokens, index);
-    if (indexAfterRedirection !== null) {
-      if (indexAfterRedirection > tokens.length) return null;
+    const redirection = shellRedirectionWidth(tokens, index);
+    if (redirection !== null) {
+      if (redirection === "missing-target") return null;
       sawRedirection = true;
-      index = indexAfterRedirection;
+      index += redirection;
       continue;
     }
     if (/^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(token)) {
@@ -1680,46 +1689,4 @@ function windowsShellScriptIndex(shell: string, tokens: ReadonlyArray<string>): 
     if (!parameter || !POWERSHELL_FLAGS.has(parameter)) return null;
   }
   return null;
-}
-
-const POWERSHELL_PROGRAMS = new Set(["powershell", "pwsh"]);
-
-const POWERSHELL_VERBS = new Set(
-  `Add Approve Assert Backup Block Build Checkpoint Clear Close Compare Complete Compress Confirm Connect Convert ConvertFrom ConvertTo Copy Debug Deny Deploy Disable Disconnect Dismount Edit Enable Enter Exit Expand Export Find ForEach Format Get Grant Group Hide Import Initialize Install Invoke Join Limit Lock Measure Merge Mount Move New Open Optimize Out Ping Pop Protect Publish Push Read Receive Redo Register Remove Rename Repair Request Reset Resize Resolve Restart Restore Resume Revoke Save Search Select Send Set Show Skip Sort Split Start Step Stop Submit Suspend Switch Sync Tee Test Trace Unblock Undo Uninstall Unlock Unprotect Unpublish Unregister Update Use Wait Watch Where Write`.split(
-    " ",
-  ),
-);
-
-function isPowerShellCmdlet(word: string): boolean {
-  const cmdlet = /^([A-Z][a-z]+(?:[A-Z][a-z]+)?)-[A-Z][A-Za-z]*$/u.exec(word);
-  return cmdlet !== null && POWERSHELL_VERBS.has(cmdlet[1]!);
-}
-
-export function commandHighlightLanguage(command: string): "powershell" | "shellscript" {
-  const program = /^(?:&\s*)?(?:"([^"]*)"|'([^']*)'|(\S+))/u.exec(command.trim());
-  const name = (program?.[1] ?? program?.[2] ?? program?.[3] ?? "")
-    .split(/[\\/]/u)
-    .at(-1)
-    ?.toLowerCase()
-    .replace(/\.exe$/u, "");
-  if (name && POWERSHELL_PROGRAMS.has(name)) return "powershell";
-  return isPowerShellScript(command) ? "powershell" : "shellscript";
-}
-
-function isPowerShellScript(command: string): boolean {
-  let rest: string | null = command.trim();
-  if (/^&\s*\S/u.test(rest)) return true;
-  for (let segment = 0; rest && segment < MAX_COMMAND_SEGMENTS; segment += 1) {
-    const { firstCommand, remainingCommand } = splitFirstShellCommand(rest);
-    const statement = firstCommand.trim();
-    if (
-      /^\$(?:env|global|local|script):/iu.test(statement) ||
-      /^\$[A-Za-z_]\w*\s+=/u.test(statement) ||
-      isPowerShellCmdlet(statement.match(/^\S+/u)?.[0] ?? "")
-    ) {
-      return true;
-    }
-    rest = remainingCommand;
-  }
-  return false;
 }
