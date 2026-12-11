@@ -12,7 +12,7 @@ import * as Rum from "./Rum"
 const supervisor = Effect.gen(function* () {
   const phase = yield* SubscriptionRef.make<ConnectionPhase>({ _tag: "Idle" })
   const appEvents = yield* PubSub.unbounded<AppEvent>()
-  return { phase, layer: Layer.succeed(ConnectionSupervisor, ConnectionSupervisor.of({ phase, appEvents, call: () => Effect.die("unused"), stream: () => Effect.die("unused") as never, wake: Effect.void })) }
+  return { phase, layer: Layer.succeed(ConnectionSupervisor, ConnectionSupervisor.of({ phase, appEvents, appEventsLive: yield* SubscriptionRef.make(0), call: () => Effect.die("unused"), stream: () => Effect.die("unused") as never, wake: Effect.void })) }
 })
 
 const beacons: Array<{ readonly url: string; readonly body: unknown }> = []

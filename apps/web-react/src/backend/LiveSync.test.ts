@@ -16,19 +16,23 @@ const KEY = `pk_test_${btoa("clerk.example.test$")}`
 const changed = (seq: number, domain: string): AppEvent =>
   ({ seq, event: "domain.changed", payload: { domain, action: "upsert", id: `${domain}-${seq}` } }) as AppEvent
 
-const runLiveSync = (drive: (fake: { phase: SubscriptionRef.SubscriptionRef<ConnectionPhase>; events: PubSub.PubSub<AppEvent> }) => Effect.Effect<void>) =>
+const runLiveSync = (
+  drive: (fake: { phase: SubscriptionRef.SubscriptionRef<ConnectionPhase>; events: PubSub.PubSub<AppEvent>; live: SubscriptionRef.SubscriptionRef<number> }) => Effect.Effect<void>,
+  initiallyLive = 0,
+) =>
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
         const phase = yield* SubscriptionRef.make<ConnectionPhase>({ _tag: "Idle" })
         const events = yield* PubSub.unbounded<AppEvent>()
+        const live = yield* SubscriptionRef.make(initiallyLive)
         const supervisor = Layer.succeed(
           ConnectionSupervisor,
-          ConnectionSupervisor.of({ phase, appEvents: events, call: () => Effect.die("unused"), stream: () => Effect.die("unused") as never, wake: Effect.void }),
+          ConnectionSupervisor.of({ phase, appEvents: events, appEventsLive: live, call: () => Effect.die("unused"), stream: () => Effect.die("unused") as never, wake: Effect.void }),
         )
         yield* Layer.build(LiveSync.layer.pipe(Layer.provide(supervisor)))
         yield* Effect.sleep("2 millis")
-        yield* drive({ phase, events })
+        yield* drive({ phase, events, live })
       }),
     ),
   )
@@ -55,10 +59,8 @@ describe("LiveSync", () => {
     let reconnects = 0
     const stop = liveSyncHub.onReconnect(() => void reconnects++)
     const phases: string[] = []
-    const seen: string[] = []
-    const stopDomain = liveSyncHub.onDomainChange("skills", (change) => void seen.push(String(change.id)))
     const afterConnected: number[] = []
-    await runLiveSync(({ phase, events }) =>
+    await runLiveSync(({ phase, live }) =>
       Effect.gen(function* () {
         for (const generation of [1, 2]) {
           yield* SubscriptionRef.set(phase, { _tag: "Connecting", attempt: 1, stage: "opening" })
@@ -68,18 +70,23 @@ describe("LiveSync", () => {
           yield* Effect.sleep("2 millis")
           phases.push(useAppStore.getState().connection._tag)
           afterConnected.push(reconnects)
-          yield* PubSub.publish(events, { seq: 0, event: "events.subscribed", payload: null } as AppEvent)
-          yield* PubSub.publish(events, changed(generation, "skills"))
+          yield* SubscriptionRef.set(live, generation)
           yield* Effect.sleep("2 millis")
         }
       }),
     )
     stop()
-    stopDomain()
     expect(phases).toEqual(["Connecting", "Connected", "Connecting", "Connected"])
     expect(afterConnected).toEqual([0, 1])
     expect(reconnects).toBe(2)
-    expect(seen).toEqual(["skills-1", "skills-2"])
+  })
+
+  it("refetches at once when it starts after the subscription already went live", async () => {
+    let reconnects = 0
+    const stop = liveSyncHub.onReconnect(() => void reconnects++)
+    await runLiveSync(() => Effect.sleep("2 millis"), 1)
+    stop()
+    expect(reconnects).toBe(1)
   })
 
   it("stops when its scope closes", async () => {

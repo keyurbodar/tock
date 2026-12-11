@@ -112,6 +112,8 @@ export class ConnectionSupervisor extends Context.Service<
     readonly phase: SubscriptionRef.SubscriptionRef<ConnectionPhase>
     /** Every app announcement, from one shared `events.subscribe` per session. */
     readonly appEvents: PubSub.PubSub<AppEvent>
+    /** How many sessions' app-event subscriptions have gone live; state read after it changes misses no announcement. */
+    readonly appEventsLive: SubscriptionRef.SubscriptionRef<number>
     /** One unary call on the live session; waits briefly for a socket, then fails `disconnected`. */
     readonly call: <Tag extends RequestTag>(tag: Tag, payload: PayloadOf<Tag>) => Effect.Effect<ResponseOf<Tag>, RequestError>
     /** A subscription that follows the connection: it restarts on every new session and ends only when interrupted. */
@@ -130,6 +132,7 @@ export const layer = Layer.effect(
     const phase = yield* SubscriptionRef.make<ConnectionPhase>({ _tag: "Idle" })
     const session = yield* SubscriptionRef.make(Option.none<Session>())
     const appEvents = yield* PubSub.unbounded<AppEvent>()
+    const appEventsLive = yield* SubscriptionRef.make(0)
     const wakeups = yield* SubscriptionRef.make(0)
     const wake = SubscriptionRef.update(wakeups, (n) => n + 1)
     const wokenSince = (seen: number) =>
@@ -408,7 +411,11 @@ export const layer = Layer.effect(
     }
 
     yield* sessionStream("events.subscribe", () => ({})).pipe(
-      Stream.runForEach((event) => PubSub.publish(appEvents, event as AppEvent)),
+      Stream.runForEach((event) =>
+        (event as AppEvent).event === "events.subscribed"
+          ? SubscriptionRef.update(appEventsLive, (live) => live + 1)
+          : PubSub.publish(appEvents, event as AppEvent),
+      ),
       Effect.forkScoped,
     )
 
@@ -435,6 +442,7 @@ export const layer = Layer.effect(
     return ConnectionSupervisor.of({
       phase,
       appEvents,
+      appEventsLive,
       call,
       // oxlint-disable-next-line kiko/no-as-cast -- the stream carries the tag's event schema type
       stream: (tag, payload) => sessionStream(tag, payload) as Stream.Stream<EventOf<typeof tag>>,
