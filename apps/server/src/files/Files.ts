@@ -23,7 +23,6 @@ import {
   truncateR2KeySegment,
   type ExtractedFileResult,
   type FileMetaWithLocator,
-  type FilePutOptions,
   type FileSearchHit,
   type FileSearchWithMetaHit,
   type StoredFileSearchItem,
@@ -56,7 +55,7 @@ export class Files extends Context.Service<
       mime: string,
       bytes: Uint8Array,
       sessionId?: string | null,
-      opts?: FilePutOptions,
+      preExtracted?: ExtractedPayload,
     ) => Effect.Effect<FileMeta, FileTooLarge>;
     readonly get: (id: string) => Effect.Effect<{ readonly meta: FileMeta; readonly bytes: Uint8Array } | null>;
     readonly getMeta: (id: string) => Effect.Effect<FileMeta | null>;
@@ -131,7 +130,7 @@ const make = Effect.gen(function* () {
     mime: string,
     bytes: Uint8Array,
     sessionId: string | null = null,
-    opts?: FilePutOptions,
+    preExtracted?: ExtractedPayload,
   ) {
     const size = bytes.byteLength;
     if (!bucket && size > MAX_SQLITE_BLOB_BYTES) {
@@ -144,9 +143,9 @@ const make = Effect.gen(function* () {
       bucket && r2Key
         ? Effect.promise(() => bucket.put(r2Key, bytes, { httpMetadata: { contentType: mime } }))
         : Effect.void;
-    const pre = opts?.preExtracted ? withDimensions(opts.preExtracted, bytes, mime) : null;
+    const pre = preExtracted ? withDimensions(preExtracted, bytes, mime) : null;
     const [, extracted] = yield* Effect.all(
-      [upload, pre === null && !opts?.skipExtract ? extractPayload(bytes, name, mime) : Effect.succeed(null)],
+      [upload, pre === null ? extractPayload(bytes, name, mime) : Effect.succeed(null)],
       { concurrency: 2 },
     );
     if (extracted && !extracted.ok) {

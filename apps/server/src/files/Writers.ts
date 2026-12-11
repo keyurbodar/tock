@@ -6,7 +6,7 @@ import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { toStoredFileSummary, type FilePutOptions, type StoredFileSummary } from "./file-model.js";
+import { toStoredFileSummary, type StoredFileSummary } from "./file-model.js";
 import { Files, type FileTooLarge } from "./Files.js";
 import { inferMimeFromName, MIME_BY_FORMAT } from "./mime.js";
 import { Workspace } from "./Workspace.js";
@@ -72,16 +72,6 @@ const buildCsvText = (input: ArtifactInput, delimiter: "," | "\t"): Effect.Effec
   if (input.content !== undefined) return Effect.succeed(input.content);
   return Effect.fail(new WriterFailed({ detail: "csv_rows_or_content_required" }));
 };
-
-/**
- * Generated documents carry their own text; archives and opaque binaries are stored unread.
- * @mutants-skip Saves re-extracting what the writer produced; Files reads back the same text either way.
- */
-function putOptions(artifact: GeneratedArtifact): FilePutOptions | undefined {
-  if (artifact.preExtracted) return { preExtracted: artifact.preExtracted };
-  if (artifact.format === "binary" || artifact.format === "zip") return { skipExtract: true };
-  return undefined;
-}
 
 const make = Effect.gen(function* () {
   const files = yield* Files;
@@ -194,7 +184,7 @@ const make = Effect.gen(function* () {
       parsed,
       (spec) =>
         Effect.exit(
-          Effect.flatMap(generate(spec), (item) => files.put(item.name, item.mime, item.bytes, sessionId, putOptions(item))),
+          Effect.flatMap(generate(spec), (item) => files.put(item.name, item.mime, item.bytes, sessionId, item.preExtracted)),
         ),
       { concurrency: ARTIFACT_CONCURRENCY },
     );

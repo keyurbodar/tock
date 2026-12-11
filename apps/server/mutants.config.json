@@ -6,7 +6,6 @@
     "src/**/*.test.ts"
   ],
   "skipped": {
-    "src/files/Writers.ts putOptions": "Equivalent: it only spares Files from re-extracting text the writer already produced; readExtracted returns the same text with or without it (measured for PDF, DOCX and XLSX). Marked @mutants-skip in place.",
     "src/memory/Memory.ts setRecallCache": "Equivalent: it only fills the recall cache; recall returns the same text with or without it. Marked @mutants-skip in place."
   }
 }

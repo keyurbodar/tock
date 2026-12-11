@@ -1,6 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vitest";
+import { Files } from "../src/files/Files.js";
 import { Writers } from "../src/files/Writers.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { extractDocument, runtimeFor } from "./support/domain.js";
@@ -22,6 +23,17 @@ describe("generated files", () => {
         Effect.flip(Writers.use((writers) => writers.createStored([{ name: "huge.txt", format: "text", content: "x".repeat(5 * 1024 * 1024) }], null))),
       );
       expect(tooBig).toMatchObject({ _tag: "FileTooLarge" });
+    }));
+
+  it("finds a generated binary file by its text as soon as it is stored, as it finds an upload", () =>
+    inDO("writers-binary-search@test", async (state) => {
+      const domain = runtimeFor(state);
+      const [stored] = await domain.runPromise(
+        Writers.use((writers) => writers.createStored([{ name: "minutes.txt", format: "binary", base64: btoa("quarterly minutes") }], null)),
+      );
+      const uploaded = await domain.runPromise(Files.use((files) => files.put("agenda.txt", "text/plain", new TextEncoder().encode("quarterly agenda"))));
+      const hits = await domain.runPromise(Files.use((files) => files.search("quarterly")));
+      expect(hits.map((hit) => hit.fileId).sort()).toEqual([stored!.id, uploaded.id].sort());
     }));
 });
 

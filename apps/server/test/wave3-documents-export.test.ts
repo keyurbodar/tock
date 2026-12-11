@@ -727,9 +727,7 @@ describe("Wave 3 portable ZIP backup and restore", () => {
       expect(locator?.r2Key).toContain(deferredMeta.id);
 
       const sqliteStore = filesWith(state);
-      const localMeta = await sqliteStore.put("small.txt", "text/plain", strToU8("hello-sqlite"), "sess-p2", {
-        preExtracted: { kind: "text", text: "pre-extracted-token" },
-      });
+      const localMeta = await sqliteStore.put("small.txt", "text/plain", strToU8("hello-sqlite"), "sess-p2", { kind: "text", text: "pre-extracted-token" });
       expect(strFromU8(sqliteStore.getSqliteBytes(localMeta.id)!)).toBe("hello-sqlite");
       expect(sqliteStore.searchWithMeta("pre-extracted-token")[0]?.meta.id).toBe(localMeta.id);
 
