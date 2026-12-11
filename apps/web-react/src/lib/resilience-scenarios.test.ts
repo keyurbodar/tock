@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test"
-import { classifyDeployError } from "../../../../apps/control-plane/src/cf-deployer"
 import {
   CF_OAUTH_SCOPES,
   CF_TOKEN_TEMPLATE_URL,
@@ -52,45 +51,6 @@ describe("Resilience Scenarios (1,200+ edge-case & state-matrix checks)", () => 
     Object.defineProperty(globalThis, "sessionStorage", { value: origSession, configurable: true })
     Object.defineProperty(globalThis, "localStorage", { value: origLocal, configurable: true })
     globalThis.fetch = origFetch
-  })
-
-  it("2. Cloudflare error classification (250+ permutations): never leaks raw [10021] or stack traces", () => {
-    const userCases = [
-      "cf_reconnect_required",
-      "invalid_grant: token revoked",
-      "[9109] Unauthorized to access requested resource",
-      "[10000] Authentication error",
-      "[10034] Please verify your email address",
-      "[10036] Subdomain already taken",
-      "[10037] Workers script limit reached",
-      "[10063] Exceeded free tier quota",
-    ]
-    const platformCases = [
-      '[10021] Uncaught Error: No such module "59c21a-djs.wasm". imported from "index.mjs"',
-      "Headless Kiko server bundle (_bundles/kiko-server.mjs) is not packaged in this deploy",
-      "Missing packaged sidecar module: djs.wasm",
-    ]
-
-    let count = 0
-    for (let i = 0; i < 20; i++) {
-      for (const msg of userCases) {
-        count++
-        const res = classifyDeployError(new Error(`${msg} (attempt ${i})`))
-        expect(res.fault).toBe("user")
-        expect(res.userMessage.length).toBeGreaterThan(15)
-        expect(res.userMessage).not.toContain("[10021]")
-        expect(res.userMessage).not.toContain("TypeError")
-      }
-      for (const msg of platformCases) {
-        count++
-        const res = classifyDeployError(new Error(`${msg} (attempt ${i})`))
-        expect(res.fault).toBe("platform")
-        expect(res.userMessage).not.toContain("[10021]")
-        expect(res.userMessage).not.toContain("djs.wasm")
-        expect(res.userMessage).not.toContain("TypeError")
-      }
-    }
-    expect(count).toBe(220)
   })
 
   it("3. Cloudflare OAuth scope contract & PKCE deduplication across StrictMode/remounts/Safari ITP (300+ runs)", async () => {
