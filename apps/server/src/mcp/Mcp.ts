@@ -9,7 +9,7 @@ import { DoStorage } from "../platform/DoStorage.js";
 import { DomainEvents } from "../platform/DomainEvents.js";
 import * as Clock from "effect/Clock";
 import type { MCPClientManager } from "agents/mcp/client";
-import { DurableObjectOAuthClientProvider } from "agents/mcp/do-oauth-client-provider";
+import type { DurableObjectOAuthClientProvider } from "agents/mcp/do-oauth-client-provider";
 import { newConnectorId } from "@kiko/protocol";
 import { parseJsonStringList } from "../lib/sql.js";
 import { Guards, SubrequestBudgetError } from "../runtime/Guards.js";
@@ -409,11 +409,13 @@ const make = Effect.gen(function* () {
     return yield* findServer(name);
   });
 
-  function createOAuthProvider(
+  /** Loaded with the MCP client: the OAuth provider pulls in the MCP SDK. */
+  async function createOAuthProvider(
     serverId: string,
     callbackUrl: string,
     clientId?: string,
-  ): DurableObjectOAuthClientProvider {
+  ): Promise<DurableObjectOAuthClientProvider> {
+    const { DurableObjectOAuthClientProvider } = await import("agents/mcp/do-oauth-client-provider");
     const authProvider = new DurableObjectOAuthClientProvider(storage, "kiko", callbackUrl);
     authProvider.serverId = serverId;
     if (clientId) authProvider.clientId = clientId;
@@ -458,7 +460,7 @@ const make = Effect.gen(function* () {
         url: server.url,
         name: server.name,
         callbackUrl,
-        transport: { authProvider: createOAuthProvider(serverId, callbackUrl), type: "auto" },
+        transport: { authProvider: await createOAuthProvider(serverId, callbackUrl), type: "auto" },
       }),
     );
     return yield* Effect.gen(function* () {
@@ -571,7 +573,7 @@ const make = Effect.gen(function* () {
               clientId: stored.client_id ?? undefined,
               authUrl: stored.auth_url ?? undefined,
               transport: {
-                authProvider: createOAuthProvider(
+                authProvider: await createOAuthProvider(
                   targetServerId,
                   stored.callback_url,
                   stored.client_id ?? undefined,
@@ -834,7 +836,7 @@ const make = Effect.gen(function* () {
         clientId: stored.client_id ?? undefined,
         authUrl: stored.auth_url ?? undefined,
         transport: {
-          authProvider: createOAuthProvider(
+          authProvider: await createOAuthProvider(
             serverId,
             stored.callback_url,
             stored.client_id ?? undefined,

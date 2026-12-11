@@ -392,7 +392,7 @@ export async function executeRoutine(
     if (routine.surfaceId && checkPayload) {
       const extracted = extractSurfacePatches(checkPayload);
       if (extracted) {
-        const updated = deps.domain.runSync(deps.surfaces.update({
+        const updated = await deps.domain.runPromise(deps.surfaces.update({
           id: routine.surfaceId,
           dataPatches: extracted.patches,
         }));

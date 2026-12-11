@@ -355,12 +355,12 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         routines: RoutineStore;
       };
       const domain = domainOf(instance);
-      const created = domain.runSync(surfaces.upsert({
+      const created = (await domain.runPromise(surfaces.upsert({
         id: "metrics-panel",
         title: "Live Metrics",
         layout: [{ type: "Stats", items: [{ label: "Active Users", value: { $bind: "/users" } }] }],
         data: { users: 10 },
-      }));
+      })));
       expect(created.ok).toBe(true);
 
       const r = await routines.upsert({
@@ -386,7 +386,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         visuals: Visuals["Service"];
       };
       const domain = domainOf(instance);
-      const updated = domain.runSync(surfaces.get("metrics-panel"));
+      const updated = (await domain.runPromise(surfaces.get("metrics-panel")));
       expect(updated?.data).toEqual({ users: 42 });
       expect(updated?.version).toBe(2);
       const lastRun = routines.listRuns(routineId)[0];

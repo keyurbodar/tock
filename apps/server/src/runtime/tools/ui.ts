@@ -103,7 +103,7 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
     parameters: ShowVisualParams,
     async execute(args, api) {
       const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      const saved = deps.domain.runSync(deps.surfaces.upsertVisual({
+      const saved = await deps.domain.runPromise(deps.surfaces.upsertVisual({
         id: args.id,
         channelId,
         title: args.title,
@@ -134,7 +134,7 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
       "Update an existing live OpenUI visual card in place by id without duplicating it: pass `patch` (partial OpenUI Lang statements merged by identifier), `code` (full replacement), `state` (initial $state overrides), or `close: true`.",
     parameters: UpdateVisualParams,
     async execute(args) {
-      const updated = deps.domain.runSync(deps.surfaces.updateVisual({
+      const updated = await deps.domain.runPromise(deps.surfaces.updateVisual({
         id: args.id,
         title: args.title,
         code: args.code,
@@ -167,7 +167,7 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
     async execute(args, api) {
       const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
       if (args.code !== undefined) {
-        const saved = deps.domain.runSync(deps.surfaces.upsertVisual({
+        const saved = await deps.domain.runPromise(deps.surfaces.upsertVisual({
           id: args.id,
           channelId,
           title: args.title,
@@ -189,7 +189,7 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
           ...(saved.warnings.length ? { warnings: saved.warnings } : {}),
         });
       }
-      const saved = deps.domain.runSync(deps.surfaces.upsert({
+      const saved = await deps.domain.runPromise(deps.surfaces.upsert({
         id: args.id,
         channelId,
         title: args.title,
@@ -222,7 +222,7 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
     parameters: UpdateSurfaceParams,
     async execute(args) {
       if (args.code !== undefined || args.patch !== undefined) {
-        const updated = deps.domain.runSync(deps.surfaces.updateVisual({
+        const updated = await deps.domain.runPromise(deps.surfaces.updateVisual({
           id: args.id,
           title: args.title,
           code: args.code,
@@ -244,7 +244,7 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
           ...(updated.warnings.length ? { warnings: updated.warnings } : {}),
         });
       }
-      const updated = deps.domain.runSync(deps.surfaces.update({
+      const updated = await deps.domain.runPromise(deps.surfaces.update({
         id: args.id,
         title: args.title,
         palette: args.palette,

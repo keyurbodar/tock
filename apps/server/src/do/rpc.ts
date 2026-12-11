@@ -699,13 +699,13 @@ export async function dispatchRpcRequest(
       return { hits: hits.slice(0, limit) };
     }
     case "surface.list":
-      return { surfaces: ctx.domain.runSync(ctx.surfaces.list({ channelId: frame.channelId, status: frame.status })) };
+      return { surfaces: await ctx.domain.runPromise(ctx.surfaces.list({ channelId: frame.channelId, status: frame.status })) };
     case "surface.get":
-      return { surface: ctx.domain.runSync(ctx.surfaces.get(frame.surfaceId)) ?? null };
+      return { surface: await ctx.domain.runPromise(ctx.surfaces.get(frame.surfaceId)) ?? null };
     case "surface.action": {
       const sessionId = frame.sessionId;
       const channelId = ctx.domain.runSync(ctx.threads.channelConfigBySession(sessionId))?.threadId ?? null;
-      const checked = ctx.domain.runSync(ctx.surfaces.validateAction(frame.surfaceId, frame.version, frame.target, frame.values, channelId));
+      const checked = await ctx.domain.runPromise(ctx.surfaces.validateAction(frame.surfaceId, frame.version, frame.target, frame.values, channelId));
       if (!checked.ok) return { ok: false, error: checked.error };
       ctx.announce("surface.updated", checked.surface);
       const payload = JSON.stringify({
@@ -721,12 +721,12 @@ export async function dispatchRpcRequest(
       return { ok: true, event: checked.event, surfaceId: checked.surface.id, version: checked.surface.version };
     }
     case "surface.close": {
-      const closed = ctx.domain.runSync(ctx.surfaces.close(frame.surfaceId));
+      const closed = await ctx.domain.runPromise(ctx.surfaces.close(frame.surfaceId));
       if (closed) ctx.announce("surface.updated", closed);
       return { surface: closed };
     }
     case "surface.delete":
-      return { deleted: ctx.domain.runSync(ctx.surfaces.delete(frame.surfaceId)) };
+      return { deleted: await ctx.domain.runPromise(ctx.surfaces.delete(frame.surfaceId)) };
     case "visual.share":
       return await ctx.domain.runPromise(ctx.visuals.createShareToken(
         frame.visualId,
