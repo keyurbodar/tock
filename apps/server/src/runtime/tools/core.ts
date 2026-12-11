@@ -73,7 +73,7 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
     async execute(args, api) {
       const rawLimit = args.limit ?? 8;
       const limit = Number.isFinite(rawLimit) ? Math.min(50, Math.max(1, Math.floor(rawLimit))) : 8;
-      return okJson(await deps.memory.searchHybrid(args.query, limit, channelIdOf(deps, api)));
+      return okJson(await deps.domain.runPromise(deps.memory.searchHybrid(args.query, limit, channelIdOf(deps, api))));
     },
     }),
     defineTool({
@@ -113,13 +113,13 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
     async execute(args, api) {
       switch (args.action) {
         case "topics":
-          return okJson({ topics: deps.memory.listTopics(channelIdOf(deps, api)) }, true);
+          return okJson({ topics: deps.domain.runSync(deps.memory.listTopics(channelIdOf(deps, api))) }, true);
         case "delete_topic":
           if (!args.topic) return errJson("topic_required");
           if (args.channelId !== undefined) return errJson("channel_scope_unsupported_for_delete_topic");
-          return okJson({ deleted: deps.memory.deleteTopic(args.topic) });
+          return okJson({ deleted: deps.domain.runSync(deps.memory.deleteTopic(args.topic)) });
         case "reset":
-          return okJson(deps.memory.reset(args.channelId ?? null));
+          return okJson(deps.domain.runSync(deps.memory.reset(args.channelId ?? null)));
         default: {
           const _exhaustive: never = args.action;
           throw new Error(`unsupported_memory_action:${String(_exhaustive)}`);

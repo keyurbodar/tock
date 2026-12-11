@@ -33,7 +33,7 @@ import type { PluginStore } from "../mcp/plugins.js";
 import type { Notes } from "../memory/Notes.js";
 import type { Reports } from "../memory/Reports.js";
 import type { SkillStore } from "../memory/skills.js";
-import type { UnifiedMemory } from "../memory/store.js";
+import type { Memory } from "../memory/Memory.js";
 import { DjsRuntime } from "../runtime/djs.js";
 import { allowedSpec, parseModelSpec } from "../runtime/models.js";
 import type { SubagentPool } from "../runtime/subagents.js";
@@ -84,7 +84,7 @@ export interface KikoContext {
   readonly scheduler: KikoScheduler;
   readonly settingsStore: Settings["Service"];
   readonly vault: Vault["Service"];
-  readonly memory: UnifiedMemory;
+  readonly memory: Memory["Service"];
   readonly guards: Guards["Service"];
   readonly mcp: Mcp["Service"];
   readonly catalog: CatalogStore;

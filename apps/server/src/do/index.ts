@@ -39,7 +39,7 @@ import { PluginStore } from "../mcp/plugins.js";
 import { Notes } from "../memory/Notes.js";
 import { Reports } from "../memory/Reports.js";
 import { SkillStore } from "../memory/skills.js";
-import { createProviderEmbedder, UnifiedMemory } from "../memory/store.js";
+import { Memory } from "../memory/Memory.js";
 import { ChatLog } from "../runtime/ChatLog.js";
 import type { DjsRunResult, DjsRuntime } from "../runtime/djs.js";
 import {
@@ -92,7 +92,7 @@ export class TockDO extends DurableObject<Env> {
   readonly domain: DomainRuntime;
   private readonly settingsStore: Settings["Service"];
   private readonly vault: Vault["Service"];
-  private readonly memory: UnifiedMemory;
+  private readonly memory: Memory["Service"];
   private readonly guards: Guards["Service"];
   private readonly mcp: Mcp["Service"];
   private readonly catalog: CatalogStore;
@@ -209,7 +209,7 @@ export class TockDO extends DurableObject<Env> {
     const built = buildModels(this.domain, this.vault);
     this.models = built.models;
     this.credentials = built.credentials;
-    this.memory = new UnifiedMemory(ctx.storage, createProviderEmbedder(this.credentials, env));
+    this.memory = this.domain.runSync(Memory);
     this.guards = this.domain.runSync(Guards);
     this.chatLog = this.domain.runSync(ChatLog);
     this.stream = new SessionStreamHub({
@@ -968,17 +968,17 @@ export class TockDO extends DurableObject<Env> {
   async oauthRevokeGrant(owner: string, idPrefix: string) { await this.lifecycle.start(); return this.oauth.revokeGrant(owner, idPrefix); }
   async connectMcpOAuth(name: string, url: string, callbackHost: string) { await this.lifecycle.start(); return this.domain.runPromise(this.mcp.connectOAuth(name, url, callbackHost)); }
   async runCodemode(code: string, params: Record<string, unknown> = {}): Promise<DjsRunResult> { await this.lifecycle.start(); this.domain.runSync(this.guards.resetSlice()); return this.djs.runCode(code, params); }
-  async writeMemory(batch: Parameters<UnifiedMemory["applyBatch"]>[0]) { await this.lifecycle.start(); return this.memory.applyBatch(batch); }
-  async searchMemory(query: string, limit = 6, channelId?: string) { await this.lifecycle.start(); return this.memory.searchHybrid(query, limit, channelId); }
+  async writeMemory(batch: Parameters<Memory["Service"]["applyBatch"]>[0]) { await this.lifecycle.start(); return this.domain.runSync(this.memory.applyBatch(batch)); }
+  async searchMemory(query: string, limit = 6, channelId?: string) { await this.lifecycle.start(); return this.domain.runPromise(this.memory.searchHybrid(query, limit, channelId)); }
   async listChannelsForMcp() {
     await this.lifecycle.start();
     return this.domain.runSync(this.threads.list()).map((c) => ({ id: c.id, title: c.meta.title ?? c.title, preview: c.preview, unread: c.meta.unread, archived: c.meta.archived, folder: c.meta.folder }));
   }
   async readWorkspaceFile(path: string) { await this.lifecycle.start(); return { path, content: this.workspace.read(path) }; }
   async readWorkspaceEntry(path: string) { await this.lifecycle.start(); return this.workspace.readEntry(path); }
-  async renderAutoContext(query: string, channelId?: string) { await this.lifecycle.start(); return this.memory.renderAutoContext(query, channelId); }
-  async listMemoryRevisions(limit = 20) { await this.lifecycle.start(); return this.memory.listCoreRevisions(limit); }
-  async restoreMemoryRevision(revisionId: number) { await this.lifecycle.start(); return this.memory.restoreCoreRevision(revisionId); }
+  async renderAutoContext(query: string, channelId?: string) { await this.lifecycle.start(); return this.domain.runSync(this.memory.renderAutoContext(query, channelId)); }
+  async listMemoryRevisions(limit = 20) { await this.lifecycle.start(); return this.domain.runSync(this.memory.listCoreRevisions(limit)); }
+  async restoreMemoryRevision(revisionId: number) { await this.lifecycle.start(); return this.domain.runSync(this.memory.restoreCoreRevision(revisionId)); }
   async sendChannelMessageForMcp(text: string, channelId?: string) {
     await this.lifecycle.start();
     if (channelId !== undefined && channelId !== "") {

@@ -1,7 +1,12 @@
 import { env as testEnv } from "cloudflare:test";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Mcp from "../../src/mcp/Mcp.js";
+import * as Embeddings from "../../src/memory/Embeddings.js";
+import * as Memory from "../../src/memory/Memory.js";
+import { DoStorage } from "../../src/platform/DoStorage.js";
 import type { McpClientCapability } from "../../src/platform/DoMcpClient.js";
 import * as Guards from "../../src/runtime/Guards.js";
 import { makeDomainRuntime } from "../../src/platform/DomainRuntime.js";
@@ -185,3 +190,50 @@ export const syncView = <S extends object>(
       };
     },
   }) as unknown as Mixed<S, never>;
+
+const MEMORY_ASYNC = [
+  "searchHybrid",
+  "applyBatchWithEmbeddings",
+  "renderQueryRecallHybrid",
+  "consolidateWithModel",
+] as const;
+
+/** A runtime holding only Memory over `state`, embedding with `embed` (or with embeddings off when omitted). */
+export const memoryRuntime = (
+  state: DurableObjectState,
+  embed?: (texts: readonly string[]) => Promise<readonly Float32Array[]>,
+) => {
+  const embeddings = Embeddings.Embeddings.of({
+    configured: embed !== undefined,
+    embed: (texts) =>
+      embed
+        ? Effect.tryPromise({
+            try: () => embed(texts),
+            catch: (cause) =>
+              new Embeddings.EmbeddingFailed({
+                reason: "transport",
+                provider: "test",
+                detail: cause instanceof Error ? cause.message : String(cause),
+              }),
+          })
+        : Effect.succeed([]),
+  });
+  const runtime = ManagedRuntime.make(
+    Memory.layer.pipe(
+      Layer.provide(Layer.succeed(Embeddings.Embeddings, embeddings)),
+      Layer.provide(
+        Layer.succeed(DoStorage, DoStorage.of({ storage: state.storage, sql: state.storage.sql })),
+      ),
+    ),
+  );
+  return { runtime: runtime as unknown as DomainRuntime, memory: runtime.runSync(Memory.Memory) };
+};
+
+/** The Memory service over `state`, embedding with `embed` (or with embeddings switched off when omitted). */
+export const memoryWith = (
+  state: DurableObjectState,
+  embed?: (texts: readonly string[]) => Promise<readonly Float32Array[]>,
+) => {
+  const { runtime, memory } = memoryRuntime(state, embed);
+  return view(runtime, memory, MEMORY_ASYNC);
+};

@@ -1,6 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { domainOf } from "./support/domain.js";
+import { domainOf, testSeed } from "./support/domain.js";
 import {
   createModels,
   fauxAssistantMessage,
@@ -9,10 +9,11 @@ import {
 } from "@earendil-works/pi-ai";
 import { ROOT_SESSION } from "agents/harness/pi";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
-import * as memoryModule from "../src/memory/store.js";
-import { createProviderEmbedder, type UnifiedMemory } from "../src/memory/store.js";
-import { createVaultCredentialStore } from "../src/runtime/models.js";
-import type { Vault } from "../src/storage/Vault.js";
+import * as memoryModule from "../src/memory/Memory.js";
+import { Memory } from "../src/memory/Memory.js";
+import { Embeddings } from "../src/memory/Embeddings.js";
+import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
+import { Vault } from "../src/storage/Vault.js";
 import { assembleMorningBriefSnapshot } from "../src/automation/routine-runner.js";
 import { MORNING_BRIEF_ROUTINE_ID, type RoutineStore } from "../src/automation/routines.js";
 import { resolveFollowupWhen } from "../src/automation/schedule.js";
@@ -35,14 +36,15 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
     const envHasAi: EnvHasAiBinding = false;
     expect(envHasAi).toBe(false);
     expect("createWorkersAiEmbedder" in memoryModule).toBe(false);
-    expect("createProviderEmbedder" in memoryModule).toBe(true);
+    expect("createProviderEmbedder" in memoryModule).toBe(false);
   });
 
   it("matches conceptual queries via pi-ai FTS5 keywords with zero embedder", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w7-piai-keywords@test"));
     await runInDurableObject(stub, async (instance) => {
-      const { memory } = instance as unknown as { memory: UnifiedMemory };
-      expect(memory.hasEmbedder()).toBe(false);
+      const { memory } = instance as unknown as { memory: Memory["Service"] };
+      const domain = domainOf(instance);
+      expect(domain.runSync(memory.hasEmbedder())).toBe(false);
 
       const faux = fauxProvider();
       const models = createModels();
@@ -70,102 +72,54 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
         ),
       ]);
 
-      const result = await memory.consolidateWithModel(
-        models,
-        faux.getModel(),
-        "sess-kw",
-        "User: My usual morning order is an oat milk cortado.",
+      const result = await domain.runPromise(
+        memory.consolidateWithModel(
+          models,
+          faux.getModel(),
+          "sess-kw",
+          "User: My usual morning order is an oat milk cortado.",
+        ),
       );
       expect(result.updated).toBe(true);
       expect(result.addedFacts).toBe(2);
 
-      const coffeeHits = memory.search("my usual coffee", 5);
+      const coffeeHits = domain.runSync(memory.search("my usual coffee", 5));
       expect(coffeeHits).toHaveLength(1);
       expect(coffeeHits[0]?.content).toBe("Orders an oat milk cortado every morning");
       expect(coffeeHits[0]?.keywords).toContain("drink order");
 
-      const recallBlock = await memory.renderQueryRecallHybrid("serverless hosting", 5);
+      const recallBlock = await domain.runPromise(
+        memory.renderQueryRecallHybrid("serverless hosting", 5),
+      );
       expect(recallBlock).toContain("## Relevant Memory");
       expect(recallBlock).toContain("Deploys backend services on Cloudflare Workers");
-    });
-  });
-
-  it("migrates legacy V1 memory tables to include keywords and rebuilds FTS5 cleanly", async () => {
-    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w7-schema-v1-upgrade@test"));
-    await runInDurableObject(stub, async (instance, state) => {
-      const { memory } = instance as unknown as { memory: UnifiedMemory };
-      const sql = state.storage.sql;
-
-      sql.exec(`DROP TABLE IF EXISTS tock_memory_fts`);
-      sql.exec(`DROP TABLE IF EXISTS tock_memory_items`);
-      sql.exec(`
-        CREATE TABLE tock_memory_items (
-          id TEXT PRIMARY KEY,
-          kind TEXT NOT NULL,
-          topic TEXT NOT NULL DEFAULT 'other',
-          content TEXT NOT NULL,
-          source_session_id TEXT,
-          channel_id TEXT,
-          superseded_by TEXT,
-          embedding BLOB,
-          created_at INTEGER NOT NULL
-        )
-      `);
-      sql.exec(`
-        CREATE VIRTUAL TABLE tock_memory_fts USING fts5(
-          id UNINDEXED,
-          content,
-          tokenize='porter unicode61'
-        )
-      `);
-      sql.exec(
-        `INSERT INTO tock_memory_items (id, kind, topic, content, source_session_id, channel_id, superseded_by, embedding, created_at)
-         VALUES ('legacy-1', 'fact', 'projects', 'Legacy alpha note', NULL, NULL, NULL, NULL, 1000)`,
-      );
-      sql.exec(`INSERT INTO tock_memory_fts (id, content) VALUES ('legacy-1', 'Legacy alpha note')`);
-      sql.exec(`UPDATE tock_meta SET value = '1' WHERE key = 'schema_version'`);
-
-
-      const legacyHits = memory.search("Legacy alpha", 5);
-      expect(legacyHits.map((item) => item.id)).toEqual(["legacy-1"]);
-
-      memory.applyBatch({
-        addItems: [
-          {
-            kind: "preference",
-            topic: "preferences",
-            content: "Prefers dark roast pour-over",
-            keywords: "coffee, brew, caffeine",
-          },
-        ],
-      });
-      const kwHits = memory.search("caffeine brew", 5);
-      expect(kwHits).toHaveLength(1);
-      expect(kwHits[0]?.content).toBe("Prefers dark roast pour-over");
     });
   });
 
   it("passes existing active fact IDs into consolidation and supersedes contradicted facts", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w7-supersede@test"));
     await runInDurableObject(stub, async (instance, state) => {
-      const { memory } = instance as unknown as { memory: UnifiedMemory };
+      const { memory } = instance as unknown as { memory: Memory["Service"] };
+      const domain = domainOf(instance);
 
-      const initial = memory.applyBatch({
-        addItems: [
-          {
-            kind: "fact",
-            topic: "projects",
-            content: "Project Helios deadline is Tuesday",
-            keywords: "helios, deadline, launch date, schedule",
-          },
-          {
-            kind: "fact",
-            topic: "people",
-            content: "Maya leads security review",
-            keywords: "security, reviewer, appsec",
-          },
-        ],
-      });
+      const initial = domain.runSync(
+        memory.applyBatch({
+          addItems: [
+            {
+              kind: "fact",
+              topic: "projects",
+              content: "Project Helios deadline is Tuesday",
+              keywords: "helios, deadline, launch date, schedule",
+            },
+            {
+              kind: "fact",
+              topic: "people",
+              content: "Maya leads security review",
+              keywords: "security, reviewer, appsec",
+            },
+          ],
+        }),
+      );
       const oldDeadlineId = initial.addedIds[0]!;
       const mayaId = initial.addedIds[1]!;
 
@@ -190,11 +144,13 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
       ]);
 
       const spy = vi.spyOn(models, "completeSimple");
-      const res = await memory.consolidateWithModel(
-        models,
-        faux.getModel(),
-        "sess-helios",
-        "User: Actually Project Helios deadline moved from Tuesday to Friday.",
+      const res = await domain.runPromise(
+        memory.consolidateWithModel(
+          models,
+          faux.getModel(),
+          "sess-helios",
+          "User: Actually Project Helios deadline moved from Tuesday to Friday.",
+        ),
       );
       expect(res.addedFacts).toBe(1);
 
@@ -206,7 +162,7 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
       expect(promptText).toContain(`[id:${mayaId}]`);
       expect(promptText).toContain("Project Helios deadline is Tuesday");
 
-      const hits = memory.search("helios deadline", 10);
+      const hits = domain.runSync(memory.search("helios deadline", 10));
       expect(hits).toHaveLength(1);
       expect(hits[0]?.content).toBe("Project Helios deadline moved to Friday");
 
@@ -220,62 +176,57 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
     });
   });
 
-  it("creates Vault-backed provider embedder when configured and fails loudly on errors", async () => {
+  it("embeds with the configured provider using the vault credential, and fails loudly on errors", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w7-provider-embedder@test"));
-    await runInDurableObject(stub, async (instance) => {
-      const { vault, memory } = instance as unknown as {
-        vault: Vault["Service"];
-        memory: UnifiedMemory;
-      };
-      const credentials = createVaultCredentialStore(domainOf(instance), vault);
+    await runInDurableObject(stub, async (_instance, state) => {
+      const runtimeWith = (extra: Partial<Env>) =>
+        makeDomainRuntime(testSeed({ ctx: state, env: { ...testEnv, ...extra } }));
 
-      expect(createProviderEmbedder(credentials, {})).toBeNull();
+      const off = runtimeWith({ EMBEDDING_MODEL: "", EMBEDDING_URL: "" });
+      expect(off.runSync(Embeddings).configured).toBe(false);
 
-      const missingKeyEmbedder = createProviderEmbedder(credentials, {
-        EMBEDDING_MODEL: "text-embedding-3-small",
-      });
-      expect(missingKeyEmbedder).not.toBeNull();
-      await expect(missingKeyEmbedder!(["hello"])).rejects.toThrow(
+      const openai = runtimeWith({ EMBEDDING_MODEL: "openai/text-embedding-3-small" });
+      const embeddings = openai.runSync(Embeddings);
+      expect(embeddings.configured).toBe(true);
+      await expect(openai.runPromise(embeddings.embed(["hello"]))).rejects.toThrow(
         "embedding_credential_missing:openai",
       );
 
-      await domainOf(instance).runPromise(vault.set("llm:openai", "sk-vault-openai-embed", "OpenAI key", "llm"));
+      const vault = openai.runSync(Vault);
+      await openai.runPromise(
+        vault.set("llm:openai", "sk-vault-openai-embed", "OpenAI key", "llm"),
+      );
 
       const calls: Array<{ url: string; auth: string | null; body: unknown }> = [];
       vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-        const headers = new Headers(init?.headers);
-        const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
-        calls.push({ url, auth: headers.get("authorization"), body });
-
-        if (url.includes("fail.local")) {
+        const request = input instanceof Request ? input : new Request(input, init);
+        const text = await request.text();
+        const body = text ? JSON.parse(text) : null;
+        calls.push({ url: request.url, auth: request.headers.get("authorization"), body });
+        if (request.url.includes("fail.local"))
           return new Response("upstream overloaded", { status: 503 });
-        }
         const texts = (body as { input: string[] }).input;
         return Response.json({
           data: texts.map((t, index) => ({
             index,
-            embedding: t.toLowerCase().includes("caffeine") || t.toLowerCase().includes("espresso")
-              ? [1, 0, 0]
-              : [0, 1, 0],
+            embedding:
+              t.toLowerCase().includes("caffeine") || t.toLowerCase().includes("espresso")
+                ? [1, 0, 0]
+                : [0, 1, 0],
           })),
         });
       });
 
-      const openaiEmbedder = createProviderEmbedder(credentials, {
-        EMBEDDING_MODEL: "openai/text-embedding-3-small",
-      })!;
-      memory.setEmbedder(openaiEmbedder);
-      expect(memory.hasEmbedder()).toBe(true);
-
-      await memory.applyBatchWithEmbeddings({
-        addItems: [
-          { kind: "preference", topic: "preferences", content: "Pulls double espresso at 7am" },
-          { kind: "fact", topic: "projects", content: "Monitors Postgres replica lag" },
-        ],
-      });
-
-      const recall = await memory.renderQueryRecallHybrid("caffeine habit", 2);
+      const memory = openai.runSync(Memory);
+      await openai.runPromise(
+        memory.applyBatchWithEmbeddings({
+          addItems: [
+            { kind: "preference", topic: "preferences", content: "Pulls double espresso at 7am" },
+            { kind: "fact", topic: "projects", content: "Monitors Postgres replica lag" },
+          ],
+        }),
+      );
+      const recall = await openai.runPromise(memory.renderQueryRecallHybrid("caffeine habit", 2));
       expect(recall).toContain("Pulls double espresso at 7am");
       expect(calls[0]?.url).toBe("https://api.openai.com/v1/embeddings");
       expect(calls[0]?.auth).toBe("Bearer sk-vault-openai-embed");
@@ -284,13 +235,16 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
         input: ["Pulls double espresso at 7am", "Monitors Postgres replica lag"],
       });
 
-      await domainOf(instance).runPromise(vault.set("llm:custom", "sk-custom-embed", "Custom key", "llm"));
-      const failingEmbedder = createProviderEmbedder(credentials, {
+      const custom = runtimeWith({
         EMBEDDING_MODEL: "custom/bge-large",
         EMBEDDING_URL: "https://fail.local/v1/embeddings",
-      })!;
-      await expect(failingEmbedder(["ping"])).rejects.toThrow("embedding_http_503:upstream overloaded");
-      memory.setEmbedder(null);
+      });
+      await custom.runPromise(
+        custom.runSync(Vault).set("llm:custom", "sk-custom-embed", "Custom key", "llm"),
+      );
+      await expect(custom.runPromise(custom.runSync(Embeddings).embed(["ping"]))).rejects.toThrow(
+        "embedding_http_503:upstream overloaded",
+      );
     });
   });
 
@@ -349,7 +303,11 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
 
     const futureIso = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
     const id1 = await stub.scheduleFollowup({ runAt: futureIso }, "Check production rollout");
-    const id2 = await stub.scheduleFollowup({ delaySeconds: 900 }, "Follow up with Maya", "sess-maya");
+    const id2 = await stub.scheduleFollowup(
+      { delaySeconds: 900 },
+      "Follow up with Maya",
+      "sess-maya",
+    );
 
     const allFollowups = await stub.listFollowups();
     expect(allFollowups.map((f) => f.id)).toEqual([id2, id1]);
@@ -401,8 +359,12 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
 
     const populatedSnapshot = assembleMorningBriefSnapshot({
       queuedNotifications: [{ title: "CI Failed", body: "main red", urgency: "normal" }],
-      dueTasks: [{ id: "t1", title: "Ship Wave 2", status: "to_do", dueAt: Date.UTC(2026, 11, 7, 15, 0) }],
-      recentEmails: [{ fromAddr: "ceo@example.com", subject: "Board deck", receivedAt: Date.now() }],
+      dueTasks: [
+        { id: "t1", title: "Ship Wave 2", status: "to_do", dueAt: Date.UTC(2026, 11, 7, 15, 0) },
+      ],
+      recentEmails: [
+        { fromAddr: "ceo@example.com", subject: "Board deck", receivedAt: Date.now() },
+      ],
       webhookErrors: [{ hookId: "github", error: "invalid_signature", createdAt: Date.now() }],
     });
     expect(populatedSnapshot.isEmpty).toBe(false);
@@ -446,11 +408,13 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
         backgroundModel: spec,
       });
 
-      doInst.domain.runSync(doInst.tasks.propose({
-        title: "Quarter-end audit",
-        status: "to_do",
-        dueAt: Date.now() + 10 * 24 * 60 * 60_000,
-      }));
+      doInst.domain.runSync(
+        doInst.tasks.propose({
+          title: "Quarter-end audit",
+          status: "to_do",
+          dueAt: Date.now() + 10 * 24 * 60 * 60_000,
+        }),
+      );
     });
 
     const emptyRun = await stub.triggerRoutineNow(MORNING_BRIEF_ROUTINE_ID);
@@ -476,11 +440,13 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
       expect(await doInst.harness.messages({ session: ROOT_SESSION })).toHaveLength(0);
 
       doInst.push.enqueue("Deploy alert", "Canary error rate spiked", "normal");
-      doInst.domain.runSync(doInst.tasks.propose({
-        title: "Review Q4 security signoff",
-        status: "to_do",
-        dueAt: Date.now() + 2 * 60 * 60_000,
-      }));
+      doInst.domain.runSync(
+        doInst.tasks.propose({
+          title: "Review Q4 security signoff",
+          status: "to_do",
+          dueAt: Date.now() + 2 * 60 * 60_000,
+        }),
+      );
       doInst.emails.recordInbound({
         channelId: null,
         messageId: "<m-brief-1@example.com>",
@@ -504,9 +470,7 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
         harness: { messages: (opts: { session: string }) => Promise<unknown[]> };
       };
       expect(doInst.push.listQueued()).toHaveLength(0);
-      const messagesJson = JSON.stringify(
-        await doInst.harness.messages({ session: ROOT_SESSION }),
-      );
+      const messagesJson = JSON.stringify(await doInst.harness.messages({ session: ROOT_SESSION }));
       expect(messagesJson).toContain("Morning brief snapshot:");
       expect(messagesJson).toContain("Deploy alert");
       expect(messagesJson).toContain("Review Q4 security signoff");

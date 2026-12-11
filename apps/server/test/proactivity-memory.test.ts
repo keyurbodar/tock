@@ -11,10 +11,8 @@ import { createRegistry } from "@earendil-works/pi-durable";
 import { searchHistory, type KikoContext } from "../src/do/context.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import {
-  cosineSimilarity,
-  reciprocalRankFusion,
-  type UnifiedMemory,
-} from "../src/memory/store.js";
+  type Memory,
+} from "../src/memory/Memory.js";
 import {
   HEARTBEAT_ROUTINE_ID,
   HEARTBEAT_TRIAGE_SESSION,
@@ -27,7 +25,8 @@ import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { PipelineStore } from "../src/automation/pipelines.js";
 import type { Threads } from "../src/channels/Threads.js";
 import type { Settings } from "../src/storage/Settings.js";
-import { domainOf } from "./support/domain.js";
+import { domainOf, memoryWith } from "./support/domain.js";
+import { cosineSimilarity, reciprocalRankFusion } from "../src/memory/Embeddings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { FileStore } from "../src/files/store.js";
 import type { SkillStore } from "../src/memory/skills.js";
@@ -43,7 +42,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w5-memory-consolidate@test"));
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as Pick<TockDO, "request" | "runCodemode"> & {
-        memory: UnifiedMemory;
+        memory: Memory["Service"];
         settingsStore: Settings["Service"];
   domain: DomainRuntime;
         threads: Threads["Service"];
@@ -69,28 +68,28 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       ]);
       const model = faux.getModel();
 
-      const res = await doInst.memory.consolidateWithModel(
+      const res = await doInst.domain.runPromise(doInst.memory.consolidateWithModel(
         models,
         model,
         "sess-alpha",
         "User: Sam leads design review and we freeze Alpha API on Thursday.",
         undefined,
         chId,
-      );
+      ));
       expect(res.updated).toBe(true);
       expect(res.addedFacts).toBe(2);
-      expect(doInst.memory.getCore().content).toBe("Owner is an engineering lead.");
-      expect(doInst.memory.getChannelMemory(chId).content).toBe("Project Alpha ships Friday.");
-      const topics = doInst.memory.listTopics(chId);
+      expect(doInst.domain.runSync(doInst.memory.getCore()).content).toBe("Owner is an engineering lead.");
+      expect(doInst.domain.runSync(doInst.memory.getChannelMemory(chId)).content).toBe("Project Alpha ships Friday.");
+      const topics = doInst.domain.runSync(doInst.memory.listTopics(chId));
       expect(topics.find((t) => t.topic === "people")?.items[0]?.content).toContain("Sam leads design");
       expect(topics.find((t) => t.topic === "projects")?.items[0]?.channelId).toBe(chId);
 
       await expect(
-        doInst.memory.consolidateWithModel(models, model, "sess-alpha", "hi", undefined, chId),
+        doInst.domain.runPromise(doInst.memory.consolidateWithModel(models, model, "sess-alpha", "hi", undefined, chId)),
       ).rejects.toThrow("consolidation_no_json_object");
 
-      doInst.memory.recordConsolidationFailure("sess-alpha", "consolidation_no_json_object");
-      const failures = doInst.memory.listConsolidationFailures();
+      doInst.domain.runSync(doInst.memory.recordConsolidationFailure("sess-alpha", "consolidation_no_json_object"));
+      const failures = doInst.domain.runSync(doInst.memory.listConsolidationFailures());
       expect(failures[0]?.sessionId).toBe("sess-alpha");
       expect(failures[0]?.error).toBe("consolidation_no_json_object");
 
@@ -99,17 +98,17 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       expect(djsPaused.ok).toBe(true);
       expect(JSON.parse(djsPaused.valueJson!)).toEqual({ paused: true, addedIds: [] });
 
-      const chReset = doInst.memory.reset(chId);
+      const chReset = doInst.domain.runSync(doInst.memory.reset(chId));
       expect(chReset.clearedCore).toBe(false);
       expect(chReset.clearedChannels).toBe(1);
       expect(chReset.clearedItems).toBe(1);
-      expect(doInst.memory.getChannelMemory(chId).content).toBe("");
-      expect(doInst.memory.getCore().content).toBe("Owner is an engineering lead.");
+      expect(doInst.domain.runSync(doInst.memory.getChannelMemory(chId)).content).toBe("");
+      expect(doInst.domain.runSync(doInst.memory.getCore()).content).toBe("Owner is an engineering lead.");
 
       const fullReset = await doInst.request("memory.reset", {});
       expect((fullReset as { clearedCore: boolean }).clearedCore).toBe(true);
-      expect(doInst.memory.getCore().content).toBe("");
-      expect(doInst.memory.recent(10)).toHaveLength(0);
+      expect(doInst.domain.runSync(doInst.memory.getCore()).content).toBe("");
+      expect(doInst.domain.runSync(doInst.memory.recent(10))).toHaveLength(0);
     });
   });
 
@@ -129,9 +128,8 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     expect(fused[0]).toBe("B");
 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w5-hybrid-mem@test"));
-    await runInDurableObject(stub, async (instance) => {
-      const { memory } = instance as unknown as { memory: UnifiedMemory };
-      expect(memory.hasEmbedder()).toBe(false);
+    await runInDurableObject(stub, async (_instance, state) => {
+      expect(memoryWith(state).hasEmbedder()).toBe(false);
 
       const mockEmbed = async (texts: readonly string[]) =>
         texts.map((t) => {
@@ -145,7 +143,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
           return new Float32Array([0, 0, 1]);
         });
 
-      memory.setEmbedder(mockEmbed);
+      const memory = memoryWith(state, mockEmbed);
       await memory.applyBatchWithEmbeddings({
         addItems: [
           { kind: "preference", topic: "preferences", content: "Orders an oat milk cortado every morning" },
@@ -157,15 +155,13 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       const semanticHits = await memory.searchHybrid("my usual coffee", 3);
       expect(semanticHits[0]?.content).toContain("oat milk cortado");
 
-      memory.setEmbedder(null);
-      const ftsOnlyHits = await memory.searchHybrid("SQLite", 3);
+      const ftsOnlyHits = await memoryWith(state).searchHybrid("SQLite", 3);
       expect(ftsOnlyHits[0]?.content).toContain("SQLite");
 
-      memory.setEmbedder(async () => {
+      const failing = memoryWith(state, async () => {
         throw new Error("embedding_api_503");
       });
-      await expect(memory.searchHybrid("coffee", 3)).rejects.toThrow("embedding_api_503");
-      memory.setEmbedder(null);
+      await expect(failing.searchHybrid("coffee", 3)).rejects.toThrow("embedding_api_503");
     });
   });
 
@@ -520,7 +516,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       const isBg = new Set<string>(["bg-session"]);
 
       const ext = createKikoExtension({
-        memory: (instance as unknown as { memory: UnifiedMemory }).memory,
+        memory: (instance as unknown as { memory: Memory["Service"] }).memory,
         vault: (instance as unknown as { vault: never }).vault,
         guards: doInst.guards,
         mcp: (instance as unknown as { mcp: never }).mcp,

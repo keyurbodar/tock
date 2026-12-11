@@ -818,11 +818,11 @@ export async function dispatchRpcRequest(
     case "deliverable.delete":
       return { deleted: ctx.domain.runSync(ctx.deliverables.delete(frame.deliverableId)) };
     case "memory.topics":
-      return { topics: ctx.memory.listTopics(frame.channelId) };
+      return { topics: ctx.domain.runSync(ctx.memory.listTopics(frame.channelId)) };
     case "memory.deleteTopic":
-      return { deleted: ctx.memory.deleteTopic(frame.topic, frame.channelId) };
+      return { deleted: ctx.domain.runSync(ctx.memory.deleteTopic(frame.topic, frame.channelId)) };
     case "memory.reset":
-      return ctx.memory.reset(frame.channelId ?? null);
+      return ctx.domain.runSync(ctx.memory.reset(frame.channelId ?? null));
     case "skill.list":
       return ctx.skills.list();
     case "skill.upsert":
@@ -873,11 +873,11 @@ export async function dispatchRpcRequest(
       return { deleted: ctx.push.unsubscribe(frame.endpoint) };
     case "memory.get":
       return {
-        core: ctx.memory.getCore(),
-        ...(frame.channelId ? { channel: ctx.memory.getChannelMemory(frame.channelId) } : {}),
-        recent: ctx.memory.recent(10, frame.channelId),
+        core: ctx.domain.runSync(ctx.memory.getCore()),
+        ...(frame.channelId ? { channel: ctx.domain.runSync(ctx.memory.getChannelMemory(frame.channelId)) } : {}),
+        recent: ctx.domain.runSync(ctx.memory.recent(10, frame.channelId)),
       };
     case "memory.search":
-      return await ctx.memory.searchHybrid(frame.query, frame.limit ?? 8, frame.channelId);
+      return await ctx.domain.runPromise(ctx.memory.searchHybrid(frame.query, frame.limit ?? 8, frame.channelId));
   }
 }

@@ -81,7 +81,7 @@ export function createPromptSections(deps: KikoToolsDeps): PromptSection[] {
     const channelId = channelInfo?.threadId ?? null;
     const channelCfg = channelInfo?.config;
     if (!cfg.memoryPaused) {
-      const mem = deps.memory.renderStableContext(channelId);
+      const mem = deps.domain.runSync(deps.memory.renderStableContext(channelId));
       if (mem) sections.push(mem);
     }
     if (channelCfg?.brief) {
@@ -175,7 +175,7 @@ export function createPromptSections(deps: KikoToolsDeps): PromptSection[] {
     const query = deps.getLastUserQuery(convId).trim();
     if (!query) return "";
     const channelId = getChannel(api)?.threadId ?? null;
-    return await deps.memory.renderQueryRecallHybrid(query, 6, channelId);
+    return await deps.domain.runPromise(deps.memory.renderQueryRecallHybrid(query, 6, channelId));
   });
 
   return [

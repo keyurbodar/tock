@@ -43,14 +43,15 @@ export const chatModelSpec = (env: ModelEnv, chosen: string | null | undefined):
 
 export const usesDemo = (spec: string): boolean => isDemoSpec(spec);
 
-const CREDENTIAL_PREFIX = "llm:";
+/** Vault secret names for provider credentials: `llm:<providerId>`. */
+export const CREDENTIAL_PREFIX = "llm:";
 const JSON_CRED_PREFIX = "pi_cred_v1:";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function decodeVaultCredential(raw: string): Credential | undefined {
+export function decodeVaultCredential(raw: string): Credential | undefined {
   if (raw.startsWith(JSON_CRED_PREFIX)) {
     let parsed: unknown;
     try {
@@ -91,7 +92,7 @@ function encodeVaultCredential(cred: Credential): string {
   return `${JSON_CRED_PREFIX}${JSON.stringify(cred)}`;
 }
 
-export function createVaultCredentialStore(domain: DomainRuntime, vault: Vault["Service"]): CredentialStore {
+function createVaultCredentialStore(domain: DomainRuntime, vault: Vault["Service"]): CredentialStore {
   const keyFor = (providerId: string): string => `${CREDENTIAL_PREFIX}${providerId}`;
   const chains = new Map<string, Promise<void>>();
 
