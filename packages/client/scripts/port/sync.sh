@@ -4,6 +4,7 @@
 # Pinned ahead of the pin, kept out of the sync by roots.json keep[]: src/turnFoldReplies.ts,
 # src/turnFoldReplies.test.ts and src/shared/orchestrationV2Timeline.ts come from pingdotgg/t3code#47146 at
 # head b0e8b913aa6b88a5f0aafaf1a2db75ea1d1d40f0, so a re-run must not regenerate them from f0a25747.
+# Phase M (mutation testing) cut dead code from and added tests to the other keep[] files; a re-run keeps them too.
 #   T3CODE=~/t3code packages/client/scripts/port/sync.sh
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
