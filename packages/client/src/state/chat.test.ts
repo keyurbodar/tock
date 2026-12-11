@@ -155,6 +155,18 @@ describe("the bugs this reducer makes impossible", () => {
     expect(isWorking(state, true)).toBe(false)
   })
 
+  it("an acked send folded into the next turn's entry settles when the placement was missed", () => {
+    let state = fold([
+      start,
+      { type: "send", operationId: "op-10", text: "10.x", at: 1 },
+      { type: "acked", operationId: "op-10" },
+      { type: "send", operationId: "op-11", text: "11.x", at: 2 },
+      { type: "acked", operationId: "op-11" },
+    ])
+    state = applyServerEvent(state, { type: "snapshot", streamId: "s", seq: 3, entries: [user(1, "10.x\n\n11.x")], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [], window: { hasOlder: false, oldestCursor: null } })
+    expect(pendingSends(state)).toEqual([])
+  })
+
   it("a stale error clears automatically when a new run starts", () => {
     let state = fold([start, { type: "update", seq: 1, error: "Temporary failure" }])
     expect(state.error).toBe("Temporary failure")

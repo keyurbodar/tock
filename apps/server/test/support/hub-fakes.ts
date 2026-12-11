@@ -126,6 +126,8 @@ export const doState = (warnings: string[] = []) =>
     backgroundSessions: new Set(),
     reconciledSessions: new Set(),
     lastOperationId: new Map(),
+    sendLocks: new Map(),
+    foldedInto: new Map(),
     syncedModels: new Map(),
     naming: new Set(),
     warn: (key) => Effect.sync(() => void warnings.push(key)),
