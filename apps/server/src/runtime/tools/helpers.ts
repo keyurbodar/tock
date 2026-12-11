@@ -10,10 +10,11 @@ import type { Memory } from "../../memory/Memory.js";
 import type { Skills } from "../../memory/Skills.js";
 import type { Files } from "../../files/Files.js";
 import type { Settings } from "../../storage/Settings.js";
-import type { DomainRuntime } from "../../platform/DomainRuntime.js";
+import type { DomainLayer } from "../../platform/DomainLayer.js";
+import type { PlatformServices } from "../../platform/PlatformLayer.js";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type * as ManagedRuntime from "effect/ManagedRuntime";
+import type * as Layer from "effect/Layer";
 import type { SurfaceRecord, Surfaces } from "../../storage/Surfaces.js";
 import type { Visuals } from "../../storage/Visuals.js";
 import type { Workspace } from "../../files/Workspace.js";
@@ -66,11 +67,16 @@ export const OwnerAnswer = defineSignal({
 });
 
 /** Every service the domain runtime provides. */
-export type DomainServices = ManagedRuntime.ManagedRuntime.Services<DomainRuntime>;
+export type DomainServices = Layer.Success<typeof DomainLayer> | PlatformServices;
+
+/** The Durable Object's runtime, as the domain's promise-facing tools see it. */
+export interface DomainRunner {
+  readonly runPromise: <A, E>(effect: Effect.Effect<A, E, DomainServices>, options?: { readonly signal?: AbortSignal }) => Promise<A>;
+}
 
 /** pi-durable calls tools, prompt sections and hooks with promises; this is where their domain effects run. */
 export const runEffect = <A, E>(
-  deps: { readonly domain: DomainRuntime },
+  deps: { readonly domain: DomainRunner },
   effect: Effect.Effect<A, E, DomainServices>,
   signal?: AbortSignal,
 ): Promise<A> => deps.domain.runPromise(effect, signal ? { signal } : undefined);
@@ -91,7 +97,7 @@ export interface KikoToolsDeps {
   mcp: Mcp["Service"];
   subagents: Subagents["Service"];
   plugins: Plugins["Service"];
-  domain: DomainRuntime;
+  domain: DomainRunner;
   settings: Settings["Service"];
   routines: Routines["Service"];
   files: Files["Service"];

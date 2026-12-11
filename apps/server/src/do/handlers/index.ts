@@ -1,5 +1,4 @@
-import { RpcFailure, RpcProtocol } from "@kiko/protocol";
-import * as Stream from "effect/Stream";
+import { RpcProtocol, StreamTags } from "@kiko/protocol";
 import { pipelineHandlers, pushHandlers, routineHandlers } from "./automation.js";
 import { chatHandlers } from "./chat.js";
 import { fileHandlers, workspaceHandlers } from "./files.js";
@@ -16,17 +15,11 @@ import { surfaceHandlers } from "./surfaces.js";
 import { taskHandlers } from "./tasks.js";
 import { threadHandlers } from "./threads.js";
 
-/** Subscriptions are served by the hibernation-safe broadcast in do/stream.ts, never through the RPC server. */
-const notThroughRpcServer = () =>
-  Stream.fail(
-    new RpcFailure({
-      code: "streamed_method",
-      message: "subscriptions are served by the socket broadcast",
-    }),
-  );
+/** The methods the RPC server answers: subscriptions are served by the socket broadcast in StreamHub instead. */
+export const UnaryProtocol = RpcProtocol.omit(...StreamTags);
 
-/** Every RpcProtocol method's handler; the compiler rejects a missing or mistyped one. */
-export const HandlersLayer = RpcProtocol.toLayer({
+/** Every unary method's handler; the compiler rejects a missing or mistyped one. */
+export const HandlersLayer = UnaryProtocol.toLayer({
   ...chatHandlers,
   ...sessionHandlers,
   ...taskHandlers,
@@ -48,6 +41,4 @@ export const HandlersLayer = RpcProtocol.toLayer({
   ...routineHandlers,
   ...workspaceHandlers,
   ...fileHandlers,
-  "chat.subscribe": notThroughRpcServer,
-  "events.subscribe": notThroughRpcServer,
 });

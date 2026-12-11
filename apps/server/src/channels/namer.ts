@@ -6,8 +6,9 @@ import {
   type ChannelIcon,
   type ChannelTone,
 } from "@kiko/protocol";
-import { withTimeoutOption } from "../lib/effect.js";
 import { plainMarkdown } from "../lib/text.js";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { decodeJsonOr } from "../platform/Json.js";
@@ -163,25 +164,30 @@ const NAMER_SYSTEM = [
   "The title says what the chat is about, like a channel name. Use the message's language.",
 ].join("\n");
 
+class NamingFailed extends Schema.TaggedError<NamingFailed, { readonly brand: unique symbol }>()("NamingFailed", {
+  cause: Schema.Defect(),
+}) {}
+
 /**
  * One small structured call; any failure, timeout or off-schema answer falls back to the classifier, so naming never
  * fails and never holds up the reply. `complete` is null when the chat runs on the demo model.
  */
-export async function nameChannel(
+export const nameChannel = Effect.fn("nameChannel")(function* (
   message: string,
   complete: ((system: string, prompt: string, signal: AbortSignal) => Promise<string>) | null,
   timeoutMs: number = NAMER_TIMEOUT_MS,
-): Promise<ChannelName & { source: "model" | "fallback" }> {
+) {
   const fallback = { ...classify(message), source: "fallback" as const };
   if (!complete) return fallback;
-  try {
-    const raw = await withTimeoutOption(timeoutMs, (signal) =>
-      complete(NAMER_SYSTEM, message.slice(0, NAMER_INPUT_CHARS), signal),
-    );
-    if (raw === null) return fallback;
-    const parsed = parseNaming(raw);
-    return parsed ? { ...parsed, source: "model" } : fallback;
-  } catch {
-    return fallback;
-  }
-}
+  const raw = yield* Effect.tryPromise({
+    try: (signal) => complete(NAMER_SYSTEM, message.slice(0, NAMER_INPUT_CHARS), signal),
+    catch: (cause) => new NamingFailed({ cause }),
+  }).pipe(
+    Effect.timeoutOption(timeoutMs),
+    Effect.map(Option.getOrNull),
+    Effect.orElseSucceed(() => null),
+  );
+  if (raw === null) return fallback;
+  const parsed = parseNaming(raw);
+  return parsed ? { ...parsed, source: "model" as const } : fallback;
+});

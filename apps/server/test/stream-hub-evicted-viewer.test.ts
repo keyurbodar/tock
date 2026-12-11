@@ -60,6 +60,8 @@ describe("a chat viewer across an eviction", () => {
     const seen = streamedText(feed.events.slice(mark, settled));
     expect(seen).toMatch(/^b0 b1 /);
     expect(reply.startsWith(seen)).toBe(true);
+    const revs = feed.events.flatMap((event) => (event.type === "streaming" ? [event.rev] : []));
+    expect(revs.filter((rev, at) => at > 0 && rev <= revs[at - 1]!)).toEqual([]);
     await until(idle, "the second reply to settle");
     kiko.close();
   }, 30_000);

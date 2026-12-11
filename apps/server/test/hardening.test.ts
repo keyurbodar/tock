@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import { env, evictDurableObject, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
+import { makeDomainRuntime } from "./support/domain.js";
 import { domainOf, promised, testSeed } from "./support/domain.js";
 import {
   createModels,

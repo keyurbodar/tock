@@ -30,7 +30,7 @@ import {
   publicEntries,
   type StreamingEmitted,
 } from "./stream-diff.js";
-import { broadcastChatEvent, markSubscribed, subscribeAppEvents, unsubscribe, type SocketCursors } from "./socket-subscriptions.js";
+import { broadcastChatEvent, subscribeAppEvents, unsubscribe } from "./socket-subscriptions.js";
 import {
   encodeChunk,
   encodeChunkPreSerialized,
@@ -110,7 +110,6 @@ export const layer = Layer.effect(
     const ephemeralSentEntry = new Map<string, string>();
     const lastViewEntries = new Map<string, { raw: readonly unknown[]; pub: readonly EntryRecord[] }>();
     const lastProcessedRaw = new Map<string, readonly unknown[]>();
-    const cursors: SocketCursors = { seenRev: new WeakMap(), seenSeq: new WeakMap() };
     const pendingSubscribes = new WeakMap<WebSocket, Set<RpcRequestId>>();
     let seededFromSockets = false;
     let appSeq = 0;
@@ -147,7 +146,7 @@ export const layer = Layer.effect(
 
     const broadcast = (threadId: string, event: ChatEvent) =>
       Effect.flatMap(seedFromSockets(), () =>
-        broadcastChatEvent(ctx.getWebSockets(), cursors, threadId, event, (cause) => state.warn("broadcast:ws", "per-socket broadcast failed", cause)),
+        broadcastChatEvent(ctx.getWebSockets(), threadId, event, (cause) => state.warn("broadcast:ws", "per-socket broadcast failed", cause)),
       );
 
     const change = Effect.fn("StreamHub.change")(function* (threadId: string, patch: ChatPatch, sentEntry?: string, durable = false) {
@@ -647,7 +646,6 @@ export const layer = Layer.effect(
         // socket look caught-up on events it never received.
         if (!safeSend(ws, encodeChunk(requestId, initial))) return;
 
-        markSubscribed(cursors, ws, `${String(requestId)}:${threadId}`, lastSeq, seenRev);
         const attachment = readAttachment(ws);
         const chatSubs = [
           ...attachment.chatSubs.filter((sub) => sub.requestId !== requestId && sub.threadId !== threadId),

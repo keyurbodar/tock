@@ -8,7 +8,7 @@ import { Files } from "../src/files/Files.js";
 import type { FileMeta } from "../src/types.js";
 import { Workspace, WorkspaceInvalid } from "../src/files/Workspace.js";
 import * as Outbound from "../src/platform/Outbound.js";
-import { SecretRefused, Vault } from "../src/storage/Vault.js";
+import { SecretRefused, Vault, VaultKeyMissing } from "../src/storage/Vault.js";
 
 /** The ZIP helpers as promises, for test fixtures. */
 const zipEntries = (...args: Parameters<typeof zipEntriesEffect>) => Effect.runPromise(zipEntriesEffect(...args));
@@ -317,6 +317,22 @@ describe("download failures", () => {
     await expect(
       downloadUrlToKiko({ ...deps, vault, fetcher: ok("data") }, { url: "https://example.com/data.csv", headers: { authorization: "Bearer {{secret:api_key}}" } }),
     ).rejects.toMatchObject({ _tag: "SecretRefused", reason: "origin_mismatch", secret: "api_key" });
+  });
+
+  it("fails, without fetching, when a header secret cannot be decrypted", async () => {
+    let fetched = false;
+    const vault = {
+      injectForUrl: (_target: string, value: string) => Effect.succeed(value),
+      injectRecordForUrl: () => Effect.fail(new VaultKeyMissing()),
+    } as unknown as Vault["Service"];
+    const fetcher = (async () => {
+      fetched = true;
+      return new Response("data");
+    }) as typeof fetch;
+    await expect(
+      downloadUrlToKiko({ ...makeMemoryDeps(), vault, fetcher }, { url: "https://example.com/data.csv", headers: { authorization: "Bearer {{secret:api_key}}" } }),
+    ).rejects.toMatchObject({ _tag: "VaultKeyMissing" });
+    expect(fetched).toBe(false);
   });
 
   it("reports a body that breaks off mid-download as a failed download with a reason", async () => {

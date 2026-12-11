@@ -25,7 +25,7 @@ import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/in
 import type { WorkspaceUpdatedEvent } from "../src/runtime/tools/helpers.js";
 import type { Vault } from "../src/storage/Vault.js";
 import type { Settings } from "../src/storage/Settings.js";
-import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
+import type { DomainRuntime } from "./support/domain.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { Tasks } from "../src/storage/Tasks.js";
 import type { Visuals } from "../src/storage/Visuals.js";

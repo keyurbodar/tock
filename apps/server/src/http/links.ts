@@ -1,4 +1,3 @@
-import { raceFirstFound } from "../lib/effect.js";
 import { attachmentDisposition, publicUrl, readCapped } from "../lib/http.js";
 export { publicUrl };
 import { decodeEntities } from "../lib/text.js";
@@ -271,6 +270,20 @@ async function fetchIconCandidate(
   return type ? { body, type } : null;
 }
 
+/** The first task to find a value wins; every other task is aborted. */
+async function firstFound<T>(tasks: readonly ((signal: AbortSignal) => Promise<T | null>)[]): Promise<T | null> {
+  const controllers = tasks.map(() => new AbortController());
+  try {
+    return await Promise.any(
+      tasks.map((task, index) => task(controllers[index]!.signal).then((value) => value ?? Promise.reject(new Error("not_found")))),
+    );
+  } catch {
+    return null;
+  } finally {
+    for (const controller of controllers) controller.abort();
+  }
+}
+
 export async function resolveIcon(
   host: string,
   fetcher: Fetcher,
@@ -278,7 +291,7 @@ export async function resolveIcon(
   const root = publicUrl(`https://${host}/`);
   if (!root || root.hostname !== host.toLowerCase()) return null;
   const defaultFaviconHref = new URL("/favicon.ico", root).href;
-  return raceFirstFound([
+  return firstFound([
     (signal) => fetchIconCandidate(defaultFaviconHref, fetcher, signal),
     async (signal) => {
       const preview = await resolveLink(root, fetcher, signal);

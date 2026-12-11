@@ -73,7 +73,7 @@ export async function signShareToken(payload: ShareTokenPayload, secret: string)
 export async function verifyShareToken(
   token: string,
   secret: string,
-  nowMs = Date.now(),
+  nowMs: number,
 ): Promise<ShareTokenPayload | null> {
   if (!secret.trim()) return null;
   const parsed = await shareTokenCodec.verify(token, secret);

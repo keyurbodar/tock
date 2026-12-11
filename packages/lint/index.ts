@@ -1,4 +1,4 @@
-import { definePlugin, defineRule } from "@oxlint/plugins"
+import { definePlugin, defineRule, type ESTree } from "@oxlint/plugins"
 
 /**
  * Effect programs run only at boundaries (plan/effect-architecture.md §1 rule 3 and §7.2):
@@ -7,15 +7,11 @@ import { definePlugin, defineRule } from "@oxlint/plugins"
  */
 const RUNNER = /^run[A-Z]/
 
-type Node = { readonly type: string; readonly [key: string]: unknown }
-
-const memberCall = (callee: unknown): { readonly object: string; readonly property: string } | null => {
-  const node = callee as Node | null
-  if (!node || node.type !== "MemberExpression" || node.computed) return null
-  const object = node.object as Node
-  const property = node.property as Node
-  if (object.type !== "Identifier" || property.type !== "Identifier") return null
-  return { object: object.name as string, property: property.name as string }
+const memberCall = (call: ESTree.CallExpression): { readonly object: string; readonly property: string } | null => {
+  const callee = call.callee
+  if (callee.type !== "MemberExpression" || callee.computed) return null
+  if (callee.object.type !== "Identifier" || callee.property.type !== "Identifier") return null
+  return { object: callee.object.name, property: callee.property.name }
 }
 
 const effectRunAtBoundary = defineRule({
@@ -26,7 +22,7 @@ const effectRunAtBoundary = defineRule({
   create(context) {
     return {
       CallExpression(node) {
-        const call = memberCall(node.callee)
+        const call = memberCall(node)
         if (!call) return
         if (call.object === "Effect" && RUNNER.test(call.property)) {
           context.report({
@@ -56,9 +52,9 @@ const rpcFailureThroughTypedHelper = defineRule({
   create(context) {
     return {
       CallExpression(node) {
-        const call = memberCall(node.callee)
+        const call = memberCall(node)
         if (!call || call.object !== "Effect" || call.property !== "mapError") return
-        const [mapper] = node.arguments as readonly Node[]
+        const [mapper] = node.arguments
         if (mapper?.type !== "Identifier" || mapper.name !== "toRpcFailure") return
         context.report({
           node,

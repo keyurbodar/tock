@@ -1,7 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { TockDO } from "../src/do/index.js";
-import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
+import { makeDomainRuntime } from "./support/domain.js";
 import { Visuals } from "../src/storage/Visuals.js";
 import type { WorkerEnv } from "../src/worker-env.js";
 import { testSeed } from "./support/domain.js";

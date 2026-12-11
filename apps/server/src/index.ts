@@ -8,6 +8,7 @@ import {
   type BackendFailure,
   type BackendHealth,
 } from "@kiko/protocol";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Cookies from "effect/http/Cookies";
 import * as Option from "effect/Option";
@@ -171,10 +172,10 @@ async function serveAssets(request: Request, url: URL, env: Env): Promise<Respon
 }
 
 /** Routes that answer before authentication: shared pages, vitals and inbound webhooks. */
-async function handlePublic(request: Request, url: URL, env: Env): Promise<Response | null> {
+async function handlePublic(request: Request, url: URL, env: Env, nowMs: number): Promise<Response | null> {
   if (url.pathname.startsWith("/p/") && request.method === "GET") {
     const token = url.pathname.slice("/p/".length);
-    const verified = await verifyShareToken(token, env.VAULT_MASTER_KEY ?? "");
+    const verified = await verifyShareToken(token, env.VAULT_MASTER_KEY ?? "", nowMs);
     if (!verified) {
       return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
     }
@@ -438,7 +439,8 @@ const route = Effect.fn("Worker.fetch")(function* (request: Request, env: Env, c
   const mismatch = protocolMismatch(request);
   if (mismatch) return mismatch;
 
-  const publicResponse = yield* step("Worker.public", () => handlePublic(request, url, env));
+  const nowMs = yield* Clock.currentTimeMillis;
+  const publicResponse = yield* step("Worker.public", () => handlePublic(request, url, env, nowMs));
   if (publicResponse) return publicResponse;
 
   const verifier = yield* AccessVerifier.AccessVerifier;

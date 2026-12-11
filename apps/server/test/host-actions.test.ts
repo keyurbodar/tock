@@ -6,7 +6,7 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import { describe, expect, it } from "vitest";
 import type { TockDO } from "../src/do/index.js";
 import { Workspace } from "../src/files/Workspace.js";
-import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
+import { makeDomainRuntime } from "./support/domain.js";
 import { Guards } from "../src/runtime/Guards.js";
 import { createArtifacts, resolveHtmlSource, saveRedactedMemory, shareFile, vaultFetch } from "../src/runtime/HostActions.js";
 import { Vault } from "../src/storage/Vault.js";

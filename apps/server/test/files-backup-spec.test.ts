@@ -9,7 +9,7 @@ import * as Zip from "effect/encoding/Zip";
 import * as Stream from "effect/Stream";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { Skills } from "../src/memory/Skills.js";
-import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
+import { makeDomainRuntime } from "./support/domain.js";
 import { unzipFiltered } from "../src/files/zip.js";
 import { runtimeFor, testSeed } from "./support/domain.js";
 
