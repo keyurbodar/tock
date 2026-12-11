@@ -10,7 +10,6 @@ import type { Routines } from "../automation/Routines.js";
 import type { Webhooks } from "../automation/Webhooks.js";
 import type { Email } from "../channels/Email.js";
 import type { Threads } from "../channels/Threads.js";
-import type { ThreadRow } from "../channels/thread-row.js";
 import type { Env } from "../env.js";
 import type { Files } from "../files/Files.js";
 import type { Workspace } from "../files/Workspace.js";
@@ -39,7 +38,7 @@ import type {
   ThinkingLevelOption,
   WakeSessionOptions,
 } from "../types.js";
-import type { PendingAskRecord, RunState } from "./RunState.js";
+import type { RunState } from "./RunState.js";
 import { inputText } from "./stream-diff.js";
 import type { DoRuntime } from "./runtime.js";
 import type { StreamHub } from "./StreamHub.js";
@@ -97,13 +96,6 @@ export interface KikoContext {
     sessionId: string,
   ) => Promise<{ status: string; text?: string; reason?: string }>;
   readonly endRun: (sessionId: string) => Promise<void>;
-  readonly listSessionSummaries: () => Promise<unknown>;
-  readonly busySessions: () => Promise<ReadonlySet<string>>;
-  readonly listed: (
-    rows: readonly ThreadRow[],
-    busy: ReadonlySet<string>,
-    asks?: ReadonlyMap<string, PendingAskRecord>,
-  ) => unknown[];
   readonly refreshModels: (
     providers?: readonly string[],
   ) => Promise<{ refreshed: boolean; errorCount: number }>;

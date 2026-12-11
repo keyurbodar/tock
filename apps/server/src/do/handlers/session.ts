@@ -1,4 +1,4 @@
-import { SessionList, ThreadPage } from "@kiko/protocol";
+import { SessionList as ThreadList, ThreadPage } from "@kiko/protocol";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { isThreadId, Threads } from "../../channels/Threads.js";
@@ -6,6 +6,7 @@ import type { ThreadRow } from "../../channels/thread-row.js";
 import { DoSessions } from "../../platform/DoSessions.js";
 import * as ops from "../session-ops.js";
 import { publicEntries } from "../stream-diff.js";
+import { SessionList } from "../SessionList.js";
 import { boundSession, newSession, sessionOf } from "./chat-session.js";
 import { DoContext } from "./DoContext.js";
 import { promised, toRpcFailure } from "./failure.js";
@@ -13,9 +14,9 @@ import type { Payload } from "./types.js";
 
 /** Thread rows as the sidebar reads them: busy, needs-you and subagent badges on each. */
 const threadPage = Effect.fn("Rpc.session.page")(function* (rows: readonly ThreadRow[]) {
-  const ctx = yield* DoContext;
-  const busy = yield* promised(() => ctx.busySessions());
-  return yield* Schema.decodeEffect(ThreadPage)({ threads: ctx.listed(rows, busy) }).pipe(Effect.mapError(toRpcFailure));
+  const sessions = yield* SessionList;
+  const busy = yield* sessions.busySessions;
+  return yield* Schema.decodeEffect(ThreadPage)({ threads: yield* sessions.listed(rows, busy) }).pipe(Effect.mapError(toRpcFailure));
 });
 
 export const sessionHandlers = {
@@ -25,9 +26,8 @@ export const sessionHandlers = {
     return yield* promised(() => ops.configureSession(ctx, session, { model: payload.model, thinkingLevel: payload.thinkingLevel }));
   }),
   "session.list": Effect.fn("Rpc.session.list")(function* (_payload: Payload<"session.list">) {
-    const ctx = yield* DoContext;
-    const listed = yield* promised(() => ctx.listSessionSummaries());
-    return yield* Schema.decodeUnknownEffect(SessionList)(listed).pipe(Effect.mapError(toRpcFailure));
+    const listed = yield* (yield* SessionList).list;
+    return yield* Schema.decodeEffect(ThreadList)(listed).pipe(Effect.mapError(toRpcFailure));
   }),
   "session.settled": Effect.fn("Rpc.session.settled")(function* (payload: Payload<"session.settled">) {
     const threads = yield* Threads;

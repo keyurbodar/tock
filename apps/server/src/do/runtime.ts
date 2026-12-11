@@ -19,6 +19,7 @@ import { DoInstance } from "./DoInstance.js";
 import { DoState } from "./DoState.js";
 import * as RunSettlement from "./RunSettlement.js";
 import * as RunState from "./RunState.js";
+import * as SessionList from "./SessionList.js";
 import * as StreamHub from "./StreamHub.js";
 
 /** Everything the Durable Object hands its runtime: its handles, bindings and scheduler, and the parts not yet services. */
@@ -86,7 +87,8 @@ export const makeDoRuntime = (seed: DoSeed) => {
   );
   return ManagedRuntime.make(
     bindings.pipe(
-      Layer.provideMerge(Layer.merge(RunState.layer(seed.scheduler), RunSettlement.layer(seed))),
+      Layer.provideMerge(Layer.merge(SessionList.layer, RunSettlement.layer(seed))),
+      Layer.provideMerge(RunState.layer(seed.scheduler)),
       Layer.provideMerge(StreamHub.layer),
       Layer.provideMerge(DomainLayer),
       Layer.provideMerge(platform),

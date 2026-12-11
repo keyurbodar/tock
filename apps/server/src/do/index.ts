@@ -23,7 +23,6 @@ import { Backup } from "../files/Backup.js";
 import { Files } from "../files/Files.js";
 import { Workspace } from "../files/Workspace.js";
 import { Guards } from "../runtime/Guards.js";
-import { isTriageSession } from "../lib/text.js";
 import { Catalog } from "../mcp/Catalog.js";
 import { Mcp } from "../mcp/Mcp.js";
 import { type McpToolPolicy } from "../mcp/policy.js";
@@ -63,7 +62,7 @@ import * as ops from "./session-ops.js";
 import { ensureLiveSession } from "./live-session.js";
 import { heartbeatSessionId } from "./session-meta.js";
 import { McpIdleCloser } from "./mcp-idle.js";
-import { SessionList } from "./session-list.js";
+import { SessionList } from "./SessionList.js";
 import { StreamHub } from "./StreamHub.js";
 import { makeDoRuntime, type DoRuntime } from "./runtime.js";
 import { dispatchWebSocketMessage, OWNER_WS_TAG, readAttachment, writeAttachment } from "./ws-codec.js";
@@ -77,7 +76,7 @@ export const DEFAULT_OWNER = DEFAULT_LOCAL_OWNER;
 export class TockDO extends DurableObject<Env> {
   readonly domain: DoRuntime;
   private readonly rpc: DoRpc;
-  private readonly sessionList: SessionList;
+  private readonly sessionList: SessionList["Service"];
   private readonly settingsStore: Settings["Service"];
   private readonly vault: Vault["Service"];
   private readonly memory: Memory["Service"];
@@ -199,6 +198,7 @@ export class TockDO extends DurableObject<Env> {
     this.memory = this.domain.runSync(Memory);
     this.guards = this.domain.runSync(Guards);
     this.stream = this.domain.runSync(StreamHub);
+    this.sessionList = this.domain.runSync(SessionList);
     this.runState = this.domain.runSync(RunState);
     this.mcp = this.domain.runSync(Mcp);
     this.oauth = this.domain.runSync(McpOAuth);
@@ -242,9 +242,6 @@ export class TockDO extends DurableObject<Env> {
       endWake: (sid) => { this.wakingSessions.delete(sid); },
       chatPrompt: (t, sid) => this.chatPrompt(t, sid),
       endRun: (sid) => this.endRun(sid),
-      listSessionSummaries: () => this.sessionList.list(),
-      busySessions: () => this.sessionList.busySessions(),
-      listed: (rows, busy, asks) => this.sessionList.listed(rows, busy, asks),
       refreshModels: (providers) => this.refreshModels(providers),
       syncSessionModel: (sid) => ops.syncSessionModel(this.kikoCtx, sid),
       notifyOwner: (t, b, u, sid) => ops.notifyOwner(this.kikoCtx, t, b, u, sid),
@@ -252,10 +249,6 @@ export class TockDO extends DurableObject<Env> {
       warn: (k, m, c) => this.warn(k, m, c),
     };
     this.rpc = makeDoRpc(this.domain, this.kikoCtx);
-    this.sessionList = new SessionList(this.kikoCtx, {
-      queuedSessions: this.queuedSessions,
-      isTriageSessionId: (sid) => this.isTriageSessionId(sid),
-    });
   }
 
   /**
@@ -270,17 +263,13 @@ export class TockDO extends DurableObject<Env> {
 
   private async recoverAfterWake(): Promise<void> {
     try {
-      await this.sessionList.busySessions();
+      await this.domain.runPromise(this.sessionList.busySessions);
       await this.reconcileRoutineSessions();
       await this.domain.runPromise(this.stream.restoreSubscribedWatches);
       await this.domain.runPromise(this.routines.syncBuiltins(this.domain.runSync(this.settingsStore.get())));
     } catch (cause) {
       this.warn("wake-recovery", "recovery after wake failed", cause);
     }
-  }
-
-  private isTriageSessionId(sessionId: string): boolean {
-    return isTriageSession(sessionId) || sessionId === heartbeatSessionId(this.ctx.storage.sql);
   }
 
   /**
@@ -457,7 +446,7 @@ export class TockDO extends DurableObject<Env> {
   /** Unary socket methods, answered by the RpcProtocol handlers (do/handlers) through the DO's RpcServer. */
   async request(tag: RequestTag, body: Record<string, unknown>): Promise<unknown> { return this.rpc.call(tag, body); }
   async answerAsk(sessionId: string, answer: string) { return this.domain.runPromise(this.runState.answerAsk(sessionId, answer)); }
-  async listSessions() { await this.lifecycle.start(); return this.sessionList.list(); }
+  async listSessions() { await this.lifecycle.start(); return this.domain.runPromise(this.sessionList.list); }
   async listAvailableModels(provider?: string) { return ops.listAvailableModels(this.kikoCtx, provider); }
   async refreshModels(providers?: readonly string[]) {
     await this.lifecycle.start();
