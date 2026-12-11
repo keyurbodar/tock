@@ -1,9 +1,9 @@
-import { describe, expect, it } from "bun:test"
+import { describe, expect, it } from "vitest"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { cn, themeScales } from "./lib/utils"
 
-const SRC_DIR = import.meta.dir
+const SRC_DIR = import.meta.dirname
 const TOKENS_CSS = readFileSync(join(SRC_DIR, "tokens.css"), "utf8")
 const INDEX_CSS = readFileSync(join(SRC_DIR, "index.css"), "utf8")
 

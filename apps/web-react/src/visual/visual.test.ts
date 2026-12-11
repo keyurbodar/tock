@@ -6,7 +6,7 @@ import {
   validateOpenUI,
 } from "@kiko/protocol/visual"
 import { Renderer } from "@openuidev/react-lang"
-import { describe, expect, it } from "bun:test"
+import { describe, expect, it } from "vitest"
 import { createElement, Suspense } from "react"
 import { renderToString } from "react-dom/server"
 import { splitOpenUISegments } from "~/chat/markdown/splitOpenUISegments"

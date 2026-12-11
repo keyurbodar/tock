@@ -1,5 +1,5 @@
 /// <reference types="bun" />
-import { describe, expect, it } from "bun:test"
+import { describe, expect, it } from "vitest"
 import { AGENT_HUES, agentHue, WORKING_FACE_COLOR, yukiMono } from "./mono"
 
 const NAMES = Array.from({ length: 500 }, (_, index) => `agent ${index + 1}`)
