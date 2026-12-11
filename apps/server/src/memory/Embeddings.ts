@@ -8,7 +8,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import type { Env } from "../env.js";
 import { DoEnv } from "../platform/DoEnv.js";
-import { CREDENTIAL_PREFIX, decodeVaultCredential } from "../runtime/models.js";
+import { CREDENTIAL_PREFIX, decodeVaultCredential } from "../runtime/credentials.js";
 import { Vault } from "../storage/Vault.js";
 
 const DEFAULT_OPENAI_EMBEDDING_MODEL = "text-embedding-3-small";

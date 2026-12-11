@@ -11,6 +11,7 @@ import type {
 import { createModels } from "@earendil-works/pi-ai";
 import type { Env } from "../env.js";
 import type { Vault } from "../storage/Vault.js";
+import { CREDENTIAL_PREFIX, decodeVaultCredential, encodeVaultCredential } from "./credentials.js";
 /** The scripted demo model's spec (apps/server/.dev.vars DEV_ALLOW_ANON=1); never allowed outside dev. */
 const DEMO_MODEL = "kiko/demo";
 
@@ -25,7 +26,8 @@ type ModelEnv = Pick<Env, "DEV_ALLOW_ANON" | "KIKO_MODEL" | "TOCK_MODEL">;
 /** The dev flag (apps/server/.dev.vars, never deployed) is the only thing that unlocks the demo model and fixtures. */
 const isDev = (env: Pick<Env, "DEV_ALLOW_ANON">): boolean => env.DEV_ALLOW_ANON === "1";
 
-const isDemoSpec = (spec: string): boolean => parseModelSpec(spec)?.provider === parseModelSpec(DEMO_MODEL)!.provider;
+const isDemoSpec = (spec: string): boolean =>
+  parseModelSpec(spec)?.provider === parseModelSpec(DEMO_MODEL)!.provider;
 
 /** A spec this deployment may run: well formed, and never the scripted demo outside dev. */
 export const allowedSpec = (env: ModelEnv, spec: string | null | undefined): string | null => {
@@ -39,60 +41,15 @@ export const defaultModelSpec = (env: ModelEnv): string =>
   allowedSpec(env, env.KIKO_MODEL ?? env.TOCK_MODEL) ?? (isDev(env) ? DEMO_MODEL : DEFAULT_MODEL);
 
 /** The model a chat runs on: the owner's pick when this deployment allows it, else the default. */
-export const chatModelSpec = (env: ModelEnv, chosen: string | null | undefined): string => allowedSpec(env, chosen) ?? defaultModelSpec(env);
+export const chatModelSpec = (env: ModelEnv, chosen: string | null | undefined): string =>
+  allowedSpec(env, chosen) ?? defaultModelSpec(env);
 
 export const usesDemo = (spec: string): boolean => isDemoSpec(spec);
 
-/** Vault secret names for provider credentials: `llm:<providerId>`. */
-export const CREDENTIAL_PREFIX = "llm:";
-const JSON_CRED_PREFIX = "pi_cred_v1:";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export function decodeVaultCredential(raw: string): Credential | undefined {
-  if (raw.startsWith(JSON_CRED_PREFIX)) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw.slice(JSON_CRED_PREFIX.length));
-    } catch {
-      return undefined;
-    }
-    if (!isRecord(parsed)) return undefined;
-    if (parsed.type === "api_key") {
-      const hasKey = typeof parsed.key === "string" && parsed.key.length > 0;
-      const env = parsed.env;
-      const hasEnv =
-        isRecord(env) &&
-        Object.keys(env).length > 0 &&
-        Object.values(env).every((value) => typeof value === "string");
-      return hasKey || hasEnv ? (parsed as unknown as Credential) : undefined;
-    }
-    if (parsed.type === "oauth") {
-      const valid =
-        typeof parsed.refresh === "string" &&
-        parsed.refresh.length > 0 &&
-        typeof parsed.access === "string" &&
-        parsed.access.length > 0 &&
-        typeof parsed.expires === "number" &&
-        Number.isFinite(parsed.expires);
-      return valid ? (parsed as unknown as Credential) : undefined;
-    }
-    return undefined;
-  }
-  if (!raw) return undefined;
-  return { type: "api_key", key: raw };
-}
-
-function encodeVaultCredential(cred: Credential): string {
-  if (cred.type === "api_key" && !cred.env && typeof cred.key === "string") {
-    return cred.key;
-  }
-  return `${JSON_CRED_PREFIX}${JSON.stringify(cred)}`;
-}
-
-function createVaultCredentialStore(domain: DomainRuntime, vault: Vault["Service"]): CredentialStore {
+function createVaultCredentialStore(
+  domain: DomainRuntime,
+  vault: Vault["Service"],
+): CredentialStore {
   const keyFor = (providerId: string): string => `${CREDENTIAL_PREFIX}${providerId}`;
   const chains = new Map<string, Promise<void>>();
 
@@ -147,7 +104,9 @@ function createVaultCredentialStore(domain: DomainRuntime, vault: Vault["Service
         // Deleting here would destroy that refreshed credential.
         if (next === undefined) return current;
         const desc = next.type === "oauth" ? `${providerId} OAuth` : `${providerId} API key`;
-        await domain.runPromise(vault.set(keyFor(providerId), encodeVaultCredential(next), desc, "llm"));
+        await domain.runPromise(
+          vault.set(keyFor(providerId), encodeVaultCredential(next), desc, "llm"),
+        );
         return next;
       });
     },
@@ -182,7 +141,10 @@ export function buildModels(
  * development-only payload, so they load on first use instead of riding in every worker bundle. Callers must start this
  * outside a Durable Object's constructor, where any import is I/O the runtime forbids.
  */
-export function installDemoModels(models: MutableModels, env: Pick<Env, "DEV_ALLOW_ANON">): Promise<void> {
+export function installDemoModels(
+  models: MutableModels,
+  env: Pick<Env, "DEV_ALLOW_ANON">,
+): Promise<void> {
   if (!isDev(env)) return Promise.resolve();
   return import("./demo.js").then(({ installDemoModel }) => installDemoModel(models));
 }
