@@ -1,6 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Scheduler from "effect/Scheduler";
 
 /** One accepted webhook delivery, processed later by the `processWebhook` alarm. */
 export interface WebhookDeliveryPayload {
@@ -56,7 +57,10 @@ export interface ScheduledTask {
 export class DoTasks extends Context.Service<
   DoTasks,
   {
-    /** Runs the effect in the runtime's scope and keeps the Durable Object alive until it settles. */
+    /**
+     * Runs the effect in the runtime's scope and keeps the Durable Object alive until it settles. It runs on a
+     * scheduler the Durable Object owns, so it never waits on the forking request's timers, which end with it.
+     */
     readonly fork: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<void>;
     readonly schedule: <K extends ScheduledCallback>(
       when: Date | string | number,
@@ -83,8 +87,11 @@ export const layer = (input: {
     Effect.gen(function* () {
       const scope = yield* Effect.scope;
       const { ctx, scheduler } = input;
+      const fiberScheduler = new Scheduler.MixedScheduler("sync");
       const fork = Effect.fn("DoTasks.fork")(function* <A, E>(effect: Effect.Effect<A, E>) {
-        const fiber = yield* Effect.forkIn(effect, scope);
+        const fiber = yield* Effect.forkIn(Effect.provideService(effect, Scheduler.Scheduler, fiberScheduler), scope, {
+          startImmediately: true,
+        });
         ctx.waitUntil(new Promise<void>((resolve) => fiber.addObserver(() => resolve())));
       });
       const schedule = Effect.fn("DoTasks.schedule")(function* <K extends ScheduledCallback>(
