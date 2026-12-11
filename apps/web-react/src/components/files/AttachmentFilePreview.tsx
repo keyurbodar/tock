@@ -51,14 +51,14 @@ import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { behavior } from "~/lib/behavior"
 import { writeTextToClipboard } from "~/lib/clipboard"
 import { highlightCode, SUGAR_HIGH } from "~/lib/code-highlight"
-import { lazyWithRetry } from "~/lib/lazyWithRetry"
+import { lazyChunk } from "~/lib/chunkReloadGuard"
 import { limits } from "~/lib/limits"
 import { cn } from "~/lib/utils"
 
-const PdfViewer = lazyWithRetry(() => import("~/components/files/PdfViewer"))
-const MermaidViewer = lazyWithRetry(() => import("~/components/files/MermaidViewer"))
-const OfficeViewer = lazyWithRetry(() => import("~/components/files/OfficeViewer"))
-const BinaryViewer = lazyWithRetry(() => import("~/components/files/BinaryViewer"))
+const PdfViewer = lazyChunk(() => import("~/components/files/PdfViewer"))
+const MermaidViewer = lazyChunk(() => import("~/components/files/MermaidViewer"))
+const OfficeViewer = lazyChunk(() => import("~/components/files/OfficeViewer"))
+const BinaryViewer = lazyChunk(() => import("~/components/files/BinaryViewer"))
 
 function isOfficeDocumentKind(kind: PreviewKind): kind is OfficeDocumentKind {
   return (

@@ -46,4 +46,29 @@ const oldSafari: Scenario = {
   },
 }
 
-export const scenarios: Scenario[] = [fontBoot, oldSafari]
+/** A flaky mobile network or a deploy between the HTML and its chunks: one boot chunk never arrives. */
+const bootChunkFails: Scenario = {
+  name: "boot-chunk-fails",
+  covers: "P0.7 / H8: a boot chunk fails to download",
+  run: async ({ open }) => {
+    let blocked: string | undefined
+    let failing = true
+    const session = await open({
+      setup: async (context) => {
+        await context.route(/\/assets\/(?!index-)[^/]+\.js$/, async (route) => {
+          if (failing && (blocked === undefined || route.request().url() === blocked)) {
+            blocked = route.request().url()
+            return route.abort("connectionreset")
+          }
+          return route.fallback()
+        })
+      },
+    })
+    await expectText(session, "Yuki couldn't finish loading")
+    failing = false
+    await session.page.getByRole("button", { name: "Reload" }).click()
+    await session.page.waitForFunction(() => (window as { __kikoBooted?: boolean }).__kikoBooted === true, null, { timeout: 10_000 })
+  },
+}
+
+export const scenarios: Scenario[] = [fontBoot, oldSafari, bootChunkFails]

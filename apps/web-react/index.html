@@ -54,6 +54,11 @@
             try { navigator.clipboard.writeText(location.href).then(function () { b.textContent = "Link copied"; }); } catch (e) {}
           });
         }
+        w.addEventListener("error", function (e) {
+          var t = e.target, src = t && (t.src || t.href);
+          if (w.__kikoBooted || w.__kikoUnsupported || !src || (t.tagName !== "SCRIPT" && t.tagName !== "LINK")) return;
+          screen("Yuki couldn't finish loading", "A file didn't download. Check your connection, then reload.", "Reload", function () { location.reload(); });
+        }, true);
         w.setTimeout(function () {
           if (!w.__kikoBooted) screen("Yuki is taking a while to start", "Check your connection, then reload.", "Reload", function () { location.reload(); });
         }, 10000);

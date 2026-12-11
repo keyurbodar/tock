@@ -35,7 +35,7 @@ import remarkGfm from "remark-gfm"
 import { setSkillListCache, skillList, type SkillInfo } from "~/chat/composer/mention"
 import { ContextChip } from "~/components/chat/ContextChip"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
-import { lazyWithRetry } from "~/lib/lazyWithRetry"
+import { lazyChunk } from "~/lib/chunkReloadGuard"
 import { safeHref } from "~/lib/safe-href"
 import { cn } from "~/lib/utils"
 import { titleOf, useSessions } from "~/state/app-store"
@@ -45,7 +45,7 @@ import { FogTextLeaf, FogTotalReporter, StreamPlayoutScope } from "./AiryStreami
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock"
 import { createIncrementalBlockSplitter, splitOpenUISegments } from "./splitOpenUISegments"
 
-const LazyMermaidViewer = lazyWithRetry(() => import("~/components/files/MermaidViewer"))
+const LazyMermaidViewer = lazyChunk(() => import("~/components/files/MermaidViewer"))
 
 export interface ChatMarkdownProps {
   readonly text: string

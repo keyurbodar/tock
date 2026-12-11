@@ -14,7 +14,7 @@ import { ChatRightPanel } from "~/components/right-panel/ChatRightPanel"
 import { QuickPeekDialog } from "~/components/right-panel/QuickPeekDialog"
 import type { RightPanelTabsHandle } from "~/components/right-panel/RightPanelTabs"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
-import { lazyWithRetry } from "~/lib/lazyWithRetry"
+import { lazyChunk } from "~/lib/chunkReloadGuard"
 import { cn } from "~/lib/utils"
 import { createChannel, openThread, useActiveThreadId } from "~/state/app-store"
 import { useWorkspaceStore } from "~/state/workspace-store"
@@ -22,13 +22,13 @@ import { LeftSidebar } from "./LeftSidebar"
 import { holdFrame } from "./resize"
 import { hidePeek, peeking, peekToggle } from "./SidebarPeek"
 
-const LazyCommandPalette = lazyWithRetry(() =>
+const LazyCommandPalette = lazyChunk(() =>
   import("./CommandPalette").then((m) => ({ default: m.CommandPalette })),
 )
-const LazyShortcutsDialog = lazyWithRetry(() =>
+const LazyShortcutsDialog = lazyChunk(() =>
   import("./ShortcutsDialog").then((m) => ({ default: m.ShortcutsDialog })),
 )
-const LazySettingsDialog = lazyWithRetry(() =>
+const LazySettingsDialog = lazyChunk(() =>
   import("./SettingsDialog").then((m) => ({ default: m.SettingsDialog })),
 )
 
