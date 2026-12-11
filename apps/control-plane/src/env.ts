@@ -8,9 +8,14 @@ export interface ControlPlaneEnv {
   readonly CF_OAUTH_REDIRECT_URI: string;
   readonly KIKO_SERVER_VERSION: string;
   readonly CONTROL_PLANE_MASTER_KEY?: string;
+  /** Name new backends are deployed under; unset means `yuki` (ruling R3). Canaries set kiko-canary-ryz-*. */
+  readonly BACKEND_WORKER_NAME?: string;
   /** Workers Analytics Engine dataset for real-user monitoring (plan P4.4). */
   readonly RUM?: AnalyticsEngineDataset;
 }
 
 export const backendOriginFor = (workerName: string, subdomain: string): string =>
   `https://${workerName}.${subdomain}.workers.dev`;
+
+/** The Worker name a new backend gets. */
+export const backendWorkerName = (env: ControlPlaneEnv): string => env.BACKEND_WORKER_NAME || "yuki";

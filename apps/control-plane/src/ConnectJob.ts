@@ -11,13 +11,11 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Backends from "./Backends.js";
 import * as Cloudflare from "./Cloudflare.js";
-import { backendOriginFor, type ControlPlaneEnv } from "./env.js";
+import { backendOriginFor, backendWorkerName, type ControlPlaneEnv } from "./env.js";
 import * as Reachability from "./Reachability.js";
 import { controlRuntime } from "./runtime.js";
 import * as ServerBundle from "./ServerBundle.js";
 
-/** Fresh backends are named `yuki` (ruling R3). An upgrade keeps the name stored for the user. */
-export const WORKER_NAME = "yuki";
 const ALLOWED_ORIGINS = "https://app.kiko.works";
 const REACHABILITY_BUDGET_MS = 10 * 60_000;
 const TERMINAL_RETENTION_MS = 24 * 60 * 60_000;
@@ -173,7 +171,7 @@ const exchange = Effect.fn("Deploy.exchange")(function* (host: JobHost, job: Job
     yield* Effect.promise(() => host.storage.put("secrets", current));
   }
   const { token } = yield* currentToken(host, current);
-  const accounts = yield* cloudflare.listAccounts(token, WORKER_NAME);
+  const accounts = yield* cloudflare.listAccounts(token, backendWorkerName(host.env));
   if (accounts.length === 0) {
     return yield* new StepFailed({ fault: "user", message: "No Cloudflare account was found for this sign-in.", detail: "0 accounts" });
   }
@@ -188,12 +186,13 @@ const upload = Effect.fn("Deploy.upload")(function* (host: JobHost, job: Job, se
   const bundles = yield* ServerBundle.ServerBundle;
   const backends = yield* Backends.Backends;
   const { token, secrets: current } = yield* currentToken(host, secrets);
+  const workerName = backendWorkerName(host.env);
   const account = job.accounts?.find((candidate) => candidate.id === accountId);
   const [subdomain, r2, exists, bundle, existing] = yield* Effect.all(
     [
       cloudflare.ensureSubdomain(token, accountId),
       account?.r2Enabled === false ? Effect.succeed(false) : cloudflare.ensureR2Bucket(token, accountId).pipe(Effect.orElseSucceed(() => false)),
-      cloudflare.workerExists(token, accountId, WORKER_NAME),
+      cloudflare.workerExists(token, accountId, workerName),
       bundles.load(host.env.ASSETS).pipe(Effect.mapError((e) => new StepFailed({ fault: "platform", message: "Yuki’s backend package is missing from this deploy.", detail: e.message }))),
       backends.get(host.env.AUTH_DB, host.env.CONTROL_PLANE_MASTER_KEY, job.clerkUserId).pipe(Effect.orElseSucceed(() => null)),
     ],
@@ -201,13 +200,13 @@ const upload = Effect.fn("Deploy.upload")(function* (host: JobHost, job: Job, se
   );
   // Reuse the stored key only when it belongs to this same Worker; keep generated keys in the job so a retried
   // upload sends the same ones.
-  const sameWorker = existing?.cfAccountId === accountId && existing.workerName === WORKER_NAME;
+  const sameWorker = existing?.cfAccountId === accountId && existing.workerName === workerName;
   const accessKey = current.accessKey ?? (sameWorker ? existing.accessKey : randomHex());
   const vaultMasterKey = current.vaultMasterKey ?? randomHex();
   yield* Effect.promise(() => host.storage.put("secrets", { ...current, accessKey, vaultMasterKey }));
   yield* cloudflare.uploadWorker(token, {
     accountId,
-    workerName: WORKER_NAME,
+    workerName,
     fresh: !exists,
     seedAccessKey: !sameWorker,
     accessKey,
@@ -228,14 +227,14 @@ const upload = Effect.fn("Deploy.upload")(function* (host: JobHost, job: Job, se
     step: "enabling_route",
     subdomain,
     r2,
-    backendOrigin: backendOriginFor(WORKER_NAME, subdomain),
+    backendOrigin: backendOriginFor(workerName, subdomain),
   };
 });
 
 const enableRoute = Effect.fn("Deploy.enableRoute")(function* (host: JobHost, job: Job, secrets: Secrets) {
   const cloudflare = yield* Cloudflare.CloudflareApi;
   const { token } = yield* currentToken(host, secrets);
-  yield* cloudflare.enableWorkersDev(token, job.accountId ?? "", WORKER_NAME);
+  yield* cloudflare.enableWorkersDev(token, job.accountId ?? "", backendWorkerName(host.env));
   const now = yield* Clock.currentTimeMillis;
   return { ...job, state: "verifying_reachability" as const, step: "dns_pending", reachabilityStartedAt: now, attempts: 0 };
 });
@@ -268,7 +267,7 @@ const verifyReachability = Effect.fn("Deploy.verifyReachability")(function* (hos
       accessKey: secrets.accessKey ?? "",
       cfAccountId: job.accountId ?? null,
       cfSubdomain: job.subdomain ?? null,
-      workerName: WORKER_NAME,
+      workerName: backendWorkerName(host.env),
       cfRefreshToken: secrets.refreshToken ?? null,
       r2Enabled: job.r2 ?? false,
       maxFileBytes,

@@ -5,8 +5,8 @@ import * as Schema from "effect/Schema";
 import * as Backends from "./Backends.js";
 import * as ClerkVerifier from "./ClerkVerifier.js";
 import * as Cloudflare from "./Cloudflare.js";
-import { WORKER_NAME, type JobAnswer } from "./ConnectJob.js";
-import { backendOriginFor, type ControlPlaneEnv } from "./env.js";
+import type { JobAnswer } from "./ConnectJob.js";
+import { backendOriginFor, backendWorkerName, type ControlPlaneEnv } from "./env.js";
 import * as Reachability from "./Reachability.js";
 import { controlRuntime } from "./runtime.js";
 import * as ServerBundle from "./ServerBundle.js";
@@ -117,7 +117,7 @@ const deploy = Effect.fn("Deploy.upgrade")(function* (request: Request, env: Con
     refreshToken = refreshed.success.refreshToken;
   }
   const accessToken = token;
-  const workerName = body.workerName || (sameAccount ? existing?.workerName : null) || WORKER_NAME;
+  const workerName = body.workerName || (sameAccount ? existing?.workerName : null) || backendWorkerName(env);
   const bundles = yield* ServerBundle.ServerBundle;
   const reachability = yield* Reachability.Reachability;
   const outcome = yield* Effect.gen(function* () {
@@ -283,7 +283,7 @@ const route = Effect.fn("ControlPlane.fetch")(function* (request: Request, env: 
   if (url.pathname === "/api/control/cloudflare/probe-token" && request.method === "POST") {
     const body = yield* readBody(request, ProbeTokenBody);
     const cloudflare = yield* Cloudflare.CloudflareApi;
-    const accounts = yield* cloudflare.listAccounts(body.cfApiToken.trim(), WORKER_NAME).pipe(Effect.result);
+    const accounts = yield* cloudflare.listAccounts(body.cfApiToken.trim(), backendWorkerName(env)).pipe(Effect.result);
     return accounts._tag === "Success"
       ? json({ ok: true, accounts: accounts.success })
       : json({ ok: false, fault: accounts.failure.fault, error: accounts.failure.message }, 400);
