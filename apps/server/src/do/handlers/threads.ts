@@ -3,14 +3,13 @@ import { Threads } from "../../channels/Threads.js";
 import { DomainEvents } from "../../platform/DomainEvents.js";
 import { RunState } from "../RunState.js";
 import { StreamHub } from "../StreamHub.js";
-import { toRpcFailure } from "./failure.js";
 import type { Payload } from "./types.js";
 
 export const threadHandlers = {
   "thread.update": Effect.fn("Rpc.thread.update")(function* (payload: Payload<"thread.update">) {
     const threads = yield* Threads;
     const { threadId, ...patch } = payload;
-    const meta = yield* threads.update(threadId, patch).pipe(Effect.mapError(toRpcFailure));
+    const meta = yield* threads.update(threadId, patch);
     yield* (yield* StreamHub).announce("thread.meta", { threadId, meta });
     return { threadId, meta };
   }),
@@ -38,9 +37,7 @@ export const threadHandlers = {
   ) {
     const threads = yield* Threads;
     const events = yield* DomainEvents;
-    const config = yield* threads
-      .configureChannel(payload.threadId, payload.patch)
-      .pipe(Effect.mapError(toRpcFailure));
+    const config = yield* threads.configureChannel(payload.threadId, payload.patch);
     yield* events.announce("thread.configured", { threadId: payload.threadId, config });
     return { ...config };
   }),

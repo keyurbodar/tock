@@ -103,8 +103,8 @@ describe("resolveHtmlSource", () => {
 
   it("explains a missing, invalid or ambiguous source", async () => {
     await withDomain({}, async (domain) => {
-      expect((await domain.runPromise(resolveHtmlSource({ path: "missing.html" }))).ok).toBe(false);
-      expect((await domain.runPromise(resolveHtmlSource({ path: "../escape.html" }))).ok).toBe(false);
+      expect(await domain.runPromise(resolveHtmlSource({ path: "missing.html" }))).toEqual({ ok: false, error: expect.stringMatching(/not found.*missing\.html/) });
+      expect(await domain.runPromise(resolveHtmlSource({ path: "../escape.html" }))).toEqual({ ok: false, error: expect.stringMatching(/invalid.*\.\.\/escape\.html/) });
       expect((await domain.runPromise(resolveHtmlSource({ html: "<p>x</p>", path: "report.html" }))).ok).toBe(false);
       expect((await domain.runPromise(resolveHtmlSource({}))).ok).toBe(false);
     });
