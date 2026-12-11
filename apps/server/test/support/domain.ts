@@ -23,6 +23,7 @@ import { makeDomainRuntime } from "../../src/platform/DomainRuntime.js";
 import type { WorkerEnv } from "../../src/worker-env.js";
 import type { DomainRuntime, DoSeed } from "../../src/platform/DomainRuntime.js";
 import type { DoScheduler, ScheduledTask } from "../../src/platform/DoTasks.js";
+import type { SessionCommands } from "../../src/platform/DoSessions.js";
 
 /** An in-memory stand-in for the agents Scheduler: records jobs, never fires them. */
 const memoryScheduler = (): DoScheduler & { readonly jobs: Map<string, ScheduledTask> } => {
@@ -44,27 +45,46 @@ const memoryScheduler = (): DoScheduler & { readonly jobs: Map<string, Scheduled
   };
 };
 
-/** A seed for makeDomainRuntime over a real DurableObjectState; scheduler, events and sessions are in-memory fakes. */
-export const testSeed = (
-  overrides: Partial<DoSeed> &
-    Pick<DoSeed, "ctx" | "env"> & { readonly events?: Array<[string, unknown]> },
-): DoSeed => {
+type SessionCallbacks = {
+  readonly [K in Exclude<keyof SessionCommands, "owner">]: (
+    ...args: Parameters<SessionCommands[K]>
+  ) => Promise<Effect.Success<ReturnType<SessionCommands[K]>>>;
+} & { readonly owner: () => string };
+
+const defaultSessions: SessionCallbacks = {
+  owner: () => "owner@test",
+  wake: () => Promise.reject(new Error("wake not stubbed")),
+  prompt: () => Promise.reject(new Error("prompt not stubbed")),
+  endRun: () => Promise.resolve(),
+  syncModel: () => Promise.resolve(),
+  notifyOwner: (_title, _body, urgency = "normal") => Promise.resolve({ delivered: false, queued: true, urgency }),
+};
+
+const commandsOf = (callbacks: SessionCallbacks): SessionCommands => ({
+  owner: Effect.sync(() => callbacks.owner()),
+  wake: (opts) => Effect.promise(() => callbacks.wake(opts)),
+  prompt: (text, sessionId) => Effect.promise(() => callbacks.prompt(text, sessionId)),
+  endRun: (sessionId) => Effect.promise(() => callbacks.endRun(sessionId)),
+  syncModel: (sessionId) => Effect.promise(() => callbacks.syncModel(sessionId)),
+  notifyOwner: (title, body, urgency, sessionId) => Effect.promise(() => callbacks.notifyOwner(title, body, urgency, sessionId)),
+});
+
+export type TestSeedOverrides = Partial<Pick<DoSeed, "scheduler" | "mcpClient">> &
+  Pick<DoSeed, "ctx" | "env"> & {
+    readonly events?: Array<[string, unknown]>;
+    readonly announce?: (event: string, payload: unknown) => void;
+    readonly sessions?: Partial<SessionCallbacks>;
+  };
+
+export const testSeed = (overrides: TestSeedOverrides): DoSeed => {
   const events = overrides.events ?? [];
+  const announce = overrides.announce ?? ((event: string, payload: unknown) => void events.push([event, payload]));
   return {
     ctx: overrides.ctx,
     env: overrides.env,
     scheduler: overrides.scheduler ?? memoryScheduler(),
-    announce: overrides.announce ?? ((event, payload) => events.push([event, payload])),
-    sessions: overrides.sessions ?? {
-      owner: () => "owner@test",
-      wake: () => Promise.reject(new Error("wake not stubbed")),
-      prompt: () => Promise.reject(new Error("prompt not stubbed")),
-      endRun: () => Promise.resolve(),
-      syncModel: () => Promise.resolve(),
-      notifyOwner: (_title, _body, urgency = "normal") =>
-        Promise.resolve({ delivered: false, queued: true, urgency }),
-      refreshModels: () => Promise.resolve({ refreshed: false, errorCount: 0 }),
-    },
+    announce: (event, payload) => Effect.sync(() => announce(event, payload)),
+    sessions: commandsOf({ ...defaultSessions, ...overrides.sessions }),
     mcpClient:
       overrides.mcpClient ??
       ({
@@ -203,20 +223,9 @@ export const routinesOf = (instance: unknown) => {
 /** Routines on a fresh runtime over `state`, with the seed's scheduler or event sink, and any session callbacks, replaced. */
 export const routinesWith = (
   state: DurableObjectState,
-  overrides: Partial<Pick<DoSeed, "scheduler" | "announce">> & {
-    readonly sessions?: Partial<DoSeed["sessions"]>;
-  } = {},
+  overrides: Partial<Pick<TestSeedOverrides, "scheduler" | "announce" | "sessions">> = {},
 ) => {
-  const seed = testSeed({
-    ctx: state,
-    env: testEnv as unknown as WorkerEnv,
-    ...(overrides.scheduler ? { scheduler: overrides.scheduler } : {}),
-    ...(overrides.announce ? { announce: overrides.announce } : {}),
-  });
-  const domain = makeDomainRuntime({
-    ...seed,
-    sessions: { ...seed.sessions, ...overrides.sessions },
-  });
+  const domain = makeDomainRuntime(testSeed({ ctx: state, env: testEnv as unknown as WorkerEnv, ...overrides }));
   return { domain, routines: view(domain, domain.runSync(Routines.Routines), ROUTINES_ASYNC) };
 };
 

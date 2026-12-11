@@ -19,7 +19,6 @@ export interface SessionCommands {
   readonly endRun: (sessionId: string) => Effect.Effect<void>;
   readonly syncModel: (sessionId: string) => Effect.Effect<void>;
   readonly notifyOwner: (title: string, body: string, urgency?: NotificationUrgency, sessionId?: string) => Effect.Effect<NotifyResult>;
-  readonly refreshModels: (providers?: readonly string[]) => Effect.Effect<{ readonly refreshed: boolean; readonly errorCount: number }>;
 }
 
 /** The session commands, served by the Durable Object once it is built. */
@@ -44,7 +43,6 @@ export const layer = Layer.sync(DoSessions, () => {
     notifyOwner: Effect.fn("DoSessions.notifyOwner")((title: string, body: string, urgency?: NotificationUrgency, sessionId?: string) =>
       via((commands) => commands.notifyOwner(title, body, urgency, sessionId)),
     ),
-    refreshModels: Effect.fn("DoSessions.refreshModels")((providers?: readonly string[]) => via((commands) => commands.refreshModels(providers))),
     serve: Effect.fn("DoSessions.serve")((commands: SessionCommands) =>
       Effect.acquireRelease(
         Effect.sync(() => void (served = commands)),

@@ -439,7 +439,6 @@ export const layer = Layer.effect(
         endRun: (sessionId) => Effect.orDie(ops.endRun(sessionId)),
         syncModel: (sessionId) => Effect.orDie(ops.syncModel(sessionId)),
         notifyOwner: ops.notifyOwner,
-        refreshModels: (providers) => Effect.orDie(ops.refreshModels(providers)),
       });
       return ops;
     }),

@@ -75,10 +75,8 @@ const Composite = Layer.mergeAll(Email.layer, Conversations.layer, Memory.layer,
 /** Services built on the composite tier. */
 const Top = Layer.mergeAll(Catalog.layer, Djs.layer);
 
-/** Webhooks, whose filters run in Djs. */
 const Hooks = Webhooks.layer;
 
-/** Routines, which run check scripts in Djs, read Email and route through Webhooks. */
 const Automation = Routines.layer;
 
 /** Every domain service, built lazily per Durable Object. Requires only the platform services; the schema is ensured first. */
