@@ -23,6 +23,20 @@
       }
     },
     {
+      "files": ["apps/web-react/src/**", "packages/client/src/**"],
+      "plugins": ["react"],
+      "rules": {
+        "react-hooks/exhaustive-deps": "error",
+        "react/refs": "off",
+        "react/set-state-in-effect": "off",
+        "react/preserve-manual-memoization": "off",
+        "react/immutability": "off",
+        "react/no-did-update-set-state": "off",
+        "react/static-components": "off",
+        "react/purity": "off"
+      }
+    },
+    {
       "files": [
         "**/*.test.ts",
         "**/*.test.tsx",

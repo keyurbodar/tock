@@ -45,6 +45,7 @@ import {
   routineToDraft,
   startYukiRoutineSetup,
 } from "./ScheduledTaskModal"
+import { NO_ITEMS } from "~/lib/no-items"
 
 type StatusFilter = "all" | "enabled" | "attention"
 type TriggerFilter = "all" | "schedule" | "event" | "builtin"
@@ -397,7 +398,7 @@ export function ScheduledTasksPage(): ReactElement {
   const upsertRoutine = useRoutineUpsertMutation()
   const runNow = useRoutineRunNowMutation()
 
-  const routines = routinesQuery.data ?? []
+  const routines = routinesQuery.data ?? NO_ITEMS
 
   const channelTitleById = useMemo(() => {
     const map = new Map<string, string>()

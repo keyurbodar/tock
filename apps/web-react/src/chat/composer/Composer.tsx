@@ -163,6 +163,7 @@ import { editorAdapter, PROGRAM_EDIT, type EditorAdapter } from "./mention-input
 import { QueueStrip } from "./QueueStrip"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { NO_ITEMS } from "~/lib/no-items"
 
 type Kit = typeof import("./editor-kit")
 
@@ -421,8 +422,8 @@ function useMainPaneFileDrop(
   const [dragging, setDragging] = useState(false)
   const [draggingMention, setDraggingMention] = useState(false)
   const [mainEl, setMainEl] = useState<HTMLElement | null>(null)
-  const dropFiles = useStableCallback(onDropFiles)
-  const dropMentions = useStableCallback(onDropTreeMentions)
+  const dropFiles = useEffectEvent(onDropFiles)
+  const dropMentions = useEffectEvent(onDropTreeMentions)
 
   // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- file and mention drag listeners on the #main pane while the composer is mounted
   useEffect(() => {
@@ -720,8 +721,8 @@ export function Composer({
   const sessions = useSessions()
   const { data: storedFiles = [] } = useStoredFilesQuery()
   const { data: workspaceTree } = useWorkspaceTreeDataQuery()
-  const workspaceFiles = workspaceTree?.files ?? []
-  const workspaceFolders = workspaceTree?.folders ?? []
+  const workspaceFiles = workspaceTree?.files ?? NO_ITEMS
+  const workspaceFolders = workspaceTree?.folders ?? NO_ITEMS
   const { data: skillsData = [] } = useSkillsQuery()
   const { data: pluginsData = [] } = usePluginsQuery()
   const pierreLoaded = usePierreIcons()

@@ -6,6 +6,7 @@ import { safeHref } from "~/lib/safe-href"
 import { cn } from "~/lib/utils"
 import { LazySparkline } from "../charts/lazy"
 import { normalizeVisualTone, toneBadgeClasses, toneDotColor, type VisualTone } from "./layout"
+import { NO_ITEMS } from "~/lib/no-items"
 
 function copyToClipboard(text: string): void {
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -43,8 +44,8 @@ export function VisualDataTable({
   readonly sortable?: boolean
   readonly compact?: boolean
 }) {
-  const columns = Array.isArray(columnsProp) ? columnsProp : []
-  const rows = Array.isArray(rowsProp) ? rowsProp : []
+  const columns = Array.isArray(columnsProp) ? columnsProp : NO_ITEMS
+  const rows = Array.isArray(rowsProp) ? rowsProp : NO_ITEMS
   const effectiveMaxRows = maxRows ?? pageSize
   const [query, setQuery] = useState("")
   const [sortCol, setSortCol] = useState<string | null>(null)
@@ -259,7 +260,7 @@ export function VisualComparisonCard(props: {
   const columns = Array.isArray(props.columns)
     ? props.columns
     : [props.leftLabel ?? "", props.rightLabel ?? ""]
-  const rows = Array.isArray(props.rows) ? props.rows : []
+  const rows = Array.isArray(props.rows) ? props.rows : NO_ITEMS
   const gridCols =
     columns.length === 2
       ? "grid-cols-[1.2fr_1fr_1fr]"
@@ -360,7 +361,7 @@ export function VisualKeyValueList({
 }) {
   const layout =
     layoutProp ?? (columns === "2" ? "grid" : columns === "1" ? "inline" : "inline")
-  const items = (Array.isArray(itemsProp) ? itemsProp : []).map((item) => ({
+  const items = (Array.isArray(itemsProp) ? itemsProp : NO_ITEMS).map((item) => ({
     ...item,
     label: item.label ?? item.key ?? "",
     tone: normalizeVisualTone(item.tone),
@@ -677,7 +678,7 @@ export function VisualAvatarGroup({
   readonly max?: number
   readonly size?: "sm" | "md" | "lg"
 }) {
-  const safeItems = Array.isArray(items) ? items : []
+  const safeItems = Array.isArray(items) ? items : NO_ITEMS
   const visible = safeItems.slice(0, max)
   const overflow = Math.max(0, safeItems.length - visible.length)
   const dim = size === "sm" ? "size-6 text-3xs" : size === "lg" ? "size-9 text-caption" : "size-7 text-3xs"
@@ -746,7 +747,7 @@ export function VisualTagList({
   /** Schema form: `tags` instead of `items`. */
   readonly tags?: readonly (string | { readonly label: string; readonly tone?: VisualTone | string })[]
 }) {
-  const items = Array.isArray(itemsProp) ? itemsProp : Array.isArray(tags) ? tags : []
+  const items = Array.isArray(itemsProp) ? itemsProp : Array.isArray(tags) ? tags : NO_ITEMS
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {items.map((item, idx) => {

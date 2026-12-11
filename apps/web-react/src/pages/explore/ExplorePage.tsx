@@ -44,6 +44,7 @@ import {
   slugifyCategory,
   useDebouncedValue,
 } from "./explore-shared"
+import { NO_ITEMS } from "~/lib/no-items"
 
 const FALLBACK_HUBS: readonly ManagedHubSpec[] = [
   {
@@ -124,8 +125,8 @@ export function ExplorePage(): ReactElement {
     })
   }
 
-  const items = exploreQuery.data?.items ?? []
-  const categories = exploreQuery.data?.categories ?? []
+  const items = exploreQuery.data?.items ?? NO_ITEMS
+  const categories = exploreQuery.data?.categories ?? NO_ITEMS
   const managedHubs =
     exploreQuery.data?.managedHubs && exploreQuery.data.managedHubs.length > 0
       ? exploreQuery.data.managedHubs

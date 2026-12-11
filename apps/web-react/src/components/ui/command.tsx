@@ -220,7 +220,7 @@ export function CommandList({ className, children, ...props }: HTMLAttributes<HT
     const items = visibleItems(list)
     setEmpty(items.length === 0)
     if (!items.some((item) => item.dataset.value === command.active)) command.setActive(items[0]?.dataset.value ?? null)
-  })
+  }, [command, children])
   return (
     <div
       ref={(node) => {

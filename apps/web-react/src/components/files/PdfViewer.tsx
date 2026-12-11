@@ -769,11 +769,12 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
   }, [pdf, query])
 
   const firstMatch = matches[0]
+  const scrollToPage = useEffectEvent((index: number) => {
+    scrollRef.current?.scrollTo({ top: pdfPageScrollTop(offsets, index) })
+  })
   // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- scrolls the DOM to the first find match
   useLayoutEffect(() => {
-    if (firstMatch !== undefined) {
-      scrollRef.current?.scrollTo({ top: pdfPageScrollTop(offsets, firstMatch) })
-    }
+    if (firstMatch !== undefined) scrollToPage(firstMatch)
   }, [firstMatch])
 
   const jumpMatch = (delta: -1 | 1) => {

@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -337,27 +338,30 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
 
   const baseItem = items[safeIndex]
   const editedImage = editedImages[safeIndex]
-  const currentItem: LightboxItem | undefined =
-    baseItem && editedImage
-      ? {
-          ...baseItem,
-          src: editedImage.src,
-          name: editedImage.file.name,
-          mime: editedImage.file.type || baseItem.mime,
-          size: editedImage.file.size,
-          blob: editedImage.file,
-          ...(baseItem.edit
-            ? {
-                edit: {
-                  ...baseItem.edit,
-                  file: editedImage.file,
-                  name: editedImage.file.name,
-                  mimeType: editedImage.file.type || baseItem.edit.mimeType,
-                },
-              }
-            : {}),
-        }
-      : baseItem
+  const currentItem = useMemo<LightboxItem | undefined>(
+    () =>
+      baseItem && editedImage
+        ? {
+            ...baseItem,
+            src: editedImage.src,
+            name: editedImage.file.name,
+            mime: editedImage.file.type || baseItem.mime,
+            size: editedImage.file.size,
+            blob: editedImage.file,
+            ...(baseItem.edit
+              ? {
+                  edit: {
+                    ...baseItem.edit,
+                    file: editedImage.file,
+                    name: editedImage.file.name,
+                    mimeType: editedImage.file.type || baseItem.edit.mimeType,
+                  },
+                }
+              : {}),
+          }
+        : baseItem,
+    [baseItem, editedImage],
+  )
 
   const handleClose = useCallback(() => {
     if (closingRef.current) return

@@ -464,7 +464,7 @@ function ScheduledTaskModalForm({
       }
     })
     return () => window.cancelAnimationFrame(rafId)
-  }, [])
+  }, [initialFocus, initialDraft?.id])
 
   const channelOptions = useMemo(
     () => [
