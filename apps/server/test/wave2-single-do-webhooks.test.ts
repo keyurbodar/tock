@@ -38,9 +38,12 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
       { headers: { "x-kiko-owner": owner } },
     );
     expect(consentRes.status).toBe(200);
-    expect(await consentRes.text()).toContain("Wave2 Local Client");
+    const consentHtml = await consentRes.text();
+    expect(consentHtml).toContain("Wave2 Local Client");
+    const csrfToken = /name="csrf_token" value="([^"]+)"/.exec(consentHtml)?.[1] ?? "";
 
     const form = new FormData();
+    form.set("csrf_token", csrfToken);
     form.set("client_id", client_id);
     form.set("redirect_uri", "https://client.example/cb");
     form.set("state", "st1");

@@ -174,7 +174,15 @@ describe("Coworkers port: Phases 1–5", () => {
 
     const verifier = "test-pkce-verifier-string-0123456789";
     const challenge = await sha256Base64Url(verifier);
+    // The consent page mints the CSRF token the approving POST must carry.
+    const consentHtml = await (
+      await SELF.fetch(
+        `https://kiko.local/oauth/authorize?client_id=${encodeURIComponent(client_id)}&redirect_uri=${encodeURIComponent("https://client.example/cb")}&code_challenge=${encodeURIComponent(challenge)}&scope=read&state=xyz`,
+        { headers: { "x-kiko-owner": "mcp-inbound@test" } },
+      )
+    ).text();
     const form = new FormData();
+    form.set("csrf_token", /name="csrf_token" value="([^"]+)"/.exec(consentHtml)?.[1] ?? "");
     form.set("client_id", client_id);
     form.set("redirect_uri", "https://client.example/cb");
     form.set("state", "xyz");
