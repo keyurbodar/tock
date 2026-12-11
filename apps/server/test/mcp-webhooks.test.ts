@@ -1,3 +1,4 @@
+import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
@@ -15,6 +16,7 @@ import {
 } from "../src/security/webhook-auth.js";
 import { Webhooks } from "../src/automation/Webhooks.js";
 import { runtimeFor } from "./support/domain.js";
+import { scriptModel } from "./support/rpc.js";
 import { createKikoExtension } from "../src/runtime/tools/index.js";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { newChatId } from "@kiko/protocol";
@@ -355,6 +357,7 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     expect(channelsBefore.some((c) => c.id === "nonexistent-channel-xyz")).toBe(false);
 
     const mainChannelId = channelsBefore[0]!.id;
+    await scriptModel(owner, [fauxAssistantMessage(fauxText("Sent."))]);
     const okRes = await SELF.fetch("https://kiko.local/mcp", {
       method: "POST",
       headers: {
