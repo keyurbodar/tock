@@ -1,6 +1,8 @@
-import { assert, describe, it } from "vitest";
+import { afterEach, assert, describe, it, vi } from "vitest";
 
 import {
+  documentChipKindForFileName,
+  ensurePierreIconSprite,
   hasSpecificPierreIconForFileName,
   resolvePierreIconForEntry,
   syntheticFileNameForLanguageId,
@@ -92,5 +94,66 @@ describe("Pierre file icons", () => {
       resolvePierreIconForEntry(syntheticFileNameForLanguageId(dialect), "file")?.name,
       baseIcon,
     );
+  });
+});
+
+describe("document chip kinds", () => {
+  it.each([
+    ["spec.pdf", "doc-pdf"],
+    ["notes.docx", "doc-word"],
+    ["budget.xlsx", "doc-spreadsheet"],
+    ["deck.pptx", "doc-slides"],
+    ["novel.epub", "doc-epub"],
+  ])("marks %s as %s", (fileName, kind) => {
+    assert.equal(documentChipKindForFileName(fileName), kind);
+  });
+
+  it.each(["app.ts", "photo.png", "notes"])("gives %s no document kind", (fileName) => {
+    assert.isUndefined(documentChipKindForFileName(fileName));
+  });
+
+  it("reports no specific icon for a file the resolver does not know", () => {
+    assert.isFalse(hasSpecificPierreIconForFileName("notes.unknownext"));
+  });
+});
+
+class FakeSpriteElement {
+  id = "";
+  innerHTML = "";
+  readonly style: Record<string, string> = {};
+  readonly attributes = new Map<string, string>();
+  setAttribute(name: string, value: string) {
+    this.attributes.set(name, value);
+  }
+}
+
+function installFakeDocument() {
+  const children: FakeSpriteElement[] = [];
+  vi.stubGlobal("document", {
+    body: { prepend: (child: FakeSpriteElement) => children.unshift(child) },
+    createElement: () => new FakeSpriteElement(),
+    getElementById: (id: string) => children.find((child) => child.id === id) ?? null,
+  });
+  return children;
+}
+
+describe("ensurePierreIconSprite", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("mounts one hidden sprite sheet holding the custom icons, however often it is called", () => {
+    const children = installFakeDocument();
+    ensurePierreIconSprite();
+    ensurePierreIconSprite();
+    assert.lengthOf(children, 1);
+    const [sprite] = children;
+    assert.equal(sprite?.attributes.get("aria-hidden"), "true");
+    assert.equal(sprite?.style.width, "0");
+    assert.include(sprite?.innerHTML, T3_PIERRE_ICONS.spriteSheet);
+  });
+
+  it("does nothing without a document", () => {
+    assert.doesNotThrow(() => ensurePierreIconSprite());
   });
 });

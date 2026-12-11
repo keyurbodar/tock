@@ -795,4 +795,158 @@ describe("orphaned tool calls and orphaned asks from crashed earlier turns", () 
   });
 });
 
+describe("asks, stops and saved replies", () => {
+  const ask = (args: Record<string, unknown>): EntryRecord[] => [
+    { id: "u1", kind: "message", model: [{ role: "user", content: "Deploy", timestamp: at(0) }] },
+    {
+      id: "a1",
+      kind: "message",
+      model: [{ role: "assistant", timestamp: at(1), stopReason: "toolUse", content: [{ type: "toolCall", id: "ask-1", name: "ask_owner", arguments: args }] }],
+    },
+  ];
+  const askItem = (input: ReturnType<typeof kikoTimelineInput>) => input.visibleTurnItems.find(({ item }) => item.id === "ask-1")?.item;
 
+  it("asks for approval when the owner gets no options to pick from", () => {
+    const input = kikoTimelineInput(source({ entries: ask({ question: "Ship to production?" }), steps: {} }));
+    expect(askItem(input)?.type).toBe("approval_request");
+    expect(input.pendingApprovals.map((approval) => approval.requestId)).toEqual(["ask-1"]);
+    expect(input.pendingQuestions).toEqual([]);
+  });
+
+  it("asks a question when the owner gets options to pick from", () => {
+    const input = kikoTimelineInput(source({ entries: ask({ question: "Which region?", options: ["eu", "us"] }), steps: {} }));
+    expect(askItem(input)?.type).toBe("user_input_request");
+    expect(input.pendingApprovals).toEqual([]);
+    expect(input.pendingQuestions[0]?.questions[0]?.options.map((option) => option.label)).toEqual(["eu", "us"]);
+  });
+
+  it("marks a tool whose result was saved by an aborted run as interrupted", () => {
+    const entries: EntryRecord[] = [
+      turn[0]!,
+      {
+        id: "e2",
+        kind: "message",
+        data: { diagnostics: [{ code: "aborted" }] },
+        model: [
+          { role: "assistant", timestamp: at(1), stopReason: "toolUse", content: [{ type: "toolCall", id: "call-1", name: "file_read", arguments: { path: "/repo/a.ts" } }] },
+          { role: "toolResult", toolCallId: "call-1", toolName: "file_read", content: [{ type: "text", text: "partial" }], isError: false, timestamp: at(2) },
+        ],
+      },
+    ];
+    const input = kikoTimelineInput(source({ entries, steps: {} }));
+    expect(input.visibleTurnItems.find(({ item }) => item.id === "call-1")?.item.status).toBe("interrupted");
+  });
+
+  it("records a stopped run that the owner followed up as a superseded attempt", () => {
+    const entries: EntryRecord[] = [
+      turn[0]!,
+      { id: "e2", kind: "message", model: [{ role: "assistant", timestamp: at(1), stopReason: "aborted", content: [{ type: "text", text: "Starting the build" }] }] },
+      { id: "e3", kind: "message", model: [{ role: "user", content: "Use the cache instead", timestamp: at(5) }] },
+    ];
+    const input = kikoTimelineInput(source({ entries, steps: {} }));
+    expect(input.attempts.map((attempt) => [attempt.runId, attempt.attemptOrdinal, attempt.status])).toEqual([["run:e1:0", 1, "superseded"]]);
+  });
+
+  it("shows a reply that is still parting once, not again beside its saved copy", () => {
+    const saved = turn[1]!.model!.at(-1) as AssistantMessage;
+    const input = kikoTimelineInput(source({ parting: saved }));
+    expect(input.visibleTurnItems.filter(({ item }) => item.type === "assistant_message")).toHaveLength(1);
+    const unsavedReply: AssistantMessage = { role: "assistant", timestamp: at(9), stopReason: "stop", content: [{ type: "text", text: "One more thing." }] };
+    const parting = kikoTimelineInput(source({ parting: unsavedReply }));
+    expect(parting.visibleTurnItems.filter(({ item }) => item.type === "assistant_message")).toHaveLength(2);
+  });
+
+  it("gives two replies sent in the same millisecond distinct message ids", () => {
+    const entries: EntryRecord[] = [
+      turn[0]!,
+      {
+        id: "e2",
+        kind: "message",
+        model: [
+          { role: "assistant", timestamp: at(1), stopReason: "stop", content: [{ type: "text", text: "First." }] },
+          { role: "assistant", timestamp: at(1), stopReason: "stop", content: [{ type: "text", text: "Second." }] },
+        ],
+      },
+    ];
+    const replies = kikoTimelineInput(source({ entries, steps: {} })).visibleTurnItems.flatMap(({ item }) => (item.type === "assistant_message" ? [item] : []));
+    expect(replies.map((item) => [item.messageId, item.text])).toEqual([
+      [`text:${at(1)}:0`, "First."],
+      [`text:${at(1)}:0#1`, "Second."],
+    ]);
+    expect(replies.map((item) => item.messageId)).toEqual(replies.map((item) => item.id));
+  });
+
+  it("times a reused call id by the step that follows it, not by a later call's step", () => {
+    const entries: EntryRecord[] = [
+      ...turn,
+      { id: "e3", kind: "message", model: [{ role: "user", content: "Again", timestamp: at(60) }] },
+      {
+        id: "e4",
+        kind: "message",
+        model: [
+          { role: "assistant", timestamp: at(61), stopReason: "toolUse", content: [{ type: "toolCall", id: "call-1", name: "file_read", arguments: { path: "/repo/next.log" } }] },
+          { role: "toolResult", toolCallId: "call-1", toolName: "file_read", content: [{ type: "text", text: "second" }], isError: false, timestamp: at(63) },
+        ],
+      },
+    ];
+    const steps = { "call-1": { id: "call-1", kind: "tool" as const, startedAt: at(61.5), endedAt: at(62), status: "done" as const } };
+    const reads = kikoTimelineInput(source({ entries, steps })).visibleTurnItems.filter(({ item }) => item.type === "dynamic_tool" && item.toolName === "Read");
+    expect(reads.map(({ item }) => item.startedAt?.epochMilliseconds)).toEqual([at(1), at(61.5)]);
+  });
+});
+
+describe("surface cards", () => {
+  const layout = [{ type: "Text", text: "Probe" }];
+  const show = (callId: string, version: number, timestamp: number) => [
+    { role: "assistant" as const, timestamp: at(timestamp), stopReason: "toolUse" as const, content: [{ type: "toolCall" as const, id: callId, name: "show_surface", arguments: { id: "probe", title: "Probe", layout } }] },
+    { role: "toolResult" as const, toolCallId: callId, toolName: "show_surface", content: [{ type: "text" as const, text: JSON.stringify({ id: "probe", version, status: "open" }) }], isError: false, timestamp: at(timestamp + 1) },
+  ];
+  const close = (callId: string, version: number, timestamp: number) => [
+    { role: "assistant" as const, timestamp: at(timestamp), stopReason: "toolUse" as const, content: [{ type: "toolCall" as const, id: callId, name: "update_surface", arguments: { id: "probe", close: true } }] },
+    { role: "toolResult" as const, toolCallId: callId, toolName: "update_surface", content: [{ type: "text" as const, text: JSON.stringify({ id: "probe", version, status: "closed" }) }], isError: false, timestamp: at(timestamp + 1) },
+  ];
+  const surfaceItems = (input: ReturnType<typeof kikoTimelineInput>) =>
+    input.visibleTurnItems.flatMap(({ item }) => (item.type === "dynamic_tool" && item.toolName === "t3-code.send_to_user" ? [item] : []));
+  const cardOf = (input: ReturnType<typeof kikoTimelineInput>, item: ReturnType<typeof surfaceItems>[number]) => {
+    const sent = (item.output as { sentMessage?: string } | undefined)?.sentMessage;
+    return sent?.startsWith("kiko-card:") ? input.cardsById.get(sent.slice("kiko-card:".length)) : undefined;
+  };
+  const user: EntryRecord = { id: "u1", kind: "message", model: [{ role: "user", content: "Show visual", timestamp: at(0) }] };
+
+  it("links a shown surface's row to its card", () => {
+    const input = kikoTimelineInput(source({ entries: [user, { id: "t1", kind: "message", model: show("s1", 1, 1) }], steps: {} }));
+    const [item] = surfaceItems(input);
+    expect(cardOf(input, item!)).toMatchObject({ type: "surface", surface: { id: "probe", status: "open" } });
+  });
+
+  it("drops a surface opened and closed in the same turn, and shows it again when reopened", () => {
+    const closed = kikoTimelineInput(source({ entries: [user, { id: "t1", kind: "message", model: [...show("s1", 1, 1), ...close("s2", 2, 3)] }], steps: {} }));
+    expect(surfaceItems(closed)).toEqual([]);
+
+    const reopened = kikoTimelineInput(
+      source({ entries: [user, { id: "t1", kind: "message", model: [...show("s1", 1, 1), ...close("s2", 2, 3), ...show("s3", 3, 5)] }], steps: {} }),
+    );
+    const items = surfaceItems(reopened);
+    expect(items.map((item) => item.id)).toEqual(["s3"]);
+    expect(cardOf(reopened, items[0]!)).toMatchObject({ type: "surface", surface: { status: "open" } });
+  });
+
+  it("drops a surface the parting reply opens and closes while the earlier turn stays cached", () => {
+    const entries: EntryRecord[] = [user, { id: "a1", kind: "message", model: [{ role: "assistant", timestamp: at(1), stopReason: "stop", content: [{ type: "text", text: "Sure." }] }] }];
+    const before = kikoTimelineInput(source({ entries, steps: {} }));
+    const parting: AssistantMessage = {
+      role: "assistant",
+      timestamp: at(2),
+      stopReason: "toolUse",
+      content: [
+        { type: "toolCall", id: "s1", name: "show_surface", arguments: { id: "probe", title: "Probe", layout } },
+        { type: "toolCall", id: "s2", name: "update_surface", arguments: { id: "probe", close: true } },
+      ],
+    };
+    const during = kikoTimelineInput(source({ entries, steps: {}, parting }));
+    expect(surfaceItems(during)).toEqual([]);
+    expect(during.visibleTurnItems[0]?.item).toBe(before.visibleTurnItems[0]?.item);
+    const after = kikoTimelineInput(source({ entries, steps: {} }));
+    expect(after.visibleTurnItems.map(({ item }) => item.id)).toEqual(before.visibleTurnItems.map(({ item }) => item.id));
+  });
+});

@@ -284,4 +284,52 @@ describe("turnFoldReplies", () => {
     ];
     expect([...selectRetainedTurnFoldAssistantIds(realToolBetween, "wrap")]).toEqual([]);
   });
+  it("keeps no question context when an unrelated tool ran between the reply and the answered question", () => {
+    const entries: TurnFoldReplyEntry[] = [
+      { kind: "assistant", id: "context", text: "The pin icon is the hover button on the row." },
+      { kind: "tool", toolName: "bash" },
+      { kind: "question-answer" },
+      { kind: "assistant", id: "final", text: "Done." },
+    ];
+    expect([...selectRetainedTurnFoldAssistantIds(entries, "final")]).toEqual([]);
+  });
+
+  it("keeps no short reply before a steer when an unrelated tool ran in between", () => {
+    const entries: TurnFoldReplyEntry[] = [
+      { kind: "assistant", id: "m1", text: "Here is the plan for the migration." },
+      { kind: "tool", toolName: "bash" },
+      { kind: "steer" },
+      { kind: "assistant", id: "m2", text: "Updated." },
+    ];
+    expect([...selectRetainedTurnFoldAssistantIds(entries, "m2")]).toEqual([]);
+  });
+
+  it("keeps no long work-in-progress narration before a steer", () => {
+    const narration =
+      "Let me check the deploy logs for the failing worker, compare them against the last green run, and look at the bindings it reads before I change anything.";
+    expect(narration.length).toBeGreaterThanOrEqual(120);
+    const entries: TurnFoldReplyEntry[] = [
+      { kind: "assistant", id: "m1", text: narration },
+      { kind: "steer" },
+      { kind: "assistant", id: "m2", text: "Updated." },
+    ];
+    expect([...selectRetainedTurnFoldAssistantIds(entries, "m2")]).toEqual([]);
+  });
+
+  it("unfolds nothing when the final reply is itself a structured or long answer", () => {
+    const answer =
+      "The worker failed because the D1 binding name changed in the last deploy while the code still read the old name, so every request threw before reaching the handler and the health check reported it as down.";
+    expect(answer.length).toBeGreaterThanOrEqual(180);
+    const headed: TurnFoldReplyEntry[] = [
+      { kind: "assistant", id: "answer", text: answer },
+      { kind: "assistant", id: "wrap", text: "## Fixed\nRenamed it." },
+    ];
+    expect([...selectRetainedTurnFoldAssistantIds(headed, "wrap")]).toEqual([]);
+
+    const listed: TurnFoldReplyEntry[] = [
+      { kind: "assistant", id: "answer", text: answer },
+      { kind: "assistant", id: "wrap", text: "Done:\n- renamed the binding\n- redeployed" },
+    ];
+    expect([...selectRetainedTurnFoldAssistantIds(listed, "wrap")]).toEqual([]);
+  });
 });

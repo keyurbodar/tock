@@ -46,6 +46,14 @@ describe("stepDelayedStatus", () => {
     expect(delayedStatusDeadline(step(cleared, "syncing", 300))).toBe(700);
   });
 
+  it("keeps returning the same idle state while nothing is set", () => {
+    const idle = step(step(step(null, "syncing", 0), "syncing", 400), null, 800);
+    expect(idle.phase).toBe("idle");
+    expect(step(idle, null, 900)).toBe(idle);
+    const neverSet = step(null, null, 0);
+    expect(step(neverSet, null, 100)).toBe(neverSet);
+  });
+
   it("shows the latest value when the show delay passes", () => {
     const pending = step(null, "connecting", 0);
     const changed = step(pending, "syncing", 200);
