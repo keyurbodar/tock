@@ -9,6 +9,7 @@ import {
   type DragEvent as ReactDragEvent,
   type FormEvent,
 } from "react"
+import { useStableCallback } from "~/hooks/useStableCallback"
 import { createPortal } from "react-dom"
 import { useNavigate } from "@tanstack/react-router"
 import type { Editor, JSONContent } from "@tiptap/core"
@@ -421,10 +422,8 @@ function useMainPaneFileDrop(
   const [dragging, setDragging] = useState(false)
   const [draggingMention, setDraggingMention] = useState(false)
   const [mainEl, setMainEl] = useState<HTMLElement | null>(null)
-  const onDropRef = useRef(onDropFiles)
-  onDropRef.current = onDropFiles
-  const onDropTreeMentionsRef = useRef(onDropTreeMentions)
-  onDropTreeMentionsRef.current = onDropTreeMentions
+  const dropFiles = useStableCallback(onDropFiles)
+  const dropMentions = useStableCallback(onDropTreeMentions)
 
   // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- file and mention drag listeners on the #main pane while the composer is mounted
   useEffect(() => {
@@ -483,7 +482,7 @@ function useMainPaneFileDrop(
         mentionDepth = 0
         setDraggingMention(false)
         const items = parseTreeDragPayload(e.dataTransfer)
-        if (items.length > 0) onDropTreeMentionsRef.current(items)
+        if (items.length > 0) dropMentions(items)
         return
       }
       if (!hasFiles(e)) return
@@ -491,7 +490,7 @@ function useMainPaneFileDrop(
       fileDepth = 0
       setDragging(false)
       const files = [...(e.dataTransfer?.files ?? [])]
-      if (files.length > 0) onDropRef.current(files)
+      if (files.length > 0) dropFiles(files)
     }
     const onDragEnd = () => {
       fileDepth = 0
@@ -1301,8 +1300,6 @@ export function Composer({
     [scanInlineFiles],
   )
 
-  const submitRef = useRef<() => void>(() => {})
-
   const submit = useCallback(() => {
     const ed = editorRef.current
     if (!ed) return
@@ -1367,7 +1364,7 @@ export function Composer({
     if (sheetRef.current) setSheet(false)
     ed.view.focus()
   }, [loadDraftDoc, pluginsData, readMarkdown, resolveInlineAttachment, saveDraft, scanInlineFiles])
-  submitRef.current = submit
+  const submitLatest = useStableCallback(submit)
 
   // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- sends the held message once the uploads it waits on settle in the attachment store
   useEffect(() => {
@@ -1823,7 +1820,7 @@ export function Composer({
             }
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
               event.preventDefault()
-              submitRef.current()
+              submitLatest()
               return true
             }
             if (event.key !== "Enter") return false
@@ -1837,7 +1834,7 @@ export function Composer({
             }
             if (event.shiftKey) return splitOrLiftListItem(ed) || ed.commands.splitBlock()
             event.preventDefault()
-            submitRef.current()
+            submitLatest()
             return true
           },
         },

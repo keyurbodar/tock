@@ -45,12 +45,4 @@ export const residualHandlers = {
   "models.refresh": residual,
   "surface.action": residual,
   "visual.share": residual,
-  "artifact.list": residual,
-  "artifact.get": residual,
-  "artifact.theme.update": residual,
-  "artifact.refresh": residual,
-  "artifact.publish": residual,
-  "artifact.versions": residual,
-  "artifact.rollback": residual,
-  "artifact.delete": residual,
 };

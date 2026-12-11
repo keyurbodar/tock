@@ -1019,20 +1019,39 @@ async function hydrateThreadSubagents(sessionId: string): Promise<void> {
   }
 }
 
+/** Paints a thread from memory, or from its IndexedDB cache, while the stream catches up. */
+function paintCachedThread(sessionId: string): void {
+  const warm = warmCache.get(sessionId)
+  if (warm) {
+    adoptCachedThread(sessionId, warm)
+    return
+  }
+  void idb.getThreadTail<unknown>(sessionId).then(({ meta, entries: raw }) => {
+    const entries = decodeEach(EntrySchema)(raw).items
+    if (entries.length === 0 || warmCache.has(sessionId)) return
+    const complete = entries.length >= (meta?.count ?? entries.length)
+    const cached: CachedThread = { entries, stream: complete ? (meta?.stream ?? null) : null }
+    rememberWarm(sessionId, cached)
+    adoptCachedThread(sessionId, cached)
+  })
+}
+
+function adoptCachedThread(sessionId: string, cached: CachedThread): void {
+  const cur = chatOf(sessionId)
+  if (cur.entries.length > 0 || cached.entries.length === 0) return
+  chats.set(sessionId, {
+    ...cur,
+    entries: cached.entries,
+    streamId: cached.stream?.streamId ?? cur.streamId,
+    seq: cached.stream?.seq ?? cur.seq,
+  })
+  markChatDirty(sessionId)
+}
+
 export function openThread(sessionId: string): void {
   if (!sessionId || typeof sessionId !== "string" || !sessionId.trim()) return
   useAppStore.setState({ activeThreadId: sessionId })
-  const warm = warmCache.get(sessionId)
-  if (warm && chatOf(sessionId).entries.length === 0 && warm.entries.length > 0) {
-    const cur = chatOf(sessionId)
-    chats.set(sessionId, {
-      ...cur,
-      entries: warm.entries,
-      streamId: warm.stream?.streamId ?? cur.streamId,
-      seq: warm.stream?.seq ?? cur.seq,
-    })
-    markChatDirty(sessionId)
-  }
+  paintCachedThread(sessionId)
   streamChat(sessionId)
   markRead(sessionId)
   void hydrateThreadSubagents(sessionId)
@@ -1040,17 +1059,7 @@ export function openThread(sessionId: string): void {
 
 export function warmThread(sessionId: string): void {
   if (!sessionId || typeof sessionId !== "string" || !sessionId.trim()) return
-  const warm = warmCache.get(sessionId)
-  if (warm && chatOf(sessionId).entries.length === 0 && warm.entries.length > 0) {
-    const cur = chatOf(sessionId)
-    chats.set(sessionId, {
-      ...cur,
-      entries: warm.entries,
-      streamId: warm.stream?.streamId ?? cur.streamId,
-      seq: warm.stream?.seq ?? cur.seq,
-    })
-    markChatDirty(sessionId)
-  }
+  paintCachedThread(sessionId)
   streamChat(sessionId)
 }
 
@@ -1603,14 +1612,4 @@ export function bootApp(): void {
     }
   })
 
-  void idb.entries<CachedThread | EntryRecord[]>("threads", WARM_CACHE_MAX).then((rows) => {
-    for (const [id, raw] of rows) {
-      const entries = decodeEach(EntrySchema)(Array.isArray(raw) ? raw : raw?.entries).items
-      if (entries.length === 0) continue
-      const stream = Array.isArray(raw) || !raw ? null : (raw.stream ?? null)
-      const existing = warmCache.get(id)
-      if (existing && existing.entries.length >= entries.length && existing.stream !== null) continue
-      rememberWarm(id, { entries, stream })
-    }
-  })
 }

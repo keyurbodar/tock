@@ -55,7 +55,6 @@ export type StorageOp =
   | { readonly kind: "put"; readonly store: StoreName; readonly key: string; readonly value: unknown }
   | { readonly kind: "del"; readonly store: StoreName; readonly key: string }
   | { readonly kind: "all"; readonly store: StoreName }
-  | { readonly kind: "entries"; readonly store: StoreName; readonly limit: number }
   | { readonly kind: "bootSnapshot"; readonly activeThreadId?: string; readonly tailLimit?: number }
   | { readonly kind: "appendEntries"; readonly sessionId: string; readonly entries: readonly unknown[]; readonly options?: AppendEntriesOptions }
   | { readonly kind: "getThreadTail"; readonly sessionId: string; readonly limit?: number }
@@ -398,24 +397,6 @@ async function execPutThreadHeights(
   await txDone(tx)
 }
 
-async function execLegacyThreadsEntries(
-  db: IDBDatabase,
-  limit: number,
-): Promise<Array<readonly [string, { readonly entries: readonly unknown[]; readonly stream: ThreadStreamCursor | null }]>> {
-  const tx = createTx(db, ["thread_meta", "thread_entries"], "readonly")
-  const metas = await reqPromise<ThreadMetaRecord[]>(tx.objectStore("thread_meta").getAll() as IDBRequest<ThreadMetaRecord[]>)
-  metas.sort((a, b) => b.updatedAt - a.updatedAt)
-  const slice = metas.slice(0, limit)
-  const entriesStore = tx.objectStore("thread_entries")
-  const rows = await Promise.all(
-    slice.map(async (meta) => {
-      const entries = await reqPromise<unknown[]>(entriesStore.getAll(threadKeyRange(meta.sessionId)))
-      return [meta.sessionId, { entries, stream: meta.stream }] as const
-    }),
-  )
-  return rows
-}
-
 function durabilityFor(store: StoreName): IDBTransactionDurability {
   return store === "outbox" ? "strict" : "relaxed"
 }
@@ -425,7 +406,6 @@ export async function executeStorageOp(op: StorageOp): Promise<unknown> {
   if (!db) {
     switch (op.kind) {
       case "all":
-      case "entries":
         return []
       case "bootSnapshot":
         return {
@@ -563,31 +543,9 @@ export async function executeStorageOp(op: StorageOp): Promise<unknown> {
     }
 
     case "all": {
-      if (op.store === "threads") {
-        const rows = await execLegacyThreadsEntries(db, 64)
-        return rows.map(([, value]) => value)
-      }
       const tx = createTx(db, op.store, "readonly")
       const values = await reqPromise<unknown[]>(tx.objectStore(op.store).getAll())
       return op.store === "sessions" ? sortSessionsDesc(values) : values
-    }
-
-    case "entries": {
-      if (op.store === "threads") {
-        return execLegacyThreadsEntries(db, op.limit)
-      }
-      const tx = createTx(db, op.store, "readonly")
-      return new Promise((resolve) => {
-        const out: Array<readonly [string, unknown]> = []
-        const req = tx.objectStore(op.store).openCursor()
-        req.onsuccess = () => {
-          const cursor = req.result
-          if (!cursor || out.length >= op.limit) return resolve(out)
-          if (typeof cursor.key === "string") out.push([cursor.key, cursor.value])
-          cursor.continue()
-        }
-        req.onerror = () => resolve(out)
-      })
     }
 
     default: {
