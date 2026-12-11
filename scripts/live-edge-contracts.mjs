@@ -23,10 +23,10 @@ await page.goto(`http://localhost:${port}/`)
 
 const b64url = (s) => Buffer.from(s, "utf8").toString("base64url")
 const scenarios = {
-  "C1 health reports protocol 3": async () =>
+  "C1 health reports protocol 4": async () =>
     page.evaluate(async (origin) => {
       const body = await (await fetch(`${origin}/api/v1/health`)).json()
-      return { pass: body.protocol === 3, detail: { protocol: body.protocol, version: body.version } }
+      return { pass: body.protocol === 4, detail: { protocol: body.protocol, version: body.version } }
     }, backend),
   "C2 WebSocket authenticates by subprotocol and answers an RPC": async () =>
     page.evaluate(
@@ -70,7 +70,7 @@ const scenarios = {
     page.evaluate(
       async ({ origin, key }) => {
         try {
-          const res = await fetch(`${origin}/api/v1/status`, { headers: { authorization: `Bearer ${key}`, "x-kiko-protocol": "3" } })
+          const res = await fetch(`${origin}/api/v1/status`, { headers: { authorization: `Bearer ${key}`, "x-kiko-protocol": "4" } })
           return { pass: res.status === 200, detail: { status: res.status } }
         } catch (error) {
           return { pass: false, detail: "blocked: " + String(error) }
