@@ -11,7 +11,7 @@ import type { Env } from "../env.js";
 import { runBounded, runSettledBounded } from "../lib/effect.js";
 import type { Guards } from "../runtime/Guards.js";
 import { deleteReturningChanged, type StoreChangeListener } from "../lib/sql.js";
-import { parseFrontmatter } from "../memory/skills.js";
+import { parseFrontmatter } from "../memory/Skills.js";
 import type { McpServerView, SkillRecord } from "../types.js";
 import {
   githubHeaders,

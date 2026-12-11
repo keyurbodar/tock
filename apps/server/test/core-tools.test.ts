@@ -5,7 +5,7 @@ import { buildRawMime } from "../src/channels/email.js";
 import type { EmailStore } from "../src/channels/email.js";
 import type { Reports } from "../src/memory/Reports.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
-import type { SkillStore } from "../src/memory/skills.js";
+import type { Skills } from "../src/memory/Skills.js";
 import type { Threads } from "../src/channels/Threads.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
@@ -39,7 +39,7 @@ describe("Core tools: reports, surfaces, email, learned skills, history", () => 
         reports: Reports["Service"];
         surfaces: Surfaces["Service"];
         emails: EmailStore;
-        skills: SkillStore;
+        skills: Skills["Service"];
         threads: Threads["Service"];
       };
       const domain = domainOf(instance);
@@ -91,16 +91,16 @@ describe("Core tools: reports, surfaces, email, learned skills, history", () => 
       expect(emails.latestForChannel(chId)?.id).toBe(rec.id);
       expect(emails.get(rec.id)?.messageId).toBe("<abc@sender.example>");
 
-      const learned = skills.upsert({
+      const learned = domain.runSync(skills.upsert({
         name: "reconcile-invoices",
         description: "Match Stripe receipts against bank statements",
         source: "learned",
         bodyMd: "# Reconcile\n1. Pull Stripe payouts.",
         channels: [chId],
-      });
+      }));
       expect(learned.source).toBe("learned");
-      expect(skills.listForChannel(chId).map((s) => s.name)).toContain("reconcile-invoices");
-      expect(skills.listForChannel("other-channel").map((s) => s.name)).not.toContain(
+      expect(domain.runSync(skills.listForChannel(chId)).map((s) => s.name)).toContain("reconcile-invoices");
+      expect(domain.runSync(skills.listForChannel("other-channel")).map((s) => s.name)).not.toContain(
         "reconcile-invoices",
       );
     });

@@ -6,7 +6,7 @@ import type { DjsRuntime } from "../djs.js";
 import type { TaskRecord, Tasks } from "../../storage/Tasks.js";
 import type { Mcp } from "../../mcp/Mcp.js";
 import type { Memory } from "../../memory/Memory.js";
-import type { SkillStore } from "../../memory/skills.js";
+import type { Skills } from "../../memory/Skills.js";
 import type { FileStore } from "../../files/store.js";
 import type { Settings } from "../../storage/Settings.js";
 import type { DomainRuntime } from "../../platform/DomainRuntime.js";
@@ -60,7 +60,7 @@ export interface KikoToolsDeps {
   settings: Settings["Service"];
   routines: RoutineStore;
   files: FileStore;
-  skills: SkillStore;
+  skills: Skills["Service"];
   workspace: WorkspaceStore;
   surfaces: Surfaces["Service"];
   visuals: Visuals["Service"];

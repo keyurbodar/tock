@@ -828,20 +828,20 @@ export async function dispatchRpcRequest(
     case "memory.reset":
       return ctx.domain.runSync(ctx.memory.reset(frame.channelId ?? null));
     case "skill.list":
-      return ctx.skills.list();
+      return ctx.domain.runSync(ctx.skills.list());
     case "skill.upsert":
-      return ctx.skills.upsert({
+      return ctx.domain.runSync(ctx.skills.upsert({
         name: frame.name,
         description: frame.description,
         bodyMd: frame.bodyMd,
         files: frame.files,
-      });
+      }));
     case "skill.update":
-      return ctx.skills.update(frame.name, { description: frame.description, bodyMd: frame.bodyMd });
+      return ctx.domain.runSync(ctx.skills.update(frame.name, { description: frame.description, bodyMd: frame.bodyMd }));
     case "skill.import":
-      return await ctx.skills.importSource(frame.source);
+      return await ctx.domain.runPromise(ctx.skills.importSource(frame.source));
     case "skill.delete":
-      return { deleted: ctx.skills.delete(frame.name) };
+      return { deleted: ctx.domain.runSync(ctx.skills.delete(frame.name)) };
     case "file.list":
       return ctx.files.list(frame.sessionId).map((f) => ({
         ...f,

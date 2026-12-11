@@ -14,7 +14,7 @@ import { unzipFiltered } from "../files/zip.js";
 import { runBounded } from "../lib/effect.js";
 import type { Guards } from "../runtime/Guards.js";
 import { deleteReturningChanged, type StoreChangeListener } from "../lib/sql.js";
-import { parseFrontmatter, type SkillStore } from "../memory/skills.js";
+import { parseFrontmatter, type Skills } from "../memory/Skills.js";
 import { githubHeaders, parseGitHubRepoUrl, parseMcpJsonConnectors } from "./catalog.js";
 
 const PLUGIN_COLUMNS =
@@ -457,7 +457,7 @@ export function findEnabledPluginAgentInSql(
 
 export class PluginStore {
   private readonly sql: SqlStorage;
-  private readonly skills: SkillStore;
+  private readonly skills: Skills["Service"];
   private readonly guards: Guards["Service"];
   private readonly env: Pick<Env, "GITHUB_TOKEN">;
   private readonly fetcher: typeof fetch;
@@ -470,7 +470,7 @@ export class PluginStore {
   constructor(
     private readonly domain: DomainRuntime,
     sql: SqlStorage,
-    skills: SkillStore,
+    skills: Skills["Service"],
     guards: Guards["Service"],
     env: Pick<Env, "GITHUB_TOKEN">,
     fetcher: typeof fetch = (input, init) => globalThis.fetch(input, init),
@@ -995,14 +995,14 @@ export class PluginStore {
     );
 
     const pluginSource = `plugin:${input.slug}`;
-    const prevOwned = this.skills
-      .list()
+    const prevOwned = this.domain.runSync(this.skills
+      .list())
       .filter((s) => s.source === pluginSource)
       .map((s) => s.name);
     const syncedNames = new Set<string>();
     for (const sk of input.skills) {
       if (!sk.bodyMd) continue;
-      const saved = this.skills.upsert({
+      const saved = this.domain.runSync(this.skills.upsert({
         name: sk.name,
         description: sk.description,
         source: pluginSource,
@@ -1010,14 +1010,14 @@ export class PluginStore {
         bodyMd: sk.bodyMd,
         files: sk.files ?? {},
         enabled,
-      });
+      }));
       if (saved.source === pluginSource) {
         syncedNames.add(saved.name);
       }
     }
     for (const oldName of prevOwned) {
       if (!syncedNames.has(oldName)) {
-        this.skills.delete(oldName);
+        this.domain.runSync(this.skills.delete(oldName));
       }
     }
 
@@ -1101,12 +1101,12 @@ export class PluginStore {
         // fallback to filename
       }
       const fallbackName = normalizeSlug(fileStem(cleanFilename)) || newSkillId();
-      const saved = this.skills.upsert({
+      const saved = this.domain.runSync(this.skills.upsert({
         name: parsedName || fallbackName,
         description: parsedDesc,
         source: "upload",
         bodyMd: text.slice(0, MAX_FILE_CHARS),
-      });
+      }));
       return {
         kind: "skill",
         slug: saved.name,
@@ -1242,13 +1242,13 @@ export class PluginStore {
       }
       const fallback = normalizeSlug(skillFallbackName(skillPath, fileStem(cleanFilename))) || newSkillId();
       const parsed = parseSkillEntry(skillPath, bodyMd, fallback);
-      const saved = this.skills.upsert({
+      const saved = this.domain.runSync(this.skills.upsert({
         name: parsed.name || fallback,
         description: parsed.description,
         source: "upload",
         bodyMd,
         files: companionFiles,
-      });
+      }));
       return {
         kind: "skill",
         slug: saved.name,
@@ -1269,7 +1269,7 @@ export class PluginStore {
       Date.now(),
       slug,
     );
-    this.skills.setEnabledBySource(`plugin:${slug}`, enabled);
+    this.domain.runSync(this.skills.setEnabledBySource(`plugin:${slug}`, enabled));
     this.onChange?.({ action: "upsert", id: slug });
     return this.getByExactSlug(slug)!;
   }
@@ -1278,7 +1278,7 @@ export class PluginStore {
     const existing = this.get(slugOrIdOrName);
     const slug = existing?.slug ?? slugOrIdOrName;
     const deleted = deleteReturningChanged(this.sql, `DELETE FROM tock_plugins WHERE slug = ?`, slug);
-    this.skills.deleteBySource(`plugin:${slug}`);
+    this.domain.runSync(this.skills.deleteBySource(`plugin:${slug}`));
     if (deleted) this.onChange?.({ action: "delete", id: slug });
     return deleted;
   }

@@ -13,7 +13,7 @@ import type { FileStore } from "../src/files/store.js";
 import { resolveWorkspacePath, type WorkspaceStore } from "../src/files/workspace.js";
 import type { Guards } from "../src/runtime/Guards.js";
 import type { Mcp } from "../src/mcp/Mcp.js";
-import type { SkillStore } from "../src/memory/skills.js";
+import type { Skills } from "../src/memory/Skills.js";
 import type { Memory } from "../src/memory/Memory.js";
 import type { DjsRuntime } from "../src/runtime/djs.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
@@ -40,7 +40,7 @@ interface DOInternals {
   domain: DomainRuntime;
   routines: RoutineStore;
   files: FileStore;
-  skills: SkillStore;
+  skills: Skills["Service"];
   workspace: WorkspaceStore;
   surfaces: Surfaces["Service"];
   visuals: Visuals["Service"];

@@ -29,7 +29,7 @@ import { domainOf, memoryWith } from "./support/domain.js";
 import { cosineSimilarity, reciprocalRankFusion } from "../src/memory/Embeddings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { FileStore } from "../src/files/store.js";
-import type { SkillStore } from "../src/memory/skills.js";
+import type { Skills } from "../src/memory/Skills.js";
 import type { Guards } from "../src/runtime/Guards.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
 import { createKikoExtension } from "../src/runtime/tools/index.js";
@@ -437,7 +437,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       const doInst = instance as unknown as Pick<TockDO, "request" | "resumePipeline" | "domain"> & {
         pipelines: PipelineStore;
         threads: Threads["Service"];
-        skills: SkillStore;
+        skills: Skills["Service"];
         guards: Guards["Service"];
         subagents: SubagentPool;
         models: MutableModels;
@@ -510,8 +510,8 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         allowedSkills: ["deploy"],
         thinkingLevel: "high",
       }));
-      doInst.skills.upsert({ name: "deploy", description: "Deploy app", bodyMd: "# Deploy" });
-      doInst.skills.upsert({ name: "billing", description: "Billing ops", bodyMd: "# Billing" });
+      doInst.domain.runSync(doInst.skills.upsert({ name: "deploy", description: "Deploy app", bodyMd: "# Deploy" }));
+      doInst.domain.runSync(doInst.skills.upsert({ name: "billing", description: "Billing ops", bodyMd: "# Billing" }));
 
       const isBg = new Set<string>(["bg-session"]);
 

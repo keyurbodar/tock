@@ -38,7 +38,7 @@ import { McpOAuthStore, type McpScope } from "../mcp/oauth-store.js";
 import { PluginStore } from "../mcp/plugins.js";
 import { Notes } from "../memory/Notes.js";
 import { Reports } from "../memory/Reports.js";
-import { SkillStore } from "../memory/skills.js";
+import { Skills } from "../memory/Skills.js";
 import { Memory } from "../memory/Memory.js";
 import { ChatLog } from "../runtime/ChatLog.js";
 import type { DjsRunResult, DjsRuntime } from "../runtime/djs.js";
@@ -100,7 +100,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly oauth: McpOAuthStore;
   private readonly subagents: SubagentPool;
   private readonly files: FileStore;
-  private readonly skills: SkillStore;
+  private readonly skills: Skills["Service"];
   private readonly workspace: WorkspaceStore;
   private readonly pipelines: PipelineStore;
   private readonly reports: Reports["Service"];
@@ -241,14 +241,14 @@ export class TockDO extends DurableObject<Env> {
       (rec) => this.stream.announce("subagent.updated", rec),
     );
     this.files = new FileStore(ctx.storage.sql, env.FILES);
-    this.skills = new SkillStore(this.domain, ctx.storage.sql, this.guards, env.GITHUB_TOKEN);
+    this.skills = this.domain.runSync(Skills);
     this.plugins = new PluginStore(this.domain, ctx.storage.sql, this.skills, this.guards, env);
     this.catalog = new CatalogStore(this.domain, ctx.storage.sql, this.guards, env, {
       listMcpViews: () => this.domain.runSync(this.mcp.listServerViews()),
       listConnectedComposioToolkits: () => this.domain.runSync(this.mcp.listConnectedComposioToolkits()),
       syncComposioConnectedToolkits: (slugs) => this.domain.runPromise(this.mcp.syncComposioConnectedToolkits(slugs)),
       listPlugins: () => this.plugins.list(),
-      listSkills: () => this.skills.list(),
+      listSkills: () => this.domain.runSync(this.skills.list()),
     });
     this.workspace = new WorkspaceStore(ctx.storage.sql, ctx.storage);
     this.routines = new RoutineStore(ctx.storage.sql, this.scheduler);
@@ -895,7 +895,7 @@ export class TockDO extends DurableObject<Env> {
     await this.lifecycle.start();
     return {
       ok: true as const, settings: this.domain.runSync(this.settingsStore.get()), activeSubagents: this.subagents.runningCount,
-      mcpServers: this.domain.runSync(this.mcp.listServers()).length, skills: this.skills.list().length,
+      mcpServers: this.domain.runSync(this.mcp.listServers()).length, skills: this.domain.runSync(this.skills.list()).length,
       files: this.files.list().length, pushPublicKey: this.env.VAPID_PUBLIC_KEY ?? null,
     };
   }
@@ -944,8 +944,8 @@ export class TockDO extends DurableObject<Env> {
   revokeVisualShareToken(visualId: string): boolean { return this.domain.runSync(this.visuals.setShareToken(visualId, null)) !== null; }
   async exportBackup(): Promise<Uint8Array> { await this.lifecycle.start(); return exportPortableZip(this.ctx.storage); }
   async importBackup(bytes: Uint8Array) { await this.lifecycle.start(); return ops.importBackupAndSync(this.kikoCtx, bytes); }
-  async upsertSkill(input: { name?: string; description?: string; bodyMd: string; files?: Record<string, string> }): Promise<SkillRecord> { await this.lifecycle.start(); return this.skills.upsert(input); }
-  async listSkills(): Promise<SkillRecord[]> { await this.lifecycle.start(); return this.skills.list(); }
+  async upsertSkill(input: { name?: string; description?: string; bodyMd: string; files?: Record<string, string> }): Promise<SkillRecord> { await this.lifecycle.start(); return this.domain.runSync(this.skills.upsert(input)); }
+  async listSkills(): Promise<SkillRecord[]> { await this.lifecycle.start(); return this.domain.runSync(this.skills.list()); }
   async upsertMcpServer(name: string, url: string, headers: Record<string, string> = {}, authMode: "headers" | "oauth" | "sse" = "headers", policy?: McpToolPolicy) { await this.lifecycle.start(); return this.domain.runPromise(this.mcp.upsertServer(name, url, headers, authMode, policy)); }
   async indexMcpTools(serverName: string, tools: ReadonlyArray<{ name: string; description: string; inputSchemaJson: string; readOnly: boolean }>) { await this.lifecycle.start(); return this.domain.runSync(this.mcp.indexMcpTools(serverName, tools)); }
   async searchMcpTools(query: string, opts?: { serverName?: string; limit?: number }) { await this.lifecycle.start(); return this.domain.runSync(this.mcp.searchMcpTools(query, opts)); }

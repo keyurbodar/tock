@@ -6,6 +6,7 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Mcp from "../../src/mcp/Mcp.js";
 import * as Embeddings from "../../src/memory/Embeddings.js";
 import * as Memory from "../../src/memory/Memory.js";
+import * as Skills from "../../src/memory/Skills.js";
 import { DoStorage } from "../../src/platform/DoStorage.js";
 import type { McpClientCapability } from "../../src/platform/DoMcpClient.js";
 import * as Guards from "../../src/runtime/Guards.js";
@@ -236,4 +237,16 @@ export const memoryWith = (
 ) => {
   const { runtime, memory } = memoryRuntime(state, embed);
   return view(runtime, memory, MEMORY_ASYNC);
+};
+
+/** The Skills service of a fresh runtime over `state`, optionally with a GITHUB_TOKEN, plus that runtime. */
+export const skillsWith = (state: DurableObjectState, githubToken?: string) => {
+  const domain = makeDomainRuntime(
+    testSeed({
+      ctx: state,
+      env: { ...(testEnv as unknown as WorkerEnv), GITHUB_TOKEN: githubToken ?? "" },
+    }),
+  );
+  const skills = domain.runSync(Skills.Skills);
+  return { domain, skills, view: view(domain, skills, ["importSource"]) };
 };

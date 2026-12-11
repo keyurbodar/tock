@@ -32,7 +32,7 @@ import type { Mcp } from "../mcp/Mcp.js";
 import type { PluginStore } from "../mcp/plugins.js";
 import type { Notes } from "../memory/Notes.js";
 import type { Reports } from "../memory/Reports.js";
-import type { SkillStore } from "../memory/skills.js";
+import type { Skills } from "../memory/Skills.js";
 import type { Memory } from "../memory/Memory.js";
 import { DjsRuntime } from "../runtime/djs.js";
 import { allowedSpec, parseModelSpec } from "../runtime/models.js";
@@ -91,7 +91,7 @@ export interface KikoContext {
   readonly plugins: PluginStore;
   readonly subagents: SubagentPool;
   readonly files: FileStore;
-  readonly skills: SkillStore;
+  readonly skills: Skills["Service"];
   readonly workspace: WorkspaceStore;
   readonly routines: RoutineStore;
   readonly pipelines: PipelineStore;
@@ -279,7 +279,7 @@ function describeMention(ctx: Pick<KikoContext, "threads" | "skills" | "domain">
       return `the file "${name}" (file id ${id}; read it with your file tools)`;
     }
     case "skill": {
-      const skill = ctx.skills.get(mention.value);
+      const skill = ctx.domain.runSync(ctx.skills.get(mention.value));
       return skill ? `the skill ${skill.name}: ${skill.description} (call skill_read to load it)` : null;
     }
     case "helper":
