@@ -17,9 +17,14 @@ export const threadHandlers = {
   "thread.read": Effect.fn("Rpc.thread.read")(function* (payload: Payload<"thread.read">) {
     const threads = yield* Threads;
     const ctx = yield* DoContext;
-    const meta = yield* threads.read(payload.threadId, payload.at).pipe(Effect.mapError(toRpcFailure));
+    const meta = yield* threads
+      .read(payload.threadId, payload.at)
+      .pipe(Effect.mapError(toRpcFailure));
     if (meta) ctx.broadcastMeta(payload.threadId, meta);
-    return { threadId: payload.threadId, meta: meta ?? (yield* threads.meta(payload.threadId)) ?? null };
+    return {
+      threadId: payload.threadId,
+      meta: meta ?? (yield* threads.meta(payload.threadId)) ?? null,
+    };
   }),
   "thread.delete": Effect.fn("Rpc.thread.delete")(function* (payload: Payload<"thread.delete">) {
     const threads = yield* Threads;
@@ -31,10 +36,14 @@ export const threadHandlers = {
     ctx.stream.releaseThreadState(sessionId ?? payload.threadId);
     return { deleted: yield* threads.remove(payload.threadId) };
   }),
-  "thread.configure": Effect.fn("Rpc.thread.configure")(function* (payload: Payload<"thread.configure">) {
+  "thread.configure": Effect.fn("Rpc.thread.configure")(function* (
+    payload: Payload<"thread.configure">,
+  ) {
     const threads = yield* Threads;
     const events = yield* DomainEvents;
-    const config = yield* threads.configureChannel(payload.threadId, payload.patch).pipe(Effect.mapError(toRpcFailure));
+    const config = yield* threads
+      .configureChannel(payload.threadId, payload.patch)
+      .pipe(Effect.mapError(toRpcFailure));
     yield* events.announce("thread.configured", { threadId: payload.threadId, config });
     return { ...config };
   }),

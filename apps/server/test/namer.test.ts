@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CHANNEL_ICONS, CHANNEL_TONES } from "@kiko/protocol";
 import { CHARS as TITLE_CHARS, WORDS as TITLE_WORDS } from "../src/channels/namer.js";
 import { clampTitle, classify, nameChannel, parseNaming } from "../src/channels/namer.js";
-import { chatModelSpec, DEFAULT_MODEL, defaultModelSpec } from "../src/runtime/models.js";
+import { chatModelSpec, DEFAULT_MODEL, defaultModelSpec } from "../src/runtime/model-spec.js";
 
 const WORDS = TITLE_WORDS;
 const CHARS = TITLE_CHARS;

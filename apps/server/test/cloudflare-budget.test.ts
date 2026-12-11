@@ -1,3 +1,4 @@
+import { newChatId } from "@kiko/protocol";
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { runtimeFor } from "./support/domain.js";
@@ -216,7 +217,7 @@ describe("Cloudflare cost budget gate", () => {
         state.storage.sql.exec(
           `INSERT OR IGNORE INTO tock_threads (id, session, created_at, summary_title, preview, summary_at)
            VALUES (?, ?, ?, ?, ?, ?)`,
-          crypto.randomUUID(),
+          newChatId(),
           `seeded-session-${i}`,
           now - i * 1000,
           `Thread ${i}`,

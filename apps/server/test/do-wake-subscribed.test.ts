@@ -1,3 +1,4 @@
+import { newChatId } from "@kiko/protocol";
 import { evictDurableObject, SELF } from "cloudflare:test";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
@@ -9,7 +10,7 @@ describe("DO wake with subscribed chats (D2)", () => {
   it("answers the first RPC on a hibernated socket without first restoring every subscribed chat's watch", async () => {
     const owner = "wake-subscribed@test";
     const kiko = await connect(owner, Array.from({ length: THREADS + 5 }, (_, i) => fauxAssistantMessage(`reply ${i}`)));
-    const threads = Array.from({ length: THREADS }, () => crypto.randomUUID());
+    const threads = Array.from({ length: THREADS }, () => newChatId());
     for (const [i, threadId] of threads.entries()) {
       await kiko.call("chat.send", { sessionId: threadId, text: `hello ${i}`, operationId: `op-${i}` });
       await kiko.reply(threadId, `reply`);

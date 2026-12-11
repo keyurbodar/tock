@@ -7,7 +7,7 @@ import {
   type TaskId,
 } from "@earendil-works/pi-durable";
 import { ROOT_SESSION, type PiHarness, type PiReceipt } from "agents/harness/pi";
-import { fileParts, newChatId, type ArtifactRefreshResult, type Mention, type ThreadMeta } from "@kiko/protocol";
+import { fileParts, newChatId, type Mention, type ThreadMeta } from "@kiko/protocol";
 import type { Pipelines } from "../automation/Pipelines.js";
 import type { Followups } from "../automation/Followups.js";
 import type { Push } from "../automation/Push.js";
@@ -29,11 +29,10 @@ import type { Reports } from "../memory/Reports.js";
 import type { Skills } from "../memory/Skills.js";
 import type { Memory } from "../memory/Memory.js";
 import { DjsRuntime } from "../runtime/djs.js";
-import { allowedSpec, parseModelSpec } from "../runtime/models.js";
-import type { SubagentPool } from "../runtime/subagents.js";
+import { allowedSpec, parseModelSpec } from "../runtime/model-spec.js";
+import type { Subagents } from "../runtime/Subagents.js";
 import { createKikoExtension } from "../runtime/tools/index.js";
 import type { Vault } from "../storage/Vault.js";
-import type { ArtifactFormulaRunner, ArtifactStore } from "../storage/artifacts.js";
 import { ConversationSqliteStorage } from "../storage/conversation-storage.js";
 import type { DeliverableRecord, Deliverables } from "../storage/Deliverables.js";
 import type { Settings } from "../storage/Settings.js";
@@ -64,7 +63,7 @@ export interface KikoContext {
   readonly mcp: Mcp["Service"];
   readonly catalog: Catalog["Service"];
   readonly plugins: Plugins["Service"];
-  readonly subagents: SubagentPool;
+  readonly subagents: Subagents["Service"];
   readonly files: Files["Service"];
   readonly skills: Skills["Service"];
   readonly workspace: Workspace["Service"];
@@ -73,7 +72,6 @@ export interface KikoContext {
   readonly reports: Reports["Service"];
   readonly surfaces: Surfaces["Service"];
   readonly visuals: Visuals["Service"];
-  readonly artifacts: ArtifactStore;
   readonly emails: EmailStore;
   readonly webhooks: Webhooks["Service"];
   readonly tasks: Tasks["Service"];
@@ -424,6 +422,7 @@ export function buildKikoExtension(ctx: KikoContext) {
     guards: ctx.guards,
     mcp: ctx.mcp,
     subagents: ctx.subagents,
+    plugins: ctx.plugins,
     domain: ctx.domain,
     settings: ctx.settingsStore,
     routines: ctx.routines,
@@ -497,62 +496,4 @@ export function buildKikoExtension(ctx: KikoContext) {
       return { model, thinkingLevel };
     },
   });
-}
-
-function createArtifactFormulaRunner(djs: DjsRuntime): ArtifactFormulaRunner {
-  return async (code, params) => {
-    const res = await djs.runCode(code, { ...params, params });
-    if (!res.ok) {
-      throw new Error(`artifact_formula_failed:${res.error ?? "unknown"}`);
-    }
-    if (!res.valueJson) return null;
-    try {
-      return JSON.parse(res.valueJson);
-    } catch {
-      return res.valueJson;
-    }
-  };
-}
-
-export async function refreshArtifactWithBroadcast(
-  ctx: KikoContext,
-  artifactId: string,
-): Promise<ArtifactRefreshResult> {
-  const result = await ctx.artifacts.refresh(artifactId, createArtifactFormulaRunner(ctx.djs));
-  if (result.changed) {
-    const artifact = ctx.artifacts.get(artifactId) ?? null;
-    ctx.announce("artifact.updated", {
-      artifactId,
-      action: "refresh",
-      channelId: artifact?.channelId ?? null,
-      publishedVersion: result.version,
-      artifact,
-    });
-  }
-  return result;
-}
-
-export async function renderArtifactForHttp(
-  ctx: KikoContext,
-  artifactId: string,
-  version?: number,
-): Promise<{ readonly html: string; readonly version: number; readonly manifestHash: string } | null> {
-  if (version !== undefined) {
-    const ver = ctx.artifacts.getVersion(artifactId, version);
-    if (!ver) return null;
-    return { html: ver.html, version: ver.version, manifestHash: ver.manifestHash };
-  }
-  let artifact = ctx.artifacts.get(artifactId);
-  if (!artifact || artifact.publishedVersion <= 0) return null;
-  if (artifact.refreshPolicy === "on-visit" && ctx.artifacts.isStale(artifact)) {
-    try {
-      await refreshArtifactWithBroadcast(ctx, artifactId);
-      artifact = ctx.artifacts.get(artifactId) ?? artifact;
-    } catch (cause) {
-      ctx.warn(`artifact-refresh:${artifactId}`, `on-visit artifact refresh failed for ${artifactId}`, cause);
-    }
-  }
-  const latest = ctx.artifacts.getVersion(artifactId, artifact.publishedVersion);
-  if (!latest) return null;
-  return { html: latest.html, version: latest.version, manifestHash: latest.manifestHash };
 }

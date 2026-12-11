@@ -28,7 +28,7 @@ import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { Files } from "../src/files/Files.js";
 import type { Skills } from "../src/memory/Skills.js";
 import type { Guards } from "../src/runtime/Guards.js";
-import type { SubagentPool } from "../src/runtime/subagents.js";
+import type { Subagents } from "../src/runtime/Subagents.js";
 import { createKikoExtension } from "../src/runtime/tools/index.js";
 import { DEFAULT_OWNER, type TockDO } from "../src/do/index.js";
 
@@ -430,7 +430,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         threads: Threads["Service"];
         skills: Skills["Service"];
         guards: Guards["Service"];
-        subagents: SubagentPool;
+        subagents: Subagents["Service"];
         models: MutableModels;
       };
 
@@ -510,6 +510,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         vault: (instance as unknown as { vault: never }).vault,
         guards: doInst.guards,
         mcp: (instance as unknown as { mcp: never }).mcp,
+        plugins: (instance as unknown as { plugins: never }).plugins,
         subagents: doInst.subagents,
         domain: domainOf(instance),
         settings: (instance as unknown as { settingsStore: Settings["Service"] }).settingsStore,
@@ -573,13 +574,13 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       expect(bgPrompt).not.toContain("show_visual");
       expect(bgPrompt).not.toContain("html_render");
 
-      await doInst.subagents.acquire("sub-task-1", "sub-conv-1");
+      await doInst.domain.runPromise(doInst.subagents.acquire({ taskId: "sub-task-1", conversationId: "sub-conv-1" }));
       const subagentPrompt = String(
         await contextSection!.render({ conversationId: "sub-conv-1" } as never, BACKGROUND_CONTEXT),
       );
       expect(subagentPrompt).not.toContain("show_visual");
       expect(subagentPrompt).not.toContain("html_render");
-      doInst.subagents.release("sub-task-1");
+      doInst.domain.runSync(doInst.subagents.release("sub-task-1"));
 
       const toolHook = ext.hooks?.[0] as unknown as {
         handlers: {

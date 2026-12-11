@@ -1,3 +1,10 @@
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { DoStorage } from "../platform/DoStorage.js";
+import { DomainEvents } from "../platform/DomainEvents.js";
+import { Settings } from "../storage/Settings.js";
 import {
   newAgentId,
   newChatId,
@@ -23,7 +30,8 @@ export const AGENT_HUES = [
 ] as const;
 
 function agentHue(launchIndex: number): string {
-  const idx = ((Math.trunc(launchIndex) % AGENT_HUES.length) + AGENT_HUES.length) % AGENT_HUES.length;
+  const idx =
+    ((Math.trunc(launchIndex) % AGENT_HUES.length) + AGENT_HUES.length) % AGENT_HUES.length;
   return AGENT_HUES[idx]!;
 }
 
@@ -41,9 +49,6 @@ export interface SubagentStatusEvent {
   readonly status: SubagentStatus;
   readonly summary?: string;
 }
-
-export type SubagentStatusListener = (event: SubagentStatusEvent) => void;
-export type SubagentUpdatedListener = (record: SubagentRecord) => void;
 
 export interface SubagentAcquireInput {
   readonly taskId: string;
@@ -120,38 +125,64 @@ function rowToRecordWithConversation(row: SubagentRow): SubagentRecordWithConver
   };
 }
 
-export class SubagentPool {
-  private readonly sql: SqlStorage;
-  private readonly maxSubagents: () => number;
-  private readonly onStatus?: SubagentStatusListener;
-  private readonly onUpdated?: SubagentUpdatedListener;
-  private readonly waiters: Array<() => void> = [];
-  private readonly lastProgressAt = new Map<string, { at: number; kind: string }>();
-
-  constructor(
-    sql: SqlStorage,
-    maxSubagents: () => number,
-    onStatus?: SubagentStatusListener,
-    onUpdated?: SubagentUpdatedListener,
-  ) {
-    this.sql = sql;
-    this.maxSubagents = maxSubagents;
-    this.onStatus = onStatus;
-    this.onUpdated = onUpdated;
+/** Child-subagent slots: at most the owner's max_subagents run at once, and every change is announced. */
+export class Subagents extends Context.Service<
+  Subagents,
+  {
+    readonly runningCount: () => Effect.Effect<number>;
+    readonly listActive: () => Effect.Effect<SubagentSlot[]>;
+    readonly listByParent: (parentThreadId: string) => Effect.Effect<SubagentRecord[]>;
+    readonly listActiveByParent: (
+      parentThreadId: string,
+    ) => Effect.Effect<SubagentRecordWithConversation[]>;
+    readonly getByTaskId: (
+      taskId: string,
+    ) => Effect.Effect<SubagentRecordWithConversation | undefined>;
+    readonly getByChildThreadId: (
+      childThreadId: string,
+    ) => Effect.Effect<SubagentRecordWithConversation | undefined>;
+    readonly getByConversationId: (
+      conversationId: string,
+    ) => Effect.Effect<SubagentRecordWithConversation | undefined>;
+    readonly getSlot: (taskId: string) => Effect.Effect<SubagentSlot | undefined>;
+    readonly isSubagentConversation: (conversationId: string) => Effect.Effect<boolean>;
+    readonly listBadgesByParent: () => Effect.Effect<Map<string, ThreadSubagentBadge[]>>;
+    /** Takes a slot, waiting (interruptibly) while the owner's limit is reached. */
+    readonly acquire: (input: SubagentAcquireInput) => Effect.Effect<SubagentRecord>;
+    readonly updateProgress: (
+      taskId: string,
+      progress: string | null,
+      kind?: string,
+    ) => Effect.Effect<SubagentRecord | undefined>;
+    readonly release: (
+      taskId: string,
+      outcome?: { readonly status?: Exclude<SubagentStatus, "started">; readonly summary?: string },
+    ) => Effect.Effect<void>;
   }
+>()("@kiko/server/runtime/Subagents") {}
 
-  emitStatus(event: SubagentStatusEvent): void {
-    this.onStatus?.(event);
-  }
+const make = Effect.gen(function* () {
+  const { sql } = yield* DoStorage;
+  const events = yield* DomainEvents;
+  const settings = yield* Settings;
+  const waiters: Array<() => void> = [];
+  const lastProgressAt = new Map<string, { at: number; kind: string }>();
 
-  get limit(): number {
-    return this.maxSubagents();
-  }
+  const limit = () => Effect.map(settings.get(), (s) => s.maxSubagents);
 
-  private pruneStale(): void {
+  const waitForRelease = Effect.callback<void>((resume) => {
+    const onRelease = () => resume(Effect.void);
+    waiters.push(onRelease);
+    return Effect.sync(() => {
+      const idx = waiters.indexOf(onRelease);
+      if (idx >= 0) waiters.splice(idx, 1);
+    });
+  });
+
+  function pruneStale(): void {
     const now = Date.now();
     const cutoff = now - STALE_SLOT_MS;
-    this.sql.exec(
+    sql.exec(
       `UPDATE tock_subagents
        SET status = 'failed', ended_at = ?, updated_at = ?
        WHERE status = 'running' AND started_at < ?`,
@@ -161,132 +192,150 @@ export class SubagentPool {
     );
   }
 
-  private countActive(): number {
-    const row = this.sql
-      .exec<{ c: number }>(`SELECT COUNT(*) AS c FROM tock_subagents WHERE status IN ('queued', 'running')`)
+  function countActive(): number {
+    const row = sql
+      .exec<{ c: number }>(
+        `SELECT COUNT(*) AS c FROM tock_subagents WHERE status IN ('queued', 'running')`,
+      )
       .one();
     return Number(row.c ?? 0);
   }
 
-  get runningCount(): number {
-    this.pruneStale();
-    return this.countActive();
-  }
+  const runningCount = Effect.fn("Subagents.runningCount")(() =>
+    Effect.sync(() => {
+      pruneStale();
+      return countActive();
+    }),
+  );
 
-  get queuedCount(): number {
-    return this.waiters.length;
-  }
-
-  listActive(): SubagentSlot[] {
-    this.pruneStale();
-    return this.sql
-      .exec<{ task_id: string; conversation_id: string; started_at: number }>(
-        `SELECT task_id, conversation_id, started_at
+  const listActive = Effect.fn("Subagents.listActive")(() =>
+    Effect.sync((): SubagentSlot[] => {
+      pruneStale();
+      return sql
+        .exec<{ task_id: string; conversation_id: string; started_at: number }>(
+          `SELECT task_id, conversation_id, started_at
          FROM tock_subagents
          WHERE status IN ('queued', 'running')
          ORDER BY started_at ASC`,
-      )
-      .toArray()
-      .map((r) => ({
-        taskId: String(r.task_id),
-        conversationId: String(r.conversation_id),
-        startedAt: Number(r.started_at),
-      }));
-  }
+        )
+        .toArray()
+        .map((r) => ({
+          taskId: String(r.task_id),
+          conversationId: String(r.conversation_id),
+          startedAt: Number(r.started_at),
+        }));
+    }),
+  );
 
-  listByParent(parentThreadId: string): SubagentRecord[] {
-    this.pruneStale();
-    return this.sql
-      .exec<SubagentRow>(
-        `SELECT ${SELECT_COLUMNS}
+  const listByParent = Effect.fn("Subagents.listByParent")((parentThreadId: string) =>
+    Effect.sync((): SubagentRecord[] => {
+      pruneStale();
+      return sql
+        .exec<SubagentRow>(
+          `SELECT ${SELECT_COLUMNS}
          FROM tock_subagents
          WHERE parent_thread_id = ?
          ORDER BY launch_index ASC, started_at ASC`,
-        parentThreadId,
-      )
-      .toArray()
-      .map(rowToRecord);
-  }
+          parentThreadId,
+        )
+        .toArray()
+        .map(rowToRecord);
+    }),
+  );
 
-  listActiveByParent(parentThreadId: string): SubagentRecordWithConversation[] {
-    this.pruneStale();
-    return this.sql
-      .exec<SubagentRow>(
-        `SELECT ${SELECT_COLUMNS}
+  const listActiveByParent = Effect.fn("Subagents.listActiveByParent")((parentThreadId: string) =>
+    Effect.sync((): SubagentRecordWithConversation[] => {
+      pruneStale();
+      return sql
+        .exec<SubagentRow>(
+          `SELECT ${SELECT_COLUMNS}
          FROM tock_subagents
          WHERE parent_thread_id = ? AND status IN ('queued', 'running')
          ORDER BY launch_index ASC, started_at ASC`,
-        parentThreadId,
-      )
-      .toArray()
-      .map(rowToRecordWithConversation);
-  }
+          parentThreadId,
+        )
+        .toArray()
+        .map(rowToRecordWithConversation);
+    }),
+  );
 
-  getByTaskId(taskId: string): SubagentRecordWithConversation | undefined {
-    this.pruneStale();
-    const row = this.sql
-      .exec<SubagentRow>(`SELECT ${SELECT_COLUMNS} FROM tock_subagents WHERE task_id = ? LIMIT 1`, taskId)
-      .toArray()[0];
-    return row ? rowToRecordWithConversation(row) : undefined;
-  }
+  const getByTaskId = Effect.fn("Subagents.getByTaskId")((taskId: string) =>
+    Effect.sync((): SubagentRecordWithConversation | undefined => {
+      pruneStale();
+      const row = sql
+        .exec<SubagentRow>(
+          `SELECT ${SELECT_COLUMNS} FROM tock_subagents WHERE task_id = ? LIMIT 1`,
+          taskId,
+        )
+        .toArray()[0];
+      return row ? rowToRecordWithConversation(row) : undefined;
+    }),
+  );
 
-  getByChildThreadId(childThreadId: string): SubagentRecordWithConversation | undefined {
-    this.pruneStale();
-    const row = this.sql
-      .exec<SubagentRow>(
-        `SELECT ${SELECT_COLUMNS} FROM tock_subagents WHERE child_thread_id = ? LIMIT 1`,
-        childThreadId,
-      )
-      .toArray()[0];
-    return row ? rowToRecordWithConversation(row) : undefined;
-  }
+  const getByChildThreadId = Effect.fn("Subagents.getByChildThreadId")((childThreadId: string) =>
+    Effect.sync((): SubagentRecordWithConversation | undefined => {
+      pruneStale();
+      const row = sql
+        .exec<SubagentRow>(
+          `SELECT ${SELECT_COLUMNS} FROM tock_subagents WHERE child_thread_id = ? LIMIT 1`,
+          childThreadId,
+        )
+        .toArray()[0];
+      return row ? rowToRecordWithConversation(row) : undefined;
+    }),
+  );
 
-  getByConversationId(conversationId: string): SubagentRecordWithConversation | undefined {
-    const row = this.sql
-      .exec<SubagentRow>(
-        `SELECT ${SELECT_COLUMNS} FROM tock_subagents WHERE conversation_id = ? LIMIT 1`,
-        conversationId,
-      )
-      .toArray()[0];
-    return row ? rowToRecordWithConversation(row) : undefined;
-  }
+  const getByConversationId = Effect.fn("Subagents.getByConversationId")((conversationId: string) =>
+    Effect.sync((): SubagentRecordWithConversation | undefined => {
+      const row = sql
+        .exec<SubagentRow>(
+          `SELECT ${SELECT_COLUMNS} FROM tock_subagents WHERE conversation_id = ? LIMIT 1`,
+          conversationId,
+        )
+        .toArray()[0];
+      return row ? rowToRecordWithConversation(row) : undefined;
+    }),
+  );
 
-  getSlot(taskId: string): SubagentSlot | undefined {
-    this.pruneStale();
-    const row = this.sql
-      .exec<{ task_id: string; conversation_id: string; started_at: number }>(
-        `SELECT task_id, conversation_id, started_at
+  const getSlot = Effect.fn("Subagents.getSlot")((taskId: string) =>
+    Effect.sync((): SubagentSlot | undefined => {
+      pruneStale();
+      const row = sql
+        .exec<{ task_id: string; conversation_id: string; started_at: number }>(
+          `SELECT task_id, conversation_id, started_at
          FROM tock_subagents
          WHERE task_id = ? AND status IN ('queued', 'running')
          LIMIT 1`,
-        taskId,
-      )
-      .toArray()[0];
-    if (!row) return undefined;
-    return {
-      taskId: String(row.task_id),
-      conversationId: String(row.conversation_id),
-      startedAt: Number(row.started_at),
-    };
-  }
+          taskId,
+        )
+        .toArray()[0];
+      if (!row) return undefined;
+      return {
+        taskId: String(row.task_id),
+        conversationId: String(row.conversation_id),
+        startedAt: Number(row.started_at),
+      };
+    }),
+  );
 
-  isSubagentConversation(conversationId: string): boolean {
-    const row = this.sql
-      .exec<{ task_id: string }>(
-        `SELECT task_id FROM tock_subagents WHERE conversation_id = ? LIMIT 1`,
-        conversationId,
-      )
-      .toArray()[0];
-    return Boolean(row);
-  }
+  const isSubagentConversation = Effect.fn("Subagents.isSubagentConversation")(
+    (conversationId: string) =>
+      Effect.sync((): boolean => {
+        const row = sql
+          .exec<{ task_id: string }>(
+            `SELECT task_id FROM tock_subagents WHERE conversation_id = ? LIMIT 1`,
+            conversationId,
+          )
+          .toArray()[0];
+        return Boolean(row);
+      }),
+  );
 
-  listBadgesByParent(
-    recencyWindowMs = BADGE_RECENCY_MS,
-    now = Date.now(),
-  ): Map<string, ThreadSubagentBadge[]> {
-    this.pruneStale();
-    const cutoff = now - recencyWindowMs;
-    const rows = this.sql
+  const listBadgesByParent = Effect.fn("Subagents.listBadgesByParent")(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    pruneStale();
+    const cutoff = now - BADGE_RECENCY_MS;
+    const rows = sql
       .exec<{
         task_id: string;
         parent_thread_id: string;
@@ -333,60 +382,33 @@ export class SubagentPool {
       }
     }
     return grouped;
-  }
+  });
 
-  async acquire(input: SubagentAcquireInput, signal?: AbortSignal): Promise<SubagentRecord>;
-  async acquire(taskId: string, conversationId: string, signal?: AbortSignal): Promise<SubagentRecord>;
-  async acquire(
-    inputOrTaskId: SubagentAcquireInput | string,
-    convOrSignal?: string | AbortSignal,
-    maybeSignal?: AbortSignal,
-  ): Promise<SubagentRecord> {
-    const input: SubagentAcquireInput =
-      typeof inputOrTaskId === "string"
-        ? { taskId: inputOrTaskId, conversationId: String(convOrSignal ?? "") }
-        : inputOrTaskId;
-    const signal: AbortSignal | undefined =
-      typeof inputOrTaskId === "string" ? maybeSignal : (convOrSignal as AbortSignal | undefined);
-
-    // Preserve caller-supplied (incl. legacy) IDs verbatim; mint canonical prefixed
-    // ULIDs only when the caller supplied no usable subagent ID.
+  const acquire = Effect.fn("Subagents.acquire")(function* (input: SubagentAcquireInput) {
+    // A caller-supplied ID is kept verbatim; a canonical prefixed ULID is minted only when none is given.
     const taskId =
       typeof input.taskId === "string" && input.taskId.trim() ? input.taskId : newAgentId();
 
-    this.pruneStale();
-    const existing = this.sql
-      .exec<SubagentRow>(`SELECT ${SELECT_COLUMNS} FROM tock_subagents WHERE task_id = ? LIMIT 1`, taskId)
+    pruneStale();
+    const existing = sql
+      .exec<SubagentRow>(
+        `SELECT ${SELECT_COLUMNS} FROM tock_subagents WHERE task_id = ? LIMIT 1`,
+        taskId,
+      )
       .toArray()[0];
     if (existing && (existing.status === "queued" || existing.status === "running")) {
       return rowToRecord(existing);
     }
 
-    let running = this.countActive();
-    while (running >= this.limit) {
-      if (signal?.aborted) {
-        throw new Error("subagent_acquire_aborted");
-      }
-      await new Promise<void>((resolve, reject) => {
-        const onRelease = () => {
-          signal?.removeEventListener("abort", onAbort);
-          resolve();
-        };
-        const onAbort = () => {
-          const idx = this.waiters.indexOf(onRelease);
-          if (idx >= 0) this.waiters.splice(idx, 1);
-          reject(new Error("subagent_acquire_aborted"));
-        };
-        this.waiters.push(onRelease);
-        signal?.addEventListener("abort", onAbort, { once: true });
-      });
-      running = this.runningCount;
+    while (countActive() >= (yield* limit())) {
+      yield* waitForRelease;
+      pruneStale();
     }
 
     const parentThreadId = input.parentThreadId ?? "";
     const launchIndex = parentThreadId
       ? Number(
-          this.sql
+          sql
             .exec<{ next_idx: number }>(
               `SELECT COALESCE(MAX(launch_index) + 1, 0) AS next_idx
                FROM tock_subagents
@@ -397,7 +419,7 @@ export class SubagentPool {
         )
       : 0;
     const hue = agentHue(launchIndex);
-    const now = Date.now();
+    const now = yield* Clock.currentTimeMillis;
     const childThreadId =
       typeof input.childThreadId === "string" && input.childThreadId.trim()
         ? input.childThreadId
@@ -408,7 +430,7 @@ export class SubagentPool {
     const model = input.model ?? null;
     const thinkingLevel = input.thinkingLevel ?? null;
 
-    this.sql.exec(
+    sql.exec(
       `INSERT OR REPLACE INTO tock_subagents (
          task_id, conversation_id, started_at, parent_thread_id, child_thread_id,
          call_id, title, prompt, launch_index, hue, model, thinking_level,
@@ -448,22 +470,22 @@ export class SubagentPool {
       updatedAt: now,
     };
 
-    this.emitStatus({
+    yield* events.announce("subagent.status", {
       taskId,
       conversationId: input.conversationId,
       status: "started",
-    });
-    this.onUpdated?.(record);
+    } satisfies SubagentStatusEvent);
+    yield* events.announce("subagent.updated", record);
     return record;
-  }
+  });
 
-  updateProgress(
+  const updateProgress = Effect.fn("Subagents.updateProgress")(function* (
     taskId: string,
     progress: string | null,
     kind = "text",
-    now = Date.now(),
-  ): SubagentRecord | undefined {
-    const existing = this.sql
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const existing = sql
       .exec<SubagentRow>(
         `SELECT ${SELECT_COLUMNS}
          FROM tock_subagents
@@ -476,13 +498,13 @@ export class SubagentPool {
     const nextProgress = progress?.trim() || null;
     if (existing.progress === nextProgress) return undefined;
 
-    const prev = this.lastProgressAt.get(taskId);
+    const prev = lastProgressAt.get(taskId);
     if (prev && prev.kind === kind && now - prev.at < PROGRESS_THROTTLE_MS) {
       return undefined;
     }
-    this.lastProgressAt.set(taskId, { at: now, kind });
+    lastProgressAt.set(taskId, { at: now, kind });
 
-    this.sql.exec(
+    sql.exec(
       `UPDATE tock_subagents SET progress = ?, updated_at = ? WHERE task_id = ?`,
       nextProgress,
       now,
@@ -493,15 +515,15 @@ export class SubagentPool {
       progress: nextProgress,
       updatedAt: now,
     };
-    this.onUpdated?.(updated);
+    yield* events.announce("subagent.updated", updated);
     return updated;
-  }
+  });
 
-  release(
+  const release = Effect.fn("Subagents.release")(function* (
     taskId: string,
     outcome?: { readonly status?: Exclude<SubagentStatus, "started">; readonly summary?: string },
-  ): void {
-    const existing = this.sql
+  ) {
+    const existing = sql
       .exec<SubagentRow>(
         `SELECT ${SELECT_COLUMNS}
          FROM tock_subagents
@@ -511,10 +533,10 @@ export class SubagentPool {
       )
       .toArray()[0];
     if (!existing) return;
-    const now = Date.now();
+    const now = yield* Clock.currentTimeMillis;
     const status = outcome?.status ?? "completed";
     const result = outcome?.summary ?? null;
-    this.sql.exec(
+    sql.exec(
       `UPDATE tock_subagents
        SET status = ?, result = ?, ended_at = ?, updated_at = ?
        WHERE task_id = ?`,
@@ -524,14 +546,14 @@ export class SubagentPool {
       now,
       taskId,
     );
-    this.lastProgressAt.delete(taskId);
+    lastProgressAt.delete(taskId);
 
-    this.emitStatus({
+    yield* events.announce("subagent.status", {
       taskId,
       conversationId: String(existing.conversation_id),
       status,
       ...(outcome?.summary !== undefined ? { summary: outcome.summary } : {}),
-    });
+    } satisfies SubagentStatusEvent);
     const updated: SubagentRecord = {
       ...rowToRecord(existing),
       status,
@@ -539,15 +561,32 @@ export class SubagentPool {
       endedAt: now,
       updatedAt: now,
     };
-    this.onUpdated?.(updated);
+    yield* events.announce("subagent.updated", updated);
 
-    if (this.waiters.length === 0) return;
-    let available = this.limit - this.runningCount;
-    while (available > 0 && this.waiters.length > 0) {
+    if (waiters.length === 0) return;
+    let available = (yield* limit()) - countActive();
+    while (available > 0 && waiters.length > 0) {
       available -= 1;
-      const next = this.waiters.shift();
+      const next = waiters.shift();
       next?.();
     }
-  }
-}
+  });
 
+  return Subagents.of({
+    runningCount,
+    listActive,
+    listByParent,
+    listActiveByParent,
+    getByTaskId,
+    getByChildThreadId,
+    getByConversationId,
+    getSlot,
+    isSubagentConversation,
+    listBadgesByParent,
+    acquire,
+    updateProgress,
+    release,
+  });
+});
+
+export const layer = Layer.effect(Subagents, make);

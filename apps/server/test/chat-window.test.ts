@@ -1,3 +1,4 @@
+import { newChatId } from "@kiko/protocol";
 import { SELF } from "cloudflare:test";
 import { fauxAssistantMessage, fauxText, fauxToolCall, type FauxResponseFactory } from "@earendil-works/pi-ai";
 import type { ChatEvent, EntryRecord } from "@kiko/protocol";
@@ -31,7 +32,7 @@ const respond: FauxResponseFactory = (context) => {
 /** A chat of `turns` short turns, then one turn whose tool reads back a ~21 KB file. */
 async function longChat(owner: string, turns: number) {
   const kiko = await connect(owner, Array.from({ length: turns * 2 + 40 }, () => respond) as never);
-  const threadId = crypto.randomUUID();
+  const threadId = newChatId();
   for (let i = 0; i < turns; i++) {
     await kiko.call("chat.send", { sessionId: threadId, text: `question ${i}`, operationId: `op-${i}` });
     await kiko.reply(threadId, `answer ${i}`);

@@ -1,3 +1,4 @@
+import type { Plugins } from "../src/mcp/Plugins.js";
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Extension } from "@earendil-works/pi-durable";
@@ -22,7 +23,7 @@ import type { Workspace } from "../src/files/Workspace.js";
 import * as Effect from "effect/Effect";
 import { unzipFiltered as unzipFilteredEffect } from "../src/files/zip.js";
 import type { Guards } from "../src/runtime/Guards.js";
-import type { SubagentPool } from "../src/runtime/subagents.js";
+import type { Subagents } from "../src/runtime/Subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { Pipelines } from "../src/automation/Pipelines.js";
 import type { Routines } from "../src/automation/Routines.js";
@@ -37,11 +38,12 @@ const unzipFiltered = (...args: Parameters<typeof unzipFilteredEffect>) => Effec
 const testEnv = env as unknown as Env;
 
 interface DOInternals {
+  plugins: Plugins["Service"];
   memory: Memory["Service"];
   vault: Vault["Service"];
   guards: Guards["Service"];
   mcp: Mcp["Service"];
-  subagents: SubagentPool;
+  subagents: Subagents["Service"];
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
   routines: Routines["Service"];
@@ -65,6 +67,7 @@ function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): Kik
     guards: doInst.guards,
     mcp: doInst.mcp,
     subagents: doInst.subagents,
+    plugins: doInst.plugins,
     domain: doInst.domain,
     settings: doInst.settingsStore,
     routines: doInst.routines,

@@ -13,6 +13,7 @@ import * as Notes from "../memory/Notes.js";
 import * as Steps from "../runtime/Steps.js";
 import * as ChatLog from "../runtime/ChatLog.js";
 import * as Threads from "../channels/Threads.js";
+import * as Artifacts from "../files/Artifacts.js";
 import * as Backup from "../files/Backup.js";
 import * as Download from "../files/Download.js";
 import * as Extract from "../files/Extract.js";
@@ -23,6 +24,8 @@ import * as Mcp from "../mcp/Mcp.js";
 import * as Embeddings from "../memory/Embeddings.js";
 import * as Memory from "../memory/Memory.js";
 import * as Guards from "../runtime/Guards.js";
+import * as Subagents from "../runtime/Subagents.js";
+import * as Models from "../runtime/Models.js";
 import * as Deliverables from "../storage/Deliverables.js";
 import * as Schema from "../storage/Schema.js";
 import * as Settings from "../storage/Settings.js";
@@ -57,7 +60,10 @@ const Features = Layer.mergeAll(
   Embeddings.layer,
   Skills.layer,
   Files.layer,
+  Artifacts.layer,
   Followups.layer,
+  Subagents.layer,
+  Models.layer,
   Pipelines.layer,
   Push.layer,
   Webhooks.layer,
