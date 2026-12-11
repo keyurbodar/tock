@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import { defineTool, SubmissionSettled, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, bool, map, num, obj, opt, str, unknown } from "@earendil-works/pi-schema";
 import { codeRunText } from "@kiko/protocol";
-import { SubrequestBudgetError } from "../../lib/effect.js";
+import { SubrequestBudgetError } from "../Guards.js";
 import { findEnabledPluginAgentInSql, type PluginAgentMatch } from "../../mcp/plugins.js";
 import { saveRedactedMemory, vaultFetch } from "../host-actions.js";
 import { spillToolResult } from "../spillover.js";

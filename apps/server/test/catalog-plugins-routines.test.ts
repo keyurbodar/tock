@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import type { McpClientCapability } from "../src/platform/DoMcpClient.js";
 import type { Threads } from "../src/channels/Threads.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { MCPClientManager } from "agents/mcp/client";
@@ -11,18 +12,14 @@ import type { TockDO } from "../src/do/index.js";
 import { zipEntries } from "../src/files/zip.js";
 
 import { CANONICAL_CATEGORIES, CatalogStore, canonicalizeCategory } from "../src/mcp/catalog-store.js";
-import {
-  McpHub,
-  parseComposioManageResult,
-  parseComposioSearchConnectionStatuses,
-} from "../src/mcp/hub.js";
+import { parseComposioManageResult, parseComposioSearchConnectionStatuses } from "../src/mcp/Mcp.js";
 import { PluginStore } from "../src/mcp/plugins.js";
 import { SkillStore } from "../src/memory/skills.js";
 import { SubagentPool } from "../src/runtime/subagents.js";
 import { createCoreTools } from "../src/runtime/tools/core.js";
 import type { KikoToolsDeps } from "../src/runtime/tools/helpers.js";
 import { Vault } from "../src/storage/Vault.js";
-import { domainOf as vaultDomainOf, freshGuards, runtimeFor } from "./support/domain.js";
+import { domainOf as vaultDomainOf, freshGuards, mcpWith, runtimeFor } from "./support/domain.js";
 import { Settings } from "../src/storage/Settings.js";
 import { domainOf } from "./support/domain.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
@@ -784,12 +781,11 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(searchStatuses.get("gmail")).toBe(false);
       expect(searchStatuses.get("slack")).toBe(true);
 
-      // 2. McpHub behaviors: freshSignIn/reconnect token retry, secret header eviction,
+      // 2. Mcp behaviors: freshSignIn/reconnect token retry, secret header eviction,
       //    handleOAuthCallback restoration, auth eviction clearing toolCache + index, Composio sync/error envelope
       const vaultDomain = vaultDomainOf(instance);
       const vault = vaultDomain.runSync(Vault);
       await vaultDomain.runPromise(vault.set("api_secret", "super-secret-val", "API key", "", "https://secret.example.com"));
-      const guards = freshGuards();
 
       let invalidatedTokensCount = 0;
       let connectAttempts = 0;
@@ -887,7 +883,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         },
       } as unknown as MCPClientManager;
 
-      const hub = new McpHub(vaultDomain, state.storage, vault, guards, fakeManager);
+      const hub = mcpWith(state, fakeManager).mcp;
 
       // 2a. freshSignIn invalidates tokens once on generic state === "failed" and retries
       const oauthRec = await hub.upsertServer("linear-oauth", "https://mcp.linear.app/mcp", {}, "oauth");
@@ -988,25 +984,26 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
 
       // 3. TockDO.closeIdleMcpConnections does NOT close authenticating connections
       const doInner = instance as unknown as {
-        mcpManager: {
-          mcpConnections: Record<string, { connectionState: string }>;
-          closeConnection: (id: string) => Promise<void>;
-        };
+        mcpClient: McpClientCapability;
         closeIdleMcpConnections: () => Promise<void>;
       };
+      const manager = (await doInner.mcpClient.load()) as unknown as {
+        mcpConnections: Record<string, { connectionState: string }>;
+        closeConnection: (id: string) => Promise<void>;
+      };
       const closedByIdle: string[] = [];
-      const origCloseConn = doInner.mcpManager.closeConnection.bind(doInner.mcpManager);
-      doInner.mcpManager.mcpConnections["auth-pending"] = { connectionState: "authenticating" };
-      doInner.mcpManager.mcpConnections["idle-ready"] = { connectionState: "ready" };
-      doInner.mcpManager.closeConnection = async (id: string) => {
+      const origCloseConn = manager.closeConnection.bind(manager);
+      manager.mcpConnections["auth-pending"] = { connectionState: "authenticating" };
+      manager.mcpConnections["idle-ready"] = { connectionState: "ready" };
+      manager.closeConnection = async (id: string) => {
         closedByIdle.push(id);
-        delete doInner.mcpManager.mcpConnections[id];
+        delete manager.mcpConnections[id];
       };
       await doInner.closeIdleMcpConnections();
       expect(closedByIdle).toEqual(["idle-ready"]);
-      expect(doInner.mcpManager.mcpConnections["auth-pending"]?.connectionState).toBe("authenticating");
-      delete doInner.mcpManager.mcpConnections["auth-pending"];
-      doInner.mcpManager.closeConnection = origCloseConn;
+      expect(manager.mcpConnections["auth-pending"]?.connectionState).toBe("authenticating");
+      delete manager.mcpConnections["auth-pending"];
+      manager.closeConnection = origCloseConn;
     });
   });
 
@@ -1208,7 +1205,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         emails: { listRecent: () => [] },
         webhooks: { listErrors: () => [] },
         workspace: { readScript: () => null },
-        mcp: { callTool: async () => "" },
+        mcp: { callTool: () => Effect.succeed("") },
         djs: { runCode: async () => ({ ok: true, valueJson: '"ok"' }) },
         surfaces: { update: () => ({ ok: true }) },
         scheduler: { set: async () => ({ id: "retry-1" }) },
@@ -1292,12 +1289,12 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       await runInDurableObject(client.stub, (instance: TockDO) => {
         const inner = instance as unknown as {
           mcp: {
-            connectOAuth: (n: string, u: string, h: string) => Promise<{ id: string; state: string; authUrl?: string }>;
-            freshSignIn: (id: string, h: string) => Promise<{ id: string; state: string; authUrl: string | null }>;
+            connectOAuth: (n: string, u: string, h: string) => Effect.Effect<{ id: string; state: string; authUrl?: string }>;
+            freshSignIn: (id: string, h: string) => Effect.Effect<{ id: string; state: string; authUrl: string | null }>;
           };
         };
-        inner.mcp.connectOAuth = async () => ({ id: "s1", state: "authenticating", authUrl: "https://auth.example/1" });
-        inner.mcp.freshSignIn = async () => ({ id: "s1", state: "authenticating", authUrl: "https://auth.example/2" });
+        inner.mcp.connectOAuth = () => Effect.succeed({ id: "s1", state: "authenticating", authUrl: "https://auth.example/1" });
+        inner.mcp.freshSignIn = () => Effect.succeed({ id: "s1", state: "authenticating", authUrl: "https://auth.example/2" });
       });
 
       const eventsBefore = client.events.length;
@@ -1769,7 +1766,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         emails: { listRecent: () => [] },
         webhooks: { listErrors: () => [] },
         workspace: { readScript: () => null },
-        mcp: { callTool: async () => "" },
+        mcp: { callTool: () => Effect.succeed("") },
         djs: { runCode: async () => ({ ok: true, valueJson: '"same"' }) },
         surfaces: { update: () => ({ ok: true }) },
         scheduler: { set: async () => ({ id: "retry-1" }) },
@@ -2177,9 +2174,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(bySlug.get("data")).toBe("Data");
       expect(bySlug.get("academy-guide")).toBe("Academy Guide");
 
-      // 6. McpHub clears stale lastError & lastFailureKind on successful callTool / ensureConnected
-      const vaultDomain = vaultDomainOf(_instance);
-      const vault = vaultDomain.runSync(Vault);
+      // 6. Mcp clears stale lastError & lastFailureKind on successful callTool / ensureConnected
       const fakeConnections: Record<string, { connectionState: string }> = {};
       const fakeManager = {
         mcpConnections: fakeConnections,
@@ -2196,18 +2191,18 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         removeServer: async () => {},
       } as unknown as MCPClientManager;
 
-      const hub = new McpHub(vaultDomain, state.storage, vault, guards, fakeManager);
+      const hub = mcpWith(state, fakeManager).mcp;
       const srv = await hub.upsertServer("composio", "https://connect.composio.dev/mcp", {}, "headers");
       sql.exec(
         `UPDATE tock_mcp_servers SET last_error = 'transient_503', last_failure_kind = 'unreachable' WHERE id = ?`,
         srv.id,
       );
-      // Force reload cache to reflect stale DB error
-      (hub as unknown as { serverCache: null }).serverCache = null;
-      expect(hub.listServers().find((s) => s.name === "composio")?.lastError).toBe("transient_503");
+      // A fresh wake reads the stale error from SQLite.
+      const woken = mcpWith(state, fakeManager).mcp;
+      expect(woken.listServers().find((s) => s.name === "composio")?.lastError).toBe("transient_503");
 
-      await hub.callTool("composio", "COMPOSIO_SEARCH_TOOLS", {});
-      const recovered = hub.listServers().find((s) => s.name === "composio");
+      await woken.callTool("composio", "COMPOSIO_SEARCH_TOOLS", {});
+      const recovered = woken.listServers().find((s) => s.name === "composio");
       expect(recovered?.lastError).toBeNull();
       expect(recovered?.lastFailureKind).toBeNull();
     });

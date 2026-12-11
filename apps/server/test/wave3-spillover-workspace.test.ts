@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import { env, runInDurableObject } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ToolTask, type Extension, type HookRegistration } from "@earendil-works/pi-durable";
@@ -8,7 +9,7 @@ import type { Threads } from "../src/channels/Threads.js";
 import type { DjsRuntime } from "../src/runtime/djs.js";
 import type { Tasks } from "../src/storage/Tasks.js";
 import type { TockDO } from "../src/do/index.js";
-import type { McpHub } from "../src/mcp/hub.js";
+import type { Mcp } from "../src/mcp/Mcp.js";
 import type { UnifiedMemory } from "../src/memory/store.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import type { FileStore } from "../src/files/store.js";
@@ -39,7 +40,7 @@ interface DOInternals {
   memory: UnifiedMemory;
   vault: Vault["Service"];
   guards: Guards["Service"];
-  mcp: McpHub;
+  mcp: Mcp["Service"];
   subagents: SubagentPool;
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
@@ -145,8 +146,9 @@ describe("Wave 3 W11: tool spillover, webhook/followup tools, and workspace upgr
       expect(rawLargeBytes).toBeGreaterThan(35_000);
 
       let mode: "small" | "large-array" | "large-object" | "large-text" = "small";
-      const origCallTool = doInst.mcp.callTool.bind(doInst.mcp);
-      doInst.mcp.callTool = async () => {
+      const mutableMcp = doInst.mcp as { -readonly [K in keyof typeof doInst.mcp]: (typeof doInst.mcp)[K] };
+      const origCallTool = mutableMcp.callTool;
+      const fakeCall = async () => {
         if (mode === "small") return smallPayload;
         if (mode === "large-array") return largeRows;
         if (mode === "large-object") {
@@ -158,6 +160,7 @@ describe("Wave 3 W11: tool spillover, webhook/followup tools, and workspace upgr
         }
         return Array.from({ length: 200 }, (_, idx) => `line-${idx + 1}: ${"a".repeat(60)}`).join("\n");
       };
+      mutableMcp.callTool = () => Effect.promise(fakeCall);
 
       try {
         const ext = createKikoExtension(makeDeps(instance));
@@ -233,7 +236,7 @@ describe("Wave 3 W11: tool spillover, webhook/followup tools, and workspace upgr
         expect(typeof textEnv.preview).toBe("string");
         expect((textEnv.preview as string).length).toBe(2_000);
       } finally {
-        doInst.mcp.callTool = origCallTool;
+        mutableMcp.callTool = origCallTool;
       }
     });
   });

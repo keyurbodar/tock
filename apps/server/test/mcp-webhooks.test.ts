@@ -1,8 +1,12 @@
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
 import { describe, expect, it } from "vitest";
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import worker from "../src/index.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
-import { isToolAllowed, type McpHub, type McpToolDef } from "../src/mcp/hub.js";
+import { type Mcp } from "../src/mcp/Mcp.js";
+import { isToolAllowed, type McpToolDef } from "../src/mcp/policy.js";
 import {
   extractDeliveryId,
   signHmacSha256,
@@ -202,13 +206,14 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     mockToolsByServer.set("small", smallTools);
 
     const fakeMcp = {
-      listServers: () => [
-        { name: "big", url: "https://big.example/mcp", authMode: "headers", enabled: true, toolCount: 15 },
-        { name: "small", url: "https://small.example/mcp", authMode: "headers", enabled: true, toolCount: 2 },
-      ],
-      countIndexedTools: (s?: string) => (s ? (mockToolsByServer.get(s)?.length ?? 0) : 17),
-      discoverTools: async (s: string) => mockToolsByServer.get(s) ?? [],
-      searchTools: (query: string, opts?: { serverName?: string; limit?: number }) => {
+      listServers: () =>
+        Effect.succeed([
+          { name: "big", url: "https://big.example/mcp", authMode: "headers", enabled: true, toolCount: 15 },
+          { name: "small", url: "https://small.example/mcp", authMode: "headers", enabled: true, toolCount: 2 },
+        ]),
+      countIndexedTools: (s?: string) => Effect.succeed(s ? (mockToolsByServer.get(s)?.length ?? 0) : 17),
+      discoverTools: (s: string) => Effect.succeed(mockToolsByServer.get(s) ?? []),
+      searchTools: (query: string, opts?: { serverName?: string; limit?: number }) => Effect.sync(() => {
         const limit = opts?.limit ?? 5;
         const pool = opts?.serverName
           ? (mockToolsByServer.get(opts.serverName) ?? [])
@@ -225,11 +230,12 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
           })),
           tools: hits.slice(0, limit),
         };
-      },
+      }),
     };
 
     const ext = createKikoExtension({
-      mcp: fakeMcp as unknown as McpHub,
+      domain: ManagedRuntime.make(Layer.empty),
+      mcp: fakeMcp as unknown as Mcp["Service"],
       getChannelForSession: () => undefined,
     } as unknown as Parameters<typeof createKikoExtension>[0]);
 

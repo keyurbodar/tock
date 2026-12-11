@@ -1,6 +1,6 @@
 import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type { MemoryTopic } from "@kiko/protocol";
-import { SubrequestBudgetError } from "../lib/effect.js";
+import { SubrequestBudgetError } from "./Guards.js";
 import type { UnifiedMemory } from "../memory/store.js";
 import { inferMimeFromName } from "../files/mime.js";
 import { toStoredFileSummary, type FileStore, type StoredFileSummary } from "../files/store.js";

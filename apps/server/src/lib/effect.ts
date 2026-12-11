@@ -36,30 +36,6 @@ export class InvalidBackupError extends Schema.TaggedError<InvalidBackupError, {
   }
 }
 
-export class McpCallError extends Schema.TaggedError<McpCallError, { readonly brand: unique symbol }>()(
-  "McpCallError",
-  {
-    serverName: Schema.String,
-    kind: Schema.Literals(["auth", "rate_limited", "unreachable", "tool"]),
-    detail: Schema.String,
-  },
-) {
-  override get message(): string {
-    return this.detail;
-  }
-}
-
-export class SubrequestBudgetError extends Schema.TaggedError<
-  SubrequestBudgetError,
-  { readonly brand: unique symbol }
->()("SubrequestBudgetError", {
-  limit: Schema.Number,
-}) {
-  override get message(): string {
-    return `subrequest_budget_exceeded_${this.limit}`;
-  }
-}
-
 function wrapPromise<A>(fn: (signal: AbortSignal) => Promise<A>): Effect.Effect<A, AsyncOpError> {
   return Effect.tryPromise({
     try: fn,
