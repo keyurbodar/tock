@@ -64,6 +64,7 @@ export function SubagentElapsed({
 }: SubagentElapsedProps) {
   const spanRef = useRef<HTMLSpanElement>(null)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- writes the elapsed time into the DOM from the shared one-second clock
   useEffect(() => {
     const node = spanRef.current
     if (node === null) return

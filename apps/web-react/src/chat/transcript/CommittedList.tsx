@@ -152,6 +152,7 @@ function isLiveTimelineRow(item: MessagesTimelineRow): boolean {
  */
 function useSelectedTimelineRowIds(viewport: HTMLElement | null): readonly string[] {
   const [rowIds, setRowIds] = useState<readonly string[]>([])
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- selectionchange listener tracks which rows the DOM selection covers
   useEffect(() => {
     if (!viewport || typeof document === "undefined") return
     const update = () => {
@@ -293,6 +294,7 @@ export const CommittedList = memo(function CommittedList({
     [externalListRef, onViewportAttach],
   )
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- reads the virtualizer scroll node after layout and hands it to the parent
   useLayoutEffect(() => {
     const scrollable = internalListRef.current?.getScrollableNode() ?? null
     if (scrollable) {
@@ -322,6 +324,7 @@ export const CommittedList = memo(function CommittedList({
     expandedEntries: new Set(),
   })
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- the list instance stays mounted across thread switches, so local disclosure and the turn clock reset with the session
   useEffect(() => {
     turnStartedAtRef.current = null
     if (disclosure) return
@@ -503,6 +506,7 @@ export const CommittedList = memo(function CommittedList({
 
   // Sync unified live+committed pending questions & approvals into the thread dock store
   // so Composer renders T3 Code's ComposerPendingUserInputPanel & ApprovalDock without a second projection.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- the timeline projection exists only here; the composer dock reads its pending cards from the store
   useEffect(() => {
     setThreadPendingCards(
       sessionId,
@@ -513,6 +517,7 @@ export const CommittedList = memo(function CommittedList({
 
   // Register virtualized jump-to-quoted-message scroller so clicking a Duet reply mini-bubble
   // or ReplyBar works even when the target message is currently off-screen in LegendList.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- registers the quoted-message scroller for this session until unmount
   useEffect(() => {
     return registerQuotedMessageScroller(sessionId, (ref) => {
       const index = rows.findIndex(
@@ -626,6 +631,7 @@ export const CommittedList = memo(function CommittedList({
     })
   }, [])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- cancels a pending minimap animation frame on unmount
   useEffect(
     () => () => {
       if (minimapRefreshFrameRef.current !== null) {
@@ -636,6 +642,7 @@ export const CommittedList = memo(function CommittedList({
     [],
   )
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- measures the gutter and observes virtualizer size and resizes to refresh the minimap
   useLayoutEffect(() => {
     const viewport = internalListRef.current?.getScrollableNode() ?? null
     if (!viewport) return
@@ -663,6 +670,7 @@ export const CommittedList = memo(function CommittedList({
   }, [measureTimelineGutter, scheduleMinimapRefresh, sessionId, rows.length])
 
   // Handle PageUp / PageDown forwarded from the Composer editor.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window listener for the composer page-scroll event drives the list scroll
   useEffect(() => {
     const onPageScroll = (event: Event) => {
       const detail = (event as CustomEvent<{ direction?: "up" | "down"; key?: string }>).detail

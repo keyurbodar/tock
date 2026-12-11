@@ -1,7 +1,7 @@
 import { ArrowDown01Icon, ArrowUpRight01Icon, BotIcon, ComputerTerminal01Icon, Copy01Icon, Delete02Icon, File02Icon, FlashIcon, PlusSignIcon, RefreshIcon, SparklesIcon, Tick02Icon } from "@hugeicons/core-free-icons"
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
-import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react"
+import { type ReactElement, useCallback, useMemo, useState } from "react"
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "~/components/ui/dialog"
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
 import { Skeleton } from "~/components/ui/controls"
@@ -86,22 +86,6 @@ export function PluginDetailPage(): ReactElement {
   const [expandedHooks, setExpandedHooks] = useState<ReadonlySet<string>>(() => new Set())
   const [showAllSkills, setShowAllSkills] = useState(false)
 
-  useEffect(() => {
-    setActiveTab(search.tab === "files" ? "files" : "overview")
-    setSelectedFile(search.file)
-    if (search.view === "raw" || search.view === "md") {
-      setViewMode(search.view)
-    }
-  }, [slug, search.tab, search.file, search.view])
-
-  useEffect(() => {
-    setExpandedConnectors(new Set())
-    setExpandedCommands(new Set())
-    setExpandedSkills(new Set())
-    setExpandedAgents(new Set())
-    setExpandedHooks(new Set())
-    setShowAllSkills(false)
-  }, [slug])
   const [connectState, setConnectState] = useState<{
     readonly open: boolean
     readonly mode: ConnectModalMode
@@ -487,7 +471,14 @@ export function PluginDetailPage(): ReactElement {
             <SkillMarkdownViewer
               files={filesMap}
               filePaths={allFilePaths}
-              onReadFile={canReadFile ? handleReadFile : undefined}
+              readFile={
+                canReadFile
+                  ? {
+                      key: ["plugins", installedSlug ?? catalogRepoUrl, sourcePlugin?.commitSha ?? null, installedPlugin?.updatedAt ?? null],
+                      read: handleReadFile,
+                    }
+                  : undefined
+              }
               title={name}
               version={`v${version}`}
               commitSha={sourcePlugin?.commitSha}

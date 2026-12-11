@@ -1,4 +1,5 @@
 import { AlertCircleIcon, ArrowExpand01Icon, ArrowRight01Icon, Cancel01Icon, CenterFocusIcon, CodeIcon, Copy01Icon, Delete02Icon, Download01Icon, MinusSignIcon, PauseIcon, PlayIcon, PlusSignIcon, Table01Icon, TextWrapIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons"
+import { useFlash } from "~/hooks/useFlash"
 import { AppIcon } from "~/components/ui/huge-icon"
 import {
   Suspense,
@@ -181,6 +182,7 @@ function LargeTextViewer({
   const [viewHeight, setViewHeight] = useState(600)
   const [wrapLimit, setWrapLimit] = useState(2000)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a ResizeObserver keeps the view height in step with the scroll container
   useLayoutEffect(() => {
     const node = scrollRef.current
     if (!node) return
@@ -414,6 +416,7 @@ function ImagePreviewBody({
   const [viewport, setViewport] = useState({ width: 0, height: 0 })
   const [zoom, setZoom] = useState<number | null>(null)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a ResizeObserver keeps the viewport size in step with the host node
   useLayoutEffect(() => {
     const node = hostRef.current
     if (!node) return
@@ -619,6 +622,7 @@ function FontPreview({
 }) {
   const [doc, setDoc] = useState<string | null>(null)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- loads the font file through the FontFace API with a timeout, dropping stale loads
   useEffect(() => {
     let cancelled = false
     const timer = window.setTimeout(() => {
@@ -952,6 +956,7 @@ function TextBackedBody({
   const reportText = useEffectEvent((text: string, truncated: boolean) => onText(text, truncated))
   const reportFail = useEffectEvent((message: string) => onFail(message))
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- reads the Blob as text, dropping a stale read when the file changes
   useEffect(() => {
     let cancelled = false
     setContent(null)
@@ -1081,21 +1086,16 @@ export function AttachmentFilePreview({
   const [failure, setFailure] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [content, setContent] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
+  const [copied, flashCopied] = useFlash(behavior.ackMs)
   const [saving, setSaving] = useState(false)
-  const copyTimerRef = useRef<number | undefined>(undefined)
 
-  useEffect(() => {
+  const [shown, setShown] = useState({ name, url, blob })
+  if (shown.name !== name || shown.url !== url || shown.blob !== blob) {
+    setShown({ name, url, blob })
     setRendered(true)
     setFailure(null)
     setContent(null)
-  }, [name, url, blob])
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
-    }
-  }, [])
+  }
 
   const handleFail = useCallback((message: string) => {
     setFailure(message)
@@ -1132,9 +1132,7 @@ export function AttachmentFilePreview({
       failure: `Couldn’t copy ${name}`,
     }).then(
       () => {
-        setCopied(true)
-        if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
-        copyTimerRef.current = window.setTimeout(() => setCopied(false), behavior.ackMs)
+        flashCopied(true)
       },
       () => {
         toast.error(`Couldn't copy ${name}`)

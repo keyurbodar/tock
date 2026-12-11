@@ -335,6 +335,7 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
   )
 
   // Listen for ready / height / Escape messages and sync theme changes.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window message listener for the sandboxed iframes
   useEffect(() => {
     const findSlotKeyBySource = (source: MessageEventSource | null): string | undefined => {
       for (const [k, el] of frameRefs.current.entries()) {
@@ -418,6 +419,7 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
   }, [postThemeAll, postThemeTo, promoteLoaded])
 
   // Track container width and near-viewport visibility.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a ResizeObserver tracks the box width to restore cached frame heights
   useEffect(() => {
     const box = boxRef.current
     if (!box) return
@@ -457,6 +459,7 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
   }, [])
 
   // Revoke any cross-origin visual blob URLs on unmount.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- revokes the frame object URLs on unmount
   useEffect(() => {
     const urls = blobUrlsRef.current
     return () => {
@@ -470,6 +473,7 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
   }, [])
 
   // Queue a new double-buffered frame slot whenever id/version/streaming changes.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- loads the iframe slot for this render once streaming ends
   useEffect(() => {
     if (streaming) {
       setReadyKey(null)

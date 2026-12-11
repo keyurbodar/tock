@@ -131,10 +131,12 @@ function Finder({ onClose }: { readonly onClose: () => void }) {
     })
   }, [])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- repaints the CSS Highlight API ranges for the find query
   useEffect(() => {
     paint(query, 0)
   }, [paint, query])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- focuses the find input on open and clears the CSS highlights on close
   useEffect(() => {
     const el = inputRef.current
     if (el) {
@@ -216,21 +218,24 @@ function Finder({ onClose }: { readonly onClose: () => void }) {
   )
 }
 
-function RenameChannelDialog({
-  session,
-  open,
-  onOpenChange,
-}: {
+interface RenameChannelProps {
   readonly session: Session
-  readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
-}) {
-  const [name, setName] = useState(() => getChatDisplayTitle(session.id, titleOf(session)))
+}
 
-  useEffect(() => {
-    if (open) setName(getChatDisplayTitle(session.id, titleOf(session)))
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when the dialog opens or the chat switches, not on every title change
-  }, [open, session.id])
+function RenameChannelDialog({ open, ...form }: RenameChannelProps & { readonly open: boolean }) {
+  return (
+    <Dialog open={open} onOpenChange={form.onOpenChange}>
+      <DialogPopup className="max-w-sm">
+        <RenameChannelForm {...form} />
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
+/** Mounts each time the dialog opens, so the field starts from the current title. */
+function RenameChannelForm({ session, onOpenChange }: RenameChannelProps) {
+  const [name, setName] = useState(() => getChatDisplayTitle(session.id, titleOf(session)))
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -249,29 +254,25 @@ function RenameChannelDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup className="max-w-sm">
-        <form onSubmit={(event) => void submit(event)} className="flex min-h-0 flex-col">
-          <DialogHeader>
-            <DialogTitle>Rename chat</DialogTitle>
-          </DialogHeader>
-          <DialogPanel scrollFade={false}>
-            <Input
-              autoFocus
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="Chat name"
-            />
-          </DialogPanel>
-          <DialogFooter>
-            <DialogClose className={buttonClass("secondary", "sm")}>Cancel</DialogClose>
-            <Button type="submit" size="sm" variant="primary" disabled={!name.trim()}>
-              Save
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogPopup>
-    </Dialog>
+    <form onSubmit={(event) => void submit(event)} className="flex min-h-0 flex-col">
+      <DialogHeader>
+        <DialogTitle>Rename chat</DialogTitle>
+      </DialogHeader>
+      <DialogPanel scrollFade={false}>
+        <Input
+          autoFocus
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="Chat name"
+        />
+      </DialogPanel>
+      <DialogFooter>
+        <DialogClose className={buttonClass("secondary", "sm")}>Cancel</DialogClose>
+        <Button type="submit" size="sm" variant="primary" disabled={!name.trim()}>
+          Save
+        </Button>
+      </DialogFooter>
+    </form>
   )
 }
 
@@ -291,21 +292,13 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
   const [renaming, setRenaming] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const findingRef = useRef(finding)
 
-  useEffect(() => {
-    findingRef.current = finding
-  }, [finding])
-
-  useEffect(() => {
-    setFinding(false)
-  }, [sessionId])
-
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window Mod+F listener opens or refocuses the thread finder
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f" && !event.shiftKey) {
         event.preventDefault()
-        if (findingRef.current) {
+        if (finding) {
           const input = document.querySelector<HTMLInputElement>("[data-find] input")
           input?.focus()
           input?.select()
@@ -316,7 +309,7 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [])
+  }, [finding])
 
   const isMain = isMainChat(sessionId)
   const title = subagentMeta

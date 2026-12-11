@@ -24,7 +24,8 @@ import {
   RichTextExtensions,
   StarterKit,
 } from "./editor-kit"
-import { mentionSpec, rememberFileSize, setSkillListCache } from "./mention"
+import { setSkillListCache } from "~/state/skills"
+import { mentionSpec, rememberFileSize } from "./mention"
 import { findTriggerMatch, linkHref, linkTyped, type SuggestEditor } from "./mention-input"
 import { LinkSource } from "./rich-text"
 

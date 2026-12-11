@@ -24,6 +24,7 @@ import {
   type ThinkingLevel,
   type ThreadMeta,
   type ThreadSubagentBadge,
+  newChatId,
 } from "@kiko/protocol"
 import {
   applyLocalEvent,
@@ -523,7 +524,6 @@ export const titleOf = (session: Session | undefined) => {
   return metaTitle || session?.plainTitle || plainTitle(session?.title) || "New chat"
 }
 
-const newThreadId = (): string => crypto.randomUUID()
 
 // ============================================================================
 // Internal projection engine (single-frame rAF batched, 0 streaming cascades)
@@ -1465,7 +1465,7 @@ export async function answerAsk(sessionId: string, answer: string): Promise<void
 }
 
 export function createChannel(name: string): string {
-  const id = newThreadId()
+  const id = newChatId()
   const meta: ThreadMeta = { ...noMeta, title: name, titleSource: "user" }
   const created: Session = {
     id,

@@ -211,6 +211,7 @@ export function CommandList({ className, children, ...props }: HTMLAttributes<HT
   const command = useCommand()
   const [empty, setEmpty] = useState(false)
   // The DOM is the source of what is visible: groups with no matching item hide, the active item stays a visible one.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- reads the filtered items from the DOM after layout to hide empty groups and keep a visible active item
   useLayoutEffect(() => {
     const list = command.listRef.current
     if (!list) return

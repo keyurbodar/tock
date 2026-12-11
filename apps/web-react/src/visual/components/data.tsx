@@ -1,6 +1,7 @@
 import { Alert02Icon, ArrowUpDownIcon, CancelCircleIcon, CheckmarkCircle02Icon, Copy01Icon, InformationCircleIcon, LinkSquare02Icon, Search01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { useFlash } from "~/hooks/useFlash"
 import { AppIcon } from "~/components/ui/huge-icon"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useState } from "react"
 import { safeHref } from "~/lib/safe-href"
 import { cn } from "~/lib/utils"
 import { LazySparkline } from "../charts/lazy"
@@ -48,9 +49,7 @@ export function VisualDataTable({
   const [query, setQuery] = useState("")
   const [sortCol, setSortCol] = useState<string | null>(null)
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc")
-  const [copied, setCopied] = useState(false)
-  const copyTimerRef = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(copyTimerRef.current), [])
+  const [copied, flashCopied] = useFlash(1600)
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -92,9 +91,7 @@ export function VisualDataTable({
     const header = columns.map((c) => esc(c.label)).join(",")
     const body = filtered.map((r) => columns.map((c) => esc(r[c.key])).join(",")).join("\n")
     copyToClipboard(`${header}\n${body}`)
-    setCopied(true)
-    window.clearTimeout(copyTimerRef.current)
-    copyTimerRef.current = window.setTimeout(() => setCopied(false), 1600)
+    flashCopied(true)
   }
 
   return (
@@ -368,15 +365,11 @@ export function VisualKeyValueList({
     label: item.label ?? item.key ?? "",
     tone: normalizeVisualTone(item.tone),
   }))
-  const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
-  const copyTimerRef = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(copyTimerRef.current), [])
+  const [copiedIdx, flashCopiedIdx] = useFlash<number>(1400)
 
   const doCopy = (idx: number, text: string) => {
     copyToClipboard(text)
-    setCopiedIdx(idx)
-    window.clearTimeout(copyTimerRef.current)
-    copyTimerRef.current = window.setTimeout(() => setCopiedIdx(null), 1400)
+    flashCopiedIdx(idx)
   }
 
   return (
@@ -817,14 +810,10 @@ export function VisualCodeSnippet({
   readonly copyable?: boolean
   readonly maxHeight?: number
 }) {
-  const [copied, setCopied] = useState(false)
-  const copyTimerRef = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(copyTimerRef.current), [])
+  const [copied, flashCopied] = useFlash(1500)
   const handleCopy = () => {
     copyToClipboard(code)
-    setCopied(true)
-    window.clearTimeout(copyTimerRef.current)
-    copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500)
+    flashCopied(true)
   }
 
   return (

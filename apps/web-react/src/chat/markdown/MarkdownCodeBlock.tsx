@@ -1,6 +1,7 @@
 import { Copy01Icon, TextWrapIcon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { useFlash } from "~/hooks/useFlash"
 import { AppIcon } from "~/components/ui/huge-icon"
-import { memo, useEffect, useRef, useState } from "react"
+import { memo, useState } from "react"
 import { cn } from "~/lib/utils"
 import { highlightCode, SUGAR_HIGH } from "~/lib/code-highlight"
 
@@ -54,24 +55,12 @@ export const MarkdownCodeBlock = memo(function MarkdownCodeBlock({
   // sugar-high is synchronous; a block still streaming in is coloured but not cached (its text keeps changing).
   const html = highlightCode(displayCode, language, !isStreaming)
   const [wrapped, setWrapped] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current)
-    }
-  }, [])
+  const [copied, flashCopied] = useFlash(COPY_FEEDBACK_MS)
 
   const handleCopy = () => {
     void copyText(displayCode).then((ok) => {
       if (!ok) return
-      setCopied(true)
-      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current)
-      copyTimerRef.current = setTimeout(() => {
-        setCopied(false)
-        copyTimerRef.current = null
-      }, COPY_FEEDBACK_MS)
+      flashCopied(true)
     })
   }
 

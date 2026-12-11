@@ -4,7 +4,8 @@ import { NodeSelection, Plugin, PluginKey, Selection, type EditorState as State 
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
 import { formatMention, parseMentions, type MentionKind } from "@kiko/protocol"
 import { loadPierreIcons } from "~/components/chat/PierreEntryIcon"
-import { mentionSpec, skillList, viewOf } from "./mention"
+import { skillList } from "~/state/skills"
+import { mentionSpec, viewOf } from "./mention"
 
 // Eagerly load Pierre icons with the lazy editor chunk so file chips render colored Pierre SVGs immediately.
 void loadPierreIcons()

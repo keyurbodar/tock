@@ -59,6 +59,7 @@ function useStableCallback<Args extends ReadonlyArray<unknown>, Result>(
   const latest = useRef(fn)
   // Insertion effects run before every layout effect in the commit, so a
   // child's layout effect already calls this render's fn.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- keeps the latest callback in a ref before layout effects read it
   useInsertionEffect(() => {
     latest.current = fn
   })
@@ -133,6 +134,7 @@ export function useResizableWidth(options: UseResizableWidthOptions): {
   // Bounds can change mid-drag (sidebar opens, window narrows), and the render
   // that carries them rewrites the committed width, so re-apply the live pointer position.
   const { refresh } = drag
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- re-clamps the width in the DOM when the bounds change
   useLayoutEffect(
     () => void refresh({ min: minWidth, max: maxWidth }),
     [refresh, minWidth, maxWidth],

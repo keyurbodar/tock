@@ -17,9 +17,9 @@ import {
   type ContextChipKind,
 } from "~/components/chat/ContextChip"
 import { loadPierreIcons, PierreEntryIcon, pierreIcons } from "~/components/chat/PierreEntryIcon"
-import { backendFetch } from "~/lib/backend-config"
 import { cn } from "~/lib/utils"
 import { titleOf, useAppStore } from "~/state/app-store"
+import { skillList, skillsLoaded } from "~/state/skills"
 import { fileUrl, isImage } from "./attachments"
 
 /**
@@ -67,40 +67,6 @@ export const APPS: Record<string, { label: string; icon: MentionIconKey; href: s
 /** Helpers on the crew (no fake/hardcoded defaults). */
 export const HELPERS: Record<string, { label: string; note: string }> = {}
 
-export interface SkillInfo {
-  readonly name: string
-  readonly description: string
-}
-
-let cachedSkills: readonly SkillInfo[] | undefined
-let skillsLoading = false
-
-export function setSkillListCache(next: readonly SkillInfo[]): void {
-  cachedSkills = next
-}
-
-const loadSkills = () => {
-  if (typeof fetch !== "function") return
-  skillsLoading = true
-  void backendFetch("/api/skills")
-    .then((response) => (response.ok ? (response.json() as Promise<{ skills?: SkillInfo[] }>) : { skills: [] }))
-    .catch(() => ({ skills: [] }))
-    .then((body) => {
-      const list = Array.isArray(body.skills) ? body.skills : []
-      cachedSkills = list.map((skill) => ({ name: skill.name, description: skill.description ?? "" }))
-    })
-    .finally(() => {
-      skillsLoading = false
-    })
-}
-
-/** Installed skills, fetched on first use (the / menu, skill chips and MentionSource share it). */
-export function skillList(): readonly SkillInfo[] {
-  if (cachedSkills === undefined && !skillsLoading && typeof window !== "undefined") loadSkills()
-  return cachedSkills ?? []
-}
-
-const skillsLoaded = () => cachedSkills !== undefined
 
 const webHost = (href: string | undefined): string | null => {
   if (!href) return null

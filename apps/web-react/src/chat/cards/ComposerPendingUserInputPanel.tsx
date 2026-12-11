@@ -390,6 +390,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     }
   }, [])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- cancels the auto-advance timer when the question changes or unmounts
   useEffect(() => {
     if (disabled || activeQuestion?.id === undefined) clearAutoAdvance()
     return clearAutoAdvance
@@ -426,6 +427,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     handleOptionSelection,
   }
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window number-key listener answers the active question
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const { activeQuestion: active, responseDisabled: blocked, isCollapsed: collapsed, handleOptionSelection: select } =

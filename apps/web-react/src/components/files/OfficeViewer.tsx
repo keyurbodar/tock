@@ -842,6 +842,7 @@ function DocxViewer({
   >({ kind: "loading" })
   const [zoom, setZoom] = useState(1)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- loads the docx editor wasm for these bytes and disposes it and its object URLs on change
   useEffect(() => {
     let cancelled = false
     const objectUrls: string[] = []
@@ -1147,6 +1148,7 @@ function XlsxViewer({
 }) {
   const [sheets, setSheets] = useState<readonly SheetGrid[] | null>(null)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- opens the workbook in the xlsx wasm module and disposes it on change
   useEffect(() => {
     let cancelled = false
     let disposeWorkbook: (() => void) | undefined
@@ -1275,6 +1277,7 @@ function PptxViewer({
   const pptxModRef = useRef<typeof import("@betteroffice/pptx") | null>(null)
   const imageCacheRef = useRef<Map<string, CanvasImageSource | null>>(new Map())
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a ResizeObserver keeps the slide canvas width in step with its host
   useLayoutEffect(() => {
     const node = hostRef.current
     if (!node) return
@@ -1285,6 +1288,7 @@ function PptxViewer({
     return () => observer.disconnect()
   }, [])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- opens the presentation in the pptx wasm module and closes it on change
   useEffect(() => {
     let cancelled = false
     let localHandle: Awaited<ReturnType<typeof import("@betteroffice/pptx")["openPresentation"]>> | null = null
@@ -1353,6 +1357,7 @@ function PptxViewer({
     }
   }, [bytes, onError])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- paints the active slide onto the canvas through the pptx module
   useEffect(() => {
     const handle = handleRef.current
     const pptx = pptxModRef.current
@@ -1485,6 +1490,7 @@ function ExtractedDocumentViewer({
   >({ kind: "loading" })
   const [index, setIndex] = useState(0)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- parses the OpenDocument bytes off the render path, dropping stale results
   useEffect(() => {
     let cancelled = false
     setState({ kind: "loading" })
@@ -1666,6 +1672,7 @@ export default function OfficeViewer({ kind, blob, name, sizeBytes }: OfficeView
 
   const tooLarge = blob.size > MAX_OFFICE_BYTES && !allowLarge
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- reads the Blob into bytes, dropping a stale read when the file changes
   useEffect(() => {
     if (tooLarge) {
       setBytes(null)

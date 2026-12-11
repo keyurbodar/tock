@@ -36,6 +36,7 @@ function ComposerImageFallback() {
 /** t3code:ComposerAttachmentStrip.tsx:80-97 (ComposerVideoThumbnail): the clip's first frame under the Play icon. */
 function ComposerVideoThumbnail({ file }: { readonly file: File }) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- attaches the video thumbnail source to the video element and releases it on change
   useEffect(() => {
     const el = videoRef.current
     if (!el) return
@@ -135,6 +136,7 @@ export function ComposerChipUploadStatus({
     ...(item.status === "failed" ? ["", item.error ?? "Upload failed"] : []),
   ].join("\n")
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- writes the upload state onto the matching TipTap chip DOM nodes
   useEffect(() => {
     if (!root) return
     const prefix = `${refId}/`

@@ -12,6 +12,7 @@ import type {
 } from "@kiko/protocol"
 export type { PluginAgentSpec, PluginCommandSpec, PluginHookSpec, RoutineTriggerKind }
 import { callBackend } from "~/backend/calls"
+import { setSkillListCache, type SkillInfo } from "./skills"
 import { pushAppToast, setThreadModelOverride } from "./app-store"
 import type {
   ArtifactSummary,
@@ -560,12 +561,15 @@ export function useWorkspaceTreeDataQuery() {
 export function useSkillsQuery() {
   return useBackendQuery({
     queryKey: queryKeys.skills,
-    queryFn: async (): Promise<readonly { readonly name: string; readonly description: string }[]> => {
+    queryFn: async (): Promise<readonly SkillInfo[]> => {
       const res = await callBackend("skill.list", {})
-      if (!Array.isArray(res)) return []
-      return res
-        .filter((s): s is { name: string; description?: string } => isRecord(s) && typeof s.name === "string")
-        .map((s) => ({ name: s.name, description: typeof s.description === "string" ? s.description : "" }))
+      const skills = Array.isArray(res)
+        ? res
+            .filter((s): s is { name: string; description?: string } => isRecord(s) && typeof s.name === "string")
+            .map((s) => ({ name: s.name, description: typeof s.description === "string" ? s.description : "" }))
+        : []
+      setSkillListCache(skills)
+      return skills
     },
   })
 }

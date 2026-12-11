@@ -316,6 +316,7 @@ function PdfPage({
   const textRef = useRef<HTMLDivElement>(null)
   const paintedDocRef = useRef<PDFDocumentProxy | null>(null)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- renders the page and its text layer through pdf.js and cancels the paint on change
   useEffect(() => {
     let cancelled = false
     let paintTask: ReturnType<Awaited<ReturnType<PDFDocumentProxy["getPage"]>>["render"]> | undefined
@@ -421,6 +422,7 @@ function PdfPage({
     }
   }, [pdfjs, pdf, index, width, onSize, onError])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- marks find matches on the pdf.js text-layer DOM
   useEffect(() => {
     const node = textRef.current
     if (!node) return
@@ -536,6 +538,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
 
   const ready = pdf !== null && pdfjs !== null && error === null
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- moves DOM focus to the find input when the find bar opens
   useLayoutEffect(() => {
     if (ready && findOpen) findInputRef.current?.focus({ preventScroll: true })
   }, [ready, findOpen])
@@ -549,6 +552,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
     setFinding(false)
   }, [])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- opens the document in pdf.js and destroys it when the blob changes or unmounts
   useEffect(() => {
     if (blob.size > MAX_PDF_BYTES && !loadAnyway) {
       setTooLarge(true)
@@ -648,6 +652,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
     }
   }, [blob, loadAnyway, revision])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a ResizeObserver keeps the viewport size in step with the scroll container
   useLayoutEffect(() => {
     const node = scrollRef.current
     if (!node) return
@@ -697,6 +702,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
     changeZoom(stepPdfZoom(scale, direction))
   }
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- restores the scroll position in the DOM after a zoom or resize
   useLayoutEffect(() => {
     const anchor = zoomAnchorRef.current
     zoomAnchorRef.current = null
@@ -711,6 +717,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
     }
   })
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- debounced full-text search through the pdf.js document, cancelled on change
   useEffect(() => {
     if (!pdf || !query.trim()) {
       setFinding(false)
@@ -765,6 +772,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
   }, [pdf, query])
 
   const firstMatch = matches[0]
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- scrolls the DOM to the first find match
   useLayoutEffect(() => {
     if (firstMatch !== undefined) {
       scrollRef.current?.scrollTo({ top: pdfPageScrollTop(offsets, firstMatch) })

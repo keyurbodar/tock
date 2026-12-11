@@ -30,6 +30,7 @@ export function ComposerImageThumbnail({
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null)
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- decodes the image file into a thumbnail object URL and revokes it on change
   useEffect(() => {
     let disposed = false
     let localUrl: string | undefined

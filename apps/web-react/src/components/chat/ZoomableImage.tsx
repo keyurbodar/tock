@@ -92,6 +92,7 @@ export function ZoomableImage({
     setZoom(1)
   }
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- reports the zoom to the parent, including the reset when the viewer size changes during render
   useEffect(() => {
     onZoomChange?.(zoom)
   }, [zoom, onZoomChange])
@@ -156,6 +157,7 @@ export function ZoomableImage({
 
   // Trackpad pinch arrives as a ctrlKey wheel; plain wheels pan through native overflow scrolling.
   // React's onWheel is passive and cannot stop the browser's own page zoom.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- non-passive wheel listener on the viewport for zoom
   useEffect(() => {
     const viewport = viewportRef.current
     if (!viewport) return

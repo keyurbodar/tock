@@ -1,13 +1,5 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactNode,
-} from "react"
+import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
+import { useFlash } from "~/hooks/useFlash"
 import { m } from "@kiko/client/i18n"
 import {
   formatChatTimestampTooltip,
@@ -252,19 +244,10 @@ function ReactionBadge({
   readonly reaction: ReactionEntry | undefined
   readonly onClear: () => void
 }) {
-  const mountedRef = useRef(false)
-  const [burstSeq, setBurstSeq] = useState(0)
-  const seq = reaction?.seq ?? 0
-
-  useEffect(() => {
-    if (mountedRef.current && seq > 0) {
-      setBurstSeq(seq)
-    }
-    mountedRef.current = true
-  }, [seq])
+  const [mountedSeq] = useState(reaction?.seq ?? 0)
 
   if (!reaction) return null
-  const isBursting = burstSeq === reaction.seq && reaction.seq > 0
+  const isBursting = reaction.seq > 0 && reaction.seq !== mountedSeq
 
   return (
     <button
@@ -318,17 +301,16 @@ function MuseActionBar({
 }) {
   const [reactOpen, setReactOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const [copied, flashCopied] = useFlash(1400)
 
-  useEffect(() => {
-    onOpenChange?.(reactOpen || moreOpen)
-  }, [moreOpen, onOpenChange, reactOpen])
-
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 1400)
-    return () => clearTimeout(timer)
-  }, [copied])
+  const openReact = (next: boolean) => {
+    setReactOpen(next)
+    onOpenChange?.(next || moreOpen)
+  }
+  const openMore = (next: boolean) => {
+    setMoreOpen(next)
+    onOpenChange?.(reactOpen || next)
+  }
 
   const formattedTime = useMemo(() => formatBubbleTimestamp(timestamp), [timestamp])
   const canInteract = Boolean(sessionId && messageRef)
@@ -345,7 +327,7 @@ function MuseActionBar({
     }
     void navigator.clipboard
       .writeText(copyText)
-      .then(() => setCopied(true))
+      .then(() => flashCopied(true))
       .catch((error: unknown) => {
         pushAppToast({
           type: "error",
@@ -366,13 +348,13 @@ function MuseActionBar({
       navigator.vibrate?.(8)
     }
     toggleMessageReaction(sessionId, messageRef, emoji)
-    setReactOpen(false)
+    openReact(false)
   }
 
   const align = side === "me" ? "end" : "start"
 
   const reactButton = canInteract ? (
-    <Popover open={reactOpen} onOpenChange={setReactOpen}>
+    <Popover open={reactOpen} onOpenChange={openReact}>
       <PopoverTrigger
         render={
           <button
@@ -430,7 +412,7 @@ function MuseActionBar({
   ) : null
 
   const moreButton = (
-    <Menu open={moreOpen} onOpenChange={setMoreOpen}>
+    <Menu open={moreOpen} onOpenChange={openMore}>
       <MenuTrigger
         render={
           <button

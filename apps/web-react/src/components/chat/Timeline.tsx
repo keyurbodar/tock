@@ -558,6 +558,7 @@ function ExpandedWorkGroupEntries({
     setRestoringPosition(false)
   }, [initialScrollIndex])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- observes the scroll node layout to track overflow
   useLayoutEffect(() => {
     const element = listRef.current?.getScrollableNode()
     if (!element) return
@@ -592,6 +593,7 @@ function ExpandedWorkGroupEntries({
     setExpandedContentHeight(height)
   }, [viewState.expandedEntries])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- measures the expanded content height in the DOM after layout
   useLayoutEffect(updateExpandedContentHeight, [entries, updateExpandedContentHeight])
 
   const renderEntry = useCallback(

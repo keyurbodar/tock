@@ -17,6 +17,7 @@ export function useDelayedStatus<A>(key: string, value: A | null, showDelayMs?: 
   )
   const [tick, setTick] = useState(0)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- steps the delayed-status machine against the wall clock when its inputs or timer tick change
   useEffect(() => {
     setState((current) => {
       const deadline = delayedStatusDeadline(current)
@@ -30,6 +31,7 @@ export function useDelayedStatus<A>(key: string, value: A | null, showDelayMs?: 
   }, [key, value, showDelayMs, tick])
 
   const deadline = delayedStatusDeadline(state)
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a timer wakes the delayed-status machine at its next deadline
   useEffect(() => {
     if (deadline === null) return
     const timer = setTimeout(() => setTick((count) => count + 1), Math.max(0, deadline - Date.now()))

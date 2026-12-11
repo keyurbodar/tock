@@ -1,6 +1,6 @@
 import { Bookmark01Icon, Cancel01Icon, File02Icon } from "@hugeicons/core-free-icons"
 import { AppIcon } from "~/components/ui/huge-icon"
-import { useEffect, useState, type KeyboardEvent } from "react"
+import { useState, type KeyboardEvent } from "react"
 import type { PromptStashEntry } from "@kiko/client/chat/promptStash"
 import { stashSnippet } from "@kiko/client/chat/promptStash"
 import { buttonClass } from "~/components/ui/button"
@@ -45,12 +45,13 @@ export function ComposerStash({
   readonly onRestore: (entry: PromptStashEntry) => void
   readonly onDelete: (entry: PromptStashEntry) => void
 }) {
-  const [highlightedIndex, setHighlightedIndex] = useState(0)
+  const [highlight, setHighlightedIndex] = useState(0)
+  const highlightedIndex = Math.min(highlight, Math.max(0, entries.length - 1))
 
-  useEffect(() => {
-    if (entries.length === 0) onOpenChange(false)
-    else if (highlightedIndex >= entries.length) setHighlightedIndex(entries.length - 1)
-  }, [entries.length, highlightedIndex, onOpenChange])
+  const remove = (entry: PromptStashEntry) => {
+    onDelete(entry)
+    if (entries.length === 1) onOpenChange(false)
+  }
 
   const handleListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (entries.length === 0) return
@@ -75,7 +76,7 @@ export function ComposerStash({
       const target = entries[highlightedIndex]
       if (!target) return
       event.preventDefault()
-      onDelete(target)
+      remove(target)
     }
   }
 
@@ -145,7 +146,7 @@ export function ComposerStash({
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
                   event.stopPropagation()
-                  onDelete(item)
+                  remove(item)
                 }}
               >
                 <AppIcon icon={Cancel01Icon} className="size-3.5" aria-hidden="true" />

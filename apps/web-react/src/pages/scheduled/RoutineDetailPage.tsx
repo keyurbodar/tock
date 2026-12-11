@@ -510,14 +510,6 @@ export function RoutineDetailPage(): ReactElement {
     [runs, selectedRunId],
   )
 
-  // Deep link: /routines/$id/runs/$runId opens that run's log drawer on load.
-  useEffect(() => {
-    if (routeRunId) {
-      setLogTab("steps")
-      setSelectedRunId(routeRunId)
-    }
-  }, [routeRunId])
-
   const closeRunLog = () => {
     setSelectedRunId(null)
     if (routineId) {
@@ -533,6 +525,7 @@ export function RoutineDetailPage(): ReactElement {
     }
   }
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window Escape listener closes the run log while one is open
   useEffect(() => {
     if (!selectedRun) return
     const onKeyDown = (e: KeyboardEvent) => {

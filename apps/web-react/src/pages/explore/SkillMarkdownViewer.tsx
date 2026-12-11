@@ -1,11 +1,13 @@
 import { ArrowDown01Icon, ArrowRight01Icon, CodeIcon, Copy01Icon, Folder01Icon, RefreshIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons"
+import { useFlash } from "~/hooks/useFlash"
 import { AppIcon } from "~/components/ui/huge-icon"
-import { type ReactElement, useEffect, useMemo, useState } from "react"
+import { type ReactElement, useMemo, useState } from "react"
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { Skeleton } from "~/components/ui/controls"
 import { toast } from "~/components/ui/toast"
 import { cn } from "~/lib/utils"
+import { type QueryKey, useBackendQuery } from "~/state/query-atoms"
 import { ICON_BUTTON_CLASS, formatShortDate } from "./explore-shared"
 
 export type SkillViewMode = "md" | "raw"
@@ -107,7 +109,8 @@ function renderHighlightedRawLine(line: string, inFrontmatter: boolean): ReactEl
 export interface SkillMarkdownViewerProps {
   readonly files: Readonly<Record<string, string>>
   readonly filePaths?: readonly string[]
-  readonly onReadFile?: (path: string) => Promise<string>
+  /** Reads a file the inline `files` map lacks; `key` names the source and version it reads from. */
+  readonly readFile?: { readonly key: QueryKey; readonly read: (path: string) => Promise<string> }
   readonly title: string
   readonly version?: string
   readonly commitSha?: string | null
@@ -125,7 +128,7 @@ export interface SkillMarkdownViewerProps {
 export function SkillMarkdownViewer({
   files,
   filePaths: externalFilePaths,
-  onReadFile,
+  readFile,
   title,
   version,
   commitSha,
@@ -159,94 +162,37 @@ export function SkillMarkdownViewer({
 
   const [internalFile, setInternalFile] = useState(defaultFile)
   const [internalView, setInternalView] = useState<SkillViewMode>("md")
-  const [copied, setCopied] = useState(false)
-  const [loadedFiles, setLoadedFiles] = useState<Readonly<Record<string, string>>>({})
-  const [loadingPath, setLoadingPath] = useState<string | null>(null)
-  const [loadError, setLoadError] = useState<{
-    readonly path: string
-    readonly message: string
-  } | null>(null)
-  const [retryNonce, setRetryNonce] = useState(0)
+  const [copied, flashCopied] = useFlash(1800)
 
   const activeFile =
-    controlledFile && (allFilePathSet.has(controlledFile) || Boolean(onReadFile))
+    controlledFile && (allFilePathSet.has(controlledFile) || Boolean(readFile))
       ? controlledFile
       : internalFile && allFilePathSet.has(internalFile)
         ? internalFile
         : defaultFile
   const viewMode = controlledView ?? internalView
 
-  useEffect(() => {
-    setLoadedFiles({})
-    setLoadingPath(null)
-    setLoadError(null)
-  }, [title, commitSha, syncedAt])
-
   const hasInlineContent = activeFile !== "" && files[activeFile] !== undefined
-  const hasCachedContent = activeFile !== "" && loadedFiles[activeFile] !== undefined
-
-  useEffect(() => {
-    if (!activeFile || hasInlineContent || hasCachedContent || !onReadFile) {
-      setLoadingPath(null)
-      setLoadError((prev) => (prev?.path === activeFile ? null : prev))
-      return
-    }
-
-    let cancelled = false
-    setLoadingPath(activeFile)
-    setLoadError(null)
-
-    void onReadFile(activeFile)
-      .then((content) => {
-        if (cancelled) return
-        setLoadedFiles((prev) => ({ ...prev, [activeFile]: content }))
-        setLoadingPath((prev) => (prev === activeFile ? null : prev))
-      })
-      .catch((err) => {
-        if (cancelled) return
-        setLoadError({
-          path: activeFile,
-          message: err instanceof Error ? err.message : "Failed to load file contents.",
-        })
-        setLoadingPath((prev) => (prev === activeFile ? null : prev))
-      })
-
-    return () => {
-      cancelled = true
-    }
-  }, [activeFile, hasInlineContent, hasCachedContent, onReadFile, retryNonce])
+  const fileQuery = useBackendQuery({
+    queryKey: [...(readFile?.key ?? ["catalog"]), "file", activeFile],
+    queryFn: () => readFile!.read(activeFile),
+    enabled: activeFile !== "" && !hasInlineContent && readFile !== undefined,
+  })
 
   const [openFolders, setOpenFolders] = useState<ReadonlySet<string>>(
     () => new Set(collectAncestorFolders(activeFile)),
   )
-
-  useEffect(() => {
-    if (!activeFile) return
-    const ancestors = collectAncestorFolders(activeFile)
-    if (ancestors.length === 0) return
-    setOpenFolders((prev) => {
-      let changed = false
-      const next = new Set(prev)
-      for (const folder of ancestors) {
-        if (!next.has(folder)) {
-          next.add(folder)
-          changed = true
-        }
-      }
-      return changed ? next : prev
-    })
-  }, [activeFile])
+  const [revealedFile, setRevealedFile] = useState(activeFile)
+  if (revealedFile !== activeFile) {
+    setRevealedFile(activeFile)
+    const hidden = collectAncestorFolders(activeFile).filter((folder) => !openFolders.has(folder))
+    if (hidden.length > 0) setOpenFolders(new Set([...openFolders, ...hidden]))
+  }
 
   const tree = useMemo(() => buildFileTree(allFilePaths), [allFilePaths])
-  const activeContent = files[activeFile] ?? loadedFiles[activeFile] ?? ""
-  const activeLoadError = loadError?.path === activeFile ? loadError.message : null
-  const isLoadingActive =
-    loadingPath === activeFile ||
-    (Boolean(activeFile) &&
-      !hasInlineContent &&
-      !hasCachedContent &&
-      Boolean(onReadFile) &&
-      !activeLoadError)
+  const activeContent = files[activeFile] ?? fileQuery.data ?? ""
+  const activeLoadError = fileQuery.error?.message ?? null
+  const isLoadingActive = fileQuery.isLoading
   const isMarkdownFile = activeFile.toLowerCase().endsWith(".md")
   const shortSha = commitSha?.trim() ? commitSha.trim().slice(0, 7) : null
   const showRepoReadOnly = syncedFromRepo || Boolean(shortSha)
@@ -275,16 +221,10 @@ export function SkillMarkdownViewer({
     void navigator.clipboard
       .writeText(activeContent)
       .then(() => {
-        setCopied(true)
+        flashCopied(true)
       })
       .catch(() => toast.error("Couldn't copy file contents"))
   }
-
-  useEffect(() => {
-    if (!copied) return
-    const timer = window.setTimeout(() => setCopied(false), 1800) // lint-tokens-ignore: clipboard copied indicator reset
-    return () => window.clearTimeout(timer)
-  }, [copied])
 
   const rawLines = useMemo(() => activeContent.split("\n"), [activeContent])
   const frontmatterEndLine = useMemo(() => {
@@ -468,10 +408,10 @@ export function SkillMarkdownViewer({
               <div className="mt-2 rounded-[10px] bg-fill-ghost-hover px-3.5 py-3 text-footnote text-secondary">
                 <p className="m-0 text-primary">Could not load this file.</p>
                 <p className="mt-1 mb-0 text-caption text-secondary">{activeLoadError}</p>
-                {onReadFile ? (
+                {readFile ? (
                   <button
                     type="button"
-                    onClick={() => setRetryNonce((n) => n + 1)}
+                    onClick={fileQuery.refetch}
                     className="mt-2.5 inline-flex h-6 cursor-pointer items-center rounded-[6px] bg-fill-ghost-selected px-2.5 text-caption text-primary transition-colors duration-fast ease-out hover:bg-fill-secondary-hover"
                   >
                     Retry

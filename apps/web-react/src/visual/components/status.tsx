@@ -50,6 +50,7 @@ function ElapsedTimer({
 }) {
   const [now, setNow] = useState(() => Date.now())
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a one-second clock while the status is active
   useEffect(() => {
     if (!active) return
     const id = window.setInterval(() => setNow(Date.now()), 1000)
@@ -789,6 +790,7 @@ export function VisualAnimatedMetric({
   const motionVal = useMotionValue(numeric ?? 0)
   const [renderedNum, setRenderedNum] = useState<number>(numeric ?? 0)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- runs the motion animation toward the new value and stops it on change
   useEffect(() => {
     if (numeric === null) return
     const controls = animate(motionVal, numeric, {

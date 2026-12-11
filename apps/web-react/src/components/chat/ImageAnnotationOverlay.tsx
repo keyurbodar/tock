@@ -435,6 +435,7 @@ export function ImageAnnotationOverlay({
     if (isToolShortcutKey(key)) selectTool(TOOL_SHORTCUTS[key])
   })
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- focuses the Done button and listens for annotation keys on window while open
   useEffect(() => {
     doneButtonRef.current?.focus({ preventScroll: true })
     const onKeyDown = (event: globalThis.KeyboardEvent) => handleKey(event)

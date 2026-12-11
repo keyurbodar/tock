@@ -309,33 +309,44 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
     return models.filter((m) => m.provider === selectedTab)
   }, [favorites, models, query, selectedTab])
 
-  useEffect(() => {
-    if (!open) {
+  const [shownOpen, setShownOpen] = useState(open)
+  if (shownOpen !== open) {
+    setShownOpen(open)
+    if (open) {
+      setSelectedTab(selectedModel?.provider ?? (favorites.size > 0 ? "favorites" : providers[0]?.id ?? "favorites"))
+    } else {
       setQuery("")
-      return
     }
-    const initialTab =
-      selectedModel?.provider ?? (favorites.size > 0 ? "favorites" : providers[0]?.id ?? "favorites")
-    setSelectedTab(initialTab)
+  }
+
+  const listBasis = `${selectedTab}\u0000${query}\u0000${visibleModels.length}`
+  const [highlightBasis, setHighlightBasis] = useState<string | null>(null)
+  if (open && highlightBasis !== listBasis) {
+    setHighlightBasis(listBasis)
+    const selectedIdx = visibleModels.findIndex(
+      (m) => selectedModel && modelSpecOf(m) === modelSpecOf(selectedModel),
+    )
+    setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0)
+  } else if (!open && highlightBasis !== null) {
+    setHighlightBasis(null)
+  }
+
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- moves DOM focus to the search input once the popover has painted
+  useEffect(() => {
+    if (!open) return
     const frame = requestAnimationFrame(() => {
       searchInputRef.current?.focus()
     })
     return () => cancelAnimationFrame(frame)
   }, [open])
 
-  useEffect(() => {
-    if (!open) return
-    const selectedIdx = visibleModels.findIndex(
-      (m) => selectedModel && modelSpecOf(m) === modelSpecOf(selectedModel),
-    )
-    setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0)
-  }, [open, selectedTab, query, visibleModels.length])
-
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- scrolls the highlighted DOM row into view
   useEffect(() => {
     if (!open) return
     itemRefs.current[highlightedIndex]?.scrollIntoView({ block: "nearest" })
   }, [highlightedIndex, open])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- measures the active provider button in the DOM to place the indicator
   useLayoutEffect(() => {
     if (!open) return
     const container = sidebarRef.current
