@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { domainOf } from "./support/domain.js";
 import { buildRawMime, parseMimeEmail, type EmailStore } from "../src/channels/email.js";
 import { parseHead, resolveLink, type Fetcher } from "../src/http/links.js";
-import { parseFrontmatter, type Skills } from "../src/memory/Skills.js";
+import { parseFrontmatter } from "../src/memory/skill-frontmatter.js";
+import type { Skills } from "../src/memory/Skills.js";
 import type { FileStore } from "../src/files/store.js";
 import type { RoutineStore } from "../src/automation/routines.js";
 import {

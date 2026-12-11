@@ -43,7 +43,7 @@ import type {
 } from "@kiko/protocol";
 import { Guards } from "../runtime/Guards.js";
 import { deleteReturningChanged } from "../lib/sql.js";
-import { parseFrontmatter } from "../memory/Skills.js";
+import { parseFrontmatter } from "../memory/skill-frontmatter.js";
 import {
   githubHeaders,
   MANAGED_HUBS,

@@ -7,7 +7,7 @@ import {
   type PluginHookSpec,
 } from "@kiko/protocol";
 import type { Env } from "../env.js";
-import { parseFrontmatter } from "../memory/Skills.js";
+import { parseFrontmatter } from "../memory/skill-frontmatter.js";
 
 export const PLUGIN_COLUMNS =
   "slug, name, description, version, source_id, repo_url, commit_sha, manifest_json, files_json, file_paths_json, connectors_json, skills_json, commands_json, agents_json, hooks_json, categories_json, author, enabled, installed_at, updated_at";
