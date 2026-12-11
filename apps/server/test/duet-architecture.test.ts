@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { TaskStore } from "../src/storage/tasks.js";
 import type { DeliverableStore } from "../src/storage/deliverables.js";
 import type { UnifiedMemory } from "../src/memory/store.js";
-import type { SettingsStore } from "../src/storage/settings.js";
+import type { Settings } from "../src/storage/Settings.js";
+import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;
@@ -12,11 +13,12 @@ describe("Claude Duet architecture: tasks, deliverables, topics", () => {
   it("enforces owner-only task completion, deliverables, and memory topics", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("duet-arch@test"));
     await runInDurableObject(stub, async (instance) => {
-      const { tasks, deliverables, memory, settingsStore } = instance as unknown as {
+      const { tasks, deliverables, memory, settingsStore, domain } = instance as unknown as {
         tasks: TaskStore;
         deliverables: DeliverableStore;
         memory: UnifiedMemory;
-        settingsStore: SettingsStore;
+        settingsStore: Settings["Service"];
+        domain: DomainRuntime;
       };
 
       const t1 = tasks.propose({
@@ -62,8 +64,8 @@ describe("Claude Duet architecture: tasks, deliverables, topics", () => {
       expect(memory.deleteTopic("people")).toBe(1);
       expect(memory.listTopics().map((g) => g.topic)).not.toContain("people");
 
-      expect(settingsStore.get().memoryPaused).toBe(false);
-      expect(settingsStore.update({ memoryPaused: true }).memoryPaused).toBe(true);
+      expect(domain.runSync(settingsStore.get()).memoryPaused).toBe(false);
+      expect(domain.runSync(settingsStore.update({ memoryPaused: true })).memoryPaused).toBe(true);
     });
   });
 });

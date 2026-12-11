@@ -285,7 +285,7 @@ export async function dispatchRpcRequest(
     case "session.messages":
       return publicEntries(await ctx.harness.messages({ session: frame.sessionId ?? ROOT_SESSION }));
     case "settings.get":
-      return ctx.settingsStore.get();
+      return ctx.domain.runSync(ctx.settingsStore.get());
     case "settings.update":
       return await ops.updateSettings(ctx, frame.patch);
     case "models.list":
@@ -462,7 +462,7 @@ export async function dispatchRpcRequest(
     case "plugin.upload":
       return await ctx.plugins.uploadArchive(frame.filename, frame.contentBase64);
     case "routine.list":
-      return await ctx.routines.listViews(ctx.settingsStore.get().timezone);
+      return await ctx.routines.listViews(ctx.domain.runSync(ctx.settingsStore.get()).timezone);
     case "routine.runs":
       return ctx.routines.listRuns(frame.routineId, frame.limit ?? 25).map((r) => ({
         ...r,
@@ -471,7 +471,7 @@ export async function dispatchRpcRequest(
           : null,
       }));
     case "routine.upsert": {
-      const tz = ctx.settingsStore.get().timezone;
+      const tz = ctx.domain.runSync(ctx.settingsStore.get()).timezone;
       const saved = await ctx.routines.upsert(frame.routine, tz);
       return await ctx.routines.toView(saved, tz);
     }
@@ -787,7 +787,7 @@ export async function dispatchRpcRequest(
       return { deleted };
     }
     case "proactive.sync":
-      return await ctx.routines.syncBuiltins(ctx.settingsStore.get());
+      return await ctx.routines.syncBuiltins(ctx.domain.runSync(ctx.settingsStore.get()));
     case "notifications.list":
       return ctx.push.listQueued();
     case "notifications.flush":

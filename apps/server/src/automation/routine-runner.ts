@@ -6,7 +6,8 @@ import type { ThreadIds } from "../channels/threads.js";
 import type { DjsRuntime } from "../runtime/djs.js";
 import type { TaskRecord, TaskStore } from "../storage/tasks.js";
 import type { McpHub } from "../mcp/hub.js";
-import type { SettingsStore } from "../storage/settings.js";
+import type { Settings } from "../storage/Settings.js";
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type { SurfaceStore } from "../storage/surfaces.js";
 import type { WorkspaceStore } from "../files/workspace.js";
 import type { ExecutionGuards } from "../lib/guards.js";
@@ -105,7 +106,8 @@ export function assembleMorningBriefSnapshot(
 export interface RoutineRunnerDeps {
   readonly guards: ExecutionGuards;
   readonly routines: RoutineStore;
-  readonly settingsStore: SettingsStore;
+  readonly domain: DomainRuntime;
+  readonly settingsStore: Settings["Service"];
   readonly threads: ThreadIds;
   readonly push: PushNotifier;
   readonly tasks: TaskStore;
@@ -274,7 +276,7 @@ export async function executeRoutine(
   if (!routine || (!routine.enabled && !manual)) {
     return { ran: false, skippedUnchanged: false, wokeModel: false };
   }
-  const cfg = deps.settingsStore.get();
+  const cfg = deps.domain.runSync(deps.settingsStore.get());
   if (routine.enabled) {
     try {
       await deps.routines.reschedule(routine.id, cfg.timezone);

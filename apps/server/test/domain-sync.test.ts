@@ -1,3 +1,5 @@
+import type { Settings } from "../src/storage/Settings.js";
+import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { AppEvent, DomainChangedPayload } from "@kiko/protocol";
@@ -83,7 +85,8 @@ describe("store-owned domain.changed live sync", () => {
             delete(id: string): boolean;
           };
           skills: { upsert(input: { name: string; bodyMd: string }): { name: string }; delete(name: string): boolean };
-          settingsStore: { update(patch: { timezone: string }): unknown };
+          settingsStore: Settings["Service"];
+          domain: DomainRuntime;
         };
 
         // Scratch writes must stay silent; real workspace writes must broadcast.
@@ -113,7 +116,7 @@ describe("store-owned domain.changed live sync", () => {
         inner.skills.upsert({ name: "sync-skill", bodyMd: "# Skill" });
         inner.skills.delete("sync-skill");
 
-        inner.settingsStore.update({ timezone: "America/Los_Angeles" });
+        inner.domain.runSync(inner.settingsStore.update({ timezone: "America/Los_Angeles" }));
 
         return { fileId: uploaded.id, taskId: task.id, deliverableId: deliv.id };
       });

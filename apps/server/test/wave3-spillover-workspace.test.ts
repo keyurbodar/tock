@@ -12,7 +12,8 @@ import type { McpHub } from "../src/mcp/hub.js";
 import type { UnifiedMemory } from "../src/memory/store.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import type { FileStore } from "../src/files/store.js";
-import type { SettingsStore } from "../src/storage/settings.js";
+import type { Settings } from "../src/storage/Settings.js";
+import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { SurfaceStore } from "../src/storage/surfaces.js";
 import type { HtmlVisualStore } from "../src/storage/visuals.js";
 import type { WorkspaceStore } from "../src/files/workspace.js";
@@ -40,7 +41,8 @@ interface DOInternals {
   guards: ExecutionGuards;
   mcp: McpHub;
   subagents: SubagentPool;
-  settingsStore: SettingsStore;
+  settingsStore: Settings["Service"];
+  domain: DomainRuntime;
   routines: RoutineStore;
   files: FileStore;
   skills: SkillStore;
@@ -65,6 +67,7 @@ function makeDeps(
     guards: doInst.guards,
     mcp: doInst.mcp,
     subagents: doInst.subagents,
+    domain: doInst.domain,
     settings: doInst.settingsStore,
     routines: doInst.routines,
     files: doInst.files,

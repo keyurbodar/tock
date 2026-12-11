@@ -8,7 +8,6 @@ import {
 } from "@earendil-works/pi-ai";
 import { ROOT_SESSION } from "agents/harness/pi";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
-import { ensureSchema } from "../src/storage/schema.js";
 import * as memoryModule from "../src/memory/store.js";
 import { createProviderEmbedder, type UnifiedMemory } from "../src/memory/store.js";
 import { createVaultCredentialStore } from "../src/runtime/models.js";
@@ -124,7 +123,6 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
       sql.exec(`INSERT INTO tock_memory_fts (id, content) VALUES ('legacy-1', 'Legacy alpha note')`);
       sql.exec(`UPDATE tock_meta SET value = '1' WHERE key = 'schema_version'`);
 
-      ensureSchema(sql, "UTC");
 
       const legacyHits = memory.search("Legacy alpha", 5);
       expect(legacyHits.map((item) => item.id)).toEqual(["legacy-1"]);

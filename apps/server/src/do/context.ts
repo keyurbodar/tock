@@ -42,7 +42,8 @@ import type { Vault } from "../security/vault.js";
 import type { ArtifactFormulaRunner, ArtifactStore } from "../storage/artifacts.js";
 import { ConversationSqliteStorage } from "../storage/conversation-storage.js";
 import type { DeliverableRecord, DeliverableStore } from "../storage/deliverables.js";
-import type { SettingsStore } from "../storage/settings.js";
+import type { Settings } from "../storage/Settings.js";
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type { SurfaceRecord, SurfaceStore } from "../storage/surfaces.js";
 import type { TaskRecord, TaskStore } from "../storage/tasks.js";
 import type { HtmlVisualStore } from "../storage/visuals.js";
@@ -77,9 +78,10 @@ export interface KikoScheduler extends FollowupSchedulerLike {
 export interface KikoContext {
   readonly ctx: DurableObjectState;
   readonly env: Env;
+  readonly domain: DomainRuntime;
   readonly harness: PiHarness;
   readonly scheduler: KikoScheduler;
-  readonly settingsStore: SettingsStore;
+  readonly settingsStore: Settings["Service"];
   readonly vault: Vault;
   readonly memory: UnifiedMemory;
   readonly guards: ExecutionGuards;
@@ -170,7 +172,7 @@ export function openPiStorage(
 export function createDjsRuntime(
   stores: Pick<
     KikoContext,
-    "vault" | "memory" | "guards" | "files" | "workspace" | "reports" | "deliverables" | "stream" | "mcp" | "settingsStore"
+    "vault" | "memory" | "guards" | "files" | "workspace" | "reports" | "deliverables" | "stream" | "mcp" | "settingsStore" | "domain"
   >,
   callbacks: {
     readonly notifyOwner: (title: string, body: string, urgency?: NotificationUrgency) => Promise<NotifyResult>;
@@ -190,7 +192,7 @@ export function createDjsRuntime(
     scheduleFollowup: callbacks.scheduleFollowup,
     callMcpTool: (s, t, a) => stores.mcp.callTool(s, t, a),
     isMcpToolReadOnly: (s, t) => stores.mcp.isToolReadOnly(s, t),
-    isMemoryPaused: () => stores.settingsStore.get().memoryPaused,
+    isMemoryPaused: () => stores.domain.runSync(stores.settingsStore.get()).memoryPaused,
   });
 }
 
@@ -321,7 +323,7 @@ const VALID_THINKING_LEVELS = new Set<ThinkingLevelOption>([
 ]);
 
 async function configureSubagentBackgroundModel(ctx: KikoContext, conversationId: string): Promise<void> {
-  const parsed = parseModelSpec(allowedSpec(ctx.env, ctx.settingsStore.get().backgroundModel || ctx.env.BACKGROUND_MODEL));
+  const parsed = parseModelSpec(allowedSpec(ctx.env, ctx.domain.runSync(ctx.settingsStore.get()).backgroundModel || ctx.env.BACKGROUND_MODEL));
   if (parsed) await ctx.harness.session(conversationId).setModel(parsed);
 }
 
@@ -331,7 +333,7 @@ async function configureSubagentModel(
   parentConvId: string,
   background: boolean,
 ): Promise<void> {
-  const settings = ctx.settingsStore.get();
+  const settings = ctx.domain.runSync(ctx.settingsStore.get());
   const parentChannel = ctx.threads.channelConfigBySession(parentConvId);
   const rawSpec = background
     ? settings.backgroundModel || ctx.env.BACKGROUND_MODEL || settings.model
@@ -443,6 +445,7 @@ export function buildKikoExtension(ctx: KikoContext) {
     guards: ctx.guards,
     mcp: ctx.mcp,
     subagents: ctx.subagents,
+    domain: ctx.domain,
     settings: ctx.settingsStore,
     routines: ctx.routines,
     files: ctx.files,
@@ -473,7 +476,7 @@ export function buildKikoExtension(ctx: KikoContext) {
     onTaskUpdated: (t: TaskRecord) => ctx.announce("task.updated", t),
     onWorkspaceUpdated: (ev) => ctx.announce("workspace.updated", ev),
     notifyOwner: (t, b, u, sid) => ctx.notifyOwner(t, b, u, sid),
-    scheduleFollowup: (w, n, sid) => scheduleFollowup(ctx.scheduler, ctx.settingsStore.get().timezone, w, n, sid),
+    scheduleFollowup: (w, n, sid) => scheduleFollowup(ctx.scheduler, ctx.domain.runSync(ctx.settingsStore.get()).timezone, w, n, sid),
     listFollowups: (sid) => listFollowups(ctx.scheduler, sid),
     cancelFollowup: (id) => cancelFollowup(ctx.scheduler, id),
     listWebhooks: async () => { await ctx.startLifecycle(); return ctx.webhooks.listHooks(); },
@@ -506,7 +509,7 @@ export function buildKikoExtension(ctx: KikoContext) {
         .ensureSessionWatch(cid)
         .catch((c) => ctx.warn(`watchSubagent:${cid}`, "watchSubagentSession failed", c)),
     resolveSubagentModelInfo: (parentConvId, background) => {
-      const settings = ctx.settingsStore.get();
+      const settings = ctx.domain.runSync(ctx.settingsStore.get());
       const ch = ctx.threads.channelConfigBySession(parentConvId);
       const model = background
         ? (settings.backgroundModel || ctx.env.BACKGROUND_MODEL || settings.model || null)

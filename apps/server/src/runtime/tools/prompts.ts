@@ -76,7 +76,7 @@ export function createPromptSections(deps: KikoToolsDeps): PromptSection[] {
 
   const ownerContextSection = section("kiko_owner_context", (api) => {
     const sections: string[] = [];
-    const cfg = deps.settings.get();
+    const cfg = deps.domain.runSync(deps.settings.get());
     const channelInfo = getChannel(api);
     const channelId = channelInfo?.threadId ?? null;
     const channelCfg = channelInfo?.config;
@@ -170,7 +170,7 @@ export function createPromptSections(deps: KikoToolsDeps): PromptSection[] {
   });
 
   const dynamicRecallSection = section("kiko_recall", async (api) => {
-    if (deps.settings.get().memoryPaused) return "";
+    if (deps.domain.runSync(deps.settings.get()).memoryPaused) return "";
     const convId = String(api.conversationId);
     const query = deps.getLastUserQuery(convId).trim();
     if (!query) return "";

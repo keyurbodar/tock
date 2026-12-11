@@ -1,5 +1,4 @@
-import type { Env } from "../../src/env.js";
-import type { DoSeed } from "../../src/platform/DomainRuntime.js";
+import type { DomainRuntime, DoSeed } from "../../src/platform/DomainRuntime.js";
 import type { DoScheduler, ScheduledTask } from "../../src/platform/DoTasks.js";
 
 /** An in-memory stand-in for the agents Scheduler: records jobs, never fires them. */
@@ -22,16 +21,15 @@ const memoryScheduler = (): DoScheduler & { readonly jobs: Map<string, Scheduled
   };
 };
 
-/** A seed for makeDomainRuntime. Pass the real DurableObjectState to test SQLite-backed services. */
+/** A seed for makeDomainRuntime over a real DurableObjectState; scheduler, events and sessions are in-memory fakes. */
 export const testSeed = (
-  overrides: Partial<DoSeed> & { readonly events?: Array<[string, unknown]> } = {},
+  overrides: Partial<DoSeed> &
+    Pick<DoSeed, "ctx" | "env"> & { readonly events?: Array<[string, unknown]> },
 ): DoSeed => {
   const events = overrides.events ?? [];
   return {
-    ctx:
-      overrides.ctx ??
-      ({ storage: { sql: undefined }, waitUntil: () => {} } as unknown as DurableObjectState),
-    env: overrides.env ?? ({} as Env),
+    ctx: overrides.ctx,
+    env: overrides.env,
     scheduler: overrides.scheduler ?? memoryScheduler(),
     announce: overrides.announce ?? ((event, payload) => events.push([event, payload])),
     sessions: overrides.sessions ?? {
@@ -46,3 +44,7 @@ export const testSeed = (
     },
   };
 };
+
+/** The per-DO domain runtime of a TockDO instance handed to runInDurableObject. */
+export const domainOf = (instance: unknown): DomainRuntime =>
+  (instance as { readonly domain: DomainRuntime }).domain;

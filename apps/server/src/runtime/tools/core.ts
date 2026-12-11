@@ -88,7 +88,7 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
     }),
     async execute(args, api) {
       const res = await saveRedactedMemory(
-        { memory: deps.memory, vault: deps.vault, isMemoryPaused: () => deps.settings.get().memoryPaused },
+        { memory: deps.memory, vault: deps.vault, isMemoryPaused: () => deps.domain.runSync(deps.settings.get()).memoryPaused },
         {
           kind: args.kind,
           topic: args.topic ?? "other",

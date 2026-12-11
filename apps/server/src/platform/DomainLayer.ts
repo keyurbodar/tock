@@ -1,4 +1,6 @@
 import * as Layer from "effect/Layer";
+import * as Schema from "../storage/Schema.js";
+import * as Settings from "../storage/Settings.js";
 
-/** Every domain service, built lazily per Durable Object. Requires only the platform services. */
-export const DomainLayer = Layer.empty;
+/** Every domain service, built lazily per Durable Object. Requires only the platform services; the schema is ensured first. */
+export const DomainLayer = Layer.mergeAll(Settings.layer).pipe(Layer.provide(Schema.layer));

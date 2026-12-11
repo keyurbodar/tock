@@ -11,7 +11,8 @@ import type { McpHub } from "../src/mcp/hub.js";
 import type { UnifiedMemory } from "../src/memory/store.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import type { FileStore } from "../src/files/store.js";
-import type { SettingsStore } from "../src/storage/settings.js";
+import type { Settings } from "../src/storage/Settings.js";
+import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { SurfaceStore } from "../src/storage/surfaces.js";
 import type { HtmlVisualStore } from "../src/storage/visuals.js";
 import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "../src/files/workspace.js";
@@ -38,7 +39,8 @@ interface DOInternals {
   guards: ExecutionGuards;
   mcp: McpHub;
   subagents: SubagentPool;
-  settingsStore: SettingsStore;
+  settingsStore: Settings["Service"];
+  domain: DomainRuntime;
   routines: RoutineStore;
   files: FileStore;
   skills: SkillStore;
@@ -63,6 +65,7 @@ function makeDeps(
     guards: doInst.guards,
     mcp: doInst.mcp,
     subagents: doInst.subagents,
+    domain: doInst.domain,
     settings: doInst.settingsStore,
     routines: doInst.routines,
     files: doInst.files,
@@ -501,7 +504,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
     await runInDurableObject(stub, async (instance, state) => {
       const doInst = instance as unknown as DOInternals;
       const events: SubagentStatusEvent[] = [];
-      const pool = new SubagentPool(state.storage.sql, doInst.settingsStore, (event) => {
+      const pool = new SubagentPool(state.storage.sql, () => doInst.domain.runSync(doInst.settingsStore.get()).maxSubagents, (event) => {
         events.push(event);
       });
 
@@ -636,10 +639,10 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       try {
         const chId = crypto.randomUUID();
         doInst.threads.bind(chId, "sess-name-bg");
-        doInst.settingsStore.update({
+        doInst.domain.runSync(doInst.settingsStore.update({
           model: "anthropic/claude-sonnet-4-5",
           backgroundModel: "opencode-go/deepseek-v4.1-flash",
-        });
+        }));
         await nameThread(doInst.kikoCtx, "sess-name-bg", "Sync our monthly billing invoices", "anthropic/claude-sonnet-4-5");
         expect(usedModels).toEqual(["opencode-go/deepseek-v4.1-flash"]);
       } finally {

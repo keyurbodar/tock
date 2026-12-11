@@ -26,7 +26,9 @@ import { signShareToken, verifyShareToken, type HtmlVisualStore } from "../src/s
 import type { SurfaceStore } from "../src/storage/surfaces.js";
 import type { PipelineStore } from "../src/automation/pipelines.js";
 import type { ThreadIds } from "../src/channels/threads.js";
-import type { SettingsStore } from "../src/storage/settings.js";
+import type { Settings } from "../src/storage/Settings.js";
+import { domainOf } from "./support/domain.js";
+import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { FileStore } from "../src/files/store.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import type { ExecutionGuards } from "../src/lib/guards.js";
@@ -42,7 +44,8 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as Pick<TockDO, "request" | "runCodemode"> & {
         memory: UnifiedMemory;
-        settingsStore: SettingsStore;
+        settingsStore: Settings["Service"];
+  domain: DomainRuntime;
         threads: ThreadIds;
       };
       const chId = crypto.randomUUID();
@@ -91,7 +94,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       expect(failures[0]?.sessionId).toBe("sess-alpha");
       expect(failures[0]?.error).toBe("consolidation_no_json_object");
 
-      doInst.settingsStore.update({ memoryPaused: true });
+      doInst.domain.runSync(doInst.settingsStore.update({ memoryPaused: true }));
       const djsPaused = await doInst.runCodemode(`return await kiko.memorySave("fact", "should not save");`);
       expect(djsPaused.ok).toBe(true);
       expect(JSON.parse(djsPaused.valueJson!)).toEqual({ paused: true, addedIds: [] });
@@ -517,7 +520,8 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         guards: doInst.guards,
         mcp: (instance as unknown as { mcp: never }).mcp,
         subagents: doInst.subagents,
-        settings: (instance as unknown as { settingsStore: SettingsStore }).settingsStore,
+        domain: domainOf(instance),
+        settings: (instance as unknown as { settingsStore: Settings["Service"] }).settingsStore,
         routines: (instance as unknown as { routines: RoutineStore }).routines,
         files: (instance as unknown as { files: FileStore }).files,
         skills: doInst.skills,
