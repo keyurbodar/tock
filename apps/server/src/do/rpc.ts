@@ -252,7 +252,7 @@ export async function dispatchRpcRequest(
     case "catalog.sources.remove": {
       const deleted = ctx.catalog.removeSource(frame.id);
       if (deleted && frame.uninstallPlugins !== false) {
-        const removedCount = ctx.plugins.uninstallBySource(frame.id);
+        const removedCount = ctx.domain.runSync(ctx.plugins.uninstallBySource(frame.id));
         if (removedCount > 0) {
           ctx.announce("domain.changed", { domain: "plugins", action: "delete", id: frame.id });
           ctx.announce("domain.changed", { domain: "skills", action: "refresh" });
@@ -272,27 +272,27 @@ export async function dispatchRpcRequest(
     case "catalog.tools":
       return { tools: await ctx.catalog.fetchItemTools(frame.itemId) };
     case "catalog.inspectPlugin":
-      return await ctx.plugins.inspectRemote({ slug: frame.slug, repoUrl: frame.repoUrl });
+      return await ctx.domain.runPromise(ctx.plugins.inspectRemote({ slug: frame.slug, repoUrl: frame.repoUrl }));
     case "catalog.readRepoFile":
-      return await ctx.plugins.readRemoteFile(frame.repoUrl, frame.path);
+      return await ctx.domain.runPromise(ctx.plugins.readRemoteFile(frame.repoUrl, frame.path));
     case "plugin.list":
-      return ctx.plugins.list();
+      return ctx.domain.runSync(ctx.plugins.list());
     case "plugin.install":
-      return await ctx.plugins.install({
+      return await ctx.domain.runPromise(ctx.plugins.install({
         slug: frame.slug,
         repoUrl: frame.repoUrl,
         sourceId: frame.sourceId,
-      });
+      }));
     case "plugin.toggle":
-      return ctx.plugins.toggle(frame.slug, frame.enabled);
+      return ctx.domain.runSync(ctx.plugins.toggle(frame.slug, frame.enabled));
     case "plugin.uninstall":
-      return { deleted: ctx.plugins.uninstall(frame.slug) };
+      return { deleted: ctx.domain.runSync(ctx.plugins.uninstall(frame.slug)) };
     case "plugin.refresh":
-      return await ctx.plugins.refresh(frame.slug);
+      return await ctx.domain.runPromise(ctx.plugins.refresh(frame.slug));
     case "plugin.readFile":
-      return await ctx.plugins.readFile(frame.slug, frame.path);
+      return await ctx.domain.runPromise(ctx.plugins.readFile(frame.slug, frame.path));
     case "plugin.upload":
-      return await ctx.plugins.uploadArchive(frame.filename, frame.contentBase64);
+      return await ctx.domain.runPromise(ctx.plugins.uploadArchive(frame.filename, frame.contentBase64));
     case "routine.list":
       return await ctx.routines.listViews(ctx.domain.runSync(ctx.settingsStore.get()).timezone);
     case "routine.runs":
@@ -612,20 +612,20 @@ export async function dispatchRpcRequest(
     case "notifications.flush":
       return await ops.flushQueuedNotifications(ctx);
     case "skill.list":
-      return ctx.skills.list();
+      return ctx.domain.runSync(ctx.skills.list());
     case "skill.upsert":
-      return ctx.skills.upsert({
+      return ctx.domain.runSync(ctx.skills.upsert({
         name: frame.name,
         description: frame.description,
         bodyMd: frame.bodyMd,
         files: frame.files,
-      });
+      }));
     case "skill.update":
-      return ctx.skills.update(frame.name, { description: frame.description, bodyMd: frame.bodyMd });
+      return ctx.domain.runSync(ctx.skills.update(frame.name, { description: frame.description, bodyMd: frame.bodyMd }));
     case "skill.import":
-      return await ctx.skills.importSource(frame.source);
+      return await ctx.domain.runPromise(ctx.skills.importSource(frame.source));
     case "skill.delete":
-      return { deleted: ctx.skills.delete(frame.name) };
+      return { deleted: ctx.domain.runSync(ctx.skills.delete(frame.name)) };
     case "file.list":
       return ctx.files.list(frame.sessionId).map((f) => ({
         ...f,

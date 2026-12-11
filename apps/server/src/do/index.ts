@@ -33,11 +33,11 @@ import { isTriageSession } from "../lib/text.js";
 import { CatalogStore } from "../mcp/catalog-store.js";
 import { Mcp } from "../mcp/Mcp.js";
 import { type McpToolPolicy } from "../mcp/policy.js";
-import { McpOAuthStore, type McpScope } from "../mcp/oauth-store.js";
-import { PluginStore } from "../mcp/plugins.js";
+import { McpOAuth, type McpScope } from "../mcp/McpOAuth.js";
+import { Plugins } from "../mcp/Plugins.js";
 import { Notes } from "../memory/Notes.js";
 import { Reports } from "../memory/Reports.js";
-import { SkillStore } from "../memory/skills.js";
+import { Skills } from "../memory/Skills.js";
 import { Memory } from "../memory/Memory.js";
 import { ChatLog } from "../runtime/ChatLog.js";
 import type { DjsRunResult, DjsRuntime } from "../runtime/djs.js";
@@ -99,11 +99,11 @@ export class TockDO extends DurableObject<Env> {
   private readonly guards: Guards["Service"];
   private readonly mcp: Mcp["Service"];
   private readonly catalog: CatalogStore;
-  private readonly plugins: PluginStore;
-  private readonly oauth: McpOAuthStore;
+  private readonly plugins: Plugins["Service"];
+  private readonly oauth: McpOAuth["Service"];
   private readonly subagents: SubagentPool;
   private readonly files: FileStore;
-  private readonly skills: SkillStore;
+  private readonly skills: Skills["Service"];
   private readonly workspace: WorkspaceStore;
   private readonly pipelines: PipelineStore;
   private readonly reports: Reports["Service"];
@@ -240,7 +240,7 @@ export class TockDO extends DurableObject<Env> {
       warn: (k, m, c) => this.warn(k, m, c),
     });
     this.mcp = this.domain.runSync(Mcp);
-    this.oauth = new McpOAuthStore(ctx.storage.sql);
+    this.oauth = this.domain.runSync(McpOAuth);
     this.subagents = new SubagentPool(
       ctx.storage.sql,
       () => this.domain.runSync(this.settingsStore.get()).maxSubagents,
@@ -248,14 +248,14 @@ export class TockDO extends DurableObject<Env> {
       (rec) => this.stream.announce("subagent.updated", rec),
     );
     this.files = new FileStore(ctx.storage.sql, env.FILES);
-    this.skills = new SkillStore(this.domain, ctx.storage.sql, this.guards, env.GITHUB_TOKEN);
-    this.plugins = new PluginStore(this.domain, ctx.storage.sql, this.skills, this.guards, env);
+    this.skills = this.domain.runSync(Skills);
+    this.plugins = this.domain.runSync(Plugins);
     this.catalog = new CatalogStore(this.domain, ctx.storage.sql, this.guards, env, {
       listMcpViews: () => this.domain.runSync(this.mcp.listServerViews()),
       listConnectedComposioToolkits: () => this.domain.runSync(this.mcp.listConnectedComposioToolkits()),
       syncComposioConnectedToolkits: (slugs) => this.domain.runPromise(this.mcp.syncComposioConnectedToolkits(slugs)),
-      listPlugins: () => this.plugins.list(),
-      listSkills: () => this.skills.list(),
+      listPlugins: () => this.domain.runSync(this.plugins.list()),
+      listSkills: () => this.domain.runSync(this.skills.list()),
     });
     this.workspace = new WorkspaceStore(ctx.storage.sql, ctx.storage);
     this.routines = new RoutineStore(ctx.storage.sql, this.scheduler);
@@ -572,7 +572,7 @@ export class TockDO extends DurableObject<Env> {
     await this.lifecycle.start();
     return {
       ok: true as const, settings: this.domain.runSync(this.settingsStore.get()), activeSubagents: this.subagents.runningCount,
-      mcpServers: this.domain.runSync(this.mcp.listServers()).length, skills: this.skills.list().length,
+      mcpServers: this.domain.runSync(this.mcp.listServers()).length, skills: this.domain.runSync(this.skills.list()).length,
       files: this.files.list().length, pushPublicKey: this.env.VAPID_PUBLIC_KEY ?? null,
     };
   }
@@ -621,8 +621,8 @@ export class TockDO extends DurableObject<Env> {
   revokeVisualShareToken(visualId: string): boolean { return this.domain.runSync(this.visuals.setShareToken(visualId, null)) !== null; }
   async exportBackup(): Promise<Uint8Array> { await this.lifecycle.start(); return exportPortableZip(this.ctx.storage); }
   async importBackup(bytes: Uint8Array) { await this.lifecycle.start(); return ops.importBackupAndSync(this.kikoCtx, bytes); }
-  async upsertSkill(input: { name?: string; description?: string; bodyMd: string; files?: Record<string, string> }): Promise<SkillRecord> { await this.lifecycle.start(); return this.skills.upsert(input); }
-  async listSkills(): Promise<SkillRecord[]> { await this.lifecycle.start(); return this.skills.list(); }
+  async upsertSkill(input: { name?: string; description?: string; bodyMd: string; files?: Record<string, string> }): Promise<SkillRecord> { await this.lifecycle.start(); return this.domain.runSync(this.skills.upsert(input)); }
+  async listSkills(): Promise<SkillRecord[]> { await this.lifecycle.start(); return this.domain.runSync(this.skills.list()); }
   async upsertMcpServer(name: string, url: string, headers: Record<string, string> = {}, authMode: "headers" | "oauth" | "sse" = "headers", policy?: McpToolPolicy) { await this.lifecycle.start(); return this.domain.runPromise(this.mcp.upsertServer(name, url, headers, authMode, policy)); }
   async indexMcpTools(serverName: string, tools: ReadonlyArray<{ name: string; description: string; inputSchemaJson: string; readOnly: boolean }>) { await this.lifecycle.start(); return this.domain.runSync(this.mcp.indexMcpTools(serverName, tools)); }
   async searchMcpTools(query: string, opts?: { serverName?: string; limit?: number }) { await this.lifecycle.start(); return this.domain.runSync(this.mcp.searchMcpTools(query, opts)); }
@@ -649,13 +649,13 @@ export class TockDO extends DurableObject<Env> {
   async scheduleFollowup(when: FollowupWhenInput, note: string, sessionId = ROOT_SESSION) { return scheduleFollowup(this.scheduler, this.domain.runSync(this.settingsStore.get()).timezone, when, note, sessionId); }
   async listFollowups(sessionId?: string) { return listFollowups(this.scheduler, sessionId); }
   async cancelFollowup(scheduleId: string) { return cancelFollowup(this.scheduler, scheduleId); }
-  async oauthRegisterClient(input: { clientName: string; redirectUris: string[] }) { await this.lifecycle.start(); return this.oauth.registerClient(input); }
-  async oauthGetClient(clientId: string) { await this.lifecycle.start(); return this.oauth.getClient(clientId); }
-  async oauthIssueCode(input: { clientId: string; owner: string; redirectUri: string; codeChallenge: string; scope: McpScope; label: string }) { await this.lifecycle.start(); return this.oauth.issueCode(input); }
-  async oauthExchangeCode(input: { code: string; clientId: string; redirectUri: string; codeVerifier: string }) { await this.lifecycle.start(); return this.oauth.exchangeCode(input); }
-  async oauthVerifyToken(accessToken: string) { await this.lifecycle.start(); return this.oauth.verifyToken(accessToken); }
-  async oauthListGrants(owner: string) { await this.lifecycle.start(); return this.oauth.listGrants(owner); }
-  async oauthRevokeGrant(owner: string, idPrefix: string) { await this.lifecycle.start(); return this.oauth.revokeGrant(owner, idPrefix); }
+  async oauthRegisterClient(input: { clientName: string; redirectUris: string[] }) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.registerClient(input)); }
+  async oauthGetClient(clientId: string) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.getClient(clientId)); }
+  async oauthIssueCode(input: { clientId: string; owner: string; redirectUri: string; codeChallenge: string; scope: McpScope; label: string }) { await this.lifecycle.start(); return this.domain.runPromise(this.oauth.issueCode(input)); }
+  async oauthExchangeCode(input: { code: string; clientId: string; redirectUri: string; codeVerifier: string }) { await this.lifecycle.start(); return this.domain.runPromise(this.oauth.exchangeCode(input)); }
+  async oauthVerifyToken(accessToken: string) { await this.lifecycle.start(); return this.domain.runPromise(this.oauth.verifyToken(accessToken)); }
+  async oauthListGrants(owner: string) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.listGrants(owner)); }
+  async oauthRevokeGrant(owner: string, idPrefix: string) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.revokeGrant(owner, idPrefix)); }
   async connectMcpOAuth(name: string, url: string, callbackHost: string) { await this.lifecycle.start(); return this.domain.runPromise(this.mcp.connectOAuth(name, url, callbackHost)); }
   async runCodemode(code: string, params: Record<string, unknown> = {}): Promise<DjsRunResult> { await this.lifecycle.start(); this.domain.runSync(this.guards.resetSlice()); return this.djs.runCode(code, params); }
   async writeMemory(batch: Parameters<Memory["Service"]["applyBatch"]>[0]) { await this.lifecycle.start(); return this.domain.runSync(this.memory.applyBatch(batch)); }

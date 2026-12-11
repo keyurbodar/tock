@@ -303,7 +303,7 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
     parameters: SkillReadParams,
     replay: "safe",
     async execute(args) {
-      return okText(deps.skills.readFile(args.name, args.file) ?? `skill_not_found:${args.name}`);
+      return okText(deps.domain.runSync(deps.skills.readFile(args.name, args.file)) ?? `skill_not_found:${args.name}`);
     },
   });
 
@@ -312,13 +312,13 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
     description: "Save or refine a reusable learned skill from a completed workflow.",
     parameters: SaveSkillParams,
     async execute(args) {
-      const saved = deps.skills.upsert({
+      const saved = deps.domain.runSync(deps.skills.upsert({
         name: args.name,
         description: args.description,
         source: "learned",
         bodyMd: args.bodyMd,
         channels: args.channels ?? null,
-      });
+      }));
       return okJson({ saved: true, name: saved.name, channels: saved.channels });
     },
   });

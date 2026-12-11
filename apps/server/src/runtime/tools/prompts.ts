@@ -87,7 +87,7 @@ export function createPromptSections(deps: KikoToolsDeps): PromptSection[] {
     if (channelCfg?.brief) {
       sections.push(`## Channel Brief\n${channelCfg.brief}`);
     }
-    const skillIndex = deps.skills.renderIndex(channelId, channelCfg?.allowedSkills ?? null);
+    const skillIndex = deps.domain.runSync(deps.skills.renderIndex(channelId, channelCfg?.allowedSkills ?? null));
     if (skillIndex) sections.push(`## Installed Skills (call skill_read to load)\n${skillIndex}`);
     const allowedMcp = channelCfg?.allowedMcp ? new Set(channelCfg.allowedMcp) : null;
     const servers = deps.domain.runSync(deps.mcp

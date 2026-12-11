@@ -1,6 +1,6 @@
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { parseFrontmatter } from "../memory/skills.js";
+import { parseFrontmatter } from "../memory/Skills.js";
 import {
   invalidBackup,
   isDurableObjectStorage,

@@ -66,7 +66,11 @@ export function classifyAppFailure(message: string): McpFailureKind {
   ) {
     return "auth";
   }
-  if (/\b429\b|rate[_ -]?limit(?:ed|ing)?|too many requests|quota exceeded|retry[_ -]?after/i.test(message)) {
+  if (
+    /\b429\b|rate[_ -]?limit(?:ed|ing)?|too many requests|quota exceeded|retry[_ -]?after/i.test(
+      message,
+    )
+  ) {
     return "rate_limited";
   }
   if (

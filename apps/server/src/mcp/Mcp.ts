@@ -415,7 +415,8 @@ const make = Effect.gen(function* () {
     callbackUrl: string,
     clientId?: string,
   ): Promise<DurableObjectOAuthClientProvider> {
-    const { DurableObjectOAuthClientProvider } = await import("agents/mcp/do-oauth-client-provider");
+    const { DurableObjectOAuthClientProvider } =
+      await import("agents/mcp/do-oauth-client-provider");
     const authProvider = new DurableObjectOAuthClientProvider(storage, "kiko", callbackUrl);
     authProvider.serverId = serverId;
     if (clientId) authProvider.clientId = clientId;
