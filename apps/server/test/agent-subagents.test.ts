@@ -64,6 +64,7 @@ describe("the subagent tools", () => {
       return subagents.find((subagent) => subagent.title === "Stuck" && subagent.status === "running");
     }, "the child to start");
     taskId = running.taskId;
+    const childFeed = await kiko.chat(running.childThreadId);
 
     const other = newChatId();
     await kiko.call("chat.send", { sessionId: other, text: "stop the search" });
@@ -73,6 +74,10 @@ describe("the subagent tools", () => {
     expect(unknown).toEqual({ name: "cancel_subagent", isError: true, value: { cancelled: false, taskId: "999999", conversationId: null, error: "subagent_not_found" } });
     const { subagents } = await kiko.call("subagent.list", { parentThreadId: main });
     expect(subagents.find((subagent) => subagent.taskId === taskId)?.status).toBe("cancelled");
+    await childFeed.until(
+      () => childFeed.events.find((event) => event.type === "update" && event.live?.runFailure?.reason === "aborted"),
+      "the cancelled child's chat to show its run aborted",
+    );
     kiko.close();
   }, 60_000);
 
