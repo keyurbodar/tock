@@ -1004,9 +1004,6 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   overflow-wrap: anywhere;
 }
 
-:is(.chat-markdown, .composer-tiptap) .chat-markdown-shiki :is(.shiki, .diffs) {
-  background: transparent !important;
-}
 
 /* Plain-text fences override the highlighter's inline foreground colors. */
 :is(.chat-markdown, .composer-tiptap)

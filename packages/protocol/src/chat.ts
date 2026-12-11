@@ -47,7 +47,7 @@ export type Placed = typeof Placed.Type
 
 const Seq = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
-export const ChatWindowSchema = Schema.Struct({ hasOlder: Schema.Boolean, oldestCursor: Schema.NullOr(Schema.String) })
+const ChatWindowSchema = Schema.Struct({ hasOlder: Schema.Boolean, oldestCursor: Schema.NullOr(Schema.String) })
 
 /**
  * Everything a client needs to render one chat, at one sequence of its stream (t3code's thread snapshot). Sent first on a

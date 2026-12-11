@@ -3,7 +3,6 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { AiryStreamingText } from "./AiryStreamingText"
 import { ChatMarkdown } from "./ChatMarkdown"
-import { clearHighlightCache, getCachedHighlight, highlightCode, normalizeHighlightLanguage } from "./shiki"
 import {
   createIncrementalBlockSplitter,
   FOG_SLICE,
@@ -300,34 +299,6 @@ describe("fogSlices", () => {
   })
 })
 
-describe("shiki highlighter & LRU cache", () => {
-  it("normalizes common language aliases cleanly", () => {
-    expect(normalizeHighlightLanguage("TS")).toBe("typescript")
-    expect(normalizeHighlightLanguage("sh")).toBe("bash")
-    expect(normalizeHighlightLanguage("gitignore")).toBe("ini")
-    expect(normalizeHighlightLanguage("plaintext")).toBe("text")
-    expect(normalizeHighlightLanguage("")).toBe("text")
-    expect(normalizeHighlightLanguage(undefined)).toBe("text")
-  })
-
-  it("lazily highlights code with github-dark-default and serves cache hits synchronously", async () => {
-    clearHighlightCache()
-    const code = "const x: number = 42"
-    expect(getCachedHighlight(code, "ts")).toBeNull()
-
-    const html = await highlightCode(code, "ts")
-    expect(html).not.toBeNull()
-    expect(html!).toContain("shiki")
-    expect(html!).toContain("github-dark-default")
-    expect(getCachedHighlight(code, "ts")).toBe(html)
-    expect(getCachedHighlight(code, "typescript")).toBe(html)
-
-    expect(await highlightCode("plain text", "text")).toBeNull()
-    expect(await highlightCode("unknown lang", "not-a-real-lang-xyz")).toBeNull()
-    clearHighlightCache()
-    expect(getCachedHighlight(code, "ts")).toBeNull()
-  })
-})
 
 describe("ChatMarkdown & AiryStreamingText rendering", () => {
   it("renders zero fog spans when settled", () => {

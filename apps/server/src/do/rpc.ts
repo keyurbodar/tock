@@ -1,5 +1,4 @@
 import { historyPage, toolOutput } from "./chat-history.js";
-import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import { ROOT_SESSION } from "agents/harness/pi";
 import { MAIN_THREAD_ID, type RequestTag, type WorkspaceSearchHit } from "@kiko/protocol";
 import { executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
@@ -13,7 +12,7 @@ import {
 } from "../runtime/provider-auth.js";
 import { executeRoutine } from "../automation/routine-runner.js";
 import { summarizeSend } from "../channels/summary.js";
-import { isThreadId, type SettledCursor, type Threads } from "../channels/Threads.js";
+import { isThreadId, type SettledCursor } from "../channels/Threads.js";
 import { searchStoredFiles } from "../files/store.js";
 import {
   channelIdFromWorkspacePath,
@@ -25,118 +24,9 @@ import { mcpServerView } from "../mcp/policy.js";
 import type { ClientFrame } from "../types.js";
 import { cancelSubagentTask, refreshArtifactWithBroadcast, type KikoContext } from "./context.js";
 import { ANSWER_SEND_WINDOW_MS } from "./run-state.js";
+import { draftFrame, resolveThread, sanitizeVisualContext, takeOverAndFoldBacklog } from "./frames.js";
 import * as ops from "./session-ops.js";
 import { publicEntries } from "./stream-diff.js";
-
-/** Pi errors meaning the stored conversation no longer exists (orphaned session). */
-export function isMissingPiSessionError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  return (
-    msg.includes("Unknown pi session") ||
-    msg.includes("Invalid pi session") ||
-    msg.includes("Unknown conversation") ||
-    msg.includes("not found")
-  );
-}
-
-export function publicPayload(domain: DomainRuntime, threads: Threads["Service"], payload: unknown): unknown {
-  if (!payload || typeof payload !== "object" || !("sessionId" in payload)) return payload;
-  const sessionId = (payload as { sessionId: unknown }).sessionId;
-  if (typeof sessionId !== "string" || isThreadId(sessionId)) return payload;
-  // Read path: never create a phantom thread row just to translate an id.
-  return { ...payload, sessionId: domain.runSync(threads.threadOfSession(sessionId)) ?? sessionId };
-}
-
-async function resolveThread(
-  ctx: KikoContext,
-  frame: ClientFrame,
-): Promise<{ frame: ClientFrame; draft?: string }> {
-  if (!("sessionId" in frame) || typeof frame.sessionId !== "string" || !isThreadId(frame.sessionId)) {
-    return { frame };
-  }
-  const known = ctx.domain.runSync(ctx.threads.session(frame.sessionId));
-  if (known) {
-    // Rebind orphaned legacy sessions (e.g. from pre-SQLite storage upgrades) before sending.
-    if (known !== ROOT_SESSION && frame.type === "chat.send") {
-      try {
-        await ctx.harness.session(known).messages();
-      } catch (err) {
-        if (isMissingPiSessionError(err)) {
-          const fresh = await ctx.harness.sessions.create();
-          await ctx.syncSessionModel(String(fresh.id));
-          ctx.domain.runSync(ctx.threads.rebind(frame.sessionId, String(fresh.id)));
-          return { frame: { ...frame, sessionId: String(fresh.id) } as ClientFrame };
-        }
-      }
-    }
-    return { frame: { ...frame, sessionId: known } as ClientFrame };
-  }
-  if (frame.type !== "chat.send") return { frame, draft: frame.sessionId };
-  const session = await ctx.harness.sessions.create();
-  await ctx.syncSessionModel(String(session.id));
-  ctx.domain.runSync(ctx.threads.bind(frame.sessionId, String(session.id)));
-  return { frame: { ...frame, sessionId: String(session.id) } as ClientFrame };
-}
-
-/** A chat the server does not have yet (the client minted its id): it holds nothing until the first send binds it. */
-function draftFrame(frame: ClientFrame): unknown {
-  switch (frame.type) {
-    case "session.messages":
-    case "file.list":
-      return [];
-    case "chat.abort":
-      return { aborted: false };
-    default:
-      throw new Error("unknown_thread");
-  }
-}
-
-async function takeOverAndFoldBacklog(
-  ctx: KikoContext,
-  sessionId: string,
-  text: string,
-  opts: { readonly answeredAsk: boolean },
-): Promise<string> {
-  const [live, inbox] = await Promise.all([
-    ctx.stream.conversationDoc(sessionId, "pi.live").catch((err) => {
-      console.warn(`takeOverAndFoldBacklog conversationDoc(${sessionId}, pi.live) failed:`, err);
-      return undefined;
-    }) as Promise<{ run?: unknown } | undefined>,
-    ctx.stream.conversationDoc(sessionId, "pi.inbox").catch(() => undefined),
-  ]);
-  const shouldEnd =
-    !opts.answeredAsk &&
-    (live?.run !== undefined ||
-      ctx.runState.getPendingAsk(sessionId) !== undefined ||
-      ctx.runningSessions.has(sessionId));
-  if (shouldEnd) {
-    await ctx.endRun(sessionId);
-  }
-  const hasInboxItems = Boolean((inbox as { items?: readonly unknown[] } | undefined)?.items?.length);
-  if (!hasInboxItems) return text;
-  const backlog = await ctx.stream.queuedSends(sessionId, shouldEnd ? undefined : inbox);
-  if (backlog.length === 0) return text;
-  await Promise.all(
-    backlog.map((send) => ctx.harness.abort({ session: sessionId, operationId: send.operationId })),
-  );
-  const foldedPlaced = backlog.map((send) => ({ operationId: send.operationId, entryId: "folded" }));
-  if (foldedPlaced.length > 0) {
-    ctx.stream.change(ctx.domain.runSync(ctx.threads.thread(sessionId)), { placed: foldedPlaced, queued: [] });
-  }
-  return [...backlog.map((send) => send.text), text].join("\n\n");
-}
-
-function sanitizeVisualContext(visualContext: string | undefined): string {
-  if (!visualContext) return "";
-  return [...visualContext]
-    .map((ch) => {
-      const c = ch.charCodeAt(0);
-      return c < 32 && c !== 10 && c !== 9 ? " " : ch;
-    })
-    .join("")
-    .trim()
-    .slice(0, 2000);
-}
 
 /**
  * One request from a client: the transport decoded the payload with the `Requests` schema table,
@@ -268,26 +158,6 @@ export async function dispatchRpcRequest(
       }
       return { id: threadId };
     }
-    case "thread.update": {
-      const { type: _type, threadId, ...patch } = frame;
-      const meta = ctx.domain.runSync(ctx.threads.update(threadId, patch));
-      ctx.broadcastMeta(threadId, meta);
-      return { threadId, meta };
-    }
-    case "thread.read": {
-      const meta = ctx.domain.runSync(ctx.threads.read(frame.threadId, frame.at));
-      if (meta) ctx.broadcastMeta(frame.threadId, meta);
-      return { threadId: frame.threadId, meta: meta ?? ctx.domain.runSync(ctx.threads.meta(frame.threadId)) ?? null };
-    }
-    case "thread.delete": {
-      const sessionId = ctx.domain.runSync(ctx.threads.session(frame.threadId));
-      ctx.runState.clearRunContext(frame.threadId);
-      if (sessionId) ctx.runState.clearRunContext(sessionId);
-      // Release before removing the row so stream caches keyed by the
-      // session/thread ids are dropped with the thread.
-      ctx.stream.releaseThreadState(sessionId ?? frame.threadId);
-      return { deleted: ctx.domain.runSync(ctx.threads.remove(frame.threadId)) };
-    }
     case "session.messages":
       return publicEntries(await ctx.harness.messages({ session: frame.sessionId ?? ROOT_SESSION }));
     case "settings.update":
@@ -338,35 +208,6 @@ export async function dispatchRpcRequest(
       const res = await disconnectProvider(ctx.models, frame.providerId);
       ctx.announce("domain.changed", { domain: "models", action: "delete", id: frame.providerId });
       return res;
-    }
-    case "vault.list":
-      return ctx.domain.runSync(ctx.vault.listMeta()).filter((meta) => meta.scopes !== "llm");
-    case "vault.set":
-      if (ctx.domain.runSync(ctx.vault.listMeta()).some((meta) => meta.name === frame.name && meta.scopes === "llm")) {
-        throw new Error(`secret_exists:${frame.name}`);
-      }
-      await ctx.domain.runPromise(ctx.vault.set(frame.name, frame.value, frame.description, frame.scopes, frame.origin));
-      await ctx.domain.runPromise(ctx.mcp.invalidateSecret(frame.name));
-      return { name: frame.name, saved: true };
-    case "vault.update":
-      await ctx.domain.runPromise(ctx.vault.update(frame.name, {
-        rename: frame.rename,
-        value: frame.value,
-        description: frame.description,
-        origin: frame.origin,
-      }));
-      await ctx.domain.runPromise(ctx.mcp.invalidateSecret(frame.name));
-      if (frame.rename) await ctx.domain.runPromise(ctx.mcp.invalidateSecret(frame.rename));
-      return { name: frame.rename ?? frame.name, saved: true };
-    case "vault.delete": {
-      const deleted = ctx.domain.runSync(ctx.vault.delete(frame.name));
-      if (deleted) await ctx.domain.runPromise(ctx.mcp.invalidateSecret(frame.name));
-      return { deleted };
-    }
-    case "thread.configure": {
-      const config = ctx.domain.runSync(ctx.threads.configureChannel(frame.threadId, frame.patch));
-      ctx.announce("thread.configured", { threadId: frame.threadId, config });
-      return config;
     }
     case "mcp.upsert": {
       const view = mcpServerView(
@@ -770,12 +611,6 @@ export async function dispatchRpcRequest(
       return ctx.push.listQueued();
     case "notifications.flush":
       return await ops.flushQueuedNotifications(ctx);
-    case "memory.topics":
-      return { topics: ctx.domain.runSync(ctx.memory.listTopics(frame.channelId)) };
-    case "memory.deleteTopic":
-      return { deleted: ctx.domain.runSync(ctx.memory.deleteTopic(frame.topic, frame.channelId)) };
-    case "memory.reset":
-      return ctx.domain.runSync(ctx.memory.reset(frame.channelId ?? null));
     case "skill.list":
       return ctx.domain.runSync(ctx.skills.list());
     case "skill.upsert":
@@ -807,30 +642,7 @@ export async function dispatchRpcRequest(
       return ctx.push.subscribe(frame.endpoint, frame.p256dh, frame.auth, frame.label);
     case "push.list":
       return { devices: ctx.push.listDevices(frame.endpoint) };
-    case "notes.list":
-      return ctx.domain.runSync(ctx.notes.list());
-    case "notes.put": {
-      const changed = ctx.domain.runSync(ctx.notes.put(frame.notes));
-      if (changed.length) ctx.announce("notes.sync", { put: changed });
-      return { changed: changed.length };
-    }
-    case "notes.read":
-      ctx.domain.runSync(ctx.notes.read(frame));
-      ctx.announce("notes.sync", { read: { chat: frame.chat ?? null, all: frame.all === true } });
-      return { ok: true };
-    case "notes.drop":
-      ctx.domain.runSync(ctx.notes.drop(frame.ids));
-      ctx.announce("notes.sync", { drop: frame.ids });
-      return { ok: true };
     case "push.unsubscribe":
       return { deleted: ctx.push.unsubscribe(frame.endpoint) };
-    case "memory.get":
-      return {
-        core: ctx.domain.runSync(ctx.memory.getCore()),
-        ...(frame.channelId ? { channel: ctx.domain.runSync(ctx.memory.getChannelMemory(frame.channelId)) } : {}),
-        recent: ctx.domain.runSync(ctx.memory.recent(10, frame.channelId)),
-      };
-    case "memory.search":
-      return await ctx.domain.runPromise(ctx.memory.searchHybrid(frame.query, frame.limit ?? 8, frame.channelId));
   }
 }

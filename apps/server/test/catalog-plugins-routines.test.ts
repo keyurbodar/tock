@@ -1041,10 +1041,10 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(manageErr.connected).toBe(false);
       expect(hub.listConnectedComposioToolkits()).toEqual(["gmail"]);
 
-      // 3. TockDO.closeIdleMcpConnections does NOT close authenticating connections
+      // 3. Closing idle MCP connections does NOT close authenticating connections
       const doInner = instance as unknown as {
         mcpClient: McpClientCapability;
-        closeIdleMcpConnections: () => Promise<void>;
+        mcpIdle: { closeIdle: () => Promise<void> };
       };
       const manager = (await doInner.mcpClient.load()) as unknown as {
         mcpConnections: Record<string, { connectionState: string }>;
@@ -1058,7 +1058,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         closedByIdle.push(id);
         delete manager.mcpConnections[id];
       };
-      await doInner.closeIdleMcpConnections();
+      await doInner.mcpIdle.closeIdle();
       expect(closedByIdle).toEqual(["idle-ready"]);
       expect(manager.mcpConnections["auth-pending"]?.connectionState).toBe("authenticating");
       delete manager.mcpConnections["auth-pending"];

@@ -1,5 +1,7 @@
 import { isChannelIcon, KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
+import { preloadChunk } from "~/lib/chunkReloadGuard"
+import { loadExplore, loadRoutines } from "~/lib/route-chunks"
 import {
   Add01Icon,
   Folder01Icon,
@@ -2045,6 +2047,7 @@ export function LeftSidebar({
 
                 <a
                   href={KIKO_ROUTES.routines()}
+                  onPointerEnter={() => preloadChunk(loadRoutines)}
                   aria-current={isRoutinesRoute ? "page" : undefined}
                   onClick={(e) => {
                     e.preventDefault()
@@ -2077,6 +2080,7 @@ export function LeftSidebar({
 
                 <a
                   href={KIKO_ROUTES.explore()}
+                  onPointerEnter={() => preloadChunk(loadExplore)}
                   aria-current={isExploreRoute ? "page" : undefined}
                   onClick={(e) => {
                     e.preventDefault()

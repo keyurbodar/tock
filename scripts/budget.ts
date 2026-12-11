@@ -47,7 +47,10 @@ const KB = 1024
 // JS 444.1 -> 276.5 KB, index.html 7.3 -> ~2.3 KB, duplicate heic-to 790 KB eliminated, markdownWords 136.8 -> 49.8 KB
 // (Dec 6, fe-eng-speed-storage): split icon sprite (critical ~10 inline + immutable hashed deferred SVG), L0 inline shell
 // + preload handoff, lazy route splitting, streaming @pierre/words WASM (-githubEmojiAliases), and shared HEIC worker.
-const BUDGET = { initialJs: 340 * KB, css: 64 * KB, html: 4 * KB, lazyChunk: 120 * KB, routeChunk: 145 * KB, editor: 165 * KB, serverWorkerRaw: 16 * 1024 * KB }
+// html 4 -> 6.5 KB gz (Dec 11, ryz WEB): index.html now carries the inline boot screens (unsupported browser, failed chunk,
+// watchdog) and the L0 paint of a returning user's cached sidebar and thread, which put their data on screen 79 ms
+// after the HTML arrives (e2e/perf.ts). Measured 6.0 KB gz plus 0.5 KB headroom; approved by the Captain.
+const BUDGET = { initialJs: 340 * KB, css: 64 * KB, html: 6.5 * KB, lazyChunk: 120 * KB, routeChunk: 145 * KB, editor: 165 * KB, serverWorkerRaw: 16 * 1024 * KB }
 
 const htmlPath = join(DIST, "index.html")
 const html = readFileSync(htmlPath, "utf8")
@@ -70,7 +73,8 @@ const css = rows.filter((row) => row.initial && row.file.endsWith(".css")).reduc
 /** Decoders that carry their own wasm or worker are exempt from the lazy budget: HEIC and PDF load when a file needs them, Words (markdownWords) right after start. */
 // imageDecode.worker (Dec 2, W9): t3code's HEIC/TIFF decoder is a worker that carries heic-to and tiff, loaded only when
 // a picture the browser cannot paint is opened. Same class as heic-to: its bytes arrive on demand, never at boot.
-const ON_DEMAND = /^(heic-to|pdf|markdownWords|imageDecode\.worker|echarts|engine|pele|rough|SurfaceCard)/i
+// docxWorker (Dec 11): the Office preview worker loads only when a .docx/.pptx/.xlsx preview opens.
+const ON_DEMAND = /^(heic-to|pdf|markdownWords|imageDecode\.worker|docxWorker|echarts|engine|pele|rough|SurfaceCard)/i
 const EDITOR = /^editor-kit/
 const ROUTE = /^thread-/
 const chunkBudget = (file: string) => (EDITOR.test(file) ? BUDGET.editor : ROUTE.test(file) ? BUDGET.routeChunk : BUDGET.lazyChunk)
