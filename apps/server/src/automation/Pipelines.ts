@@ -401,7 +401,7 @@ const make = Effect.gen(function* () {
       yield* Clock.currentTimeMillis,
       pipelineId,
     );
-  });
+  }, Effect.catchCause((cause) => Effect.logWarning(`executePipeline rescheduleCron failed`, Cause.squash(cause))));
 
   const titleOf = Effect.fnUntraced(function* (channelId: string) {
     return (yield* threads.meta(channelId))?.title ?? channelId;
@@ -520,11 +520,7 @@ const make = Effect.gen(function* () {
     if (!pipeline || !pipeline.enabled) return yield* new PipelineNotFound({ target: "pipeline", id: pipelineId });
     const created = yield* createRun(pipeline, inputText);
     // Cron jobs are armed as one-shot next occurrences; re-arm the following one for the next cycle.
-    yield* rescheduleCron(pipelineId).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning(`executePipeline rescheduleCron(${pipelineId}) failed`, Cause.squash(cause)),
-      ),
-    );
+    yield* rescheduleCron(pipelineId);
     return yield* advance(created.id);
   });
 
