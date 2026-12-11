@@ -392,7 +392,7 @@ const make = Effect.gen(function* () {
   const rescheduleCron = Effect.fnUntraced(function* (pipelineId: string) {
     const pipeline = read(pipelineId);
     if (!pipeline?.enabled || !pipeline.cron) return;
-    const when = yield* nextCron(pipeline.cron);
+    const when = yield* Effect.orDie(nextCron(pipeline.cron));
     const job = yield* tasks.schedule(when.toISOString(), "runPipeline", { pipelineId });
     if (pipeline.schedulerJobId && pipeline.schedulerJobId !== job.id) yield* cancelJob(pipeline.schedulerJobId);
     sql.exec(
@@ -420,10 +420,8 @@ const make = Effect.gen(function* () {
     return failed;
   });
 
-  const advance = Effect.fnUntraced(function* (runId: string) {
-    let run = readRun(runId);
-    if (!run) return yield* new PipelineNotFound({ target: "run", id: runId });
-    if (run.status !== "running") return run;
+  const advance = Effect.fnUntraced(function* (started: PipelineRunRecord) {
+    let run = started;
     const pipeline = read(run.pipelineId);
     const steps = [...run.steps];
     // Execute from the step definitions snapshotted into the run at creation.
@@ -521,7 +519,7 @@ const make = Effect.gen(function* () {
     const created = yield* createRun(pipeline, inputText);
     // Cron jobs are armed as one-shot next occurrences; re-arm the following one for the next cycle.
     yield* rescheduleCron(pipelineId);
-    return yield* advance(created.id);
+    return yield* advance(created);
   });
 
   const resume = Effect.fn("Pipelines.resume")(function* (runId: string, approved = true, note?: string) {
@@ -539,8 +537,9 @@ const make = Effect.gen(function* () {
       return cancelled;
     }
     steps[idx] = { ...steps[idx]!, status: "done", output: note?.trim() || "approved", endedAt: now };
-    yield* saveRun({ ...existing, status: "running", currentStep: idx + 1, steps });
-    return yield* advance(runId);
+    const resumed: PipelineRunRecord = { ...existing, status: "running", currentStep: idx + 1, steps };
+    yield* saveRun(resumed);
+    return yield* advance(resumed);
   });
 
   return Pipelines.of({

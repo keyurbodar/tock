@@ -43,6 +43,10 @@ describe("routine schedules", () => {
         _tag: "ScheduleInvalid",
         reason: "invalid_cron",
       });
+      expect(await refusal({ ...hourly, name: "Sometimes", scheduleType: "rrule", schedule: "FREQ=SOMETIMES" })).toMatchObject({
+        _tag: "ScheduleInvalid",
+        reason: "invalid_rrule",
+      });
       expect(routines.list()).toEqual([]);
     }));
 
