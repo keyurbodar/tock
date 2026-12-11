@@ -535,18 +535,22 @@ const make = Effect.gen(function* () {
     if (!apiKey) return [];
     if (!(yield* guards.recordSubrequest(1)).allowed) return [];
     const searchUrl = `${COMPOSIO_TOOLKITS_URL}?search=${encodeURIComponent(query)}&limit=40&sort_by=usage`;
-    const res = yield* httpFetch(searchUrl, {
+    return yield* httpFetch(searchUrl, {
       headers: {
         accept: "application/json",
         "user-agent": "kiko-agent",
         "x-api-key": apiKey,
       },
       redirect: "error",
-    });
-    if (!res.ok) return [];
-    const body = (yield* Effect.promise(() => res.json())) as ComposioToolkitsApiResponse;
-    return normalizeComposioToolkits(source, body);
-  }, Effect.catchCause(() => Effect.succeed([])));
+    }).pipe(
+      Effect.flatMap((res) =>
+        res.ok
+          ? Effect.map(Effect.promise(() => res.json()), (body) => normalizeComposioToolkits(source, body as ComposioToolkitsApiResponse))
+          : Effect.succeed([]),
+      ),
+      Effect.catchCause(() => Effect.succeed([])),
+    );
+  });
 
   function mapRow(r: Record<string, SqlStorageValue>): SourceRow {
     const rawKind = String(r.kind);

@@ -337,25 +337,25 @@ describe("ConnectionSupervisor calls and streams", () => {
     })
   })
 
-  it("publishes app events from the session's subscription, across reconnects", async () => {
+  it("publishes app events from the session's subscription, each opening with its ack, across reconnects", async () => {
     const events = await run(
       Effect.gen(function* () {
         const connection = yield* ConnectionSupervisor
         const subscription = yield* PubSub.subscribe(connection.appEvents)
+        const take = Effect.map(PubSub.take(subscription), (event) => `${event.event}:${event.seq}`)
         yield* signedInWithBackend
         yield* phaseTag("Connected")
         yield* subscribed
         backend.emitAppEvent({ seq: 1, event: "thread.created", payload: { id: "t1" } } as AppEvent)
-        const first = yield* PubSub.take(subscription)
+        const first = [yield* take, yield* take]
         backend.open[0]!.drop()
         yield* phaseWhere((phase) => phase._tag === "Connected" && phase.generation === 2, 5_000)
         yield* subscribed
         backend.emitAppEvent({ seq: 2, event: "thread.created", payload: { id: "t2" } } as AppEvent)
-        const second = yield* PubSub.take(subscription)
-        return [first, second].map((event) => event.seq)
+        return [...first, yield* take, yield* take]
       }),
     )
-    expect(events).toEqual([1, 2])
+    expect(events).toEqual(["events.subscribed:0", "thread.created:1", "events.subscribed:0", "thread.created:2"])
     expect(backend.requests.filter((tag) => tag === "events.subscribe")).toHaveLength(2)
   })
 })

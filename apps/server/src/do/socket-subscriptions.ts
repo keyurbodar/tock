@@ -1,6 +1,6 @@
 import type { ChatEvent } from "@kiko/protocol";
 import * as Effect from "effect/Effect";
-import { encodeChunkPreSerialized, readAttachment, safeSend, writeAttachment, type RpcRequestId } from "./ws-codec.js";
+import { encodeChunk, encodeChunkPreSerialized, readAttachment, safeSend, writeAttachment, type RpcRequestId } from "./ws-codec.js";
 
 /**
  * How far each socket's chat subscriptions have read, in memory: the attachment persists a sequence only when an update
@@ -76,10 +76,11 @@ export const markSubscribed = (cursors: SocketCursors, ws: WebSocket, subKey: st
 };
 
 /** Adds an app-event subscription to a socket's attachment. */
-export const subscribeAppEvents = (ws: WebSocket, requestId: RpcRequestId): void => {
+export const subscribeAppEvents = (ws: WebSocket, requestId: RpcRequestId, seq: number): void => {
   const attachment = readAttachment(ws);
   if (attachment.appSubIds.includes(requestId)) return;
   writeAttachment(ws, { ...attachment, appSubIds: [...attachment.appSubIds, requestId] });
+  safeSend(ws, encodeChunk(requestId, [{ seq, event: "events.subscribed", payload: null }]));
 };
 
 /** Drops one subscription (chat or app events) from a socket's attachment; returns the threads it was reading. */

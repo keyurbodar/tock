@@ -1,5 +1,5 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
-import { fauxAssistantMessage, fauxProvider, type MutableModels } from "@earendil-works/pi-ai";
+import { fauxProvider, type FauxResponseStep, type MutableModels } from "@earendil-works/pi-ai";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -82,7 +82,7 @@ export const until = async <T>(read: () => T | undefined | Promise<T | undefined
 };
 
 /** Installs the scripted provider and its replies on a fresh chat's durable object. */
-async function script(owner: string, responses: ReturnType<typeof fauxAssistantMessage>[]): Promise<DurableObjectStub<TockDO>> {
+async function script(owner: string, responses: FauxResponseStep[]): Promise<DurableObjectStub<TockDO>> {
   const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner)) as DurableObjectStub<TockDO>;
   await runInDurableObject(stub, async (instance) => {
     const faux = fauxProvider();
@@ -98,7 +98,7 @@ async function script(owner: string, responses: ReturnType<typeof fauxAssistantM
  * A socket that speaks the RPC group the way the web app does: `RpcClient.makeProtocolSocket` over the accepted
  * websocket, JSON frames, and every method callable by its tag. The template is `writes.test.ts`.
  */
-export async function connect(owner: string, responses?: ReturnType<typeof fauxAssistantMessage>[]): Promise<Kiko> {
+export async function connect(owner: string, responses?: FauxResponseStep[]): Promise<Kiko> {
   const stub = responses === undefined ? undefined : await script(owner, responses);
   const res = await SELF.fetch("https://kiko.local/ws", { headers: { upgrade: "websocket", "x-kiko-owner": owner } });
   const ws = res.webSocket!;
@@ -142,7 +142,12 @@ export async function connect(owner: string, responses?: ReturnType<typeof fauxA
   };
 
   const events: AppEvent[] = [];
-  collect<AppEvent>("events.subscribe", {}, events);
+  let live = false;
+  collect<AppEvent>("events.subscribe", {}, [], (event) => {
+    if (event.event === "events.subscribed") live = true;
+    else events.push(event);
+  });
+  await until(() => live || undefined, "the app event subscription");
 
   const messages = async (sessionId?: string): Promise<Message[]> => {
     const entries = (await unary("session.messages", { sessionId })) as Entry[];

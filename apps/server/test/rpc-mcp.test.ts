@@ -9,7 +9,6 @@ const changes = (kiko: Kiko, domain: string) =>
 describe("MCP server RPCs", () => {
   it("adds, disables, lists and deletes a server, announcing each change", async () => {
     const kiko = await connect("rpc-mcp-crud@test");
-    await kiko.call("owner.get");
     const added = (await kiko.call("mcp.upsert", { name: "weather", url: "https://weather.example/mcp" })) as { id: string };
     expect(added).toMatchObject({ name: "weather", url: "https://weather.example/mcp", enabled: true, authMode: "headers", toolCount: null });
     expect(await kiko.call("mcp.list")).toEqual([expect.objectContaining({ id: added.id, name: "weather", enabled: true })]);
@@ -50,7 +49,6 @@ describe("MCP server RPCs", () => {
 
   it("reports a server it cannot reach: tools fail with connect_failed, reconnect records the failure", async () => {
     const kiko = await connect("rpc-mcp-unreachable@test");
-    await kiko.call("owner.get");
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("down", { status: 500 }));
     await kiko.call("mcp.upsert", { name: "down", url: "https://down.example/mcp" });
     expect(await kiko.fails("mcp.tools", { serverName: "down" })).toMatchObject({ code: "connect_failed" });
@@ -63,7 +61,6 @@ describe("MCP server RPCs", () => {
 
   it("asks for the Composio hub before an app, and refreshes the catalog", async () => {
     const kiko = await connect("rpc-mcp-composio@test");
-    await kiko.call("owner.get");
     expect(await kiko.call("mcp.composioToolkit", { slug: "gmail" })).toMatchObject({ hubConnected: false, connected: false, status: "hub_disconnected" });
     await kiko.until(() => changes(kiko, "catalog")[0], "a catalog refresh");
     expect(changes(kiko, "catalog")).toEqual([{ domain: "catalog", action: "refresh" }]);

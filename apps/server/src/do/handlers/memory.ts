@@ -5,7 +5,7 @@ import { Memory } from "../../memory/Memory.js";
 import { Notes } from "../../memory/Notes.js";
 import { DomainEvents } from "../../platform/DomainEvents.js";
 import { Vault } from "../../storage/Vault.js";
-import { toRpcFailure } from "./failure.js";
+import { asRpcFailure } from "./failure.js";
 import type { Payload } from "./types.js";
 
 export const memoryHandlers = {
@@ -35,7 +35,7 @@ export const memoryHandlers = {
     const memory = yield* Memory;
     return yield* memory
       .searchHybrid(payload.query, payload.limit ?? 8, payload.channelId)
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
   }),
 };
 
@@ -88,7 +88,7 @@ export const vaultHandlers = {
     }
     yield* vault
       .set(payload.name, payload.value, payload.description, payload.scopes, payload.origin)
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
     yield* mcp.invalidateSecret(payload.name);
     return { name: payload.name, saved: true };
   }),
@@ -102,7 +102,7 @@ export const vaultHandlers = {
         description: payload.description,
         origin: payload.origin,
       })
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
     yield* mcp.invalidateSecret(payload.name);
     if (payload.rename)
       yield* mcp.invalidateSecret(payload.rename);

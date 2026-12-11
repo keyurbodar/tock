@@ -16,12 +16,23 @@ export class FakeBackend {
     url.pathname === "/api/v1/health" ? json(HEALTHY) : new Response(null, { status: 404 })
   rpc: (tag: string, payload: unknown) => Reply = (tag) => ({ value: { tag } })
   subscribe: (tag: string) => "stream" | Reply = () => "stream"
+  holdSubscribedAck = false
+  private readonly heldAcks: Array<() => void> = []
 
   emit(event: unknown, tag = "events.subscribe") {
     for (const socket of this.open) for (const [id, streamTag] of socket.streams) if (streamTag === tag) socket.reply({ _tag: "Chunk", requestId: id, values: [event] })
   }
   emitAppEvent(event: AppEvent) {
     this.emit(event)
+  }
+  acknowledgeSubscription(socket: FakeWebSocket, requestId: string) {
+    const ack = () => socket.reply({ _tag: "Chunk", requestId, values: [{ seq: 0, event: "events.subscribed", payload: null }] })
+    if (this.holdSubscribedAck) this.heldAcks.push(ack)
+    else ack()
+  }
+  releaseSubscribedAcks() {
+    this.holdSubscribedAck = false
+    for (const ack of this.heldAcks.splice(0)) ack()
   }
   get open() {
     return this.sockets.filter((socket) => socket.readyState === 1)
@@ -82,6 +93,7 @@ export class FakeWebSocket extends EventTarget {
       const answer = message.tag.endsWith(".subscribe") ? this.backend.subscribe(message.tag) : this.backend.rpc(message.tag, message.payload)
       if (answer === "stream") {
         this.streams.set(message.id, message.tag)
+        if (message.tag === "events.subscribe") this.backend.acknowledgeSubscription(this, message.id)
         continue
       }
       if (answer === "hang") continue

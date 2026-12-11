@@ -1263,14 +1263,17 @@ export function handleAppEvent(ev: AppEvent): void {
 export function onConnectionPhase(connection: ConnectionPhase): void {
   useAppStore.setState({ connection })
   if (!isConnected(connection)) return
-  void refreshSessions()
-  void hydrateThreadSubagents(useAppStore.getState().activeThreadId)
   if (!useAppStore.getState().owner) {
     void callBackend("owner.get", {})
       .then((owner) => useAppStore.setState({ owner }))
       .catch(unless(isRequestError))
   }
   void flushOutbox()
+}
+
+export function onAppEventsLive(): void {
+  void refreshSessions()
+  void hydrateThreadSubagents(useAppStore.getState().activeThreadId)
 }
 
 const loadingOlder = new Set<string>()

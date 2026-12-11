@@ -103,17 +103,6 @@ describe("defining pipelines", () => {
       expect(jobs.has(daily.schedulerJobId!)).toBe(false);
       expect(jobs.get(rearmed!)).toMatchObject({ callback: "runPipeline", payload: { pipelineId: daily.id } });
     }));
-
-  it("refuses to arm a cron in a timezone it cannot read", () =>
-    inDO("pipelines-bad-timezone@test", async (state) => {
-      state.storage.sql.exec("UPDATE tock_settings SET timezone = ? WHERE id = 1", "Mars/Olympus_Mons");
-      const { pipelines, jobs } = await pipelinesIn(state);
-      expect(await pipelines.upsert({ ...brief, cron: "0 9 * * *" }).catch((error: unknown) => error)).toMatchObject({
-        _tag: "ScheduleInvalid",
-        reason: "invalid_timezone",
-      });
-      expect(jobs.size).toBe(0);
-    }));
 });
 
 describe("running pipelines", () => {

@@ -3,7 +3,7 @@ import { Catalog } from "../../mcp/Catalog.js";
 import { Mcp } from "../../mcp/Mcp.js";
 import { mcpServerView } from "../../mcp/policy.js";
 import { DomainEvents } from "../../platform/DomainEvents.js";
-import { toRpcFailure } from "./failure.js";
+import { asRpcFailure } from "./failure.js";
 import type { Payload } from "./types.js";
 
 export const mcpHandlers = {
@@ -15,7 +15,7 @@ export const mcpHandlers = {
     const mcp = yield* Mcp;
     const events = yield* DomainEvents;
     const view = mcpServerView(
-      yield* mcp.checkServer(payload.idOrName).pipe(Effect.mapError(toRpcFailure)),
+      yield* mcp.checkServer(payload.idOrName).pipe(asRpcFailure),
     );
     yield* events.announce("domain.changed", { domain: "mcp", action: "refresh", id: view.name });
     return view;
@@ -24,7 +24,7 @@ export const mcpHandlers = {
     const mcp = yield* Mcp;
     const events = yield* DomainEvents;
     const view = mcpServerView(
-      yield* mcp.setEnabled(payload.idOrName, payload.enabled).pipe(Effect.mapError(toRpcFailure)),
+      yield* mcp.setEnabled(payload.idOrName, payload.enabled).pipe(asRpcFailure),
     );
     yield* events.announce("domain.changed", { domain: "mcp", action: "upsert", id: view.name });
     return view;
@@ -50,7 +50,7 @@ export const mcpHandlers = {
           allowTools: payload.allowTools,
           denyTools: payload.denyTools,
         })
-        .pipe(Effect.mapError(toRpcFailure)),
+        .pipe(asRpcFailure),
     );
     yield* events.announce("domain.changed", { domain: "mcp", action: "upsert", id: view.name });
     return view;
@@ -62,7 +62,7 @@ export const mcpHandlers = {
     const events = yield* DomainEvents;
     const res = yield* mcp
       .connectOAuth(payload.name, payload.url, payload.callbackHost)
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
     yield* events.announce("domain.changed", { domain: "mcp", action: "upsert", id: payload.name });
     return res;
   }),
@@ -73,7 +73,7 @@ export const mcpHandlers = {
     const events = yield* DomainEvents;
     const res = yield* mcp
       .freshSignIn(payload.idOrName, payload.callbackHost)
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
     yield* events.announce("domain.changed", {
       domain: "mcp",
       action: "refresh",
@@ -86,7 +86,7 @@ export const mcpHandlers = {
     const events = yield* DomainEvents;
     const res = yield* mcp
       .reconnect(payload.idOrName, payload.callbackHost)
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
     yield* events.announce("domain.changed", {
       domain: "mcp",
       action: "refresh",
@@ -99,7 +99,7 @@ export const mcpHandlers = {
     return {
       tools: yield* mcp
         .discoverTools(payload.serverName, payload.force ?? false)
-        .pipe(Effect.mapError(toRpcFailure)),
+        .pipe(asRpcFailure),
     };
   }),
   "mcp.composioToolkit": Effect.fn("Rpc.mcp.composioToolkit")(function* (
@@ -109,7 +109,7 @@ export const mcpHandlers = {
     const events = yield* DomainEvents;
     const res = yield* mcp
       .manageComposioToolkit(payload.slug, payload.action ?? "connect")
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
     yield* events.announce("domain.changed", { domain: "catalog", action: "refresh" });
     return res;
   }),
@@ -119,6 +119,6 @@ export const mcpHandlers = {
     const catalog = yield* Catalog;
     return yield* catalog
       .searchRegistry(payload.query, payload.cursor)
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
   }),
 };
