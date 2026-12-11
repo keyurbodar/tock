@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { domainOf } from "./support/domain.js";
 import { freshGuards } from "./support/domain.js";
 import { classifyAppFailure, toolResultError } from "../src/mcp/policy.js";
-import { isOfficialRegistryEndpoint, sameEndpoint } from "../src/mcp/catalog.js";
+import { isOfficialRegistryEndpoint, sameEndpoint } from "../src/mcp/catalog-shared.js";
 import { clipToolResult, stableJson, TurnBudget } from "../src/runtime/Guards.js";
 import { normalizeWorkspacePath } from "../src/files/workspace.js";
 import { validatePipeline } from "../src/automation/pipelines.js";

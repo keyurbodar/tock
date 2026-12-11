@@ -27,7 +27,7 @@ import type { Env } from "../env.js";
 import type { FileStore } from "../files/store.js";
 import type { WorkspaceStore } from "../files/workspace.js";
 import type { Guards } from "../runtime/Guards.js";
-import type { CatalogStore } from "../mcp/catalog-store.js";
+import type { Catalog } from "../mcp/Catalog.js";
 import type { Mcp } from "../mcp/Mcp.js";
 import type { Plugins } from "../mcp/Plugins.js";
 import type { Notes } from "../memory/Notes.js";
@@ -87,7 +87,7 @@ export interface KikoContext {
   readonly memory: Memory["Service"];
   readonly guards: Guards["Service"];
   readonly mcp: Mcp["Service"];
-  readonly catalog: CatalogStore;
+  readonly catalog: Catalog["Service"];
   readonly plugins: Plugins["Service"];
   readonly subagents: SubagentPool;
   readonly files: FileStore;

@@ -59,7 +59,7 @@ import type { InvalidBackupError } from "../lib/effect.js";
 import { Guards, SubrequestBudgetError } from "../runtime/Guards.js";
 import { deleteReturningChanged } from "../lib/sql.js";
 import { parseFrontmatter, Skills } from "../memory/Skills.js";
-import { parseGitHubRepoUrl, parseMcpJsonConnectors } from "./catalog.js";
+import { parseGitHubRepoUrl, parseMcpJsonConnectors } from "./catalog-shared.js";
 
 const safeFrontmatter = (text: string) => {
   try {
