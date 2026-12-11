@@ -67,6 +67,9 @@ import { dispatchWebSocketMessage, OWNER_WS_TAG, readAttachment, writeAttachment
 const photonImages = createCloudflarePhotonImages();
 /** Codes a peer reports but no endpoint may send: echoing one back into `close()` throws, so the handshake ends as 1000. */
 const RESERVED_CLOSE_CODES = new Set([1005, 1006, 1015]);
+
+/** How long a wake that no request answers waits before it recovers anyway (an alarm, a scheduled task). */
+const RECOVERY_WITHOUT_REQUEST_MS = 1_000;
 /** An MCP client posted to a channel this DO does not have. */
 class UnknownChannel extends Schema.TaggedError<UnknownChannel>()("UnknownChannel", { message: Schema.String }) {}
 
@@ -152,6 +155,7 @@ export class TockDO extends DurableObject<Env> {
   });
 
   readonly lifecycle = Lifecycle.install(this).use(this.scheduler).use(this.harness).use(this.mcpClient);
+  private readonly firstAnswer = Promise.withResolvers<void>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -266,11 +270,12 @@ export class TockDO extends DurableObject<Env> {
   /**
    * Runs inside blockConcurrencyWhile on every wake, so it holds only what a request needs before it can be answered
    * (D2): the seeded provider key. Recovery work (busy-session watches, routine reconcile, subscribed watches, built-in
-   * routines) runs after the first response instead of in front of it.
+   * routines) runs after the first response instead of in front of it, or shortly after a wake that nothing asks of.
    */
   async onStart(): Promise<void> {
     await this.seedCredentials();
-    this.ctx.waitUntil(this.recoverAfterWake());
+    const unasked = new Promise<void>((resolve) => setTimeout(resolve, RECOVERY_WITHOUT_REQUEST_MS));
+    this.ctx.waitUntil(Promise.race([this.firstAnswer.promise, unasked]).then(() => this.recoverAfterWake()));
   }
 
   /**
@@ -311,7 +316,7 @@ export class TockDO extends DurableObject<Env> {
 
   /** Runs an entry point's effect once the DO's lifecycle (scheduler, harness, MCP client) has started. */
   private started<A, E>(effect: Effect.Effect<A, E, DoServices>): Promise<A> {
-    return this.domain.runPromise(Effect.andThen(Effect.promise(() => this.lifecycle.start()), effect));
+    return this.domain.runPromise(Effect.andThen(Effect.promise(() => this.lifecycle.start()), effect)).finally(() => this.firstAnswer.resolve());
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -319,7 +324,7 @@ export class TockDO extends DurableObject<Env> {
   }
 
   async onRequest(request: Request): Promise<Response> {
-    return this.domain.runPromise(this.answer(request));
+    return this.started(this.answer(request));
   }
 
   private answer(request: Request) {
@@ -401,11 +406,11 @@ export class TockDO extends DurableObject<Env> {
   // --- Public DO RPC surface ---
 
   /** Unary socket methods, answered by the RpcProtocol handlers (do/handlers) through the DO's RpcServer. */
-  async request(tag: UnaryTag, body: Record<string, unknown>): Promise<unknown> { return this.domain.runPromise(this.rpc.call(tag, body)); }
-  async answerAsk(sessionId: string, answer: string) { return this.domain.runPromise(this.runState.answerAsk(sessionId, answer)); }
+  async request(tag: UnaryTag, body: Record<string, unknown>): Promise<unknown> { return this.started(this.rpc.call(tag, body)); }
+  async answerAsk(sessionId: string, answer: string) { return this.started(this.runState.answerAsk(sessionId, answer)); }
   async listSessions() { return this.started(this.sessionList.list); }
-  async listAvailableModels(provider?: string) { return this.domain.runPromise(this.ops.listModels(provider)); }
-  async refreshModels(providers?: readonly string[]) { return this.domain.runPromise(this.ops.refreshModels(providers)); }
+  async listAvailableModels(provider?: string) { return this.started(this.ops.listModels(provider)); }
+  async refreshModels(providers?: readonly string[]) { return this.started(this.ops.refreshModels(providers)); }
   async listProviders() {
     return this.started(
       Effect.gen({ self: this }, function* () {
@@ -424,7 +429,7 @@ export class TockDO extends DurableObject<Env> {
     return this.started(Effect.as(Effect.promise(() => this.credentials.delete(providerId)), { deleted: true as const, providerId }));
   }
   async configureSession(sessionId: string, opts: { model?: string; thinkingLevel?: ThinkingLevelOption }) {
-    return this.domain.runPromise(Effect.flatMap(requestedModel(opts.model), (model) => this.ops.configure(sessionId, { ...opts, model })));
+    return this.started(Effect.flatMap(requestedModel(opts.model), (model) => this.ops.configure(sessionId, { ...opts, model })));
   }
   async getHealth() {
     return this.started(
@@ -438,7 +443,7 @@ export class TockDO extends DurableObject<Env> {
     );
   }
   async updateSettings(patch: Partial<Omit<OwnerSettings, "updatedAt">>): Promise<OwnerSettings> {
-    return this.domain.runPromise(this.ops.updateSettings(patch));
+    return this.started(this.ops.updateSettings(patch));
   }
   async setSecret(name: string, value: string, description = "", scopes = "", origin = "") {
     return this.started(
@@ -464,10 +469,10 @@ export class TockDO extends DurableObject<Env> {
   }
   async listFiles(sessionId?: string) { return this.started(this.files.list(sessionId)); }
   async searchFiles(query: string, limit = 10) { return this.started(this.files.search(query, limit)); }
-  renderHtmlVisual(visualId: string, origin?: string) { return this.domain.runSync(this.visuals.renderDocument(visualId, origin)); }
-  renderSharedHtmlVisual(visualId: string, nonce: string, origin?: string) { return this.domain.runSync(this.visuals.renderDocument(visualId, origin, nonce)); }
+  renderHtmlVisual(visualId: string, origin?: string) { return this.started(this.visuals.renderDocument(visualId, origin)); }
+  renderSharedHtmlVisual(visualId: string, nonce: string, origin?: string) { return this.started(this.visuals.renderDocument(visualId, origin, nonce)); }
   async exportBackup(): Promise<Uint8Array> { return this.started(Backup.use((backup) => backup.exportZip())); }
-  async importBackup(bytes: Uint8Array) { return this.domain.runPromise(this.ops.importBackup(bytes)); }
+  async importBackup(bytes: Uint8Array) { return this.started(this.ops.importBackup(bytes)); }
   async upsertSkill(input: { name?: string; description?: string; bodyMd: string; files?: Record<string, string> }): Promise<SkillRecord> { return this.started(this.skills.upsert(input)); }
   async listSkills(): Promise<SkillRecord[]> { return this.started(this.skills.list()); }
   async indexMcpTools(serverName: string, tools: ReadonlyArray<{ name: string; description: string; inputSchemaJson: string; readOnly: boolean }>) { return this.started(this.mcp.indexMcpTools(serverName, tools)); }
@@ -482,9 +487,9 @@ export class TockDO extends DurableObject<Env> {
   }
   async handleEmail(from: string, to: string, subject: string, rawBody: string, messageId?: string | null) { return this.started(this.emails.handleInbound(from, to, subject, rawBody, messageId)); }
   async resumePipeline(runId: string, approved = true, note?: string): Promise<Pipelines.PipelineRunRecord> { return this.started(this.pipelines.resume(runId, approved, note)); }
-  async scheduleFollowup(when: FollowupWhenInput, note: string, sessionId = ROOT_SESSION) { return this.domain.runPromise(this.followups.schedule(when, note, sessionId)); }
-  async listFollowups(sessionId?: string) { return this.domain.runPromise(this.followups.list(sessionId)); }
-  async cancelFollowup(scheduleId: string) { return this.domain.runPromise(this.followups.cancel(scheduleId)); }
+  async scheduleFollowup(when: FollowupWhenInput, note: string, sessionId = ROOT_SESSION) { return this.started(this.followups.schedule(when, note, sessionId)); }
+  async listFollowups(sessionId?: string) { return this.started(this.followups.list(sessionId)); }
+  async cancelFollowup(scheduleId: string) { return this.started(this.followups.cancel(scheduleId)); }
   async oauthRegisterClient(input: { clientName: string; redirectUris: string[] }) { return this.started(this.oauth.registerClient(input)); }
   async oauthGetClient(clientId: string) { return this.started(this.oauth.getClient(clientId)); }
   async oauthIssueCode(input: { clientId: string; owner: string; redirectUri: string; codeChallenge: string; scope: McpScope; label: string }) { return this.started(this.oauth.issueCode(input)); }
@@ -516,6 +521,6 @@ export class TockDO extends DurableObject<Env> {
     sessionId = ROOT_SESSION,
     opts?: { model?: string; thinkingLevel?: ThinkingLevelOption; threadId?: string | null },
   ) {
-    return this.domain.runPromise(Effect.flatMap(requestedModel(opts?.model), (model) => this.ops.prompt(text, sessionId, { ...opts, model })));
+    return this.started(Effect.flatMap(requestedModel(opts?.model), (model) => this.ops.prompt(text, sessionId, { ...opts, model })));
   }
 }
