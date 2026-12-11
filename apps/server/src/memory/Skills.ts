@@ -68,7 +68,6 @@ const decodeWellKnownIndex = decodeJsonOr(
   null,
 );
 
-/** No skill has that name or id. */
 export class SkillNotFound extends Schema.TaggedError<SkillNotFound>()("SkillNotFound", {
   code: Schema.Literal("skill_not_found"),
   skill: Schema.String,
