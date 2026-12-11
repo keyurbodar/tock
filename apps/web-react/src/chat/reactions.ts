@@ -1,4 +1,6 @@
 import { create } from "zustand"
+import * as Schema from "effect/Schema"
+import { storedJson } from "../lib/web-storage"
 
 const STORAGE_KEY = "kiko.reactions.v1"
 
@@ -22,32 +24,18 @@ export const BURST_PARTICLES = [
   { dx: "-22px", dy: "0px", color: "var(--cds-bg-tint-yellow)" },
 ] as const
 
+const stored = storedJson(STORAGE_KEY, Schema.Record(Schema.String, Schema.String), {})
+
 function loadStored(): Record<string, ReactionEntry> {
-  if (typeof localStorage === "undefined") return {}
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return {}
-    const parsed: unknown = JSON.parse(raw)
-    if (typeof parsed !== "object" || parsed === null) return {}
-    const out: Record<string, ReactionEntry> = {}
-    for (const [k, v] of Object.entries(parsed)) {
-      if (typeof v === "string") out[k] = { emoji: v, seq: 0 }
-    }
-    return out
-  } catch {
-    return {}
-  }
+  const out: Record<string, ReactionEntry> = {}
+  for (const [k, emoji] of Object.entries(stored.read())) out[k] = { emoji, seq: 0 }
+  return out
 }
 
 function saveStored(entries: Readonly<Record<string, ReactionEntry>>): void {
-  if (typeof localStorage === "undefined") return
-  try {
-    const plain: Record<string, string> = {}
-    for (const [k, v] of Object.entries(entries)) plain[k] = v.emoji
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(plain))
-  } catch {
-    // Ignore storage quota errors
-  }
+  const plain: Record<string, string> = {}
+  for (const [k, v] of Object.entries(entries)) plain[k] = v.emoji
+  stored.write(plain)
 }
 
 let nextSeq = 1

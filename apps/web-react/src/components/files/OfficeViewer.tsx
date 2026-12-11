@@ -14,6 +14,7 @@ import { ChatMarkdown } from "~/chat/markdown/ChatMarkdown"
 import { Button, IconButton } from "~/components/ui/button"
 import { Select } from "~/components/ui/controls"
 import { cn } from "~/lib/utils"
+import * as Predicate from "effect/Predicate"
 
 export type OfficeDocumentKind = "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp" | "rtf" | "epub"
 
@@ -1196,7 +1197,7 @@ function XlsxViewer({
           if (!cell.displayText && !cell.formula) continue
           if (pos.row > maxRow) maxRow = pos.row
           if (pos.col > maxCol) maxCol = pos.col
-          const numeric = typeof cell.value === "object" && cell.value !== null && "kind" in cell.value && cell.value.kind === "number"
+          const numeric = Predicate.hasProperty(cell.value, "kind") && cell.value.kind === "number"
           cellMap.set(`${pos.row}:${pos.col}`, {
             text: cell.displayText,
             formula: cell.formula,

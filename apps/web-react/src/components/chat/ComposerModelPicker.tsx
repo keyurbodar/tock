@@ -26,6 +26,8 @@ import {
   useSettingsQuery,
   type ModelListEntry,
 } from "~/state/queries"
+import * as Schema from "effect/Schema"
+import { storedJson } from "../../lib/web-storage"
 
 const FAVORITES_STORAGE_KEY = "kiko.model-favorites.v1"
 
@@ -125,26 +127,14 @@ function isUnknownThreadError(err: unknown): boolean {
   return err instanceof Error && err.message.includes("unknown_thread")
 }
 
+const storedFavorites = storedJson(FAVORITES_STORAGE_KEY, Schema.Array(Schema.String), [])
+
 function loadFavorites(): ReadonlySet<string> {
-  if (typeof window === "undefined") return new Set()
-  try {
-    const raw = window.localStorage.getItem(FAVORITES_STORAGE_KEY)
-    if (!raw) return new Set()
-    const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return new Set()
-    return new Set(parsed.filter((item): item is string => typeof item === "string"))
-  } catch {
-    return new Set()
-  }
+  return new Set(storedFavorites.read())
 }
 
 function saveFavorites(next: ReadonlySet<string>): void {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify([...next]))
-  } catch {
-    // Ignore storage quota / private browsing errors
-  }
+  storedFavorites.write([...next])
 }
 
 function ProviderGlyph({

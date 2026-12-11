@@ -1,6 +1,7 @@
 import type { AppEvent, SyncDomain } from "@kiko/protocol"
 import { toastManager } from "~/components/ui/toast"
 import { invalidateAllQueries, invalidateQueries } from "~/state/query-atoms"
+import * as Predicate from "effect/Predicate"
 
 const MCP_FAILURE_DEDUPE_WINDOW_MS = 60_000
 
@@ -16,8 +17,6 @@ export interface DomainChangeEvent {
 export type DomainListener = (event: DomainChangeEvent) => void
 export type ReconnectListener = () => void
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null
 
 const readString = (record: Record<string, unknown>, key: string): string | null =>
   typeof record[key] === "string" ? record[key] : null
@@ -48,7 +47,7 @@ export function normalizeAppEvent(ev: AppEvent): DomainChangeEvent | null {
         payload: ev.payload,
       }
     case "task.updated": {
-      const rec = isRecord(ev.payload) ? ev.payload : null
+      const rec = Predicate.isObject(ev.payload) ? ev.payload : null
       return {
         domain: "tasks",
         action: "upsert",
@@ -59,7 +58,7 @@ export function normalizeAppEvent(ev: AppEvent): DomainChangeEvent | null {
       }
     }
     case "deliverable.published": {
-      const rec = isRecord(ev.payload) ? ev.payload : null
+      const rec = Predicate.isObject(ev.payload) ? ev.payload : null
       return {
         domain: "deliverables",
         action: "upsert",
@@ -85,7 +84,7 @@ export function normalizeAppEvent(ev: AppEvent): DomainChangeEvent | null {
         payload: ev.payload,
       }
     case "surface.updated": {
-      const rec = isRecord(ev.payload) ? ev.payload : null
+      const rec = Predicate.isObject(ev.payload) ? ev.payload : null
       return {
         domain: "surfaces",
         action: "upsert",
@@ -96,7 +95,7 @@ export function normalizeAppEvent(ev: AppEvent): DomainChangeEvent | null {
       }
     }
     case "mcp.failure": {
-      const rec = isRecord(ev.payload) ? ev.payload : null
+      const rec = Predicate.isObject(ev.payload) ? ev.payload : null
       return {
         domain: "mcp",
         action: "refresh",
@@ -205,7 +204,7 @@ export function createLiveSyncHub(queries: QueryInvalidation): LiveSyncHub {
   }
 
   const maybeToastMcpFailure = (payload: unknown): void => {
-    const rec = isRecord(payload) ? payload : null
+    const rec = Predicate.isObject(payload) ? payload : null
     const serverId =
       (rec &&
         (readString(rec, "serverId") ??

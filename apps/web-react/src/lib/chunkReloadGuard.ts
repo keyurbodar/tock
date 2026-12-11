@@ -1,4 +1,5 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from "react"
+import * as Predicate from "effect/Predicate"
 
 declare const __KIKO_WEB_BUILD_ID__: string
 
@@ -44,7 +45,7 @@ export function preloadChunk(load: () => Promise<unknown>): void {
   pendingSpeculativePreloads += 1
   void load()
     .catch((error: unknown) => {
-      if (typeof error === "object" && error !== null) speculativePreloadErrors.add(error)
+      if (Predicate.isObjectOrArray(error)) speculativePreloadErrors.add(error)
     })
     .finally(() => {
       pendingSpeculativePreloads -= 1
@@ -58,7 +59,7 @@ export function preloadChunk(load: () => Promise<unknown>): void {
 export function lazyChunk<T extends ComponentType<any>>(load: () => Promise<{ default: T }>): LazyExoticComponent<T> {
   return lazy(() =>
     load().catch((error: unknown) => {
-      if (typeof error === "object" && error !== null) requiredChunkLoadErrors.add(error)
+      if (Predicate.isObjectOrArray(error)) requiredChunkLoadErrors.add(error)
       if (isChunkLoadError(error)) reloadOnceForChunkLoadError()
       throw error
     }),
@@ -69,7 +70,7 @@ export function lazyChunk<T extends ComponentType<any>>(load: () => Promise<{ de
 export function handleChunkLoadErrors(): void {
   window.addEventListener("vite:preloadError", (event) => {
     const payload = (event as Event & { payload?: unknown }).payload
-    if (pendingSpeculativePreloads > 0 && typeof payload === "object" && payload !== null) {
+    if (pendingSpeculativePreloads > 0 && Predicate.isObjectOrArray(payload)) {
       // The rejecting import's catch tags `payload` in a microtask; decide after it.
       setTimeout(() => {
         if (speculativePreloadErrors.has(payload) && !requiredChunkLoadErrors.has(payload)) return

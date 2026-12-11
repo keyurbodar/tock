@@ -8,6 +8,7 @@ import * as Schema from "effect/Schema"
 import { createContext, useCallback, useRef, useState } from "react"
 import { clearPersistedQueries, PERSISTED_QUERY_PREFIX } from "~/lib/query-cache"
 import { runtimeAtom } from "~/lib/runtime"
+import { storedJson } from "../lib/web-storage"
 
 /**
  * Backend reads as atoms (Phase 3, replacing TanStack Query). Each query key gets one runtime atom that loads with
@@ -27,20 +28,9 @@ const domains = new Set<string>()
 const persisted = new Set<string>()
 const keyId = (key: QueryKey) => JSON.stringify(key)
 
-const readPersisted = (id: string): unknown => {
-  try {
-    const raw = localStorage.getItem(PERSISTED_QUERY_PREFIX + id)
-    return raw === null ? undefined : (JSON.parse(raw) as unknown)
-  } catch {
-    return undefined
-  }
-}
-
-const writePersisted = (id: string, value: unknown) => {
-  try {
-    localStorage.setItem(PERSISTED_QUERY_PREFIX + id, JSON.stringify(value))
-  } catch {}
-}
+const persistedAnswer = (id: string) => storedJson(PERSISTED_QUERY_PREFIX + id, Schema.Unknown, undefined)
+const readPersisted = (id: string): unknown => persistedAnswer(id).read()
+const writePersisted = (id: string, value: unknown) => persistedAnswer(id).write(value)
 
 /** A backend read that failed; `message` is what the UI shows. */
 class QueryError extends Schema.TaggedError<QueryError, { readonly brand: unique symbol }>()("QueryError", {

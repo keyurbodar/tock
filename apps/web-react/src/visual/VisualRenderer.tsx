@@ -19,6 +19,9 @@ import { cn } from "~/lib/utils"
 import { kikoOpenUILibrary } from "./registry"
 import { createKikoToolProvider } from "./tool-provider"
 import { useVisualById } from "./visual-store"
+import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
+import { storedJson } from "../lib/web-storage"
 
 const PERSIST_STORAGE_KEY = "kiko.openui.state.v1"
 const MAX_PERSISTED_VISUALS = 60
@@ -32,36 +35,24 @@ function hashCodeKey(input: string): string {
   return `inline:${(h >>> 0).toString(36)}:${input.length}`
 }
 
+const persistedVisuals = storedJson(
+  PERSIST_STORAGE_KEY,
+  Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Unknown)),
+  {},
+)
+
 function readPersistedState(key: string | null): Record<string, unknown> | undefined {
-  if (!key || typeof window === "undefined") return undefined
-  try {
-    const raw = window.localStorage.getItem(PERSIST_STORAGE_KEY)
-    if (!raw) return undefined
-    const map = JSON.parse(raw) as Record<string, Record<string, unknown>>
-    const entry = map?.[key]
-    return entry && typeof entry === "object" && !Array.isArray(entry) ? entry : undefined
-  } catch {
-    return undefined
-  }
+  return key ? persistedVisuals.read()[key] : undefined
 }
 
 function writePersistedState(key: string | null, state: Record<string, unknown>): void {
-  if (!key || typeof window === "undefined") return
-  try {
-    const raw = window.localStorage.getItem(PERSIST_STORAGE_KEY)
-    const map: Record<string, Record<string, unknown>> = raw ? JSON.parse(raw) : {}
-    delete map[key]
-    map[key] = state
-    const keys = Object.keys(map)
-    if (keys.length > MAX_PERSISTED_VISUALS) {
-      for (const oldKey of keys.slice(0, keys.length - MAX_PERSISTED_VISUALS)) {
-        delete map[oldKey]
-      }
-    }
-    window.localStorage.setItem(PERSIST_STORAGE_KEY, JSON.stringify(map))
-  } catch {
-    // Ignore quota / privacy mode storage errors
-  }
+  if (!key) return
+  const map = { ...persistedVisuals.read() }
+  delete map[key]
+  map[key] = state
+  const keys = Object.keys(map)
+  for (const oldKey of keys.slice(0, Math.max(0, keys.length - MAX_PERSISTED_VISUALS))) delete map[oldKey]
+  persistedVisuals.write(map)
 }
 
 export interface VisualActionCallbacks {
@@ -139,8 +130,8 @@ function formatFormStateSummary(
   for (const [key, raw] of Object.entries(target)) {
     if (key.startsWith("$")) continue
     const value =
-      typeof raw === "object" && raw !== null && "value" in raw
-        ? (raw as { value: unknown }).value
+      Predicate.hasProperty(raw, "value")
+        ? raw.value
         : raw
     if (value === undefined || value === null || value === "") continue
     const formatted = Array.isArray(value)
