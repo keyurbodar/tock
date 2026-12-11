@@ -9,13 +9,15 @@ Integration branch: `ryz/full-send`, local only, owned by the Captain. Each lane
 | Lane | Branch | Worktree | Owns (writes) | May read |
 |---|---|---|---|---|
 | **WEB** | `ryz/web` | `/home/ubuntu/.capy/work/ryz/web` | `apps/web-react/**`, root `package.json` scripts that only touch web, `scripts/` files it creates for web checks | everything |
-| **EDGE** | `ryz/edge` | `/home/ubuntu/.capy/work/ryz/edge` | `apps/server/**`, `apps/control-plane/**`, `packages/protocol/**`, `packages/client/**`, `packages/artifacts/**`, `packages/artifact-runtime/**`, `packages/lint/**`, `alchemy.run.ts`, `tsconfig*.json`, `knip.jsonc`, `.github/**`, `scripts/` files it creates for server or deploy checks | everything |
+| **EDGE** | `ryz/edge` | `/home/ubuntu/.capy/work/ryz/edge` | `apps/server/src/{index.ts,env.ts,worker-env.ts,types.ts,wasm.d.ts}`, `apps/server/src/{do,http,security,lib}/**`, `apps/server/{wrangler.jsonc,package.json,scripts,vitest.config.ts,tsconfig.json}`, tests for those, `apps/control-plane/**`, `packages/protocol/**`, `packages/client/**`, `packages/artifacts/**`, `packages/artifact-runtime/**`, `packages/lint/**`, `alchemy.run.ts`, `tsconfig*.json`, `knip.jsonc`, `.github/**`, `scripts/` files it creates for server or deploy checks | everything |
+| **DOMAIN** | `ryz/domain` | `/home/ubuntu/.capy/work/ryz/domain` | `apps/server/src/{storage,memory,mcp,automation,files,channels,runtime}/**`, the new `apps/server/src/platform/**`, and the `apps/server/test/**` files for those areas | everything |
 
 A lane that needs a change in the other lane's files writes the request to `~/.capy/drive/captain-ryz/handoffs/<lane>-needs.md` and pings the Captain. Root `package.json` and `bun.lock`: EDGE owns dependency changes in its packages, and WEB owns them in `apps/web-react/package.json`. Both lanes run `bun install` in their own worktree, and the Captain resolves `bun.lock` at merge.
 
 Local dev ports, so the lanes never collide:
 - WEB: Vite `5201`, wrangler `8801`
 - EDGE: Vite `5202`, wrangler `8802`
+- DOMAIN: Vite `5204`, wrangler `8804`
 - Captain: Vite `5203`, wrangler `8803`
 
 ## Wire contracts (both lanes build to these, so neither waits on the other)
@@ -58,8 +60,18 @@ Local dev ports, so the lanes never collide:
 
 **C6. Server-Timing.** Backend HTTP responses include `Server-Timing` entries for `auth`, `do-start`, `handler` and `total`. RPC replies may carry `t` (ms) in development builds.
 
-## Effect shape (both lanes)
-Follow `plan/effect-architecture.md` §1 and §7:
+**C7. Server domain services (DOMAIN provides, EDGE composes).**
+- DOMAIN creates `apps/server/src/platform/` with the base services every domain service depends on:
+  - `DoStorage` (`ctx.storage` and `ctx.storage.sql`)
+  - `DoEnv` (the Worker `Env`)
+  - `DoTasks` (`ctx.waitUntil` and alarm scheduling)
+  - outbound HTTP through `effect/http/HttpClient`, with a timeout and retry policy
+- Every domain area becomes `Context.Service` classes under the id `kiko/server/<area>/<Name>`, each with a module-level `layer` whose requirements are only platform services or other domain services. Examples: `Threads`, `Sessions`, `Vault`, `Memory`, `Mcp`, `Files`, `Workspace`, `Routines`, `Pipelines`, `Skills`, `Plugins`, `Catalog`, `Push`, `Email`, `Artifacts`, `Surfaces`, `Visuals`, `Tasks`, `Deliverables`, `Notes`, `Subagents`, `Models`, `Djs`. DOMAIN also exports `DomainLayer` (all of them merged) from `apps/server/src/platform/DomainLayer.ts`.
+- Every domain method is an `Effect.fn("<Name>.<op>")` with `Schema.TaggedError` failures. Expensive resources (MCP connections, WASM, PDF and Office libraries, provider SDKs) are acquired lazily on first use.
+- EDGE builds the per-DO `ManagedRuntime` from `DomainLayer` plus the platform layers, and writes the RPC handlers against these services. Until DomainLayer lands, EDGE codes against the service ids and shapes DOMAIN publishes in `/home/ubuntu/.capy/drive/captain-ryz/handoffs/domain-api.md`, which DOMAIN writes first, before any conversion.
+
+## Effect shape (all lanes, all in)
+**All in on Effect v4.** Every capability on the client, the Worker, the Durable Object and the control plane is an Effect service, the t3code way. Plain TypeScript stays only for pure functions and inside third-party adapter internals (the pi-durable harness), and those adapters are wrapped as services where Effect code meets them. Follow `plan/effect-architecture.md` §1 and §7:
 - capabilities are `Context.Service` classes with layers
 - reusable effectful functions are `Effect.fn("Svc.op")`
 - effects run only at boundaries through a `ManagedRuntime`
@@ -67,7 +79,7 @@ Follow `plan/effect-architecture.md` §1 and §7:
 - failures are `Schema.TaggedError` classes recovered with `catchTags`
 - every boundary value is decoded with Schema
 
-EDGE turns on the Effect language service for every package (it owns the `tsconfig*.json` files); WEB fixes what that reports in `apps/web-react`.
+EDGE turns on the Effect language service for every package (it owns the `tsconfig*.json` files). WEB fixes what that reports in `apps/web-react`, and DOMAIN fixes it in its areas.
 
 ## Verification bar (per lane, before reporting a unit done)
 1. `bun run typecheck`, `bun run lint`, `knip` and the lane's unit tests pass for the touched packages.
