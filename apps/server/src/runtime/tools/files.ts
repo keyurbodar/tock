@@ -1,6 +1,6 @@
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, bool, lit, map, num, obj, opt, str, union, unknown } from "@earendil-works/pi-schema";
-import { downloadUrlToKiko } from "../../files/download.js";
+import { Download } from "../../files/Download.js";
 import { ARTIFACT_FORMATS } from "../../files/mime.js";
 import { toStoredFileSummary } from "../../files/file-model.js";
 import { bytesToBase64 } from "../../lib/crypto.js";
@@ -333,14 +333,18 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
       const extractTo = args.extractTo
         ? resolveWorkspacePath(args.extractTo, channelId)
         : undefined;
-      const result = await downloadUrlToKiko(deps, {
-        url: args.url,
-        headers: args.headers,
-        name: args.name,
-        workspacePath,
-        extractTo,
-        sourceSessionId: String(api.conversationId),
-      });
+      const result = await deps.domain.runPromise(
+        Download.use((download) =>
+          download.download({
+            url: args.url,
+            headers: args.headers,
+            name: args.name,
+            workspacePath,
+            extractTo,
+            sourceSessionId: String(api.conversationId),
+          }),
+        ),
+      );
       return result.ok
         ? okJson(result)
         : errJson(result.error, result.status ? { status: result.status } : undefined);

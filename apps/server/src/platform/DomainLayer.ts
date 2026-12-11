@@ -8,6 +8,7 @@ import * as Steps from "../runtime/Steps.js";
 import * as ChatLog from "../runtime/ChatLog.js";
 import * as Threads from "../channels/Threads.js";
 import * as Backup from "../files/Backup.js";
+import * as Download from "../files/Download.js";
 import * as Extract from "../files/Extract.js";
 import * as Files from "../files/Files.js";
 import * as Workspace from "../files/Workspace.js";
@@ -48,7 +49,7 @@ const Base = Layer.mergeAll(
 const Features = Layer.mergeAll(Mcp.layer, Embeddings.layer, Skills.layer, Files.layer);
 
 /** Services built on the feature tier. */
-const Composite = Layer.mergeAll(Memory.layer, Plugins.layer, Writers.layer);
+const Composite = Layer.mergeAll(Memory.layer, Plugins.layer, Writers.layer, Download.layer);
 
 /** Every domain service, built lazily per Durable Object. Requires only the platform services; the schema is ensured first. */
 export const DomainLayer = Composite.pipe(

@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
-import * as ManagedRuntime from "effect/ManagedRuntime";
-import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
-import { downloadUrlToKiko } from "../src/files/download.js";
+import * as Download from "../src/files/Download.js";
 import { zipEntries } from "../src/files/zip.js";
-import type { Files } from "../src/files/Files.js";
+import { Files } from "../src/files/Files.js";
 import type { FileMeta } from "../src/types.js";
-import type { Workspace } from "../src/files/Workspace.js";
-import type { Vault } from "../src/storage/Vault.js";
+import { Workspace } from "../src/files/Workspace.js";
+import * as Outbound from "../src/platform/Outbound.js";
+import { Vault } from "../src/storage/Vault.js";
 
 function makeMemoryDeps() {
   const storedFiles = new Map<string, { meta: FileMeta; bytes: Uint8Array }>();
@@ -45,9 +45,26 @@ function makeMemoryDeps() {
     injectForUrl: (_targetUrl: string, value: string) => Effect.succeed(value),
     injectRecordForUrl: (_targetUrl: string, record: Record<string, string>) => Effect.succeed(record),
   } as unknown as Vault["Service"];
-  const domain = ManagedRuntime.make(Layer.empty) as unknown as DomainRuntime;
+  return { files, workspace, vault, storedFiles, workspaceFiles };
+}
 
-  return { domain, files, workspace, vault, storedFiles, workspaceFiles };
+/** Runs the Download service over the in-memory stores, answering every outbound request with `fetcher`. */
+function downloadUrlToKiko(
+  deps: ReturnType<typeof makeMemoryDeps> & { readonly fetcher?: typeof fetch },
+  input: Download.DownloadUrlInput,
+) {
+  const stores = Layer.mergeAll(
+    Layer.succeed(Files, deps.files),
+    Layer.succeed(Workspace, deps.workspace),
+    Layer.succeed(Vault, deps.vault),
+    Outbound.layer,
+  );
+  return Effect.runPromise(
+    Download.Download.use((download) => download.download(input)).pipe(
+      Effect.provide(Download.layer.pipe(Layer.provide(stores))),
+      Effect.provideService(FetchHttpClient.Fetch, deps.fetcher ?? globalThis.fetch),
+    ),
+  );
 }
 
 function makeTar(entries: Record<string, string>): Uint8Array {
