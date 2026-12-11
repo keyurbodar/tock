@@ -335,20 +335,18 @@ export const layer = Layer.effect(
           const plain = splitMentions(text)
             .map((p) => (typeof p === "string" ? p : p.kind === "file" ? fileParts(p.value).name : p.kind === "channel" ? "" : p.value))
             .join("");
-          const named = yield* Effect.promise(() =>
-            nameChannel(
-              plain,
-              model
-                ? async (systemPrompt, prompt, signal) => {
-                    const reply = await models.registry.completeSimple(
-                      model,
-                      { systemPrompt, messages: [{ role: "user", content: prompt, timestamp: Date.now() }] },
-                      { sessionId: `kiko-name-${sessionId}`, signal },
-                    );
-                    return reply.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
-                  }
-                : null,
-            ),
+          const named = yield* nameChannel(
+            plain,
+            model
+              ? async (systemPrompt, prompt, signal) => {
+                  const reply = await models.registry.completeSimple(
+                    model,
+                    { systemPrompt, messages: [{ role: "user", content: prompt, timestamp: Date.now() }] },
+                    { sessionId: `kiko-name-${sessionId}`, signal },
+                  );
+                  return reply.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+                }
+              : null,
           );
           const meta = yield* threads.name(threadId, named);
           if (meta) yield* hub.announce("thread.meta", { threadId, meta });
