@@ -21,7 +21,7 @@ export interface DoSeed {
   readonly sessions: DoSessions.DoSessionsCallbacks;
   /** The DO's MCP client capability, installed on its Lifecycle at construction and loaded on first use. */
   readonly mcpClient: DoMcpClient.McpClientCapability;
-  /** The djs sandbox, workspace scripts and inbound email, for routines and webhooks. */
+  /** The djs sandbox and inbound email, for routines and webhooks. */
   readonly automation: AutomationHost.AutomationHostCallbacks;
 }
 

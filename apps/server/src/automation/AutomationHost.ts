@@ -21,13 +21,12 @@ export interface AutomationHostCallbacks {
     script: string,
     input: { readonly headers: Record<string, string>; readonly payload: unknown },
   ) => Promise<WebhookFilterVerdict>;
-  readonly readScript: (nameOrPath: string) => string | null;
   readonly recentEmails: (sinceMs: number, limit: number) => readonly EmailThreadRecord[];
 }
 
 /**
- * Port to the djs sandbox, workspace scripts and inbound email for routines and webhooks. Each member goes away when
- * its area becomes a service (Djs, Workspace, Email). Callback failures are defects.
+ * Port to the djs sandbox and inbound email for routines and webhooks. Each member goes away when its area becomes a
+ * service (Djs, Email). Callback failures are defects.
  */
 export class AutomationHost extends Context.Service<
   AutomationHost,
@@ -37,7 +36,6 @@ export class AutomationHost extends Context.Service<
       script: string,
       input: { readonly headers: Record<string, string>; readonly payload: unknown },
     ) => Effect.Effect<WebhookFilterVerdict>;
-    readonly readScript: (nameOrPath: string) => Effect.Effect<string | null>;
     readonly recentEmails: (sinceMs: number, limit: number) => Effect.Effect<readonly EmailThreadRecord[]>;
   }
 >()("@kiko/server/automation/AutomationHost") {}
@@ -52,9 +50,6 @@ export const layer = (callbacks: AutomationHostCallbacks) =>
       runWebhookFilter: Effect.fn("AutomationHost.runWebhookFilter")(
         (script: string, input: { readonly headers: Record<string, string>; readonly payload: unknown }) =>
           Effect.promise(() => callbacks.runWebhookFilter(script, input)),
-      ),
-      readScript: Effect.fn("AutomationHost.readScript")((nameOrPath: string) =>
-        Effect.sync(() => callbacks.readScript(nameOrPath)),
       ),
       recentEmails: Effect.fn("AutomationHost.recentEmails")((sinceMs: number, limit: number) =>
         Effect.sync(() => callbacks.recentEmails(sinceMs, limit)),

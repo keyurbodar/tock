@@ -196,7 +196,6 @@ export class TockDO extends DurableObject<Env> {
       automation: {
         runCheckScript: (source) => this.djs.runCode(source, {}, { readOnly: true }),
         runWebhookFilter: (script, input) => this.djs.runWebhookFilter(script, { headers: input.headers, payload: input.payload }),
-        readScript: (nameOrPath) => this.domain.runSync(this.workspace.readScript(nameOrPath)),
         recentEmails: (sinceMs, limit) => this.emails.listRecent(sinceMs, limit),
       },
     });

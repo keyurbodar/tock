@@ -66,7 +66,6 @@ export const testSeed = (
     automation: overrides.automation ?? {
       runCheckScript: () => Promise.reject(new Error("runCheckScript not stubbed")),
       runWebhookFilter: () => Promise.reject(new Error("runWebhookFilter not stubbed")),
-      readScript: () => null,
       recentEmails: () => [],
     },
     mcpClient:

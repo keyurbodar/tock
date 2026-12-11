@@ -7,6 +7,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Threads } from "../channels/Threads.js";
+import { Workspace } from "../files/Workspace.js";
 import { concatBytes, sha256Hex } from "../lib/crypto.js";
 import { Mcp } from "../mcp/Mcp.js";
 import { DoSessions } from "../platform/DoSessions.js";
@@ -93,6 +94,7 @@ export const makeExecute = Effect.fnUntraced(function* (store: RoutineStoreOps) 
   const alarms = yield* DoTasks;
   const events = yield* DomainEvents;
   const host = yield* AutomationHost;
+  const workspace = yield* Workspace;
   const http = yield* HttpClient.HttpClient;
 
   /** The URL's body, at most WATCH_URL_MAX_BYTES, within the watch timeout. */
@@ -142,7 +144,7 @@ export const makeExecute = Effect.fnUntraced(function* (store: RoutineStoreOps) 
     }
     const scriptSource =
       routine.watchKind === "script" && routine.watchTarget
-        ? ((yield* host.readScript(routine.watchTarget)) ?? routine.checkScript)
+        ? ((yield* workspace.readScript(routine.watchTarget)) ?? routine.checkScript)
         : routine.checkScript;
     if (routine.watchKind === "script" && !scriptSource) {
       return yield* new RoutineWatchFailed({

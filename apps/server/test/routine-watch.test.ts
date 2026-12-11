@@ -1,5 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
+import { Workspace } from "../src/files/Workspace.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { routinesWith } from "./support/domain.js";
 
@@ -21,7 +22,7 @@ describe("routine watches", () => {
       let observed = "pending";
       const ranScripts: string[] = [];
       const woke: string[] = [];
-      const { routines } = routinesWith(state, {
+      const { domain, routines } = routinesWith(state, {
         sessions: {
           wake: async (opts) => {
             woke.push(opts.text);
@@ -29,13 +30,14 @@ describe("routine watches", () => {
           },
         },
         automation: {
-          readScript: (name) => (name === "job-state" ? "return kiko.fsRead('/workspace/job.txt');" : null),
           runCheckScript: async (source) => {
             ranScripts.push(source);
             return { ok: true, valueJson: JSON.stringify(observed) };
           },
         },
       });
+      const workspace = domain.runSync(Workspace);
+      domain.runSync(workspace.write("/workspace/scripts/job-state.ts", "return kiko.fsRead('/workspace/job.txt');"));
       const routine = await routines.upsert({ ...watch, name: "Job watcher", watchKind: "script", watchTarget: "job-state" });
 
       expect(await routines.execute(routine.id)).toMatchObject({ ran: true, skippedUnchanged: true, wokeModel: false });
