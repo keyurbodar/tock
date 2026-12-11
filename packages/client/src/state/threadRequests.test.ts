@@ -1,4 +1,4 @@
-// Ported from t3code:packages/client-runtime/src/state/threadRequests.test.ts (the approvalTextParts cases), verbatim.
+// Ported from t3code:packages/client-runtime/src/state/threadRequests.test.ts (the approvalTextParts cases), verbatim; Kiko's own cases follow them.
 import { expect, it } from "vitest";
 import { APPROVAL_TEXT_LIMIT, approvalTextParts } from "./threadRequests";
 
@@ -245,4 +245,29 @@ it("splits a megabyte of approval text the same way as a short one", () => {
   // Every other character named: one run each.
   expect(count(fill("a\r"))).toEqual([size, size / 2]);
   expect(count(fill("a"))).toEqual([1, 0]);
+});
+
+it("leaves a presentation selector alone only in a keycap of a digit, # or *", () => {
+  const named = (text: string) =>
+    approvalTextParts(text)
+      .parts.map((part) => (part.named ? `<${part.text}>` : part.text))
+      .join("");
+  expect(named("0\uFE0F\u20E3 9\uFE0F\u20E3 #\uFE0F\u20E3 *\uFE0F\u20E3")).toBe(
+    "0\uFE0F\u20E3 9\uFE0F\u20E3 #\uFE0F\u20E3 *\uFE0F\u20E3",
+  );
+  expect(named("a\uFE0F\u20E3 /\uFE0F\u20E3 :\uFE0F\u20E3")).toBe(
+    "a<U+FE0F>\u20E3 /<U+FE0F>\u20E3 :<U+FE0F>\u20E3",
+  );
+});
+
+it("moves a cut only to keep the two halves of a code point together, not for a lone half", () => {
+  const limit = { length: 8, namedRuns: 2, tailLength: 3, tailNamedRuns: 1 };
+  const cut = (text: string) => {
+    const { parts, tail, hiddenLength } = approvalTextParts(text, limit);
+    return [parts.map((part) => part.text).join(""), hiddenLength, tail.map((part) => part.text).join("")];
+  };
+  expect(cut("abcd\uD800fghij")).toEqual(["abcd\uD800", 2, "hij"]);
+  expect(cut("abcde\uDC00ghij")).toEqual(["abcde", 2, "hij"]);
+  expect(cut("abcdef\uDC00hij")).toEqual(["abcde", 2, "hij"]);
+  expect(cut("abcdefg\uD800hi")).toEqual(["abcde", 2, "\uD800hi"]);
 });

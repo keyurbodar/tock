@@ -571,3 +571,50 @@ describe("lenient protocol decoding", () => {
     expect(err.event).toBe("session.error")
   })
 })
+
+describe("what the chat shows from the server's run state", () => {
+  const start: ChatEvent = { type: "snapshot", streamId: "s", seq: 0, entries: [], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [], window: { hasOlder: false, oldestCursor: null } }
+  const snapshot = (overrides: Partial<Extract<ChatEvent, { type: "snapshot" }>>): ChatEvent => ({ ...start, seq: 1, ...overrides })
+
+  it("shows how the last run failed, preferring its detail, but not an abort", () => {
+    expect(fold([snapshot({ live: { runFailure: { reason: "provider_error", detail: "Rate limited" } } })]).error).toBe("Rate limited")
+    expect(fold([snapshot({ live: { runFailure: { reason: "provider_error" } } })]).error).toBe("provider_error")
+    expect(fold([snapshot({ live: { runFailure: { reason: "aborted", detail: "Stopped" } } })]).error).toBeNull()
+    expect(fold([start, { type: "update", seq: 1, live: { runFailure: { reason: "crashed", detail: "Worker died" } } }]).error).toBe("Worker died")
+    expect(fold([start, { type: "update", seq: 1, live: { runFailure: { reason: "aborted" } } }]).error).toBeNull()
+  })
+
+  it("draws the answer being generated only from the stream, never from the logged live state", () => {
+    const live: LiveState = { run: { taskId: "t", turns: 1 }, generation: { attempt: 2, message: streamed(9, "Stale") } }
+    const fromSnapshot = fold([snapshot({ live })])
+    expect(liveView(fromSnapshot)?.generation).toEqual({ attempt: 2 })
+    const fromUpdate = fold([start, { type: "update", seq: 1, live }])
+    expect(liveView(fromUpdate)?.generation).toEqual({ attempt: 2 })
+    expect(liveView(fold([snapshot({ live: { run: { taskId: "t", turns: 1 } } })]))).toEqual({ run: { taskId: "t", turns: 1 } })
+  })
+
+  it("keeps an acked send pending while the transcript holds only other text, and settles it across line endings", () => {
+    const sent = fold([start, { type: "send", operationId: "op", text: "first line\r\nsecond  ", at: 1 }, { type: "acked", operationId: "op" }])
+    const other = applyServerEvent(sent, snapshot({ seq: 2, entries: [user(1, "something else")] }))
+    expect(pendingSends(other).map((send) => send.id)).toEqual(["op"])
+    const same = applyServerEvent(sent, snapshot({ seq: 2, entries: [user(1, "first line\nsecond")] }))
+    expect(pendingSends(same)).toEqual([])
+  })
+})
+
+describe("saved", () => {
+  const unstamped = (text: string): AssistantMessage => ({ role: "assistant", content: [{ type: "text", text }] })
+  const entry = (id: string, message: AssistantMessage): EntryRecord => ({ id, kind: "pi.assistant", model: [message] })
+
+  it("matches an unstamped answer by its content", () => {
+    expect(saved([entry("1", unstamped("Hello"))], unstamped("Hello"))).toBe(true)
+    expect(saved([entry("1", unstamped("Goodbye"))], unstamped("Hello"))).toBe(false)
+    expect(saved([entry("1", { role: "assistant", content: [{ type: "thinking", thinking: "Hmm" }] })], { role: "assistant", content: [{ type: "text", text: "Hmm" }] })).toBe(false)
+    expect(saved([entry("1", { role: "assistant", content: [] })], { role: "assistant", content: [] })).toBe(false)
+  })
+
+  it("matches a stamped answer by its timestamp", () => {
+    expect(saved([answer(1, 9, "Edited")], streamed(9, "Hello"))).toBe(true)
+    expect(saved([answer(1, 8, "Hello")], streamed(9, "Hello"))).toBe(false)
+  })
+})
