@@ -3,7 +3,7 @@
  * Packages the headless Kiko server Worker bundle from `.headless-dist/` into
  * `apps/web-react/dist/_bundles/` (or `$HEADLESS_OUT_DIR` / argv[2], used by
  * `build:headless` to stage into `_bundles.tmp` and swap atomically) with:
- * - Single-source-of-truth `compatibility_date` & `compatibility_flags` from `wrangler.jsonc`
+ * - Single-source-of-truth `compatibility_date` & `compatibility_flags` from `wrangler.split.jsonc` (the deployed shape)
  * - Every emitted sidecar module (`.wasm`, `.mjs`, `.js`, `.bin`, `.txt`)
  * - Static + dynamic import verification so a missing module can never ship
  */
@@ -26,7 +26,7 @@ const serverDir = resolve(import.meta.dir, "..")
 const distDir = resolve(serverDir, ".headless-dist")
 const outArg = process.env.HEADLESS_OUT_DIR ?? process.argv[2]
 const outDir = outArg ? (isAbsolute(outArg) ? resolve(outArg) : resolve(serverDir, outArg)) : resolve(serverDir, "../web-react/dist/_bundles")
-const wranglerPath = resolve(serverDir, "wrangler.jsonc")
+const wranglerPath = resolve(serverDir, "wrangler.split.jsonc")
 
 /** String-aware JSONC comment stripper: `//`/`/*` inside strings (e.g. `"https://…"`, `" // "`) are preserved. */
 function stripJsonComments(raw: string): string {
