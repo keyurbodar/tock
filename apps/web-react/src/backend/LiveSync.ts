@@ -4,8 +4,7 @@ import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
 import { liveSyncHub } from "~/lib/live-sync"
-import { handleAppEvent, onConnectionPhase } from "~/state/app-store"
-import { isConnected } from "./connection-model"
+import { handleAppEvent, onAppEventsLive, onConnectionPhase } from "~/state/app-store"
 import { ConnectionSupervisor } from "./ConnectionSupervisor"
 
 const logFailure = (what: string) => (effect: Effect.Effect<void>) =>
@@ -26,6 +25,11 @@ export const layer = Layer.effectDiscard(
     yield* Stream.fromPubSub(connection.appEvents).pipe(
       Stream.runForEach((event) =>
         Effect.sync(() => {
+          if (event.event === "events.subscribed") {
+            onAppEventsLive()
+            liveSyncHub.dispatchReconnect()
+            return
+          }
           liveSyncHub.dispatchEvent(event)
           handleAppEvent(event)
         }).pipe(logFailure(`event ${event.event}`)),
@@ -34,10 +38,7 @@ export const layer = Layer.effectDiscard(
     )
     yield* SubscriptionRef.changes(connection.phase).pipe(
       Stream.runForEach((phase) =>
-        Effect.sync(() => {
-          onConnectionPhase(phase)
-          if (isConnected(phase)) liveSyncHub.dispatchReconnect()
-        }).pipe(logFailure("phase change")),
+        Effect.sync(() => onConnectionPhase(phase)).pipe(logFailure("phase change")),
       ),
       Effect.forkScoped,
     )
