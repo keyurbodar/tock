@@ -1,7 +1,8 @@
 import * as Effect from "effect/Effect";
 import { describe, expect, it, vi } from "vitest";
 import type { AssistantMessage, ChatEvent } from "@kiko/protocol";
-import { computeStreamingDiff, SessionStreamHub } from "../src/do/stream.js";
+import { SessionStreamHub } from "../src/do/stream.js";
+import { computeStreamingDiff } from "../src/do/stream-diff.js";
 
 describe("streaming append deltas", () => {
   it("computes prefix-extension append deltas for text and thinking blocks", () => {
