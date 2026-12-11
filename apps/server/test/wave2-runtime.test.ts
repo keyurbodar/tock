@@ -237,6 +237,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         "pipeline_run",
         "pipeline_resume",
         "memory_topics",
+        "memory_save",
         "memory_delete_topic",
         "memory_reset",
         "mcp_watch_event",
@@ -302,11 +303,14 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       );
       expect(JSON.parse(firstText(pipeResumeRes)).id).toBe("run-9");
 
+      const saveRes = await toolByName("memory_manage").execute(
+        { action: "save", kind: "fact", topic: "projects", content: "Kiko Wave 2" } as never,
+        api,
+        BACKGROUND_CONTEXT,
+      );
+      expect(saveRes.isError).not.toBe(true);
       doInst.domain.runSync(doInst.memory.applyBatch({
-        addItems: [
-          { kind: "fact", topic: "projects", content: "Kiko Wave 2" },
-          { kind: "preference", topic: "preferences", content: "Concise replies" },
-        ],
+        addItems: [{ kind: "preference", topic: "preferences", content: "Concise replies" }],
       }));
       const topicsRes = await toolByName("memory_manage").execute(
         { action: "topics" } as never,
