@@ -8,8 +8,9 @@ import { ANSWER_SEND_WINDOW_MS } from "../run-state.js";
 import * as ops from "../session-ops.js";
 import { publicEntries } from "../stream-diff.js";
 import { boundSession, sendSession, sessionOf, takeOverAndFoldBacklog } from "./chat-session.js";
+import { StreamHub } from "../StreamHub.js";
 import { DoContext } from "./DoContext.js";
-import { promised } from "./failure.js";
+import { promised, toRpcFailure } from "./failure.js";
 import type { Payload } from "./types.js";
 
 const sanitizeVisualContext = (visualContext: string | undefined): string => {
@@ -43,6 +44,7 @@ const transcript = Effect.fn("Rpc.chat.transcript")(function* (session: string) 
 export const chatHandlers = {
   "chat.send": Effect.fn("Rpc.chat.send")(function* (payload: Payload<"chat.send">) {
     const ctx = yield* DoContext;
+    const hub = yield* StreamHub;
     const threads = yield* Threads;
     const session = yield* sendSession(payload.sessionId);
     const visualContext = sanitizeVisualContext(payload.visualContext);
@@ -80,13 +82,14 @@ export const chatHandlers = {
         ops.nameThread(ctx, session, payload.text, payload.model).catch((err) => console.warn(`nameThread(${session}) failed:`, err)),
       ),
     );
-    return { ...receipt, queued: yield* promised(() => ctx.stream.announceQueue(session)) };
+    return { ...receipt, queued: yield* hub.announceQueue(session).pipe(Effect.mapError(toRpcFailure)) };
   }),
   "chat.steer": Effect.fn("Rpc.chat.steer")(function* (payload: Payload<"chat.steer">) {
     const ctx = yield* DoContext;
+    const hub = yield* StreamHub;
     const threads = yield* Threads;
     const session = yield* boundSession(payload.sessionId);
-    const queued = yield* promised(() => ctx.stream.queuedSends(session));
+    const queued = yield* hub.queuedSends(session).pipe(Effect.mapError(toRpcFailure));
     const target = queued.find((send) => send.operationId === payload.operationId);
     if (!target) return { accepted: false, queued };
     const receipt = yield* waking(
@@ -100,27 +103,28 @@ export const chatHandlers = {
         return yield* promised(() => ctx.wakeSession({ sessionId: session, threadId, text: target.text, operationId, onAbort: "keep" }));
       }),
     );
-    return { ...receipt, queued: yield* promised(() => ctx.stream.announceQueue(session)) };
+    return { ...receipt, queued: yield* hub.announceQueue(session).pipe(Effect.mapError(toRpcFailure)) };
   }),
   "chat.abort": Effect.fn("Rpc.chat.abort")(function* (payload: Payload<"chat.abort">) {
     const ctx = yield* DoContext;
+    const hub = yield* StreamHub;
     const session = yield* sessionOf(payload.sessionId);
     if (session === undefined) return { aborted: false };
     const aborted = yield* promised(() => ctx.harness.abort({ session, operationId: payload.operationId }));
     if (payload.operationId === undefined) {
       const ask = ctx.runState.getPendingAsk(session);
       if (ask) ctx.runState.trackAsk(session, ask.taskId, null);
-      if ((yield* promised(() => ctx.stream.queuedSends(session))).length > 0) {
-        yield* promised(() => ctx.stream.ensureSessionWatch(session));
+      if ((yield* hub.queuedSends(session).pipe(Effect.mapError(toRpcFailure))).length > 0) {
+        yield* hub.ensureSessionWatch(session).pipe(Effect.mapError(toRpcFailure));
         yield* promised(() => ctx.harness.session(session).continue());
       }
       if (!aborted) {
         ctx.runningSessions.delete(session);
-        ctx.stream.clearLiveSent((yield* (yield* Threads).threadOfSession(session)) ?? session);
+        yield* hub.clearLiveSent((yield* (yield* Threads).threadOfSession(session)) ?? session);
         yield* (yield* DomainEvents).announce("session.status", { sessionId: session, busy: false });
       }
     }
-    return { aborted, queued: yield* promised(() => ctx.stream.announceQueue(session)) };
+    return { aborted, queued: yield* hub.announceQueue(session).pipe(Effect.mapError(toRpcFailure)) };
   }),
   "chat.history": Effect.fn("Rpc.chat.history")(function* (payload: Payload<"chat.history">) {
     const entries = yield* transcript(yield* boundSession(payload.sessionId));

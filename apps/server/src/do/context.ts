@@ -30,7 +30,6 @@ import type { Vault } from "../storage/Vault.js";
 import type { Conversations } from "../channels/Conversations.js";
 import type { Deliverables } from "../storage/Deliverables.js";
 import type { Settings } from "../storage/Settings.js";
-import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type { SurfaceRecord, Surfaces } from "../storage/Surfaces.js";
 import type { TaskRecord, Tasks } from "../storage/Tasks.js";
 import type { Visuals } from "../storage/Visuals.js";
@@ -42,13 +41,14 @@ import type {
 } from "../types.js";
 import type { PendingAskRecord, RunStateStore } from "./run-state.js";
 import { inputText } from "./stream-diff.js";
-import type { SessionStreamHub } from "./stream.js";
+import type { DoRuntime } from "./runtime.js";
+import type { StreamHub } from "./StreamHub.js";
 
 /** Single immutable dependency context constructed once per TockDO instance. */
 export interface KikoContext {
   readonly ctx: DurableObjectState;
   readonly env: Env;
-  readonly domain: DomainRuntime;
+  readonly domain: DoRuntime;
   readonly harness: PiHarness;
   readonly settingsStore: Settings["Service"];
   readonly vault: Vault["Service"];
@@ -77,7 +77,7 @@ export interface KikoContext {
   readonly models: MutableModels;
   readonly credentials: CredentialStore;
   readonly threads: Threads["Service"];
-  readonly stream: SessionStreamHub;
+  readonly stream: StreamHub["Service"];
   readonly runState: RunStateStore;
   readonly runningSessions: Set<string>;
   readonly backgroundSessions: Set<string>;
@@ -429,8 +429,8 @@ export function buildKikoExtension(ctx: KikoContext) {
       return id;
     },
     watchSubagentSession: (cid) =>
-      ctx.stream
-        .ensureSessionWatch(cid)
+      ctx.domain
+        .runPromise(ctx.stream.ensureSessionWatch(cid))
         .catch((c) => ctx.warn(`watchSubagent:${cid}`, "watchSubagentSession failed", c)),
     resolveSubagentModelInfo: (parentConvId, background) => {
       const settings = ctx.domain.runSync(ctx.settingsStore.get());

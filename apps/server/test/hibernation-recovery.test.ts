@@ -3,7 +3,8 @@ import { evictDurableObject, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { domainOf } from "./support/domain.js";
 import type { Threads } from "../src/channels/Threads.js";
-import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
+import type { DoRuntime } from "../src/do/runtime.js";
+import { StreamHub } from "../src/do/StreamHub.js";
 import { fauxAssistantMessage, fauxText, fauxToolCall, type MutableModels, fauxProvider } from "@earendil-works/pi-ai";
 import type { ChatEvent } from "@kiko/protocol";
 import type { TockDO } from "../src/do/index.js";
@@ -82,27 +83,19 @@ describe("DO hibernation, eviction, and watch recovery", () => {
     // then invoke restoreSubscribedWatches() (as onStart() does on DO wake).
     await runInDurableObject(kiko.stub, async (instance: TockDO) => {
       const inner = instance as unknown as {
-        stream: {
-          activeWatches: Map<string, { stop(): Promise<void> }>;
-          liveSent: Map<string, string>;
-          restoreSubscribedWatches(): Promise<void>;
-        };
         threads: Threads["Service"];
-        domain: DomainRuntime;
+        domain: DoRuntime;
         harness: { prompt(text: string, opts: { session: string }): Promise<unknown> };
       };
       const sid = inner.domain.runSync(inner.threads.session(threadId))!;
-      for (const watch of inner.stream.activeWatches.values()) {
-        await watch.stop().catch(() => undefined);
-      }
-      inner.stream.activeWatches.clear();
-      inner.stream.liveSent.clear();
+      // Stopping the watch drops it and every in-memory stream cache of the thread, as an eviction does.
+      await inner.domain.runPromise(StreamHub.use((hub) => hub.stopSessionWatch(sid)));
 
       // Complete a turn while NO watch is attached (exact state when alarm completes before watch re-attach).
       await inner.harness.prompt("unwatched turn", { session: sid });
 
       // Wake reconciliation restores watches and immediately reconciles watch.value to hibernated sockets!
-      await inner.stream.restoreSubscribedWatches();
+      await inner.domain.runPromise(StreamHub.use((hub) => hub.restoreSubscribedWatches));
     });
 
     // The EXISTING WebSocket (never reconnected!) MUST receive the missed reply + idle live state!

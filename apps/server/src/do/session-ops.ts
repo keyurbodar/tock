@@ -201,7 +201,7 @@ export async function notifyOwner(
   const ts = Date.now();
   ctx.domain.runSync(ctx.notes.put([{ id: `push:${ts}`, chat: sessionId ?? null, tone: urgency === "urgent" ? "needs" : "done", title, body, at: ts }]));
   ctx.announce("notification.push", { title, body, urgency, ts, ...(sessionId ? { sessionId } : {}) });
-  if (ctx.stream.watchers() === 0) await ctx.domain.runPromise(ctx.push.deliverOffline(title, body, urgency, sessionId));
+  if (ctx.domain.runSync(ctx.stream.watchers) === 0) await ctx.domain.runPromise(ctx.push.deliverOffline(title, body, urgency, sessionId));
   return { delivered: true, queued: false, urgency };
 }
 

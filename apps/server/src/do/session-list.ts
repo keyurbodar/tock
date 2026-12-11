@@ -31,7 +31,7 @@ export class SessionList {
       }
       if (s.busy) {
         this.ctx.runningSessions.add(sid);
-        busyWatches.push(this.ctx.stream.ensureSessionWatch(sid, { reconcileInitial: true }).catch((e) => this.ctx.warn(`ensureSessionWatch:${sid}`, `session watch failed for ${sid}`, e)));
+        busyWatches.push(this.ctx.domain.runPromise(this.ctx.stream.ensureSessionWatch(sid, { reconcileInitial: true })).catch((e) => this.ctx.warn(`ensureSessionWatch:${sid}`, `session watch failed for ${sid}`, e)));
       }
     }
     if (busyWatches.length) await Promise.allSettled(busyWatches);
@@ -61,7 +61,7 @@ export class SessionList {
     const asks = this.ctx.runState.listPendingAsks();
     const settled = this.ctx.domain.runSync(this.ctx.threads.autoSettle(Date.now(), (s) => busy.has(s) || asks.has(s) || this.deps.queuedSessions.has(s)));
     if (settled.length) {
-      this.ctx.stream.announce("threads.settled", { settled: settled.map(({ threadId, meta }) => ({ threadId, settledAt: meta.settledAt })) });
+      this.ctx.domain.runSync(this.ctx.stream.announce("threads.settled", { settled: settled.map(({ threadId, meta }) => ({ threadId, settledAt: meta.settledAt })) }));
     }
     const cut = this.ctx.domain.runSync(this.ctx.threads.settledCut());
     const rows = this.ctx.domain.runSync(this.ctx.threads.list()).filter((r) => !cut || !r.meta.archived || (r.meta.settledAt ?? 0) >= cut.before);

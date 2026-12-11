@@ -2,9 +2,10 @@ import { RpcFailure } from "@kiko/protocol";
 import { ROOT_SESSION } from "agents/harness/pi";
 import * as Effect from "effect/Effect";
 import { isThreadId, Threads } from "../../channels/Threads.js";
-import { isMissingPiSessionError } from "../frames.js";
+import { isMissingPiSessionError } from "../DoInstance.js";
+import { StreamHub } from "../StreamHub.js";
 import { DoContext } from "./DoContext.js";
-import { promised } from "./failure.js";
+import { promised, toRpcFailure } from "./failure.js";
 
 /**
  * The pi session a request's chat id names: no id is the root chat, a thread id is the session bound to it, and any
@@ -62,7 +63,8 @@ export const takeOverAndFoldBacklog = Effect.fn("Rpc.takeOverAndFoldBacklog")(fu
   answeredAsk: boolean,
 ) {
   const ctx = yield* DoContext;
-  const doc = (kind: string) => promised(() => ctx.stream.conversationDoc(session, kind));
+  const hub = yield* StreamHub;
+  const doc = (kind: string) => hub.conversationDoc(session, kind);
   const [live, inbox] = yield* Effect.all(
     [
       doc("pi.live").pipe(
@@ -79,10 +81,10 @@ export const takeOverAndFoldBacklog = Effect.fn("Rpc.takeOverAndFoldBacklog")(fu
       ctx.runningSessions.has(session));
   if (shouldEnd) yield* promised(() => ctx.endRun(session));
   if (!(inbox as { items?: readonly unknown[] } | undefined)?.items?.length) return text;
-  const backlog = yield* promised(() => ctx.stream.queuedSends(session, shouldEnd ? undefined : inbox));
+  const backlog = yield* hub.queuedSends(session, shouldEnd ? undefined : inbox).pipe(Effect.mapError(toRpcFailure));
   if (backlog.length === 0) return text;
   yield* promised(() => Promise.all(backlog.map((send) => ctx.harness.abort({ session, operationId: send.operationId }))));
   const threadId = yield* (yield* Threads).thread(session);
-  ctx.stream.change(threadId, { placed: backlog.map((send) => ({ operationId: send.operationId, entryId: "folded" })), queued: [] });
+  yield* hub.change(threadId, { placed: backlog.map((send) => ({ operationId: send.operationId, entryId: "folded" })), queued: [] });
   return [...backlog.map((send) => send.text), text].join("\n\n");
 });

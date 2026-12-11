@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import { Threads } from "../../channels/Threads.js";
 import { DomainEvents } from "../../platform/DomainEvents.js";
+import { StreamHub } from "../StreamHub.js";
 import { DoContext } from "./DoContext.js";
 import { toRpcFailure } from "./failure.js";
 import type { Payload } from "./types.js";
@@ -33,7 +34,7 @@ export const threadHandlers = {
     ctx.runState.clearRunContext(payload.threadId);
     if (sessionId) ctx.runState.clearRunContext(sessionId);
     // Release before removing the row so stream caches keyed by the session/thread ids are dropped with the thread.
-    ctx.stream.releaseThreadState(sessionId ?? payload.threadId);
+    yield* (yield* StreamHub).releaseThreadState(sessionId ?? payload.threadId);
     return { deleted: yield* threads.remove(payload.threadId) };
   }),
   "thread.configure": Effect.fn("Rpc.thread.configure")(function* (

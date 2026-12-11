@@ -62,16 +62,16 @@ export class RunSettlement {
       if (!wasRunning && !firstReconcile) return;
       if (wasRunning) {
         this.ctx.runningSessions.delete(sessionId);
-        this.ctx.stream.flushStreaming(this.ctx.domain.runSync(this.ctx.threads.threadOfSession(sessionId)) ?? sessionId);
+        this.ctx.domain.runSync(this.ctx.stream.flushStreaming(this.ctx.domain.runSync(this.ctx.threads.threadOfSession(sessionId)) ?? sessionId));
         emitFailure = true;
       }
     }
     const announcedFailure = !busy && emitFailure ? live?.runFailure : undefined;
     const fail = announcedFailure ? classifyProviderFailure(announcedFailure.detail ?? announcedFailure.reason) : undefined;
-    this.ctx.stream.announce("session.status", {
+    this.ctx.domain.runSync(this.ctx.stream.announce("session.status", {
       sessionId, busy, failure: announcedFailure,
       ...(fail ? { failureKind: fail.kind, failureHint: fail.hint, retryable: fail.retryable } : {}),
-    });
+    }));
     if (!busy) {
       this.ctx.ctx.waitUntil(
         this.settle(sessionId, live?.runFailure).catch((err) => console.warn(`settleTurn(${sessionId}) failed:`, err)),
@@ -94,7 +94,7 @@ export class RunSettlement {
       failure ? { status: "failed", error: failure.detail ?? failure.reason } : { status: "done", summary: summary.preview || null },
     ));
     if (settledRun) {
-      this.ctx.stream.announce("domain.changed", { domain: "schedules", action: "refresh", id: settledRun.routineId });
+      this.ctx.domain.runSync(this.ctx.stream.announce("domain.changed", { domain: "schedules", action: "refresh", id: settledRun.routineId }));
     }
     // Persisted settled-entry marker: a post-hibernation reconcile of the
     // same conversation tail must not re-notify or re-consolidate.
@@ -103,7 +103,7 @@ export class RunSettlement {
     const alreadySettled = this.deps.settledTurnMarker(sessionId) === marker;
     this.deps.persistSettledTurnMarker(sessionId, marker);
     if (this.deps.canStopSessionWatch(sessionId)) {
-      await this.ctx.stream.stopSessionWatch(sessionId);
+      await this.ctx.domain.runPromise(this.ctx.stream.stopSessionWatch(sessionId));
     }
     if (!this.ctx.runningSessions.has(sessionId) && !this.deps.queuedSessions.has(sessionId)) {
       this.deps.mcpIdle.schedule();
@@ -112,8 +112,8 @@ export class RunSettlement {
       !alreadySettled &&
       summary.messageCount > 0 &&
       failure?.reason !== "aborted" &&
-      !this.ctx.stream.viewed(sessionId) &&
-      this.ctx.stream.watchers() === 0 &&
+      !this.ctx.domain.runSync(this.ctx.stream.viewed(sessionId)) &&
+      this.ctx.domain.runSync(this.ctx.stream.watchers) === 0 &&
       !this.ctx.backgroundSessions.has(sessionId)
     ) {
       this.ctx.ctx.waitUntil(

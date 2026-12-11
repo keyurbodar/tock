@@ -10,10 +10,10 @@ import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcMessage from "effect/rpc/RpcMessage";
 import * as RpcServer from "effect/rpc/RpcServer";
 import * as Schema from "effect/Schema";
-import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type { KikoContext } from "./context.js";
 import { DoContext } from "./handlers/DoContext.js";
 import { HandlersLayer } from "./handlers/index.js";
+import type { DoRuntime } from "./runtime.js";
 
 type Rpcs = RpcGroup.Rpcs<typeof RpcProtocol>;
 
@@ -42,7 +42,7 @@ const rejection = (cause: Cause.Cause<unknown>): unknown => {
   return Cause.squash(cause);
 };
 
-export function makeDoRpc(domain: DomainRuntime, ctx: KikoContext): DoRpc {
+export function makeDoRpc(domain: DoRuntime, ctx: KikoContext): DoRpc {
   const pending = new Map<string, Pending>();
   let next = 0;
   const encoders = new Map<string, (value: unknown) => unknown>();
