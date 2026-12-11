@@ -1,0 +1,17 @@
+{
+  // The control plane under test: same Worker and bindings as wrangler.jsonc, with a tiny fixture bundle as assets.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "kiko-app-test",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [{ "binding": "AUTH_DB", "database_name": "kiko-auth", "database_id": "test", "migrations_dir": "migrations" }],
+  "durable_objects": { "bindings": [{ "name": "CONNECT_JOBS", "class_name": "ConnectJob" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ConnectJob"] }],
+  "assets": { "directory": "./test/fixtures/assets", "binding": "ASSETS", "run_worker_first": ["/api/control/*", "/_bundles/*"] },
+  "vars": {
+    "CF_OAUTH_CLIENT_ID": "test-client",
+    "CF_OAUTH_REDIRECT_URI": "https://app.kiko.works/connect/callback",
+    "KIKO_SERVER_VERSION": "0.3.0"
+  }
+}

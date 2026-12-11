@@ -13,7 +13,9 @@ import { toast } from "~/components/ui/toast"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { rpc } from "~/lib/rpc"
 import { useAppStore } from "~/state/app-store"
-import { useKikoAuth } from "~/lib/clerk"
+import { useKikoAuth } from "~/backend/auth-react"
+import type { AuthState } from "~/backend/AuthSession"
+import { markOnboardingDone } from "~/lib/onboarding-flag"
 import {
   CF_TOKEN_TEMPLATE_URL,
   connectCloudflareCallback,
@@ -39,61 +41,6 @@ import {
   applyFlowSnapshot,
   useBoundedOAuthPolling,
 } from "./provider-oauth"
-
-const ONBOARDING_DONE_KEY = "kiko.onboarding.done.v1"
-
-function onboardingDoneKey(clerkUserId?: string | null): string {
-  return clerkUserId ? `${ONBOARDING_DONE_KEY}.${clerkUserId}` : ONBOARDING_DONE_KEY
-}
-
-export function isOnboardingDone(clerkUserId?: string | null): boolean {
-  if (typeof window === "undefined") return true
-  try {
-    if (clerkUserId) {
-      return window.localStorage.getItem(onboardingDoneKey(clerkUserId)) === "1"
-    }
-    if (window.localStorage.getItem(ONBOARDING_DONE_KEY) === "1") return true
-    // Fall back to any user-scoped key so callers without a user id (router)
-    // still respect a scoped completion on this browser.
-    for (let i = 0; i < window.localStorage.length; i++) {
-      const key = window.localStorage.key(i)
-      if (key?.startsWith(`${ONBOARDING_DONE_KEY}.`) && window.localStorage.getItem(key) === "1") {
-        return true
-      }
-    }
-    return false
-  } catch {
-    return false
-  }
-}
-
-function markOnboardingDone(clerkUserId?: string | null): void {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(onboardingDoneKey(clerkUserId), "1")
-  } catch {
-    // ignore storage errors
-  }
-}
-
-export function clearOnboardingDone(clerkUserId?: string | null): void {
-  if (typeof window === "undefined") return
-  try {
-    if (clerkUserId) {
-      window.localStorage.removeItem(onboardingDoneKey(clerkUserId))
-    } else {
-      window.localStorage.removeItem(ONBOARDING_DONE_KEY)
-      const keys: string[] = []
-      for (let i = 0; i < window.localStorage.length; i++) {
-        const key = window.localStorage.key(i)
-        if (key?.startsWith(`${ONBOARDING_DONE_KEY}.`)) keys.push(key)
-      }
-      keys.forEach((key) => window.localStorage.removeItem(key))
-    }
-  } catch {
-    // ignore storage errors
-  }
-}
 
 interface OnboardingProviderOption {
   readonly id: string
@@ -239,14 +186,62 @@ function StepProgress({
   )
 }
 
+interface SignInNoticeContent {
+  readonly title: string
+  readonly detail: string
+  readonly retry: boolean
+  /** Hides the sign-in buttons: they cannot work, or the user is already being signed in. */
+  readonly blocking: boolean
+}
+
+/** What step 0 says while Clerk loads or after it failed, so sign-in never silently does nothing (H3, H10). */
+function signInNotice(state: AuthState, hintUserId: string | null): SignInNoticeContent | null {
+  if (state._tag === "Unavailable")
+    return {
+      title: "Sign-in service unreachable",
+      detail: "Yuki couldn't reach clerk.kiko.works. An ad blocker, a firewall or your network may be blocking it.",
+      retry: true,
+      blocking: true,
+    }
+  if (state._tag !== "Loading") return null
+  if (hintUserId)
+    return state.slow
+      ? { title: "Signing in is taking longer than usual", detail: "clerk.kiko.works is slow to answer.", retry: true, blocking: true }
+      : { title: "Signing you in…", detail: "Checking your account.", retry: false, blocking: true }
+  return state.slow
+    ? { title: "Sign-in is slow to load", detail: "clerk.kiko.works is slow to answer. Your click opens sign-in once it arrives.", retry: true, blocking: false }
+    : null
+}
+
+function SignInNotice({ notice }: { readonly notice: SignInNoticeContent }) {
+  return (
+    <div role="status" className="mb-3 flex items-start gap-3 rounded-[var(--yk-radius-card)] bg-field px-3.5 py-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-footnote font-medium text-primary">{notice.title}</span>
+        <span className="text-caption text-secondary">{notice.detail}</span>
+      </div>
+      {notice.retry && (
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="inline-flex h-8 shrink-0 cursor-pointer items-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-3 text-footnote font-medium text-primary transition-colors duration-base hover:bg-hover"
+        >
+          Retry
+        </button>
+      )}
+    </div>
+  )
+}
+
 export function OnboardingOverlay({
   exiting = false,
   onComplete,
   onNavigateExplore,
   onClearCallbackUrl,
 }: OnboardingOverlayProps) {
-  const { enabled, isLoaded, isSignedIn, userId, backend, getToken, openSignIn, signOut } =
+  const { enabled, state: authState, hintUserId, isLoaded, isSignedIn, userId, backend, getToken, openSignIn, signOut } =
     useKikoAuth()
+  const authNotice = signInNotice(authState, hintUserId)
   const [step, setStep] = useState(0)
   const [emailMode, setEmailMode] = useState(false)
   const [email, setEmail] = useState("")
@@ -648,7 +643,7 @@ export function OnboardingOverlay({
       setWakeWarning(`Couldn’t save your default model (${message}). You can pick one later in Settings.`)
       toast.error("Couldn’t save your default model", message)
     } finally {
-      markOnboardingDone(userId ?? undefined)
+      markOnboardingDone(userId)
       setWaking(false)
       onComplete?.()
     }
@@ -706,7 +701,8 @@ export function OnboardingOverlay({
                     : "Connect your Cloudflare account so Yuki runs privately on your own Worker and SQLite."}
               </p>
 
-              {!isSignedIn ? (
+              {authNotice && <SignInNotice notice={authNotice} />}
+              {authNotice?.blocking ? null : !isSignedIn ? (
                 emailMode ? (
                   <div className="flex flex-col gap-2">
                     <label className="flex h-10 items-center rounded-[var(--yk-radius-pill)] bg-field px-3 transition-colors duration-base focus-within:bg-raised">
@@ -1172,7 +1168,7 @@ export function OnboardingOverlay({
                         <button
                           type="button"
                           onClick={() => {
-                            markOnboardingDone(userId ?? undefined)
+                            markOnboardingDone(userId)
                             onComplete?.()
                             onNavigateExplore?.()
                           }}

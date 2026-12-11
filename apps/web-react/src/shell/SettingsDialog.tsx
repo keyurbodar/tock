@@ -21,7 +21,7 @@ import { toast } from "~/components/ui/toast"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { ProviderLogo } from "~/components/ui/provider-logo"
 import { backendFetch } from "~/lib/backend-config"
-import { useKikoAuth } from "~/lib/clerk"
+import { useKikoAuth } from "~/backend/auth-react"
 import {
   deployCloudflareBackend,
   disconnectBackend,
@@ -41,7 +41,7 @@ import {
   useSettingsUpdateMutation,
   type ProviderOAuthFlowSnapshot,
 } from "~/state/queries"
-import { clearOnboardingDone } from "./OnboardingOverlay"
+import { clearOnboardingDone } from "~/lib/onboarding-flag"
 import {
   ProviderOAuthFlowPanel,
   applyFlowSnapshot,
@@ -127,6 +127,7 @@ export function SettingsDialog() {
     backendSyncing,
     getToken,
     signOut,
+    userId,
   } = useKikoAuth()
 
   const [navSearch, setNavSearch] = useState("")
@@ -469,7 +470,7 @@ export function SettingsDialog() {
     if (!window.confirm("Restart onboarding? Your existing backend and data will stay intact.")) {
       return
     }
-    clearOnboardingDone()
+    clearOnboardingDone(userId)
     window.location.reload()
   }
 
