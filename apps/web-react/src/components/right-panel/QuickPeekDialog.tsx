@@ -1,6 +1,6 @@
 import { ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, File01Icon, File02Icon, Image01Icon, LinkSquare02Icon } from "@hugeicons/core-free-icons"
 import { AppIcon } from "~/components/ui/huge-icon"
-import { useQuery } from "@tanstack/react-query"
+import { useBackendQuery } from "~/state/query-atoms"
 import { useEffect, useMemo } from "react"
 import { AttachmentFilePreview } from "~/components/files/AttachmentFilePreview"
 import { mimeForWorkspaceFilename } from "~/components/files/filePath"
@@ -40,7 +40,7 @@ async function fetchBlob(url: string): Promise<Blob> {
 }
 
 function useRemoteBlobQuery(url: string | null, enabled: boolean) {
-  return useQuery({
+  return useBackendQuery({
     queryKey: ["quick-peek", "blob", url ?? ""],
     enabled: enabled && Boolean(url),
     queryFn: () => fetchBlob(url!),

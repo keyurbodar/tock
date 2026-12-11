@@ -1,6 +1,6 @@
 import type { AppEvent, SyncDomain } from "@kiko/protocol"
 import { toastManager } from "~/components/ui/toast"
-import { queryClient } from "./query-client"
+import { invalidateAllQueries, invalidateQueries } from "~/state/query-atoms"
 
 const MCP_FAILURE_DEDUPE_WINDOW_MS = 60_000
 
@@ -147,7 +147,13 @@ function fallbackMcpFailureMessage(kind: string | null): string {
   }
 }
 
-export function createLiveSyncHub(): LiveSyncHub {
+/** How the hub refreshes cached reads: by domain on a push, everything on a reconnect. */
+export interface QueryInvalidation {
+  readonly invalidate: (...keys: ReadonlyArray<readonly unknown[]>) => void
+  readonly invalidateAll: () => void
+}
+
+export function createLiveSyncHub(queries: QueryInvalidation): LiveSyncHub {
   const domainListeners = new Map<SyncDomain, Set<DomainListener>>()
   const reconnectListeners = new Set<ReconnectListener>()
   const lastMcpFailureToastAt = new Map<string, number>()
@@ -184,17 +190,17 @@ export function createLiveSyncHub(): LiveSyncHub {
 
   const dispatchDomain = (change: DomainChangeEvent): void => {
     // Central TanStack Query invalidation: every query keyed by [domain, ...] auto-refreshes.
-    void queryClient.invalidateQueries({ queryKey: [change.domain] })
+    queries.invalidate([change.domain])
     // A models change also reshapes the provider list, so refresh both query families.
     if ((change.domain as string) === "models") {
-      void queryClient.invalidateQueries({ queryKey: ["providers"] })
+      queries.invalidate(["providers"])
     }
     if (
       change.domain === "mcp" ||
       change.domain === "plugins" ||
       change.domain === "skills"
     ) {
-      void queryClient.invalidateQueries({ queryKey: ["catalog"] })
+      queries.invalidate(["catalog"])
     }
     const bucket = domainListeners.get(change.domain)
     if (!bucket || bucket.size === 0) return
@@ -255,7 +261,7 @@ export function createLiveSyncHub(): LiveSyncHub {
   }
 
   const dispatchReconnect = (): void => {
-    void queryClient.invalidateQueries()
+    queries.invalidateAll()
     for (const listener of Array.from(reconnectListeners)) {
       try {
         listener()
@@ -275,6 +281,6 @@ export function createLiveSyncHub(): LiveSyncHub {
 }
 
 /** The app's one hub; the LiveSync service feeds it events and reconnects. */
-export const liveSyncHub = createLiveSyncHub()
+export const liveSyncHub = createLiveSyncHub({ invalidate: invalidateQueries, invalidateAll: invalidateAllQueries })
 
 export const onDomainChange = liveSyncHub.onDomainChange

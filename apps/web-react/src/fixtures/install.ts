@@ -134,7 +134,7 @@ class FixtureRpcTransport {
         return answer({ ok: true })
       }
       case "routine.list":
-        return answer({ routines: [...fixtureRoutines] })
+        return answer([...fixtureRoutines])
       case "routine.upsert": {
         const { routine } = payload as unknown as {
           routine: {

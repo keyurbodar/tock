@@ -1,5 +1,5 @@
 import "./index.css"
-import { QueryClientProvider } from "@tanstack/react-query"
+import { RegistryContext } from "@effect/atom-react"
 import { RouterProvider } from "@tanstack/react-router"
 import { ChannelIcon, ChannelTone, MAIN_THREAD_ID, type NeedsKind } from "@kiko/protocol"
 import * as Schema from "effect/Schema"
@@ -32,7 +32,7 @@ import { getBackendConfig } from "~/lib/backend-config"
 import { runtime } from "~/lib/runtime"
 import { AuthBridgeHost } from "~/backend/auth-react"
 import { clerkPublishableKey } from "~/backend/clerk-key"
-import { queryClient } from "~/lib/query-client"
+import { appRegistry, BackendQueriesContext } from "~/state/query-atoms"
 import { router } from "~/router"
 import { installLiveResize } from "~/shell/resize"
 import { bootApp, noMeta, useAppStore, type Session } from "~/state/app-store"
@@ -204,9 +204,11 @@ async function start(): Promise<void> {
       <StrictMode>
         <ErrorBoundary variant="page" label="Kiko">
           <AuthBridgeHost />
-          <QueryClientProvider client={queryClient}>
-            <RouterProvider router={router} />
-          </QueryClientProvider>
+          <RegistryContext.Provider value={appRegistry}>
+            <BackendQueriesContext value={true}>
+              <RouterProvider router={router} />
+            </BackendQueriesContext>
+          </RegistryContext.Provider>
         </ErrorBoundary>
       </StrictMode>,
     )

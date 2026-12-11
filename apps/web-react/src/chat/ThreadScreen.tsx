@@ -1,5 +1,4 @@
 import { MAIN_THREAD_ID } from "@kiko/protocol"
-import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { Suspense, useCallback, useEffect } from "react"
 import { ChatMarkdown } from "~/chat/markdown/ChatMarkdown"
@@ -10,6 +9,7 @@ import { lazyChunk } from "~/lib/chunkReloadGuard"
 import { loadComposer } from "~/lib/route-chunks"
 import { openThread, sendMessage } from "~/state/app-store"
 import { queryKeys } from "~/state/queries"
+import { getQueryData } from "~/state/query-atoms"
 import type { WorkspaceFile } from "~/state/workspace-source"
 import { useWorkspaceStore } from "~/state/workspace-store"
 
@@ -25,7 +25,6 @@ const LazyLiveVisualCard = lazyChunk(() =>
 
 export function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const openFile = useWorkspaceStore((s) => s.openFile)
   const openStoredFile = useWorkspaceStore((s) => s.openStoredFile)
 
@@ -46,7 +45,7 @@ export function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
 
   const handleOpenFileTarget = useCallback(
     (target: OpenFileTarget) => {
-      const files = queryClient.getQueryData<readonly WorkspaceFile[]>(queryKeys.files) ?? []
+      const files = getQueryData<readonly WorkspaceFile[]>(queryKeys.files) ?? []
       if (target.id) {
         const stored = files.find((f) => f.id === target.id)
         if (stored || !target.path) {
@@ -81,14 +80,14 @@ export function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
         openFile({ source: "workspace", path: raw }, "kept")
       }
     },
-    [openFile, openStoredFile, queryClient],
+    [openFile, openStoredFile],
   )
 
   const handleOpenMarkdownFile = useCallback(
     (fileIdOrPath: string, label: string) => {
       const trimmed = fileIdOrPath.trim()
       if (!trimmed) return
-      const files = queryClient.getQueryData<readonly WorkspaceFile[]>(queryKeys.files) ?? []
+      const files = getQueryData<readonly WorkspaceFile[]>(queryKeys.files) ?? []
       const stored = files.find((f) => f.id === trimmed)
       if (stored) {
         openStoredFile(
@@ -115,7 +114,7 @@ export function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
       }
       openStoredFile({ fileId: trimmed, name: label || trimmed }, "kept")
     },
-    [openFile, openStoredFile, queryClient],
+    [openFile, openStoredFile],
   )
 
   const renderMarkdown = useCallback(

@@ -586,6 +586,27 @@ export const expandToolOutput: Scenario = {
   },
 }
 
+/**
+ * Phase 3 on a fixture build: queries are atoms, a domain.changed push refetches its domain (LiveSync → Reactivity),
+ * and persisted reads (B6) land in localStorage for the next load.
+ */
+export const atomQueries: Scenario = {
+  name: "atom-queries",
+  covers: "Phase 3: atoms replace TanStack Query; push invalidation; B6 persisted reads",
+  run: async ({ open }) => {
+    const session = await open({ host: "https://kiko.test", setup: seedLocalStorage({ "kiko.onboarding.done.v1": "1" }) })
+    const { page } = session
+    await page.locator("aside").first().waitFor({ timeout: 10_000 })
+    await page.waitForTimeout(1_500)
+    const persisted = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("kiko.query.v1:")))
+    assert(persisted.length > 0, "the composer's reads were not persisted")
+    await page.getByRole("link", { name: "Routines" }).first().click()
+    await page.waitForTimeout(1_000)
+    await page.evaluate(() => (window as unknown as { __kikoVerify: { addFixtureSchedule: (name: string) => void } }).__kikoVerify.addFixtureSchedule("Nightly digest from a push"))
+    await expectText({ ...session, startedAt: Date.now() }, "Nightly digest from a push", 5_000)
+  },
+}
+
 export const scenarios: Scenario[] = [
   offlineReload,
   rumBeacon,
