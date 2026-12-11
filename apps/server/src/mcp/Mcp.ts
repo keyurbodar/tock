@@ -31,65 +31,17 @@ import {
 import { McpToolIndex } from "./tool-index.js";
 import { isComposioEndpoint } from "./composio-parse.js";
 import { COMPOSIO_CONNECTED_TOOLKITS_META_KEY, makeComposioToolkits } from "./mcp-composio.js";
+import {
+  McpCallError,
+  type McpConnectFailure,
+  type McpFailure,
+  McpServerError,
+} from "./mcp-errors.js";
+import { makeToolDiscovery } from "./mcp-tools.js";
 
 const COLUMNS =
   "id, name, url, headers_json, auth_mode, manager_server_id, enabled, updated_at, tool_count, checked_at, last_error, last_failure_kind, allow_tools_json, deny_tools_json";
 const FAILURE_NOTIFY_COOLDOWN_MS = 60_000;
-
-/** A server could not be found, reached, signed into or used. The message is the code the client shows. */
-export class McpServerError extends Schema.TaggedError<McpServerError>()("McpServerError", {
-  code: Schema.Literals([
-    "not_found",
-    "disabled",
-    "connect_failed",
-    "auth_required",
-    "sign_in_required",
-    "unresolved_secret",
-    "discovery_failed",
-    "tool_blocked",
-  ]),
-  server: Schema.String,
-  detail: Schema.String,
-}) {
-  override get message(): string {
-    switch (this.code) {
-      case "not_found":
-        return `mcp_server_not_found:${this.server}`;
-      case "disabled":
-        return `mcp_server_disabled:${this.server}`;
-      case "connect_failed":
-        return `mcp_${this.server}_connect_failed: ${this.detail}`;
-      case "auth_required":
-        return `mcp_${this.server}_auth_required: ${this.detail}`;
-      case "sign_in_required":
-        return `mcp_${this.server}_sign_in_required`;
-      case "unresolved_secret":
-        return `mcp_${this.server}_unresolved_secret:${this.detail}`;
-      case "discovery_failed":
-        return `mcp_${this.server}_discovery_failed: ${this.detail}`;
-      case "tool_blocked":
-        return `mcp_tool_blocked:${this.server}/${this.detail}`;
-    }
-  }
-}
-
-/** A tool call failed in a way the owner can act on (auth, rate limit, reachability). */
-class McpCallError extends Schema.TaggedError<McpCallError>()("McpCallError", {
-  serverName: Schema.String,
-  kind: Schema.Literals(["auth", "rate_limited", "unreachable", "tool"]),
-  detail: Schema.String,
-}) {
-  override get message(): string {
-    return this.detail;
-  }
-}
-
-export type McpFailure =
-  | McpServerError
-  | McpCallError
-  | SubrequestBudgetError
-  | VaultKeyMissing
-  | SecretRefused;
 
 const failureMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -789,7 +741,9 @@ const make = Effect.gen(function* () {
     }
   }
 
-  const ensureConnected = Effect.fnUntraced(function* (server: McpServerRecord) {
+  const ensureConnected = Effect.fnUntraced(function* (
+    server: McpServerRecord,
+  ): Effect.fn.Return<string, McpConnectFailure> {
     const serverId = server.managerServerId ?? server.id;
     if (isConnectionReady(serverId)) {
       clearLastError(server.name);
@@ -849,7 +803,10 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const connectServer = Effect.fnUntraced(function* (server: McpServerRecord, serverId: string) {
+  const connectServer = Effect.fnUntraced(function* (
+    server: McpServerRecord,
+    serverId: string,
+  ): Effect.fn.Return<string, McpConnectFailure> {
     yield* Effect.promise(async () => (await client.load()).waitForConnections({ timeout: 5_000 }));
     if (isConnectionReady(serverId)) {
       return serverId;
@@ -953,153 +910,6 @@ const make = Effect.gen(function* () {
     yield* discover(serverId, server.name);
     return serverId;
   });
-
-  const discover = Effect.fnUntraced(function* (serverId: string, name: string) {
-    const result = yield* Effect.promise(async () =>
-      (await client.load()).discoverIfConnected(serverId),
-    );
-    if (result && !result.success) {
-      return yield* new McpServerError({
-        code: "discovery_failed",
-        server: name,
-        detail: String(result.error ?? result.state),
-      });
-    }
-  });
-
-  const indexTools = Effect.fn("Mcp.indexTools")(function* (
-    serverName: string,
-    rawTools: readonly McpToolDef[],
-  ) {
-    const server = getServer(serverName);
-    if (!server) {
-      return yield* new McpServerError({ code: "not_found", server: serverName, detail: "" });
-    }
-    const filtered = index.replace(serverName, server, rawTools);
-    toolCache.set(serverName, filtered);
-    recordCheck(serverName, filtered.length, null, null);
-    return filtered;
-  });
-
-  const countIndexedTools = Effect.fn("Mcp.countIndexedTools")((serverName?: string) =>
-    Effect.sync((): number => {
-      return index.count(serverName);
-    }),
-  );
-
-  const listIndexedTools = Effect.fn("Mcp.listIndexedTools")((serverName: string) =>
-    Effect.sync((): McpToolDef[] => {
-      const server = getServer(serverName);
-      return server ? index.list(serverName, server) : [];
-    }),
-  );
-
-  const searchTools = Effect.fn("Mcp.searchTools")(
-    (query: string, opts?: { serverName?: string; limit?: number }) =>
-      Effect.sync((): { matches: McpToolSummary[]; tools: McpToolDef[] } => {
-        return index.search(query, (name) => getServer(name), opts);
-      }),
-  );
-
-  const indexMcpTools = Effect.fn("Mcp.indexMcpTools")(function* (
-    serverName: string,
-    tools: ReadonlyArray<{
-      name: string;
-      description: string;
-      inputSchemaJson: string;
-      readOnly: boolean;
-    }>,
-  ) {
-    const defs: McpToolDef[] = tools.map((t) => ({
-      serverName,
-      name: t.name,
-      description: t.description,
-      inputSchema: decodeJsonOr(
-        Schema.Record(Schema.String, Schema.Unknown),
-        {},
-      )(t.inputSchemaJson || "{}"),
-      readOnly: t.readOnly,
-    }));
-    return { indexed: (yield* indexTools(serverName, defs)).map((t) => t.name) };
-  });
-
-  const searchMcpTools = Effect.fn("Mcp.searchMcpTools")(function* (
-    query: string,
-    opts?: { serverName?: string; limit?: number },
-  ) {
-    const res = yield* searchTools(query, opts);
-    return {
-      matches: res.matches,
-      tools: yield* Effect.forEach(res.tools, (t) =>
-        Effect.map(encodeJson(t.inputSchema), (inputSchemaJson) => ({
-          serverName: t.serverName,
-          name: t.name,
-          description: t.description,
-          inputSchemaJson,
-          readOnly: t.readOnly,
-        })),
-      ),
-    };
-  });
-
-  const discoverTools = Effect.fn("Mcp.discoverTools")(function* (
-    serverName: string,
-    force = false,
-  ) {
-    if (!force) {
-      const cached = toolCache.get(serverName);
-      if (cached) return cached;
-      const indexed = yield* listIndexedTools(serverName);
-      if (indexed.length > 0) {
-        toolCache.set(serverName, indexed);
-        return indexed;
-      }
-    }
-    const server = getServer(serverName);
-    if (!server) {
-      return yield* new McpServerError({ code: "not_found", server: serverName, detail: "" });
-    }
-    const serverId = yield* ensureConnected(server);
-    if (force) {
-      yield* discover(serverId, serverName);
-    }
-    const rawTools: McpToolDef[] = (yield* Effect.promise(() => client.load()))
-      .listTools()
-      .filter((t) => t.serverId === serverId)
-      .map((t) => ({
-        serverName,
-        name: t.name,
-        description: t.description ?? "",
-        inputSchema: (t.inputSchema ?? { type: "object", properties: {} }) as Record<
-          string,
-          unknown
-        >,
-        readOnly: t.annotations?.readOnlyHint === true,
-      }));
-    return yield* indexTools(serverName, rawTools);
-  });
-
-  const isToolReadOnly = Effect.fn("Mcp.isToolReadOnly")(function* (
-    serverName: string,
-    toolName: string,
-  ) {
-    const server = getServer(serverName);
-    if (!server || !isToolAllowed(toolName, server)) return false;
-    const cached = toolCache.get(serverName)?.find((t) => t.name === toolName);
-    if (cached !== undefined) return cached.readOnly;
-    const indexed = index.getReadOnly(serverName, toolName);
-    if (indexed !== null) return indexed;
-    const serverId = yield* ensureConnected(server);
-    const tool = (yield* Effect.promise(() => client.load()))
-      .listTools()
-      .find((t) => t.serverId === serverId && t.name === toolName);
-    return tool?.annotations?.readOnlyHint === true;
-  });
-
-  function isIndexedToolReadOnly(serverName: string, toolName: string): boolean {
-    const cached = toolCache.get(serverName)?.find((t) => t.name === toolName);
-    return cached ? cached.readOnly : index.isReadOnly(serverName, toolName);
-  }
 
   function formatFailureNotification(
     serverName: string,
@@ -1244,6 +1054,19 @@ const make = Effect.gen(function* () {
 
   const { listConnectedComposioToolkits, manageComposioToolkit, syncComposioConnectedToolkits } =
     makeComposioToolkits({ sql, servers: () => ensureCache().values(), callTool });
+
+  const {
+    discover,
+    indexTools,
+    countIndexedTools,
+    listIndexedTools,
+    searchTools,
+    indexMcpTools,
+    searchMcpTools,
+    discoverTools,
+    isToolReadOnly,
+    isIndexedToolReadOnly,
+  } = makeToolDiscovery({ client, index, toolCache, getServer, ensureConnected, recordCheck });
 
   return Mcp.of({
     listServers,
