@@ -16,7 +16,7 @@ describe("chat requests when pi refuses", () => {
     expect(await kiko.fails("session.create")).toEqual({ code: "request_failed", message: "pi store unavailable" });
     expect((await kiko.call("session.list")).threads).toHaveLength(before);
     kiko.close();
-  }, 20_000);
+  });
 
   it("fails the first send of a new chat when pi cannot create its session, and binds the chat to nothing", async () => {
     const kiko = await connect("pi-refuses-draft@test", [fauxAssistantMessage(fauxText("never"))]);
@@ -28,7 +28,7 @@ describe("chat requests when pi refuses", () => {
     expect(await kiko.fails("chat.send", { sessionId: draft, text: "hello" })).toEqual({ code: "request_failed", message: "pi store unavailable" });
     expect((await kiko.call("session.list")).threads).toHaveLength(before);
     kiko.close();
-  }, 20_000);
+  });
 
   it("fails a send that must end the run waiting on an ask when pi cannot abort that run", async () => {
     const kiko = await connect("pi-refuses-abort@test", [
@@ -43,7 +43,7 @@ describe("chat requests when pi refuses", () => {
     });
     expect(await kiko.fails("chat.send", { sessionId: chat, text: "something else" })).toEqual({ code: "request_failed", message: "pi abort refused" });
     kiko.close();
-  }, 20_000);
+  });
 });
 
 describe("chat sends when pi's live state cannot be read", () => {
@@ -74,5 +74,5 @@ describe("chat sends when pi's live state cannot be read", () => {
     await kiko.reply(chat, "Answered anyway.");
     expect(logged.some((line) => line.includes("pi.live") && line.includes("failed")), logged.join("\n")).toBe(true);
     kiko.close();
-  }, 20_000);
+  });
 });

@@ -62,7 +62,7 @@ describe("the channel tools", () => {
     expect((search as Search).hits.some((hit) => hit.text.includes("Book the Lisbon flights"))).toBe(true);
     expect(list).toMatchObject({ channels: expect.arrayContaining([expect.objectContaining({ id: channelId, title: "Trips", folder: "Travel" })]) });
     kiko.close();
-  }, 60_000);
+  });
 
   it("report a history the harness cannot read as an error instead of an empty channel", async () => {
     const orphan = newChatId();
@@ -72,7 +72,7 @@ describe("the channel tools", () => {
     await kiko.call("chat.send", { sessionId: main, text: "read the orphan" });
     expect(toolOutcomes(await kiko.reply(main, "done: read the orphan"))[0]).toMatchObject({ isError: true, value: expect.stringContaining("session-that-does-not-exist") });
     kiko.close();
-  }, 30_000);
+  });
 
   it("fail a channel create or handoff the harness refuses instead of reporting success", async () => {
     const kiko = await connect("agent-channels-faults@test");
@@ -97,5 +97,5 @@ describe("the channel tools", () => {
     expect(failures.create).toContain("harness down");
     expect(failures.harness).toContain("harness down");
     kiko.close();
-  }, 30_000);
+  });
 });

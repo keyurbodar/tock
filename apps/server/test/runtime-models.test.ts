@@ -101,7 +101,7 @@ describe("provider sign-in flows", () => {
         status: "failed",
         error: "Sign-in session expired. Please start sign-in again.",
       });
-    }), 30_000);
+    }));
 });
 
 describe("validating an API key", () => {
@@ -170,5 +170,5 @@ describe("sign-in flow housekeeping", () => {
         status: "failed",
         error: "Sign-in session not found or expired. Please start sign-in again.",
       });
-    }), 30_000);
+    }));
 });

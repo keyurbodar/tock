@@ -58,7 +58,7 @@ describe("providers over RPC", () => {
     expect(await anthropic()).toMatchObject({ configured: false });
     await modelsChanged("delete");
     kiko.close();
-  }, 30_000);
+  });
 
   it("refuses an unknown provider, starts a sign-in, and answers one that has expired", async () => {
     const kiko = await connect("providers-oauth@test");
@@ -75,7 +75,7 @@ describe("providers over RPC", () => {
     expect(expired.error).toMatch(/start sign-in again/);
     expect(await kiko.call("providers.oauthStatus", { flowId: "flow_missing" })).toMatchObject({ flowId: "flow_missing", status: "failed" });
     kiko.close();
-  }, 30_000);
+  });
 
   it("answers a connection whose provider cannot become the default model with the reason", async () => {
     anthropicAcceptsTheKey();
@@ -103,7 +103,7 @@ describe("providers over RPC", () => {
     expect(failures.viaPoll).toMatchObject({ message: "harness unavailable" });
     expect(failures.viaSubmit).toMatchObject({ message: "harness unavailable" });
     kiko.close();
-  }, 30_000);
+  });
 
   it("refuses to list providers when the vault key is missing instead of listing none", async () => {
     const testEnv = env as unknown as WorkerEnv;

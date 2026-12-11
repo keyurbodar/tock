@@ -24,5 +24,5 @@ describe("an inbound email", () => {
     const reply = await kiko.reply(undefined, "from the");
     expect(JSON.stringify(reply.filter((message) => message.role === "assistant"))).toContain("from the chat's model");
     kiko.close();
-  }, 30_000);
+  });
 });

@@ -22,7 +22,7 @@ describe("thread.configure", () => {
       thinkingLevel: "low",
     });
     kiko.close();
-  }, 30_000);
+  });
 
   it("refuses an unknown thread and an alias another channel holds", async () => {
     const kiko = await connect("thread-configure-refusals@test", replies());
@@ -34,5 +34,5 @@ describe("thread.configure", () => {
     expect(await kiko.fails("thread.configure", { threadId: newChatId(), patch: { brief: "x" } })).toEqual({ code: "request_failed", message: "unknown_thread" });
     expect(await kiko.fails("thread.configure", { threadId: second, patch: { emailAlias: "Trips" } })).toEqual({ code: "request_failed", message: "email_alias_taken:trips" });
     kiko.close();
-  }, 30_000);
+  });
 });

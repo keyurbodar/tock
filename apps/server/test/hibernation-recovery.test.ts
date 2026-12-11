@@ -59,7 +59,7 @@ describe("DO hibernation, eviction, and watch recovery", () => {
       "idle live state pushed live",
     );
     again.close();
-  }, 30_000);
+  });
 
   it("reconciles a hibernated WebSocket after DO wake without requiring reconnect or refresh", async () => {
     const owner = "hibernation-ws-reconcile@test";
@@ -109,7 +109,7 @@ describe("DO hibernation, eviction, and watch recovery", () => {
       "missed reply reconciled onto existing hibernated WebSocket",
     );
     kiko.close();
-  }, 30_000);
+  });
 
   it("resumes a cursor across DO eviction with the deltas committed while unwatched, not a snapshot (C4)", async () => {
     const owner = "hibernation-stale-resume@test";
@@ -170,7 +170,7 @@ describe("DO hibernation, eviction, and watch recovery", () => {
     expect(replayed[0]!.seq).toBe(lastUpdate.seq + 1);
     expect(JSON.stringify(replayed)).toContain("While unwatched.");
     ws.close();
-  }, 30_000);
+  });
 
   it("compacts duplicate threadIds and stays under Cloudflare 2048-byte WebSocket attachment limit", () => {
     let stored: unknown = null;

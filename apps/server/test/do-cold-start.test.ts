@@ -40,5 +40,5 @@ describe("DO cold start (P4 gate)", () => {
     const median = [...runs].sort((a, b) => a - b)[1]!;
     console.log(`DO_COLD_START_MS ${JSON.stringify(runs.map((ms) => Math.round(ms)))} median ${Math.round(median)}`);
     expect(median).toBeLessThanOrEqual(BUDGET_MS);
-  }, 60_000);
+  });
 });

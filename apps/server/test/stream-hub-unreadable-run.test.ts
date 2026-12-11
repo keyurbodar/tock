@@ -30,5 +30,5 @@ describe("a chat whose run the hub cannot read", () => {
     await feed.until(() => feed.events.find((event) => event.type === "update" && event.error === "submission unreadable"), "the viewer to hear why");
     await kiko.reply(chat, "Answered.");
     kiko.close();
-  }, 30_000);
+  });
 });

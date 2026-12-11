@@ -31,15 +31,15 @@ const routine = (scheduleType: string, schedule: string) => ({ id: `r-${schedule
 describe("POST /api/import of a backup it cannot finish restoring", () => {
   it("does not report success when a restored routine has an interval that is not a number", async () => {
     expect(await importInto("import-bad-interval@test", await backupWith([routine("interval", "soon")]))).toBeGreaterThanOrEqual(400);
-  }, 20_000);
+  });
 
   it("does not report success when a restored routine has a cron it cannot parse", async () => {
     expect(await importInto("import-bad-cron@test", await backupWith([routine("cron", "every blue moon")]))).toBeGreaterThanOrEqual(400);
-  }, 20_000);
+  });
 
   it("restores a backup whose routines schedule", async () => {
     expect(await importInto("import-good-cron@test", await backupWith([routine("cron", "0 9 * * 1")]))).toBe(200);
-  }, 20_000);
+  });
 
   it("does not report success when the object cannot start", async () => {
     const owner = "import-no-start@test";
@@ -49,5 +49,5 @@ describe("POST /api/import of a backup it cannot finish restoring", () => {
       vi.spyOn(instance.lifecycle, "start").mockRejectedValue(new Error("storage offline"));
     });
     expect(await importInto(owner, await backupWith([]))).toBeGreaterThanOrEqual(400);
-  }, 20_000);
+  });
 });

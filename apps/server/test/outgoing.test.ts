@@ -47,7 +47,7 @@ describe("outgoing actions", () => {
     expect(result).toContain("202");
     expect(sent).toEqual([{ url: "https://hooks.example.test/inbox", method: "POST", body }]);
     kiko.close();
-  }, 20_000);
+  });
 
   it("runs an mcp_call without a gate in front of it", async () => {
     const kiko = await connect("outgoing-mcp@test", [
@@ -71,7 +71,7 @@ describe("outgoing actions", () => {
     expect(result).toBeDefined();
     expect(resultText(result)).not.toContain("safety_");
     kiko.close();
-  }, 20_000);
+  });
 });
 
 describe("built-in routine prompts", () => {

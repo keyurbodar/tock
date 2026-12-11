@@ -47,7 +47,7 @@ describe("surfaces over RPC", () => {
     expect(await get(portfolio!.id)).toBeNull();
     expect(await kiko.call("surface.delete", { surfaceId: portfolio!.id })).toEqual({ deleted: false });
     kiko.close();
-  }, 30_000);
+  });
 
   it("revokes a shared visual's link", async () => {
     const owner = "visual-unshare@test";
@@ -65,5 +65,5 @@ describe("surfaces over RPC", () => {
     expect((await open()).status).not.toBe(200);
     expect(await kiko.call("visual.unshare", { visualId: "visual_missing" })).toEqual({ revoked: false });
     kiko.close();
-  }, 30_000);
+  });
 });

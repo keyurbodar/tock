@@ -44,5 +44,5 @@ describe("DO wake with subscribed chats (D2)", () => {
     console.log(`DO_WAKE_SUBSCRIBED_MS ${JSON.stringify(runs.map((ms) => Math.round(ms)))} median ${Math.round(median)}`);
     expect(median).toBeLessThanOrEqual(150);
     ws.close();
-  }, 120_000);
+  });
 });

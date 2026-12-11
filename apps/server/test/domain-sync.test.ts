@@ -172,5 +172,5 @@ describe("store-owned domain.changed live sync", () => {
       tabA.close();
       tabB.close();
     }
-  }, 30_000);
+  });
 });

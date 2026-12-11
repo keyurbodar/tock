@@ -36,5 +36,5 @@ describe("compacting a long chat", () => {
     await kiko.until(() => (warn.mock.calls.some((call) => String(call[0]).startsWith("consolidateSessionMemory failed")) ? true : undefined), "the compaction warning");
     expect(warn.mock.calls.find((call) => String(call[0]).startsWith("consolidateSessionMemory failed"))?.[1]).toBe("transcript unreadable");
     kiko.close();
-  }, 30_000);
+  });
 });

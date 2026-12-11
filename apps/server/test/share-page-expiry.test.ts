@@ -32,5 +32,5 @@ describe("a shared page link", () => {
     );
     expect(await page(expired.urlPath)).toBe(404);
     kiko.close();
-  }, 30_000);
+  });
 });

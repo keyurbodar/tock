@@ -22,5 +22,5 @@ describe("GET /api/visuals/:id", () => {
 
     const missing = await SELF.fetch("https://kiko.local/api/visuals/no-such-visual", { headers: { "x-kiko-owner": owner } });
     expect(missing.status).toBe(404);
-  }, 20_000);
+  });
 });

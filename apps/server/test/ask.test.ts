@@ -55,7 +55,7 @@ describe("ask_owner", () => {
     expect(JSON.stringify(toolResult(done)?.content)).toContain('{\\"answer\\":\\"Approve\\"}');
     expect((await kiko.fails("ask.answer", { sessionId, answer: "Approve" })).code).toBeTruthy();
     kiko.close();
-  }, 20_000);
+  });
 
   it("carries several questions in one ask and keeps single-question asks unchanged", async () => {
     const questions = [
@@ -91,5 +91,5 @@ describe("ask_owner", () => {
     expect(await row()).toMatchObject({ needs: null, needsKind: null });
     reload.close();
     kiko.close();
-  }, 20_000);
+  });
 });

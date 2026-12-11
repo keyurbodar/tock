@@ -34,7 +34,7 @@ describe("the automation tools", () => {
     expect(field<unknown[]>(emptied, "followups")).toEqual([]);
     expect(invalid).toMatchObject({ isError: true, value: expect.stringContaining("whenever") });
     kiko.close();
-  }, 60_000);
+  });
 
   it("manage a webhook and read its delivery errors", async () => {
     const kiko = await connect(
@@ -68,7 +68,7 @@ describe("the automation tools", () => {
     expect(deletedAgain!.value).toEqual({ deleted: false, id: "github" });
     expect(field<unknown[]>(emptied, "webhooks")).toEqual([]);
     kiko.close();
-  }, 60_000);
+  });
 
   it("run a pipeline to its approval step, resume it, and refuse what cannot run", async () => {
     let pipelineId = "";
@@ -114,7 +114,7 @@ describe("the automation tools", () => {
     expect(missingPipeline).toMatchObject({ isError: true, value: expect.stringContaining("pipeline_missing") });
     expect(missingRun).toMatchObject({ isError: true, value: expect.stringContaining("run_missing") });
     kiko.close();
-  }, 60_000);
+  });
 
   it("say why an email could not be sent or answered", async () => {
     const kiko = await connect(
@@ -132,5 +132,5 @@ describe("the automation tools", () => {
     expect(sent).toMatchObject({ isError: true, value: { ok: false, error: "email_sending_not_configured" } });
     expect(replied).toMatchObject({ isError: true, value: { ok: false, error: "no_inbound_email_to_reply" } });
     kiko.close();
-  }, 60_000);
+  });
 });

@@ -39,7 +39,7 @@ describe("the subagent tools", () => {
     await until(() => aboutChild("session.status") || undefined, "the child's run status");
     await until(() => aboutChild("thread.meta") || undefined, "the child's thread row");
     kiko.close();
-  }, 60_000);
+  });
 
   it("cancel a running child by its task id, and say when there is nothing to cancel", async () => {
     let taskId = "";
@@ -81,7 +81,7 @@ describe("the subagent tools", () => {
     const [spawned] = toolOutcomes(await kiko.reply(main, "done: start the long search"));
     expect(spawned).toMatchObject({ name: "spawn_subagent", isError: true, value: expect.stringContaining("spawn_subagent was aborted") });
     kiko.close();
-  }, 60_000);
+  });
 
   it("run a background child on the owner's background model", async () => {
     const kiko = await connect("agent-subagents-background@test");
@@ -99,7 +99,7 @@ describe("the subagent tools", () => {
     expect(subagents).toEqual([expect.objectContaining({ title: "Night shift", status: "completed", model: expect.stringMatching(/\/night$/) })]);
     expect((await kiko.messages(subagents[0]!.childThreadId)).find((message) => message.role === "assistant")).toMatchObject({ model: "night" });
     kiko.close();
-  }, 60_000);
+  });
 
   it("fail a child whose model the harness will not set", async () => {
     const kiko = await connect("agent-subagents-model-fault@test", scriptedAgent({}));
@@ -116,7 +116,7 @@ describe("the subagent tools", () => {
     });
     expect(failure).toMatchObject({ _tag: "SubagentStartFailed", detail: expect.stringContaining("model refused") });
     kiko.close();
-  }, 30_000);
+  });
 
   it("mark a child that has run past fifteen minutes without settling as failed", async () => {
     const kiko = await connect(
@@ -134,5 +134,5 @@ describe("the subagent tools", () => {
     });
     expect((await kiko.call("subagent.list", { parentThreadId: main })).subagents.find((subagent) => subagent.taskId === running.taskId)?.status).toBe("failed");
     kiko.close();
-  }, 60_000);
+  });
 });

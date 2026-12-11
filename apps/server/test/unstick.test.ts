@@ -32,7 +32,7 @@ describe("a send always takes over the chat", () => {
     const row = (await again.call("session.list")).threads.find((r) => r.id === sessionId);
     expect(row?.busy).toBe(false);
     again.close();
-  }, 30_000);
+  });
 
   it("folds sends a stuck run left queued into the next turn instead of replaying a turn per message", async () => {
     const owner = "unstick-backlog@test";
@@ -55,7 +55,7 @@ describe("a send always takes over the chat", () => {
     expect(said(list, "All of it, at once.")).toBe(1);
     expect(said(list, "never")).toBe(0);
     kiko.close();
-  }, 30_000);
+  });
   it("an ask answered long ago whose run never resumed does not shield that run from a new send", async () => {
     const owner = "unstick-answered@test";
     const kiko = await connect(owner, [ask(), fauxAssistantMessage(fauxText("Unstuck."))]);
@@ -71,7 +71,7 @@ describe("a send always takes over the chat", () => {
     const list = await kiko.reply(sessionId, "Unstuck.");
     expect(said(list, "Unstuck.")).toBe(1);
     kiko.close();
-  }, 30_000);
+  });
   it("the sweep ends a run that never took a delivered answer, with no send needed", async () => {
     const owner = "unstick-sweep@test";
     const kiko = await connect(owner, [ask()]);
@@ -86,5 +86,5 @@ describe("a send always takes over the chat", () => {
     await until(() => kiko.events.find((event) => event.event === "session.needs" && (event.payload as { needs: unknown }).needs === null), "session.needs cleared");
     await until(async () => ((await kiko.call("session.list")).threads.find((row) => row.id === sessionId)?.busy === false ? true : undefined), "the chat idle");
     kiko.close();
-  }, 30_000);
+  });
 });

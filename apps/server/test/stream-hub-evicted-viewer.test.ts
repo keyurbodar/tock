@@ -86,5 +86,5 @@ describe("a chat viewer across an eviction", () => {
     await feed.until(() => shown("Which hotel?"), "the second question on the socket that watched before the eviction");
     expect(shown("Lisbon")).toBeDefined();
     kiko.close();
-  }, 30_000);
+  });
 });

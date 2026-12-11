@@ -26,5 +26,5 @@ describe("chat memory", () => {
     }, "the consolidated memory");
     expect(memory.core.content).toBe("Owner is planning a Lisbon offsite.");
     kiko.close();
-  }, 30_000);
+  });
 });
