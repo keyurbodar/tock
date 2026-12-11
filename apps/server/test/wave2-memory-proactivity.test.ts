@@ -1,6 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { domainOf, testSeed } from "./support/domain.js";
+import { domainOf, routinesOf, testSeed } from "./support/domain.js";
 import {
   createModels,
   fauxAssistantMessage,
@@ -14,8 +14,8 @@ import { Memory } from "../src/memory/Memory.js";
 import { Embeddings } from "../src/memory/Embeddings.js";
 import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
 import { Vault } from "../src/storage/Vault.js";
-import { assembleMorningBriefSnapshot } from "../src/automation/routine-runner.js";
-import { MORNING_BRIEF_ROUTINE_ID, type RoutineStore } from "../src/automation/routines.js";
+import { assembleMorningBriefSnapshot } from "../src/automation/morning-brief.js";
+import { MORNING_BRIEF_ROUTINE_ID } from "../src/automation/routine-records.js";
 import { resolveFollowupWhen } from "../src/automation/schedule.js";
 import type { Push } from "../src/automation/Push.js";
 import type { Tasks } from "../src/storage/Tasks.js";
@@ -329,10 +329,8 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
     expect(filtered[0]?.id).toBe(id2);
 
     await runInDurableObject(stub, async (instance) => {
-      const doInst = instance as unknown as Pick<TockDO, "cancelFollowup"> & {
-        routines: RoutineStore;
-      };
-      const briefRoutine = doInst.routines.get(MORNING_BRIEF_ROUTINE_ID);
+      const doInst = instance as unknown as Pick<TockDO, "cancelFollowup">;
+      const briefRoutine = routinesOf(instance).get(MORNING_BRIEF_ROUTINE_ID);
       expect(briefRoutine?.schedulerJobId).toBeTruthy();
       expect(await doInst.cancelFollowup(briefRoutine!.schedulerJobId!)).toBe(false);
     });
@@ -418,11 +416,10 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
     });
 
     const emptyRun = await stub.triggerRoutineNow(MORNING_BRIEF_ROUTINE_ID);
-    expect(emptyRun).toEqual({ ran: true, skippedUnchanged: false, wokeModel: false });
+    expect(emptyRun).toMatchObject({ ran: true, skippedUnchanged: false, wokeModel: false });
 
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as {
-        routines: RoutineStore;
         push: Push["Service"];
         tasks: Tasks["Service"];
         domain: DomainRuntime;
@@ -430,7 +427,7 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
         webhooks: Webhooks["Service"];
         harness: { messages: (opts: { session: string }) => Promise<unknown[]> };
       };
-      const runs = doInst.routines.listRuns(MORNING_BRIEF_ROUTINE_ID);
+      const runs = routinesOf(instance).listRuns(MORNING_BRIEF_ROUTINE_ID);
       expect(runs[0]).toMatchObject({
         status: "done",
         changed: false,
@@ -464,7 +461,7 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
     });
 
     const nonEmptyRun = await stub.triggerRoutineNow(MORNING_BRIEF_ROUTINE_ID);
-    expect(nonEmptyRun).toEqual({ ran: true, skippedUnchanged: false, wokeModel: true });
+    expect(nonEmptyRun).toMatchObject({ ran: true, skippedUnchanged: false, wokeModel: true });
 
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as {

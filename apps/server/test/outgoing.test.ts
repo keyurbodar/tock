@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { env, runInDurableObject } from "cloudflare:test";
-import { HEARTBEAT_ROUTINE_ID, MORNING_BRIEF_ROUTINE_ID, type RoutineStore } from "../src/automation/routines.js";
+import { HEARTBEAT_ROUTINE_ID, MORNING_BRIEF_ROUTINE_ID } from "../src/automation/routine-records.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
+import { routinesOf } from "./support/domain.js";
 import { connect, toolResult } from "./support/rpc.js";
 
 const testEnv = env as unknown as Env;
@@ -78,7 +79,7 @@ describe("built-in routine prompts", () => {
     await stub.updateSettings({ timezone: "UTC", proactiveHeartbeat: true, morningBriefTime: "08:00" });
     await stub.syncProactiveRoutines();
     await runInDurableObject(stub, async (instance) => {
-      const { routines } = instance as unknown as { routines: RoutineStore };
+      const routines = routinesOf(instance);
       for (const id of [HEARTBEAT_ROUTINE_ID, MORNING_BRIEF_ROUTINE_ID]) {
         const current = routines.get(id)!;
         await routines.upsert({ ...current, prompt: "Prepare drafts and queue them via propose_action for owner approval." });

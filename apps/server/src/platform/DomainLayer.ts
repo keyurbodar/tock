@@ -2,6 +2,7 @@ import * as Layer from "effect/Layer";
 import * as Followups from "../automation/Followups.js";
 import * as Pipelines from "../automation/Pipelines.js";
 import * as Push from "../automation/Push.js";
+import * as Routines from "../automation/Routines.js";
 import * as Webhooks from "../automation/Webhooks.js";
 import * as Plugins from "../mcp/Plugins.js";
 import * as McpOAuth from "../mcp/McpOAuth.js";
@@ -52,7 +53,7 @@ const Features = Layer.mergeAll(
 );
 
 /** Services built on the feature tier. */
-const Composite = Layer.mergeAll(Memory.layer, Plugins.layer);
+const Composite = Layer.mergeAll(Memory.layer, Plugins.layer, Routines.layer);
 
 /** Every domain service, built lazily per Durable Object. Requires only the platform services; the schema is ensured first. */
 export const DomainLayer = Composite.pipe(

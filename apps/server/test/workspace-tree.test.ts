@@ -5,7 +5,7 @@ import { compile, type JsonSchema } from "@earendil-works/pi-schema";
 import { MAIN_THREAD_ID } from "@kiko/protocol";
 import { describe, expect, it } from "vitest";
 import type { Pipelines } from "../src/automation/Pipelines.js";
-import type { RoutineStore } from "../src/automation/routines.js";
+import type { Routines } from "../src/automation/Routines.js";
 import type { Webhooks } from "../src/automation/Webhooks.js";
 import type { Threads } from "../src/channels/Threads.js";
 import type { TockDO } from "../src/do/index.js";
@@ -38,7 +38,7 @@ interface DOInternals {
   subagents: SubagentPool;
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
-  routines: RoutineStore;
+  routines: Routines["Service"];
   files: FileStore;
   skills: Skills["Service"];
   workspace: WorkspaceStore;

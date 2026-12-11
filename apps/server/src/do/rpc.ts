@@ -9,7 +9,6 @@ import {
   submitProviderOAuthPrompt,
   validateAndSaveProviderApiKey,
 } from "../runtime/provider-auth.js";
-import { executeRoutine } from "../automation/routine-runner.js";
 import { summarizeSend } from "../channels/summary.js";
 import { isThreadId, type SettledCursor } from "../channels/Threads.js";
 import { searchStoredFiles } from "../files/store.js";
@@ -292,50 +291,6 @@ export async function dispatchRpcRequest(
       return await ctx.domain.runPromise(ctx.plugins.readFile(frame.slug, frame.path));
     case "plugin.upload":
       return await ctx.domain.runPromise(ctx.plugins.uploadArchive(frame.filename, frame.contentBase64));
-    case "routine.list":
-      return await ctx.routines.listViews(ctx.domain.runSync(ctx.settingsStore.get()).timezone);
-    case "routine.runs":
-      return ctx.routines.listRuns(frame.routineId, frame.limit ?? 25).map((r) => ({
-        ...r,
-        threadId: r.sessionId
-          ? (ctx.domain.runSync(ctx.threads.threadOfSession(r.sessionId)) ?? (r.sessionId === ROOT_SESSION ? MAIN_THREAD_ID : null))
-          : null,
-      }));
-    case "routine.upsert": {
-      const tz = ctx.domain.runSync(ctx.settingsStore.get()).timezone;
-      const saved = await ctx.routines.upsert(frame.routine, tz);
-      return await ctx.routines.toView(saved, tz);
-    }
-    case "routine.delete":
-      return { deleted: await ctx.routines.delete(frame.routineId) };
-    case "routine.runNow": {
-      const res = await executeRoutine(ctx, frame.routineId, false, { manual: true });
-      if (res.ran) {
-        ctx.announce("domain.changed", { domain: "schedules", action: "refresh", id: frame.routineId });
-      }
-      return {
-        started: res.ran,
-        routineId: frame.routineId,
-        ...(res.runId ? { runId: res.runId } : {}),
-      };
-    }
-    case "routine.stopRun": {
-      const run = ctx.routines.getActiveRun(frame.routineId, frame.runId);
-      if (!run) {
-        return { stopped: false, routineId: frame.routineId };
-      }
-      if (run.sessionId) {
-        const withdrawn = run.operationId
-          ? await ctx.harness.withdraw(run.sessionId, run.operationId).catch(() => false)
-          : false;
-        if (!withdrawn) {
-          await ctx.endRun(run.sessionId).catch(() => undefined);
-        }
-      }
-      ctx.routines.finishRun(run.id, { status: "skipped", summary: "Stopped by user" });
-      ctx.announce("domain.changed", { domain: "schedules", action: "refresh", id: frame.routineId });
-      return { stopped: true, routineId: frame.routineId, runId: run.id };
-    }
     case "workspace.list": {
       const listOpts =
         frame.includeScratch !== undefined ? { includeScratch: frame.includeScratch } : undefined;
@@ -592,8 +547,6 @@ export async function dispatchRpcRequest(
       }
       return { deleted };
     }
-    case "proactive.sync":
-      return await ctx.routines.syncBuiltins(ctx.domain.runSync(ctx.settingsStore.get()));
     case "skill.list":
       return ctx.domain.runSync(ctx.skills.list());
     case "skill.upsert":

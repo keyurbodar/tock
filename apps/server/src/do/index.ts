@@ -10,8 +10,8 @@ import type { RequestTag, ThreadMeta } from "@kiko/protocol";
 import * as Pipelines from "../automation/Pipelines.js";
 import * as Push from "../automation/Push.js";
 import * as Followups from "../automation/Followups.js";
-import { executeRoutine as runExecuteRoutine } from "../automation/routine-runner.js";
-import { HEARTBEAT_TRIAGE_SESSION, RoutineStore, type RoutineInput } from "../automation/routines.js";
+import { HEARTBEAT_TRIAGE_SESSION, type RoutineInput } from "../automation/routine-records.js";
+import * as Routines from "../automation/Routines.js";
 import type { FollowupWhenInput } from "../automation/schedule.js";
 import type { WebhookDeliveryPayload } from "../platform/DoTasks.js";
 import * as Webhooks from "../automation/Webhooks.js";
@@ -109,7 +109,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly tasks: Tasks["Service"];
   private readonly deliverables: Deliverables["Service"];
   private readonly djs: DjsRuntime;
-  private readonly routines: RoutineStore;
+  private readonly routines: Routines.Routines["Service"];
   private readonly push: Push.Push["Service"];
   private readonly followups: Followups.Followups["Service"];
   private readonly notes: Notes["Service"];
@@ -147,8 +147,8 @@ export class TockDO extends DurableObject<Env> {
 
   readonly scheduler = new Scheduler({
     callbacks: {
-      runRoutine: async (p: { routineId: string }) => { this.domain.runSync(this.guards.resetSlice()); await runExecuteRoutine(this.kikoCtx, p.routineId, false); },
-      retryRoutine: async (p: { routineId: string }) => { this.domain.runSync(this.guards.resetSlice()); await runExecuteRoutine(this.kikoCtx, p.routineId, true); },
+      runRoutine: async (p: { routineId: string }) => { await this.domain.runPromise(this.routines.execute(p.routineId, false)); },
+      retryRoutine: async (p: { routineId: string }) => { await this.domain.runPromise(this.routines.execute(p.routineId, true)); },
       runPipeline: async (p: { pipelineId: string; input?: string }) => { this.domain.runSync(this.guards.resetSlice()); await this.domain.runPromise(this.pipelines.run(p.pipelineId, p.input ?? "")); },
       sweepStuck: async () => { this.domain.runSync(this.guards.resetSlice()); await this.runState.sweepStuck(); },
       sweepAnswered: async () => { this.domain.runSync(this.guards.resetSlice()); await this.runState.sweepStuck(); },
@@ -249,7 +249,7 @@ export class TockDO extends DurableObject<Env> {
       listSkills: () => this.domain.runSync(this.skills.list()),
     });
     this.workspace = new WorkspaceStore(ctx.storage.sql, ctx.storage);
-    this.routines = new RoutineStore(ctx.storage.sql, this.scheduler);
+    this.routines = this.domain.runSync(Routines.Routines);
     this.pipelines = this.domain.runSync(Pipelines.Pipelines);
     this.reports = this.domain.runSync(Reports);
     this.surfaces = this.domain.runSync(Surfaces);
@@ -274,7 +274,7 @@ export class TockDO extends DurableObject<Env> {
       },
     );
     this.kikoCtx = {
-      ctx: this.ctx, env: this.env, domain: this.domain, harness: this.harness, scheduler: this.scheduler,
+      ctx: this.ctx, env: this.env, domain: this.domain, harness: this.harness,
       settingsStore: this.settingsStore, vault: this.vault, memory: this.memory, guards: this.guards,
       mcp: this.mcp, catalog: this.catalog, plugins: this.plugins, subagents: this.subagents, files: this.files, skills: this.skills,
       workspace: this.workspace, routines: this.routines, pipelines: this.pipelines, reports: this.reports,
@@ -336,7 +336,7 @@ export class TockDO extends DurableObject<Env> {
       await this.sessionList.busySessions();
       await this.reconcileRoutineSessions();
       await this.stream.restoreSubscribedWatches();
-      await this.routines.syncBuiltins(this.domain.runSync(this.settingsStore.get()));
+      await this.domain.runPromise(this.routines.syncBuiltins(this.domain.runSync(this.settingsStore.get())));
     } catch (cause) {
       this.warn("wake-recovery", "recovery after wake failed", cause);
     }
@@ -353,7 +353,7 @@ export class TockDO extends DurableObject<Env> {
    */
   private async reconcileRoutineSessions(): Promise<void> {
     const sessionIds = new Set<string>();
-    for (const run of this.routines.listRuns(undefined, 200)) {
+    for (const run of this.domain.runSync(this.routines.listRuns(undefined, 200))) {
       if (run.status !== "running" || !run.sessionId) continue;
       const sid =
         run.sessionId === HEARTBEAT_TRIAGE_SESSION ? heartbeatSessionId(this.ctx.storage.sql) : run.sessionId;
@@ -569,7 +569,7 @@ export class TockDO extends DurableObject<Env> {
     await this.lifecycle.start();
     return ops.updateSettings(this.kikoCtx, patch);
   }
-  async syncProactiveRoutines() { await this.lifecycle.start(); return this.routines.syncBuiltins(this.domain.runSync(this.settingsStore.get())); }
+  async syncProactiveRoutines() { await this.lifecycle.start(); return this.domain.runPromise(this.routines.syncBuiltins(this.domain.runSync(this.settingsStore.get()))); }
   async notifyOwnerNow(title: string, body: string, urgency: NotificationUrgency = "normal") { await this.lifecycle.start(); return ops.notifyOwner(this.kikoCtx, title, body, urgency); }
   async listQueuedNotifications() { await this.lifecycle.start(); return this.domain.runSync(this.push.listQueued()); }
   async flushQueuedNotifications() { await this.lifecycle.start(); return this.domain.runPromise(this.push.flush()); }
@@ -615,9 +615,9 @@ export class TockDO extends DurableObject<Env> {
   async upsertMcpServer(name: string, url: string, headers: Record<string, string> = {}, authMode: "headers" | "oauth" | "sse" = "headers", policy?: McpToolPolicy) { await this.lifecycle.start(); return this.domain.runPromise(this.mcp.upsertServer(name, url, headers, authMode, policy)); }
   async indexMcpTools(serverName: string, tools: ReadonlyArray<{ name: string; description: string; inputSchemaJson: string; readOnly: boolean }>) { await this.lifecycle.start(); return this.domain.runSync(this.mcp.indexMcpTools(serverName, tools)); }
   async searchMcpTools(query: string, opts?: { serverName?: string; limit?: number }) { await this.lifecycle.start(); return this.domain.runSync(this.mcp.searchMcpTools(query, opts)); }
-  async listRoutines() { await this.lifecycle.start(); return this.routines.list(); }
-  async upsertRoutine(input: RoutineInput) { await this.lifecycle.start(); return this.routines.upsert(input, this.domain.runSync(this.settingsStore.get()).timezone); }
-  async triggerRoutineNow(routineId: string) { await this.lifecycle.start(); return runExecuteRoutine(this.kikoCtx, routineId, false); }
+  async listRoutines() { await this.lifecycle.start(); return this.domain.runSync(this.routines.list()); }
+  async upsertRoutine(input: RoutineInput) { await this.lifecycle.start(); return this.domain.runPromise(this.routines.upsert(input, this.domain.runSync(this.settingsStore.get()).timezone)); }
+  async triggerRoutineNow(routineId: string) { await this.lifecycle.start(); return this.domain.runPromise(this.routines.execute(routineId, false)); }
   async upsertWebhook(input: Webhooks.WebhookUpsertInput) { await this.lifecycle.start(); return this.domain.runPromise(this.webhooks.upsertHook(input)); }
   async listWebhooks() { await this.lifecycle.start(); return this.domain.runPromise(this.webhooks.listHooks()); }
   async deleteWebhook(id: string) { await this.lifecycle.start(); return this.domain.runPromise(this.webhooks.deleteHook(id)); }

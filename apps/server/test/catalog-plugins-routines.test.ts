@@ -2,12 +2,11 @@ import * as Effect from "effect/Effect";
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { McpClientCapability } from "../src/platform/DoMcpClient.js";
-import type { Threads } from "../src/channels/Threads.js";
+import { Threads as ThreadsService, type Threads } from "../src/channels/Threads.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { MCPClientManager } from "agents/mcp/client";
 import type { AppEvent, DomainChangedPayload } from "@kiko/protocol";
-import { executeRoutine, type RoutineRunnerDeps } from "../src/automation/routine-runner.js";
-import { RoutineStore, type RoutineSchedulerLike } from "../src/automation/routines.js";
+import type { DoScheduler } from "../src/platform/DoTasks.js";
 import type { TockDO } from "../src/do/index.js";
 import { zipEntries } from "../src/files/zip.js";
 
@@ -17,7 +16,16 @@ import { SubagentPool } from "../src/runtime/subagents.js";
 import { createCoreTools } from "../src/runtime/tools/core.js";
 import type { KikoToolsDeps } from "../src/runtime/tools/helpers.js";
 import { Vault } from "../src/storage/Vault.js";
-import { domainOf as vaultDomainOf, freshGuards, mcpWith, pluginsWith, runtimeFor, skillsWith } from "./support/domain.js";
+import {
+  domainOf as vaultDomainOf,
+  freshGuards,
+  mcpWith,
+  pluginsWith,
+  routinesOf,
+  routinesWith,
+  runtimeFor,
+  skillsWith,
+} from "./support/domain.js";
 import { Settings } from "../src/storage/Settings.js";
 import { domainOf } from "./support/domain.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
@@ -242,10 +250,9 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
   it("computes nextRunAt for routines and executes routine.runNow over WS RPC", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("routine-next-run@test"));
     await runInDurableObject(stub, async (_instance, state) => {
-      const sql = state.storage.sql;
       const jobs = new Map<string, number>();
       let seq = 0;
-      const fakeScheduler: RoutineSchedulerLike = {
+      const fakeScheduler: DoScheduler = {
         async set(when) {
           const id = `job-${++seq}`;
           const t =
@@ -262,14 +269,17 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         },
         async get(id) {
           const time = jobs.get(id);
-          return time !== undefined ? { time } : undefined;
+          return time !== undefined ? { id, callback: "runRoutine", payload: {}, time } : undefined;
+        },
+        async list() {
+          return [];
         },
         async cancel(id) {
           return jobs.delete(id);
         },
       };
 
-      const routines = new RoutineStore(sql, fakeScheduler);
+      const { routines } = routinesWith(state, { scheduler: fakeScheduler });
       const now = new Date("2026-05-01T10:00:00Z");
 
       const daily = await routines.upsert(
@@ -1105,11 +1115,9 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
   it("arms cron routines in user TZ, preserves watch/surface fields on upsert, re-arms on overlap, emits schedules domain.changed, and reports routine.runNow started accurately", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("routine-hardening@test"));
     await runInDurableObject(stub, async (_instance, state) => {
-      const sql = state.storage.sql;
-
       const scheduledCalls: Array<{ id: string; when: Date | string | number }> = [];
       let seq = 0;
-      const fakeScheduler: RoutineSchedulerLike = {
+      const fakeScheduler: DoScheduler = {
         async set(when) {
           const id = `sched-${++seq}`;
           scheduledCalls.push({ id, when });
@@ -1118,13 +1126,24 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         async every() {
           return { id: `sched-${++seq}` };
         },
+        async get() {
+          return undefined;
+        },
+        async list() {
+          return [];
+        },
         async cancel() {
           return true;
         },
       };
 
-      const routines = new RoutineStore(sql, fakeScheduler);
-      const domain = domainOf(_instance);
+      const announced: Array<{ event: string; payload: unknown }> = [];
+      const { domain, routines } = routinesWith(state, {
+        scheduler: fakeScheduler,
+        announce: (event, payload) => announced.push({ event, payload }),
+        sessions: { wake: async () => ({ operationId: "op-1" }) as never },
+        automation: { runCheckScript: async () => ({ ok: true, valueJson: '"ok"' }) },
+      });
       const settingsStore = domain.runSync(Settings);
       domain.runSync(settingsStore.update({ timezone: "America/New_York" }));
 
@@ -1184,30 +1203,10 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(lastWhen instanceof Date ? lastWhen.toISOString() : "").toBe("2026-05-02T13:30:00.000Z");
 
       // 4. executeRoutine re-arms cron routine BEFORE early overlap return, and emits domain.changed on start & finish
-      const announced: Array<{ event: string; payload: unknown }> = [];
-      const runnerDeps = {
-        guards: freshGuards(),
-        routines,
-        domain,
-        settingsStore,
-        threads: { session: () => Effect.undefined },
-        push: { listQueued: () => [], drainQueued: () => [] },
-        tasks: { list: () => [] },
-        emails: { listRecent: () => [] },
-        webhooks: { listErrors: () => [] },
-        workspace: { readScript: () => null },
-        mcp: { callTool: () => Effect.succeed("") },
-        djs: { runCode: async () => ({ ok: true, valueJson: '"ok"' }) },
-        surfaces: { update: () => ({ ok: true }) },
-        scheduler: { set: async () => ({ id: "retry-1" }) },
-        announce: (event: string, payload: unknown) => announced.push({ event, payload }),
-        wakeSession: async () => ({ operationId: "op-1" }),
-      } as unknown as RoutineRunnerDeps;
-
       // Start an active run to force overlap skip
       const activeRunId = routines.startRun(cronRoutine.id);
       const schedBeforeOverlap = scheduledCalls.length;
-      const overlapRes = await executeRoutine(runnerDeps, cronRoutine.id, false);
+      const overlapRes = await routines.execute(cronRoutine.id, false);
       expect(overlapRes).toEqual({ ran: false, skippedUnchanged: false, wokeModel: false });
       // Chain was STILL re-armed despite overlap skip!
       expect(scheduledCalls.length).toBe(schedBeforeOverlap + 1);
@@ -1228,7 +1227,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         now,
       );
       announced.length = 0;
-      const normalRes = await executeRoutine(runnerDeps, quietRoutine.id, false);
+      const normalRes = await routines.execute(quietRoutine.id, false);
       expect(normalRes).toMatchObject({ ran: true, skippedUnchanged: true, wokeModel: false });
       expect(typeof normalRes.runId).toBe("string");
       const scheduleEvents = announced.filter(
@@ -1270,8 +1269,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       })) as { id: string };
 
       await runInDurableObject(client.stub, (instance: TockDO) => {
-        const inner = instance as unknown as { routines: RoutineStore };
-        inner.routines.startRun(active.id);
+        routinesOf(instance).startRun(active.id);
       });
       const runOverlapped = await client.call("routine.runNow", { routineId: active.id });
       expect(runOverlapped).toEqual({ started: false, routineId: active.id });
@@ -1710,10 +1708,9 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
   it("supports manual Run now on paused/quiet routines, enriched listViews stats, routine.stopRun, and missing Pi session auto-healing", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("routine-fixes-unit@test"));
     await runInDurableObject(stub, async (_instance, state) => {
-      const sql = state.storage.sql;
       const scheduledCalls: Array<{ when: Date | string | number; callback: string }> = [];
       let seq = 0;
-      const fakeScheduler: RoutineSchedulerLike = {
+      const fakeScheduler: DoScheduler = {
         async set(when, callback) {
           scheduledCalls.push({ when, callback });
           return { id: `job-${++seq}` };
@@ -1721,14 +1718,29 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         async every() {
           return { id: `job-${++seq}` };
         },
+        async get() {
+          return undefined;
+        },
+        async list() {
+          return [];
+        },
         async cancel() {
           return true;
         },
       };
 
-      const routines = new RoutineStore(sql, fakeScheduler);
-      const domain = domainOf(_instance);
-      const settingsStore = domain.runSync(Settings);
+      const wakeCalls: Array<{ sessionId: string; threadId?: string | null }> = [];
+      const { domain, routines } = routinesWith(state, {
+        scheduler: fakeScheduler,
+        sessions: {
+          wake: async (opts) => {
+            wakeCalls.push({ sessionId: opts.sessionId, threadId: opts.threadId });
+            return { operationId: "op-manual-1", sessionId: "healed-session-1" } as never;
+          },
+        },
+        automation: { runCheckScript: async () => ({ ok: true, valueJson: '"same"' }) },
+      });
+      domain.runSync(domain.runSync(ThreadsService).bind("chan-routine-1", "stale-session-1"));
       const now = new Date("2026-05-01T10:00:00Z");
 
       // 1. Paused routine with quietIfUnchanged=true
@@ -1746,36 +1758,13 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         "UTC",
         now,
       );
-      const wakeCalls: Array<{ sessionId: string; threadId?: string | null }> = [];
-      const runnerDeps = {
-        guards: freshGuards(),
-        routines,
-        domain,
-        settingsStore,
-        threads: { session: (tid: string) => Effect.succeed(tid === "chan-routine-1" ? "stale-session-1" : undefined) },
-        push: { listQueued: () => [], drainQueued: () => [] },
-        tasks: { list: () => [] },
-        emails: { listRecent: () => [] },
-        webhooks: { listErrors: () => [] },
-        workspace: { readScript: () => null },
-        mcp: { callTool: () => Effect.succeed("") },
-        djs: { runCode: async () => ({ ok: true, valueJson: '"same"' }) },
-        surfaces: { update: () => ({ ok: true }) },
-        scheduler: { set: async () => ({ id: "retry-1" }) },
-        announce: () => undefined,
-        wakeSession: async (opts: { sessionId: string; threadId?: string | null }) => {
-          wakeCalls.push({ sessionId: opts.sessionId, threadId: opts.threadId });
-          return { operationId: "op-manual-1", session: "healed-session-1", accepted: true, sessionId: "healed-session-1" };
-        },
-      } as unknown as RoutineRunnerDeps;
-
       // Non-manual execution refuses paused routine
-      const nonManual = await executeRoutine(runnerDeps, pausedQuiet.id, false);
+      const nonManual = await routines.execute(pausedQuiet.id, false);
       expect(nonManual).toEqual({ ran: false, skippedUnchanged: false, wokeModel: false });
 
       // Manual execution runs paused routine, skips quietIfUnchanged, does NOT arm scheduler, and records live sessionId
       const schedBeforeManual = scheduledCalls.length;
-      const manualRes = await executeRoutine(runnerDeps, pausedQuiet.id, false, { manual: true });
+      const manualRes = await routines.execute(pausedQuiet.id, false, { manual: true });
       expect(manualRes.ran).toBe(true);
       expect(manualRes.skippedUnchanged).toBe(false);
       expect(manualRes.wokeModel).toBe(true);
@@ -1868,9 +1857,9 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       // Seed an active run with a sessionId & operationId, then stop it via routine.stopRun
       let activeRunId = "";
       await runInDurableObject(client.stub, (instance: TockDO) => {
-        const inner = instance as unknown as { routines: RoutineStore };
-        activeRunId = inner.routines.startRun(created.id);
-        inner.routines.attachOperation(activeRunId, "1", "op-active-stop");
+        const routines = routinesOf(instance);
+        activeRunId = routines.startRun(created.id);
+        routines.attachOperation(activeRunId, "1", "op-active-stop");
       });
 
       const runsBeforeStop = (await client.call("routine.runs", { routineId: created.id })) as Array<{

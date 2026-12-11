@@ -211,7 +211,7 @@ export async function importBackupAndSync(
 ): Promise<{ restored: Record<string, number> }> {
   const result = await importPortableZip(ctx.ctx.storage, bytes);
   ctx.domain.runSync(ctx.memory.invalidateCaches());
-  await ctx.routines.resyncAll(ctx.domain.runSync(ctx.settingsStore.get()).timezone);
+  await ctx.domain.runPromise(ctx.routines.resyncAll(ctx.domain.runSync(ctx.settingsStore.get()).timezone));
   return result;
 }
 
@@ -317,7 +317,7 @@ export async function updateSettings(
     }
   }
   if (patch.proactiveHeartbeat !== undefined || patch.morningBriefTime !== undefined || patch.timezone !== undefined) {
-    await ctx.routines.syncBuiltins(updated, patch.timezone !== undefined);
+    await ctx.domain.runPromise(ctx.routines.syncBuiltins(updated, patch.timezone !== undefined));
   }
   return updated;
 }

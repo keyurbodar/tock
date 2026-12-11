@@ -27,7 +27,7 @@ import { isBackgroundReadOnlyViolation } from "../src/runtime/resilience.js";
 import { SubagentPool, type SubagentStatusEvent } from "../src/runtime/subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { PipelineRunRecord, Pipelines } from "../src/automation/Pipelines.js";
-import type { RoutineStore } from "../src/automation/routines.js";
+import type { Routines } from "../src/automation/Routines.js";
 import type { Vault } from "../src/storage/Vault.js";
 import type { KikoContext } from "../src/do/context.js";
 import { nameThread } from "../src/do/session-ops.js";
@@ -43,7 +43,7 @@ interface DOInternals {
   subagents: SubagentPool;
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
-  routines: RoutineStore;
+  routines: Routines["Service"];
   files: FileStore;
   skills: Skills["Service"];
   workspace: WorkspaceStore;

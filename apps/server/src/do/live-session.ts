@@ -1,6 +1,6 @@
 import { MAIN_THREAD_ID } from "@kiko/protocol";
 import { ROOT_SESSION } from "agents/harness/pi";
-import { HEARTBEAT_TRIAGE_SESSION } from "../automation/routines.js";
+import { HEARTBEAT_TRIAGE_SESSION } from "../automation/routine-records.js";
 import type { KikoContext } from "./context.js";
 import { isMissingPiSessionError } from "./frames.js";
 

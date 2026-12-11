@@ -88,11 +88,11 @@ export class RunSettlement {
     const at = failure?.reason === "aborted" ? 0 : typeof reply?.timestamp === "number" ? reply.timestamp : Date.now();
     const meta = this.deps.isTriageSessionId(sessionId) ? null : this.ctx.domain.runSync(this.ctx.threads.replied(threadId, at, summary));
     if (meta) this.ctx.broadcastMeta(threadId, meta);
-    const settledRun = this.ctx.routines.settleByOperationOrSession(
+    const settledRun = this.ctx.domain.runSync(this.ctx.routines.settleByOperationOrSession(
       this.deps.lastOperationId.get(sessionId),
       sessionId,
       failure ? { status: "failed", error: failure.detail ?? failure.reason } : { status: "done", summary: summary.preview || null },
-    );
+    ));
     if (settledRun) {
       this.ctx.stream.announce("domain.changed", { domain: "schedules", action: "refresh", id: settledRun.routineId });
     }

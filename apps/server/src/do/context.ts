@@ -11,7 +11,7 @@ import { fileParts, type ArtifactRefreshResult, type Mention, type ThreadMeta } 
 import type { Pipelines } from "../automation/Pipelines.js";
 import type { Followups } from "../automation/Followups.js";
 import type { Push } from "../automation/Push.js";
-import type { RoutineStore } from "../automation/routines.js";
+import type { Routines } from "../automation/Routines.js";
 import type { Webhooks } from "../automation/Webhooks.js";
 import type { EmailStore } from "../channels/email.js";
 import { replyOutboundEmail, sendOutboundEmail } from "../channels/email-service.js";
@@ -50,21 +50,12 @@ import type { PendingAskRecord, RunStateStore } from "./run-state.js";
 import { inputText } from "./stream-diff.js";
 import type { SessionStreamHub } from "./stream.js";
 
-export interface KikoScheduler {
-  set(
-    when: Date | string | number,
-    callback: "retryRoutine",
-    payload: { routineId: string },
-  ): Promise<unknown>;
-}
-
 /** Single immutable dependency context constructed once per TockDO instance. */
 export interface KikoContext {
   readonly ctx: DurableObjectState;
   readonly env: Env;
   readonly domain: DomainRuntime;
   readonly harness: PiHarness;
-  readonly scheduler: KikoScheduler;
   readonly settingsStore: Settings["Service"];
   readonly vault: Vault["Service"];
   readonly memory: Memory["Service"];
@@ -76,7 +67,7 @@ export interface KikoContext {
   readonly files: FileStore;
   readonly skills: Skills["Service"];
   readonly workspace: WorkspaceStore;
-  readonly routines: RoutineStore;
+  readonly routines: Routines["Service"];
   readonly pipelines: Pipelines["Service"];
   readonly reports: Reports["Service"];
   readonly surfaces: Surfaces["Service"];

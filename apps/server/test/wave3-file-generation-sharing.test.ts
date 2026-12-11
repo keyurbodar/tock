@@ -24,7 +24,7 @@ import type { Guards } from "../src/runtime/Guards.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { Pipelines } from "../src/automation/Pipelines.js";
-import type { RoutineStore } from "../src/automation/routines.js";
+import type { Routines } from "../src/automation/Routines.js";
 import type { Vault } from "../src/storage/Vault.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import type { Webhooks } from "../src/automation/Webhooks.js";
@@ -39,7 +39,7 @@ interface DOInternals {
   subagents: SubagentPool;
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
-  routines: RoutineStore;
+  routines: Routines["Service"];
   files: FileStore;
   skills: Skills["Service"];
   workspace: WorkspaceStore;

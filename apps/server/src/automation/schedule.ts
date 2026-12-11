@@ -47,6 +47,19 @@ export const evaluateSchedule = <A>(compute: () => A): Effect.Effect<A, Schedule
     }
   });
 
+/** The next RRULE occurrence as an effect; rrule loads on first use. */
+export const nextRrule = (
+  rrule: string,
+  timezone: string,
+  now: Date,
+): Effect.Effect<Date | null, ScheduleInvalid> =>
+  Effect.promise(() =>
+    nextRruleOccurrence(rrule, timezone, now).then(
+      (next): Effect.Effect<Date | null, ScheduleInvalid> => Effect.succeed(next),
+      refail,
+    ),
+  ).pipe(Effect.flatten);
+
 export const DTSTART_LINE_RE = /^\s*DTSTART(?:;([^:\r\n]+))?:([^\r\n]+)/im;
 const WALL_CLOCK_RE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
 const EXPLICIT_OFFSET_RE = /(?:[zZ]|[+-]\d{2}:?\d{2})$/;
@@ -85,13 +98,20 @@ function localFloatingDate(date: Date, timezone: string): Date {
   return new Date(Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second));
 }
 
-export function formatDtstart(date: Date, timezone: string): string {
+function formatDtstart(date: Date, timezone: string): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   if (timezone.toUpperCase() === "UTC") {
     return `DTSTART:${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}T${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
   }
   const p = localPartsInZone(date, timezone);
   return `DTSTART;TZID=${timezone}:${p.year}${pad(p.month)}${pad(p.day)}T${pad(p.hour)}${pad(p.minute)}${pad(p.second)}`;
+}
+
+/** The schedule as stored: an RRULE without DTSTART is anchored at `at` so later reschedules keep its phase. */
+export function anchorRrule(rrule: string, at: Date, timezone: string): string {
+  if (DTSTART_LINE_RE.test(rrule)) return rrule;
+  const rruleLine = /^\s*RRULE:/im.test(rrule) ? rrule : `RRULE:${rrule}`;
+  return `${formatDtstart(at, timezone)}\n${rruleLine}`;
 }
 
 function wallClockToUtcMs(

@@ -293,16 +293,16 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     expect(routine.autoDeleteOnMatch).toBe(true);
 
     const r1 = await stub.triggerRoutineNow(routine.id);
-    expect(r1).toEqual({ ran: true, skippedUnchanged: true, wokeModel: false });
+    expect(r1).toMatchObject({ ran: true, skippedUnchanged: true, wokeModel: false });
     expect((await stub.listRoutines()).some((r) => r.id === routine.id)).toBe(true);
 
     const r2 = await stub.triggerRoutineNow(routine.id);
-    expect(r2).toEqual({ ran: true, skippedUnchanged: true, wokeModel: false });
+    expect(r2).toMatchObject({ ran: true, skippedUnchanged: true, wokeModel: false });
     expect((await stub.listRoutines()).some((r) => r.id === routine.id)).toBe(true);
 
     await stub.runCodemode(`await kiko.fsWrite("/workspace/job-state.txt", "completed:ok");`);
     const r3 = await stub.triggerRoutineNow(routine.id);
-    expect(r3).toEqual({ ran: true, skippedUnchanged: false, wokeModel: true });
+    expect(r3).toMatchObject({ ran: true, skippedUnchanged: false, wokeModel: true });
     expect((await stub.listRoutines()).some((r) => r.id === routine.id)).toBe(false);
   });
 

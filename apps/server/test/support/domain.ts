@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Routines from "../../src/automation/Routines.js";
 import * as Mcp from "../../src/mcp/Mcp.js";
 import * as Embeddings from "../../src/memory/Embeddings.js";
 import * as Memory from "../../src/memory/Memory.js";
@@ -176,6 +177,45 @@ export const mcpWith = (
     testSeed({ ctx: state, env: testEnv as unknown as WorkerEnv, mcpClient, announce: onAnnounce }),
   );
   return { domain, mcp: view(domain, domain.runSync(Mcp.Mcp), MCP_ASYNC) };
+};
+
+const ROUTINES_ASYNC = [
+  "toView",
+  "listViews",
+  "upsert",
+  "resyncAll",
+  "reschedule",
+  "syncBuiltins",
+  "delete",
+  "execute",
+] as const;
+
+/** The Routines service of a TockDO instance's own runtime: alarm-touching methods return promises, the rest run synchronously. */
+export const routinesOf = (instance: unknown) => {
+  const domain = domainOf(instance);
+  return view(domain, domain.runSync(Routines.Routines), ROUTINES_ASYNC);
+};
+
+/** Routines on a fresh runtime over `state`, with the seed's scheduler or event sink, and any session or automation callbacks, replaced. */
+export const routinesWith = (
+  state: DurableObjectState,
+  overrides: Partial<Pick<DoSeed, "scheduler" | "announce">> & {
+    readonly sessions?: Partial<DoSeed["sessions"]>;
+    readonly automation?: Partial<DoSeed["automation"]>;
+  } = {},
+) => {
+  const seed = testSeed({
+    ctx: state,
+    env: testEnv as unknown as WorkerEnv,
+    ...(overrides.scheduler ? { scheduler: overrides.scheduler } : {}),
+    ...(overrides.announce ? { announce: overrides.announce } : {}),
+  });
+  const domain = makeDomainRuntime({
+    ...seed,
+    sessions: { ...seed.sessions, ...overrides.sessions },
+    automation: { ...seed.automation, ...overrides.automation },
+  });
+  return { domain, routines: view(domain, domain.runSync(Routines.Routines), ROUTINES_ASYNC) };
 };
 
 /** A Clock whose wall time is `now()`, for tests that step time by hand. */

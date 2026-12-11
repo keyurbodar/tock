@@ -1,0 +1,445 @@
+import { CLOCK_TIME_RE, newRoutineId, newRunId, type RoutineView } from "@kiko/protocol";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { DoStorage } from "../platform/DoStorage.js";
+import { DoTasks } from "../platform/DoTasks.js";
+import { DomainEvents } from "../platform/DomainEvents.js";
+import type { OwnerSettings, RoutineRecord } from "../types.js";
+import { makeExecute } from "./routine-execute.js";
+import * as Ledger from "./routine-ledger.js";
+import {
+  builtinRoutines,
+  builtinUnchanged,
+  deriveTriggerKind,
+  EMPTY_RUN_STATS,
+  mapRoutineRow,
+  ROUTINE_COLUMNS,
+  RoutineInvalid,
+  toRoutineInput,
+  type RoutineExecution,
+  type RoutineInput,
+  type RoutineRunOutcome,
+  type RoutineRunRecord,
+  type RoutineRunStats,
+} from "./routine-records.js";
+import {
+  anchorRrule,
+  DTSTART_LINE_RE,
+  evaluateSchedule,
+  nextCronOccurrence,
+  nextLocalOccurrence,
+  nextRrule,
+  type ScheduleInvalid,
+} from "./schedule.js";
+
+type ScheduleError = RoutineInvalid | ScheduleInvalid;
+
+/** Scheduled and watch-driven routines: definitions, their alarms, the run ledger, and execution. */
+export class Routines extends Context.Service<
+  Routines,
+  {
+    readonly list: () => Effect.Effect<RoutineRecord[]>;
+    readonly get: (id: string) => Effect.Effect<RoutineRecord | undefined>;
+    readonly toView: (routine: RoutineRecord, timezone?: string, now?: Date) => Effect.Effect<RoutineView>;
+    readonly listViews: (timezone?: string, now?: Date) => Effect.Effect<RoutineView[]>;
+    readonly upsert: (input: RoutineInput, timezone?: string, now?: Date) => Effect.Effect<RoutineRecord, ScheduleError>;
+    /** Re-arms every routine's alarm, disabling consumed one-shots (after a backup import). */
+    readonly resyncAll: (timezone: string) => Effect.Effect<void, ScheduleError>;
+    /** Arms the next occurrence of a daily, cron or RRULE routine; disables a finished RRULE or consumed one-shot. */
+    readonly reschedule: (
+      id: string,
+      timezone: string,
+      now?: Date,
+    ) => Effect.Effect<RoutineRecord | undefined, ScheduleInvalid>;
+    readonly syncBuiltins: (
+      settings: OwnerSettings,
+      forceRescheduleDaily?: boolean,
+    ) => Effect.Effect<{ heartbeat: RoutineRecord; morningBrief: RoutineRecord }, ScheduleError>;
+    readonly delete: (id: string) => Effect.Effect<boolean>;
+    readonly hasActiveRun: (routineId: string) => Effect.Effect<boolean>;
+    readonly getActiveRun: (routineId: string, runId?: string) => Effect.Effect<RoutineRunRecord | null>;
+    readonly startRun: (routineId: string) => Effect.Effect<string>;
+    readonly attachOperation: (runId: string, sessionId: string, operationId: string) => Effect.Effect<void>;
+    readonly settleByOperationOrSession: (
+      operationId: string | null | undefined,
+      sessionId: string,
+      outcome: { status: "done" | "failed"; error?: string | null; summary?: string | null },
+    ) => Effect.Effect<RoutineRunRecord | null>;
+    readonly finishRun: (runId: string, outcome: RoutineRunOutcome) => Effect.Effect<void>;
+    readonly listRuns: (routineId?: string, limit?: number) => Effect.Effect<RoutineRunRecord[]>;
+    /** Runs a routine now: its watch or check, then a surface patch or a model wake. A failure is recorded, then retried once. */
+    readonly execute: (
+      routineId: string,
+      isRetry?: boolean,
+      opts?: { readonly manual?: boolean },
+    ) => Effect.Effect<RoutineExecution>;
+  }
+>()("@kiko/server/automation/Routines") {}
+
+const make = Effect.gen(function* () {
+  const { sql } = yield* DoStorage;
+  const tasks = yield* DoTasks;
+  const events = yield* DomainEvents;
+  let runInserts = 0;
+
+  const read = (id: string): RoutineRecord | undefined => {
+    const row = sql.exec(`SELECT ${ROUTINE_COLUMNS} FROM tock_routines WHERE id = ?`, id).toArray()[0];
+    return row ? mapRoutineRow(row) : undefined;
+  };
+  const wallClock = Effect.map(DateTime.now, DateTime.toDateUtc);
+  const changed = (action: "upsert" | "delete", id: string, channelId: string | null | undefined) =>
+    events.changed("schedules", { action, id, ...(channelId ? { channelId } : {}) });
+
+  const list = Effect.fn("Routines.list")(() =>
+    Effect.sync(() =>
+      sql.exec(`SELECT ${ROUTINE_COLUMNS} FROM tock_routines ORDER BY name ASC`).toArray().map(mapRoutineRow),
+    ),
+  );
+  const get = Effect.fn("Routines.get")((id: string) => Effect.sync(() => read(id)));
+
+  /** The scheduled job's own time when it has one (seconds or ms), else null. */
+  const jobTime = Effect.fnUntraced(function* (jobId: string | null) {
+    if (!jobId) return { found: false, time: null };
+    const job = yield* tasks.get(jobId);
+    if (job && Number.isFinite(job.time)) return { found: true, time: job.time > 1e12 ? job.time : job.time * 1000 };
+    return { found: job !== undefined, time: null };
+  });
+
+  const computeNextRunAt = Effect.fnUntraced(
+    function* (routine: RoutineRecord, timezone: string, now: Date) {
+      if (!routine.enabled) return null;
+      switch (routine.scheduleType) {
+        case "daily":
+          return (yield* evaluateSchedule(() => nextLocalOccurrence(routine.schedule, timezone, now))).getTime();
+        case "rrule":
+          return (yield* nextRrule(routine.schedule, timezone, now))?.getTime() ?? null;
+        case "cron":
+          return (yield* evaluateSchedule(() => nextCronOccurrence(routine.schedule, timezone, now))).getTime();
+        case "interval": {
+          const job = yield* jobTime(routine.schedulerJobId);
+          if (job.time !== null) return job.time;
+          const secs = Math.max(10, Number(routine.schedule));
+          return Number.isFinite(secs) ? (routine.lastRunAt ?? routine.updatedAt) + secs * 1000 : null;
+        }
+        case "delayed": {
+          const job = yield* jobTime(routine.schedulerJobId);
+          if (job.time !== null) return job.time;
+          if (routine.schedulerJobId && !job.found) return null;
+          if (routine.lastRunAt !== null && routine.schedulerJobId === null) return null;
+          const secs = Math.max(1, Number(routine.schedule));
+          return Number.isFinite(secs) ? routine.updatedAt + secs * 1000 : null;
+        }
+      }
+    },
+    (effect) => effect.pipe(Effect.catchCause(() => Effect.succeed(null))),
+  );
+
+  /** A one-shot `delayed` routine that already ran or whose job already fired. */
+  const isDelayedConsumed = Effect.fnUntraced(function* (routine: RoutineRecord) {
+    if (routine.scheduleType !== "delayed") return false;
+    if (routine.lastRunAt !== null && !routine.schedulerJobId) return true;
+    if (!routine.schedulerJobId) return false;
+    const job = yield* tasks.get(routine.schedulerJobId).pipe(Effect.catchCause(() => Effect.undefined));
+    return !job;
+  });
+
+  const disable = Effect.fnUntraced(function* (routine: RoutineRecord) {
+    sql.exec(
+      `UPDATE tock_routines SET enabled = 0, scheduler_job_id = NULL, updated_at = ? WHERE id = ?`,
+      yield* Clock.currentTimeMillis,
+      routine.id,
+    );
+    yield* changed("upsert", routine.id, routine.channelId);
+  });
+
+  const toView = Effect.fn("Routines.toView")(function* (
+    routine: RoutineRecord,
+    timezone = "UTC",
+    now?: Date,
+    preloaded?: RoutineRunStats,
+  ) {
+    const at = now ?? (yield* wallClock);
+    const stats =
+      preloaded ??
+      Ledger.loadRunStats(sql, yield* Clock.currentTimeMillis, at.getTime(), routine.id).get(routine.id) ??
+      EMPTY_RUN_STATS;
+    return {
+      ...routine,
+      triggerKind: deriveTriggerKind(routine),
+      nextRunAt: yield* computeNextRunAt(routine, timezone, at),
+      ...stats,
+    } satisfies RoutineView;
+  });
+
+  const listViews = Effect.fn("Routines.listViews")(function* (timezone = "UTC", now?: Date) {
+    const items = yield* list();
+    if (items.length === 0) return [];
+    const at = now ?? (yield* wallClock);
+    const stats = Ledger.loadRunStats(sql, yield* Clock.currentTimeMillis, at.getTime());
+    return yield* Effect.forEach(items, (r) => toView(r, timezone, at, stats.get(r.id) ?? EMPTY_RUN_STATS));
+  });
+
+  /** Validates the schedule and arms its first job when enabled; RRULEs get a stored DTSTART anchor. */
+  const armSchedule = Effect.fnUntraced(function* (input: RoutineInput, id: string, timezone: string, now: Date) {
+    const trimmed = input.schedule.trim();
+    const seconds = trimmed.length > 0 ? Number(trimmed) : Number.NaN;
+    switch (input.scheduleType) {
+      case "interval": {
+        if (!Number.isFinite(seconds) || seconds <= 0) {
+          return yield* new RoutineInvalid({ reason: "interval", schedule: input.schedule });
+        }
+        if (!input.enabled) return { schedule: trimmed, enabled: false, jobId: null };
+        const job = yield* tasks.every(Math.max(10, seconds), "runRoutine", { routineId: id });
+        return { schedule: trimmed, enabled: true, jobId: job.id };
+      }
+      case "delayed": {
+        if (!Number.isFinite(seconds) || seconds <= 0) {
+          return yield* new RoutineInvalid({ reason: "delayed", schedule: input.schedule });
+        }
+        if (!input.enabled) return { schedule: trimmed, enabled: false, jobId: null };
+        const job = yield* tasks.schedule(Math.max(1, seconds), "runRoutine", { routineId: id });
+        return { schedule: trimmed, enabled: true, jobId: job.id };
+      }
+      case "daily": {
+        if (!CLOCK_TIME_RE.test(trimmed)) {
+          return yield* new RoutineInvalid({ reason: "daily", schedule: input.schedule });
+        }
+        const when = yield* evaluateSchedule(() => nextLocalOccurrence(trimmed, timezone, now));
+        if (!input.enabled) return { schedule: trimmed, enabled: false, jobId: null };
+        const job = yield* tasks.schedule(when, "runRoutine", { routineId: id });
+        return { schedule: trimmed, enabled: true, jobId: job.id };
+      }
+      case "rrule": {
+        const when = yield* nextRrule(trimmed, timezone, now);
+        // Every DTSTART-less RRULE is stored anchored, so later reschedules keep its phase.
+        const schedule = anchorRrule(trimmed, when ?? now, timezone);
+        if (!input.enabled || !when) return { schedule, enabled: false, jobId: null };
+        const job = yield* tasks.schedule(when, "runRoutine", { routineId: id });
+        return { schedule, enabled: true, jobId: job.id };
+      }
+      case "cron": {
+        const when = yield* evaluateSchedule(() => nextCronOccurrence(trimmed, timezone, now));
+        if (!Number.isFinite(when.getTime())) {
+          return yield* new RoutineInvalid({ reason: "cron", schedule: input.schedule });
+        }
+        if (!input.enabled) return { schedule: trimmed, enabled: false, jobId: null };
+        const job = yield* tasks.schedule(when, "runRoutine", { routineId: id });
+        return { schedule: trimmed, enabled: true, jobId: job.id };
+      }
+    }
+  });
+
+  const upsert = Effect.fn("Routines.upsert")(function* (input: RoutineInput, timezone = "UTC", now?: Date) {
+    const name = input.name.trim();
+    if (!name) return yield* new RoutineInvalid({ reason: "name_required", schedule: input.schedule });
+    const prompt = input.prompt.trim();
+    if (!prompt) return yield* new RoutineInvalid({ reason: "prompt_required", schedule: input.schedule });
+    const id = input.id || newRoutineId();
+    const existing = read(id);
+    const armed = yield* armSchedule(input, id, timezone, now ?? (yield* wallClock));
+    if (existing?.schedulerJobId && existing.schedulerJobId !== armed.jobId) {
+      yield* tasks.cancel(existing.schedulerJobId);
+    }
+    const description =
+      input.description === undefined
+        ? (existing?.description ?? null)
+        : input.description === null
+          ? null
+          : input.description.trim() || null;
+    const keep = <K extends keyof RoutineInput & keyof RoutineRecord>(key: K, fallback: RoutineRecord[K]) =>
+      input[key] !== undefined ? input[key] : (existing?.[key] ?? fallback);
+    const channelId = keep("channelId", null);
+    sql.exec(
+      `INSERT INTO tock_routines (${ROUTINE_COLUMNS})
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         name = excluded.name,
+         description = excluded.description,
+         trigger_kind = excluded.trigger_kind,
+         schedule = excluded.schedule,
+         schedule_type = excluded.schedule_type,
+         prompt = excluded.prompt,
+         check_script = excluded.check_script,
+         quiet_if_unchanged = excluded.quiet_if_unchanged,
+         enabled = excluded.enabled,
+         scheduler_job_id = excluded.scheduler_job_id,
+         updated_at = excluded.updated_at,
+         channel_id = excluded.channel_id,
+         watch_kind = excluded.watch_kind,
+         watch_target = excluded.watch_target,
+         auto_delete_on_match = excluded.auto_delete_on_match,
+         surface_id = excluded.surface_id`,
+      id,
+      name,
+      description,
+      keep("triggerKind", null),
+      armed.schedule,
+      input.scheduleType,
+      prompt,
+      input.checkScript ?? null,
+      input.quietIfUnchanged ? 1 : 0,
+      existing?.lastHash ?? null,
+      armed.enabled ? 1 : 0,
+      armed.jobId,
+      existing?.lastRunAt ?? null,
+      yield* Clock.currentTimeMillis,
+      channelId,
+      keep("watchKind", null),
+      keep("watchTarget", null),
+      keep("autoDeleteOnMatch", false) ? 1 : 0,
+      keep("surfaceId", null),
+    );
+    yield* changed("upsert", id, channelId);
+    return read(id)!;
+  });
+
+  const resyncAll = Effect.fn("Routines.resyncAll")(function* (timezone: string) {
+    for (const routine of yield* list()) {
+      if (!routine.enabled && !routine.schedulerJobId) continue;
+      if (routine.enabled && (yield* isDelayedConsumed(routine))) {
+        if (routine.schedulerJobId) yield* tasks.cancel(routine.schedulerJobId).pipe(Effect.ignoreCause);
+        yield* disable(routine);
+        continue;
+      }
+      yield* upsert(toRoutineInput(routine), timezone);
+    }
+  });
+
+  const reschedule = Effect.fn("Routines.reschedule")(function* (id: string, timezone: string, now?: Date) {
+    const routine = read(id);
+    if (!routine || !routine.enabled) return routine;
+    if (routine.scheduleType === "delayed") {
+      if (!(yield* isDelayedConsumed(routine))) return routine;
+      if (routine.schedulerJobId) yield* tasks.cancel(routine.schedulerJobId).pipe(Effect.ignoreCause);
+      yield* disable(routine);
+      return read(id);
+    }
+    if (routine.scheduleType === "interval") return routine;
+    const at = now ?? (yield* wallClock);
+    const next =
+      routine.scheduleType === "rrule"
+        ? yield* nextRrule(routine.schedule, timezone, at)
+        : yield* evaluateSchedule(() =>
+            routine.scheduleType === "daily"
+              ? nextLocalOccurrence(routine.schedule, timezone, at)
+              : nextCronOccurrence(routine.schedule, timezone, at),
+          );
+    if (!next) {
+      if (routine.schedulerJobId) yield* tasks.cancel(routine.schedulerJobId);
+      yield* disable(routine);
+      return read(id);
+    }
+    const job = yield* tasks.schedule(next, "runRoutine", { routineId: routine.id });
+    if (routine.schedulerJobId && routine.schedulerJobId !== job.id) yield* tasks.cancel(routine.schedulerJobId);
+    const schedule =
+      routine.scheduleType === "rrule" && !DTSTART_LINE_RE.test(routine.schedule)
+        ? anchorRrule(routine.schedule, next, timezone)
+        : routine.schedule;
+    sql.exec(
+      `UPDATE tock_routines SET scheduler_job_id = ?, schedule = ?, updated_at = ? WHERE id = ?`,
+      job.id,
+      schedule,
+      yield* Clock.currentTimeMillis,
+      id,
+    );
+    yield* changed("upsert", id, routine.channelId);
+    return read(id);
+  });
+
+  const syncBuiltins = Effect.fn("Routines.syncBuiltins")(function* (
+    settings: OwnerSettings,
+    forceRescheduleDaily = false,
+  ) {
+    const sync = Effect.fnUntraced(function* (input: RoutineInput) {
+      const current = input.id ? read(input.id) : undefined;
+      if (!forceRescheduleDaily && current && builtinUnchanged(current, input)) return current;
+      return yield* upsert(input, settings.timezone);
+    });
+    const builtins = builtinRoutines(settings);
+    return { heartbeat: yield* sync(builtins.heartbeat), morningBrief: yield* sync(builtins.morningBrief) };
+  });
+
+  const remove = Effect.fn("Routines.delete")(function* (id: string) {
+    const existing = read(id);
+    if (!existing) return false;
+    if (existing.schedulerJobId) yield* tasks.cancel(existing.schedulerJobId);
+    sql.exec(`DELETE FROM tock_routines WHERE id = ?`, id);
+    sql.exec(`DELETE FROM tock_routine_runs WHERE routine_id = ?`, id);
+    yield* changed("delete", id, existing.channelId);
+    return true;
+  });
+
+  /** Records a run's change hash; a `delayed` routine is one-shot, so running it disables it and clears its job. */
+  const markRun = Effect.fnUntraced(function* (id: string, nextHash: string | null) {
+    const existing = read(id);
+    if (!existing) return;
+    const now = yield* Clock.currentTimeMillis;
+    sql.exec(
+      existing.scheduleType === "delayed"
+        ? `UPDATE tock_routines SET last_hash = ?, last_run_at = ?, updated_at = ?, enabled = 0, scheduler_job_id = NULL WHERE id = ?`
+        : `UPDATE tock_routines SET last_hash = ?, last_run_at = ?, updated_at = ? WHERE id = ?`,
+      nextHash,
+      now,
+      now,
+      id,
+    );
+    yield* changed("upsert", id, existing.channelId);
+  });
+
+  const hasActiveRun = Effect.fn("Routines.hasActiveRun")(function* (routineId: string) {
+    return Ledger.hasActiveRun(sql, routineId, yield* Clock.currentTimeMillis);
+  });
+  const getActiveRun = Effect.fn("Routines.getActiveRun")(function* (routineId: string, runId?: string) {
+    return Ledger.getActiveRun(sql, routineId, runId, yield* Clock.currentTimeMillis);
+  });
+  const startRun = Effect.fn("Routines.startRun")(function* (routineId: string) {
+    const id = newRunId();
+    runInserts += 1;
+    Ledger.insertRun(sql, id, routineId, yield* Clock.currentTimeMillis, runInserts % 64 === 0);
+    return id;
+  });
+  const attachOperation = Effect.fn("Routines.attachOperation")(
+    (runId: string, sessionId: string, operationId: string) =>
+      Effect.sync(() => Ledger.attachOperation(sql, runId, sessionId, operationId)),
+  );
+  const settleByOperationOrSession = Effect.fn("Routines.settleByOperationOrSession")(function* (
+    operationId: string | null | undefined,
+    sessionId: string,
+    outcome: { status: "done" | "failed"; error?: string | null; summary?: string | null },
+  ) {
+    return Ledger.settleRun(sql, operationId, sessionId, outcome, yield* Clock.currentTimeMillis);
+  });
+  const finishRun = Effect.fn("Routines.finishRun")(function* (runId: string, outcome: RoutineRunOutcome) {
+    Ledger.finishRun(sql, runId, outcome, yield* Clock.currentTimeMillis);
+  });
+  const listRuns = Effect.fn("Routines.listRuns")(function* (routineId?: string, limit = 25) {
+    return Ledger.listRuns(sql, routineId, limit, yield* Clock.currentTimeMillis);
+  });
+
+  const execute = yield* makeExecute({ read, reschedule, remove, markRun, hasActiveRun, startRun, finishRun, attachOperation });
+
+  return Routines.of({
+    list,
+    get,
+    toView,
+    listViews,
+    upsert,
+    resyncAll,
+    reschedule,
+    syncBuiltins,
+    delete: remove,
+    hasActiveRun,
+    getActiveRun,
+    startRun,
+    attachOperation,
+    settleByOperationOrSession,
+    finishRun,
+    listRuns,
+    execute,
+  });
+});
+
+export const layer = Layer.effect(Routines, make);
