@@ -55,6 +55,15 @@ async function harnessJobsDrained(sql: SqlStorage): Promise<void> {
   throw new Error("the turn's harness wake job never ran");
 }
 
+/** Waits for a frame the socket must receive, instead of guessing how long delivery takes. */
+async function arrived(seen: () => boolean, what: string): Promise<void> {
+  for (let attempt = 0; attempt < 300; attempt++) {
+    if (seen()) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error(`never received ${what}`);
+}
+
 async function openRpcClient(owner: string) {
   const res = await SELF.fetch("https://kiko.local/ws", {
     headers: { upgrade: "websocket", "x-kiko-owner": owner },
@@ -324,15 +333,12 @@ describe("Cloudflare cost budget gate", () => {
       text: "hello hibernation",
       operationId: "hib-1",
     });
-    await runInDurableObject(stub, async (instance) => {
-      await instance.harness.session(receipt.session).wait(receipt.operationId);
-      await new Promise((r) => setTimeout(r, 100));
-    });
+    await runInDurableObject(stub, (instance) => instance.harness.session(receipt.session).wait(receipt.operationId));
+    await arrived(() => chatEvents.some((e) => e.type === "update" && Boolean(e.entries?.length)), "the turn's update on the socket");
+    await arrived(() => appEvents.some((e) => e.event === "session.status"), "session.status on the socket");
 
     ws.close();
     expect(chatEvents.some((e) => e.type === "snapshot")).toBe(true);
     expect(chatEvents.some((e) => e.type === "synced")).toBe(true);
-    expect(chatEvents.some((e) => e.type === "update" && Boolean(e.entries?.length))).toBe(true);
-    expect(appEvents.some((e) => e.event === "session.status")).toBe(true);
   });
 });
