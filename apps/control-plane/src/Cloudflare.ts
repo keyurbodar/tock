@@ -173,7 +173,8 @@ export class CloudflareApi extends Context.Service<
     readonly refreshTokens: (input: { readonly clientId: string; readonly refreshToken: string }) => Effect.Effect<CloudflareTokens, CloudflareError>;
     readonly listAccounts: (token: string, workerName: string) => Effect.Effect<ReadonlyArray<CloudflareAccount>, CloudflareError>;
     readonly ensureSubdomain: (token: string, accountId: string) => Effect.Effect<string, CloudflareError>;
-    readonly ensureR2Bucket: (token: string, accountId: string) => Effect.Effect<boolean, CloudflareError>;
+    /** Whether the account's `kiko-files` bucket exists now; `false` when R2 is off or Cloudflare does not answer. */
+    readonly ensureR2Bucket: (token: string, accountId: string) => Effect.Effect<boolean>;
     /** `true`/`false` when Cloudflare says so; a failed probe is treated as "exists" so a fresh deploy never reseeds secrets. */
     readonly workerExists: (token: string, accountId: string, workerName: string) => Effect.Effect<boolean, CloudflareError>;
     readonly uploadWorker: (token: string, input: WorkerUpload) => Effect.Effect<void, CloudflareError>;
@@ -325,7 +326,7 @@ export const layer = Layer.effect(
       if (Array.isArray(buckets) && buckets.some((bucket) => resultField(bucket, "name") === "kiko-files")) return true;
       const created = yield* cf(token, `/accounts/${accountId}/r2/buckets`, { method: "POST", json: { name: "kiko-files" } });
       return created.ok || created.status === 409;
-    });
+    }, Effect.orElseSucceed(() => false));
 
     const uploadWorker = Effect.fn("Cloudflare.uploadWorker")(function* (token: string, input: WorkerUpload) {
       const answer = yield* cf(token, `/accounts/${input.accountId}/workers/scripts/${encodeURIComponent(input.workerName)}`, {

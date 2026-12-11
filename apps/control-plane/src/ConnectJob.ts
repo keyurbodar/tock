@@ -191,7 +191,7 @@ const upload = Effect.fn("Deploy.upload")(function* (host: JobHost, job: Job, se
   const [subdomain, r2, exists, bundle, existing] = yield* Effect.all(
     [
       cloudflare.ensureSubdomain(token, accountId),
-      account?.r2Enabled === false ? Effect.succeed(false) : cloudflare.ensureR2Bucket(token, accountId).pipe(Effect.orElseSucceed(() => false)),
+      account?.r2Enabled === false ? Effect.succeed(false) : cloudflare.ensureR2Bucket(token, accountId),
       cloudflare.workerExists(token, accountId, workerName),
       bundles.load(host.env.ASSETS).pipe(Effect.mapError((e) => new StepFailed({ fault: "platform", message: "Yuki’s backend package is missing from this deploy.", detail: e.message }))),
       backends.get(host.env.AUTH_DB, host.env.CONTROL_PLANE_MASTER_KEY, job.clerkUserId).pipe(Effect.orElseSucceed(() => null)),

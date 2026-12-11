@@ -124,7 +124,7 @@ const deploy = Effect.fn("Deploy.upgrade")(function* (request: Request, env: Con
     const [subdomain, r2, exists, bundle] = yield* Effect.all(
       [
         cloudflare.ensureSubdomain(accessToken, accountId),
-        body.preferR2 === false ? Effect.succeed(false) : cloudflare.ensureR2Bucket(accessToken, accountId).pipe(Effect.orElseSucceed(() => false)),
+        body.preferR2 === false ? Effect.succeed(false) : cloudflare.ensureR2Bucket(accessToken, accountId),
         cloudflare.workerExists(accessToken, accountId, workerName),
         bundles.load(env.ASSETS).pipe(
           Effect.mapError((e) => new Cloudflare.CloudflareError({ fault: "platform", message: "Yuki’s backend package is missing from this deploy.", detail: e.message })),
