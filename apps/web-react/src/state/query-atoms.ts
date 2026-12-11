@@ -23,7 +23,6 @@ export type QueryKey = readonly unknown[]
 
 const IDLE_TTL = "10 minutes"
 
-/** Loaders are plain promises, so query atoms need no app service: only the shared Reactivity of the atom runtime. */
 const queryRuntime = Atom.runtime(Layer.empty)
 
 const loaders = new Map<string, () => Promise<unknown>>()

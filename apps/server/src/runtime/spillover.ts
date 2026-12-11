@@ -9,7 +9,6 @@ import { capUtf8Bytes } from "../lib/text.js";
 import {
   MAX_WORKSPACE_FILE_BYTES,
   type Workspace,
-  type WorkspaceInvalid,
   type WorkspaceLimit,
 } from "../files/Workspace.js";
 
@@ -220,7 +219,7 @@ export function spillToolResult(
   workspace: Workspace["Service"],
   raw: string,
   opts?: SpilloverOptions,
-): Effect.Effect<SpilloverOutcome, WorkspaceInvalid | WorkspaceLimit, SecureRandom.SecureRandom> {
+): Effect.Effect<SpilloverOutcome, WorkspaceLimit, SecureRandom.SecureRandom> {
   const thresholdBytes = opts?.thresholdBytes ?? SPILLOVER_THRESHOLD_BYTES;
   const bytes = utf8Encoder.encode(raw).byteLength;
   if (bytes <= thresholdBytes) {
@@ -268,11 +267,13 @@ export function spillToolResult(
       hint: truncated ? SPILLOVER_TRUNCATED_HINT : SPILLOVER_HINT,
     };
 
-    yield* workspace.writeScratch(path, storedContent, {
-      now,
-      ttlMs: opts?.ttlMs ?? SPILLOVER_SCRATCH_TTL_MS,
-      pruneEvery: opts?.pruneEvery ?? SPILLOVER_PRUNE_EVERY,
-    });
+    yield* workspace
+      .writeScratch(path, storedContent, {
+        now,
+        ttlMs: opts?.ttlMs ?? SPILLOVER_SCRATCH_TTL_MS,
+        pruneEvery: opts?.pruneEvery ?? SPILLOVER_PRUNE_EVERY,
+      })
+      .pipe(Effect.catchTag("WorkspaceInvalid", Effect.die));
     return {
       spilled: true,
       envelope,

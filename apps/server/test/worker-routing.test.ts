@@ -6,7 +6,6 @@ import type { WorkerEnv as Env } from "../src/worker-env.js";
 const baseEnv = env as unknown as Env;
 
 describe("Durable Object placement", () => {
-  /** Places the owner's DO for one request from `continent` and returns the location hint the namespace received. */
   const placedFrom = async (continent: string | undefined) => {
     const hints: Array<string | undefined> = [];
     const recording = {
@@ -42,7 +41,6 @@ describe("Durable Object placement", () => {
 });
 
 describe("self-hosted web assets", () => {
-  /** Serves `path` with an ASSETS binding that answers every fetch with `asset`. */
   const serve = (path: string, asset: () => Response) =>
     worker.fetch(new Request(`https://kiko.local${path}`), {
       ...baseEnv,

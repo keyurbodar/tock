@@ -230,4 +230,66 @@ describe("downloadUrlToKiko", () => {
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error).toBe("disallowed_or_invalid_url");
   });
+
+  describe("redirects", () => {
+    const seenBy = (respond: (url: string) => Response) => {
+      const seen: Array<{ url: string; redirect: RequestInit["redirect"]; authorization: string | null }> = [];
+      const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        seen.push({ url: request.url, redirect: init?.redirect, authorization: request.headers.get("authorization") });
+        return respond(request.url);
+      }) as typeof fetch;
+      return { seen, fetcher };
+    };
+    const redirectTo = (location: string) => new Response(null, { status: 302, headers: { location } });
+
+    it.each(["http://127.0.0.1/admin", "http://169.254.169.254/latest/meta-data", "https://db.internal/rows"])(
+      "refuses a redirect to %s without requesting it",
+      async (target) => {
+        const { seen, fetcher } = seenBy(() => redirectTo(target));
+        const res = await downloadUrlToKiko({ ...makeMemoryDeps(), fetcher }, { url: "https://example.com/report.csv" });
+        expect(res).toEqual({ ok: false, error: "redirect_to_disallowed_url", status: 302 });
+        expect(seen.map((hop) => hop.url)).toEqual(["https://example.com/report.csv"]);
+      },
+    );
+
+    it("refuses a redirect from https down to http", async () => {
+      const { seen, fetcher } = seenBy(() => redirectTo("http://example.org/report.csv"));
+      const res = await downloadUrlToKiko({ ...makeMemoryDeps(), fetcher }, { url: "https://example.com/report.csv" });
+      expect(res).toEqual({ ok: false, error: "https_to_http_redirect_blocked", status: 302 });
+      expect(seen).toHaveLength(1);
+    });
+
+    it("follows a redirect to another public URL by hand, sending the caller's headers only to the first host", async () => {
+      const deps = makeMemoryDeps();
+      const { seen, fetcher } = seenBy((url) =>
+        url === "https://example.com/report.csv"
+          ? redirectTo("https://cdn.example.net/report.csv")
+          : new Response("a,b\n1,2\n", { headers: { "content-type": "text/csv" } }),
+      );
+      const res = await downloadUrlToKiko(
+        { ...deps, fetcher },
+        { url: "https://example.com/report.csv", headers: { authorization: "Bearer first-host" } },
+      );
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      expect(new TextDecoder().decode(deps.storedFiles.get(res.file!.id)?.bytes)).toBe("a,b\n1,2\n");
+      expect(seen).toEqual([
+        { url: "https://example.com/report.csv", redirect: "manual", authorization: "Bearer first-host" },
+        { url: "https://cdn.example.net/report.csv", redirect: "manual", authorization: null },
+      ]);
+    });
+
+    it("reports a hop it cannot reach as a failed download with no HTTP status, not as a refused redirect", async () => {
+      const { fetcher } = seenBy((url) => {
+        if (url === "https://example.com/report.csv") return redirectTo("https://down.example.net/report.csv");
+        throw new TypeError("network connection lost");
+      });
+      const res = await downloadUrlToKiko({ ...makeMemoryDeps(), fetcher }, { url: "https://example.com/report.csv" });
+      expect(res.ok).toBe(false);
+      if (res.ok) return;
+      expect(res.status).toBeUndefined();
+      expect(["redirect_to_disallowed_url", "https_to_http_redirect_blocked"]).not.toContain(res.error);
+    });
+  });
 });

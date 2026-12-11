@@ -9,7 +9,6 @@ import { ConnectionBlockedError, ConnectionTransientError, type ConnectionPhase 
 import { ConnectionSupervisor } from "./ConnectionSupervisor"
 import * as Rum from "./Rum"
 
-/** A supervisor whose phase the test drives. */
 const supervisor = Effect.gen(function* () {
   const phase = yield* SubscriptionRef.make<ConnectionPhase>({ _tag: "Idle" })
   const appEvents = yield* PubSub.unbounded<AppEvent>()

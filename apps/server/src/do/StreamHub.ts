@@ -17,6 +17,7 @@ import { ChatLog, type ChatPatch } from "../runtime/ChatLog.js";
 import { Guards } from "../runtime/Guards.js";
 import { Steps } from "../runtime/Steps.js";
 import type { QueuedSend } from "../types.js";
+import { DomainEvents } from "../platform/DomainEvents.js";
 import { DoInstance, pi, type PiError } from "./DoInstance.js";
 import { encodeJson } from "../platform/Json.js";
 import { DoState } from "./DoState.js";
@@ -658,6 +659,8 @@ export const layer = Layer.effect(
       });
       yield* subscribe.pipe(Effect.ensuring(Effect.sync(() => pendingSubscribes.get(ws)?.delete(requestId))));
     });
+
+    yield* (yield* DomainEvents).listen(announce);
 
     return StreamHub.of({
       restoreSubscribedWatches,

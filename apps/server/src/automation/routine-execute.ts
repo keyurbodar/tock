@@ -19,7 +19,6 @@ import { Settings } from "../storage/Settings.js";
 import { Surfaces } from "../storage/Surfaces.js";
 import { Tasks } from "../storage/Tasks.js";
 import type { RoutineRecord } from "../types.js";
-import { AutomationHost } from "./AutomationHost.js";
 import { assembleMorningBriefSnapshot, type MorningBriefSnapshot } from "./morning-brief.js";
 import { Push } from "./Push.js";
 import {
@@ -33,6 +32,8 @@ import {
 import { extractSurfacePatches, parseMcpWatchTarget, WATCH_URL_MAX_BYTES } from "./routine-watch.js";
 import { evaluateSchedule, isWithinQuietHours, type ScheduleInvalid } from "./schedule.js";
 import { Webhooks } from "./Webhooks.js";
+import { Email } from "../channels/Email.js";
+import { Djs } from "../runtime/Djs.js";
 
 /** A watch or check that could not produce its payload; the run records the message as its error. */
 class RoutineWatchFailed extends Schema.TaggedError<RoutineWatchFailed>()("RoutineWatchFailed", {
@@ -93,7 +94,8 @@ export const makeExecute = Effect.fnUntraced(function* (store: RoutineStoreOps) 
   const sessions = yield* DoSessions;
   const alarms = yield* DoTasks;
   const events = yield* DomainEvents;
-  const host = yield* AutomationHost;
+  const djs = yield* Djs;
+  const email = yield* Email;
   const workspace = yield* Workspace;
   const http = yield* HttpClient.HttpClient;
 
@@ -153,7 +155,7 @@ export const makeExecute = Effect.fnUntraced(function* (store: RoutineStoreOps) 
       });
     }
     if (scriptSource) {
-      const checked = yield* host.runCheckScript(scriptSource);
+      const checked = yield* djs.runCode(scriptSource, {}, { readOnly: true });
       if (!checked.ok) {
         return yield* new RoutineWatchFailed({ reason: "check_script_failed", detail: checked.error ?? "" });
       }
@@ -174,7 +176,7 @@ export const makeExecute = Effect.fnUntraced(function* (store: RoutineStoreOps) 
     return assembleMorningBriefSnapshot({
       queuedNotifications: yield* push.listQueued(),
       dueTasks,
-      recentEmails: yield* host.recentEmails(sinceMs, 50),
+      recentEmails: yield* email.listRecent(sinceMs, 50),
       webhookErrors: (yield* webhooks.listErrors(undefined, 50)).filter((e) => e.createdAt >= sinceMs),
     });
   });

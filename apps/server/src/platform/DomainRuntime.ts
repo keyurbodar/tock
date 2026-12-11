@@ -1,7 +1,7 @@
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
-import * as AutomationHost from "../automation/AutomationHost.js";
 import type { Env } from "../env.js";
 import { DoEnv } from "./DoEnv.js";
 import * as DoMcpClient from "./DoMcpClient.js";
@@ -12,27 +12,24 @@ import * as DomainEvents from "./DomainEvents.js";
 import { DomainLayer } from "./DomainLayer.js";
 import * as Outbound from "./Outbound.js";
 
-/** Everything a Durable Object hands the domain: its state, bindings, scheduler, event sink and session callbacks. */
+/** Everything a Durable Object hands the domain: its state, bindings, scheduler, event sink and session commands. */
 export interface DoSeed {
   readonly ctx: DurableObjectState;
   readonly env: Env;
   readonly scheduler: DoTasks.DoScheduler;
-  readonly announce: (event: string, payload: unknown) => void;
-  readonly sessions: DoSessions.DoSessionsCallbacks;
+  readonly announce: DomainEvents.DomainEventSink;
+  readonly sessions: DoSessions.SessionCommands;
   /** The DO's MCP client capability, installed on its Lifecycle at construction and loaded on first use. */
   readonly mcpClient: DoMcpClient.McpClientCapability;
-  /** The djs sandbox and inbound email, for routines and webhooks. */
-  readonly automation: AutomationHost.AutomationHostCallbacks;
 }
 
 const platformLayer = (seed: DoSeed) =>
   Layer.mergeAll(
     Layer.succeed(DoEnv, DoEnv.of(seed.env)),
     DoTasks.layer(seed),
-    DomainEvents.layer(seed.announce),
-    DoSessions.layer(seed.sessions),
+    DomainEvents.layer,
+    DoSessions.layer,
     DoMcpClient.layer(seed.mcpClient),
-    AutomationHost.layer(seed.automation),
     Outbound.layer,
     SecureRandom.layerWebCrypto,
   ).pipe(
@@ -44,8 +41,16 @@ const platformLayer = (seed: DoSeed) =>
     ),
   );
 
+const seedBindings = (seed: DoSeed) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      yield* (yield* DomainEvents.DomainEvents).listen(seed.announce);
+      yield* (yield* DoSessions.DoSessions).serve(seed.sessions);
+    }),
+  );
+
 /** One runtime per Durable Object instance. Its lifetime is the instance's; effects run only at the DO's boundaries. */
 export const makeDomainRuntime = (seed: DoSeed) =>
-  ManagedRuntime.make(DomainLayer.pipe(Layer.provideMerge(platformLayer(seed))));
+  ManagedRuntime.make(seedBindings(seed).pipe(Layer.provideMerge(DomainLayer), Layer.provideMerge(platformLayer(seed))));
 
 export type DomainRuntime = ReturnType<typeof makeDomainRuntime>;

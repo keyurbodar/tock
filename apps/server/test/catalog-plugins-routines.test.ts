@@ -1223,7 +1223,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         scheduler: fakeScheduler,
         announce: (event, payload) => announced.push({ event, payload }),
         sessions: { wake: async () => ({ operationId: "op-1" }) as never },
-        automation: { runCheckScript: async () => ({ ok: true, valueJson: '"ok"' }) },
       });
       const settingsStore = domain.runSync(Settings);
       domain.runSync(settingsStore.update({ timezone: "America/New_York" }));
@@ -1857,7 +1856,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
             return { operationId: "op-manual-1", sessionId: "healed-session-1" } as never;
           },
         },
-        automation: { runCheckScript: async () => ({ ok: true, valueJson: '"same"' }) },
       });
       domain.runSync(domain.runSync(ThreadsService).bind("chan-routine-1", "stale-session-1"));
       const now = new Date("2026-05-01T10:00:00Z");

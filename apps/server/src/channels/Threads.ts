@@ -548,7 +548,6 @@ const make = Effect.gen(function* () {
       sql,
       events,
       byId,
-      rememberSession: (session, threadId) => sessionToThread.set(session, threadId),
     });
 
   const remove = Effect.fn("Threads.remove")(function* (

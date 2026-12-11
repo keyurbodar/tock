@@ -16,7 +16,6 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
   return found.error;
 };
 
-/** Runs one SessionOps call on a fresh DO's own runtime and returns its exit. */
 const exitOf = <A, E>(name: string, use: (ops: SessionOps["Service"]) => Effect.Effect<A, E>) => {
   const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(name));
   return runInDurableObject(stub, (instance: TockDO) => instance.domain.runPromise(Effect.exit(SessionOps.use(use))));
