@@ -1,6 +1,5 @@
 import type { ThreadStructureRuntime } from "../state/shell";
 import { msg } from "../i18n";
-import { resolveThreadWorkingStartedAt } from "../state/models";
 import {
   type AssetResource,
   type OrchestrationV2Checkpoint,
@@ -34,10 +33,6 @@ import {
 } from "../work-log/presentation";
 import type { ThreadCheckpointSummary } from "../state/threadCheckpoints";
 import { repositoryCheckpointScopeIds } from "../state/threadRepositories";
-import type {
-  ThreadPendingApproval,
-  ThreadPendingUserInput,
-} from "../state/threadRequests";
 import type { ThreadRunSummary, ThreadRuntimeSummary } from "../state/shell";
 import { threadRuntimeHasInterruptibleRun } from "../state/threadExecution";
 import { turnItemIsWorkspacePreparation } from "../state/turnItemPresentation";
@@ -93,9 +88,6 @@ export interface WorkLogEntry {
   readonly sourceItemType?: OrchestrationV2TurnItem["type"];
   readonly projectedItem?: OrchestrationV2ProjectedTurnItem;
 }
-
-export type PendingApproval = ThreadPendingApproval;
-export type PendingUserInput = ThreadPendingUserInput;
 
 export type TimelineAttempt = Pick<
   OrchestrationV2RunAttempt,
@@ -210,30 +202,6 @@ export function isLatestRunSettled(
   )
     return false;
   return runtime?.activeRunId !== latestRun.runId;
-}
-
-export function deriveActiveWorkStartedAt(
-  latestRun: Pick<
-    ThreadRunSummary,
-    "runId" | "startedAt" | "requestedAt" | "completedAt" | "status"
-  > | null,
-  runtime: Pick<ThreadRuntimeSummary, "status" | "activeRunId" | "activityStartedAt"> | null,
-  sendStartedAt: string | null,
-): string | null {
-  const startedAt = resolveThreadWorkingStartedAt({ latestRun, runtime });
-  return startedAt ?? (runtime?.activeRunId == null ? sendStartedAt : null);
-}
-
-export function derivePendingApprovals(
-  approvals: ReadonlyArray<ThreadPendingApproval>,
-): ThreadPendingApproval[] {
-  return [...approvals].toSorted((left, right) => left.createdAt.localeCompare(right.createdAt));
-}
-
-export function derivePendingUserInputs(
-  inputs: ReadonlyArray<ThreadPendingUserInput>,
-): ThreadPendingUserInput[] {
-  return [...inputs].toSorted((left, right) => left.createdAt.localeCompare(right.createdAt));
 }
 
 const STANDALONE_V2_ITEM_TYPES = new Set<OrchestrationV2ProjectedTurnItem["item"]["type"]>([
