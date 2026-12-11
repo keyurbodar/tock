@@ -26,7 +26,7 @@ import type { Threads } from "../src/channels/Threads.js";
 import type { Settings } from "../src/storage/Settings.js";
 import { domainOf, filesOf, memoryWith, routinesOf } from "./support/domain.js";
 import { cosineSimilarity, reciprocalRankFusion } from "../src/memory/Embeddings.js";
-import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
+import type { DomainRuntime } from "./support/domain.js";
 import type { Files } from "../src/files/Files.js";
 import type { Skills } from "../src/memory/Skills.js";
 import type { Guards } from "../src/runtime/Guards.js";

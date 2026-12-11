@@ -1,6 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
+import { makeDomainRuntime } from "./support/domain.js";
 import * as Guards from "../src/runtime/Guards.js";
 import { Vault } from "../src/storage/Vault.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";

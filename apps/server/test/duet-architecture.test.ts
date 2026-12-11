@@ -4,7 +4,7 @@ import type { Tasks } from "../src/storage/Tasks.js";
 import type { Deliverables } from "../src/storage/Deliverables.js";
 import type { Memory } from "../src/memory/Memory.js";
 import type { Settings } from "../src/storage/Settings.js";
-import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
+import type { DomainRuntime } from "./support/domain.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;

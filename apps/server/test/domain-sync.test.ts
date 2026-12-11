@@ -2,7 +2,7 @@ import { newChatId } from "@kiko/protocol";
 import type { Files } from "../src/files/Files.js";
 import type { Workspace } from "../src/files/Workspace.js";
 import type { Settings } from "../src/storage/Settings.js";
-import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
+import type { DomainRuntime } from "./support/domain.js";
 import type { Tasks } from "../src/storage/Tasks.js";
 import type { Skills } from "../src/memory/Skills.js";
 import type { Deliverables } from "../src/storage/Deliverables.js";

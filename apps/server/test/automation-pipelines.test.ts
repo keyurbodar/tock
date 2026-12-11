@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Pipelines, type PipelineDraft } from "../src/automation/Pipelines.js";
 import { Threads } from "../src/channels/Threads.js";
 import type { PromptResult } from "../src/platform/DoSessions.js";
-import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
+import { makeDomainRuntime } from "./support/domain.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { memoryScheduler, promised, testSeed } from "./support/domain.js";
 

@@ -154,9 +154,9 @@ export function runRepoChecks(repoRoot: string): string[] {
     }
     const TIER0_ZERO_LOCAL = new Set(["apps/server/src/env.ts", "apps/server/src/types.ts"])
     const TIER2_DIRS = ["apps/server/src/security/", "apps/server/src/storage/"]
-    // platform/ holds the base services every domain service depends on (tier 1, like lib/), plus the two modules that
-    // compose all of them (DomainLayer, DomainRuntime), which sit with do/ at the top.
-    const PLATFORM_TOP = new Set(["apps/server/src/platform/DomainLayer.ts", "apps/server/src/platform/DomainRuntime.ts"])
+    // platform/ holds the base services every domain service depends on (tier 1, like lib/), plus the module that
+    // composes all of them (DomainLayer), which sits with do/ at the top.
+    const PLATFORM_TOP = new Set(["apps/server/src/platform/DomainLayer.ts"])
     const isPlatformBase = (path: string) => path.startsWith("apps/server/src/platform/") && !PLATFORM_TOP.has(path)
     const DOMAIN_DIRS = [
       "apps/server/src/files/",

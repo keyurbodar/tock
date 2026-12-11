@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Email } from "../src/channels/Email.js";
 import { Threads } from "../src/channels/Threads.js";
 import type { TockDO } from "../src/do/index.js";
-import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
+import { makeDomainRuntime } from "./support/domain.js";
 import type { WorkerEnv } from "../src/worker-env.js";
 import { testSeed } from "./support/domain.js";
 

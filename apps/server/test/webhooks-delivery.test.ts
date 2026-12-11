@@ -2,7 +2,7 @@ import { env, runInDurableObject } from "cloudflare:test";
 import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vitest";
 import { Webhooks, type WebhookIngestInput } from "../src/automation/Webhooks.js";
-import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
+import { makeDomainRuntime } from "./support/domain.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { memoryScheduler, testSeed } from "./support/domain.js";
 

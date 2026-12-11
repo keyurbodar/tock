@@ -5,7 +5,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
+import { makeDomainRuntime } from "./support/domain.js";
 import { DoTasks } from "../src/platform/DoTasks.js";
 import { DomainEvents } from "../src/platform/DomainEvents.js";
 import { Threads } from "../src/channels/Threads.js";
@@ -27,6 +27,7 @@ const inDO = (
       const ctx = {
         storage: state.storage,
         waitUntil: (p: Promise<unknown>) => waits.push(p),
+        getWebSockets: () => [],
       } as unknown as DurableObjectState;
       await run(ctx, waits);
     },
