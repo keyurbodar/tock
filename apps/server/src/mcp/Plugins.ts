@@ -55,7 +55,6 @@ import {
   type PluginRecord,
 } from "@kiko/protocol";
 import { unzipFiltered } from "../files/zip.js";
-import type { InvalidBackupError } from "../lib/effect.js";
 import { Guards, SubrequestBudgetError } from "../runtime/Guards.js";
 import { deleteReturningChanged } from "../lib/sql.js";
 import { parseFrontmatter, Skills } from "../memory/Skills.js";
@@ -94,8 +93,7 @@ export class PluginInvalid extends Schema.TaggedError<PluginInvalid>()("PluginIn
 export type PluginFailure =
   | PluginInvalid
   | PluginFetchFailed
-  | SubrequestBudgetError
-  | InvalidBackupError;
+  | SubrequestBudgetError;
 
 export class Plugins extends Context.Service<
   Plugins,

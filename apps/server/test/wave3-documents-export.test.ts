@@ -1,11 +1,14 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { TockDO } from "../src/do/index.js";
-import { importPortableZip } from "../src/files/backup-import.js";
-import { InvalidBackupError } from "../src/lib/effect.js";
+import { Backup } from "../src/files/Backup.js";
+import { InvalidBackup } from "../src/files/backup-shared.js";
 import { isZipLimitError, unzipFiltered, zipEntries } from "../src/files/zip.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
-import { extractDocument as extractDocumentText, filesWith } from "./support/domain.js";
+import { extractDocument as extractDocumentText, filesWith, runtimeFor } from "./support/domain.js";
+
+const importPortableZip = (state: DurableObjectState, zipBytes: Uint8Array) =>
+  runtimeFor(state).runPromise(Backup.use((backup) => backup.importZip(zipBytes)));
 
 const testEnv = env as unknown as Env;
 const utf8Encoder = new TextEncoder();
@@ -624,7 +627,7 @@ describe("Wave 3 portable ZIP backup and restore", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner)) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (_instance, state) => {
       const noManifestZip = await zipEntries({ "memory/core.md": "orphan" });
-      await expect(importPortableZip(state.storage, noManifestZip)).rejects.toThrow(InvalidBackupError);
+      await expect(importPortableZip(state, noManifestZip)).rejects.toThrow(InvalidBackup);
 
       state.storage.sql.exec(
         `UPDATE tock_memory_core SET content = ?, updated_at = ? WHERE id = 1`,
@@ -649,7 +652,7 @@ describe("Wave 3 portable ZIP backup and restore", () => {
         "memory/core.md": "should not commit",
         "tasks.json": "{not-valid-json",
       });
-      await expect(importPortableZip(state.storage, partiallyCorruptZip)).rejects.toThrow(InvalidBackupError);
+      await expect(importPortableZip(state, partiallyCorruptZip)).rejects.toThrow(InvalidBackup);
       const coreAfterFail = state.storage.sql
         .exec<{ content: string }>(`SELECT content FROM tock_memory_core WHERE id = 1`)
         .one();
@@ -756,7 +759,7 @@ describe("Wave 3 portable ZIP backup and restore", () => {
           { id: "t-restore", title: "Restored", createdAt: 1234, updatedAt: 5678 },
         ]),
       });
-      await importPortableZip(state.storage, backupZip);
+      await importPortableZip(state, backupZip);
 
       const revCount = Number(
         sql

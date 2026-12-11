@@ -13,17 +13,6 @@ class AsyncOpError extends Schema.TaggedError<AsyncOpError, { readonly brand: un
   },
 ) {}
 
-export class InvalidBackupError extends Schema.TaggedError<InvalidBackupError, { readonly brand: unique symbol }>()(
-  "InvalidBackupError",
-  {
-    reason: Schema.String,
-  },
-) {
-  override get message(): string {
-    return `invalid_backup: ${this.reason}`;
-  }
-}
-
 function wrapPromise<A>(fn: (signal: AbortSignal) => Promise<A>): Effect.Effect<A, AsyncOpError> {
   return Effect.tryPromise({
     try: fn,

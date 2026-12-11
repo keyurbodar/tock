@@ -5,7 +5,7 @@ import { ROOT_SESSION } from "agents/harness/pi";
 import { fileParts, MAIN_THREAD_ID, splitMentions } from "@kiko/protocol";
 import { isWithinQuietHours } from "../automation/push.js";
 import { nameChannel } from "../channels/namer.js";
-import { importPortableZip } from "../files/backup-import.js";
+import { Backup } from "../files/Backup.js";
 import {
   allowedSpec,
   chatModelSpec,
@@ -222,7 +222,7 @@ export async function importBackupAndSync(
   ctx: KikoContext,
   bytes: Uint8Array,
 ): Promise<{ restored: Record<string, number> }> {
-  const result = await importPortableZip(ctx.ctx.storage, bytes);
+  const result = await ctx.domain.runPromise(Backup.use((backup) => backup.importZip(bytes)));
   ctx.domain.runSync(ctx.memory.invalidateCaches());
   await ctx.routines.resyncAll(ctx.domain.runSync(ctx.settingsStore.get()).timezone);
   return result;
