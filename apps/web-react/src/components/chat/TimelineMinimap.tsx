@@ -87,6 +87,7 @@ export function TimelineMinimap({
     releaseCleanupsRef.current.add(stop)
   }, [])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- releases pointer listeners on unmount
   useEffect(
     () => () => {
       for (const stop of releaseCleanupsRef.current) stop()

@@ -30,6 +30,7 @@ export function useFormFieldRegistration(
   getValueRef.current = getValue
   const keyList = keys.filter((k): k is string => Boolean(k))
   const keySig = keyList.join("\u0000")
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- registers the field with the form validation registry until unmount
   useEffect(() => {
     if (!validation?.registerField || keyList.length === 0) return
     let parsedRules: ReturnType<typeof parseRules> = []

@@ -201,6 +201,7 @@ export function VisualRenderer({
   // state captured on first mount.
   const prevSpecRef = useRef(specVersion)
   const prevInitialStateRef = useRef(initialState)
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- restores persisted visual state from storage when the spec version or its data changes
   useEffect(() => {
     const versionChanged = prevSpecRef.current !== specVersion
     const dataChanged = prevInitialStateRef.current !== initialState
@@ -213,6 +214,7 @@ export function VisualRenderer({
     else setLiveState(initialState ? { ...initialState } : undefined)
   }, [specVersion, initialState, persistKey])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window Escape listener closes the expanded visual
   useEffect(() => {
     if (!expanded) return
     const onKey = (e: KeyboardEvent) => {

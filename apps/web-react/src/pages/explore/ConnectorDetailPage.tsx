@@ -1,4 +1,5 @@
 import { ArrowDown01Icon, ArrowUpRight01Icon, Copy01Icon, Delete02Icon, Plug01Icon, RefreshIcon, Search01Icon, Tick02Icon, UserAdd01Icon } from "@hugeicons/core-free-icons"
+import { useFlash } from "~/hooks/useFlash"
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -114,13 +115,14 @@ export function ConnectorDetailPage(): ReactElement {
   const [connectorExpanded, setConnectorExpanded] = useState(true)
   const [connectOpen, setConnectOpen] = useState(false)
   const [connectMode, setConnectMode] = useState<ConnectModalMode>("oauth")
-  const [copiedUrl, setCopiedUrl] = useState(false)
+  const [copiedUrl, flashCopiedUrl] = useFlash(1800)
   const [awaitingToolkitAuth, setAwaitingToolkitAuth] = useState(false)
   const [toolkitConnectedOverride, setToolkitConnectedOverride] = useState<boolean | null>(null)
 
   const activeRouteIdRef = useRef(rawId)
   activeRouteIdRef.current = rawId
   const mountedRef = useRef(true)
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- tracks mount state for toolkit requests that outlive the component
   useEffect(() => {
     mountedRef.current = true
     return () => {
@@ -337,25 +339,11 @@ export function ConnectorDetailPage(): ReactElement {
     void navigator.clipboard
       .writeText(connectorUrl)
       .then(() => {
-        setCopiedUrl(true)
+        flashCopiedUrl(true)
         toast.success("Connector URL copied")
       })
       .catch(() => toast.error("Couldn't copy connector URL"))
   }
-
-  useEffect(() => {
-    if (!copiedUrl) return
-    const timer = window.setTimeout(() => setCopiedUrl(false), 1800)
-    return () => window.clearTimeout(timer)
-  }, [copiedUrl])
-
-  useEffect(() => {
-    setActiveTab("overview")
-    setToolSearch("")
-    setCopiedUrl(false)
-    setAwaitingToolkitAuth(false)
-    setToolkitConnectedOverride(null)
-  }, [rawId])
 
   const runComposioToolkitAction = useCallback(
     async (action: "status" | "connect" | "reconnect" | "disconnect", silent = false) => {
@@ -425,6 +413,7 @@ export function ConnectorDetailPage(): ReactElement {
     }
   }, [liveServer, reconnectMcp])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- checks the toolkit connection status with the hub once connected, dropping stale answers
   useEffect(() => {
     if (!isComposioToolkit || !isHubConnected || !slug) return
     let cancelled = false
@@ -447,6 +436,7 @@ export function ConnectorDetailPage(): ReactElement {
     }
   }, [isComposioToolkit, isHubConnected, rawId, slug])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window focus and visibility listeners recheck auth when the user returns from the OAuth tab
   useEffect(() => {
     if (!awaitingToolkitAuth || !isComposioToolkit || !isHubConnected) return
     let checked = false

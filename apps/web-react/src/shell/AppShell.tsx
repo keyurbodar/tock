@@ -145,19 +145,18 @@ export function AppShell({
     }, PEEK_CLOSE_MS)
   }, [])
 
-  useEffect(() => {
-    if (sidebarOpen) {
-      closeSidebarPeek()
-    }
-  }, [sidebarOpen, closeSidebarPeek])
+  if (sidebarOpen && sidebarPeeking) setSidebarPeeking(false)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- cancels the peek open and close timers on unmount
   useEffect(() => clearPeekTimers, [clearPeekTimers])
   // The shell is on screen: index.html's L0 paint of the cached sidebar and thread has done its job.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- removes the inline L0 boot paint from the DOM and marks the shell paint once it has laid out
   useLayoutEffect(() => {
     retireL0Paint()
     markOnce("shell-painted")
   }, [])
   // The shell is idle after its first paint: warm the chunks a user opens next.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- schedules the idle-time route chunk prefetch after the shell mounts
   useEffect(prefetchWhenIdle, [])
 
   const peekControl = useMemo<SidebarPeekControl>(
@@ -170,6 +169,7 @@ export function AppShell({
     [closeSidebarPeek, onSidebarPeekEnter, onSidebarPeekLeave, sidebarPeeking],
   )
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window Escape listener closes peeks and overlays
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {

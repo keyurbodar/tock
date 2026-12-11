@@ -28,6 +28,7 @@ export function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
   const openFile = useWorkspaceStore((s) => s.openFile)
   const openStoredFile = useWorkspaceStore((s) => s.openStoredFile)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- opens the session stream and marks it read in the app store for the thread this screen shows
   useEffect(() => {
     openThread(sessionId)
   }, [sessionId])

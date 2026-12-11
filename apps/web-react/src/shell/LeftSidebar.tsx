@@ -328,15 +328,7 @@ function RenameField({
 }) {
   const label = getChatDisplayTitle(session.id, titleOf(session))
   const [draft, setDraft] = useState(label)
-  const inputRef = useRef<HTMLInputElement>(null)
   const doneRef = useRef(false)
-
-  useEffect(() => {
-    const el = inputRef.current
-    if (!el) return
-    el.focus()
-    el.select()
-  }, [])
 
   const commit = (value: string | undefined) => {
     if (doneRef.current) return
@@ -366,7 +358,8 @@ function RenameField({
 
   return (
     <input
-      ref={inputRef}
+      autoFocus
+      onFocus={(event) => event.currentTarget.select()}
       data-rename=""
       maxLength={200}
       aria-label="Chat name"
@@ -434,15 +427,7 @@ function SectionRenameField({
   readonly onCancel: () => void
 }) {
   const [draft, setDraft] = useState(currentName)
-  const inputRef = useRef<HTMLInputElement>(null)
   const doneRef = useRef(false)
-
-  useEffect(() => {
-    const el = inputRef.current
-    if (!el) return
-    el.focus()
-    el.select()
-  }, [])
 
   const finish = (value: string | undefined) => {
     if (doneRef.current) return
@@ -457,7 +442,8 @@ function SectionRenameField({
 
   return (
     <input
-      ref={inputRef}
+      autoFocus
+      onFocus={(event) => event.currentTarget.select()}
       type="text"
       maxLength={80}
       aria-label="Section name"
@@ -816,6 +802,7 @@ function ChannelRow({
   const warmTimerRef = useRef<number | undefined>(undefined)
   const suppressClickRef = useRef(false)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- cancels the pending hover-warm timer on unmount
   useEffect(() => () => clearTimeout(warmTimerRef.current), [])
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLAnchorElement>) => {
@@ -1275,6 +1262,7 @@ export function LeftSidebar({
     [minSidebarWidth, setStoreSidebarWidth, viewportWidth],
   )
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window resize listener keeps the viewport width in step
   useEffect(() => {
     if (typeof window === "undefined") return
     const onResize = () => setViewportWidth(window.innerWidth)
@@ -1282,10 +1270,12 @@ export function LeftSidebar({
     return () => window.removeEventListener("resize", onResize)
   }, [])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- writes the sidebar width CSS variable onto the aside DOM node
   useEffect(() => {
     asideRef.current?.style.setProperty("--sidebar-width", `${renderedWidth}px`)
   }, [renderedWidth])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- cancels the undo and warm timers on unmount
   useEffect(() => {
     return () => {
       clearTimeout(undoTimerRef.current)

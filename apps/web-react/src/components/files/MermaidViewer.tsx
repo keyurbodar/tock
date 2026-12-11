@@ -1,4 +1,5 @@
 import { AlertCircleIcon, ArrowExpand01Icon, ArrowTurnBackwardIcon, Copy01Icon, MinusSignIcon, PlusSignIcon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { useFlash } from "~/hooks/useFlash"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { useEffect, useRef, useState } from "react"
 import DOMPurify from "dompurify"
@@ -138,28 +139,21 @@ export default function MermaidViewer({ text, title, variant = "panel" }: Mermai
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [zoom, setZoom] = useState(1)
-  const [copied, setCopied] = useState(false)
-  const copyTimerRef = useRef<number | undefined>(undefined)
+  const [copied, flashCopied] = useFlash(1600)
   const [naturalSize, setNaturalSize] = useState<{ readonly width: number; readonly height: number } | null>(null)
 
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
-    }
-  }, [])
 
   const handleCopySource = () => {
     if (typeof navigator === "undefined" || !navigator.clipboard) return
     void navigator.clipboard.writeText(text).then(() => {
-      setCopied(true)
-      if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
-      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1600)
+      flashCopied(true)
     })
   }
 
   // Measure the unzoomed diagram size so zoom can be applied through layout
   // width/height (below) instead of transform: scale(), which would leave
   // zoomed edges outside the scrollable overflow area.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- measures the rendered SVG in the DOM to fit it
   useEffect(() => {
     if (status !== "ready") return
     const svg = mountRef.current?.querySelector<SVGSVGElement>("svg")
@@ -176,6 +170,7 @@ export default function MermaidViewer({ text, title, variant = "panel" }: Mermai
 
   const unsafe = UNSAFE_MERMAID_SYNTAX.test(text)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- renders the diagram into the mount node through mermaid, dropping stale renders
   useEffect(() => {
     if (unsafe) return
     const trimmed = text.trim()

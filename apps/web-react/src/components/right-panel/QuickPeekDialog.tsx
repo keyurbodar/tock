@@ -133,6 +133,7 @@ export function QuickPeekDialog() {
   const currentItem = items[currentIndex]
   const canStep = items.length > 1
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window arrow-key listener steps through peek items while open
   useEffect(() => {
     if (!isOpen || !canStep) return
     const onKeyDown = (event: KeyboardEvent) => {

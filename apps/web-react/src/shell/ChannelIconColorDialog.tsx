@@ -1,5 +1,5 @@
 import { CHANNEL_ICONS, type ChannelIcon, type ChannelTone } from "@kiko/protocol"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { Button, buttonClass } from "~/components/ui/button"
 import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog"
 import {
@@ -57,28 +57,27 @@ export interface ChannelIconColorDialogProps {
  * Duet's ten colours as a 5x2 swatch grid, then Cancel and Save. Save writes `{ icon, tone }`
  * through `updateThread`; the row glyph and your bubble in that channel take the colour at once.
  */
-export function ChannelIconColorDialog({
+export function ChannelIconColorDialog({ open, ...form }: ChannelIconColorDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={form.onOpenChange}>
+      <DialogPopup className="max-w-120" showCloseButton={false}>
+        <ChannelIconColorDialogForm {...form} />
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
+/** The dialog's contents mount each time it opens, so every field starts fresh. */
+function ChannelIconColorDialogForm({
   session,
-  open,
   onOpenChange,
-}: ChannelIconColorDialogProps) {
+}: Omit<ChannelIconColorDialogProps, "open">) {
   const initialGlyph = glyphOf(session)
   const [icon, setIcon] = useState<ChannelIcon>(initialGlyph.icon)
   const [color, setColor] = useState<DuetColor>(
     colorOf(initialGlyph.tone === "clay" ? null : initialGlyph.tone),
   )
   const [saving, setSaving] = useState(false)
-
-  // Opening the dialog always starts from the channel's current icon and colour. It is keyed on
-  // `open` (not the session object) so live session updates cannot wipe a selection mid-edit.
-  useEffect(() => {
-    if (!open) return
-    const current = glyphOf(session)
-    setIcon(current.icon)
-    setColor(colorOf(current.tone === "clay" ? null : current.tone))
-    setSaving(false)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, session.id])
 
   const PreviewIcon = channelIconComponent(icon)
   const tone = toneOf(color)
@@ -103,83 +102,81 @@ export function ChannelIconColorDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup className="max-w-120" showCloseButton={false}>
-        <DialogHeader>
-          <DialogTitle>Change channel icon</DialogTitle>
-          <DialogDescription>
-            Pick an icon and a colour for this channel. It shows in the sidebar and tints your
-            messages here.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogPanel scrollFade={false} className="flex flex-col items-center gap-5 pt-1">
-          <span
-            aria-hidden="true"
-            className={cn("grid size-16 flex-none place-items-center rounded-full", inkOf(color))}
-            style={{
-              backgroundColor: `color-mix(in srgb, ${previewTint} 18%, var(--cds-surface-0))`,
-            }}
+    <>
+      <DialogHeader>
+        <DialogTitle>Change channel icon</DialogTitle>
+        <DialogDescription>
+          Pick an icon and a colour for this channel. It shows in the sidebar and tints your
+          messages here.
+        </DialogDescription>
+      </DialogHeader>
+      <DialogPanel scrollFade={false} className="flex flex-col items-center gap-5 pt-1">
+        <span
+          aria-hidden="true"
+          className={cn("grid size-16 flex-none place-items-center rounded-full", inkOf(color))}
+          style={{
+            backgroundColor: `color-mix(in srgb, ${previewTint} 18%, var(--cds-surface-0))`,
+          }}
+        >
+          <PreviewIcon size={40} color="currentColor" className="size-10" />
+        </span>
+
+        <div className="flex w-full flex-col items-center gap-1.5">
+          <span className="text-body leading-none font-control text-primary">Icon</span>
+          <div
+            role="radiogroup"
+            aria-label="Channel icon"
+            className="grid w-full max-w-[23rem] grid-cols-8 gap-1"
           >
-            <PreviewIcon size={40} color="currentColor" className="size-10" />
-          </span>
-
-          <div className="flex w-full flex-col items-center gap-1.5">
-            <span className="text-body leading-none font-control text-primary">Icon</span>
-            <div
-              role="radiogroup"
-              aria-label="Channel icon"
-              className="grid w-full max-w-[23rem] grid-cols-8 gap-1"
-            >
-              {CHANNEL_ICONS.map((name) => {
-                const Icon = channelIconComponent(name)
-                return (
-                  <button
-                    key={name}
-                    type="button"
-                    role="radio"
-                    aria-checked={icon === name}
-                    aria-label={labelOf(name)}
-                    onClick={() => setIcon(name)}
-                    className={cn(
-                      "flex h-10 min-w-0 cursor-pointer items-center justify-center rounded-lg outline-none transition-colors duration-fast hover:bg-fill-ghost-hover focus-visible:shadow-focus aria-checked:bg-fill-ghost-selected aria-checked:ring-2 aria-checked:ring-stronger aria-checked:ring-inset",
-                      inkOf(color),
-                    )}
-                  >
-                    <Icon size={22} color="currentColor" className="size-[22px]" />
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          <div className="flex flex-col items-center gap-1.5">
-            <span className="text-body leading-none font-control text-primary">Colour</span>
-            <div role="radiogroup" aria-label="Channel colour" className="grid grid-cols-5 gap-2">
-              {COLORS.map((each) => (
+            {CHANNEL_ICONS.map((name) => {
+              const Icon = channelIconComponent(name)
+              return (
                 <button
-                  key={each.color}
+                  key={name}
                   type="button"
                   role="radio"
-                  aria-checked={color === each.color}
-                  aria-label={each.label}
-                  onClick={() => setColor(each.color)}
-                  className="group/sw flex size-10 cursor-pointer items-center justify-center rounded-full outline-none focus-visible:shadow-focus"
+                  aria-checked={icon === name}
+                  aria-label={labelOf(name)}
+                  onClick={() => setIcon(name)}
+                  className={cn(
+                    "flex h-10 min-w-0 cursor-pointer items-center justify-center rounded-lg outline-none transition-colors duration-fast hover:bg-fill-ghost-hover focus-visible:shadow-focus aria-checked:bg-fill-ghost-selected aria-checked:ring-2 aria-checked:ring-stronger aria-checked:ring-inset",
+                    inkOf(color),
+                  )}
                 >
-                  <span className="flex size-9 items-center justify-center rounded-full border-2 border-transparent transition-colors duration-fast group-aria-checked/sw:border-stronger">
-                    <span className={cn("size-7 rounded-full", each.swatch)} />
-                  </span>
+                  <Icon size={22} color="currentColor" className="size-[22px]" />
                 </button>
-              ))}
-            </div>
+              )
+            })}
           </div>
-        </DialogPanel>
-        <DialogFooter>
-          <DialogClose className={buttonClass("secondary", "sm")}>Cancel</DialogClose>
-          <Button size="sm" variant="primary" onClick={save} disabled={saving}>
-            Save
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
+        </div>
+
+        <div className="flex flex-col items-center gap-1.5">
+          <span className="text-body leading-none font-control text-primary">Colour</span>
+          <div role="radiogroup" aria-label="Channel colour" className="grid grid-cols-5 gap-2">
+            {COLORS.map((each) => (
+              <button
+                key={each.color}
+                type="button"
+                role="radio"
+                aria-checked={color === each.color}
+                aria-label={each.label}
+                onClick={() => setColor(each.color)}
+                className="group/sw flex size-10 cursor-pointer items-center justify-center rounded-full outline-none focus-visible:shadow-focus"
+              >
+                <span className="flex size-9 items-center justify-center rounded-full border-2 border-transparent transition-colors duration-fast group-aria-checked/sw:border-stronger">
+                  <span className={cn("size-7 rounded-full", each.swatch)} />
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </DialogPanel>
+      <DialogFooter>
+        <DialogClose className={buttonClass("secondary", "sm")}>Cancel</DialogClose>
+        <Button size="sm" variant="primary" onClick={save} disabled={saving}>
+          Save
+        </Button>
+      </DialogFooter>
+    </>
   )
 }

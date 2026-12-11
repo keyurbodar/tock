@@ -44,6 +44,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
   const [query, setQuery] = useState("")
   const [now, setNow] = useState(() => Date.now())
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a one-minute clock for relative times while the palette is open
   useEffect(() => {
     if (!open) {
       setQuery("")
@@ -57,6 +58,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
   const sessions = useSessions()
   // Debounce the server search (~120ms) so typing doesn't spam RPCs.
   const [debouncedQuery, setDebouncedQuery] = useState("")
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- debounce timer for the server search query
   useEffect(() => {
     if (!open) {
       setDebouncedQuery("")

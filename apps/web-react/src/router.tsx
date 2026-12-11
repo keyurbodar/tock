@@ -196,6 +196,7 @@ function ConnectCallbackRoute() {
   const navigate = useNavigate()
   const { enabled: authEnabled } = useKikoAuth()
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- redirects through the router when auth is off and the callback has no flow
   useEffect(() => {
     // Without auth there is no onboarding flow to handle the callback; go home cleanly.
     if (!authEnabled) {
@@ -266,6 +267,7 @@ const explorePluginsRoute = createRoute({
 const exploreConnectorRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/explore/connectors/$id",
+  remountDeps: ({ params }) => params,
   component: () => (
     <PageSuspense>
       <LazyConnectorDetailPage />
@@ -277,6 +279,7 @@ const exploreConnectorRoute = createRoute({
 const explorePluginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/explore/plugins/$id",
+  remountDeps: ({ params, search }) => ({ params, search }),
   component: () => (
     <PageSuspense>
       <LazyPluginDetailPage />
@@ -329,6 +332,7 @@ const routinesRoute = createRoute({
 const routineDetailRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/routines/$id",
+  remountDeps: ({ params }) => params,
   component: () => (
     <PageSuspense>
       <LazyRoutineDetailPage />
@@ -337,10 +341,11 @@ const routineDetailRoute = createRoute({
 })
 
 // Routine detail with a selected run; RoutineDetailPage seeds its selected
-// run from params.runId (deep link).
+// run from params.runId (deep link) and remounts when the run changes.
 const routineRunRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/routines/$id/runs/$runId",
+  remountDeps: ({ params }) => params,
   component: () => (
     <PageSuspense>
       <LazyRoutineDetailPage />

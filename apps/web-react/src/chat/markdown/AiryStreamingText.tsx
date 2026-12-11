@@ -43,6 +43,7 @@ function useStreamPlayout<T extends HTMLElement>(total: number, isStreaming: boo
   const lastTimeRef = useRef(0)
   const latestRef = useRef({ total, isStreaming })
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- cancels the reveal animation frame on unmount
   useEffect(() => {
     return () => {
       if (frameRef.current !== 0) {
@@ -52,6 +53,7 @@ function useStreamPlayout<T extends HTMLElement>(total: number, isStreaming: boo
     }
   }, [])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- drives the requestAnimationFrame reveal loop from the streamed total
   useEffect(() => {
     latestRef.current = { total, isStreaming }
 
@@ -220,6 +222,7 @@ export function StreamPlayoutScope({
 
 export function FogTotalReporter({ total }: { readonly total: number }) {
   const ctx = useContext(StreamPlayoutContext)
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- reports this segment's character total to the streaming reveal clock
   useLayoutEffect(() => {
     ctx?.reportTotal(total)
   }, [ctx, total])

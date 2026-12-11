@@ -33,6 +33,7 @@ function Publish({ loadUi }: { readonly loadUi: () => void }) {
   const { user } = useUser()
 
   // Clerk is an external system: hand its instance to the service once.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- attaches the loaded Clerk instance to the AuthSession service
   useEffect(() => {
     runtime.runFork(
       Effect.flatMap(AuthSession, (auth) =>
@@ -52,6 +53,7 @@ function Publish({ loadUi }: { readonly loadUi: () => void }) {
   const email = user?.primaryEmailAddress?.emailAddress ?? null
   const failed = clerk.status === "error"
   // Clerk's answer is an external event: mirror it into the service whenever it changes.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- publishes Clerk's auth state to the AuthSession service as it changes
   useEffect(() => {
     const next: AuthState | null = failed
       ? { _tag: "Unavailable" }

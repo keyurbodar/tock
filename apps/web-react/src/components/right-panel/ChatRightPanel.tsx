@@ -36,6 +36,7 @@ function useNarrowRightPanelSheet(): boolean {
       : window.matchMedia(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY).matches,
   )
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- matchMedia listener switches between sheet and inline layout
   useEffect(() => {
     if (typeof window === "undefined") return
     const media = window.matchMedia(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY)

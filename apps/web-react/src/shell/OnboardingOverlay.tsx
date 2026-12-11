@@ -247,6 +247,7 @@ export function OnboardingOverlay({
     useKikoAuth()
   const authNotice = signInNotice(authState, hintUserId)
   // Onboarding is on screen: the cached-app L0 paint must not cover it.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- removes the inline L0 boot paint from the DOM once the overlay has laid out
   useLayoutEffect(retireL0Paint, [])
   const [step, setStep] = useState(0)
   const [emailMode, setEmailMode] = useState(false)
@@ -254,6 +255,7 @@ export function OnboardingOverlay({
   const [pendingSignIn, setPendingSignIn] = useState<{ readonly email?: string } | null>(null)
 
   // If user clicks Sign in before Clerk finishes hydrating, launch sign-in the instant isLoaded turns true.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- opens the Clerk sign-in requested before Clerk finished loading
   useEffect(() => {
     if (pendingSignIn && isLoaded && !isSignedIn) {
       const opts = pendingSignIn
@@ -336,6 +338,7 @@ export function OnboardingOverlay({
   }
 
   // Handle `/connect/callback?code=...&state=...` seamlessly inside Step 1 without ever showing AppShell
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- consumes the OAuth callback query on window.location once Clerk has loaded
   useEffect(() => {
     if (typeof window === "undefined") return
     if (window.location.pathname !== "/connect/callback") return
@@ -378,13 +381,11 @@ export function OnboardingOverlay({
   }, [isLoaded, isSignedIn, getToken, onClearCallbackUrl])
 
   // Auto-advance from Step 1 once signed in AND Cloudflare backend is connected (unless user clicked Back)
-  const autoAdvancedRef = useRef(false)
-  useEffect(() => {
-    if (!autoAdvancedRef.current && step === 0 && isSignedIn && backend && cfPhase === "idle") {
-      autoAdvancedRef.current = true
-      setStep(1)
-    }
-  }, [step, isSignedIn, backend, cfPhase])
+  const [autoAdvanced, setAutoAdvanced] = useState(false)
+  if (!autoAdvanced && step === 0 && isSignedIn && backend && cfPhase === "idle") {
+    setAutoAdvanced(true)
+    setStep(1)
+  }
 
   // Bounded polling of the active OAuth flow (keyed strictly by flowId).
   const oauthFlowId = oauthFlow?.flowId ?? null
@@ -437,15 +438,7 @@ export function OnboardingOverlay({
     )
   }, [providersQuery.data])
 
-  useEffect(() => {
-    if (liveModels.length === 0) {
-      if (selectedModel) setSelectedModel("")
-      return
-    }
-    if (!selectedModel || !liveModels.some((m) => m.key === selectedModel)) {
-      setSelectedModel(liveModels[0]!.key)
-    }
-  }, [liveModels, selectedModel])
+  const modelChoice = liveModels.some((m) => m.key === selectedModel) ? selectedModel : (liveModels[0]?.key ?? null)
 
   const connectedMcpNames = new Set(
     (mcpQuery.data ?? [])
@@ -454,7 +447,7 @@ export function OnboardingOverlay({
   )
 
   const handleRestart = () => {
-    autoAdvancedRef.current = true
+    setAutoAdvanced(true)
     setStep(0)
     setCfError(null)
     setProviderError(null)
@@ -631,8 +624,8 @@ export function OnboardingOverlay({
     setWaking(true)
     setWakeWarning(null)
     try {
-      if (selectedModel && canQueryBackend) {
-        await updateSettingsMutation.mutateAsync({ model: selectedModel })
+      if (modelChoice && canQueryBackend) {
+        await updateSettingsMutation.mutateAsync({ model: modelChoice })
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
@@ -1219,7 +1212,7 @@ export function OnboardingOverlay({
               <div className="-mx-2.5 flex max-h-[240px] flex-col gap-0.5 overflow-y-auto">
                 {liveModels.length > 0 ? (
                   liveModels.map((m) => {
-                    const active = selectedModel === m.key
+                    const active = modelChoice === m.key
                     return (
                       <button
                         key={m.key}

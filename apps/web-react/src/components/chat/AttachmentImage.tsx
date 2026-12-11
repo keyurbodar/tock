@@ -65,6 +65,7 @@ function DecodedImage({
   const [previewUrl, setPreviewUrl] = useState<string | undefined>(undefined)
   const attemptRef = useRef<DecodeAttempt | null>(null)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- aborts the in-flight image load and revokes its object URL on unmount
   useEffect(() => {
     return () => {
       const current = attemptRef.current

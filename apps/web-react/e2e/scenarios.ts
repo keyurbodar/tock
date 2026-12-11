@@ -607,6 +607,30 @@ export const atomQueries: Scenario = {
   },
 }
 
+export const dialogFreshOnOpen: Scenario = {
+  name: "dialog-fresh-on-open",
+  covers: "P3.4: dialogs mount their form on open instead of an effect resetting it",
+  run: async ({ open }) => {
+    const session = await open({ host: "https://kiko.test", setup: seedLocalStorage({ "kiko.onboarding.done.v1": "1" }) })
+    const { page } = session
+    await page.locator("li[data-row-wrap]", { hasText: "design" }).first().locator("a").first().click()
+    const options = page.getByRole("button", { name: /chat options$/ }).first()
+    await options.waitFor({ timeout: 10_000 })
+    await options.click()
+    await page.getByRole("menuitem", { name: "Rename" }).click()
+    const field = page.getByRole("dialog").getByPlaceholder("Chat name")
+    const original = await field.inputValue()
+    assert(original.length > 0, "the rename field did not start from the chat title")
+    await field.fill("A name I abandon")
+    await page.keyboard.press("Escape")
+    await page.getByRole("dialog").waitFor({ state: "detached", timeout: 5_000 })
+    await options.click()
+    await page.getByRole("menuitem", { name: "Rename" }).click()
+    const reopened = await page.getByRole("dialog").getByPlaceholder("Chat name").inputValue()
+    assert(reopened === original, `reopening kept the abandoned edit: "${reopened}" (expected "${original}")`)
+  },
+}
+
 export const scenarios: Scenario[] = [
   offlineReload,
   rumBeacon,
