@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { Threads } from "../src/channels/Threads.js";
 import { domainOf } from "./support/domain.js";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
-import { NEWEST_SETTLED_KEPT, resolveAutoSettlementAt } from "../src/channels/Threads.js";
+import { NEWEST_SETTLED_KEPT } from "../src/channels/Threads.js";
+import { resolveAutoSettlementAt } from "../src/channels/thread-row.js";
 import { connect, until } from "./support/rpc.js";
 
 const DAY = 86_400_000;

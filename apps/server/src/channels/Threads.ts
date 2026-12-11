@@ -3,11 +3,8 @@ import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import { DoStorage } from "../platform/DoStorage.js";
 import { DomainEvents } from "../platform/DomainEvents.js";
-import { encodeJson } from "../platform/Json.js";
 import * as Clock from "effect/Clock";
 import {
-  isChannelIcon,
-  isChannelTone,
   isPrefixedId,
   MAIN_THREAD_ID,
   newChatId,
@@ -15,9 +12,22 @@ import {
   type ChannelTone,
   type ThreadMeta,
 } from "@kiko/protocol";
-import { parseJsonStringList } from "../lib/sql.js";
 import { isTriageSession } from "../lib/text.js";
 import type { SessionSummary } from "./summary.js";
+import {
+  type ChannelConfig,
+  type ChannelConfigPatch,
+  makeChannelConfigs,
+} from "./channel-config.js";
+import {
+  AUTO_SETTLE_AFTER_DAYS,
+  COLUMNS,
+  type Row,
+  type ThreadRow,
+  resolveAutoSettlementAt,
+  toListed,
+  toMeta,
+} from "./thread-row.js";
 
 const UUID_THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -32,126 +42,7 @@ export type ThreadPatch = Partial<
   >
 >;
 
-export interface ChannelConfig {
-  readonly brief: string | null;
-  readonly model: string | null;
-  readonly thinkingLevel: string | null;
-  readonly allowedMcp: readonly string[] | null;
-  readonly allowedSkills: readonly string[] | null;
-  readonly emailAlias: string | null;
-}
-
-export type ChannelConfigPatch = Partial<ChannelConfig>;
-
-const EMAIL_ALIAS_RE = /^[a-z0-9][a-z0-9._-]{0,62}$/;
-
-type Row = {
-  id: string;
-  session: string;
-  created_at: number;
-  title: string | null;
-  pinned: number;
-  archived: number;
-  unread: number;
-  deleted: number;
-  folder: string | null;
-  snoozed_until: number | null;
-  icon: string | null;
-  tone: string | null;
-  title_source: string | null;
-  read_at: number;
-  reply_at: number;
-  settled_at: number | null;
-  unsettled_at: number | null;
-  summary_title: string;
-  preview: string;
-  message_count: number;
-  updated_at: number | null;
-  mine: number;
-  summary_at: number | null;
-  brief: string | null;
-  model: string | null;
-  thinking_level: string | null;
-  allowed_mcp_json: string | null;
-  allowed_skills_json: string | null;
-  email_alias: string | null;
-  parent_thread_id: string | null;
-  thread_kind: string;
-};
-
-const COLUMNS =
-  "id, session, created_at, title, pinned, archived, unread, deleted, folder, snoozed_until, icon, tone, title_source, read_at, reply_at, settled_at, unsettled_at, summary_title, preview, message_count, updated_at, mine, summary_at, brief, model, thinking_level, allowed_mcp_json, allowed_skills_json, email_alias, parent_thread_id, thread_kind";
-
-const DAY_MS = 24 * 60 * 60 * 1_000;
-const AUTO_SETTLE_AFTER_DAYS = 7;
 export const NEWEST_SETTLED_KEPT = 25;
-
-const toMeta = (row: Row): ThreadMeta => ({
-  title: row.title,
-  titleSource: row.title_source === "user" || row.title_source === "auto" ? row.title_source : null,
-  icon: isChannelIcon(row.icon) ? row.icon : null,
-  tone: isChannelTone(row.tone) ? row.tone : null,
-  readAt: row.read_at,
-  pinned: row.pinned > 0,
-  pinnedAt: row.pinned > 0 ? row.pinned : null,
-  folder: row.folder,
-  snoozedUntil: row.snoozed_until,
-  archived: row.archived === 1,
-  settledAt: row.archived === 1 ? row.settled_at : null,
-  unread: row.unread === 1 || row.reply_at > row.read_at,
-});
-
-export type ThreadRow = {
-  readonly id: string;
-  readonly session: string;
-  readonly meta: ThreadMeta;
-} & SessionSummary;
-
-const toListed = (row: Row): ThreadRow => ({
-  id: row.id,
-  session: row.session,
-  meta: toMeta(row),
-  title: row.summary_title,
-  preview: row.preview,
-  messageCount: row.message_count,
-  updatedAt: row.updated_at ?? row.created_at,
-  mine: row.mine === 1,
-});
-
-type SettleCandidate = Pick<
-  Row,
-  | "id"
-  | "archived"
-  | "deleted"
-  | "unsettled_at"
-  | "pinned"
-  | "snoozed_until"
-  | "updated_at"
-  | "created_at"
->;
-
-export function resolveAutoSettlementAt(input: {
-  readonly thread: SettleCandidate;
-  readonly held: boolean;
-  readonly nowMs: number;
-  readonly autoSettleAfterDays: number;
-}): number | null {
-  const { thread, nowMs } = input;
-  if (
-    thread.deleted ||
-    thread.archived ||
-    thread.unsettled_at !== null ||
-    thread.id === MAIN_THREAD_ID
-  )
-    return null;
-  if (thread.pinned > 0 || input.held) return null;
-  if (thread.snoozed_until !== null && thread.snoozed_until > nowMs) return null;
-  const activityAtMs = thread.updated_at ?? thread.created_at;
-  const timerWakeAtMs =
-    thread.snoozed_until !== null && thread.snoozed_until <= nowMs ? thread.snoozed_until : 0;
-  const inactivityAtMs = Math.max(activityAtMs, timerWakeAtMs);
-  return inactivityAtMs < nowMs - input.autoSettleAfterDays * DAY_MS ? inactivityAtMs : null;
-}
 
 export type SettledCursor = { readonly settledAt: number; readonly threadId?: string };
 
@@ -654,120 +545,13 @@ const make = Effect.gen(function* () {
     return changed;
   });
 
-  const channelConfig = Effect.fn("Threads.channelConfig")((threadId: string) =>
-    Effect.sync((): ChannelConfig | undefined => {
-      const row = byId(threadId);
-      if (!row || row.deleted) return undefined;
-      return {
-        brief: row.brief,
-        model: row.model,
-        thinkingLevel: row.thinking_level,
-        allowedMcp: parseJsonStringList(row.allowed_mcp_json),
-        allowedSkills: parseJsonStringList(row.allowed_skills_json),
-        emailAlias: row.email_alias,
-      };
-    }),
-  );
-
-  const channelConfigBySession = Effect.fn("Threads.channelConfigBySession")((session: string) =>
-    Effect.sync((): { threadId: string; config: ChannelConfig } | undefined => {
-      const row = sql
-        .exec<Row>(`SELECT ${COLUMNS} FROM tock_threads WHERE session = ? AND deleted = 0`, session)
-        .toArray()[0];
-      if (!row) return undefined;
-      sessionToThread.set(row.session, row.id);
-      return {
-        threadId: row.id,
-        config: {
-          brief: row.brief,
-          model: row.model,
-          thinkingLevel: row.thinking_level,
-          allowedMcp: parseJsonStringList(row.allowed_mcp_json),
-          allowedSkills: parseJsonStringList(row.allowed_skills_json),
-          emailAlias: row.email_alias,
-        },
-      };
-    }),
-  );
-
-  const findByEmailAlias = Effect.fn("Threads.findByEmailAlias")((alias: string) =>
-    Effect.sync((): { threadId: string; session: string } | undefined => {
-      const normalized = alias.trim().toLowerCase();
-      if (!normalized) return undefined;
-      const row = sql
-        .exec<{ id: string; session: string }>(
-          "SELECT id, session FROM tock_threads WHERE deleted = 0 AND email_alias = ? LIMIT 1",
-          normalized,
-        )
-        .toArray()[0];
-      if (!row) return undefined;
-      sessionToThread.set(row.session, row.id);
-      return { threadId: row.id, session: row.session };
-    }),
-  );
-
-  const configureChannel = Effect.fn("Threads.configureChannel")(function* (
-    threadId: string,
-    patch: ChannelConfigPatch,
-  ): Effect.fn.Return<ChannelConfig> {
-    const row = byId(threadId);
-    if (!row || row.deleted) throw new Error("unknown_thread");
-    let emailAlias = row.email_alias;
-    if (patch.emailAlias !== undefined) {
-      const cleaned = patch.emailAlias ? patch.emailAlias.trim().toLowerCase() : null;
-      if (cleaned && !EMAIL_ALIAS_RE.test(cleaned)) {
-        throw new Error(`invalid_email_alias:${cleaned}`);
-      }
-      if (cleaned) {
-        const conflict = sql
-          .exec<{ id: string }>(
-            "SELECT id FROM tock_threads WHERE deleted = 0 AND id != ? AND email_alias = ? LIMIT 1",
-            threadId,
-            cleaned,
-          )
-          .toArray()[0];
-        if (conflict) throw new Error(`email_alias_taken:${cleaned}`);
-      }
-      emailAlias = cleaned;
-    }
-    const next: Row = {
-      ...row,
-      brief: patch.brief === undefined ? row.brief : patch.brief?.trim() || null,
-      model: patch.model === undefined ? row.model : patch.model?.trim() || null,
-      thinking_level:
-        patch.thinkingLevel === undefined
-          ? row.thinking_level
-          : patch.thinkingLevel?.trim() || null,
-      allowed_mcp_json:
-        patch.allowedMcp === undefined
-          ? row.allowed_mcp_json
-          : patch.allowedMcp === null
-            ? null
-            : yield* encodeJson(patch.allowedMcp),
-      allowed_skills_json:
-        patch.allowedSkills === undefined
-          ? row.allowed_skills_json
-          : patch.allowedSkills === null
-            ? null
-            : yield* encodeJson(patch.allowedSkills),
-      email_alias: emailAlias,
-    };
-    sql.exec(
-      `UPDATE tock_threads
-       SET brief = ?, model = ?, thinking_level = ?, allowed_mcp_json = ?, allowed_skills_json = ?, email_alias = ?
-       WHERE id = ?`,
-      next.brief,
-      next.model,
-      next.thinking_level,
-      next.allowed_mcp_json,
-      next.allowed_skills_json,
-      next.email_alias,
-      next.id,
-    );
-    if (!isTriageSession(row.session))
-      yield* events.changed("threads", { action: "upsert", id: threadId });
-    return (yield* channelConfig(threadId))!;
-  });
+  const { channelConfig, channelConfigBySession, findByEmailAlias, configureChannel } =
+    makeChannelConfigs({
+      sql,
+      events,
+      byId,
+      rememberSession: (session, threadId) => sessionToThread.set(session, threadId),
+    });
 
   const remove = Effect.fn("Threads.remove")(function* (
     threadId: string,
