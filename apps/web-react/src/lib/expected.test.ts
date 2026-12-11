@@ -1,24 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { isDomException, isFetchFailure, isRequestError, reportAndNull, unless } from "./expected"
+import { isDomException, isRequestError, reportAndNull, unless } from "./expected"
 import { RequestError } from "~/backend/connection-model"
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe("unless", () => {
   it("drops an expected failure and rethrows anything else", () => {
-    const handler = unless(isFetchFailure)
-    expect(handler(new TypeError("offline"))).toBeUndefined()
+    const handler = unless(isDomException)
+    expect(handler(new DOMException("denied", "NotAllowedError"))).toBeUndefined()
     const bug = new Error("bug")
     expect(() => handler(bug)).toThrow(bug)
   })
 })
 
 describe("failure predicates", () => {
-  it("recognises a fetch network failure", () => {
-    expect(isFetchFailure(new TypeError("Failed to fetch"))).toBe(true)
-    expect(isFetchFailure(new Error("Failed to fetch"))).toBe(false)
-  })
-
   it("recognises a browser API refusal", () => {
     expect(isDomException(new DOMException("denied", "NotAllowedError"))).toBe(true)
     expect(isDomException(new Error("denied"))).toBe(false)

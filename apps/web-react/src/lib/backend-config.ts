@@ -41,6 +41,8 @@ export class BackendFileError extends Schema.TaggedError<BackendFileError>()("Ba
   }
 }
 
+export const isBackendUnreachable = (error: unknown): boolean => Schema.is(BackendFileError)(error) && error.status === undefined
+
 /** A file from the user's backend, with the access key attached; refused answers fail with their status. */
 export function backendBlob(path: string, signal?: AbortSignal): Promise<Blob> {
   const accessKey = getBackendConfig()?.accessKey

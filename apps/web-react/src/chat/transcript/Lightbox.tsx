@@ -32,9 +32,9 @@ import { buttonClass } from "~/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip"
 import { behavior } from "~/lib/behavior"
 import { writeBlobToClipboard, writeTextToClipboard } from "~/lib/clipboard"
-import { downloadMedia, readMediaBlob, readMediaPng } from "~/lib/mediaContent"
+import { downloadMedia, fetchMediaBlob, probeMedia, readMediaBlob, readMediaPng } from "~/lib/mediaContent"
 import { cn } from "~/lib/utils"
-import { isDomException, isFetchFailure, reportAndNull, unless } from "~/lib/expected"
+import { isDomException, reportAndNull, unless } from "~/lib/expected"
 
 /** Work that waits for the viewer to be on screen (neighbour preloads), two frames on. */
 const whenIdleOpen = (fn: () => void) =>
@@ -202,12 +202,7 @@ function DocumentSlide({
 
     const resolveBlob = async (): Promise<Blob> => {
       if (item.blob && attempt === 0) return item.blob
-      const response = await fetch(sourceOf(item), {
-        ...(attempt > 0 ? { cache: "reload" } : {}),
-        signal: AbortSignal.timeout(15_000),
-      })
-      if (!response.ok) throw new Error("missing")
-      return response.blob()
+      return fetchMediaBlob(sourceOf(item), { reload: attempt > 0, timeoutMs: 15_000 })
     }
 
     void resolveBlob().then(
@@ -454,13 +449,10 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
         return
       }
     }
-    void fetch(src, { method: "HEAD" })
-      .then((response) => {
-        setFound((prev) => ({ ...prev, [id]: response.ok }))
-        const bytes = Number(response.headers.get("content-length"))
-        if (bytes > 0) setSizes((prev) => ({ ...prev, [id]: bytes }))
-      })
-      .catch(unless(isFetchFailure))
+    void probeMedia(src).then(({ ok, bytes }) => {
+      setFound((prev) => ({ ...prev, [id]: ok }))
+      if (bytes !== undefined) setSizes((prev) => ({ ...prev, [id]: bytes }))
+    }, reportAndNull)
   }, [currentItem, sizes])
 
   const failItem = useCallback(
@@ -480,12 +472,12 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
       failItem(currentItem)
       return
     }
-    void fetch(src, { method: "HEAD" }).then(
-      (response) => {
-        setFound((all) => ({ ...all, [currentItem.id]: response.ok }))
+    void probeMedia(src).then(
+      ({ ok }) => {
+        setFound((all) => ({ ...all, [currentItem.id]: ok }))
         setFailed((all) => ({
           ...all,
-          [currentItem.id]: lightboxFailureMessage(currentItem.name, response.ok),
+          [currentItem.id]: lightboxFailureMessage(currentItem.name, ok),
         }))
       },
       () => failItem(currentItem),
