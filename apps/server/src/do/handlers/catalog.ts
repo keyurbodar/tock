@@ -110,7 +110,7 @@ export const pluginHandlers = {
     payload: Payload<"plugin.uninstall">,
   ) {
     const plugins = yield* Plugins;
-    return { deleted: yield* plugins.uninstall(payload.slug).pipe(Effect.mapError(toRpcFailure)) };
+    return { deleted: yield* plugins.uninstall(payload.slug) };
   }),
   "plugin.refresh": Effect.fn("Rpc.plugin.refresh")(function* (payload: Payload<"plugin.refresh">) {
     const plugins = yield* Plugins;

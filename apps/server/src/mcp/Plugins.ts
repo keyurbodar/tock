@@ -64,6 +64,7 @@ export class PluginInvalid extends Schema.TaggedError<PluginInvalid>()("PluginIn
     "invalid_markdown_upload",
     "unsupported_upload_format",
     "archive_missing_plugin_or_skill_manifest",
+    "invalid_upload_archive",
     "plugin_not_found",
     "plugin_file_not_found",
     "plugin_file_binary",
@@ -470,8 +471,7 @@ const make = Effect.gen(function* () {
       return yield* new PluginInvalid({ code: "unsupported_upload_format", subject: "" });
     }
 
-    const rawEntries = yield* Effect.orDie(
-      unzipFiltered(bytes, {
+    const rawEntries = yield* unzipFiltered(bytes, {
         maxEntryBytes: MAX_UNPACKED_ENTRY_BYTES,
         maxTotalBytes: MAX_UNPACKED_TOTAL_BYTES,
         acceptName: (name) =>
@@ -479,8 +479,7 @@ const make = Effect.gen(function* () {
           !name.startsWith("__MACOSX/") &&
           !name.includes("/__MACOSX/") &&
           !name.split("/").some((part) => part === ".DS_Store"),
-      }),
-    );
+    }).pipe(Effect.mapError(() => new PluginInvalid({ code: "invalid_upload_archive", subject: cleanFilename })));
     const entries = stripCommonTopFolder(rawEntries);
     const filePaths = Object.keys(entries).sort();
     if (filePaths.length === 0) {
