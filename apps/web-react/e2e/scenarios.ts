@@ -654,6 +654,26 @@ export const expandToolOutput: Scenario = {
   },
 }
 
+/** The transcript stays mounted across thread switches; what one thread had open must not carry over. */
+export const threadSwitchResetsDisclosure: Scenario = {
+  name: "thread-switch-resets-disclosure",
+  covers: "audit: disclosure resets with the session while the transcript stays mounted",
+  run: async ({ open }) => {
+    const session = await open({ host: "https://kiko.test", path: "/c/7a2b3c4d-5e6f-4a8b-9c0d-112233445566", setup: seedLocalStorage({ "kiko.onboarding.done.v1": "1" }) })
+    const { page } = session
+    const details = page.getByRole("button", { name: /Read 2 files/ })
+    await page.getByRole("button", { name: /Worked for 1m 4s/ }).click({ timeout: 10_000 })
+    await details.waitFor({ timeout: 3_000 })
+    await page.locator("li[data-row-wrap]", { hasText: "design" }).first().click()
+    await page.waitForURL(/6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5/, { timeout: 5_000 })
+    await page.locator("li[data-row-wrap]", { hasText: "engineering" }).first().click()
+    await page.waitForURL(/7a2b3c4d-5e6f-4a8b-9c0d-112233445566/, { timeout: 5_000 })
+    await page.getByRole("button", { name: /Worked for 1m 4s/ }).waitFor({ timeout: 5_000 })
+    await page.waitForTimeout(300)
+    assert(!(await details.isVisible()), "the work log the user opened before switching threads is still open")
+  },
+}
+
 /**
  * Phase 3 on a fixture build: queries are atoms, a domain.changed push refetches its domain (LiveSync → Reactivity),
  * and persisted reads (B6) land in localStorage for the next load.
