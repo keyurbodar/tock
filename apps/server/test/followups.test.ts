@@ -1,3 +1,4 @@
+import { newChatId } from "@kiko/protocol";
 import { describe, expect, it } from "vitest";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { followupsOf } from "@kiko/protocol";
@@ -17,7 +18,7 @@ describe("suggest_followups", () => {
       fauxAssistantMessage([fauxToolCall("suggest_followups", { suggestions })], { stopReason: "toolUse" }),
       fauxAssistantMessage(fauxText("Fixed.")),
     ]);
-    const sessionId = crypto.randomUUID();
+    const sessionId = newChatId();
     await kiko.chat(sessionId);
     expect(await kiko.call("chat.send", { sessionId, text: "fix the login loop" })).toMatchObject({ accepted: true });
     await kiko.reply(sessionId, "Fixed.");

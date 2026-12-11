@@ -1,3 +1,4 @@
+import { newChatId } from "@kiko/protocol";
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { domainOf } from "./support/domain.js";
@@ -44,7 +45,7 @@ describe("Core tools: reports, surfaces, email, learned skills, history", () => 
       };
       const domain = domainOf(instance);
 
-      const chId = crypto.randomUUID();
+      const chId = newChatId();
       domain.runSync(threads.bind(chId, "sess-core"));
 
       expect(domain.runSync(reports.wasReported("alert:btc-100k"))).toBeNull();

@@ -108,8 +108,8 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
     try {
       const parent = await kiko.call("session.create", { title: "Main Research" });
       const parentId = parent.id;
-      const child1Id = crypto.randomUUID();
-      const child2Id = crypto.randomUUID();
+      const child1Id = newChatId();
+      const child2Id = newChatId();
 
       await runInDurableObject(kiko.stub, async (instance) => {
         const doInst = instance as unknown as DOInternals;
