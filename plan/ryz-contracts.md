@@ -1,0 +1,77 @@
+# Ryz program: lanes, contracts and the verification bar
+
+Goal: app.kiko.works always loads, or says why it can't and offers a way forward. Returning users see their data instantly, the stack is fully on Effect v4, and dead code and slop are removed. Every item in `plan/performance-audit.md` (phases 0–5, except Workers for Platforms) and every step in `plan/effect-architecture.md` lands, proven on the real artifact.
+
+Integration branch: `ryz/full-send`, local only, owned by the Captain. Each lane works on its own branch in its own git-twig worktree. The Captain merges the lanes into `ryz/full-send`. Nothing is pushed, deployed or opened as a PR until the operator says so, and then there is exactly one PR.
+
+## Lanes and file ownership
+
+| Lane | Branch | Worktree | Owns (writes) | May read |
+|---|---|---|---|---|
+| **WEB** | `ryz/web` | `/home/ubuntu/.capy/work/ryz/web` | `apps/web-react/**`, root `package.json` scripts that only touch web, `scripts/` files it creates for web checks | everything |
+| **EDGE** | `ryz/edge` | `/home/ubuntu/.capy/work/ryz/edge` | `apps/server/**`, `apps/control-plane/**`, `packages/protocol/**`, `packages/client/**`, `packages/artifacts/**`, `packages/artifact-runtime/**`, `packages/lint/**`, `alchemy.run.ts`, `tsconfig*.json`, `knip.jsonc`, `.github/**`, `scripts/` files it creates for server or deploy checks | everything |
+
+A lane that needs a change in the other lane's files writes the request to `~/.capy/drive/captain-ryz/handoffs/<lane>-needs.md` and pings the Captain. Root `package.json` and `bun.lock`: EDGE owns dependency changes in its packages, and WEB owns them in `apps/web-react/package.json`. Both lanes run `bun install` in their own worktree, and the Captain resolves `bun.lock` at merge.
+
+Local dev ports, so the lanes never collide:
+- WEB: Vite `5201`, wrangler `8801`
+- EDGE: Vite `5202`, wrangler `8802`
+- Captain: Vite `5203`, wrangler `8803`
+
+## Wire contracts (both lanes build to these, so neither waits on the other)
+
+**C1. Protocol version gate.**
+- Server `GET /api/v1/health` returns `{ ok: true, version: string, protocol: 3, capabilities: {...existing} }`.
+- `KIKO_SERVER_VERSION` becomes `0.3.0` (control-plane `wrangler.jsonc` and `packages/protocol/src/releases.ts`).
+- The client requires `protocol >= 3`. A lower or missing value maps to the connection state `Blocked: unsupported_version`, whose UI is a one-click backend update through the existing control-plane upgrade route.
+
+**C2. WebSocket auth without a ticket.**
+- The client opens `new WebSocket(url, ["kiko.v3", "kiko.auth." + base64url(accessKey)])`.
+- The Worker reads `Sec-WebSocket-Protocol`, authenticates the key in constant time, and forwards the upgrade to the DO. The 101 response carries `Sec-WebSocket-Protocol: kiko.v3`.
+- `POST /api/v1/auth/ws-ticket` and `KIKO_API.wsTicket` are deleted.
+- Same-origin cookie auth (self-hosted single-tenant) keeps working: no `kiko.auth.*` subprotocol means the cookie is used.
+
+**C3. Typed HTTP failures from the backend Worker.**
+- `401 {ok:false,error:"unauthorized"}`
+- `426 {ok:false,error:"protocol_mismatch",protocol:3}`
+- `503 {ok:false,error:"starting"}` with `Retry-After: 1` while the DO startup budget is exceeded
+- CORS: every response, including errors and preflights, carries the CORS headers for allowed origins. `access-control-max-age: 7200`. Allowed origins default to `https://app.kiko.works`, plus any loopback origin on any port.
+
+**C4. Bounded snapshots and history (t3code wire invariants).**
+- The `chat.subscribe` snapshot carries at most **60 entries and 256 KB**, newest last, plus `window: { hasOlder: boolean, oldestCursor: string | null }`.
+- Tool result bodies over **2 KB** are replaced by `{ omitted: true, bytes: number }` on snapshots and history pages.
+- New unary RPC `chat.history { sessionId, before: string, limit <= 60 } -> { entries, hasOlder, oldestCursor }` uses the same bounds.
+- New unary RPC `chat.toolOutput { sessionId, entryId } -> { body }` fetches a full body when a row is expanded.
+- Resume across eviction: the stream id and seq persist in SQLite. `chat.subscribe {sessionId, streamId, seq}` replays deltas whenever the log still covers `seq`, whether or not the watch was live, and otherwise sends a bounded snapshot.
+- Reducer and merge logic live in `packages/client` (EDGE). WEB renders the "load older" behaviour and the expand-to-fetch behaviour through the `packages/client` API that EDGE exports. EDGE writes the exact exported function names to `handoffs/edge-api.md` as soon as they exist.
+
+**C5. Connect job (control plane).**
+- `POST /api/control/cloudflare/connect {code, codeVerifier, redirectUri, timezone}` performs the OAuth exchange **server-side exactly once** and returns `202 { jobId }` within 15 s.
+- `GET /api/control/jobs/:id` returns `{ id, state, step, startedAt, updatedAt, accounts?, backend?, error?: { fault: "user"|"platform"|"transient", message } }`.
+  - `state` is one of `exchanging | choose_account | uploading | enabling_route | verifying_reachability | done | failed`.
+- `POST /api/control/jobs/:id/account { accountId }` continues a `choose_account` job.
+- `POST /api/control/jobs/:id/retry` resumes from the failed step without restarting OAuth.
+- The job runs in a Durable Object (or `ctx.waitUntil` plus D1 state, the lane picks and proves it) and survives the browser closing.
+- `verifying_reachability` passes only when a DNS-over-HTTPS lookup of the backend host answers and `/api/v1/health` returns protocol 3. It retries with backoff for up to 10 minutes, and the job reports `step: "dns_pending"` meanwhile.
+- The client must not resolve the backend host before `done`, which avoids poisoning negative DNS caches.
+- An existing Worker is never deleted automatically. That case ends `failed` with `fault: "user"` and an explanation.
+
+**C6. Server-Timing.** Backend HTTP responses include `Server-Timing` entries for `auth`, `do-start`, `handler` and `total`. RPC replies may carry `t` (ms) in development builds.
+
+## Effect shape (both lanes)
+Follow `plan/effect-architecture.md` §1 and §7:
+- capabilities are `Context.Service` classes with layers
+- reusable effectful functions are `Effect.fn("Svc.op")`
+- effects run only at boundaries through a `ManagedRuntime`
+- every fiber has an owner
+- failures are `Schema.TaggedError` classes recovered with `catchTags`
+- every boundary value is decoded with Schema
+
+EDGE turns on the Effect language service for every package (it owns the `tsconfig*.json` files); WEB fixes what that reports in `apps/web-react`.
+
+## Verification bar (per lane, before reporting a unit done)
+1. `bun run typecheck`, `bun run lint`, `knip` and the lane's unit tests pass for the touched packages.
+2. **Live:** the lane drives the real surface with Playwright against its own local stack (wrangler dev + Vite on its ports). The scenarios come from §2.2 of the audit (Clerk blocked, DNS failing, CORS denied, 401, protocol mismatch, mid-session deploy, signed-out stale config, iOS 16.0 parse, long-thread cold open, DO cold start with MCP configured). Each scenario runs as a test that failed on the base and passes on the lane. Scenarios needing production Clerk run against https://app.kiko.works only as read-only baselines.
+3. **Perf:** the before number on `44428255` and the after number, measured with the same probe (`graph.mjs`, `trace.mjs`, `scan.py`, `bun scripts/budget.ts`, `wrangler check startup`, bytes per cold open). Apply `benchmark-checklist` before reporting any number.
+4. Real Cloudflare (EDGE): only throwaway Workers named `kiko-canary-ryz-*`, deleted in a `finally`. Credentials come from `source /home/ubuntu/.capy/work/ryz/cf.env`; never print or commit them. No change to the zone, the D1 database, `kiko-app` or any production resource. Production configuration changes are written as scripts for the operator to run.
+5. Commit each verified unit on the lane branch with a `type(scope): subject` message. Append a row per decision to `~/.capy/drive/captain-ryz/handoffs/<lane>-trail.tsv` (show-me-your-work).
