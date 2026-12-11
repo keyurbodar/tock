@@ -2,7 +2,6 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { DoStorage } from "../platform/DoStorage.js";
 import { collectPortableEntries } from "./backup-export.js";
@@ -12,9 +11,6 @@ import { isZipLimitError, unzipFiltered, zipEntries } from "./zip.js";
 
 const MAX_IMPORT_DECOMPRESSED_BYTES = 50 * 1024 * 1024;
 const isInvalidBackup = Schema.is(InvalidBackup);
-
-const messageOf = (cause: unknown) =>
-  Predicate.isObject(cause) && typeof cause.message === "string" ? cause.message : String(cause);
 
 /** The owner's portable ZIP backup: export every portable row, or restore one archive in a single transaction. */
 export class Backup extends Context.Service<
@@ -43,10 +39,9 @@ const make = Effect.gen(function* () {
         isZipLimitError(cause) ? invalidBackup("zip_too_large", cause.message) : invalidBackup("zip", cause.message),
       ),
     );
-    const payload = yield* Effect.try({
-      try: () => parseBackupEntries(entries, now),
-      catch: (cause) => (isInvalidBackup(cause) ? cause : invalidBackup("payload", messageOf(cause))),
-    });
+    const payload = yield* Effect.sync(() => parseBackupEntries(entries, now)).pipe(
+      Effect.catchDefect((defect) => (isInvalidBackup(defect) ? Effect.fail(defect) : Effect.die(defect))),
+    );
     return { restored: storage.transactionSync(() => applyBackupRestore(sql, payload, now)) };
   });
 
