@@ -461,3 +461,54 @@ export function extractTranscriptRows(entry: EntryRecord): Array<{
   }
   return rows;
 }
+
+/** A conversation state's in-memory contents, copied so a failed commit can put them back. */
+export type ConvStateSnapshot = {
+  readonly tasks: CachedConvState["tasks"];
+  readonly submissions: CachedConvState["submissions"];
+  readonly submissionsByRequest: Map<string, number>;
+  readonly documents: Map<number, StoredDocumentState>;
+  readonly documentAddresses: Map<string, AddressIndexEntry>;
+  readonly pendingTranscript: PendingTranscriptRow[];
+  readonly dirty: boolean;
+  readonly persistedActive: boolean;
+};
+
+export function snapshotConvState(state: CachedConvState): ConvStateSnapshot {
+  return {
+    tasks: new Map(state.tasks),
+    submissions: new Map(state.submissions),
+    submissionsByRequest: new Map(state.submissionsByRequest),
+    documents: new Map(
+      Array.from(state.documents, ([id, doc]): [number, StoredDocumentState] => [id, clone(doc)]),
+    ),
+    documentAddresses: new Map(
+      Array.from(state.documentAddresses, ([key, entry]): [string, AddressIndexEntry] => [
+        key,
+        {
+          ids: [...entry.ids],
+          ...(entry.currentId !== undefined ? { currentId: entry.currentId } : {}),
+        },
+      ]),
+    ),
+    pendingTranscript: [...state.pendingTranscript],
+    dirty: state.dirty,
+    persistedActive: state.persistedActive,
+  };
+}
+
+export function restoreConvState(state: CachedConvState, snap: ConvStateSnapshot): void {
+  state.tasks.clear();
+  for (const [id, task] of snap.tasks) state.tasks.set(id, task);
+  state.submissions.clear();
+  for (const [id, submission] of snap.submissions) state.submissions.set(id, submission);
+  state.submissionsByRequest.clear();
+  for (const [key, id] of snap.submissionsByRequest) state.submissionsByRequest.set(key, id);
+  state.documents.clear();
+  for (const [id, doc] of snap.documents) state.documents.set(id, doc);
+  state.documentAddresses.clear();
+  for (const [key, entry] of snap.documentAddresses) state.documentAddresses.set(key, entry);
+  state.pendingTranscript.splice(0, state.pendingTranscript.length, ...snap.pendingTranscript);
+  state.dirty = snap.dirty;
+  state.persistedActive = snap.persistedActive;
+}
