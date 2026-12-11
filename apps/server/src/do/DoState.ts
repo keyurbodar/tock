@@ -20,9 +20,3 @@ export class DoState extends Context.Service<
     readonly warn: (key: string, message: string, cause: unknown) => Effect.Effect<void>;
   }
 >()("@kiko/server/do/DoState") {}
-
-/** The MCP connections' idle closer: a turn starting holds them open, a settled turn starts the grace period. */
-export interface IdleCloser {
-  readonly cancel: () => void;
-  readonly schedule: () => void;
-}

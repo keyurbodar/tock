@@ -28,7 +28,8 @@ import { Settings, type InvalidSetting } from "../storage/Settings.js";
 import { Vault } from "../storage/Vault.js";
 import type { NotificationUrgency, NotifyResult, OwnerSettings, ThinkingLevelOption, WakeSessionOptions } from "../types.js";
 import { DoInstance, pi, type PiError } from "./DoInstance.js";
-import { DoState, type IdleCloser } from "./DoState.js";
+import { DoState } from "./DoState.js";
+import { McpIdle } from "./McpIdle.js";
 import { ensureLiveSession } from "./live-session.js";
 import { RunState } from "./RunState.js";
 import { StreamHub } from "./StreamHub.js";
@@ -90,8 +91,7 @@ export class SessionOps extends Context.Service<
   }
 >()("@kiko/server/do/SessionOps") {}
 
-export const layer = (mcpIdle: IdleCloser) =>
-  Layer.effect(
+export const layer = Layer.effect(
     SessionOps,
     Effect.gen(function* () {
       const { harness, lifecycle } = yield* DoInstance;
@@ -109,6 +109,7 @@ export const layer = (mcpIdle: IdleCloser) =>
       const notes = yield* Notes;
       const push = yield* Push;
       const backup = yield* Backup;
+      const mcpIdle = yield* McpIdle;
 
       // What resolving a session and reading its attached files need, for the helpers outside this layer.
       const turnContext = yield* Effect.context<DoInstance | DoStorage | Threads | Files>();
@@ -206,7 +207,7 @@ export const layer = (mcpIdle: IdleCloser) =>
         // A new turn is starting: its eventual !busy view must settle again even
         // if this instance already reconciled the previous idle view.
         state.reconciledSessions.delete(opts.sessionId);
-        mcpIdle.cancel();
+        yield* mcpIdle.cancel;
         if (opts.background) state.backgroundSessions.add(opts.sessionId);
         else state.backgroundSessions.delete(opts.sessionId);
         yield* runs.writeRunContext(opts.sessionId, opts.runContextQuery ?? opts.text, opts.visualContext ?? "");

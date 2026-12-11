@@ -16,7 +16,8 @@ import { DomainEvents, type DomainChange } from "../platform/DomainEvents.js";
 import { DomainLayer } from "../platform/DomainLayer.js";
 import * as Outbound from "../platform/Outbound.js";
 import { DoInstance } from "./DoInstance.js";
-import { DoState, type IdleCloser } from "./DoState.js";
+import { DoState } from "./DoState.js";
+import * as McpIdle from "./McpIdle.js";
 import * as RunSettlement from "./RunSettlement.js";
 import * as RunState from "./RunState.js";
 import * as SessionList from "./SessionList.js";
@@ -35,7 +36,6 @@ export interface DoSeed {
   readonly mcpClient: DoMcpClient.McpClientCapability;
   readonly state: DoState["Service"];
   readonly automation: AutomationHost.AutomationHostCallbacks;
-  readonly mcpIdle: IdleCloser;
 }
 
 /**
@@ -122,9 +122,9 @@ export const makeDoRuntime = (seed: DoSeed) => {
   );
   return ManagedRuntime.make(
     bindings.pipe(
-      Layer.provideMerge(Layer.merge(SessionList.layer, RunSettlement.layer(seed.mcpIdle))),
-      Layer.provideMerge(SessionOps.layer(seed.mcpIdle)),
-      Layer.provideMerge(Layer.merge(RunState.layer(seed.scheduler), DoWork.layer)),
+      Layer.provideMerge(Layer.merge(SessionList.layer, RunSettlement.layer)),
+      Layer.provideMerge(SessionOps.layer),
+      Layer.provideMerge(Layer.mergeAll(RunState.layer(seed.scheduler), DoWork.layer, McpIdle.layer)),
       Layer.provideMerge(StreamHub.layer),
       Layer.provideMerge(DomainLayer),
       Layer.provideMerge(platform),

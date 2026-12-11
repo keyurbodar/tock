@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { McpClientCapability } from "../src/platform/DoMcpClient.js";
 import { Threads as ThreadsService, type Threads } from "../src/channels/Threads.js";
 import type { DoRuntime } from "../src/do/runtime.js";
+import { McpIdle } from "../src/do/McpIdle.js";
 import { SessionOps } from "../src/do/SessionOps.js";
 import type { MCPClientManager } from "agents/mcp/client";
 import type { AppEvent, DomainChangedPayload } from "@kiko/protocol";
@@ -1054,7 +1055,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       // 3. Closing idle MCP connections does NOT close authenticating connections
       const doInner = instance as unknown as {
         mcpClient: McpClientCapability;
-        mcpIdle: { closeIdle: () => Promise<void> };
+        domain: DoRuntime;
       };
       const manager = (await doInner.mcpClient.load()) as unknown as {
         mcpConnections: Record<string, { connectionState: string }>;
@@ -1068,7 +1069,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         closedByIdle.push(id);
         delete manager.mcpConnections[id];
       };
-      await doInner.mcpIdle.closeIdle();
+      await doInner.domain.runPromise(McpIdle.use((idle) => idle.closeIdle));
       expect(closedByIdle).toEqual(["idle-ready"]);
       expect(manager.mcpConnections["auth-pending"]?.connectionState).toBe("authenticating");
       delete manager.mcpConnections["auth-pending"];

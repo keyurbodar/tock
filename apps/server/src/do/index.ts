@@ -59,7 +59,6 @@ import { makeDoRpc, type DoRpc } from "./rpc-server.js";
 import { RunState } from "./RunState.js";
 import { SessionOps } from "./SessionOps.js";
 import { heartbeatSessionId } from "./session-meta.js";
-import { McpIdleCloser } from "./mcp-idle.js";
 import { SessionList } from "./SessionList.js";
 import { StreamHub } from "./StreamHub.js";
 import { makeDoRuntime, type DoRuntime } from "./runtime.js";
@@ -124,11 +123,6 @@ export class TockDO extends DurableObject<Env> {
     this.domain.runPromise(this.modelService.ready()).then(() => undefined);
 
   readonly mcpClient = new McpClientCapability();
-  private readonly mcpIdle = new McpIdleCloser({
-    client: this.mcpClient,
-    busy: () => this.runningSessions.size > 0 || this.queuedSessions.size > 0 || this.wakingSessions.size > 0,
-    warn: (key, message, cause) => this.warn(key, message, cause),
-  });
 
   readonly scheduler = new Scheduler({
     callbacks: {
@@ -170,7 +164,6 @@ export class TockDO extends DurableObject<Env> {
         lastOperationId: this.lastOperationId, syncedModels: this.syncedModels, naming: this.naming,
         warn: (k, m, c) => Effect.sync(() => this.warn(k, m, c)),
       },
-      mcpIdle: this.mcpIdle,
       automation: {
         runCheckScript: (source) => this.domain.runPromise(this.djs.runCode(source, {}, { readOnly: true })),
         runWebhookFilter: (script, input) => this.domain.runPromise(this.djs.runWebhookFilter(script, { headers: input.headers, payload: input.payload })),

@@ -14,7 +14,8 @@ import { Guards } from "../runtime/Guards.js";
 import { classifyProviderFailure } from "../runtime/resilience.js";
 import { Subagents } from "../runtime/Subagents.js";
 import { DoInstance, pi } from "./DoInstance.js";
-import { DoState, type IdleCloser } from "./DoState.js";
+import { DoState } from "./DoState.js";
+import { McpIdle } from "./McpIdle.js";
 import { heartbeatSessionId, persistSettledTurnMarker, settledTurnMarker } from "./session-meta.js";
 import { StreamHub } from "./StreamHub.js";
 import { SessionOps } from "./SessionOps.js";
@@ -34,8 +35,7 @@ export class RunSettlement extends Context.Service<
   }
 >()("@kiko/server/do/RunSettlement") {}
 
-export const layer = (mcpIdle: IdleCloser) =>
-  Layer.effect(
+export const layer = Layer.effect(
     RunSettlement,
     Effect.gen(function* () {
       const { sql } = yield* DoStorage;
@@ -48,6 +48,7 @@ export const layer = (mcpIdle: IdleCloser) =>
       const routines = yield* Routines;
       const sessions = yield* SessionOps;
       const tasks = yield* DoTasks;
+      const mcpIdle = yield* McpIdle;
 
       /** Background work a settled turn starts; a failure is logged once per key and never fails the turn. */
       const background = <A, E>(effect: Effect.Effect<A, E>, key: string, message: string) =>
@@ -81,7 +82,7 @@ export const layer = (mcpIdle: IdleCloser) =>
         const alreadySettled = settledTurnMarker(sql, sessionId) === marker;
         persistSettledTurnMarker(sql, sessionId, marker);
         yield* hub.stopIdleWatch(sessionId);
-        if (!state.runningSessions.has(sessionId) && !state.queuedSessions.has(sessionId)) mcpIdle.schedule();
+        if (!state.runningSessions.has(sessionId) && !state.queuedSessions.has(sessionId)) yield* mcpIdle.schedule;
         if (
           !alreadySettled &&
           summary.messageCount > 0 &&
@@ -125,7 +126,7 @@ export const layer = (mcpIdle: IdleCloser) =>
           // A live run invalidates any earlier idle reconcile for this session.
           state.reconciledSessions.delete(sessionId);
           if (state.runningSessions.has(sessionId)) return;
-          mcpIdle.cancel();
+          yield* mcpIdle.cancel;
           state.runningSessions.add(sessionId);
           yield* guards.startTurn(sessionId);
         } else {
