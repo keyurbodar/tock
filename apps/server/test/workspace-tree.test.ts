@@ -1,3 +1,5 @@
+import { kikoToolsDeps, type KikoContext } from "../src/do/context.js";
+import * as Effect from "effect/Effect";
 import type { Plugins } from "../src/mcp/Plugins.js";
 import { env, runInDurableObject } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -58,6 +60,7 @@ interface DOInternals {
 function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): KikoToolsDeps {
   const doInst = instance as unknown as DOInternals;
   return {
+    ...kikoToolsDeps((doInst as unknown as { kikoCtx: KikoContext }).kikoCtx),
     memory: doInst.memory,
     vault: doInst.vault,
     guards: doInst.guards,
@@ -74,32 +77,32 @@ function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): Kik
     visuals: doInst.visuals,
     tasks: doInst.tasks,
     djs: doInst.djs,
-    getLastUserQuery: () => "",
+    getLastUserQuery: () => Effect.succeed(""),
     isBackgroundSession: () => false,
-    getChannelForSession: () => undefined,
-    listChannels: () => doInst.domain.runSync(doInst.threads.list()),
-    createChannel: async (input) => ({ channelId: "ch-new", title: input.title }),
-    postToChannel: async (channelId) => ({ ok: true, channelId }),
-    readChannelHistory: async () => [],
-    searchHistory: async () => [],
-    sendEmail: async () => ({ ok: true, messageId: "<sent@kiko.test>" }),
-    replyEmail: async () => ({ ok: true, messageId: "<reply@kiko.test>" }),
-    listPipelines: () => doInst.domain.runSync(doInst.pipelines.list()),
-    runPipeline: async () => {
+    getChannelForSession: () => Effect.undefined,
+    listChannels: () => Effect.sync(() => doInst.domain.runSync(doInst.threads.list())),
+    createChannel: (input) => Effect.sync(() => ({ channelId: "ch-new", title: input.title })),
+    postToChannel: (channelId) => Effect.sync(() => ({ ok: true, channelId })),
+    readChannelHistory: () => Effect.succeed([]),
+    searchHistory: () => Effect.succeed([]),
+    sendEmail: () => Effect.sync(() => ({ ok: true, messageId: "<sent@kiko.test>" })),
+    replyEmail: () => Effect.sync(() => ({ ok: true, messageId: "<reply@kiko.test>" })),
+    listPipelines: () => Effect.sync(() => doInst.domain.runSync(doInst.pipelines.list())),
+    runPipeline: () => Effect.sync(() => {
       throw new Error("unused");
-    },
-    onSurfaceUpdated: () => {},
-    onTaskUpdated: () => {},
-    notifyOwner: async () => ({ delivered: true, queued: false, urgency: "normal" }),
-    scheduleFollowup: (when, note, sid) => instance.scheduleFollowup(when, note, sid),
-    listFollowups: (sid) => instance.listFollowups(sid),
-    cancelFollowup: (scheduleId) => instance.cancelFollowup(scheduleId),
-    listWebhooks: () => instance.listWebhooks(),
-    upsertWebhook: (input) => instance.upsertWebhook(input),
-    deleteWebhook: (id) => instance.deleteWebhook(id),
-    listWebhookErrors: (hookId, limit) => instance.listWebhookErrors(hookId, limit),
-    onAsk: () => {},
-    describeMention: () => null,
+    }),
+    onSurfaceUpdated: () => Effect.void,
+    onTaskUpdated: () => Effect.void,
+    notifyOwner: () => Effect.sync(() => ({ delivered: true, queued: false, urgency: "normal" })),
+    scheduleFollowup: (when, note, sid) => Effect.promise(() => instance.scheduleFollowup(when, note, sid)),
+    listFollowups: (sid) => Effect.promise(() => instance.listFollowups(sid)),
+    cancelFollowup: (scheduleId) => Effect.promise(() => instance.cancelFollowup(scheduleId)),
+    listWebhooks: () => Effect.promise(() => instance.listWebhooks()),
+    upsertWebhook: (input) => Effect.promise(() => instance.upsertWebhook(input)),
+    deleteWebhook: (id) => Effect.promise(() => instance.deleteWebhook(id)),
+    listWebhookErrors: (hookId, limit) => Effect.promise(() => instance.listWebhookErrors(hookId, limit)),
+    onAsk: () => Effect.void,
+    describeMention: () => Effect.succeed(null),
     ...overrides,
   };
 }
@@ -210,7 +213,7 @@ describe("Structured workspace tree filesystem", () => {
       ]);
       const ext = createKikoExtension(
         makeDeps(instance, {
-          getChannelForSession: (cid) => {
+          getChannelForSession: (cid) => Effect.sync(() => {
             const threadId = channels.get(cid);
             if (!threadId) return undefined;
             return {
@@ -224,8 +227,8 @@ describe("Structured workspace tree filesystem", () => {
                 emailAlias: null,
               },
             };
-          },
-          onWorkspaceUpdated: (ev) => updatedEvents.push(ev),
+          }),
+          onWorkspaceUpdated: (ev) => Effect.sync(() => updatedEvents.push(ev)),
         }),
       );
 

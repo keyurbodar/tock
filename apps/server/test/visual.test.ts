@@ -67,8 +67,8 @@ describe("@kiko/protocol/visual OpenUI catalog & backend tools", () => {
       { id: string; code: string; version: number; status: "open" | "closed" }
     >();
     const tools = createUiTools({
-      getChannelForSession: () => ({ threadId: "ch-1" }),
-      onSurfaceUpdated: () => {},
+      getChannelForSession: () => Effect.sync(() => ({ threadId: "ch-1" })),
+      onSurfaceUpdated: () => Effect.void,
       domain: ManagedRuntime.make(Layer.empty),
       surfaces: {
         upsertVisual: (input: { id?: string; code: string }) => {

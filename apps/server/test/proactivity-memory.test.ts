@@ -1,3 +1,5 @@
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import {
@@ -8,7 +10,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry } from "@earendil-works/pi-durable";
-import { searchHistory, type KikoContext } from "../src/do/context.js";
+import { kikoToolsDeps, searchHistory, type KikoContext } from "../src/do/context.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import {
   type Memory,
@@ -196,12 +198,12 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
 
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as { kikoCtx: KikoContext };
-      const hits = searchHistory(doInst.kikoCtx, "billing queues");
+      const hits = doInst.kikoCtx.domain.runSync(searchHistory(doInst.kikoCtx, "billing queues"));
       expect(hits.length).toBeGreaterThanOrEqual(1);
       expect(hits[0]?.channelId).toBe(engId);
       expect(hits[0]?.text).toContain("durable queues");
 
-      const scoped = searchHistory(doInst.kikoCtx, "billing", opsId);
+      const scoped = doInst.kikoCtx.domain.runSync(searchHistory(doInst.kikoCtx, "billing", opsId));
       expect(scoped).toHaveLength(0);
     });
   });
@@ -506,6 +508,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       const isBg = new Set<string>(["bg-session"]);
 
       const ext = createKikoExtension({
+        ...kikoToolsDeps((instance as unknown as { kikoCtx: KikoContext }).kikoCtx),
         memory: (instance as unknown as { memory: Memory["Service"] }).memory,
         vault: (instance as unknown as { vault: never }).vault,
         guards: doInst.guards,
@@ -522,41 +525,40 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         visuals: (instance as unknown as { visuals: Visuals["Service"] }).visuals,
         tasks: (instance as unknown as { tasks: never }).tasks,
         djs: (instance as unknown as { djs: never }).djs,
-        getLastUserQuery: () => "",
+        getLastUserQuery: () => Effect.succeed(""),
         isBackgroundSession: (cid) => isBg.has(cid),
-        getChannelForSession: (cid) =>
-          cid === ch1Session ? { threadId: ch1, config: doInst.domain.runSync(doInst.threads.channelConfig(ch1))! } : undefined,
-        listChannels: () => doInst.domain.runSync(doInst.threads.list()),
-        createChannel: async () => ({ channelId: ch1, title: "t" }),
-        postToChannel: async () => ({ ok: true, channelId: ch1 }),
-        readChannelHistory: async () => [],
-        searchHistory: async () => [],
-        sendEmail: async () => ({ ok: true }),
-        replyEmail: async () => ({ ok: true }),
-        listPipelines: () => doInst.domain.runSync(doInst.pipelines.list()),
-        runPipeline: async () => pausedRun,
-        resumePipeline: (id, approved, note) => doInst.resumePipeline(id, approved, note),
-        onSurfaceUpdated: () => {},
-        onTaskUpdated: () => {},
-        notifyOwner: async () => ({ delivered: true, queued: false, urgency: "normal" }),
-        scheduleFollowup: async () => "sched-1",
-        listFollowups: async () => [],
-        cancelFollowup: async () => false,
-        listWebhooks: async () => [],
-        upsertWebhook: async (input) => ({
+        getChannelForSession: (cid) => Effect.sync(() => cid === ch1Session ? { threadId: ch1, config: doInst.domain.runSync(doInst.threads.channelConfig(ch1))! } : undefined),
+        listChannels: () => Effect.sync(() => doInst.domain.runSync(doInst.threads.list())),
+        createChannel: () => Effect.sync(() => ({ channelId: ch1, title: "t" })),
+        postToChannel: () => Effect.sync(() => ({ ok: true, channelId: ch1 })),
+        readChannelHistory: () => Effect.succeed([]),
+        searchHistory: () => Effect.succeed([]),
+        sendEmail: () => Effect.sync(() => ({ ok: true })),
+        replyEmail: () => Effect.sync(() => ({ ok: true })),
+        listPipelines: () => Effect.sync(() => doInst.domain.runSync(doInst.pipelines.list())),
+        runPipeline: () => Effect.succeed(pausedRun),
+        resumePipeline: (id, approved, note) => Effect.promise(() => doInst.resumePipeline(id, approved, note)),
+        onSurfaceUpdated: () => Effect.void,
+        onTaskUpdated: () => Effect.void,
+        notifyOwner: () => Effect.sync(() => ({ delivered: true, queued: false, urgency: "normal" })),
+        scheduleFollowup: () => Effect.succeed("sched-1"),
+        listFollowups: () => Effect.succeed([]),
+        cancelFollowup: () => Effect.succeed(false),
+        listWebhooks: () => Effect.succeed([]),
+        upsertWebhook: (input) => Effect.map(Clock.currentTimeMillis, (now) => ({
           id: input.id,
           name: input.name ?? input.id,
           secretName: input.secretName ?? `webhook_${input.id}`,
           filterScript: input.filterScript ?? null,
           channelId: input.channelId ?? null,
           enabled: input.enabled ?? true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        }),
-        deleteWebhook: async () => false,
-        listWebhookErrors: async () => [],
-        onAsk: () => {},
-        describeMention: () => null,
+          createdAt: now,
+          updatedAt: now,
+        })),
+        deleteWebhook: () => Effect.succeed(false),
+        listWebhookErrors: () => Effect.succeed([]),
+        onAsk: () => Effect.void,
+        describeMention: () => Effect.succeed(null),
       });
 
       const contextSection = ext.sections?.[0];

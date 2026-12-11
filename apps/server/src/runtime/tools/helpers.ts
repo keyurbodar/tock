@@ -11,15 +11,21 @@ import type { Skills } from "../../memory/Skills.js";
 import type { Files } from "../../files/Files.js";
 import type { Settings } from "../../storage/Settings.js";
 import type { DomainRuntime } from "../../platform/DomainRuntime.js";
-import type * as Effect from "effect/Effect";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import type * as ManagedRuntime from "effect/ManagedRuntime";
 import type { SurfaceRecord, Surfaces } from "../../storage/Surfaces.js";
 import type { Visuals } from "../../storage/Visuals.js";
 import type { Workspace } from "../../files/Workspace.js";
-import type { PipelineRecord, PipelineRunRecord } from "../../automation/Pipelines.js";
+import type {
+  PipelineNotFound,
+  PipelineRecord,
+  PipelineRunNotWaiting,
+  PipelineRunRecord,
+} from "../../automation/Pipelines.js";
 import type { Routines } from "../../automation/Routines.js";
 import type { FollowupRecord } from "../../automation/Followups.js";
-import type { FollowupWhenInput } from "../../automation/schedule.js";
+import type { FollowupWhenInput, ScheduleInvalid } from "../../automation/schedule.js";
 import type { Vault } from "../../storage/Vault.js";
 import type { NotificationUrgency, NotifyResult } from "../../types.js";
 import type {
@@ -69,6 +75,15 @@ export const runEffect = <A, E>(
   signal?: AbortSignal,
 ): Promise<A> => deps.domain.runPromise(effect, signal ? { signal } : undefined);
 
+/** The child conversation could not be configured or given its task. */
+export class SubagentStartFailed extends Schema.TaggedError<SubagentStartFailed>()("SubagentStartFailed", {
+  detail: Schema.String,
+}) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
 export interface KikoToolsDeps {
   memory: Memory["Service"];
   vault: Vault["Service"];
@@ -86,22 +101,24 @@ export interface KikoToolsDeps {
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
   djs: Djs["Service"];
-  getLastUserQuery: (conversationId: string) => string;
-  getVisualContext?: (conversationId: string) => string;
+  // What the Durable Object answers for the tools, as effects the tools run at their own boundary (`runEffect`).
+  // Failures are defects: a tool call fails as it did when these were promises.
+  getLastUserQuery: (conversationId: string) => Effect.Effect<string>;
+  getVisualContext: (conversationId: string) => Effect.Effect<string>;
   isBackgroundSession: (conversationId: string) => boolean;
   getChannelForSession: (
     conversationId: string,
-  ) => { threadId: string; config: ChannelConfig } | undefined;
-  listChannels: () => ThreadRow[];
+  ) => Effect.Effect<{ threadId: string; config: ChannelConfig } | undefined>;
+  listChannels: () => Effect.Effect<ThreadRow[]>;
   createChannel: (input: {
     title: string;
     folder?: string | null;
     brief?: string | null;
     emailAlias?: string | null;
-  }) => Promise<{ channelId: string; title: string }>;
-  postToChannel: (channelId: string, text: string) => Promise<{ ok: boolean; channelId: string }>;
-  readChannelHistory: (channelId: string, limit?: number) => Promise<HistoryExcerpt[]>;
-  searchHistory: (query: string, channelId?: string, limit?: number) => Promise<HistoryExcerpt[]>;
+  }) => Effect.Effect<{ channelId: string; title: string }>;
+  postToChannel: (channelId: string, text: string) => Effect.Effect<{ ok: boolean; channelId: string }>;
+  readChannelHistory: (channelId: string, limit?: number) => Effect.Effect<HistoryExcerpt[]>;
+  searchHistory: (query: string, channelId?: string, limit?: number) => Effect.Effect<HistoryExcerpt[]>;
   sendEmail: (input: {
     channelId?: string | null;
     to: string;
@@ -109,52 +126,52 @@ export interface KikoToolsDeps {
     body: string;
     inReplyTo?: string | null;
     references?: string | null;
-  }) => Promise<{ ok: boolean; messageId?: string; error?: string }>;
+  }) => Effect.Effect<{ ok: boolean; messageId?: string; error?: string }>;
   replyEmail: (input: {
     channelId?: string | null;
     emailId?: string;
     body: string;
-  }) => Promise<{ ok: boolean; messageId?: string; error?: string }>;
-  listPipelines: () => PipelineRecord[];
-  runPipeline: (pipelineId: string, input?: string) => Promise<PipelineRunRecord>;
-  resumePipeline?: (runId: string, approved?: boolean, note?: string) => Promise<PipelineRunRecord>;
-  onSurfaceUpdated: (surface: SurfaceRecord) => void;
-  onTaskUpdated: (task: TaskRecord) => void;
-  onWorkspaceUpdated?: (event: WorkspaceUpdatedEvent) => void;
+  }) => Effect.Effect<{ ok: boolean; messageId?: string; error?: string }>;
+  listPipelines: () => Effect.Effect<PipelineRecord[]>;
+  runPipeline: (pipelineId: string, input?: string) => Effect.Effect<PipelineRunRecord, PipelineNotFound>;
+  resumePipeline: (
+    runId: string,
+    approved?: boolean,
+    note?: string,
+  ) => Effect.Effect<PipelineRunRecord, PipelineNotFound | PipelineRunNotWaiting>;
+  onSurfaceUpdated: (surface: SurfaceRecord) => Effect.Effect<void>;
+  onTaskUpdated: (task: TaskRecord) => Effect.Effect<void>;
+  onWorkspaceUpdated: (event: WorkspaceUpdatedEvent) => Effect.Effect<void>;
   notifyOwner: (
     title: string,
     body: string,
     urgency?: NotificationUrgency,
     sessionId?: string,
-  ) => Promise<NotifyResult>;
-  scheduleFollowup: (when: FollowupWhenInput, note: string, sessionId?: string) => Promise<string>;
-  listFollowups: (sessionId?: string) => Promise<FollowupRecord[]>;
-  cancelFollowup: (scheduleId: string) => Promise<boolean>;
-  listWebhooks: () => Promise<WebhookRecord[]>;
-  upsertWebhook: (input: WebhookUpsertInput) => Promise<WebhookRecord>;
-  deleteWebhook: (id: string) => Promise<boolean>;
-  listWebhookErrors: (hookId?: string, limit?: number) => Promise<WebhookErrorRecord[]>;
-  onAsk: (sessionId: string, taskId: TaskId, ask: OwnerAsk | null) => void;
-  describeMention: (mention: Mention) => string | null;
-  onBeforeCompact?: (sessionId: string) => Promise<void>;
-  cancelSubagent?: (taskId: string, conversationId?: string) => Promise<boolean>;
-  configureSubagentBackgroundModel?: (conversationId: string) => Promise<void>;
-  readonly configureSubagentModel?: (
+  ) => Effect.Effect<NotifyResult>;
+  scheduleFollowup: (when: FollowupWhenInput, note: string, sessionId?: string) => Effect.Effect<string, ScheduleInvalid>;
+  listFollowups: (sessionId?: string) => Effect.Effect<FollowupRecord[]>;
+  cancelFollowup: (scheduleId: string) => Effect.Effect<boolean>;
+  listWebhooks: () => Effect.Effect<WebhookRecord[]>;
+  upsertWebhook: (input: WebhookUpsertInput) => Effect.Effect<WebhookRecord>;
+  deleteWebhook: (id: string) => Effect.Effect<boolean>;
+  listWebhookErrors: (hookId?: string, limit?: number) => Effect.Effect<WebhookErrorRecord[]>;
+  onAsk: (sessionId: string, taskId: TaskId, ask: OwnerAsk | null) => Effect.Effect<void>;
+  describeMention: (mention: Mention) => Effect.Effect<string | null>;
+  onBeforeCompact: (sessionId: string) => Effect.Effect<void>;
+  cancelSubagent: (taskId: string, conversationId?: string) => Effect.Effect<boolean>;
+  configureSubagentModel: (
     childConvId: string,
     parentConvId: string,
     background: boolean,
-  ) => Promise<void>;
-  readonly readSubagentAnswer?: (
-    childConvId: string,
-    answerEntryId?: unknown,
-  ) => Promise<string | null>;
-  resolveThreadId?: (conversationId: string) => string;
-  bindSubagentThread?: (conversationId: string, parentThreadId: string, title: string) => string;
-  watchSubagentSession?: (conversationId: string) => Promise<void>;
-  resolveSubagentModelInfo?: (
+  ) => Effect.Effect<void, SubagentStartFailed>;
+  readSubagentAnswer: (childConvId: string, answerEntryId?: unknown) => Effect.Effect<string | null>;
+  resolveThreadId: (conversationId: string) => Effect.Effect<string>;
+  bindSubagentThread: (conversationId: string, parentThreadId: string, title: string) => Effect.Effect<string>;
+  watchSubagentSession: (conversationId: string) => Effect.Effect<void>;
+  resolveSubagentModelInfo: (
     parentConversationId: string,
     background: boolean,
-  ) => { readonly model: string | null; readonly thinkingLevel: string | null };
+  ) => Effect.Effect<{ readonly model: string | null; readonly thinkingLevel: string | null }>;
 }
 
 export function strEnum<const T extends readonly string[]>(values: T) {
@@ -163,12 +180,11 @@ export function strEnum<const T extends readonly string[]>(values: T) {
 
 export const MemoryTopicParam = strEnum(MEMORY_TOPICS);
 
-export function channelIdOf(
+export const channelIdOf = (
   deps: Pick<KikoToolsDeps, "getChannelForSession">,
   api: { readonly conversationId: unknown },
-): string | null {
-  return deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-}
+): Effect.Effect<string | null> =>
+  Effect.map(deps.getChannelForSession(String(api.conversationId)), (channel) => channel?.threadId ?? null);
 
 export function okText(text: string, clip = false) {
   return { output: [{ type: "text" as const, text: clip ? clipToolResult(text) : text }] };

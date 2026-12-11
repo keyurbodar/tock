@@ -9,10 +9,7 @@ import type { Payload } from "./types.js";
 /** Aborts a child run in the harness; the slot is released by the caller. */
 const cancelRun = Effect.fnUntraced(function* (taskId: string, conversationId: string) {
   const ctx = yield* DoContext;
-  return yield* Effect.tryPromise({
-    try: () => cancelSubagentTask(ctx, taskId, conversationId),
-    catch: toRpcFailure,
-  });
+  return yield* cancelSubagentTask(ctx, taskId, conversationId).pipe(Effect.mapError(toRpcFailure));
 });
 
 export const subagentHandlers = {

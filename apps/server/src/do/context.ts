@@ -1,4 +1,5 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import * as Effect from "effect/Effect";
 import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
 import { type ConversationId, type TaskId } from "@earendil-works/pi-durable";
 import { ROOT_SESSION, type PiHarness } from "agents/harness/pi";
@@ -24,6 +25,7 @@ import type { Memory } from "../memory/Memory.js";
 import type { Djs } from "../runtime/Djs.js";
 import { allowedSpec, parseModelSpec } from "../runtime/model-spec.js";
 import type { Subagents } from "../runtime/Subagents.js";
+import { SubagentStartFailed, type KikoToolsDeps } from "../runtime/tools/helpers.js";
 import { createKikoExtension } from "../runtime/tools/index.js";
 import type { Vault } from "../storage/Vault.js";
 import type { Conversations } from "../channels/Conversations.js";
@@ -36,6 +38,7 @@ import type { ThinkingLevelOption } from "../types.js";
 import type { RunState } from "./RunState.js";
 import { inputText } from "./stream-diff.js";
 import type { DoRuntime } from "./runtime.js";
+import { pi } from "./DoInstance.js";
 import type { SessionOps } from "./SessionOps.js";
 import type { StreamHub } from "./StreamHub.js";
 
@@ -85,40 +88,40 @@ export interface KikoContext {
   readonly warn: (key: string, message: string, cause: unknown) => void;
 }
 
-async function createChannelByAgent(
+const createChannelByAgent = Effect.fnUntraced(function* (
   ctx: KikoContext,
   input: { title: string; folder?: string | null; brief?: string | null; emailAlias?: string | null },
 ) {
-  const session = await ctx.harness.sessions.create();
-  await ctx.domain.runPromise(ctx.ops.syncModel(session.id));
-  const channelId = ctx.domain.runSync(ctx.threads.thread(String(session.id)));
-  ctx.domain.runSync(ctx.threads.update(channelId, { title: input.title, folder: input.folder ?? null }));
+  const session = yield* pi(() => ctx.harness.sessions.create());
+  yield* ctx.ops.syncModel(session.id);
+  const channelId = yield* ctx.threads.thread(String(session.id));
+  yield* ctx.threads.update(channelId, { title: input.title, folder: input.folder ?? null });
   if (input.brief || input.emailAlias) {
-    ctx.domain.runSync(ctx.threads.configureChannel(channelId, { brief: input.brief ?? null, emailAlias: input.emailAlias ?? null }));
+    yield* ctx.threads.configureChannel(channelId, { brief: input.brief ?? null, emailAlias: input.emailAlias ?? null });
   }
-  ctx.domain.runSync(ctx.stream.announce("thread.created", { threadId: channelId, title: input.title, folder: input.folder ?? null }));
+  yield* ctx.stream.announce("thread.created", { threadId: channelId, title: input.title, folder: input.folder ?? null });
   return { channelId, title: input.title };
-}
+}, Effect.orDie);
 
-async function postToChannel(ctx: KikoContext, channelId: string, text: string) {
-  const targetSession = ctx.domain.runSync(ctx.threads.session(channelId));
-  if (!targetSession) throw new Error(`unknown_channel:${channelId}`);
-  await ctx.domain.runPromise(ctx.ops.wake({
+const postToChannel = Effect.fnUntraced(function* (ctx: KikoContext, channelId: string, text: string) {
+  const targetSession = yield* ctx.threads.session(channelId);
+  if (!targetSession) return yield* Effect.die(new Error(`unknown_channel:${channelId}`));
+  yield* ctx.ops.wake({
     sessionId: targetSession,
     threadId: channelId,
     text: `[channel-handoff] ${text}`,
     runContextQuery: text,
     background: true,
     entry: { kind: "kiko.handoff", data: { channelId } },
-  }));
+  });
   return { ok: true, channelId };
-}
+}, Effect.orDie);
 
-async function readChannelHistory(ctx: KikoContext, channelId: string, limit = 15) {
-  const session = channelId ? ctx.domain.runSync(ctx.threads.session(channelId)) : ROOT_SESSION;
+const readChannelHistory = Effect.fnUntraced(function* (ctx: KikoContext, channelId: string, limit = 15) {
+  const session = channelId ? yield* ctx.threads.session(channelId) : ROOT_SESSION;
   if (!session) return [];
   const clamped = Math.max(1, Math.min(50, limit));
-  const page = await ctx.harness.session(session).entries({ order: "descending" }, Math.min(150, clamped * 3));
+  const page = yield* pi(() => ctx.harness.session(session).entries({ order: "descending" }, Math.min(150, clamped * 3)));
   const out: Array<{ channelId: string; role: string; text: string; timestamp?: number }> = [];
   for (const entry of [...page.items].reverse()) {
     const rec = entry as unknown as {
@@ -139,23 +142,25 @@ async function readChannelHistory(ctx: KikoContext, channelId: string, limit = 1
     }
   }
   return out.slice(-clamped);
-}
+}, Effect.orDie);
 
-export function searchHistory(ctx: KikoContext, query: string, channelId?: string, limit = 10) {
+export const searchHistory = (ctx: KikoContext, query: string, channelId?: string, limit = 10) => {
   const needle = query.trim();
-  if (!needle) return [];
-  return ctx.domain.runSync(ctx.conversations.searchTranscript(needle, channelId, limit)).map((hit) => ({
-    channelId: hit.channelId,
-    role: "turn",
-    text: hit.text.slice(0, 1200),
-    ...(hit.timestamp !== undefined ? { timestamp: hit.timestamp } : {}),
-  }));
-}
+  if (!needle) return Effect.succeed([]);
+  return Effect.map(ctx.conversations.searchTranscript(needle, channelId, limit), (hits) =>
+    hits.map((hit) => ({
+      channelId: hit.channelId,
+      role: "turn",
+      text: hit.text.slice(0, 1200),
+      ...(hit.timestamp !== undefined ? { timestamp: hit.timestamp } : {}),
+    })),
+  );
+};
 
-function describeMention(ctx: Pick<KikoContext, "threads" | "skills" | "domain">, mention: Mention): string | null {
+const describeMention = Effect.fnUntraced(function* (ctx: Pick<KikoContext, "threads" | "skills">, mention: Mention) {
   switch (mention.kind) {
     case "channel": {
-      const meta = ctx.domain.runSync(ctx.threads.meta(mention.value));
+      const meta = yield* ctx.threads.meta(mention.value);
       return meta ? `the chat "${meta.title || "untitled"}" (id ${mention.value})` : null;
     }
     case "file": {
@@ -163,7 +168,7 @@ function describeMention(ctx: Pick<KikoContext, "threads" | "skills" | "domain">
       return `the file "${name}" (file id ${id}; read it with your file tools)`;
     }
     case "skill": {
-      const skill = ctx.domain.runSync(ctx.skills.get(mention.value));
+      const skill = yield* ctx.skills.get(mention.value);
       return skill ? `the skill ${skill.name}: ${skill.description} (call skill_read to load it)` : null;
     }
     case "helper":
@@ -175,29 +180,26 @@ function describeMention(ctx: Pick<KikoContext, "threads" | "skills" | "domain">
     default:
       return `a ${mention.kind} named ${mention.value}`;
   }
-}
+});
 
-export async function cancelSubagentTask(
-  ctx: KikoContext,
-  taskId: string,
-  conversationId?: string,
-): Promise<boolean> {
-  const pi = await ctx.harness.pi();
+/** Aborts a child subagent's conversation and its task in the harness; true when either was running. */
+export const cancelSubagentTask = Effect.fnUntraced(function* (ctx: KikoContext, taskId: string, conversationId?: string) {
+  const harness = yield* pi(() => ctx.harness.pi());
   let cancelled = false;
   const numericConv = conversationId ? Number(conversationId) : NaN;
   if (Number.isSafeInteger(numericConv) && numericConv >= 1) {
-    const conv = await pi.conversation(numericConv as ConversationId, BACKGROUND_CONTEXT);
+    const conv = yield* pi(() => harness.conversation(numericConv as ConversationId, BACKGROUND_CONTEXT));
     if (conv) {
-      await conv.abort(BACKGROUND_CONTEXT, { background: true });
+      yield* pi(() => conv.abort(BACKGROUND_CONTEXT, { background: true }));
       cancelled = true;
     }
   }
   const numericTask = Number(taskId);
   if (Number.isSafeInteger(numericTask) && numericTask >= 1) {
-    if ((await pi.abortTask(numericTask as TaskId, BACKGROUND_CONTEXT)) === "marked") cancelled = true;
+    if ((yield* pi(() => harness.abortTask(numericTask as TaskId, BACKGROUND_CONTEXT))) === "marked") cancelled = true;
   }
   return cancelled;
-}
+});
 
 const VALID_THINKING_LEVELS = new Set<ThinkingLevelOption>([
   "off",
@@ -209,45 +211,36 @@ const VALID_THINKING_LEVELS = new Set<ThinkingLevelOption>([
   "max",
 ]);
 
-async function configureSubagentBackgroundModel(ctx: KikoContext, conversationId: string): Promise<void> {
-  const parsed = parseModelSpec(allowedSpec(ctx.env, ctx.domain.runSync(ctx.settingsStore.get()).backgroundModel || ctx.env.BACKGROUND_MODEL));
-  if (parsed) await ctx.harness.session(conversationId).setModel(parsed);
-}
-
-async function configureSubagentModel(
-  ctx: KikoContext,
-  childConvId: string,
-  parentConvId: string,
-  background: boolean,
-): Promise<void> {
-  const settings = ctx.domain.runSync(ctx.settingsStore.get());
-  const parentChannel = ctx.domain.runSync(ctx.threads.channelConfigBySession(parentConvId));
-  const rawSpec = background
-    ? settings.backgroundModel || ctx.env.BACKGROUND_MODEL || settings.model
-    : parentChannel?.config.model || settings.model;
-  const parsed = parseModelSpec(allowedSpec(ctx.env, rawSpec));
-  const rawThinking = parentChannel?.config.thinkingLevel;
-  const thinking =
-    rawThinking && VALID_THINKING_LEVELS.has(rawThinking as ThinkingLevelOption)
-      ? (rawThinking as ThinkingLevelOption)
-      : undefined;
-  if (!parsed) {
-    ctx.warn(
-      `subagentModel:${childConvId}`,
-      `unable to resolve subagent model from "${rawSpec ?? ""}"`,
-      null,
-    );
-  }
-  if (thinking) {
-    const conv = await ctx.harness.conversation(childConvId);
-    await conv.configure(
-      { ...(parsed ? { model: { provider: parsed.provider, modelId: parsed.id } } : {}), thinkingLevel: thinking },
-      BACKGROUND_CONTEXT,
-    );
-  } else if (parsed) {
-    await ctx.harness.session(childConvId).setModel(parsed);
-  }
-}
+const configureSubagentModel = Effect.fnUntraced(
+  function* (ctx: KikoContext, childConvId: string, parentConvId: string, background: boolean) {
+    const settings = yield* ctx.settingsStore.get();
+    const parentChannel = yield* ctx.threads.channelConfigBySession(parentConvId);
+    const rawSpec = background
+      ? settings.backgroundModel || ctx.env.BACKGROUND_MODEL || settings.model
+      : parentChannel?.config.model || settings.model;
+    const parsed = parseModelSpec(allowedSpec(ctx.env, rawSpec));
+    const rawThinking = parentChannel?.config.thinkingLevel;
+    const thinking =
+      rawThinking && VALID_THINKING_LEVELS.has(rawThinking as ThinkingLevelOption)
+        ? (rawThinking as ThinkingLevelOption)
+        : undefined;
+    if (!parsed) {
+      ctx.warn(`subagentModel:${childConvId}`, `unable to resolve subagent model from "${rawSpec ?? ""}"`, null);
+    }
+    if (thinking) {
+      const conv = yield* pi(() => ctx.harness.conversation(childConvId));
+      yield* pi(() =>
+        conv.configure(
+          { ...(parsed ? { model: { provider: parsed.provider, modelId: parsed.id } } : {}), thinkingLevel: thinking },
+          BACKGROUND_CONTEXT,
+        ),
+      );
+    } else if (parsed) {
+      yield* pi(() => ctx.harness.session(childConvId).setModel(parsed));
+    }
+  },
+  Effect.mapError((error) => new SubagentStartFailed({ detail: error.message })),
+);
 
 function extractTextBlocks(content: unknown): string | null {
   if (typeof content === "string") {
@@ -299,34 +292,33 @@ function extractAssistantTextFromEntry(entry: unknown): string | null {
   return null;
 }
 
-async function readSubagentAnswer(
-  ctx: KikoContext,
-  childConvId: string,
-  answerEntryId?: unknown,
-): Promise<string | null> {
-  try {
-    const page = await ctx.harness.session(childConvId).entries({ order: "descending" }, 20);
-    if (answerEntryId !== undefined && answerEntryId !== null) {
-      const targetId = String(answerEntryId);
-      const matched = page.items.find((e) => String((e as { id?: unknown }).id) === targetId);
-      if (matched) {
-        const text = extractAssistantTextFromEntry(matched);
+const readSubagentAnswer = (ctx: KikoContext, childConvId: string, answerEntryId?: unknown) =>
+  pi(() => ctx.harness.session(childConvId).entries({ order: "descending" }, 20)).pipe(
+    Effect.map((page) => {
+      if (answerEntryId !== undefined && answerEntryId !== null) {
+        const targetId = String(answerEntryId);
+        const matched = page.items.find((e) => String((e as { id?: unknown }).id) === targetId);
+        const text = matched ? extractAssistantTextFromEntry(matched) : null;
         if (text) return text;
       }
-    }
-    for (const entry of page.items) {
-      const text = extractAssistantTextFromEntry(entry);
-      if (text) return text;
-    }
-    return null;
-  } catch (cause) {
-    ctx.warn(`readSubagentAnswer:${childConvId}`, "readSubagentAnswer failed", cause);
-    return null;
-  }
-}
+      for (const entry of page.items) {
+        const text = extractAssistantTextFromEntry(entry);
+        if (text) return text;
+      }
+      return null;
+    }),
+    Effect.catch((cause) =>
+      Effect.sync(() => {
+        ctx.warn(`readSubagentAnswer:${childConvId}`, "readSubagentAnswer failed", cause);
+        return null;
+      }),
+    ),
+  );
 
-export function buildKikoExtension(ctx: KikoContext) {
-  return createKikoExtension({
+/** The kiko tools' dependencies, answered by this Durable Object's services; no effect runs here. */
+export function kikoToolsDeps(ctx: KikoContext): KikoToolsDeps {
+  const lifecycle = Effect.promise(() => ctx.startLifecycle());
+  return {
     memory: ctx.memory,
     vault: ctx.vault,
     guards: ctx.guards,
@@ -343,67 +335,64 @@ export function buildKikoExtension(ctx: KikoContext) {
     visuals: ctx.visuals,
     tasks: ctx.tasks,
     djs: ctx.djs,
-    getLastUserQuery: (cid) => ctx.domain.runSync(ctx.runState.readRunContext(cid)).lastUserQuery,
-    getVisualContext: (cid) => ctx.domain.runSync(ctx.runState.readRunContext(cid)).lastVisualContext,
+    getLastUserQuery: (cid) => Effect.map(ctx.runState.readRunContext(cid), (run) => run.lastUserQuery),
+    getVisualContext: (cid) => Effect.map(ctx.runState.readRunContext(cid), (run) => run.lastVisualContext),
     isBackgroundSession: (cid) => ctx.backgroundSessions.has(cid),
-    getChannelForSession: (cid) => ctx.domain.runSync(ctx.threads.channelConfigBySession(cid)),
-    listChannels: () => ctx.domain.runSync(ctx.threads.list()),
+    getChannelForSession: (cid) => ctx.threads.channelConfigBySession(cid),
+    listChannels: () => ctx.threads.list(),
     createChannel: (input) => createChannelByAgent(ctx, input),
     postToChannel: (ch, text) => postToChannel(ctx, ch, text),
     readChannelHistory: (ch, limit) => readChannelHistory(ctx, ch, limit),
-    searchHistory: async (q, ch, limit) => {
-      await ctx.startLifecycle();
-      return searchHistory(ctx, q, ch, limit);
-    },
-    sendEmail: (input) => ctx.domain.runPromise(ctx.emails.send(input)),
-    replyEmail: (input) => ctx.domain.runPromise(ctx.emails.reply(input)),
-    listPipelines: () => ctx.domain.runSync(ctx.pipelines.list()),
-    runPipeline: (id, input) => ctx.domain.runPromise(ctx.pipelines.run(id, input ?? "")),
-    resumePipeline: (id, ok, note) => ctx.domain.runPromise(ctx.pipelines.resume(id, ok, note)),
-    onSurfaceUpdated: (s: SurfaceRecord) => ctx.domain.runSync(ctx.stream.announce("surface.updated", s)),
-    onTaskUpdated: (t: TaskRecord) => ctx.domain.runSync(ctx.stream.announce("task.updated", t)),
-    onWorkspaceUpdated: (ev) => ctx.domain.runSync(ctx.stream.announce("workspace.updated", ev)),
-    notifyOwner: (t, b, u, sid) => ctx.domain.runPromise(ctx.ops.notifyOwner(t, b, u, sid)),
-    scheduleFollowup: (w, n, sid) => ctx.domain.runPromise(ctx.followups.schedule(w, n, sid)),
-    listFollowups: (sid) => ctx.domain.runPromise(ctx.followups.list(sid)),
-    cancelFollowup: (id) => ctx.domain.runPromise(ctx.followups.cancel(id)),
-    listWebhooks: async () => { await ctx.startLifecycle(); return ctx.domain.runPromise(ctx.webhooks.listHooks()); },
-    upsertWebhook: async (i) => { await ctx.startLifecycle(); return ctx.domain.runPromise(ctx.webhooks.upsertHook(i)); },
-    deleteWebhook: async (id) => { await ctx.startLifecycle(); return ctx.domain.runPromise(ctx.webhooks.deleteHook(id)); },
-    listWebhookErrors: async (id, limit) => { await ctx.startLifecycle(); return ctx.domain.runPromise(ctx.webhooks.listErrors(id, limit)); },
-    onAsk: (sid, tid, ask) => ctx.domain.runSync(ctx.runState.trackAsk(sid, tid, ask)),
+    searchHistory: (q, ch, limit) => Effect.andThen(lifecycle, searchHistory(ctx, q, ch, limit)),
+    sendEmail: (input) => ctx.emails.send(input),
+    replyEmail: (input) => ctx.emails.reply(input),
+    listPipelines: () => ctx.pipelines.list(),
+    runPipeline: (id, input) => ctx.pipelines.run(id, input ?? ""),
+    resumePipeline: (id, ok, note) => ctx.pipelines.resume(id, ok, note),
+    onSurfaceUpdated: (s: SurfaceRecord) => ctx.stream.announce("surface.updated", s),
+    onTaskUpdated: (t: TaskRecord) => ctx.stream.announce("task.updated", t),
+    onWorkspaceUpdated: (ev) => ctx.stream.announce("workspace.updated", ev),
+    notifyOwner: (t, b, u, sid) => ctx.ops.notifyOwner(t, b, u, sid),
+    scheduleFollowup: (w, n, sid) => ctx.followups.schedule(w, n, sid),
+    listFollowups: (sid) => ctx.followups.list(sid),
+    cancelFollowup: (id) => ctx.followups.cancel(id),
+    listWebhooks: () => Effect.andThen(lifecycle, ctx.webhooks.listHooks()),
+    upsertWebhook: (i) => Effect.andThen(lifecycle, ctx.webhooks.upsertHook(i)),
+    deleteWebhook: (id) => Effect.andThen(lifecycle, ctx.webhooks.deleteHook(id)),
+    listWebhookErrors: (id, limit) => Effect.andThen(lifecycle, ctx.webhooks.listErrors(id, limit)),
+    onAsk: (sid, tid, ask) => ctx.runState.trackAsk(sid, tid, ask),
     describeMention: (m) => describeMention(ctx, m),
-    onBeforeCompact: async (sid) => {
-      await ctx.domain
-        .runPromise(ctx.ops.consolidateMemory(sid))
-        .catch((c) => ctx.warn(`beforeCompact:${sid}`, "consolidateSessionMemory failed", c));
-    },
-    cancelSubagent: (tid, cid) => cancelSubagentTask(ctx, tid, cid),
-    configureSubagentBackgroundModel: (cid) => configureSubagentBackgroundModel(ctx, cid),
+    onBeforeCompact: (sid) =>
+      ctx.ops
+        .consolidateMemory(sid)
+        .pipe(Effect.catch((c) => Effect.sync(() => ctx.warn(`beforeCompact:${sid}`, "consolidateSessionMemory failed", c)))),
+    cancelSubagent: (tid, cid) => Effect.orDie(cancelSubagentTask(ctx, tid, cid)),
     configureSubagentModel: (childConvId, parentConvId, background) =>
       configureSubagentModel(ctx, childConvId, parentConvId, background),
-    readSubagentAnswer: (childConvId, answerEntryId) =>
-      readSubagentAnswer(ctx, childConvId, answerEntryId),
-    resolveThreadId: (cid) => ctx.domain.runSync(ctx.threads.thread(cid)),
-    bindSubagentThread: (childConvId, parentThreadId, title) => {
-      const existing = ctx.domain.runSync(ctx.threads.threadOfSession(childConvId));
+    readSubagentAnswer: (childConvId, answerEntryId) => readSubagentAnswer(ctx, childConvId, answerEntryId),
+    resolveThreadId: (cid) => ctx.threads.thread(cid),
+    bindSubagentThread: Effect.fn("bindSubagentThread")(function* (childConvId: string, parentThreadId: string, title: string) {
+      const existing = yield* ctx.threads.threadOfSession(childConvId);
       if (existing) return existing;
       const id = newChatId();
-      ctx.domain.runSync(ctx.threads.bindSubagent(id, childConvId, parentThreadId, title));
+      yield* ctx.threads.bindSubagent(id, childConvId, parentThreadId, title);
       return id;
-    },
+    }),
     watchSubagentSession: (cid) =>
-      ctx.domain
-        .runPromise(ctx.stream.ensureSessionWatch(cid))
-        .catch((c) => ctx.warn(`watchSubagent:${cid}`, "watchSubagentSession failed", c)),
-    resolveSubagentModelInfo: (parentConvId, background) => {
-      const settings = ctx.domain.runSync(ctx.settingsStore.get());
-      const ch = ctx.domain.runSync(ctx.threads.channelConfigBySession(parentConvId));
+      ctx.stream
+        .ensureSessionWatch(cid)
+        .pipe(Effect.catch((c) => Effect.sync(() => ctx.warn(`watchSubagent:${cid}`, "watchSubagentSession failed", c)))),
+    resolveSubagentModelInfo: Effect.fn("resolveSubagentModelInfo")(function* (parentConvId: string, background: boolean) {
+      const settings = yield* ctx.settingsStore.get();
+      const ch = yield* ctx.threads.channelConfigBySession(parentConvId);
       const model = background
-        ? (settings.backgroundModel || ctx.env.BACKGROUND_MODEL || settings.model || null)
-        : (ch?.config.model || settings.model || null);
-      const thinkingLevel = ch?.config.thinkingLevel ?? null;
-      return { model, thinkingLevel };
-    },
-  });
+        ? settings.backgroundModel || ctx.env.BACKGROUND_MODEL || settings.model || null
+        : ch?.config.model || settings.model || null;
+      return { model, thinkingLevel: ch?.config.thinkingLevel ?? null };
+    }),
+  };
+}
+
+export function buildKikoExtension(ctx: KikoContext) {
+  return createKikoExtension(kikoToolsDeps(ctx));
 }

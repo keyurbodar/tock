@@ -85,11 +85,11 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
         const action = args.action ?? "schedule";
         switch (action) {
           case "list":
-            return okJson({ followups: await deps.listFollowups() });
+            return okJson({ followups: await runEffect(deps, deps.listFollowups()) });
           case "cancel":
             if (!args.scheduleId) return errJson("schedule_id_required");
             return okJson({
-              cancelled: await deps.cancelFollowup(args.scheduleId),
+              cancelled: await runEffect(deps, deps.cancelFollowup(args.scheduleId)),
               scheduleId: args.scheduleId,
             });
           case "schedule": {
@@ -102,7 +102,7 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
               ...(args.runAt !== undefined ? { runAt: args.runAt } : {}),
             };
             return okJson({
-              scheduleId: await deps.scheduleFollowup(when, args.note, String(api.conversationId)),
+              scheduleId: await runEffect(deps, deps.scheduleFollowup(when, args.note, String(api.conversationId))),
             });
           }
           default: {
@@ -142,7 +142,7 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
                     checkScript: args.checkScript ?? null,
                     quietIfUnchanged: args.quietIfUnchanged ?? true,
                     enabled: args.enabled ?? true,
-                    channelId: args.channelId ?? channelIdOf(deps, api),
+                    channelId: args.channelId ?? (yield* channelIdOf(deps, api)),
                     watchKind: args.watchKind ?? null,
                     watchTarget: args.watchTarget ?? null,
                     autoDeleteOnMatch: args.autoDeleteOnMatch ?? false,
@@ -168,24 +168,24 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
       async execute(args) {
         switch (args.action) {
           case "list":
-            return okJson({ webhooks: await deps.listWebhooks() });
+            return okJson({ webhooks: await runEffect(deps, deps.listWebhooks()) });
           case "upsert":
             if (!args.id) return errJson("webhook_id_required");
             return okJson(
-              await deps.upsertWebhook({
+              await runEffect(deps, deps.upsertWebhook({
                 id: args.id,
                 name: args.name,
                 secretName: args.secretName,
                 filterScript: args.filterScript,
                 channelId: args.channelId,
                 enabled: args.enabled,
-              }),
+              })),
             );
           case "delete":
             if (!args.id) return errJson("webhook_id_required");
-            return okJson({ deleted: await deps.deleteWebhook(args.id), id: args.id });
+            return okJson({ deleted: await runEffect(deps, deps.deleteWebhook(args.id)), id: args.id });
           case "errors":
-            return okJson({ errors: await deps.listWebhookErrors(args.id, args.limit ?? 25) });
+            return okJson({ errors: await runEffect(deps, deps.listWebhookErrors(args.id, args.limit ?? 25)) });
           default: {
             const _exhaustive: never = args.action;
             throw new Error(`unsupported_webhook_action:${String(_exhaustive)}`);
@@ -201,15 +201,14 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
       async execute(args) {
         switch (args.action) {
           case "list":
-            return okJson({ pipelines: deps.listPipelines() });
+            return okJson({ pipelines: await runEffect(deps, deps.listPipelines()) });
           case "run":
             if (!args.pipelineId) return errJson("pipeline_id_required");
-            return okJson(await deps.runPipeline(args.pipelineId, args.input ?? ""), true);
+            return okJson(await runEffect(deps, deps.runPipeline(args.pipelineId, args.input ?? "")), true);
           case "resume":
             if (!args.runId) return errJson("run_id_required");
             if (typeof args.approved !== "boolean") return errJson("approved_boolean_required");
-            if (!deps.resumePipeline) return errJson("pipeline_resume_unavailable");
-            return okJson(await deps.resumePipeline(args.runId, args.approved, args.note), true);
+            return okJson(await runEffect(deps, deps.resumePipeline(args.runId, args.approved, args.note)), true);
           default: {
             const _exhaustive: never = args.action;
             throw new Error(`unsupported_pipeline_action:${String(_exhaustive)}`);
@@ -232,7 +231,7 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
           deps,
           Effect.gen(function* () {
             const allowedMcp =
-              deps.getChannelForSession(String(api.conversationId))?.config.allowedMcp ?? null;
+              (yield* deps.getChannelForSession(String(api.conversationId)))?.config.allowedMcp ?? null;
             if (args.query && args.query.trim().length > 0) {
               if (args.server && (yield* deps.mcp.countIndexedTools(args.server)) === 0) {
                 yield* deps.mcp.discoverTools(args.server);
@@ -318,7 +317,7 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
         switch (args.action) {
           case "list":
             return okJson({
-              channels: deps.listChannels().map((c) => ({
+              channels: (await runEffect(deps, deps.listChannels())).map((c) => ({
                 id: c.id,
                 title: c.meta.title ?? c.title,
                 preview: c.preview,
@@ -330,16 +329,16 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
           case "create":
             if (!args.title) return errJson("title_required");
             return okJson(
-              await deps.createChannel({
+              await runEffect(deps, deps.createChannel({
                 title: args.title,
                 folder: args.folder,
                 brief: args.brief,
                 emailAlias: args.emailAlias,
-              }),
+              })),
             );
           case "post":
             if (!args.channelId || !args.text) return errJson("channel_id_and_text_required");
-            return okJson(await deps.postToChannel(args.channelId, args.text));
+            return okJson(await runEffect(deps, deps.postToChannel(args.channelId, args.text)));
           default: {
             const _exhaustive: never = args.action;
             throw new Error(`unsupported_channel_action:${String(_exhaustive)}`);
@@ -362,14 +361,14 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
           return okJson(
             {
               query: args.query,
-              hits: await deps.searchHistory(args.query, args.channelId, args.limit ?? 10),
+              hits: await runEffect(deps, deps.searchHistory(args.query, args.channelId, args.limit ?? 10)),
             },
             true,
           );
         }
-        const ch = args.channelId ?? channelIdOf(deps, api) ?? "";
+        const ch = args.channelId ?? (await runEffect(deps, channelIdOf(deps, api))) ?? "";
         return okJson(
-          { channelId: ch, messages: await deps.readChannelHistory(ch, args.limit ?? 20) },
+          { channelId: ch, messages: await runEffect(deps, deps.readChannelHistory(ch, args.limit ?? 20)) },
           true,
         );
       },
@@ -380,31 +379,31 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
         "Send an outbound plain-text email (pass to, subject, body, optional inReplyTo Message-ID) or reply to an inbound email in this channel (pass body with emailId or replyToLatest: true).",
       parameters: SendEmailParams,
       async execute(args, api) {
-        const channelId = channelIdOf(deps, api);
+        const channelId = await runEffect(deps, channelIdOf(deps, api));
         if (args.to && (args.emailId || args.replyToLatest)) {
           return errJson("ambiguous_send_and_reply", { ok: false });
         }
         if (args.emailId || args.replyToLatest) {
           return resultJson(
-            await deps.replyEmail({ channelId, emailId: args.emailId, body: args.body }),
+            await runEffect(deps, deps.replyEmail({ channelId, emailId: args.emailId, body: args.body })),
           );
         }
         if (args.to) {
           if (!args.subject) return errJson("subject_required", { ok: false });
           return resultJson(
-            await deps.sendEmail({
+            await runEffect(deps, deps.sendEmail({
               channelId,
               to: args.to,
               subject: args.subject,
               body: args.body,
               inReplyTo: args.inReplyTo ?? null,
               references: args.inReplyTo ?? null,
-            }),
+            })),
           );
         }
         if (args.inReplyTo) {
           return resultJson(
-            await deps.replyEmail({ channelId, emailId: args.inReplyTo, body: args.body }),
+            await runEffect(deps, deps.replyEmail({ channelId, emailId: args.inReplyTo, body: args.body })),
           );
         }
         return errJson("recipient_or_reply_target_required", { ok: false });

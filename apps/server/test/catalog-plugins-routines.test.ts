@@ -1,3 +1,4 @@
+import { kikoToolsDeps, type KikoContext } from "../src/do/context.js";
 import { Plugins } from "../src/mcp/Plugins.js";
 import { newChatId } from "@kiko/protocol";
 import * as Effect from "effect/Effect";
@@ -1584,12 +1585,13 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       const settings = domain.runSync(Settings);
       const subagents = domain.runSync(Subagents);
       const tools = createCoreTools({
+        ...kikoToolsDeps((_instance as unknown as { kikoCtx: KikoContext }).kikoCtx),
         domain,
         skills,
         subagents,
         plugins: domain.runSync(Plugins),
         settings,
-        getChannelForSession: () => undefined,
+        getChannelForSession: () => Effect.undefined,
       } as unknown as KikoToolsDeps);
       const spawnTool = tools.find((t) => t.name === "spawn_subagent")!;
       const submittedPrompts: string[] = [];

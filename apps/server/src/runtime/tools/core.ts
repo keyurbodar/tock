@@ -1,6 +1,5 @@
 import * as Effect from "effect/Effect";
 import { encodeJson } from "../../platform/Json.js";
-import * as Schema from "effect/Schema";
 import { defineTool, SubmissionSettled, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, bool, map, num, obj, opt, str, unknown } from "@earendil-works/pi-schema";
 import { codeRunText } from "@kiko/protocol";
@@ -16,6 +15,7 @@ import {
   OwnerAnswer,
   strEnum,
   runEffect,
+  SubagentStartFailed,
   type KikoToolsDeps,
 } from "./helpers.js";
 
@@ -80,15 +80,6 @@ function deriveSubagentTitle(task: string): string {
   return compact.length > 48 ? `${compact.slice(0, 47).trimEnd()}…` : compact;
 }
 
-/** The child conversation could not be configured or given its task. */
-class SubagentStartFailed extends Schema.TaggedError<SubagentStartFailed>()("SubagentStartFailed", {
-  detail: Schema.String,
-}) {
-  override get message(): string {
-    return this.detail;
-  }
-}
-
 export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
   return [
     defineTool({
@@ -106,7 +97,7 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
               ? Math.min(50, Math.max(1, Math.floor(rawLimit)))
               : 8;
             return okJson(
-              yield* deps.memory.searchHybrid(args.query, limit, channelIdOf(deps, api)),
+              yield* deps.memory.searchHybrid(args.query, limit, yield* channelIdOf(deps, api)),
             );
           }),
         ),
@@ -142,7 +133,7 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
                     topic: args.topic ?? "other",
                     content: args.content,
                     sourceSessionId: String(api.conversationId),
-                    channelId: channelIdOf(deps, api),
+                    channelId: yield* channelIdOf(deps, api),
                     supersedesId: args.supersedesId,
                   }),
                 );
@@ -162,7 +153,7 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
               }
               case "topics":
                 return okJson(
-                  { topics: yield* deps.memory.listTopics(channelIdOf(deps, api)) },
+                  { topics: yield* deps.memory.listTopics(yield* channelIdOf(deps, api)) },
                   true,
                 );
               case "delete_topic":
@@ -203,11 +194,11 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
                 const task = yield* deps.tasks.propose({
                   title: args.title,
                   description: args.description,
-                  channelId: args.channelId ?? channelIdOf(deps, api),
+                  channelId: args.channelId ?? (yield* channelIdOf(deps, api)),
                   status: args.status,
                   dueAt: args.dueAt,
                 });
-                deps.onTaskUpdated(task);
+                yield* deps.onTaskUpdated(task);
                 return okJson(task);
               }
               case "update": {
@@ -218,20 +209,20 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
                   summary: args.summary,
                   description: args.description,
                 });
-                deps.onTaskUpdated(task);
+                yield* deps.onTaskUpdated(task);
                 return okJson(task);
               }
               case "suggest_done": {
                 if (!args.taskId || !args.summary) return errJson("task_id_and_summary_required");
                 const task = yield* deps.tasks.suggestDone(args.taskId, args.summary);
-                deps.onTaskUpdated(task);
+                yield* deps.onTaskUpdated(task);
                 return okJson(task);
               }
               case "move": {
                 if (!args.taskId || !args.channelId)
                   return errJson("task_id_and_channel_id_required");
                 const task = yield* deps.tasks.move(args.taskId, args.channelId);
-                deps.onTaskUpdated(task);
+                yield* deps.onTaskUpdated(task);
                 return okJson(task);
               }
               default: {
@@ -300,7 +291,7 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
         const sessionId = String(api.conversationId);
         const state = await api.readSignal(OwnerAnswer, "answer", context);
         if (state?.kind === "value") {
-          deps.onAsk(sessionId, api.taskId, null);
+          await runEffect(deps, deps.onAsk(sessionId, api.taskId, null));
           return okJson({ answer: state.value.answer });
         }
         const questions = args.questions
@@ -316,13 +307,13 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
           kind === "approval"
             ? ["Approve", "Deny"]
             : (args.options ?? questions?.[0]?.options ?? []).slice(0, 4);
-        deps.onAsk(sessionId, api.taskId, {
+        await runEffect(deps, deps.onAsk(sessionId, api.taskId, {
           kind,
           question: args.question,
           summary: args.summary,
           options,
           ...(kind === "question" && questions?.length ? { questions } : {}),
-        });
+        }));
         return { kind: "sleep", signals: [OwnerAnswer.key("answer")] };
       },
     }),
@@ -342,7 +333,7 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
         const sessionId = String(api.conversationId);
         const state = await api.readSignal(OwnerAnswer, "answer", context);
         if (state?.kind === "value") {
-          deps.onAsk(sessionId, api.taskId, null);
+          await runEffect(deps, deps.onAsk(sessionId, api.taskId, null));
           const stored = state.value.answer === "stored";
           return okJson(
             stored
@@ -350,12 +341,12 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
               : { stored: false, reason: "the owner declined" },
           );
         }
-        deps.onAsk(sessionId, api.taskId, {
+        await runEffect(deps, deps.onAsk(sessionId, api.taskId, {
           kind: "secret",
           question: args.purpose,
           summary: args.url ?? args.origin,
           options: [args.name],
-        });
+        }));
         return { kind: "sleep", signals: [OwnerAnswer.key("answer")] };
       },
     }),
@@ -370,12 +361,12 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
       }),
       async execute(args, api) {
         return okJson(
-          await deps.notifyOwner(
+          await runEffect(deps, deps.notifyOwner(
             args.title,
             args.body,
             args.urgency ?? "normal",
             String(api.conversationId),
-          ),
+          )),
         );
       },
     }),
@@ -417,12 +408,9 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
                       (yield* deps.subagents.getSlot(taskKey))?.conversationId ??
                       "",
                   );
-                  const answerText =
-                    childConvId && deps.readSubagentAnswer
-                      ? yield* Effect.promise(() =>
-                          deps.readSubagentAnswer!(childConvId, val.answer),
-                        )
-                      : null;
+                  const answerText = childConvId
+                    ? yield* deps.readSubagentAnswer(childConvId, val.answer)
+                    : null;
                   text = answerText?.trim() || "(subagent completed with no text output)";
                 }
                 yield* deps.subagents.release(taskKey, {
@@ -450,10 +438,7 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
               return okText(text);
             }
             const parentConvId = String(api.conversationId);
-            const parentThreadId =
-              deps.resolveThreadId?.(parentConvId) ??
-              deps.getChannelForSession(parentConvId)?.threadId ??
-              "";
+            const parentThreadId = yield* deps.resolveThreadId(parentConvId);
             let matchedAgent: PluginAgentMatch | undefined;
             for (const candidate of [args.agent, args.role, args.title]) {
               const trimmed = candidate?.trim();
@@ -478,12 +463,8 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
               }, context),
             );
             const childConvId = String(childId);
-            const childThreadId =
-              deps.bindSubagentThread?.(childConvId, parentThreadId, title) ?? "";
-            const modelInfo = deps.resolveSubagentModelInfo?.(
-              parentConvId,
-              Boolean(args.background),
-            );
+            const childThreadId = yield* deps.bindSubagentThread(childConvId, parentThreadId, title);
+            const modelInfo = yield* deps.resolveSubagentModelInfo(parentConvId, Boolean(args.background));
             const callId =
               typeof (api as { callId?: unknown }).callId === "string"
                 ? (api as { callId: string }).callId
@@ -496,38 +477,31 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
               childThreadId,
               title,
               prompt: args.task,
-              model: modelInfo?.model ?? null,
-              thinkingLevel: modelInfo?.thinkingLevel ?? null,
+              model: modelInfo.model,
+              thinkingLevel: modelInfo.thinkingLevel,
             });
-            if (deps.watchSubagentSession)
-              yield* Effect.promise(() => deps.watchSubagentSession!(childConvId));
-            yield* Effect.tryPromise({
-              try: async () => {
-                if (deps.configureSubagentModel) {
-                  await deps.configureSubagentModel(
-                    childConvId,
-                    parentConvId,
-                    Boolean(args.background),
-                  );
-                } else if (args.background) {
-                  await deps.configureSubagentBackgroundModel?.(childConvId);
-                }
-                const childConv = await api.conversation(childId, context);
-                await childConv?.submit(
-                  {
-                    type: "input",
-                    content: effectivePrompt,
-                    requestId: `subagent:${taskKey}`,
-                    notify: { taskId: api.taskId, key: "answered" },
+            yield* deps.watchSubagentSession(childConvId);
+            yield* deps.configureSubagentModel(childConvId, parentConvId, Boolean(args.background)).pipe(
+              Effect.andThen(
+                Effect.tryPromise({
+                  try: async () => {
+                    const childConv = await api.conversation(childId, context);
+                    await childConv?.submit(
+                      {
+                        type: "input",
+                        content: effectivePrompt,
+                        requestId: `subagent:${taskKey}`,
+                        notify: { taskId: api.taskId, key: "answered" },
+                      },
+                      context,
+                    );
                   },
-                  context,
-                );
-              },
-              catch: (cause) =>
-                new SubagentStartFailed({
-                  detail: cause instanceof Error ? cause.message : String(cause),
+                  catch: (cause) =>
+                    new SubagentStartFailed({
+                      detail: cause instanceof Error ? cause.message : String(cause),
+                    }),
                 }),
-            }).pipe(
+              ),
               Effect.tapError((error) =>
                 deps.subagents.release(taskKey, { status: "failed", summary: error.detail }),
               ),
@@ -542,8 +516,7 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
           Effect.gen(function* () {
             const taskKey = String(api.taskId);
             const slot = yield* deps.subagents.getSlot(taskKey);
-            if (deps.cancelSubagent)
-              yield* Effect.promise(() => deps.cancelSubagent!(taskKey, slot?.conversationId));
+            yield* deps.cancelSubagent(taskKey, slot?.conversationId);
             yield* deps.subagents.release(taskKey, { status: "cancelled" });
           }),
         ),
@@ -557,9 +530,7 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
           deps,
           Effect.gen(function* () {
             const slot = yield* deps.subagents.getSlot(args.taskId);
-            const aborted = deps.cancelSubagent
-              ? yield* Effect.promise(() => deps.cancelSubagent!(args.taskId, slot?.conversationId))
-              : false;
+            const aborted = yield* deps.cancelSubagent(args.taskId, slot?.conversationId);
             const hadSlot = Boolean(slot);
             if (hadSlot)
               yield* deps.subagents.release(args.taskId, {
@@ -587,7 +558,7 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
           deps,
           Effect.gen(function* () {
             const convId = String(api.conversationId);
-            const channelInfo = deps.getChannelForSession(convId);
+            const channelInfo = yield* deps.getChannelForSession(convId);
             const res = yield* deps.djs.runCode(args.code, args.params ?? {}, {
               readOnly: deps.isBackgroundSession(convId),
               allowedMcp: channelInfo?.config.allowedMcp ?? null,

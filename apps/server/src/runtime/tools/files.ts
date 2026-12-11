@@ -102,7 +102,7 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
       runEffect(
         deps,
         Effect.gen(function* () {
-          const channelId = channelIdOf(deps, api);
+          const channelId = yield* channelIdOf(deps, api);
           if (args.id) {
             const extracted = yield* deps.files.readExtracted(args.id);
             if (!extracted) return okJson({ error: "file_not_found" });
@@ -209,7 +209,7 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
       runEffect(
         deps,
         Effect.gen(function* () {
-          const channelId = channelIdOf(deps, api);
+          const channelId = yield* channelIdOf(deps, api);
           const modeCount =
             Number(Boolean(args.path)) +
             Number(Boolean(args.shareFileId)) +
@@ -223,7 +223,7 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
             if (args.delete) {
               const deleted = yield* deps.workspace.delete(norm);
               if (deleted) {
-                deps.onWorkspaceUpdated?.({
+                yield* deps.onWorkspaceUpdated({
                   path: norm,
                   action: "delete",
                   channelId: channelIdFromWorkspacePath(norm) ?? channelId,
@@ -234,7 +234,7 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
             if (args.moveTo) {
               const toNorm = resolveWorkspacePath(args.moveTo, channelId);
               const moved = yield* deps.workspace.move(norm, toNorm);
-              deps.onWorkspaceUpdated?.({
+              yield* deps.onWorkspaceUpdated({
                 path: norm,
                 toPath: toNorm,
                 action: "move",
@@ -244,7 +244,7 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
             }
             if (args.rollbackRevisionId !== undefined) {
               const entry = yield* deps.workspace.rollback(norm, args.rollbackRevisionId);
-              deps.onWorkspaceUpdated?.({
+              yield* deps.onWorkspaceUpdated({
                 path: entry.path,
                 action: "write",
                 channelId: channelIdFromWorkspacePath(entry.path) ?? channelId,
@@ -258,7 +258,7 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
                 args.newString ?? "",
                 args.replaceAll ?? false,
               );
-              deps.onWorkspaceUpdated?.({
+              yield* deps.onWorkspaceUpdated({
                 path: entry.path,
                 action: "write",
                 channelId: channelIdFromWorkspacePath(entry.path) ?? channelId,
@@ -267,7 +267,7 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
             }
             if (args.content === undefined) return errJson("content_or_old_string_required");
             const entry = yield* deps.workspace.write(norm, args.content);
-            deps.onWorkspaceUpdated?.({
+            yield* deps.onWorkspaceUpdated({
               path: entry.path,
               action: "write",
               channelId: channelIdFromWorkspacePath(entry.path) ?? channelId,
@@ -336,7 +336,7 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
       runEffect(
         deps,
         Effect.gen(function* () {
-          const channelId = channelIdOf(deps, api);
+          const channelId = yield* channelIdOf(deps, api);
           const workspacePath = args.workspacePath
             ? resolveWorkspacePath(args.workspacePath, channelId)
             : undefined;

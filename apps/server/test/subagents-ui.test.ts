@@ -1,3 +1,5 @@
+import { kikoToolsDeps, type KikoContext } from "../src/do/context.js";
+import * as Effect from "effect/Effect";
 import type { Plugins } from "../src/mcp/Plugins.js";
 import { newChatId, type SubagentRecord } from "@kiko/protocol";
 import { env, runInDurableObject } from "cloudflare:test";
@@ -218,22 +220,23 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
       const readCalls: Array<{ childConvId: string; answerEntryId: unknown }> = [];
 
       const tools = createCoreTools({
+        ...kikoToolsDeps((instance as unknown as { kikoCtx: KikoContext }).kikoCtx),
         subagents: pool,
         plugins: doInst.plugins,
         domain: doInst.domain,
         settings: doInst.settingsStore,
-        getChannelForSession: () => undefined,
-        configureSubagentModel: async (
+        getChannelForSession: () => Effect.undefined,
+        configureSubagentModel: (
           childConvId: string,
           parentConvId: string,
           background: boolean,
-        ) => {
+        ) => Effect.sync(() => {
           modelCalls.push({ childConvId, parentConvId, background });
-        },
-        readSubagentAnswer: async (childConvId: string, answerEntryId?: unknown) => {
+        }),
+        readSubagentAnswer: (childConvId: string, answerEntryId?: unknown) => Effect.sync(() => {
           readCalls.push({ childConvId, answerEntryId });
           return "The auth middleware validates JWT signatures correctly.";
-        },
+        }),
       } as unknown as KikoToolsDeps);
 
       const spawnTool = tools.find((t) => t.name === "spawn_subagent")!;

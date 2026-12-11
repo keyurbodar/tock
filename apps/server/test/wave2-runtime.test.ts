@@ -1,3 +1,4 @@
+import * as Clock from "effect/Clock";
 import type { Plugins } from "../src/mcp/Plugins.js";
 import * as Effect from "effect/Effect";
 import { env, runInDurableObject } from "cloudflare:test";
@@ -29,7 +30,7 @@ import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/in
 import type { PipelineRunRecord, Pipelines } from "../src/automation/Pipelines.js";
 import type { Routines } from "../src/automation/Routines.js";
 import type { Vault } from "../src/storage/Vault.js";
-import type { KikoContext } from "../src/do/context.js";
+import { kikoToolsDeps, type KikoContext } from "../src/do/context.js";
 import type { DoRuntime } from "../src/do/runtime.js";
 import { SessionOps } from "../src/do/SessionOps.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
@@ -61,6 +62,7 @@ interface DOInternals {
 
 function makeDeps(doInst: DOInternals, overrides: Partial<KikoToolsDeps> = {}): KikoToolsDeps {
   return {
+    ...kikoToolsDeps((doInst as unknown as { kikoCtx: KikoContext }).kikoCtx),
     memory: doInst.memory,
     vault: doInst.vault,
     guards: doInst.guards,
@@ -77,62 +79,60 @@ function makeDeps(doInst: DOInternals, overrides: Partial<KikoToolsDeps> = {}): 
     visuals: doInst.visuals,
     tasks: doInst.tasks,
     djs: doInst.djs,
-    getLastUserQuery: () => "",
+    getLastUserQuery: () => Effect.succeed(""),
     isBackgroundSession: () => false,
-    getChannelForSession: () => undefined,
-    listChannels: () => doInst.domain.runSync(doInst.threads.list()),
-    createChannel: async (input) => ({ channelId: "ch-new", title: input.title }),
-    postToChannel: async (channelId) => ({ ok: true, channelId }),
-    readChannelHistory: async () => [],
-    searchHistory: async () => [],
-    sendEmail: async () => ({ ok: true, messageId: "<sent@kiko.test>" }),
-    replyEmail: async () => ({ ok: true, messageId: "<reply@kiko.test>" }),
-    listPipelines: () => doInst.domain.runSync(doInst.pipelines.list()),
-    runPipeline: async (pipelineId) =>
-      ({
+    getChannelForSession: () => Effect.undefined,
+    listChannels: () => Effect.sync(() => doInst.domain.runSync(doInst.threads.list())),
+    createChannel: (input) => Effect.sync(() => ({ channelId: "ch-new", title: input.title })),
+    postToChannel: (channelId) => Effect.sync(() => ({ ok: true, channelId })),
+    readChannelHistory: () => Effect.succeed([]),
+    searchHistory: () => Effect.succeed([]),
+    sendEmail: () => Effect.sync(() => ({ ok: true, messageId: "<sent@kiko.test>" })),
+    replyEmail: () => Effect.sync(() => ({ ok: true, messageId: "<reply@kiko.test>" })),
+    listPipelines: () => Effect.sync(() => doInst.domain.runSync(doInst.pipelines.list())),
+    runPipeline: (pipelineId) => Effect.map(Clock.currentTimeMillis, (now) => ({
         id: "run-1",
         pipelineId,
         status: "done",
         currentStep: 1,
         steps: [],
         inputText: "",
-        startedAt: Date.now(),
-        endedAt: Date.now(),
+        startedAt: now,
+        endedAt: now,
         error: null,
-      }) satisfies PipelineRunRecord,
-    resumePipeline: async (runId) =>
-      ({
+      }) satisfies PipelineRunRecord),
+    resumePipeline: (runId) => Effect.map(Clock.currentTimeMillis, (now) => ({
         id: runId,
         pipelineId: "pipe-1",
         status: "done",
         currentStep: 2,
         steps: [],
         inputText: "",
-        startedAt: Date.now(),
-        endedAt: Date.now(),
+        startedAt: now,
+        endedAt: now,
         error: null,
-      }) satisfies PipelineRunRecord,
-    onSurfaceUpdated: () => {},
-    onTaskUpdated: () => {},
-    notifyOwner: async () => ({ delivered: true, queued: false, urgency: "normal" }),
-    scheduleFollowup: async () => "sched-1",
-    listFollowups: async () => [],
-    cancelFollowup: async () => false,
-    listWebhooks: async () => [],
-    upsertWebhook: async (input) => ({
+      }) satisfies PipelineRunRecord),
+    onSurfaceUpdated: () => Effect.void,
+    onTaskUpdated: () => Effect.void,
+    notifyOwner: () => Effect.sync(() => ({ delivered: true, queued: false, urgency: "normal" })),
+    scheduleFollowup: () => Effect.succeed("sched-1"),
+    listFollowups: () => Effect.succeed([]),
+    cancelFollowup: () => Effect.succeed(false),
+    listWebhooks: () => Effect.succeed([]),
+    upsertWebhook: (input) => Effect.map(Clock.currentTimeMillis, (now) => ({
       id: input.id,
       name: input.name ?? input.id,
       secretName: input.secretName ?? `webhook_${input.id}`,
       filterScript: input.filterScript ?? null,
       channelId: input.channelId ?? null,
       enabled: input.enabled ?? true,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    }),
-    deleteWebhook: async () => false,
-    listWebhookErrors: async () => [],
-    onAsk: () => {},
-    describeMention: () => null,
+      createdAt: now,
+      updatedAt: now,
+    })),
+    deleteWebhook: () => Effect.succeed(false),
+    listWebhookErrors: () => Effect.succeed([]),
+    onAsk: () => Effect.void,
+    describeMention: () => Effect.succeed(null),
     ...overrides,
   };
 }
@@ -199,14 +199,14 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
 
       const ext = createKikoExtension(
         makeDeps(doInst, {
-          sendEmail: async (input) => {
+          sendEmail: (input) => Effect.sync(() => {
             sentEmails.push(input);
             return { ok: true, messageId: "<m-send@kiko.test>" };
-          },
-          replyEmail: async (input) => {
+          }),
+          replyEmail: (input) => Effect.sync(() => {
             repliedEmails.push({ emailId: input.emailId, body: input.body });
             return { ok: true, messageId: "<m-reply@kiko.test>" };
-          },
+          }),
         }),
       );
 
@@ -418,8 +418,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const chDeliverable = crypto.randomUUID();
       const extWithChannel = createKikoExtension(
         makeDeps(doInst, {
-          getChannelForSession: (cid) =>
-            cid === "sess-ch-deliv"
+          getChannelForSession: (cid) => Effect.succeed(cid === "sess-ch-deliv"
               ? {
                   threadId: chDeliverable,
                   config: {
@@ -431,7 +430,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
                     thinkingLevel: null,
                   },
                 }
-              : undefined,
+              : undefined),
         }),
       );
       const codemode = extWithChannel.tools?.find((t) => t.name === "codemode");
@@ -503,7 +502,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
 
       const extFallback = createKikoExtension(
         makeDeps(doInst, {
-          getLastUserQuery: () => "Cloudflare storage decision",
+          getLastUserQuery: () => Effect.succeed("Cloudflare storage decision"),
         }),
       );
       const recallSection = extFallback.sections?.find((s) => s.key === "kiko_recall");
@@ -523,7 +522,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const extHybrid = createKikoExtension(
         makeDeps(doInst, {
           memory: customMemory,
-          getLastUserQuery: () => "semantic query",
+          getLastUserQuery: () => Effect.succeed("semantic query"),
         }),
       );
       const hybridSection = extHybrid.sections?.find((s) => s.key === "kiko_recall");
@@ -553,7 +552,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         makeDeps(doInst, {
           domain: failing.runtime,
           memory: failing.memory,
-          getLastUserQuery: () => "Cloudflare Durable Objects",
+          getLastUserQuery: () => Effect.succeed("Cloudflare Durable Objects"),
         }),
       );
       const ftsSection = extFtsFallback.sections?.find((s) => s.key === "kiko_recall");
@@ -578,13 +577,14 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const ext = createKikoExtension(
         makeDeps(doInst, {
           subagents: service,
-          cancelSubagent: async (taskId, conversationId) => {
+          cancelSubagent: (taskId, conversationId) => Effect.sync(() => {
             cancelledCalls.push({ taskId, conversationId });
             return true;
-          },
-          configureSubagentBackgroundModel: async (conversationId) => {
-            bgModelCalls.push(conversationId);
-          },
+          }),
+          configureSubagentModel: (childConvId, _parentConvId, background) =>
+            Effect.sync(() => {
+              if (background) bgModelCalls.push(childConvId);
+            }),
         }),
       );
 
@@ -652,9 +652,9 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
 
       const ext = createKikoExtension(
         makeDeps(doInst, {
-          onBeforeCompact: async (sessionId) => {
+          onBeforeCompact: (sessionId) => Effect.sync(() => {
             flushedSessions.push(sessionId);
-          },
+          }),
         }),
       );
 

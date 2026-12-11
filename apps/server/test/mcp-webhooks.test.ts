@@ -244,7 +244,7 @@ describe("Workstream 4: Generic MCP Engine + Edge-Verified Push Webhooks", () =>
     const ext = createKikoExtension({
       domain: ManagedRuntime.make(Layer.empty),
       mcp: fakeMcp as unknown as Mcp["Service"],
-      getChannelForSession: () => undefined,
+      getChannelForSession: () => Effect.undefined,
     } as unknown as Parameters<typeof createKikoExtension>[0]);
 
     const discover = ext.tools?.find((t) => t.name === "mcp_discover");

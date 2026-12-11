@@ -106,7 +106,7 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
       runEffect(
         deps,
         Effect.gen(function* () {
-          const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+          const channelId = (yield* deps.getChannelForSession(String(api.conversationId)))?.threadId ?? null;
           const saved = yield* deps.surfaces.upsertVisual({
             id: args.id,
             channelId,
@@ -120,7 +120,7 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
                 saved.problems.map((p) => `- ${p.path}: ${p.message}`).join("\n"),
             );
           }
-          deps.onSurfaceUpdated(saved.surface);
+          yield* deps.onSurfaceUpdated(saved.surface);
           return okJson({
             ok: true,
             id: saved.surface.id,
@@ -155,7 +155,7 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
             const detail = updated.problems?.map((p) => `- ${p.path}: ${p.message}`).join("\n");
             return errText(detail ? `${updated.error}\n${detail}` : updated.error);
           }
-          deps.onSurfaceUpdated(updated.surface);
+          yield* deps.onSurfaceUpdated(updated.surface);
           return okJson({
             ok: true,
             id: updated.surface.id,
@@ -177,7 +177,7 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
       runEffect(
         deps,
         Effect.gen(function* () {
-          const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+          const channelId = (yield* deps.getChannelForSession(String(api.conversationId)))?.threadId ?? null;
           if (args.code !== undefined) {
             const saved = yield* deps.surfaces.upsertVisual({
               id: args.id,
@@ -191,7 +191,7 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
                   saved.problems.map((p) => `- ${p.path}: ${p.message}`).join("\n"),
               );
             }
-            deps.onSurfaceUpdated(saved.surface);
+            yield* deps.onSurfaceUpdated(saved.surface);
             return okJson({
               ok: true,
               id: saved.surface.id,
@@ -215,7 +215,7 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
                 saved.problems.map((p) => `- ${p.path}: ${p.message}`).join("\n"),
             );
           }
-          deps.onSurfaceUpdated(saved.surface);
+          yield* deps.onSurfaceUpdated(saved.surface);
           return okJson({
             ok: true,
             id: saved.surface.id,
@@ -250,7 +250,7 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
               const detail = updated.problems?.map((p) => `- ${p.path}: ${p.message}`).join("\n");
               return errText(detail ? `${updated.error}\n${detail}` : updated.error);
             }
-            deps.onSurfaceUpdated(updated.surface);
+            yield* deps.onSurfaceUpdated(updated.surface);
             return okJson({
               ok: true,
               id: updated.surface.id,
@@ -272,7 +272,7 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
             const detail = updated.problems?.map((p) => `- ${p.path}: ${p.message}`).join("\n");
             return errText(detail ? `${updated.error}\n${detail}` : updated.error);
           }
-          deps.onSurfaceUpdated(updated.surface);
+          yield* deps.onSurfaceUpdated(updated.surface);
           return okJson({
             ok: true,
             id: updated.surface.id,
@@ -294,7 +294,7 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
       runEffect(
         deps,
         Effect.gen(function* () {
-          const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
+          const channelId = (yield* deps.getChannelForSession(String(api.conversationId)))?.threadId ?? null;
           const saved = yield* deps.visuals.upsert({
             id: args.id,
             channelId,
