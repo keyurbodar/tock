@@ -1,7 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { Tasks } from "../src/storage/Tasks.js";
-import type { DeliverableStore } from "../src/storage/deliverables.js";
+import type { Deliverables } from "../src/storage/Deliverables.js";
 import type { UnifiedMemory } from "../src/memory/store.js";
 import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
@@ -15,7 +15,7 @@ describe("Claude Duet architecture: tasks, deliverables, topics", () => {
     await runInDurableObject(stub, async (instance) => {
       const { tasks, deliverables, memory, settingsStore, domain } = instance as unknown as {
         tasks: Tasks["Service"];
-        deliverables: DeliverableStore;
+        deliverables: Deliverables["Service"];
         memory: UnifiedMemory;
         settingsStore: Settings["Service"];
         domain: DomainRuntime;
@@ -40,7 +40,7 @@ describe("Claude Duet architecture: tasks, deliverables, topics", () => {
       expect(closed.completedAt).toBeTypeOf("number");
       expect(() => domain.runSync(tasks.updateByAgent(t1.id, { status: "working" }))).toThrow("task_already_completed_by_owner");
 
-      const del = deliverables.publish({
+      const del = domain.runSync(deliverables.publish({
         taskId: t1.id,
         channelId: "ch-finance",
         kind: "workspace",
@@ -48,9 +48,9 @@ describe("Claude Duet architecture: tasks, deliverables, topics", () => {
         title: "Q4 Invoice Brief",
         summary: "3 unpaid invoices totaling $12,400",
         sources: ["stripe:inv_101", "email:msg_42"],
-      });
+      }));
       expect(del.sources).toEqual(["stripe:inv_101", "email:msg_42"]);
-      expect(deliverables.list({ taskId: t1.id })).toHaveLength(1);
+      expect(domain.runSync(deliverables.list({ taskId: t1.id }))).toHaveLength(1);
 
       memory.applyBatch({
         addItems: [

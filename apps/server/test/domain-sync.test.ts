@@ -1,6 +1,7 @@
 import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { Tasks } from "../src/storage/Tasks.js";
+import type { Deliverables } from "../src/storage/Deliverables.js";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { AppEvent, DomainChangedPayload } from "@kiko/protocol";
@@ -81,10 +82,7 @@ describe("store-owned domain.changed live sync", () => {
             delete(id: string): Promise<boolean>;
           };
           tasks: Tasks["Service"];
-          deliverables: {
-            publish(input: { kind: "workspace"; refId: string; title: string; channelId?: string | null }): { id: string };
-            delete(id: string): boolean;
-          };
+          deliverables: Deliverables["Service"];
           skills: { upsert(input: { name: string; bodyMd: string }): { name: string }; delete(name: string): boolean };
           settingsStore: Settings["Service"];
           domain: DomainRuntime;
@@ -106,13 +104,13 @@ describe("store-owned domain.changed live sync", () => {
         const task = inner.domain.runSync(inner.tasks.propose({ title: "Verify live sync", channelId: threadId }));
         inner.domain.runSync(inner.tasks.delete(task.id));
 
-        const deliv = inner.deliverables.publish({
+        const deliv = inner.domain.runSync(inner.deliverables.publish({
           kind: "workspace",
           refId: "/workspace/notes/roadmap.md",
           title: "Roadmap Doc",
           channelId: threadId,
-        });
-        inner.deliverables.delete(deliv.id);
+        }));
+        inner.domain.runSync(inner.deliverables.delete(deliv.id));
 
         inner.skills.upsert({ name: "sync-skill", bodyMd: "# Skill" });
         inner.skills.delete("sync-skill");

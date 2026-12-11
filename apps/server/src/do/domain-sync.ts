@@ -10,9 +10,7 @@ export interface DomainSyncStores {
   readonly workspace: SyncableStore;
   readonly files: SyncableStore;
   readonly routines: SyncableStore;
-  readonly deliverables: SyncableStore;
   readonly artifacts: SyncableStore;
-  readonly surfaces: SyncableStore;
   readonly skills: SyncableStore;
   readonly catalog: SyncableStore;
   readonly plugins: SyncableStore;
@@ -25,9 +23,7 @@ const STORE_DOMAINS: readonly (readonly [keyof DomainSyncStores, SyncDomain])[] 
   ["workspace", "workspace"],
   ["files", "files"],
   ["routines", "schedules"],
-  ["deliverables", "deliverables"],
   ["artifacts", "artifacts"],
-  ["surfaces", "surfaces"],
   ["skills", "skills"],
   ["catalog", "catalog"],
   ["plugins", "plugins"],

@@ -41,12 +41,12 @@ import { createKikoExtension } from "../runtime/tools/index.js";
 import type { Vault } from "../security/vault.js";
 import type { ArtifactFormulaRunner, ArtifactStore } from "../storage/artifacts.js";
 import { ConversationSqliteStorage } from "../storage/conversation-storage.js";
-import type { DeliverableRecord, DeliverableStore } from "../storage/deliverables.js";
+import type { DeliverableRecord, Deliverables } from "../storage/Deliverables.js";
 import type { Settings } from "../storage/Settings.js";
 import type { DomainRuntime } from "../platform/DomainRuntime.js";
-import type { SurfaceRecord, SurfaceStore } from "../storage/surfaces.js";
+import type { SurfaceRecord, Surfaces } from "../storage/Surfaces.js";
 import type { TaskRecord, Tasks } from "../storage/Tasks.js";
-import type { HtmlVisualStore } from "../storage/visuals.js";
+import type { Visuals } from "../storage/Visuals.js";
 import type {
   NotificationUrgency,
   NotifyResult,
@@ -95,13 +95,13 @@ export interface KikoContext {
   readonly routines: RoutineStore;
   readonly pipelines: PipelineStore;
   readonly reports: ReportLedger;
-  readonly surfaces: SurfaceStore;
-  readonly visuals: HtmlVisualStore;
+  readonly surfaces: Surfaces["Service"];
+  readonly visuals: Visuals["Service"];
   readonly artifacts: ArtifactStore;
   readonly emails: EmailStore;
   readonly webhooks: WebhookStore;
   readonly tasks: Tasks["Service"];
-  readonly deliverables: DeliverableStore;
+  readonly deliverables: Deliverables["Service"];
   readonly push: PushNotifier;
   readonly notes: NoteStore;
   readonly djs: DjsRuntime;
@@ -180,6 +180,7 @@ export function createDjsRuntime(
   },
 ): DjsRuntime {
   return new DjsRuntime({
+    domain: stores.domain,
     vault: stores.vault,
     memory: stores.memory,
     guards: stores.guards,

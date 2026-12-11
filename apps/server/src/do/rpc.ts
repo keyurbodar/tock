@@ -693,13 +693,13 @@ export async function dispatchRpcRequest(
       return { hits: hits.slice(0, limit) };
     }
     case "surface.list":
-      return { surfaces: ctx.surfaces.list({ channelId: frame.channelId, status: frame.status }) };
+      return { surfaces: ctx.domain.runSync(ctx.surfaces.list({ channelId: frame.channelId, status: frame.status })) };
     case "surface.get":
-      return { surface: ctx.surfaces.get(frame.surfaceId) ?? null };
+      return { surface: ctx.domain.runSync(ctx.surfaces.get(frame.surfaceId)) ?? null };
     case "surface.action": {
       const sessionId = frame.sessionId;
       const channelId = ctx.threads.channelConfigBySession(sessionId)?.threadId ?? null;
-      const checked = ctx.surfaces.validateAction(frame.surfaceId, frame.version, frame.target, frame.values, channelId);
+      const checked = ctx.domain.runSync(ctx.surfaces.validateAction(frame.surfaceId, frame.version, frame.target, frame.values, channelId));
       if (!checked.ok) return { ok: false, error: checked.error };
       ctx.announce("surface.updated", checked.surface);
       const payload = JSON.stringify({
@@ -715,21 +715,21 @@ export async function dispatchRpcRequest(
       return { ok: true, event: checked.event, surfaceId: checked.surface.id, version: checked.surface.version };
     }
     case "surface.close": {
-      const closed = ctx.surfaces.close(frame.surfaceId);
+      const closed = ctx.domain.runSync(ctx.surfaces.close(frame.surfaceId));
       if (closed) ctx.announce("surface.updated", closed);
       return { surface: closed };
     }
     case "surface.delete":
-      return { deleted: ctx.surfaces.delete(frame.surfaceId) };
+      return { deleted: ctx.domain.runSync(ctx.surfaces.delete(frame.surfaceId)) };
     case "visual.share":
-      return await ctx.visuals.createShareToken(
+      return await ctx.domain.runPromise(ctx.visuals.createShareToken(
         frame.visualId,
         ctx.getOwner(),
         ctx.env.VAULT_MASTER_KEY ?? "",
         frame.ttlSeconds,
-      );
+      ));
     case "visual.unshare":
-      return { revoked: ctx.visuals.setShareToken(frame.visualId, null) !== null };
+      return { revoked: ctx.domain.runSync(ctx.visuals.setShareToken(frame.visualId, null)) !== null };
     case "artifact.list":
       return { artifacts: ctx.artifacts.list(frame.channelId) };
     case "artifact.get":
@@ -803,14 +803,14 @@ export async function dispatchRpcRequest(
       return { deleted: ctx.domain.runSync(ctx.tasks.delete(frame.taskId)) };
     case "deliverable.list":
       return {
-        deliverables: ctx.deliverables.list({
+        deliverables: ctx.domain.runSync(ctx.deliverables.list({
           channelId: frame.channelId,
           taskId: frame.taskId,
           limit: frame.limit,
-        }),
+        })),
       };
     case "deliverable.delete":
-      return { deleted: ctx.deliverables.delete(frame.deliverableId) };
+      return { deleted: ctx.domain.runSync(ctx.deliverables.delete(frame.deliverableId)) };
     case "memory.topics":
       return { topics: ctx.memory.listTopics(frame.channelId) };
     case "memory.deleteTopic":

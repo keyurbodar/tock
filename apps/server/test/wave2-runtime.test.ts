@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { EmailStore } from "../src/channels/email.js";
 import type { ThreadIds } from "../src/channels/threads.js";
 import { DjsRuntime } from "../src/runtime/djs.js";
-import type { DeliverableStore } from "../src/storage/deliverables.js";
+import type { Deliverables } from "../src/storage/Deliverables.js";
 import type { Tasks } from "../src/storage/Tasks.js";
 import type { McpHub } from "../src/mcp/hub.js";
 import type { UnifiedMemory } from "../src/memory/store.js";
@@ -13,8 +13,8 @@ import type { SkillStore } from "../src/memory/skills.js";
 import type { FileStore } from "../src/files/store.js";
 import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
-import type { SurfaceStore } from "../src/storage/surfaces.js";
-import type { HtmlVisualStore } from "../src/storage/visuals.js";
+import type { Surfaces } from "../src/storage/Surfaces.js";
+import type { Visuals } from "../src/storage/Visuals.js";
 import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "../src/files/workspace.js";
 import {
   UPDATE_AFTER_MS,
@@ -45,10 +45,10 @@ interface DOInternals {
   files: FileStore;
   skills: SkillStore;
   workspace: WorkspaceStore;
-  surfaces: SurfaceStore;
-  visuals: HtmlVisualStore;
+  surfaces: Surfaces["Service"];
+  visuals: Visuals["Service"];
   tasks: Tasks["Service"];
-  deliverables: DeliverableStore;
+  deliverables: Deliverables["Service"];
   djs: DjsRuntime;
   threads: ThreadIds;
   emails: EmailStore;
@@ -148,6 +148,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const called: Array<{ server: string; tool: string }> = [];
 
       const djs = new DjsRuntime({
+        domain: doInst.domain,
         vault: doInst.vault,
         memory: doInst.memory,
         guards: doInst.guards,
@@ -405,7 +406,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         BACKGROUND_CONTEXT,
       );
       expect(delivRun).not.toMatchObject({ isError: true });
-      expect(doInst.deliverables.list({ channelId: chDeliverable })).toHaveLength(1);
+      expect(doInst.domain.runSync(doInst.deliverables.list({ channelId: chDeliverable }))).toHaveLength(1);
     });
   });
 

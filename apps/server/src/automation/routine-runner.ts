@@ -8,7 +8,7 @@ import type { TaskRecord, Tasks } from "../storage/Tasks.js";
 import type { McpHub } from "../mcp/hub.js";
 import type { Settings } from "../storage/Settings.js";
 import type { DomainRuntime } from "../platform/DomainRuntime.js";
-import type { SurfaceStore } from "../storage/surfaces.js";
+import type { Surfaces } from "../storage/Surfaces.js";
 import type { WorkspaceStore } from "../files/workspace.js";
 import type { ExecutionGuards } from "../lib/guards.js";
 import { sha256Hex } from "../lib/crypto.js";
@@ -116,7 +116,7 @@ export interface RoutineRunnerDeps {
   readonly workspace: WorkspaceStore;
   readonly mcp: McpHub;
   readonly djs: DjsRuntime;
-  readonly surfaces: SurfaceStore;
+  readonly surfaces: Surfaces["Service"];
   readonly scheduler: {
     set(
       when: Date | string | number,
@@ -392,10 +392,10 @@ export async function executeRoutine(
     if (routine.surfaceId && checkPayload) {
       const extracted = extractSurfacePatches(checkPayload);
       if (extracted) {
-        const updated = deps.surfaces.update({
+        const updated = deps.domain.runSync(deps.surfaces.update({
           id: routine.surfaceId,
           dataPatches: extracted.patches,
-        });
+        }));
         if (!updated.ok) {
           throw new Error(`surface_patch_failed:${updated.error}`);
         }

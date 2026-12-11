@@ -59,13 +59,13 @@ import { DEFAULT_LOCAL_OWNER } from "../security/access.js";
 import { Vault } from "../security/vault.js";
 import { extractDeliveryId } from "../security/webhook-auth.js";
 import type { ConversationSqliteStorage } from "../storage/conversation-storage.js";
-import { DeliverableStore } from "../storage/deliverables.js";
+import { Deliverables } from "../storage/Deliverables.js";
 import { Settings } from "../storage/Settings.js";
 import { makeDomainRuntime, type DomainRuntime } from "../platform/DomainRuntime.js";
-import { SurfaceStore } from "../storage/surfaces.js";
+import { Surfaces } from "../storage/Surfaces.js";
 import { Tasks } from "../storage/Tasks.js";
 import { ArtifactStore } from "../storage/artifacts.js";
-import { HtmlVisualStore } from "../storage/visuals.js";
+import { Visuals } from "../storage/Visuals.js";
 import type {
   FileMeta,
   NotificationUrgency,
@@ -106,13 +106,13 @@ export class TockDO extends DurableObject<Env> {
   private readonly workspace: WorkspaceStore;
   private readonly pipelines: PipelineStore;
   private readonly reports: ReportLedger;
-  private readonly surfaces: SurfaceStore;
-  private readonly visuals: HtmlVisualStore;
+  private readonly surfaces: Surfaces["Service"];
+  private readonly visuals: Visuals["Service"];
   private readonly artifacts: ArtifactStore;
   private readonly emails: EmailStore;
   private readonly webhooks: WebhookStore;
   private readonly tasks: Tasks["Service"];
-  private readonly deliverables: DeliverableStore;
+  private readonly deliverables: Deliverables["Service"];
   private readonly djs: DjsRuntime;
   private readonly routines: RoutineStore;
   private readonly push: PushNotifier;
@@ -252,13 +252,13 @@ export class TockDO extends DurableObject<Env> {
     this.routines = new RoutineStore(ctx.storage.sql, this.scheduler);
     this.pipelines = new PipelineStore(ctx.storage.sql, this.scheduler);
     this.reports = new ReportLedger(ctx.storage.sql);
-    this.surfaces = new SurfaceStore(ctx.storage.sql);
-    this.visuals = new HtmlVisualStore(ctx.storage.sql);
+    this.surfaces = this.domain.runSync(Surfaces);
+    this.visuals = this.domain.runSync(Visuals);
     this.artifacts = new ArtifactStore(ctx.storage.sql, { workspace: this.workspace, scheduler: this.scheduler });
     this.emails = new EmailStore(ctx.storage.sql);
     this.webhooks = new WebhookStore(ctx.storage.sql);
     this.tasks = this.domain.runSync(Tasks);
-    this.deliverables = new DeliverableStore(ctx.storage.sql);
+    this.deliverables = this.domain.runSync(Deliverables);
     this.notes = new NoteStore(ctx.storage.sql);
     this.push = new PushNotifier(ctx.storage.sql, this.guards, {
       publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT,
@@ -921,14 +921,14 @@ export class TockDO extends DurableObject<Env> {
   async listFiles(sessionId?: string) { await this.lifecycle.start(); return this.files.list(sessionId); }
   async searchFiles(query: string, limit = 10) { await this.lifecycle.start(); return this.files.search(query, limit); }
   async readExtractedFile(id: string) { await this.lifecycle.start(); return this.files.readExtracted(id); }
-  renderHtmlVisual(visualId: string, origin?: string) { return this.visuals.renderDocument(visualId, origin); }
-  renderSharedHtmlVisual(visualId: string, nonce: string, origin?: string) { return this.visuals.renderDocument(visualId, origin, nonce); }
+  renderHtmlVisual(visualId: string, origin?: string) { return this.domain.runSync(this.visuals.renderDocument(visualId, origin)); }
+  renderSharedHtmlVisual(visualId: string, nonce: string, origin?: string) { return this.domain.runSync(this.visuals.renderDocument(visualId, origin, nonce)); }
   async renderArtifact(artifactId: string, version?: number) { await this.lifecycle.start(); return renderArtifactForHttp(this.kikoCtx, artifactId, version); }
   async createVisualShareToken(visualId: string, ttlSeconds?: number) {
     await this.lifecycle.start();
-    return this.visuals.createShareToken(visualId, this.owner, this.env.VAULT_MASTER_KEY ?? "", ttlSeconds);
+    return this.domain.runPromise(this.visuals.createShareToken(visualId, this.owner, this.env.VAULT_MASTER_KEY ?? "", ttlSeconds));
   }
-  revokeVisualShareToken(visualId: string): boolean { return this.visuals.setShareToken(visualId, null) !== null; }
+  revokeVisualShareToken(visualId: string): boolean { return this.domain.runSync(this.visuals.setShareToken(visualId, null)) !== null; }
   async exportBackup(): Promise<Uint8Array> { await this.lifecycle.start(); return exportPortableZip(this.ctx.storage); }
   async importBackup(bytes: Uint8Array) { await this.lifecycle.start(); return ops.importBackupAndSync(this.kikoCtx, bytes); }
   async upsertSkill(input: { name?: string; description?: string; bodyMd: string; files?: Record<string, string> }): Promise<SkillRecord> { await this.lifecycle.start(); return this.skills.upsert(input); }
