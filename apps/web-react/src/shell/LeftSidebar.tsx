@@ -75,7 +75,7 @@ import {
   type Session,
 } from "~/state/app-store"
 import { useRoutinesQuery } from "~/state/queries"
-import { useKikoAuth } from "~/lib/clerk"
+import { useKikoAuth } from "~/backend/auth-react"
 import { useWorkspaceStore } from "~/state/workspace-store"
 import { ChannelIconColorDialog } from "./ChannelIconColorDialog"
 import { hold } from "./resize"

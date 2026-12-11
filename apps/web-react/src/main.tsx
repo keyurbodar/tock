@@ -21,7 +21,8 @@ import { initTheme } from "~/lib/theme"
 import { CACHE_SCHEMA_VERSION } from "~/lib/idb"
 import { handleChunkLoadErrors } from "~/lib/chunkReloadGuard"
 import { getBackendConfig, subscribeBackendConfig } from "~/lib/backend-config"
-import { KikoAuthProvider, resolveClerkPublishableKey } from "~/lib/clerk"
+import { AuthBridgeHost } from "~/backend/auth-react"
+import { clerkPublishableKey } from "~/backend/clerk-key"
 import { queryClient } from "~/lib/query-client"
 import { router } from "~/router"
 import { installLiveResize } from "~/shell/resize"
@@ -60,7 +61,7 @@ function hydrateFromHotSnapshot(): void {
     clearHotSnapshot()
     return
   }
-  if (resolveClerkPublishableKey() && !getBackendConfig()) {
+  if (clerkPublishableKey() && !getBackendConfig()) {
     clearHotSnapshot()
     return
   }
@@ -152,7 +153,7 @@ async function start(): Promise<void> {
     }
   }
 
-  const authEnabled = Boolean(resolveClerkPublishableKey())
+  const authEnabled = Boolean(clerkPublishableKey())
   // Sign-out / disconnect surfaces as a null backend: drop the hot snapshot.
   subscribeBackendConfig(() => {
     if (!getBackendConfig()) clearHotSnapshot()
@@ -208,11 +209,10 @@ async function start(): Promise<void> {
     }).render(
       <StrictMode>
         <ErrorBoundary variant="page" label="Kiko">
-          <KikoAuthProvider>
-            <QueryClientProvider client={queryClient}>
-              <RouterProvider router={router} />
-            </QueryClientProvider>
-          </KikoAuthProvider>
+          <AuthBridgeHost />
+          <QueryClientProvider client={queryClient}>
+            <RouterProvider router={router} />
+          </QueryClientProvider>
         </ErrorBoundary>
       </StrictMode>,
     )
