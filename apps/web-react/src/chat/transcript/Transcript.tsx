@@ -84,11 +84,15 @@ export function Transcript({
   const jumpTimerRef = useRef<number | undefined>(undefined)
   const showPillTimerRef = useRef<number | undefined>(undefined)
 
-  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- the transcript stays mounted across thread switches; follow state and its timers reset with the session
-  useEffect(() => {
+  const [followSession, setFollowSession] = useState(sessionId)
+  if (followSession !== sessionId) {
+    setFollowSession(sessionId)
     setFollowing(true)
     setScrolledUp(false)
-    followingRef.current = true
+  }
+
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- clears the jump and pill timers, and the jump in flight, when the session changes or unmounts
+  useEffect(() => {
     jumpingToBottomRef.current = false
     if (jumpTimerRef.current !== undefined) window.clearTimeout(jumpTimerRef.current)
     if (showPillTimerRef.current !== undefined) window.clearTimeout(showPillTimerRef.current)
