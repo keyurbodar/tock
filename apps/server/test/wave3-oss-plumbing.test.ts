@@ -2,7 +2,8 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { ROOT_SESSION } from "agents/harness/pi";
 import { describe, expect, it } from "vitest";
 import { domainOf, filesOf, routinesOf } from "./support/domain.js";
-import { buildRawMime, parseMimeEmail, type EmailStore } from "../src/channels/email.js";
+import { buildRawMime, parseMimeEmail } from "../src/channels/email-mime.js";
+import type { Email } from "../src/channels/Email.js";
 import { parseHead, resolveLink, type Fetcher } from "../src/http/links.js";
 import { parseFrontmatter } from "../src/memory/skill-frontmatter.js";
 import type { Skills } from "../src/memory/Skills.js";
@@ -105,10 +106,10 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
 
     await runInDurableObject(stub, async (instance) => {
       const { emails, harness } = instance as unknown as {
-        emails: EmailStore;
+        emails: Email["Service"];
         harness: { messages(opts: { session: string }): Promise<unknown[]> };
       };
-      const row = emails.get(skipped.emailId);
+      const row = domainOf(instance).runSync(emails.get(skipped.emailId));
       expect(row).toBeDefined();
       expect(row?.fromAddr).toBe("claire@example.com");
       expect(row?.subject).toBe("Automatic reply: Out of Office");

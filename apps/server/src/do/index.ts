@@ -15,8 +15,7 @@ import * as Routines from "../automation/Routines.js";
 import type { FollowupWhenInput } from "../automation/schedule.js";
 import type { WebhookDeliveryPayload } from "../platform/DoTasks.js";
 import * as Webhooks from "../automation/Webhooks.js";
-import { EmailStore } from "../channels/email.js";
-import { handleInboundEmail } from "../channels/email-service.js";
+import { Email } from "../channels/Email.js";
 import { Threads } from "../channels/Threads.js";
 import type { Env } from "../env.js";
 import { Artifacts } from "../files/Artifacts.js";
@@ -100,7 +99,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly reports: Reports["Service"];
   private readonly surfaces: Surfaces["Service"];
   private readonly visuals: Visuals["Service"];
-  private readonly emails: EmailStore;
+  private readonly emails: Email["Service"];
   private readonly webhooks: Webhooks.Webhooks["Service"];
   private readonly tasks: Tasks["Service"];
   private readonly deliverables: Deliverables["Service"];
@@ -191,7 +190,7 @@ export class TockDO extends DurableObject<Env> {
       automation: {
         runCheckScript: (source) => this.djs.runCode(source, {}, { readOnly: true }),
         runWebhookFilter: (script, input) => this.djs.runWebhookFilter(script, { headers: input.headers, payload: input.payload }),
-        recentEmails: (sinceMs, limit) => this.emails.listRecent(sinceMs, limit),
+        recentEmails: (sinceMs, limit) => this.domain.runSync(this.emails.listRecent(sinceMs, limit)),
       },
     });
     this.settingsStore = this.domain.runSync(Settings);
@@ -236,7 +235,7 @@ export class TockDO extends DurableObject<Env> {
     this.reports = this.domain.runSync(Reports);
     this.surfaces = this.domain.runSync(Surfaces);
     this.visuals = this.domain.runSync(Visuals);
-    this.emails = new EmailStore(ctx.storage.sql);
+    this.emails = this.domain.runSync(Email);
     this.webhooks = this.domain.runSync(Webhooks.Webhooks);
     this.tasks = this.domain.runSync(Tasks);
     this.deliverables = this.domain.runSync(Deliverables);
@@ -610,7 +609,7 @@ export class TockDO extends DurableObject<Env> {
     const deliveryId = opts?.deliveryId ?? (await extractDeliveryId(headers, rawBody));
     return this.domain.runPromise(this.webhooks.handle({ hookId, deliveryId, token, headers, rawBody, payload, verifiedAtEdge: false, filterPlugin, channelId }));
   }
-  async handleEmail(from: string, to: string, subject: string, rawBody: string, messageId?: string | null) { await this.lifecycle.start(); return handleInboundEmail(this.kikoCtx, from, to, subject, rawBody, messageId); }
+  async handleEmail(from: string, to: string, subject: string, rawBody: string, messageId?: string | null) { await this.lifecycle.start(); return this.domain.runPromise(this.emails.handleInbound(from, to, subject, rawBody, messageId)); }
   async resumePipeline(runId: string, approved = true, note?: string): Promise<Pipelines.PipelineRunRecord> { await this.lifecycle.start(); return this.domain.runPromise(this.pipelines.resume(runId, approved, note)); }
   async scheduleFollowup(when: FollowupWhenInput, note: string, sessionId = ROOT_SESSION) { return this.domain.runPromise(this.followups.schedule(when, note, sessionId)); }
   async listFollowups(sessionId?: string) { return this.domain.runPromise(this.followups.list(sessionId)); }

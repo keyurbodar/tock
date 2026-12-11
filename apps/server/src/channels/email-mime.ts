@@ -1,6 +1,5 @@
 import { isAutoReplyEmail } from "agents/email";
 import { bytesToBase64 } from "../lib/crypto.js";
-import { pruneByCutoff } from "../lib/sql.js";
 import { decodeEntities } from "../lib/text.js";
 
 export interface EmailThreadRecord {
@@ -35,7 +34,12 @@ export interface RawMimeInput {
   references?: string | null;
 }
 
-function validateMimeAddresses(input: RawMimeInput): { from: string; to: string; messageId: string; normalizedBody: string } {
+function validateMimeAddresses(input: RawMimeInput): {
+  from: string;
+  to: string;
+  messageId: string;
+  normalizedBody: string;
+} {
   const from = sanitizeHeader(input.from);
   const to = sanitizeHeader(input.to);
   if (!EMAIL_RE.test(from)) throw new Error(`invalid_from_address:${from}`);
@@ -127,103 +131,4 @@ export async function parseMimeEmail(
     attachments,
     isAutoReply: isAutoReplyEmail(email.headers),
   };
-}
-
-export class EmailStore {
-  private readonly sql: SqlStorage;
-  private inserts = 0;
-
-  constructor(sql: SqlStorage) {
-    this.sql = sql;
-  }
-
-  recordInbound(input: {
-    channelId: string | null;
-    messageId: string | null;
-    fromAddr: string;
-    toAddr: string;
-    subject: string;
-  }): EmailThreadRecord {
-    const id = crypto.randomUUID();
-    const now = Date.now();
-    this.sql.exec(
-      `INSERT INTO tock_email_threads (id, channel_id, message_id, from_addr, to_addr, subject, received_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      id,
-      input.channelId,
-      input.messageId,
-      input.fromAddr,
-      input.toAddr,
-      input.subject,
-      now,
-    );
-    this.inserts += 1;
-    if (this.inserts % 64 === 0) {
-      pruneByCutoff(this.sql, {
-        table: "tock_email_threads",
-        orderColumn: "received_at",
-        keep: 200,
-      });
-    }
-    return {
-      id,
-      channelId: input.channelId,
-      messageId: input.messageId,
-      fromAddr: input.fromAddr,
-      toAddr: input.toAddr,
-      subject: input.subject,
-      receivedAt: now,
-    };
-  }
-
-  get(id: string): EmailThreadRecord | undefined {
-    const row = this.sql
-      .exec(`SELECT * FROM tock_email_threads WHERE id = ?`, id)
-      .toArray()[0];
-    return row ? this.mapRow(row) : undefined;
-  }
-
-  findByMessageId(messageId: string): EmailThreadRecord | undefined {
-    const normalized = messageId.trim();
-    if (!normalized) return undefined;
-    const row = this.sql
-      .exec(`SELECT * FROM tock_email_threads WHERE message_id = ? ORDER BY received_at DESC LIMIT 1`, normalized)
-      .toArray()[0];
-    return row ? this.mapRow(row) : undefined;
-  }
-
-  latestForChannel(channelId?: string | null): EmailThreadRecord | undefined {
-    const row = channelId
-      ? this.sql
-          .exec(`SELECT * FROM tock_email_threads WHERE channel_id = ? ORDER BY received_at DESC LIMIT 1`, channelId)
-          .toArray()[0]
-      : this.sql
-          .exec(`SELECT * FROM tock_email_threads WHERE channel_id IS NULL ORDER BY received_at DESC LIMIT 1`)
-          .toArray()[0];
-    return row ? this.mapRow(row) : undefined;
-  }
-
-  listRecent(sinceMs: number, limit = 15): EmailThreadRecord[] {
-    const clamped = Math.max(1, Math.min(100, Math.floor(limit)));
-    return this.sql
-      .exec(
-        `SELECT * FROM tock_email_threads WHERE received_at >= ? ORDER BY received_at DESC LIMIT ?`,
-        sinceMs,
-        clamped,
-      )
-      .toArray()
-      .map((r) => this.mapRow(r));
-  }
-
-  private mapRow(r: Record<string, SqlStorageValue>): EmailThreadRecord {
-    return {
-      id: String(r.id),
-      channelId: r.channel_id ? String(r.channel_id) : null,
-      messageId: r.message_id ? String(r.message_id) : null,
-      fromAddr: String(r.from_addr),
-      toAddr: String(r.to_addr),
-      subject: String(r.subject),
-      receivedAt: Number(r.received_at),
-    };
-  }
 }

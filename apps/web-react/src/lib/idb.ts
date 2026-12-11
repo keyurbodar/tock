@@ -108,7 +108,6 @@ export const idb = {
   put: (store: StoreName, key: string, value: unknown) => dispatch<unknown>({ kind: "put", store, key, value }, undefined),
   del: (store: StoreName, key: string) => dispatch<unknown>({ kind: "del", store, key }, undefined),
   all: <T>(store: StoreName) => dispatch<T[]>({ kind: "all", store }, []),
-  entries: <T>(store: StoreName, limit = 64) => dispatch<Array<readonly [string, T]>>({ kind: "entries", store, limit }, []),
 
   // IDB v3 fast-path APIs
   bootSnapshot: <TSession = unknown, TOutbox = unknown, TEntry = unknown>(activeThreadId?: string, tailLimit?: number) =>

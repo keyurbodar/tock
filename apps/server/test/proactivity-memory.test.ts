@@ -15,7 +15,7 @@ import {
 } from "../src/memory/Memory.js";
 import { HEARTBEAT_ROUTINE_ID, HEARTBEAT_TRIAGE_SESSION } from "../src/automation/routine-records.js";
 import { nextLocalOccurrence } from "../src/automation/schedule.js";
-import { parseMimeEmail, stripHtmlToText } from "../src/channels/email.js";
+import { parseMimeEmail, stripHtmlToText } from "../src/channels/email-mime.js";
 import { signShareToken, verifyShareToken, type Visuals } from "../src/storage/Visuals.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { Pipelines } from "../src/automation/Pipelines.js";
