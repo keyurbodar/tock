@@ -194,5 +194,23 @@ describe("ControlPlane onboarding calls", () => {
     expect(await deploy(json({ ok: false, error: "cf_reconnect_required", fault: "user" }, 400))).toEqual({ message: "cf_reconnect_required", fault: "user", status: 400 })
     expect(await deploy(json({ ok: false, message: "Worker limit reached" }, 200))).toEqual({ message: "Worker limit reached", fault: "unknown", status: 200 })
     expect(await deploy(new Response("upstream timeout", { status: 502 }))).toEqual({ message: "Control plane request failed (502)", fault: "platform", status: 502 })
+    expect(await deploy(new Response("<html>ok</html>", { status: 200 }))).toEqual({ message: "Control plane request failed (200)", fault: "unknown", status: 200 })
+  })
+
+  it("fails every onboarding call the control plane refuses, instead of answering empty", async () => {
+    const refused = server(() => json({ ok: false, error: "invalid_token", fault: "user" }, 400))
+    const operations = [
+      Effect.flatMap(ControlPlane, (control) => control.connect("jwt", { code: "c", codeVerifier: "v", redirectUri: "r", timezone: "UTC" })),
+      Effect.flatMap(ControlPlane, (control) => control.probeToken("jwt", "cf-token")),
+      Effect.flatMap(ControlPlane, (control) => control.disconnect("jwt")),
+    ]
+    for (const operation of operations) {
+      expect(failure(await run(refused, operation as Effect.Effect<unknown, ControlPlaneError, ControlPlane>))).toMatchObject({
+        _tag: "ControlPlaneError",
+        status: 400,
+        fault: "user",
+        message: "invalid_token",
+      })
+    }
   })
 })
