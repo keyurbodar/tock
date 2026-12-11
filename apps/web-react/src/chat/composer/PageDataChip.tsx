@@ -20,10 +20,6 @@ function summarizeSelection(item: PageDataPayload): string {
   return "Selected element"
 }
 
-export function formatPageDataPrefix(item: PageDataPayload): string {
-  return `[Page data]\n${formatPageDataForPrompt(item)}`
-}
-
 export function PageDataChip() {
   const pageData = useWorkspaceStore((s) => s.pageDataAttachment)
   const setPageDataAttachment = useWorkspaceStore((s) => s.setPageDataAttachment)

@@ -1,10 +1,10 @@
 import { CACHE_SCHEMA_VERSION } from "./idb"
 
-export const HOT_SNAPSHOT_KEY = "kiko:l0:v2"
-export const HOT_SNAPSHOT_VERSION = 1
-export const HOT_SNAPSHOT_MAX_BYTES = 32 * 1024
-export const HOT_SNAPSHOT_MAX_SESSIONS = 25
-export const HOT_SNAPSHOT_MAX_ENTRIES = 12
+const HOT_SNAPSHOT_KEY = "kiko:l0:v2"
+const HOT_SNAPSHOT_VERSION = 1
+const HOT_SNAPSHOT_MAX_BYTES = 32 * 1024
+const HOT_SNAPSHOT_MAX_SESSIONS = 25
+const HOT_SNAPSHOT_MAX_ENTRIES = 12
 const MAX_ENTRY_TEXT_CHARS = 320
 const MAX_TITLE_CHARS = 120
 const MAX_PREVIEW_CHARS = 160
@@ -185,7 +185,7 @@ function sanitizeHeights(heights: Readonly<Record<string, number>> | undefined):
 }
 
 /** Serialize snapshot within the strict 32 KB UTF-8 budget, trimming least-critical fields first if needed. */
-export function serializeHotSnapshot(input: HotSnapshotInput): string {
+function serializeHotSnapshot(input: HotSnapshotInput): string {
   let sessions: HotSessionSummary[] = input.sessions.slice(0, HOT_SNAPSHOT_MAX_SESSIONS).map((s) => ({
     ...s,
     title: clip(s.title, MAX_TITLE_CHARS),
@@ -243,7 +243,7 @@ export function serializeHotSnapshot(input: HotSnapshotInput): string {
 }
 
 /** Write the L0 hot snapshot synchronously (capped at <=32 KB). Returns false if storage is unavailable or quota fails. */
-export function writeHotSnapshot(input: HotSnapshotInput, storage?: Pick<Storage, "setItem">): boolean {
+function writeHotSnapshot(input: HotSnapshotInput, storage?: Pick<Storage, "setItem">): boolean {
   try {
     const store = storage ?? (typeof localStorage !== "undefined" ? localStorage : null)
     if (!store) return false

@@ -13,11 +13,7 @@ const THREAD_SIDEBAR_DEFAULT_WIDTH = 285
 const THREAD_SIDEBAR_MIN_WIDTH = 13 * 16
 
 /** The chat lane never drops under 40rem, however wide the sidebar wants to be. */
-export const THREAD_MAIN_CONTENT_MIN_WIDTH = 40 * 16
-
-export function resolveThreadSidebarMinimumWidth(brandWidth: number): number {
-  return Math.max(THREAD_SIDEBAR_MIN_WIDTH, Math.ceil(brandWidth))
-}
+const THREAD_MAIN_CONTENT_MIN_WIDTH = 40 * 16
 
 export function resolveThreadSidebarMaximumWidth(
   viewportWidth: number,

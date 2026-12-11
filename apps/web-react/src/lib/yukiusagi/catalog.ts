@@ -23,7 +23,7 @@ export const CHARM_NAMES = [
 export const OUTFIT_NAMES = ["scarf", "hachimaki", "obi", "bib", "bowtie", "kerchief"] as const;
 /** Drawn into the snow. */
 export const PATTERN_NAMES = ["mizutama", "shima", "dipped", "leafwrap", "sprinkles", "frost", "heart"] as const;
-export const MOOD_NAMES = ["calm", "happy", "wink", "curious", "thinking", "surprised", "shy", "love", "sleepy", "excited", "laugh", "sad", "pouty", "dizzy"] as const;
+const MOOD_NAMES = ["calm", "happy", "wink", "curious", "thinking", "surprised", "shy", "love", "sleepy", "excited", "laugh", "sad", "pouty", "dizzy"] as const;
 
 export type FlavourName = (typeof FLAVOUR_NAMES)[number];
 export type LeafName = (typeof LEAF_NAMES)[number];
@@ -178,7 +178,6 @@ export const FESTIVALS = {
   omisoka: { label: "Ōmisoka", date: "Dec 31", flavour: "hojicha", charm: "suzu", mood: "sleepy" },
 } as const satisfies Record<string, Festival>;
 export type FestivalName = keyof typeof FESTIVALS;
-export const FESTIVAL_NAMES = Object.keys(FESTIVALS) as FestivalName[];
 
 /** Themed sets of flavours. Pick a collection and every name draws its flavour from that set. */
 export const COLLECTIONS = {
@@ -193,7 +192,6 @@ export const COLLECTIONS = {
   pastel: ["sakura", "fuji", "sora", "ramune", "momo", "melon", "remon", "ume"],
 } as const satisfies Record<string, readonly FlavourName[]>;
 export type CollectionName = keyof typeof COLLECTIONS;
-export const COLLECTION_NAMES = Object.keys(COLLECTIONS) as CollectionName[];
 
 /** Share of hashed names that carry a charm. */
 export const CHARM_RATE = 0.35;

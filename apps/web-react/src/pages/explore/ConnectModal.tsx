@@ -61,7 +61,7 @@ export interface HubPreset {
   readonly keyPlaceholder: string
 }
 
-export const KNOWN_HUB_PRESETS: Readonly<Record<string, HubPreset>> = {
+const KNOWN_HUB_PRESETS: Readonly<Record<string, HubPreset>> = {
   composio: {
     id: "composio",
     name: "Composio",

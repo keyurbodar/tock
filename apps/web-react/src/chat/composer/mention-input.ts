@@ -9,7 +9,7 @@ export type TriggerChar = "@" | "#" | "/"
  * How each trigger matches. A file path after @ may hold slashes (`@src/chat/composer.tsx`), so a slash inside an @
  * query belongs to that query instead of opening the / menu; # and / queries stop at a slash.
  */
-export const TRIGGER_RULES: readonly { readonly char: TriggerChar; readonly pattern: RegExp; readonly maxLength: number }[] = [
+const TRIGGER_RULES: readonly { readonly char: TriggerChar; readonly pattern: RegExp; readonly maxLength: number }[] = [
   { char: "@", pattern: /[^\s@#\ufffc]/u, maxLength: 80 },
   { char: "#", pattern: /[^\s@#/\ufffc]/u, maxLength: 40 },
   { char: "/", pattern: /[^\s@#/\ufffc]/u, maxLength: 40 },
@@ -51,12 +51,6 @@ export interface ActiveTriggerMatch {
   readonly query: string
   readonly start: number
   readonly end: number
-}
-
-/** Whether only whitespace sits between the start of the caret's line and `pos`, so / also offers the composer's commands. */
-export function opensLine(view: EditorView, pos: number): boolean {
-  const $pos = view.state.doc.resolve(Math.min(pos, view.state.doc.content.size))
-  return $pos.parent.textBetween(0, $pos.parentOffset, undefined, "\ufffc").trim() === ""
 }
 
 /** Marks a transaction the program made (a restored draft, a recalled prompt), so it never opens the suggestions. */

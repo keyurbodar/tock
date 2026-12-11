@@ -67,7 +67,7 @@ export function isOnboardingDone(clerkUserId?: string | null): boolean {
   }
 }
 
-export function markOnboardingDone(clerkUserId?: string | null): void {
+function markOnboardingDone(clerkUserId?: string | null): void {
   if (typeof window === "undefined") return
   try {
     window.localStorage.setItem(onboardingDoneKey(clerkUserId), "1")

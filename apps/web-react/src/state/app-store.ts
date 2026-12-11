@@ -155,7 +155,7 @@ export const EMPTY_LIVE: ThreadLive = {
   runActive: false,
 }
 
-export const EMPTY_LIVE_STRUCTURE: ThreadLiveStructure = {
+const EMPTY_LIVE_STRUCTURE: ThreadLiveStructure = {
   live: null,
   parting: null,
   runActive: false,
@@ -510,7 +510,7 @@ export function plainText(text: string): string {
   return ""
 }
 
-export const plainTitle = (title: string | null | undefined) =>
+const plainTitle = (title: string | null | undefined) =>
   plainText(title ?? "").replace(ROUTINE_LEAD, "")
 
 export const titleOf = (session: Session | undefined) => {
@@ -519,7 +519,7 @@ export const titleOf = (session: Session | undefined) => {
   return metaTitle || session?.plainTitle || plainTitle(session?.title) || "New chat"
 }
 
-export const newThreadId = (): string => crypto.randomUUID()
+const newThreadId = (): string => crypto.randomUUID()
 
 // ============================================================================
 // Internal projection engine (single-frame rAF batched, 0 streaming cascades)
@@ -748,7 +748,7 @@ export function isThreadWorking(sessionId: string): boolean {
  * stream generation makes callbacks from the torn-down subscription stale, so a late event
  * from it is ignored instead of resurrecting the thread.
  */
-export function purgeThread(id: string): void {
+function purgeThread(id: string): void {
   streamGenerations.set(id, ++streamGenerationSeq)
   streams.get(id)?.()
   streams.delete(id)
@@ -1131,7 +1131,7 @@ const fetchSessionsOnce: Effect.Effect<void, RequestError> = Effect.gen(function
   for (const sessionId of drifted) streamChat(sessionId, true)
 })
 
-export function refreshSessions(): Promise<void> {
+function refreshSessions(): Promise<void> {
   const withFallback: Effect.Effect<void> = fetchSessionsOnce.pipe(
     Effect.tapError(() =>
       Effect.sync(() => {

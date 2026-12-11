@@ -582,4 +582,3 @@ export function InlineVisualBlock({
   )
 }
 
-export default VisualRenderer

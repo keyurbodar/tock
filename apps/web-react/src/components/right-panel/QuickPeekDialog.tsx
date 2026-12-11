@@ -269,4 +269,3 @@ export function QuickPeekDialog() {
   )
 }
 
-export default QuickPeekDialog

@@ -1,7 +1,5 @@
 import {
   CACHE_SCHEMA_VERSION,
-  DB_NAME,
-  DB_VERSION,
   executeStorageOp,
   type AppendEntriesOptions,
   type BootSnapshotResult,
@@ -13,7 +11,7 @@ import {
   type ThreadStreamCursor,
 } from "./storage-worker"
 
-export { CACHE_SCHEMA_VERSION, DB_NAME, DB_VERSION }
+export { CACHE_SCHEMA_VERSION,   }
 export type { AppendEntriesOptions, BootSnapshotResult, StoreName, ThreadMetaRecord, ThreadStreamCursor }
 
 interface PendingRequest {
@@ -25,21 +23,6 @@ let worker: Worker | null = null
 let workerUnavailable = false
 let nextRequestId = 1
 const pending = new Map<number, PendingRequest>()
-
-export function resetIdbWorkerForTests(): void {
-  const active = worker
-  worker = null
-  workerUnavailable = false
-  nextRequestId = 1
-  pending.clear()
-  if (active) {
-    try {
-      active.terminate()
-    } catch {
-      // Ignore terminate failures in test cleanup.
-    }
-  }
-}
 
 function fallbackAllPending(): void {
   const inflight = [...pending.values()]

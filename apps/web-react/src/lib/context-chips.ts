@@ -4,7 +4,7 @@ import { CONTEXT_CHIP_VARIABLES } from "@kiko/client/contextChipPalette"
  * Applies t3code's per-kind `--context-chip-*` CSS variables to `:root` for the active appearance
  * and stays in sync whenever dark/light class or `prefers-color-scheme` changes.
  */
-export function applyContextChipPalette(root: HTMLElement = document.documentElement): void {
+function applyContextChipPalette(root: HTMLElement = document.documentElement): void {
   const isDark =
     root.classList.contains("dark") ||
     (!root.classList.contains("light") &&

@@ -21,7 +21,7 @@ const MODELS_DEV_LOGO_SLUG: Readonly<Record<string, string>> = {
   "zai-coding-plan": "zai",
 }
 
-export function modelsDevLogoUrl(providerId: string): string {
+function modelsDevLogoUrl(providerId: string): string {
   const key = providerId.trim().toLowerCase()
   const slug = MODELS_DEV_LOGO_SLUG[key] ?? key
   return `https://models.dev/logos/${encodeURIComponent(slug)}.svg`

@@ -41,7 +41,7 @@ function detailStatusLabel(status: SubagentRecord["status"]): string {
  * "Details" for the waiting dock: every active subagent with its live status, model, elapsed
  * time, delegated brief, current progress, and per-agent Open / Stop actions.
  */
-export function SubagentDetailsDialog({
+function SubagentDetailsDialog({
   open,
   onOpenChange,
   subagents,

@@ -917,10 +917,7 @@ export interface ToastViewportProps {
   position?: ToastPosition
 }
 
-/**
- * Backward-compatible mount point: renders the top-right toast stack plus the
- * anchored toast layer. `Toaster` is the same component under T3 Code's name.
- */
+/** Renders the top-right toast stack plus the anchored toast layer. */
 export function ToastViewport({
   limit = 3,
   timeout = 5000,
@@ -940,7 +937,6 @@ export function ToastViewport({
   )
 }
 
-export const Toaster = ToastViewport
 
 export { stackedThreadToast } from "./toastHelpers"
 export type { StackedThreadToastOptions } from "./toastHelpers"

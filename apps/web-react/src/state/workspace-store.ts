@@ -915,10 +915,3 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
   ),
 )
 
-export function openFileTab(input: OpenFileInput, tabMode?: FileTabMode): void {
-  useWorkspaceStore.getState().openFileTab(input, tabMode)
-}
-
-export function openQuickPeek(items: readonly RightSidebarTab[], index?: number): void {
-  useWorkspaceStore.getState().openQuickPeek(items, index)
-}

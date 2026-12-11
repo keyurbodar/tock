@@ -25,7 +25,7 @@ export function isChunkLoadError(error: unknown): boolean {
   return CHUNK_ERROR_PATTERNS.some((re) => re.test(msg))
 }
 
-export function canAutoReloadForChunk(): boolean {
+function canAutoReloadForChunk(): boolean {
   if (typeof window === "undefined") return false
   try {
     const raw = window.sessionStorage.getItem(CHUNK_RELOAD_KEY)

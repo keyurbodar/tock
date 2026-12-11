@@ -173,7 +173,6 @@ export {
 export {
   ANCHORED_COPY_TOAST_TIMEOUT_MS,
   AnchoredToastProvider,
-  Toaster,
   ToastProvider,
   ToastViewport,
   anchoredToastManager,

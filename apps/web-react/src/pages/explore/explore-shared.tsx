@@ -147,7 +147,7 @@ function hashString(input: string): number {
   return Math.abs(hash)
 }
 
-export function matchBrandLogo(nameOrSlug: string): { readonly src: string; readonly invert?: boolean } | null {
+function matchBrandLogo(nameOrSlug: string): { readonly src: string; readonly invert?: boolean } | null {
   const key = nameOrSlug.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
   if (BRAND_LOGO_MAP[key]) return BRAND_LOGO_MAP[key]
   for (const [brand, entry] of Object.entries(BRAND_LOGO_MAP)) {
@@ -572,7 +572,7 @@ export function SearchFilterBar({
   )
 }
 
-export function CatalogRow({
+function CatalogRow({
   item,
   onSelect,
   onQuickAction,

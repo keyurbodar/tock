@@ -13,7 +13,7 @@ export interface FileBreadcrumbChild extends FileBreadcrumbEntry {
   readonly label: string
 }
 
-export const WORKSPACE_ROOT_PREFIX = "/workspace/"
+const WORKSPACE_ROOT_PREFIX = "/workspace/"
 
 export function stripTrailingSlash(path: string): string {
   return path.replace(/\/+$/, "")

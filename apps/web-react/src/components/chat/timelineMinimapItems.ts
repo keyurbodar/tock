@@ -143,7 +143,7 @@ function normalizeKikoMinimapText(raw: string): string {
 }
 
 /** Markdown as one line of the text it renders, without markup or link targets. */
-export function markdownPlainText(
+function markdownPlainText(
   markdown: string,
   options?: { readonly singleTilde?: boolean },
 ): string {

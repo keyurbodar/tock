@@ -16,7 +16,6 @@ import {
   Minus,
   Plus,
 } from "lucide-react"
-import type { PreviewKind } from "~/chat/composer/preview-kind"
 import { ChatMarkdown } from "~/chat/markdown"
 import { Button, IconButton } from "~/components/ui/button"
 import { Select } from "~/components/ui/controls"
@@ -1654,19 +1653,6 @@ function ExtractedDocumentViewer({
         </article>
       </div>
     </div>
-  )
-}
-
-export function isOfficeDocumentKind(kind: PreviewKind): kind is OfficeDocumentKind {
-  return (
-    kind === "docx" ||
-    kind === "xlsx" ||
-    kind === "pptx" ||
-    kind === "odt" ||
-    kind === "ods" ||
-    kind === "odp" ||
-    kind === "rtf" ||
-    kind === "epub"
   )
 }
 

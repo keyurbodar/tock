@@ -20,7 +20,7 @@ export interface ExpandableTextProps {
 }
 
 /** Port of T3 Code's `ExpandableText` (`apps/web/src/components/ui/expandable-text.tsx`). */
-export function ExpandableText({
+function ExpandableText({
   text,
   collapsedText,
   className,
@@ -65,7 +65,7 @@ export interface ChatBannerLaneProps {
 }
 
 /** Pinned top lane for floating thread banners, matching T3 Code's `ChatBannerLane`. */
-export function ChatBannerLane({ className, children }: ChatBannerLaneProps) {
+function ChatBannerLane({ className, children }: ChatBannerLaneProps) {
   return (
     <div
       className={cn(

@@ -101,7 +101,7 @@ export interface CommittedListProps {
 }
 
 /** True only when a `LiveState` snapshot carries an active run, streaming message, or tool slots. */
-export function hasActiveLiveContent(live: LiveState | null): boolean {
+function hasActiveLiveContent(live: LiveState | null): boolean {
   if (!live) return false
   return Boolean(
     live.run !== undefined ||
