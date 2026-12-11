@@ -149,3 +149,50 @@ describe("ControlPlane connect jobs", () => {
     expect(failure(retry)).toMatchObject({ operation: "retryJob", status: 409 })
   })
 })
+
+describe("ControlPlane onboarding calls", () => {
+  const account = { id: "acct", name: "Ada's account", subdomain: "ada", r2Enabled: true, existingWorker: false }
+
+  it("starts a connect job, probes a pasted token, deploys and disconnects with the user's token", async () => {
+    const fake = server((request) =>
+      request.url === "/api/control/cloudflare/connect"
+        ? json({ ok: true, jobId: "job-1" }, 202)
+        : request.url === "/api/control/cloudflare/probe-token"
+          ? json({ ok: true, accounts: [account] })
+          : json({ ok: true }),
+    )
+    const exit = await run(
+      fake,
+      Effect.gen(function* () {
+        const control = yield* ControlPlane
+        return {
+          jobId: yield* control.connect("jwt", { code: "c", codeVerifier: "v", redirectUri: "https://app.kiko.works/connect/callback", timezone: "UTC" }),
+          accounts: yield* control.probeToken("jwt", "cf-token"),
+          deployed: yield* control.deploy("jwt", { accountId: "acct", workerName: "yuki", timezone: "UTC" }),
+          disconnected: yield* control.disconnect("jwt"),
+        }
+      }),
+    )
+    expect(exit).toEqual(Exit.succeed({ jobId: "job-1", accounts: [account], deployed: undefined, disconnected: undefined }))
+    expect(fake.seen.map(({ method, url, authorization, body }) => [method, url, authorization, body])).toEqual([
+      ["POST", "/api/control/cloudflare/connect", "Bearer jwt", { code: "c", codeVerifier: "v", redirectUri: "https://app.kiko.works/connect/callback", timezone: "UTC" }],
+      ["POST", "/api/control/cloudflare/probe-token", "Bearer jwt", { cfApiToken: "cf-token" }],
+      ["POST", "/api/control/cloudflare/deploy", "Bearer jwt", { accountId: "acct", workerName: "yuki", timezone: "UTC" }],
+      ["DELETE", "/api/control/backend", "Bearer jwt", undefined],
+    ])
+  })
+
+  it("fails with the refusal's reason and whose move it is, so the screens can say what to do", async () => {
+    const deploy = (answer: Response) =>
+      run(
+        server(() => answer),
+        Effect.flatMap(ControlPlane, (control) => control.deploy("jwt", { accountId: "acct", timezone: "UTC" })),
+      ).then((exit) => {
+        const error = failure(exit)
+        return error && { message: error.message, fault: error.fault, status: error.status }
+      })
+    expect(await deploy(json({ ok: false, error: "cf_reconnect_required", fault: "user" }, 400))).toEqual({ message: "cf_reconnect_required", fault: "user", status: 400 })
+    expect(await deploy(json({ ok: false, message: "Worker limit reached" }, 200))).toEqual({ message: "Worker limit reached", fault: "unknown", status: 200 })
+    expect(await deploy(new Response("upstream timeout", { status: 502 }))).toEqual({ message: "Control plane request failed (502)", fault: "platform", status: 502 })
+  })
+})

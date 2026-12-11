@@ -1,4 +1,4 @@
-import { CONTROL_API, ConnectedBackend, ConnectJob } from "@kiko/protocol"
+import { CloudflareAccount, CONTROL_API, ConnectedBackend, ConnectJob } from "@kiko/protocol"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -25,13 +25,59 @@ const BackendResponse = Schema.Union([
   Schema.Struct({ connected: Schema.Literal(true), backend: ConnectedBackend }),
 ])
 
+/** Whose move a refusal is (C5): the user's, the platform's, or not known. */
+export const ControlPlaneFault = Schema.Literals(["user", "platform", "unknown"])
+export type ControlPlaneFault = typeof ControlPlaneFault.Type
+
 export class ControlPlaneError extends Schema.TaggedError<ControlPlaneError>()("ControlPlaneError", {
   operation: Schema.String,
   status: Schema.optionalKey(Schema.Number),
+  fault: Schema.optionalKey(ControlPlaneFault),
+  code: Schema.optionalKey(Schema.String),
+  reason: Schema.optionalKey(Schema.String),
   cause: Schema.optionalKey(Schema.Defect()),
-}) {}
+}) {
+  override get message(): string {
+    return this.reason ?? `Control plane request failed${this.status === undefined ? "" : ` (${this.status})`}`
+  }
+}
+
+/** The fields a control-plane answer explains itself with; a refusal carries some of them. */
+const Answer = Schema.Struct({
+  ok: Schema.optionalKey(Schema.Boolean),
+  error: Schema.optionalKey(Schema.String),
+  code: Schema.optionalKey(Schema.String),
+  errorCode: Schema.optionalKey(Schema.String),
+  fault: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
+  detail: Schema.optionalKey(Schema.String),
+})
+const decodeAnswer = Schema.decodeUnknownOption(Answer)
+
+const ProbeAnswer = Schema.Struct({ accounts: Schema.Array(CloudflareAccount) })
+const ConnectAnswer = Schema.Struct({ jobId: Schema.String })
+
+/** `POST /api/control/cloudflare/deploy`: a first deploy into an account, or the one-click update of the connected backend. */
+export interface DeployRequest {
+  readonly cfAccessToken?: string
+  readonly cfRefreshToken?: string | null
+  readonly accountId: string
+  readonly workerName?: string
+  readonly subdomain?: string
+  readonly preferR2?: boolean
+  readonly timezone: string
+}
+
+/** `POST CONTROL_API.connect()`: the OAuth code the control plane exchanges once and deploys from as a job (C5). */
+export interface ConnectRequest {
+  readonly code: string
+  readonly codeVerifier: string
+  readonly redirectUri: string
+  readonly timezone: string
+}
 
 const TIMEOUT = "15 seconds"
+const LONG_TIMEOUT = "35 seconds"
 
 export class ControlPlane extends Context.Service<
   ControlPlane,
@@ -44,6 +90,10 @@ export class ControlPlane extends Context.Service<
     readonly chooseAccount: (token: string, jobId: string, accountId: string) => Effect.Effect<void, ControlPlaneError>
     /** Resumes a failed job from its failed step, without a new OAuth sign-in. */
     readonly retryJob: (token: string, jobId: string) => Effect.Effect<void, ControlPlaneError>
+    readonly connect: (token: string, request: ConnectRequest) => Effect.Effect<string, ControlPlaneError>
+    readonly probeToken: (token: string, cfApiToken: string) => Effect.Effect<readonly CloudflareAccount[], ControlPlaneError>
+    readonly deploy: (token: string, request: DeployRequest) => Effect.Effect<void, ControlPlaneError>
+    readonly disconnect: (token: string) => Effect.Effect<void, ControlPlaneError>
   }
 >()("@kiko/web-react/backend/ControlPlane") {}
 
@@ -91,6 +141,37 @@ export const layer = Layer.effect(
       yield* post("retryJob", CONTROL_API.jobRetry(jobId), token, {})
     })
 
-    return ControlPlane.of({ health, backend, job, chooseAccount, retryJob })
+    const raw = yield* HttpClient.HttpClient
+    const refused = (operation: string, status: number, body: unknown) => {
+      const answer = Option.getOrElse(decodeAnswer(body), () => ({}) as typeof Answer.Type)
+      const reason = answer.error || answer.message || answer.detail
+      const code = answer.code ?? answer.errorCode ?? answer.error
+      const fault: ControlPlaneFault = answer.fault === "user" || answer.fault === "platform" ? answer.fault : status >= 500 ? "platform" : "unknown"
+      return new ControlPlaneError({ operation, status, fault, ...(code === undefined ? {} : { code }), ...(reason ? { reason } : {}) })
+    }
+    const call = <A, I>(operation: string, request: HttpClientRequest.HttpClientRequest, answer: Schema.Codec<A, I>) =>
+      Effect.gen(function* () {
+        const response = yield* raw.execute(request)
+        const body = yield* response.json.pipe(Effect.orElseSucceed(() => null))
+        const ok = Option.match(decodeAnswer(body), { onNone: () => false, onSome: (fields) => fields.ok !== false })
+        if (response.status < 200 || response.status >= 300 || !ok) return yield* refused(operation, response.status, body)
+        return yield* Schema.decodeUnknownEffect(answer)(body)
+      }).pipe(
+        Effect.timeout(LONG_TIMEOUT),
+        Effect.mapError((cause) => (Schema.is(ControlPlaneError)(cause) ? cause : failed(operation)(cause))),
+        Effect.withSpan(`ControlPlane.${operation}`),
+      )
+    const authorized = (request: HttpClientRequest.HttpClientRequest, token: string, body?: unknown) =>
+      (body === undefined ? request : HttpClientRequest.bodyJsonUnsafe(request, body)).pipe(HttpClientRequest.bearerToken(token))
+
+    const connect = (token: string, request: ConnectRequest) =>
+      Effect.map(call("connect", authorized(HttpClientRequest.post(CONTROL_API.connect()), token, request), ConnectAnswer), (answer) => answer.jobId)
+    const probeToken = (token: string, cfApiToken: string) =>
+      Effect.map(call("probeToken", authorized(HttpClientRequest.post("/api/control/cloudflare/probe-token"), token, { cfApiToken }), ProbeAnswer), (answer) => answer.accounts)
+    const deploy = (token: string, request: DeployRequest) =>
+      Effect.asVoid(call("deploy", authorized(HttpClientRequest.post("/api/control/cloudflare/deploy"), token, request), Answer))
+    const disconnect = (token: string) => Effect.asVoid(call("disconnect", authorized(HttpClientRequest.delete("/api/control/backend"), token), Answer))
+
+    return ControlPlane.of({ health, backend, job, chooseAccount, retryJob, connect, probeToken, deploy, disconnect })
   }),
 )
