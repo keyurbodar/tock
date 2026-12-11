@@ -12,6 +12,7 @@ import { useKikoAuth } from "~/backend/auth-react"
 import { deployCloudflareBackend, startCloudflareOAuth } from "~/lib/cloudflare-onboarding"
 import { cn } from "~/lib/utils"
 import { withStorage } from "~/lib/web-storage"
+import { reloadPage } from "~/lib/reload"
 
 type ReleasePhase = "hidden" | "available" | "unwrapped" | "updating" | "ready" | "after" | "error"
 
@@ -162,7 +163,7 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
 
   const finishRestart = (marker: string = pendingDismissKey ?? latestVersion) => {
     withStorage("session", (storage) => storage.setItem(JUST_UPDATED_KEY, marker))
-    window.location.reload()
+    reloadPage(pending?.kind === "web" ? "app-updated" : "backend-update-finished")
   }
 
   return (

@@ -13,7 +13,8 @@
  */
 import { chromium } from "playwright"
 
-const TARGET_URL = (process.env.TARGET_URL ?? "https://app.kiko.works").replace(/\/+$/, "")
+const APP = "https://app.kiko.works"
+const TARGET_URL = (process.env.TARGET_URL ?? APP).replace(/\/+$/, "")
 
 interface CheckResult {
   name: string
@@ -42,23 +43,38 @@ async function runCheck(name: string, fn: () => Promise<string | void>): Promise
 
 const browser = await chromium.launch({ headless: true })
 
+const newContext = async (options: Parameters<typeof browser.newContext>[0]) => {
+  const context = await browser.newContext(options)
+  if (TARGET_URL !== APP) {
+    await context.route(`${APP}/**`, async (route) => {
+      const url = new URL(route.request().url())
+      try {
+        await route.fulfill({ response: await route.fetch({ url: `${TARGET_URL}${url.pathname}${url.search}`, maxRedirects: 0 }) })
+      } catch {
+        await route.abort("connectionrefused").catch(() => undefined)
+      }
+    })
+  }
+  return context
+}
+
 try {
   // 1. Cold boot performance & zero errors
   await runCheck("1. Cold boot paints Meet Yuki cleanly (< 3s, 0 errors)", async () => {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const ctx = await newContext({ viewport: { width: 1440, height: 900 } })
     const page = await ctx.newPage()
     const pageErrors: string[] = []
     const failedAssets: string[] = []
     page.on("pageerror", (e) => pageErrors.push(e.message))
     page.on("response", (res) => {
       const url = res.url()
-      if (url.startsWith(TARGET_URL) && res.status() >= 400 && !url.includes("/api/control/backend")) {
+      if (url.startsWith(APP) && res.status() >= 400 && !url.includes("/api/control/backend")) {
         failedAssets.push(`${res.status()} ${url}`)
       }
     })
 
     const t0 = Date.now()
-    await page.goto(TARGET_URL, { waitUntil: "domcontentloaded", timeout: 15_000 })
+    await page.goto(APP, { waitUntil: "domcontentloaded", timeout: 15_000 })
     await page.getByText("Meet Yuki.", { exact: false }).waitFor({ state: "visible", timeout: 5_000 })
     const paintMs = Date.now() - t0
 
@@ -81,11 +97,11 @@ try {
 
   // 2. Clerk CDN blocked — must still paint onboarding, never blank hang
   await runCheck("2. Clerk CDN blocked still paints onboarding immediately", async () => {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const ctx = await newContext({ viewport: { width: 1440, height: 900 } })
     await ctx.route("**/clerk.kiko.works/**", (route) => route.abort())
     const page = await ctx.newPage()
     const t0 = Date.now()
-    await page.goto(TARGET_URL, { waitUntil: "domcontentloaded", timeout: 15_000 })
+    await page.goto(APP, { waitUntil: "domcontentloaded", timeout: 15_000 })
     await page.getByText("Meet Yuki.", { exact: false }).waitFor({ state: "visible", timeout: 5_000 })
     const paintMs = Date.now() - t0
     await ctx.close()
@@ -94,7 +110,7 @@ try {
 
   // 3. Stale localStorage backend must NOT bypass onboarding gate
   await runCheck("3. Stale localStorage backend never exposes real AppShell pre-auth", async () => {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const ctx = await newContext({ viewport: { width: 1440, height: 900 } })
     const page = await ctx.newPage()
     await page.addInitScript(() => {
       localStorage.setItem(
@@ -102,7 +118,7 @@ try {
         JSON.stringify({ origin: "https://stale-deleted.workers.dev", accessKey: "dead-key" }),
       )
     })
-    await page.goto(TARGET_URL, { waitUntil: "domcontentloaded", timeout: 15_000 })
+    await page.goto(APP, { waitUntil: "domcontentloaded", timeout: 15_000 })
     await page.getByText("Meet Yuki.", { exact: false }).waitFor({ state: "visible", timeout: 5_000 })
     const hasRealComposer = await page.locator("textarea[placeholder*='Ask'], [data-testid='composer']").count()
     if (hasRealComposer > 0) {
@@ -113,12 +129,12 @@ try {
 
   // 4. /connect/callback?code=... never hangs on old skeleton and renders cleanly
   await runCheck("4. /connect/callback?code=... renders onboarding cleanly (no hang)", async () => {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const ctx = await newContext({ viewport: { width: 1440, height: 900 } })
     const page = await ctx.newPage()
     const pageErrors: string[] = []
     page.on("pageerror", (e) => pageErrors.push(e.message))
 
-    await page.goto(`${TARGET_URL}/connect/callback?code=cfoac_test_dummy&state=dummy_state`, {
+    await page.goto(`${APP}/connect/callback?code=cfoac_test_dummy&state=dummy_state`, {
       waitUntil: "domcontentloaded",
       timeout: 15_000,
     })

@@ -15,7 +15,7 @@ const AppLayer = Layer.mergeAll(BackendSync.layer, Rum.layer.pipe(Layer.provideM
   Layer.provideMerge(ControlPlane.layer),
   Layer.provideMerge(AuthSession.layer),
   Layer.provideMerge(BackendConfig.layer),
-  Layer.provide(FetchHttpClient.layer),
+  Layer.provideMerge(FetchHttpClient.layer),
 )
 
 export type AppServices = Layer.Success<typeof AppLayer>

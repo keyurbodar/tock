@@ -12,7 +12,7 @@ import * as Rum from "./Rum"
 const supervisor = Effect.gen(function* () {
   const phase = yield* SubscriptionRef.make<ConnectionPhase>({ _tag: "Idle" })
   const appEvents = yield* PubSub.unbounded<AppEvent>()
-  return { phase, layer: Layer.succeed(ConnectionSupervisor, ConnectionSupervisor.of({ phase, appEvents, call: () => Effect.die("unused"), stream: () => Effect.die("unused") as never, wake: Effect.void })) }
+  return { phase, layer: Layer.succeed(ConnectionSupervisor, ConnectionSupervisor.of({ phase, appEvents, appEventsLive: yield* SubscriptionRef.make(0), call: () => Effect.die("unused"), stream: () => Effect.die("unused") as never, wake: Effect.void })) }
 })
 
 const beacons: Array<{ readonly url: string; readonly body: unknown }> = []
@@ -80,6 +80,24 @@ describe("Rum", () => {
     expect(body.events.filter((event) => event.kind === "connection_failure")).toEqual([
       { kind: "connection_failure", reason: "network", count: 2 },
       { kind: "connection_failure", reason: "cors_blocked", count: 2 },
+    ])
+  })
+
+  it("counts the blocked screens that send the user elsewhere: an outdated app and an address that is not a backend", async () => {
+    await runRum((phase) =>
+      Effect.gen(function* () {
+        for (const next of [blocked("app_outdated"), transient("network"), blocked("not_a_backend")]) {
+          yield* SubscriptionRef.set(phase, next)
+          yield* settle
+        }
+        hide()
+        yield* settle
+      }),
+    )
+    expect((beacons[0]!.body as { events: unknown[] }).events).toEqual([
+      { kind: "connection_failure", reason: "app_outdated", count: 1 },
+      { kind: "connection_failure", reason: "network", count: 1 },
+      { kind: "connection_failure", reason: "not_a_backend", count: 1 },
     ])
   })
 

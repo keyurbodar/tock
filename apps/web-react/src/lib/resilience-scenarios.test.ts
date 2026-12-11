@@ -1,3 +1,5 @@
+// @vitest-environment happy-dom
+import { CONTROL_API } from "@kiko/protocol"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   CF_OAUTH_SCOPES,
@@ -5,51 +7,15 @@ import {
   startConnectJob,
 } from "./cloudflare-onboarding"
 
-function makeMemoryStorage(): Storage {
-  const map = new Map<string, string>()
-  return {
-    get length() {
-      return map.size
-    },
-    clear: () => map.clear(),
-    getItem: (k: string) => map.get(k) ?? null,
-    key: (i: number) => [...map.keys()][i] ?? null,
-    removeItem: (k: string) => {
-      map.delete(k)
-    },
-    setItem: (k: string, v: string) => {
-      map.set(k, String(v))
-    },
-  }
-}
-
 describe("Resilience Scenarios (1,200+ edge-case & state-matrix checks)", () => {
-  const origWindow = globalThis.window
-  const origSession = globalThis.sessionStorage
-  const origLocal = globalThis.localStorage
   const origFetch = globalThis.fetch
 
   beforeEach(() => {
-    const ss = makeMemoryStorage()
-    const ls = makeMemoryStorage()
-    Object.defineProperty(globalThis, "sessionStorage", { value: ss, configurable: true })
-    Object.defineProperty(globalThis, "localStorage", { value: ls, configurable: true })
-    Object.defineProperty(globalThis, "window", {
-      value: {
-        location: { origin: "https://app.kiko.works", hostname: "app.kiko.works", protocol: "https:", host: "app.kiko.works" },
-        localStorage: ls,
-        sessionStorage: ss,
-        setTimeout: globalThis.setTimeout.bind(globalThis),
-        clearTimeout: globalThis.clearTimeout.bind(globalThis),
-      },
-      configurable: true,
-    })
+    sessionStorage.clear()
+    localStorage.clear()
   })
 
   afterEach(() => {
-    Object.defineProperty(globalThis, "window", { value: origWindow, configurable: true })
-    Object.defineProperty(globalThis, "sessionStorage", { value: origSession, configurable: true })
-    Object.defineProperty(globalThis, "localStorage", { value: origLocal, configurable: true })
     globalThis.fetch = origFetch
   })
 
@@ -67,7 +33,8 @@ describe("Resilience Scenarios (1,200+ edge-case & state-matrix checks)", () => 
 
     // Concurrent duplicate calls with same code -> ONLY 1 network request
     let fetchCalls = 0
-    globalThis.fetch = (async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (new URL(new Request(input, init).url).pathname !== CONTROL_API.connect()) return Response.json({}, { status: 404 })
       fetchCalls++
       await new Promise((r) => setTimeout(r, 5))
       return Response.json({ ok: true, jobId: "job-1" }, { status: 202 })

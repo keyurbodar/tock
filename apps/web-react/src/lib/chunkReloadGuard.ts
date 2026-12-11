@@ -1,5 +1,6 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from "react"
 import * as Predicate from "effect/Predicate"
+import { reloadPage } from "~/lib/reload"
 
 declare const __KIKO_WEB_BUILD_ID__: string
 
@@ -17,7 +18,7 @@ export function reloadOnceForChunkLoadError(): boolean {
     return false
   }
   chunkLoadState.reloadScheduled = true
-  location.reload()
+  reloadPage("chunk-load-failed")
   return true
 }
 

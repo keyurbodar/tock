@@ -25,14 +25,19 @@ export const layer = Layer.effectDiscard(
     yield* Stream.fromPubSub(connection.appEvents).pipe(
       Stream.runForEach((event) =>
         Effect.sync(() => {
-          if (event.event === "events.subscribed") {
-            onAppEventsLive()
-            liveSyncHub.dispatchReconnect()
-            return
-          }
           liveSyncHub.dispatchEvent(event)
           handleAppEvent(event)
         }).pipe(logFailure(`event ${event.event}`)),
+      ),
+      Effect.forkScoped,
+    )
+    yield* SubscriptionRef.changes(connection.appEventsLive).pipe(
+      Stream.filter((live) => live > 0),
+      Stream.runForEach(() =>
+        Effect.sync(() => {
+          onAppEventsLive()
+          liveSyncHub.dispatchReconnect()
+        }).pipe(logFailure("app events live")),
       ),
       Effect.forkScoped,
     )

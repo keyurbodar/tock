@@ -51,6 +51,10 @@ const fakeControlPlane = (remote: {
     job: () => Effect.die("unused"),
     chooseAccount: () => Effect.die("unused"),
     retryJob: () => Effect.die("unused"),
+    connect: () => Effect.die("unused"),
+    probeToken: () => Effect.die("unused"),
+    deploy: () => Effect.die("unused"),
+    disconnect: () => Effect.die("unused"),
   })
   return { calls, layer: Layer.succeed(ControlPlane, service) }
 }

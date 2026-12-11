@@ -12,6 +12,8 @@ import {
 const asRunStatus = (value: unknown): RoutineRunStatus | null =>
   value === "running" || value === "done" || value === "skipped" || value === "failed" ? value : null;
 
+const RUN_COLUMNS = "id, routine_id, status, started_at, ended_at, changed, woke_model, error, summary, session_id, operation_id";
+
 function mapRunRow(r: Record<string, SqlStorageValue>): RoutineRunRecord {
   return {
     id: String(r.id),
@@ -96,14 +98,14 @@ export function getActiveRun(
   const row = runId
     ? sql
         .exec(
-          `SELECT * FROM tock_routine_runs WHERE routine_id = ? AND id = ? AND status = 'running' LIMIT 1`,
+          `SELECT ${RUN_COLUMNS} FROM tock_routine_runs WHERE routine_id = ? AND id = ? AND status = 'running' LIMIT 1`,
           routineId,
           runId,
         )
         .toArray()[0]
     : sql
         .exec(
-          `SELECT * FROM tock_routine_runs WHERE routine_id = ? AND status = 'running' ORDER BY started_at DESC, rowid DESC LIMIT 1`,
+          `SELECT ${RUN_COLUMNS} FROM tock_routine_runs WHERE routine_id = ? AND status = 'running' ORDER BY started_at DESC, rowid DESC LIMIT 1`,
           routineId,
         )
         .toArray()[0];
@@ -188,7 +190,7 @@ export function settleRun(
     { status: outcome.status, changed: true, wokeModel: true, error: outcome.error ?? null, summary: outcome.summary ?? null },
     now,
   );
-  const updated = sql.exec(`SELECT * FROM tock_routine_runs WHERE id = ?`, row.id).toArray()[0];
+  const updated = sql.exec(`SELECT ${RUN_COLUMNS} FROM tock_routine_runs WHERE id = ?`, row.id).toArray()[0];
   return updated ? mapRunRow(updated) : null;
 }
 
@@ -196,8 +198,8 @@ export function listRuns(sql: SqlStorage, routineId: string | undefined, limit: 
   expireStaleRuns(sql, now);
   const rows = routineId
     ? sql
-        .exec(`SELECT * FROM tock_routine_runs WHERE routine_id = ? ORDER BY started_at DESC LIMIT ?`, routineId, limit)
+        .exec(`SELECT ${RUN_COLUMNS} FROM tock_routine_runs WHERE routine_id = ? ORDER BY started_at DESC LIMIT ?`, routineId, limit)
         .toArray()
-    : sql.exec(`SELECT * FROM tock_routine_runs ORDER BY started_at DESC LIMIT ?`, limit).toArray();
+    : sql.exec(`SELECT ${RUN_COLUMNS} FROM tock_routine_runs ORDER BY started_at DESC LIMIT ?`, limit).toArray();
   return rows.map(mapRunRow);
 }

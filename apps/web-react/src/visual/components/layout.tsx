@@ -451,7 +451,7 @@ export function VisualSplit({
   children,
 }: {
   readonly ratio?: "50/50" | "60/40" | "40/60" | "70/30" | "30/70"
-  readonly gap?: "sm" | "md" | "lg"
+  readonly gap?: "xs" | "sm" | "md" | "lg"
   readonly children?: ReactNode
 }) {
   const cols =

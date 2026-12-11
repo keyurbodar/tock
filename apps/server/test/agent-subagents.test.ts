@@ -78,6 +78,8 @@ describe("the subagent tools", () => {
       () => childFeed.events.find((event) => event.type === "update" && event.live?.runFailure?.reason === "aborted"),
       "the cancelled child's chat to show its run aborted",
     );
+    const [spawned] = toolOutcomes(await kiko.reply(main, "done: start the long search"));
+    expect(spawned).toMatchObject({ name: "spawn_subagent", isError: true, value: expect.stringContaining("spawn_subagent was aborted") });
     kiko.close();
   }, 60_000);
 
@@ -115,4 +117,22 @@ describe("the subagent tools", () => {
     expect(failure).toMatchObject({ _tag: "SubagentStartFailed", detail: expect.stringContaining("model refused") });
     kiko.close();
   }, 30_000);
+
+  it("mark a child that has run past fifteen minutes without settling as failed", async () => {
+    const kiko = await connect(
+      "agent-subagents-stale@test",
+      scriptedAgent({ "start the slow job": [() => ({ name: "spawn_subagent", args: { task: "Wait", title: "Slow" } })] }, { stallOn: "[Subagent worker: Slow]" }),
+    );
+    const main = newChatId();
+    await kiko.call("chat.send", { sessionId: main, text: "start the slow job" });
+    const running = await until(
+      async () => (await kiko.call("subagent.list", { parentThreadId: main })).subagents.find((subagent) => subagent.status === "running"),
+      "the child to start",
+    );
+    await runInDurableObject(kiko.stub, (_instance, state) => {
+      state.storage.sql.exec("UPDATE tock_subagents SET started_at = ? WHERE task_id = ?", Date.now() - 16 * 60_000, running.taskId);
+    });
+    expect((await kiko.call("subagent.list", { parentThreadId: main })).subagents.find((subagent) => subagent.taskId === running.taskId)?.status).toBe("failed");
+    kiko.close();
+  }, 60_000);
 });

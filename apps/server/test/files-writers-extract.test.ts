@@ -11,6 +11,15 @@ const inDO = (name: string, run: (state: DurableObjectState) => Promise<void>) =
   runInDurableObject(testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(name)), (_instance, state) => run(state));
 
 describe("generated files", () => {
+  it("pretty-prints JSON content, and refuses content that is not JSON", () =>
+    inDO("writers-json@test", async (state) => {
+      const domain = runtimeFor(state);
+      const generate = (content: string) => Writers.use((writers) => writers.generate({ name: "data.json", format: "json", content }));
+      const written = await domain.runPromise(generate('{"a":[1,2]}'));
+      expect(new TextDecoder().decode(written.bytes)).toBe('{\n  "a": [\n    1,\n    2\n  ]\n}');
+      expect(await domain.runPromise(Effect.flip(generate("{not json")))).toMatchObject({ _tag: "WriterFailed" });
+    }));
+
   it("refuses a CSV with neither rows nor content", () =>
     inDO("writers-csv-empty@test", async (state) => {
       const failure = await runtimeFor(state).runPromise(Effect.flip(Writers.use((writers) => writers.generate({ name: "empty.csv", format: "csv" }))));

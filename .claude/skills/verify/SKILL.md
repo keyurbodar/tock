@@ -39,7 +39,8 @@ bun run --cwd apps/control-plane typecheck && \
 bun run --cwd apps/web-react typecheck && \
 bunx oxlint --deny-warnings apps packages scripts alchemy.run.ts && \
 bun scripts/verify-v3-ui.ts && \
-bun test apps/web-react/src packages/lint/lint.test.ts
+bun run --cwd apps/web-react test && \
+bun test packages/lint/lint.test.ts
 ```
 
 For production (`https://app.kiko.works`), also check that `/_bundles/*` is blocked publicly (must return `404`):
@@ -61,7 +62,7 @@ Run the scripted harnesses that exercise real user paths:
    ```bash
    bun run verify:browser
    ```
-   Drives real headless Chromium against `https://app.kiko.works` (or `VERIFY_URL=http://localhost:8851 bun run verify:browser`): cold boot paint `< 3s` with `0` console/page errors, Clerk CDN blocked resilience, stale localStorage pre-auth isolation, and `/connect/callback?code=...` non-hanging render.
+   Drives real headless Chromium against `https://app.kiko.works` (or `TARGET_URL=http://localhost:8851 bun run verify:browser`): cold boot paint `< 3s` with `0` console/page errors, Clerk CDN blocked resilience, stale localStorage pre-auth isolation, and `/connect/callback?code=...` non-hanging render.
 
 3. **Real Cloudflare deploy matrix (`verify:matrix`):**
    ```bash

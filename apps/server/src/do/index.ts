@@ -145,7 +145,7 @@ export class TockDO extends DurableObject<Env> {
       const registry = createRegistry();
       registry.install(buildKikoExtension(this.kikoCtx));
       registry.install(createFitImagesExtension(photonImages));
-      registry.install(createWebFetchExtension());
+      registry.install(createWebFetchExtension((effect, signal) => this.domain.runPromise(effect, { signal })));
       await this.domain.runPromise(this.modelService.ready());
       return Harness.open(storage, { models: this.models, registry, onWake, settings: { compaction: { enabled: true } } }, context);
     },

@@ -4,7 +4,6 @@ import {
   KIKO_OPENUI_ACTIONS,
   KIKO_OPENUI_COMPONENT_GROUPS,
   KIKO_OPENUI_FUNCTIONS,
-  type VisualComponentName,
 } from "@kiko/protocol/visual"
 import {
   createLibrary,
@@ -13,9 +12,11 @@ import {
   useSetFieldValue,
   useStateField,
   useTriggerAction,
-  type ComponentRenderProps,
+  type ComponentRenderer,
 } from "@openuidev/react-lang"
 import { Fragment, type ReactNode } from "react"
+import type { z } from "zod/v4"
+import type { $ZodObject } from "zod/v4/core"
 import {
   LazyAreaChart,
   LazyBarChart,
@@ -120,16 +121,12 @@ function renderChildren(
   return items.map((child, idx) => <Fragment key={idx}>{renderNode(child)}</Fragment>)
 }
 
-type RenderFn = (arg: ComponentRenderProps<any>) => ReactNode
+const componentsOf =
+  <M extends Readonly<Record<string, $ZodObject>>>(schemas: M, descriptions: Readonly<Record<keyof M, string>>) =>
+  <N extends keyof M & string>(name: N, component: ComponentRenderer<z.infer<M[N]>>) =>
+    defineComponent<M[N]>({ name, props: schemas[name], description: descriptions[name], component })
 
-function makeComponent(name: VisualComponentName, component: RenderFn) {
-  return defineComponent({
-    name,
-    props: KIKO_COMPONENT_SCHEMAS[name],
-    description: KIKO_COMPONENT_DESCRIPTIONS[name],
-    component,
-  })
-}
+const makeComponent = componentsOf(KIKO_COMPONENT_SCHEMAS, KIKO_COMPONENT_DESCRIPTIONS)
 
 const components = [
   // ── 1. Layout & Structure ──────────────────────────────────────────────────
@@ -138,10 +135,8 @@ const components = [
       title={props.title}
       subtitle={props.subtitle}
       badge={props.badge}
-      badgeTone={mapTone(props.tone ?? props.badgeTone)}
-      footer={props.footer}
+      badgeTone={mapTone(props.tone)}
       padding={props.padding}
-      interactive={props.interactive}
     >
       {renderChildren(props.children, renderNode)}
     </VisualCard>
@@ -216,8 +211,6 @@ const components = [
       title={props.title}
       subtitle={props.subtitle}
       badge={props.badge}
-      badgeTone={mapTone((props as { tone?: unknown }).tone)}
-      eyebrow={(props as { eyebrow?: string }).eyebrow}
     />
   )),
   makeComponent("Divider", ({ props }) => <VisualDivider {...props} />),
@@ -231,9 +224,6 @@ const components = [
       detail={props.detail}
       progress={props.progress}
       updatedAt={props.updatedAt}
-      startedAt={(props as { startedAt?: number }).startedAt}
-      phase={(props as { phase?: string }).phase}
-      actionLabel={(props as { actionLabel?: string }).actionLabel}
     />
   )),
   makeComponent("StatusCard", ({ props, renderNode }) => (
@@ -242,9 +232,6 @@ const components = [
       title={props.title}
       subtitle={props.subtitle}
       progress={props.progress}
-      detail={(props as { detail?: string }).detail}
-      phase={(props as { phase?: string }).phase}
-      progressLabel={(props as { progressLabel?: string }).progressLabel}
       meta={
         typeof props.meta === "string"
           ? props.meta
@@ -259,8 +246,7 @@ const components = [
   makeComponent("StepPipeline", ({ props }) => <VisualStepPipeline {...props} />),
   makeComponent("Timeline", ({ props }) => (
     <VisualTimeline
-      title={(props as { title?: string }).title}
-      items={(Array.isArray(props.items) ? props.items : []).map((item: any) => ({
+      items={(Array.isArray(props.items) ? props.items : []).map((item) => ({
         title: item.title,
         detail: item.detail,
         timestamp: item.time,
@@ -280,14 +266,12 @@ const components = [
       caption={props.hint}
       hint={props.hint}
       sparkline={props.sparkline}
-      decimals={(props as { decimals?: number }).decimals}
-      color={(props as { color?: string }).color}
     />
   )),
   makeComponent("StatGrid", ({ props }) => (
     <VisualStatGrid
       columns={props.columns}
-      items={(Array.isArray(props.items) ? props.items : []).map((item: any) => ({
+      items={(Array.isArray(props.items) ? props.items : []).map((item) => ({
         ...item,
         deltaTone: mapDeltaTone(item.deltaTone),
         caption: item.hint,
@@ -330,9 +314,8 @@ const components = [
   makeComponent("ComparisonCard", ({ props }) => (
     <VisualComparisonCard
       title={props.title}
-      subtitle={(props as { subtitle?: string }).subtitle}
       columns={Array.isArray(props.columns) ? props.columns : []}
-      rows={(Array.isArray(props.rows) ? props.rows : []).map((row: any) => ({
+      rows={(Array.isArray(props.rows) ? props.rows : []).map((row) => ({
         label: row.label,
         values: row.values,
         highlight: row.highlight,
@@ -343,7 +326,7 @@ const components = [
     <VisualKeyValueList
       columns={props.columns}
       layout={props.columns === "2" ? "grid" : "inline"}
-      items={(Array.isArray(props.items) ? props.items : []).map((item: any) => ({
+      items={(Array.isArray(props.items) ? props.items : []).map((item) => ({
         label: item.key,
         key: item.key,
         value: item.value,
@@ -375,21 +358,20 @@ const components = [
       description={props.subtitle}
       subtitle={props.subtitle}
       domain={props.domain}
-      badge={(props as { badge?: string }).badge}
     />
   )),
   makeComponent("ImageCard", ({ props }) => <VisualImageCard {...props} />),
   makeComponent("AvatarGroup", ({ props }) => (
     <VisualAvatarGroup
       max={props.max}
-      items={(Array.isArray(props.items) ? props.items : []).map((item: any) => ({
+      items={(Array.isArray(props.items) ? props.items : []).map((item) => ({
         name: item.name,
       }))}
     />
   )),
   makeComponent("TagList", ({ props }) => (
     <VisualTagList
-      items={(Array.isArray(props.tags) ? props.tags : []).map((tag: any) =>
+      items={(Array.isArray(props.tags) ? props.tags : []).map((tag) =>
         typeof tag === "string"
           ? tag
           : { label: tag.label, tone: mapTone(tag.tone) },
@@ -474,7 +456,6 @@ const components = [
       <VisualSelect
         label={props.label}
         name={props.name}
-        rules={(props as { rules?: string }).rules}
         placeholder={props.placeholder}
         options={Array.isArray(props.options) ? props.options : []}
         value={typeof field.value === "string" ? field.value : undefined}
@@ -642,8 +623,8 @@ const components = [
         subtitle={props.subtitle}
         data={Array.isArray(props.data) ? props.data : []}
         xKey={props.xKey}
-        bars={allSeries.filter((s: any) => s.type === "bar")}
-        lines={allSeries.filter((s: any) => s.type !== "bar")}
+        bars={allSeries.filter((s) => s.type === "bar")}
+        lines={allSeries.filter((s) => s.type !== "bar")}
         series={allSeries}
         height={props.height}
         unit={props.unit}
@@ -656,7 +637,7 @@ const components = [
     <LazyScatterChart
       title={props.title}
       subtitle={props.subtitle}
-      data={(Array.isArray(props.data) ? props.data : []).map((p: any) => ({
+      data={(Array.isArray(props.data) ? props.data : []).map((p) => ({
         x: p.x,
         y: p.y,
         size: p.size,
@@ -676,7 +657,7 @@ const components = [
       data={Array.isArray(props.data) ? props.data : []}
       height={props.height}
       unit={props.unit}
-      showVolume={(props.data ?? []).some((d: any) => typeof d.volume === "number")}
+      showVolume={(props.data ?? []).some((d) => typeof d.volume === "number")}
     />
   )),
   makeComponent("LiveLineChart", ({ props }) => (
@@ -684,7 +665,7 @@ const components = [
       title={props.title}
       subtitle={props.subtitle}
       points={Array.isArray(props.points) ? props.points : []}
-      data={(Array.isArray(props.points) ? props.points : []).map((p: any) => ({
+      data={(Array.isArray(props.points) ? props.points : []).map((p) => ({
         label: String(p.t),
         value: p.value,
       }))}
@@ -701,7 +682,7 @@ const components = [
       title={props.title}
       subtitle={props.subtitle}
       axes={Array.isArray(props.axes) ? props.axes : []}
-      series={(Array.isArray(props.series) ? props.series : []).map((s: any) => ({
+      series={(Array.isArray(props.series) ? props.series : []).map((s) => ({
         name: s.label,
         label: s.label,
         values: s.values,
@@ -731,7 +712,7 @@ const components = [
       max={props.max}
       label={props.label}
       unit={props.unit}
-      thresholds={(props.thresholds ?? []).map((t: any) => ({
+      thresholds={(props.thresholds ?? []).map((t) => ({
         value: t.value,
         tone:
           t.tone === "good"
@@ -763,7 +744,7 @@ const components = [
       yLabels={Array.isArray(props.rows) ? props.rows : []}
       xLabels={Array.isArray(props.cols) ? props.cols : []}
       values={Array.isArray(props.values) ? props.values : []}
-      cells={(Array.isArray(props.values) ? props.values : []).map((v: any) => ({
+      cells={(Array.isArray(props.values) ? props.values : []).map((v) => ({
         x: v.col,
         y: v.row,
         value: v.value,
@@ -776,7 +757,7 @@ const components = [
     <LazyGanttChart
       title={props.title}
       subtitle={props.subtitle}
-      tasks={(Array.isArray(props.tasks) ? props.tasks : []).map((t: any) => ({
+      tasks={(Array.isArray(props.tasks) ? props.tasks : []).map((t) => ({
         id: t.id,
         label: t.label,
         start: t.start,
