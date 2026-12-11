@@ -70,7 +70,7 @@ describe("the subagent tools", () => {
     const [stopped, nothing, unknown] = toolOutcomes(await kiko.reply(other, "done: stop the search"));
     expect(stopped!.value).toMatchObject({ cancelled: true, taskId });
     expect(nothing!.value).toEqual({ cancelled: false, taskId: "task_missing", conversationId: null, error: "subagent_not_found" });
-    expect(unknown).toMatchObject({ isError: true, value: expect.stringContaining("Task 999999 does not exist") });
+    expect(unknown).toEqual({ name: "cancel_subagent", isError: true, value: { cancelled: false, taskId: "999999", conversationId: null, error: "subagent_not_found" } });
     const { subagents } = await kiko.call("subagent.list", { parentThreadId: main });
     expect(subagents.find((subagent) => subagent.taskId === taskId)?.status).toBe("cancelled");
     kiko.close();
