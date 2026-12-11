@@ -138,15 +138,11 @@ const make = Effect.gen(function* () {
   ) {
     const prefix = extractTo.replace(/^\/+/, "").replace(/\/+$/, "");
     const rawEntries = isZipBytes(bytes, filename, mime)
-      ? yield* Effect.tryPromise({
-          try: () =>
-            unzipFiltered(bytes, {
-              acceptName: (n) => normalizeArchiveEntryPath(n) !== null,
-              maxEntryBytes: MAX_EXTRACT_ENTRY_BYTES,
-              maxTotalBytes: MAX_EXTRACT_TOTAL_BYTES,
-            }),
-          catch: messageOf,
-        })
+      ? yield* unzipFiltered(bytes, {
+          acceptName: (n) => normalizeArchiveEntryPath(n) !== null,
+          maxEntryBytes: MAX_EXTRACT_ENTRY_BYTES,
+          maxTotalBytes: MAX_EXTRACT_TOTAL_BYTES,
+        }).pipe(Effect.mapError(messageOf))
       : isGzipTarBytes(bytes, filename, mime)
         ? parseTarEntries(yield* Effect.tryPromise({ try: () => gunzip(bytes, MAX_EXTRACT_TOTAL_BYTES * 2), catch: messageOf }))
         : null;

@@ -3,9 +3,14 @@ import { describe, expect, it } from "vitest";
 import type { TockDO } from "../src/do/index.js";
 import { Backup } from "../src/files/Backup.js";
 import { InvalidBackup } from "../src/files/backup-shared.js";
-import { isZipLimitError, unzipFiltered, zipEntries } from "../src/files/zip.js";
+import * as Effect from "effect/Effect";
+import { isZipLimitError, unzipFiltered as unzipFilteredEffect, zipEntries as zipEntriesEffect } from "../src/files/zip.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { extractDocument as extractDocumentText, filesWith, runtimeFor } from "./support/domain.js";
+
+/** The ZIP helpers as promises, for test fixtures. */
+const unzipFiltered = (...args: Parameters<typeof unzipFilteredEffect>) => Effect.runPromise(unzipFilteredEffect(...args));
+const zipEntries = (...args: Parameters<typeof zipEntriesEffect>) => Effect.runPromise(zipEntriesEffect(...args));
 
 const importPortableZip = (state: DurableObjectState, zipBytes: Uint8Array) =>
   runtimeFor(state).runPromise(Backup.use((backup) => backup.importZip(zipBytes)));

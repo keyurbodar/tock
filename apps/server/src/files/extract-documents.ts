@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 import * as Xml from "effect/encoding/Xml";
 import * as Stream from "effect/Stream";
 import type { ExtractedDocument } from "./file-model.js";
-import type { UnzipFilteredOptions } from "./zip.js";
+import { unzipFiltered, type UnzipFilteredOptions } from "./zip.js";
 
 const MAX_EXTRACTED_CHARS = 128 * 1024;
 const MAX_OOXML_ENTRY_BYTES = 10 * 1024 * 1024;
@@ -29,12 +29,7 @@ export const extractFailed = (cause: unknown): ExtractFailed =>
     detail: Predicate.isObject(cause) && typeof cause.message === "string" ? cause.message : String(cause),
   });
 
-/** Reads the selected ZIP entries; the ZIP codec loads only when an Office document is first read. */
-const unzip = (bytes: Uint8Array, opts: UnzipFilteredOptions) =>
-  Effect.tryPromise({
-    try: () => import("./zip.js").then((zip) => zip.unzipFiltered(bytes, opts)),
-    catch: extractFailed,
-  });
+const unzip = (bytes: Uint8Array, opts: UnzipFilteredOptions) => Effect.mapError(unzipFiltered(bytes, opts), extractFailed);
 
 export function capText(text: string, maxChars = MAX_EXTRACTED_CHARS): { text: string; truncated: boolean } {
   if (text.length <= maxChars) return { text, truncated: false };

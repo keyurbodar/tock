@@ -488,7 +488,7 @@ const make = Effect.gen(function* () {
       return yield* new PluginInvalid({ code: "unsupported_upload_format", subject: "" });
     }
 
-    const rawEntries = yield* Effect.promise(() =>
+    const rawEntries = yield* Effect.orDie(
       unzipFiltered(bytes, {
         maxEntryBytes: MAX_UNPACKED_ENTRY_BYTES,
         maxTotalBytes: MAX_UNPACKED_TOTAL_BYTES,

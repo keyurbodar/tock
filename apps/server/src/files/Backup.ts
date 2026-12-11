@@ -30,20 +30,19 @@ const make = Effect.gen(function* () {
 
   const exportZip = Effect.fn("Backup.exportZip")(function* () {
     const entries = collectPortableEntries(sql, yield* Clock.currentTimeMillis);
-    return yield* Effect.promise(() => zipEntries(entries));
+    return yield* zipEntries(entries);
   });
 
   const importZip = Effect.fn("Backup.importZip")(function* (zipBytes: Uint8Array) {
     const now = yield* Clock.currentTimeMillis;
-    const entries = yield* Effect.tryPromise({
-      try: () =>
-        unzipFiltered(zipBytes, {
-          acceptName: (name) => !name.endsWith("/"),
-          maxTotalBytes: MAX_IMPORT_DECOMPRESSED_BYTES,
-        }),
-      catch: (cause) =>
-        isZipLimitError(cause) ? invalidBackup("zip_too_large", cause.message) : invalidBackup("zip", messageOf(cause)),
-    });
+    const entries = yield* unzipFiltered(zipBytes, {
+      acceptName: (name) => !name.endsWith("/"),
+      maxTotalBytes: MAX_IMPORT_DECOMPRESSED_BYTES,
+    }).pipe(
+      Effect.mapError((cause) =>
+        isZipLimitError(cause) ? invalidBackup("zip_too_large", cause.message) : invalidBackup("zip", cause.message),
+      ),
+    );
     const payload = yield* Effect.try({
       try: () => parseBackupEntries(entries, now),
       catch: (cause) => (isInvalidBackup(cause) ? cause : invalidBackup("payload", messageOf(cause))),

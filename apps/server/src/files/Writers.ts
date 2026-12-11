@@ -10,7 +10,7 @@ import { toStoredFileSummary, type FilePutOptions, type StoredFileSummary } from
 import { Files, type FileTooLarge } from "./Files.js";
 import { inferMimeFromName, MIME_BY_FORMAT } from "./mime.js";
 import { Workspace } from "./Workspace.js";
-import { buildDocxArtifact, buildXlsxArtifact } from "./writers/ooxml.js";
+import { docxArchive, xlsxArchive } from "./writers/ooxml.js";
 import { buildPdfArtifact } from "./writers/pdf.js";
 import type { ArtifactInput, GeneratedArtifact, ZipEntrySpec } from "./writers/shared.js";
 import {
@@ -113,7 +113,7 @@ const make = Effect.gen(function* () {
     const resolved = yield* Effect.forEach(entries, zipEntry, { concurrency: 4 });
     const archive: Record<string, Uint8Array> = {};
     for (const [entryName, bytes] of resolved) archive[entryName] = bytes;
-    return yield* attemptPromise(() => zipEntries(archive));
+    return yield* zipEntries(archive);
   });
 
   const generate = Effect.fn("Writers.generate")(function* (input: ArtifactInput) {
@@ -172,17 +172,16 @@ const make = Effect.gen(function* () {
         return { name, mime, bytes: yield* buildZipBytes(input.entries), format } satisfies GeneratedArtifact;
       }
       case "xlsx": {
-        const sheets = yield* attempt(() => normalizeXlsxSheets(input));
-        const built = yield* attemptPromise(() => buildXlsxArtifact(sheets));
-        return { name, mime, format, ...built } satisfies GeneratedArtifact;
+        const { archive, preExtracted } = yield* attempt(() => xlsxArchive(normalizeXlsxSheets(input)));
+        return { name, mime, format, bytes: yield* zipEntries(archive), preExtracted } satisfies GeneratedArtifact;
       }
       case "pdf": {
         const built = yield* attemptPromise(() => buildPdfArtifact(input));
         return { name, mime, format, ...built } satisfies GeneratedArtifact;
       }
       case "docx": {
-        const built = yield* attemptPromise(() => buildDocxArtifact(input));
-        return { name, mime, format, ...built } satisfies GeneratedArtifact;
+        const { archive, preExtracted } = yield* attempt(() => docxArchive(input));
+        return { name, mime, format, bytes: yield* zipEntries(archive), preExtracted } satisfies GeneratedArtifact;
       }
     }
   });

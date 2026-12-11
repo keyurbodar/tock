@@ -3,12 +3,15 @@ import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Download from "../src/files/Download.js";
-import { zipEntries } from "../src/files/zip.js";
+import { zipEntries as zipEntriesEffect } from "../src/files/zip.js";
 import { Files } from "../src/files/Files.js";
 import type { FileMeta } from "../src/types.js";
 import { Workspace } from "../src/files/Workspace.js";
 import * as Outbound from "../src/platform/Outbound.js";
 import { Vault } from "../src/storage/Vault.js";
+
+/** The ZIP helpers as promises, for test fixtures. */
+const zipEntries = (...args: Parameters<typeof zipEntriesEffect>) => Effect.runPromise(zipEntriesEffect(...args));
 
 function makeMemoryDeps() {
   const storedFiles = new Map<string, { meta: FileMeta; bytes: Uint8Array }>();

@@ -19,7 +19,8 @@ import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { Visuals } from "../src/storage/Visuals.js";
 import type { Workspace } from "../src/files/Workspace.js";
-import { unzipFiltered } from "../src/files/zip.js";
+import * as Effect from "effect/Effect";
+import { unzipFiltered as unzipFilteredEffect } from "../src/files/zip.js";
 import type { Guards } from "../src/runtime/Guards.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
@@ -29,6 +30,9 @@ import type { Vault } from "../src/storage/Vault.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import type { WebhookStore } from "../src/automation/webhooks.js";
 import { domainOf, filesOf, workspaceOf } from "./support/domain.js";
+
+/** The ZIP helpers as promises, for test fixtures. */
+const unzipFiltered = (...args: Parameters<typeof unzipFilteredEffect>) => Effect.runPromise(unzipFilteredEffect(...args));
 
 const testEnv = env as unknown as Env;
 
