@@ -13,6 +13,7 @@ export class McpServerError extends Schema.TaggedError<McpServerError>()("McpSer
     "unresolved_secret",
     "discovery_failed",
     "tool_blocked",
+    "invalid_url",
   ]),
   server: Schema.String,
   detail: Schema.String,
@@ -35,6 +36,8 @@ export class McpServerError extends Schema.TaggedError<McpServerError>()("McpSer
         return `mcp_${this.server}_discovery_failed: ${this.detail}`;
       case "tool_blocked":
         return `mcp_tool_blocked:${this.server}/${this.detail}`;
+      case "invalid_url":
+        return `mcp_${this.server}_invalid_url: ${this.detail}`;
     }
   }
 }

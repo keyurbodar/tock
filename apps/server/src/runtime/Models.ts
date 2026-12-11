@@ -59,10 +59,7 @@ export class Models extends Context.Service<
     readonly oauthStart: (
       providerId: string,
     ) => Effect.Effect<OAuthFlowSnapshot, ProviderAuthFailed>;
-    readonly oauthSubmit: (
-      flowId: string,
-      value: string,
-    ) => Effect.Effect<OAuthFlowSnapshot, ProviderAuthFailed>;
+    readonly oauthSubmit: (flowId: string, value: string) => Effect.Effect<OAuthFlowSnapshot>;
     readonly oauthStatus: (flowId: string) => Effect.Effect<OAuthFlowSnapshot>;
     readonly disconnect: (
       providerId: string,
@@ -173,7 +170,7 @@ const make = Effect.gen(function* () {
       return yield* providerCall(() => startProviderOAuth(registry, providerId));
     }),
     oauthSubmit: Effect.fn("Models.oauthSubmit")((flowId: string, value: string) =>
-      providerCall(() => submitProviderOAuthPrompt(flowId, value)),
+      Effect.promise(() => submitProviderOAuthPrompt(flowId, value)),
     ),
     oauthStatus: Effect.fn("Models.oauthStatus")((flowId: string) =>
       Effect.sync(() => getProviderOAuthStatus(flowId)),

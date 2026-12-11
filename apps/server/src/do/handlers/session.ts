@@ -17,7 +17,7 @@ import type { Payload } from "./types.js";
 const threadPage = Effect.fn("Rpc.session.page")(function* (rows: readonly ThreadRow[]) {
   const sessions = yield* SessionList;
   const busy = yield* sessions.busySessions;
-  return yield* Schema.decodeEffect(ThreadPage)({ threads: yield* sessions.listed(rows, busy) }).pipe(Effect.mapError(toRpcFailure));
+  return yield* Effect.orDie(Schema.decodeEffect(ThreadPage)({ threads: yield* sessions.listed(rows, busy) }));
 });
 
 export const sessionHandlers = {
@@ -29,7 +29,7 @@ export const sessionHandlers = {
   }),
   "session.list": Effect.fn("Rpc.session.list")(function* (_payload: Payload<"session.list">) {
     const listed = yield* (yield* SessionList).list;
-    return yield* Schema.decodeEffect(ThreadList)(listed).pipe(Effect.mapError(toRpcFailure));
+    return yield* Effect.orDie(Schema.decodeEffect(ThreadList)(listed));
   }),
   "session.settled": Effect.fn("Rpc.session.settled")(function* (payload: Payload<"session.settled">) {
     const threads = yield* Threads;

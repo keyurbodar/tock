@@ -353,3 +353,44 @@ describe("download failures", () => {
     expect(deps.workspaceFiles.get("kit/README.md")).toBe("# Kit");
   });
 });
+
+describe("download names and contents", () => {
+  const serve = (body: BodyInit, headers: Record<string, string>) =>
+    (async () => new Response(body, { status: 200, headers })) as typeof fetch;
+  const storedName = async (headers: Record<string, string>, input: Partial<Download.DownloadUrlInput> = {}) => {
+    const res = await downloadUrlToKiko({ ...makeMemoryDeps(), fetcher: serve("%PDF-1.4", headers) }, { url: "https://files.example.com/download", ...input });
+    return res.ok ? res.file?.name : res.error;
+  };
+
+  it("names the stored file as the server's Content-Disposition does, decoding an RFC 5987 name", async () => {
+    expect(await storedName({ "content-type": "application/pdf", "content-disposition": 'attachment; filename="Q4 report.pdf"' })).toBe("Q4 report.pdf");
+    expect(await storedName({ "content-type": "application/pdf", "content-disposition": "attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf" })).toBe("résumé.pdf");
+    expect(await storedName({ "content-type": "application/pdf" })).toBe("download.pdf");
+  });
+
+  it("keeps only a safe base name of a name that points into other folders", async () => {
+    expect(await storedName({ "content-type": "text/plain" }, { name: "../../etc/pass?wd" })).toBe("pass_wd");
+  });
+
+  it("writes text into the workspace but refuses bytes that are not UTF-8 text", async () => {
+    const save = async (bytes: Uint8Array) => {
+      const deps = makeMemoryDeps();
+      const res = await downloadUrlToKiko({ ...deps, fetcher: serve(bytes, { "content-type": "text/plain" }) }, { url: "https://example.com/notes.txt", workspacePath: "notes.txt" });
+      return res.ok ? deps.workspaceFiles.get("notes.txt") : res.error;
+    };
+    const binary = "binary_cannot_write_to_workspace_omit_workspacePath_to_store";
+    expect(await save(new TextEncoder().encode("plain notes ✓"))).toBe("plain notes ✓");
+    expect(await save(new Uint8Array([0x68, 0x00, 0x69]))).toBe(binary);
+    expect(await save(new Uint8Array([0xff, 0xfe, 0xfd]))).toBe(binary);
+  });
+
+  it("unpacks a tarball only when its bytes are gzip, whatever its name says", async () => {
+    const extract = async (bytes: Uint8Array, url: string) => {
+      const deps = makeMemoryDeps();
+      const res = await downloadUrlToKiko({ ...deps, fetcher: serve(bytes, { "content-type": "application/octet-stream" }) }, { url, extractTo: "site" });
+      return res.ok ? [...deps.workspaceFiles.keys()] : res.error;
+    };
+    expect(await extract(await gzipBytes(makeTar({ "index.html": "<h1>hi</h1>" })), "https://example.com/site.tar.gz")).toEqual(["site/index.html"]);
+    expect(await extract(new TextEncoder().encode("not gzip at all"), "https://example.com/site.tgz")).toBe("unsupported_archive_format");
+  });
+});

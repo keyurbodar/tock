@@ -32,7 +32,7 @@ export const mcpHandlers = {
   "mcp.delete": Effect.fn("Rpc.mcp.delete")(function* (payload: Payload<"mcp.delete">) {
     const mcp = yield* Mcp;
     const events = yield* DomainEvents;
-    const deleted = yield* mcp.deleteServer(payload.idOrName).pipe(Effect.mapError(toRpcFailure));
+    const deleted = yield* mcp.deleteServer(payload.idOrName);
     if (deleted)
       yield* events.announce("domain.changed", {
         domain: "mcp",

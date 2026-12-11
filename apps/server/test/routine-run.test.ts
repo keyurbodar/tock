@@ -5,6 +5,10 @@ import { connect, until } from "./support/rpc.js";
 describe("running a routine now", () => {
   it("wakes a real turn with the routine's prompt and records the reply as the run's outcome", async () => {
     const kiko = await connect("routine-run-now@test", [fauxAssistantMessage(fauxText("Sunny, 24 degrees."))]);
+    await until(async () => {
+      await kiko.call("notes.read", { all: true });
+      return kiko.events.find((event) => event.event === "notes.sync");
+    }, "the app event subscription");
     const routine = (await kiko.call("routine.upsert", {
       routine: {
         name: "Weather",
@@ -22,6 +26,11 @@ describe("running a routine now", () => {
       return runs.find((held) => held.status === "done");
     }, "the routine's run to finish");
     expect(run.summary).toContain("Sunny, 24 degrees.");
+    const refreshed = await kiko.until(
+      () => kiko.events.find((event) => event.event === "domain.changed" && event.payload.domain === "schedules" && event.payload.action === "refresh"),
+      "the schedules refresh",
+    );
+    expect(refreshed.payload).toEqual({ domain: "schedules", action: "refresh", id: routine.id });
     kiko.close();
   });
 });

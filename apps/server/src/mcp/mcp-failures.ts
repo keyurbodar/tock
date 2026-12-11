@@ -1,10 +1,11 @@
 import * as Effect from "effect/Effect";
 import { DomainEvents } from "../platform/DomainEvents.js";
 import * as Clock from "effect/Clock";
+import * as Schema from "effect/Schema";
 import type { McpFailureKind, McpServerRecord } from "../types.js";
 import { classifyAppFailure, formatMcpCallError, type McpToolDef } from "./policy.js";
 import type { McpToolIndex } from "./tool-index.js";
-import { McpCallError } from "./mcp-errors.js";
+import { McpCallError, McpServerError } from "./mcp-errors.js";
 
 const FAILURE_NOTIFY_COOLDOWN_MS = 60_000;
 
@@ -147,6 +148,7 @@ export function makeFailureReporting({
         detail: formatMcpCallError(server.name, kind, message),
       });
     }
+    if (Schema.is(McpServerError)(rawErr)) return yield* rawErr;
     return yield* Effect.die(rawErr);
   });
 

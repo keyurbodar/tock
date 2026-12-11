@@ -51,7 +51,7 @@ export class Mcp extends Context.Service<
     readonly listServers: () => Effect.Effect<McpServerRecord[]>;
     readonly listServerViews: () => Effect.Effect<McpServerView[]>;
     readonly dropOrphanServers: () => Effect.Effect<void, McpFailure>;
-    readonly invalidateSecret: (secretName: string) => Effect.Effect<void, McpFailure>;
+    readonly invalidateSecret: (secretName: string) => Effect.Effect<void>;
     readonly upsertServer: (
       name: string,
       url: string,
@@ -60,7 +60,7 @@ export class Mcp extends Context.Service<
       policy?: McpToolPolicy,
       /** Only for a brand-new server; an existing server keeps its ID so client and OAuth registrations stay valid. */
       explicitId?: string,
-    ) => Effect.Effect<McpServerRecord>;
+    ) => Effect.Effect<McpServerRecord, McpServerError>;
     readonly connectOAuth: (
       name: string,
       url: string,
@@ -79,7 +79,7 @@ export class Mcp extends Context.Service<
     ) => Effect.Effect<McpServerView, McpFailure>;
     readonly isOAuthCallback: (request: Request) => Effect.Effect<boolean>;
     readonly handleOAuthCallback: (request: Request) => Effect.Effect<Response, McpFailure>;
-    readonly deleteServer: (idOrName: string) => Effect.Effect<boolean, McpFailure>;
+    readonly deleteServer: (idOrName: string) => Effect.Effect<boolean>;
     readonly setEnabled: (
       idOrName: string,
       enabled: boolean,
@@ -232,7 +232,7 @@ const make = Effect.gen(function* () {
     // keyed by it stay valid across updates.
     explicitId?: string,
   ) {
-    const validatedUrl = validateMcpUrl(url);
+    const validatedUrl = yield* validateMcpUrl(name, url);
     const previous = ensureCache().get(name);
     const headersJson = headers ? yield* encodeJson(headers) : (previous?.headersJson ?? "{}");
     const allowTools =

@@ -39,9 +39,7 @@ export const providerHandlers = {
     payload: Payload<"providers.oauthSubmit">,
   ) {
     const models = yield* Models;
-    const res = yield* models
-      .oauthSubmit(payload.flowId, payload.value)
-      .pipe(Effect.mapError(toRpcFailure));
+    const res = yield* models.oauthSubmit(payload.flowId, payload.value);
     if (res.status === "completed") yield* providerConnected(res.providerId);
     return res;
   }),
@@ -58,7 +56,7 @@ export const providerHandlers = {
   ) {
     const models = yield* Models;
     const events = yield* DomainEvents;
-    const res = yield* models.disconnect(payload.providerId).pipe(Effect.mapError(toRpcFailure));
+    const res = yield* models.disconnect(payload.providerId);
     yield* events.announce("domain.changed", {
       domain: "models",
       action: "delete",
