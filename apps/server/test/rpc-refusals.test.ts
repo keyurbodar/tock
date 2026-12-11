@@ -39,7 +39,7 @@ describe("RPCs refuse what they cannot find", () => {
       code: "request_failed",
       message: "unknown_thread",
     });
-    expect(await kiko.fails("skill.update", { name: "nope", description: "d", bodyMd: "b" })).toEqual({ code: "request_failed", message: "skill_not_found:nope" });
+    expect(await kiko.fails("skill.update", { name: "nope", description: "d", bodyMd: "b" })).toEqual({ code: "skill_not_found", message: "skill_not_found:nope" });
     expect(await kiko.fails("providers.setApiKey", { providerId: "nope", apiKey: "sk-x" })).toMatchObject({ code: "request_failed" });
     kiko.close();
   });
