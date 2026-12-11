@@ -1,6 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { type ConversationId, type EntryId, ROOT_CONVERSATION_ID, type TaskId } from "@earendil-works/pi-durable";
+import type { JsonValue } from "@earendil-works/chord/json";
+import { type ConversationId, type EntryId, ROOT_CONVERSATION_ID, type StorageWrite, type TaskId } from "@earendil-works/pi-durable";
 import { commitWrites } from "@earendil-works/pi-durable/testing";
 import { describe, expect, it } from "vitest";
 import type { TockDO } from "../src/do/index.js";
@@ -47,8 +48,7 @@ describe("ConversationSqliteStorage commit", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(`rollback-task-${crypto.randomUUID()}`)) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (_instance, state) => {
       const storage = ConversationSqliteStorage.open(state.storage);
-      const runTask = (id: TaskId) =>
-        ({
+      const runTask = (id: TaskId<JsonValue>): StorageWrite => ({
           type: "task",
           value: {
             id,
@@ -60,18 +60,18 @@ describe("ConversationSqliteStorage commit", () => {
             abortRequested: false,
             state: { status: "pending", checkpoint: { phase: "start" } },
           },
-        }) as const;
-      const keptId = await storage.mintId<TaskId>();
+      });
+      const keptId = await storage.mintId<TaskId<JsonValue>>();
       await commitWrites(storage, [{ type: "conversation", value: { id: ROOT_CONVERSATION_ID } }, runTask(keptId)], BACKGROUND_CONTEXT);
-      const taskId = await storage.mintId<TaskId>();
+      const taskId = await storage.mintId<TaskId<JsonValue>>();
       const entryId = await storage.mintId<EntryId>();
-      const batch = [
+      const batch: StorageWrite[] = [
         runTask(taskId),
         {
           type: "entry",
           value: { id: entryId, conversationId: ROOT_CONVERSATION_ID, kind: "pi.user", model: [{ role: "user", content: "run it", timestamp: 1 }] },
         },
-      ] as const;
+      ];
 
       const exec = state.storage.sql.exec.bind(state.storage.sql);
       state.storage.sql.exec = ((query: string, ...bindings: unknown[]) => {
