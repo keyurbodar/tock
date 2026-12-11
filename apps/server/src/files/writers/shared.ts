@@ -37,13 +37,6 @@ export interface ArtifactInput {
   readonly base64?: string;
 }
 
-export interface ArtifactResolvers {
-  readonly readFileBytes?: (
-    fileId: string,
-  ) => Promise<{ readonly name: string; readonly bytes: Uint8Array } | null>;
-  readonly readWorkspaceText?: (path: string) => string | null;
-}
-
 export interface GeneratedArtifact {
   readonly name: string;
   readonly mime: string;

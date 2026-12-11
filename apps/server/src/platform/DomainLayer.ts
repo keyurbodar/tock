@@ -10,6 +10,7 @@ import * as Threads from "../channels/Threads.js";
 import * as Extract from "../files/Extract.js";
 import * as Files from "../files/Files.js";
 import * as Workspace from "../files/Workspace.js";
+import * as Writers from "../files/Writers.js";
 import * as Mcp from "../mcp/Mcp.js";
 import * as Embeddings from "../memory/Embeddings.js";
 import * as Memory from "../memory/Memory.js";
@@ -45,7 +46,7 @@ const Base = Layer.mergeAll(
 const Features = Layer.mergeAll(Mcp.layer, Embeddings.layer, Skills.layer, Files.layer);
 
 /** Services built on the feature tier. */
-const Composite = Layer.mergeAll(Memory.layer, Plugins.layer);
+const Composite = Layer.mergeAll(Memory.layer, Plugins.layer, Writers.layer);
 
 /** Every domain service, built lazily per Durable Object. Requires only the platform services; the schema is ensured first. */
 export const DomainLayer = Composite.pipe(

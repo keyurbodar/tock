@@ -12,7 +12,7 @@ import type { Memory } from "../src/memory/Memory.js";
 import type { Skills } from "../src/memory/Skills.js";
 import { inferMimeFromName } from "../src/files/mime.js";
 import { formatFileRef } from "../src/files/file-model.js";
-import { generateArtifact } from "../src/files/writers/index.js";
+import { Writers } from "../src/files/Writers.js";
 import type { Files } from "../src/files/Files.js";
 import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
@@ -28,7 +28,7 @@ import type { RoutineStore } from "../src/automation/routines.js";
 import type { Vault } from "../src/storage/Vault.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import type { WebhookStore } from "../src/automation/webhooks.js";
-import { workspaceOf, filesOf } from "./support/domain.js";
+import { domainOf, filesOf, workspaceOf } from "./support/domain.js";
 
 const testEnv = env as unknown as Env;
 
@@ -671,16 +671,14 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
   });
 
   it("supports base64 binary artifacts and keeps tool count <= 32 with @file guidance in kiko_static", async () => {
-    const bin = await generateArtifact({
-      name: "pixel.png",
-      format: "binary",
-      base64: "iVBORw0KGgo=",
-    });
-    expect(bin.mime).toBe("image/png");
-    expect(Array.from(bin.bytes)).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w12-budget@test")) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (instance) => {
+      const bin = await domainOf(instance).runPromise(
+        Writers.use((writers) => writers.generate({ name: "pixel.png", format: "binary", base64: "iVBORw0KGgo=" })),
+      );
+      expect(bin.mime).toBe("image/png");
+      expect(Array.from(bin.bytes)).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
       const ext = createKikoExtension(makeDeps(instance));
       expect((ext.tools ?? []).length).toBeLessThanOrEqual(32);
 

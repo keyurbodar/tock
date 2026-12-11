@@ -7,11 +7,7 @@ import { toStoredFileSummary, type StoredFileSummary } from "../files/file-model
 import type { Files } from "../files/Files.js";
 import type { Workspace } from "../files/Workspace.js";
 import { normalizeWorkspacePath, resolveWorkspacePath } from "../files/workspace-tree.js";
-import {
-  createArtifactResolvers,
-  createStoredArtifacts,
-  parseArtifactInput,
-} from "../files/writers/index.js";
+import { Writers } from "../files/Writers.js";
 import type { Vault } from "../storage/Vault.js";
 import type { MemoryItem } from "../types.js";
 import type { Guards } from "./Guards.js";
@@ -213,22 +209,14 @@ export async function shareFile(
 }
 
 export async function createArtifacts(
-  deps: { readonly domain: DomainRuntime; readonly files: Files["Service"]; readonly workspace?: Workspace["Service"] },
+  deps: { readonly domain: DomainRuntime },
   specs: readonly unknown[],
   opts?: { readonly readOnly?: boolean; readonly sourceSessionId?: string | null },
 ): Promise<StoredFileSummary[]> {
   if (opts?.readOnly) {
     throw new Error("background_read_only: artifact creation blocked");
   }
-  const { domain, files, workspace } = deps;
-  const store = {
-    get: (id: string) => domain.runPromise(files.get(id)),
-    put: (...args: Parameters<typeof files.put>) => domain.runPromise(files.put(...args)),
-    delete: (id: string) => domain.runPromise(files.delete(id)),
-  };
-  const resolvers = createArtifactResolvers(store, workspace && { read: (path) => domain.runSync(workspace.read(path)) });
-  const parsed = specs.map((item) => parseArtifactInput(item));
-  return createStoredArtifacts(store, parsed, resolvers, opts?.sourceSessionId ?? null);
+  return deps.domain.runPromise(Writers.use((writers) => writers.createStored(specs, opts?.sourceSessionId ?? null)));
 }
 
 export type HtmlSourceResult =
