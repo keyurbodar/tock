@@ -16,7 +16,7 @@ import { CANONICAL_CATEGORIES, canonicalizeCategory } from "../src/mcp/catalog-c
 import {
   parseComposioManageResult,
   parseComposioSearchConnectionStatuses,
-} from "../src/mcp/Mcp.js";
+} from "../src/mcp/composio-parse.js";
 import { SubagentPool } from "../src/runtime/subagents.js";
 import { createCoreTools } from "../src/runtime/tools/core.js";
 import type { KikoToolsDeps } from "../src/runtime/tools/helpers.js";
