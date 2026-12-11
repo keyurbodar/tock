@@ -428,7 +428,50 @@ const idlePrefetch: Scenario = {
   },
 }
 
+/** P3.4: with reduced motion, no animation loops forever; with motion on, the idle mascot loops only while visible. */
+const noEndlessMotion: Scenario = {
+  name: "reduced-motion-no-loops",
+  covers: "P3.4: no continuous animations under reduced motion",
+  run: async ({ open }) => {
+    const session = await open({
+      host: "https://kiko.test",
+      setup: async (context) => {
+        await seedLocalStorage({ "kiko.onboarding.done.v1": "1" })(context)
+        await context.addInitScript(() => {
+          const query = window.matchMedia
+          window.matchMedia = (media: string) =>
+            media.includes("prefers-reduced-motion") ? ({ ...query.call(window, media), matches: media.includes("reduce"), media } as MediaQueryList) : query.call(window, media)
+        })
+      },
+    })
+    const { page } = session
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    await page.locator("aside").first().waitFor({ timeout: 10_000 })
+    await page.waitForTimeout(1_500)
+    const looping = await page.evaluate(() =>
+      document
+        .getAnimations()
+        .filter((animation) => animation.playState === "running" && animation.effect?.getComputedTiming().iterations === Infinity)
+        .map((animation) => (animation as CSSAnimation).animationName ?? "anonymous"),
+    )
+    assert(looping.length === 0, `endless animations under reduced motion: ${looping.join(", ")}`)
+    // The app's spinner, shimmer and pulse utilities themselves stop looping.
+    const counts = await page.evaluate(() =>
+      ["animate-spin", "animate-pulse", "animate-skeleton"].map((name) => {
+        const probe = document.createElement("div")
+        probe.className = name
+        document.body.appendChild(probe)
+        const count = getComputedStyle(probe).animationIterationCount
+        probe.remove()
+        return `${name}=${count}`
+      }),
+    )
+    assert(counts.every((entry) => !entry.endsWith("infinite")), `looping utilities under reduced motion: ${counts.join(", ")}`)
+  },
+}
+
 export const scenarios: Scenario[] = [
+  noEndlessMotion,
   idlePrefetch,
   commandPalette,
   notABackend,

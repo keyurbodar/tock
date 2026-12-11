@@ -45,6 +45,8 @@
   100% { opacity: 0; transform: translate(-14px, -46px) scale(.85) }
 }
 
+.yk-idle svg, .yk-idle .yk-eye, .yk-idle .yk-leaf-a, .yk-idle .yk-leaf-b, .yk-idle .yk-heart { animation-play-state: var(--visible-animation-state, running); }
+
 @media (prefers-reduced-motion: reduce) {
   .yk-idle svg, .yk-idle .yk-eye, .yk-idle .yk-leaf, .yk-idle .yk-heart { animation: none; }
   .yk-idle .yk-heart:first-of-type { opacity: .9; }
