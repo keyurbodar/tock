@@ -9,7 +9,6 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcMessage from "effect/rpc/RpcMessage";
 import * as RpcServer from "effect/rpc/RpcServer";
-import * as Schema from "effect/Schema";
 import type { KikoContext } from "./context.js";
 import { DoContext } from "./handlers/DoContext.js";
 import { HandlersLayer } from "./handlers/index.js";
@@ -27,7 +26,6 @@ export interface DoRpc {
 }
 
 interface Pending {
-  readonly tag: RequestTag;
   readonly resolve: (value: unknown) => void;
   readonly reject: (error: unknown) => void;
 }
@@ -45,16 +43,6 @@ const rejection = (cause: Cause.Cause<unknown>): unknown => {
 export function makeDoRpc(domain: DoRuntime, ctx: KikoContext): DoRpc {
   const pending = new Map<string, Pending>();
   let next = 0;
-  const encoders = new Map<string, (value: unknown) => unknown>();
-  const encode = (tag: RequestTag, value: unknown) => {
-    let encoder = encoders.get(tag);
-    if (!encoder) {
-      const rpc = RpcProtocol.requests.get(tag)!;
-      encoder = Schema.encodeUnknownSync(rpc.successSchema as Schema.Codec<unknown, unknown>);
-      encoders.set(tag, encoder);
-    }
-    return encoder(value);
-  };
   const settle = (response: RpcMessage.FromServer<Rpcs>) =>
     Effect.sync(() => {
       if (response._tag === "Defect") {
@@ -69,11 +57,7 @@ export function makeDoRpc(domain: DoRuntime, ctx: KikoContext): DoRpc {
       pending.delete(String(response.requestId));
       const exit = response.exit as Exit.Exit<unknown, unknown>;
       if (Exit.isFailure(exit)) return waiting.reject(rejection(exit.cause));
-      try {
-        waiting.resolve(encode(waiting.tag, exit.value));
-      } catch (error) {
-        waiting.reject(error);
-      }
+      waiting.resolve(exit.value);
     });
   const runtime = ManagedRuntime.make(
     Layer.effect(DoRpcServer, RpcServer.makeNoSerialization(RpcProtocol, { onFromServer: settle, concurrency: "unbounded", disableFatalDefects: true })).pipe(
@@ -86,7 +70,7 @@ export function makeDoRpc(domain: DoRuntime, ctx: KikoContext): DoRpc {
     call: (tag, payload) =>
       new Promise((resolve, reject) => {
         const id = String((next += 1));
-        pending.set(id, { tag, resolve, reject });
+        pending.set(id, { resolve, reject });
         runtime.runFork(
           DoRpcServer.use((server) =>
             server.write(0, { _tag: "Request", id: RpcMessage.RequestId(id), tag, payload, headers: Headers.empty } as never),
