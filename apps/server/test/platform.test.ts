@@ -8,6 +8,8 @@ import { describe, expect, it } from "vitest";
 import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
 import { DoTasks } from "../src/platform/DoTasks.js";
 import { DomainEvents } from "../src/platform/DomainEvents.js";
+import { Threads } from "../src/channels/Threads.js";
+import * as TestClock from "effect/testing/TestClock";
 import { OutboundTimeout } from "../src/platform/Outbound.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { testSeed } from "./support/domain.js";
@@ -73,6 +75,24 @@ describe("platform: outbound HTTP policy", () => {
       await runtime.dispose();
     }));
 
+  it("fails a request that can never be sent at once, without waiting to retry it", () =>
+    inDO("outbound-bad-url@test", async (ctx) => {
+      const runtime = makeDomainRuntime(testSeed({ ctx, env: testEnv }));
+      let calls = 0;
+      const counted: typeof fetch = () => {
+        calls++;
+        return Promise.resolve(new Response("unexpected"));
+      };
+      // The retry schedule waits on the clock; a test clock that never moves would hold a retried request forever.
+      const exit = runtime.runPromiseExit(
+        HttpClient.get("not a url").pipe(withFetch(counted), Effect.provide(TestClock.layer())),
+      );
+      const settled = await Promise.race([exit, new Promise<"waiting">((resolve) => setTimeout(() => resolve("waiting"), 2_000))]);
+      expect(settled !== "waiting" && Exit.isFailure(settled)).toBe(true);
+      expect(calls).toBe(0);
+      await runtime.dispose();
+    }));
+
   it("answers a healthy GET once", () =>
     inDO("outbound-ok@test", async (ctx) => {
       const runtime = makeDomainRuntime(testSeed({ ctx, env: testEnv }));
@@ -123,6 +143,18 @@ describe("platform: DoTasks and DomainEvents", () => {
       await runtime.dispose();
       await waits[1];
       expect(done).toEqual(["quick", "interrupted"]);
+    }));
+
+  it("names a chat's thread in domain.changed when the change carries its pi session", () =>
+    inDO("events-session@test", async (ctx) => {
+      const events: Array<[string, unknown]> = [];
+      const runtime = makeDomainRuntime(testSeed({ ctx, env: testEnv, events }));
+      const threadId = runtime.runSync(Threads.use((threads) => threads.thread("session-7")));
+      runtime.runSync(DomainEvents.use((e) => e.changed("tasks", { action: "upsert", channelId: "session-7" })));
+      runtime.runSync(DomainEvents.use((e) => e.changed("tasks", { action: "upsert", channelId: threadId })));
+      expect(threadId).not.toBe("session-7");
+      const changes = events.filter(([event, payload]) => event === "domain.changed" && (payload as { domain: string }).domain === "tasks");
+      expect(changes.map(([, payload]) => (payload as { channelId: string }).channelId)).toEqual([threadId, threadId]);
     }));
 
   it("emits domain.changed with only the fields the change carries", () =>
