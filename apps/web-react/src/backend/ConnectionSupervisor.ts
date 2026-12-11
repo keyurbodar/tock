@@ -215,7 +215,15 @@ export const layer = Layer.effect(
         })
       }
       if (response.status === 401) return yield* new ConnectionBlockedError({ reason: "unauthorized", httpStatus: 401 })
-      if (response.status === 426) return yield* new ConnectionBlockedError({ reason: "unsupported_version", httpStatus: 426 })
+      if (response.status === 426) {
+        const refusal = yield* response.json.pipe(Effect.orElseSucceed(() => null))
+        const backendProtocol = Predicate.hasProperty(refusal, "protocol") && typeof refusal.protocol === "number" ? refusal.protocol : undefined
+        return yield* new ConnectionBlockedError({
+          reason: backendProtocol !== undefined && backendProtocol > KIKO_PROTOCOL ? "app_outdated" : "unsupported_version",
+          httpStatus: 426,
+          ...(backendProtocol !== undefined ? { backendProtocol } : {}),
+        })
+      }
       if (response.status !== 200) return yield* new ConnectionTransientError({ reason: "network", httpStatus: response.status })
       // A 0.2.x backend answers JSON without `protocol`; anything that isn't a health answer isn't a backend.
       const body = yield* response.json.pipe(Effect.mapError(() => new ConnectionBlockedError({ reason: "not_a_backend", httpStatus: 200 })))
@@ -227,6 +235,8 @@ export const layer = Layer.effect(
       }
       if (health.value.protocol < KIKO_PROTOCOL)
         return yield* new ConnectionBlockedError({ reason: "unsupported_version", backendProtocol: health.value.protocol })
+      if (health.value.protocol > KIKO_PROTOCOL)
+        return yield* new ConnectionBlockedError({ reason: "app_outdated", backendProtocol: health.value.protocol })
     })
 
     /** After a socket that never opened: a rejected key reads as 401 on an authenticated GET. */

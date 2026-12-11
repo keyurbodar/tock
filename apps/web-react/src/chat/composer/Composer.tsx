@@ -103,6 +103,7 @@ import { openSignIn } from "~/backend/actions"
 import { isConnected, phaseCopy } from "~/backend/connection-model"
 import { toast } from "~/components/ui/toast"
 import { updateBackend } from "~/lib/cloudflare-onboarding"
+import { updateApp } from "~/lib/update-app"
 import { STATUS_LABEL, statusOf } from "~/lib/status"
 import { cn } from "~/lib/utils"
 import {
@@ -552,6 +553,10 @@ const ConnectionNotice = memo(function ConnectionNotice() {
         return window.location.reload()
       case "sign_in":
         return openSignIn()
+      case "update_app":
+        setUpdating(true)
+        void updateApp()
+        return
       case "update":
         setUpdating(true)
         void updateBackend()

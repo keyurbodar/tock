@@ -18,6 +18,7 @@ const BlockedReason = Schema.Literals([
   "unauthorized",
   "cors_blocked",
   "unsupported_version",
+  "app_outdated",
   "not_a_backend",
 ])
 export type BlockedReason = typeof BlockedReason.Type
@@ -47,7 +48,7 @@ export interface PhaseCopy {
   readonly title: string
   readonly detail: string
   /** The one action the notice offers; `reload` reloads the page, `retry` asks the supervisor to dial now. */
-  readonly action: { readonly label: string; readonly kind: "retry" | "reload" | "sign_in" | "update" } | null
+  readonly action: { readonly label: string; readonly kind: "retry" | "reload" | "sign_in" | "update" | "update_app" } | null
 }
 
 const TRANSIENT_COPY: Record<TransientReason, Omit<PhaseCopy, "action">> = {
@@ -88,6 +89,11 @@ const BLOCKED_COPY: Record<BlockedReason, PhaseCopy> = {
     title: "Your backend needs an update",
     detail: "It runs an older protocol than this version of Yuki.",
     action: { label: "Update backend", kind: "update" },
+  },
+  app_outdated: {
+    title: "A newer Yuki is available",
+    detail: "Your backend already runs a newer version than this copy of the app.",
+    action: { label: "Update Yuki", kind: "update_app" },
   },
 }
 

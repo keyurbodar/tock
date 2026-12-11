@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { kikoWsProtocols, type AppEvent } from "@kiko/protocol"
+import { KIKO_PROTOCOL, kikoWsProtocols, type AppEvent } from "@kiko/protocol"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -188,6 +188,23 @@ describe("ConnectionSupervisor health check", () => {
       _tag: "ConnectionBlockedError",
       reason: "unsupported_version",
       backendProtocol: 3,
+    })
+  })
+
+  it("asks for a newer app, not a backend update, when the backend speaks a newer protocol", async () => {
+    const newer = KIKO_PROTOCOL + 1
+    expect(errorOf(await settleOn(() => json({ ...HEALTHY, protocol: newer })))).toEqual({ _tag: "ConnectionBlockedError", reason: "app_outdated", backendProtocol: newer })
+    expect(errorOf(await settleOn(() => json({ ok: false, error: "protocol_mismatch", protocol: newer }, 426)))).toEqual({
+      _tag: "ConnectionBlockedError",
+      reason: "app_outdated",
+      httpStatus: 426,
+      backendProtocol: newer,
+    })
+    expect(errorOf(await settleOn(() => json({ ok: false, error: "protocol_mismatch", protocol: KIKO_PROTOCOL - 1 }, 426)))).toEqual({
+      _tag: "ConnectionBlockedError",
+      reason: "unsupported_version",
+      httpStatus: 426,
+      backendProtocol: KIKO_PROTOCOL - 1,
     })
   })
 

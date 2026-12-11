@@ -225,6 +225,29 @@ const protocolMismatch: Scenario = {
   },
 }
 
+const appOutdated: Scenario = {
+  name: "app-outdated",
+  covers: "C1: a cached app against a backend already on a newer protocol updates itself in one click",
+  run: async ({ open }) => {
+    let backendProtocol = HEALTH_V4.protocol + 1
+    const session = await open({
+      setup: returningWithBackend((route) =>
+        /\/api\/v1\/health/.test(route.request().url())
+          ? route.fulfill({ headers: CORS, json: { ...HEALTH_V4, protocol: backendProtocol } })
+          : route.fulfill({ status: 426, headers: CORS, json: { ok: false, error: "protocol_mismatch", protocol: backendProtocol } }),
+      ),
+    })
+    const { page } = session
+    await expectText(session, "A newer Yuki is available")
+    assert(!(await page.getByRole("button", { name: "Update backend" }).isVisible()), "offered a backend update the backend does not need")
+    await page.evaluate(() => void ((window as unknown as { beforeUpdate?: boolean }).beforeUpdate = true))
+    backendProtocol = HEALTH_V4.protocol
+    await Promise.all([page.waitForEvent("load", { timeout: 10_000 }), page.getByRole("button", { name: "Update Yuki" }).click()])
+    assert((await page.evaluate(() => (window as unknown as { beforeUpdate?: boolean }).beforeUpdate)) === undefined, "Update Yuki did not load the app again")
+    await page.getByText("A newer Yuki is available").waitFor({ state: "detached", timeout: 5_000 })
+  },
+}
+
 const unauthorized: Scenario = {
   name: "unauthorized",
   covers: "P0.12: a rotated access key (401)",
@@ -732,6 +755,7 @@ export const scenarios: Scenario[] = [
   dnsPending,
   corsDenied,
   protocolMismatch,
+  appOutdated,
   unauthorized,
   backendStarting,
   signedOutStaleConfig,
