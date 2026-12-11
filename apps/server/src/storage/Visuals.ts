@@ -105,7 +105,7 @@ const CONTAINED_SCROLL_INTO_VIEW = `Element.prototype.scrollIntoView=function(v)
  */
 const BRIDGE_SCRIPT = `<style id="kiko-theme">${BASE_CSS}</style><script>(function(){
 var s=document.getElementById("kiko-theme"),base=${JSON.stringify(BASE_CSS)};
-var containScroll=/[#&](?:kiko|tock)-contain-scroll(?:&|$)/.test(location.hash);
+var containScroll=/[#&]kiko-contain-scroll(?:&|$)/.test(location.hash);
 function applyTheme(t){
   if(!t||typeof t!=="object"||!s)return;
   var scheme=t.scheme==="light"?"light":"dark";
@@ -120,7 +120,7 @@ function applyTheme(t){
   window.dispatchEvent(new CustomEvent("themechange",{detail:t}));
 }
 try{
-  var m=/[#&](?:kiko|tock)-theme=([^&]*)/.exec(location.hash);
+  var m=/[#&]kiko-theme=([^&]*)/.exec(location.hash);
   if(m){
     applyTheme(JSON.parse(decodeURIComponent(m[1])));
     try{history.replaceState(history.state,"",location.pathname+location.search);}catch(e){}
@@ -139,16 +139,16 @@ var lastH=0;
 function report(){
   var r=document.documentElement,b=document.body;if(!b)return;
   var h=Math.ceil(Math.max(b.scrollHeight,b.offsetHeight,r.scrollHeight>r.clientHeight?r.scrollHeight:r.getBoundingClientRect().height));
-  if(h>0&&h!==lastH){lastH=h;parent.postMessage({kikoHtml:1,tockHtml:1,type:"height",height:h},"*");}
+  if(h>0&&h!==lastH){lastH=h;parent.postMessage({kikoHtml:1,type:"height",height:h},"*");}
 }
 window.addEventListener("message",function(e){
-  var d=e.data;if(!d||(d.kikoHtml!==1&&d.tockHtml!==1))return;
+  var d=e.data;if(!d||d.kikoHtml!==1)return;
   if(d.type==="theme")applyTheme(d.theme);
   if(d.type==="measure")report();
 });
 window.addEventListener("keydown",function(e){
   if(e.key==="Escape"||e.metaKey||e.ctrlKey){
-    parent.postMessage({kikoHtml:1,tockHtml:1,type:"key",key:e.key,code:e.code,metaKey:e.metaKey,ctrlKey:e.ctrlKey,shiftKey:e.shiftKey,altKey:e.altKey},"*");
+    parent.postMessage({kikoHtml:1,type:"key",key:e.key,code:e.code,metaKey:e.metaKey,ctrlKey:e.ctrlKey,shiftKey:e.shiftKey,altKey:e.altKey},"*");
   }
 });
 if(typeof ResizeObserver!=="undefined"){
@@ -157,7 +157,7 @@ if(typeof ResizeObserver!=="undefined"){
   window.addEventListener("DOMContentLoaded",function(){if(document.body)ro.observe(document.body);report();});
 }
 window.addEventListener("load",report);
-parent.postMessage({kikoHtml:1,tockHtml:1,type:"ready"},"*");
+parent.postMessage({kikoHtml:1,type:"ready"},"*");
 })();</script>`;
 
 // 1:1 port of t3code's blankNonMarkup (packages/shared/src/htmlRender.ts:497-521 @66526def):
