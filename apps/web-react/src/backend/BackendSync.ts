@@ -64,6 +64,8 @@ export const layer = Layer.effect(
       if (Option.isSome(stored) && stored.value.latestVersion !== health.latestServerVersion) yield* Effect.ignore(refresh())
     })
 
+    const keepStorage = yield* Effect.cached(Effect.promise(async () => navigator.storage?.persist?.().catch(() => false)))
+
     const whileSignedIn = (userId: string): Stream.Stream<void> => {
       const confirm = Effect.gen(function* () {
         const stored = yield* SubscriptionRef.get(config.current)
@@ -71,6 +73,7 @@ export const layer = Layer.effect(
         yield* SubscriptionRef.set(syncing, true)
         // Fail open: an unreachable control plane keeps the cached backend.
         yield* refresh().pipe(Effect.ignore, Effect.ensuring(SubscriptionRef.set(syncing, false)))
+        if (Option.isSome(yield* SubscriptionRef.get(config.current))) yield* keepStorage
       })
       const releaseChecks = Stream.merge(
         Stream.fromSchedule(Schedule.spaced(RELEASE_CHECK_EVERY)),

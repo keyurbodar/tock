@@ -92,6 +92,7 @@ beforeEach(() => {
   ;(globalThis as { __KIKO_WEB_BUILD_ID__?: string }).__KIKO_WEB_BUILD_ID__ = "build-1"
 })
 afterEach(() => {
+  Reflect.deleteProperty(navigator, "storage")
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
   vi.useRealTimers()
@@ -236,6 +237,42 @@ describe("BackendSync on sign-out", () => {
 })
 
 describe("BackendSync.refresh", () => {
+  it("asks the browser to keep this site's storage once a user with a backend signs in", async () => {
+    const persist = vi.fn(async () => true)
+    Object.defineProperty(navigator, "storage", { value: { persist }, configurable: true })
+    const control = fakeControlPlane({ backend: (id) => Effect.succeedSome(backendFor(id)) })
+    await run(
+      control.layer,
+      Effect.gen(function* () {
+        const auth = yield* AuthSession.AuthSession
+        yield* auth.attachClerk(clerk)
+        yield* auth.publish(user("user_1"))
+        yield* until(() => persist.mock.calls.length > 0)
+        yield* Effect.sleep("20 millis")
+      }),
+    )
+    expect(persist).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not ask for durable storage while signed out or without a backend", async () => {
+    const persist = vi.fn(async () => true)
+    Object.defineProperty(navigator, "storage", { value: { persist }, configurable: true })
+    const control = fakeControlPlane({ backend: () => Effect.succeedNone })
+    await run(
+      control.layer,
+      Effect.gen(function* () {
+        const auth = yield* AuthSession.AuthSession
+        yield* auth.attachClerk(clerk)
+        yield* auth.publish({ _tag: "SignedOut" })
+        yield* Effect.sleep("20 millis")
+        yield* auth.publish(user("user_1"))
+        yield* until(() => control.calls.length > 0)
+        yield* Effect.sleep("20 millis")
+      }),
+    )
+    expect(persist).not.toHaveBeenCalled()
+  })
+
   it("answers none for a signed-out user without asking the control plane", async () => {
     const control = fakeControlPlane({ backend: () => Effect.die("not asked") })
     const result = await run(

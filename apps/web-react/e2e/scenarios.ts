@@ -23,6 +23,34 @@ const fontBoot: Scenario = {
   },
 }
 
+/** The app is installable: a web manifest that starts at / in its own window, with icons the browser can fetch. */
+const webManifest: Scenario = {
+  name: "web-manifest",
+  covers: "TOCA-14 lever 10: a web manifest",
+  run: async ({ open }) => {
+    const { page } = await open({ direct: true })
+    await page.waitForLoadState("load")
+    const manifest = await page.evaluate(async () => {
+      const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')
+      if (!link) return null
+      const body = (await (await fetch(link.href)).json()) as { name?: string; start_url?: string; display?: string; icons?: { src: string; sizes: string; type: string }[] }
+      const icons = await Promise.all(
+        (body.icons ?? []).map(async (icon) => {
+          const res = await fetch(new URL(icon.src, link.href))
+          return { sizes: icon.sizes, type: icon.type, status: res.status, contentType: res.headers.get("content-type") }
+        }),
+      )
+      return { name: body.name, start: body.start_url, display: body.display, icons }
+    })
+    assert(manifest !== null, "the document links no web manifest")
+    assert(manifest.name === "Yuki" && manifest.start === "/" && manifest.display === "standalone", `the manifest does not open Yuki at / in its own window: ${JSON.stringify(manifest)}`)
+    for (const size of ["192x192", "512x512"]) {
+      const icon = manifest.icons.find((entry) => entry.sizes === size && entry.type === "image/png")
+      assert(icon !== undefined && icon.status === 200 && icon.contentType?.startsWith("image/png") === true, `no fetchable ${size} PNG icon: ${JSON.stringify(manifest.icons)}`)
+    }
+  },
+}
+
 /** A pre-16.4 WebKit has no regex lookbehind; the engine's RegExp is replaced with one that rejects it, as Safari 16.0 does. */
 const oldSafari: Scenario = {
   name: "unsupported-browser",
@@ -823,6 +851,7 @@ export const composerSend: Scenario = {
 export const scenarios: Scenario[] = [
   offlineReload,
   offlineOpenRealNetwork,
+  webManifest,
   cachedThreadOnOpen,
   rumBeacon,
   noEndlessMotion,
