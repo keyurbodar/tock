@@ -42,7 +42,6 @@ const writerFailed = (cause: unknown): WriterFailed =>
   });
 
 const attempt = <A>(evaluate: () => A) => Effect.try({ try: evaluate, catch: writerFailed });
-const attemptPromise = <A>(evaluate: () => Promise<A>) => Effect.tryPromise({ try: evaluate, catch: writerFailed });
 
 /** Generated documents (JSON, text, CSV, ZIP, XLSX, PDF, DOCX, binary) and storing them as files. */
 export class Writers extends Context.Service<
@@ -65,7 +64,6 @@ const encodeCsvRows = (rows: readonly (readonly string[])[], delimiter: "," | "\
         Stream.pipeThroughChannel(Csv.encodeString({ delimiter, newline: "\n" })),
         Stream.mkString,
         Effect.map((text) => (text.endsWith("\n") ? text.slice(0, -1) : text)),
-        Effect.mapError(writerFailed),
       );
 
 const buildCsvText = (input: ArtifactInput, delimiter: "," | "\t"): Effect.Effect<string, WriterFailed> => {
@@ -75,7 +73,10 @@ const buildCsvText = (input: ArtifactInput, delimiter: "," | "\t"): Effect.Effec
   return Effect.fail(new WriterFailed({ detail: "csv_rows_or_content_required" }));
 };
 
-/** Generated documents carry their own text; archives and opaque binaries are stored unread. */
+/**
+ * Generated documents carry their own text; archives and opaque binaries are stored unread.
+ * @mutants-skip Saves re-extracting what the writer produced; Files reads back the same text either way.
+ */
 function putOptions(artifact: GeneratedArtifact): FilePutOptions | undefined {
   if (artifact.preExtracted) return { preExtracted: artifact.preExtracted };
   if (artifact.format === "binary" || artifact.format === "zip") return { skipExtract: true };
@@ -176,7 +177,7 @@ const make = Effect.gen(function* () {
         return { name, mime, format, bytes: yield* zipEntries(archive), preExtracted } satisfies GeneratedArtifact;
       }
       case "pdf": {
-        const built = yield* attemptPromise(() => buildPdfArtifact(input));
+        const built = yield* Effect.promise(() => buildPdfArtifact(input));
         return { name, mime, format, ...built } satisfies GeneratedArtifact;
       }
       case "docx": {

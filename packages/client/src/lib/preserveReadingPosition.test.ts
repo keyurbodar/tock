@@ -10,7 +10,6 @@ class TextLine {
   constructor(readonly index: number) {}
 }
 
-/** A column of text lines whose height grows as the column narrows, the way wrapped text reflows. */
 class FakeScroller {
   clientWidth = 800;
   readonly clientHeight = VIEWPORT_HEIGHT;

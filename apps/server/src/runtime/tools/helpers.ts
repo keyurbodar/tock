@@ -102,7 +102,6 @@ export interface KikoToolsDeps {
   tasks: Tasks["Service"];
   djs: Djs["Service"];
   // What the Durable Object answers for the tools, as effects the tools run at their own boundary (`runEffect`).
-  // Failures are defects: a tool call fails as it did when these were promises.
   getLastUserQuery: (conversationId: string) => Effect.Effect<string>;
   getVisualContext: (conversationId: string) => Effect.Effect<string>;
   isBackgroundSession: (conversationId: string) => boolean;

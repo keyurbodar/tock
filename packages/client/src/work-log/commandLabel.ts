@@ -548,7 +548,6 @@ function commandWithoutShellComments(
   return result + command.slice(cursor, end);
 }
 
-/** The heredoc delimiter word at `start`, and how many characters it spans with the blanks before it. */
 function readHeredocDelimiter(
   command: string,
   start: number,
@@ -847,22 +846,22 @@ function withoutShellLineContinuations(command: string, joinCrlf = true): string
   return normalizedCommand;
 }
 
-/**
- * How many tokens the redirection at `index` spans: 1 when its target is attached (`>out`), 2 when
- * the target is the next token, "missing-target" when nothing follows it, or null for a non-redirection.
- */
-function shellRedirectionWidth(
-  tokens: ReadonlyArray<string>,
-  index: number,
-): 1 | 2 | "missing-target" | null {
+type ShellRedirection =
+  | { readonly kind: "none" }
+  | { readonly kind: "missing-target" }
+  | { readonly kind: "spans"; readonly width: 1 | 2 };
+
+const NO_REDIRECTION: ShellRedirection = { kind: "none" };
+
+function shellRedirectionAt(tokens: ReadonlyArray<string>, index: number): ShellRedirection {
   const token = tokens[index];
-  if (!token || /^[<>]\(/u.test(token)) return null;
+  if (!token || /^[<>]\(/u.test(token)) return NO_REDIRECTION;
   const match = token.match(
     /^(?:(?:(?:\d+|\*|\{[A-Za-z_][A-Za-z0-9_]*\})?(?:<<<|<<-|<<|<>|>>|>\||<&|>&|<|>))|&>>|&>)(.*)$/u,
   );
-  if (!match) return null;
-  if (match[1]) return 1;
-  return tokens[index + 1] === undefined ? "missing-target" : 2;
+  if (!match) return NO_REDIRECTION;
+  if (match[1]) return { kind: "spans", width: 1 };
+  return tokens[index + 1] === undefined ? { kind: "missing-target" } : { kind: "spans", width: 2 };
 }
 
 function serializeShellTokens(tokens: ReadonlyArray<string>): string {
@@ -1138,9 +1137,9 @@ function literalCommandAliasProgramName(command: string): string | null {
 
     let commandIndex = tokens[0] === "do" || tokens[0] === "then" ? 1 : 0;
     while (commandIndex < tokens.length) {
-      const redirection = shellRedirectionWidth(tokens, commandIndex);
-      if (redirection === 1 || redirection === 2) {
-        commandIndex += redirection;
+      const redirection = shellRedirectionAt(tokens, commandIndex);
+      if (redirection.kind === "spans") {
+        commandIndex += redirection.width;
         continue;
       }
       if (/^[A-Za-z_][A-Za-z0-9_]*\+?=/u.test(tokens[commandIndex] ?? "")) {
@@ -1249,9 +1248,9 @@ function wrappedShellCommandProgramName(
   if (wrappedTokens.length === 0) return null;
   let targetIndex = 0;
   while (targetIndex < wrappedTokens.length) {
-    const redirection = shellRedirectionWidth(wrappedTokens, targetIndex);
-    if (redirection !== 1 && redirection !== 2) break;
-    targetIndex += redirection;
+    const redirection = shellRedirectionAt(wrappedTokens, targetIndex);
+    if (redirection.kind !== "spans") break;
+    targetIndex += redirection.width;
   }
   const target = wrappedTokens[targetIndex];
   if (target && /^[A-Za-z_][A-Za-z0-9_]*\+?=/u.test(target)) return null;
@@ -1353,11 +1352,11 @@ function parseCommandProgramName(
   while (index < tokens.length) {
     const token = tokens[index];
     if (!token) return null;
-    const redirection = shellRedirectionWidth(tokens, index);
-    if (redirection !== null) {
-      if (redirection === "missing-target") return null;
+    const redirection = shellRedirectionAt(tokens, index);
+    if (redirection.kind === "missing-target") return null;
+    if (redirection.kind === "spans") {
       sawRedirection = true;
-      index += redirection;
+      index += redirection.width;
       continue;
     }
     if (/^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(token)) {

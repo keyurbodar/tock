@@ -35,7 +35,6 @@ export class Reports extends Context.Service<
       channelId?: string | null;
       ttlSeconds?: number;
     }) => Effect.Effect<ReportedItem, ReportKeyRequired>;
-    readonly list: (channelId?: string | null, limit?: number) => Effect.Effect<ReportedItem[]>;
   }
 >()("@kiko/server/memory/Reports") {}
 
@@ -112,51 +111,6 @@ const make = Effect.gen(function* () {
     return { key, channelId, summary, reportedAt: now, expiresAt };
   });
 
-  const list = Effect.fn("Reports.list")(function* (
-    channelId?: string | null,
-    limit = 50,
-  ): Effect.fn.Return<ReportedItem[]> {
-    const now = yield* Clock.currentTimeMillis;
-    const rows = channelId
-      ? sql
-          .exec<{
-            key: string;
-            channel_id: string | null;
-            summary: string;
-            reported_at: number;
-            expires_at: number | null;
-          }>(
-            `SELECT key, channel_id, summary, reported_at, expires_at
-             FROM tock_reported_items
-             WHERE (expires_at IS NULL OR expires_at > ?)
-               AND (channel_id IS NULL OR channel_id = ?)
-             ORDER BY reported_at DESC
-             LIMIT ?`,
-            now,
-            channelId,
-            limit,
-          )
-          .toArray()
-      : sql
-          .exec<{
-            key: string;
-            channel_id: string | null;
-            summary: string;
-            reported_at: number;
-            expires_at: number | null;
-          }>(
-            `SELECT key, channel_id, summary, reported_at, expires_at
-             FROM tock_reported_items
-             WHERE expires_at IS NULL OR expires_at > ?
-             ORDER BY reported_at DESC
-             LIMIT ?`,
-            now,
-            limit,
-          )
-          .toArray();
-    return rows.map((r) => mapRow(r));
-  });
-
   function mapRow(r: {
     key: string;
     channel_id: string | null;
@@ -173,7 +127,7 @@ const make = Effect.gen(function* () {
     };
   }
 
-  return Reports.of({ wasReported, markReported, list });
+  return Reports.of({ wasReported, markReported });
 });
 
 export const layer = Layer.effect(Reports, make);

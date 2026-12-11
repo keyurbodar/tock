@@ -37,7 +37,6 @@ export const SRGB_PRIMARIES: Primaries = [
   [0.1431, 0.0606, 0.7141],
 ];
 
-/** An ICC profile whose rXYZ, gXYZ and bXYZ tags carry the given primaries. */
 export function iccProfile(primaries: Primaries = DISPLAY_P3_PRIMARIES): Uint8Array<ArrayBuffer> {
   const signatures = [0x7258595a, 0x6758595a, 0x6258595a];
   const tableEnd = 132 + signatures.length * 12;
@@ -80,7 +79,6 @@ export function pngBytes(
   );
 }
 
-/** A JPEG whose ICC profile, when given, is split across APP2 segments of at most `segmentBytes`. */
 export function jpegBytes(
   width: number,
   height: number,
@@ -123,7 +121,6 @@ function isoBox(type: string, payload: Bytes): Uint8Array<ArrayBuffer> {
 
 export type HeicColor = { readonly nclxPrimaries: number } | { readonly icc: Uint8Array };
 
-/** A HEIC file's metadata: its image size (`ispe`) and, when given, its color (`colr`). */
 export function heicBytes(width: number, height: number, color?: HeicColor): Uint8Array<ArrayBuffer> {
   const colr =
     color === undefined
@@ -149,14 +146,12 @@ function heicImageSize(bytes: Uint8Array): { width: number; height: number } | n
   return null;
 }
 
-/** Bytes are base64 in a data URL; this reads them back. */
 export function dataUrlBytes(dataUrl: string): Uint8Array {
   return Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(",") + 1)), (char) => char.charCodeAt(0));
 }
 
 const thread = new AsyncLocalStorage<"worker">();
 
-/** Where each canvas encode ran: on the page or inside a worker. */
 export const canvasEncodes: { readonly mimeType: string; readonly thread: "page" | "worker" }[] = [];
 
 export interface FakeBrowserOptions {
@@ -179,7 +174,6 @@ class FakeBitmap {
   }
 }
 
-/** Installs the stand-in browser for the current test; `vi.unstubAllGlobals()` removes it. */
 export function installFakeBrowser(options: FakeBrowserOptions = {}) {
   const encodes = options.encodes ?? ["image/png", "image/jpeg", "image/webp"];
   const lossyBytesPerPixel = options.lossyBytesPerPixel ?? 1;
@@ -256,10 +250,6 @@ export function installFakeBrowser(options: FakeBrowserOptions = {}) {
   return { bitmaps };
 }
 
-/**
- * Runs a worker module in this process: `self` is the worker's scope, and work it does runs as "worker"
- * for `canvasEncodes`. Only one worker of the stubbed kind runs at a time.
- */
 export function installInProcessWorker(load: () => Promise<unknown>) {
   const page: { worker: EventTarget | null } = { worker: null };
   const scope = Object.assign(new EventTarget(), {

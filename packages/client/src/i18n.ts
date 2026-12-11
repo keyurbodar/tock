@@ -57,7 +57,6 @@ function render(source: string, values: Variables, pound: number | null): string
   return out;
 }
 
-/** Splits text that opens with `{` into that brace group's body and the text after it. */
 function braced(text: string): readonly [body: string, after: string] {
   let depth = 0;
   for (let index = 0; index < text.length; index += 1) {

@@ -77,4 +77,34 @@ describe("Web Push delivery", () => {
       fetchSpy.mockRestore();
     }
   });
+
+  it("asks push services for the urgency the alert carries", async () => {
+    const vapid = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+    const privateJwk = (await crypto.subtle.exportKey("jwk", vapid.privateKey)) as JsonWebKey;
+    const vapidPublic = new Uint8Array((await crypto.subtle.exportKey("raw", vapid.publicKey)) as ArrayBuffer);
+    const device = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])) as CryptoKeyPair;
+    const p256dh = base64Url(new Uint8Array((await crypto.subtle.exportKey("raw", device.publicKey)) as ArrayBuffer));
+    const auth = base64Url(crypto.getRandomValues(new Uint8Array(16)));
+    const urgencies: Array<string | null> = [];
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      urgencies.push(new Headers(init?.headers as HeadersInit).get("urgency"));
+      return new Response(null, { status: 201 });
+    });
+    try {
+      const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("push-urgency@test"));
+      await runInDurableObject(stub, async (_instance, state) => {
+        const domain = makeDomainRuntime(
+          testSeed({ ctx: state, env: { ...testEnv, VAPID_PUBLIC_KEY: base64Url(vapidPublic), VAPID_PRIVATE_KEY: privateJwk.d! } }),
+        );
+        const push = domain.runSync(Push.Push);
+        await domain.runPromise(push.subscribe("https://push.example/device", p256dh, auth, "Phone"));
+        for (const urgency of ["low", "normal", "urgent"] as const) {
+          await domain.runPromise(push.deliverOffline("Heads up", "body", urgency, "s1"));
+        }
+      });
+      expect(urgencies).toEqual(["low", "normal", "high"]);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
 });
