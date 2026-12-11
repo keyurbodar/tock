@@ -1,6 +1,7 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationView, ConversationWatch, InboxItem } from "@earendil-works/pi-durable";
 import { ROOT_SESSION, type PiHarness } from "agents/harness/pi";
+import { entryWindow, omitToolBodies } from "@kiko/protocol";
 import type {
   AssistantMessage,
   ChatEvent,
@@ -618,25 +619,26 @@ export class SessionStreamHub {
       const session = this.deps.threads.session(threadId);
       const watchWasLive = session === undefined || this.isWatchOpen(this.activeWatches.get(session));
 
-      // Only resume from ChatLog if the watch was continuously active; after DO eviction/hibernation,
-      // pi's SQLite may have advanced while unwatched, so always send a fresh snapshot.
+      // Attach the watch BEFORE reading the snapshot so zero commits can slip through between snapshot and live tail.
+      // After an eviction the watch first reconciles: whatever pi committed while nothing watched is logged as
+      // updates, so the persisted log covers the chat again and a client's cursor can resume from it (contract C4).
+      if (session !== undefined && !watchWasLive) {
+        await this.ensureSessionWatch(session, { reconcileInitial: true });
+        if (!this.isPendingSubscribe(ws, requestId) || ws.readyState !== 1) return;
+      }
+
       const resumed =
-        watchWasLive &&
         payload.streamId !== undefined &&
         payload.seq !== undefined &&
         this.deps.chatLog.replayable(threadId, payload.streamId, payload.seq);
-
-      // Attach the watch BEFORE reading the snapshot so zero commits can slip through between snapshot and live tail.
-      if (session !== undefined && !watchWasLive) {
-        await this.ensureSessionWatch(session);
-        if (!this.isPendingSubscribe(ws, requestId) || ws.readyState !== 1) return;
-      }
 
       const snapshot = resumed ? undefined : await this.snapshotFor(threadId, watchWasLive);
       if (!this.isPendingSubscribe(ws, requestId) || ws.readyState !== 1) return;
 
       const from = resumed ? payload.seq! : snapshot!.seq;
-      const updates = this.deps.chatLog.after(threadId, from);
+      const updates = this.deps.chatLog
+        .after(threadId, from)
+        .map((update) => (update.entries ? { ...update, entries: update.entries.map(omitToolBodies) } : update));
       const head: ChatEvent[] = snapshot === undefined ? [] : [snapshot];
       const lastSeq = updates.at(-1)?.seq ?? from;
       const activeStreaming = resumed ? (this.streamingEmitted.get(threadId)?.message ?? null) : null;
@@ -664,9 +666,7 @@ export class SessionStreamHub {
       ];
       writeAttachment(ws, { ...attachment, chatSubs });
 
-      if (session !== undefined) {
-        await this.ensureSessionWatch(session, { reconcileInitial: !watchWasLive });
-      }
+      if (session !== undefined) await this.ensureSessionWatch(session);
     } finally {
       this.clearPendingSubscribe(ws, requestId);
     }
@@ -696,6 +696,7 @@ export class SessionStreamHub {
     }
 
     const entries = publicEntries(rawEntries);
+    const window = entryWindow(entries);
     const stamped = this.stampLiveMessage(threadId, live?.generation?.message ?? null);
     const logged = loggedLive(live);
     if (logged === null || logged.run === undefined) {
@@ -716,7 +717,8 @@ export class SessionStreamHub {
       type: "snapshot",
       streamId: stream.streamId,
       seq: stream.seq,
-      entries,
+      entries: window.entries,
+      window: { hasOlder: window.hasOlder, oldestCursor: window.oldestCursor },
       live: logged,
       streaming,
       rev: this.revisions.get(threadId) ?? 0,
