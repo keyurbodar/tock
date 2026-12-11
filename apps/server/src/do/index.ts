@@ -19,21 +19,18 @@ import {
   scheduleFollowup,
   type FollowupWhenInput,
 } from "../automation/schedule.js";
-import {
-  ingestWebhook,
-  processWebhookDelivery,
-  type WebhookDeliveryPayload,
-} from "../automation/webhook-ingress.js";
+import { ingestWebhook, processWebhookDelivery } from "../automation/webhook-ingress.js";
+import type { WebhookDeliveryPayload } from "../platform/DoTasks.js";
 import { WebhookStore, type WebhookUpsertInput } from "../automation/webhooks.js";
 import { EmailStore } from "../channels/email.js";
 import { handleInboundEmail } from "../channels/email-service.js";
 import { summarizeEntries } from "../channels/summary.js";
-import { ThreadIds, type ThreadRow } from "../channels/threads.js";
+import { Threads, type ThreadRow } from "../channels/Threads.js";
 import type { Env } from "../env.js";
 import { exportPortableZip } from "../files/backup-export.js";
 import { FileStore } from "../files/store.js";
 import { WorkspaceStore } from "../files/workspace.js";
-import { ExecutionGuards } from "../lib/guards.js";
+import { Guards } from "../runtime/Guards.js";
 import { isTriageSession } from "../lib/text.js";
 import { CatalogStore } from "../mcp/catalog-store.js";
 import { McpHub, type McpToolPolicy } from "../mcp/hub.js";
@@ -56,7 +53,7 @@ import { classifyProviderFailure } from "../runtime/resilience.js";
 import { StepLog } from "../runtime/steps.js";
 import { SubagentPool } from "../runtime/subagents.js";
 import { DEFAULT_LOCAL_OWNER } from "../security/access.js";
-import { Vault } from "../security/vault.js";
+import { Vault } from "../storage/Vault.js";
 import { extractDeliveryId } from "../security/webhook-auth.js";
 import type { ConversationSqliteStorage } from "../storage/conversation-storage.js";
 import { Deliverables } from "../storage/Deliverables.js";
@@ -93,9 +90,9 @@ export const DEFAULT_OWNER = DEFAULT_LOCAL_OWNER;
 export class TockDO extends DurableObject<Env> {
   readonly domain: DomainRuntime;
   private readonly settingsStore: Settings["Service"];
-  private readonly vault: Vault;
+  private readonly vault: Vault["Service"];
   private readonly memory: UnifiedMemory;
-  private readonly guards: ExecutionGuards;
+  private readonly guards: Guards["Service"];
   private readonly mcp: McpHub;
   private readonly catalog: CatalogStore;
   private readonly plugins: PluginStore;
@@ -121,7 +118,7 @@ export class TockDO extends DurableObject<Env> {
   private demoModels: Promise<void> | undefined;
   private readonly credentials: CredentialStore;
   private readonly chatLog: ChatLog;
-  private readonly threads: ThreadIds;
+  private readonly threads: Threads["Service"];
   private readonly steps: StepLog;
   private readonly stream: SessionStreamHub;
   private readonly runState: RunStateStore;
@@ -146,17 +143,17 @@ export class TockDO extends DurableObject<Env> {
 
   readonly scheduler = new Scheduler({
     callbacks: {
-      runRoutine: async (p: { routineId: string }) => { this.guards.resetSlice(); await runExecuteRoutine(this.kikoCtx, p.routineId, false); },
-      retryRoutine: async (p: { routineId: string }) => { this.guards.resetSlice(); await runExecuteRoutine(this.kikoCtx, p.routineId, true); },
-      runPipeline: async (p: { pipelineId: string; input?: string }) => { this.guards.resetSlice(); await executePipeline(this.kikoCtx, p.pipelineId, p.input ?? ""); },
-      advancePipeline: async (p: { runId: string }) => { this.guards.resetSlice(); await advancePipelineRun(this.kikoCtx, p.runId); },
-      sweepStuck: async () => { this.guards.resetSlice(); await this.runState.sweepStuck(); },
-      sweepAnswered: async () => { this.guards.resetSlice(); await this.runState.sweepStuck(); },
-      runFollowup: async (p: { sessionId: string; note: string }) => { this.guards.resetSlice(); await this.executeFollowup(p.sessionId, p.note); },
-      consolidateMemory: async (p: { sessionId: string }) => { this.guards.resetSlice(); await ops.consolidateSessionMemory(this.kikoCtx, p.sessionId); },
-      refreshArtifact: async (p: { artifactId: string }) => { this.guards.resetSlice(); await refreshArtifactWithBroadcast(this.kikoCtx, p.artifactId); },
+      runRoutine: async (p: { routineId: string }) => { this.domain.runSync(this.guards.resetSlice()); await runExecuteRoutine(this.kikoCtx, p.routineId, false); },
+      retryRoutine: async (p: { routineId: string }) => { this.domain.runSync(this.guards.resetSlice()); await runExecuteRoutine(this.kikoCtx, p.routineId, true); },
+      runPipeline: async (p: { pipelineId: string; input?: string }) => { this.domain.runSync(this.guards.resetSlice()); await executePipeline(this.kikoCtx, p.pipelineId, p.input ?? ""); },
+      advancePipeline: async (p: { runId: string }) => { this.domain.runSync(this.guards.resetSlice()); await advancePipelineRun(this.kikoCtx, p.runId); },
+      sweepStuck: async () => { this.domain.runSync(this.guards.resetSlice()); await this.runState.sweepStuck(); },
+      sweepAnswered: async () => { this.domain.runSync(this.guards.resetSlice()); await this.runState.sweepStuck(); },
+      runFollowup: async (p: { sessionId: string; note: string }) => { this.domain.runSync(this.guards.resetSlice()); await this.executeFollowup(p.sessionId, p.note); },
+      consolidateMemory: async (p: { sessionId: string }) => { this.domain.runSync(this.guards.resetSlice()); await ops.consolidateSessionMemory(this.kikoCtx, p.sessionId); },
+      refreshArtifact: async (p: { artifactId: string }) => { this.domain.runSync(this.guards.resetSlice()); await refreshArtifactWithBroadcast(this.kikoCtx, p.artifactId); },
       processWebhook: async (payload: WebhookDeliveryPayload) => {
-        this.guards.resetSlice();
+        this.domain.runSync(this.guards.resetSlice());
         try {
           await processWebhookDelivery(this.kikoCtx, payload);
         } catch (err) {
@@ -170,7 +167,7 @@ export class TockDO extends DurableObject<Env> {
 
   readonly harness = new PiHarness({
     storage: async (doStorage) => {
-      this.piStorage = openPiStorage(doStorage, this.threads);
+      this.piStorage = openPiStorage(doStorage, this.domain, this.threads);
       return this.piStorage;
     },
     harness: async ({ storage, context, onWake }) => {
@@ -191,7 +188,8 @@ export class TockDO extends DurableObject<Env> {
     this.owner = env.EMAIL_OWNER?.trim() || DEFAULT_LOCAL_OWNER;
     this.domain = makeDomainRuntime({
       ctx, env, scheduler: this.scheduler,
-      announce: (ev, p) => this.stream.announce(ev, p),
+      // Changes made while the constructor is still wiring (before the stream hub exists) have no listener yet.
+      announce: (ev, p) => this.stream?.announce(ev, p),
       sessions: {
         owner: () => this.owner,
         wake: (o) => this.wakeSession(o),
@@ -203,22 +201,23 @@ export class TockDO extends DurableObject<Env> {
       },
     });
     this.settingsStore = this.domain.runSync(Settings);
-    this.threads = new ThreadIds(ctx.storage.sql);
+    this.threads = this.domain.runSync(Threads);
     this.steps = new StepLog(ctx.storage.sql);
-    this.threads.thread(ROOT_SESSION);
-    this.vault = new Vault(ctx.storage.sql, env.VAULT_MASTER_KEY ?? "");
-    const built = buildModels(this.vault);
+    this.domain.runSync(this.threads.thread(ROOT_SESSION));
+    this.vault = this.domain.runSync(Vault);
+    const built = buildModels(this.domain, this.vault);
     this.models = built.models;
     this.credentials = built.credentials;
     this.memory = new UnifiedMemory(ctx.storage, createProviderEmbedder(this.credentials, env));
-    this.guards = new ExecutionGuards();
+    this.guards = this.domain.runSync(Guards);
     this.chatLog = new ChatLog(ctx.storage.sql);
     this.stream = new SessionStreamHub({
+      domain: this.domain,
       ctx, harness: this.harness, threads: this.threads, chatLog: this.chatLog, steps: this.steps,
       guards: this.guards, runningSessions: this.runningSessions, queuedSessions: this.queuedSessions,
       onRunView: (sid, view) => this.announceRun(sid, view),
       onPlaced: (sid, opId) => this.lastOperationId.set(sid, opId),
-      publicPayload: (p) => publicPayload(this.threads, p),
+      publicPayload: (p) => publicPayload(this.domain, this.threads, p),
       warn: (k, m, c) => this.warn(k, m, c),
     });
     this.runState = new RunStateStore({
@@ -230,7 +229,7 @@ export class TockDO extends DurableObject<Env> {
       announceQueue: (sid) => this.stream.announceQueue(sid),
       warn: (k, m, c) => this.warn(k, m, c),
     });
-    this.mcp = new McpHub(ctx.storage, this.vault, this.guards, this.mcpManager, (ev) => this.stream.announce("mcp.failure", ev));
+    this.mcp = new McpHub(this.domain, ctx.storage, this.vault, this.guards, this.mcpManager, (ev) => this.stream.announce("mcp.failure", ev));
     this.oauth = new McpOAuthStore(ctx.storage.sql);
     this.subagents = new SubagentPool(
       ctx.storage.sql,
@@ -239,9 +238,9 @@ export class TockDO extends DurableObject<Env> {
       (rec) => this.stream.announce("subagent.updated", rec),
     );
     this.files = new FileStore(ctx.storage.sql, env.FILES);
-    this.skills = new SkillStore(ctx.storage.sql, this.guards, env.GITHUB_TOKEN);
-    this.plugins = new PluginStore(ctx.storage.sql, this.skills, this.guards, env);
-    this.catalog = new CatalogStore(ctx.storage.sql, this.guards, env, {
+    this.skills = new SkillStore(this.domain, ctx.storage.sql, this.guards, env.GITHUB_TOKEN);
+    this.plugins = new PluginStore(this.domain, ctx.storage.sql, this.skills, this.guards, env);
+    this.catalog = new CatalogStore(this.domain, ctx.storage.sql, this.guards, env, {
       listMcpViews: () => this.mcp.listServerViews(),
       listConnectedComposioToolkits: () => this.mcp.listConnectedComposioToolkits(),
       syncComposioConnectedToolkits: (slugs) => this.mcp.syncComposioConnectedToolkits(slugs),
@@ -260,7 +259,7 @@ export class TockDO extends DurableObject<Env> {
     this.tasks = this.domain.runSync(Tasks);
     this.deliverables = this.domain.runSync(Deliverables);
     this.notes = new NoteStore(ctx.storage.sql);
-    this.push = new PushNotifier(ctx.storage.sql, this.guards, {
+    this.push = new PushNotifier(this.domain, ctx.storage.sql, this.guards, {
       publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT,
     });
     this.djs = createDjsRuntime(
@@ -305,7 +304,7 @@ export class TockDO extends DurableObject<Env> {
       consolidateSessionMemory: (sid, entries) => ops.consolidateSessionMemory(this.kikoCtx, sid, entries),
       warn: (k, m, c) => this.warn(k, m, c),
     };
-    attachDomainSync(this.kikoCtx, (ev, p) => this.stream.announce(ev, p));
+    attachDomainSync(this.kikoCtx, (ev, p) => this.stream.announce(ev, p), (session) => this.domain.runSync(this.threads.threadOfSession(session)));
   }
 
   async onStart(): Promise<void> {
@@ -381,7 +380,7 @@ export class TockDO extends DurableObject<Env> {
   }
 
   async onRequest(request: Request): Promise<Response> {
-    this.guards.resetSlice();
+    this.domain.runSync(this.guards.resetSlice());
     if (this.mcp.isOAuthCallback(request)) {
       const response = await this.mcp.handleOAuthCallback(request);
       this.stream.announce("domain.changed", { domain: "mcp", action: "refresh" });
@@ -400,7 +399,7 @@ export class TockDO extends DurableObject<Env> {
       const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
       this.ctx.acceptWebSocket(server, [OWNER_WS_TAG]);
       writeAttachment(server, { owner, chatSubs: [], appSubIds: [] });
-      this.ctx.waitUntil(Promise.allSettled([this.vault.resolve(`llm:${OPENCODE_PROVIDER}`).catch(() => undefined), this.mcp.prewarmEnabled()]));
+      this.ctx.waitUntil(Promise.allSettled([this.domain.runPromise(this.vault.resolve(`llm:${OPENCODE_PROVIDER}`)).catch(() => undefined), this.mcp.prewarmEnabled()]));
       return new Response(null, { status: 101, webSocket: client });
     }
     return Response.json({ ok: true, service: "kiko" });
@@ -408,7 +407,7 @@ export class TockDO extends DurableObject<Env> {
 
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     await this.lifecycle.start();
-    this.guards.resetSlice();
+    this.domain.runSync(this.guards.resetSlice());
     const attachment = readAttachment(ws);
     if (attachment.owner) this.owner = attachment.owner;
     await dispatchWebSocketMessage(ws, message, {
@@ -418,7 +417,7 @@ export class TockDO extends DurableObject<Env> {
       unsubscribe: (s, id) => {
         const removedThreads = this.stream.unsubscribeSocket(s, id);
         for (const threadId of removedThreads) {
-          const sid = this.threads.session(threadId);
+          const sid = this.domain.runSync(this.threads.session(threadId));
           if (sid && this.canStopSessionWatch(sid)) {
             void this.stream.stopSessionWatch(sid);
           }
@@ -433,7 +432,7 @@ export class TockDO extends DurableObject<Env> {
       try { ws.close(code, reason); } catch (cause) { this.warn("ws:close", "webSocketClose failed", cause); }
     }
     for (const sub of attachment.chatSubs) {
-      const sid = this.threads.session(sub.threadId);
+      const sid = this.domain.runSync(this.threads.session(sub.threadId));
       if (sid && this.canStopSessionWatch(sid)) {
         void this.stream.stopSessionWatch(sid);
       }
@@ -466,7 +465,7 @@ export class TockDO extends DurableObject<Env> {
       await ops.syncSessionModel(this.kikoCtx, opts.sessionId);
     }
     if (watch) await this.stream.ensureSessionWatch(opts.sessionId);
-    this.guards.startTurn(opts.sessionId);
+    this.domain.runSync(this.guards.startTurn(opts.sessionId));
   }
 
   private canStopSessionWatch(sessionId: string): boolean {
@@ -511,12 +510,12 @@ export class TockDO extends DurableObject<Env> {
       const freshId = String(fresh.id);
       // Heal onto the caller's thread (or the thread already bound to the dead
       // session) so the fresh conversation never spawns a ghost thread.
-      const tid = threadId ?? this.threads.threadOfSession(sessionId);
+      const tid = threadId ?? this.domain.runSync(this.threads.threadOfSession(sessionId));
       if (tid && tid !== MAIN_THREAD_ID) {
-        if (this.threads.session(tid)) {
-          this.threads.rebind(tid, freshId);
+        if (this.domain.runSync(this.threads.session(tid))) {
+          this.domain.runSync(this.threads.rebind(tid, freshId));
         } else {
-          this.threads.bind(tid, freshId);
+          this.domain.runSync(this.threads.bind(tid, freshId));
         }
       }
       return freshId;
@@ -526,7 +525,7 @@ export class TockDO extends DurableObject<Env> {
   private async wakeSession(opts: WakeSessionOptions): Promise<PiReceipt & { readonly sessionId?: string }> {
     const liveSessionId = await this.ensureLiveSession(
       opts.sessionId,
-      opts.threadId ?? this.threads.threadOfSession(opts.sessionId),
+      opts.threadId ?? this.domain.runSync(this.threads.threadOfSession(opts.sessionId)),
     );
     this.wakingSessions.add(liveSessionId);
     try {
@@ -636,7 +635,7 @@ export class TockDO extends DurableObject<Env> {
       if (this.runningSessions.has(sessionId)) return;
       this.cancelMcpIdleDisconnect();
       this.runningSessions.add(sessionId);
-      this.guards.startTurn(sessionId);
+      this.domain.runSync(this.guards.startTurn(sessionId));
     } else {
       // First !busy reconcile in this instance (e.g. after hibernation, when
       // runningSessions was reset and a plain transition check would skip
@@ -648,7 +647,7 @@ export class TockDO extends DurableObject<Env> {
       if (!wasRunning && !firstReconcile) return;
       if (wasRunning) {
         this.runningSessions.delete(sessionId);
-        this.stream.flushStreaming(this.threads.threadOfSession(sessionId) ?? sessionId);
+        this.stream.flushStreaming(this.domain.runSync(this.threads.threadOfSession(sessionId)) ?? sessionId);
         emitFailure = true;
       }
     }
@@ -668,11 +667,11 @@ export class TockDO extends DurableObject<Env> {
   private async settleTurn(sessionId: string, failure: { reason: string; detail?: string } | undefined): Promise<void> {
     const entries = await this.harness.session(sessionId).messages();
     const summary = summarizeEntries(entries);
-    const threadId = this.threads.threadOfSession(sessionId) ?? sessionId;
+    const threadId = this.domain.runSync(this.threads.threadOfSession(sessionId)) ?? sessionId;
     const reply = entries.flatMap((e) => e.model ?? []).findLast((m) => m.role === "assistant");
-    if (reply) this.guards.noteSpoke(sessionId);
+    if (reply) this.domain.runSync(this.guards.noteSpoke(sessionId));
     const at = failure?.reason === "aborted" ? 0 : typeof reply?.timestamp === "number" ? reply.timestamp : Date.now();
-    const meta = this.isTriageSessionId(sessionId) ? null : this.threads.replied(threadId, at, summary);
+    const meta = this.isTriageSessionId(sessionId) ? null : this.domain.runSync(this.threads.replied(threadId, at, summary));
     if (meta) this.broadcastMeta(threadId, meta);
     const settledRun = this.routines.settleByOperationOrSession(
       this.lastOperationId.get(sessionId),
@@ -782,9 +781,9 @@ export class TockDO extends DurableObject<Env> {
       if (
         !this.isTriageSessionId(sid) &&
         !this.subagents.isSubagentConversation(sid) &&
-        !this.threads.threadOfSession(sid)
+        !this.domain.runSync(this.threads.threadOfSession(sid))
       ) {
-        this.threads.thread(sid);
+        this.domain.runSync(this.threads.thread(sid));
       }
       if (s.busy) {
         this.runningSessions.add(sid);
@@ -808,7 +807,7 @@ export class TockDO extends DurableObject<Env> {
 
   private async listSessionSummaries() {
     const busy = await this.busySessions();
-    const unsummarized = this.threads.unsummarized();
+    const unsummarized = this.domain.runSync(this.threads.unsummarized());
     if (unsummarized.length > 0) {
       await Promise.all(unsummarized.slice(0, 3).map(({ id, session }) => this.backfillSummary(id, session)));
       if (unsummarized.length > 3) {
@@ -816,21 +815,21 @@ export class TockDO extends DurableObject<Env> {
       }
     }
     const asks = this.runState.listPendingAsks();
-    const settled = this.threads.autoSettle(Date.now(), (s) => busy.has(s) || asks.has(s) || this.queuedSessions.has(s));
+    const settled = this.domain.runSync(this.threads.autoSettle(Date.now(), (s) => busy.has(s) || asks.has(s) || this.queuedSessions.has(s)));
     if (settled.length) {
       this.stream.announce("threads.settled", { settled: settled.map(({ threadId, meta }) => ({ threadId, settledAt: meta.settledAt })) });
     }
-    const cut = this.threads.settledCut();
-    const rows = this.threads.list().filter((r) => !cut || !r.meta.archived || (r.meta.settledAt ?? 0) >= cut.before);
+    const cut = this.domain.runSync(this.threads.settledCut());
+    const rows = this.domain.runSync(this.threads.list()).filter((r) => !cut || !r.meta.archived || (r.meta.settledAt ?? 0) >= cut.before);
     return { threads: this.listed(rows, busy, asks), olderSettled: cut };
   }
 
   private async backfillSummary(threadId: string, session: string): Promise<void> {
     try {
-      this.threads.summarize(threadId, summarizeEntries(await this.harness.session(session).messages()));
+      this.domain.runSync(this.threads.summarize(threadId, summarizeEntries(await this.harness.session(session).messages())));
     } catch (cause) {
       this.warn(`session.list:${threadId}`, `pi session ${session} could not be read for ${threadId}`, cause);
-      this.threads.markSummaryAttempted(threadId, Date.now());
+      this.domain.runSync(this.threads.markSummaryAttempted(threadId, Date.now()));
     }
   }
 
@@ -841,10 +840,10 @@ export class TockDO extends DurableObject<Env> {
   }
 
   private async executeFollowup(sessionId: string, note: string): Promise<void> {
-    this.guards.resetSlice();
+    this.domain.runSync(this.guards.resetSlice());
     await this.wakeSession({
       sessionId,
-      threadId: this.threads.threadOfSession(sessionId) ?? null,
+      threadId: this.domain.runSync(this.threads.threadOfSession(sessionId)) ?? null,
       text: `[scheduled-followup] ${note}`,
       runContextQuery: note,
       background: true,
@@ -896,11 +895,11 @@ export class TockDO extends DurableObject<Env> {
   async flushQueuedNotifications() { await this.lifecycle.start(); return ops.flushQueuedNotifications(this.kikoCtx); }
   async setSecret(name: string, value: string, description = "", scopes = "", origin = "") {
     await this.lifecycle.start();
-    await this.vault.set(name, value, description, scopes, origin);
+    await this.domain.runPromise(this.vault.set(name, value, description, scopes, origin));
     await this.mcp.invalidateSecret(name);
     return { saved: true as const };
   }
-  async listSecrets() { await this.lifecycle.start(); return this.vault.listMeta(); }
+  async listSecrets() { await this.lifecycle.start(); return this.domain.runSync(this.vault.listMeta()); }
   async uploadFile(name: string, mime: string, bytes: Uint8Array, sessionId?: string): Promise<FileMeta> { await this.lifecycle.start(); return this.files.put(name, mime, bytes, sessionId ?? null); }
   async getFile(id: string) { await this.lifecycle.start(); return this.files.get(id); }
   async getFileMetaOrInline(id: string): Promise<{ readonly kind: "r2"; readonly meta: FileMeta; readonly r2Key: string } | { readonly kind: "inline"; readonly meta: FileMeta; readonly bytes: Uint8Array } | null> {
@@ -967,12 +966,12 @@ export class TockDO extends DurableObject<Env> {
   async oauthListGrants(owner: string) { await this.lifecycle.start(); return this.oauth.listGrants(owner); }
   async oauthRevokeGrant(owner: string, idPrefix: string) { await this.lifecycle.start(); return this.oauth.revokeGrant(owner, idPrefix); }
   async connectMcpOAuth(name: string, url: string, callbackHost: string) { await this.lifecycle.start(); return this.mcp.connectOAuth(name, url, callbackHost); }
-  async runCodemode(code: string, params: Record<string, unknown> = {}): Promise<DjsRunResult> { await this.lifecycle.start(); this.guards.resetSlice(); return this.djs.runCode(code, params); }
+  async runCodemode(code: string, params: Record<string, unknown> = {}): Promise<DjsRunResult> { await this.lifecycle.start(); this.domain.runSync(this.guards.resetSlice()); return this.djs.runCode(code, params); }
   async writeMemory(batch: Parameters<UnifiedMemory["applyBatch"]>[0]) { await this.lifecycle.start(); return this.memory.applyBatch(batch); }
   async searchMemory(query: string, limit = 6, channelId?: string) { await this.lifecycle.start(); return this.memory.searchHybrid(query, limit, channelId); }
   async listChannelsForMcp() {
     await this.lifecycle.start();
-    return this.threads.list().map((c) => ({ id: c.id, title: c.meta.title ?? c.title, preview: c.preview, unread: c.meta.unread, archived: c.meta.archived, folder: c.meta.folder }));
+    return this.domain.runSync(this.threads.list()).map((c) => ({ id: c.id, title: c.meta.title ?? c.title, preview: c.preview, unread: c.meta.unread, archived: c.meta.archived, folder: c.meta.folder }));
   }
   async readWorkspaceFile(path: string) { await this.lifecycle.start(); return { path, content: this.workspace.read(path) }; }
   async readWorkspaceEntry(path: string) { await this.lifecycle.start(); return this.workspace.readEntry(path); }
@@ -982,7 +981,7 @@ export class TockDO extends DurableObject<Env> {
   async sendChannelMessageForMcp(text: string, channelId?: string) {
     await this.lifecycle.start();
     if (channelId !== undefined && channelId !== "") {
-      const targetSession = this.threads.session(channelId);
+      const targetSession = this.domain.runSync(this.threads.session(channelId));
       if (!targetSession) throw new Error(`unknown_channel:${channelId}`);
       return { ...(await this.chatPrompt(text, targetSession, { threadId: channelId })), channelId };
     }
@@ -996,14 +995,14 @@ export class TockDO extends DurableObject<Env> {
     await this.lifecycle.start();
     const liveSessionId = await this.ensureLiveSession(
       sessionId,
-      opts?.threadId ?? this.threads.threadOfSession(sessionId),
+      opts?.threadId ?? this.domain.runSync(this.threads.threadOfSession(sessionId)),
     );
     await this.prepareWake(
       { sessionId: liveSessionId, threadId: opts?.threadId ?? null, text, model: opts?.model, thinkingLevel: opts?.thinkingLevel },
       this.stream.viewed(liveSessionId),
     );
     const res = await this.harness.prompt(text, { session: liveSessionId });
-    if (res.text) this.guards.noteSpoke(liveSessionId);
+    if (res.text) this.domain.runSync(this.guards.noteSpoke(liveSessionId));
     return { status: res.status, text: res.text, reason: res.reason };
   }
 }

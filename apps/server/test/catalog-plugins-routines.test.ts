@@ -1,12 +1,15 @@
+import * as Effect from "effect/Effect";
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import type { Threads } from "../src/channels/Threads.js";
+import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { MCPClientManager } from "agents/mcp/client";
 import type { AppEvent, DomainChangedPayload } from "@kiko/protocol";
 import { executeRoutine, type RoutineRunnerDeps } from "../src/automation/routine-runner.js";
 import { RoutineStore, type RoutineSchedulerLike } from "../src/automation/routines.js";
 import type { TockDO } from "../src/do/index.js";
 import { zipEntries } from "../src/files/zip.js";
-import { ExecutionGuards } from "../src/lib/guards.js";
+
 import { CANONICAL_CATEGORIES, CatalogStore, canonicalizeCategory } from "../src/mcp/catalog-store.js";
 import {
   McpHub,
@@ -18,7 +21,8 @@ import { SkillStore } from "../src/memory/skills.js";
 import { SubagentPool } from "../src/runtime/subagents.js";
 import { createCoreTools } from "../src/runtime/tools/core.js";
 import type { KikoToolsDeps } from "../src/runtime/tools/helpers.js";
-import { Vault } from "../src/security/vault.js";
+import { Vault } from "../src/storage/Vault.js";
+import { domainOf as vaultDomainOf, freshGuards, runtimeFor } from "./support/domain.js";
 import { Settings } from "../src/storage/Settings.js";
 import { domainOf } from "./support/domain.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
@@ -39,7 +43,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
 
-      const guards = new ExecutionGuards();
+      const guards = freshGuards();
       const seenAuthHeaders: string[] = [];
       const seenIfNoneMatch: string[] = [];
       let manifestHits = 0;
@@ -96,8 +100,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         return new Response("not found", { status: 404 });
       }) as typeof fetch;
 
-      const store = new CatalogStore(
-        sql,
+      const store = new CatalogStore(runtimeFor(state), sql,
         guards,
         { GITHUB_TOKEN: "ghp_test_token" },
         { listMcpViews: () => [], listPlugins: () => [], listSkills: () => [] },
@@ -160,8 +163,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
 
-      const guards = new ExecutionGuards();
-      const skills = new SkillStore(sql, guards, "ghp_plugin_token");
+      const guards = freshGuards();
+      const skills = new SkillStore(runtimeFor(state), sql, guards, "ghp_plugin_token");
       let seenAuthHeader: string | null = null;
       let currentSha = "aaaa1111bbbb2222";
 
@@ -202,8 +205,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         return new Response("not found", { status: 404 });
       }) as typeof fetch;
 
-      const plugins = new PluginStore(
-        sql,
+      const plugins = new PluginStore(runtimeFor(state), sql,
         skills,
         guards,
         { GITHUB_TOKEN: "ghp_plugin_token" },
@@ -383,11 +385,10 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         sql.exec(`UPDATE tock_catalog_sources SET enabled = 0 WHERE id = ?`, id);
       }
 
-      const guards = new ExecutionGuards();
+      const guards = freshGuards();
 
       // 1. Without COMPOSIO_API_KEY: non-fatal empty result with a clear note.
-      const storeWithoutKey = new CatalogStore(
-        sql,
+      const storeWithoutKey = new CatalogStore(runtimeFor(state), sql,
         guards,
         {},
         { listMcpViews: () => [], listPlugins: () => [], listSkills: () => [] },
@@ -489,8 +490,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         });
       }) as typeof fetch;
 
-      const store = new CatalogStore(
-        sql,
+      const store = new CatalogStore(runtimeFor(state), sql,
         guards,
         { COMPOSIO_API_KEY: SECRET },
         { listMcpViews: () => [], listPlugins: () => [], listSkills: () => [] },
@@ -574,7 +574,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(canonicalizeCategory("cloud-storage")).toBe("Storage");
       expect(canonicalizeCategory("unmapped-gibberish-tag-xyz")).toBe("Other");
 
-      const guards = new ExecutionGuards();
+      const guards = freshGuards();
       const manifestIfNoneMatch: Array<string | null> = [];
       const seenSignals: boolean[] = [];
       let failComposioPage2 = false;
@@ -667,8 +667,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         return new Response("not found", { status: 404 });
       }) as typeof fetch;
 
-      const store = new CatalogStore(
-        sql,
+      const store = new CatalogStore(runtimeFor(state), sql,
         guards,
         { COMPOSIO_API_KEY: "test-key" },
         { listMcpViews: () => [], listPlugins: () => [], listSkills: () => [] },
@@ -787,9 +786,10 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
 
       // 2. McpHub behaviors: freshSignIn/reconnect token retry, secret header eviction,
       //    handleOAuthCallback restoration, auth eviction clearing toolCache + index, Composio sync/error envelope
-      const vault = new Vault(sql, "test-master-key-32-bytes-minimum-1234");
-      await vault.set("api_secret", "super-secret-val", "API key", "", "https://secret.example.com");
-      const guards = new ExecutionGuards();
+      const vaultDomain = vaultDomainOf(instance);
+      const vault = vaultDomain.runSync(Vault);
+      await vaultDomain.runPromise(vault.set("api_secret", "super-secret-val", "API key", "", "https://secret.example.com"));
+      const guards = freshGuards();
 
       let invalidatedTokensCount = 0;
       let connectAttempts = 0;
@@ -887,7 +887,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         },
       } as unknown as MCPClientManager;
 
-      const hub = new McpHub(state.storage, vault, guards, fakeManager);
+      const hub = new McpHub(vaultDomain, state.storage, vault, guards, fakeManager);
 
       // 2a. freshSignIn invalidates tokens once on generic state === "failed" and retries
       const oauthRec = await hub.upsertServer("linear-oauth", "https://mcp.linear.app/mcp", {}, "oauth");
@@ -1015,8 +1015,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
 
-      const guards = new ExecutionGuards();
-      const skills = new SkillStore(sql, guards);
+      const guards = freshGuards();
+      const skills = new SkillStore(runtimeFor(state), sql, guards);
 
       // Create a manual skill and a foreign plugin skill that must NEVER be stolen
       skills.upsert({ name: "shared-skill", source: "manual", description: "My manual skill", bodyMd: "# Manual" });
@@ -1075,7 +1075,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         return new Response("not found", { status: 404 });
       }) as typeof fetch;
 
-      const plugins = new PluginStore(sql, skills, guards, {}, mockFetch);
+      const plugins = new PluginStore(runtimeFor(state), sql, skills, guards, {}, mockFetch);
 
       // All-404 repo fails closed with zero DB writes
       phase = "all-404";
@@ -1198,11 +1198,11 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       // 4. executeRoutine re-arms cron routine BEFORE early overlap return, and emits domain.changed on start & finish
       const announced: Array<{ event: string; payload: unknown }> = [];
       const runnerDeps = {
-        guards: new ExecutionGuards(),
+        guards: freshGuards(),
         routines,
         domain,
         settingsStore,
-        threads: { session: () => undefined },
+        threads: { session: () => Effect.undefined },
         push: { listQueued: () => [], drainQueued: () => [] },
         tasks: { list: () => [] },
         emails: { listRecent: () => [] },
@@ -1337,8 +1337,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
 
-      const guards = new ExecutionGuards();
-      const skills = new SkillStore(sql, guards, "ghp_tree_token");
+      const guards = freshGuards();
+      const skills = new SkillStore(runtimeFor(state), sql, guards, "ghp_tree_token");
       const rawFetches: string[] = [];
 
       const extraTreeEntries = Array.from({ length: 50 }, (_, idx) => ({
@@ -1415,7 +1415,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         return new Response("not found", { status: 404 });
       }) as typeof fetch;
 
-      const plugins = new PluginStore(sql, skills, guards, { GITHUB_TOKEN: "ghp_tree_token" }, mockFetch);
+      const plugins = new PluginStore(runtimeFor(state), sql, skills, guards, { GITHUB_TOKEN: "ghp_tree_token" }, mockFetch);
       const installed = await plugins.install({
         slug: "pstack",
         repoUrl: "https://github.com/acme/suite/tree/main/plugins/pstack",
@@ -1571,8 +1571,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("marketplace-parity@test"));
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
-      const guards = new ExecutionGuards();
-      const skills = new SkillStore(sql, guards);
+      const guards = freshGuards();
+      const skills = new SkillStore(runtimeFor(state), sql, guards);
 
       const mockFetch = (async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -1604,9 +1604,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         return new Response("not found", { status: 404 });
       }) as typeof fetch;
 
-      const plugins = new PluginStore(sql, skills, guards, {}, mockFetch);
-      const catalog = new CatalogStore(
-        sql,
+      const plugins = new PluginStore(runtimeFor(state), sql, skills, guards, {}, mockFetch);
+      const catalog = new CatalogStore(runtimeFor(state), sql,
         guards,
         {},
         {
@@ -1760,11 +1759,11 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       );
       const wakeCalls: Array<{ sessionId: string; threadId?: string | null }> = [];
       const runnerDeps = {
-        guards: new ExecutionGuards(),
+        guards: freshGuards(),
         routines,
         domain,
         settingsStore,
-        threads: { session: (tid: string) => (tid === "chan-routine-1" ? "stale-session-1" : undefined) },
+        threads: { session: (tid: string) => Effect.succeed(tid === "chan-routine-1" ? "stale-session-1" : undefined) },
         push: { listQueued: () => [], drainQueued: () => [] },
         tasks: { list: () => [] },
         emails: { listRecent: () => [] },
@@ -1925,7 +1924,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       // 4. Orphaned / missing Pi session auto-healing in TockDO.wakeSession
       await runInDurableObject(client.stub, async (instance: TockDO, state) => {
         const inner = instance as unknown as {
-          threads: { bind(tid: string, sid: string): void; session(tid: string): string | undefined };
+          threads: Threads["Service"];
+          domain: DomainRuntime;
           wakeSession: (opts: {
             sessionId: string;
             threadId?: string | null;
@@ -1935,7 +1935,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
           harness: { conversation(id: string): Promise<unknown> };
         };
         const orphanThreadId = "11111111-1111-4111-8111-111111111111";
-        inner.threads.bind(orphanThreadId, "999999");
+        inner.domain.runSync(inner.threads.bind(orphanThreadId, "999999"));
 
         const receipt = await inner.wakeSession({
           sessionId: "999999",
@@ -1945,13 +1945,13 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         });
         expect(receipt.sessionId).toBeTruthy();
         expect(receipt.sessionId).not.toBe("999999");
-        expect(inner.threads.session(orphanThreadId)).toBe(receipt.sessionId);
+        expect(inner.domain.runSync(inner.threads.session(orphanThreadId))).toBe(receipt.sessionId);
         // The healed session actually exists in PiHarness
         await expect(inner.harness.conversation(receipt.sessionId!)).resolves.toBeDefined();
 
         // Also heals non-numeric legacy session IDs ("Invalid pi session")
         const legacyThreadId = "22222222-2222-4222-8222-222222222222";
-        inner.threads.bind(legacyThreadId, "legacy-nonexistent-session");
+        inner.domain.runSync(inner.threads.bind(legacyThreadId, "legacy-nonexistent-session"));
         const legacyReceipt = await inner.wakeSession({
           sessionId: "legacy-nonexistent-session",
           threadId: legacyThreadId,
@@ -1960,7 +1960,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         });
         expect(legacyReceipt.sessionId).toBeTruthy();
         expect(legacyReceipt.sessionId).not.toBe("legacy-nonexistent-session");
-        expect(inner.threads.session(legacyThreadId)).toBe(legacyReceipt.sessionId);
+        expect(inner.domain.runSync(inner.threads.session(legacyThreadId))).toBe(legacyReceipt.sessionId);
 
         // HEARTBEAT_TRIAGE_SESSION heals to a real Pi session stored in tock_meta and reuses it
         const hb1 = await inner.wakeSession({
@@ -2001,8 +2001,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         sql.exec(`UPDATE tock_catalog_sources SET enabled = 0 WHERE id = ?`, id);
       }
 
-      const guards = new ExecutionGuards();
-      const skills = new SkillStore(sql, guards);
+      const guards = freshGuards();
+      const skills = new SkillStore(runtimeFor(state), sql, guards);
       let treeFetchCount = 0;
 
       const mockFetch = (async (input: RequestInfo | URL) => {
@@ -2069,9 +2069,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         return new Response("Not Found", { status: 404 });
       }) as typeof fetch;
 
-      const plugins = new PluginStore(sql, skills, guards, { GITHUB_TOKEN: "ghp_test" }, mockFetch);
-      const catalog = new CatalogStore(
-        sql,
+      const plugins = new PluginStore(runtimeFor(state), sql, skills, guards, { GITHUB_TOKEN: "ghp_test" }, mockFetch);
+      const catalog = new CatalogStore(runtimeFor(state), sql,
         guards,
         { GITHUB_TOKEN: "ghp_test" },
         {
@@ -2179,7 +2178,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(bySlug.get("academy-guide")).toBe("Academy Guide");
 
       // 6. McpHub clears stale lastError & lastFailureKind on successful callTool / ensureConnected
-      const vault = new Vault(sql, "test-master-key-32-bytes-minimum-1234");
+      const vaultDomain = vaultDomainOf(_instance);
+      const vault = vaultDomain.runSync(Vault);
       const fakeConnections: Record<string, { connectionState: string }> = {};
       const fakeManager = {
         mcpConnections: fakeConnections,
@@ -2196,7 +2196,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         removeServer: async () => {},
       } as unknown as MCPClientManager;
 
-      const hub = new McpHub(state.storage, vault, guards, fakeManager);
+      const hub = new McpHub(vaultDomain, state.storage, vault, guards, fakeManager);
       const srv = await hub.upsertServer("composio", "https://connect.composio.dev/mcp", {}, "headers");
       sql.exec(
         `UPDATE tock_mcp_servers SET last_error = 'transient_503', last_failure_kind = 'unreachable' WHERE id = ?`,

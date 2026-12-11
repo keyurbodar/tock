@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
+import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import { downloadUrlToKiko } from "../src/files/download.js";
 import { zipEntries } from "../src/files/zip.js";
 import type { FileStore } from "../src/files/store.js";
 type StoredFileRecord = Awaited<ReturnType<FileStore["put"]>>;
 import type { WorkspaceStore } from "../src/files/workspace.js";
-import type { Vault } from "../src/security/vault.js";
+import type { Vault } from "../src/storage/Vault.js";
 
 function makeMemoryDeps() {
   const storedFiles = new Map<string, { meta: StoredFileRecord; bytes: Uint8Array }>();
@@ -36,15 +40,12 @@ function makeMemoryDeps() {
   } as unknown as WorkspaceStore;
 
   const vault = {
-    async injectForUrl(_targetUrl: string, value: string) {
-      return value;
-    },
-    async injectRecordForUrl(_targetUrl: string, record: Record<string, string>) {
-      return record;
-    },
-  } as unknown as Vault;
+    injectForUrl: (_targetUrl: string, value: string) => Effect.succeed(value),
+    injectRecordForUrl: (_targetUrl: string, record: Record<string, string>) => Effect.succeed(record),
+  } as unknown as Vault["Service"];
+  const domain = ManagedRuntime.make(Layer.empty) as unknown as DomainRuntime;
 
-  return { files, workspace, vault, storedFiles, workspaceFiles };
+  return { domain, files, workspace, vault, storedFiles, workspaceFiles };
 }
 
 function makeTar(entries: Record<string, string>): Uint8Array {

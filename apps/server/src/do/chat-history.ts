@@ -1,17 +1,19 @@
 import { entryWindow, type EntryRecord, type EntryWindow, type ToolResultContent } from "@kiko/protocol";
 import type { PiHarness } from "agents/harness/pi";
-import { isThreadId, type ThreadIds } from "../channels/threads.js";
+import { isThreadId, type Threads } from "../channels/Threads.js";
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import { publicEntries } from "./stream-diff.js";
 
-/** What reading a chat's transcript needs: thread ids and the pi harness. */
+/** What reading a chat's transcript needs: the thread service, the domain runtime and the pi harness. */
 interface TranscriptSource {
-  readonly threads: ThreadIds;
+  readonly threads: Threads["Service"];
+  readonly domain: DomainRuntime;
   readonly harness: PiHarness;
 }
 
 const transcript = async (source: TranscriptSource, asked: string): Promise<readonly EntryRecord[]> => {
-  const threadId = isThreadId(asked) ? asked : (source.threads.threadOfSession(asked) ?? asked);
-  const session = source.threads.session(threadId);
+  const threadId = isThreadId(asked) ? asked : (source.domain.runSync(source.threads.threadOfSession(asked)) ?? asked);
+  const session = source.domain.runSync(source.threads.session(threadId));
   return session === undefined ? [] : publicEntries(await source.harness.session(session).messages());
 };
 

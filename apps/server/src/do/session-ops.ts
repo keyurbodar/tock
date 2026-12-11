@@ -68,7 +68,7 @@ const VALID_THINKING_LEVELS = new Set<ThinkingLevelOption>(["off", "minimal", "l
 
 export async function syncSessionModel(ctx: KikoContext, sessionId: string): Promise<void> {
   await ctx.modelsReadyNow();
-  const chCfg = ctx.threads.channelConfigBySession(sessionId)?.config;
+  const chCfg = ctx.domain.runSync(ctx.threads.channelConfigBySession(sessionId))?.config;
   const creds = await ctx.credentials.list().catch(() => []);
   const configuredProviders = new Set(creds.map((c) => c.providerId));
   const configuredSpec = chCfg?.model ?? ctx.domain.runSync(ctx.settingsStore.get()).model;
@@ -122,8 +122,8 @@ export async function nameThread(
   text: string,
   preferredModel?: string,
 ): Promise<void> {
-  const threadId = ctx.threads.thread(sessionId);
-  if (threadId === MAIN_THREAD_ID || ctx.threads.named(threadId) || ctx.naming.has(threadId)) return;
+  const threadId = ctx.domain.runSync(ctx.threads.thread(sessionId));
+  if (threadId === MAIN_THREAD_ID || ctx.domain.runSync(ctx.threads.named(threadId)) || ctx.naming.has(threadId)) return;
   ctx.naming.add(threadId);
   try {
     await ctx.modelsReadyNow();
@@ -147,7 +147,7 @@ export async function nameThread(
           }
         : null,
     );
-    const meta = ctx.threads.name(threadId, named);
+    const meta = ctx.domain.runSync(ctx.threads.name(threadId, named));
     if (meta) ctx.broadcastMeta(threadId, meta);
   } finally {
     ctx.naming.delete(threadId);
@@ -169,14 +169,14 @@ export async function consolidateSessionMemory(
   const spec = chatModelSpec(ctx.env, cfg.backgroundModel || cfg.model);
   const model = usesDemo(spec) ? undefined : resolveModel(ctx.models, spec, ctx.env);
   if (!model) return;
-  const channelId = ctx.threads.channelConfigBySession(sessionId)?.threadId ?? null;
+  const channelId = ctx.domain.runSync(ctx.threads.channelConfigBySession(sessionId))?.threadId ?? null;
   try {
     await ctx.memory.consolidateWithModel(
       ctx.models,
       model,
       sessionId,
       entries.map((e) => JSON.stringify(e)).join("\n"),
-      (text) => ctx.vault.redact(text),
+      (text) => ctx.domain.runPromise(ctx.vault.redact(text)),
       channelId,
     );
   } catch (err) {
@@ -297,17 +297,17 @@ export async function configureSession(
   // Persist onto the thread row so reloads (syncSessionModel reads the channel
   // config) keep the choice, and broadcast thread.meta so other tabs follow.
   const threadId =
-    ctx.threads.threadOfSession(sessionId) ?? (sessionId === ROOT_SESSION ? MAIN_THREAD_ID : undefined);
+    ctx.domain.runSync(ctx.threads.threadOfSession(sessionId)) ?? (sessionId === ROOT_SESSION ? MAIN_THREAD_ID : undefined);
   if (threadId) {
-    const prev = ctx.threads.channelConfig(threadId);
+    const prev = ctx.domain.runSync(ctx.threads.channelConfig(threadId));
     const modelChanged = opts.model !== undefined && prev?.model !== opts.model;
     const thinkingChanged = opts.thinkingLevel !== undefined && prev?.thinkingLevel !== opts.thinkingLevel;
     if (prev && (modelChanged || thinkingChanged)) {
-      ctx.threads.configureChannel(threadId, {
+      ctx.domain.runSync(ctx.threads.configureChannel(threadId, {
         ...(opts.model !== undefined ? { model: opts.model } : {}),
         ...(opts.thinkingLevel !== undefined ? { thinkingLevel: opts.thinkingLevel } : {}),
-      });
-      const meta = ctx.threads.meta(threadId);
+      }));
+      const meta = ctx.domain.runSync(ctx.threads.meta(threadId));
       if (meta) ctx.broadcastMeta(threadId, meta);
     }
   }

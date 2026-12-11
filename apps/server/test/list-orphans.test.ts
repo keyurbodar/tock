@@ -1,7 +1,8 @@
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
-import { ThreadIds } from "../src/channels/threads.js";
+import { Threads } from "../src/channels/Threads.js";
+import { runtimeFor } from "./support/domain.js";
 import { connect } from "./support/rpc.js";
 import type { TockDO } from "../src/do/index.js";
 
@@ -24,7 +25,7 @@ async function addOrphan(stub: DurableObjectStub<TockDO>, threadId: string, sess
     );
     // Rows load once in the constructor: re-read them so the insert is visible to the running object, as it is for a row
     // that was already in storage when the object started.
-    (instance as unknown as { threads: ThreadIds }).threads = new ThreadIds(state.storage.sql);
+    (instance as unknown as { threads: Threads["Service"] }).threads = runtimeFor(state).runSync(Threads);
   });
 }
 

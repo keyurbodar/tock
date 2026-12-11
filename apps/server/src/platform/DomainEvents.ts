@@ -2,11 +2,12 @@ import type { DomainChangedPayload, SyncDomain } from "@kiko/protocol";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { DoStorage } from "./DoStorage.js";
 
 export interface DomainChange {
   readonly action: DomainChangedPayload["action"];
   readonly id?: string;
-  /** A thread (channel) id, already resolved from any session id by the emitting service. */
+  /** A thread id, or a pi session id that is resolved to its thread before it is sent. */
   readonly channelId?: string | null;
 }
 
@@ -21,22 +22,34 @@ export class DomainEvents extends Context.Service<
 >()("@kiko/server/platform/DomainEvents") {}
 
 export const layer = (announce: (event: string, payload: unknown) => void) =>
-  Layer.succeed(
+  Layer.effect(
     DomainEvents,
-    DomainEvents.of({
-      announce: Effect.fn("DomainEvents.announce")((event: string, payload: unknown) =>
-        Effect.sync(() => announce(event, payload)),
-      ),
-      changed: Effect.fn("DomainEvents.changed")((domain: SyncDomain, change: DomainChange) =>
-        Effect.sync(() => {
-          const payload: DomainChangedPayload = {
-            domain,
-            action: change.action,
-            ...(change.id !== undefined ? { id: change.id } : {}),
-            ...(change.channelId !== undefined ? { channelId: change.channelId } : {}),
-          };
-          announce("domain.changed", payload);
-        }),
-      ),
+    Effect.gen(function* () {
+      const { sql } = yield* DoStorage;
+      const threadOf = (raw: string): string =>
+        sql
+          .exec<{ id: string }>(
+            "SELECT id FROM tock_threads WHERE session = ? AND deleted = 0",
+            raw,
+          )
+          .toArray()[0]?.id ?? raw;
+      return DomainEvents.of({
+        announce: Effect.fn("DomainEvents.announce")((event: string, payload: unknown) =>
+          Effect.sync(() => announce(event, payload)),
+        ),
+        changed: Effect.fn("DomainEvents.changed")((domain: SyncDomain, change: DomainChange) =>
+          Effect.sync(() => {
+            const payload: DomainChangedPayload = {
+              domain,
+              action: change.action,
+              ...(change.id !== undefined ? { id: change.id } : {}),
+              ...(change.channelId !== undefined
+                ? { channelId: change.channelId ? threadOf(change.channelId) : null }
+                : {}),
+            };
+            announce("domain.changed", payload);
+          }),
+        ),
+      });
     }),
   );

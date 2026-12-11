@@ -2,7 +2,7 @@ import { ROOT_SESSION, type PiReceipt } from "agents/harness/pi";
 import type { SurfaceDataPatch } from "@kiko/protocol/surface";
 import { clipOneLine } from "../lib/text.js";
 import type { EmailThreadRecord, EmailStore } from "../channels/email.js";
-import type { ThreadIds } from "../channels/threads.js";
+import type { Threads } from "../channels/Threads.js";
 import type { DjsRuntime } from "../runtime/djs.js";
 import type { TaskRecord, Tasks } from "../storage/Tasks.js";
 import type { McpHub } from "../mcp/hub.js";
@@ -10,7 +10,7 @@ import type { Settings } from "../storage/Settings.js";
 import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type { Surfaces } from "../storage/Surfaces.js";
 import type { WorkspaceStore } from "../files/workspace.js";
-import type { ExecutionGuards } from "../lib/guards.js";
+import type { Guards } from "../runtime/Guards.js";
 import { sha256Hex } from "../lib/crypto.js";
 import { isWithinQuietHours, type PushNotifier } from "./push.js";
 import {
@@ -104,11 +104,11 @@ export function assembleMorningBriefSnapshot(
 }
 
 export interface RoutineRunnerDeps {
-  readonly guards: ExecutionGuards;
+  readonly guards: Guards["Service"];
   readonly routines: RoutineStore;
   readonly domain: DomainRuntime;
   readonly settingsStore: Settings["Service"];
-  readonly threads: ThreadIds;
+  readonly threads: Threads["Service"];
   readonly push: PushNotifier;
   readonly tasks: Tasks["Service"];
   readonly emails: EmailStore;
@@ -270,7 +270,7 @@ export async function executeRoutine(
   isRetry = false,
   opts?: { readonly manual?: boolean },
 ): Promise<{ ran: boolean; skippedUnchanged: boolean; wokeModel: boolean; runId?: string }> {
-  deps.guards.resetSlice();
+  deps.domain.runSync(deps.guards.resetSlice());
   const manual = opts?.manual === true;
   const routine = deps.routines.get(routineId);
   if (!routine || (!routine.enabled && !manual)) {
@@ -315,7 +315,7 @@ export async function executeRoutine(
   const targetSession =
     routine.id === HEARTBEAT_ROUTINE_ID
       ? HEARTBEAT_TRIAGE_SESSION
-      : ((routine.channelId ? deps.threads.session(routine.channelId) : undefined) ?? ROOT_SESSION);
+      : ((routine.channelId ? deps.domain.runSync(deps.threads.session(routine.channelId)) : undefined) ?? ROOT_SESSION);
 
   try {
     let morningBriefSnapshot: MorningBriefSnapshot | null = null;

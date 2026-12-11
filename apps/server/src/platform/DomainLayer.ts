@@ -1,4 +1,7 @@
 import * as Layer from "effect/Layer";
+import * as Threads from "../channels/Threads.js";
+import * as Guards from "../runtime/Guards.js";
+import * as Vault from "../storage/Vault.js";
 import * as Visuals from "../storage/Visuals.js";
 import * as Surfaces from "../storage/Surfaces.js";
 import * as Deliverables from "../storage/Deliverables.js";
@@ -13,4 +16,7 @@ export const DomainLayer = Layer.mergeAll(
   Deliverables.layer,
   Surfaces.layer,
   Visuals.layer,
+  Vault.layer,
+  Guards.layer,
+  Threads.layer,
 ).pipe(Layer.provide(Schema.layer));

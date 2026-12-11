@@ -1,7 +1,7 @@
 import { defineSignal, type TaskId } from "@earendil-works/pi-durable";
 import { lit, obj, str, union } from "@earendil-works/pi-schema";
 import { MEMORY_TOPICS, type Mention } from "@kiko/protocol";
-import type { ChannelConfig, ThreadRow } from "../../channels/threads.js";
+import type { ChannelConfig, ThreadRow } from "../../channels/Threads.js";
 import type { DjsRuntime } from "../djs.js";
 import type { TaskRecord, Tasks } from "../../storage/Tasks.js";
 import type { McpHub } from "../../mcp/hub.js";
@@ -16,10 +16,10 @@ import type { WorkspaceStore } from "../../files/workspace.js";
 import type { PipelineRecord, PipelineRunRecord } from "../../automation/pipelines.js";
 import type { RoutineStore } from "../../automation/routines.js";
 import type { FollowupRecord, FollowupWhenInput } from "../../automation/schedule.js";
-import type { Vault } from "../../security/vault.js";
+import type { Vault } from "../../storage/Vault.js";
 import type { NotificationUrgency, NotifyResult } from "../../types.js";
 import type { WebhookErrorRecord, WebhookRecord, WebhookUpsertInput } from "../../automation/webhooks.js";
-import { clipToolResult, type ExecutionGuards } from "../../lib/guards.js";
+import { clipToolResult, type Guards } from "../Guards.js";
 import type { SubagentPool } from "../subagents.js";
 
 export interface WorkspaceUpdatedEvent {
@@ -52,8 +52,8 @@ export const OwnerAnswer = defineSignal({
 
 export interface KikoToolsDeps {
   memory: UnifiedMemory;
-  vault: Vault;
-  guards: ExecutionGuards;
+  vault: Vault["Service"];
+  guards: Guards["Service"];
   mcp: McpHub;
   subagents: SubagentPool;
   domain: DomainRuntime;

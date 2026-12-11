@@ -3,7 +3,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { CompactionTask, ToolTask, type HookRegistration } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import type { EmailStore } from "../src/channels/email.js";
-import type { ThreadIds } from "../src/channels/threads.js";
+import type { Threads } from "../src/channels/Threads.js";
 import { DjsRuntime } from "../src/runtime/djs.js";
 import type { Deliverables } from "../src/storage/Deliverables.js";
 import type { Tasks } from "../src/storage/Tasks.js";
@@ -18,15 +18,15 @@ import type { Visuals } from "../src/storage/Visuals.js";
 import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "../src/files/workspace.js";
 import {
   UPDATE_AFTER_MS,
-  type ExecutionGuards,
-} from "../src/lib/guards.js";
+  Guards,
+} from "../src/runtime/Guards.js";
 import { spillToolResult } from "../src/runtime/spillover.js";
 import { isBackgroundReadOnlyViolation } from "../src/runtime/resilience.js";
 import { SubagentPool, type SubagentStatusEvent } from "../src/runtime/subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { PipelineRunRecord, PipelineStore } from "../src/automation/pipelines.js";
 import type { RoutineStore } from "../src/automation/routines.js";
-import type { Vault } from "../src/security/vault.js";
+import type { Vault } from "../src/storage/Vault.js";
 import type { KikoContext } from "../src/do/context.js";
 import { nameThread } from "../src/do/session-ops.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
@@ -35,8 +35,8 @@ const testEnv = env as unknown as Env;
 
 interface DOInternals {
   memory: UnifiedMemory;
-  vault: Vault;
-  guards: ExecutionGuards;
+  vault: Vault["Service"];
+  guards: Guards["Service"];
   mcp: McpHub;
   subagents: SubagentPool;
   settingsStore: Settings["Service"];
@@ -50,7 +50,7 @@ interface DOInternals {
   tasks: Tasks["Service"];
   deliverables: Deliverables["Service"];
   djs: DjsRuntime;
-  threads: ThreadIds;
+  threads: Threads["Service"];
   emails: EmailStore;
   pipelines: PipelineStore;
 }
@@ -78,7 +78,7 @@ function makeDeps(
     getLastUserQuery: () => "",
     isBackgroundSession: () => false,
     getChannelForSession: () => undefined,
-    listChannels: () => doInst.threads.list(),
+    listChannels: () => doInst.domain.runSync(doInst.threads.list()),
     createChannel: async (input) => ({ channelId: "ch-new", title: input.title }),
     postToChannel: async (channelId) => ({ ok: true, channelId }),
     readChannelHistory: async () => [],
@@ -639,7 +639,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       };
       try {
         const chId = crypto.randomUUID();
-        doInst.threads.bind(chId, "sess-name-bg");
+        doInst.domain.runSync(doInst.threads.bind(chId, "sess-name-bg"));
         doInst.domain.runSync(doInst.settingsStore.update({
           model: "anthropic/claude-sonnet-4-5",
           backgroundModel: "opencode-go/deepseek-v4.1-flash",
@@ -675,7 +675,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const now = Date.now();
 
       // Elapsed past UPDATE_AFTER_MS: beforeTool must NOT consume or block; afterTool must inject update nudge.
-      doInst.guards.startTurn(sessionId, now - UPDATE_AFTER_MS - 5_000);
+      doInst.domain.runSync(doInst.guards.startTurn(sessionId, now - UPDATE_AFTER_MS - 5_000));
       const beforeUpdate = await handlers.beforeTool(
         { name: "memory_search", arguments: { query: "q1" } },
         { conversationId: sessionId },
@@ -689,7 +689,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       expect(afterUpdate?.output.map((o) => o.text).join("")).toContain("turn_budget_update");
 
       // Elapsed past 5 minutes: active working model must NOT be wall-clock blocked.
-      doInst.guards.startTurn(sessionId, now - 5 * 60_000 - 5_000);
+      doInst.domain.runSync(doInst.guards.startTurn(sessionId, now - 5 * 60_000 - 5_000));
       const beforeLong = await handlers.beforeTool(
         { name: "memory_search", arguments: { query: "q3" } },
         { conversationId: sessionId },
@@ -704,13 +704,13 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const doInst = instance as unknown as DOInternals;
 
       // 1. kiko.memorySave blocks readOnly and redacts vault secrets
-      await doInst.vault.set(
+      await doInst.domain.runPromise(doInst.vault.set(
         "STRIPE_KEY",
         "sk_live_supersecret_999",
         "Stripe",
         "",
         "https://api.stripe.com",
-      );
+      ));
       const roSave = await doInst.djs.runCode(
         `return await kiko.memorySave("fact", "should block");`,
         {},

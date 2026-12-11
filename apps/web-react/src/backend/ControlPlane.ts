@@ -1,3 +1,4 @@
+import { CONTROL_API, ConnectedBackend, ConnectJob } from "@kiko/protocol"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -17,19 +18,6 @@ export const ControlPlaneHealth = Schema.Struct({
   cfOAuthRedirectUri: Schema.String,
 })
 export type ControlPlaneHealth = typeof ControlPlaneHealth.Type
-
-const ConnectedBackend = Schema.Struct({
-  backendOrigin: Schema.String,
-  accessKey: Schema.String,
-  cfAccountId: Schema.NullOr(Schema.String),
-  cfSubdomain: Schema.NullOr(Schema.String),
-  workerName: Schema.NullOr(Schema.String),
-  r2Enabled: Schema.Boolean,
-  maxFileBytes: Schema.Number,
-  deployedVersion: Schema.NullOr(Schema.String),
-  latestVersion: Schema.NullOr(Schema.String),
-  updateAvailable: Schema.Boolean,
-})
 
 /** `GET /api/control/backend`: the signed-in user's backend, if one is connected. */
 const BackendResponse = Schema.Union([
@@ -51,6 +39,11 @@ export class ControlPlane extends Context.Service<
     readonly health: Effect.Effect<ControlPlaneHealth, ControlPlaneError>
     /** The backend connected to the user the token belongs to, stamped with that user's id. */
     readonly backend: (token: string, clerkUserId: string) => Effect.Effect<Option.Option<StoredBackend>, ControlPlaneError>
+    /** A connect job's state (C5). */
+    readonly job: (token: string, jobId: string) => Effect.Effect<ConnectJob, ControlPlaneError>
+    readonly chooseAccount: (token: string, jobId: string, accountId: string) => Effect.Effect<void, ControlPlaneError>
+    /** Resumes a failed job from its failed step, without a new OAuth sign-in. */
+    readonly retryJob: (token: string, jobId: string) => Effect.Effect<void, ControlPlaneError>
   }
 >()("@kiko/web-react/backend/ControlPlane") {}
 
@@ -79,6 +72,25 @@ export const layer = Layer.effect(
         : Option.none()
     })
 
-    return ControlPlane.of({ health, backend })
+    const job = Effect.fn("ControlPlane.job")(function* (token: string, jobId: string) {
+      return yield* http
+        .execute(HttpClientRequest.get(CONTROL_API.job(jobId)).pipe(HttpClientRequest.bearerToken(token)))
+        .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(ConnectJob)), Effect.timeout(TIMEOUT), Effect.mapError(failed("job")))
+    })
+
+    const post = (operation: string, url: string, token: string, body: unknown) =>
+      http
+        .execute(HttpClientRequest.post(url).pipe(HttpClientRequest.bearerToken(token), HttpClientRequest.bodyJsonUnsafe(body)))
+        .pipe(Effect.timeout(TIMEOUT), Effect.asVoid, Effect.mapError(failed(operation)))
+
+    const chooseAccount = Effect.fn("ControlPlane.chooseAccount")(function* (token: string, jobId: string, accountId: string) {
+      yield* post("chooseAccount", CONTROL_API.jobAccount(jobId), token, { accountId })
+    })
+
+    const retryJob = Effect.fn("ControlPlane.retryJob")(function* (token: string, jobId: string) {
+      yield* post("retryJob", CONTROL_API.jobRetry(jobId), token, {})
+    })
+
+    return ControlPlane.of({ health, backend, job, chooseAccount, retryJob })
   }),
 )

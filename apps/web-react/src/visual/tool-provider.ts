@@ -1,4 +1,4 @@
-import { rpc } from "~/lib/rpc"
+import { callBackend } from "~/backend/calls"
 
 export type KikoToolProvider = Record<
   string,
@@ -16,7 +16,7 @@ export function createKikoToolProvider(): KikoToolProvider {
       const limit = typeof args.limit === "number" ? Math.min(100, Math.max(1, args.limit)) : 25
       const prefix =
         typeof args.prefix === "string" && args.prefix.trim() ? args.prefix.trim() : undefined
-      const files = await rpc.call("file.list", {})
+      const files = await callBackend("file.list", {})
       const filtered = files.filter((f) => {
         if (!prefix) return true
         const path = (f as { readonly path?: string }).path ?? f.name
@@ -35,7 +35,7 @@ export function createKikoToolProvider(): KikoToolProvider {
     },
 
     list_routines: async () => {
-      const routines = await rpc.call("routine.list", {})
+      const routines = await callBackend("routine.list", {})
       const rows = routines.map((r) => ({
         id: r.id,
         name: r.name,
@@ -49,7 +49,7 @@ export function createKikoToolProvider(): KikoToolProvider {
     },
 
     list_mcp_servers: async () => {
-      const servers = await rpc.call("mcp.list", {})
+      const servers = await callBackend("mcp.list", {})
       const rows = servers.map((s) => ({
         id: s.id,
         name: s.name,
@@ -61,7 +61,7 @@ export function createKikoToolProvider(): KikoToolProvider {
     },
 
     list_plugins: async () => {
-      const plugins = await rpc.call("plugin.list", {})
+      const plugins = await callBackend("plugin.list", {})
       const rows = plugins.map((p) => ({
         slug: p.slug,
         name: p.name,
@@ -72,7 +72,7 @@ export function createKikoToolProvider(): KikoToolProvider {
     },
 
     list_skills: async () => {
-      const skills = await rpc.call("skill.list", {})
+      const skills = await callBackend("skill.list", {})
       const rows = skills.map((s) => ({
         name: s.name,
         description: s.description,
@@ -89,10 +89,10 @@ export function createKikoToolProvider(): KikoToolProvider {
         throw new Error("toggle_routine requires enabled to be a boolean")
       }
       const enabled = args.enabled
-      const routines = await rpc.call("routine.list", {})
+      const routines = await callBackend("routine.list", {})
       const existing = routines.find((r) => r.id === id)
       if (!existing) throw new Error(`Routine ${id} not found`)
-      await rpc.call("routine.upsert", {
+      await callBackend("routine.upsert", {
         routine: {
           id: existing.id,
           name: existing.name,
@@ -117,14 +117,14 @@ export function createKikoToolProvider(): KikoToolProvider {
     run_routine: async (args) => {
       const id = typeof args.id === "string" ? args.id.trim() : ""
       if (!id) throw new Error("run_routine requires a routine id")
-      await rpc.call("routine.runNow", { routineId: id })
+      await callBackend("routine.runNow", { routineId: id })
       return { ok: true, id, triggered: true }
     },
 
     list_workspace_files: async (args) => {
       const prefix = typeof args.prefix === "string" && args.prefix.trim() ? args.prefix.trim() : undefined
       const limit = typeof args.limit === "number" ? Math.min(200, Math.max(1, args.limit)) : 50
-      const res = await rpc.call("workspace.list", prefix ? { prefix } : {})
+      const res = await callBackend("workspace.list", prefix ? { prefix } : {})
       const rows = (res.files ?? []).slice(0, limit).map((f) => ({
         path: f.path,
         size: f.size,
@@ -136,7 +136,7 @@ export function createKikoToolProvider(): KikoToolProvider {
     read_workspace_file: async (args) => {
       const path = typeof args.path === "string" ? args.path.trim() : ""
       if (!path) throw new Error("read_workspace_file requires a path")
-      const res = (await rpc.call("workspace.read", { path })) as {
+      const res = (await callBackend("workspace.read", { path })) as {
         readonly path?: string
         readonly content?: string
         readonly updatedAt?: number
@@ -162,7 +162,7 @@ export function createKikoToolProvider(): KikoToolProvider {
       const query = typeof args.query === "string" ? args.query.trim() : ""
       if (!query) return { rows: [], count: 0 }
       const limit = typeof args.limit === "number" ? Math.min(50, Math.max(1, args.limit)) : 20
-      const res = await rpc.call("workspace.search", { query, limit })
+      const res = await callBackend("workspace.search", { query, limit })
       const raw = (res as { readonly hits?: unknown } | null)?.hits ?? res
       const rows = Array.isArray(raw) ? raw : []
       return { rows, count: rows.length }
@@ -171,7 +171,7 @@ export function createKikoToolProvider(): KikoToolProvider {
     list_mcp_tools: async (args) => {
       const serverName = typeof args.serverName === "string" ? args.serverName.trim() : ""
       if (!serverName) throw new Error("list_mcp_tools requires a serverName")
-      const res = await rpc.call("mcp.tools", { serverName })
+      const res = await callBackend("mcp.tools", { serverName })
       const raw = (res as { readonly tools?: unknown } | null)?.tools ?? res
       const rows = Array.isArray(raw) ? raw : []
       return { rows, count: rows.length }

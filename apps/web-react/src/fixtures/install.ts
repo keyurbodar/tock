@@ -16,7 +16,8 @@ import {
   type SyncDomain,
 } from "@kiko/protocol"
 import { mergeOpenUI } from "@kiko/protocol/visual/patch"
-import { setRpcTransport, type ConnectionState, type EventOf, type RpcTransport } from "~/lib/rpc"
+import type { ConnectionPhase } from "~/backend/connection-model"
+import type { EventOf } from "~/backend/ConnectionSupervisor"
 import {
   DESIGN_THREAD_ID,
   fixtureAnswer,
@@ -31,36 +32,15 @@ import {
 
 type ChatListener = (event: ChatEvent) => void
 
-class FixtureRpcTransport implements RpcTransport {
-  readonly stateRef: SubscriptionRef.SubscriptionRef<ConnectionState> = Effect.runSync(
-    SubscriptionRef.make<ConnectionState>("closed"),
+/** The fake backend behind fixture mode (VITE_FIXTURES=1); `fixtures/connection.ts` serves it as ConnectionSupervisor. */
+class FixtureRpcTransport {
+  readonly phase: SubscriptionRef.SubscriptionRef<ConnectionPhase> = Effect.runSync(
+    SubscriptionRef.make<ConnectionPhase>({ _tag: "Connected", generation: 1 }),
   )
   readonly appEvents: PubSub.PubSub<AppEvent> = Effect.runSync(PubSub.unbounded<AppEvent>())
   private readonly chats = new Map<string, Set<ChatListener>>()
   private readonly seq = new Map<string, number>()
   private version = 1
-
-  get state(): ConnectionState {
-    return SubscriptionRef.getUnsafe(this.stateRef)
-  }
-
-  start(): void {
-    queueMicrotask(() => {
-      Effect.runSync(SubscriptionRef.set(this.stateRef, "open"))
-    })
-  }
-
-  reconnectNow(): void {}
-
-  onState(listener: (state: ConnectionState) => void): () => void {
-    const fiber = Effect.runFork(
-      SubscriptionRef.changes(this.stateRef).pipe(
-        Stream.drop(1),
-        Stream.runForEach((next) => Effect.sync(() => listener(next))),
-      ),
-    )
-    return () => void Effect.runFork(Fiber.interrupt(fiber))
-  }
 
   async call<Tag extends RequestTag>(tag: Tag, payload: PayloadOf<Tag>): Promise<ResponseOf<Tag>> {
     const answer = (value: unknown) => value as ResponseOf<Tag>
@@ -391,9 +371,11 @@ export interface KikoVerifyHandle {
   addFixtureChannel: (title: string) => string
 }
 
+let transportInstance: FixtureRpcTransport | undefined
+export const fixtureTransport = (): FixtureRpcTransport => (transportInstance ??= new FixtureRpcTransport())
+
 export function installFixtures(): void {
-  const transport = new FixtureRpcTransport()
-  setRpcTransport(transport)
+  const transport = fixtureTransport()
 
   if (typeof window !== "undefined") {
     const realFetch = window.fetch.bind(window)

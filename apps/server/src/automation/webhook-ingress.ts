@@ -1,7 +1,9 @@
+import type { WebhookDeliveryPayload } from "../platform/DoTasks.js";
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import { ROOT_SESSION, type PiReceipt } from "agents/harness/pi";
-import type { ThreadIds } from "../channels/threads.js";
+import type { Threads } from "../channels/Threads.js";
 import type { DjsRuntime } from "../runtime/djs.js";
-import type { Vault } from "../security/vault.js";
+import type { Vault } from "../storage/Vault.js";
 import type { WakeSessionOptions } from "../types.js";
 import {
   defaultWebhookSecretName,
@@ -11,10 +13,11 @@ import {
 import { verifyWebhookAuth } from "../security/webhook-auth.js";
 
 export interface WebhookIngressDeps {
+  readonly domain: DomainRuntime;
   readonly webhooks: WebhookStore;
-  readonly vault: Vault;
+  readonly vault: Vault["Service"];
   readonly djs: DjsRuntime;
-  readonly threads: ThreadIds;
+  readonly threads: Threads["Service"];
   readonly scheduler: {
     set(
       when: Date | string | number,
@@ -23,15 +26,6 @@ export interface WebhookIngressDeps {
     ): Promise<unknown>;
   };
   readonly wakeSession: (opts: WakeSessionOptions) => Promise<PiReceipt>;
-}
-
-export interface WebhookDeliveryPayload {
-  readonly hookId: string;
-  readonly deliveryId: string;
-  readonly headers: Record<string, string>;
-  readonly payload: unknown;
-  readonly filterPlugin?: string;
-  readonly channelId?: string;
 }
 
 export interface WebhookIngestInput {
@@ -67,7 +61,8 @@ export interface WebhookInlineResult {
 }
 
 async function authenticateWebhook(
-  vault: Vault,
+  domain: DomainRuntime,
+  vault: Vault["Service"],
   input: {
     readonly hookId: string;
     readonly hook: WebhookRecord | null;
@@ -85,7 +80,7 @@ async function authenticateWebhook(
   }
   if (input.verifiedAtEdge) return { ok: true };
   const secretName = input.hook ? input.hook.secretName : defaultWebhookSecretName(input.hookId);
-  const expected = await vault.resolve(secretName);
+  const expected = await domain.runPromise(vault.resolve(secretName));
   if (!expected) {
     return { ok: false, code: "unauthorized", reason: "invalid_webhook_token" };
   }
@@ -99,7 +94,7 @@ async function authenticateWebhook(
 }
 
 async function acceptWebhookDelivery(
-  deps: Pick<WebhookIngressDeps, "webhooks" | "vault">,
+  deps: Pick<WebhookIngressDeps, "webhooks" | "vault" | "domain">,
   input: Omit<WebhookIngestInput, "payload">,
 ): Promise<
   | { readonly status: "rejected"; readonly code: "webhook_disabled" | "unauthorized"; readonly reason: string }
@@ -112,7 +107,7 @@ async function acceptWebhookDelivery(
     }
 > {
   const hook = deps.webhooks.getHook(input.hookId);
-  const auth = await authenticateWebhook(deps.vault, {
+  const auth = await authenticateWebhook(deps.domain, deps.vault, {
     hookId: input.hookId,
     hook,
     token: input.token,
@@ -141,7 +136,7 @@ async function acceptWebhookDelivery(
 }
 
 export async function processWebhookDelivery(
-  deps: Pick<WebhookIngressDeps, "djs" | "webhooks" | "threads" | "wakeSession">,
+  deps: Pick<WebhookIngressDeps, "djs" | "webhooks" | "threads" | "wakeSession" | "domain">,
   input: WebhookDeliveryPayload,
 ): Promise<{ filtered: boolean; channelId?: string; error?: string }> {
   try {
@@ -158,7 +153,7 @@ export async function processWebhookDelivery(
 }
 
 async function processWebhookDeliveryInner(
-  deps: Pick<WebhookIngressDeps, "djs" | "webhooks" | "threads" | "wakeSession">,
+  deps: Pick<WebhookIngressDeps, "djs" | "webhooks" | "threads" | "wakeSession" | "domain">,
   input: WebhookDeliveryPayload,
 ): Promise<{ filtered: boolean; channelId?: string; error?: string }> {
   let summary: string | undefined;
@@ -187,7 +182,7 @@ async function processWebhookDeliveryInner(
   }
 
   const targetSession =
-    (routedChannelId ? deps.threads.session(routedChannelId) : undefined) ?? ROOT_SESSION;
+    (routedChannelId ? deps.domain.runSync(deps.threads.session(routedChannelId)) : undefined) ?? ROOT_SESSION;
   const text = summary
     ? `[webhook:${input.hookId}] ${summary}`
     : `[webhook:${input.hookId}] ${JSON.stringify(input.payload).slice(0, 4000)}`;

@@ -1,13 +1,15 @@
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import { ROOT_SESSION, type PiReceipt } from "agents/harness/pi";
 import { buildRawMime, parseMimeEmail, type EmailStore } from "./email.js";
-import type { ThreadIds } from "./threads.js";
+import type { Threads } from "./Threads.js";
 import type { Env } from "../env.js";
 import { formatFileRef, type FileStore } from "../files/store.js";
 import type { WakeSessionOptions } from "../types.js";
 
 export interface EmailServiceDeps {
+  readonly domain: DomainRuntime;
   readonly env: Env;
-  readonly threads: ThreadIds;
+  readonly threads: Threads["Service"];
   readonly emails: EmailStore;
   readonly files: FileStore;
   readonly syncSessionModel: (sessionId: string) => Promise<void>;
@@ -30,7 +32,7 @@ export async function handleInboundEmail(
   duplicate?: boolean;
 }> {
   const localPart = to.split("@")[0]?.trim().toLowerCase() ?? "";
-  const routed = localPart ? deps.threads.findByEmailAlias(localPart) : undefined;
+  const routed = localPart ? deps.domain.runSync(deps.threads.findByEmailAlias(localPart)) : undefined;
   const targetSession = routed?.session ?? ROOT_SESSION;
   // Dedupe by Message-ID before storing attachments or waking the session.
   const inboundMessageId = messageId?.trim() || null;
@@ -122,12 +124,13 @@ export async function handleInboundEmail(
 
 function resolveFromAddress(
   env: Pick<Env, "EMAIL_DOMAIN" | "EMAIL_OWNER">,
-  threads: ThreadIds,
+  runtime: DomainRuntime,
+  threads: Threads["Service"],
   channelId?: string | null,
 ): string {
   const domain = env.EMAIL_DOMAIN?.trim().toLowerCase();
   if (channelId && domain) {
-    const alias = threads.channelConfig(channelId)?.emailAlias;
+    const alias = runtime.runSync(threads.channelConfig(channelId))?.emailAlias;
     if (alias) return `${alias}@${domain}`;
   }
   if (env.EMAIL_OWNER?.trim()) return env.EMAIL_OWNER.trim();
@@ -136,7 +139,7 @@ function resolveFromAddress(
 }
 
 export async function sendOutboundEmail(
-  deps: Pick<EmailServiceDeps, "env" | "threads">,
+  deps: Pick<EmailServiceDeps, "env" | "threads" | "domain">,
   input: {
     channelId?: string | null;
     to: string;
@@ -150,7 +153,7 @@ export async function sendOutboundEmail(
     return { ok: false, error: "email_sending_not_configured" };
   }
   try {
-    const from = resolveFromAddress(deps.env, deps.threads, input.channelId);
+    const from = resolveFromAddress(deps.env, deps.domain, deps.threads, input.channelId);
     const { messageId, raw } = buildRawMime({
       from,
       to: input.to,
@@ -176,7 +179,7 @@ export async function sendOutboundEmail(
 }
 
 export async function replyOutboundEmail(
-  deps: Pick<EmailServiceDeps, "env" | "threads" | "emails">,
+  deps: Pick<EmailServiceDeps, "env" | "threads" | "emails" | "domain">,
   input: { channelId?: string | null; emailId?: string; body: string },
 ): Promise<{ ok: boolean; messageId?: string; error?: string }> {
   const target = input.emailId

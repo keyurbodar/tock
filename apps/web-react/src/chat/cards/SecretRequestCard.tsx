@@ -3,7 +3,7 @@ import { Check, ExternalLink, Eye, EyeOff, Minus, ShieldCheck } from "lucide-rea
 import type { OrchestrationV2TurnItem } from "@kiko/client/contracts/index"
 import { WorkLogRow } from "~/components/chat/TimelineWorkLog"
 import { Button, buttonClass } from "~/components/ui/button"
-import { rpc } from "~/lib/rpc"
+import { callBackend } from "~/backend/calls"
 import { cn } from "~/lib/utils"
 import { answerAsk } from "~/state/app-store"
 
@@ -128,7 +128,7 @@ function PendingSecretForm({
     // A password field that leaves the page with text in it can prompt to save a login, so it empties first.
     setValue("")
     try {
-      await rpc.call("vault.set", {
+      await callBackend("vault.set", {
         name: item.vaultName ?? item.placeholder ?? item.label,
         value: typed,
         description: item.reason,

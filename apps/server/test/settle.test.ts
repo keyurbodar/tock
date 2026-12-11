@@ -1,7 +1,9 @@
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import type { Threads } from "../src/channels/Threads.js";
+import { domainOf } from "./support/domain.js";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
-import { NEWEST_SETTLED_KEPT, resolveAutoSettlementAt } from "../src/channels/threads.js";
+import { NEWEST_SETTLED_KEPT, resolveAutoSettlementAt } from "../src/channels/Threads.js";
 import { connect, until } from "./support/rpc.js";
 
 const DAY = 86_400_000;
@@ -71,8 +73,9 @@ describe("session list", () => {
     const threadId = crypto.randomUUID();
     await kiko.call("chat.send", { sessionId: threadId, text: "hello" });
     await runInDurableObject(kiko.stub, async (instance) => {
-      const threads = (instance as unknown as { threads: { autoSettle: (now: number, held: () => boolean) => { threadId: string }[] } }).threads;
-      expect(threads.autoSettle(Date.now() + 8 * DAY, () => false).map((change) => change.threadId)).toContain(idle);
+      const domain = domainOf(instance);
+      const threads = (instance as unknown as { threads: Threads["Service"] }).threads;
+      expect(domain.runSync(threads.autoSettle(Date.now() + 8 * DAY, () => false)).map((change) => change.threadId)).toContain(idle);
     });
     const list = await kiko.call("session.list");
     expect(list.threads.find((row) => row.id === idle)?.meta.archived).toBe(true);

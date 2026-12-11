@@ -7,11 +7,11 @@ import { describe, expect, it } from "vitest";
 import type { PipelineStore } from "../src/automation/pipelines.js";
 import type { RoutineStore } from "../src/automation/routines.js";
 import type { WebhookStore } from "../src/automation/webhooks.js";
-import type { ThreadIds } from "../src/channels/threads.js";
+import type { Threads } from "../src/channels/Threads.js";
 import type { TockDO } from "../src/do/index.js";
 import type { FileStore } from "../src/files/store.js";
 import { resolveWorkspacePath, type WorkspaceStore } from "../src/files/workspace.js";
-import type { ExecutionGuards } from "../src/lib/guards.js";
+import type { Guards } from "../src/runtime/Guards.js";
 import type { McpHub } from "../src/mcp/hub.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import type { UnifiedMemory } from "../src/memory/store.js";
@@ -19,7 +19,7 @@ import type { DjsRuntime } from "../src/runtime/djs.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { WorkspaceUpdatedEvent } from "../src/runtime/tools/helpers.js";
-import type { Vault } from "../src/security/vault.js";
+import type { Vault } from "../src/storage/Vault.js";
 import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
@@ -32,8 +32,8 @@ const testEnv = env as unknown as Env;
 
 interface DOInternals {
   memory: UnifiedMemory;
-  vault: Vault;
-  guards: ExecutionGuards;
+  vault: Vault["Service"];
+  guards: Guards["Service"];
   mcp: McpHub;
   subagents: SubagentPool;
   settingsStore: Settings["Service"];
@@ -46,7 +46,7 @@ interface DOInternals {
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
   djs: DjsRuntime;
-  threads: ThreadIds;
+  threads: Threads["Service"];
   pipelines: PipelineStore;
   webhooks: WebhookStore;
 }
@@ -72,7 +72,7 @@ function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): Kik
     getLastUserQuery: () => "",
     isBackgroundSession: () => false,
     getChannelForSession: () => undefined,
-    listChannels: () => doInst.threads.list(),
+    listChannels: () => doInst.domain.runSync(doInst.threads.list()),
     createChannel: async (input) => ({ channelId: "ch-new", title: input.title }),
     postToChannel: async (channelId) => ({ ok: true, channelId }),
     readChannelHistory: async () => [],

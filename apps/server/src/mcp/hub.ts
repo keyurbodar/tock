@@ -1,10 +1,11 @@
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import { MCPClientManager } from "agents/mcp/client";
 import { DurableObjectOAuthClientProvider } from "agents/mcp/do-oauth-client-provider";
 import { newConnectorId } from "@kiko/protocol";
 import { McpCallError, runSettledBounded } from "../lib/effect.js";
 import { parseJsonStringList } from "../lib/sql.js";
-import type { ExecutionGuards } from "../lib/guards.js";
-import type { Vault } from "../security/vault.js";
+import type { Guards } from "../runtime/Guards.js";
+import type { Vault } from "../storage/Vault.js";
 import type { McpFailureKind, McpServerRecord, McpServerView } from "../types.js";
 import {
   classifyAppFailure,
@@ -42,8 +43,8 @@ const FAILURE_NOTIFY_COOLDOWN_MS = 60_000;
 export class McpHub {
   private readonly storage: DurableObjectStorage;
   private readonly sql: SqlStorage;
-  private readonly vault: Vault;
-  private readonly guards: ExecutionGuards;
+  private readonly vault: Vault["Service"];
+  private readonly guards: Guards["Service"];
   private readonly index: McpToolIndex;
   private readonly onFailure?: (event: McpFailureEvent) => void;
   private readonly lastFailureNotifiedAt = new Map<string, number>();
@@ -54,9 +55,10 @@ export class McpHub {
   readonly manager: MCPClientManager;
 
   constructor(
+    private readonly domain: DomainRuntime,
     storage: DurableObjectStorage,
-    vault: Vault,
-    guards: ExecutionGuards,
+    vault: Vault["Service"],
+    guards: Guards["Service"],
     manager?: MCPClientManager,
     onFailure?: (event: McpFailureEvent) => void,
   ) {
@@ -570,13 +572,13 @@ export class McpHub {
       }
       throw new Error(`mcp_${server.name}_sign_in_required`);
     }
-    const check = this.guards.recordSubrequest(1);
+    const check = this.domain.runSync(this.guards.recordSubrequest(1));
     if (!check.allowed) {
       throw new Error(`subrequest_budget_exceeded_${check.limit}`);
     }
     const rawHeaders = JSON.parse(server.headersJson || "{}") as Record<string, string>;
     const secretRefs = referencedSecrets(server.headersJson);
-    const resolvedHeaders = await this.vault.injectRecordForUrl(server.url, rawHeaders);
+    const resolvedHeaders = await this.domain.runPromise(this.vault.injectRecordForUrl(server.url, rawHeaders));
     // Detect unresolved {{secret:...}} templates before connecting: sending the
     // literal placeholder would fail with a misleading auth error (and the
     // placeholder must never reach the remote server).
@@ -821,7 +823,7 @@ export class McpHub {
     if (!isToolAllowed(toolName, server)) {
       throw new Error(`mcp_tool_blocked:${serverName}/${toolName}`);
     }
-    const check = this.guards.recordSubrequest(1);
+    const check = this.domain.runSync(this.guards.recordSubrequest(1));
     if (!check.allowed) {
       throw new Error(`subrequest_budget_exceeded_${check.limit}`);
     }
@@ -852,7 +854,7 @@ export class McpHub {
     }
     this.clearLastError(server.name);
     const serialized = typeof result === "string" ? result : JSON.stringify(result);
-    const safe = await this.vault.redact(serialized);
+    const safe = await this.domain.runPromise(this.vault.redact(serialized));
     try {
       return JSON.parse(safe);
     } catch {

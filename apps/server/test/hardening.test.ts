@@ -1,5 +1,7 @@
 import { env, evictDurableObject, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
+import { domainOf, promised, testSeed } from "./support/domain.js";
 import {
   createModels,
   fauxAssistantMessage,
@@ -13,7 +15,7 @@ import type { McpHub } from "../src/mcp/hub.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import * as Schema from "effect/Schema";
 import { Requests, SettingsPatch } from "@kiko/protocol";
-import { Vault } from "../src/security/vault.js";
+import { Vault } from "../src/storage/Vault.js";
 import { encryptWebPushPayload, fitPushPayload } from "../src/automation/push.js";
 import { isBackgroundReadOnlyViolation, needsRetry } from "../src/runtime/resilience.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
@@ -72,10 +74,12 @@ describe("kiko production hardening", () => {
   it("enforces origin-locked HTTPS secrets, fail-closed vault key, and URL/base64 redaction", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("vault-origin@test"));
     await runInDurableObject(stub, async (_instance, state) => {
-      const brokenVault = new Vault(state.storage.sql, "");
+      const keyless = makeDomainRuntime(testSeed({ ctx: state, env: { ...testEnv, VAULT_MASTER_KEY: "" } }));
+      const brokenVault = promised(keyless, keyless.runSync(Vault));
       await expect(brokenVault.set("k", "val")).rejects.toThrow("VAULT_MASTER_KEY is required");
 
-      const vault = new Vault(state.storage.sql, "test-master-key-32-bytes-minimum-1234");
+      const domain = makeDomainRuntime(testSeed({ ctx: state, env: testEnv }));
+      const vault = promised(domain, domain.runSync(Vault));
       await vault.set("openai_api_key", "sk-llm-secret-123456", "LLM key", "llm");
       await vault.set(
         "gh_pat",
@@ -324,13 +328,14 @@ describe("kiko production hardening", () => {
   it("edits a secret's name and description without its value and guards its origin", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("vault-update@test"));
     await runInDurableObject(stub, async (_instance, state) => {
-      const vault = new Vault(state.storage.sql, "test-master-key-32-bytes-minimum-1234");
+      const domain = makeDomainRuntime(testSeed({ ctx: state, env: testEnv }));
+      const vault = promised(domain, domain.runSync(Vault));
       await vault.set("gh", "ghp_first", "GitHub", "", "https://api.github.com");
       await vault.set("other", "value", "", "", "https://example.com");
 
       await vault.update("gh", { rename: "github", description: "GitHub token" });
-      expect(vault.listMeta().map((meta) => meta.name)).toEqual(["github", "other"]);
-      expect(vault.listMeta()[0]).toMatchObject({
+      expect((await vault.listMeta()).map((meta) => meta.name)).toEqual(["github", "other"]);
+      expect((await vault.listMeta())[0]).toMatchObject({
         description: "GitHub token",
         origin: "https://api.github.com",
       });
@@ -410,7 +415,7 @@ describe("kiko production hardening", () => {
   it("leaves provider keys out of the secrets list", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("vault-list@test"));
     await runInDurableObject(stub, async (instance) => {
-      const { vault } = instance as unknown as { vault: Vault };
+      const vault = promised(domainOf(instance), (instance as unknown as { vault: Vault["Service"] }).vault);
       await vault.set("llm:provider", "sk-provider", "provider API key", "llm");
       await vault.set("gh", "ghp_value", "GitHub", "", "https://api.github.com");
     });
@@ -450,7 +455,7 @@ describe("kiko production hardening", () => {
   it("refuses secret names that requests cannot reference or that belong to a provider", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("vault-names@test"));
     await runInDurableObject(stub, async (instance) => {
-      const { vault } = instance as unknown as { vault: Vault };
+      const vault = promised(domainOf(instance), (instance as unknown as { vault: Vault["Service"] }).vault);
       await vault.set("provider_key", "sk-provider", "provider API key", "llm");
       await vault.set("gh", "ghp_value", "GitHub", "", "https://api.github.com");
     });
@@ -462,9 +467,9 @@ describe("kiko production hardening", () => {
     expect((await kiko.fails("vault.set", { name: "provider_key", value: "mine" })).code).toBeTruthy();
     kiko.close();
     await runInDurableObject(stub, async (instance) => {
-      const { vault } = instance as unknown as { vault: Vault };
+      const vault = promised(domainOf(instance), (instance as unknown as { vault: Vault["Service"] }).vault);
       expect(await vault.resolve("provider_key")).toBe("sk-provider");
-      expect(vault.listMeta().map((meta) => meta.name).sort()).toEqual(["gh", "provider_key"]);
+      expect((await vault.listMeta()).map((meta) => meta.name).sort()).toEqual(["gh", "provider_key"]);
     });
   });
 

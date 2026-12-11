@@ -2,7 +2,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow";
 import { isRetryableAssistantError } from "@earendil-works/pi-ai/utils/retry";
 import { GenerationTask, hook, type HookRegistration } from "@earendil-works/pi-durable";
-import { READ_ONLY_TOOLS } from "../lib/guards.js";
+import { READ_ONLY_TOOLS } from "./Guards.js";
 
 const TRANSIENT = new RegExp(
   [
