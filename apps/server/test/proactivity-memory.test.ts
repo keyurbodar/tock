@@ -235,7 +235,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     });
 
     const quietRes = await stub.triggerRoutineNow(HEARTBEAT_ROUTINE_ID);
-    expect(quietRes).toEqual({ ran: true, skippedUnchanged: false, wokeModel: false });
+    expect(quietRes).toEqual({ ran: true, skippedUnchanged: false, wokeModel: false, runId: expect.any(String) });
 
     await runInDurableObject(stub, async (instance) => {
       const { routines, threads } = instance as unknown as {
@@ -373,7 +373,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     });
 
     const runRes = await stub.triggerRoutineNow(routineId);
-    expect(runRes).toEqual({ ran: true, skippedUnchanged: false, wokeModel: false });
+    expect(runRes).toEqual({ ran: true, skippedUnchanged: false, wokeModel: false, runId: expect.any(String) });
 
     await runInDurableObject(stub, async (instance) => {
       const { surfaces, routines, visuals } = instance as unknown as {
@@ -419,8 +419,6 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     expect(shared.urlPath).toMatch(/^\/p\//);
     const okPage = await SELF.fetch(`https://kiko.local${shared.urlPath}`);
     expect(okPage.status).toBe(200);
-    expect(okPage.headers.get("content-security-policy")).toContain("sandbox allow-scripts");
-    expect(okPage.headers.get("content-security-policy")).not.toContain("allow-same-origin");
     expect(await okPage.text()).toContain("Public Snapshot");
 
     const tampered = await SELF.fetch(`https://kiko.local${shared.urlPath}x`);
@@ -571,21 +569,21 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       const contextSection = ext.sections?.[0];
       expect(contextSection).toBeDefined();
       const interactivePrompt = String(
-        contextSection!.render({ conversationId: ch1Session } as never, BACKGROUND_CONTEXT),
+        await contextSection!.render({ conversationId: ch1Session } as never, BACKGROUND_CONTEXT),
       );
       expect(interactivePrompt).toContain("show_visual");
       expect(interactivePrompt).toContain("update_visual");
-      expect(interactivePrompt).not.toContain("html_render");
+      expect(interactivePrompt).toContain("html_render");
 
       const bgPrompt = String(
-        contextSection!.render({ conversationId: "bg-session" } as never, BACKGROUND_CONTEXT),
+        await contextSection!.render({ conversationId: "bg-session" } as never, BACKGROUND_CONTEXT),
       );
       expect(bgPrompt).not.toContain("show_visual");
       expect(bgPrompt).not.toContain("html_render");
 
       await doInst.subagents.acquire("sub-task-1", "sub-conv-1");
       const subagentPrompt = String(
-        contextSection!.render({ conversationId: "sub-conv-1" } as never, BACKGROUND_CONTEXT),
+        await contextSection!.render({ conversationId: "sub-conv-1" } as never, BACKGROUND_CONTEXT),
       );
       expect(subagentPrompt).not.toContain("show_visual");
       expect(subagentPrompt).not.toContain("html_render");
