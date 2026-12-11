@@ -254,7 +254,7 @@ const make = Effect.gen(function* () {
         scope: string;
         label: string;
         expires_at: number;
-      }>(`SELECT * FROM oauth_codes WHERE code_hash = ?`, codeHash)
+      }>(`SELECT code_hash, client_id, owner, redirect_uri, code_challenge, scope, label, expires_at FROM oauth_codes WHERE code_hash = ?`, codeHash)
       .toArray()[0];
     if (!row) return { ok: false, error: "invalid_grant" };
     sql.exec(`DELETE FROM oauth_codes WHERE code_hash = ?`, codeHash);
@@ -303,7 +303,7 @@ const make = Effect.gen(function* () {
         label: string;
         created_at: number;
         expires_at: number;
-      }>(`SELECT * FROM oauth_tokens WHERE token_hash = ?`, tokenHash)
+      }>(`SELECT token_hash, client_id, owner, scope, label, created_at, expires_at FROM oauth_tokens WHERE token_hash = ?`, tokenHash)
       .toArray()[0];
     if (!row) return null;
     if (Number(row.expires_at) <= (yield* Clock.currentTimeMillis)) {
@@ -335,7 +335,7 @@ const make = Effect.gen(function* () {
         created_at: number;
         expires_at: number;
       }>(
-        `SELECT * FROM oauth_tokens WHERE owner = ? AND expires_at > ? ORDER BY created_at DESC`,
+        `SELECT token_hash, client_id, owner, scope, label, created_at, expires_at FROM oauth_tokens WHERE owner = ? AND expires_at > ? ORDER BY created_at DESC`,
         owner,
         now,
       )

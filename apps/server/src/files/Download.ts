@@ -99,7 +99,7 @@ const make = Effect.gen(function* () {
           maxTotalBytes: MAX_EXTRACT_TOTAL_BYTES,
         }).pipe(Effect.mapError(messageOf))
       : isGzipTarBytes(bytes, filename, mime)
-        ? parseTarEntries(yield* Effect.tryPromise({ try: () => gunzip(bytes, MAX_EXTRACT_TOTAL_BYTES * 2), catch: messageOf }))
+        ? parseTarEntries(yield* gunzip(bytes, MAX_EXTRACT_TOTAL_BYTES * 2))
         : null;
     if (rawEntries === null) return { prefix, written: null };
 

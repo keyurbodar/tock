@@ -189,6 +189,8 @@ function mapRow(r: Record<string, SqlStorageValue>): PipelineRecord {
   };
 }
 
+const RUN_COLUMNS = "id, pipeline_id, status, current_step, steps_json, input_text, started_at, ended_at, error";
+
 function mapRun(r: Record<string, SqlStorageValue>): PipelineRunRecord {
   const st = String(r.status);
   return {
@@ -242,7 +244,7 @@ const make = Effect.gen(function* () {
   };
 
   const readRun = (runId: string): PipelineRunRecord | undefined => {
-    const row = sql.exec(`SELECT * FROM tock_pipeline_runs WHERE id = ?`, runId).toArray()[0];
+    const row = sql.exec(`SELECT ${RUN_COLUMNS} FROM tock_pipeline_runs WHERE id = ?`, runId).toArray()[0];
     return row ? mapRun(row) : undefined;
   };
 
@@ -378,12 +380,12 @@ const make = Effect.gen(function* () {
       (pipelineId
         ? sql
             .exec(
-              `SELECT * FROM tock_pipeline_runs WHERE pipeline_id = ? ORDER BY started_at DESC LIMIT ?`,
+              `SELECT ${RUN_COLUMNS} FROM tock_pipeline_runs WHERE pipeline_id = ? ORDER BY started_at DESC LIMIT ?`,
               pipelineId,
               limit,
             )
             .toArray()
-        : sql.exec(`SELECT * FROM tock_pipeline_runs ORDER BY started_at DESC LIMIT ?`, limit).toArray()
+        : sql.exec(`SELECT ${RUN_COLUMNS} FROM tock_pipeline_runs ORDER BY started_at DESC LIMIT ?`, limit).toArray()
       ).map(mapRun),
     ),
   );

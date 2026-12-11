@@ -43,6 +43,8 @@ const writerFailed = (cause: unknown): WriterFailed =>
 
 const attempt = <A>(evaluate: () => A) => Effect.try({ try: evaluate, catch: writerFailed });
 
+const JsonValue = Schema.fromJsonString(Schema.Unknown);
+
 /** Generated documents (JSON, text, CSV, ZIP, XLSX, PDF, DOCX, binary) and storing them as files. */
 export class Writers extends Context.Service<
   Writers,
@@ -121,9 +123,9 @@ const make = Effect.gen(function* () {
         if (data === undefined && content === undefined) {
           return yield* new WriterFailed({ detail: "json_data_or_content_required" });
         }
-        const jsonText = yield* attempt(() =>
-          JSON.stringify(data !== undefined ? data : (JSON.parse(content!) as unknown), null, 2),
-        );
+        const value =
+          data !== undefined ? data : yield* Schema.decodeUnknownEffect(JsonValue)(content).pipe(Effect.mapError(writerFailed));
+        const jsonText = yield* attempt(() => JSON.stringify(value, null, 2));
         return {
           name,
           mime,

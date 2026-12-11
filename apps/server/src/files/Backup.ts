@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import { DoSessions } from "../platform/DoSessions.js";
 import { DoStorage } from "../platform/DoStorage.js";
 import { collectPortableEntries } from "./backup-export.js";
 import { applyBackupRestore, parseBackupEntries } from "./backup-import.js";
@@ -23,9 +24,16 @@ export class Backup extends Context.Service<
 
 const make = Effect.gen(function* () {
   const { sql, storage } = yield* DoStorage;
+  const sessions = yield* DoSessions;
 
   const exportZip = Effect.fn("Backup.exportZip")(function* () {
-    const entries = collectPortableEntries(sql, yield* Clock.currentTimeMillis);
+    const { entries, skipped } = collectPortableEntries(sql, yield* Clock.currentTimeMillis);
+    if (skipped.length > 0) {
+      yield* sessions.notifyOwner(
+        `Backup left out ${skipped.length} unreadable ${skipped.length === 1 ? "row" : "rows"}`,
+        `manifest.json in the backup lists them: ${skipped.map((row) => `${row.table} ${row.key}`).join(", ")}.`,
+      );
+    }
     return yield* zipEntries(entries);
   });
 

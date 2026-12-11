@@ -1,42 +1,23 @@
 import type { CredentialInfo, CredentialStore, MutableModels } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 import { DoEnv } from "../platform/DoEnv.js";
 import { Vault } from "../storage/Vault.js";
 import { CREDENTIAL_PREFIX, decodeVaultCredential, encodeVaultCredential } from "./credentials.js";
 import { installDemoModels } from "./model-spec.js";
 import {
-  disconnectProvider,
   getProviderOAuthStatus,
   listPiProviders,
   type OAuthFlowSnapshot,
   type PiProviderView,
+  ProviderAuthFailed,
   startProviderOAuth,
   submitProviderOAuthPrompt,
   validateAndSaveProviderApiKey,
 } from "./provider-auth.js";
-
-/** A provider call pi-ai rejected; the message is pi-ai's, which the client shows. */
-export class ProviderAuthFailed extends Schema.TaggedError<ProviderAuthFailed>()(
-  "ProviderAuthFailed",
-  {
-    detail: Schema.String,
-  },
-) {
-  override get message(): string {
-    return this.detail;
-  }
-}
-
-const providerCall = <A>(run: () => Promise<A>) =>
-  Effect.tryPromise({
-    try: run,
-    catch: (cause) =>
-      new ProviderAuthFailed({ detail: cause instanceof Error ? cause.message : String(cause) }),
-  });
 
 /**
  * pi-ai's model registry with provider credentials kept in the vault (`llm:<providerId>`). The built-in provider
@@ -135,6 +116,7 @@ const vaultCredentialStore = (vault: Vault["Service"]): CredentialStore => {
 
 const make = Effect.gen(function* () {
   const vault = yield* Vault;
+  const random = yield* SecureRandom.SecureRandom;
   const env = yield* DoEnv;
   const credentials = vaultCredentialStore(vault);
   const registry = createModels({ credentials });
@@ -157,27 +139,24 @@ const make = Effect.gen(function* () {
     ready,
     listProviders: Effect.fn("Models.listProviders")(function* () {
       yield* ready();
-      return yield* providerCall(() => listPiProviders(registry, credentials));
+      return yield* listPiProviders(registry, credentials);
     }),
     setApiKey: Effect.fn("Models.setApiKey")(function* (providerId: string, apiKey: string) {
       yield* ready();
-      return yield* providerCall(() =>
-        validateAndSaveProviderApiKey(registry, credentials, providerId, apiKey),
+      return yield* validateAndSaveProviderApiKey(registry, credentials, providerId, apiKey).pipe(
+        Effect.provideService(SecureRandom.SecureRandom, random),
       );
     }),
     oauthStart: Effect.fn("Models.oauthStart")(function* (providerId: string) {
       yield* ready();
-      return yield* providerCall(() => startProviderOAuth(registry, providerId));
+      return yield* startProviderOAuth(registry, providerId).pipe(Effect.provideService(SecureRandom.SecureRandom, random));
     }),
-    oauthSubmit: Effect.fn("Models.oauthSubmit")((flowId: string, value: string) =>
-      Effect.promise(() => submitProviderOAuthPrompt(flowId, value)),
-    ),
-    oauthStatus: Effect.fn("Models.oauthStatus")((flowId: string) =>
-      Effect.sync(() => getProviderOAuthStatus(flowId)),
-    ),
+    oauthSubmit: submitProviderOAuthPrompt,
+    oauthStatus: getProviderOAuthStatus,
     disconnect: Effect.fn("Models.disconnect")(function* (providerId: string) {
       yield* ready();
-      return yield* Effect.promise(() => disconnectProvider(registry, providerId));
+      yield* Effect.promise(() => registry.logout(providerId));
+      return { providerId, disconnected: true as const };
     }),
   });
 });

@@ -5,7 +5,7 @@ const RECORD_SIZE = 4096;
 const PAYLOAD_LIMIT = 3993;
 
 /** The push message the service worker shows: title, body, and the path a tap opens. */
-export function fitPushPayload(title: string, body: string, url = "/", ts = Date.now()): Uint8Array {
+export function fitPushPayload(title: string, body: string, url: string, ts: number): Uint8Array {
   let t = Array.from(title).slice(0, 200);
   let b = Array.from(body).slice(0, 1500);
   let u = Array.from(url);
