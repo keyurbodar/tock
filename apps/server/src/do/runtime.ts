@@ -39,12 +39,9 @@ export interface DoSeed {
   readonly state: DoState["Service"];
 }
 
-/**
- * The DO services the domain calls back into, bound once they are built: the domain is built first, so an event it
- * announces before the stream hub exists is heard by no one.
- */
+/** The DO services the domain calls back into, bound once they are built: the domain is built first. */
 interface Ports {
-  announce: (event: string, payload: unknown) => Effect.Effect<void>;
+  announce?: (event: string, payload: unknown) => Effect.Effect<void>;
   sessions?: SessionOps.SessionOps["Service"];
   djs?: Djs["Service"];
   emails?: Email["Service"];
@@ -83,16 +80,16 @@ const domainEvents = (ports: Ports) =>
       const threadOf = (raw: string): string =>
         sql.exec<{ id: string }>("SELECT id FROM tock_threads WHERE session = ? AND deleted = 0", raw).toArray()[0]?.id ?? raw;
       return DomainEvents.of({
-        announce: Effect.fn("DomainEvents.announce")((event: string, payload: unknown) => Effect.suspend(() => ports.announce(event, payload))),
+        announce: Effect.fn("DomainEvents.announce")((event: string, payload: unknown) => bound(() => ports.announce, (announce) => announce(event, payload))),
         changed: Effect.fn("DomainEvents.changed")((domain: SyncDomain, change: DomainChange) =>
-          Effect.suspend(() => {
+          bound(() => ports.announce, (announce) => {
             const payload: DomainChangedPayload = {
               domain,
               action: change.action,
               ...(change.id !== undefined ? { id: change.id } : {}),
               ...(change.channelId !== undefined ? { channelId: change.channelId ? threadOf(change.channelId) : null } : {}),
             };
-            return ports.announce("domain.changed", payload);
+            return announce("domain.changed", payload);
           }),
         ),
       });
@@ -122,7 +119,7 @@ const doSessions = (ports: Ports) =>
 
 /** One runtime per Durable Object instance: its services, the domain's and the platform's. Effects run on it only at the DO's entry points. */
 export const makeDoRuntime = (seed: DoSeed) => {
-  const ports: Ports = { announce: () => Effect.void };
+  const ports: Ports = {};
   const platform = Layer.mergeAll(
     Layer.succeed(DoEnv, DoEnv.of(seed.env)),
     DoTasks.layer(seed),
