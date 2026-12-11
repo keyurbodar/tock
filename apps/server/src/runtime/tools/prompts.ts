@@ -224,10 +224,6 @@ export function createRuntimeHooks(deps: KikoToolsDeps): HookRegistration[] {
           return { block: violation };
         }
       }
-      const stopAction = deps.guards.checkTurnStop(convId);
-      if (stopAction) {
-        return { block: stopAction.note };
-      }
       const loop = deps.guards.checkLoop(convId, call.name, call.arguments);
       if (loop.blocked) {
         return {

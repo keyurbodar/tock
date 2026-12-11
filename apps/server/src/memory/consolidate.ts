@@ -94,7 +94,7 @@ export interface ConsolidationStoreLike {
 }
 
 /** Extracts the first balanced {...} JSON object (string/escape aware). */
-export function extractBalancedJsonObject(raw: string): string | null {
+function extractBalancedJsonObject(raw: string): string | null {
   const start = raw.indexOf("{");
   if (start < 0) return null;
   let depth = 0;

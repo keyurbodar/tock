@@ -214,11 +214,6 @@ export class WebhookStore {
     return true;
   }
 
-  pruneDeliveries(now = Date.now(), ttlMs = DEFAULT_WEBHOOK_DELIVERY_TTL_MS): void {
-    const cutoff = now - Math.max(1_000, ttlMs);
-    this.sql.exec(`DELETE FROM tock_webhook_deliveries WHERE received_at < ?`, cutoff);
-  }
-
   recordError(input: {
     hookId: string;
     deliveryId: string;

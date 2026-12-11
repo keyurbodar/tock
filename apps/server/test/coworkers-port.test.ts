@@ -45,12 +45,11 @@ describe("Coworkers port: Phases 1–5", () => {
 
     const budget = new TurnBudget();
     budget.start(0);
-    expect(budget.check(30_000)).toBeNull();
-    expect(budget.check(65_000)?.kind).toBe("update");
-    expect(budget.check(70_000)).toBeNull();
+    expect(budget.checkNudge(30_000)).toBeNull();
+    expect(budget.checkNudge(65_000)?.kind).toBe("update");
+    expect(budget.checkNudge(70_000)).toBeNull();
     budget.spoke(70_000);
-    expect(budget.check(185_000)?.kind).toBe("update");
-    expect(budget.checkStop(305_000)).toBeNull();
+    expect(budget.checkNudge(185_000)?.kind).toBe("update");
 
     const clipped = clipToolResult("x".repeat(200), 50);
     expect(clipped).toContain("truncated 150 chars");
