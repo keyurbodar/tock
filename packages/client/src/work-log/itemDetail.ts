@@ -184,17 +184,6 @@ export function turnItemDetailRevision(item: OrchestrationV2TurnItem): string {
   return LIVE_TURN_ITEM_STATUSES.has(item.status) ? "live" : DateTime.formatIso(item.updatedAt);
 }
 
-export function turnItemNeedsDetailFetch(item: OrchestrationV2TurnItem): boolean {
-  switch (item.type) {
-    case "command_execution":
-      return item.outputOmitted === true;
-    case "dynamic_tool":
-      return item.outputOmitted === true || isSummarizedValue(item.input);
-    default:
-      return false;
-  }
-}
-
 // App calls store the provider result beside the app reference; its images get no preview.
 function dynamicToolOutputText(
   item: Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>,
