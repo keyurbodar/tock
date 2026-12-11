@@ -34,7 +34,7 @@ import { isTriageSession } from "../lib/text.js";
 import { CatalogStore } from "../mcp/catalog-store.js";
 import { Mcp } from "../mcp/Mcp.js";
 import { type McpToolPolicy } from "../mcp/policy.js";
-import { McpOAuthStore, type McpScope } from "../mcp/oauth-store.js";
+import { McpOAuth, type McpScope } from "../mcp/McpOAuth.js";
 import { PluginStore } from "../mcp/plugins.js";
 import { Notes } from "../memory/Notes.js";
 import { Reports } from "../memory/Reports.js";
@@ -99,7 +99,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly mcp: Mcp["Service"];
   private readonly catalog: CatalogStore;
   private readonly plugins: PluginStore;
-  private readonly oauth: McpOAuthStore;
+  private readonly oauth: McpOAuth["Service"];
   private readonly subagents: SubagentPool;
   private readonly files: FileStore;
   private readonly skills: Skills["Service"];
@@ -235,7 +235,7 @@ export class TockDO extends DurableObject<Env> {
       warn: (k, m, c) => this.warn(k, m, c),
     });
     this.mcp = this.domain.runSync(Mcp);
-    this.oauth = new McpOAuthStore(ctx.storage.sql);
+    this.oauth = this.domain.runSync(McpOAuth);
     this.subagents = new SubagentPool(
       ctx.storage.sql,
       () => this.domain.runSync(this.settingsStore.get()).maxSubagents,
@@ -976,13 +976,13 @@ export class TockDO extends DurableObject<Env> {
   async scheduleFollowup(when: FollowupWhenInput, note: string, sessionId = ROOT_SESSION) { return scheduleFollowup(this.scheduler, this.domain.runSync(this.settingsStore.get()).timezone, when, note, sessionId); }
   async listFollowups(sessionId?: string) { return listFollowups(this.scheduler, sessionId); }
   async cancelFollowup(scheduleId: string) { return cancelFollowup(this.scheduler, scheduleId); }
-  async oauthRegisterClient(input: { clientName: string; redirectUris: string[] }) { await this.lifecycle.start(); return this.oauth.registerClient(input); }
-  async oauthGetClient(clientId: string) { await this.lifecycle.start(); return this.oauth.getClient(clientId); }
-  async oauthIssueCode(input: { clientId: string; owner: string; redirectUri: string; codeChallenge: string; scope: McpScope; label: string }) { await this.lifecycle.start(); return this.oauth.issueCode(input); }
-  async oauthExchangeCode(input: { code: string; clientId: string; redirectUri: string; codeVerifier: string }) { await this.lifecycle.start(); return this.oauth.exchangeCode(input); }
-  async oauthVerifyToken(accessToken: string) { await this.lifecycle.start(); return this.oauth.verifyToken(accessToken); }
-  async oauthListGrants(owner: string) { await this.lifecycle.start(); return this.oauth.listGrants(owner); }
-  async oauthRevokeGrant(owner: string, idPrefix: string) { await this.lifecycle.start(); return this.oauth.revokeGrant(owner, idPrefix); }
+  async oauthRegisterClient(input: { clientName: string; redirectUris: string[] }) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.registerClient(input)); }
+  async oauthGetClient(clientId: string) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.getClient(clientId)); }
+  async oauthIssueCode(input: { clientId: string; owner: string; redirectUri: string; codeChallenge: string; scope: McpScope; label: string }) { await this.lifecycle.start(); return this.domain.runPromise(this.oauth.issueCode(input)); }
+  async oauthExchangeCode(input: { code: string; clientId: string; redirectUri: string; codeVerifier: string }) { await this.lifecycle.start(); return this.domain.runPromise(this.oauth.exchangeCode(input)); }
+  async oauthVerifyToken(accessToken: string) { await this.lifecycle.start(); return this.domain.runPromise(this.oauth.verifyToken(accessToken)); }
+  async oauthListGrants(owner: string) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.listGrants(owner)); }
+  async oauthRevokeGrant(owner: string, idPrefix: string) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.revokeGrant(owner, idPrefix)); }
   async connectMcpOAuth(name: string, url: string, callbackHost: string) { await this.lifecycle.start(); return this.domain.runPromise(this.mcp.connectOAuth(name, url, callbackHost)); }
   async runCodemode(code: string, params: Record<string, unknown> = {}): Promise<DjsRunResult> { await this.lifecycle.start(); this.domain.runSync(this.guards.resetSlice()); return this.djs.runCode(code, params); }
   async writeMemory(batch: Parameters<Memory["Service"]["applyBatch"]>[0]) { await this.lifecycle.start(); return this.domain.runSync(this.memory.applyBatch(batch)); }

@@ -1,4 +1,5 @@
 import * as Layer from "effect/Layer";
+import * as McpOAuth from "../mcp/McpOAuth.js";
 import * as Skills from "../memory/Skills.js";
 import * as Reports from "../memory/Reports.js";
 import * as Notes from "../memory/Notes.js";
@@ -31,6 +32,7 @@ const Base = Layer.mergeAll(
   Steps.layer,
   Notes.layer,
   Reports.layer,
+  McpOAuth.layer,
 );
 
 /** Services built on the base tier. */
