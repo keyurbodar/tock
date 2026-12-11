@@ -76,20 +76,6 @@ export interface WebhookEnqueueResult {
   readonly reason?: string;
 }
 
-interface WebhookOutcome {
-  readonly filtered: boolean;
-  readonly channelId?: string;
-  readonly error?: string;
-}
-
-export interface WebhookInlineResult extends Partial<WebhookOutcome> {
-  readonly accepted: boolean;
-  readonly duplicate?: boolean;
-  readonly deliveryId?: string;
-  readonly code?: RejectCode;
-  readonly reason?: string;
-}
-
 interface WebhookRow {
   [key: string]: SqlStorageValue;
   id: string;
@@ -164,8 +150,6 @@ export class Webhooks extends Context.Service<
     readonly listErrors: (hookId?: string, limit?: number) => Effect.Effect<WebhookErrorRecord[]>;
     /** Authenticates a delivery and queues it for the `processWebhook` alarm. */
     readonly enqueue: (input: WebhookIngestInput) => Effect.Effect<WebhookEnqueueResult, VaultKeyMissing>;
-    /** Authenticates and processes a delivery in the request. */
-    readonly handle: (input: WebhookIngestInput) => Effect.Effect<WebhookInlineResult, VaultKeyMissing>;
     /** The `processWebhook` alarm: processes a queued delivery and logs a failure as a webhook error. */
     readonly processQueued: (delivery: WebhookDeliveryPayload) => Effect.Effect<void>;
   }
@@ -384,9 +368,9 @@ const make = Effect.gen(function* () {
           filterScript: delivery.filterPlugin,
           error: verdict.error,
         });
-        return { filtered: true, error: verdict.error } satisfies WebhookOutcome;
+        return;
       }
-      if (!verdict.pass) return { filtered: true } satisfies WebhookOutcome;
+      if (!verdict.pass) return;
       summary = verdict.summary;
       if (verdict.channelId) routedChannelId = verdict.channelId;
     }
@@ -408,7 +392,6 @@ const make = Effect.gen(function* () {
         },
       },
     });
-    return { filtered: false, ...(routedChannelId ? { channelId: routedChannelId } : {}) } satisfies WebhookOutcome;
   }, (effect, delivery) =>
     // A failed attempt forgets the delivery, so a sender retry is not deduped away.
     Effect.onError(effect, () => forgetDelivery(delivery.hookId, delivery.deliveryId)),
@@ -423,18 +406,8 @@ const make = Effect.gen(function* () {
     return { accepted: true, queued: true, deliveryId: input.deliveryId };
   });
 
-  const handle = Effect.fn("Webhooks.handle")(function* (input: WebhookIngestInput) {
-    const gate = yield* accept(input);
-    if (gate.status === "rejected") return { accepted: false, code: gate.code, reason: gate.reason };
-    if (gate.status === "duplicate") return { accepted: true, duplicate: true, deliveryId: input.deliveryId };
-    const outcome = yield* process(gate.delivery);
-    yield* recordDelivery(input.hookId, input.deliveryId);
-    return { accepted: true, ...outcome };
-  });
-
   const processQueued = Effect.fn("Webhooks.processQueued")((delivery: WebhookDeliveryPayload) =>
     process(delivery).pipe(
-      Effect.asVoid,
       Effect.catchCause((cause) => {
         const failure = Cause.squash(cause);
         const message = failure instanceof Error ? failure.message : String(failure);
@@ -459,7 +432,6 @@ const make = Effect.gen(function* () {
     recordError,
     listErrors,
     enqueue,
-    handle,
     processQueued,
   });
 });
