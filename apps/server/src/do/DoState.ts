@@ -17,6 +17,8 @@ export class DoState extends Context.Service<
     readonly lastOperationId: Map<string, string>;
     /** One send at a time per session, so a replayed send cannot race the one it repeats. */
     readonly sendLocks: Map<string, Semaphore.Semaphore>;
+    /** The queued sends a send folded into its own turn, by that send's operationId, until its entry is placed. */
+    readonly foldedInto: Map<string, readonly string[]>;
     readonly syncedModels: Map<string, string>;
     readonly naming: Set<string>;
     /** Logs a warning once per key for the instance's life. */

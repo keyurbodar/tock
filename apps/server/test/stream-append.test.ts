@@ -97,6 +97,7 @@ describe("streaming append deltas", () => {
           reconciledSessions: new Set(),
           lastOperationId: new Map(),
           sendLocks: new Map(),
+          foldedInto: new Map(),
           syncedModels: new Map(),
           naming: new Set(),
           warn: () => Effect.void,

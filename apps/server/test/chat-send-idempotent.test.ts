@@ -69,6 +69,7 @@ describe("chat.send with an operationId", () => {
     const model = gatedModel();
     const kiko = await connect("send-once-queued@test", model.responses);
     const chat = newChatId();
+    const feed = await kiko.chat(chat);
     await kiko.call("chat.send", { sessionId: chat, text: "one", operationId: "op-1" });
     await until(() => (model.pending() > 0 ? true : undefined), "the first turn running");
     await kiko.call("chat.send", { sessionId: chat, text: "two", operationId: "op-2" });
@@ -82,6 +83,12 @@ describe("chat.send with an operationId", () => {
     }, "every queued send answered");
     const users = said(await kiko.messages(chat), "user").join("\n\n").split("\n\n");
     expect(users).toEqual(["one", "two", "three"]);
+    const unplaced = () => {
+      const entryIds = new Set(feed.events.flatMap((event) => ("entries" in event ? (event.entries ?? []).map((entry) => entry.id) : [])));
+      const placedOn = new Map(feed.events.flatMap((event) => ("placed" in event ? (event.placed ?? []).map((send) => [send.operationId, send.entryId] as const) : [])));
+      return ["op-1", "op-2", "op-3"].filter((operationId) => !entryIds.has(placedOn.get(operationId) ?? ""));
+    };
+    await until(() => (unplaced().length === 0 ? true : undefined), "every send placed on an entry the transcript holds");
     kiko.close();
   }, 30_000);
 });

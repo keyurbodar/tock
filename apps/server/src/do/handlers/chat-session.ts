@@ -1,4 +1,4 @@
-import { RpcFailure } from "@kiko/protocol";
+import { FOLDED_SEND_SEPARATOR, RpcFailure } from "@kiko/protocol";
 import { ROOT_SESSION } from "agents/harness/pi";
 import * as Effect from "effect/Effect";
 import { isThreadId, Threads } from "../../channels/Threads.js";
@@ -57,12 +57,14 @@ export const sendSession = Effect.fn("Rpc.sendSession")(function* (chat: string 
 
 /**
  * Readies a chat for a turn from `text`: ends the run in flight unless the text answers its ask, and folds the sends
- * queued behind that run into this turn, in the order they were sent.
+ * queued behind that run into this turn, in the order they were sent. Folded sends are placed on the entry of the turn
+ * `operationId` names once it lands.
  */
 export const takeOverAndFoldBacklog = Effect.fn("Rpc.takeOverAndFoldBacklog")(function* (
   session: string,
   text: string,
   answeredAsk: boolean,
+  operationId?: string,
 ) {
   const { harness } = yield* DoInstance;
   const state = yield* DoState;
@@ -88,6 +90,11 @@ export const takeOverAndFoldBacklog = Effect.fn("Rpc.takeOverAndFoldBacklog")(fu
   if (backlog.length === 0) return text;
   yield* promised(() => Promise.all(backlog.map((send) => harness.abort({ session, operationId: send.operationId }))));
   const threadId = yield* (yield* Threads).thread(session);
-  yield* hub.change(threadId, { placed: backlog.map((send) => ({ operationId: send.operationId, entryId: "folded" })), queued: [] });
-  return [...backlog.map((send) => send.text), text].join("\n\n");
+  if (operationId === undefined) {
+    yield* hub.change(threadId, { placed: backlog.map((send) => ({ operationId: send.operationId, entryId: "folded" })), queued: [] });
+  } else {
+    state.foldedInto.set(operationId, backlog.map((send) => send.operationId));
+    yield* hub.change(threadId, { queued: [] });
+  }
+  return [...backlog.map((send) => send.text), text].join(FOLDED_SEND_SEPARATOR);
 });

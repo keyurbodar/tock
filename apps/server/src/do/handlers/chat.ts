@@ -90,7 +90,7 @@ export const chatHandlers = {
           state,
           session,
           Effect.gen(function* () {
-            const text = yield* takeOverAndFoldBacklog(session, payload.text, answeredAsk);
+            const text = yield* takeOverAndFoldBacklog(session, payload.text, answeredAsk, payload.operationId);
             return yield* ops
               .wake({
                 sessionId: session,

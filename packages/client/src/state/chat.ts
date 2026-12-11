@@ -1,4 +1,4 @@
-import type { AssistantMessage, ChatEvent, ChatWindow, EntryRecord, LiveState, QueuedSend, StepRecord } from "@kiko/protocol"
+import { FOLDED_SEND_SEPARATOR, type AssistantMessage, type ChatEvent, type ChatWindow, type EntryRecord, type LiveState, type QueuedSend, type StepRecord } from "@kiko/protocol"
 
 /** A send this client made that the transcript does not show yet, keyed by the operationId it minted. */
 export interface LocalSend {
@@ -136,7 +136,10 @@ function settleSends(state: ChatState, freshEntries?: readonly EntryRecord[] | u
   const ids = new Set(state.entries.map((entry) => entry.id))
   const recentTexts = new Set<string>()
   for (let at = state.entries.length - 1, left = RECENT_SCAN_LIMIT; at >= 0 && left > 0; at--, left--) {
-    for (const user of entryUserMessages(state.entries[at]!)) recentTexts.add(user.text)
+    for (const user of entryUserMessages(state.entries[at]!)) {
+      recentTexts.add(user.text)
+      for (const part of user.text.split(FOLDED_SEND_SEPARATOR)) recentTexts.add(normalizeSendText(part))
+    }
   }
   let freshTimestampByText: Map<string, number> | undefined
   if (freshEntries && freshEntries.length > 0) {

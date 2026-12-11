@@ -339,6 +339,8 @@ export const layer = Layer.effect(
           const sub = yield* pi(() => storage.submission(subId as never, BACKGROUND_CONTEXT));
           if (sub?.requestId && "entry" in sub && sub.entry !== undefined && freshIds.has(String(sub.entry))) {
             placed.push({ operationId: sub.requestId, entryId: String(sub.entry) });
+            for (const folded of state.foldedInto.get(sub.requestId) ?? []) placed.push({ operationId: folded, entryId: String(sub.entry) });
+            state.foldedInto.delete(sub.requestId);
             state.lastOperationId.set(sessionId, sub.requestId);
           }
         }

@@ -167,7 +167,7 @@ export class TockDO extends DurableObject<Env> {
       state: {
         runningSessions: this.runningSessions, queuedSessions: this.queuedSessions, wakingSessions: this.wakingSessions,
         backgroundSessions: this.backgroundSessions, reconciledSessions: this.reconciledSessions,
-        lastOperationId: this.lastOperationId, sendLocks: new Map(), syncedModels: this.syncedModels, naming: this.naming,
+        lastOperationId: this.lastOperationId, sendLocks: new Map(), foldedInto: new Map(), syncedModels: this.syncedModels, naming: this.naming,
         warn: (k, m, c) => Effect.sync(() => this.warn(k, m, c)),
       },
     });
