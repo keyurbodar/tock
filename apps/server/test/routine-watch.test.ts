@@ -2,9 +2,31 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import { Workspace } from "../src/files/Workspace.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
-import { routinesWith } from "./support/domain.js";
+import { Mcp } from "../src/mcp/Mcp.js";
+import * as Guards from "../src/runtime/Guards.js";
+import { memoryScheduler, routinesOf, routinesWith } from "./support/domain.js";
+import { remote } from "./support/mcp-remote.js";
 
 const testEnv = env as unknown as Env;
+const realFetch = globalThis.fetch;
+
+const serveMcp = (calls: unknown[]) => {
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (!new URL(request.url).hostname.endsWith(".watch.test")) return realFetch(input, init);
+    if (request.method !== "POST") return new Response(null, { status: request.method === "DELETE" ? 200 : 405 });
+    const message = (await request.json()) as { id?: number; method?: string; params?: unknown };
+    if (message.id === undefined) return new Response(null, { status: 202 });
+    if (message.method === "tools/call") calls.push(message.params);
+    const result =
+      message.method === "initialize"
+        ? { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "tracker", version: "1.0.0" } }
+        : message.method === "tools/list"
+          ? { tools: [{ name: "search", description: "Search", inputSchema: { type: "object", properties: {} } }] }
+          : { content: [{ type: "text", text: "3 open issues" }] };
+    return Response.json({ jsonrpc: "2.0", id: message.id, result }, { headers: { "mcp-session-id": "watch" } });
+  }) as typeof fetch;
+};
 
 const watch = {
   schedule: "0 * * * *",
@@ -85,4 +107,137 @@ describe("routine watches", () => {
       fetchSpy.mockRestore();
     }
   });
+
+  it("calls the MCP tool a watch names, as server:tool or as JSON with arguments, and fails a target without a tool", async () => {
+    const calls: unknown[] = [];
+    serveMcp(calls);
+    try {
+      const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("routine-mcp-target@test"));
+      await stub.upsertMcpServer("tracker", "https://tracker.watch.test/mcp");
+      const json = await stub.upsertRoutine({ ...watch, name: "Bugs", watchKind: "mcp", watchTarget: '{"server":"tracker","tool":"search","args":{"q":"bug"}}' });
+      const pair = await stub.upsertRoutine({ ...watch, name: "Issues", watchKind: "mcp", watchTarget: "tracker:list_issues" });
+      const bare = await stub.upsertRoutine({ ...watch, name: "Nothing", watchKind: "mcp", watchTarget: "tracker" });
+      for (const routine of [json, pair, bare]) await stub.triggerRoutineNow(routine.id);
+
+      expect(calls).toEqual([
+        { name: "search", arguments: { q: "bug" } },
+        { name: "list_issues", arguments: {} },
+      ]);
+      await runInDurableObject(stub, async (instance) => {
+        expect(routinesOf(instance).listRuns(bare.id)[0]).toMatchObject({ status: "failed", error: "invalid_watch_mcp:tracker" });
+      });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});
+
+describe("MCP routine watches", () => {
+  const inDO = (name: string, run: (state: DurableObjectState) => Promise<void>) =>
+    runInDurableObject(testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(name)), (_instance, state) => run(state));
+
+  const deals = { ...watch, quietIfUnchanged: false, name: "Deals", watchKind: "mcp", watchTarget: "crm:lookup" } as const;
+
+  const crmWatch = async (
+    state: DurableObjectState,
+    options: {
+      readonly answer?: () => Promise<unknown>;
+      readonly env?: { readonly VAULT_MASTER_KEY: string };
+      readonly busySlice?: boolean;
+    } = {},
+  ) => {
+    const woke: string[] = [];
+    const server = remote(state, ["lookup"], options.answer);
+    const scheduler = memoryScheduler();
+    const spendSlice = () => domain.runSync(Guards.Guards.use((guards) => guards.recordSubrequest(35)));
+    const { domain, routines } = routinesWith(state, {
+      mcp: server.manager,
+      env: options.env,
+      scheduler: options.busySlice
+        ? {
+            ...scheduler,
+            set: (when, callback, payload) => {
+              spendSlice();
+              return scheduler.set(when, callback, payload);
+            },
+          }
+        : scheduler,
+      sessions: {
+        wake: async (opts) => {
+          woke.push(opts.text);
+          return { operationId: "op-mcp" } as never;
+        },
+      },
+    });
+    const addServer = () =>
+      domain.runPromise(Mcp.use((mcp) => mcp.upsertServer("crm", "https://crm.example/mcp", {}, "headers")));
+    return { woke, server, routines, addServer };
+  };
+
+  it("wakes the model with the watched tool's output", () =>
+    inDO("routine-mcp-watch@test", async (state) => {
+      const { woke, routines, addServer } = await crmWatch(state, { answer: async () => ({ stage: "won" }) });
+      await addServer();
+      const routine = await routines.upsert(deals);
+
+      expect(await routines.execute(routine.id, true)).toMatchObject({ ran: true, wokeModel: true });
+      expect(woke[0]).toContain('Check output: {"stage":"won"}');
+    }));
+
+  it("fails the run, without waking the model, when the watched server is not registered", () =>
+    inDO("routine-mcp-unknown@test", async (state) => {
+      const { woke, routines } = await crmWatch(state);
+      const routine = await routines.upsert(deals);
+
+      expect(await routines.execute(routine.id, true)).toMatchObject({ ran: true, wokeModel: false });
+      expect(routines.listRuns(routine.id)[0]).toMatchObject({ status: "failed" });
+      expect(woke).toEqual([]);
+    }));
+
+  it("fails the run, without waking the model, when the watched tool call fails", () =>
+    inDO("routine-mcp-call-failed@test", async (state) => {
+      const { woke, server, routines, addServer } = await crmWatch(state, {
+        answer: () => Promise.reject(new Error("503 Service Unavailable")),
+      });
+      await addServer();
+      const routine = await routines.upsert(deals);
+
+      expect(await routines.execute(routine.id, true)).toMatchObject({ ran: true, wokeModel: false });
+      expect(routines.listRuns(routine.id)[0]).toMatchObject({ status: "failed" });
+      expect(server.called).toEqual(["lookup"]);
+      expect(woke).toEqual([]);
+    }));
+
+  it("fails the run, without waking the model, when the tool's output cannot be checked for secrets", () =>
+    inDO("routine-mcp-keyless@test", async (state) => {
+      const { woke, routines, addServer } = await crmWatch(state, { env: { VAULT_MASTER_KEY: "" } });
+      await addServer();
+      const routine = await routines.upsert(deals);
+
+      expect(await routines.execute(routine.id, true)).toMatchObject({ ran: true, wokeModel: false });
+      expect(routines.listRuns(routine.id)[0]).toMatchObject({ status: "failed" });
+      expect(woke).toEqual([]);
+    }));
+
+  it("fails the run, without calling the tool, when other work has spent the slice's subrequests", () =>
+    inDO("routine-mcp-busy-slice@test", async (state) => {
+      const { woke, server, routines, addServer } = await crmWatch(state, { busySlice: true });
+      await addServer();
+      const routine = await routines.upsert(deals);
+
+      expect(await routines.execute(routine.id, true)).toMatchObject({ ran: true, wokeModel: false });
+      expect(routines.listRuns(routine.id)[0]).toMatchObject({ status: "failed" });
+      expect(server.called).toEqual([]);
+      expect(woke).toEqual([]);
+    }));
+
+  it("fails the run, without waking the model, when the watch script's path leaves the workspace", () =>
+    inDO("routine-script-outside@test", async (state) => {
+      const { woke, routines } = await crmWatch(state);
+      const routine = await routines.upsert({ ...watch, quietIfUnchanged: false, name: "Escape", watchKind: "script", watchTarget: "../../etc/passwd" });
+
+      expect(await routines.execute(routine.id, true)).toMatchObject({ ran: true, wokeModel: false });
+      expect(routines.listRuns(routine.id)[0]).toMatchObject({ status: "failed" });
+      expect(woke).toEqual([]);
+    }));
 });

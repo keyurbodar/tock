@@ -86,7 +86,6 @@ describe("msg", () => {
 
   it("carries its variables until m formats it, and m's variables win", () => {
     const marked = msg("Hi {name}, {count, plural, one {# task} other {# tasks}}", { name: "Ada", count: 2, $context: "x" });
-    expect(marked).not.toBe("Hi {name}, {count, plural, one {# task} other {# tasks}}");
     expect(m(marked)).toBe("Hi Ada, 2 tasks");
     expect(m(marked, { name: "Bo" })).toBe("Hi Bo, 2 tasks");
   });

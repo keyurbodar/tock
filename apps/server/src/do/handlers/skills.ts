@@ -10,20 +10,16 @@ export const skillHandlers = {
   }),
   "skill.upsert": Effect.fn("Rpc.skill.upsert")(function* (payload: Payload<"skill.upsert">) {
     const skills = yield* Skills;
-    return yield* skills
-      .upsert({
-        name: payload.name,
-        description: payload.description,
-        bodyMd: payload.bodyMd,
-        files: payload.files,
-      })
-      .pipe(Effect.mapError(toRpcFailure));
+    return yield* skills.upsert({
+      name: payload.name,
+      description: payload.description,
+      bodyMd: payload.bodyMd,
+      files: payload.files,
+    });
   }),
   "skill.update": Effect.fn("Rpc.skill.update")(function* (payload: Payload<"skill.update">) {
     const skills = yield* Skills;
-    return yield* skills
-      .update(payload.name, { description: payload.description, bodyMd: payload.bodyMd })
-      .pipe(Effect.mapError(toRpcFailure));
+    return yield* skills.update(payload.name, { description: payload.description, bodyMd: payload.bodyMd });
   }),
   "skill.import": Effect.fn("Rpc.skill.import")(function* (payload: Payload<"skill.import">) {
     const skills = yield* Skills;
@@ -31,6 +27,6 @@ export const skillHandlers = {
   }),
   "skill.delete": Effect.fn("Rpc.skill.delete")(function* (payload: Payload<"skill.delete">) {
     const skills = yield* Skills;
-    return { deleted: yield* skills.delete(payload.name).pipe(Effect.mapError(toRpcFailure)) };
+    return { deleted: yield* skills.delete(payload.name) };
   }),
 };

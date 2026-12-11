@@ -45,13 +45,6 @@ export interface ExtractedFileResult extends ExtractedPayload {
   readonly meta: FileMeta;
 }
 
-export interface FilePutOptions {
-  /** Store without extracting (archives and opaque binaries). */
-  readonly skipExtract?: boolean;
-  /** Text the caller already has (generated documents), stored and indexed as-is. */
-  readonly preExtracted?: ExtractedPayload;
-}
-
 export interface FileMetaWithLocator {
   readonly meta: FileMeta;
   readonly r2Key: string | null;
