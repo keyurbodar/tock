@@ -109,3 +109,6 @@ export type ChatSynced = typeof ChatSynced.Type
 
 export const ChatEvent = Schema.Union([ChatSnapshot, ChatUpdate, ChatStreaming, ChatSynced])
 export type ChatEvent = typeof ChatEvent.Type
+
+/** How the server joins sends it folds into one turn: their texts, in the order they were sent. */
+export const FOLDED_SEND_SEPARATOR = "\n\n"

@@ -1,6 +1,8 @@
 import { entryWindow, RpcFailure } from "@kiko/protocol";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Semaphore from "effect/Semaphore";
 import { summarizeSend } from "../../channels/summary.js";
 import { Threads } from "../../channels/Threads.js";
 import { DomainEvents } from "../../platform/DomainEvents.js";
@@ -43,6 +45,26 @@ const transcript = Effect.fn("Rpc.chat.transcript")(function* (session: string) 
   return bound === undefined ? [] : publicEntries(yield* promised(() => ctx.harness.session(bound).messages()));
 });
 
+/** One send at a time per session: a replay waits for the send it repeats to be accepted before it looks for it. */
+const sendLock = (state: DoState["Service"], session: string) => {
+  const known = state.sendLocks.get(session);
+  if (known) return known;
+  const lock = Semaphore.makeUnsafe(1);
+  state.sendLocks.set(session, lock);
+  return lock;
+};
+
+/**
+ * The receipt for a send pi has already seen under `operationId`: queued, running, or settled. pi's `pending` and
+ * `wait` only read, so finding out costs no billed write, and a replayed send never ends or folds the turn it repeats.
+ */
+const earlierReceipt = Effect.fnUntraced(function* (session: string, operationId: string) {
+  const { harness } = yield* DoInstance;
+  const inFlight = (yield* promised(() => harness.pending({ session }))).some((operation) => operation.operationId === operationId);
+  const known = inFlight || (yield* promised(() => harness.wait(operationId, { session }))).reason !== "not_found";
+  return known ? Option.some({ operationId, session, accepted: false }) : Option.none();
+});
+
 export const chatHandlers = {
   "chat.send": Effect.fn("Rpc.chat.send")(function* (payload: Payload<"chat.send">) {
     const state = yield* DoState;
@@ -51,37 +73,45 @@ export const chatHandlers = {
     const threads = yield* Threads;
     const model = yield* requestedModel(payload.model).pipe(asRpcFailure);
     const session = yield* sendSession(payload.sessionId);
-    const visualContext = sanitizeVisualContext(payload.visualContext);
-    const threadId = yield* threads.thread(session);
-    const now = yield* Clock.currentTimeMillis;
-    const resumed = yield* threads.sent(threadId, summarizeSend(payload.text), now);
-    if (resumed) yield* hub.announce("thread.meta", { threadId, meta: resumed });
-    const ask = yield* (yield* RunState).getPendingAsk(session);
-    const answeredAsk = ask?.answered === true && now - (ask.answeredAt ?? 0) < ANSWER_SEND_WINDOW_MS;
-    const receipt = yield* waking(
-      state,
-      session,
+    return yield* sendLock(state, session).withPermits(1)(
       Effect.gen(function* () {
-        const text = yield* takeOverAndFoldBacklog(session, payload.text, answeredAsk);
-        return yield* ops
-          .wake({
-            sessionId: session,
-            // Always carry the thread id so ensureLiveSession rebinds a healed fresh pi session to this thread
-            // instead of spawning a ghost.
-            threadId,
-            text,
-            runContextQuery: payload.text,
-            visualContext,
-            model,
-            thinkingLevel: payload.thinkingLevel,
-            operationId: payload.operationId,
-            onAbort: "keep",
-          })
-          .pipe(asRpcFailure);
+        if (payload.operationId !== undefined) {
+          const earlier = yield* earlierReceipt(session, payload.operationId);
+          if (Option.isSome(earlier)) return { ...earlier.value, sessionId: session, queued: yield* hub.announceQueue(session).pipe(asRpcFailure) };
+        }
+        const visualContext = sanitizeVisualContext(payload.visualContext);
+        const threadId = yield* threads.thread(session);
+        const now = yield* Clock.currentTimeMillis;
+        const resumed = yield* threads.sent(threadId, summarizeSend(payload.text), now);
+        if (resumed) yield* hub.announce("thread.meta", { threadId, meta: resumed });
+        const ask = yield* (yield* RunState).getPendingAsk(session);
+        const answeredAsk = ask?.answered === true && now - (ask.answeredAt ?? 0) < ANSWER_SEND_WINDOW_MS;
+        const receipt = yield* waking(
+          state,
+          session,
+          Effect.gen(function* () {
+            const text = yield* takeOverAndFoldBacklog(session, payload.text, answeredAsk, payload.operationId);
+            return yield* ops
+              .wake({
+                sessionId: session,
+                // Always carry the thread id so ensureLiveSession rebinds a healed fresh pi session to this thread
+                // instead of spawning a ghost.
+                threadId,
+                text,
+                runContextQuery: payload.text,
+                visualContext,
+                model,
+                thinkingLevel: payload.thinkingLevel,
+                operationId: payload.operationId,
+                onAbort: "keep",
+              })
+              .pipe(asRpcFailure);
+          }),
+        );
+        yield* (yield* DoWork).start(ops.nameThread(session, payload.text, payload.model));
+        return { ...receipt, queued: yield* hub.announceQueue(session).pipe(asRpcFailure) };
       }),
     );
-    yield* (yield* DoWork).start(ops.nameThread(session, payload.text, payload.model));
-    return { ...receipt, queued: yield* hub.announceQueue(session).pipe(asRpcFailure) };
   }),
   "chat.steer": Effect.fn("Rpc.chat.steer")(function* (payload: Payload<"chat.steer">) {
     const { harness } = yield* DoInstance;
