@@ -1,4 +1,9 @@
 /** Naming, typing and unpacking of a downloaded file: pure helpers for the Download service. */
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import * as Stream from "effect/Stream";
+import { readCappedStream } from "../lib/http.js";
 export const MAX_EXTRACT_TOTAL_BYTES = 16 * 1024 * 1024;
 export const MAX_EXTRACT_ENTRY_BYTES = 2 * 1024 * 1024;
 
@@ -58,15 +63,17 @@ const EXT_TO_MIME: Readonly<Record<string, string>> = {
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 };
 
+const decodeUriComponent = Option.liftThrowable(decodeURIComponent);
+const decodeStrictUtf8 = Option.liftThrowable((bytes: Uint8Array) =>
+  new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes),
+);
+
 function parseContentDispositionFilename(header: string | null): string | null {
   if (!header) return null;
   const star = /filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\r\n]+)/i.exec(header);
   if (star?.[1]) {
-    try {
-      return decodeURIComponent(star[1].trim().replace(/^["']|["']$/g, ""));
-    } catch {
-      return star[1].trim().replace(/^["']|["']$/g, "");
-    }
+    const raw = star[1].trim().replace(/^["']|["']$/g, "");
+    return Option.getOrElse(decodeUriComponent(raw), () => raw);
   }
   const plain = /filename\s*=\s*("([^"]+)"|([^;\r\n]+))/i.exec(header);
   const raw = plain?.[2] ?? plain?.[3];
@@ -94,13 +101,7 @@ export function inferFilename(
   if (cd) return sanitizeFilename(cd);
   const seg = finalUrl.pathname.split("/").filter(Boolean).pop();
   if (seg) {
-    let decoded = seg;
-    try {
-      decoded = decodeURIComponent(seg);
-    } catch {
-      // keep raw
-    }
-    const clean = sanitizeFilename(decoded);
+    const clean = sanitizeFilename(Option.getOrElse(decodeUriComponent(seg), () => seg));
     if (clean.includes(".")) return clean;
     const ext = MIME_TO_EXT[mime] ?? "";
     return `${clean}${ext}`;
@@ -123,16 +124,9 @@ export function isLikelyText(bytes: Uint8Array): boolean {
   for (let i = 0; i < sample.length; i += 1) {
     if (sample[i] === 0) return false;
   }
-  // Fatal UTF-8 validation (trimming a possibly split multi-byte tail of the sample).
   if (sample.byteLength === 0) return true;
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
   for (let trim = 0; trim <= 3 && trim < sample.byteLength; trim += 1) {
-    try {
-      decoder.decode(sample.subarray(0, sample.byteLength - trim));
-      return true;
-    } catch {
-      // try trimming a split trailing sequence; a genuinely invalid byte fails all trims
-    }
+    if (Option.isSome(decodeStrictUtf8(sample.subarray(0, sample.byteLength - trim)))) return true;
   }
   return false;
 }
@@ -225,43 +219,15 @@ export function stripSingleTopFolder(paths: readonly string[]): string | null {
 
 /** The bytes as strict UTF-8, or null when they are not valid UTF-8. */
 export function decodeUtf8Strict(bytes: Uint8Array): string | null {
-  try {
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
-  } catch {
-    return null;
-  }
+  return Option.getOrNull(decodeStrictUtf8(bytes));
 }
 
-/** Gunzips `bytes`, refusing once the output passes `maxBytes`. */
-export async function gunzip(bytes: Uint8Array, maxBytes: number): Promise<Uint8Array> {
-  const ds = new DecompressionStream("gzip");
-  const writer = ds.writable.getWriter();
-  const writePromise = writer
-    .write(bytes as unknown as BufferSource)
-    .then(() => writer.close());
-  const reader = ds.readable.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (!value) continue;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel();
-        throw new Error("archive_total_size_exceeded");
-      }
-      chunks.push(value);
-    }
-  } finally {
-    await writePromise.catch(() => {});
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
-}
+/** Gunzips `bytes`, failing with the reason once the output passes `maxBytes` or the data is not gzip. */
+export const gunzip = (bytes: Uint8Array, maxBytes: number): Effect.Effect<Uint8Array, string> =>
+  readCappedStream(
+    Stream.fromReadableStream({
+      evaluate: () => new Blob([bytes.slice()]).stream().pipeThrough(new DecompressionStream("gzip")),
+      onError: (cause) => (Predicate.isObject(cause) && typeof cause.message === "string" ? cause.message : String(cause)),
+    }),
+    maxBytes,
+  ).pipe(Effect.filterOrFail((out): out is Uint8Array<ArrayBuffer> => out !== null, () => "archive_total_size_exceeded"));

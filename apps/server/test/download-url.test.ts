@@ -368,6 +368,11 @@ describe("download names and contents", () => {
     expect(await storedName({ "content-type": "application/pdf" })).toBe("download.pdf");
   });
 
+  it("keeps a name as sent when its percent-encoding is broken", async () => {
+    expect(await storedName({ "content-type": "application/pdf", "content-disposition": "attachment; filename*=UTF-8''r%E9sum%C3.pdf" })).toBe("r%E9sum%C3.pdf");
+    expect(await storedName({ "content-type": "application/pdf" }, { url: "https://files.example.com/q%E0report.pdf" })).toBe("q%E0report.pdf");
+  });
+
   it("keeps only a safe base name of a name that points into other folders", async () => {
     expect(await storedName({ "content-type": "text/plain" }, { name: "../../etc/pass?wd" })).toBe("pass_wd");
   });
@@ -392,5 +397,17 @@ describe("download names and contents", () => {
     };
     expect(await extract(await gzipBytes(makeTar({ "index.html": "<h1>hi</h1>" })), "https://example.com/site.tar.gz")).toEqual(["site/index.html"]);
     expect(await extract(new TextEncoder().encode("not gzip at all"), "https://example.com/site.tgz")).toBe("unsupported_archive_format");
+  });
+
+  it("refuses a tarball that unpacks past the size cap, and one whose gzip is damaged", async () => {
+    const extract = async (bytes: Uint8Array) => {
+      const res = await downloadUrlToKiko({ ...makeMemoryDeps(), fetcher: serve(bytes, { "content-type": "application/gzip" }) }, { url: "https://example.com/site.tgz", extractTo: "site" });
+      return res.ok ? "unpacked" : res.error;
+    };
+    expect(await extract(await gzipBytes(new Uint8Array(33 * 1024 * 1024)))).toBe("archive_total_size_exceeded");
+    const damaged = await extract(new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef, 0x00, 0x00, 0x01, 0x02, 0x03]));
+    expect(damaged).not.toBe("unpacked");
+    expect(damaged).not.toBe("unsupported_archive_format");
+    expect(damaged).not.toBe("");
   });
 });
