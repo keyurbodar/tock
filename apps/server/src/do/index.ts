@@ -36,8 +36,8 @@ import { Mcp } from "../mcp/Mcp.js";
 import { type McpToolPolicy } from "../mcp/policy.js";
 import { McpOAuthStore, type McpScope } from "../mcp/oauth-store.js";
 import { PluginStore } from "../mcp/plugins.js";
-import { NoteStore } from "../memory/notes.js";
-import { ReportLedger } from "../memory/reports.js";
+import { Notes } from "../memory/Notes.js";
+import { Reports } from "../memory/Reports.js";
 import { SkillStore } from "../memory/skills.js";
 import { createProviderEmbedder, UnifiedMemory } from "../memory/store.js";
 import { ChatLog } from "../runtime/ChatLog.js";
@@ -103,7 +103,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly skills: SkillStore;
   private readonly workspace: WorkspaceStore;
   private readonly pipelines: PipelineStore;
-  private readonly reports: ReportLedger;
+  private readonly reports: Reports["Service"];
   private readonly surfaces: Surfaces["Service"];
   private readonly visuals: Visuals["Service"];
   private readonly artifacts: ArtifactStore;
@@ -114,7 +114,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly djs: DjsRuntime;
   private readonly routines: RoutineStore;
   private readonly push: PushNotifier;
-  private readonly notes: NoteStore;
+  private readonly notes: Notes["Service"];
   private readonly models: MutableModels;
   private demoModels: Promise<void> | undefined;
   private readonly credentials: CredentialStore;
@@ -251,7 +251,7 @@ export class TockDO extends DurableObject<Env> {
     this.workspace = new WorkspaceStore(ctx.storage.sql, ctx.storage);
     this.routines = new RoutineStore(ctx.storage.sql, this.scheduler);
     this.pipelines = new PipelineStore(ctx.storage.sql, this.scheduler);
-    this.reports = new ReportLedger(ctx.storage.sql);
+    this.reports = this.domain.runSync(Reports);
     this.surfaces = this.domain.runSync(Surfaces);
     this.visuals = this.domain.runSync(Visuals);
     this.artifacts = new ArtifactStore(ctx.storage.sql, { workspace: this.workspace, scheduler: this.scheduler });
@@ -259,7 +259,7 @@ export class TockDO extends DurableObject<Env> {
     this.webhooks = new WebhookStore(ctx.storage.sql);
     this.tasks = this.domain.runSync(Tasks);
     this.deliverables = this.domain.runSync(Deliverables);
-    this.notes = new NoteStore(ctx.storage.sql);
+    this.notes = this.domain.runSync(Notes);
     this.push = new PushNotifier(this.domain, ctx.storage.sql, this.guards, {
       publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT,
     });

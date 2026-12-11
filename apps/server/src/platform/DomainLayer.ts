@@ -1,4 +1,6 @@
 import * as Layer from "effect/Layer";
+import * as Reports from "../memory/Reports.js";
+import * as Notes from "../memory/Notes.js";
 import * as Steps from "../runtime/Steps.js";
 import * as ChatLog from "../runtime/ChatLog.js";
 import * as Threads from "../channels/Threads.js";
@@ -24,6 +26,8 @@ const Base = Layer.mergeAll(
   Threads.layer,
   ChatLog.layer,
   Steps.layer,
+  Notes.layer,
+  Reports.layer,
 );
 
 /** Services built on the base tier. */

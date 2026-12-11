@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { domainOf } from "./support/domain.js";
 import { buildRawMime } from "../src/channels/email.js";
 import type { EmailStore } from "../src/channels/email.js";
-import type { ReportLedger } from "../src/memory/reports.js";
+import type { Reports } from "../src/memory/Reports.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import type { Threads } from "../src/channels/Threads.js";
@@ -36,7 +36,7 @@ describe("Core tools: reports, surfaces, email, learned skills, history", () => 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("core-tools@test"));
     await runInDurableObject(stub, async (instance) => {
       const { reports, surfaces, emails, skills, threads } = instance as unknown as {
-        reports: ReportLedger;
+        reports: Reports["Service"];
         surfaces: Surfaces["Service"];
         emails: EmailStore;
         skills: SkillStore;
@@ -47,16 +47,16 @@ describe("Core tools: reports, surfaces, email, learned skills, history", () => 
       const chId = crypto.randomUUID();
       domain.runSync(threads.bind(chId, "sess-core"));
 
-      expect(reports.wasReported("alert:btc-100k")).toBeNull();
-      const marked = reports.markReported({
+      expect(domain.runSync(reports.wasReported("alert:btc-100k"))).toBeNull();
+      const marked = domain.runSync(reports.markReported({
         key: "alert:btc-100k",
         summary: "BTC crossed 100k",
         channelId: chId,
         ttlSeconds: 3600,
-      });
+      }));
       expect(marked.key).toBe("alert:btc-100k");
-      expect(reports.wasReported("alert:btc-100k")?.summary).toBe("BTC crossed 100k");
-      expect(reports.wasReported("alert:btc-100k", Date.now() + 7200_000)).toBeNull();
+      expect(domain.runSync(reports.wasReported("alert:btc-100k"))?.summary).toBe("BTC crossed 100k");
+      expect(domain.runSync(reports.wasReported("alert:btc-100k", Date.now() + 7200_000))).toBeNull();
 
       const s1 = (await domain.runPromise(surfaces.upsert({
         id: "portfolio-board",

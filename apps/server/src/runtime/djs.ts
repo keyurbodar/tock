@@ -3,7 +3,7 @@ import { sha256Hex } from "../lib/crypto.js";
 import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type { DeliverableRecord, Deliverables } from "../storage/Deliverables.js";
 import type { UnifiedMemory } from "../memory/store.js";
-import type { ReportLedger } from "../memory/reports.js";
+import type { Reports } from "../memory/Reports.js";
 import { searchStoredFiles, toStoredFileSummary, type FileStore } from "../files/store.js";
 import type { WorkspaceStore } from "../files/workspace.js";
 import type { Guards } from "./Guards.js";
@@ -57,7 +57,7 @@ export interface DjsHostBridge {
   guards: Guards["Service"];
   files: FileStore;
   workspace?: WorkspaceStore;
-  reports?: ReportLedger;
+  reports?: Reports["Service"];
   deliverables?: Deliverables["Service"];
   onDeliverablePublished?: (deliverable: DeliverableRecord) => void;
   notifyOwner: (title: string, body: string, urgency?: NotificationUrgency) => Promise<NotifyResult>;

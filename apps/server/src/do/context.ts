@@ -30,8 +30,8 @@ import type { Guards } from "../runtime/Guards.js";
 import type { CatalogStore } from "../mcp/catalog-store.js";
 import type { Mcp } from "../mcp/Mcp.js";
 import type { PluginStore } from "../mcp/plugins.js";
-import type { NoteStore } from "../memory/notes.js";
-import type { ReportLedger } from "../memory/reports.js";
+import type { Notes } from "../memory/Notes.js";
+import type { Reports } from "../memory/Reports.js";
 import type { SkillStore } from "../memory/skills.js";
 import type { UnifiedMemory } from "../memory/store.js";
 import { DjsRuntime } from "../runtime/djs.js";
@@ -95,7 +95,7 @@ export interface KikoContext {
   readonly workspace: WorkspaceStore;
   readonly routines: RoutineStore;
   readonly pipelines: PipelineStore;
-  readonly reports: ReportLedger;
+  readonly reports: Reports["Service"];
   readonly surfaces: Surfaces["Service"];
   readonly visuals: Visuals["Service"];
   readonly artifacts: ArtifactStore;
@@ -104,7 +104,7 @@ export interface KikoContext {
   readonly tasks: Tasks["Service"];
   readonly deliverables: Deliverables["Service"];
   readonly push: PushNotifier;
-  readonly notes: NoteStore;
+  readonly notes: Notes["Service"];
   readonly djs: DjsRuntime;
   readonly models: MutableModels;
   readonly credentials: CredentialStore;

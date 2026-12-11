@@ -855,18 +855,18 @@ export async function dispatchRpcRequest(
     case "push.list":
       return { devices: ctx.push.listDevices(frame.endpoint) };
     case "notes.list":
-      return ctx.notes.list();
+      return ctx.domain.runSync(ctx.notes.list());
     case "notes.put": {
-      const changed = ctx.notes.put(frame.notes);
+      const changed = ctx.domain.runSync(ctx.notes.put(frame.notes));
       if (changed.length) ctx.announce("notes.sync", { put: changed });
       return { changed: changed.length };
     }
     case "notes.read":
-      ctx.notes.read(frame);
+      ctx.domain.runSync(ctx.notes.read(frame));
       ctx.announce("notes.sync", { read: { chat: frame.chat ?? null, all: frame.all === true } });
       return { ok: true };
     case "notes.drop":
-      ctx.notes.drop(frame.ids);
+      ctx.domain.runSync(ctx.notes.drop(frame.ids));
       ctx.announce("notes.sync", { drop: frame.ids });
       return { ok: true };
     case "push.unsubscribe":
