@@ -75,7 +75,7 @@ describe("workspace errors", () => {
     }));
 
   it("fails to move a path that holds nothing", () =>
-    inWorkspace("workspace-move-missing@test", async (ws, { run, failure }) => {
+    inWorkspace("workspace-move-missing@test", async (ws, { failure }) => {
       expect(await failure(ws.move("/workspace/ghost", "/workspace/real"))).toMatchObject({
         _tag: "WorkspaceNotFound",
         reason: "file",
