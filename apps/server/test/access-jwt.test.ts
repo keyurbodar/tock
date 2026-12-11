@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
-import { authenticateRequest } from "../src/security/runtime.js";
+import { authenticate } from "./support/access.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const AUD = "kiko-access-aud";
@@ -65,28 +65,28 @@ describe("Cloudflare Access JWT authentication", () => {
   it("authenticates the email in a valid Access JWT, fetching the team's certs", async () => {
     const { pair, lockedEnv, fetched } = await accessTeam();
     const token = await signJwt(pair.privateKey, claims({ email: "jwt-owner@test", sub: "user-1" }));
-    expect(await authenticateRequest(withAssertion(token), lockedEnv)).toEqual({ ok: true, owner: "jwt-owner@test" });
+    expect(await authenticate(withAssertion(token), lockedEnv)).toEqual({ ok: true, owner: "jwt-owner@test" });
     expect(fetched).toHaveLength(1);
   });
 
   it("falls back to the subject when the token carries no email", async () => {
     const { pair, lockedEnv } = await accessTeam();
     const token = await signJwt(pair.privateKey, claims({ sub: "service-token-7" }));
-    expect(await authenticateRequest(withAssertion(token), lockedEnv)).toEqual({ ok: true, owner: "service-token-7" });
+    expect(await authenticate(withAssertion(token), lockedEnv)).toEqual({ ok: true, owner: "service-token-7" });
   });
 
   it("accepts the token from the access_token query parameter", async () => {
     const { pair, lockedEnv } = await accessTeam();
     const token = await signJwt(pair.privateKey, claims({ email: "query-owner@test" }));
     const request = new Request(`https://kiko.local/ws?access_token=${token}`);
-    expect(await authenticateRequest(request, lockedEnv)).toEqual({ ok: true, owner: "query-owner@test" });
+    expect(await authenticate(request, lockedEnv)).toEqual({ ok: true, owner: "query-owner@test" });
   });
 
   it("falls through to the Access JWT when an access key is also configured but not presented", async () => {
     const { pair, lockedEnv } = await accessTeam();
     const token = await signJwt(pair.privateKey, claims({ email: "both@test" }));
     const keyed = { ...lockedEnv, KIKO_ACCESS_KEY: "deployed-key" } as Env;
-    expect(await authenticateRequest(withAssertion(token), keyed)).toEqual({ ok: true, owner: "both@test" });
+    expect(await authenticate(withAssertion(token), keyed)).toEqual({ ok: true, owner: "both@test" });
   });
 
   it("refuses each kind of bad token with its stable reason", async () => {
@@ -103,13 +103,13 @@ describe("Cloudflare Access JWT authentication", () => {
       ["invalid_jwt_claims", signJwt(pair.privateKey, claims({ email: 42 }))],
     ];
     for (const [reason, token] of cases) {
-      expect(await authenticateRequest(withAssertion(await token), lockedEnv), reason).toEqual({ ok: false, reason });
+      expect(await authenticate(withAssertion(await token), lockedEnv), reason).toEqual({ ok: false, reason });
     }
   });
 
   it("refuses a request without a token before fetching any certs", async () => {
     const { lockedEnv, fetched } = await accessTeam();
-    const result = await authenticateRequest(new Request("https://kiko.local/api/v1/status"), lockedEnv);
+    const result = await authenticate(new Request("https://kiko.local/api/v1/status"), lockedEnv);
     expect(result).toEqual({ ok: false, reason: "missing_access_jwt" });
     expect(fetched).toEqual([]);
   });
@@ -117,7 +117,7 @@ describe("Cloudflare Access JWT authentication", () => {
   it("refuses with access_certs_unavailable when the team's certs endpoint is down", async () => {
     const { pair, lockedEnv, fetched } = await accessTeam({ status: 503 });
     const token = await signJwt(pair.privateKey, claims({ email: "down@test" }));
-    expect(await authenticateRequest(withAssertion(token), lockedEnv)).toEqual({
+    expect(await authenticate(withAssertion(token), lockedEnv)).toEqual({
       ok: false,
       reason: "access_certs_unavailable",
     });

@@ -259,7 +259,7 @@ const fetchIconCandidate = Effect.fnUntraced(function* (href: string, fetcher: F
     yield* discard(response);
     return yield* new NoIcon();
   }
-  const body = yield* attempt(() => readCapped(response.body, ICON_CAP));
+  const body = yield* readCapped(response.body, ICON_CAP);
   if (!body || body.byteLength === 0) return yield* new NoIcon();
   const type =
     ICON_TYPE.exec(contentType)?.[0] ??

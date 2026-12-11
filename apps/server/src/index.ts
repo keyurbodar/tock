@@ -19,6 +19,7 @@ import { DEFAULT_LOCAL_OWNER, isWebSocketUpgrade, resolveRequestOwner } from "./
 import * as AccessVerifier from "./security/AccessVerifier.js";
 import { corsPreflight, withCors } from "./security/cors.js";
 import { workerRuntime } from "./security/runtime.js";
+import { call } from "./http/boundary.js";
 import { handleLink } from "./http/links.js";
 import { fixtureFetch } from "./http/link-fixtures.js";
 import { decodePathId, parseJsonBody, readCappedOr413 } from "./lib/http.js";
@@ -49,14 +50,6 @@ const SERVER_TIMING_METRICS = {
 } as const;
 
 type TockStub = DurableObjectStub<import("./do/index.js").TockDO>;
-
-class WorkerHandlerError extends Schema.TaggedError<WorkerHandlerError, { readonly brand: unique symbol }>()(
-  "WorkerHandlerError",
-  { cause: Schema.Unknown },
-) {}
-
-/** A call across the Worker's promise boundary (a Durable Object stub, the platform's Request and Cache APIs). */
-const call = <A>(run: () => Promise<A>) => Effect.tryPromise({ try: run, catch: (cause) => new WorkerHandlerError({ cause }) });
 
 const decodeSegment = Option.liftThrowable(decodeURIComponent);
 
@@ -127,11 +120,11 @@ function protocolMismatch(request: Request): Response | null {
  * Forwards an authenticated upgrade to the owner's DO. A client that offered `kiko.v4` gets it selected on the 101
  * (contract C2); the auth subprotocol never reaches the DO.
  */
-async function upgradeWebSocket(request: Request, stub: TockStub, owner: string): Promise<Response> {
+const upgradeWebSocket = Effect.fnUntraced(function* (request: Request, stub: TockStub, owner: string) {
   const headers = new Headers(request.headers);
   headers.delete("sec-websocket-protocol");
   headers.set("x-kiko-owner", owner);
-  const upgraded = await stub.fetch(new Request(request.url, { method: request.method, headers }));
+  const upgraded = yield* call(() => stub.fetch(new Request(request.url, { method: request.method, headers })));
   if (upgraded.status !== 101 || !offeredWsProtocols(request.headers.get("sec-websocket-protocol")).includes(KIKO_WS_PROTOCOL)) {
     return upgraded;
   }
@@ -140,12 +133,13 @@ async function upgradeWebSocket(request: Request, stub: TockStub, owner: string)
     webSocket: upgraded.webSocket,
     headers: { "sec-websocket-protocol": KIKO_WS_PROTOCOL },
   });
-}
+});
 
 /** Static assets and the SPA shell, for the self-hosted Worker that serves the web build itself. */
-async function serveAssets(request: Request, url: URL, env: Env): Promise<Response | null> {
-  if (url.pathname.startsWith("/assets/") && env.ASSETS) {
-    const asset = await env.ASSETS.fetch(request);
+const serveAssets = Effect.fn("Worker.assets")(function* (request: Request, url: URL, env: Env) {
+  const assets = env.ASSETS;
+  if (url.pathname.startsWith("/assets/") && assets) {
+    const asset = yield* call(() => assets.fetch(request));
     if (asset.headers.get("content-type")?.startsWith("text/html")) {
       return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
     }
@@ -157,7 +151,7 @@ async function serveAssets(request: Request, url: URL, env: Env): Promise<Respon
     return asset;
   }
 
-  if (env.ASSETS && (request.method === "GET" || request.method === "HEAD")) {
+  if (assets && (request.method === "GET" || request.method === "HEAD")) {
     const isWorkerPath =
       url.pathname.startsWith("/api/") ||
       url.pathname === "/ws" ||
@@ -168,7 +162,7 @@ async function serveAssets(request: Request, url: URL, env: Env): Promise<Respon
       url.pathname.startsWith("/oauth/") ||
       url.pathname.startsWith("/.well-known/");
     if (!isWorkerPath) {
-      const asset = await env.ASSETS.fetch(request);
+      const asset = yield* call(() => assets.fetch(request));
       const isHtml = asset.headers.get("content-type")?.startsWith("text/html");
       if (url.pathname === "/sw.js" || isHtml) {
         return withCacheControl(asset, "no-cache", true);
@@ -177,7 +171,7 @@ async function serveAssets(request: Request, url: URL, env: Env): Promise<Respon
   }
 
   return null;
-}
+});
 
 /** Routes that answer before authentication: shared pages, vitals and inbound webhooks. */
 const handlePublic = Effect.fn("Worker.public")(function* (request: Request, url: URL, env: Env, nowMs: number) {
@@ -217,7 +211,7 @@ const handlePublic = Effect.fn("Worker.public")(function* (request: Request, url
       "";
     const filterPlugin = url.searchParams.get("filter") ?? undefined;
     const channelId = url.searchParams.get("channel") ?? undefined;
-    const capped = yield* call(() => readCappedOr413(request, MAX_WEBHOOK_BYTES));
+    const capped = yield* readCappedOr413(request, MAX_WEBHOOK_BYTES);
     if (!capped.ok) return capped.response;
     const edgeAuth = yield* call(() => verifyEdgeWebhookRequest(request, capped.bytes, env, hookId, token));
     if (!edgeAuth.ok) {
@@ -271,7 +265,7 @@ const handleAuthed = Effect.fn("Worker.authed")(function* (request: Request, url
   }
 
   if (url.pathname === "/api/import" && request.method === "POST") {
-    const capped = yield* call(() => readCappedOr413(request, MAX_BACKUP_IMPORT_BYTES));
+    const capped = yield* readCappedOr413(request, MAX_BACKUP_IMPORT_BYTES);
     if (!capped.ok) return capped.response;
     if (capped.bytes.byteLength === 0) return Response.json({ ok: false, error: "empty_backup" }, { status: 400 });
     const imported = yield* Effect.result(call(() => stub.importBackup(capped.bytes)));
@@ -303,14 +297,14 @@ const handleAuthed = Effect.fn("Worker.authed")(function* (request: Request, url
     if (Option.isNone(decodedProvider)) return Response.json({ ok: false, error: "invalid_provider_id" }, { status: 400 });
     const providerId = decodedProvider.value;
     if (request.method === "POST") {
-      const parsed = yield* call(() => parseJsonBody(request, HttpBodies.providerCredential));
+      const parsed = yield* parseJsonBody(request, HttpBodies.providerCredential);
       return parsed.ok ? Response.json(yield* call(() => stub.setProviderCredential(providerId, parsed.value.apiKey))) : parsed.response;
     }
     if (request.method === "DELETE") return Response.json(yield* call(() => stub.deleteProviderCredential(providerId)));
   }
 
   if (url.pathname === "/api/settings" && request.method === "PATCH") {
-    const parsed = yield* call(() => parseJsonBody(request, HttpBodies.settingsPatch));
+    const parsed = yield* parseJsonBody(request, HttpBodies.settingsPatch);
     return parsed.ok ? Response.json(yield* call(() => stub.updateSettings(parsed.value))) : parsed.response;
   }
 
@@ -318,7 +312,7 @@ const handleAuthed = Effect.fn("Worker.authed")(function* (request: Request, url
     return Response.json({ secrets: yield* call(() => stub.listSecrets()) });
   }
   if (url.pathname === "/api/secrets" && request.method === "POST") {
-    const parsed = yield* call(() => parseJsonBody(request, HttpBodies.secretSet));
+    const parsed = yield* parseJsonBody(request, HttpBodies.secretSet);
     if (!parsed.ok) return parsed.response;
     const { name, value, description, scopes, origin } = parsed.value;
     return Response.json(yield* call(() => stub.setSecret(name, value, description, scopes, origin)));
@@ -328,14 +322,14 @@ const handleAuthed = Effect.fn("Worker.authed")(function* (request: Request, url
     return Response.json({ files: yield* call(() => stub.listFiles(url.searchParams.get("sessionId") ?? undefined)) });
   }
   if (url.pathname === "/api/files" && request.method === "POST") {
-    return yield* call(() => handleFileUpload(request, url, env, stub));
+    return yield* handleFileUpload(request, url, env, stub);
   }
   if (url.pathname.startsWith("/api/files/") && (request.method === "GET" || request.method === "HEAD")) {
     const decoded = decodePathId(url.pathname, "/api/files/");
-    return decoded.ok ? yield* call(() => handleFileDownload(request, decoded.id, env, stub)) : decoded.response;
+    return decoded.ok ? yield* handleFileDownload(request, decoded.id, env, stub) : decoded.response;
   }
   if (url.pathname === "/api/workspace/raw" && (request.method === "GET" || request.method === "HEAD")) {
-    return yield* call(() => handleWorkspaceFileDownload(request, url, stub));
+    return yield* handleWorkspaceFileDownload(request, url, stub);
   }
 
   if (url.pathname.startsWith("/api/visuals/") && request.method === "GET") {
@@ -356,7 +350,7 @@ const handleAuthed = Effect.fn("Worker.authed")(function* (request: Request, url
     return Response.json({ skills: yield* call(() => stub.listSkills()) });
   }
   if (url.pathname === "/api/skills" && request.method === "POST") {
-    const parsed = yield* call(() => parseJsonBody(request, HttpBodies.skillUpsert));
+    const parsed = yield* parseJsonBody(request, HttpBodies.skillUpsert);
     return parsed.ok ? Response.json(yield* call(() => stub.upsertSkill(parsed.value)), { status: 201 }) : parsed.response;
   }
 
@@ -374,12 +368,12 @@ const handleAuthed = Effect.fn("Worker.authed")(function* (request: Request, url
   if (url.pathname.startsWith("/api/sessions/") && request.method === "PATCH") {
     const decoded = decodePathId(url.pathname, "/api/sessions/");
     if (!decoded.ok) return decoded.response;
-    const parsed = yield* call(() => parseJsonBody(request, HttpBodies.sessionConfigure));
+    const parsed = yield* parseJsonBody(request, HttpBodies.sessionConfigure);
     return parsed.ok ? Response.json(yield* call(() => stub.configureSession(decoded.id, parsed.value))) : parsed.response;
   }
 
   if (url.pathname === "/api/chat" && request.method === "POST") {
-    const parsed = yield* call(() => parseJsonBody(request, HttpBodies.chat));
+    const parsed = yield* parseJsonBody(request, HttpBodies.chat);
     if (!parsed.ok) return parsed.response;
     return Response.json(
       (yield* call(() => stub.chatPrompt(parsed.value.text, parsed.value.sessionId, {
@@ -392,19 +386,15 @@ const handleAuthed = Effect.fn("Worker.authed")(function* (request: Request, url
   return Response.json({ ok: false, error: "not_found" }, { status: 404 });
 });
 
-const step = <A>(span: string, run: () => Promise<A>) => call(run).pipe(Effect.withSpan(span));
-
-const handler = <A>(run: () => Promise<A>) => step("Worker.handler", run);
-
 const route = Effect.fn("Worker.fetch")(function* (request: Request, env: Env, ctx?: ExecutionContext) {
   const rawUrl = new URL(request.url);
   const normalizedPath = normalizeApiPath(rawUrl.pathname);
   const url = normalizedPath === rawUrl.pathname ? rawUrl : new URL(normalizedPath + rawUrl.search, rawUrl.origin);
 
-  const asset = yield* step("Worker.assets", () => serveAssets(request, url, env));
+  const asset = yield* serveAssets(request, url, env);
   if (asset) return asset;
 
-  const inboundMcp = yield* step("Worker.inboundMcp", () => handleInboundMcpRequest(request, env));
+  const inboundMcp = yield* handleInboundMcpRequest(request, env);
   if (inboundMcp) return inboundMcp;
 
   if (url.pathname === "/api/health") return health(env);
@@ -427,7 +417,7 @@ const route = Effect.fn("Worker.fetch")(function* (request: Request, env: Env, c
     const owner = Result.isSuccess(auth) ? auth.success : resolveRequestOwner(request, env);
     const hint = locationHintFor(request);
     const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(owner), hint ? { locationHint: hint } : undefined);
-    return yield* handler(() => stub.fetch(request));
+    return yield* call(() => stub.fetch(request)).pipe(Effect.withSpan("Worker.handler"));
   }
   if (Result.isFailure(auth)) return unauthorized(auth.failure.reason);
 
@@ -449,7 +439,8 @@ const route = Effect.fn("Worker.fetch")(function* (request: Request, env: Env, c
     const hint = locationHintFor(request);
     const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(auth.success), hint ? { locationHint: hint } : undefined);
     // A Durable Object still starting up holds the upgrade; past the budget the client gets a typed 503 and retries.
-    const upgraded = yield* handler(() => upgradeWebSocket(request, stub, auth.success)).pipe(
+    const upgraded = yield* upgradeWebSocket(request, stub, auth.success).pipe(
+      Effect.withSpan("Worker.handler"),
       Effect.timeoutOption(Number(env.DO_START_BUDGET_MS ?? DO_START_BUDGET_MS)),
     );
     return Option.isSome(upgraded)

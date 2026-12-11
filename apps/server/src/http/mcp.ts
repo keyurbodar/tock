@@ -1,12 +1,22 @@
 import { resolveRequestOwner } from "../security/access.js";
-import { authenticateRequest } from "../security/runtime.js";
 import { bytesToBase64Url, constantTimeEqual } from "../lib/crypto.js";
 import { escapeHtml } from "../lib/text.js";
 import { decodeJsonOr } from "../platform/Json.js";
+import * as Clock from "effect/Clock";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as AccessVerifier from "../security/AccessVerifier.js";
+import { call } from "./boundary.js";
 
 /** A request body as JSON; anything that does not parse is treated as no body. */
 const decodeJsonBody = decodeJsonOr(Schema.Unknown, undefined);
+
+const parseUrl = Option.liftThrowable((raw: string) => new URL(raw));
+
+const encodeJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 import type { WorkerEnv as Env } from "../worker-env.js";
 import { signOAuthEnvelope, verifyOAuthEnvelope, type McpScope } from "../mcp/McpOAuth.js";
 
@@ -86,55 +96,38 @@ function kikoStub(env: Env, owner: string) {
 
 const CSRF_TTL_MS = 10 * 60_000;
 
-async function signCsrfPayload(payload: string, secret: string): Promise<string> {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(`kiko-oauth-csrf:${secret}`),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
+const signCsrfPayload = Effect.fnUntraced(function* (payload: string, secret: string) {
+  const key = yield* call(() =>
+    crypto.subtle.importKey("raw", new TextEncoder().encode(`kiko-oauth-csrf:${secret}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]),
   );
-  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  const sig = yield* call(() => crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload)));
   return bytesToBase64Url(new Uint8Array(sig));
-}
+});
 
 /** Stateless signed CSRF nonce bound to the authenticated owner, embedded in the consent form. */
-async function mintCsrfToken(owner: string, secret: string): Promise<string> {
-  const nonce = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
-  const expiresAt = Date.now() + CSRF_TTL_MS;
-  const sig = await signCsrfPayload(`${owner}.${expiresAt}.${nonce}`, secret);
+const mintCsrfToken = Effect.fnUntraced(function* (owner: string, secret: string) {
+  const nonce = bytesToBase64Url(yield* (yield* SecureRandom.SecureRandom).randomBytes(32));
+  const expiresAt = (yield* Clock.currentTimeMillis) + CSRF_TTL_MS;
+  const sig = yield* signCsrfPayload(`${owner}.${expiresAt}.${nonce}`, secret);
   return `${nonce}.${expiresAt}.${sig}`;
-}
+});
 
-async function verifyCsrfToken(token: string, owner: string, secret: string): Promise<boolean> {
+const verifyCsrfToken = Effect.fnUntraced(function* (token: string, owner: string, secret: string) {
   const parts = token.split(".");
   if (parts.length !== 3) return false;
   const [nonce, expStr, sig] = parts as [string, string, string];
   const expiresAt = Number(expStr);
-  if (
-    !nonce ||
-    !sig ||
-    !Number.isFinite(expiresAt) ||
-    expiresAt < Date.now() ||
-    expiresAt > Date.now() + CSRF_TTL_MS
-  ) {
-    return false;
-  }
-  const expected = await signCsrfPayload(`${owner}.${expStr}.${nonce}`, secret);
+  const now = yield* Clock.currentTimeMillis;
+  if (!nonce || !sig || !Number.isFinite(expiresAt) || expiresAt < now || expiresAt > now + CSRF_TTL_MS) return false;
+  const expected = yield* signCsrfPayload(`${owner}.${expStr}.${nonce}`, secret);
   return constantTimeEqual(sig, expected);
-}
+});
 
 function isSameOriginConsentPost(request: Request, origin: string): boolean {
   const originHeader = request.headers.get("origin")?.trim();
   if (originHeader) return originHeader === origin;
   const referer = request.headers.get("referer")?.trim();
-  if (referer) {
-    try {
-      return new URL(referer).origin === origin;
-    } catch {
-      return false;
-    }
-  }
+  if (referer) return Option.exists(parseUrl(referer), (parsed) => parsed.origin === origin);
   if (request.headers.get("sec-fetch-site")?.trim().toLowerCase() === "cross-site") return false;
   // No Origin/Referer/fetch-metadata: the signed nonce below is the CSRF defence.
   return true;
@@ -148,10 +141,7 @@ function rpcErr(id: string | number | null | undefined, code: number, message: s
   return Response.json({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 }
 
-export async function handleInboundMcpRequest(
-  request: Request,
-  env: Env,
-): Promise<Response | null> {
+export const handleInboundMcpRequest = Effect.fn("Worker.inboundMcp")(function* (request: Request, env: Env) {
   const url = new URL(request.url);
   const origin = url.origin;
   const signingKey = env.VAULT_MASTER_KEY ?? "";
@@ -183,7 +173,7 @@ export async function handleInboundMcpRequest(
     if (!signingKey.trim()) {
       return Response.json({ error: "oauth_not_configured" }, { status: 503 });
     }
-    const body = decodeJsonBody(await request.text()) as
+    const body = decodeJsonBody((yield* call(() => request.text()))) as
       | {
           client_name?: string;
           redirect_uris?: string[];
@@ -193,40 +183,37 @@ export async function handleInboundMcpRequest(
       return Response.json({ error: "invalid_client_metadata" }, { status: 400 });
     }
     const owner = resolveRequestOwner(request, env);
-    try {
-      const client = await kikoStub(env, owner).oauthRegisterClient({
-        clientName: body.client_name ?? "MCP Client",
-        redirectUris: body.redirect_uris,
-      });
-      const routedClientId = await signOAuthEnvelope("client", owner, client.clientId, signingKey);
+    const redirectUris = body.redirect_uris;
+    const registered = yield* Effect.result(
+      Effect.gen(function* () {
+        const client = yield* call(() => kikoStub(env, owner).oauthRegisterClient({ clientName: body.client_name ?? "MCP Client", redirectUris }));
+        const routedClientId = yield* call(() => signOAuthEnvelope("client", owner, client.clientId, signingKey));
+        return { client, routedClientId };
+      }),
+    );
+    if (Result.isFailure(registered)) {
+      const cause = registered.failure.cause;
       return Response.json(
-        {
-          client_id: routedClientId,
-          client_name: client.clientName,
-          redirect_uris: client.redirectUris,
-          token_endpoint_auth_method: "none",
-        },
-        { status: 201 },
-      );
-    } catch (err) {
-      return Response.json(
-        {
-          error: "invalid_client_metadata",
-          error_description: err instanceof Error ? err.message : String(err),
-        },
+        { error: "invalid_client_metadata", error_description: cause instanceof Error ? cause.message : String(cause) },
         { status: 400 },
       );
     }
+    const { client, routedClientId } = registered.success;
+    return Response.json(
+      { client_id: routedClientId, client_name: client.clientName, redirect_uris: client.redirectUris, token_endpoint_auth_method: "none" },
+      { status: 201 },
+    );
   }
 
   if (url.pathname === "/oauth/authorize") {
     if (!signingKey.trim()) {
       return Response.json({ error: "oauth_not_configured" }, { status: 503 });
     }
-    const auth = await authenticateRequest(request, env);
-    if (!auth.ok) {
-      return Response.json({ error: "unauthorized", reason: auth.reason }, { status: 401 });
+    const verified = yield* Effect.result((yield* AccessVerifier.AccessVerifier).verify(request, env));
+    if (Result.isFailure(verified)) {
+      return Response.json({ error: "unauthorized", reason: verified.failure.reason }, { status: 401 });
     }
+    const auth = { owner: verified.success };
     if (request.method === "GET") {
       const clientId = url.searchParams.get("client_id") ?? "";
       const redirectUri = url.searchParams.get("redirect_uri") ?? "";
@@ -235,14 +222,14 @@ export async function handleInboundMcpRequest(
       const scope: McpScope = (url.searchParams.get("scope") ?? "read").includes("write")
         ? "write"
         : "read";
-      const clientRef = await verifyOAuthEnvelope("client", clientId, signingKey);
+      const clientRef = (yield* call(() => verifyOAuthEnvelope("client", clientId, signingKey)));
       const client = clientRef
-        ? await kikoStub(env, clientRef.owner).oauthGetClient(clientRef.value)
+        ? (yield* call(() => kikoStub(env, clientRef.owner).oauthGetClient(clientRef.value)))
         : null;
       if (!client || !client.redirectUris.includes(redirectUri) || !codeChallenge) {
         return new Response("Invalid OAuth authorization request", { status: 400 });
       }
-      const csrfToken = await mintCsrfToken(auth.owner, signingKey);
+      const csrfToken = yield* mintCsrfToken(auth.owner, signingKey);
       const html = `<!doctype html><html><body style="font-family:system-ui;max-width:420px;margin:48px auto;padding:16px">
         <h2>Authorize ${escapeHtml(client.clientName)}</h2>
         <p>Grant <strong>${escapeHtml(scope)}</strong> access to your Kiko workspace (${escapeHtml(auth.owner)})?</p>
@@ -265,7 +252,7 @@ export async function handleInboundMcpRequest(
       if (!isSameOriginConsentPost(request, origin)) {
         return new Response("Forbidden", { status: 403 });
       }
-      const form = await request.formData();
+      const form = (yield* call(() => request.formData()));
       const csrfToken = String(
         form.get("csrf_token") ??
           form.get("csrf_nonce") ??
@@ -273,7 +260,7 @@ export async function handleInboundMcpRequest(
           form.get("_csrf") ??
           "",
       );
-      if (!csrfToken || !(await verifyCsrfToken(csrfToken, auth.owner, signingKey))) {
+      if (!csrfToken || !(yield* verifyCsrfToken(csrfToken, auth.owner, signingKey))) {
         return new Response("Forbidden", { status: 403 });
       }
       const clientId = String(form.get("client_id") ?? "");
@@ -282,9 +269,9 @@ export async function handleInboundMcpRequest(
       const codeChallenge = String(form.get("code_challenge") ?? "");
       const scope: McpScope = String(form.get("scope") ?? "read") === "write" ? "write" : "read";
       const decision = String(form.get("decision") ?? "deny");
-      const clientRef = await verifyOAuthEnvelope("client", clientId, signingKey);
+      const clientRef = (yield* call(() => verifyOAuthEnvelope("client", clientId, signingKey)));
       const client = clientRef
-        ? await kikoStub(env, clientRef.owner).oauthGetClient(clientRef.value)
+        ? (yield* call(() => kikoStub(env, clientRef.owner).oauthGetClient(clientRef.value)))
         : null;
       if (!client || !clientRef || !client.redirectUris.includes(redirectUri)) {
         return new Response("Invalid client or redirect_uri", { status: 400 });
@@ -295,15 +282,15 @@ export async function handleInboundMcpRequest(
         if (state) target.searchParams.set("state", state);
         return Response.redirect(target.toString(), 302);
       }
-      const rawCode = await kikoStub(env, auth.owner).oauthIssueCode({
+      const rawCode = (yield* call(() => kikoStub(env, auth.owner).oauthIssueCode({
         clientId: clientRef.value,
         owner: auth.owner,
         redirectUri,
         codeChallenge,
         scope,
         label: client.clientName,
-      });
-      const routedCode = await signOAuthEnvelope("code", auth.owner, rawCode, signingKey);
+      })));
+      const routedCode = (yield* call(() => signOAuthEnvelope("code", auth.owner, rawCode, signingKey)));
       target.searchParams.set("code", routedCode);
       if (state) target.searchParams.set("state", state);
       return Response.redirect(target.toString(), 302);
@@ -317,32 +304,35 @@ export async function handleInboundMcpRequest(
     const ct = request.headers.get("content-type") ?? "";
     let params: Record<string, string> = {};
     if (ct.includes("application/json")) {
-      params = (decodeJsonBody(await request.text()) ?? {}) as Record<string, string>;
+      params = (decodeJsonBody((yield* call(() => request.text()))) ?? {}) as Record<string, string>;
     } else if (ct.includes("multipart/form-data")) {
-      for (const [k, v] of (await request.formData()).entries()) params[k] = String(v);
+      for (const [k, v] of ((yield* call(() => request.formData()))).entries()) params[k] = String(v);
     } else {
-      for (const [k, v] of new URLSearchParams(await request.text())) params[k] = v;
+      for (const [k, v] of new URLSearchParams((yield* call(() => request.text())))) params[k] = v;
     }
     if (params.grant_type !== "authorization_code") {
       return Response.json({ error: "unsupported_grant_type" }, { status: 400 });
     }
-    const [codeRef, clientRef] = await Promise.all([
-      verifyOAuthEnvelope("code", params.code ?? "", signingKey),
-      verifyOAuthEnvelope("client", params.client_id ?? "", signingKey),
-    ]);
+    const [codeRef, clientRef] = yield* Effect.all(
+      [
+        call(() => verifyOAuthEnvelope("code", params.code ?? "", signingKey)),
+        call(() => verifyOAuthEnvelope("client", params.client_id ?? "", signingKey)),
+      ],
+      { concurrency: "unbounded" },
+    );
     if (!codeRef || !clientRef) {
       return Response.json({ error: "invalid_grant" }, { status: 400 });
     }
-    const res = await kikoStub(env, codeRef.owner).oauthExchangeCode({
+    const res = (yield* call(async () => kikoStub(env, codeRef.owner).oauthExchangeCode({
       code: codeRef.value,
       clientId: clientRef.value,
       redirectUri: params.redirect_uri ?? "",
       codeVerifier: params.code_verifier ?? "",
-    });
+    })));
     if (!res.ok) {
       return Response.json({ error: res.error }, { status: 400 });
     }
-    const routedToken = await signOAuthEnvelope("token", res.owner, res.accessToken, signingKey);
+    const routedToken = (yield* call(() => signOAuthEnvelope("token", res.owner, res.accessToken, signingKey)));
     return Response.json({
       access_token: routedToken,
       token_type: "Bearer",
@@ -357,22 +347,19 @@ export async function handleInboundMcpRequest(
     }
     const authHeader = request.headers.get("authorization") ?? "";
     const token = (/^Bearer\s+(.+)$/i.exec(authHeader.trim())?.[1] ?? "").trim();
-    const tokenRef = token ? await verifyOAuthEnvelope("token", token, signingKey) : null;
+    const tokenRef = token ? (yield* call(() => verifyOAuthEnvelope("token", token, signingKey))) : null;
     const stub = tokenRef ? kikoStub(env, tokenRef.owner) : null;
-    const grant = stub && tokenRef ? await stub.oauthVerifyToken(tokenRef.value) : null;
+    const grant = stub && tokenRef ? (yield* call(() => stub.oauthVerifyToken(tokenRef.value))) : null;
     if (!grant || !stub || !tokenRef || grant.owner !== tokenRef.owner) {
-      return new Response(JSON.stringify({ error: "unauthorized" }), {
-        status: 401,
-        headers: {
-          "content-type": "application/json",
-          "www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"`,
-        },
-      });
+      return Response.json(
+        { error: "unauthorized" },
+        { status: 401, headers: { "www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"` } },
+      );
     }
     if (request.method !== "POST") {
       return new Response(null, { status: 405 });
     }
-    const body = decodeJsonBody(await request.text()) as JsonRpcRequest | undefined;
+    const body = decodeJsonBody((yield* call(() => request.text()))) as JsonRpcRequest | undefined;
     if (!body?.method) {
       return rpcErr(body?.id, -32600, "Invalid Request");
     }
@@ -402,44 +389,33 @@ export async function handleInboundMcpRequest(
       const args = (body.params?.arguments ?? {}) as Record<string, unknown>;
       const tool = visibleTools.find((t) => t.name === name);
       if (!tool) return rpcErr(body.id, -32601, `Unknown or forbidden tool: ${name}`);
-      try {
-        let out: unknown;
-        switch (name) {
-          case "list_channels":
-            out = await stub.listChannelsForMcp();
-            break;
-          case "search_memory":
-            out = await stub.searchMemory(
-              String(args.query ?? ""),
-              typeof args.limit === "number" ? args.limit : 6,
-              typeof args.channelId === "string" ? args.channelId : undefined,
-            );
-            break;
-          case "read_workspace_file":
-            out = await stub.readWorkspaceFile(String(args.path ?? ""));
-            break;
-          case "send_channel_message":
-            out = await stub.sendChannelMessageForMcp(
-              String(args.text ?? ""),
-              typeof args.channelId === "string" ? args.channelId : undefined,
-            );
-            break;
-          case "trigger_routine":
-            out = await stub.triggerRoutineNow(String(args.routineId ?? ""));
-            break;
-        }
-        return rpcOk(body.id, {
-          content: [{ type: "text", text: JSON.stringify(out) }],
-        });
-      } catch (err) {
-        return rpcOk(body.id, {
-          isError: true,
-          content: [{ type: "text", text: err instanceof Error ? err.message : String(err) }],
-        });
+      const called = yield* Effect.result(
+        Effect.gen(function* () {
+          switch (name) {
+            case "list_channels":
+              return yield* call(() => stub.listChannelsForMcp());
+            case "search_memory":
+              return yield* call(() =>
+                stub.searchMemory(String(args.query ?? ""), typeof args.limit === "number" ? args.limit : 6, typeof args.channelId === "string" ? args.channelId : undefined),
+              );
+            case "read_workspace_file":
+              return yield* call(() => stub.readWorkspaceFile(String(args.path ?? "")));
+            case "send_channel_message":
+              return yield* call(() => stub.sendChannelMessageForMcp(String(args.text ?? ""), typeof args.channelId === "string" ? args.channelId : undefined));
+            case "trigger_routine":
+              return yield* call(() => stub.triggerRoutineNow(String(args.routineId ?? "")));
+          }
+          return undefined;
+        }),
+      );
+      if (Result.isFailure(called)) {
+        const cause = called.failure.cause;
+        return rpcOk(body.id, { isError: true, content: [{ type: "text", text: cause instanceof Error ? cause.message : String(cause) }] });
       }
+      return rpcOk(body.id, { content: [{ type: "text", text: yield* encodeJson(called.success) }] });
     }
     return rpcErr(body.id, -32601, `Method not found: ${body.method}`);
   }
 
   return null;
-}
+});
