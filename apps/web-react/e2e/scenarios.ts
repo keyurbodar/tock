@@ -647,6 +647,27 @@ export const newChatId: Scenario = {
   },
 }
 
+export const composerSend: Scenario = {
+  name: "composer-send",
+  covers: "P3.4: Enter and Mod+Enter in the editor reach the latest submit through useStableCallback",
+  run: async ({ open }) => {
+    const session = await open({ host: "https://kiko.test", setup: seedLocalStorage({ "kiko.onboarding.done.v1": "1" }) })
+    const { page } = session
+    const editor = page.locator("[data-composer-wrap] [contenteditable=true]").first()
+    await editor.waitFor({ timeout: 10_000 })
+    await editor.click()
+    await page.keyboard.type("first words from the e2e harness")
+    await page.keyboard.press("Enter")
+    await expectText({ ...session, startedAt: Date.now() }, "first words from the e2e harness", 5_000)
+    await editor.click()
+    await page.keyboard.type("second words, sent with the modifier")
+    await page.keyboard.press("ControlOrMeta+Enter")
+    await expectText({ ...session, startedAt: Date.now() }, "second words, sent with the modifier", 5_000)
+    const left = await editor.innerText()
+    assert(left.trim() === "", `the composer kept the sent text: "${left}"`)
+  },
+}
+
 export const scenarios: Scenario[] = [
   offlineReload,
   rumBeacon,
