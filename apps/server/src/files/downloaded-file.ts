@@ -1,7 +1,6 @@
 /** Naming, typing and unpacking of a downloaded file: pure helpers for the Download service. */
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
 import * as Stream from "effect/Stream";
 import { readCappedStream } from "../lib/http.js";
 export const MAX_EXTRACT_TOTAL_BYTES = 16 * 1024 * 1024;
@@ -222,12 +221,12 @@ export function decodeUtf8Strict(bytes: Uint8Array): string | null {
   return Option.getOrNull(decodeStrictUtf8(bytes));
 }
 
-/** Gunzips `bytes`, failing with the reason once the output passes `maxBytes` or the data is not gzip. */
+/** Gunzips `bytes`, failing with archive_total_size_exceeded past `maxBytes` and archive_gzip_invalid on damaged data. */
 export const gunzip = (bytes: Uint8Array, maxBytes: number): Effect.Effect<Uint8Array, string> =>
   readCappedStream(
     Stream.fromReadableStream({
       evaluate: () => new Blob([bytes.slice()]).stream().pipeThrough(new DecompressionStream("gzip")),
-      onError: (cause) => (Predicate.isObject(cause) && typeof cause.message === "string" ? cause.message : String(cause)),
+      onError: () => "archive_gzip_invalid",
     }),
     maxBytes,
   ).pipe(Effect.filterOrFail((out): out is Uint8Array<ArrayBuffer> => out !== null, () => "archive_total_size_exceeded"));

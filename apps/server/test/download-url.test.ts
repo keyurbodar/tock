@@ -406,8 +406,6 @@ describe("download names and contents", () => {
     };
     expect(await extract(await gzipBytes(new Uint8Array(33 * 1024 * 1024)))).toBe("archive_total_size_exceeded");
     const damaged = await extract(new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef, 0x00, 0x00, 0x01, 0x02, 0x03]));
-    expect(damaged).not.toBe("unpacked");
-    expect(damaged).not.toBe("unsupported_archive_format");
-    expect(damaged).not.toBe("");
+    expect(damaged).toBe("archive_gzip_invalid");
   });
 });
