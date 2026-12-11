@@ -45,7 +45,7 @@ import type { DeliverableRecord, DeliverableStore } from "../storage/deliverable
 import type { Settings } from "../storage/Settings.js";
 import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type { SurfaceRecord, SurfaceStore } from "../storage/surfaces.js";
-import type { TaskRecord, TaskStore } from "../storage/tasks.js";
+import type { TaskRecord, Tasks } from "../storage/Tasks.js";
 import type { HtmlVisualStore } from "../storage/visuals.js";
 import type {
   NotificationUrgency,
@@ -100,7 +100,7 @@ export interface KikoContext {
   readonly artifacts: ArtifactStore;
   readonly emails: EmailStore;
   readonly webhooks: WebhookStore;
-  readonly tasks: TaskStore;
+  readonly tasks: Tasks["Service"];
   readonly deliverables: DeliverableStore;
   readonly push: PushNotifier;
   readonly notes: NoteStore;

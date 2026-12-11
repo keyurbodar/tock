@@ -23,7 +23,7 @@ import type { Vault } from "../src/security/vault.js";
 import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { SurfaceStore } from "../src/storage/surfaces.js";
-import type { TaskStore } from "../src/storage/tasks.js";
+import type { Tasks } from "../src/storage/Tasks.js";
 import type { HtmlVisualStore } from "../src/storage/visuals.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect } from "./support/rpc.js";
@@ -44,7 +44,7 @@ interface DOInternals {
   workspace: WorkspaceStore;
   surfaces: SurfaceStore;
   visuals: HtmlVisualStore;
-  tasks: TaskStore;
+  tasks: Tasks["Service"];
   djs: DjsRuntime;
   threads: ThreadIds;
   pipelines: PipelineStore;

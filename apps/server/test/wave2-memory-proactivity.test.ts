@@ -16,7 +16,8 @@ import { assembleMorningBriefSnapshot } from "../src/automation/routine-runner.j
 import { MORNING_BRIEF_ROUTINE_ID, type RoutineStore } from "../src/automation/routines.js";
 import { resolveFollowupWhen } from "../src/automation/schedule.js";
 import type { PushNotifier } from "../src/automation/push.js";
-import type { TaskStore } from "../src/storage/tasks.js";
+import type { Tasks } from "../src/storage/Tasks.js";
+import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { EmailStore } from "../src/channels/email.js";
 import type { WebhookStore } from "../src/automation/webhooks.js";
 import type { TockDO } from "../src/do/index.js";
@@ -420,7 +421,8 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
       const doInst = instance as unknown as {
         lifecycle: { start: () => Promise<void> };
         models: MutableModels;
-        tasks: TaskStore;
+        tasks: Tasks["Service"];
+        domain: DomainRuntime;
         updateSettings: (patch: {
           timezone?: string;
           proactiveHeartbeat?: boolean;
@@ -443,11 +445,11 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
         backgroundModel: spec,
       });
 
-      doInst.tasks.propose({
+      doInst.domain.runSync(doInst.tasks.propose({
         title: "Quarter-end audit",
         status: "to_do",
         dueAt: Date.now() + 10 * 24 * 60 * 60_000,
-      });
+      }));
     });
 
     const emptyRun = await stub.triggerRoutineNow(MORNING_BRIEF_ROUTINE_ID);
@@ -457,7 +459,8 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
       const doInst = instance as unknown as {
         routines: RoutineStore;
         push: PushNotifier;
-        tasks: TaskStore;
+        tasks: Tasks["Service"];
+        domain: DomainRuntime;
         emails: EmailStore;
         webhooks: WebhookStore;
         harness: { messages: (opts: { session: string }) => Promise<unknown[]> };
@@ -472,11 +475,11 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
       expect(await doInst.harness.messages({ session: ROOT_SESSION })).toHaveLength(0);
 
       doInst.push.enqueue("Deploy alert", "Canary error rate spiked", "normal");
-      doInst.tasks.propose({
+      doInst.domain.runSync(doInst.tasks.propose({
         title: "Review Q4 security signoff",
         status: "to_do",
         dueAt: Date.now() + 2 * 60 * 60_000,
-      });
+      }));
       doInst.emails.recordInbound({
         channelId: null,
         messageId: "<m-brief-1@example.com>",

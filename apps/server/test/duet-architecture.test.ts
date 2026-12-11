@@ -1,6 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import type { TaskStore } from "../src/storage/tasks.js";
+import type { Tasks } from "../src/storage/Tasks.js";
 import type { DeliverableStore } from "../src/storage/deliverables.js";
 import type { UnifiedMemory } from "../src/memory/store.js";
 import type { Settings } from "../src/storage/Settings.js";
@@ -14,31 +14,31 @@ describe("Claude Duet architecture: tasks, deliverables, topics", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("duet-arch@test"));
     await runInDurableObject(stub, async (instance) => {
       const { tasks, deliverables, memory, settingsStore, domain } = instance as unknown as {
-        tasks: TaskStore;
+        tasks: Tasks["Service"];
         deliverables: DeliverableStore;
         memory: UnifiedMemory;
         settingsStore: Settings["Service"];
         domain: DomainRuntime;
       };
 
-      const t1 = tasks.propose({
+      const t1 = domain.runSync(tasks.propose({
         title: "Prepare Q4 invoice follow-ups",
         description: "Find unpaid invoices and draft reminders",
         channelId: "ch-finance",
-      });
+      }));
       expect(t1.status).toBe("proposed");
-      expect(tasks.propose({ title: "prepare q4 invoice follow-ups!", channelId: "ch-finance" }).id).toBe(t1.id);
+      expect(domain.runSync(tasks.propose({ title: "prepare q4 invoice follow-ups!", channelId: "ch-finance" })).id).toBe(t1.id);
 
-      const suggested = tasks.suggestDone(t1.id, "Drafted 3 reminders in /workspace/drafts.md");
+      const suggested = domain.runSync(tasks.suggestDone(t1.id, "Drafted 3 reminders in /workspace/drafts.md"));
       expect(suggested.status).toBe("suggested_done");
       expect(() =>
-        tasks.updateByAgent(t1.id, { status: "completed" as unknown as "working" }),
+        domain.runSync(tasks.updateByAgent(t1.id, { status: "completed" as unknown as "working" })),
       ).toThrow("task_status_forbidden_for_agent");
 
-      const closed = tasks.decideByOwner(t1.id, "completed");
+      const closed = domain.runSync(tasks.decideByOwner(t1.id, "completed"));
       expect(closed.status).toBe("completed");
       expect(closed.completedAt).toBeTypeOf("number");
-      expect(() => tasks.updateByAgent(t1.id, { status: "working" })).toThrow("task_already_completed_by_owner");
+      expect(() => domain.runSync(tasks.updateByAgent(t1.id, { status: "working" }))).toThrow("task_already_completed_by_owner");
 
       const del = deliverables.publish({
         taskId: t1.id,

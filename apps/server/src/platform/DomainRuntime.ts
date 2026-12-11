@@ -1,3 +1,4 @@
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import type { Env } from "../env.js";
@@ -29,6 +30,7 @@ const platformLayer = (seed: DoSeed) =>
     DomainEvents.layer(seed.announce),
     DoSessions.layer(seed.sessions),
     Outbound.layer,
+    SecureRandom.layerWebCrypto,
   );
 
 /** One runtime per Durable Object instance. Its lifetime is the instance's; effects run only at the DO's boundaries. */

@@ -5,7 +5,7 @@ import { compile, type JsonSchema } from "@earendil-works/pi-schema";
 import { describe, expect, it } from "vitest";
 import type { ThreadIds } from "../src/channels/threads.js";
 import type { DjsRuntime } from "../src/runtime/djs.js";
-import type { TaskStore } from "../src/storage/tasks.js";
+import type { Tasks } from "../src/storage/Tasks.js";
 import type { TockDO } from "../src/do/index.js";
 import type { McpHub } from "../src/mcp/hub.js";
 import type { UnifiedMemory } from "../src/memory/store.js";
@@ -45,7 +45,7 @@ interface DOInternals {
   workspace: WorkspaceStore;
   surfaces: SurfaceStore;
   visuals: HtmlVisualStore;
-  tasks: TaskStore;
+  tasks: Tasks["Service"];
   djs: DjsRuntime;
   threads: ThreadIds;
   pipelines: PipelineStore;

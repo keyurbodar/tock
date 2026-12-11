@@ -3,7 +3,7 @@ import { lit, obj, str, union } from "@earendil-works/pi-schema";
 import { MEMORY_TOPICS, type Mention } from "@kiko/protocol";
 import type { ChannelConfig, ThreadRow } from "../../channels/threads.js";
 import type { DjsRuntime } from "../djs.js";
-import type { TaskRecord, TaskStore } from "../../storage/tasks.js";
+import type { TaskRecord, Tasks } from "../../storage/Tasks.js";
 import type { McpHub } from "../../mcp/hub.js";
 import type { UnifiedMemory } from "../../memory/store.js";
 import type { SkillStore } from "../../memory/skills.js";
@@ -64,7 +64,7 @@ export interface KikoToolsDeps {
   workspace: WorkspaceStore;
   surfaces: SurfaceStore;
   visuals: HtmlVisualStore;
-  tasks: TaskStore;
+  tasks: Tasks["Service"];
   djs: DjsRuntime;
   getLastUserQuery: (conversationId: string) => string;
   getVisualContext?: (conversationId: string) => string;

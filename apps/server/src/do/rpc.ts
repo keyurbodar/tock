@@ -793,14 +793,14 @@ export async function dispatchRpcRequest(
     case "notifications.flush":
       return await ops.flushQueuedNotifications(ctx);
     case "task.list":
-      return { tasks: ctx.tasks.list({ channelId: frame.channelId, status: frame.status, limit: frame.limit }) };
+      return { tasks: ctx.domain.runSync(ctx.tasks.list({ channelId: frame.channelId, status: frame.status, limit: frame.limit })) };
     case "task.decide": {
-      const task = ctx.tasks.decideByOwner(frame.taskId, frame.status);
+      const task = ctx.domain.runSync(ctx.tasks.decideByOwner(frame.taskId, frame.status));
       ctx.announce("task.updated", task);
       return task;
     }
     case "task.delete":
-      return { deleted: ctx.tasks.delete(frame.taskId) };
+      return { deleted: ctx.domain.runSync(ctx.tasks.delete(frame.taskId)) };
     case "deliverable.list":
       return {
         deliverables: ctx.deliverables.list({

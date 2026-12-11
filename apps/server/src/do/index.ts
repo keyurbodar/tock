@@ -63,7 +63,7 @@ import { DeliverableStore } from "../storage/deliverables.js";
 import { Settings } from "../storage/Settings.js";
 import { makeDomainRuntime, type DomainRuntime } from "../platform/DomainRuntime.js";
 import { SurfaceStore } from "../storage/surfaces.js";
-import { TaskStore } from "../storage/tasks.js";
+import { Tasks } from "../storage/Tasks.js";
 import { ArtifactStore } from "../storage/artifacts.js";
 import { HtmlVisualStore } from "../storage/visuals.js";
 import type {
@@ -111,7 +111,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly artifacts: ArtifactStore;
   private readonly emails: EmailStore;
   private readonly webhooks: WebhookStore;
-  private readonly tasks: TaskStore;
+  private readonly tasks: Tasks["Service"];
   private readonly deliverables: DeliverableStore;
   private readonly djs: DjsRuntime;
   private readonly routines: RoutineStore;
@@ -257,7 +257,7 @@ export class TockDO extends DurableObject<Env> {
     this.artifacts = new ArtifactStore(ctx.storage.sql, { workspace: this.workspace, scheduler: this.scheduler });
     this.emails = new EmailStore(ctx.storage.sql);
     this.webhooks = new WebhookStore(ctx.storage.sql);
-    this.tasks = new TaskStore(ctx.storage.sql);
+    this.tasks = this.domain.runSync(Tasks);
     this.deliverables = new DeliverableStore(ctx.storage.sql);
     this.notes = new NoteStore(ctx.storage.sql);
     this.push = new PushNotifier(ctx.storage.sql, this.guards, {

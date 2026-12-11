@@ -4,7 +4,7 @@ import { clipOneLine } from "../lib/text.js";
 import type { EmailThreadRecord, EmailStore } from "../channels/email.js";
 import type { ThreadIds } from "../channels/threads.js";
 import type { DjsRuntime } from "../runtime/djs.js";
-import type { TaskRecord, TaskStore } from "../storage/tasks.js";
+import type { TaskRecord, Tasks } from "../storage/Tasks.js";
 import type { McpHub } from "../mcp/hub.js";
 import type { Settings } from "../storage/Settings.js";
 import type { DomainRuntime } from "../platform/DomainRuntime.js";
@@ -110,7 +110,7 @@ export interface RoutineRunnerDeps {
   readonly settingsStore: Settings["Service"];
   readonly threads: ThreadIds;
   readonly push: PushNotifier;
-  readonly tasks: TaskStore;
+  readonly tasks: Tasks["Service"];
   readonly emails: EmailStore;
   readonly webhooks: WebhookStore;
   readonly workspace: WorkspaceStore;
@@ -325,8 +325,8 @@ export async function executeRoutine(
       const sinceMs = routine.lastRunAt ? Math.max(lookbackStart, routine.lastRunAt) : lookbackStart;
       const dueHorizon = now + 24 * 60 * 60_000;
       const queuedNotifications = deps.push.listQueued();
-      const dueTasks = deps.tasks
-        .list({ status: "active", limit: 50 })
+      const dueTasks = deps.domain.runSync(deps.tasks
+        .list({ status: "active", limit: 50 }))
         .filter((t) => t.dueAt !== null && t.dueAt <= dueHorizon)
         .sort((a, b) => (a.dueAt ?? 0) - (b.dueAt ?? 0));
       const recentEmails = deps.emails.listRecent(sinceMs, 50);

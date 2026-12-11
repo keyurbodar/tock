@@ -139,36 +139,36 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
           if (args.status && args.status !== "proposed" && args.status !== "working" && args.status !== "to_do") {
             return errJson("invalid_propose_status");
           }
-          const task = deps.tasks.propose({
+          const task = deps.domain.runSync(deps.tasks.propose({
             title: args.title,
             description: args.description,
             channelId: args.channelId ?? channelIdOf(deps, api),
             status: args.status,
             dueAt: args.dueAt,
-          });
+          }));
           deps.onTaskUpdated(task);
           return okJson(task);
         }
         case "update": {
           if (!args.taskId) return errJson("task_id_required");
           if (args.title !== undefined) return errJson("title_update_not_supported");
-          const task = deps.tasks.updateByAgent(args.taskId, {
+          const task = deps.domain.runSync(deps.tasks.updateByAgent(args.taskId, {
             status: args.status,
             summary: args.summary,
             description: args.description,
-          });
+          }));
           deps.onTaskUpdated(task);
           return okJson(task);
         }
         case "suggest_done": {
           if (!args.taskId || !args.summary) return errJson("task_id_and_summary_required");
-          const task = deps.tasks.suggestDone(args.taskId, args.summary);
+          const task = deps.domain.runSync(deps.tasks.suggestDone(args.taskId, args.summary));
           deps.onTaskUpdated(task);
           return okJson(task);
         }
         case "move": {
           if (!args.taskId || !args.channelId) return errJson("task_id_and_channel_id_required");
-          const task = deps.tasks.move(args.taskId, args.channelId);
+          const task = deps.domain.runSync(deps.tasks.move(args.taskId, args.channelId));
           deps.onTaskUpdated(task);
           return okJson(task);
         }
@@ -185,7 +185,7 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
     parameters: TaskListParams,
     replay: "safe",
     async execute(args) {
-      return okJson({ tasks: deps.tasks.list({ channelId: args.channelId, status: args.status ?? "active" }) }, true);
+      return okJson({ tasks: deps.domain.runSync(deps.tasks.list({ channelId: args.channelId, status: args.status ?? "active" })) }, true);
     },
     }),
     defineTool({

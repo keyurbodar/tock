@@ -1,5 +1,6 @@
 import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
+import type { Tasks } from "../src/storage/Tasks.js";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { AppEvent, DomainChangedPayload } from "@kiko/protocol";
@@ -79,7 +80,7 @@ describe("store-owned domain.changed live sync", () => {
             put(name: string, mime: string, bytes: Uint8Array, sessionId?: string | null): Promise<{ id: string }>;
             delete(id: string): Promise<boolean>;
           };
-          tasks: { propose(input: { title: string; channelId?: string | null }): { id: string }; delete(id: string): boolean };
+          tasks: Tasks["Service"];
           deliverables: {
             publish(input: { kind: "workspace"; refId: string; title: string; channelId?: string | null }): { id: string };
             delete(id: string): boolean;
@@ -102,8 +103,8 @@ describe("store-owned domain.changed live sync", () => {
         );
         await inner.files.delete(uploaded.id);
 
-        const task = inner.tasks.propose({ title: "Verify live sync", channelId: threadId });
-        inner.tasks.delete(task.id);
+        const task = inner.domain.runSync(inner.tasks.propose({ title: "Verify live sync", channelId: threadId }));
+        inner.domain.runSync(inner.tasks.delete(task.id));
 
         const deliv = inner.deliverables.publish({
           kind: "workspace",

@@ -116,7 +116,7 @@ export function createPromptSections(deps: KikoToolsDeps): PromptSection[] {
   const activeStateSection = section("kiko_active_state", (api) => {
     const sections: string[] = [];
     const channelId = getChannel(api)?.threadId ?? null;
-    const activeTasks = deps.tasks.renderActiveSummary(channelId);
+    const activeTasks = deps.domain.runSync(deps.tasks.renderActiveSummary(channelId));
     if (activeTasks) {
       sections.push(`## Active Tasks\n${activeTasks}`);
     }
