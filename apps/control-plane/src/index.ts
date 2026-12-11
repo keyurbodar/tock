@@ -1,4 +1,4 @@
-import { CURRENT_RELEASE, type ConnectedBackend } from "@kiko/protocol";
+import { CURRENT_RELEASE, RumBatch, type ConnectedBackend } from "@kiko/protocol";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -208,6 +208,21 @@ const route = Effect.fn("ControlPlane.fetch")(function* (request: Request, env: 
       cfOAuthClientId: env.CF_OAUTH_CLIENT_ID,
       cfOAuthRedirectUri: env.CF_OAUTH_REDIRECT_URI,
     });
+  }
+
+  // Real-user monitoring is anonymous and unauthenticated (it is sent with sendBeacon during unload), so it carries
+  // no user id: one data point per event, indexed by build.
+  if (url.pathname === "/api/control/rum" && request.method === "POST") {
+    const batch = yield* readBody(request, RumBatch);
+    const country = (request as Request & { cf?: { country?: string } }).cf?.country ?? "XX";
+    for (const event of batch.events) {
+      env.RUM?.writeDataPoint(
+        event.kind === "mark"
+          ? { indexes: [batch.buildId], blobs: ["mark", event.name, country], doubles: [event.ms, 1] }
+          : { indexes: [batch.buildId], blobs: ["connection_failure", event.reason, country], doubles: [0, event.count] },
+      );
+    }
+    return new Response(null, { status: 204, headers: SECURITY_HEADERS });
   }
 
   const verifier = yield* ClerkVerifier.ClerkVerifier;

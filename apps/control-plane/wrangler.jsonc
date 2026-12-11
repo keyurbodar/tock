@@ -23,6 +23,7 @@
     "bindings": [{ "name": "CONNECT_JOBS", "class_name": "ConnectJob" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ConnectJob"] }],
+  "analytics_engine_datasets": [{ "binding": "RUM", "dataset": "kiko_rum" }],
   "assets": {
     "directory": "../web-react/dist",
     "binding": "ASSETS",

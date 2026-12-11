@@ -8,6 +8,8 @@ export interface ControlPlaneEnv {
   readonly CF_OAUTH_REDIRECT_URI: string;
   readonly KIKO_SERVER_VERSION: string;
   readonly CONTROL_PLANE_MASTER_KEY?: string;
+  /** Workers Analytics Engine dataset for real-user monitoring (plan P4.4). */
+  readonly RUM?: AnalyticsEngineDataset;
 }
 
 export const backendOriginFor = (workerName: string, subdomain: string): string =>

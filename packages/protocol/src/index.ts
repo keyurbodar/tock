@@ -1,6 +1,7 @@
 export * from "./backend"
 export * from "./connect"
 export * from "./window"
+export * from "./rum"
 export * from "./ids"
 export * from "./releases"
 export * from "./channels"
