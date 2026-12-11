@@ -312,6 +312,12 @@ describe("deploy with a pasted API token", () => {
   });
 });
 
+describe("deploy requests", () => {
+  it("refuses a body that is not a deploy request", async () => {
+    expect(await deploy("user_bad_body", { preferR2: "yes" })).toEqual({ status: 400, body: { ok: false, error: "invalid_body" } });
+  });
+});
+
 describe("upgrade through the stored Cloudflare grant", () => {
   it("refreshes the grant, keeps the backend's access key and stores the rotated refresh token", async () => {
     const first = await firstDeploy("user_upgrade", { cfRefreshToken: "cf-refresh-1" });

@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
@@ -320,13 +321,15 @@ export const layer = Layer.effect(
     });
 
     const ensureR2Bucket = Effect.fn("Cloudflare.ensureR2Bucket")(function* (token: string, accountId: string) {
-      const list = yield* cf(token, `/accounts/${accountId}/r2/buckets`);
-      if (!list.ok) return false;
-      const buckets = resultField(list.result, "buckets");
+      const list = yield* Effect.option(cf(token, `/accounts/${accountId}/r2/buckets`));
+      if (Option.isNone(list) || !list.value.ok) return false;
+      const buckets = resultField(list.value.result, "buckets");
       if (Array.isArray(buckets) && buckets.some((bucket) => resultField(bucket, "name") === "kiko-files")) return true;
-      const created = yield* cf(token, `/accounts/${accountId}/r2/buckets`, { method: "POST", json: { name: "kiko-files" } });
-      return created.ok || created.status === 409;
-    }, Effect.orElseSucceed(() => false));
+      const created = yield* Effect.option(
+        cf(token, `/accounts/${accountId}/r2/buckets`, { method: "POST", json: { name: "kiko-files" } }),
+      );
+      return Option.isSome(created) && (created.value.ok || created.value.status === 409);
+    });
 
     const uploadWorker = Effect.fn("Cloudflare.uploadWorker")(function* (token: string, input: WorkerUpload) {
       const answer = yield* cf(token, `/accounts/${input.accountId}/workers/scripts/${encodeURIComponent(input.workerName)}`, {
