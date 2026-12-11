@@ -4,19 +4,25 @@ import * as Schema from "effect/Schema"
 const RumMark = Schema.Literals(["html", "shell-painted", "ws-open", "first-snapshot", "interactive"])
 export type RumMark = typeof RumMark.Type
 
-/** Why a backend connection is not usable (contract C1–C3 failures and the web app's connection model). */
-const ConnectionFailureReason = Schema.Literals([
-  "network",
-  "timeout",
-  "backend_starting",
-  "dns_pending",
+/** Connection failures the web app retries on its own schedule. */
+export const TransientConnectionReason = Schema.Literals(["network", "timeout", "backend_starting", "dns_pending", "socket_closed"])
+export type TransientConnectionReason = typeof TransientConnectionReason.Type
+
+/** Connection failures that wait for something to change: sign-in, the stored backend, an update, or the user's Retry. */
+export const BlockedConnectionReason = Schema.Literals([
   "signed_out",
   "no_backend",
   "foreign_backend",
   "unauthorized",
   "cors_blocked",
   "unsupported_version",
+  "app_outdated",
+  "not_a_backend",
 ])
+export type BlockedConnectionReason = typeof BlockedConnectionReason.Type
+
+/** Why a backend connection is not usable: every reason the web app's connection model can enter (contracts C1–C3). */
+const ConnectionFailureReason = Schema.Union([TransientConnectionReason, BlockedConnectionReason])
 export type ConnectionFailureReason = typeof ConnectionFailureReason.Type
 
 const RumEvent = Schema.Union([

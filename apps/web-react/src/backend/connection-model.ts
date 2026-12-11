@@ -1,3 +1,4 @@
+import { BlockedConnectionReason, TransientConnectionReason } from "@kiko/protocol"
 import * as Schema from "effect/Schema"
 
 /** A call the backend refused or the socket lost, in the shape the app reads (`code` first). */
@@ -6,31 +7,14 @@ export class RequestError extends Schema.TaggedError<RequestError>()("RequestErr
   message: Schema.String,
 }) {}
 
-/** Failures the supervisor retries on its own schedule. */
-const TransientReason = Schema.Literals(["network", "timeout", "backend_starting", "dns_pending", "socket_closed"])
-export type TransientReason = typeof TransientReason.Type
-
-/** Failures that wait for something to change: sign-in, the stored backend, the network, or the user's Retry. */
-const BlockedReason = Schema.Literals([
-  "signed_out",
-  "no_backend",
-  "foreign_backend",
-  "unauthorized",
-  "cors_blocked",
-  "unsupported_version",
-  "app_outdated",
-  "not_a_backend",
-])
-export type BlockedReason = typeof BlockedReason.Type
-
 export class ConnectionTransientError extends Schema.TaggedError<ConnectionTransientError>()("ConnectionTransientError", {
-  reason: TransientReason,
+  reason: TransientConnectionReason,
   httpStatus: Schema.optionalKey(Schema.Number),
   retryAfterMs: Schema.optionalKey(Schema.Number),
 }) {}
 
 export class ConnectionBlockedError extends Schema.TaggedError<ConnectionBlockedError>()("ConnectionBlockedError", {
-  reason: BlockedReason,
+  reason: BlockedConnectionReason,
   httpStatus: Schema.optionalKey(Schema.Number),
   backendProtocol: Schema.optionalKey(Schema.Number),
 }) {}
@@ -51,7 +35,7 @@ export interface PhaseCopy {
   readonly action: { readonly label: string; readonly kind: "retry" | "reload" | "sign_in" | "update" | "update_app" } | null
 }
 
-const TRANSIENT_COPY: Record<TransientReason, Omit<PhaseCopy, "action">> = {
+const TRANSIENT_COPY: Record<TransientConnectionReason, Omit<PhaseCopy, "action">> = {
   network: { title: "Can't reach your backend", detail: "The network request failed. Check your connection." },
   timeout: { title: "Your backend is slow to answer", detail: "It didn't respond in time." },
   backend_starting: { title: "Your backend is starting", detail: "It's waking up after being idle." },
@@ -62,7 +46,7 @@ const TRANSIENT_COPY: Record<TransientReason, Omit<PhaseCopy, "action">> = {
   socket_closed: { title: "Reconnecting to your backend", detail: "The live connection dropped." },
 }
 
-const BLOCKED_COPY: Record<BlockedReason, PhaseCopy> = {
+const BLOCKED_COPY: Record<BlockedConnectionReason, PhaseCopy> = {
   signed_out: { title: "You're signed out", detail: "Sign in to reach your backend.", action: { label: "Sign in", kind: "sign_in" } },
   no_backend: { title: "No backend connected", detail: "Connect your Cloudflare account to set one up.", action: { label: "Reload", kind: "reload" } },
   foreign_backend: {
