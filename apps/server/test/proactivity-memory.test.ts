@@ -400,7 +400,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       { owner: "w5-surfaces-pages@test", visualId: "q4-chart", nonce: "n1", exp: Date.now() - 1000 },
       secret,
     );
-    expect(await verifyShareToken(expired, secret)).toBeNull();
+    expect(await verifyShareToken(expired, secret, Date.now())).toBeNull();
 
     const ownerStub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(DEFAULT_OWNER));
     await runInDurableObject(ownerStub, async (instance) => {
