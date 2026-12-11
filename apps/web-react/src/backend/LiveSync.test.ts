@@ -51,27 +51,35 @@ describe("LiveSync", () => {
     expect(seen).toEqual(["skills skills-1", "schedules schedules-2"])
   })
 
-  it("mirrors the connection phase into the app store and announces each reconnect", async () => {
+  it("mirrors the connection phase into the app store, and announces a reconnect only once each subscription is live", async () => {
     let reconnects = 0
     const stop = liveSyncHub.onReconnect(() => void reconnects++)
     const phases: string[] = []
-    await runLiveSync(({ phase }) =>
+    const seen: string[] = []
+    const stopDomain = liveSyncHub.onDomainChange("skills", (change) => void seen.push(String(change.id)))
+    const afterConnected: number[] = []
+    await runLiveSync(({ phase, events }) =>
       Effect.gen(function* () {
-        for (const next of [
-          { _tag: "Connecting", attempt: 1, stage: "checking" },
-          { _tag: "Connected", generation: 1 },
-          { _tag: "Connecting", attempt: 1, stage: "opening" },
-          { _tag: "Connected", generation: 2 },
-        ] as const) {
-          yield* SubscriptionRef.set(phase, next)
+        for (const generation of [1, 2]) {
+          yield* SubscriptionRef.set(phase, { _tag: "Connecting", attempt: 1, stage: "opening" })
           yield* Effect.sleep("2 millis")
           phases.push(useAppStore.getState().connection._tag)
+          yield* SubscriptionRef.set(phase, { _tag: "Connected", generation })
+          yield* Effect.sleep("2 millis")
+          phases.push(useAppStore.getState().connection._tag)
+          afterConnected.push(reconnects)
+          yield* PubSub.publish(events, { seq: 0, event: "events.subscribed", payload: null } as AppEvent)
+          yield* PubSub.publish(events, changed(generation, "skills"))
+          yield* Effect.sleep("2 millis")
         }
       }),
     )
     stop()
+    stopDomain()
     expect(phases).toEqual(["Connecting", "Connected", "Connecting", "Connected"])
+    expect(afterConnected).toEqual([0, 1])
     expect(reconnects).toBe(2)
+    expect(seen).toEqual(["skills-1", "skills-2"])
   })
 
   it("stops when its scope closes", async () => {

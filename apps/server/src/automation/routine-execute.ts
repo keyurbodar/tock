@@ -41,6 +41,7 @@ class RoutineWatchFailed extends Schema.TaggedError<RoutineWatchFailed>()("Routi
     "watch_target_missing",
     "watch_url_http",
     "watch_url_failed",
+    "watch_url_timeout",
     "invalid_watch_mcp",
     "watch_script_missing",
     "check_script_failed",
@@ -52,7 +53,6 @@ class RoutineWatchFailed extends Schema.TaggedError<RoutineWatchFailed>()("Routi
     switch (this.reason) {
       case "watch_url_http":
         return `watch_url_http_${this.detail}`;
-      case "watch_url_failed":
       case "check_script_failed":
         return this.detail || this.reason;
       default:
@@ -113,14 +113,12 @@ export const makeExecute = Effect.fnUntraced(function* (store: RoutineStoreOps) 
       );
       return textDecoder.decode(concatBytes(...chunks).subarray(0, WATCH_URL_MAX_BYTES)).slice(0, WATCH_URL_MAX_BYTES);
     },
-    (effect) =>
+    (effect, url) =>
       effect.pipe(
-        Effect.catchTag("HttpClientError", (error) =>
-          Effect.fail(new RoutineWatchFailed({ reason: "watch_url_failed", detail: error.message })),
-        ),
+        Effect.catchTag("HttpClientError", () => Effect.fail(new RoutineWatchFailed({ reason: "watch_url_failed", detail: url }))),
         Effect.timeoutOrElse({
           duration: "12 seconds",
-          orElse: () => Effect.fail(new RoutineWatchFailed({ reason: "watch_url_failed", detail: "watch_url_timeout" })),
+          orElse: () => Effect.fail(new RoutineWatchFailed({ reason: "watch_url_timeout", detail: url })),
         }),
       ),
   );

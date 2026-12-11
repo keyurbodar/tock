@@ -389,9 +389,9 @@ export const layer = Layer.effect(
     const reconcileView = (sessionId: string, value: ConversationView) =>
       onView(sessionId, value).pipe(
         Effect.andThen(observer(sessionId, value)),
-        Effect.catchCauseIf(
-          (cause) => !Cause.hasInterruptsOnly(cause),
+        Effect.catchCause(
           Effect.fnUntraced(function* (cause) {
+            if (Cause.hasInterruptsOnly(cause)) return yield* Effect.interrupt;
             const failure = Cause.squash(cause);
             yield* state.warn(`watch:${sessionId}`, `onView failed for session ${sessionId}`, failure);
             yield* change(yield* threadOf(sessionId), { error: failure instanceof Error ? failure.message : String(failure) }, undefined, true);

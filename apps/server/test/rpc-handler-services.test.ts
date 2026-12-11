@@ -24,6 +24,7 @@ describe("stopping subagents", () => {
             aborts.push(`conversation:${id}`);
           },
         }),
+        getTask: async (id: number) => ({ id }),
         abortTask: async (id: number) => {
           aborts.push(`task:${id}`);
           return "marked";
