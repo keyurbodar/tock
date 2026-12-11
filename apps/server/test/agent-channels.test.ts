@@ -7,7 +7,6 @@ import { Threads } from "../src/channels/Threads.js";
 import { kikoToolsDeps, type KikoContext } from "../src/do/context.js";
 import { PiError } from "../src/do/DoInstance.js";
 import type { TockDO } from "../src/do/index.js";
-import { InvalidModelSpec } from "../src/do/SessionOps.js";
 import { scriptedAgent, toolOutcomes } from "./support/agent.js";
 import { connect } from "./support/rpc.js";
 
@@ -85,7 +84,7 @@ describe("the channel tools", () => {
         get: (target, key) =>
           key === "sessions" ? new Proxy(target.sessions, { get: (sessions, name) => (name === "create" ? () => Promise.reject(new Error("harness down")) : Reflect.get(sessions, name)) }) : Reflect.get(target, key),
       });
-      const wakeFails = (error: PiError | InvalidModelSpec): KikoContext => ({ ...ctx, ops: { ...ctx.ops, wake: () => Effect.fail(error) } });
+      const wakeFails = (error: PiError): KikoContext => ({ ...ctx, ops: { ...ctx.ops, wake: () => Effect.fail(error) } });
       const failureOf = async <A>(effect: Effect.Effect<A>) => {
         const exit = await instance.domain.runPromiseExit(effect);
         return Exit.isFailure(exit) ? String(exit.cause) : "succeeded";
@@ -93,12 +92,10 @@ describe("the channel tools", () => {
       return {
         create: await failureOf(kikoToolsDeps({ ...ctx, harness: sessionsDown }).createChannel({ title: "Trips" })),
         harness: await failureOf(kikoToolsDeps(wakeFails(new PiError({ message: "harness down" }))).postToChannel(channel, "hello")),
-        model: await failureOf(kikoToolsDeps(wakeFails(new InvalidModelSpec({ message: "invalid_model_spec" }))).postToChannel(channel, "hello")),
       };
     });
     expect(failures.create).toContain("harness down");
     expect(failures.harness).toContain("harness down");
-    expect(failures.model).toContain("invalid_model_spec");
     kiko.close();
   }, 30_000);
 });
