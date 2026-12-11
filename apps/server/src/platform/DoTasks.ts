@@ -17,7 +17,6 @@ export interface ScheduledCallbacks {
   readonly runRoutine: { readonly routineId: string };
   readonly retryRoutine: { readonly routineId: string };
   readonly runPipeline: { readonly pipelineId: string; readonly input?: string };
-  readonly advancePipeline: { readonly runId: string };
   readonly runFollowup: { readonly sessionId: string; readonly note: string };
   readonly consolidateMemory: { readonly sessionId: string };
   readonly refreshArtifact: { readonly artifactId: string };

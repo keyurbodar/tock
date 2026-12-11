@@ -1,5 +1,6 @@
 import * as Layer from "effect/Layer";
 import * as Followups from "../automation/Followups.js";
+import * as Pipelines from "../automation/Pipelines.js";
 import * as Push from "../automation/Push.js";
 import * as Webhooks from "../automation/Webhooks.js";
 import * as Plugins from "../mcp/Plugins.js";
@@ -45,6 +46,7 @@ const Features = Layer.mergeAll(
   Embeddings.layer,
   Skills.layer,
   Followups.layer,
+  Pipelines.layer,
   Push.layer,
   Webhooks.layer,
 );

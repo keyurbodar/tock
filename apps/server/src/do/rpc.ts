@@ -1,7 +1,6 @@
 import { historyPage, toolOutput } from "./chat-history.js";
 import { ROOT_SESSION } from "agents/harness/pi";
 import { MAIN_THREAD_ID, type RequestTag, type WorkspaceSearchHit } from "@kiko/protocol";
-import { executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
 import {
   disconnectProvider,
   getProviderOAuthStatus,
@@ -337,18 +336,6 @@ export async function dispatchRpcRequest(
       ctx.announce("domain.changed", { domain: "schedules", action: "refresh", id: frame.routineId });
       return { stopped: true, routineId: frame.routineId, runId: run.id };
     }
-    case "pipeline.list":
-      return ctx.pipelines.list();
-    case "pipeline.upsert":
-      return await ctx.pipelines.upsert(frame.pipeline, (channelId) => Boolean(ctx.domain.runSync(ctx.threads.session(channelId))));
-    case "pipeline.delete":
-      return { deleted: await ctx.pipelines.delete(frame.pipelineId) };
-    case "pipeline.run":
-      return await executePipeline(ctx, frame.pipelineId, frame.input ?? "");
-    case "pipeline.resume":
-      return await resumePipeline(ctx, frame.runId, frame.approved ?? true, frame.note);
-    case "pipeline.runs":
-      return ctx.pipelines.listRuns(frame.pipelineId, frame.limit ?? 20);
     case "workspace.list": {
       const listOpts =
         frame.includeScratch !== undefined ? { includeScratch: frame.includeScratch } : undefined;

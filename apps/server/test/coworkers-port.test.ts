@@ -7,7 +7,7 @@ import { classifyAppFailure, toolResultError } from "../src/mcp/policy.js";
 import { isOfficialRegistryEndpoint, sameEndpoint } from "../src/mcp/catalog.js";
 import { clipToolResult, stableJson, TurnBudget } from "../src/runtime/Guards.js";
 import { normalizeWorkspacePath } from "../src/files/workspace.js";
-import { validatePipeline } from "../src/automation/pipelines.js";
+import { validatePipeline } from "../src/automation/Pipelines.js";
 import { sha256Base64Url } from "../src/lib/crypto.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import type { Memory } from "../src/memory/Memory.js";

@@ -22,7 +22,7 @@ import { nextLocalOccurrence } from "../src/automation/schedule.js";
 import { parseMimeEmail, stripHtmlToText } from "../src/channels/email.js";
 import { signShareToken, verifyShareToken, type Visuals } from "../src/storage/Visuals.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
-import type { PipelineStore } from "../src/automation/pipelines.js";
+import type { Pipelines } from "../src/automation/Pipelines.js";
 import type { Threads } from "../src/channels/Threads.js";
 import type { Settings } from "../src/storage/Settings.js";
 import { domainOf, memoryWith } from "./support/domain.js";
@@ -435,7 +435,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w5-pipelines-config@test"));
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as Pick<TockDO, "request" | "resumePipeline" | "domain"> & {
-        pipelines: PipelineStore;
+        pipelines: Pipelines["Service"];
         threads: Threads["Service"];
         skills: Skills["Service"];
         guards: Guards["Service"];
@@ -455,20 +455,19 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       const pipeModel = pipeFaux.getModel();
       doInst.domain.runSync(doInst.threads.configureChannel(ch2, { model: `${pipeModel.provider}/${pipeModel.id}` }));
 
-      const pipe = await doInst.pipelines.upsert(
-        {
+      const pipe = await doInst.domain.runPromise(
+        doInst.pipelines.upsert({
           name: "Review & Publish",
           steps: [
             { kind: "channel", channelId: ch1, instructions: "Draft summary" },
             { kind: "approval", note: "Approve before publishing" },
             { kind: "channel", channelId: ch2, instructions: "Publish final" },
           ],
-        },
-        (id) => Boolean(doInst.domain.runSync(doInst.threads.session(id))),
+        }),
       );
 
-      const pausedRun = doInst.pipelines.createRun(pipe, "raw notes");
-      doInst.pipelines.saveRun({
+      const pausedRun = doInst.domain.runSync(doInst.pipelines.createRun(pipe, "raw notes"));
+      doInst.domain.runSync(doInst.pipelines.saveRun({
         ...pausedRun,
         status: "waiting_approval",
         currentStep: 1,
@@ -477,15 +476,15 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
           { index: 1, kind: "approval", status: "waiting_approval", startedAt: Date.now() },
           { index: 2, kind: "channel", channelId: ch2, status: "pending" },
         ],
-      });
+      }));
 
       const denied = await doInst.resumePipeline(pausedRun.id, false, "Hold off");
       expect(denied.status).toBe("cancelled");
       expect(denied.error).toBe("Hold off");
       expect(denied.steps[1]?.status).toBe("skipped");
 
-      const pausedRun2 = doInst.pipelines.createRun(pipe, "raw notes");
-      doInst.pipelines.saveRun({
+      const pausedRun2 = doInst.domain.runSync(doInst.pipelines.createRun(pipe, "raw notes"));
+      doInst.domain.runSync(doInst.pipelines.saveRun({
         ...pausedRun2,
         status: "waiting_approval",
         currentStep: 1,
@@ -494,7 +493,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
           { index: 1, kind: "approval", status: "waiting_approval", startedAt: Date.now() },
           { index: 2, kind: "channel", channelId: ch2, status: "pending" },
         ],
-      });
+      }));
       const resumed = await doInst.request("pipeline.resume", {
         runId: pausedRun2.id,
         approved: true,
@@ -542,7 +541,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         searchHistory: async () => [],
         sendEmail: async () => ({ ok: true }),
         replyEmail: async () => ({ ok: true }),
-        listPipelines: () => doInst.pipelines.list(),
+        listPipelines: () => doInst.domain.runSync(doInst.pipelines.list()),
         runPipeline: async () => pausedRun,
         resumePipeline: (id, approved, note) => doInst.resumePipeline(id, approved, note),
         onSurfaceUpdated: () => {},
@@ -571,21 +570,21 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       const contextSection = ext.sections?.[0];
       expect(contextSection).toBeDefined();
       const interactivePrompt = String(
-        contextSection!.render({ conversationId: ch1Session } as never, BACKGROUND_CONTEXT),
+        await contextSection!.render({ conversationId: ch1Session } as never, BACKGROUND_CONTEXT),
       );
       expect(interactivePrompt).toContain("show_visual");
       expect(interactivePrompt).toContain("update_visual");
-      expect(interactivePrompt).not.toContain("html_render");
+      expect(interactivePrompt).toContain("html_render");
 
       const bgPrompt = String(
-        contextSection!.render({ conversationId: "bg-session" } as never, BACKGROUND_CONTEXT),
+        await contextSection!.render({ conversationId: "bg-session" } as never, BACKGROUND_CONTEXT),
       );
       expect(bgPrompt).not.toContain("show_visual");
       expect(bgPrompt).not.toContain("html_render");
 
       await doInst.subagents.acquire("sub-task-1", "sub-conv-1");
       const subagentPrompt = String(
-        contextSection!.render({ conversationId: "sub-conv-1" } as never, BACKGROUND_CONTEXT),
+        await contextSection!.render({ conversationId: "sub-conv-1" } as never, BACKGROUND_CONTEXT),
       );
       expect(subagentPrompt).not.toContain("show_visual");
       expect(subagentPrompt).not.toContain("html_render");

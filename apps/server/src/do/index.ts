@@ -7,8 +7,7 @@ import { createCloudflarePhotonImages } from "@earendil-works/pi-durable/images/
 import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit";
 import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
 import type { RequestTag, ThreadMeta } from "@kiko/protocol";
-import { advancePipelineRun, executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
-import { PipelineStore, type PipelineRunRecord } from "../automation/pipelines.js";
+import * as Pipelines from "../automation/Pipelines.js";
 import * as Push from "../automation/Push.js";
 import * as Followups from "../automation/Followups.js";
 import { executeRoutine as runExecuteRoutine } from "../automation/routine-runner.js";
@@ -100,7 +99,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly files: FileStore;
   private readonly skills: Skills["Service"];
   private readonly workspace: WorkspaceStore;
-  private readonly pipelines: PipelineStore;
+  private readonly pipelines: Pipelines.Pipelines["Service"];
   private readonly reports: Reports["Service"];
   private readonly surfaces: Surfaces["Service"];
   private readonly visuals: Visuals["Service"];
@@ -150,8 +149,7 @@ export class TockDO extends DurableObject<Env> {
     callbacks: {
       runRoutine: async (p: { routineId: string }) => { this.domain.runSync(this.guards.resetSlice()); await runExecuteRoutine(this.kikoCtx, p.routineId, false); },
       retryRoutine: async (p: { routineId: string }) => { this.domain.runSync(this.guards.resetSlice()); await runExecuteRoutine(this.kikoCtx, p.routineId, true); },
-      runPipeline: async (p: { pipelineId: string; input?: string }) => { this.domain.runSync(this.guards.resetSlice()); await executePipeline(this.kikoCtx, p.pipelineId, p.input ?? ""); },
-      advancePipeline: async (p: { runId: string }) => { this.domain.runSync(this.guards.resetSlice()); await advancePipelineRun(this.kikoCtx, p.runId); },
+      runPipeline: async (p: { pipelineId: string; input?: string }) => { this.domain.runSync(this.guards.resetSlice()); await this.domain.runPromise(this.pipelines.run(p.pipelineId, p.input ?? "")); },
       sweepStuck: async () => { this.domain.runSync(this.guards.resetSlice()); await this.runState.sweepStuck(); },
       sweepAnswered: async () => { this.domain.runSync(this.guards.resetSlice()); await this.runState.sweepStuck(); },
       runFollowup: async (p: { sessionId: string; note: string }) => { this.domain.runSync(this.guards.resetSlice()); await this.executeFollowup(p.sessionId, p.note); },
@@ -252,7 +250,7 @@ export class TockDO extends DurableObject<Env> {
     });
     this.workspace = new WorkspaceStore(ctx.storage.sql, ctx.storage);
     this.routines = new RoutineStore(ctx.storage.sql, this.scheduler);
-    this.pipelines = new PipelineStore(ctx.storage.sql, this.scheduler);
+    this.pipelines = this.domain.runSync(Pipelines.Pipelines);
     this.reports = this.domain.runSync(Reports);
     this.surfaces = this.domain.runSync(Surfaces);
     this.visuals = this.domain.runSync(Visuals);
@@ -636,7 +634,7 @@ export class TockDO extends DurableObject<Env> {
     return this.domain.runPromise(this.webhooks.handle({ hookId, deliveryId, token, headers, rawBody, payload, verifiedAtEdge: false, filterPlugin, channelId }));
   }
   async handleEmail(from: string, to: string, subject: string, rawBody: string, messageId?: string | null) { await this.lifecycle.start(); return handleInboundEmail(this.kikoCtx, from, to, subject, rawBody, messageId); }
-  async resumePipeline(runId: string, approved = true, note?: string): Promise<PipelineRunRecord> { await this.lifecycle.start(); return resumePipeline(this.kikoCtx, runId, approved, note); }
+  async resumePipeline(runId: string, approved = true, note?: string): Promise<Pipelines.PipelineRunRecord> { await this.lifecycle.start(); return this.domain.runPromise(this.pipelines.resume(runId, approved, note)); }
   async scheduleFollowup(when: FollowupWhenInput, note: string, sessionId = ROOT_SESSION) { return this.domain.runPromise(this.followups.schedule(when, note, sessionId)); }
   async listFollowups(sessionId?: string) { return this.domain.runPromise(this.followups.list(sessionId)); }
   async cancelFollowup(scheduleId: string) { return this.domain.runPromise(this.followups.cancel(scheduleId)); }

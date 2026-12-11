@@ -8,8 +8,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { ROOT_SESSION, type PiHarness, type PiReceipt } from "agents/harness/pi";
 import { fileParts, type ArtifactRefreshResult, type Mention, type ThreadMeta } from "@kiko/protocol";
-import { executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
-import type { PipelineStore } from "../automation/pipelines.js";
+import type { Pipelines } from "../automation/Pipelines.js";
 import type { Followups } from "../automation/Followups.js";
 import type { Push } from "../automation/Push.js";
 import type { RoutineStore } from "../automation/routines.js";
@@ -78,7 +77,7 @@ export interface KikoContext {
   readonly skills: Skills["Service"];
   readonly workspace: WorkspaceStore;
   readonly routines: RoutineStore;
-  readonly pipelines: PipelineStore;
+  readonly pipelines: Pipelines["Service"];
   readonly reports: Reports["Service"];
   readonly surfaces: Surfaces["Service"];
   readonly visuals: Visuals["Service"];
@@ -457,9 +456,9 @@ export function buildKikoExtension(ctx: KikoContext) {
     },
     sendEmail: (input) => sendOutboundEmail(ctx, input),
     replyEmail: (input) => replyOutboundEmail(ctx, input),
-    listPipelines: () => ctx.pipelines.list(),
-    runPipeline: (id, input) => executePipeline(ctx, id, input ?? ""),
-    resumePipeline: (id, ok, note) => resumePipeline(ctx, id, ok, note),
+    listPipelines: () => ctx.domain.runSync(ctx.pipelines.list()),
+    runPipeline: (id, input) => ctx.domain.runPromise(ctx.pipelines.run(id, input ?? "")),
+    resumePipeline: (id, ok, note) => ctx.domain.runPromise(ctx.pipelines.resume(id, ok, note)),
     onSurfaceUpdated: (s: SurfaceRecord) => ctx.announce("surface.updated", s),
     onTaskUpdated: (t: TaskRecord) => ctx.announce("task.updated", t),
     onWorkspaceUpdated: (ev) => ctx.announce("workspace.updated", ev),
