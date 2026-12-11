@@ -17,8 +17,8 @@ mkdirSync(out, { recursive: true })
 
 /** Mirrors the operator's reference sidebar: folder sections with pinned and unpinned threads, then recents. */
 const channels: ReadonlyArray<{ readonly title: string; readonly icon?: string; readonly tone?: string; readonly folder?: string; readonly pinned?: boolean }> = [
-  { title: "basehub daily posts", icon: "rocket-launch", tone: "sage", folder: "Base", pinned: true },
-  { title: "AlonBase threads", icon: "lightbulb", tone: "ochre", folder: "Base", pinned: true },
+  { title: "basehub daily posts", icon: "megaphone", tone: "sage", folder: "Base", pinned: true },
+  { title: "AlonBase threads", icon: "brain", tone: "ochre", folder: "Base", pinned: true },
   { title: "base insider news", icon: "globe", tone: "sky", folder: "Base" },
   { title: "Robinhood earnings", icon: "chart-line-up", tone: "sage", folder: "Robinhood", pinned: true },
   { title: "Robinhood app review", folder: "Robinhood" },
