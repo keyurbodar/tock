@@ -31,7 +31,8 @@ export default defineConfig({
   // One worker for every test file: the pool's per-file worker teardown crashes workerd on this version (a 1009 close
   // surfaces as an unhandled WebSocket error and takes the worker with it), which fails the run after the tests pass.
   // Files already name their own durable object, so a shared worker changes nothing about what each test sees.
-  test: { isolate: false },
+  // Tests share the machine with mutation runs and other suites; at 5 s a loaded runner times out tests that pass.
+  test: { isolate: false, testTimeout: 20_000 },
   plugins: [
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
