@@ -290,8 +290,6 @@ export async function dispatchRpcRequest(
     }
     case "session.messages":
       return publicEntries(await ctx.harness.messages({ session: frame.sessionId ?? ROOT_SESSION }));
-    case "settings.get":
-      return ctx.domain.runSync(ctx.settingsStore.get());
     case "settings.update":
       return await ops.updateSettings(ctx, frame.patch);
     case "models.list":
@@ -370,8 +368,6 @@ export async function dispatchRpcRequest(
       ctx.announce("thread.configured", { threadId: frame.threadId, config });
       return config;
     }
-    case "mcp.list":
-      return ctx.domain.runSync(ctx.mcp.listServerViews());
     case "mcp.upsert": {
       const view = mcpServerView(
         await ctx.domain.runPromise(ctx.mcp.upsertServer(frame.name, frame.url, frame.headers, frame.authMode, {
@@ -381,21 +377,6 @@ export async function dispatchRpcRequest(
       );
       ctx.announce("domain.changed", { domain: "mcp", action: "upsert", id: view.name });
       return view;
-    }
-    case "mcp.test": {
-      const view = mcpServerView(await ctx.domain.runPromise(ctx.mcp.checkServer(frame.idOrName)));
-      ctx.announce("domain.changed", { domain: "mcp", action: "refresh", id: view.name });
-      return view;
-    }
-    case "mcp.enable": {
-      const view = mcpServerView(await ctx.domain.runPromise(ctx.mcp.setEnabled(frame.idOrName, frame.enabled)));
-      ctx.announce("domain.changed", { domain: "mcp", action: "upsert", id: view.name });
-      return view;
-    }
-    case "mcp.delete": {
-      const deleted = await ctx.domain.runPromise(ctx.mcp.deleteServer(frame.idOrName));
-      if (deleted) ctx.announce("domain.changed", { domain: "mcp", action: "delete", id: frame.idOrName });
-      return { deleted };
     }
     case "mcp.connectOAuth": {
       const res = await ctx.domain.runPromise(ctx.mcp.connectOAuth(frame.name, frame.url, frame.callbackHost));
@@ -702,10 +683,6 @@ export async function dispatchRpcRequest(
 
       return { hits: hits.slice(0, limit) };
     }
-    case "surface.list":
-      return { surfaces: await ctx.domain.runPromise(ctx.surfaces.list({ channelId: frame.channelId, status: frame.status })) };
-    case "surface.get":
-      return { surface: await ctx.domain.runPromise(ctx.surfaces.get(frame.surfaceId)) ?? null };
     case "surface.action": {
       const sessionId = frame.sessionId;
       const channelId = ctx.domain.runSync(ctx.threads.channelConfigBySession(sessionId))?.threadId ?? null;
@@ -724,13 +701,6 @@ export async function dispatchRpcRequest(
       await ctx.stream.announceQueue(sessionId);
       return { ok: true, event: checked.event, surfaceId: checked.surface.id, version: checked.surface.version };
     }
-    case "surface.close": {
-      const closed = await ctx.domain.runPromise(ctx.surfaces.close(frame.surfaceId));
-      if (closed) ctx.announce("surface.updated", closed);
-      return { surface: closed };
-    }
-    case "surface.delete":
-      return { deleted: await ctx.domain.runPromise(ctx.surfaces.delete(frame.surfaceId)) };
     case "visual.share":
       return await ctx.domain.runPromise(ctx.visuals.createShareToken(
         frame.visualId,
@@ -738,8 +708,6 @@ export async function dispatchRpcRequest(
         ctx.env.VAULT_MASTER_KEY ?? "",
         frame.ttlSeconds,
       ));
-    case "visual.unshare":
-      return { revoked: ctx.domain.runSync(ctx.visuals.setShareToken(frame.visualId, null)) !== null };
     case "artifact.list":
       return { artifacts: ctx.artifacts.list(frame.channelId) };
     case "artifact.get":
@@ -802,25 +770,6 @@ export async function dispatchRpcRequest(
       return ctx.push.listQueued();
     case "notifications.flush":
       return await ops.flushQueuedNotifications(ctx);
-    case "task.list":
-      return { tasks: ctx.domain.runSync(ctx.tasks.list({ channelId: frame.channelId, status: frame.status, limit: frame.limit })) };
-    case "task.decide": {
-      const task = ctx.domain.runSync(ctx.tasks.decideByOwner(frame.taskId, frame.status));
-      ctx.announce("task.updated", task);
-      return task;
-    }
-    case "task.delete":
-      return { deleted: ctx.domain.runSync(ctx.tasks.delete(frame.taskId)) };
-    case "deliverable.list":
-      return {
-        deliverables: ctx.domain.runSync(ctx.deliverables.list({
-          channelId: frame.channelId,
-          taskId: frame.taskId,
-          limit: frame.limit,
-        })),
-      };
-    case "deliverable.delete":
-      return { deleted: ctx.domain.runSync(ctx.deliverables.delete(frame.deliverableId)) };
     case "memory.topics":
       return { topics: ctx.domain.runSync(ctx.memory.listTopics(frame.channelId)) };
     case "memory.deleteTopic":

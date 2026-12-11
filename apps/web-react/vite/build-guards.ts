@@ -129,3 +129,23 @@ export function earlyHintsHeaders(outDir: string): Plugin {
     },
   }
 }
+
+/**
+ * Makes the app stylesheet non-render-blocking. A head stylesheet blocks first paint and every inline script after
+ * it, which held index.html's L0 paint until the CSS arrived. The boot splash and L0 paint style themselves inline;
+ * main.tsx waits for this sheet (`#kiko-app-css`) before React renders.
+ */
+export function asyncAppStylesheet(): Plugin {
+  return {
+    name: "kiko:async-app-stylesheet",
+    apply: "build",
+    transformIndexHtml: {
+      order: "post",
+      handler: (html) =>
+        html.replace(
+          /<link rel="stylesheet" crossorigin href="(\/assets\/index-[\w-]+\.css)">/,
+          `<link rel="preload" as="style" crossorigin href="$1" id="kiko-app-css" onload="this.onload=null;this.rel='stylesheet'">`,
+        ),
+    },
+  }
+}

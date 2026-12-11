@@ -75,7 +75,8 @@ import type {
 import { createWebFetchExtension } from "../runtime/tools/webfetch.js";
 import { buildKikoExtension, createDjsRuntime, openPiStorage, refreshArtifactWithBroadcast, renderArtifactForHttp, type KikoContext } from "./context.js";
 import { attachDomainSync } from "./domain-sync.js";
-import { dispatchRpcRequest, isMissingPiSessionError, publicPayload } from "./rpc.js";
+import { isMissingPiSessionError, publicPayload } from "./rpc.js";
+import { makeDoRpc, type DoRpc } from "./rpc-server.js";
 import { RunStateStore, type PendingAskRecord } from "./run-state.js";
 import * as ops from "./session-ops.js";
 import { SessionStreamHub } from "./stream.js";
@@ -90,6 +91,7 @@ export const DEFAULT_OWNER = DEFAULT_LOCAL_OWNER;
 
 export class TockDO extends DurableObject<Env> {
   readonly domain: DomainRuntime;
+  private readonly rpc: DoRpc;
   private readonly settingsStore: Settings["Service"];
   private readonly vault: Vault["Service"];
   private readonly memory: Memory["Service"];
@@ -307,6 +309,7 @@ export class TockDO extends DurableObject<Env> {
       consolidateSessionMemory: (sid, entries) => ops.consolidateSessionMemory(this.kikoCtx, sid, entries),
       warn: (k, m, c) => this.warn(k, m, c),
     };
+    this.rpc = makeDoRpc(this.domain, this.kikoCtx);
     attachDomainSync(this.kikoCtx, (ev, p) => this.stream.announce(ev, p), (session) => this.domain.runSync(this.threads.threadOfSession(session)));
   }
 
@@ -865,7 +868,8 @@ export class TockDO extends DurableObject<Env> {
 
   // --- Public DO RPC surface ---
 
-  async request(tag: RequestTag, body: Record<string, unknown>): Promise<unknown> { return dispatchRpcRequest(this.kikoCtx, tag, body); }
+  /** Unary socket methods, answered by the RpcProtocol handlers (do/handlers) through the DO's RpcServer. */
+  async request(tag: RequestTag, body: Record<string, unknown>): Promise<unknown> { return this.rpc.call(tag, body); }
   async answerAsk(sessionId: string, answer: string) { return this.runState.answerAsk(sessionId, answer); }
   async listSessions() { await this.lifecycle.start(); return this.listSessionSummaries(); }
   async listAvailableModels(provider?: string) { return ops.listAvailableModels(this.kikoCtx, provider); }

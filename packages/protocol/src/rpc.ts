@@ -52,7 +52,7 @@ import type { SurfaceDocument } from "./surface/types"
  * A request the server refused, with the code it used to answer a socket frame and the sentence the UI shows
  * (t3code's per-method error schemas, one error for the methods that fail the same way).
  */
-class RpcFailure extends Schema.TaggedError<RpcFailure, { readonly brand: unique symbol }>()("RpcFailure", {
+export class RpcFailure extends Schema.TaggedError<RpcFailure, { readonly brand: unique symbol }>()("RpcFailure", {
   code: Schema.String,
   message: Schema.String,
 }) {}
