@@ -116,7 +116,8 @@ export function toHotEntryPreview(entry: unknown, index = 0): HotEntryPreview | 
   const chunks: string[] = []
   for (const message of model) {
     if (!Predicate.isObject(message)) continue
-    if (message.role === "user" || message.role === "assistant" || message.role === "system") role = message.role
+    if (message.role !== "user" && message.role !== "assistant" && message.role !== "system") continue
+    role = message.role
     if (typeof message.timestamp === "number") timestamp = message.timestamp
     const text = textFromContent(message.content)
     if (text) chunks.push(text)
