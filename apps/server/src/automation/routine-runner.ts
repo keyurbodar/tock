@@ -5,7 +5,7 @@ import type { EmailThreadRecord, EmailStore } from "../channels/email.js";
 import type { Threads } from "../channels/Threads.js";
 import type { DjsRuntime } from "../runtime/djs.js";
 import type { TaskRecord, Tasks } from "../storage/Tasks.js";
-import type { McpHub } from "../mcp/hub.js";
+import type { Mcp } from "../mcp/Mcp.js";
 import type { Settings } from "../storage/Settings.js";
 import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type { Surfaces } from "../storage/Surfaces.js";
@@ -114,7 +114,7 @@ export interface RoutineRunnerDeps {
   readonly emails: EmailStore;
   readonly webhooks: WebhookStore;
   readonly workspace: WorkspaceStore;
-  readonly mcp: McpHub;
+  readonly mcp: Mcp["Service"];
   readonly djs: DjsRuntime;
   readonly surfaces: Surfaces["Service"];
   readonly scheduler: {
@@ -201,7 +201,7 @@ async function readWatchBodyCapped(res: Response): Promise<string> {
 
 async function collectWatchPayload(
   routine: RoutineRecord,
-  deps: Pick<RoutineRunnerDeps, "workspace" | "mcp" | "djs">,
+  deps: Pick<RoutineRunnerDeps, "workspace" | "mcp" | "djs" | "domain">,
 ): Promise<{ readonly checkPayload: string; readonly hashInput: string; readonly isWatch: boolean }> {
   const scriptSource =
     routine.watchKind === "script" && routine.watchTarget
@@ -236,7 +236,7 @@ async function collectWatchPayload(
       toolName = t ?? "";
     }
     if (!serverName || !toolName) throw new Error(`invalid_watch_mcp:${routine.watchTarget}`);
-    const res = await deps.mcp.callTool(serverName, toolName, toolArgs);
+    const res = await deps.domain.runPromise(deps.mcp.callTool(serverName, toolName, toolArgs));
     const checkPayload = typeof res === "string" ? res : JSON.stringify(res);
     return { checkPayload, hashInput: checkPayload, isWatch: true };
   }

@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
-import { freshGuards, testSeed } from "./support/domain.js";
+import { mcpWith } from "./support/domain.js";
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import type { MCPClientManager } from "agents/mcp/client";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
-import { classifyAppFailure, McpHub } from "../src/mcp/hub.js";
+import { classifyAppFailure } from "../src/mcp/policy.js";
 import { sha256Base64Url } from "../src/lib/crypto.js";
-import { Vault } from "../src/storage/Vault.js";
 import { signHmacSha256 } from "../src/security/webhook-auth.js";
 
 const testEnv = env as unknown as Env;
@@ -303,7 +301,7 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
     expect(await stub.listWebhooks()).toEqual([]);
   });
 
-  it("emits structured mcp_auth_expired and mcp_rate_limited recovery errors from McpHub.callTool", async () => {
+  it("emits structured mcp_auth_expired and mcp_rate_limited recovery errors from Mcp.callTool", async () => {
     expect(classifyAppFailure("HTTP 401 Unauthorized")).toBe("auth");
     expect(classifyAppFailure("auth_expired: refresh token revoked")).toBe("auth");
     expect(classifyAppFailure("HTTP 429 Too Many Requests")).toBe("rate_limited");
@@ -331,14 +329,7 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
         callTool: async () => nextBehavior(),
       } as unknown as MCPClientManager;
 
-      const domain = makeDomainRuntime(testSeed({ ctx: state, env: testEnv }));
-      const hub = new McpHub(
-        domain,
-        state.storage,
-        domain.runSync(Vault),
-        freshGuards(),
-        fakeManager,
-      );
+      const hub = mcpWith(state, fakeManager).mcp;
 
       nextBehavior = async () => {
         throw new Error("401 invalid_token: access token expired");

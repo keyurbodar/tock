@@ -20,7 +20,7 @@ import {
   normalizeWorkspacePath,
 } from "../files/workspace.js";
 import { searchMcpRegistry } from "../mcp/catalog.js";
-import { mcpServerView } from "../mcp/hub.js";
+import { mcpServerView } from "../mcp/policy.js";
 import type { ClientFrame } from "../types.js";
 import { cancelSubagentTask, refreshArtifactWithBroadcast, type KikoContext } from "./context.js";
 import { ANSWER_SEND_WINDOW_MS } from "./run-state.js";
@@ -339,7 +339,7 @@ export async function dispatchRpcRequest(
         throw new Error(`secret_exists:${frame.name}`);
       }
       await ctx.domain.runPromise(ctx.vault.set(frame.name, frame.value, frame.description, frame.scopes, frame.origin));
-      await ctx.mcp.invalidateSecret(frame.name);
+      await ctx.domain.runPromise(ctx.mcp.invalidateSecret(frame.name));
       return { name: frame.name, saved: true };
     case "vault.update":
       await ctx.domain.runPromise(ctx.vault.update(frame.name, {
@@ -348,12 +348,12 @@ export async function dispatchRpcRequest(
         description: frame.description,
         origin: frame.origin,
       }));
-      await ctx.mcp.invalidateSecret(frame.name);
-      if (frame.rename) await ctx.mcp.invalidateSecret(frame.rename);
+      await ctx.domain.runPromise(ctx.mcp.invalidateSecret(frame.name));
+      if (frame.rename) await ctx.domain.runPromise(ctx.mcp.invalidateSecret(frame.rename));
       return { name: frame.rename ?? frame.name, saved: true };
     case "vault.delete": {
       const deleted = ctx.domain.runSync(ctx.vault.delete(frame.name));
-      if (deleted) await ctx.mcp.invalidateSecret(frame.name);
+      if (deleted) await ctx.domain.runPromise(ctx.mcp.invalidateSecret(frame.name));
       return { deleted };
     }
     case "thread.configure": {
@@ -362,51 +362,51 @@ export async function dispatchRpcRequest(
       return config;
     }
     case "mcp.list":
-      return ctx.mcp.listServerViews();
+      return ctx.domain.runSync(ctx.mcp.listServerViews());
     case "mcp.upsert": {
       const view = mcpServerView(
-        await ctx.mcp.upsertServer(frame.name, frame.url, frame.headers, frame.authMode, {
+        await ctx.domain.runPromise(ctx.mcp.upsertServer(frame.name, frame.url, frame.headers, frame.authMode, {
           allowTools: frame.allowTools,
           denyTools: frame.denyTools,
-        }),
+        })),
       );
       ctx.announce("domain.changed", { domain: "mcp", action: "upsert", id: view.name });
       return view;
     }
     case "mcp.test": {
-      const view = mcpServerView(await ctx.mcp.checkServer(frame.idOrName));
+      const view = mcpServerView(await ctx.domain.runPromise(ctx.mcp.checkServer(frame.idOrName)));
       ctx.announce("domain.changed", { domain: "mcp", action: "refresh", id: view.name });
       return view;
     }
     case "mcp.enable": {
-      const view = mcpServerView(await ctx.mcp.setEnabled(frame.idOrName, frame.enabled));
+      const view = mcpServerView(await ctx.domain.runPromise(ctx.mcp.setEnabled(frame.idOrName, frame.enabled)));
       ctx.announce("domain.changed", { domain: "mcp", action: "upsert", id: view.name });
       return view;
     }
     case "mcp.delete": {
-      const deleted = await ctx.mcp.deleteServer(frame.idOrName);
+      const deleted = await ctx.domain.runPromise(ctx.mcp.deleteServer(frame.idOrName));
       if (deleted) ctx.announce("domain.changed", { domain: "mcp", action: "delete", id: frame.idOrName });
       return { deleted };
     }
     case "mcp.connectOAuth": {
-      const res = await ctx.mcp.connectOAuth(frame.name, frame.url, frame.callbackHost);
+      const res = await ctx.domain.runPromise(ctx.mcp.connectOAuth(frame.name, frame.url, frame.callbackHost));
       ctx.announce("domain.changed", { domain: "mcp", action: "upsert", id: frame.name });
       return res;
     }
     case "mcp.freshSignIn": {
-      const res = await ctx.mcp.freshSignIn(frame.idOrName, frame.callbackHost);
+      const res = await ctx.domain.runPromise(ctx.mcp.freshSignIn(frame.idOrName, frame.callbackHost));
       ctx.announce("domain.changed", { domain: "mcp", action: "refresh", id: frame.idOrName });
       return res;
     }
     case "mcp.reconnect": {
-      const res = await ctx.mcp.reconnect(frame.idOrName, frame.callbackHost);
+      const res = await ctx.domain.runPromise(ctx.mcp.reconnect(frame.idOrName, frame.callbackHost));
       ctx.announce("domain.changed", { domain: "mcp", action: "refresh", id: frame.idOrName });
       return res;
     }
     case "mcp.tools":
-      return { tools: await ctx.mcp.discoverTools(frame.serverName, frame.force ?? false) };
+      return { tools: await ctx.domain.runPromise(ctx.mcp.discoverTools(frame.serverName, frame.force ?? false)) };
     case "mcp.composioToolkit": {
-      const res = await ctx.mcp.manageComposioToolkit(frame.slug, frame.action ?? "connect");
+      const res = await ctx.domain.runPromise(ctx.mcp.manageComposioToolkit(frame.slug, frame.action ?? "connect"));
       ctx.announce("domain.changed", { domain: "catalog", action: "refresh" });
       return res;
     }

@@ -7,7 +7,7 @@ import type { Threads } from "../src/channels/Threads.js";
 import { DjsRuntime } from "../src/runtime/djs.js";
 import type { Deliverables } from "../src/storage/Deliverables.js";
 import type { Tasks } from "../src/storage/Tasks.js";
-import type { McpHub } from "../src/mcp/hub.js";
+import type { Mcp } from "../src/mcp/Mcp.js";
 import type { UnifiedMemory } from "../src/memory/store.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import type { FileStore } from "../src/files/store.js";
@@ -37,7 +37,7 @@ interface DOInternals {
   memory: UnifiedMemory;
   vault: Vault["Service"];
   guards: Guards["Service"];
-  mcp: McpHub;
+  mcp: Mcp["Service"];
   subagents: SubagentPool;
   settingsStore: Settings["Service"];
   domain: DomainRuntime;

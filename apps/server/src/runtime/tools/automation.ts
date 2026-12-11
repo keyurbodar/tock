@@ -1,6 +1,6 @@
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { bool, map, num, obj, opt, str, unknown } from "@earendil-works/pi-schema";
-import { oneLineDescription } from "../../mcp/hub.js";
+import { oneLineDescription } from "../../mcp/policy.js";
 import { spillToolResult } from "../spillover.js";
 import {
   channelIdOf,
@@ -214,28 +214,28 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
       async execute(args, api) {
         const allowedMcp = deps.getChannelForSession(String(api.conversationId))?.config.allowedMcp ?? null;
         if (args.query && args.query.trim().length > 0) {
-          if (args.server && deps.mcp.countIndexedTools(args.server) === 0) {
-            await deps.mcp.discoverTools(args.server);
+          if (args.server && deps.domain.runSync(deps.mcp.countIndexedTools(args.server)) === 0) {
+            await deps.domain.runPromise(deps.mcp.discoverTools(args.server));
           }
-          const raw = deps.mcp.searchTools(args.query, { serverName: args.server, limit: args.limit ?? 5 });
+          const raw = deps.domain.runSync(deps.mcp.searchTools(args.query, { serverName: args.server, limit: args.limit ?? 5 }));
           const matches = allowedMcp ? raw.matches.filter((m) => allowedMcp.includes(m.serverName)) : raw.matches;
           const tools = allowedMcp ? raw.tools.filter((t) => allowedMcp.includes(t.serverName)) : raw.tools;
           return okJson({ query: args.query, ...(args.server ? { server: args.server } : {}), matches, tools });
         }
         if (!args.server) {
-          const servers = deps.mcp
-            .listServers()
+          const servers = deps.domain.runSync(deps.mcp
+            .listServers())
             .filter((s) => !allowedMcp || allowedMcp.includes(s.name))
             .map((s) => ({
               name: s.name,
               url: s.url,
               authMode: s.authMode,
               enabled: s.enabled,
-              toolCount: s.toolCount ?? deps.mcp.countIndexedTools(s.name),
+              toolCount: s.toolCount ?? deps.domain.runSync(deps.mcp.countIndexedTools(s.name)),
             }));
           return okJson({ servers });
         }
-        const tools = await deps.mcp.discoverTools(args.server);
+        const tools = await deps.domain.runPromise(deps.mcp.discoverTools(args.server));
         if (tools.length <= 10) {
           return okJson({ server: args.server, totalTools: tools.length, mode: "full", tools });
         }
@@ -252,7 +252,7 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
       description: "Invoke any tool on any connected Remote MCP server.",
       parameters: obj({ server: str(), tool: str(), args: opt(map(unknown())) }),
       async execute(args) {
-        const result = await deps.mcp.callTool(args.server, args.tool, args.args ?? {});
+        const result = await deps.domain.runPromise(deps.mcp.callTool(args.server, args.tool, args.args ?? {}));
         const raw = typeof result === "string" ? result : JSON.stringify(result);
         return okText(spillToolResult(deps.workspace, raw, { prefix: `mcp-${args.server}-${args.tool}` }).text);
       },
