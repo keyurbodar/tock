@@ -25,10 +25,10 @@ import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { PipelineStore } from "../src/automation/pipelines.js";
 import type { Threads } from "../src/channels/Threads.js";
 import type { Settings } from "../src/storage/Settings.js";
-import { domainOf, memoryWith } from "./support/domain.js";
+import { domainOf, memoryWith, filesOf } from "./support/domain.js";
 import { cosineSimilarity, reciprocalRankFusion } from "../src/memory/Embeddings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
-import type { FileStore } from "../src/files/store.js";
+import type { Files } from "../src/files/Files.js";
 import type { Skills } from "../src/memory/Skills.js";
 import type { Guards } from "../src/runtime/Guards.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
@@ -334,7 +334,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     expect(res.attachmentIds).toHaveLength(1);
 
     await runInDurableObject(stub, async (instance) => {
-      const { files } = instance as unknown as { files: FileStore };
+      const files = filesOf(instance);
       const stored = await files.get(res.attachmentIds![0]!);
       expect(stored?.meta.name).toBe("chart.png");
       expect(stored?.meta.mime).toBe("image/png");
@@ -522,7 +522,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         domain: domainOf(instance),
         settings: (instance as unknown as { settingsStore: Settings["Service"] }).settingsStore,
         routines: (instance as unknown as { routines: RoutineStore }).routines,
-        files: (instance as unknown as { files: FileStore }).files,
+        files: (instance as unknown as { files: Files["Service"] }).files,
         skills: doInst.skills,
         workspace: (instance as unknown as { workspace: never }).workspace,
         surfaces: (instance as unknown as { surfaces: Surfaces["Service"] }).surfaces,

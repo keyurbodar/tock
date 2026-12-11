@@ -1,14 +1,14 @@
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, bool, lit, map, num, obj, opt, str, union, unknown } from "@earendil-works/pi-schema";
-import { downloadUrlToKiko } from "../../files/download.js";
+import { Download } from "../../files/Download.js";
 import { ARTIFACT_FORMATS } from "../../files/mime.js";
-import { searchStoredFiles, toStoredFileSummary } from "../../files/store.js";
+import { toStoredFileSummary } from "../../files/file-model.js";
 import { bytesToBase64 } from "../../lib/crypto.js";
 import {
   channelIdFromWorkspacePath,
   normalizeWorkspacePrefix,
   resolveWorkspacePath,
-} from "../../files/workspace.js";
+} from "../../files/workspace-tree.js";
 import { createArtifacts, shareFile } from "../host-actions.js";
 import { channelIdOf, errJson, okJson, okText, type KikoToolsDeps } from "./helpers.js";
 
@@ -105,12 +105,12 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
     async execute(args, api) {
       const channelId = channelIdOf(deps, api);
       if (args.id) {
-        const extracted = await deps.files.readExtracted(args.id);
+        const extracted = await deps.domain.runPromise(deps.files.readExtracted(args.id));
         if (!extracted) return okJson({ error: "file_not_found" });
         const summary = toStoredFileSummary(extracted.meta);
         if (extracted.text === null) {
           if (isVisionImageMime(extracted.meta.mime) && extracted.meta.size <= MAX_VISION_IMAGE_BYTES) {
-            const loaded = await deps.files.get(args.id);
+            const loaded = await deps.domain.runPromise(deps.files.get(args.id));
             if (loaded) {
               return {
                 output: [
@@ -147,41 +147,41 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
       }
       if (args.query) {
         return okJson(
-          { query: args.query, files: searchStoredFiles(deps.files, args.query, args.limit ?? 20) },
+          { query: args.query, files: deps.domain.runSync(deps.files.searchStored(args.query, args.limit ?? 20)) },
           true,
         );
       }
       if (args.tree) {
         const rawPrefix = args.prefix?.trim() ? args.prefix : args.path;
         const prefix = rawPrefix ? normalizeWorkspacePrefix(rawPrefix, channelId) : "/workspace";
-        return okText(deps.workspace.tree(prefix, args.depth) || "(empty)", true);
+        return okText(deps.domain.runSync(deps.workspace.tree(prefix, args.depth)) || "(empty)", true);
       }
       if (args.grep) {
         const prefix = args.prefix !== undefined ? normalizeWorkspacePrefix(args.prefix, channelId) : undefined;
-        return okJson({ grep: args.grep, matches: deps.workspace.grep(args.grep, prefix) }, true);
+        return okJson({ grep: args.grep, matches: deps.domain.runSync(deps.workspace.grep(args.grep, prefix)) }, true);
       }
       if (args.path && args.history) {
         const norm = resolveWorkspacePath(args.path, channelId);
-        return okJson({ path: norm, revisions: deps.workspace.history(norm) });
+        return okJson({ path: norm, revisions: deps.domain.runSync(deps.workspace.history(norm)) });
       }
       if (args.path) {
         const norm = resolveWorkspacePath(args.path, channelId);
-        const text = deps.workspace.read(norm);
+        const text = deps.domain.runSync(deps.workspace.read(norm));
         return text === null
           ? okJson({ error: "not_found", path: norm })
           : okText(text, true);
       }
       if (args.find !== undefined) {
-        return okJson({ workspace: deps.workspace.find(args.find) });
+        return okJson({ workspace: deps.domain.runSync(deps.workspace.find(args.find)) });
       }
       if (args.glob || args.prefix !== undefined) {
-        const entries = args.glob
-          ? deps.workspace.glob(args.glob)
-          : deps.workspace.list(normalizeWorkspacePrefix(args.prefix, channelId));
+        const entries = deps.domain.runSync(
+          args.glob ? deps.workspace.glob(args.glob) : deps.workspace.list(normalizeWorkspacePrefix(args.prefix, channelId)),
+        );
         return okJson({ workspace: entries });
       }
-      const files = deps.files.list().map((f) => ({ ...f, ...toStoredFileSummary(f) }));
-      return okJson({ files, workspace: deps.workspace.list() });
+      const files = deps.domain.runSync(deps.files.list()).map((f) => ({ ...f, ...toStoredFileSummary(f) }));
+      return okJson({ files, workspace: deps.domain.runSync(deps.workspace.list()) });
     },
   });
 
@@ -203,7 +203,7 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
       if (args.path) {
         const norm = resolveWorkspacePath(args.path, channelId);
         if (args.delete) {
-          const deleted = deps.workspace.delete(norm);
+          const deleted = deps.domain.runSync(deps.workspace.delete(norm));
           if (deleted) {
             deps.onWorkspaceUpdated?.({
               path: norm,
@@ -215,7 +215,7 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
         }
         if (args.moveTo) {
           const toNorm = resolveWorkspacePath(args.moveTo, channelId);
-          const moved = deps.workspace.move(norm, toNorm);
+          const moved = deps.domain.runSync(deps.workspace.move(norm, toNorm));
           deps.onWorkspaceUpdated?.({
             path: norm,
             toPath: toNorm,
@@ -225,7 +225,7 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
           return okJson(moved);
         }
         if (args.rollbackRevisionId !== undefined) {
-          const entry = deps.workspace.rollback(norm, args.rollbackRevisionId);
+          const entry = deps.domain.runSync(deps.workspace.rollback(norm, args.rollbackRevisionId));
           deps.onWorkspaceUpdated?.({
             path: entry.path,
             action: "write",
@@ -234,11 +234,8 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
           return okJson({ ...entry, rolledBackTo: args.rollbackRevisionId });
         }
         if (args.oldString !== undefined) {
-          const entry = deps.workspace.edit(
-            norm,
-            args.oldString,
-            args.newString ?? "",
-            args.replaceAll ?? false,
+          const entry = deps.domain.runSync(
+            deps.workspace.edit(norm, args.oldString, args.newString ?? "", args.replaceAll ?? false),
           );
           deps.onWorkspaceUpdated?.({
             path: entry.path,
@@ -248,7 +245,7 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
           return okJson(entry);
         }
         if (args.content === undefined) return errJson("content_or_old_string_required");
-        const entry = deps.workspace.write(norm, args.content);
+        const entry = deps.domain.runSync(deps.workspace.write(norm, args.content));
         deps.onWorkspaceUpdated?.({
           path: entry.path,
           action: "write",
@@ -336,14 +333,18 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
       const extractTo = args.extractTo
         ? resolveWorkspacePath(args.extractTo, channelId)
         : undefined;
-      const result = await downloadUrlToKiko(deps, {
-        url: args.url,
-        headers: args.headers,
-        name: args.name,
-        workspacePath,
-        extractTo,
-        sourceSessionId: String(api.conversationId),
-      });
+      const result = await deps.domain.runPromise(
+        Download.use((download) =>
+          download.download({
+            url: args.url,
+            headers: args.headers,
+            name: args.name,
+            workspacePath,
+            extractTo,
+            sourceSessionId: String(api.conversationId),
+          }),
+        ),
+      );
       return result.ok
         ? okJson(result)
         : errJson(result.error, result.status ? { status: result.status } : undefined);

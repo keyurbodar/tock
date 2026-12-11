@@ -1,6 +1,5 @@
 import { escapeXml } from "../../lib/text.js";
-import type { ExtractedDocument } from "../extract.js";
-import { zipEntries } from "../zip.js";
+import type { ExtractedDocument } from "../file-model.js";
 import {
   formatCellText,
   formatMarkdownTable,
@@ -9,6 +8,11 @@ import {
   type ArtifactSheet,
   type CellScalar,
 } from "./shared.js";
+
+export interface OoxmlArchive {
+  readonly archive: Readonly<Record<string, string | Uint8Array>>;
+  readonly preExtracted: ExtractedDocument;
+}
 
 const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const RELS_NS = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -66,9 +70,8 @@ function sanitizeSheetName(raw: string, used: Set<string>, index: number): strin
   throw new Error(`duplicate_sheet_name:${raw}`);
 }
 
-export async function buildXlsxArtifact(
-  sheets: readonly ArtifactSheet[],
-): Promise<{ readonly bytes: Uint8Array; readonly preExtracted: ExtractedDocument }> {
+/** The files of an XLSX package and the text it holds; throws for a spec the package cannot express. */
+export function xlsxArchive(sheets: readonly ArtifactSheet[]): OoxmlArchive {
   if (sheets.length === 0) {
     throw new Error("xlsx_sheets_required");
   }
@@ -186,7 +189,7 @@ export async function buildXlsxArtifact(
     `<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs></styleSheet>`;
 
   return {
-    bytes: await zipEntries(archive),
+    archive,
     preExtracted: {
       kind: "xlsx",
       text: extractedSections.join("\n\n").trim(),
@@ -209,9 +212,8 @@ function docxParagraphXml(
   return `<w:p>${pPr}<w:r>${rPr}<w:t${preserve}>${escapeOoxml(text)}</w:t></w:r></w:p>`;
 }
 
-export async function buildDocxArtifact(
-  input: ArtifactInput,
-): Promise<{ readonly bytes: Uint8Array; readonly preExtracted: ExtractedDocument }> {
+/** The files of a DOCX package and the text it holds; throws for a block the package cannot express. */
+export function docxArchive(input: ArtifactInput): OoxmlArchive {
   const bodyParts: string[] = [];
   const extractedBlocks: string[] = [];
   let paragraphs = 0;
@@ -293,7 +295,7 @@ export async function buildDocxArtifact(
 
   if (bodyParts.length === 0) bodyParts.push(docxParagraphXml(""));
 
-  const bytes = await zipEntries({
+  const archive = {
     "[Content_Types].xml": contentTypesDoc([
       `<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>`,
       `<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>`,
@@ -307,10 +309,10 @@ export async function buildDocxArtifact(
       `<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:rPr><w:b/><w:sz w:val="26"/></w:rPr></w:style>` +
       `<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:rPr><w:b/><w:sz w:val="22"/></w:rPr></w:style></w:styles>`,
     "word/document.xml": `${XML_DECL}<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${bodyParts.join("")}<w:sectPr/></w:body></w:document>`,
-  });
+  };
 
   return {
-    bytes,
+    archive,
     preExtracted: {
       kind: "docx",
       text: extractedBlocks.join("\n\n").trim(),

@@ -4,8 +4,9 @@ import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type { DeliverableRecord, Deliverables } from "../storage/Deliverables.js";
 import type { Memory } from "../memory/Memory.js";
 import type { Reports } from "../memory/Reports.js";
-import { searchStoredFiles, toStoredFileSummary, type FileStore } from "../files/store.js";
-import type { WorkspaceStore } from "../files/workspace.js";
+import { toStoredFileSummary } from "../files/file-model.js";
+import type { Files } from "../files/Files.js";
+import type { Workspace } from "../files/Workspace.js";
 import type { Guards } from "./Guards.js";
 import {
   createArtifacts,
@@ -55,8 +56,8 @@ export interface DjsHostBridge {
   vault: Vault["Service"];
   memory: Memory["Service"];
   guards: Guards["Service"];
-  files: FileStore;
-  workspace?: WorkspaceStore;
+  files: Files["Service"];
+  workspace?: Workspace["Service"];
   reports?: Reports["Service"];
   deliverables?: Deliverables["Service"];
   onDeliverablePublished?: (deliverable: DeliverableRecord) => void;
@@ -167,7 +168,7 @@ export class DjsRuntime {
     }
 
     for (const fileId of audit.stats.fileRefs) {
-      if (!this.bridge.files.getMeta(fileId)) {
+      if (!this.bridge.domain.runSync(this.bridge.files.getMeta(fileId))) {
         problems.push(`Referenced attachment /api/files/${fileId} does not exist.`);
       }
     }
@@ -187,7 +188,7 @@ export class DjsRuntime {
     | { readonly ok: true; readonly pass: boolean; readonly summary?: string; readonly channelId?: string }
     | { readonly ok: false; readonly error: string }
   > {
-    const tsSource = this.bridge.workspace?.readScript(scriptNameOrPath);
+    const tsSource = this.bridge.workspace && this.bridge.domain.runSync(this.bridge.workspace.readScript(scriptNameOrPath));
     if (!tsSource) {
       return { ok: false, error: `webhook_filter_not_found:${scriptNameOrPath}` };
     }
@@ -284,28 +285,24 @@ export class DjsRuntime {
         });
       },
       "kiko.readFile": async (id: unknown) => {
-        const found = await this.bridge.files.readText(String(id));
+        const found = await this.bridge.domain.runPromise(this.bridge.files.readText(String(id)));
         if (!found) return null;
         return { name: found.meta.name, mime: found.meta.mime, text: found.text };
       },
       "kiko.writeFile": async (name: unknown, content: unknown, mime?: unknown) => {
         if (opts?.readOnly) throw new Error("background_read_only: writeFile blocked");
         const bytes = utf8Encoder.encode(String(content));
-        const meta = await this.bridge.files.put(
-          String(name),
-          String(mime ?? "text/plain"),
-          bytes,
+        const meta = await this.bridge.domain.runPromise(
+          this.bridge.files.put(String(name), String(mime ?? "text/plain"), bytes),
         );
         return { id: meta.id, name: meta.name, size: meta.size };
       },
       "kiko.listFiles": () => {
-        return this.bridge.files.list().map((f) => toStoredFileSummary(f));
+        return this.bridge.domain.runSync(this.bridge.files.list()).map((f) => toStoredFileSummary(f));
       },
       "kiko.searchFiles": (query: unknown, limit?: unknown) => {
-        return searchStoredFiles(
-          this.bridge.files,
-          String(query),
-          typeof limit === "number" ? limit : 20,
+        return this.bridge.domain.runSync(
+          this.bridge.files.searchStored(String(query), typeof limit === "number" ? limit : 20),
         );
       },
       "kiko.createFile": async (spec: unknown) => {
@@ -330,42 +327,39 @@ export class DjsRuntime {
       },
       "kiko.fsRead": (path: unknown) => {
         if (!this.bridge.workspace) throw new Error("workspace_not_available");
-        return this.bridge.workspace.read(String(path));
+        return this.bridge.domain.runSync(this.bridge.workspace.read(String(path)));
       },
       "kiko.fsWrite": (path: unknown, content: unknown) => {
         if (!this.bridge.workspace) throw new Error("workspace_not_available");
         if (opts?.readOnly) throw new Error("background_read_only: fsWrite blocked");
-        return this.bridge.workspace.write(String(path), String(content));
+        return this.bridge.domain.runSync(this.bridge.workspace.write(String(path), String(content)));
       },
       "kiko.fsEdit": (path: unknown, oldStr: unknown, newStr: unknown, replaceAll?: unknown) => {
         if (!this.bridge.workspace) throw new Error("workspace_not_available");
         if (opts?.readOnly) throw new Error("background_read_only: fsEdit blocked");
-        return this.bridge.workspace.edit(
-          String(path),
-          String(oldStr),
-          String(newStr),
-          Boolean(replaceAll),
+        return this.bridge.domain.runSync(
+          this.bridge.workspace.edit(String(path), String(oldStr), String(newStr), Boolean(replaceAll)),
         );
       },
       "kiko.fsDelete": (path: unknown) => {
         if (!this.bridge.workspace) throw new Error("workspace_not_available");
         if (opts?.readOnly) throw new Error("background_read_only: fsDelete blocked");
-        return this.bridge.workspace.delete(String(path));
+        return this.bridge.domain.runSync(this.bridge.workspace.delete(String(path)));
       },
       "kiko.fsList": (prefix?: unknown) => {
         if (!this.bridge.workspace) throw new Error("workspace_not_available");
-        return this.bridge.workspace.list(prefix ? String(prefix) : undefined);
+        return this.bridge.domain.runSync(this.bridge.workspace.list(prefix ? String(prefix) : undefined));
       },
       "kiko.fsGlob": (pattern: unknown) => {
         if (!this.bridge.workspace) throw new Error("workspace_not_available");
-        return this.bridge.workspace.glob(String(pattern));
+        return this.bridge.domain.runSync(this.bridge.workspace.glob(String(pattern)));
       },
       "kiko.htmlPreview": async (input: unknown) => {
         const obj =
           input && typeof input === "object"
             ? (input as { html?: unknown; path?: unknown })
             : {};
-        const source = resolveHtmlSource(this.bridge.workspace, obj);
+        const source = resolveHtmlSource(this.bridge.domain, this.bridge.workspace, obj);
         if (!source.ok) {
           return {
             ok: false,

@@ -1,5 +1,6 @@
+import * as Effect from "effect/Effect";
 import { capUtf8Bytes } from "../lib/text.js";
-import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "../files/workspace.js";
+import { MAX_WORKSPACE_FILE_BYTES, type Workspace, type WorkspaceInvalid, type WorkspaceLimit } from "../files/Workspace.js";
 
 const SPILLOVER_THRESHOLD_BYTES = 8_192;
 const SPILLOVER_PREVIEW_ITEMS = 8;
@@ -205,15 +206,16 @@ function sanitizePrefix(prefix: string | undefined): string {
   return cleaned || "tool";
 }
 
+/** Saves an oversized tool result to /workspace/.scratch and answers with a bounded envelope pointing at it. */
 export function spillToolResult(
-  workspace: WorkspaceStore,
+  workspace: Workspace["Service"],
   raw: string,
   opts?: SpilloverOptions,
-): SpilloverOutcome {
+): Effect.Effect<SpilloverOutcome, WorkspaceInvalid | WorkspaceLimit> {
   const thresholdBytes = opts?.thresholdBytes ?? SPILLOVER_THRESHOLD_BYTES;
   const bytes = utf8Encoder.encode(raw).byteLength;
   if (bytes <= thresholdBytes) {
-    return { spilled: false, text: raw };
+    return Effect.succeed({ spilled: false, text: raw });
   }
 
   let parsed: unknown;
@@ -233,12 +235,6 @@ export function spillToolResult(
   const truncated = bytes > MAX_WORKSPACE_FILE_BYTES;
   const storedContent = truncated ? capUtf8Bytes(raw, MAX_WORKSPACE_FILE_BYTES) : raw;
   const storedBytes = truncated ? utf8Encoder.encode(storedContent).byteLength : undefined;
-
-  workspace.writeScratch(path, storedContent, {
-    now,
-    ttlMs: opts?.ttlMs ?? SPILLOVER_SCRATCH_TTL_MS,
-    pruneEvery: opts?.pruneEvery ?? SPILLOVER_PRUNE_EVERY,
-  });
 
   let shape: string;
   let totalItems: number | undefined;
@@ -267,9 +263,17 @@ export function spillToolResult(
     hint: truncated ? SPILLOVER_TRUNCATED_HINT : SPILLOVER_HINT,
   };
 
-  return {
+  const outcome: SpilloverOutcome = {
     spilled: true,
     envelope,
     text: JSON.stringify(envelope),
   };
+  return Effect.as(
+    workspace.writeScratch(path, storedContent, {
+      now,
+      ttlMs: opts?.ttlMs ?? SPILLOVER_SCRATCH_TTL_MS,
+      pruneEvery: opts?.pruneEvery ?? SPILLOVER_PRUNE_EVERY,
+    }),
+    outcome,
+  );
 }

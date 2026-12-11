@@ -9,7 +9,7 @@ import type { AppEvent, DomainChangedPayload } from "@kiko/protocol";
 import { executeRoutine, type RoutineRunnerDeps } from "../src/automation/routine-runner.js";
 import { RoutineStore, type RoutineSchedulerLike } from "../src/automation/routines.js";
 import type { TockDO } from "../src/do/index.js";
-import { zipEntries } from "../src/files/zip.js";
+import { zipEntries as zipEntriesEffect } from "../src/files/zip.js";
 
 import { CANONICAL_CATEGORIES, canonicalizeCategory } from "../src/mcp/catalog-categories.js";
 import {
@@ -34,6 +34,9 @@ import { Settings } from "../src/storage/Settings.js";
 import { domainOf } from "./support/domain.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect } from "./support/rpc.js";
+
+/** The ZIP helpers as promises, for test fixtures. */
+const zipEntries = (...args: Parameters<typeof zipEntriesEffect>) => Effect.runPromise(zipEntriesEffect(...args));
 
 const testEnv = env as unknown as Env;
 

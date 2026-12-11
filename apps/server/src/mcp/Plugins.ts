@@ -47,7 +47,6 @@ import {
   type PluginRecord,
 } from "@kiko/protocol";
 import { unzipFiltered } from "../files/zip.js";
-import type { InvalidBackupError } from "../lib/effect.js";
 import { Guards, SubrequestBudgetError } from "../runtime/Guards.js";
 import { deleteReturningChanged } from "../lib/sql.js";
 import { parseFrontmatter } from "../memory/skill-frontmatter.js";
@@ -87,8 +86,7 @@ export class PluginInvalid extends Schema.TaggedError<PluginInvalid>()("PluginIn
 export type PluginFailure =
   | PluginInvalid
   | PluginFetchFailed
-  | SubrequestBudgetError
-  | InvalidBackupError;
+  | SubrequestBudgetError;
 
 export class Plugins extends Context.Service<
   Plugins,
@@ -483,7 +481,7 @@ const make = Effect.gen(function* () {
       return yield* new PluginInvalid({ code: "unsupported_upload_format", subject: "" });
     }
 
-    const rawEntries = yield* Effect.promise(() =>
+    const rawEntries = yield* Effect.orDie(
       unzipFiltered(bytes, {
         maxEntryBytes: MAX_UNPACKED_ENTRY_BYTES,
         maxTotalBytes: MAX_UNPACKED_TOTAL_BYTES,

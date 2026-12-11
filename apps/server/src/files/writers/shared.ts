@@ -1,4 +1,4 @@
-import type { ExtractedDocument } from "../extract.js";
+import type { ExtractedDocument } from "../file-model.js";
 import type { ArtifactFormat } from "../mime.js";
 
 export type CellScalar = string | number | boolean | null | undefined;
@@ -35,13 +35,6 @@ export interface ArtifactInput {
   readonly tables?: readonly ArtifactTable[];
   readonly entries?: readonly ZipEntrySpec[];
   readonly base64?: string;
-}
-
-export interface ArtifactResolvers {
-  readonly readFileBytes?: (
-    fileId: string,
-  ) => Promise<{ readonly name: string; readonly bytes: Uint8Array } | null>;
-  readonly readWorkspaceText?: (path: string) => string | null;
 }
 
 export interface GeneratedArtifact {
