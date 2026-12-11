@@ -207,3 +207,5 @@ self.addEventListener("message", (event: MessageEvent<{ bytes: ArrayBuffer; heif
     (cause: unknown) => self.postMessage({ message: cause instanceof Error ? cause.message : "Could not decode this image." }),
   )
 })
+
+export {}
