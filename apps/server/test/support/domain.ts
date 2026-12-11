@@ -172,18 +172,19 @@ const MCP_ASYNC = [
   "syncComposioConnectedToolkits",
 ] as const;
 
-/** The Mcp service of a fresh runtime over `state`, talking to `manager` instead of the real MCP client. */
+/** The Mcp service of a fresh runtime over `state` with `env` overrides, talking to `manager` instead of the real MCP client. */
 export const mcpWith = (
   state: DurableObjectState,
   manager: unknown,
   onAnnounce: (event: string, payload: unknown) => void = () => {},
+  env: Partial<WorkerEnv> = {},
 ) => {
   const mcpClient = {
     load: async () => manager,
     loaded: () => manager,
   } as unknown as McpClientCapability;
   const domain = makeDomainRuntime(
-    testSeed({ ctx: state, env: testEnv as unknown as WorkerEnv, mcpClient, announce: onAnnounce }),
+    testSeed({ ctx: state, env: { ...(testEnv as unknown as WorkerEnv), ...env }, mcpClient, announce: onAnnounce }),
   );
   return { domain, mcp: view(domain, domain.runSync(Mcp.Mcp), MCP_ASYNC) };
 };

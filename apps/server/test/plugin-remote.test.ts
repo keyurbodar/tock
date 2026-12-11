@@ -2,6 +2,8 @@ import { env, runInDurableObject } from "cloudflare:test";
 import * as Guards from "../src/runtime/Guards.js";
 import { describe, expect, it } from "vitest";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
+import { zipEntries } from "../src/files/zip.js";
+import * as Effect from "effect/Effect";
 import { pluginsWith } from "./support/domain.js";
 
 const testEnv = env as unknown as Env;
@@ -68,4 +70,122 @@ describe("installing a plugin from GitHub", () => {
       expect(plugins.get("acme-kit")).toBeUndefined();
     });
   });
+});
+
+const inDO = (name: string, run: (state: DurableObjectState) => Promise<void>) =>
+  runInDurableObject(testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(name)), (_instance, state) => run(state));
+
+const spendBudget = (domain: ReturnType<typeof pluginsWith>["domain"]) =>
+  domain.runSync(Guards.Guards.use((guards) => guards.recordSubrequest(35)));
+
+const failing = (status: number) => (url: string) => (url.endsWith("/docs/extra.md") ? new Response("upstream", { status }) : undefined);
+
+describe("reading a plugin file from GitHub", () => {
+  it("fails for a file the repo does not have, a GitHub error, and a spent subrequest budget", () =>
+    inDO("plugin-remote-read@test", async (state) => {
+      const missing = pluginsWith(state, {}, github());
+      await expect(missing.plugins.readRemoteFile(REPO, "docs/extra.md")).rejects.toMatchObject({
+        _tag: "PluginInvalid",
+        code: "plugin_file_not_found",
+        subject: "docs/extra.md",
+      });
+      const broken = pluginsWith(state, {}, github(failing(500)));
+      await expect(broken.plugins.readRemoteFile(REPO, "docs/extra.md")).rejects.toMatchObject({
+        _tag: "PluginFetchFailed",
+        reason: "http",
+        step: "fetch",
+        status: 500,
+      });
+      const spent = pluginsWith(state, {}, github());
+      spendBudget(spent.domain);
+      await expect(spent.plugins.readRemoteFile(REPO, "README.md")).rejects.toMatchObject({ _tag: "SubrequestBudgetError", limit: 35 });
+    }));
+
+  it("fails reading an installed plugin's uncached file the same ways, and keeps nothing for it", () =>
+    inDO("plugin-installed-read@test", async (state) => {
+      await install(pluginsWith(state, {}, github()).plugins);
+      const missing = pluginsWith(state, {}, github());
+      await expect(missing.plugins.readFile("acme-kit", "docs/extra.md")).rejects.toMatchObject({
+        _tag: "PluginInvalid",
+        code: "plugin_file_not_found",
+        subject: "docs/extra.md",
+      });
+      const broken = pluginsWith(state, {}, github(failing(502)));
+      await expect(broken.plugins.readFile("acme-kit", "docs/extra.md")).rejects.toMatchObject({ _tag: "PluginFetchFailed", status: 502 });
+      const spent = pluginsWith(state, {}, github());
+      spendBudget(spent.domain);
+      await expect(spent.plugins.readFile("acme-kit", "docs/extra.md")).rejects.toMatchObject({ _tag: "SubrequestBudgetError", limit: 35 });
+      expect(spent.plugins.get("acme-kit")?.filePaths).not.toContain("docs/extra.md");
+    }));
+
+  it("inspects nothing without a slug, without GitHub, or past the subrequest budget", () =>
+    inDO("plugin-inspect-failures@test", async (state) => {
+      const { plugins } = pluginsWith(state, {}, github());
+      await expect(plugins.inspectRemote({ slug: " ", repoUrl: REPO })).rejects.toMatchObject({ _tag: "PluginInvalid", code: "plugin_slug_required" });
+      const offline = pluginsWith(state, {}, (async () => {
+        throw new TypeError("fetch failed");
+      }) as typeof fetch);
+      await expect(offline.plugins.inspectRemote({ slug: "acme-kit", repoUrl: REPO })).rejects.toMatchObject({
+        _tag: "PluginFetchFailed",
+        reason: "unreachable",
+      });
+      const spent = pluginsWith(state, {}, github());
+      spendBudget(spent.domain);
+      await expect(spent.plugins.inspectRemote({ slug: "acme-kit", repoUrl: REPO })).rejects.toMatchObject({ _tag: "SubrequestBudgetError", limit: 35 });
+    }));
+});
+
+describe("managing an installed plugin", () => {
+  it("refuses to toggle or refresh a plugin it does not have", () =>
+    inDO("plugin-unknown@test", async (state) => {
+      const { plugins } = pluginsWith(state, {}, github());
+      const thrown = (() => {
+        try {
+          plugins.toggle("ghost-kit", false);
+        } catch (error) {
+          return error;
+        }
+      })();
+      expect(thrown).toMatchObject({ _tag: "PluginInvalid", code: "plugin_not_found", subject: "ghost-kit" });
+      await expect(plugins.refresh("ghost-kit")).rejects.toMatchObject({ _tag: "PluginInvalid", code: "plugin_not_found", subject: "ghost-kit" });
+    }));
+
+  it("keeps the installed plugin when a refresh runs out of subrequests", () =>
+    inDO("plugin-refresh-budget@test", async (state) => {
+      const installed = await install(pluginsWith(state, {}, github()).plugins);
+      const { domain, plugins } = pluginsWith(state, {}, github());
+      spendBudget(domain);
+      await expect(plugins.refresh("acme-kit")).rejects.toMatchObject({ _tag: "SubrequestBudgetError", limit: 35 });
+      expect(plugins.get("acme-kit")).toEqual(installed);
+    }));
+});
+
+describe("uploading a plugin or skill archive", () => {
+  const upload = async (plugins: ReturnType<typeof pluginsWith>["plugins"], name: string, entries: Record<string, string>) =>
+    plugins.uploadArchive(name, btoa(String.fromCharCode(...(await Effect.runPromise(zipEntries(entries))))));
+
+  it("stores no macOS metadata from inside the archive", () =>
+    inDO("plugin-upload-macos@test", async (state) => {
+      const { plugins } = pluginsWith(state);
+      const uploaded = await upload(plugins, "kit.zip", {
+        "kit/.claude-plugin/plugin.json": JSON.stringify({ name: "Kit" }),
+        "kit/README.md": "# Kit",
+        "kit/docs/__MACOSX/._README.md": "apple double",
+        "kit/.DS_Store/index": "finder",
+      });
+      expect(plugins.get(uploaded.slug)?.filePaths).toEqual([".claude-plugin/plugin.json", "README.md"]);
+    }));
+
+  it("gives a nested skill only the files beside it, named from its own folder", () =>
+    inDO("plugin-upload-skill-dir@test", async (state) => {
+      const { plugins, skills } = pluginsWith(state);
+      const uploaded = await upload(plugins, "pack.zip", {
+        "tools/deal/SKILL.md": "---\nname: deal-review\ndescription: Review deals\n---\n# Deal review",
+        "tools/deal/rubric.md": "score it",
+        "notes.txt": "unrelated",
+      });
+      expect(uploaded).toMatchObject({ kind: "skill", slug: "deal-review" });
+      expect(skills.readFile("deal-review", "rubric.md")).toBe("score it");
+      expect(skills.readFile("deal-review", "notes.txt")).toBeNull();
+    }));
 });

@@ -111,7 +111,7 @@ export class Plugins extends Context.Service<
     readonly uploadArchive: (
       filename: string,
       contentBase64: string,
-    ) => Effect.Effect<PluginUploadResult, PluginFailure>;
+    ) => Effect.Effect<PluginUploadResult, PluginInvalid>;
     readonly toggle: (
       slugOrIdOrName: string,
       enabled: boolean,
@@ -436,7 +436,7 @@ const make = Effect.gen(function* () {
   const uploadArchive = Effect.fn("Plugins.uploadArchive")(function* (
     filename: string,
     contentBase64: string,
-  ): Effect.fn.Return<PluginUploadResult, PluginFailure> {
+  ): Effect.fn.Return<PluginUploadResult, PluginInvalid> {
     const cleanFilename = filename.trim().split(/[/\\]/).pop() || "";
     if (!cleanFilename)
       return yield* new PluginInvalid({ code: "upload_filename_required", subject: "" });
