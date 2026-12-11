@@ -13,7 +13,6 @@ import {
 import type { ToolActivityIcon } from "@kiko/client/contracts/index"
 import type { WorkEntryIconName } from "@kiko/client/timeline/TimelineToolActivityIcon"
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "@kiko/client/timeline/timestampFormat"
-import { m } from "@kiko/client/i18n"
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
 import { cn } from "~/lib/utils"
 
@@ -277,7 +276,7 @@ export function TimelineRowTimestamp({
   readonly className?: string
   readonly alwaysVisible?: boolean
 }) {
-  const shortLabel = formatDayAwareTimestamp(createdAt, "locale", undefined, undefined, m)
+  const shortLabel = formatDayAwareTimestamp(createdAt)
   if (!shortLabel) return null
   return (
     <Tooltip>
@@ -294,7 +293,7 @@ export function TimelineRowTimestamp({
       >
         {shortLabel}
       </TooltipTrigger>
-      <TooltipPopup>{formatChatTimestampTooltip(createdAt, "locale", m)}</TooltipPopup>
+      <TooltipPopup>{formatChatTimestampTooltip(createdAt)}</TooltipPopup>
     </Tooltip>
   )
 }

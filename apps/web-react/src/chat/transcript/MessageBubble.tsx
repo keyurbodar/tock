@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
 import { useFlash } from "~/hooks/useFlash"
-import { m } from "@kiko/client/i18n"
 import {
   formatChatTimestampTooltip,
   formatDayAwareTimestamp,
@@ -107,9 +106,9 @@ function formatBubbleTimestamp(timestamp?: number): {
     date.getDate() === now.getDate()
 
   const label = sameDay
-    ? `Today ${formatShortTimestamp(iso, "locale")}`
-    : formatDayAwareTimestamp(iso, "locale", now.getTime(), undefined, m)
-  const tooltip = formatChatTimestampTooltip(iso, "locale", m)
+    ? `Today ${formatShortTimestamp(iso)}`
+    : formatDayAwareTimestamp(iso, now.getTime())
+  const tooltip = formatChatTimestampTooltip(iso)
 
   return { label, tooltip, iso }
 }

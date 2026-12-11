@@ -40,6 +40,7 @@ import {
   workEntryIndicatesToolFailure,
   workEntryDisplayIndicatesToolFailure,
   workEntryIndicatesToolSuccess,
+  workEntrySignalsSevereFailure,
 } from "./session-logic";
 import {
   makeStreamingTimelineFixture,
@@ -1612,6 +1613,15 @@ describe("work-log failure policy (#7999/#7893)", () => {
     });
     expect(workEntryIndicatesToolFailure(entry)).toBe(true);
     expect(workEntryDisplayIndicatesToolFailure(entry)).toBe(false);
+  });
+
+  it("treats only an error item as a severe failure, not a failed tool call", () => {
+    expect(workEntrySignalsSevereFailure(toolEntry({ itemType: "error", tone: "error" }))).toBe(
+      true,
+    );
+    const failedTool = toolEntry({ itemType: "command_execution", toolLifecycleStatus: "failed" });
+    expect(workEntryIndicatesToolFailure(failedTool)).toBe(true);
+    expect(workEntrySignalsSevereFailure(failedTool)).toBe(false);
   });
 });
 
