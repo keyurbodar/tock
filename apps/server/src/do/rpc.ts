@@ -12,7 +12,7 @@ import {
 import { summarizeSend } from "../channels/summary.js";
 import { isThreadId, type SettledCursor } from "../channels/Threads.js";
 import type { ClientFrame } from "../types.js";
-import { cancelSubagentTask, refreshArtifactWithBroadcast, type KikoContext } from "./context.js";
+import { refreshArtifactWithBroadcast, type KikoContext } from "./context.js";
 import { ANSWER_SEND_WINDOW_MS } from "./run-state.js";
 import { draftFrame, resolveThread, sanitizeVisualContext, takeOverAndFoldBacklog } from "./frames.js";
 import * as ops from "./session-ops.js";
@@ -198,43 +198,6 @@ export async function dispatchRpcRequest(
       const res = await disconnectProvider(ctx.models, frame.providerId);
       ctx.announce("domain.changed", { domain: "models", action: "delete", id: frame.providerId });
       return res;
-    }
-    case "subagent.list": {
-      if (frame.childThreadId) {
-        const record = ctx.subagents.getByChildThreadId(frame.childThreadId);
-        const parent = ctx.domain.runSync(ctx.threads.parentOf(frame.childThreadId));
-        const parentId = frame.parentThreadId ?? record?.parentThreadId;
-        const subagents = parentId
-          ? ctx.subagents.listByParent(parentId)
-          : record
-            ? [record]
-            : [];
-        return { subagents, parent };
-      }
-      if (frame.parentThreadId) {
-        return {
-          subagents: ctx.subagents.listByParent(frame.parentThreadId),
-          parent: ctx.domain.runSync(ctx.threads.parentOf(frame.parentThreadId)),
-        };
-      }
-      return { subagents: [], parent: null };
-    }
-    case "subagent.stop": {
-      const slot = ctx.subagents.getByTaskId(frame.taskId);
-      const active = Boolean(slot && (slot.status === "queued" || slot.status === "running"));
-      if (active && slot) {
-        await cancelSubagentTask(ctx, frame.taskId, slot.conversationId);
-        ctx.subagents.release(frame.taskId, { status: "cancelled", summary: "Stopped by user" });
-      }
-      return { stopped: active, taskId: frame.taskId };
-    }
-    case "subagent.stopAll": {
-      const active = ctx.subagents.listActiveByParent(frame.parentThreadId);
-      for (const sub of active) {
-        await cancelSubagentTask(ctx, sub.taskId, sub.conversationId);
-        ctx.subagents.release(sub.taskId, { status: "cancelled", summary: "Stopped by user" });
-      }
-      return { stoppedIds: active.map((s) => s.taskId) };
     }
     case "surface.action": {
       const sessionId = frame.sessionId;

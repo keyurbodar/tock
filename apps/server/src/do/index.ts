@@ -43,7 +43,7 @@ import {
   parseModelSpec,
 } from "../runtime/models.js";
 import { Steps } from "../runtime/Steps.js";
-import { SubagentPool } from "../runtime/subagents.js";
+import { Subagents } from "../runtime/Subagents.js";
 import { DEFAULT_LOCAL_OWNER } from "../security/access.js";
 import { Vault } from "../storage/Vault.js";
 import { extractDeliveryId } from "../security/webhook-auth.js";
@@ -95,7 +95,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly catalog: Catalog["Service"];
   private readonly plugins: Plugins["Service"];
   private readonly oauth: McpOAuth["Service"];
-  private readonly subagents: SubagentPool;
+  private readonly subagents: Subagents["Service"];
   private readonly files: Files["Service"];
   private readonly skills: Skills["Service"];
   private readonly workspace: Workspace["Service"];
@@ -231,12 +231,7 @@ export class TockDO extends DurableObject<Env> {
     });
     this.mcp = this.domain.runSync(Mcp);
     this.oauth = this.domain.runSync(McpOAuth);
-    this.subagents = new SubagentPool(
-      ctx.storage.sql,
-      () => this.domain.runSync(this.settingsStore.get()).maxSubagents,
-      (ev) => this.stream.announce("subagent.status", ev),
-      (rec) => this.stream.announce("subagent.updated", rec),
-    );
+    this.subagents = this.domain.runSync(Subagents);
     this.files = this.domain.runSync(Files);
     this.skills = this.domain.runSync(Skills);
     this.plugins = this.domain.runSync(Plugins);
@@ -554,7 +549,7 @@ export class TockDO extends DurableObject<Env> {
   async getHealth() {
     await this.lifecycle.start();
     return {
-      ok: true as const, settings: this.domain.runSync(this.settingsStore.get()), activeSubagents: this.subagents.runningCount,
+      ok: true as const, settings: this.domain.runSync(this.settingsStore.get()), activeSubagents: this.domain.runSync(this.subagents.runningCount()),
       mcpServers: this.domain.runSync(this.mcp.listServers()).length, skills: this.domain.runSync(this.skills.list()).length,
       files: this.domain.runSync(this.files.list()).length, pushPublicKey: this.env.VAPID_PUBLIC_KEY ?? null,
     };

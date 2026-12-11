@@ -8,6 +8,7 @@ import { memoryHandlers, notesHandlers, vaultHandlers } from "./memory.js";
 import { residualHandlers } from "./residual.js";
 import { settingsHandlers } from "./settings.js";
 import { skillHandlers } from "./skills.js";
+import { subagentHandlers } from "./subagents.js";
 import { surfaceHandlers } from "./surfaces.js";
 import { taskHandlers } from "./tasks.js";
 import { threadHandlers } from "./threads.js";
@@ -31,6 +32,7 @@ export const HandlersLayer = RpcProtocol.toLayer({
   ...catalogHandlers,
   ...pluginHandlers,
   ...skillHandlers,
+  ...subagentHandlers,
   ...memoryHandlers,
   ...notesHandlers,
   ...vaultHandlers,

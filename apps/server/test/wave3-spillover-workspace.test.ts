@@ -1,3 +1,4 @@
+import type { Plugins } from "../src/mcp/Plugins.js";
 import * as Effect from "effect/Effect";
 import { env, runInDurableObject } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -26,7 +27,7 @@ import {
   spillToolResult,
   type SpilledToolEnvelope,
 } from "../src/runtime/spillover.js";
-import type { SubagentPool } from "../src/runtime/subagents.js";
+import type { Subagents } from "../src/runtime/Subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { Pipelines } from "../src/automation/Pipelines.js";
 import type { Routines } from "../src/automation/Routines.js";
@@ -38,11 +39,12 @@ import { workspaceOf } from "./support/domain.js";
 const testEnv = env as unknown as Env;
 
 interface DOInternals {
+  plugins: Plugins["Service"];
   memory: Memory["Service"];
   vault: Vault["Service"];
   guards: Guards["Service"];
   mcp: Mcp["Service"];
-  subagents: SubagentPool;
+  subagents: Subagents["Service"];
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
   routines: Routines["Service"];
@@ -69,6 +71,7 @@ function makeDeps(
     guards: doInst.guards,
     mcp: doInst.mcp,
     subagents: doInst.subagents,
+    plugins: doInst.plugins,
     domain: doInst.domain,
     settings: doInst.settingsStore,
     routines: doInst.routines,

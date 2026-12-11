@@ -24,7 +24,7 @@ export class SessionList {
       // it shows up as a mystery untitled thread.
       if (
         !this.deps.isTriageSessionId(sid) &&
-        !this.ctx.subagents.isSubagentConversation(sid) &&
+        !this.ctx.domain.runSync(this.ctx.subagents.isSubagentConversation(sid)) &&
         !this.ctx.domain.runSync(this.ctx.threads.threadOfSession(sid))
       ) {
         this.ctx.domain.runSync(this.ctx.threads.thread(sid));
@@ -40,7 +40,7 @@ export class SessionList {
 
   listed(rows: readonly ThreadRow[], busy: ReadonlySet<string>, asks?: ReadonlyMap<string, PendingAskRecord>) {
     const pending = asks ?? this.ctx.runState.listPendingAsks();
-    const badgesByParent = this.ctx.subagents.listBadgesByParent();
+    const badgesByParent = this.ctx.domain.runSync(this.ctx.subagents.listBadgesByParent());
     return rows.map(({ session, ...row }) => ({
       ...row, busy: busy.has(session),
       needs: pending.get(session)?.ask.question ?? null,

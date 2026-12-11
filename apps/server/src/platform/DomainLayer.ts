@@ -23,6 +23,7 @@ import * as Mcp from "../mcp/Mcp.js";
 import * as Embeddings from "../memory/Embeddings.js";
 import * as Memory from "../memory/Memory.js";
 import * as Guards from "../runtime/Guards.js";
+import * as Subagents from "../runtime/Subagents.js";
 import * as Deliverables from "../storage/Deliverables.js";
 import * as Schema from "../storage/Schema.js";
 import * as Settings from "../storage/Settings.js";
@@ -58,6 +59,7 @@ const Features = Layer.mergeAll(
   Skills.layer,
   Files.layer,
   Followups.layer,
+  Subagents.layer,
   Pipelines.layer,
   Push.layer,
   Webhooks.layer,
