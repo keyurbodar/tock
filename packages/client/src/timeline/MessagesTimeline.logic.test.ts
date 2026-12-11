@@ -36,6 +36,7 @@ import {
   isTimelineMinimapTurnVisible,
   resolveAssistantMessageCopyState,
   resolveTimelineMinimapHitStrip,
+  sameRowsInput,
   type MessagesTimelineRow,
   workEntryDisplayLabel,
   workEntryReadOutput,
@@ -4217,6 +4218,28 @@ describe("streaming v2 row projection", () => {
     },
   );
 
+  it("rebuilds when a checkpoint summary changes without a new timeline entry", () => {
+    const initial = fixture("Partial");
+    const settled = {
+      ...initial.input,
+      latestRun: { ...initial.input.latestRun, status: "completed" as const, completedAt: initial.time(9) },
+      runningRunId: null,
+      isWorking: false,
+    };
+    const previous = deriveMessagesTimelineRowsWithState(settled);
+    const revertTargets = (rows: ReadonlyArray<MessagesTimelineRow>) =>
+      rows.flatMap((row) =>
+        row.kind === "message" && row.revertTurnCount !== undefined
+          ? [[row.id, row.revertTurnCount]]
+          : [],
+      );
+    expect(revertTargets(previous.rows)).toEqual([["live-user", 1]]);
+    const input = { ...settled, turnDiffSummaries: [] };
+    const next = deriveMessagesTimelineRowsWithState(input, previous);
+    expect(next.rows).toEqual(deriveMessagesTimelineRows(input));
+    expect(revertTargets(next.rows)).toEqual([]);
+  });
+
   it("rebuilds for completion, late failure, metadata, expansion, and older history", () => {
     const initial = fixture("Partial");
     let timeline = initial.timeline;
@@ -6001,4 +6024,257 @@ describe("own user message grouping", () => {
     );
     expect(secondRow(next.rows)).toMatchObject({ continuesSteer: false });
   });
+});
+
+describe("turn rows", () => {
+  const runId = RunId.make("run");
+  const time = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
+  const message = (
+    id: string,
+    role: "user" | "assistant",
+    second: number,
+    fields: { inputIntent?: "turn_start" | "steer"; updatedSecond?: number } = {},
+  ): TimelineEntry => ({
+    kind: "message",
+    id,
+    createdAt: time(second),
+    message: {
+      id: MessageId.make(id),
+      role,
+      text: id,
+      runId,
+      streaming: false,
+      createdAt: time(second),
+      updatedAt: time(fields.updatedSecond ?? second),
+      ...(fields.inputIntent ? { inputIntent: fields.inputIntent } : {}),
+    },
+  });
+  const command = (id: string, second: number): TimelineEntry => ({
+    kind: "work",
+    id,
+    createdAt: time(second),
+    entry: {
+      id,
+      createdAt: time(second),
+      runId,
+      label: "Ran command",
+      tone: "tool",
+      command: id,
+      toolLifecycleStatus: "completed",
+    },
+  });
+  const rows = (
+    timelineEntries: ReadonlyArray<TimelineEntry>,
+    fields: Partial<Parameters<typeof deriveMessagesTimelineRows>[0]> = {},
+  ) =>
+    deriveMessagesTimelineRows({
+      timelineEntries,
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      ...fields,
+    });
+  const foldLabel = (result: ReadonlyArray<MessagesTimelineRow>, id: string) => {
+    const row = result.find((candidate) => candidate.id === id);
+    return row?.kind === "turn-fold" ? row.label : undefined;
+  };
+
+  it("times a turn to its final reply's last update, even when work trails the reply", () => {
+    const result = rows([
+      message("prompt", "user", 0),
+      command("pwd", 2),
+      message("final", "assistant", 20, { updatedSecond: 40 }),
+      command("ls", 30),
+    ]);
+    expect(foldLabel(result, "turn-fold:run")).toBe("Worked for 40s");
+  });
+
+  it("folds work after a steer under its own row, and adds none when the steer only got a reply", () => {
+    const prompt = message("prompt", "user", 0, { inputIntent: "turn_start" });
+    const steer = message("steer", "user", 5, { inputIntent: "steer" });
+    const final = message("final", "assistant", 20);
+    const withWork = rows([prompt, command("pwd", 2), steer, command("ls", 8), final]);
+    expect(foldLabel(withWork, "turn-fold:run:steer:steer")).toBe("Continued for 15s");
+    const replyOnly = rows([prompt, command("pwd", 2), steer, final]);
+    expect(replyOnly.map((row) => row.id)).toEqual(["prompt", "turn-fold:run", "steer", "final"]);
+  });
+
+  it("marks a work row that the next row continues", () => {
+    const notice: TimelineEntry = {
+      kind: "work",
+      id: "notice",
+      createdAt: time(3),
+      entry: { id: "notice", createdAt: time(3), runId, label: "Notice", tone: "info", itemType: "system_notice" },
+    };
+    const result = rows(
+      [message("prompt", "user", 0), command("pwd", 2), notice, message("final", "assistant", 20)],
+      { expandedRunIds: new Set([runId]) },
+    );
+    expect(
+      result.flatMap((row) => (row.kind === "work" ? [[row.id, row.continuesWorkLog === true]] : [])),
+    ).toEqual([
+      ["pwd", true],
+      ["notice", false],
+    ]);
+  });
+
+  it("lists each command of a run a provider error ended, even beside a usage-limit pause", () => {
+    const threadId = ThreadId.make("thread");
+    const at = DateTime.makeUnsafe("2026-09-20T12:00:00Z");
+    const base = {
+      threadId,
+      runId,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      title: null,
+      startedAt: at,
+      completedAt: at,
+      updatedAt: at,
+    };
+    const projected = (
+      position: number,
+      item: OrchestrationV2TurnItem,
+    ): OrchestrationV2ProjectedTurnItem => ({
+      position,
+      visibility: "local",
+      sourceThreadId: threadId,
+      sourceItemId: item.id,
+      item,
+    });
+    const run = (id: string, position: number): OrchestrationV2ProjectedTurnItem =>
+      projected(position, {
+        ...base,
+        id: TurnItemId.make(id),
+        ordinal: position,
+        type: "command_execution",
+        status: "completed",
+        input: id,
+        output: "",
+        exitCode: 0,
+      });
+    const visibleTurnItems = [
+      projected(0, {
+        ...base,
+        id: TurnItemId.make("user"),
+        ordinal: 0,
+        type: "user_message",
+        status: "completed",
+        messageId: MessageId.make("user"),
+        createdBy: "user",
+        creationSource: "web",
+        inputIntent: "turn_start",
+        text: "Build it",
+        attachments: [],
+      }),
+      run("pwd", 1),
+      run("ls", 2),
+      projected(3, {
+        ...base,
+        id: TurnItemId.make("failure"),
+        ordinal: 3,
+        type: "error",
+        status: "failed",
+        failure: { class: "provider_error", message: "Stopped.", code: null, retryable: true },
+      }),
+    ];
+    for (const usageLimitRunId of [null, runId]) {
+      const result = rows(deriveTimelineEntriesFromVisibleTurnItems({ visibleTurnItems, optimisticMessages: [] }), {
+        latestRun: { runId, status: "failed", startedAt: time(0), completedAt: time(9) },
+        usageLimitRunId,
+      });
+      expect(result.map((row) => [row.kind, row.id])).toEqual([
+        ["message", "user"],
+        ["work", "pwd"],
+        ["work", "ls"],
+        ["work", "failure"],
+      ]);
+    }
+  });
+});
+
+describe("sameRowsInput", () => {
+  const base = {
+    timelineEntries: [],
+    isWorking: false,
+    turnDiffSummaries: [],
+    supportsConversationRollback: false,
+  };
+
+  it("treats rebuilt id sets with the same members as the same input", () => {
+    const runIds = new Set([RunId.make("a")]);
+    expect(sameRowsInput({ ...base, expandedRunIds: runIds }, { ...base, expandedRunIds: new Set(runIds) })).toBe(
+      true,
+    );
+  });
+
+  it("sees a changed value, a changed set, or a key only one side has", () => {
+    expect(sameRowsInput(base, { ...base, isWorking: true })).toBe(false);
+    expect(
+      sameRowsInput(
+        { ...base, expandedRunIds: new Set([RunId.make("a")]) },
+        { ...base, expandedRunIds: new Set([RunId.make("b")]) },
+      ),
+    ).toBe(false);
+    expect(sameRowsInput({ ...base, runningRunId: null }, base)).toBe(false);
+    expect(sameRowsInput(base, { ...base, runningRunId: undefined })).toBe(false);
+  });
+});
+
+it("describes a file read by its workspace path", () => {
+  const read = {
+    id: "read",
+    createdAt: "2026-01-01T00:00:00Z",
+    label: "Read file",
+    tone: "tool" as const,
+    requestKind: "file-read" as const,
+    toolLifecycleStatus: "completed" as const,
+  };
+  expect(workEntryDisplayLabel({ ...read, toolData: { path: "/repo/src/a.ts" } }, "/repo")).toBe(
+    "Read repo/src/a.ts",
+  );
+  expect(workEntryDisplayLabel({ ...read, toolData: ["/repo/src/a.ts"] }, "/repo")).toBe("Read file");
+});
+
+it("shows worktree setup until the agent stage is done, even once the run started", () => {
+  const snapshot: WorktreeSetupSnapshot = {
+    threadId: ThreadId.make("thread-setup"),
+    phase: "running",
+    startedAt: "2026-01-01T00:00:00Z",
+    endedAt: null,
+    branch: "feature",
+    baseRef: "main",
+    worktreePath: null,
+    setupScript: null,
+    stages: [
+      {
+        id: "setup-script",
+        status: "running",
+        startedAt: "2026-01-01T00:00:10Z",
+        endedAt: null,
+        percent: null,
+        detail: null,
+        tail: [],
+      },
+    ],
+    error: null,
+    sequence: 3,
+  };
+  const rows = deriveMessagesTimelineRows({
+    timelineEntries: [],
+    latestRun: {
+      runId: RunId.make("turn-1"),
+      status: "running",
+      startedAt: "2026-01-01T00:00:11Z",
+      completedAt: null,
+    },
+    isWorking: true,
+    activeTurnStartedAt: "2026-01-01T00:00:00Z",
+    turnDiffSummaries: [],
+    supportsConversationRollback: false,
+    worktreeSetup: snapshot,
+  });
+  expect(rows.find((row) => row.kind === "worktree-setup")).toMatchObject({ embedded: false });
 });
