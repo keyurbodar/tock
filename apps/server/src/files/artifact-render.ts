@@ -1,61 +1,21 @@
-import {
-  buildArtifactThemeCss as buildCoreThemeCss,
-  compileDataMarkdown,
-  DEFAULT_PALETTE_ID,
-  type ProvenanceMap as CoreProvenanceMap,
-  type ThemeSpec,
-} from "@kiko/artifacts";
+import { compileDataMarkdown } from "@kiko/artifacts/markdown";
+import type { ProvenanceMap as CoreProvenanceMap, ThemeSpec } from "@kiko/artifacts/schema";
+import { buildArtifactThemeCss as buildCoreThemeCss, DEFAULT_PALETTE_ID } from "@kiko/artifacts/theme";
 import {
   compileArtifactHtml as compileRuntimeHtml,
   type ArtifactKind as RuntimeArtifactKind,
   type ProvenanceMap as RuntimeProvenanceMap,
 } from "@kiko/artifact-runtime";
-import type { ArtifactTheme, ArtifactThemePatch } from "@kiko/protocol";
+import type { ArtifactTheme } from "@kiko/protocol";
 import { escapeHtml } from "../lib/text.js";
-
-export const DEFAULT_ARTIFACT_PALETTE = DEFAULT_PALETTE_ID;
-
-export function resolveArtifactTheme(
-  patch?: ArtifactThemePatch | Partial<ArtifactTheme> | null,
-  base?: ArtifactTheme | null,
-): ArtifactTheme {
-  const prev: Record<string, unknown> = {
-    palette: DEFAULT_ARTIFACT_PALETTE,
-    mode: "auto",
-    density: "comfortable",
-    ...base,
-  };
-  if (patch) {
-    for (const [key, value] of Object.entries(patch)) {
-      if (value === undefined) continue;
-      if (value === null) {
-        delete prev[key];
-      } else if (key === "customVars" && typeof value === "object" && !Array.isArray(value)) {
-        prev.customVars = {
-          ...(prev.customVars as Record<string, string> | undefined),
-          ...(value as Record<string, string>),
-        };
-      } else {
-        prev[key] = value;
-      }
-    }
-  }
-  const palette =
-    typeof prev.palette === "string" && prev.palette.trim()
-      ? prev.palette.trim().toLowerCase()
-      : DEFAULT_ARTIFACT_PALETTE;
-  return {
-    ...(prev as unknown as ArtifactTheme),
-    palette,
-  };
-}
+import { resolveArtifactTheme } from "./artifact-model.js";
 
 function sanitizeCssValue(value: string): string {
   return value.replace(/[;{}<>]/g, "").trim();
 }
 
 function toCoreThemeSpec(theme: ArtifactTheme): ThemeSpec {
-  const palette = theme.palette || DEFAULT_ARTIFACT_PALETTE;
+  const palette = theme.palette || DEFAULT_PALETTE_ID;
   return {
     designSystem: "default",
     palette,

@@ -10,7 +10,7 @@ import {
 import { searchMcpRegistry } from "../mcp/catalog-shared.js";
 import { mcpServerView } from "../mcp/policy.js";
 import type { ClientFrame } from "../types.js";
-import { cancelSubagentTask, refreshArtifactWithBroadcast, type KikoContext } from "./context.js";
+import { cancelSubagentTask, type KikoContext } from "./context.js";
 import * as ops from "./session-ops.js";
 
 /**
@@ -184,62 +184,6 @@ export async function dispatchRpcRequest(
         ctx.subagents.release(sub.taskId, { status: "cancelled", summary: "Stopped by user" });
       }
       return { stoppedIds: active.map((s) => s.taskId) };
-    }
-    case "artifact.list":
-      return { artifacts: ctx.artifacts.list(frame.channelId) };
-    case "artifact.get":
-      return { artifact: ctx.artifacts.get(frame.artifactId) ?? null };
-    case "artifact.theme.update": {
-      const artifact = await ctx.artifacts.updateTheme(frame.artifactId, frame.theme);
-      ctx.announce("artifact.updated", {
-        artifactId: artifact.id,
-        action: "theme",
-        channelId: artifact.channelId,
-        publishedVersion: artifact.publishedVersion,
-        artifact,
-      });
-      return { artifact };
-    }
-    case "artifact.refresh":
-      return await refreshArtifactWithBroadcast(ctx, frame.artifactId);
-    case "artifact.publish": {
-      const version = await ctx.artifacts.publish(frame.artifactId, frame.summary ?? "");
-      const artifact = ctx.artifacts.get(frame.artifactId)!;
-      ctx.announce("artifact.updated", {
-        artifactId: artifact.id,
-        action: "publish",
-        channelId: artifact.channelId,
-        publishedVersion: artifact.publishedVersion,
-        artifact,
-      });
-      return { version, artifact };
-    }
-    case "artifact.versions":
-      return { versions: ctx.artifacts.listVersions(frame.artifactId) };
-    case "artifact.rollback": {
-      const version = await ctx.artifacts.rollback(frame.artifactId, frame.version);
-      const artifact = ctx.artifacts.get(frame.artifactId)!;
-      ctx.announce("artifact.updated", {
-        artifactId: artifact.id,
-        action: "rollback",
-        channelId: artifact.channelId,
-        publishedVersion: artifact.publishedVersion,
-        artifact,
-      });
-      return { version, artifact };
-    }
-    case "artifact.delete": {
-      const existing = ctx.artifacts.get(frame.artifactId);
-      const deleted = await ctx.artifacts.delete(frame.artifactId);
-      if (deleted) {
-        ctx.announce("artifact.updated", {
-          artifactId: frame.artifactId,
-          action: "delete",
-          channelId: existing?.channelId ?? null,
-          artifact: null,
-        });
-      }
-      return { deleted };
     }
     case "skill.list":
       return ctx.domain.runSync(ctx.skills.list());
