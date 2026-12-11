@@ -10,7 +10,7 @@ import {
   normalizeWorkspacePath,
 } from "../../files/workspace-tree.js";
 import { DomainEvents } from "../../platform/DomainEvents.js";
-import { toRpcFailure } from "./failure.js";
+import { asRpcFailure, toRpcFailure } from "./failure.js";
 import type { Payload } from "./types.js";
 
 const normalized = (path: string) =>
@@ -67,16 +67,16 @@ export const workspaceHandlers = {
     const opts =
       payload.includeScratch !== undefined ? { includeScratch: payload.includeScratch } : undefined;
     return {
-      files: yield* workspace.list(payload.prefix, opts).pipe(Effect.mapError(toRpcFailure)),
+      files: yield* workspace.list(payload.prefix, opts).pipe(asRpcFailure),
       folders: yield* workspace
         .listFolders(payload.prefix, opts)
-        .pipe(Effect.mapError(toRpcFailure)),
+        .pipe(asRpcFailure),
     };
   }),
   "workspace.read": Effect.fn("Rpc.workspace.read")(function* (payload: Payload<"workspace.read">) {
     const workspace = yield* Workspace;
     const norm = yield* normalized(payload.path);
-    const entry = yield* workspace.readEntry(norm).pipe(Effect.mapError(toRpcFailure));
+    const entry = yield* workspace.readEntry(norm).pipe(asRpcFailure);
     if (!entry) {
       return {
         path: norm,
@@ -89,7 +89,7 @@ export const workspaceHandlers = {
     return {
       ...entry,
       ...(payload.includeHistory
-        ? { revisions: yield* workspace.history(entry.path).pipe(Effect.mapError(toRpcFailure)) }
+        ? { revisions: yield* workspace.history(entry.path).pipe(asRpcFailure) }
         : {}),
     };
   }),
@@ -99,7 +99,7 @@ export const workspaceHandlers = {
     const workspace = yield* Workspace;
     const written = yield* workspace
       .write(payload.path, payload.content)
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
     yield* announceUpdated(written.path, "write");
     return written;
   }),
@@ -107,7 +107,7 @@ export const workspaceHandlers = {
     const workspace = yield* Workspace;
     const moved = yield* workspace
       .move(payload.fromPath, payload.toPath)
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
     yield* announceUpdated(moved.from, "move", { toPath: moved.to });
     return moved;
   }),
@@ -115,7 +115,7 @@ export const workspaceHandlers = {
     payload: Payload<"workspace.mkdir">,
   ) {
     const workspace = yield* Workspace;
-    const created = yield* workspace.mkdir(payload.path).pipe(Effect.mapError(toRpcFailure));
+    const created = yield* workspace.mkdir(payload.path).pipe(asRpcFailure);
     yield* announceUpdated(created.path, "write");
     return created;
   }),
@@ -126,7 +126,7 @@ export const workspaceHandlers = {
     const norm = yield* normalized(payload.path);
     const { deleted, deletedCount } = yield* workspace
       .deleteDetailed(norm, { recursive: payload.recursive })
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
     if (deleted) yield* announceUpdated(norm, "delete");
     return { deleted, deletedCount };
   }),
@@ -136,8 +136,8 @@ export const workspaceHandlers = {
     const workspace = yield* Workspace;
     const entry = yield* workspace
       .rollback(payload.path, payload.revisionId)
-      .pipe(Effect.mapError(toRpcFailure));
-    const content = (yield* workspace.read(entry.path).pipe(Effect.mapError(toRpcFailure))) ?? "";
+      .pipe(asRpcFailure);
+    const content = (yield* workspace.read(entry.path).pipe(asRpcFailure)) ?? "";
     yield* announceUpdated(entry.path, "write");
     return { path: entry.path, content, size: entry.size, updatedAt: entry.updatedAt };
   }),

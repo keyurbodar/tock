@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import { Skills } from "../../memory/Skills.js";
-import { toRpcFailure } from "./failure.js";
+import { asRpcFailure } from "./failure.js";
 import type { Payload } from "./types.js";
 
 export const skillHandlers = {
@@ -21,11 +21,11 @@ export const skillHandlers = {
     const skills = yield* Skills;
     return yield* skills
       .update(payload.name, { description: payload.description, bodyMd: payload.bodyMd })
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
   }),
   "skill.import": Effect.fn("Rpc.skill.import")(function* (payload: Payload<"skill.import">) {
     const skills = yield* Skills;
-    return yield* skills.importSource(payload.source).pipe(Effect.mapError(toRpcFailure));
+    return yield* skills.importSource(payload.source).pipe(asRpcFailure);
   }),
   "skill.delete": Effect.fn("Rpc.skill.delete")(function* (payload: Payload<"skill.delete">) {
     const skills = yield* Skills;

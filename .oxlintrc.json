@@ -11,7 +11,8 @@
     "no-unassigned-vars": "off",
     "no-unused-expressions": "off",
     "no-control-regex": "off",
-    "kiko/effect-run-at-boundary": "error"
+    "kiko/effect-run-at-boundary": "error",
+    "kiko/rpc-failure-through-typed-helper": "error"
   },
   "overrides": [
     {

@@ -9,7 +9,7 @@ import { Visuals } from "../../storage/Visuals.js";
 import { boundSession, takeOverAndFoldBacklog } from "./chat-session.js";
 import { SessionOps } from "../SessionOps.js";
 import { StreamHub } from "../StreamHub.js";
-import { toRpcFailure } from "./failure.js";
+import { asRpcFailure } from "./failure.js";
 import type { Payload } from "./types.js";
 
 export const surfaceHandlers = {
@@ -38,8 +38,8 @@ export const surfaceHandlers = {
       values: checked.values,
     });
     const text = yield* takeOverAndFoldBacklog(session, `[surface-action] ${action}`, false);
-    yield* (yield* SessionOps).wake({ sessionId: session, threadId: channelId, text, onAbort: "keep" }).pipe(Effect.mapError(toRpcFailure));
-    yield* (yield* StreamHub).announceQueue(session).pipe(Effect.mapError(toRpcFailure));
+    yield* (yield* SessionOps).wake({ sessionId: session, threadId: channelId, text, onAbort: "keep" }).pipe(asRpcFailure);
+    yield* (yield* StreamHub).announceQueue(session).pipe(asRpcFailure);
     return { ok: true, event: checked.event, surfaceId: checked.surface.id, version: checked.surface.version };
   }),
   "surface.close": Effect.fn("Rpc.surface.close")(function* (payload: Payload<"surface.close">) {
