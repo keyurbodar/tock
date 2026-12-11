@@ -25,7 +25,7 @@ export interface RightSidebarTab {
   readonly size?: number
   readonly tabMode?: FileTabMode
   readonly folderTrail?: string
-  readonly initialEditMode?: boolean
+  readonly editing?: boolean
 }
 
 export interface QuickPeekState {
@@ -38,7 +38,7 @@ export type OpenFileInput =
   | {
       readonly source: "workspace"
       readonly path: string
-      readonly initialEditMode?: boolean
+      readonly editing?: boolean
     }
   | {
       readonly source: "file"
@@ -58,7 +58,7 @@ export type OpenFileInput =
       readonly fileKind?: RightSidebarTab["fileKind"]
       readonly mime?: string
       readonly size?: number
-      readonly initialEditMode?: boolean
+      readonly editing?: boolean
     }
 
 export interface StoredFileOpenInput {
@@ -117,7 +117,7 @@ function fileTabFromInput(input: OpenFileInput, tabMode: FileTabMode): RightSide
         title: relativeBasename(filePath) || filePath,
         filePath,
         tabMode,
-        ...(input.initialEditMode ? { initialEditMode: true } : {}),
+        ...(input.editing ? { editing: true } : {}),
       }
     }
     return {
@@ -142,7 +142,7 @@ function fileTabFromInput(input: OpenFileInput, tabMode: FileTabMode): RightSide
       ...(input.fileKind !== undefined ? { fileKind: input.fileKind } : {}),
       ...(input.mime !== undefined ? { mime: input.mime } : {}),
       ...(input.size !== undefined ? { size: input.size } : {}),
-      ...(input.initialEditMode ? { initialEditMode: true } : {}),
+      ...(input.editing ? { editing: true } : {}),
       tabMode,
     }
   }
@@ -307,7 +307,7 @@ export interface WorkspaceUIState {
   openFile: (input: OpenFileInput, tabMode?: FileTabMode) => void
   openStoredFile: (input: StoredFileOpenInput, tabMode?: FileTabMode) => void
   keepFile: (idOrPath: string) => void
-  consumeInitialEditMode: (tabId: string) => void
+  setTabEditing: (tabId: string, editing: boolean) => void
   navigateFolder: (
     surfaceId: string,
     relativePath: string,
@@ -330,7 +330,7 @@ export function partializeWorkspaceState(state: WorkspaceUIState) {
     sidebarWidth: state.sidebarWidth,
     rightSidebarOpen: state.rightSidebarOpen,
     rightSidebarWidth: state.rightSidebarWidth,
-    rightTabs: state.rightTabs.map(({ initialEditMode: _initialEditMode, ...tab }) => tab),
+    rightTabs: state.rightTabs.map(({ editing: _editing, ...tab }) => tab),
     activeRightTabId: state.activeRightTabId,
   }
 }
@@ -666,14 +666,14 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
           return changed ? { rightTabs: nextTabs } : s
         }),
 
-      consumeInitialEditMode: (tabId) =>
+      setTabEditing: (tabId, editing) =>
         set((s) => {
           let changed = false
           const nextTabs = s.rightTabs.map((tab) => {
-            if (tab.id !== tabId || !tab.initialEditMode) return tab
+            if (tab.id !== tabId || Boolean(tab.editing) === editing) return tab
             changed = true
-            const { initialEditMode: _initialEditMode, ...rest } = tab
-            return rest
+            const { editing: _editing, ...rest } = tab
+            return editing ? { ...rest, editing: true } : rest
           })
           return changed ? { rightTabs: nextTabs } : s
         }),

@@ -674,6 +674,32 @@ export const threadSwitchResetsDisclosure: Scenario = {
   },
 }
 
+/** Each file tab keeps its own edit mode: switching to another file and back leaves the editor open. */
+export const fileTabKeepsEditMode: Scenario = {
+  name: "file-tab-keeps-edit-mode",
+  covers: "audit: per-tab edit state owned by the workspace store",
+  run: async ({ open }) => {
+    const tab = (path: string) => ({ id: `file:${path}`, kind: "file", title: path.split("/").at(-1), filePath: path, tabMode: "kept" })
+    const notes = "/workspace/channels/main/notes.md"
+    const brief = "/workspace/channels/6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5/mascot-brief.md"
+    const workspace = { state: { rightSidebarOpen: true, rightTabs: [tab(notes), tab(brief)], activeRightTabId: `file:${notes}` }, version: 1 }
+    const session = await open({
+      host: "https://kiko.test",
+      setup: seedLocalStorage({ "kiko.onboarding.done.v1": "1", "kiko.react.workspace.v1": JSON.stringify(workspace) }),
+    })
+    const { page } = session
+    const editor = page.locator("textarea")
+    await page.getByRole("button", { name: "Edit", exact: true }).click({ timeout: 10_000 })
+    await editor.waitFor({ timeout: 3_000 })
+    await page.getByRole("button", { name: "mascot-brief.md", exact: true }).click()
+    await page.getByRole("button", { name: "Edit", exact: true }).waitFor({ timeout: 3_000 })
+    assert(!(await editor.isVisible()), "the other file opened in edit mode")
+    await page.getByRole("button", { name: "notes.md", exact: true }).click()
+    const reopened = await editor.waitFor({ timeout: 3_000 }).then(() => true, () => false)
+    assert(reopened, "switching back to the edited file closed its editor")
+  },
+}
+
 /**
  * Phase 3 on a fixture build: queries are atoms, a domain.changed push refetches its domain (LiveSync → Reactivity),
  * and persisted reads (B6) land in localStorage for the next load.

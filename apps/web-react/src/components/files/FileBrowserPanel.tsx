@@ -69,7 +69,7 @@ import {
 import { reportAndNull } from "~/lib/expected"
 
 export type FileOpenTarget =
-  | { readonly source: "workspace"; readonly path: string; readonly initialEditMode?: boolean }
+  | { readonly source: "workspace"; readonly path: string; readonly editing?: boolean }
   | {
       readonly source: "file"
       readonly fileId: string
@@ -470,7 +470,7 @@ export function FileBrowserPanel({
           } else {
             await writeMutation.mutateAsync({ path: wsPath, content: "" })
             onOpenFileRef.current(
-              { source: "workspace", path: wsPath, initialEditMode: true },
+              { source: "workspace", path: wsPath, editing: true },
               "kept",
             )
           }
