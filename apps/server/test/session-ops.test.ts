@@ -1,10 +1,9 @@
 import { env as testEnv, runInDurableObject } from "cloudflare:test";
-import { ROOT_SESSION } from "agents/harness/pi";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { describe, expect, it } from "vitest";
 import type { TockDO } from "../src/do/index.js";
-import { SessionOps } from "../src/do/SessionOps.js";
+import { requestedModel, SessionOps } from "../src/do/SessionOps.js";
 import type { WorkerEnv } from "../src/worker-env.js";
 
 const env = testEnv as unknown as WorkerEnv;
@@ -23,7 +22,9 @@ const exitOf = <A, E>(name: string, use: (ops: SessionOps["Service"]) => Effect.
 
 describe("SessionOps failures are typed", () => {
   it("refuses a model spec it cannot parse, for a session and for the owner's settings", async () => {
-    expect(failure(await exitOf("ops-configure-spec@test", (ops) => ops.configure(ROOT_SESSION, { model: "no-provider" })))).toMatchObject({
+    const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName("ops-configure-spec@test"));
+    const named = await runInDurableObject(stub, (instance: TockDO) => instance.domain.runPromise(Effect.exit(requestedModel("no-provider"))));
+    expect(failure(named)).toMatchObject({
       _tag: "InvalidModelSpec",
       message: "invalid_model_spec",
     });

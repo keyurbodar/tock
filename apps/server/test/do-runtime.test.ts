@@ -9,7 +9,6 @@ import { connect, until } from "./support/rpc.js";
 describe("the DO runtime's DomainEvents", () => {
   it("announces domain.changed to connected clients with a pi session resolved to its thread", async () => {
     const kiko = await connect("do-runtime-domain-events@test");
-    await kiko.call("owner.get");
     const threadId = await runInDurableObject(kiko.stub, (instance: TockDO) =>
       instance.domain.runPromise(
         Effect.gen(function* () {

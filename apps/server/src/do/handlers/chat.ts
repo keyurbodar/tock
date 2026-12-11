@@ -8,11 +8,11 @@ import { DoInstance } from "../DoInstance.js";
 import { DoState } from "../DoState.js";
 import { DoWork } from "../DoWork.js";
 import { ANSWER_SEND_WINDOW_MS, RunState } from "../RunState.js";
-import { SessionOps } from "../SessionOps.js";
+import { requestedModel, SessionOps } from "../SessionOps.js";
 import { publicEntries } from "../stream-diff.js";
 import { StreamHub } from "../StreamHub.js";
 import { boundSession, sendSession, sessionOf, takeOverAndFoldBacklog } from "./chat-session.js";
-import { promised, toRpcFailure } from "./failure.js";
+import { asRpcFailure, promised } from "./failure.js";
 import type { Payload } from "./types.js";
 
 const sanitizeVisualContext = (visualContext: string | undefined): string => {
@@ -49,6 +49,7 @@ export const chatHandlers = {
     const ops = yield* SessionOps;
     const hub = yield* StreamHub;
     const threads = yield* Threads;
+    const model = yield* requestedModel(payload.model).pipe(asRpcFailure);
     const session = yield* sendSession(payload.sessionId);
     const visualContext = sanitizeVisualContext(payload.visualContext);
     const threadId = yield* threads.thread(session);
@@ -71,16 +72,16 @@ export const chatHandlers = {
             text,
             runContextQuery: payload.text,
             visualContext,
-            model: payload.model,
+            model,
             thinkingLevel: payload.thinkingLevel,
             operationId: payload.operationId,
             onAbort: "keep",
           })
-          .pipe(Effect.mapError(toRpcFailure));
+          .pipe(asRpcFailure);
       }),
     );
     yield* (yield* DoWork).start(ops.nameThread(session, payload.text, payload.model));
-    return { ...receipt, queued: yield* hub.announceQueue(session).pipe(Effect.mapError(toRpcFailure)) };
+    return { ...receipt, queued: yield* hub.announceQueue(session).pipe(asRpcFailure) };
   }),
   "chat.steer": Effect.fn("Rpc.chat.steer")(function* (payload: Payload<"chat.steer">) {
     const { harness } = yield* DoInstance;
@@ -89,7 +90,7 @@ export const chatHandlers = {
     const hub = yield* StreamHub;
     const threads = yield* Threads;
     const session = yield* boundSession(payload.sessionId);
-    const queued = yield* hub.queuedSends(session).pipe(Effect.mapError(toRpcFailure));
+    const queued = yield* hub.queuedSends(session).pipe(asRpcFailure);
     const target = queued.find((send) => send.operationId === payload.operationId);
     if (!target) return { accepted: false, queued };
     const receipt = yield* waking(
@@ -100,10 +101,10 @@ export const chatHandlers = {
         yield* promised(() => harness.abort({ session }));
         const threadId = (yield* threads.threadOfSession(session)) ?? null;
         const operationId = `${payload.operationId}:steer:${yield* Clock.currentTimeMillis}`;
-        return yield* ops.wake({ sessionId: session, threadId, text: target.text, operationId, onAbort: "keep" }).pipe(Effect.mapError(toRpcFailure));
+        return yield* ops.wake({ sessionId: session, threadId, text: target.text, operationId, onAbort: "keep" }).pipe(asRpcFailure);
       }),
     );
-    return { ...receipt, queued: yield* hub.announceQueue(session).pipe(Effect.mapError(toRpcFailure)) };
+    return { ...receipt, queued: yield* hub.announceQueue(session).pipe(asRpcFailure) };
   }),
   "chat.abort": Effect.fn("Rpc.chat.abort")(function* (payload: Payload<"chat.abort">) {
     const { harness } = yield* DoInstance;
@@ -115,8 +116,8 @@ export const chatHandlers = {
       const runs = yield* RunState;
       const ask = yield* runs.getPendingAsk(session);
       if (ask) yield* runs.trackAsk(session, ask.taskId, null);
-      if ((yield* hub.queuedSends(session).pipe(Effect.mapError(toRpcFailure))).length > 0) {
-        yield* hub.ensureSessionWatch(session).pipe(Effect.mapError(toRpcFailure));
+      if ((yield* hub.queuedSends(session).pipe(asRpcFailure)).length > 0) {
+        yield* hub.ensureSessionWatch(session).pipe(asRpcFailure);
         yield* promised(() => harness.session(session).continue());
       }
       if (!aborted) {
@@ -125,7 +126,7 @@ export const chatHandlers = {
         yield* (yield* DomainEvents).announce("session.status", { sessionId: session, busy: false });
       }
     }
-    return { aborted, queued: yield* hub.announceQueue(session).pipe(Effect.mapError(toRpcFailure)) };
+    return { aborted, queued: yield* hub.announceQueue(session).pipe(asRpcFailure) };
   }),
   "chat.history": Effect.fn("Rpc.chat.history")(function* (payload: Payload<"chat.history">) {
     const entries = yield* transcript(yield* boundSession(payload.sessionId));
@@ -140,6 +141,6 @@ export const chatHandlers = {
   }),
   "ask.answer": Effect.fn("Rpc.ask.answer")(function* (payload: Payload<"ask.answer">) {
     const session = yield* boundSession(payload.sessionId);
-    return yield* (yield* RunState).answerAsk(session, payload.answer).pipe(Effect.mapError(toRpcFailure));
+    return yield* (yield* RunState).answerAsk(session, payload.answer).pipe(asRpcFailure);
   }),
 };

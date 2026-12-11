@@ -104,10 +104,6 @@ describe("routine RPCs", () => {
   it("stops a run that is waiting on the owner, records it as skipped and refreshes the schedules", async () => {
     const asks = fauxAssistantMessage([fauxToolCall("ask_owner", { kind: "question", question: "Which city?" })], { stopReason: "toolUse" });
     const kiko = await connect("rpc-routine-stop@test", [asks]);
-    await until(async () => {
-      await kiko.call("notes.read", { all: true });
-      return kiko.events.find((event) => event.event === "notes.sync");
-    }, "the app event subscription");
     const routine = (await kiko.call("routine.upsert", {
       routine: { name: "Weather", schedule: "0 7 * * *", scheduleType: "cron", prompt: "What is the weather?", checkScript: null, quietIfUnchanged: false, enabled: true },
     })) as { id: string };
@@ -130,10 +126,6 @@ describe("routine RPCs", () => {
 
   it("stops a run that has not woken a chat yet, and refreshes the schedules", async () => {
     const kiko = await connect("rpc-routine-stop-early@test");
-    await until(async () => {
-      await kiko.call("notes.read", { all: true });
-      return kiko.events.find((event) => event.event === "notes.sync");
-    }, "the app event subscription");
     const routine = (await kiko.call("routine.upsert", {
       routine: { name: "Digest", schedule: "0 7 * * *", scheduleType: "cron", prompt: "Digest", checkScript: null, quietIfUnchanged: false, enabled: true },
     })) as { id: string };

@@ -6,6 +6,11 @@ export type ThinkingLevelOption = ThinkingLevel;
 export type NotificationUrgency = "low" | "normal" | "urgent";
 export type McpFailureKind = "auth" | "rate_limited" | "unreachable" | "tool";
 
+export interface ModelSpec {
+  readonly provider: string;
+  readonly id: string;
+}
+
 export interface WakeSessionOptions {
   readonly sessionId: string;
   readonly threadId?: string | null;
@@ -14,7 +19,7 @@ export interface WakeSessionOptions {
   readonly visualContext?: string;
   readonly background?: boolean;
   readonly useBackgroundModel?: boolean;
-  readonly model?: string;
+  readonly model?: ModelSpec;
   readonly thinkingLevel?: ThinkingLevelOption;
   readonly operationId?: string;
   readonly onAbort?: "withdraw" | "keep";
