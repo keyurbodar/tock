@@ -101,3 +101,13 @@ describe("provider handlers over failing services", () => {
     expect(Exit.isFailure(signedIn)).toBe(true);
   });
 });
+
+describe("the transcript of a chat whose pi conversation is gone", () => {
+  it("fails session.messages instead of answering an empty transcript", async () => {
+    const kiko = await connect("rpc-messages-lost@test");
+    const threadId = "chat_01JX0000000000000000000003";
+    await runInDurableObject(kiko.stub, (instance: TockDO) => instance.domain.runPromise(Threads.use((threads) => threads.bind(threadId, "434343"))));
+    expect(await kiko.fails("session.messages", { sessionId: threadId })).toMatchObject({ code: expect.any(String) });
+    kiko.close();
+  });
+});
