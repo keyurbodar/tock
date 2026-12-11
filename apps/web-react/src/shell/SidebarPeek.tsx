@@ -1,6 +1,6 @@
 import { Popover as BasePopover } from "@base-ui/react/popover"
 import { useEffect, useSyncExternalStore } from "react"
-import { Orb } from "~/components/ui"
+import { Orb } from "~/components/ui/orb"
 import { getChatDisplayTitle } from "~/lib/chat-identity"
 import { dirOf } from "~/lib/dir"
 import { shortTime } from "~/lib/time"

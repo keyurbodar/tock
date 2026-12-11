@@ -12,15 +12,9 @@ import {
   UserPlus,
 } from "lucide-react"
 import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import {
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuSeparator,
-  MenuTrigger,
-  Skeleton,
-  toast,
-} from "~/components/ui"
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
+import { Skeleton } from "~/components/ui/controls"
+import { toast } from "~/components/ui/toast"
 import { MoreDotsIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 import { sendMessage } from "~/state/app-store"

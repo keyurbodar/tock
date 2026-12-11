@@ -13,7 +13,7 @@ import {
   type ReactNode,
 } from "react"
 import { createPortal } from "react-dom"
-import { toast } from "~/components/ui"
+import { toast } from "~/components/ui/toast"
 import { cn } from "~/lib/utils"
 import { kikoOpenUILibrary } from "./registry"
 import { createKikoToolProvider } from "./tool-provider"
@@ -582,4 +582,3 @@ export function InlineVisualBlock({
   )
 }
 
-export default VisualRenderer

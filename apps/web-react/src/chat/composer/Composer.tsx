@@ -93,23 +93,12 @@ import {
   ComposerReplyBanner,
 } from "~/components/chat/composer-banner"
 import { usePierreIcons } from "~/components/chat/PierreEntryIcon"
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-  Button,
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuTrigger,
-} from "~/components/ui"
+import { AlertDialog, AlertDialogClose, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup, AlertDialogTitle } from "~/components/ui/alert-dialog"
+import { Button } from "~/components/ui/button"
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "~/components/ui/menu"
 import { behavior } from "~/lib/behavior"
 import { idb } from "~/lib/idb"
-import { isChunkLoadError, triggerGuardedChunkReload } from "~/lib/lazyWithRetry"
+import { isChunkLoadError, reloadOnceForChunkLoadError } from "~/lib/chunkReloadGuard"
 import { limits } from "~/lib/limits"
 import { formatPageDataForPrompt, splitPageData } from "~/lib/page-data-codec"
 import { rpc } from "~/lib/rpc"
@@ -1912,7 +1901,7 @@ export function Composer({
       setAdapter(nextAdapter)
       setEditorReady(true)
     }).catch((err) => {
-      if (isChunkLoadError(err)) triggerGuardedChunkReload()
+      if (isChunkLoadError(err)) reloadOnceForChunkLoadError()
       else if (!cancelled) noteComposer("The message editor could not be loaded. Please reload the page.")
     })
 

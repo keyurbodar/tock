@@ -15,21 +15,10 @@ import {
   Zap,
 } from "lucide-react"
 import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react"
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPopup,
-  DialogTitle,
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuSeparator,
-  MenuTrigger,
-  Skeleton,
-  toast,
-} from "~/components/ui"
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
+import { Skeleton } from "~/components/ui/controls"
+import { toast } from "~/components/ui/toast"
 import { MoreDotsIcon } from "~/components/ui/huge-icon"
 import { rpc } from "~/lib/rpc"
 import { cn } from "~/lib/utils"

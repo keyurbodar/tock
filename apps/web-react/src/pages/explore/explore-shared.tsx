@@ -31,7 +31,7 @@ import {
   Wrench,
 } from "lucide-react"
 import { type ReactElement, type ReactNode, useEffect, useState } from "react"
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui"
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
 import { cn } from "~/lib/utils"
 
 export type ExploreSegment = "all" | "connector" | "skill"
@@ -147,7 +147,7 @@ function hashString(input: string): number {
   return Math.abs(hash)
 }
 
-export function matchBrandLogo(nameOrSlug: string): { readonly src: string; readonly invert?: boolean } | null {
+function matchBrandLogo(nameOrSlug: string): { readonly src: string; readonly invert?: boolean } | null {
   const key = nameOrSlug.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
   if (BRAND_LOGO_MAP[key]) return BRAND_LOGO_MAP[key]
   for (const [brand, entry] of Object.entries(BRAND_LOGO_MAP)) {
@@ -572,7 +572,7 @@ export function SearchFilterBar({
   )
 }
 
-export function CatalogRow({
+function CatalogRow({
   item,
   onSelect,
   onQuickAction,

@@ -58,8 +58,6 @@ export type ThreadToastData = {
   expandableDescriptionTrigger?: boolean
   actionLayout?: "inline" | "stacked-end"
   actionVariant?: ButtonVariant
-  /** Legacy Kiko field kept for backward-compatible callers; not rendered on its own. */
-  detail?: string
 }
 
 type BaseToastManager = ReturnType<typeof Toast.createToastManager<ThreadToastData>>
@@ -817,13 +815,10 @@ function AnchoredToasts() {
 }
 
 // ---------------------------------------------------------------------------
-// Backward-compatible imperative API (Kiko's pre-port surface).
+// Imperative API.
 // ---------------------------------------------------------------------------
 
 export type ToastType = "info" | "success" | "warning" | "error"
-
-/** Legacy alias kept so older Kiko callers keep compiling. */
-export type ToastExtraData = ThreadToastData
 
 export interface ToastInput {
   readonly id?: string
@@ -917,31 +912,6 @@ export interface ToastViewportProps {
   position?: ToastPosition
 }
 
-/**
- * Backward-compatible mount point: renders the top-right toast stack plus the
- * anchored toast layer. `Toaster` is the same component under T3 Code's name.
- */
-export function ToastViewport({
-  limit = 3,
-  timeout = 5000,
-  className,
-  position = "top-right",
-}: ToastViewportProps) {
-  useEffect(() => {
-    forwardAppToast(useAppStore.getState().lastToast)
-  }, [])
-
-  return (
-    <div className={className}>
-      <ToastProvider position={position} limit={limit} timeout={timeout}>
-        <AnchoredToastProvider limit={limit} timeout={timeout} />
-      </ToastProvider>
-    </div>
-  )
-}
-
-export const Toaster = ToastViewport
-
 export { stackedThreadToast } from "./toastHelpers"
 export type { StackedThreadToastOptions } from "./toastHelpers"
-export { ANCHORED_COPY_TOAST_TIMEOUT_MS, showAnchoredCopyErrorToast } from "./anchoredCopyToast"
+

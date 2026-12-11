@@ -106,9 +106,9 @@ export function skillList(): readonly SkillInfo[] {
   return cachedSkills ?? []
 }
 
-export const skillsLoaded = () => cachedSkills !== undefined
+const skillsLoaded = () => cachedSkills !== undefined
 
-export const webHost = (href: string | undefined): string | null => {
+const webHost = (href: string | undefined): string | null => {
   if (!href) return null
   try {
     const base = typeof location !== "undefined" ? location.href : "https://kiko.local"
@@ -119,12 +119,12 @@ export const webHost = (href: string | undefined): string | null => {
   }
 }
 
-export const iconUrl = (host: string) => `/api/link/icon?host=${encodeURIComponent(host)}`
+const iconUrl = (host: string) => `/api/link/icon?host=${encodeURIComponent(host)}`
 
 const LEAD = /^https?:\/\//i
 
 /** A bare URL reads as host and path, cut at 26 characters with one ellipsis. */
-export function shortUrl(href: string) {
+function shortUrl(href: string) {
   const bare = href.replace(LEAD, "").replace(/^www\./, "").replace(/\/$/, "")
   return bare.length > 26 ? `${bare.slice(0, 26).replace(/[./-]+$/, "")}…` : bare
 }
@@ -137,7 +137,7 @@ const initials = (name: string) =>
     .slice(0, 2)
 
 /** "Fri 9:00" for a date mention, or the value when it isn't one. */
-export function dateLabel(value: string) {
+function dateLabel(value: string) {
   const at = new Date(value)
   if (Number.isNaN(at.getTime())) return value
   return `${at.toLocaleDateString("en-US", { weekday: "short" })} ${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}`
@@ -252,7 +252,7 @@ const fileSizeLabel = (view: Pick<View, "kind" | "value" | "label" | "gone">): s
 }
 
 /** Tooltip text for a chip: full address, file name + size, helper/app note, skill description. */
-export function tipOf(view: Pick<View, "kind" | "value" | "label" | "gone">): string | undefined {
+function tipOf(view: Pick<View, "kind" | "value" | "label" | "gone">): string | undefined {
   if (view.gone) return `${view.label} is gone`
   switch (view.kind) {
     case "link":
@@ -277,7 +277,7 @@ export function tipOf(view: Pick<View, "kind" | "value" | "label" | "gone">): st
 }
 
 /** t3code's ContextChip kind for each of Kiko's chips. */
-export const chipKind = (view: Pick<View, "kind" | "label">): ContextChipKind => {
+const chipKind = (view: Pick<View, "kind" | "label">): ContextChipKind => {
   switch (view.kind) {
     case "file":
       return documentChipKind(view.label) ?? (isImage(view.label) ? "image" : "file")

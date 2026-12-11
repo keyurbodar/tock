@@ -9,7 +9,8 @@ import {
   type KeyboardEvent,
 } from "react"
 import { Check, Search, Star } from "lucide-react"
-import { Popover, PopoverContent, PopoverTrigger, toast } from "~/components/ui"
+import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover"
+import { toast } from "~/components/ui/toast"
 import { ProviderLogo } from "~/components/ui/provider-logo"
 import { useWorkspaceStore } from "~/state/workspace-store"
 import { cn } from "~/lib/utils"

@@ -21,23 +21,10 @@ import {
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { useNavigate } from "@tanstack/react-router"
 import { type ReactElement, useMemo, useRef, useState } from "react"
-import {
-  Menu,
-  MenuContent,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuSeparator,
-  MenuTrigger,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  Skeleton,
-  menuItemClass,
-  toast,
-} from "~/components/ui"
+import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, menuItemClass } from "~/components/ui/menu"
+import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover"
+import { Skeleton } from "~/components/ui/controls"
+import { toast } from "~/components/ui/toast"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 import { useSessions } from "~/state/app-store"

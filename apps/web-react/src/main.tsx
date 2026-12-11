@@ -19,7 +19,7 @@ import { installContextChipPalette } from "~/lib/context-chips"
 import { installKeyboardFocusModality } from "~/lib/keyboard-focus"
 import { initTheme } from "~/lib/theme"
 import { CACHE_SCHEMA_VERSION } from "~/lib/idb"
-import { installGlobalChunkRecovery } from "~/lib/lazyWithRetry"
+import { handleChunkLoadErrors } from "~/lib/chunkReloadGuard"
 import { getBackendConfig, subscribeBackendConfig } from "~/lib/backend-config"
 import { KikoAuthProvider, resolveClerkPublishableKey } from "~/lib/clerk"
 import { queryClient } from "~/lib/query-client"
@@ -30,6 +30,10 @@ import { bootApp, noMeta, useAppStore, type Session } from "~/state/app-store"
 declare global {
   interface Window {
     __kikoBooted?: boolean
+    /** Set by index.html's feature check: the browser is below the build target, and a screen already says so. */
+    __kikoUnsupported?: boolean
+    /** index.html's boot screen: a plain-DOM message with one action, usable before any CSS or module loads. */
+    __kikoShowBootScreen?: (title: string, detail: string, label: string, act: () => void) => void
   }
 }
 
@@ -37,10 +41,8 @@ const fixturesEnabled = import.meta.env.VITE_FIXTURES === "1" || import.meta.env
 const HOT_SNAPSHOT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 function showBootError(err: unknown): void {
-  const rootEl = document.getElementById("app")
-  if (!rootEl) return
-  const msg = err instanceof Error ? err.message : String(err)
-  rootEl.innerHTML = `<div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-primary"><img src="/brand/yuki-fuji.svg" alt="Yuki" class="size-14"/><p class="m-0 text-body font-medium">Yuki hit a startup snag</p><p class="m-0 max-w-[420px] text-footnote text-secondary">${msg.replace(/[<>&]/g, "")}</p><button onclick="location.reload()" class="mt-2 h-[34px] cursor-pointer rounded-sm border-0 bg-accent px-4 text-footnote font-medium text-white">Reload</button></div>`
+  const detail = err instanceof Error && err.message ? err.message : String(err)
+  window.__kikoShowBootScreen?.("Yuki hit a startup snag", detail, "Reload", () => location.reload())
 }
 
 const isChannelIcon = Schema.is(ChannelIcon)
@@ -126,7 +128,8 @@ function installHotSnapshotSync(): void {
 }
 
 async function start(): Promise<void> {
-  installGlobalChunkRecovery()
+  if (window.__kikoUnsupported) return
+  handleChunkLoadErrors()
   initTheme()
   installContextChipPalette()
   installKeyboardFocusModality()

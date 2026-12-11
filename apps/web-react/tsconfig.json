@@ -15,10 +15,13 @@
       "@pierre/words/wasm": [
         "../../packages/client/node_modules/@pierre/words/dist/words.wasm.mjs"
       ]
-    }
+    },
+    "allowImportingTsExtensions": true
   },
   "include": [
     "src",
+    "e2e",
+    "vite",
     "../../packages/client/src/**/*.d.ts"
   ]
 }

@@ -11,7 +11,6 @@ import type {
   PluginCommandSpec,
   PluginHookSpec,
   RoutineTriggerKind,
-  SubagentRecord,
   ThinkingLevel,
   ThreadRow,
   WorkspaceFolderEntry,
@@ -564,105 +563,6 @@ export function useWorkspaceTreeDataQuery() {
   })
 }
 
-export function useWorkspaceFilesQuery() {
-  return useQuery({
-    queryKey: queryKeys.workspaceFiles,
-    queryFn: async (): Promise<WorkspaceTreeData> => {
-      const res = await rpc.call("workspace.list", {})
-      const files: WorkspacePathEntry[] =
-        res && Array.isArray(res.files)
-          ? res.files
-              .filter((entry) => isRecord(entry) && typeof entry.path === "string")
-              .map((entry) => ({
-                path: entry.path,
-                size: typeof entry.size === "number" ? entry.size : 0,
-                updatedAt: typeof entry.updatedAt === "number" ? entry.updatedAt : 0,
-              }))
-          : []
-      const folders: WorkspaceFolderEntry[] =
-        res && Array.isArray(res.folders)
-          ? res.folders
-              .filter((entry) => isRecord(entry) && typeof entry.path === "string")
-              .map((entry) => ({
-                path: entry.path,
-                createdAt: typeof entry.createdAt === "number" ? entry.createdAt : 0,
-              }))
-          : []
-      return { files, folders }
-    },
-    select: (data): readonly WorkspacePathEntry[] => data.files,
-  })
-}
-
-export function useWorkspaceWriteMutation() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (input: { readonly path: string; readonly content: string }) =>
-      rpc.call("workspace.write", input),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.workspaceFiles })
-    },
-  })
-}
-
-export function useWorkspaceMoveMutation() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (input: { readonly fromPath: string; readonly toPath: string }) =>
-      rpc.call("workspace.move", input),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.workspaceFiles })
-    },
-  })
-}
-
-export function useWorkspaceMkdirMutation() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (input: { readonly path: string }) => rpc.call("workspace.mkdir", input),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.workspaceFiles })
-    },
-  })
-}
-
-export function useWorkspaceDeleteMutation() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (input: { readonly path: string; readonly recursive?: boolean }) =>
-      rpc.call("workspace.delete", input),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.workspaceFiles })
-    },
-  })
-}
-
-export function useDeleteStoredFileMutation() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (input: { readonly fileId: string }) => rpc.call("file.delete", input),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.files })
-    },
-  })
-}
-
-export function useSubagentListQuery(
-  input: { readonly parentThreadId?: string; readonly childThreadId?: string },
-  enabled = true,
-) {
-  return useQuery({
-    queryKey: queryKeys.subagents(input.parentThreadId, input.childThreadId),
-    enabled: enabled && Boolean(input.parentThreadId || input.childThreadId),
-    queryFn: async (): Promise<{
-      readonly subagents: readonly SubagentRecord[]
-      readonly parent: { readonly id: string; readonly title: string } | null
-    }> => {
-      return await rpc.call("subagent.list", input)
-    },
-  })
-}
-
 export function useSkillsQuery() {
   return useQuery({
     queryKey: queryKeys.skills,
@@ -979,10 +879,6 @@ export interface PluginReadFileResult {
   readonly content: string
 }
 
-export function readPluginFile(slug: string, path: string): Promise<PluginReadFileResult> {
-  return rpc.call("plugin.readFile", { slug, path })
-}
-
 export function readCatalogRepoFile(
   repoUrl: string,
   path: string,
@@ -990,13 +886,6 @@ export function readCatalogRepoFile(
   return callDynamicRpc<PluginReadFileResult>("catalog.readRepoFile", {
     repoUrl,
     path,
-  })
-}
-
-export function usePluginReadFileMutation() {
-  return useMutation({
-    mutationFn: (input: { readonly slug: string; readonly path: string }) =>
-      readPluginFile(input.slug, input.path),
   })
 }
 
@@ -1251,7 +1140,6 @@ export function useRoutineStopRunMutation() {
   })
 }
 
-
 export interface PiProviderModelView {
   readonly id: string
   readonly spec: string
@@ -1295,7 +1183,7 @@ export interface ProviderOAuthFlowSnapshot {
   readonly error: string | null
 }
 
-export const providersQueryKey = ["providers"] as const
+const providersQueryKey = ["providers"] as const
 
 export function useProvidersQuery(enabled = true) {
   return useQuery({

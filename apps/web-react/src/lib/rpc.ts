@@ -133,7 +133,7 @@ if (typeof document !== "undefined") {
 const hiddenSoFar = () => hiddenTotal + (hiddenAt === undefined ? 0 : performance.now() - hiddenAt)
 
 /** Calls `expired` once `ms` of visible time has passed since now; returns a cancel. */
-export function visibleTimeout(ms: number, expired: () => void): () => void {
+function visibleTimeout(ms: number, expired: () => void): () => void {
   const at = performance.now()
   const hidden = hiddenSoFar()
   let timer: ReturnType<typeof setTimeout>
@@ -616,13 +616,6 @@ class RpcFacade implements RpcTransport {
     }
     return this.active.subscribe(key, tag, payload, onEvent)
   }
-}
-
-/** Factory for tests to instantiate an isolated RPC connection over a custom Socket layer. */
-export function createRpcConnection(makeSocketLayer: () => Layer.Layer<Socket.Socket>): RpcTransport {
-  const stateRef = Effect.runSync(SubscriptionRef.make<ConnectionState>("closed"))
-  const appEvents = Effect.runSync(PubSub.unbounded<AppEvent>())
-  return new Connection("ws://test.local/ws", stateRef, appEvents, makeSocketLayer)
 }
 
 const wsUrl = () => resolveBackendWsUrl()

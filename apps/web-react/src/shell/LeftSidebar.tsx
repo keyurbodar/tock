@@ -37,34 +37,12 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react"
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-  Button,
-  Menu,
-  MenuContent,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuSeparator,
-  MenuShortcut,
-  MenuSubmenu,
-  MenuSubmenuTrigger,
-  MenuTrigger,
-  Orb,
-  ScrollArea,
-  buttonClass,
-  menuItemClass,
-  stackedThreadToast,
-  toastManager,
-} from "~/components/ui"
+import { AlertDialog, AlertDialogClose, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup, AlertDialogTitle } from "~/components/ui/alert-dialog"
+import { Button, buttonClass } from "~/components/ui/button"
+import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuShortcut, MenuSubmenu, MenuSubmenuTrigger, MenuTrigger, menuItemClass } from "~/components/ui/menu"
+import { Orb } from "~/components/ui/orb"
+import { ScrollArea } from "~/components/ui/scroll-area"
+import { stackedThreadToast, toastManager } from "~/components/ui/toast"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { behavior } from "~/lib/behavior"
 import { MAIN_CHAT_NAME, getChatDisplayTitle, isEmptyDraftChat } from "~/lib/chat-identity"

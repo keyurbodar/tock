@@ -1,18 +1,18 @@
 export { Transcript, type TranscriptProps } from "./Transcript"
-export { ChatHeader, type ChatHeaderProps } from "./ChatHeader"
-export { CommittedList, type CommittedListProps } from "./CommittedList"
+export {  type ChatHeaderProps } from "./ChatHeader"
+export {  type CommittedListProps } from "./CommittedList"
 export {
-  MessageBubble,
+  
   type MessageBubbleProps,
   type UserMessageBubbleProps,
   type AssistantMessageBubbleProps,
 } from "./MessageBubble"
-export { ScrollPill, type ScrollPillProps } from "./ScrollPill"
+export {  type ScrollPillProps } from "./ScrollPill"
 export {
   createTimelineProjector,
-  useTimelineProjection,
-  keepUnchanged,
-  sameValue,
+  
+  
+  
   toggleSetItem,
   type TimelineProjectionInput,
   type TimelineProjectionResult,

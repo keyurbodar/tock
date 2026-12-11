@@ -3,14 +3,14 @@ import type { FileOpenTarget } from "~/components/files/FileBrowserPanel"
 import type { StoredFileTarget } from "~/components/files/FilePreviewPanel"
 import { relativeBasename } from "~/components/files/filePath"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
-import { lazyWithRetry } from "~/lib/lazyWithRetry"
+import { lazyChunk } from "~/lib/chunkReloadGuard"
 import {
   useWorkspaceStore,
   type FileTabMode,
   type RightSidebarTab,
 } from "~/state/workspace-store"
 
-const LazyFilePreviewPanel = lazyWithRetry(() =>
+const LazyFilePreviewPanel = lazyChunk(() =>
   import("~/components/files/FilePreviewPanel").then((m) => ({ default: m.FilePreviewPanel })),
 )
 

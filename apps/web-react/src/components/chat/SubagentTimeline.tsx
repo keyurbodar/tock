@@ -137,7 +137,7 @@ export interface SubagentHoverCardProps {
   readonly subagent: ResolvedSubagent
 }
 
-export function SubagentHoverCard({ subagent }: SubagentHoverCardProps) {
+function SubagentHoverCard({ subagent }: SubagentHoverCardProps) {
   const active = isSubagentActive(subagent.status)
   const modelLabel = formatModelShortLabel(subagent.model)
   const preview = subagentDetailPreview({

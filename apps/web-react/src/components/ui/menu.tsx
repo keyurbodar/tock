@@ -24,28 +24,6 @@ export const menuViewportClass =
 export const menuItemClass =
   "flex min-h-[30px] pointer-coarse:min-h-9 w-full cursor-pointer select-none items-center gap-2 rounded-[var(--yk-radius-card)] px-[9px] py-1 text-footnote font-control text-primary outline-none data-[highlighted]:bg-[var(--yk-menu-hover)] data-[popup-open]:bg-[var(--yk-menu-hover)] data-[selected]:bg-[var(--yk-menu-selected)] data-[disabled]:pointer-events-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 data-[variant=danger]:font-medium data-[variant=destructive]:font-medium data-inset:ps-8 [&>svg]:pointer-events-none [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-3.5 [&>svg:not([class*='text-'])]:text-secondary"
 
-export function MenuCheckboxItem({
-  className,
-  children,
-  ...props
-}: Omit<ComponentProps<typeof BaseMenu.CheckboxItem>, "className"> & { className?: string }) {
-  return (
-    <BaseMenu.CheckboxItem
-      data-slot="menu-checkbox-item"
-      className={cn(
-        "grid min-h-[30px] pointer-coarse:min-h-9 w-full cursor-pointer select-none grid-cols-[1rem_minmax(0,1fr)] items-center gap-2 rounded-[var(--yk-radius-card)] py-1 ps-[9px] pe-3 text-footnote font-control text-primary outline-none data-[highlighted]:bg-[var(--yk-menu-hover)] data-[checked]:bg-[var(--yk-menu-selected)] data-[disabled]:pointer-events-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
-        className,
-      )}
-      {...props}
-    >
-      <BaseMenu.CheckboxItemIndicator className="col-start-1 flex items-center justify-center text-primary">
-        <Check className="size-3.5" />
-      </BaseMenu.CheckboxItemIndicator>
-      <span className="col-start-2 min-w-0 truncate">{children}</span>
-    </BaseMenu.CheckboxItem>
-  )
-}
-
 export function MenuRadioItem({
   className,
   children,

@@ -26,19 +26,6 @@ export type TabsIndicatorProps = Omit<ComponentProps<typeof BaseTabs.Indicator>,
   className?: string
 }
 
-export function TabsIndicator({ className, ...props }: TabsIndicatorProps) {
-  return (
-    <BaseTabs.Indicator
-      data-slot="tabs-indicator"
-      className={cn(
-        "pointer-events-none absolute top-0 left-0 z-0 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) translate-y-(--active-tab-top) rounded-[var(--yk-radius-pill)] bg-selected-hover [box-shadow:var(--yk-edge-top)] transition-[transform,width,height] duration-base ease-out",
-        className,
-      )}
-      {...props}
-    />
-  )
-}
-
 export type TabsTabProps = Omit<ComponentProps<typeof BaseTabs.Tab>, "className"> & {
   className?: string
 }

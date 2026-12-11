@@ -202,7 +202,7 @@ function formatCronSchedule(schedule: string): string {
   return schedule
 }
 
-export function formatHumanSchedule(scheduleType: string, schedule: string): string {
+function formatHumanSchedule(scheduleType: string, schedule: string): string {
   switch (scheduleType) {
     case "interval":
       return formatIntervalSchedule(schedule)

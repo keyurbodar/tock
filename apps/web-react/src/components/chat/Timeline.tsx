@@ -297,7 +297,7 @@ function ContextCompactionTimelineRow({
   )
 }
 
-export function TurnFoldTimelineRow({ row }: { readonly row: Row<"turn-fold"> }) {
+function TurnFoldTimelineRow({ row }: { readonly row: Row<"turn-fold"> }) {
   const ctx = useRowCtx()
 
   return (
@@ -375,7 +375,7 @@ function V2EventTimelineRow({ row }: { readonly row: Row<"event"> }) {
   return null
 }
 
-export function TimelineSystemDivider({
+function TimelineSystemDivider({
   label,
   detail,
   tone,
@@ -431,7 +431,7 @@ export function TimelineSystemDivider({
 
 // ---- TimelineWorkGroupRows.tsx ----
 
-export function WorkGroupSection({
+function WorkGroupSection({
   anchorKey,
   groupedEntries,
   isExpandedToolGroup,
@@ -702,7 +702,7 @@ function CompactingLabel({ createdAt }: { readonly createdAt: string | null }) {
   )
 }
 
-export function WorkingTimelineRow({ row }: { readonly row: Row<"working"> }) {
+function WorkingTimelineRow({ row }: { readonly row: Row<"working"> }) {
   const compacting = row.compacting === true
   const label = compacting ? (
     <CompactingLabel createdAt={row.createdAt} />
@@ -839,7 +839,7 @@ function LiveActivityContent({
   )
 }
 
-export function ThinkingTimelineRow({ row }: { readonly row: Row<"thinking"> }) {
+function ThinkingTimelineRow({ row }: { readonly row: Row<"thinking"> }) {
   const ctx = useRowCtx()
   const live = ctx.pendingApprovals.size === 0
   const activity = (
@@ -864,7 +864,7 @@ export function ThinkingTimelineRow({ row }: { readonly row: Row<"thinking"> }) 
   )
 }
 
-export function LiveWorkEntryTimelineRow({ row }: { readonly row: Row<"work-live"> }) {
+function LiveWorkEntryTimelineRow({ row }: { readonly row: Row<"work-live"> }) {
   const ctx = useRowCtx()
   const liveItem = row.entry.projectedItem?.item
   const pendingApproval =
@@ -970,7 +970,7 @@ export function LiveWorkEntryTimelineRow({ row }: { readonly row: Row<"work-live
   )
 }
 
-export function WorkGroupToggleTimelineRow({ row }: { readonly row: Row<"work-toggle"> }) {
+function WorkGroupToggleTimelineRow({ row }: { readonly row: Row<"work-toggle"> }) {
   const ctx = useRowCtx()
   return (
     <WorkLogButton
@@ -1020,7 +1020,7 @@ function ReasoningEntryMarkdown({
   )
 }
 
-export function ReasoningTraceContent({ entries }: { readonly entries: ReadonlyArray<WorkLogEntry> }) {
+function ReasoningTraceContent({ entries }: { readonly entries: ReadonlyArray<WorkLogEntry> }) {
   const ctx = useRowCtx()
   const isStreaming = (entry: WorkLogEntry) =>
     ctx.isWorking && entry.runId === ctx.latestRunId && entry.toolLifecycleStatus === "inProgress"
@@ -1036,7 +1036,7 @@ export function ReasoningTraceContent({ entries }: { readonly entries: ReadonlyA
   )
 }
 
-export function WorkEntryLogRow({
+function WorkEntryLogRow({
   workEntry,
   displayLabel,
 }: {
@@ -1362,7 +1362,7 @@ function ToolOutputImages({ item }: { readonly item: OrchestrationV2TurnItem }) 
 }
 
 /** t3code's ToolOutput: Kiko's items hold their whole output (turnItemNeedsDetailFetch is false). */
-export function ToolOutput({ item }: { readonly item: OrchestrationV2TurnItem }) {
+function ToolOutput({ item }: { readonly item: OrchestrationV2TurnItem }) {
   const output = turnItemOutputText(item)
   if (!output) return null
   return <StructuredValue value={presentToolText(output)} highlightJson />

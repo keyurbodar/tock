@@ -28,7 +28,7 @@ const INK: Record<DuetColor, string> = {
   heather: "text-channel-heather-ink",
 }
 
-export const CHANNEL_TONE_CLASSES: Readonly<Record<ChannelTone | "clay", string>> = {
+const CHANNEL_TONE_CLASSES: Readonly<Record<ChannelTone | "clay", string>> = {
   clay: INK.clay,
   sky: INK.cornflower,
   rose: INK.rose,
@@ -41,7 +41,7 @@ export const CHANNEL_TONE_CLASSES: Readonly<Record<ChannelTone | "clay", string>
   plum: INK.clover,
 }
 
-export const CHANNEL_DUETO_TINT: Readonly<Record<ChannelTone | "clay", DuetoTintName>> = {
+const CHANNEL_DUETO_TINT: Readonly<Record<ChannelTone | "clay", DuetoTintName>> = {
   clay: "clay",
   sky: "cornflower",
   rose: "rose",
@@ -179,7 +179,7 @@ function buildGlyph(icon: ChannelIcon, tone: ChannelTone | null): ChannelGlyph {
   }
 }
 
-export function glyphFor(id: string): ChannelGlyph {
+function glyphFor(id: string): ChannelGlyph {
   const idx = [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % FALLBACK_GLYPHS.length
   const picked = FALLBACK_GLYPHS[idx]!
   return buildGlyph(picked.icon, picked.tone)
@@ -213,12 +213,6 @@ export function channelIconComponent(
   if (id === MAIN_THREAD_ID) return getDuetoComponent("duet-layers", "rose")
   if (icon && isChannelIcon(icon)) return getDuetoComponent(DUETO_SLUG_MAP[icon])
   return id ? glyphFor(id).Icon : getDuetoComponent("duet-hashtag")
-}
-
-export function channelToneClass(tone: ChannelTone | null | undefined, id?: string): string {
-  if (id === MAIN_THREAD_ID) return INK.clay
-  if (tone) return CHANNEL_TONE_CLASSES[tone]
-  return id ? glyphFor(id).hue : INK.clay
 }
 
 export function channelToneName(

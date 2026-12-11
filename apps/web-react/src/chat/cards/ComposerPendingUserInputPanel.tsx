@@ -33,7 +33,9 @@ import {
   ComposerBannerToggleIcon,
   composerBannerRowClass,
 } from "~/components/chat/composer-banner"
-import { Button, Collapsible, CollapsiblePanel, CollapsibleTrigger, Kbd } from "~/components/ui"
+import { Button } from "~/components/ui/button"
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible"
+import { Kbd } from "~/components/ui/controls"
 import { cn } from "~/lib/utils"
 import { answerAsk } from "~/state/app-store"
 
@@ -66,7 +68,7 @@ const isEmptyComposer = (target: EventTarget | null): boolean =>
   (target.textContent ?? "").trim() === ""
 
 /** Kiko's ask_owner reads one answer, or one "question: answer" line per question when several were asked. */
-export function askAnswerText(ask: PendingQuestion, answers: Record<string, unknown>): string {
+function askAnswerText(ask: PendingQuestion, answers: Record<string, unknown>): string {
   return ask.questions.length === 1
     ? [answers[ask.questions[0]!.id]].flat().join(", ")
     : ask.questions

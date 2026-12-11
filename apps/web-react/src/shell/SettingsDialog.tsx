@@ -15,7 +15,9 @@ import {
   Wrench01Icon,
 } from "@hugeicons/core-free-icons"
 import { useMemo, useState } from "react"
-import { Dialog, DialogPopup, DialogTitle, Switch, toast } from "~/components/ui"
+import { Dialog, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import { Switch } from "~/components/ui/controls"
+import { toast } from "~/components/ui/toast"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { ProviderLogo } from "~/components/ui/provider-logo"
 import { backendFetch } from "~/lib/backend-config"

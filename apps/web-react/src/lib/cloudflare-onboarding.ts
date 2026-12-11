@@ -55,7 +55,7 @@ export function bumpBackendWriteEpoch(): number {
 export type ControlPlaneFault = "user" | "platform" | "unknown"
 
 // @effect-diagnostics-next-line extendsNativeError:off
-export class ControlPlaneError extends Error {
+class ControlPlaneError extends Error {
   readonly _tag = "ControlPlaneError" as const
   readonly status: number
   readonly fault: ControlPlaneFault
@@ -75,7 +75,7 @@ export class ControlPlaneError extends Error {
  * by endpoint (`accountId` vs `cfAccountId`, `subdomain` vs `cfSubdomain`,
  * `version` vs `deployedVersion`). Returns null when no origin is present.
  */
-export function normalizeBackendConfig(raw: unknown): BackendConnectionConfig | null {
+function normalizeBackendConfig(raw: unknown): BackendConnectionConfig | null {
   if (!raw || typeof raw !== "object") return null
   const r = raw as Record<string, unknown>
   const originRaw =
