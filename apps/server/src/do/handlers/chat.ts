@@ -8,7 +8,7 @@ import { DoInstance } from "../DoInstance.js";
 import { DoState } from "../DoState.js";
 import { DoWork } from "../DoWork.js";
 import { ANSWER_SEND_WINDOW_MS, RunState } from "../RunState.js";
-import { SessionOps } from "../SessionOps.js";
+import { requestedModel, SessionOps } from "../SessionOps.js";
 import { publicEntries } from "../stream-diff.js";
 import { StreamHub } from "../StreamHub.js";
 import { boundSession, sendSession, sessionOf, takeOverAndFoldBacklog } from "./chat-session.js";
@@ -49,6 +49,7 @@ export const chatHandlers = {
     const ops = yield* SessionOps;
     const hub = yield* StreamHub;
     const threads = yield* Threads;
+    const model = yield* requestedModel(payload.model).pipe(Effect.mapError(toRpcFailure));
     const session = yield* sendSession(payload.sessionId);
     const visualContext = sanitizeVisualContext(payload.visualContext);
     const threadId = yield* threads.thread(session);
@@ -71,7 +72,7 @@ export const chatHandlers = {
             text,
             runContextQuery: payload.text,
             visualContext,
-            model: payload.model,
+            model,
             thinkingLevel: payload.thinkingLevel,
             operationId: payload.operationId,
             onAbort: "keep",

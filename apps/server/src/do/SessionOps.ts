@@ -22,7 +22,7 @@ import { DoEnv } from "../platform/DoEnv.js";
 import { DoStorage } from "../platform/DoStorage.js";
 import { encodeJson } from "../platform/Json.js";
 import { Guards } from "../runtime/Guards.js";
-import { allowedSpec, chatModelSpec, defaultModelSpec, parseModelSpec, resolveModel, usesDemo } from "../runtime/model-spec.js";
+import { allowedSpec, chatModelSpec, defaultModelSpec, parseModelSpec, resolveModel, usesDemo, type ModelSpec } from "../runtime/model-spec.js";
 import { Models } from "../runtime/Models.js";
 import { Settings, type InvalidSetting } from "../storage/Settings.js";
 import { Vault } from "../storage/Vault.js";
@@ -43,8 +43,15 @@ export class InvalidModelSpec extends Schema.TaggedError<InvalidModelSpec>()("In
   message: Schema.String,
 }) {}
 
+/** The model a request names, parsed and allowed for this deployment; no name is no model. */
+export const requestedModel = Effect.fn("SessionOps.requestedModel")(function* (spec: string | undefined) {
+  if (!spec) return undefined;
+  const parsed = parseModelSpec(allowedSpec(yield* DoEnv, spec));
+  if (!parsed) return yield* new InvalidModelSpec({ message: "invalid_model_spec" });
+  return parsed;
+});
+
 type ScheduleError = Effect.Error<ReturnType<Routines["Service"]["resyncAll"]>>;
-type TurnError = PiError | InvalidModelSpec;
 
 export interface ModelChoice {
   readonly provider: string;
@@ -63,21 +70,21 @@ export interface ModelChoice {
 export class SessionOps extends Context.Service<
   SessionOps,
   {
-    readonly wake: (opts: WakeSessionOptions) => Effect.Effect<PiReceipt & { readonly sessionId?: string }, TurnError>;
+    readonly wake: (opts: WakeSessionOptions) => Effect.Effect<PiReceipt & { readonly sessionId?: string }, PiError>;
     readonly prompt: (
       text: string,
       sessionId: string,
-      opts?: { readonly model?: string; readonly thinkingLevel?: ThinkingLevelOption; readonly threadId?: string | null },
-    ) => Effect.Effect<{ status: string; text?: string; reason?: string }, TurnError>;
+      opts?: { readonly model?: ModelSpec; readonly thinkingLevel?: ThinkingLevelOption; readonly threadId?: string | null },
+    ) => Effect.Effect<{ status: string; text?: string; reason?: string }, PiError>;
     /** A scheduled follow-up wakes its session in the background with the note. */
-    readonly followup: (sessionId: string, note: string) => Effect.Effect<void, TurnError>;
+    readonly followup: (sessionId: string, note: string) => Effect.Effect<void, PiError>;
     readonly endRun: (sessionId: string) => Effect.Effect<void, PiError>;
     /** Points a session at the model its chat (or the owner's settings) chose, if pi does not run it already. */
     readonly syncModel: (sessionId: string) => Effect.Effect<void, PiError>;
     readonly configure: (
       sessionId: string,
-      opts: { readonly model?: string; readonly thinkingLevel?: ThinkingLevelOption },
-    ) => Effect.Effect<{ sessionId: string; model?: { provider: string; id: string }; thinkingLevel?: ThinkingLevelOption }, TurnError>;
+      opts: { readonly model?: ModelSpec; readonly thinkingLevel?: ThinkingLevelOption },
+    ) => Effect.Effect<{ sessionId: string; model?: ModelSpec; thinkingLevel?: ThinkingLevelOption }, PiError>;
     readonly updateSettings: (
       patch: Partial<Omit<OwnerSettings, "updatedAt">>,
     ) => Effect.Effect<OwnerSettings, InvalidModelSpec | InvalidSetting | PiError>;
@@ -170,16 +177,15 @@ export const layer = Layer.effect(
 
       const configure = Effect.fn("SessionOps.configure")(function* (
         sessionId: string,
-        opts: { readonly model?: string; readonly thinkingLevel?: ThinkingLevelOption },
+        opts: { readonly model?: ModelSpec; readonly thinkingLevel?: ThinkingLevelOption },
       ) {
         yield* pi(() => lifecycle.start());
         const conv = yield* pi(() => harness.conversation(sessionId));
-        const parsedModel = opts.model ? parseModelSpec(allowedSpec(env, opts.model)) : undefined;
-        if (opts.model && !parsedModel) return yield* new InvalidModelSpec({ message: "invalid_model_spec" });
+        const model = opts.model && `${opts.model.provider}/${opts.model.id}`;
         yield* pi(() =>
           conv.configure(
             {
-              ...(parsedModel ? { model: { provider: parsedModel.provider, modelId: parsedModel.id } } : {}),
+              ...(opts.model ? { model: { provider: opts.model.provider, modelId: opts.model.id } } : {}),
               ...(opts.thinkingLevel ? { thinkingLevel: opts.thinkingLevel } : {}),
             },
             BACKGROUND_CONTEXT,
@@ -190,18 +196,18 @@ export const layer = Layer.effect(
         const threadId = (yield* threads.threadOfSession(sessionId)) ?? (sessionId === ROOT_SESSION ? MAIN_THREAD_ID : undefined);
         if (threadId) {
           const prev = yield* threads.channelConfig(threadId);
-          const modelChanged = opts.model !== undefined && prev?.model !== opts.model;
+          const modelChanged = model !== undefined && prev?.model !== model;
           const thinkingChanged = opts.thinkingLevel !== undefined && prev?.thinkingLevel !== opts.thinkingLevel;
           if (prev && (modelChanged || thinkingChanged)) {
             yield* threads.configureChannel(threadId, {
-              ...(opts.model !== undefined ? { model: opts.model } : {}),
+              ...(model !== undefined ? { model } : {}),
               ...(opts.thinkingLevel !== undefined ? { thinkingLevel: opts.thinkingLevel } : {}),
             });
             const meta = yield* threads.meta(threadId);
             if (meta) yield* hub.announce("thread.meta", { threadId, meta });
           }
         }
-        return { sessionId, model: parsedModel ?? undefined, thinkingLevel: opts.thinkingLevel };
+        return { sessionId, model: opts.model, thinkingLevel: opts.thinkingLevel };
       });
 
       const prepareWake = Effect.fn("SessionOps.prepareWake")(function* (opts: WakeSessionOptions, watch: boolean) {
@@ -251,7 +257,7 @@ export const layer = Layer.effect(
       const prompt = Effect.fn("SessionOps.prompt")(function* (
         text: string,
         sessionId: string,
-        opts?: { readonly model?: string; readonly thinkingLevel?: ThinkingLevelOption; readonly threadId?: string | null },
+        opts?: { readonly model?: ModelSpec; readonly thinkingLevel?: ThinkingLevelOption; readonly threadId?: string | null },
       ) {
         yield* pi(() => lifecycle.start());
         const live = yield* ensureLiveSession(sessionId, opts?.threadId ?? (yield* threads.threadOfSession(sessionId))).pipe(

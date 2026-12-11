@@ -1,5 +1,6 @@
 import type { InputEntry } from "@earendil-works/pi-durable";
 import type { MemoryTopic, QueuedSend, RoutineTriggerKind, ThinkingLevel } from "@kiko/protocol";
+import type { ModelSpec } from "./runtime/model-spec.js";
 
 export type { MemoryTopic, QueuedSend };
 export type ThinkingLevelOption = ThinkingLevel;
@@ -14,7 +15,7 @@ export interface WakeSessionOptions {
   readonly visualContext?: string;
   readonly background?: boolean;
   readonly useBackgroundModel?: boolean;
-  readonly model?: string;
+  readonly model?: ModelSpec;
   readonly thinkingLevel?: ThinkingLevelOption;
   readonly operationId?: string;
   readonly onAbort?: "withdraw" | "keep";

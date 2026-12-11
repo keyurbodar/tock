@@ -5,7 +5,7 @@ import { isThreadId, Threads } from "../../channels/Threads.js";
 import type { ThreadRow } from "../../channels/thread-row.js";
 import { DoSessions } from "../../platform/DoSessions.js";
 import { DoInstance } from "../DoInstance.js";
-import { SessionOps } from "../SessionOps.js";
+import { requestedModel, SessionOps } from "../SessionOps.js";
 import { StreamHub } from "../StreamHub.js";
 import { publicEntries } from "../stream-diff.js";
 import { SessionList } from "../SessionList.js";
@@ -23,9 +23,8 @@ const threadPage = Effect.fn("Rpc.session.page")(function* (rows: readonly Threa
 export const sessionHandlers = {
   "session.configure": Effect.fn("Rpc.session.configure")(function* (payload: Payload<"session.configure">) {
     const session = yield* boundSession(payload.sessionId);
-    return yield* (yield* SessionOps)
-      .configure(session, { model: payload.model, thinkingLevel: payload.thinkingLevel })
-      .pipe(Effect.mapError(toRpcFailure));
+    const model = yield* requestedModel(payload.model).pipe(Effect.mapError(toRpcFailure));
+    return yield* (yield* SessionOps).configure(session, { model, thinkingLevel: payload.thinkingLevel }).pipe(Effect.mapError(toRpcFailure));
   }),
   "session.list": Effect.fn("Rpc.session.list")(function* (_payload: Payload<"session.list">) {
     const listed = yield* (yield* SessionList).list;

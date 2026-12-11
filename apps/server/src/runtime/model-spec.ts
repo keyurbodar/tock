@@ -47,9 +47,12 @@ export function installDemoModels(
   return import("./demo.js").then(({ installDemoModel }) => installDemoModel(models));
 }
 
-export function parseModelSpec(
-  spec: string | null | undefined,
-): { provider: string; id: string } | null {
+export interface ModelSpec {
+  readonly provider: string;
+  readonly id: string;
+}
+
+export function parseModelSpec(spec: string | null | undefined): ModelSpec | null {
   if (!spec) return null;
   const idx = spec.indexOf("/");
   if (idx <= 0 || idx === spec.length - 1) return null;
