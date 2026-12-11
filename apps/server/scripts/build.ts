@@ -76,6 +76,14 @@ while (queue.length > 0) {
     queue.push(result.metafile.outputs[`${dirname(entry![0])}/${name}`])
   }
 }
+if (process.argv.includes("--report-inputs")) {
+  const inputs: Array<[string, number]> = []
+  for (const [file, output] of outputs) {
+    if (!startupFiles.has(basename(file))) continue
+    for (const [input, { bytesInOutput }] of Object.entries(output.inputs)) inputs.push([input, bytesInOutput])
+  }
+  for (const [input, bytes] of inputs.sort((a, b) => b[1] - a[1]).slice(0, 40)) console.log(`${(bytes / 1024).toFixed(0).padStart(6)} KB  ${input.replace(/^.*node_modules\//, "")}`)
+}
 if (process.argv.includes("--report")) {
   const byPackage = new Map<string, number>()
   for (const [file, output] of outputs) {

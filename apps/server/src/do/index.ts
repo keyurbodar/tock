@@ -308,16 +308,25 @@ export class TockDO extends DurableObject<Env> {
     attachDomainSync(this.kikoCtx, (ev, p) => this.stream.announce(ev, p), (session) => this.domain.runSync(this.threads.threadOfSession(session)));
   }
 
+  /**
+   * Runs inside blockConcurrencyWhile on every wake, so it holds only what a request needs before it can be answered
+   * (D2): the seeded provider key. Recovery work (busy-session watches, routine reconcile, subscribed watches, built-in
+   * routines) runs after the first response instead of in front of it.
+   */
   async onStart(): Promise<void> {
     await this.seedCredentials();
-    await this.busySessions();
-    await this.reconcileRoutineSessions();
-    await this.stream.restoreSubscribedWatches();
-    this.ctx.waitUntil(
-      Promise.allSettled([
-        this.routines.syncBuiltins(this.domain.runSync(this.settingsStore.get())),
-      ]),
-    );
+    this.ctx.waitUntil(this.recoverAfterWake());
+  }
+
+  private async recoverAfterWake(): Promise<void> {
+    try {
+      await this.busySessions();
+      await this.reconcileRoutineSessions();
+      await this.stream.restoreSubscribedWatches();
+      await this.routines.syncBuiltins(this.domain.runSync(this.settingsStore.get()));
+    } catch (cause) {
+      this.warn("wake-recovery", "recovery after wake failed", cause);
+    }
   }
 
   /** The real pi conversation id behind the heartbeat triage placeholder, if one was ever created. */
