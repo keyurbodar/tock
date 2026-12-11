@@ -391,12 +391,11 @@ const make = Effect.gen(function* () {
       if (composioSources.length > 0) {
         const liveLists = yield* Effect.forEach(
           composioSources,
-          (source) => Effect.exit(searchComposioToolkits(source, trimmedQuery)),
+          (source) => searchComposioToolkits(source, trimmedQuery),
           { concurrency: 2 },
         );
-        for (const res of liveLists) {
-          if (res._tag === "Failure") continue;
-          for (const item of res.value) {
+        for (const items of liveLists) {
+          for (const item of items) {
             liveMatchedIds.add(item.id);
             if (seenItemIds.has(item.id)) continue;
             seenItemIds.add(item.id);
@@ -547,7 +546,7 @@ const make = Effect.gen(function* () {
     if (!res.ok) return [];
     const body = (yield* Effect.promise(() => res.json())) as ComposioToolkitsApiResponse;
     return normalizeComposioToolkits(source, body);
-  });
+  }, Effect.catchCause(() => Effect.succeed([])));
 
   function mapRow(r: Record<string, SqlStorageValue>): SourceRow {
     const rawKind = String(r.kind);
