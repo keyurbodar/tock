@@ -1,3 +1,4 @@
+import * as Predicate from "effect/Predicate";
 import {
   isOrchestrationV2WorkActive,
   isToolLifecycleItemType,
@@ -16,7 +17,7 @@ import { isWorkspaceImagePreviewPath } from "../shared/mediaPreview";
 import { formatTokens } from "../shared/usageFormat";
 import { classifyToolActivity, collectToolFilePaths } from "../shared/toolActivity";
 import { toolOutputIndicatesFailure } from "../shared/toolOutput";
-import { mFallback, msg } from "../i18n";
+import { m, msg } from "../i18n";
 import type { MFunctionType } from "../i18n";
 
 export type WorkLogToolLifecycleStatus = RuntimeItemStatus | "stopped" | "idle";
@@ -60,7 +61,7 @@ export function contextCompactionTokenCounts(
 
 export function contextCompactionLabel(
   item: CompactionLabelItem,
-  resolve: MFunctionType = mFallback,
+  resolve: MFunctionType = m,
 ): string {
   if (item.status === "failed") return resolve(msg("Context compaction failed"));
   if (item.status === "cancelled" || item.status === "interrupted")
@@ -134,7 +135,7 @@ export function liveActivityToolStatus(status: string | undefined, presentTense:
 
 export function genericCommandStatusLabel(
   status: ReturnType<typeof liveActivityToolStatus>,
-  resolve: MFunctionType = mFallback,
+  resolve: MFunctionType = m,
 ) {
   return resolve(
     status === "inProgress"
@@ -157,7 +158,7 @@ export function commandlessCommandLabel(
     "itemType" | "command" | "toolTitle" | "label" | "structuredPayload"
   >,
   status: ReturnType<typeof liveActivityToolStatus>,
-  resolve: MFunctionType = mFallback,
+  resolve: MFunctionType = m,
 ): string | null {
   if (entry.itemType !== "command_execution" || entry.command?.trim()) return null;
   // The provider's own title, before a client substitutes its translated fallback.
@@ -175,19 +176,13 @@ export function resolveWorkEntryToolPresentation(
     "label" | "toolTitle" | "toolData" | "toolLifecycleStatus" | "structuredPayload"
   >,
   _fallbackStatus?: "inProgress" | "completed",
-  _resolve: MFunctionType = mFallback,
+  _resolve: MFunctionType = m,
 ): {
   readonly displayName: string;
   readonly icon: "t3-code" | "browser" | "device" | "pull-request";
   readonly action?: ToolGroupAction;
 } | null {
   return null;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function workLogEntryIsToolLike(entry: WorkLogPresentationEntry): boolean {
@@ -293,7 +288,7 @@ function computeToolGroupAction(entry: WorkLogPresentationEntry): ToolGroupActio
   if (entry.itemType === "approval_request" || entry.itemType === "user_input_request") {
     return workLogEntryIsToolLike(entry) ? "other" : "update";
   }
-  const data = asRecord(entry.toolData) ?? {};
+  const data = Predicate.isObject(entry.toolData) ? entry.toolData : {};
   const toolName =
     entry.structuredPayload?.type === "dynamic_tool"
       ? entry.structuredPayload.toolName
@@ -586,7 +581,7 @@ function summarizedSteps(
 
 export function summarizeToolGroup(
   entries: ReadonlyArray<WorkLogPresentationEntry>,
-  resolve: MFunctionType = mFallback,
+  resolve: MFunctionType = m,
 ): {
   summary: string;
   hasFailure: boolean;

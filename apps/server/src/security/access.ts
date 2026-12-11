@@ -322,7 +322,7 @@ export async function mintWsTicket(
   return { ticket: `${payload}.${sig}`, expiresAt };
 }
 
-export async function verifyWsTicket(
+async function verifyWsTicket(
   ticket: string,
   accessKey: string,
   now = Date.now(),

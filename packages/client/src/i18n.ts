@@ -26,7 +26,6 @@ export const m: MFunctionType = (message, variables) => {
   return message.includes("{") ? format(message, variables ?? {}) : message;
 };
 
-export const mFallback: MFunctionType = m;
 
 const plural = new Intl.PluralRules("en-US");
 const ordinal = new Intl.PluralRules("en-US", { type: "ordinal" });

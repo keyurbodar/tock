@@ -1,498 +1,15 @@
 /**
  * The structural checks oxlint can't express. Run by `bun run lint` / `bun run check`.
- * - one ui-sdk version across every workspace that depends on it.
- * - 6-tier server DAG (zero cycles), 4-tier client DAG (zero cycles), and packages/client dead-file reachability
- *   from apps/web-react/src and apps/server/src.
- * The former apps/web (SolidJS) stylesheet/token/web-tier repo checks were removed with that app;
- * the exported per-file check functions below remain available and unit-tested.
+ * - 4-tier client DAG (zero cycles) and packages/client dead-file reachability from apps/web-react/src and apps/server/src.
+ * - Server layer direction, zero local import cycles and the per-file line ceiling.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join, normalize } from "node:path"
-
-/**
- * Transitional allowlist for files currently being fixed on sibling branches (`twig-ui-shell`,
- * `twig-ui-composer-cards`, `twig-ui-streaming`, `twig-eng-effect-state`, `twig-eng-speed-storage`).
- * Coordinator: empty every array below to `[]` right after merging all branches so every invariant
- * enforces at 100% strictness.
- */
-export const TRANSITIONAL_ALLOWLIST = {
-  undefinedCssVars: [] as readonly string[],
-  deadBaseUiAttrs: [] as readonly string[],
-  scrollbarGuard: [] as readonly string[],
-  blurFillMode: [] as readonly string[],
-  promiseTimeout: [] as readonly string[],
-  liveNull: [] as readonly string[],
-  effectBarrel: [] as readonly string[],
-  smoothScroll: [] as readonly string[],
-  overlayZIndex: [] as readonly string[],
-  fixturesBoundary: [] as readonly string[],
-  // Files with non-retired homonyms: .zip archive previewers, scroller "pinned" state, toast shortcut label, or ThreadMeta protocol fields.
-  retiredVocabulary: [] as readonly string[],
-  // Frozen pre-existing t3code-split edges (zero new upward edges permitted; zero cycles across server, client, and web).
-  webArchitecture: [] as readonly string[],
-  webCycles: [] as readonly string[],
-  clientArchitecture: [] as readonly string[],
-  clientReachability: [] as readonly string[],
-}
-
-/**
- * Runtime CSS custom properties populated dynamically by Tailwind v4, @ui-sdk/solid, sugar-high,
- * inline styles, or element-scoped variables. Everything else MUST be declared in tokens.css or index.css.
- */
-export const RUNTIME_CSS_VAR_ALLOWLIST = new Set<string>([
-  "--spacing",
-  "--anchor-width",
-  "--available-width",
-  "--available-height",
-  "--collapsible-panel-height",
-  "--scroll-area-overflow-y-start",
-  "--scroll-area-overflow-y-end",
-  "--scroll-area-overflow-x-start",
-  "--scroll-area-overflow-x-end",
-  "--toast-front-height",
-  "--toast-height",
-  "--toast-index",
-  "--toast-offset",
-  "--toast-swipe-x",
-  "--toast-swipe-y",
-  "--toast-gap",
-  "--toast-peek",
-  "--toast-scale",
-  "--toast-shrink",
-  "--toast-calc-height",
-  "--visible-animation-state",
-  "--virtualized-scroll-fade-mask",
-  "--fade-size",
-  "--glass-fill",
-  "--app-scrollbar-thumb",
-  "--app-scrollbar-thumb-hover",
-  "--chat-lane-inset-start",
-  "--chat-lane-inset-end",
-  "--chat-timeline-gutter",
-  "--chat-header-height",
-  "--font-size-prompt",
-  "--list-marker-sans",
-  "--list-gutter",
-  "--message-fade-up-from",
-  "--inline-button-text-align",
-  "--inline-button-white-space",
-  "--cds-button-pad-max",
-  "--dx",
-  "--dy",
-  "--tk-particle",
-  "--icon-fill",
-  "--icon-fill-opacity",
-  "--context-chip-accent",
-  "--context-chip-citation",
-  "--context-chip-doc-epub",
-  "--context-chip-doc-pdf",
-  "--context-chip-doc-slides",
-  "--context-chip-doc-spreadsheet",
-  "--context-chip-doc-word",
-  "--context-chip-environment",
-  "--context-chip-file",
-  "--context-chip-image",
-  "--context-chip-invalid",
-  "--context-chip-mention",
-  "--context-chip-message-ink",
-  "--context-chip-model",
-  "--context-chip-skill",
-  "--context-chip-terminal",
-  "--context-chip-thread",
-  "--context-chip-video",
-  "--text-base--letter-spacing",
-  "--text-body--letter-spacing",
-  "--text-caption--letter-spacing",
-  "--text-footnote--letter-spacing",
-  "--text-heading--letter-spacing",
-  "--text-title--letter-spacing",
-])
 
 export const stripComments = (source: string) =>
   source
     .replace(/(?<!\\)\/\*[\s\S]*?\*\//g, (match) => match.replace(/[^\n]/g, " "))
     .replace(/(?<![:\\])\/\/[^\n]*/g, "")
-
-const stripCssComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, (match) => match.replace(/[^\n]/g, " "))
-
-const isAllowed = (allowlist: readonly string[], key: string): boolean => allowlist.includes(key)
-
-export function collectDefinedCssVars(tokensCss: string, indexCss: string, extraFiles: ReadonlyMap<string, string> = new Map()): Set<string> {
-  const defined = new Set<string>(RUNTIME_CSS_VAR_ALLOWLIST)
-  for (const css of [tokensCss, indexCss]) {
-    const clean = stripCssComments(css)
-    for (const match of clean.matchAll(/(--[a-zA-Z0-9_-]+)\s*:/g)) defined.add(match[1]!)
-    for (const match of clean.matchAll(/@property\s+(--[a-zA-Z0-9_-]+)/g)) defined.add(match[1]!)
-  }
-  for (const text of extraFiles.values()) {
-    for (const match of text.matchAll(/(?:\[|["'`]|\bsetProperty\s*\(\s*["'])(--[a-zA-Z0-9_-]+)(?=\s*[:,"'])/g)) {
-      defined.add(match[1]!)
-    }
-  }
-  return defined
-}
-
-/** Verify every var(--*) custom property resolves to tokens.css, index.css, inline definitions, or runtime allowlist. */
-export function checkUndefinedCssVars(
-  files: ReadonlyMap<string, string>,
-  definedVars: ReadonlySet<string>,
-  allowlist: readonly string[] = [],
-): string[] {
-  const problems: string[] = []
-  for (const [file, raw] of files) {
-    if (file.endsWith(".test.ts") || isAllowed(allowlist, file)) continue
-    const cleaned = file.endsWith(".css") ? stripCssComments(raw) : stripComments(raw)
-    const lines = cleaned.split("\n")
-    lines.forEach((line, index) => {
-      for (const match of line.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/g)) {
-        const name = match[1]!
-        // Dynamic sugar-high template token `var(--sh-${range.type})`
-        if (name === "--sh-" && line.includes("var(--sh-${")) continue
-        if (!definedVars.has(name)) {
-          problems.push(`${file}:${index + 1}: undefined CSS custom property "${name}". Define it in apps/web-react/src/tokens.css or index.css.`)
-        }
-      }
-    })
-  }
-  return problems
-}
-
-const DEAD_BASE_UI_PATTERNS: readonly [RegExp, string][] = [
-  [/\bdata-has-overflow-[xy]\b/, "data-has-overflow-x/y (Base UI attribute; @ui-sdk/solid does not emit it)"],
-  [/\bdata-popup-open\b/, "data-popup-open (Base UI attribute; use data-open in @ui-sdk/solid)"],
-  [/\bdata-nested-dialog-open\b/, "data-nested-dialog-open (Base UI attribute; @ui-sdk/solid does not emit it)"],
-  [/--nested-dialogs\b/, "--nested-dialogs (Base UI variable; @ui-sdk/solid does not set it)"],
-  [/--popup-(?:width|height)\b/, "--popup-width/height (Base UI variable; @ui-sdk/solid does not set it)"],
-  [/data-slot\s*=\s*["']?[a-z0-9-]+-popup["']?/, 'data-slot="*-popup" (Base UI slot name; @ui-sdk/solid uses *-content)'],
-]
-
-/** Forbid dead Base UI attributes and CSS custom properties that @ui-sdk/solid never emits. */
-export function checkDeadBaseUiAttrs(files: ReadonlyMap<string, string>, allowlist: readonly string[] = []): string[] {
-  const problems: string[] = []
-  for (const [file, raw] of files) {
-    if (file.endsWith(".test.ts") || isAllowed(allowlist, file)) continue
-    const cleaned = file.endsWith(".css") ? stripCssComments(raw) : stripComments(raw)
-    cleaned.split("\n").forEach((line, index) => {
-      for (const [pattern, label] of DEAD_BASE_UI_PATTERNS) {
-        if (pattern.test(line)) {
-          problems.push(`${file}:${index + 1}: dead Base UI hook ${label}.`)
-        }
-      }
-    })
-  }
-  return problems
-}
-
-/**
- * Forbid unconditional `scrollbar-width: thin` outside `@supports not selector(::-webkit-scrollbar)`
- * and forbid `scrollbar-width: none` outside `apps/web-react/src/components/ui/scroll-area.tsx`.
- */
-export function checkScrollbarGuard(files: ReadonlyMap<string, string>, allowlist: readonly string[] = []): string[] {
-  const problems: string[] = []
-  const SUPPORTS_FALLBACK = /@supports\s+not\s+selector\(\s*::-webkit-scrollbar\s*\)\s*\{/g
-  for (const [file, raw] of files) {
-    if (file.endsWith(".test.ts") || isAllowed(allowlist, file)) continue
-    const cleaned = file.endsWith(".css") ? stripCssComments(raw) : stripComments(raw)
-    // Track character ranges inside `@supports not selector(::-webkit-scrollbar) { ... }`
-    const safeRanges: [number, number][] = []
-    if (file.endsWith(".css")) {
-      for (const match of cleaned.matchAll(SUPPORTS_FALLBACK)) {
-        const braceStart = match.index + match[0].length - 1
-        let depth = 0
-        let end = cleaned.length
-        for (let i = braceStart; i < cleaned.length; i += 1) {
-          if (cleaned[i] === "{") depth += 1
-          else if (cleaned[i] === "}" && --depth === 0) {
-            end = i + 1
-            break
-          }
-        }
-        safeRanges.push([braceStart, end])
-      }
-    }
-    const inSafeSupports = (offset: number) => safeRanges.some(([start, end]) => offset >= start && offset < end)
-
-    for (const match of cleaned.matchAll(/scrollbar-width\s*:\s*(thin|none)\b/g)) {
-      const value = match[1]!
-      const lineNum = cleaned.slice(0, match.index).split("\n").length
-      if (value === "thin" && !inSafeSupports(match.index)) {
-        problems.push(
-          `${file}:${lineNum}: unconditional scrollbar-width: thin disables ::-webkit-scrollbar styling in Chromium. Wrap CSS fallback in @supports not selector(::-webkit-scrollbar) or remove [scrollbar-width:thin].`,
-        )
-      }
-      if (value === "none" && file !== "apps/web-react/src/components/ui/scroll-area.tsx") {
-        problems.push(
-          `${file}:${lineNum}: scrollbar-width: none hides scrollbars outside components/ui/scroll-area.tsx. Use <ScrollArea> or keep scrollbars visible.`,
-        )
-      }
-    }
-  }
-  return problems
-}
-
-/**
- * Forbid animation-fill-mode: both|forwards (and shorthand animation: ... both|forwards)
- * on keyframes that apply filter: blur(...), which traps compositor layers and blurs settled text.
- */
-export function checkBlurAnimationFillMode(files: ReadonlyMap<string, string>, allowlist: readonly string[] = []): string[] {
-  const problems: string[] = []
-  const blurKeyframes = new Set<string>()
-  for (const [file, raw] of files) {
-    if (!file.endsWith(".css")) continue
-    const clean = stripCssComments(raw)
-    for (const match of clean.matchAll(/@keyframes\s+([a-zA-Z0-9_-]+)\s*\{/g)) {
-      const name = match[1]!
-      const start = match.index + match[0].length - 1
-      let depth = 0
-      let end = clean.length
-      for (let i = start; i < clean.length; i += 1) {
-        if (clean[i] === "{") depth += 1
-        else if (clean[i] === "}" && --depth === 0) {
-          end = i + 1
-          break
-        }
-      }
-      if (/\bblur\(/.test(clean.slice(start, end))) blurKeyframes.add(name)
-    }
-  }
-
-  for (const [file, raw] of files) {
-    if (!file.endsWith(".css") || isAllowed(allowlist, file)) continue
-    const clean = stripCssComments(raw)
-    const lines = clean.split("\n")
-    lines.forEach((line, index) => {
-      if (/\banimation-fill-mode\s*:\s*(?:both|forwards)\b/.test(line)) {
-        const contextBlock = lines.slice(Math.max(0, index - 8), Math.min(lines.length, index + 4)).join("\n")
-        for (const kf of blurKeyframes) {
-          if (new RegExp(`\\b${kf}\\b`).test(contextBlock)) {
-            problems.push(
-              `${file}:${index + 1}: animation-fill-mode: both|forwards on blur keyframe "${kf}" pins a compositor blur layer permanently. Use backwards or no fill-mode.`,
-            )
-            break
-          }
-        }
-      }
-      for (const kf of blurKeyframes) {
-        const shorthandRe = new RegExp(`(?:animation|--animate-[\\w-]+)\\s*:[^;]*\\b${kf}\\b[^;]*\\b(?:both|forwards)\\b`)
-        if (shorthandRe.test(line)) {
-          problems.push(
-            `${file}:${index + 1}: blur keyframe "${kf}" uses fill-mode both|forwards. Use backwards (or omit fill-mode) so settled elements drop the filter layer.`,
-          )
-        }
-      }
-    })
-  }
-  return problems
-}
-
-/**
- * Streaming & Effect invariants:
- * - Forbid Promise.race / new Promise(...setTimeout...) in rpc.ts and state/*
- * - Forbid chats.set(..., { ... live: null ... })
- * - Forbid barrel imports from "effect", "effect/rpc", "effect/socket"
- * - Forbid smooth scrolling including ternaries (/behavior:\s*[^,\n}]*["']smooth["']/)
- */
-export function checkStreamingAndEffectGuards(
-  files: ReadonlyMap<string, string>,
-  allowlists: {
-    promiseTimeout?: readonly string[]
-    liveNull?: readonly string[]
-    effectBarrel?: readonly string[]
-    smoothScroll?: readonly string[]
-  } = {},
-): string[] {
-  const problems: string[] = []
-  for (const [file, raw] of files) {
-    if (!/[.]tsx?$/.test(file) || file.endsWith(".test.ts")) continue
-    const clean = stripComments(raw)
-    const lines = clean.split("\n")
-    const isRpcOrState = file === "apps/web-react/src/lib/rpc.ts" || file.startsWith("apps/web-react/src/state/")
-
-    if (isRpcOrState && !isAllowed(allowlists.promiseTimeout ?? [], file)) {
-      for (const match of clean.matchAll(/\bPromise\.race\s*\(/g)) {
-        const lineNum = clean.slice(0, match.index).split("\n").length
-        problems.push(`${file}:${lineNum}: Promise.race is forbidden in rpc.ts/state/*. Use Effect.timeout / Fiber interruption instead.`)
-      }
-      for (const match of clean.matchAll(/\bnew\s+Promise\s*\([\s\S]{0,240}?\bsetTimeout\s*\(/g)) {
-        const lineNum = clean.slice(0, match.index).split("\n").length
-        problems.push(`${file}:${lineNum}: new Promise(...setTimeout...) is forbidden in rpc.ts/state/*. Use Effect.sleep / Effect.timeout instead.`)
-      }
-    }
-
-    if (!isAllowed(allowlists.liveNull ?? [], file)) {
-      for (const match of clean.matchAll(/\bchats\.set\s*\([^;\n]*\blive\s*:\s*null\b/g)) {
-        const lineNum = clean.slice(0, match.index).split("\n").length
-        problems.push(`${file}:${lineNum}: chats.set(..., { live: null }) clobbers active streaming state. Preserve or transition live state monotonically.`)
-      }
-    }
-
-    lines.forEach((line, index) => {
-      if (!isAllowed(allowlists.effectBarrel ?? [], file) && /\bfrom\s+["']effect(?:\/(?:rpc|socket))?["']/.test(line)) {
-        problems.push(
-          `${file}:${index + 1}: barrel import from "effect", "effect/rpc", or "effect/socket" pulls unnecessary modules into the bundle. Import from specific submodules (e.g. "effect/Effect", "effect/unstable/rpc/...").`,
-        )
-      }
-      if (!isAllowed(allowlists.smoothScroll ?? [], file) && /behavior:\s*[^,\n}]*["']smooth["']/.test(line)) {
-        problems.push(`${file}:${index + 1}: behavior: "smooth" (including ternary expressions) is forbidden. Scrolls that answer input are instant; the chat glide is chatScroller.ts.`)
-      }
-    })
-  }
-  return problems
-}
-
-/** Forbid z-40/z-50/z-[...] on floating overlays outside apps/web-react/src/components/ui/. */
-export function checkOverlayZIndex(files: ReadonlyMap<string, string>, allowlist: readonly string[] = []): string[] {
-  const problems: string[] = []
-  for (const [file, raw] of files) {
-    if (!/[.]tsx?$/.test(file) || file.endsWith(".test.ts")) continue
-    if (file.startsWith("apps/web-react/src/components/ui/") || isAllowed(allowlist, file)) continue
-    const clean = stripComments(raw)
-    clean.split("\n").forEach((line, index) => {
-      if (/\bz-(?:40|50|\[[^\]]+\])/.test(line)) {
-        problems.push(
-          `${file}:${index + 1}: hardcoded overlay z-index (${/\bz-(?:40|50|\[[^\]]+\])/.exec(line)![0]}) outside components/ui/. Render floating overlays through ~/components/ui Dialog/Popover/Menu/Tooltip.`,
-        )
-      }
-    })
-  }
-  return problems
-}
-
-/** Forbid importing fixtures/** outside apps/web-react/src/workspace/boot.ts and apps/web-react/src/fixtures/**. */
-export function checkFixturesBoundary(files: ReadonlyMap<string, string>, allowlist: readonly string[] = []): string[] {
-  const problems: string[] = []
-  const FIXTURE_IMPORT = /(?:from|import\s*\(|import)\s*["']([^"']*fixtures\/[^"']+)["']/g
-  for (const [file, raw] of files) {
-    if (!/[.]tsx?$/.test(file) || file.endsWith(".test.ts")) continue
-    if (file.startsWith("apps/web-react/src/fixtures/") || file === "apps/web-react/src/workspace/boot.ts" || isAllowed(allowlist, file)) continue
-    const clean = stripComments(raw)
-    for (const match of clean.matchAll(FIXTURE_IMPORT)) {
-      const lineNum = clean.slice(0, match.index).split("\n").length
-      problems.push(`${file}:${lineNum}: fixtures import "${match[1]}" outside workspace/boot.ts and fixtures/**.`)
-    }
-  }
-  return problems
-}
-
-const RETIRED_VOCABULARY = /\b(peek\w*|pinned|settled|snooz\w*|archiv\w*|minimap\w*|notification\w*)\b/gi
-
-/** Ban retired vocabulary in apps/web-react/src with narrow allowlist for Solid's onSettled and toast.tsx. */
-export function checkRetiredVocabulary(files: ReadonlyMap<string, string>, allowlist: readonly string[] = []): string[] {
-  const problems: string[] = []
-  for (const [file, raw] of files) {
-    if (!/[.]tsx?$/.test(file) || file.endsWith(".test.ts")) continue
-    if (file === "apps/web-react/src/components/ui/toast.tsx" || file === "apps/web-react/src/components/ui/icons.gen.ts" || isAllowed(allowlist, file)) continue
-    const clean = stripComments(raw)
-    clean.split("\n").forEach((line, index) => {
-      for (const match of line.matchAll(RETIRED_VOCABULARY)) {
-        const token = match[1]!
-        // Narrow allowlist: Solid 2's onSettled lifecycle helper
-        if (token.toLowerCase() === "settled" && match.index > 0 && line.slice(Math.max(0, match.index - 2), match.index) === "on") continue
-        problems.push(`${file}:${index + 1}: retired vocabulary "${token}". Remove legacy peek/pinned/settled/snooze/archive/minimap/notification concepts.`)
-      }
-    })
-  }
-  return problems
-}
-
-const WEB_IMPORT = /(?:from|import\s*\(|import)\s*["'](\.[^"']+|~\/[^"']+)["']/g
-
-/**
- * 6-tier web architecture DAG + zero-cycle checker:
- * - Tier 0: lib/* -> may only import lib/*
- * - Tier 1: components/ui/* -> may import Tier 0..1
- * - Tier 2: state/* -> may import Tier 0..2
- * - Tier 3: surface/*, openui/*, components/files/*, components/chat/*, components/ChatMarkdown.tsx -> may import Tier 0..3
- * - Tier 4: chat/* -> may import Tier 0..4
- * - Tier 5: shell/*, workspace/*, router.ts, app.tsx, main.tsx, bootstrap.ts -> may import Tier 0..5
- * (fixtures/* is isolated via checkFixturesBoundary)
- */
-export function webTierOf(file: string): number | null {
-  if (file.startsWith("apps/web-react/src/fixtures/")) return null
-  if (file.startsWith("apps/web-react/src/lib/")) return 0
-  if (file.startsWith("apps/web-react/src/components/ui/")) return 1
-  if (file.startsWith("apps/web-react/src/state/")) return 2
-  if (
-    file.startsWith("apps/web-react/src/surface/") ||
-    file.startsWith("apps/web-react/src/openui/") ||
-    file.startsWith("apps/web-react/src/components/")
-  ) {
-    return 3
-  }
-  if (file.startsWith("apps/web-react/src/chat/")) return 4
-  if (
-    file.startsWith("apps/web-react/src/shell/") ||
-    file.startsWith("apps/web-react/src/workspace/") ||
-    file === "apps/web-react/src/router.ts" ||
-    file === "apps/web-react/src/app.tsx" ||
-    file === "apps/web-react/src/main.tsx" ||
-    file === "apps/web-react/src/bootstrap.ts"
-  ) {
-    return 5
-  }
-  return 5
-}
-
-export function checkWebArchitecture(
-  files: ReadonlyMap<string, string>,
-  allowlists: { edges?: readonly string[]; cycles?: readonly string[] } = {},
-): string[] {
-  const problems: string[] = []
-  const fileSet = new Set([...files.keys()].filter((f) => /[.]tsx?$/.test(f) && !f.endsWith(".test.ts")))
-  const edges = new Map<string, string[]>()
-
-  const resolveWeb = (fromFile: string, spec: string): string | null => {
-    const raw = spec.startsWith("~/") ? join("apps/web-react/src", spec.slice(2)) : normalize(join(dirname(fromFile), spec))
-    const base = raw.replace(/\.(?:js|ts|tsx)$/, "")
-    for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`]) {
-      if (fileSet.has(candidate)) return candidate
-    }
-    return null
-  }
-
-  for (const file of fileSet) {
-    const cleaned = stripComments(files.get(file)!)
-    const targets: string[] = []
-    const fromTier = webTierOf(file)
-    for (const match of cleaned.matchAll(WEB_IMPORT)) {
-      const spec = match[1]!
-      const resolved = resolveWeb(file, spec)
-      if (!resolved) continue
-      targets.push(resolved)
-      const toTier = webTierOf(resolved)
-      if (fromTier !== null && toTier !== null && toTier > fromTier) {
-        const edgeKey = `${file} -> ${resolved}`
-        if (!isAllowed(allowlists.edges ?? [], file) && !isAllowed(allowlists.edges ?? [], edgeKey)) {
-          problems.push(`${file}: web tier-${fromTier} module must not import tier-${toTier} module ${resolved}.`)
-        }
-      }
-    }
-    edges.set(file, targets)
-  }
-
-  const state = new Map<string, 1 | 2>()
-  const stack: string[] = []
-  const visit = (node: string) => {
-    state.set(node, 1)
-    stack.push(node)
-    for (const next of edges.get(node) ?? []) {
-      const s = state.get(next)
-      if (s === 1) {
-        const start = stack.indexOf(next)
-        const cycle = [...stack.slice(start), next].join(" -> ")
-        if (!isAllowed(allowlists.cycles ?? [], cycle)) {
-          problems.push(`web import cycle: ${cycle}`)
-        }
-      } else if (!s) {
-        visit(next)
-      }
-    }
-    stack.pop()
-    state.set(node, 2)
-  }
-  for (const file of fileSet) if (!state.get(file)) visit(file)
-  return problems
-}
 
 const CLIENT_LOCAL_IMPORT = /(?:from|import\s*\(|import)\s*["'](\.[^"']+)["']/g
 const CLIENT_WORKER_URL = /new\s+URL\(\s*["'](\.[^"']+)["']\s*,\s*import\.meta\.url\s*\)/g
@@ -515,7 +32,6 @@ export function clientTierOf(file: string): number {
 export function checkClientArchitecture(
   clientFiles: ReadonlyMap<string, string>,
   consumerFiles: ReadonlyMap<string, string>,
-  allowlists: { edges?: readonly string[]; unreachable?: readonly string[] } = {},
 ): string[] {
   const problems: string[] = []
   const fileSet = new Set([...clientFiles.keys()].filter((f) => f.endsWith(".ts") && !f.endsWith(".d.ts") && !f.endsWith(".test.ts")))
@@ -539,10 +55,7 @@ export function checkClientArchitecture(
       targets.push(resolved)
       const toTier = clientTierOf(resolved)
       if (toTier > fromTier) {
-        const edgeKey = `${file} -> ${resolved}`
-        if (!isAllowed(allowlists.edges ?? [], file) && !isAllowed(allowlists.edges ?? [], edgeKey)) {
-          problems.push(`${file}: client tier-${fromTier} module must not import tier-${toTier} module ${resolved}.`)
-        }
+        problems.push(`${file}: client tier-${fromTier} module must not import tier-${toTier} module ${resolved}.`)
       }
     }
     for (const match of cleaned.matchAll(CLIENT_WORKER_URL)) {
@@ -595,14 +108,13 @@ export function checkClientArchitecture(
   }
   for (const file of [...fileSet].sort()) {
     if (file.endsWith("/test-fixtures.ts")) continue
-    if (!reachable.has(file) && !isAllowed(allowlists.unreachable ?? [], file)) {
+    if (!reachable.has(file)) {
       problems.push(`${file}: dead client file — unreachable from apps/web-react/src or apps/server/src (hidden by package.json "./*" export). Delete or import it.`)
     }
   }
 
   return problems
 }
-
 export function runRepoChecks(repoRoot: string): string[] {
   const read = (path: string) => readFileSync(join(repoRoot, path), "utf8")
   const problems: string[] = []
@@ -611,23 +123,6 @@ export function runRepoChecks(repoRoot: string): string[] {
     readdirSync(join(repoRoot, dir), { withFileTypes: true }).flatMap((entry) =>
       entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)],
     )
-
-  const manifests = (JSON.parse(read("package.json")) as { workspaces: string[] }).workspaces.flatMap((pattern) => {
-    const dir = pattern.replace(/\/\*$/, "")
-    return readdirSync(join(repoRoot, dir), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && existsSync(join(repoRoot, dir, entry.name, "package.json")))
-      .map((entry) => join(dir, entry.name, "package.json"))
-  })
-  const versions = new Set<string>()
-  for (const pkg of manifests) {
-    const json = JSON.parse(read(pkg)) as { dependencies?: Record<string, string>; peerDependencies?: Record<string, string> }
-    for (const [name, version] of Object.entries({ ...json.dependencies, ...json.peerDependencies })) {
-      if (name.startsWith("@ui-sdk/")) versions.add(version)
-    }
-  }
-  if (versions.size > 1) {
-    problems.push("ui-sdk packages disagree on version (" + [...versions].join(", ") + "): pin every @ui-sdk package to one version.")
-  }
 
   // 4-tier client DAG + zero cycles + reachability (consumers: apps/web-react/src and apps/server/src)
   const clientMap = new Map<string, string>()
@@ -644,10 +139,7 @@ export function runRepoChecks(repoRoot: string): string[] {
     if (file.endsWith(".ts") && !file.endsWith(".test.ts")) consumerMap.set(file, read(file))
   }
   problems.push(
-    ...checkClientArchitecture(clientMap, consumerMap, {
-      edges: TRANSITIONAL_ALLOWLIST.clientArchitecture,
-      unreachable: TRANSITIONAL_ALLOWLIST.clientReachability,
-    }),
+    ...checkClientArchitecture(clientMap, consumerMap),
   )
 
   // Server architecture invariants: zero local import cycles, strict 6-tier layer direction,

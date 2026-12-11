@@ -4,12 +4,12 @@ import { normalizeWorkspacePath } from "../files/workspace-tree.js";
 import type { TockDO } from "../do/index.js";
 import type { WorkerEnv as Env } from "../worker-env.js";
 
-export const MAX_FILE_UPLOAD_BYTES = 30 * 1024 * 1024;
+const MAX_FILE_UPLOAD_BYTES = 30 * 1024 * 1024;
 
 const ACTIVE_MIME_TYPES = new Set(["text/html", "application/xhtml+xml", "image/svg+xml"]);
 
 /** Active-content MIME types (parameters stripped, case-insensitive). */
-export function isActiveMimeType(mime: string | null | undefined): boolean {
+function isActiveMimeType(mime: string | null | undefined): boolean {
   if (!mime) return false;
   return ACTIVE_MIME_TYPES.has(mime.split(";")[0]!.trim().toLowerCase());
 }
