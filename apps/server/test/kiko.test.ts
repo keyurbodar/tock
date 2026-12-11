@@ -12,13 +12,13 @@ const testEnv = env as unknown as Env;
 
 describe("kiko backend", () => {
   it("responds healthy on /api/health", async () => {
-    const res = await SELF.fetch("https://kiko.local/api/health");
+    const res = await SELF.fetch("https://kiko.local/api/v1/health");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, service: "kiko" });
+    expect(await res.json()).toMatchObject({ ok: true, protocol: 3, capabilities: { headless: false } });
   });
 
   it("enforces fail-closed auth when DEV_ALLOW_ANON is off", async () => {
-    const { authenticateRequest } = await import("../src/security/access.js");
+    const { authenticateRequest } = await import("../src/security/runtime.js");
     const lockedEnv = { ...testEnv, DEV_ALLOW_ANON: "0", ACCESS_TEAM_DOMAIN: "", ACCESS_AUD: "" };
     const result = await authenticateRequest(
       new Request("https://kiko.local/api/status"),

@@ -14,8 +14,6 @@ export interface ServerEnv {
   EMBEDDING_URL?: string;
   VAULT_MASTER_KEY: string;
   KIKO_ACCESS_KEY?: string;
-  /** Legacy name for KIKO_ACCESS_KEY; still accepted so existing Cloudflare secrets keep working. */
-  TOCK_ACCESS_KEY?: string;
   ASSETS?: Fetcher;
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;

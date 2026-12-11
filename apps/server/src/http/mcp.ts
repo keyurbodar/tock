@@ -1,4 +1,5 @@
-import { authenticateRequest, resolveRequestOwner } from "../security/access.js";
+import { resolveRequestOwner } from "../security/access.js";
+import { authenticateRequest } from "../security/runtime.js";
 import { bytesToBase64Url, constantTimeEqual } from "../lib/crypto.js";
 import { escapeHtml } from "../lib/text.js";
 import type { WorkerEnv as Env } from "../worker-env.js";

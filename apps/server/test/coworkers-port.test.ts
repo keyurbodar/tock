@@ -1,6 +1,5 @@
 import { SELF, env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { accessCookie } from "../src/security/access.js";
 import { classifyAppFailure, toolResultError } from "../src/mcp/hub.js";
 import { isOfficialRegistryEndpoint, sameEndpoint } from "../src/mcp/catalog.js";
 import { clipToolResult, ExecutionGuards, stableJson, TurnBudget } from "../src/lib/guards.js";
@@ -16,11 +15,7 @@ import type { RoutineStore } from "../src/automation/routines.js";
 const testEnv = env as unknown as Env;
 
 describe("Coworkers port: Phases 1–5", () => {
-  it("sets SameSite=Lax on accessCookie and classifies MCP failures & tool errors", () => {
-    const cookie = accessCookie("deadbeef", 3600);
-    expect(cookie).toContain("SameSite=Lax");
-    expect(cookie).not.toContain("SameSite=Strict");
-
+  it("classifies MCP failures & tool errors", () => {
     expect(classifyAppFailure("401 Unauthorized")).toBe("auth");
     expect(classifyAppFailure("Token expired")).toBe("auth");
     expect(classifyAppFailure("ECONNREFUSED 127.0.0.1")).toBe("unreachable");

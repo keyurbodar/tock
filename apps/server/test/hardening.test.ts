@@ -602,7 +602,7 @@ describe("kiko production hardening", () => {
     const lockedEnv = {
       ...testEnv,
       DEV_ALLOW_ANON: "0",
-      TOCK_ACCESS_KEY: "test-secret-key",
+      KIKO_ACCESS_KEY: "test-secret-key",
       EMAIL_OWNER: "oauth-callback-cookie@test",
     } as unknown as Env;
 
@@ -618,7 +618,7 @@ describe("kiko production hardening", () => {
       lockedEnv,
     );
     expect(withoutState.status).toBe(401);
-    expect(await withoutState.json()).toEqual({ ok: false, error: "invalid_access_key" });
+    expect(await withoutState.json()).toEqual({ ok: false, error: "unauthorized", reason: "invalid_access_key" });
   });
 
   it("fits long multibyte push notifications inside one aes128gcm record", async () => {
