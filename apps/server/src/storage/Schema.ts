@@ -1,10 +1,10 @@
+import { isTimeZone } from "@kiko/protocol";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { DoEnv } from "../platform/DoEnv.js";
 import { DoStorage } from "../platform/DoStorage.js";
-import { isTimeZone } from "./Settings.js";
 
 const SCHEMA_VERSION = "1";
 
