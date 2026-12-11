@@ -26,6 +26,7 @@ export class Conversations extends Context.Service<
 const make = Effect.gen(function* () {
   const { storage: doStorage } = yield* DoStorage;
   const threads = yield* Threads;
+  // oxlint-disable-next-line kiko/effect-run-at-boundary -- pi-durable's storage adapter calls these resolvers synchronously
   const runSync = Effect.runSyncWith(yield* Effect.context<never>());
   let opened: ConversationSqliteStorage | undefined;
 

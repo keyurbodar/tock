@@ -49,7 +49,7 @@ export class Models extends Context.Service<
 >()("@kiko/server/runtime/Models") {}
 
 /** The vault as pi-ai's credential store: pi-ai calls it with promises, so this adapter is where vault effects run. */
-const vaultCredentialStore = (vault: Vault["Service"]): CredentialStore => {
+const vaultCredentialStore = (vault: Vault["Service"], context: Context.Context<never>): CredentialStore => {
   const keyFor = (providerId: string): string => `${CREDENTIAL_PREFIX}${providerId}`;
   const chains = new Map<string, Promise<void>>();
 
@@ -68,8 +68,9 @@ const vaultCredentialStore = (vault: Vault["Service"]): CredentialStore => {
     return run;
   };
 
-  // pi-ai calls the store with promises: each call is one vault program run here.
-  const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(effect);
+  // pi-ai calls the store with promises: each call is one vault program, run here on this runtime's services.
+  // oxlint-disable-next-line kiko/effect-run-at-boundary -- pi-ai's CredentialStore contract is promises
+  const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect.runPromiseWith(context)(effect);
   const read = (providerId: string) =>
     Effect.map(vault.resolve(keyFor(providerId)), (raw) =>
       raw ? decodeVaultCredential(raw) : undefined,
@@ -118,7 +119,7 @@ const make = Effect.gen(function* () {
   const vault = yield* Vault;
   const random = yield* SecureRandom.SecureRandom;
   const env = yield* DoEnv;
-  const credentials = vaultCredentialStore(vault);
+  const credentials = vaultCredentialStore(vault, yield* Effect.context<never>());
   const registry = createModels({ credentials });
   let loading: Promise<void> | undefined;
   const load = () =>

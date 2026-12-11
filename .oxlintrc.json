@@ -65,10 +65,7 @@
     },
     {
       "files": [
-        "apps/web-react/src/fixtures/install.ts",
-        "apps/server/src/channels/Conversations.ts",
-        "apps/server/src/runtime/Models.ts",
-        "apps/server/src/runtime/Djs.ts"
+        "apps/web-react/src/fixtures/install.ts"
       ],
       "rules": {
         "kiko/effect-run-at-boundary": "off"
