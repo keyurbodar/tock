@@ -6,7 +6,7 @@ import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { createCloudflarePhotonImages } from "@earendil-works/pi-durable/images/cloudflare";
 import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit";
 import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
-import { MAIN_THREAD_ID, type RequestTag, type ThreadMeta } from "@kiko/protocol";
+import type { RequestTag, ThreadMeta } from "@kiko/protocol";
 import { advancePipelineRun, executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
 import { PipelineStore, type PipelineRunRecord } from "../automation/pipelines.js";
 import { PushNotifier } from "../automation/push.js";
@@ -73,17 +73,17 @@ import type {
 import { createWebFetchExtension } from "../runtime/tools/webfetch.js";
 import { buildKikoExtension, createDjsRuntime, openPiStorage, refreshArtifactWithBroadcast, renderArtifactForHttp, type KikoContext } from "./context.js";
 import { attachDomainSync } from "./domain-sync.js";
-import { isMissingPiSessionError, publicPayload } from "./frames.js";
+import { publicPayload } from "./frames.js";
 import { makeDoRpc, type DoRpc } from "./rpc-server.js";
 import { RunStateStore } from "./run-state.js";
 import * as ops from "./session-ops.js";
+import { ensureLiveSession, heartbeatSessionId, persistSettledTurnMarker, settledTurnMarker } from "./live-session.js";
 import { McpIdleCloser } from "./mcp-idle.js";
 import { RunSettlement } from "./run-settlement.js";
 import { SessionList } from "./session-list.js";
 import { SessionStreamHub } from "./stream.js";
 import { dispatchWebSocketMessage, OWNER_WS_TAG, readAttachment, writeAttachment } from "./ws-codec.js";
 
-const HEARTBEAT_SESSION_META_KEY = "heartbeat_session_id";
 const photonImages = createCloudflarePhotonImages();
 
 export const DEFAULT_OWNER = DEFAULT_LOCAL_OWNER;
@@ -325,8 +325,8 @@ export class TockDO extends DurableObject<Env> {
       lastOperationId: this.lastOperationId,
       mcpIdle: this.mcpIdle,
       isTriageSessionId: (sid) => this.isTriageSessionId(sid),
-      settledTurnMarker: (sid) => this.settledTurnMarker(sid),
-      persistSettledTurnMarker: (sid, marker) => this.persistSettledTurnMarker(sid, marker),
+      settledTurnMarker: (sid) => settledTurnMarker(this.ctx.storage.sql, sid),
+      persistSettledTurnMarker: (sid, marker) => persistSettledTurnMarker(this.ctx.storage.sql, sid, marker),
       canStopSessionWatch: (sid) => this.canStopSessionWatch(sid),
     });
     attachDomainSync(this.kikoCtx, (ev, p) => this.stream.announce(ev, p), (session) => this.domain.runSync(this.threads.threadOfSession(session)));
@@ -353,29 +353,8 @@ export class TockDO extends DurableObject<Env> {
     }
   }
 
-  /** The real pi conversation id behind the heartbeat triage placeholder, if one was ever created. */
-  private heartbeatSessionId(): string | undefined {
-    return this.ctx.storage.sql
-      .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = ?`, HEARTBEAT_SESSION_META_KEY)
-      .toArray()[0]?.value;
-  }
-
   private isTriageSessionId(sessionId: string): boolean {
-    return isTriageSession(sessionId) || sessionId === this.heartbeatSessionId();
-  }
-
-  private settledTurnMarker(sessionId: string): string | undefined {
-    return this.ctx.storage.sql
-      .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = ?`, `settled_turn:${sessionId}`)
-      .toArray()[0]?.value;
-  }
-
-  private persistSettledTurnMarker(sessionId: string, marker: string): void {
-    this.ctx.storage.sql.exec(
-      `INSERT OR REPLACE INTO tock_meta (key, value) VALUES (?, ?)`,
-      `settled_turn:${sessionId}`,
-      marker,
-    );
+    return isTriageSession(sessionId) || sessionId === heartbeatSessionId(this.ctx.storage.sql);
   }
 
   /**
@@ -388,7 +367,7 @@ export class TockDO extends DurableObject<Env> {
     for (const run of this.routines.listRuns(undefined, 200)) {
       if (run.status !== "running" || !run.sessionId) continue;
       const sid =
-        run.sessionId === HEARTBEAT_TRIAGE_SESSION ? this.heartbeatSessionId() : run.sessionId;
+        run.sessionId === HEARTBEAT_TRIAGE_SESSION ? heartbeatSessionId(this.ctx.storage.sql) : run.sessionId;
       if (sid) sessionIds.add(sid);
     }
     await Promise.allSettled(
@@ -510,53 +489,8 @@ export class TockDO extends DurableObject<Env> {
     );
   }
 
-  private async ensureLiveSession(sessionId: string, threadId?: string | null): Promise<string> {
-    if (sessionId === ROOT_SESSION) {
-      return ROOT_SESSION;
-    }
-    if (sessionId === HEARTBEAT_TRIAGE_SESSION) {
-      const existing = this.heartbeatSessionId();
-      if (existing) {
-        try {
-          await this.harness.conversation(existing);
-          return existing;
-        } catch (err) {
-          if (!isMissingPiSessionError(err)) throw err;
-        }
-      }
-      const fresh = await this.harness.sessions.create();
-      const freshId = String(fresh.id);
-      this.ctx.storage.sql.exec(
-        `INSERT OR REPLACE INTO tock_meta (key, value) VALUES (?, ?)`,
-        HEARTBEAT_SESSION_META_KEY,
-        freshId,
-      );
-      return freshId;
-    }
-
-    try {
-      await this.harness.conversation(sessionId);
-      return sessionId;
-    } catch (err) {
-      if (!isMissingPiSessionError(err)) throw err;
-      const fresh = await this.harness.sessions.create();
-      const freshId = String(fresh.id);
-      // Heal onto the caller's thread (or the thread already bound to the dead
-      // session) so the fresh conversation never spawns a ghost thread.
-      const tid = threadId ?? this.domain.runSync(this.threads.threadOfSession(sessionId));
-      if (tid && tid !== MAIN_THREAD_ID) {
-        if (this.domain.runSync(this.threads.session(tid))) {
-          this.domain.runSync(this.threads.rebind(tid, freshId));
-        } else {
-          this.domain.runSync(this.threads.bind(tid, freshId));
-        }
-      }
-      return freshId;
-    }
-  }
-
   private async wakeSession(opts: WakeSessionOptions): Promise<PiReceipt & { readonly sessionId?: string }> {
-    const liveSessionId = await this.ensureLiveSession(
+    const liveSessionId = await ensureLiveSession(this.kikoCtx, 
       opts.sessionId,
       opts.threadId ?? this.domain.runSync(this.threads.threadOfSession(opts.sessionId)),
     );
@@ -750,7 +684,7 @@ export class TockDO extends DurableObject<Env> {
     opts?: { model?: string; thinkingLevel?: ThinkingLevelOption; threadId?: string | null },
   ) {
     await this.lifecycle.start();
-    const liveSessionId = await this.ensureLiveSession(
+    const liveSessionId = await ensureLiveSession(this.kikoCtx, 
       sessionId,
       opts?.threadId ?? this.domain.runSync(this.threads.threadOfSession(sessionId)),
     );
