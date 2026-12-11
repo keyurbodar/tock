@@ -9,6 +9,7 @@
     <link rel="preconnect" href="https://clerk.kiko.works" crossorigin />
     <link rel="icon" href="/brand/yuki-fuji.svg" type="image/svg+xml" />
     <script>
+      if (window.performance && performance.mark) performance.mark("html");
       if (location.protocol === "http:" && location.hostname === "app.kiko.works") {
         location.replace("https://" + location.host + location.pathname + location.search + location.hash);
       }
@@ -112,6 +113,7 @@
           root.appendChild(main);
           d.body.appendChild(root);
           w.__kikoL0 = root;
+          if (w.performance && performance.mark) performance.mark("shell-painted");
         } catch (e) {}
       })(window, document);
     </script>

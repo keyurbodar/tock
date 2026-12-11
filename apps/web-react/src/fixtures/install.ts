@@ -32,6 +32,9 @@ import {
 
 type ChatListener = (event: ChatEvent) => void
 
+const fixtureOlder = (): Readonly<Record<string, readonly string[]>> =>
+  (window as { __kikoFixtureOlder?: Record<string, readonly string[]> }).__kikoFixtureOlder ?? {}
+
 /** The fake backend behind fixture mode (VITE_FIXTURES=1); `fixtures/connection.ts` serves it as ConnectionSupervisor. */
 class FixtureRpcTransport {
   readonly phase: SubscriptionRef.SubscriptionRef<ConnectionPhase> = Effect.runSync(
@@ -47,6 +50,11 @@ class FixtureRpcTransport {
     switch (tag) {
       case "session.list":
         return answer({ threads: [...fixtureThreads], olderSettled: null })
+      case "chat.history": {
+        // Older history the snapshot left out (C4), seeded by a test through window.__kikoFixtureOlder.
+        const { sessionId } = payload as unknown as PayloadOf<"chat.history">
+        return answer({ entries: (fixtureOlder()[sessionId] ?? []).map((text) => nextEntry("user", text)), hasOlder: false, oldestCursor: null })
+      }
       case "session.messages":
         return answer([...(fixtureEntries[(payload as { sessionId?: string }).sessionId ?? ""] ?? [])])
       case "session.create": {
@@ -237,6 +245,7 @@ class FixtureRpcTransport {
         steps: [],
         queued: [],
         placed: [],
+        ...((fixtureOlder()[id] ?? []).length > 0 ? { window: { hasOlder: true, oldestCursor: "fixture-older" } } : {}),
       })
       listener({ type: "synced", seq })
     })
