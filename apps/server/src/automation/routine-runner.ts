@@ -10,7 +10,7 @@ import type { Settings } from "../storage/Settings.js";
 import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type { Surfaces } from "../storage/Surfaces.js";
 import type { WorkspaceStore } from "../files/workspace.js";
-import type { ExecutionGuards } from "../lib/guards.js";
+import type { Guards } from "../runtime/Guards.js";
 import { sha256Hex } from "../lib/crypto.js";
 import { isWithinQuietHours, type PushNotifier } from "./push.js";
 import {
@@ -104,7 +104,7 @@ export function assembleMorningBriefSnapshot(
 }
 
 export interface RoutineRunnerDeps {
-  readonly guards: ExecutionGuards;
+  readonly guards: Guards["Service"];
   readonly routines: RoutineStore;
   readonly domain: DomainRuntime;
   readonly settingsStore: Settings["Service"];
@@ -270,7 +270,7 @@ export async function executeRoutine(
   isRetry = false,
   opts?: { readonly manual?: boolean },
 ): Promise<{ ran: boolean; skippedUnchanged: boolean; wokeModel: boolean; runId?: string }> {
-  deps.guards.resetSlice();
+  deps.domain.runSync(deps.guards.resetSlice());
   const manual = opts?.manual === true;
   const routine = deps.routines.get(routineId);
   if (!routine || (!routine.enabled && !manual)) {

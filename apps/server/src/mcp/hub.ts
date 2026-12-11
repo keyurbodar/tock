@@ -4,7 +4,7 @@ import { DurableObjectOAuthClientProvider } from "agents/mcp/do-oauth-client-pro
 import { newConnectorId } from "@kiko/protocol";
 import { McpCallError, runSettledBounded } from "../lib/effect.js";
 import { parseJsonStringList } from "../lib/sql.js";
-import type { ExecutionGuards } from "../lib/guards.js";
+import type { Guards } from "../runtime/Guards.js";
 import type { Vault } from "../storage/Vault.js";
 import type { McpFailureKind, McpServerRecord, McpServerView } from "../types.js";
 import {
@@ -44,7 +44,7 @@ export class McpHub {
   private readonly storage: DurableObjectStorage;
   private readonly sql: SqlStorage;
   private readonly vault: Vault["Service"];
-  private readonly guards: ExecutionGuards;
+  private readonly guards: Guards["Service"];
   private readonly index: McpToolIndex;
   private readonly onFailure?: (event: McpFailureEvent) => void;
   private readonly lastFailureNotifiedAt = new Map<string, number>();
@@ -58,7 +58,7 @@ export class McpHub {
     private readonly domain: DomainRuntime,
     storage: DurableObjectStorage,
     vault: Vault["Service"],
-    guards: ExecutionGuards,
+    guards: Guards["Service"],
     manager?: MCPClientManager,
     onFailure?: (event: McpFailureEvent) => void,
   ) {
@@ -572,7 +572,7 @@ export class McpHub {
       }
       throw new Error(`mcp_${server.name}_sign_in_required`);
     }
-    const check = this.guards.recordSubrequest(1);
+    const check = this.domain.runSync(this.guards.recordSubrequest(1));
     if (!check.allowed) {
       throw new Error(`subrequest_budget_exceeded_${check.limit}`);
     }
@@ -823,7 +823,7 @@ export class McpHub {
     if (!isToolAllowed(toolName, server)) {
       throw new Error(`mcp_tool_blocked:${serverName}/${toolName}`);
     }
-    const check = this.guards.recordSubrequest(1);
+    const check = this.domain.runSync(this.guards.recordSubrequest(1));
     if (!check.allowed) {
       throw new Error(`subrequest_budget_exceeded_${check.limit}`);
     }

@@ -6,7 +6,7 @@ import type { UnifiedMemory } from "../memory/store.js";
 import type { ReportLedger } from "../memory/reports.js";
 import { searchStoredFiles, toStoredFileSummary, type FileStore } from "../files/store.js";
 import type { WorkspaceStore } from "../files/workspace.js";
-import type { ExecutionGuards } from "../lib/guards.js";
+import type { Guards } from "./Guards.js";
 import {
   createArtifacts,
   isMemoryItemKind,
@@ -54,7 +54,7 @@ export interface DjsHostBridge {
   domain: DomainRuntime;
   vault: Vault["Service"];
   memory: UnifiedMemory;
-  guards: ExecutionGuards;
+  guards: Guards["Service"];
   files: FileStore;
   workspace?: WorkspaceStore;
   reports?: ReportLedger;

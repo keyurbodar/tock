@@ -1,3 +1,4 @@
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import { CLOCK_TIME_RE } from "@kiko/protocol";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -13,7 +14,7 @@ import * as Schema from "effect/Schema";
 import { base64UrlToBytes, bytesToBase64Url, concatBytes } from "../lib/crypto.js";
 import { runSettledBounded } from "../lib/effect.js";
 import { deleteReturningChanged } from "../lib/sql.js";
-import type { ExecutionGuards } from "../lib/guards.js";
+import type { Guards } from "../runtime/Guards.js";
 import type {
   NotificationUrgency,
   PushDevice,
@@ -165,10 +166,15 @@ export interface VapidConfig {
 
 export class PushNotifier {
   private readonly sql: SqlStorage;
-  private readonly guards: ExecutionGuards;
+  private readonly guards: Guards["Service"];
   private readonly vapid: VapidConfig;
 
-  constructor(sql: SqlStorage, guards: ExecutionGuards, vapid: VapidConfig = {}) {
+  constructor(
+    private readonly domain: DomainRuntime,
+    sql: SqlStorage,
+    guards: Guards["Service"],
+    vapid: VapidConfig = {},
+  ) {
     this.sql = sql;
     this.guards = guards;
     this.vapid = vapid;
@@ -316,10 +322,10 @@ export class PushNotifier {
 
     if (this.vapid.publicKey && this.vapid.privateKey) {
       const allSubs = this.listSubscriptions();
-      const budget = this.guards.recordSubrequest(0);
+      const budget = this.domain.runSync(this.guards.recordSubrequest(0));
       const affordable = Math.max(0, Math.min(allSubs.length, budget.limit - budget.used));
       const subs =
-        affordable > 0 && this.guards.recordSubrequest(affordable).allowed
+        affordable > 0 && this.domain.runSync(this.guards.recordSubrequest(affordable)).allowed
           ? allSubs.slice(0, affordable)
           : [];
 

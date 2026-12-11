@@ -6,7 +6,7 @@ import { executeRoutine, type RoutineRunnerDeps } from "../src/automation/routin
 import { RoutineStore, type RoutineSchedulerLike } from "../src/automation/routines.js";
 import type { TockDO } from "../src/do/index.js";
 import { zipEntries } from "../src/files/zip.js";
-import { ExecutionGuards } from "../src/lib/guards.js";
+
 import { CANONICAL_CATEGORIES, CatalogStore, canonicalizeCategory } from "../src/mcp/catalog-store.js";
 import {
   McpHub,
@@ -19,7 +19,7 @@ import { SubagentPool } from "../src/runtime/subagents.js";
 import { createCoreTools } from "../src/runtime/tools/core.js";
 import type { KikoToolsDeps } from "../src/runtime/tools/helpers.js";
 import { Vault } from "../src/storage/Vault.js";
-import { domainOf as vaultDomainOf } from "./support/domain.js";
+import { domainOf as vaultDomainOf, freshGuards, runtimeFor } from "./support/domain.js";
 import { Settings } from "../src/storage/Settings.js";
 import { domainOf } from "./support/domain.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
@@ -40,7 +40,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
 
-      const guards = new ExecutionGuards();
+      const guards = freshGuards();
       const seenAuthHeaders: string[] = [];
       const seenIfNoneMatch: string[] = [];
       let manifestHits = 0;
@@ -97,8 +97,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         return new Response("not found", { status: 404 });
       }) as typeof fetch;
 
-      const store = new CatalogStore(
-        sql,
+      const store = new CatalogStore(runtimeFor(state), sql,
         guards,
         { GITHUB_TOKEN: "ghp_test_token" },
         { listMcpViews: () => [], listPlugins: () => [], listSkills: () => [] },
@@ -161,8 +160,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
 
-      const guards = new ExecutionGuards();
-      const skills = new SkillStore(sql, guards, "ghp_plugin_token");
+      const guards = freshGuards();
+      const skills = new SkillStore(runtimeFor(state), sql, guards, "ghp_plugin_token");
       let seenAuthHeader: string | null = null;
       let currentSha = "aaaa1111bbbb2222";
 
@@ -203,8 +202,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         return new Response("not found", { status: 404 });
       }) as typeof fetch;
 
-      const plugins = new PluginStore(
-        sql,
+      const plugins = new PluginStore(runtimeFor(state), sql,
         skills,
         guards,
         { GITHUB_TOKEN: "ghp_plugin_token" },
@@ -384,11 +382,10 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         sql.exec(`UPDATE tock_catalog_sources SET enabled = 0 WHERE id = ?`, id);
       }
 
-      const guards = new ExecutionGuards();
+      const guards = freshGuards();
 
       // 1. Without COMPOSIO_API_KEY: non-fatal empty result with a clear note.
-      const storeWithoutKey = new CatalogStore(
-        sql,
+      const storeWithoutKey = new CatalogStore(runtimeFor(state), sql,
         guards,
         {},
         { listMcpViews: () => [], listPlugins: () => [], listSkills: () => [] },
@@ -490,8 +487,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         });
       }) as typeof fetch;
 
-      const store = new CatalogStore(
-        sql,
+      const store = new CatalogStore(runtimeFor(state), sql,
         guards,
         { COMPOSIO_API_KEY: SECRET },
         { listMcpViews: () => [], listPlugins: () => [], listSkills: () => [] },
@@ -575,7 +571,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(canonicalizeCategory("cloud-storage")).toBe("Storage");
       expect(canonicalizeCategory("unmapped-gibberish-tag-xyz")).toBe("Other");
 
-      const guards = new ExecutionGuards();
+      const guards = freshGuards();
       const manifestIfNoneMatch: Array<string | null> = [];
       const seenSignals: boolean[] = [];
       let failComposioPage2 = false;
@@ -668,8 +664,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         return new Response("not found", { status: 404 });
       }) as typeof fetch;
 
-      const store = new CatalogStore(
-        sql,
+      const store = new CatalogStore(runtimeFor(state), sql,
         guards,
         { COMPOSIO_API_KEY: "test-key" },
         { listMcpViews: () => [], listPlugins: () => [], listSkills: () => [] },
@@ -791,7 +786,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       const vaultDomain = vaultDomainOf(instance);
       const vault = vaultDomain.runSync(Vault);
       await vaultDomain.runPromise(vault.set("api_secret", "super-secret-val", "API key", "", "https://secret.example.com"));
-      const guards = new ExecutionGuards();
+      const guards = freshGuards();
 
       let invalidatedTokensCount = 0;
       let connectAttempts = 0;
@@ -1017,8 +1012,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
 
-      const guards = new ExecutionGuards();
-      const skills = new SkillStore(sql, guards);
+      const guards = freshGuards();
+      const skills = new SkillStore(runtimeFor(state), sql, guards);
 
       // Create a manual skill and a foreign plugin skill that must NEVER be stolen
       skills.upsert({ name: "shared-skill", source: "manual", description: "My manual skill", bodyMd: "# Manual" });
@@ -1077,7 +1072,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         return new Response("not found", { status: 404 });
       }) as typeof fetch;
 
-      const plugins = new PluginStore(sql, skills, guards, {}, mockFetch);
+      const plugins = new PluginStore(runtimeFor(state), sql, skills, guards, {}, mockFetch);
 
       // All-404 repo fails closed with zero DB writes
       phase = "all-404";
@@ -1200,7 +1195,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       // 4. executeRoutine re-arms cron routine BEFORE early overlap return, and emits domain.changed on start & finish
       const announced: Array<{ event: string; payload: unknown }> = [];
       const runnerDeps = {
-        guards: new ExecutionGuards(),
+        guards: freshGuards(),
         routines,
         domain,
         settingsStore,
@@ -1339,8 +1334,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
 
-      const guards = new ExecutionGuards();
-      const skills = new SkillStore(sql, guards, "ghp_tree_token");
+      const guards = freshGuards();
+      const skills = new SkillStore(runtimeFor(state), sql, guards, "ghp_tree_token");
       const rawFetches: string[] = [];
 
       const extraTreeEntries = Array.from({ length: 50 }, (_, idx) => ({
@@ -1417,7 +1412,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         return new Response("not found", { status: 404 });
       }) as typeof fetch;
 
-      const plugins = new PluginStore(sql, skills, guards, { GITHUB_TOKEN: "ghp_tree_token" }, mockFetch);
+      const plugins = new PluginStore(runtimeFor(state), sql, skills, guards, { GITHUB_TOKEN: "ghp_tree_token" }, mockFetch);
       const installed = await plugins.install({
         slug: "pstack",
         repoUrl: "https://github.com/acme/suite/tree/main/plugins/pstack",
@@ -1573,8 +1568,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("marketplace-parity@test"));
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
-      const guards = new ExecutionGuards();
-      const skills = new SkillStore(sql, guards);
+      const guards = freshGuards();
+      const skills = new SkillStore(runtimeFor(state), sql, guards);
 
       const mockFetch = (async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -1606,9 +1601,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         return new Response("not found", { status: 404 });
       }) as typeof fetch;
 
-      const plugins = new PluginStore(sql, skills, guards, {}, mockFetch);
-      const catalog = new CatalogStore(
-        sql,
+      const plugins = new PluginStore(runtimeFor(state), sql, skills, guards, {}, mockFetch);
+      const catalog = new CatalogStore(runtimeFor(state), sql,
         guards,
         {},
         {
@@ -1762,7 +1756,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       );
       const wakeCalls: Array<{ sessionId: string; threadId?: string | null }> = [];
       const runnerDeps = {
-        guards: new ExecutionGuards(),
+        guards: freshGuards(),
         routines,
         domain,
         settingsStore,
@@ -2003,8 +1997,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         sql.exec(`UPDATE tock_catalog_sources SET enabled = 0 WHERE id = ?`, id);
       }
 
-      const guards = new ExecutionGuards();
-      const skills = new SkillStore(sql, guards);
+      const guards = freshGuards();
+      const skills = new SkillStore(runtimeFor(state), sql, guards);
       let treeFetchCount = 0;
 
       const mockFetch = (async (input: RequestInfo | URL) => {
@@ -2071,9 +2065,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         return new Response("Not Found", { status: 404 });
       }) as typeof fetch;
 
-      const plugins = new PluginStore(sql, skills, guards, { GITHUB_TOKEN: "ghp_test" }, mockFetch);
-      const catalog = new CatalogStore(
-        sql,
+      const plugins = new PluginStore(runtimeFor(state), sql, skills, guards, { GITHUB_TOKEN: "ghp_test" }, mockFetch);
+      const catalog = new CatalogStore(runtimeFor(state), sql,
         guards,
         { GITHUB_TOKEN: "ghp_test" },
         {

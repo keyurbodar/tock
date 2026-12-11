@@ -12,7 +12,7 @@ import {
 } from "../files/writers/index.js";
 import type { Vault } from "../storage/Vault.js";
 import type { MemoryItem } from "../types.js";
-import type { ExecutionGuards } from "../lib/guards.js";
+import type { Guards } from "./Guards.js";
 import { publicUrl } from "../lib/http.js";
 
 const utf8Encoder = new TextEncoder();
@@ -47,14 +47,14 @@ export interface VaultFetchResult {
 }
 
 export async function vaultFetch(
-  deps: { readonly domain: DomainRuntime; readonly vault: Vault["Service"]; readonly guards: ExecutionGuards },
+  deps: { readonly domain: DomainRuntime; readonly vault: Vault["Service"]; readonly guards: Guards["Service"] },
   input: VaultFetchInput,
 ): Promise<VaultFetchResult> {
   const method = (input.method ?? "GET").toUpperCase();
   if (input.readOnly && method !== "GET") {
     throw new Error(`background_read_only: fetch ${method} is blocked during background turns`);
   }
-  const check = deps.guards.recordSubrequest(1);
+  const check = deps.domain.runSync(deps.guards.recordSubrequest(1));
   if (!check.allowed) {
     throw new SubrequestBudgetError({ limit: check.limit });
   }

@@ -19,7 +19,7 @@ import type { FollowupRecord, FollowupWhenInput } from "../../automation/schedul
 import type { Vault } from "../../storage/Vault.js";
 import type { NotificationUrgency, NotifyResult } from "../../types.js";
 import type { WebhookErrorRecord, WebhookRecord, WebhookUpsertInput } from "../../automation/webhooks.js";
-import { clipToolResult, type ExecutionGuards } from "../../lib/guards.js";
+import { clipToolResult, type Guards } from "../Guards.js";
 import type { SubagentPool } from "../subagents.js";
 
 export interface WorkspaceUpdatedEvent {
@@ -53,7 +53,7 @@ export const OwnerAnswer = defineSignal({
 export interface KikoToolsDeps {
   memory: UnifiedMemory;
   vault: Vault["Service"];
-  guards: ExecutionGuards;
+  guards: Guards["Service"];
   mcp: McpHub;
   subagents: SubagentPool;
   domain: DomainRuntime;

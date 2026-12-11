@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
-import { testSeed } from "./support/domain.js";
+import { freshGuards, testSeed } from "./support/domain.js";
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import type { MCPClientManager } from "agents/mcp/client";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { classifyAppFailure, McpHub } from "../src/mcp/hub.js";
 import { sha256Base64Url } from "../src/lib/crypto.js";
-import { ExecutionGuards } from "../src/lib/guards.js";
 import { Vault } from "../src/storage/Vault.js";
 import { signHmacSha256 } from "../src/security/webhook-auth.js";
 
@@ -337,7 +336,7 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
         domain,
         state.storage,
         domain.runSync(Vault),
-        new ExecutionGuards(),
+        freshGuards(),
         fakeManager,
       );
 

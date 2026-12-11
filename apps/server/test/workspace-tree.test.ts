@@ -11,7 +11,7 @@ import type { ThreadIds } from "../src/channels/threads.js";
 import type { TockDO } from "../src/do/index.js";
 import type { FileStore } from "../src/files/store.js";
 import { resolveWorkspacePath, type WorkspaceStore } from "../src/files/workspace.js";
-import type { ExecutionGuards } from "../src/lib/guards.js";
+import type { Guards } from "../src/runtime/Guards.js";
 import type { McpHub } from "../src/mcp/hub.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import type { UnifiedMemory } from "../src/memory/store.js";
@@ -33,7 +33,7 @@ const testEnv = env as unknown as Env;
 interface DOInternals {
   memory: UnifiedMemory;
   vault: Vault["Service"];
-  guards: ExecutionGuards;
+  guards: Guards["Service"];
   mcp: McpHub;
   subagents: SubagentPool;
   settingsStore: Settings["Service"];

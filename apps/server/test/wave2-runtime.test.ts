@@ -18,8 +18,8 @@ import type { Visuals } from "../src/storage/Visuals.js";
 import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "../src/files/workspace.js";
 import {
   UPDATE_AFTER_MS,
-  type ExecutionGuards,
-} from "../src/lib/guards.js";
+  Guards,
+} from "../src/runtime/Guards.js";
 import { spillToolResult } from "../src/runtime/spillover.js";
 import { isBackgroundReadOnlyViolation } from "../src/runtime/resilience.js";
 import { SubagentPool, type SubagentStatusEvent } from "../src/runtime/subagents.js";
@@ -36,7 +36,7 @@ const testEnv = env as unknown as Env;
 interface DOInternals {
   memory: UnifiedMemory;
   vault: Vault["Service"];
-  guards: ExecutionGuards;
+  guards: Guards["Service"];
   mcp: McpHub;
   subagents: SubagentPool;
   settingsStore: Settings["Service"];
@@ -675,7 +675,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const now = Date.now();
 
       // Elapsed past UPDATE_AFTER_MS: beforeTool must NOT consume or block; afterTool must inject update nudge.
-      doInst.guards.startTurn(sessionId, now - UPDATE_AFTER_MS - 5_000);
+      doInst.domain.runSync(doInst.guards.startTurn(sessionId, now - UPDATE_AFTER_MS - 5_000));
       const beforeUpdate = await handlers.beforeTool(
         { name: "memory_search", arguments: { query: "q1" } },
         { conversationId: sessionId },
@@ -689,7 +689,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       expect(afterUpdate?.output.map((o) => o.text).join("")).toContain("turn_budget_update");
 
       // Elapsed past 5 minutes: active working model must NOT be wall-clock blocked.
-      doInst.guards.startTurn(sessionId, now - 5 * 60_000 - 5_000);
+      doInst.domain.runSync(doInst.guards.startTurn(sessionId, now - 5 * 60_000 - 5_000));
       const beforeLong = await handlers.beforeTool(
         { name: "memory_search", arguments: { query: "q3" } },
         { conversationId: sessionId },

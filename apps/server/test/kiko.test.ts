@@ -1,6 +1,8 @@
+import * as Effect from "effect/Effect";
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { ExecutionGuards } from "../src/lib/guards.js";
+import { freshGuards } from "./support/domain.js";
+
 import { isWithinQuietHours } from "../src/automation/push.js";
 import { HEARTBEAT_ROUTINE_ID, MORNING_BRIEF_ROUTINE_ID } from "../src/automation/routines.js";
 import { nextLocalOccurrence } from "../src/automation/schedule.js";
@@ -333,13 +335,13 @@ describe("kiko backend", () => {
       expect(poolAfterRestart.runningCount).toBe(0);
     });
 
-    const guards = new ExecutionGuards({ maxConsecutiveIdentical: 2, maxSubrequestsPerSlice: 3 });
-    expect(guards.checkLoop("s1", "mcp_call", { a: 1 }).blocked).toBe(false);
-    expect(guards.checkLoop("s1", "mcp_call", { a: 1 }).blocked).toBe(false);
-    expect(guards.checkLoop("s1", "mcp_call", { a: 1 }).blocked).toBe(true);
+    const guards = freshGuards({ maxConsecutiveIdentical: 2, maxSubrequestsPerSlice: 3 });
+    expect(Effect.runSync(guards.checkLoop("s1", "mcp_call", { a: 1 })).blocked).toBe(false);
+    expect(Effect.runSync(guards.checkLoop("s1", "mcp_call", { a: 1 })).blocked).toBe(false);
+    expect(Effect.runSync(guards.checkLoop("s1", "mcp_call", { a: 1 })).blocked).toBe(true);
 
-    expect(guards.recordSubrequest(2).allowed).toBe(true);
-    expect(guards.recordSubrequest(2).allowed).toBe(false);
+    expect(Effect.runSync(guards.recordSubrequest(2)).allowed).toBe(true);
+    expect(Effect.runSync(guards.recordSubrequest(2)).allowed).toBe(false);
   });
 
   it("evaluates quiet hours across timezones and computes DST-safe local morning brief times", () => {

@@ -20,7 +20,7 @@ import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { Visuals } from "../src/storage/Visuals.js";
 import type { WorkspaceStore } from "../src/files/workspace.js";
 import { unzipFiltered } from "../src/files/zip.js";
-import type { ExecutionGuards } from "../src/lib/guards.js";
+import type { Guards } from "../src/runtime/Guards.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { PipelineStore } from "../src/automation/pipelines.js";
@@ -34,7 +34,7 @@ const testEnv = env as unknown as Env;
 interface DOInternals {
   memory: UnifiedMemory;
   vault: Vault["Service"];
-  guards: ExecutionGuards;
+  guards: Guards["Service"];
   mcp: McpHub;
   subagents: SubagentPool;
   settingsStore: Settings["Service"];

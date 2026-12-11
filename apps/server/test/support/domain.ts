@@ -1,4 +1,8 @@
-import type * as Effect from "effect/Effect";
+import { env as testEnv } from "cloudflare:test";
+import * as Effect from "effect/Effect";
+import * as Guards from "../../src/runtime/Guards.js";
+import { makeDomainRuntime } from "../../src/platform/DomainRuntime.js";
+import type { WorkerEnv } from "../../src/worker-env.js";
 import type { DomainRuntime, DoSeed } from "../../src/platform/DomainRuntime.js";
 import type { DoScheduler, ScheduledTask } from "../../src/platform/DoTasks.js";
 
@@ -69,3 +73,19 @@ export const promised = <S extends object>(domain: DomainRuntime, service: S): P
         : method;
     },
   }) as unknown as Promised<S>;
+
+/** A fresh, standalone Guards service (its own counters), optionally with a custom budget. */
+export const freshGuards = (budget?: {
+  readonly maxConsecutiveIdentical: number;
+  readonly maxSubrequestsPerSlice: number;
+}) =>
+  Effect.runSync(
+    Effect.provide(
+      Guards.Guards.use(Effect.succeed),
+      budget ? Guards.layerWith(budget) : Guards.layer,
+    ),
+  );
+
+/** A domain runtime over a DO's storage, with the test bindings. */
+export const runtimeFor = (state: DurableObjectState): DomainRuntime =>
+  makeDomainRuntime(testSeed({ ctx: state, env: testEnv as unknown as WorkerEnv }));

@@ -1,3 +1,4 @@
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationView, ConversationWatch, InboxItem } from "@earendil-works/pi-durable";
 import { ROOT_SESSION, type PiHarness } from "agents/harness/pi";
@@ -11,7 +12,7 @@ import type {
 } from "@kiko/protocol";
 import { isThreadId, type ThreadIds } from "../channels/threads.js";
 import type { ChatLog, ChatPatch } from "../runtime/chatlog.js";
-import type { ExecutionGuards } from "../lib/guards.js";
+import type { Guards } from "../runtime/Guards.js";
 import type { StepLog } from "../runtime/steps.js";
 import type { QueuedSend } from "../types.js";
 import {
@@ -39,12 +40,13 @@ export { computeStreamingDiff, inputText, publicEntries };
 const STREAMING_WINDOW_MS = 50;
 
 export interface SessionStreamDeps {
+  readonly domain: DomainRuntime;
   readonly ctx: DurableObjectState;
   readonly harness: PiHarness;
   readonly threads: ThreadIds;
   readonly chatLog: ChatLog;
   readonly steps: StepLog;
-  readonly guards: ExecutionGuards;
+  readonly guards: Guards["Service"];
   readonly runningSessions: Set<string>;
   readonly queuedSessions: Set<string>;
   readonly onRunView: (sessionId: string, value: ConversationView) => void;
@@ -361,11 +363,11 @@ export class SessionStreamHub {
       const hasAssistant = fresh.some((entry) =>
         (entry.model ?? []).some((m) => m.role === "assistant" && inputText(m.content).trim().length > 0),
       );
-      if (hasAssistant) this.deps.guards.noteSpoke(sessionId);
+      if (hasAssistant) this.deps.domain.runSync(this.deps.guards.noteSpoke(sessionId));
     }
     const streamingMsg = this.stampLiveMessage(threadId, live?.generation?.message ?? null);
     if (streamingMsg && inputText(streamingMsg.content).trim().length > 0) {
-      this.deps.guards.noteSpoke(sessionId);
+      this.deps.domain.runSync(this.deps.guards.noteSpoke(sessionId));
     }
 
     if (this.streamingPending.has(threadId) && (fresh.length > 0 || (liveChanged && (logged === null || logged.run === undefined)))) {

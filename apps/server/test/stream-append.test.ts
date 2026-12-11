@@ -76,6 +76,7 @@ describe("streaming append deltas", () => {
 
       let seq = 0;
       const hub = new SessionStreamHub({
+        domain: { runSync: () => undefined } as never,
         ctx: { getWebSockets: () => [ws] } as unknown as DurableObjectState,
         harness: {} as never,
         threads: { thread: () => "t1", threadOfSession: () => "t1", session: () => "s1" } as never,

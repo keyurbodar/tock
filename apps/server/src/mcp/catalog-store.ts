@@ -1,3 +1,4 @@
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type {
   CatalogExploreResponse,
   CatalogItem,
@@ -8,7 +9,7 @@ import type {
 } from "@kiko/protocol";
 import type { Env } from "../env.js";
 import { runBounded, runSettledBounded } from "../lib/effect.js";
-import type { ExecutionGuards } from "../lib/guards.js";
+import type { Guards } from "../runtime/Guards.js";
 import { deleteReturningChanged, type StoreChangeListener } from "../lib/sql.js";
 import { parseFrontmatter } from "../memory/skills.js";
 import type { McpServerView, SkillRecord } from "../types.js";
@@ -882,7 +883,7 @@ function normalizeMarketplacePlugins(
 
 export class CatalogStore {
   private readonly sql: SqlStorage;
-  private readonly guards: ExecutionGuards;
+  private readonly guards: Guards["Service"];
   private readonly env: Pick<Env, "GITHUB_TOKEN" | "COMPOSIO_API_KEY">;
   private readonly deps: CatalogStoreDeps;
   private readonly fetcher: typeof fetch;
@@ -893,8 +894,9 @@ export class CatalogStore {
   >();
 
   constructor(
+    private readonly domain: DomainRuntime,
     sql: SqlStorage,
-    guards: ExecutionGuards,
+    guards: Guards["Service"],
     env: Pick<Env, "GITHUB_TOKEN" | "COMPOSIO_API_KEY">,
     deps: CatalogStoreDeps,
     fetcher: typeof fetch = (input, init) => globalThis.fetch(input, init),
@@ -1271,7 +1273,7 @@ export class CatalogStore {
     source: SourceRow,
     etag: string | null,
   ): Promise<{ notModified: true; etag: string | null } | { notModified: false; items: CatalogItem[]; etag: string | null }> {
-    if (!this.guards.recordSubrequest(1).allowed) throw new Error("subrequest_budget_exceeded");
+    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) throw new Error("subrequest_budget_exceeded");
     const sep = source.url.includes("?") ? "&" : "?";
     const res = await this.fetcher(`${source.url}${sep}limit=50`, {
       headers: {
@@ -1288,7 +1290,7 @@ export class CatalogStore {
   }
 
   private async fetchGitHubCommitSha(owner: string, repo: string, ref: string): Promise<string | null> {
-    if (!this.guards.recordSubrequest(1).allowed) return null;
+    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) return null;
     try {
       const res = await this.fetcher(
         `https://api.github.com/repos/${owner}/${repo}/commits/${ref}`,
@@ -1319,7 +1321,7 @@ export class CatalogStore {
       ".claude-plugin/marketplace.json",
       ".cursor-plugin/marketplace.json",
     ] as const) {
-      if (!this.guards.recordSubrequest(1).allowed) throw new Error("subrequest_budget_exceeded");
+      if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) throw new Error("subrequest_budget_exceeded");
       const res = await this.fetcher(`${rawRoot}${candidate}`, {
         headers: {
           accept: "application/json",
@@ -1354,7 +1356,7 @@ export class CatalogStore {
     ] as const;
 
     for (const candidate of pluginManifestCandidates) {
-      if (!this.guards.recordSubrequest(1).allowed) throw new Error("subrequest_budget_exceeded");
+      if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) throw new Error("subrequest_budget_exceeded");
       const pRes = await this.fetcher(`${rawRoot}${candidate}`, {
         headers: {
           accept: "application/json",
@@ -1407,7 +1409,7 @@ export class CatalogStore {
       };
     }
 
-    if (!this.guards.recordSubrequest(1).allowed) throw new Error("subrequest_budget_exceeded");
+    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) throw new Error("subrequest_budget_exceeded");
     const contentsPath = gh.subpath ? `/${gh.subpath}` : "";
     const apiRes = await this.fetcher(
       `https://api.github.com/repos/${gh.owner}/${gh.repo}/contents${contentsPath}?ref=${gh.ref}`,
@@ -1426,7 +1428,7 @@ export class CatalogStore {
     let warningCount = 0;
     const fetched = await runBounded(dirs, 4, async (dir) => {
       for (const candidate of pluginManifestCandidates) {
-        if (!this.guards.recordSubrequest(1).allowed) {
+        if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) {
           throw new Error("subrequest_budget_exceeded");
         }
         const pRes = await this.fetcher(`${rawRoot}${dir.name}/${candidate}`, {
@@ -1475,7 +1477,7 @@ export class CatalogStore {
     const gh = parseGitHubRepoUrl(source.url);
     if (!gh) throw new Error("invalid_github_skills_url");
     const commitSha = await this.fetchGitHubCommitSha(gh.owner, gh.repo, gh.ref);
-    if (!this.guards.recordSubrequest(1).allowed) throw new Error("subrequest_budget_exceeded");
+    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) throw new Error("subrequest_budget_exceeded");
     const listUrl = `https://api.github.com/repos/${gh.owner}/${gh.repo}/contents/${gh.subpath || "skills"}?ref=${gh.ref}`;
     const listRes = await this.fetcher(listUrl, {
       headers: githubHeaders(this.env, etag),
@@ -1487,7 +1489,7 @@ export class CatalogStore {
     const dirs = Array.isArray(entries) ? entries.filter((e) => e.type === "dir").slice(0, 16) : [];
     let warningCount = 0;
     const loaded = await runBounded(dirs, 4, async (dir) => {
-      if (!this.guards.recordSubrequest(1).allowed) {
+      if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) {
         throw new Error("subrequest_budget_exceeded");
       }
       const rawUrl = `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${gh.ref}/${dir.path}/SKILL.md`;
@@ -1543,7 +1545,7 @@ export class CatalogStore {
     source: SourceRow,
     etag: string | null,
   ): Promise<FetchSourceResult> {
-    if (!this.guards.recordSubrequest(1).allowed) throw new Error("subrequest_budget_exceeded");
+    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) throw new Error("subrequest_budget_exceeded");
     const res = await this.fetcher(source.url, {
       headers: {
         accept: "application/json",
@@ -1580,7 +1582,7 @@ export class CatalogStore {
     let cursor: string | null = null;
 
     for (let page = 0; page < COMPOSIO_MAX_PAGES; page += 1) {
-      if (!this.guards.recordSubrequest(1).allowed) {
+      if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) {
         throw new Error("subrequest_budget_exceeded");
       }
       // Hardcoded Composio API host: never attach COMPOSIO_API_KEY to a
@@ -1630,7 +1632,7 @@ export class CatalogStore {
 
     const apiKey = this.env.COMPOSIO_API_KEY?.trim();
     if (!apiKey) return [];
-    if (!this.guards.recordSubrequest(1).allowed) return cached?.tools ?? [];
+    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) return cached?.tools ?? [];
 
     const url = `https://backend.composio.dev/api/v3.1/tools?toolkit_slug=${encodeURIComponent(slug)}&limit=60`;
     try {
@@ -1672,7 +1674,7 @@ export class CatalogStore {
   private async searchComposioToolkits(source: SourceRow, query: string): Promise<CatalogItem[]> {
     const apiKey = this.env.COMPOSIO_API_KEY?.trim();
     if (!apiKey) return [];
-    if (!this.guards.recordSubrequest(1).allowed) return [];
+    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) return [];
     const searchUrl = `${COMPOSIO_TOOLKITS_URL}?search=${encodeURIComponent(query)}&limit=40&sort_by=usage`;
     const res = await this.fetcher(searchUrl, {
       headers: {

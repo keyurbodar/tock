@@ -31,7 +31,7 @@ import { domainOf } from "./support/domain.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { FileStore } from "../src/files/store.js";
 import type { SkillStore } from "../src/memory/skills.js";
-import type { ExecutionGuards } from "../src/lib/guards.js";
+import type { Guards } from "../src/runtime/Guards.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
 import { createKikoExtension } from "../src/runtime/tools/index.js";
 import { DEFAULT_OWNER, type TockDO } from "../src/do/index.js";
@@ -436,11 +436,11 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
   it("resumes paused pipelines past waiting_approval, enforces channel config & TurnBudget, and scopes background prompts", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w5-pipelines-config@test"));
     await runInDurableObject(stub, async (instance) => {
-      const doInst = instance as unknown as Pick<TockDO, "request" | "resumePipeline"> & {
+      const doInst = instance as unknown as Pick<TockDO, "request" | "resumePipeline" | "domain"> & {
         pipelines: PipelineStore;
         threads: ThreadIds;
         skills: SkillStore;
-        guards: ExecutionGuards;
+        guards: Guards["Service"];
         subagents: SubagentPool;
         models: MutableModels;
       };
@@ -624,7 +624,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       expect(allowedSkill).toBeUndefined();
 
       const nowMs = Date.now();
-      doInst.guards.startTurn("budget-sess", nowMs - 65_000);
+      doInst.domain.runSync(doInst.guards.startTurn("budget-sess", nowMs - 65_000));
       const after1m = toolHook.handlers.afterTool(
         { name: "file_read", arguments: {} },
         { output: [{ type: "text", text: "[]" }] },
@@ -632,7 +632,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       );
       expect(after1m?.output.map((p) => p.text).join("")).toContain("turn_budget_update");
 
-      doInst.guards.startTurn("budget-sess", nowMs - 310_000);
+      doInst.domain.runSync(doInst.guards.startTurn("budget-sess", nowMs - 310_000));
       const allowed5m = await toolHook.handlers.beforeTool(
         { name: "file_read", arguments: {} },
         { conversationId: "budget-sess" },

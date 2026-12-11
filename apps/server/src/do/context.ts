@@ -26,7 +26,7 @@ import type { ThreadIds, ThreadRow } from "../channels/threads.js";
 import type { Env } from "../env.js";
 import type { FileStore } from "../files/store.js";
 import type { WorkspaceStore } from "../files/workspace.js";
-import type { ExecutionGuards } from "../lib/guards.js";
+import type { Guards } from "../runtime/Guards.js";
 import type { CatalogStore } from "../mcp/catalog-store.js";
 import type { McpHub } from "../mcp/hub.js";
 import type { PluginStore } from "../mcp/plugins.js";
@@ -84,7 +84,7 @@ export interface KikoContext {
   readonly settingsStore: Settings["Service"];
   readonly vault: Vault["Service"];
   readonly memory: UnifiedMemory;
-  readonly guards: ExecutionGuards;
+  readonly guards: Guards["Service"];
   readonly mcp: McpHub;
   readonly catalog: CatalogStore;
   readonly plugins: PluginStore;

@@ -17,7 +17,7 @@ import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { Visuals } from "../src/storage/Visuals.js";
 import type { WorkspaceStore } from "../src/files/workspace.js";
-import type { ExecutionGuards } from "../src/lib/guards.js";
+import type { Guards } from "../src/runtime/Guards.js";
 import { isBackgroundReadOnlyViolation } from "../src/runtime/resilience.js";
 import {
   SPILLOVER_PRUNE_EVERY,
@@ -38,7 +38,7 @@ const testEnv = env as unknown as Env;
 interface DOInternals {
   memory: UnifiedMemory;
   vault: Vault["Service"];
-  guards: ExecutionGuards;
+  guards: Guards["Service"];
   mcp: McpHub;
   subagents: SubagentPool;
   settingsStore: Settings["Service"];

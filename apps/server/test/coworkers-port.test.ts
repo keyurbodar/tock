@@ -1,8 +1,10 @@
+import * as Effect from "effect/Effect";
 import { SELF, env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { freshGuards } from "./support/domain.js";
 import { classifyAppFailure, toolResultError } from "../src/mcp/hub.js";
 import { isOfficialRegistryEndpoint, sameEndpoint } from "../src/mcp/catalog.js";
-import { clipToolResult, ExecutionGuards, stableJson, TurnBudget } from "../src/lib/guards.js";
+import { clipToolResult, stableJson, TurnBudget } from "../src/runtime/Guards.js";
 import { normalizeWorkspacePath } from "../src/files/workspace.js";
 import { validatePipeline } from "../src/automation/pipelines.js";
 import { sha256Base64Url } from "../src/lib/crypto.js";
@@ -33,10 +35,10 @@ describe("Coworkers port: Phases 1–5", () => {
 
   it("enforces stableJson loop detection, TurnBudget stages, and tool result clipping", () => {
     expect(stableJson({ b: 2, a: 1 })).toBe(stableJson({ a: 1, b: 2 }));
-    const guards = new ExecutionGuards({ maxConsecutiveIdentical: 2, maxSubrequestsPerSlice: 10 });
-    expect(guards.checkLoop("s1", "fetch", { a: 1, b: 2 }).blocked).toBe(false);
-    expect(guards.checkLoop("s1", "fetch", { b: 2, a: 1 }).blocked).toBe(false);
-    expect(guards.checkLoop("s1", "fetch", { a: 1, b: 2 }).blocked).toBe(true);
+    const guards = freshGuards({ maxConsecutiveIdentical: 2, maxSubrequestsPerSlice: 10 });
+    expect(Effect.runSync(guards.checkLoop("s1", "fetch", { a: 1, b: 2 })).blocked).toBe(false);
+    expect(Effect.runSync(guards.checkLoop("s1", "fetch", { b: 2, a: 1 })).blocked).toBe(false);
+    expect(Effect.runSync(guards.checkLoop("s1", "fetch", { a: 1, b: 2 })).blocked).toBe(true);
 
     const budget = new TurnBudget();
     budget.start(0);
