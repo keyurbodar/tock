@@ -2,8 +2,8 @@ import { auditHtmlRender } from "@kiko/protocol/html-render";
 import { sha256Hex } from "../lib/crypto.js";
 import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type { DeliverableRecord, Deliverables } from "../storage/Deliverables.js";
-import type { UnifiedMemory } from "../memory/store.js";
-import type { ReportLedger } from "../memory/reports.js";
+import type { Memory } from "../memory/Memory.js";
+import type { Reports } from "../memory/Reports.js";
 import { searchStoredFiles, toStoredFileSummary, type FileStore } from "../files/store.js";
 import type { WorkspaceStore } from "../files/workspace.js";
 import type { Guards } from "./Guards.js";
@@ -53,11 +53,11 @@ export const KIKO_CODEMODE_DTS = `declare namespace kiko {${KIKO_CODEMODE_METHOD
 export interface DjsHostBridge {
   domain: DomainRuntime;
   vault: Vault["Service"];
-  memory: UnifiedMemory;
+  memory: Memory["Service"];
   guards: Guards["Service"];
   files: FileStore;
   workspace?: WorkspaceStore;
-  reports?: ReportLedger;
+  reports?: Reports["Service"];
   deliverables?: Deliverables["Service"];
   onDeliverablePublished?: (deliverable: DeliverableRecord) => void;
   notifyOwner: (title: string, body: string, urgency?: NotificationUrgency) => Promise<NotifyResult>;
@@ -266,10 +266,10 @@ export class DjsRuntime {
       },
       "kiko.memorySearch": (query: unknown, limit?: unknown) => {
         const rawLimit = typeof limit === "number" && Number.isFinite(limit) ? limit : 6;
-        return this.bridge.memory.searchHybrid(
+        return this.bridge.domain.runPromise(this.bridge.memory.searchHybrid(
           String(query),
           Math.min(50, Math.max(1, Math.floor(rawLimit))),
-        );
+        ));
       },
       "kiko.memorySave": (kind: unknown, content: unknown) => {
         const rawKind = String(kind);

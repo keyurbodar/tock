@@ -44,6 +44,8 @@ export interface ServerEnv {
   ALLOWED_ORIGINS?: string;
   /** Deployed server bundle version reported by /api/v1/health for 1-click user worker upgrades. */
   KIKO_SERVER_VERSION?: string;
+  /** Milliseconds a WebSocket upgrade waits for the Durable Object before 503 starting; unset means 8000. */
+  DO_START_BUDGET_MS?: string;
 }
 
 export type Env = ServerEnv;

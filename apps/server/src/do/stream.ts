@@ -12,9 +12,9 @@ import type {
   LiveState,
 } from "@kiko/protocol";
 import { isThreadId, type Threads } from "../channels/Threads.js";
-import type { ChatLog, ChatPatch } from "../runtime/chatlog.js";
+import type { ChatLog, ChatPatch } from "../runtime/ChatLog.js";
 import type { Guards } from "../runtime/Guards.js";
-import type { StepLog } from "../runtime/steps.js";
+import type { Steps } from "../runtime/Steps.js";
 import type { QueuedSend } from "../types.js";
 import {
   blockLengthsOf,
@@ -43,8 +43,8 @@ export interface SessionStreamDeps {
   readonly ctx: DurableObjectState;
   readonly harness: PiHarness;
   readonly threads: Threads["Service"];
-  readonly chatLog: ChatLog;
-  readonly steps: StepLog;
+  readonly chatLog: ChatLog["Service"];
+  readonly steps: Steps["Service"];
   readonly guards: Guards["Service"];
   readonly runningSessions: Set<string>;
   readonly queuedSessions: Set<string>;
@@ -94,7 +94,7 @@ export class SessionStreamHub {
       for (const sub of readAttachment(ws).chatSubs) {
         const curRev = this.revisions.get(sub.threadId) ?? 0;
         if (sub.seenRev > curRev) this.revisions.set(sub.threadId, sub.seenRev);
-        if (sub.seenSeq > 0) this.deps.chatLog.advanceSeq(sub.threadId, sub.seenSeq);
+        if (sub.seenSeq > 0) this.deps.domain.runSync(this.deps.chatLog.advanceSeq(sub.threadId, sub.seenSeq));
       }
     }
   }
@@ -278,8 +278,8 @@ export class SessionStreamHub {
     if (Object.values(patch).every((value) => value === undefined)) return null;
     this.seedFromSockets();
     const update = durable
-      ? this.deps.chatLog.append(threadId, patch, sentEntry)
-      : this.deps.chatLog.ephemeral(threadId, patch);
+      ? this.deps.domain.runSync(this.deps.chatLog.append(threadId, patch, sentEntry))
+      : this.deps.domain.runSync(this.deps.chatLog.ephemeral(threadId, patch));
     this.broadcastChatEvent(threadId, update, durable);
     return update;
   }
@@ -288,7 +288,7 @@ export class SessionStreamHub {
     // Read path: never create a phantom thread row for a session that has no
     // mapping (e.g. the triage conversation); key caches by the raw id then.
     const threadId = this.deps.domain.runSync(this.deps.threads.threadOfSession(sessionId)) ?? sessionId;
-    const stream = this.deps.chatLog.stream(threadId);
+    const stream = this.deps.domain.runSync(this.deps.chatLog.stream(threadId));
     const live = (view.docs["pi.live"] as LiveState | undefined) ?? null;
     const logged = loggedLive(live);
     const settled = live?.run === undefined;
@@ -319,7 +319,7 @@ export class SessionStreamHub {
 
     const steps =
       "pi.live" in view.docs
-        ? this.deps.steps.observe(sessionId, view.docs["pi.live"] as Parameters<StepLog["observe"]>[1])
+        ? this.deps.domain.runSync(this.deps.steps.observe(sessionId, view.docs["pi.live"] as Parameters<Steps["Service"]["observe"]>[1]))
         : [];
 
     const placed: { operationId: string; entryId: string }[] = [];
@@ -454,7 +454,7 @@ export class SessionStreamHub {
     this.seedFromSockets();
     const rev = (this.revisions.get(threadId) ?? 0) + 1;
     this.revisions.set(threadId, rev);
-    this.broadcastChatEvent(threadId, { type: "streaming", seq: this.deps.chatLog.stream(threadId).seq, rev, ...body });
+    this.broadcastChatEvent(threadId, { type: "streaming", seq: this.deps.domain.runSync(this.deps.chatLog.stream(threadId)).seq, rev, ...body });
   }
 
   async conversationDoc(sessionId: string, kind: string): Promise<unknown> {
@@ -599,14 +599,14 @@ export class SessionStreamHub {
       const resumed =
         payload.streamId !== undefined &&
         payload.seq !== undefined &&
-        this.deps.chatLog.replayable(threadId, payload.streamId, payload.seq);
+        this.deps.domain.runSync(this.deps.chatLog.replayable(threadId, payload.streamId, payload.seq));
 
       const snapshot = resumed ? undefined : await this.snapshotFor(threadId, watchWasLive);
       if (!this.isPendingSubscribe(ws, requestId) || ws.readyState !== 1) return;
 
       const from = resumed ? payload.seq! : snapshot!.seq;
-      const updates = this.deps.chatLog
-        .after(threadId, from)
+      const updates = this.deps.domain.runSync(this.deps.chatLog
+        .after(threadId, from))
         .map((update) => (update.entries ? { ...update, entries: update.entries.map(omitToolBodies) } : update));
       const head: ChatEvent[] = snapshot === undefined ? [] : [snapshot];
       const lastSeq = updates.at(-1)?.seq ?? from;
@@ -647,10 +647,10 @@ export class SessionStreamHub {
     let live: LiveState | null = null;
     let rawEntries: readonly { readonly id: unknown }[] = [];
     let queued: QueuedSend[] = [];
-    let stream = this.deps.chatLog.stream(threadId);
+    let stream = this.deps.domain.runSync(this.deps.chatLog.stream(threadId));
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const seqBefore = this.deps.chatLog.stream(threadId).seq;
+      const seqBefore = this.deps.domain.runSync(this.deps.chatLog.stream(threadId)).seq;
       [live, rawEntries, queued] =
         session === undefined
           ? [null, [] as readonly { readonly id: unknown }[], [] as QueuedSend[]]
@@ -660,7 +660,7 @@ export class SessionStreamHub {
               this.queuedSends(session).catch(() => [] as QueuedSend[]),
             ]);
       this.flushStreaming(threadId);
-      stream = this.deps.chatLog.stream(threadId);
+      stream = this.deps.domain.runSync(this.deps.chatLog.stream(threadId));
       if (stream.seq === seqBefore) break;
     }
 
@@ -669,7 +669,7 @@ export class SessionStreamHub {
     const stamped = this.stampLiveMessage(threadId, live?.generation?.message ?? null);
     const logged = loggedLive(live);
     if (logged === null || logged.run === undefined) {
-      this.deps.chatLog.markSent(threadId, entries.at(-1)?.id);
+      this.deps.domain.runSync(this.deps.chatLog.markSent(threadId, entries.at(-1)?.id));
     }
 
     const hasBaseline = preserveSharedBaselines && this.liveSent.has(threadId);
@@ -691,7 +691,7 @@ export class SessionStreamHub {
       live: logged,
       streaming,
       rev: this.revisions.get(threadId) ?? 0,
-      steps: session === undefined ? [] : Object.values(this.deps.steps.list(session)),
+      steps: session === undefined ? [] : Object.values(this.deps.domain.runSync(this.deps.steps.list(session))),
       queued,
       placed: [],
     };

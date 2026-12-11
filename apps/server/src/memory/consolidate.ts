@@ -1,5 +1,8 @@
 import { contentText, type Api, type Model, type Models } from "@earendil-works/pi-ai";
-import { arr, compile, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { MEMORY_TOPICS, type MemoryTopic } from "@kiko/protocol";
 import { pruneByCutoff } from "../lib/sql.js";
 import type { MemoryItem } from "../types.js";
@@ -30,17 +33,28 @@ export interface MemoryConsolidationFailure {
   readonly createdAt: number;
 }
 
-export function recordConsolidationFailureRow(sql: SqlStorage, sessionId: string, error: string): void {
+export function recordConsolidationFailureRow(
+  sql: SqlStorage,
+  sessionId: string,
+  error: string,
+): void {
   sql.exec(
     `INSERT INTO tock_memory_failures (session_id, error, created_at) VALUES (?, ?, ?)`,
     sessionId,
     error.slice(0, 1000),
     Date.now(),
   );
-  pruneByCutoff(sql, { table: "tock_memory_failures", orderColumn: "id", keep: MAX_CONSOLIDATION_FAILURES });
+  pruneByCutoff(sql, {
+    table: "tock_memory_failures",
+    orderColumn: "id",
+    keep: MAX_CONSOLIDATION_FAILURES,
+  });
 }
 
-export function listConsolidationFailureRows(sql: SqlStorage, limit = 20): MemoryConsolidationFailure[] {
+export function listConsolidationFailureRows(
+  sql: SqlStorage,
+  limit = 20,
+): MemoryConsolidationFailure[] {
   return sql
     .exec<{ id: number; session_id: string; error: string; created_at: number }>(
       `SELECT id, session_id, error, created_at FROM tock_memory_failures ORDER BY id DESC LIMIT ?`,
@@ -55,42 +69,56 @@ export function listConsolidationFailureRows(sql: SqlStorage, limit = 20): Memor
     }));
 }
 
-const MemoryTopicSchema = union([
-  lit("role"),
-  lit("people"),
-  lit("preferences"),
-  lit("projects"),
-  lit("channel_rules"),
-  lit("other"),
-]);
-
-const consolidationSchema = obj({
-  coreContent: opt(str()),
-  channelContent: opt(str()),
-  addItems: opt(
-    arr(
-      obj({
-        kind: union([lit("fact"), lit("decision"), lit("summary"), lit("preference")]),
-        topic: opt(MemoryTopicSchema),
-        content: str({ minLength: 1 }),
-        keywords: opt(str()),
-        scope: opt(union([lit("global"), lit("channel")])),
-        supersedesId: opt(str()),
+/** What the consolidation model must return; anything else is a failed consolidation, not a partial write. */
+const ConsolidationReply = Schema.Struct({
+  coreContent: Schema.optional(Schema.String),
+  channelContent: Schema.optional(Schema.String),
+  addItems: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        kind: Schema.Literals(["fact", "decision", "summary", "preference"]),
+        topic: Schema.optional(
+          Schema.Literals(["role", "people", "preferences", "projects", "channel_rules", "other"]),
+        ),
+        content: Schema.String.check(Schema.isMinLength(1)),
+        keywords: Schema.optional(Schema.String),
+        scope: Schema.optional(Schema.Literals(["global", "channel"])),
+        supersedesId: Schema.optional(Schema.String),
       }),
     ),
   ),
 });
+const decodeReply = Schema.decodeUnknownOption(Schema.fromJsonString(ConsolidationReply));
 
-const consolidationValidator = compile(consolidationSchema);
+export class ConsolidationFailed extends Schema.TaggedError<ConsolidationFailed>()(
+  "ConsolidationFailed",
+  {
+    reason: Schema.Literals(["no_json_object", "schema_invalid"]),
+  },
+) {
+  override get message(): string {
+    return this.reason === "no_json_object"
+      ? "consolidation_no_json_object"
+      : "consolidation_schema_invalid";
+  }
+}
 
 const TOPIC_LIST_TEXT = MEMORY_TOPICS.join("|");
 
-export interface ConsolidationStoreLike {
-  getCore(): { content: string; version: number; updatedAt: number };
-  getChannelMemory(channelId: string): { content: string; version: number; updatedAt: number };
-  search(query: string, limit?: number, channelId?: string | null): MemoryItem[];
-  recent(limit?: number, channelId?: string | null): MemoryItem[];
-  applyBatchWithEmbeddings(batch: MemoryBatchInput): Promise<{ addedIds: string[] }>;
+export interface ConsolidationStore<E> {
+  readonly getCore: () => Effect.Effect<{ content: string; version: number; updatedAt: number }>;
+  readonly getChannelMemory: (
+    channelId: string,
+  ) => Effect.Effect<{ content: string; version: number; updatedAt: number }>;
+  readonly search: (
+    query: string,
+    limit?: number,
+    channelId?: string | null,
+  ) => Effect.Effect<MemoryItem[]>;
+  readonly recent: (limit?: number, channelId?: string | null) => Effect.Effect<MemoryItem[]>;
+  readonly applyBatchWithEmbeddings: (
+    batch: MemoryBatchInput,
+  ) => Effect.Effect<{ addedIds: string[] }, E>;
 }
 
 /** Extracts the first balanced {...} JSON object (string/escape aware). */
@@ -118,13 +146,13 @@ function extractBalancedJsonObject(raw: string): string | null {
   return null;
 }
 
-function topActiveForConsolidation(
-  store: ConsolidationStoreLike,
+const topActiveForConsolidation = Effect.fnUntraced(function* <E>(
+  store: ConsolidationStore<E>,
   transcriptText: string,
   channelId?: string | null,
-): MemoryItem[] {
-  const relevant = store.search(transcriptText.slice(-2000), 15, channelId);
-  const recent = store.recent(15, channelId);
+) {
+  const relevant = yield* store.search(transcriptText.slice(-2000), 15, channelId);
+  const recent = yield* store.recent(15, channelId);
   const seen = new Map<string, MemoryItem>();
   for (const item of [...relevant, ...recent]) {
     if (!seen.has(item.id)) {
@@ -133,21 +161,23 @@ function topActiveForConsolidation(
     }
   }
   return [...seen.values()];
-}
+});
 
-export async function consolidateMemoryWithModel(
-  store: ConsolidationStoreLike,
+/** Folds a transcript into core, channel and item memory through one model call. */
+export const consolidateMemoryWithModel = Effect.fn("Memory.consolidate")(function* <E, R>(
+  store: ConsolidationStore<E>,
   models: Models,
   model: Model<Api>,
   sessionId: string,
   transcriptText: string,
-  redact?: (text: string) => Promise<string>,
+  redact: ((text: string) => Effect.Effect<string, R>) | undefined,
   channelId?: string | null,
-): Promise<{ updated: boolean; addedFacts: number }> {
-  const scrubbedTranscript = redact ? await redact(transcriptText) : transcriptText;
-  const currentCore = store.getCore().content;
-  const currentChannel = channelId ? store.getChannelMemory(channelId).content : "";
-  const existingActive = topActiveForConsolidation(store, scrubbedTranscript, channelId);
+) {
+  const scrub = (text: string) => (redact ? redact(text) : Effect.succeed(text));
+  const scrubbedTranscript = yield* scrub(transcriptText);
+  const currentCore = (yield* store.getCore()).content;
+  const currentChannel = channelId ? (yield* store.getChannelMemory(channelId)).content : "";
+  const existingActive = yield* topActiveForConsolidation(store, scrubbedTranscript, channelId);
   const activeFactsBlock =
     existingActive.length > 0
       ? existingActive
@@ -170,53 +200,39 @@ export async function consolidateMemoryWithModel(
 
   const userPrompt = [
     `Current Global Core Memory:\n${currentCore || "(empty)"}`,
-    ...(channelId ? [`Current Channel Memory (${channelId}):\n${currentChannel || "(empty)"}`] : []),
+    ...(channelId
+      ? [`Current Channel Memory (${channelId}):\n${currentChannel || "(empty)"}`]
+      : []),
     `Existing Active Memory (top 15):\n${activeFactsBlock}`,
     `Recent Transcript (session ${sessionId}):\n${scrubbedTranscript.slice(-8000)}`,
   ].join("\n\n");
 
-  const msg = await models.completeSimple(
-    model,
-    { systemPrompt, messages: [{ role: "user", content: userPrompt, timestamp: Date.now() }] },
-    { sessionId: `kiko-mem-${sessionId}` },
+  const now = yield* Clock.currentTimeMillis;
+  const msg = yield* Effect.promise(() =>
+    models.completeSimple(
+      model,
+      { systemPrompt, messages: [{ role: "user", content: userPrompt, timestamp: now }] },
+      { sessionId: `kiko-mem-${sessionId}` },
+    ),
   );
   const raw = contentText(msg.content).trim();
   const jsonText = extractBalancedJsonObject(raw);
-  if (!jsonText) {
-    throw new Error("consolidation_no_json_object");
-  }
+  if (!jsonText) return yield* new ConsolidationFailed({ reason: "no_json_object" });
+  const reply = decodeReply(jsonText);
+  if (Option.isNone(reply)) return yield* new ConsolidationFailed({ reason: "schema_invalid" });
+  const parsed = reply.value;
 
-  let rawParsed: unknown;
-  try {
-    rawParsed = JSON.parse(jsonText);
-  } catch (err) {
-    throw new Error(
-      `consolidation_invalid_json:${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
-  const validated = consolidationValidator.validate(rawParsed);
-  if (!validated.ok) {
-    throw new Error("consolidation_schema_invalid");
-  }
-  const parsed = validated.value;
-
-  const coreContent =
-    typeof parsed.coreContent === "string" && parsed.coreContent.trim()
-      ? redact
-        ? await redact(parsed.coreContent.trim())
-        : parsed.coreContent.trim()
-      : undefined;
-
+  const coreContent = parsed.coreContent?.trim()
+    ? yield* scrub(parsed.coreContent.trim())
+    : undefined;
   const channelContent =
-    channelId && typeof parsed.channelContent === "string" && parsed.channelContent.trim()
-      ? redact
-        ? await redact(parsed.channelContent.trim())
-        : parsed.channelContent.trim()
+    channelId && parsed.channelContent?.trim()
+      ? yield* scrub(parsed.channelContent.trim())
       : undefined;
 
   const activeById = new Map(existingActive.map((item) => [item.id, item]));
-  const addItems = await Promise.all(
-    (parsed.addItems ?? []).map(async (i) => {
+  const addItems = yield* Effect.forEach(parsed.addItems ?? [], (i) =>
+    Effect.gen(function* () {
       const itemChannelId = i.scope === "channel" && channelId ? channelId : null;
       const candidateId = i.supersedesId?.trim() || undefined;
       const target = candidateId ? activeById.get(candidateId) : undefined;
@@ -226,12 +242,8 @@ export async function consolidateMemoryWithModel(
       return {
         kind: i.kind,
         topic: (i.topic ?? "other") as MemoryTopic,
-        content: redact ? await redact(i.content) : i.content,
-        keywords: i.keywords
-          ? redact
-            ? await redact(i.keywords.trim())
-            : i.keywords.trim()
-          : "",
+        content: yield* scrub(i.content),
+        keywords: i.keywords ? yield* scrub(i.keywords.trim()) : "",
         supersedesId,
         sourceSessionId: sessionId,
         channelId: itemChannelId,
@@ -239,15 +251,12 @@ export async function consolidateMemoryWithModel(
     }),
   );
 
-  const res = await store.applyBatchWithEmbeddings({
+  const res = yield* store.applyBatchWithEmbeddings({
     coreContent,
     channelId,
     channelContent,
     coreSource: `consolidate:${sessionId}`,
     addItems,
   });
-  return {
-    updated: true,
-    addedFacts: res.addedIds.length,
-  };
-}
+  return { updated: true, addedFacts: res.addedIds.length };
+});

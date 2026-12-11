@@ -10,7 +10,7 @@ import { normalizeWorkspacePath } from "../src/files/workspace.js";
 import { validatePipeline } from "../src/automation/pipelines.js";
 import { sha256Base64Url } from "../src/lib/crypto.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
-import type { UnifiedMemory } from "../src/memory/store.js";
+import type { Memory } from "../src/memory/Memory.js";
 import type { WorkspaceStore } from "../src/files/workspace.js";
 import type { Threads } from "../src/channels/Threads.js";
 import type { RoutineStore } from "../src/automation/routines.js";
@@ -58,7 +58,7 @@ describe("Coworkers port: Phases 1–5", () => {
     await runInDurableObject(stub, async (instance) => {
       const { threads, memory } = instance as unknown as {
         threads: Threads["Service"];
-        memory: UnifiedMemory;
+        memory: Memory["Service"];
       };
       const domain = domainOf(instance);
       const chId = crypto.randomUUID();
@@ -77,7 +77,7 @@ describe("Coworkers port: Phases 1–5", () => {
       domain.runSync(threads.bind(ch2, "sess-other"));
       expect(() => domain.runSync(threads.configureChannel(ch2, { emailAlias: "finance" }))).toThrow("email_alias_taken");
 
-      memory.applyBatch({
+      domain.runSync(memory.applyBatch({
         coreContent: "Owner lives in SF.",
         channelId: chId,
         channelContent: "Q4 budget is $50k.",
@@ -86,25 +86,25 @@ describe("Coworkers port: Phases 1–5", () => {
           { kind: "decision", content: "Use Stripe for Q4 invoicing.", channelId: chId },
           { kind: "fact", content: "Unrelated ch2 secret project.", channelId: ch2 },
         ],
-      });
+      }));
 
-      expect(memory.getChannelMemory(chId).content).toBe("Q4 budget is $50k.");
+      expect(domain.runSync(memory.getChannelMemory(chId)).content).toBe("Q4 budget is $50k.");
 
-      const hits = memory.search("Stripe Q4", 5, chId);
+      const hits = domain.runSync(memory.search("Stripe Q4", 5, chId));
       expect(hits.some((h) => h.content.includes("Stripe for Q4"))).toBe(true);
       expect(hits.some((h) => h.channelId === ch2)).toBe(false);
 
-      const ctx = memory.renderStableContext(chId);
+      const ctx = domain.runSync(memory.renderStableContext(chId));
       expect(ctx).toContain("## Core Memory");
       expect(ctx).toContain("## Channel Memory");
       expect(ctx).toContain("Q4 budget is $50k.");
 
-      memory.applyBatch({ channelId: chId, channelContent: "Q4 budget revised to $60k." });
-      const revs = memory.listChannelRevisions(chId);
+      domain.runSync(memory.applyBatch({ channelId: chId, channelContent: "Q4 budget revised to $60k." }));
+      const revs = domain.runSync(memory.listChannelRevisions(chId));
       expect(revs.length).toBeGreaterThanOrEqual(2);
-      const restored = memory.restoreChannelRevision(chId, revs[revs.length - 1]!.id);
+      const restored = domain.runSync(memory.restoreChannelRevision(chId, revs[revs.length - 1]!.id));
       expect(restored.restored).toBe(true);
-      expect(memory.getChannelMemory(chId).content).toBe("Q4 budget is $50k.");
+      expect(domain.runSync(memory.getChannelMemory(chId)).content).toBe("Q4 budget is $50k.");
     });
   });
 

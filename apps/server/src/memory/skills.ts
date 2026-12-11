@@ -5,7 +5,11 @@ import * as Yaml from "effect/encoding/Yaml";
 import * as Result from "effect/Result";
 import { sha256Hex } from "../lib/crypto.js";
 import { runBounded } from "../lib/effect.js";
-import { deleteReturningChanged, parseJsonStringList, type StoreChangeListener } from "../lib/sql.js";
+import {
+  deleteReturningChanged,
+  parseJsonStringList,
+  type StoreChangeListener,
+} from "../lib/sql.js";
 import type { Guards } from "../runtime/Guards.js";
 import type { SkillRecord } from "../types.js";
 
@@ -143,7 +147,10 @@ export class SkillStore {
       .map((r) => this.mapRow(r));
   }
 
-  listForChannel(channelId?: string | null, allowedSkills?: readonly string[] | null): SkillRecord[] {
+  listForChannel(
+    channelId?: string | null,
+    allowedSkills?: readonly string[] | null,
+  ): SkillRecord[] {
     const allowSet = allowedSkills ? new Set(allowedSkills) : null;
     const rows = this.sql
       .exec(`SELECT ${SKILL_COLUMNS} FROM tock_skills WHERE enabled = 1 ORDER BY name ASC`)
@@ -204,7 +211,12 @@ export class SkillStore {
     const name = isPrefixedId(rawName) ? rawName : slugifySkillName(rawName) || newSkillId();
     const incomingSource = input.source ?? "manual";
     const existing = this.get(name);
-    if (incomingSource.startsWith("plugin:") && existing && existing.source && existing.source !== incomingSource) {
+    if (
+      incomingSource.startsWith("plugin:") &&
+      existing &&
+      existing.source &&
+      existing.source !== incomingSource
+    ) {
       return existing;
     }
     const description = input.description ?? parsed.description ?? "";
@@ -278,7 +290,11 @@ export class SkillStore {
   delete(nameOrId: string): boolean {
     const name = this.resolveName(nameOrId);
     if (!name) return false;
-    const deleted = deleteReturningChanged(this.sql, `DELETE FROM tock_skills WHERE name = ?`, name);
+    const deleted = deleteReturningChanged(
+      this.sql,
+      `DELETE FROM tock_skills WHERE name = ?`,
+      name,
+    );
     if (deleted) this.onChange?.({ action: "delete", id: name });
     return deleted;
   }
@@ -442,14 +458,12 @@ export class SkillStore {
       }>;
     };
 
-    const candidates = (idx.skills ?? [])
-      .slice(0, 5)
-      .flatMap((item) => {
-        if (!item.url) return [];
-        const skillUrl = new URL(item.url, parsedUrl.origin);
-        if (skillUrl.origin !== parsedUrl.origin) return [];
-        return [{ item, skillUrl }];
-      });
+    const candidates = (idx.skills ?? []).slice(0, 5).flatMap((item) => {
+      if (!item.url) return [];
+      const skillUrl = new URL(item.url, parsedUrl.origin);
+      if (skillUrl.origin !== parsedUrl.origin) return [];
+      return [{ item, skillUrl }];
+    });
 
     const skillBudget = this.reserveUpTo(candidates.length);
     const loaded = (

@@ -1,14 +1,16 @@
+import * as Effect from "effect/Effect";
 import { env, runInDurableObject } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { CompactionTask, ToolTask, type HookRegistration } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
+import { memoryRuntime } from "./support/domain.js";
 import type { EmailStore } from "../src/channels/email.js";
 import type { Threads } from "../src/channels/Threads.js";
 import { DjsRuntime } from "../src/runtime/djs.js";
 import type { Deliverables } from "../src/storage/Deliverables.js";
 import type { Tasks } from "../src/storage/Tasks.js";
 import type { Mcp } from "../src/mcp/Mcp.js";
-import type { UnifiedMemory } from "../src/memory/store.js";
+import type { Memory } from "../src/memory/Memory.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import type { FileStore } from "../src/files/store.js";
 import type { Settings } from "../src/storage/Settings.js";
@@ -34,7 +36,7 @@ import type { WorkerEnv as Env } from "../src/worker-env.js";
 const testEnv = env as unknown as Env;
 
 interface DOInternals {
-  memory: UnifiedMemory;
+  memory: Memory["Service"];
   vault: Vault["Service"];
   guards: Guards["Service"];
   mcp: Mcp["Service"];
@@ -300,12 +302,12 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       );
       expect(JSON.parse(firstText(pipeResumeRes)).id).toBe("run-9");
 
-      doInst.memory.applyBatch({
+      doInst.domain.runSync(doInst.memory.applyBatch({
         addItems: [
           { kind: "fact", topic: "projects", content: "Kiko Wave 2" },
           { kind: "preference", topic: "preferences", content: "Concise replies" },
         ],
-      });
+      }));
       const topicsRes = await toolByName("memory_manage").execute(
         { action: "topics" } as never,
         api,
@@ -414,7 +416,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w6-prompt-cache@test"));
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
-      doInst.memory.applyBatch({ coreContent: "Owner is building Kiko." });
+      doInst.domain.runSync(doInst.memory.applyBatch({ coreContent: "Owner is building Kiko." }));
 
       const ext = createKikoExtension(makeDeps(doInst));
       const sectionKeys = (ext.sections ?? []).map((s) => s.key);
@@ -449,11 +451,11 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
 
   it("runs async hybrid recall in kiko_recall (preferring renderQueryRecallHybrid when present, else searchHybrid)", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w6-async-recall@test"));
-    await runInDurableObject(stub, async (instance) => {
+    await runInDurableObject(stub, async (instance, state) => {
       const doInst = instance as unknown as DOInternals;
-      doInst.memory.applyBatch({
+      doInst.domain.runSync(doInst.memory.applyBatch({
         addItems: [{ kind: "decision", content: "Use Cloudflare Durable Objects for Kiko storage." }],
-      });
+      }));
 
       const extFallback = createKikoExtension(
         makeDeps(doInst, {
@@ -467,10 +469,8 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       expect(String(fallbackText)).toContain("## Relevant Memory");
       expect(String(fallbackText)).toContain("Cloudflare Durable Objects");
 
-      const customMemory = Object.assign(Object.create(doInst.memory) as UnifiedMemory, {
-        async renderQueryRecallHybrid(query: string) {
-          return `## Relevant Memory\n- (fact, global) hybrid-hit:${query}`;
-        },
+      const customMemory = Object.assign(Object.create(doInst.memory) as Memory["Service"], {
+        renderQueryRecallHybrid: (query: string) => Effect.succeed(`## Relevant Memory\n- (fact, global) hybrid-hit:${query}`),
       });
       const extHybrid = createKikoExtension(
         makeDeps(doInst, {
@@ -482,14 +482,21 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const hybridText = await hybridSection!.render({ conversationId: "sess-r2" } as never, BACKGROUND_CONTEXT);
       expect(hybridText).toBe("## Relevant Memory\n- (fact, global) hybrid-hit:semantic query");
 
-      const failingHybridMemory = Object.assign(Object.create(doInst.memory) as UnifiedMemory, {
-        async searchHybrid() {
-          throw new Error("embedder_unavailable");
-        },
+      const failing = memoryRuntime(state, async () => {
+        throw new Error("embedder_unavailable");
       });
+      // An embedded item makes hybrid recall ask the embedder for the query vector.
+      failing.runtime.runSync(
+        failing.memory.applyBatch({
+          addItems: [
+            { kind: "fact", topic: "projects", content: "Cloudflare Durable Objects hold state", embedding: new Float32Array([1, 0, 0]) },
+          ],
+        }),
+      );
       const extFtsFallback = createKikoExtension(
         makeDeps(doInst, {
-          memory: failingHybridMemory,
+          domain: failing.runtime,
+          memory: failing.memory,
           getLastUserQuery: () => "Cloudflare Durable Objects",
         }),
       );
@@ -723,7 +730,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         `return await kiko.memorySave("fact", "Used key sk_live_supersecret_999 for billing");`,
       );
       expect(redactedSave.ok).toBe(true);
-      const recent = doInst.memory.recent(5);
+      const recent = doInst.domain.runSync(doInst.memory.recent(5));
       expect(recent[0]?.content).not.toContain("sk_live_supersecret_999");
       expect(recent[0]?.content).toContain("[REDACTED");
 

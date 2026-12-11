@@ -171,17 +171,17 @@ export async function consolidateSessionMemory(
   if (!model) return;
   const channelId = ctx.domain.runSync(ctx.threads.channelConfigBySession(sessionId))?.threadId ?? null;
   try {
-    await ctx.memory.consolidateWithModel(
+    await ctx.domain.runPromise(ctx.memory.consolidateWithModel(
       ctx.models,
       model,
       sessionId,
       entries.map((e) => JSON.stringify(e)).join("\n"),
-      (text) => ctx.domain.runPromise(ctx.vault.redact(text)),
+      (text) => ctx.vault.redact(text),
       channelId,
-    );
+    ));
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    ctx.memory.recordConsolidationFailure(sessionId, msg);
+    ctx.domain.runSync(ctx.memory.recordConsolidationFailure(sessionId, msg));
     console.warn(`consolidateSessionMemory failed for ${sessionId}:`, msg);
   }
 }
@@ -200,7 +200,7 @@ export async function notifyOwner(
     return { delivered: false, queued: true, urgency };
   }
   const ts = Date.now();
-  ctx.notes.put([{ id: `push:${ts}`, chat: sessionId ?? null, tone: urgency === "urgent" ? "needs" : "done", title, body, at: ts }]);
+  ctx.domain.runSync(ctx.notes.put([{ id: `push:${ts}`, chat: sessionId ?? null, tone: urgency === "urgent" ? "needs" : "done", title, body, at: ts }]));
   ctx.announce("notification.push", { title, body, urgency, ts, ...(sessionId ? { sessionId } : {}) });
   if (ctx.stream.watchers() === 0) await ctx.push.deliverOffline(title, body, urgency, sessionId);
   return { delivered: true, queued: false, urgency };
@@ -223,7 +223,7 @@ export async function importBackupAndSync(
   bytes: Uint8Array,
 ): Promise<{ restored: Record<string, number> }> {
   const result = await importPortableZip(ctx.ctx.storage, bytes);
-  ctx.memory.invalidateCaches();
+  ctx.domain.runSync(ctx.memory.invalidateCaches());
   await ctx.routines.resyncAll(ctx.domain.runSync(ctx.settingsStore.get()).timezone);
   return result;
 }

@@ -1,6 +1,12 @@
 import { env as testEnv } from "cloudflare:test";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Mcp from "../../src/mcp/Mcp.js";
+import * as Embeddings from "../../src/memory/Embeddings.js";
+import * as Memory from "../../src/memory/Memory.js";
+import { DoStorage } from "../../src/platform/DoStorage.js";
 import type { McpClientCapability } from "../../src/platform/DoMcpClient.js";
 import * as Guards from "../../src/runtime/Guards.js";
 import { makeDomainRuntime } from "../../src/platform/DomainRuntime.js";
@@ -157,4 +163,77 @@ export const mcpWith = (
     testSeed({ ctx: state, env: testEnv as unknown as WorkerEnv, mcpClient, announce: onAnnounce }),
   );
   return { domain, mcp: view(domain, domain.runSync(Mcp.Mcp), MCP_ASYNC) };
+};
+
+/** A Clock whose wall time is `now()`, for tests that step time by hand. */
+export const manualClock = (now: () => number): Clock.Clock => {
+  const base = Effect.runSync(Clock.clockWith(Effect.succeed));
+  return Object.assign(Object.create(base) as Clock.Clock, {
+    currentTimeMillisUnsafe: now,
+    currentTimeMillis: Effect.sync(now),
+  });
+};
+
+/** Every method of `service` run synchronously through `domain`, optionally on a given Clock. */
+export const syncView = <S extends object>(
+  domain: DomainRuntime,
+  service: S,
+  clock?: Clock.Clock,
+) =>
+  new Proxy(service, {
+    get: (target, key) => {
+      const method = Reflect.get(target, key);
+      if (typeof method !== "function") return method;
+      return (...args: unknown[]) => {
+        const effect = (method as (...a: unknown[]) => Effect.Effect<unknown>)(...args);
+        return domain.runSync(clock ? Effect.provideService(effect, Clock.Clock, clock) : effect);
+      };
+    },
+  }) as unknown as Mixed<S, never>;
+
+const MEMORY_ASYNC = [
+  "searchHybrid",
+  "applyBatchWithEmbeddings",
+  "renderQueryRecallHybrid",
+  "consolidateWithModel",
+] as const;
+
+/** A runtime holding only Memory over `state`, embedding with `embed` (or with embeddings off when omitted). */
+export const memoryRuntime = (
+  state: DurableObjectState,
+  embed?: (texts: readonly string[]) => Promise<readonly Float32Array[]>,
+) => {
+  const embeddings = Embeddings.Embeddings.of({
+    configured: embed !== undefined,
+    embed: (texts) =>
+      embed
+        ? Effect.tryPromise({
+            try: () => embed(texts),
+            catch: (cause) =>
+              new Embeddings.EmbeddingFailed({
+                reason: "transport",
+                provider: "test",
+                detail: cause instanceof Error ? cause.message : String(cause),
+              }),
+          })
+        : Effect.succeed([]),
+  });
+  const runtime = ManagedRuntime.make(
+    Memory.layer.pipe(
+      Layer.provide(Layer.succeed(Embeddings.Embeddings, embeddings)),
+      Layer.provide(
+        Layer.succeed(DoStorage, DoStorage.of({ storage: state.storage, sql: state.storage.sql })),
+      ),
+    ),
+  );
+  return { runtime: runtime as unknown as DomainRuntime, memory: runtime.runSync(Memory.Memory) };
+};
+
+/** The Memory service over `state`, embedding with `embed` (or with embeddings switched off when omitted). */
+export const memoryWith = (
+  state: DurableObjectState,
+  embed?: (texts: readonly string[]) => Promise<readonly Float32Array[]>,
+) => {
+  const { runtime, memory } = memoryRuntime(state, embed);
+  return view(runtime, memory, MEMORY_ASYNC);
 };
