@@ -19,10 +19,6 @@ const parsed = (text: string): unknown => {
   }
 };
 
-/**
- * A model that plays one script per turn: the turn whose user text contains a key calls that key's tools one at a
- * time, each step seeing the results so far, then answers "done: <user text>". Every other turn just answers.
- */
 export const scriptedAgent = (turns: Readonly<Record<string, readonly Step[]>>, steps = 60): FauxResponseStep[] => {
   const respond: FauxResponseStep = (context) => {
     const messages: readonly Message[] = context.messages;
@@ -40,7 +36,6 @@ export const scriptedAgent = (turns: Readonly<Record<string, readonly Step[]>>, 
   return Array.from({ length: steps }, () => respond);
 };
 
-/** The tool results of every turn in a transcript, in order. */
 export const toolOutcomes = (messages: readonly { role: string; toolName?: string; content: unknown; isError?: boolean }[]): ToolOutcome[] =>
   messages.flatMap((message) =>
     message.role === "toolResult" ? [{ name: message.toolName ?? "", isError: message.isError === true, value: parsed(textOf(message.content)) }] : [],
