@@ -190,10 +190,6 @@ const deploy = Effect.fn("Deploy.upgrade")(function* (request: Request, env: Con
 
 const route = Effect.fn("ControlPlane.fetch")(function* (request: Request, env: ControlPlaneEnv) {
   const url = new URL(request.url);
-  if (url.protocol === "http:" && url.hostname === "app.kiko.works") {
-    url.protocol = "https:";
-    return Response.redirect(url.toString(), 301);
-  }
   // Packaged backend bundles are read through the ASSETS binding by the deploy code and never served publicly.
   if (url.pathname.startsWith("/_bundles/") || !url.pathname.startsWith("/api/control/")) {
     return json({ ok: false, error: "not_found" }, 404);
