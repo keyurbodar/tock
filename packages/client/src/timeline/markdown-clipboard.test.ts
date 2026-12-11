@@ -96,22 +96,31 @@ class FakeElement {
       return null;
     }
     const childOnly = selector.startsWith(":scope > ");
-    const [target, ...rest] = (childOnly ? selector.slice(":scope > ".length) : selector).split(
+    const [step = "", ...rest] = (childOnly ? selector.slice(":scope > ".length) : selector).split(
       " > ",
     );
+    const [target, ...descendant] = step.split(" ");
     const matches = (element: FakeElement): boolean => {
+      if (target === "*") return true;
       if (target === 'input[type="checkbox"]') {
         return element.tagName === "INPUT" && element.getAttribute("type") === "checkbox";
       }
+      const attribute = /^\[([\w-]+)\]$/.exec(target ?? "")?.[1];
+      if (attribute) return element.hasAttribute(attribute);
       return element.tagName === target?.toUpperCase();
     };
     const search = (parent: FakeElement): FakeElement | null => {
       for (const child of parent.childNodes) {
         if (!(child instanceof FakeElement)) continue;
         if (matches(child)) {
-          if (rest.length === 0) return child;
-          const nested = child.querySelector(`:scope > ${rest.join(" > ")}`);
-          if (nested) return nested;
+          if (descendant.length > 0) {
+            const nested = child.querySelector(descendant.join(" "));
+            if (nested) return nested;
+          } else if (rest.length === 0) return child;
+          else {
+            const nested = child.querySelector(`:scope > ${rest.join(" > ")}`);
+            if (nested) return nested;
+          }
         }
         if (!childOnly) {
           const nested = search(child);
@@ -430,6 +439,61 @@ describe("serializeRenderedMarkdownFragment", () => {
     );
   });
 
+  it("copies only the code when the selection is one list item's code block", () => {
+    const container = new FakeElement("DIV").append(
+      new FakeElement("UL").append(new FakeElement("LI").append(renderedCodeBlock(["npm install", "npm test"]))),
+    );
+
+    expect(serializeRenderedMarkdownFragment(asNode(container))).toBe("npm install\nnpm test");
+  });
+
+  it("joins a list item's broken lines without blank lines between them", () => {
+    const list = new FakeElement("UL").append(
+      new FakeElement("LI").append(
+        new FakeText("first"),
+        new FakeElement("BR"),
+        new FakeElement("BR"),
+        new FakeText("second"),
+      ),
+    );
+
+    expect(serializeRenderedMarkdownFragment(asNode(new FakeElement("DIV").append(list)))).toBe(
+      "- first\n  second",
+    );
+  });
+
+  it("keeps spaced operators and intraword underscores literal, so the copy reads back as shown", () => {
+    const text = "2 * 3 = 6 for snake_case_name and a ~~ b";
+    const container = new FakeElement("DIV").append(new FakeElement("P").append(new FakeText(text)));
+    const copied = serializeRenderedMarkdownFragment(asNode(container));
+
+    expect(copied).toBe(text);
+    expect(textOf(readBack(copied))).toBe(text);
+  });
+
+  it("copies a collapsible section as HTML details with its summary and Markdown content", () => {
+    const details = (attributes: Record<string, string>, ...children: FakeElement[]) =>
+      new FakeElement("DIV").append(
+        new FakeElement("DIV", [], { "data-markdown-details": "", ...attributes }).append(...children),
+      );
+    const open = details(
+      { "data-markdown-details-open": "true" },
+      new FakeElement("DIV", [], { "data-markdown-details-summary": "" }).append(new FakeText(" Why? ")),
+      new FakeElement("DIV").append(
+        new FakeElement("DIV", [], { "data-markdown-details-content": "" }).append(
+          new FakeElement("P").append(new FakeElement("STRONG").append(new FakeText("Because"))),
+        ),
+      ),
+    );
+
+    expect(serializeRenderedMarkdownFragment(asNode(open))).toBe(
+      "<details open>\n<summary>Why?</summary>\n\n**Because**\n</details>",
+    );
+    expect(serializeRenderedMarkdownFragment(asNode(details({})))).toBe(
+      "<details>\n<summary>Details</summary>\n</details>",
+    );
+  });
+
   it("omits fences when a selection past the last line drags in the whole code block", () => {
     const container = new FakeElement("DIV").append(
       renderedCodeBlock(["printf '%s' 'TOKEN' | gh secret set CLOUDFLARE_API_TOKEN"]),
@@ -509,6 +573,37 @@ describe("copying rendered Markdown tables", () => {
     const link = cells[3]![0]!.children[0]!;
     expect(link.type === "element" && decodeURI(String(link.properties.href))).toBe(
       "https://example.com/?q=a|b",
+    );
+  });
+
+  it("pads merged cells with empty ones so every row keeps its columns", () => {
+    const cell = (tag: string, text: string, attributes: Record<string, string> = {}) =>
+      new FakeElement(tag, [], attributes).append(new FakeText(text));
+    const table = new FakeElement("TABLE").append(
+      new FakeElement("THEAD").append(
+        new FakeElement("TR").append(cell("TH", "A", { colspan: "2" }), cell("TH", "B")),
+      ),
+      new FakeElement("TBODY").append(
+        new FakeElement("TR").append(
+          cell("TD", "1", { rowspan: "2" }),
+          cell("TD", "2", { colspan: "x" }),
+          cell("TD", "3", { rowspan: "2" }),
+        ),
+        new FakeElement("TR").append(cell("TD", "4")),
+        new FakeElement("TR").append(cell("TD", "5", { rowspan: "0" }), cell("TD", "6", { colspan: "0" }), cell("TD", "7")),
+        new FakeElement("TR"),
+      ),
+    );
+
+    expect(serializeTableElementToMarkdown(asNode(table) as Element)).toBe(
+      [
+        "| A |  | B |",
+        "| --- | --- | --- |",
+        "| 1 | 2 | 3 |",
+        "|  | 4 |  |",
+        "| 5 | 6 | 7 |",
+        "|  |",
+      ].join("\n"),
     );
   });
 
