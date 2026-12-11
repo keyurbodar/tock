@@ -18,6 +18,8 @@ export interface ScenarioEnv {
 
 export interface OpenOptions {
   readonly path?: string
+  /** The origin the app believes it runs on; anything but app.kiko.works runs it self-hosted (no sign-in). */
+  readonly host?: string
   readonly mobile?: boolean
   /** Runs before navigation: routes, init scripts, cookies. */
   readonly setup?: (context: BrowserContext) => Promise<void>
@@ -51,7 +53,8 @@ export async function makeEnv(origin: string): Promise<ScenarioEnv> {
           : { viewport: { width: 1280, height: 800 } },
       )
       sessions.push(context)
-      await context.route(`${APP}/**`, async (route) => {
+      const host = options.host ?? APP
+      await context.route(`${host}/**`, async (route) => {
         const url = new URL(route.request().url())
         try {
           const response = await route.fetch({ url: `${origin}${url.pathname}${url.search}`, maxRedirects: 0 })
@@ -67,7 +70,7 @@ export async function makeEnv(origin: string): Promise<ScenarioEnv> {
       page.on("request", (request) => requests.push(request))
       page.on("pageerror", (error) => errors.push(error.message))
       const startedAt = Date.now()
-      const response = await page.goto(`${APP}${options.path ?? "/"}`, { waitUntil: "commit" })
+      const response = await page.goto(`${host}${options.path ?? "/"}`, { waitUntil: "commit" })
       if (response?.status() !== 200) throw new Error(`the local stack answered ${response?.status()} for the document`)
       return { page, context, requests, errors, startedAt }
     },
