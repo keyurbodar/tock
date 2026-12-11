@@ -3,6 +3,7 @@ import {
   Airplane01Icon,
   BarChartHorizontalIcon,
   BookOpen01Icon,
+  Brain01Icon,
   BrushCleaningIcon,
   BubbleChatIcon,
   Bug01Icon,
@@ -30,6 +31,7 @@ import {
   Layers01Icon,
   Luggage01Icon,
   Mail01Icon,
+  Megaphone01Icon,
   MapsIcon,
   NoteEditIcon,
   PaintBoardIcon,
@@ -134,6 +136,8 @@ export const inkOf = (color: DuetColor) => INK[color]
 
 /** Each channel icon's Hugeicons glyph. */
 const CHANNEL_GLYPHS: Readonly<Record<ChannelIcon, IconSvgElement>> = {
+  megaphone: Megaphone01Icon,
+  brain: Brain01Icon,
   code: CodeSquareIcon,
   "calendar-check": CalendarCheckIn01Icon,
   "chart-line-up": ChartUpIcon,
