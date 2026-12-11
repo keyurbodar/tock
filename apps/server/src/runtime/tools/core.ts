@@ -191,7 +191,7 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
     async execute(args) {
       try {
         const res = await vaultFetch(deps, args);
-        const spilled = spillToolResult(deps.workspace, res.body, { prefix: "http" });
+        const spilled = deps.domain.runSync(spillToolResult(deps.workspace, res.body, { prefix: "http" }));
         return okJson(
           spilled.spilled
             ? { status: res.status, ok: res.ok, ...(res.location !== undefined ? { location: res.location } : {}), ...spilled.envelope }

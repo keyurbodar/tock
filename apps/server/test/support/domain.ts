@@ -4,6 +4,9 @@ import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Extract from "../../src/files/Extract.js";
+import * as Files from "../../src/files/Files.js";
+import type { Workspace } from "../../src/files/Workspace.js";
 import * as Mcp from "../../src/mcp/Mcp.js";
 import * as Embeddings from "../../src/memory/Embeddings.js";
 import * as Memory from "../../src/memory/Memory.js";
@@ -202,6 +205,34 @@ export const syncView = <S extends object>(
       };
     },
   }) as unknown as Mixed<S, never>;
+
+/** A TockDO instance's Workspace with every method run synchronously, for tests written against WorkspaceStore. */
+export const workspaceOf = (instance: unknown) => {
+  const { domain, workspace } = instance as { readonly domain: DomainRuntime; readonly workspace: Workspace["Service"] };
+  return syncView(domain, workspace);
+};
+
+const FILES_ASYNC = ["put", "get", "readText", "readExtracted", "delete", "registerR2"] as const;
+
+/** A TockDO instance's Files: methods that touch R2 or extraction return promises, the rest run synchronously. */
+export const filesOf = (instance: unknown) => {
+  const { domain, files } = instance as { readonly domain: DomainRuntime; readonly files: Files.Files["Service"] };
+  return view(domain, files, FILES_ASYNC);
+};
+
+/** The Files service of a fresh runtime over `state`, storing bytes in `bucket` (SQLite blobs when omitted). */
+export const filesWith = (state: DurableObjectState, bucket?: R2Bucket) => {
+  const domain = makeDomainRuntime(
+    testSeed({ ctx: state, env: { ...(testEnv as unknown as WorkerEnv), FILES: bucket } }),
+  );
+  return view(domain, domain.runSync(Files.Files), FILES_ASYNC);
+};
+
+/** Text and metadata of a document, read by a standalone Extract service. */
+export const extractDocument = (bytes: Uint8Array, name: string, mime: string) =>
+  Effect.runPromise(
+    Extract.Extract.use((extract) => extract.extract(bytes, name, mime)).pipe(Effect.provide(Extract.layer)),
+  );
 
 const MEMORY_ASYNC = [
   "searchHybrid",

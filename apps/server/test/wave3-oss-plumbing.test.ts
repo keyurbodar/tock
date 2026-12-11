@@ -1,12 +1,11 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { ROOT_SESSION } from "agents/harness/pi";
 import { describe, expect, it } from "vitest";
-import { domainOf } from "./support/domain.js";
+import { domainOf, filesOf } from "./support/domain.js";
 import { buildRawMime, parseMimeEmail, type EmailStore } from "../src/channels/email.js";
 import { parseHead, resolveLink, type Fetcher } from "../src/http/links.js";
 import { parseFrontmatter } from "../src/memory/skill-frontmatter.js";
 import type { Skills } from "../src/memory/Skills.js";
-import type { FileStore } from "../src/files/store.js";
 import type { RoutineStore } from "../src/automation/routines.js";
 import {
   nextLocalOccurrence,
@@ -154,7 +153,7 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
     expect(multiRes.attachmentIds).toHaveLength(2);
 
     await runInDurableObject(stub, async (instance) => {
-      const { files } = instance as unknown as { files: FileStore };
+      const files = filesOf(instance);
       const storedNames = await Promise.all(
         multiRes.attachmentIds!.map(async (id) => (await files.get(id))?.meta.name),
       );

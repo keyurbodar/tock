@@ -99,6 +99,16 @@ export function channelIdFromWorkspacePath(path: string): string | null {
   return key === "main" ? MAIN_THREAD_ID : key;
 }
 
+/** Every folder above `norm`, outermost first. */
+export function parentFolderPaths(norm: string): string[] {
+  const parts = norm.replace(/^\/workspace\//, "").split("/").filter(Boolean);
+  const parents: string[] = [];
+  for (let i = 1; i < parts.length; i++) {
+    parents.push(`/workspace/${parts.slice(0, i).join("/")}`);
+  }
+  return parents;
+}
+
 export function folderFromWorkspacePath(path: string): string {
   const rel = path.replace(/^\/workspace\/?/, "");
   const idx = rel.lastIndexOf("/");

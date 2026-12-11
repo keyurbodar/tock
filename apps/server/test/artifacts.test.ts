@@ -1,6 +1,6 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { WorkspaceStore } from "../src/files/workspace.js";
+import { Workspace } from "../src/files/Workspace.js";
 import {
   ArtifactStore,
   artifactDraftDir,
@@ -9,6 +9,7 @@ import {
 } from "../src/storage/artifacts.js";
 import type { TockDO } from "../src/do/index.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
+import { runtimeFor, syncView } from "./support/domain.js";
 import { connect } from "./support/rpc.js";
 
 const testEnv = env as unknown as Env;
@@ -63,7 +64,8 @@ describe("Server Artifact Engine", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("artifact-lifecycle@test"));
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
-      const workspace = new WorkspaceStore(sql, state.storage);
+      const domain = runtimeFor(state);
+      const workspace = syncView(domain, domain.runSync(Workspace));
       const mockSched = createMockScheduler();
       const store = new ArtifactStore(sql, { workspace, scheduler: mockSched.scheduler });
 

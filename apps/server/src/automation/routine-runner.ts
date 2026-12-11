@@ -9,7 +9,7 @@ import type { Mcp } from "../mcp/Mcp.js";
 import type { Settings } from "../storage/Settings.js";
 import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type { Surfaces } from "../storage/Surfaces.js";
-import type { WorkspaceStore } from "../files/workspace.js";
+import type { Workspace } from "../files/Workspace.js";
 import type { Guards } from "../runtime/Guards.js";
 import { sha256Hex } from "../lib/crypto.js";
 import { isWithinQuietHours, type PushNotifier } from "./push.js";
@@ -113,7 +113,7 @@ export interface RoutineRunnerDeps {
   readonly tasks: Tasks["Service"];
   readonly emails: EmailStore;
   readonly webhooks: WebhookStore;
-  readonly workspace: WorkspaceStore;
+  readonly workspace: Workspace["Service"];
   readonly mcp: Mcp["Service"];
   readonly djs: DjsRuntime;
   readonly surfaces: Surfaces["Service"];
@@ -205,7 +205,7 @@ async function collectWatchPayload(
 ): Promise<{ readonly checkPayload: string; readonly hashInput: string; readonly isWatch: boolean }> {
   const scriptSource =
     routine.watchKind === "script" && routine.watchTarget
-      ? (deps.workspace.readScript(routine.watchTarget) ?? routine.checkScript)
+      ? (deps.domain.runSync(deps.workspace.readScript(routine.watchTarget)) ?? routine.checkScript)
       : routine.checkScript;
 
   if (routine.watchKind === "url") {

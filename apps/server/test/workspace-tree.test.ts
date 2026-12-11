@@ -9,8 +9,9 @@ import type { RoutineStore } from "../src/automation/routines.js";
 import type { WebhookStore } from "../src/automation/webhooks.js";
 import type { Threads } from "../src/channels/Threads.js";
 import type { TockDO } from "../src/do/index.js";
-import type { FileStore } from "../src/files/store.js";
-import { resolveWorkspacePath, type WorkspaceStore } from "../src/files/workspace.js";
+import type { Files } from "../src/files/Files.js";
+import type { Workspace } from "../src/files/Workspace.js";
+import { resolveWorkspacePath } from "../src/files/workspace-tree.js";
 import type { Guards } from "../src/runtime/Guards.js";
 import type { Mcp } from "../src/mcp/Mcp.js";
 import type { Skills } from "../src/memory/Skills.js";
@@ -27,6 +28,7 @@ import type { Tasks } from "../src/storage/Tasks.js";
 import type { Visuals } from "../src/storage/Visuals.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect } from "./support/rpc.js";
+import { workspaceOf, filesOf } from "./support/domain.js";
 
 const testEnv = env as unknown as Env;
 
@@ -39,9 +41,9 @@ interface DOInternals {
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
   routines: RoutineStore;
-  files: FileStore;
+  files: Files["Service"];
   skills: Skills["Service"];
-  workspace: WorkspaceStore;
+  workspace: Workspace["Service"];
   surfaces: Surfaces["Service"];
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
@@ -141,7 +143,7 @@ describe("Structured workspace tree filesystem", () => {
   it("renders compact ASCII tree, hides .scratch unless prefixed, and supports atomic single-file & folder move", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("ws-tree-store@test")) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (instance) => {
-      const ws = (instance as unknown as DOInternals).workspace;
+      const ws = workspaceOf(instance);
       ws.write("/workspace/channels/test/drafts/hominin.html", "x".repeat(28 * 1024));
       ws.write("/workspace/channels/test/drafts/notes.md", "v1\nline");
       ws.write("/workspace/channels/test/drafts/notes.md", "v2\nline");
@@ -308,14 +310,14 @@ describe("Structured workspace tree filesystem", () => {
       // Seed a scratch file and stored files (one duplicate name in same channel, one unique PDF/text)
       await runInDurableObject(kiko.stub, async (instance) => {
         const doInst = instance as unknown as DOInternals;
-        doInst.workspace.writeScratch("/workspace/.scratch/temp.json", '{"quantum": true}');
-        await doInst.files.put(
+        workspaceOf(doInst).writeScratch("/workspace/.scratch/temp.json", '{"quantum": true}');
+        await filesOf(doInst).put(
           "spec.md",
           "text/markdown",
           new TextEncoder().encode("# Spec v2\nQuantum telescope design updated"),
           channelId,
         );
-        await doInst.files.put(
+        await filesOf(doInst).put(
           "telemetry.txt",
           "text/plain",
           new TextEncoder().encode("Quantum sensor calibration log"),

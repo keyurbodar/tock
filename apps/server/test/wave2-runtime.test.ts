@@ -3,7 +3,7 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { CompactionTask, ToolTask, type HookRegistration } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
-import { memoryRuntime } from "./support/domain.js";
+import { memoryRuntime, filesOf } from "./support/domain.js";
 import type { EmailStore } from "../src/channels/email.js";
 import type { Threads } from "../src/channels/Threads.js";
 import { DjsRuntime } from "../src/runtime/djs.js";
@@ -12,12 +12,12 @@ import type { Tasks } from "../src/storage/Tasks.js";
 import type { Mcp } from "../src/mcp/Mcp.js";
 import type { Memory } from "../src/memory/Memory.js";
 import type { Skills } from "../src/memory/Skills.js";
-import type { FileStore } from "../src/files/store.js";
+import type { Files } from "../src/files/Files.js";
 import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { Visuals } from "../src/storage/Visuals.js";
-import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "../src/files/workspace.js";
+import { MAX_WORKSPACE_FILE_BYTES, type Workspace } from "../src/files/Workspace.js";
 import {
   UPDATE_AFTER_MS,
   Guards,
@@ -44,9 +44,9 @@ interface DOInternals {
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
   routines: RoutineStore;
-  files: FileStore;
+  files: Files["Service"];
   skills: Skills["Service"];
-  workspace: WorkspaceStore;
+  workspace: Workspace["Service"];
   surfaces: Surfaces["Service"];
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
@@ -739,7 +739,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       expect(recent[0]?.content).toContain("[REDACTED");
 
       // 2. previewHtml validates multiple inline scripts in one sandbox and checks attachments via getMeta
-      const existingFile = await doInst.files.put(
+      const existingFile = await filesOf(doInst).put(
         "chart.png",
         "image/png",
         new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
@@ -758,7 +758,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
 
       // 3. spillover marks truncated: true + storedBytes and honest hint when exceeding MAX_WORKSPACE_FILE_BYTES
       const hugePayload = "😀".repeat(Math.ceil((MAX_WORKSPACE_FILE_BYTES + 2048) / 4));
-      const spilled = spillToolResult(doInst.workspace, hugePayload, { prefix: "huge" });
+      const spilled = doInst.domain.runSync(spillToolResult(doInst.workspace, hugePayload, { prefix: "huge" }));
       expect(spilled.spilled).toBe(true);
       if (spilled.spilled) {
         expect(spilled.envelope.truncated).toBe(true);
