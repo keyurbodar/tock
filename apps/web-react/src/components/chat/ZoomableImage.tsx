@@ -59,7 +59,6 @@ export interface ZoomableImageProps {
   readonly mimeType?: string | undefined
   readonly onError: () => void
   readonly onNaturalSize?: (size: { readonly width: number; readonly height: number }) => void
-  readonly onZoomChange?: (zoom: number) => void
   /** Covers the image at its fitted size; zoom and pan are off while it is shown. */
   readonly overlay?: ReactNode
   readonly ref?: Ref<ZoomableImageHandle>
@@ -71,7 +70,6 @@ export function ZoomableImage({
   mimeType,
   onError,
   onNaturalSize,
-  onZoomChange,
   overlay,
   ref,
 }: ZoomableImageProps) {
@@ -91,11 +89,6 @@ export function ZoomableImage({
     setZoomViewerSize(currentViewerSize)
     setZoom(1)
   }
-
-  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- reports the zoom to the parent, including the reset when the viewer size changes during render
-  useEffect(() => {
-    onZoomChange?.(zoom)
-  }, [zoom, onZoomChange])
 
   const dragRef = useRef<{
     pointerId: number
