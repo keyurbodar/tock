@@ -2,7 +2,20 @@ import { QueryClientContext } from "@tanstack/react-query"
 import { assistantCitationLabel, parseAssistantCitationHref } from "@kiko/client/shared/assistantCitations"
 import { parseMarkdownFileLink, safeDecodeURIComponent } from "@kiko/client/shared/markdownLinks"
 import { fileParts, type MentionKind } from "@kiko/protocol"
-import { ChevronDown, ChevronRight, Globe, Sparkles } from "lucide-react"
+import {
+  AlertCircle,
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  Globe,
+  Info,
+  Lightbulb,
+  OctagonAlert,
+  Sparkles,
+} from "lucide-react"
+import "katex/dist/katex.min.css"
+import rehypeKatex from "rehype-katex"
+import remarkMath from "remark-math"
 import {
   Children,
   Suspense,
@@ -377,17 +390,24 @@ function rehypeLineBreaks() {
   }
 }
 
-const REMARK_PLUGINS: NonNullable<Options["remarkPlugins"]> = [remarkGfm]
-const SETTLED_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [rehypeMentions as never]
+const REMARK_PLUGINS: NonNullable<Options["remarkPlugins"]> = [remarkGfm, remarkMath]
+const KATEX_PLUGIN = [rehypeKatex, { strict: false, throwOnError: false }] as const
+const SETTLED_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
+  KATEX_PLUGIN as never,
+  rehypeMentions as never,
+]
 const SETTLED_BREAKS_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
+  KATEX_PLUGIN as never,
   rehypeMentions as never,
   rehypeLineBreaks as never,
 ]
 const FOG_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
+  KATEX_PLUGIN as never,
   rehypeMentions as never,
   rehypeFogText as never,
 ]
 const FOG_BREAKS_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
+  KATEX_PLUGIN as never,
   rehypeMentions as never,
   rehypeLineBreaks as never,
   rehypeFogText as never,
@@ -1139,10 +1159,134 @@ function MarkdownImage({ src, alt, title }: ComponentPropsWithoutRef<"img"> & Ex
   )
 }
 
+type AlertKind = "NOTE" | "TIP" | "IMPORTANT" | "WARNING" | "CAUTION"
+
+const ALERT_META: Record<
+  AlertKind,
+  { readonly label: string; readonly accent: string; readonly bg: string; readonly icon: typeof Info }
+> = {
+  NOTE: {
+    label: "Note",
+    accent: "border-l-[var(--cds-text-tint-blue)] text-tint-blue",
+    bg: "bg-tint-blue",
+    icon: Info,
+  },
+  TIP: {
+    label: "Tip",
+    accent: "border-l-[var(--cds-text-tint-green)] text-tint-green",
+    bg: "bg-tint-green",
+    icon: Lightbulb,
+  },
+  IMPORTANT: {
+    label: "Important",
+    accent: "border-l-[var(--cds-text-tint-violet)] text-tint-violet",
+    bg: "bg-tint-violet",
+    icon: AlertCircle,
+  },
+  WARNING: {
+    label: "Warning",
+    accent: "border-l-[var(--cds-text-tint-yellow)] text-tint-yellow",
+    bg: "bg-tint-yellow",
+    icon: AlertTriangle,
+  },
+  CAUTION: {
+    label: "Caution",
+    accent: "border-l-[var(--cds-text-tint-red)] text-tint-red",
+    bg: "bg-tint-red",
+    icon: OctagonAlert,
+  },
+}
+
+const ALERT_MARKER_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/i
+
+function extractNodeText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node)
+  if (Array.isArray(node)) return node.map(extractNodeText).join("")
+  if (node && typeof node === "object" && "props" in node) {
+    return extractNodeText((node as { props?: { children?: ReactNode } }).props?.children)
+  }
+  return ""
+}
+
+function slugifyHeading(children: ReactNode): string | undefined {
+  const raw = extractNodeText(children)
+    .trim()
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+  return raw || undefined
+}
+
+function stripAlertMarker(children: ReactNode): { readonly kind: AlertKind | null; readonly body: ReactNode } {
+  const items = Children.toArray(children)
+  for (let i = 0; i < items.length; i++) {
+    const child = items[i]
+    if (typeof child === "string" && !child.trim()) continue
+    if (child && typeof child === "object" && "props" in child) {
+      const el = child as { type?: unknown; props?: { children?: ReactNode } }
+      const inner = Children.toArray(el.props?.children)
+      const first = inner[0]
+      if (typeof first === "string") {
+        const match = ALERT_MARKER_RE.exec(first)
+        if (match) {
+          const kind = match[1]!.toUpperCase() as AlertKind
+          const restFirst = first.slice(match[0].length)
+          const nextInner = restFirst ? [restFirst, ...inner.slice(1)] : inner.slice(1)
+          const nextFirst =
+            nextInner.length > 0 ? <p key={`alert-p-${i}`}>{nextInner}</p> : null
+          return {
+            kind,
+            body: [...items.slice(0, i), ...(nextFirst ? [nextFirst] : []), ...items.slice(i + 1)],
+          }
+        }
+      }
+    }
+    break
+  }
+  return { kind: null, body: children }
+}
+
+function MarkdownBlockquote({ children }: ComponentPropsWithoutRef<"blockquote"> & ExtraProps) {
+  const { kind, body } = stripAlertMarker(children)
+  if (!kind) return <blockquote>{children}</blockquote>
+  const meta = ALERT_META[kind]
+  const Icon = meta.icon
+  return (
+    <aside
+      data-callout={kind.toLowerCase()}
+      className={cn(
+        "my-3 rounded-lg border-l-[3px] px-3.5 py-2.5 text-body text-primary [&>p:first-of-type]:mt-0 [&>p:last-of-type]:mb-0",
+        meta.accent,
+        meta.bg,
+      )}
+    >
+      <div className="mb-1 flex items-center gap-1.5 text-footnote font-medium">
+        <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+        <span>{meta.label}</span>
+      </div>
+      <div className="text-primary">{body}</div>
+    </aside>
+  )
+}
+
 function makeMarkdownComponents(isStreaming: boolean, withFog: boolean): Components {
   return {
     a: MarkdownAnchor,
     p: MarkdownParagraph,
+    blockquote: MarkdownBlockquote,
+    h1({ children }) {
+      return <h1 id={slugifyHeading(children)}>{children}</h1>
+    },
+    h2({ children }) {
+      return <h2 id={slugifyHeading(children)}>{children}</h2>
+    },
+    h3({ children }) {
+      return <h3 id={slugifyHeading(children)}>{children}</h3>
+    },
+    h4({ children }) {
+      return <h4 id={slugifyHeading(children)}>{children}</h4>
+    },
     table: MarkdownTable,
     img: MarkdownImage,
     pre({ node, children }) {
@@ -1150,28 +1294,30 @@ function makeMarkdownComponents(isStreaming: boolean, withFog: boolean): Compone
       if (!extracted) return <pre>{children}</pre>
       if (!isStreaming && extracted.language?.toLowerCase() === "mermaid") {
         return (
-          <div className="my-2">
-            <ErrorBoundary
-              variant="inline"
-              label="diagram"
+          <ErrorBoundary
+            variant="inline"
+            label="diagram"
+            fallback={
+              <MarkdownCodeBlock
+                code={extracted.code}
+                language={extracted.language}
+                title={extracted.title}
+                isStreaming={false}
+              />
+            }
+          >
+            <Suspense
               fallback={
-                <MarkdownCodeBlock
-                  code={extracted.code}
-                  language={extracted.language}
-                  title={extracted.title}
-                  isStreaming={false}
-                />
+                <div className="my-3 h-32 animate-skeleton rounded-xl bg-surface-panel" />
               }
             >
-              <Suspense
-                fallback={
-                  <div className="my-2 h-32 animate-skeleton rounded-lg bg-surface-panel" />
-                }
-              >
-                <LazyMermaidViewer text={extracted.code} title={extracted.title ?? undefined} />
-              </Suspense>
-            </ErrorBoundary>
-          </div>
+              <LazyMermaidViewer
+                variant="inline"
+                text={extracted.code}
+                title={extracted.title ?? undefined}
+              />
+            </Suspense>
+          </ErrorBoundary>
         )
       }
       return (

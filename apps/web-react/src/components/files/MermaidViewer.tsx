@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import DOMPurify from "dompurify"
 import type { DiagramType } from "pele/lazy"
-import { AlertCircle, Maximize2, Minus, Plus, RotateCcw } from "lucide-react"
+import { AlertCircle, Check, Copy, Maximize2, Minus, Plus, RotateCcw } from "lucide-react"
 import { isLightboxOpen, openLightbox } from "~/chat/lightbox-state"
 import { Button, IconButton } from "~/components/ui/button"
 
@@ -128,15 +128,33 @@ function serializeSvgToBlobUrl(svg: SVGSVGElement, host: HTMLElement): string {
 export interface MermaidViewerProps {
   readonly text: string
   readonly title?: string
+  readonly variant?: "panel" | "inline"
 }
 
-export default function MermaidViewer({ text, title }: MermaidViewerProps) {
+export default function MermaidViewer({ text, title, variant = "panel" }: MermaidViewerProps) {
   const mountRef = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [zoom, setZoom] = useState(1)
+  const [copied, setCopied] = useState(false)
+  const copyTimerRef = useRef<number | undefined>(undefined)
   const [naturalSize, setNaturalSize] = useState<{ readonly width: number; readonly height: number } | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
+    }
+  }, [])
+
+  const handleCopySource = () => {
+    if (typeof navigator === "undefined" || !navigator.clipboard) return
+    void navigator.clipboard.writeText(text).then(() => {
+      setCopied(true)
+      if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1600)
+    })
+  }
 
   // Measure the unzoomed diagram size so zoom can be applied through layout
   // width/height (below) instead of transform: scale(), which would leave
@@ -271,12 +289,91 @@ export default function MermaidViewer({ text, title }: MermaidViewerProps) {
     setZoom((prev) => (prev === 1 ? 1.5 : 1))
   }
 
+  if (variant === "inline") {
+    return (
+      <div className="group/mermaid relative my-3 rounded-xl border border-hairline bg-surface-panel">
+        {status === "ready" ? (
+          <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1 rounded-lg border border-hairline bg-surface-popover/90 p-0.5 opacity-0 backdrop-blur-sm transition-opacity duration-fast focus-within:opacity-100 group-hover/mermaid:opacity-100 pointer-coarse:opacity-100">
+            <IconButton
+              size="icon-xs"
+              variant="ghost-muted"
+              label={copied ? "Copied Mermaid code" : "Copy Mermaid code"}
+              onClick={handleCopySource}
+            >
+              {copied ? (
+                <Check className="size-3.5 text-success" aria-hidden="true" />
+              ) : (
+                <Copy className="size-3.5" aria-hidden="true" />
+              )}
+            </IconButton>
+            <IconButton
+              size="icon-xs"
+              variant="ghost-muted"
+              label="Expand diagram"
+              onClick={(event) => handleExpand(event.currentTarget)}
+            >
+              <Maximize2 className="size-3.5" aria-hidden="true" />
+            </IconButton>
+          </div>
+        ) : null}
+
+        <div className="tk-scroll relative overflow-x-auto p-4">
+          {status === "error" ? (
+            <div
+              role="alert"
+              className="flex flex-col items-center justify-center gap-2 py-4 text-center"
+            >
+              <p className="max-w-md text-footnote text-secondary wrap-anywhere">
+                {errorMessage ?? "Could not render Mermaid diagram."}
+              </p>
+              <div className="flex items-center gap-1.5">
+                <Button type="button" size="xs" variant="ghost" onClick={handleCopySource}>
+                  {copied ? "Copied" : "Copy code"}
+                </Button>
+                <Button type="button" size="xs" variant="ghost" onClick={() => setAttempt((n) => n + 1)}>
+                  Try again
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {status === "loading" ? (
+            <div
+              className="flex min-h-24 items-center justify-center text-caption text-muted"
+              role="status"
+              aria-label="Rendering diagram"
+            >
+              Rendering diagram…
+            </div>
+          ) : null}
+
+          <div
+            ref={mountRef}
+            className="tk-pele flex min-w-max justify-center select-text [&_*]:animate-none! [&_svg]:h-auto [&_svg]:max-w-none [&_svg_text]:select-text"
+          />
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {status === "ready" ? (
         <div className="flex min-h-10 shrink-0 items-center justify-between gap-2 border-b border-hairline bg-page px-3 py-1 text-caption text-secondary">
           <span>Mermaid diagram</span>
           <div className="flex items-center gap-1">
+            <IconButton
+              size="icon-xs"
+              variant="ghost-muted"
+              label={copied ? "Copied Mermaid code" : "Copy Mermaid code"}
+              onClick={handleCopySource}
+            >
+              {copied ? (
+                <Check className="size-3.5 text-success" aria-hidden="true" />
+              ) : (
+                <Copy className="size-3.5" aria-hidden="true" />
+              )}
+            </IconButton>
             <IconButton
               size="icon-xs"
               variant="ghost-muted"
