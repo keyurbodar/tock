@@ -428,7 +428,189 @@ const idlePrefetch: Scenario = {
   },
 }
 
+/** P3.4: with reduced motion, no animation loops forever; with motion on, the idle mascot loops only while visible. */
+const noEndlessMotion: Scenario = {
+  name: "reduced-motion-no-loops",
+  covers: "P3.4: no continuous animations under reduced motion",
+  run: async ({ open }) => {
+    const session = await open({
+      host: "https://kiko.test",
+      setup: async (context) => {
+        await seedLocalStorage({ "kiko.onboarding.done.v1": "1" })(context)
+        await context.addInitScript(() => {
+          const query = window.matchMedia
+          window.matchMedia = (media: string) =>
+            media.includes("prefers-reduced-motion") ? ({ ...query.call(window, media), matches: media.includes("reduce"), media } as MediaQueryList) : query.call(window, media)
+        })
+      },
+    })
+    const { page } = session
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    await page.locator("aside").first().waitFor({ timeout: 10_000 })
+    await page.waitForTimeout(1_500)
+    const looping = await page.evaluate(() =>
+      document
+        .getAnimations()
+        .filter((animation) => animation.playState === "running" && animation.effect?.getComputedTiming().iterations === Infinity)
+        .map((animation) => (animation as CSSAnimation).animationName ?? "anonymous"),
+    )
+    assert(looping.length === 0, `endless animations under reduced motion: ${looping.join(", ")}`)
+    // The app's spinner, shimmer and pulse utilities themselves stop looping.
+    const counts = await page.evaluate(() =>
+      ["animate-spin", "animate-pulse", "animate-skeleton"].map((name) => {
+        const probe = document.createElement("div")
+        probe.className = name
+        document.body.appendChild(probe)
+        const count = getComputedStyle(probe).animationIterationCount
+        probe.remove()
+        return `${name}=${count}`
+      }),
+    )
+    assert(counts.every((entry) => !entry.endsWith("infinite")), `looping utilities under reduced motion: ${counts.join(", ")}`)
+  },
+}
+
+/** P4.4: one beacon per page load with the boot marks and connection-failure counts, accepted by the real endpoint. */
+const rumBeacon: Scenario = {
+  name: "rum-beacon",
+  covers: "P4.4: RUM marks to the control plane",
+  run: async ({ open }) => {
+    const session = await open({
+      setup: async (context) => {
+        await returningUser.setup(context)
+        await signedInClerk(context)
+        await context.route(`${BACKEND}/**`, (route) => route.abort("namenotresolved"))
+        await context.route("https://cloudflare-dns.com/**", (route) =>
+          route.fulfill({ contentType: "application/dns-json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ Status: 3 }) }),
+        )
+      },
+    })
+    const { page } = session
+    await expectText(session, "Your backend's address isn't live yet")
+    const answered = page.waitForResponse((response) => response.url().endsWith("/api/control/rum"), { timeout: 5_000 })
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true })
+      document.dispatchEvent(new Event("visibilitychange"))
+    })
+    const response = await answered
+    const batch = JSON.parse(response.request().postData() ?? "{}") as { events?: Array<{ kind: string; name?: string; reason?: string }> }
+    const kinds = (batch.events ?? []).map((event) => event.name ?? event.reason)
+    for (const expected of ["html", "shell-painted", "dns_pending"]) assert(kinds.includes(expected), `the beacon lacks ${expected}: ${kinds.join(", ")}`)
+    assert(response.status() < 300, `the control plane refused the batch: ${response.status()}`)
+  },
+}
+
+/** Phase 5: the versioned shell worker lets a returning user reload offline and still get the app with their data. */
+const offlineReload: Scenario = {
+  name: "offline-reload",
+  covers: "Phase 5: service worker shell precache and navigation fallback",
+  run: async ({ open }) => {
+    const session = await open({
+      setup: async (context) => {
+        await returningUser.setup(context)
+        await context.addInitScript((hot) => localStorage.setItem("kiko:l0:v2", hot), JSON.stringify({
+          v: 1,
+          schemaVersion: 5,
+          savedAt: Date.now(),
+          sessions: [{ id: "main", title: "Yuki", updatedAt: Date.now() }, { id: "chan-1", title: "Offline channel", updatedAt: Date.now() - 1 }],
+          active: { id: "main", entries: [{ id: "e1", role: "assistant", text: "Cached while online" }] },
+        }))
+        await signedInClerk(context)
+        await context.route(`${BACKEND}/**`, (route) => route.abort("namenotresolved"))
+      },
+    })
+    const { page, context } = session
+    await page.locator("aside").first().waitFor({ timeout: 10_000 })
+    const worker = await page.evaluate(() =>
+      Promise.race([navigator.serviceWorker.ready.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000))]),
+    )
+    assert(worker, "no service worker took control within 5 s")
+    // A second online load runs under the worker, which keeps the lazy shell chunks it fetches.
+    await page.reload()
+    await page.locator("aside").first().waitFor({ timeout: 10_000 })
+    await page.waitForTimeout(1_500)
+    await context.setOffline(true)
+    await page.reload({ waitUntil: "commit" }).catch(() => undefined)
+    await expectText({ ...session, startedAt: Date.now() }, "Offline channel", 5_000)
+    await page.locator("aside").first().waitFor({ timeout: 8_000 })
+    await context.setOffline(false)
+  },
+}
+
+/** C4 on a fixture build: a snapshot that says older history exists offers "Load earlier messages", which prepends it. */
+export const loadOlderHistory: Scenario = {
+  name: "load-older",
+  covers: "C4: load older through window.hasOlder and chat.history",
+  run: async ({ open }) => {
+    const session = await open({
+      host: "https://kiko.test",
+      setup: async (context) => {
+        await seedLocalStorage({ "kiko.onboarding.done.v1": "1" })(context)
+        await context.addInitScript(() => Object.assign(window, { __kikoFixtureOlder: { "00000000-0000-4000-8000-000000000001": ["The very first message, from long ago"] } }))
+      },
+    })
+    const { page } = session
+    const button = page.getByRole("button", { name: "Load earlier messages" })
+    await button.waitFor({ timeout: 10_000 })
+    assert(!(await page.getByText("The very first message, from long ago").isVisible()), "older history showed before it was asked for")
+    await button.click()
+    await expectText({ ...session, startedAt: Date.now() }, "The very first message, from long ago", 5_000)
+    await page.waitForTimeout(300)
+    assert(!(await button.isVisible()), "the button stays after the start of the chat is loaded")
+  },
+}
+
+/** C4 on a fixture build whose snapshots leave tool bodies out: "Show output (N KB)" fetches chat.toolOutput. */
+export const expandToolOutput: Scenario = {
+  name: "expand-tool-output",
+  covers: "C4: expand-to-fetch for omitted tool bodies",
+  run: async ({ open }) => {
+    const session = await open({
+      host: "https://kiko.test",
+      path: "/c/7a2b3c4d-5e6f-4a8b-9c0d-112233445566",
+      setup: async (context) => {
+        await seedLocalStorage({ "kiko.onboarding.done.v1": "1" })(context)
+        await context.addInitScript(() => Object.assign(window, { __kikoFixtureOmit: true }))
+      },
+    })
+    const { page } = session
+    await page.getByRole("button", { name: /Worked for 1m 4s/ }).click({ timeout: 10_000 })
+    await page.getByRole("button", { name: /Read 2 files/ }).click({ timeout: 3_000 })
+    await page.getByText("Read src/server/gateway.ts").first().click({ timeout: 3_000 })
+    const show = page.getByRole("button", { name: "Show output (5 KB)" })
+    await show.waitFor({ timeout: 3_000 })
+    await show.click()
+    // The fetched entry replaces the omitted one: its item carries no omission, so the button goes away.
+    await show.waitFor({ state: "hidden", timeout: 5_000 })
+    assert(!(await page.getByText(/Couldn't load the output/).isVisible()), "the fetch failed")
+  },
+}
+
+/**
+ * Phase 3 on a fixture build: queries are atoms, a domain.changed push refetches its domain (LiveSync → Reactivity),
+ * and persisted reads (B6) land in localStorage for the next load.
+ */
+export const atomQueries: Scenario = {
+  name: "atom-queries",
+  covers: "Phase 3: atoms replace TanStack Query; push invalidation; B6 persisted reads",
+  run: async ({ open }) => {
+    const session = await open({ host: "https://kiko.test", setup: seedLocalStorage({ "kiko.onboarding.done.v1": "1" }) })
+    const { page } = session
+    await page.locator("aside").first().waitFor({ timeout: 10_000 })
+    await page.waitForTimeout(1_500)
+    const persisted = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("kiko.query.v1:")))
+    assert(persisted.length > 0, "the composer's reads were not persisted")
+    await page.getByRole("link", { name: "Routines" }).first().click()
+    await page.waitForTimeout(1_000)
+    await page.evaluate(() => (window as unknown as { __kikoVerify: { addFixtureSchedule: (name: string) => void } }).__kikoVerify.addFixtureSchedule("Nightly digest from a push"))
+    await expectText({ ...session, startedAt: Date.now() }, "Nightly digest from a push", 5_000)
+  },
+}
+
 export const scenarios: Scenario[] = [
+  offlineReload,
+  rumBeacon,
+  noEndlessMotion,
   idlePrefetch,
   commandPalette,
   notABackend,

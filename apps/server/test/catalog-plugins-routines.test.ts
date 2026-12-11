@@ -1,3 +1,4 @@
+import { newChatId } from "@kiko/protocol";
 import * as Effect from "effect/Effect";
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
@@ -8,28 +9,37 @@ import type { MCPClientManager } from "agents/mcp/client";
 import type { AppEvent, DomainChangedPayload } from "@kiko/protocol";
 import type { DoScheduler } from "../src/platform/DoTasks.js";
 import type { TockDO } from "../src/do/index.js";
-import { zipEntries } from "../src/files/zip.js";
+import { zipEntries as zipEntriesEffect } from "../src/files/zip.js";
 
-import { CANONICAL_CATEGORIES, CatalogStore, canonicalizeCategory } from "../src/mcp/catalog-store.js";
-import { parseComposioManageResult, parseComposioSearchConnectionStatuses } from "../src/mcp/Mcp.js";
+import { CANONICAL_CATEGORIES, canonicalizeCategory } from "../src/mcp/catalog-categories.js";
+import {
+  parseComposioManageResult,
+  parseComposioSearchConnectionStatuses,
+} from "../src/mcp/composio-parse.js";
 import { SubagentPool } from "../src/runtime/subagents.js";
 import { createCoreTools } from "../src/runtime/tools/core.js";
 import type { KikoToolsDeps } from "../src/runtime/tools/helpers.js";
 import { Vault } from "../src/storage/Vault.js";
 import {
+  catalogWith,
   domainOf as vaultDomainOf,
-  freshGuards,
+  manualClock,
   mcpWith,
   pluginsWith,
   routinesOf,
   routinesWith,
-  runtimeFor,
   skillsWith,
 } from "./support/domain.js";
+import { CATALOG_TTL_MS } from "../src/mcp/catalog-normalize.js";
 import { Settings } from "../src/storage/Settings.js";
 import { domainOf } from "./support/domain.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect } from "./support/rpc.js";
+
+/** The ZIP helpers as promises, for test fixtures. */
+const zipEntries = (...args: Parameters<typeof zipEntriesEffect>) => Effect.runPromise(zipEntriesEffect(...args));
+const CHAT_A = newChatId();
+const CHAT_B = newChatId();
 
 const testEnv = env as unknown as Env;
 
@@ -44,9 +54,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
   it("seeds default catalog sources once and supports add, toggle, remove, and ETag 304 caching", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("catalog-sources@test"));
     await runInDurableObject(stub, async (_instance, state) => {
-      const sql = state.storage.sql;
 
-      const guards = freshGuards();
       const seenAuthHeaders: string[] = [];
       const seenIfNoneMatch: string[] = [];
       let manifestHits = 0;
@@ -103,31 +111,35 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         return new Response("not found", { status: 404 });
       }) as typeof fetch;
 
-      const store = new CatalogStore(runtimeFor(state), sql,
-        guards,
-        { GITHUB_TOKEN: "ghp_test_token" },
-        { listMcpViews: () => [], listPlugins: () => [], listSkills: () => [] },
-        mockFetch,
-      );
+      const store = catalogWith(state, { GITHUB_TOKEN: "ghp_test_token" }, mockFetch);
 
       const initial = store.listSources();
       expect(initial.map((s) => s.id)).toEqual([
-        "default:anthropic-plugins",
         "default:anthropic-skills",
         "default:composio-toolkits",
-        "default:mcp-registry",
       ]);
 
-      // Removing a default source must never be re-seeded on subsequent schema checks.
-      expect(store.removeSource("default:anthropic-plugins")).toBe(true);
+      // A removed default source is never re-seeded on a later wake.
       expect(store.removeSource("default:anthropic-skills")).toBe(true);
       expect(store.removeSource("default:composio-toolkits")).toBe(true);
-      sql.exec(`UPDATE tock_meta SET value = '6' WHERE key = 'schema_version'`);
-      expect(store.listSources().map((s) => s.id)).toEqual(["default:mcp-registry"]);
+      expect(
+        catalogWith(state, { GITHUB_TOKEN: "ghp_test_token" }, mockFetch).listSources(),
+      ).toEqual([]);
+
+      const registry = await store.addSource({
+        kind: "mcp-registry",
+        label: "MCP Registry",
+        url: "https://registry.modelcontextprotocol.io/v0/servers",
+      });
+      expect(registry.itemCount).toBe(1);
 
       // Non-HTTPS URL is rejected.
       await expect(
-        store.addSource({ kind: "manifest-url", label: "Bad", url: "http://evil.example.com/m.json" }),
+        store.addSource({
+          kind: "manifest-url",
+          label: "Bad",
+          url: "http://evil.example.com/m.json",
+        }),
       ).rejects.toThrow("catalog_source_url_must_be_https");
 
       // Add custom source and explore.
@@ -164,7 +176,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
   it("installs, toggles, refreshes, and uninstalls plugins while syncing plugin-owned skills", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("plugins-lifecycle@test"));
     await runInDurableObject(stub, async (_instance, state) => {
-
       const skillsRt = skillsWith(state, "ghp_plugin_token");
       const skills = skillsRt.view;
       let seenAuthHeader: string | null = null;
@@ -357,7 +368,10 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     expect(ran).toEqual({ started: true, routineId: created.id });
 
     const sources = await kiko.call("catalog.sources.list");
-    expect(sources.length).toBe(4);
+    expect(sources.map((s) => s.id)).toEqual([
+      "default:anthropic-skills",
+      "default:composio-toolkits",
+    ]);
 
     const pluginList = await kiko.call("plugin.list");
     expect(pluginList).toEqual([]);
@@ -370,34 +384,18 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
 
-      // Simulate an existing v7 DB that had not yet seeded composio_source_seeded.
-      sql.exec(`DELETE FROM tock_catalog_sources WHERE id = 'default:composio-toolkits'`);
-      sql.exec(`DELETE FROM tock_meta WHERE key = 'composio_source_seeded'`);
-      expect(
-        sql
-          .exec<{ id: string }>(`SELECT id FROM tock_catalog_sources WHERE id = 'default:composio-toolkits'`)
-          .toArray(),
-      ).toHaveLength(1);
-
-      // Disable other default sources so mockFetch only needs Composio.
-      for (const id of ["default:mcp-registry", "default:anthropic-plugins", "default:anthropic-skills"]) {
-        sql.exec(`UPDATE tock_catalog_sources SET enabled = 0 WHERE id = ?`, id);
-      }
-
-      const guards = freshGuards();
+      // Disable the other default source so mockFetch only needs Composio.
+      sql.exec(`UPDATE tock_catalog_sources SET enabled = 0 WHERE id = 'default:anthropic-skills'`);
 
       // 1. Without COMPOSIO_API_KEY: non-fatal empty result with a clear note.
-      const storeWithoutKey = new CatalogStore(runtimeFor(state), sql,
-        guards,
-        {},
-        { listMcpViews: () => [], listPlugins: () => [], listSkills: () => [] },
-        (async () => {
-          throw new Error("should_not_fetch_without_key");
-        }) as typeof fetch,
-      );
+      const storeWithoutKey = catalogWith(state, {}, (async () => {
+        throw new Error("should_not_fetch_without_key");
+      }) as typeof fetch);
       const emptyExplore = await storeWithoutKey.explore();
       expect(emptyExplore.items).toEqual([]);
-      const composioSourceNoKey = emptyExplore.sources.find((s) => s.id === "default:composio-toolkits");
+      const composioSourceNoKey = emptyExplore.sources.find(
+        (s) => s.id === "default:composio-toolkits",
+      );
       expect(composioSourceNoKey?.lastError).toContain("COMPOSIO_API_KEY");
 
       // 2. With COMPOSIO_API_KEY: fetches 2 pages, maps fields, and supports live search.
@@ -489,12 +487,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         });
       }) as typeof fetch;
 
-      const store = new CatalogStore(runtimeFor(state), sql,
-        guards,
-        { COMPOSIO_API_KEY: SECRET },
-        { listMcpViews: () => [], listPlugins: () => [], listSkills: () => [] },
-        mockFetch,
-      );
+      const store = catalogWith(state, { COMPOSIO_API_KEY: SECRET }, mockFetch);
 
       const explored = await store.explore();
       expect(requestedUrls).toEqual([
@@ -559,7 +552,12 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
 
-      for (const id of ["default:mcp-registry", "default:anthropic-plugins", "default:anthropic-skills", "default:composio-toolkits"]) {
+      for (const id of [
+        "default:mcp-registry",
+        "default:anthropic-plugins",
+        "default:anthropic-skills",
+        "default:composio-toolkits",
+      ]) {
         sql.exec(`UPDATE tock_catalog_sources SET enabled = 0 WHERE id = ?`, id);
       }
 
@@ -573,7 +571,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(canonicalizeCategory("cloud-storage")).toBe("Storage");
       expect(canonicalizeCategory("unmapped-gibberish-tag-xyz")).toBe("Other");
 
-      const guards = freshGuards();
       const manifestIfNoneMatch: Array<string | null> = [];
       const seenSignals: boolean[] = [];
       let failComposioPage2 = false;
@@ -666,14 +663,17 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         return new Response("not found", { status: 404 });
       }) as typeof fetch;
 
-      const store = new CatalogStore(runtimeFor(state), sql,
-        guards,
+      let nowMs = Date.now();
+      const store = catalogWith(
+        state,
         { COMPOSIO_API_KEY: "test-key" },
-        { listMcpViews: () => [], listPlugins: () => [], listSkills: () => [] },
         mockFetch,
+        manualClock(() => nowMs),
       );
 
-      sql.exec(`UPDATE tock_catalog_sources SET enabled = 1 WHERE id = 'default:composio-toolkits'`);
+      sql.exec(
+        `UPDATE tock_catalog_sources SET enabled = 1 WHERE id = 'default:composio-toolkits'`,
+      );
       const custom = await store.addSource({
         kind: "manifest-url",
         label: "Custom Plugins",
@@ -690,8 +690,12 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(explored.items.some((i) => i.id === "composio:stripe")).toBe(true);
 
       // Humanized raw kebab/lowercase plugin names; pre-formatted names preserved
-      expect(explored.items.find((i) => i.slug === "enterprise-search")?.name).toBe("Enterprise Search");
-      expect(explored.items.find((i) => i.slug === "cowork-plugin-management")?.name).toBe("Cowork Plugin Management");
+      expect(explored.items.find((i) => i.slug === "enterprise-search")?.name).toBe(
+        "Enterprise Search",
+      );
+      expect(explored.items.find((i) => i.slug === "cowork-plugin-management")?.name).toBe(
+        "Cowork Plugin Management",
+      );
       expect(explored.items.find((i) => i.slug === "productivity")?.name).toBe("Productivity");
       expect(explored.items.find((i) => i.slug === "sales-pro")?.name).toBe("Sales Pro");
 
@@ -700,7 +704,9 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       for (const cat of explored.categories) {
         expect(canonicalSet.has(cat)).toBe(true);
       }
-      expect(new Set(explored.categories.map((c) => c.toLowerCase())).size).toBe(explored.categories.length);
+      expect(new Set(explored.categories.map((c) => c.toLowerCase())).size).toBe(
+        explored.categories.length,
+      );
 
       // Category matching handles both `&` -> `-` and `&` -> `and`
       const byDash = await store.explore({ category: "crm-sales" });
@@ -712,8 +718,14 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
 
       const dataDash = await store.explore({ category: "data-analytics" });
       const dataAnd = await store.explore({ category: "data-and-analytics" });
-      expect(dataDash.items.map((i) => i.slug).sort()).toEqual(["cowork-plugin-management", "enterprise-search"]);
-      expect(dataAnd.items.map((i) => i.slug).sort()).toEqual(["cowork-plugin-management", "enterprise-search"]);
+      expect(dataDash.items.map((i) => i.slug).sort()).toEqual([
+        "cowork-plugin-management",
+        "enterprise-search",
+      ]);
+      expect(dataAnd.items.map((i) => i.slug).sort()).toEqual([
+        "cowork-plugin-management",
+        "enterprise-search",
+      ]);
 
       // forceRefresh: true MUST NOT send If-None-Match
       manifestIfNoneMatch.length = 0;
@@ -723,7 +735,9 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       // Partial/incomplete Composio fetch throws and preserves prior cached items + records lastError
       failComposioPage2 = true;
       await store.refresh("default:composio-toolkits");
-      const composioAfterPartial = store.listSources().find((s) => s.id === "default:composio-toolkits");
+      const composioAfterPartial = store
+        .listSources()
+        .find((s) => s.id === "default:composio-toolkits");
       expect(composioAfterPartial?.lastError).toContain("composio_toolkits_http_503");
       const afterPartialExplore = await store.explore();
       // Previous cached Stripe item from page 2 is still preserved!
@@ -733,10 +747,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       // fetchItemTools falls back to stale cache on network error or invalid JSON instead of throwing
       const tools1 = await store.fetchItemTools("composio:notion");
       expect(tools1).toHaveLength(1);
-      // Force cache expiry via internal map timestamp
-      const cacheMap = (store as unknown as { toolkitToolsCache: Map<string, { fetchedAt: number; tools: unknown[] }> }).toolkitToolsCache;
-      const entry = cacheMap.get("notion")!;
-      entry.fetchedAt = 0;
+      nowMs += CATALOG_TTL_MS + 1;
 
       toolsFailMode = "throw";
       expect(await store.fetchItemTools("composio:notion")).toEqual(tools1);
@@ -754,21 +765,36 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       const sql = state.storage.sql;
 
       // 1. parseComposioManageResult & parseComposioSearchConnectionStatuses edge cases
-      const noActiveText = parseComposioManageResult("User has no active connection for gmail", "gmail");
+      const noActiveText = parseComposioManageResult(
+        "User has no active connection for gmail",
+        "gmail",
+      );
       expect(noActiveText.connected).toBe(false);
       expect(noActiveText.recognized).toBe(true);
 
-      const doesNotHaveActive = parseComposioManageResult("The account does not have an active connection.", "gmail");
+      const doesNotHaveActive = parseComposioManageResult(
+        "The account does not have an active connection.",
+        "gmail",
+      );
       expect(doesNotHaveActive.connected).toBe(false);
 
       const expiredWithObj = parseComposioManageResult(
-        { data: { results: { gmail: { status: "EXPIRED", active_connection: { id: "ca_1", status: "EXPIRED" } } } } },
+        {
+          data: {
+            results: {
+              gmail: { status: "EXPIRED", active_connection: { id: "ca_1", status: "EXPIRED" } },
+            },
+          },
+        },
         "gmail",
       );
       expect(expiredWithObj.connected).toBe(false);
       expect(expiredWithObj.status).toBe("EXPIRED");
 
-      const unrecognizedErr = parseComposioManageResult({ error: "rate_limited", message: "Too many requests" }, "gmail");
+      const unrecognizedErr = parseComposioManageResult(
+        { error: "rate_limited", message: "Too many requests" },
+        "gmail",
+      );
       expect(unrecognizedErr.recognized).toBe(false);
       expect(unrecognizedErr.connected).toBe(false);
 
@@ -787,14 +813,19 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       //    handleOAuthCallback restoration, auth eviction clearing toolCache + index, Composio sync/error envelope
       const vaultDomain = vaultDomainOf(instance);
       const vault = vaultDomain.runSync(Vault);
-      await vaultDomain.runPromise(vault.set("api_secret", "super-secret-val", "API key", "", "https://secret.example.com"));
+      await vaultDomain.runPromise(
+        vault.set("api_secret", "super-secret-val", "API key", "", "https://secret.example.com"),
+      );
 
       let invalidatedTokensCount = 0;
       let connectAttempts = 0;
       let callbackHandledCount = 0;
       const registeredHeaders: Array<Record<string, string> | undefined> = [];
       const removedIds: string[] = [];
-      let composioToolBehavior: (name: string, args: Record<string, unknown>) => Promise<unknown> = async () => ({});
+      let composioToolBehavior: (
+        name: string,
+        args: Record<string, unknown>,
+      ) => Promise<unknown> = async () => ({});
 
       const mcpConnections: Record<string, unknown> = {};
       const storedServers: Array<{
@@ -854,7 +885,10 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
           if (connectAttempts === 1) {
             return { state: "failed", error: "token_revoked_upstream" };
           }
-          mcpConnections[id] = { ...(mcpConnections[id] as object), connectionState: "authenticating" };
+          mcpConnections[id] = {
+            ...(mcpConnections[id] as object),
+            connectionState: "authenticating",
+          };
           return { state: "authenticating", authUrl: "https://auth.example.com/authorize" };
         },
         discoverIfConnected: async () => ({ success: true }),
@@ -872,12 +906,20 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
           const stateParam = new URL(req.url).searchParams.get("state") ?? "";
           const sid = stateParam.split(".")[1] ?? "";
           if (!mcpConnections[sid]) {
-            return { authSuccess: false, serverId: sid, authError: `No connection found for serverId "${sid}".` };
+            return {
+              authSuccess: false,
+              serverId: sid,
+              authError: `No connection found for serverId "${sid}".`,
+            };
           }
           callbackHandledCount += 1;
           return { authSuccess: true, serverId: sid };
         },
-        callTool: async (req: { serverId: string; name: string; arguments: Record<string, unknown> }) => {
+        callTool: async (req: {
+          serverId: string;
+          name: string;
+          arguments: Record<string, unknown>;
+        }) => {
           if (req.name === "fail_401") {
             throw new Error("HTTP 401 Unauthorized: token expired");
           }
@@ -888,7 +930,12 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       const hub = mcpWith(state, fakeManager).mcp;
 
       // 2a. freshSignIn invalidates tokens once on generic state === "failed" and retries
-      const oauthRec = await hub.upsertServer("linear-oauth", "https://mcp.linear.app/mcp", {}, "oauth");
+      const oauthRec = await hub.upsertServer(
+        "linear-oauth",
+        "https://mcp.linear.app/mcp",
+        {},
+        "oauth",
+      );
       const oauthId = oauthRec.managerServerId ?? oauthRec.id;
       await fakeManager.registerServer(oauthId, {
         url: oauthRec.url,
@@ -906,9 +953,12 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
 
       // 2b. handleOAuthCallback restores/registers an evicted target connection before handleCallbackRequest
       delete mcpConnections[oauthId];
-      const cbReq = new Request(`https://kiko.example.com/mcp/oauth/callback?code=abc&state=nonce123.${oauthId}`, {
-        headers: { accept: "application/json" },
-      });
+      const cbReq = new Request(
+        `https://kiko.example.com/mcp/oauth/callback?code=abc&state=nonce123.${oauthId}`,
+        {
+          headers: { accept: "application/json" },
+        },
+      );
       const cbRes = await hub.handleOAuthCallback(cbReq);
       expect(cbRes.status).toBe(200);
       expect(await cbRes.json()).toEqual({ ok: true, serverId: oauthId });
@@ -937,15 +987,28 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
 
       // 2d. handleToolFailure on auth eviction clears toolCache and index
       hub.indexTools("secret-srv", [
-        { serverName: "secret-srv", name: "fail_401", description: "Auth fail", inputSchema: {}, readOnly: true },
+        {
+          serverName: "secret-srv",
+          name: "fail_401",
+          description: "Auth fail",
+          inputSchema: {},
+          readOnly: true,
+        },
       ]);
       expect(hub.listIndexedTools("secret-srv")).toHaveLength(1);
-      await expect(hub.callTool("secret-srv", "fail_401", {})).rejects.toThrow("mcp_auth_expired:secret-srv:reconnect_required");
+      await expect(hub.callTool("secret-srv", "fail_401", {})).rejects.toThrow(
+        "mcp_auth_expired:secret-srv:reconnect_required",
+      );
       expect(hub.listIndexedTools("secret-srv")).toEqual([]);
 
       // 2e. Composio sync stamps composio_last_sync_at ONLY after a successful sync call,
       //     and manageComposioToolkit does NOT clear tracked set on unrecognized error envelope
-      const compRec = await hub.upsertServer("composio", "https://connect.composio.dev/mcp", {}, "headers");
+      const compRec = await hub.upsertServer(
+        "composio",
+        "https://connect.composio.dev/mcp",
+        {},
+        "headers",
+      );
       mcpConnections[compRec.managerServerId ?? compRec.id] = { connectionState: "ready" };
 
       // Failed sync must NOT stamp composio_last_sync_at
@@ -956,7 +1019,9 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
           if (searchCalls === 1) throw new Error("transient_503");
           return {
             data: {
-              toolkit_connection_statuses: [{ toolkit: "gmail", status: "ACTIVE", has_active_connection: true }],
+              toolkit_connection_statuses: [
+                { toolkit: "gmail", status: "ACTIVE", has_active_connection: true },
+              ],
             },
           };
         }
@@ -1012,13 +1077,22 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
   it("fails closed on plugin install/refresh errors, preserves DB until fetch succeeds, cleans orphan skills, and protects manual/foreign skills", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("plugins-skills-hardening@test"));
     await runInDurableObject(stub, async (_instance, state) => {
-
       const skillsRt = skillsWith(state);
       const skills = skillsRt.view;
 
       // Create a manual skill and a foreign plugin skill that must NEVER be stolen
-      skills.upsert({ name: "shared-skill", source: "manual", description: "My manual skill", bodyMd: "# Manual" });
-      skills.upsert({ name: "other-skill", source: "plugin:other-pkg", description: "Other pkg", bodyMd: "# Other" });
+      skills.upsert({
+        name: "shared-skill",
+        source: "manual",
+        description: "My manual skill",
+        bodyMd: "# Manual",
+      });
+      skills.upsert({
+        name: "other-skill",
+        source: "plugin:other-pkg",
+        description: "Other pkg",
+        bodyMd: "# Other",
+      });
 
       let phase: "install-v1" | "refresh-500" | "refresh-v2" | "all-404" = "install-v1";
 
@@ -1084,7 +1158,10 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
 
       // v1 install succeeds, protects manual & foreign-owned skills, and installs owned skills
       phase = "install-v1";
-      const v1 = await plugins.install({ slug: "safe-kit", repoUrl: "https://github.com/acme/safe-kit" });
+      const v1 = await plugins.install({
+        slug: "safe-kit",
+        repoUrl: "https://github.com/acme/safe-kit",
+      });
       expect(v1.version).toBe("1.0.0");
       expect(skills.get("shared-skill")?.source).toBe("manual");
       expect(skills.get("shared-skill")?.bodyMd).toBe("# Manual");
@@ -1170,7 +1247,9 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       const firstWhen = scheduledCalls[0]?.when;
       expect(firstWhen).toBeInstanceOf(Date);
       // 09:30 EDT = 13:30 UTC
-      expect(firstWhen instanceof Date ? firstWhen.toISOString() : "").toBe("2026-05-01T13:30:00.000Z");
+      expect(firstWhen instanceof Date ? firstWhen.toISOString() : "").toBe(
+        "2026-05-01T13:30:00.000Z",
+      );
 
       // 2. Updating existing routine with undefined optional watch/surface/channel fields preserves them!
       const updated = await routines.upsert(
@@ -1196,11 +1275,17 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
 
       // 3. reschedule() supports cron routines
       const callsBeforeReschedule = scheduledCalls.length;
-      await routines.reschedule(cronRoutine.id, "America/New_York", new Date("2026-05-01T14:00:00Z"));
+      await routines.reschedule(
+        cronRoutine.id,
+        "America/New_York",
+        new Date("2026-05-01T14:00:00Z"),
+      );
       expect(scheduledCalls.length).toBe(callsBeforeReschedule + 1);
       const lastWhen = scheduledCalls.at(-1)?.when;
       expect(lastWhen).toBeInstanceOf(Date);
-      expect(lastWhen instanceof Date ? lastWhen.toISOString() : "").toBe("2026-05-02T13:30:00.000Z");
+      expect(lastWhen instanceof Date ? lastWhen.toISOString() : "").toBe(
+        "2026-05-02T13:30:00.000Z",
+      );
 
       // 4. executeRoutine re-arms cron routine BEFORE early overlap return, and emits domain.changed on start & finish
       // Start an active run to force overlap skip
@@ -1231,7 +1316,9 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(normalRes).toMatchObject({ ran: true, skippedUnchanged: true, wokeModel: false });
       expect(typeof normalRes.runId).toBe("string");
       const scheduleEvents = announced.filter(
-        (e) => e.event === "domain.changed" && (e.payload as DomainChangedPayload).domain === "schedules",
+        (e) =>
+          e.event === "domain.changed" &&
+          (e.payload as DomainChangedPayload).domain === "schedules",
       );
       expect(scheduleEvents.length).toBeGreaterThanOrEqual(2);
     });
@@ -1278,12 +1365,21 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       await runInDurableObject(client.stub, (instance: TockDO) => {
         const inner = instance as unknown as {
           mcp: {
-            connectOAuth: (n: string, u: string, h: string) => Effect.Effect<{ id: string; state: string; authUrl?: string }>;
-            freshSignIn: (id: string, h: string) => Effect.Effect<{ id: string; state: string; authUrl: string | null }>;
+            connectOAuth: (
+              n: string,
+              u: string,
+              h: string,
+            ) => Effect.Effect<{ id: string; state: string; authUrl?: string }>;
+            freshSignIn: (
+              id: string,
+              h: string,
+            ) => Effect.Effect<{ id: string; state: string; authUrl: string | null }>;
           };
         };
-        inner.mcp.connectOAuth = () => Effect.succeed({ id: "s1", state: "authenticating", authUrl: "https://auth.example/1" });
-        inner.mcp.freshSignIn = () => Effect.succeed({ id: "s1", state: "authenticating", authUrl: "https://auth.example/2" });
+        inner.mcp.connectOAuth = () =>
+          Effect.succeed({ id: "s1", state: "authenticating", authUrl: "https://auth.example/1" });
+        inner.mcp.freshSignIn = () =>
+          Effect.succeed({ id: "s1", state: "authenticating", authUrl: "https://auth.example/2" });
       });
 
       const eventsBefore = client.events.length;
@@ -1300,19 +1396,19 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       const domainChanges = (events: readonly AppEvent[]) =>
         events
           .slice(eventsBefore)
-          .filter((ev): ev is Extract<AppEvent, { event: "domain.changed" }> => ev.event === "domain.changed")
+          .filter(
+            (ev): ev is Extract<AppEvent, { event: "domain.changed" }> =>
+              ev.event === "domain.changed",
+          )
           .map((ev) => ev.payload);
 
-      await client.until(
-        () => {
-          const mcpEvents = domainChanges(client.events).filter((e) => e.domain === "mcp");
-          return mcpEvents.some((e) => e.action === "upsert" && e.id === "demo-oauth") &&
-            mcpEvents.some((e) => e.action === "refresh" && e.id === "demo-oauth")
-            ? mcpEvents
-            : undefined;
-        },
-        "mcp domain.changed emitted for connectOAuth and freshSignIn",
-      );
+      await client.until(() => {
+        const mcpEvents = domainChanges(client.events).filter((e) => e.domain === "mcp");
+        return mcpEvents.some((e) => e.action === "upsert" && e.id === "demo-oauth") &&
+          mcpEvents.some((e) => e.action === "refresh" && e.id === "demo-oauth")
+          ? mcpEvents
+          : undefined;
+      }, "mcp domain.changed emitted for connectOAuth and freshSignIn");
     } finally {
       client.close();
     }
@@ -1337,7 +1433,9 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         if (url === "https://api.github.com/repos/acme/suite/commits/main") {
           return jsonResponse({ sha: "deadbeef1234567890" });
         }
-        if (url === "https://api.github.com/repos/acme/suite/git/trees/deadbeef1234567890?recursive=1") {
+        if (
+          url === "https://api.github.com/repos/acme/suite/git/trees/deadbeef1234567890?recursive=1"
+        ) {
           return jsonResponse({
             sha: "deadbeef1234567890",
             tree: [
@@ -1376,7 +1474,11 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
                 {
                   matcher: "Write",
                   hooks: [
-                    { type: "command", command: "bash ./scripts/lint.sh", description: "Run linter" },
+                    {
+                      type: "command",
+                      command: "bash ./scripts/lint.sh",
+                      description: "Run linter",
+                    },
                     { type: "prompt", prompt: "Verify unit tests accompany changes." },
                   ],
                 },
@@ -1385,10 +1487,14 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
           });
         }
         if (url.endsWith("/plugins/pstack/skills/deploy/SKILL.md")) {
-          return new Response("---\nname: deploy\ndescription: Ship safely\n---\n# Deploy\nCheck CI first.");
+          return new Response(
+            "---\nname: deploy\ndescription: Ship safely\n---\n# Deploy\nCheck CI first.",
+          );
         }
         if (url.endsWith("/plugins/pstack/commands/standup.md")) {
-          return new Response("---\ndescription: Draft daily standup update\n---\nSummarize yesterday and today.");
+          return new Response(
+            "---\ndescription: Draft daily standup update\n---\nSummarize yesterday and today.",
+          );
         }
         if (url.endsWith("/plugins/pstack/agents/reviewer.md")) {
           return new Response(
@@ -1452,12 +1558,19 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       ]);
 
       // Lazy readFile fetches once, caches in DB, and rejects traversal paths
-      await expect(plugins.readFile("pstack", "../secret.txt")).rejects.toThrow("invalid_plugin_file_path");
-      await expect(plugins.readFile("pstack", "/etc/passwd")).rejects.toThrow("invalid_plugin_file_path");
+      await expect(plugins.readFile("pstack", "../secret.txt")).rejects.toThrow(
+        "invalid_plugin_file_path",
+      );
+      await expect(plugins.readFile("pstack", "/etc/passwd")).rejects.toThrow(
+        "invalid_plugin_file_path",
+      );
 
       const fetchesBefore = rawFetches.length;
       const lazy1 = await plugins.readFile("pstack", "docs/guide-42.md");
-      expect(lazy1).toEqual({ path: "docs/guide-42.md", content: "# Guide 42\nLazy loaded content." });
+      expect(lazy1).toEqual({
+        path: "docs/guide-42.md",
+        content: "# Guide 42\nLazy loaded content.",
+      });
       expect(rawFetches.length).toBe(fetchesBefore + 1);
 
       const lazy2 = await plugins.readFile("pstack", "docs/guide-42.md");
@@ -1523,9 +1636,12 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
           author: "Local Dev",
           categories: ["Productivity"],
         }),
-        "my-kit-main/commands/release.md": "---\ndescription: Prepare release notes\n---\nDraft changelog.",
-        "my-kit-main/agents/auditor.md": "---\nname: auditor\ndescription: Security auditor\n---\nCheck OWASP Top 10.",
-        "my-kit-main/skills/lint-check/SKILL.md": "---\nname: lint-check\ndescription: Lint helper\n---\n# Lint",
+        "my-kit-main/commands/release.md":
+          "---\ndescription: Prepare release notes\n---\nDraft changelog.",
+        "my-kit-main/agents/auditor.md":
+          "---\nname: auditor\ndescription: Security auditor\n---\nCheck OWASP Top 10.",
+        "my-kit-main/skills/lint-check/SKILL.md":
+          "---\nname: lint-check\ndescription: Lint helper\n---\n# Lint",
       });
       const uploadedPlugin = await plugins.uploadArchive("local-kit.zip", toBase64(pluginZip));
       expect(uploadedPlugin).toEqual({ kind: "plugin", slug: "local-kit", name: "Local Kit" });
@@ -1556,8 +1672,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
   it("supports owner/repo shorthand, commitSha/warningCount/autoSync metadata, and cascade plugin uninstall on marketplace removal", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("marketplace-parity@test"));
     await runInDurableObject(stub, async (_instance, state) => {
-      const sql = state.storage.sql;
-      const guards = freshGuards();
       const skillsRt = skillsWith(state);
       const skills = skillsRt.view;
 
@@ -1566,7 +1680,10 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         if (url === "https://api.github.com/repos/anthropics/financial-services/commits/main") {
           return jsonResponse({ sha: "cafebabe9999" });
         }
-        if (url === "https://raw.githubusercontent.com/anthropics/financial-services/main/.claude-plugin/marketplace.json") {
+        if (
+          url ===
+          "https://raw.githubusercontent.com/anthropics/financial-services/main/.claude-plugin/marketplace.json"
+        ) {
           return jsonResponse({
             plugins: [
               { name: "fin-analysis", description: "Financial modeling", source: "./fin-analysis" },
@@ -1574,7 +1691,10 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
             ],
           });
         }
-        if (url === "https://api.github.com/repos/anthropics/financial-services/git/trees/cafebabe9999?recursive=1") {
+        if (
+          url ===
+          "https://api.github.com/repos/anthropics/financial-services/git/trees/cafebabe9999?recursive=1"
+        ) {
           return jsonResponse({
             tree: [
               { path: "fin-analysis/.claude-plugin/plugin.json", type: "blob" },
@@ -1592,17 +1712,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       }) as typeof fetch;
 
       const plugins = pluginsWith(state, {}, mockFetch).plugins;
-      const catalog = new CatalogStore(runtimeFor(state), sql,
-        guards,
-        {},
-        {
-          listMcpViews: () => [],
-          listPlugins: () => plugins.list(),
-          listSkills: () => skills.list(),
-          uninstallPluginsBySource: (sourceId) => plugins.uninstallBySource(sourceId),
-        },
-        mockFetch,
-      );
+      const catalog = catalogWith(state, {}, mockFetch);
 
       // owner/repo shorthand expands to https://github.com/<owner>/<repo>
       const src = await catalog.addSource({
@@ -1663,24 +1773,25 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       const readRes = await client.call("plugin.readFile", { slug: "rpc-kit", path: "README.md" });
       expect(readRes).toEqual({ path: "README.md", content: "# RPC Kit Docs" });
 
-      await runInDurableObject(client.stub, (instance: TockDO) => {
-        const inner = instance as unknown as { catalog: { fetcher: typeof fetch } };
-        inner.catalog.fetcher = (async (input: RequestInfo | URL) => {
-          const url = String(input);
-          if (url.endsWith("/.claude-plugin/marketplace.json")) {
-            return jsonResponse({
-              plugins: [{ name: "Shorthand Kit", slug: "shorthand-kit", description: "Test kit" }],
-            });
-          }
-          return new Response("not found", { status: 404 });
-        }) as typeof fetch;
-      });
-
-      const added = await client.call("catalog.sources.add", {
-        kind: "github-marketplace",
-        label: "Shorthand Repo",
-        url: "acme/shorthand-plugins",
-      });
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/.claude-plugin/marketplace.json")) {
+          return jsonResponse({
+            plugins: [{ name: "Shorthand Kit", slug: "shorthand-kit", description: "Test kit" }],
+          });
+        }
+        return new Response("not found", { status: 404 });
+      }) as typeof fetch;
+      const added = await client
+        .call("catalog.sources.add", {
+          kind: "github-marketplace",
+          label: "Shorthand Repo",
+          url: "acme/shorthand-plugins",
+        })
+        .finally(() => {
+          globalThis.fetch = realFetch;
+        });
       expect(added.url).toBe("https://github.com/acme/shorthand-plugins");
       expect(added.autoSync).toBe(false);
 
@@ -1693,7 +1804,10 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
 
       // Link rpc-kit to added.id and verify catalog.sources.remove cascades by default
       await runInDurableObject(client.stub, (_instance, state) => {
-        state.storage.sql.exec(`UPDATE tock_plugins SET source_id = ? WHERE slug = 'rpc-kit'`, added.id);
+        state.storage.sql.exec(
+          `UPDATE tock_plugins SET source_id = ? WHERE slug = 'rpc-kit'`,
+          added.id,
+        );
       });
       const removed = await client.call("catalog.sources.remove", { id: added.id });
       expect(removed).toEqual({ deleted: true });
@@ -1862,7 +1976,9 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         routines.attachOperation(activeRunId, "1", "op-active-stop");
       });
 
-      const runsBeforeStop = (await client.call("routine.runs", { routineId: created.id })) as Array<{
+      const runsBeforeStop = (await client.call("routine.runs", {
+        routineId: created.id,
+      })) as Array<{
         id: string;
         status: string;
         summary: string | null;
@@ -1873,10 +1989,15 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(typeof runsBeforeStop[0]?.threadId).toBe("string");
 
       const eventsBeforeStop = client.events.length;
-      const stopped = await client.call("routine.stopRun", { routineId: created.id, runId: activeRunId });
+      const stopped = await client.call("routine.stopRun", {
+        routineId: created.id,
+        runId: activeRunId,
+      });
       expect(stopped).toEqual({ stopped: true, routineId: created.id, runId: activeRunId });
 
-      const runsAfterStop = (await client.call("routine.runs", { routineId: created.id })) as Array<{
+      const runsAfterStop = (await client.call("routine.runs", {
+        routineId: created.id,
+      })) as Array<{
         id: string;
         status: string;
         summary: string | null;
@@ -1884,20 +2005,17 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(runsAfterStop[0]?.status).toBe("skipped");
       expect(runsAfterStop[0]?.summary).toBe("Stopped by user");
 
-      await client.until(
-        () => {
-          const scheduleEvents = client.events
-            .slice(eventsBeforeStop)
-            .filter(
-              (e): e is Extract<AppEvent, { event: "domain.changed" }> =>
-                e.event === "domain.changed" &&
-                (e.payload as DomainChangedPayload).domain === "schedules" &&
-                (e.payload as DomainChangedPayload).id === created.id,
-            );
-          return scheduleEvents.length > 0 ? scheduleEvents : undefined;
-        },
-        "schedules domain.changed emitted for routine.stopRun",
-      );
+      await client.until(() => {
+        const scheduleEvents = client.events
+          .slice(eventsBeforeStop)
+          .filter(
+            (e): e is Extract<AppEvent, { event: "domain.changed" }> =>
+              e.event === "domain.changed" &&
+              (e.payload as DomainChangedPayload).domain === "schedules" &&
+              (e.payload as DomainChangedPayload).id === created.id,
+          );
+        return scheduleEvents.length > 0 ? scheduleEvents : undefined;
+      }, "schedules domain.changed emitted for routine.stopRun");
 
       // 4. Orphaned / missing Pi session auto-healing in TockDO.wakeSession
       await runInDurableObject(client.stub, async (instance: TockDO, state) => {
@@ -1912,7 +2030,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
           }) => Promise<{ operationId: string; sessionId?: string }>;
           harness: { conversation(id: string): Promise<unknown> };
         };
-        const orphanThreadId = "11111111-1111-4111-8111-111111111111";
+        const orphanThreadId = CHAT_A;
         inner.domain.runSync(inner.threads.bind(orphanThreadId, "999999"));
 
         const receipt = await inner.wakeSession({
@@ -1928,7 +2046,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         await expect(inner.harness.conversation(receipt.sessionId!)).resolves.toBeDefined();
 
         // Also heals non-numeric legacy session IDs ("Invalid pi session")
-        const legacyThreadId = "22222222-2222-4222-8222-222222222222";
+        const legacyThreadId = CHAT_B;
         inner.domain.runSync(inner.threads.bind(legacyThreadId, "legacy-nonexistent-session"));
         const legacyReceipt = await inner.wakeSession({
           sessionId: "legacy-nonexistent-session",
@@ -1938,7 +2056,9 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         });
         expect(legacyReceipt.sessionId).toBeTruthy();
         expect(legacyReceipt.sessionId).not.toBe("legacy-nonexistent-session");
-        expect(inner.domain.runSync(inner.threads.session(legacyThreadId))).toBe(legacyReceipt.sessionId);
+        expect(inner.domain.runSync(inner.threads.session(legacyThreadId))).toBe(
+          legacyReceipt.sessionId,
+        );
 
         // HEARTBEAT_TRIAGE_SESSION heals to a real Pi session stored in tock_meta and reuses it
         const hb1 = await inner.wakeSession({
@@ -1966,7 +2086,9 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
   });
 
   it("validates sources before persisting, supports .cursor-plugin subfolder inspection/reading, humanizes cached names, and clears stale MCP lastError on recovery", async () => {
-    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("cursor-plugin-and-validation@test"));
+    const stub = testEnv.TOCK_DO.get(
+      testEnv.TOCK_DO.idFromName("cursor-plugin-and-validation@test"),
+    );
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
 
@@ -1979,7 +2101,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         sql.exec(`UPDATE tock_catalog_sources SET enabled = 0 WHERE id = ?`, id);
       }
 
-      const guards = freshGuards();
       const skillsRt = skillsWith(state);
       const skills = skillsRt.view;
       let treeFetchCount = 0;
@@ -2004,7 +2125,9 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         if (url === "https://api.github.com/repos/cursor/plugins/commits/main") {
           return jsonResponse({ sha: "deadbeef1234" });
         }
-        if (url === "https://api.github.com/repos/cursor/plugins/git/trees/deadbeef1234?recursive=1") {
+        if (
+          url === "https://api.github.com/repos/cursor/plugins/git/trees/deadbeef1234?recursive=1"
+        ) {
           treeFetchCount += 1;
           return jsonResponse({
             tree: [
@@ -2036,29 +2159,26 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
           return new Response("# PStack\nManage stacked PRs.");
         }
         if (url.endsWith("/pstack/skills/stack-overview/SKILL.md")) {
-          return new Response("---\nname: stack-overview\ndescription: Inspect PR stack\n---\n# Stack Overview");
+          return new Response(
+            "---\nname: stack-overview\ndescription: Inspect PR stack\n---\n# Stack Overview",
+          );
         }
         if (url.endsWith("/pstack/automations/benny/skills/benny-triage/SKILL.md")) {
-          return new Response("---\nname: benny-triage\ndescription: Triage stacked PR CI\n---\n# Benny Triage");
+          return new Response(
+            "---\nname: benny-triage\ndescription: Triage stacked PR CI\n---\n# Benny Triage",
+          );
         }
         if (url.endsWith("/pstack/agents/reviewer.md")) {
-          return new Response("---\nname: stack-reviewer\ndescription: Reviews stacked diffs\nmodel: claude-sonnet\n---\nReview carefully.");
+          return new Response(
+            "---\nname: stack-reviewer\ndescription: Reviews stacked diffs\nmodel: claude-sonnet\n---\nReview carefully.",
+          );
         }
 
         return new Response("Not Found", { status: 404 });
       }) as typeof fetch;
 
       const plugins = pluginsWith(state, { GITHUB_TOKEN: "ghp_test" }, mockFetch).plugins;
-      const catalog = new CatalogStore(runtimeFor(state), sql,
-        guards,
-        { GITHUB_TOKEN: "ghp_test" },
-        {
-          listMcpViews: () => [],
-          listPlugins: () => plugins.list(),
-          listSkills: () => skills.list(),
-        },
-        mockFetch,
-      );
+      const catalog = catalogWith(state, { GITHUB_TOKEN: "ghp_test" }, mockFetch);
 
       const sourcesBefore = catalog.listSources().length;
 
@@ -2111,7 +2231,10 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(inspected.version).toBe("2.1.0");
       expect(inspected.filePaths).toContain("automations/benny/skills/benny-triage/SKILL.md");
       expect(inspected.filePaths).not.toContain("other-plugin/README.md");
-      expect(inspected.skills.map((s) => s.name).sort()).toEqual(["benny-triage", "stack-overview"]);
+      expect(inspected.skills.map((s) => s.name).sort()).toEqual([
+        "benny-triage",
+        "stack-overview",
+      ]);
       expect(inspected.agents).toHaveLength(1);
       expect(inspected.agents[0]?.name).toBe("stack-reviewer");
       expect(inspected.hooks).toHaveLength(1);
@@ -2129,17 +2252,93 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       // readRemoteFile reads subfolder file and rejects path traversal
       const remoteReadme = await plugins.readRemoteFile(pstackUrl, "README.md");
       expect(remoteReadme).toEqual({ path: "README.md", content: "# PStack\nManage stacked PRs." });
-      await expect(plugins.readRemoteFile(pstackUrl, "../secret")).rejects.toThrow("invalid_plugin_file_path");
-      await expect(plugins.readRemoteFile(pstackUrl, "/etc/passwd")).rejects.toThrow("invalid_plugin_file_path");
+      await expect(plugins.readRemoteFile(pstackUrl, "../secret")).rejects.toThrow(
+        "invalid_plugin_file_path",
+      );
+      await expect(plugins.readRemoteFile(pstackUrl, "/etc/passwd")).rejects.toThrow(
+        "invalid_plugin_file_path",
+      );
 
       // 5. explore() humanizes stale cached raw lowercase plugin/skill names from SQLite
       const staleItems = [
-        { id: "plugin:stale:noibu", slug: "noibu", kind: "plugin", name: "noibu", description: "", publisher: "x", verified: false, official: false, categories: ["Other"], sourceId: "stale-src", sourceLabel: "Stale" },
-        { id: "plugin:stale:enterprise-search", slug: "enterprise-search", kind: "plugin", name: "enterprise-search", description: "", publisher: "x", verified: false, official: false, categories: ["Other"], sourceId: "stale-src", sourceLabel: "Stale" },
-        { id: "plugin:stale:cowork-plugin-management", slug: "cowork-plugin-management", kind: "plugin", name: "cowork-plugin-management", description: "", publisher: "x", verified: false, official: false, categories: ["Other"], sourceId: "stale-src", sourceLabel: "Stale" },
-        { id: "plugin:stale:sales", slug: "sales", kind: "plugin", name: "sales", description: "", publisher: "x", verified: false, official: false, categories: ["Other"], sourceId: "stale-src", sourceLabel: "Stale" },
-        { id: "plugin:stale:data", slug: "data", kind: "plugin", name: "data", description: "", publisher: "x", verified: false, official: false, categories: ["Other"], sourceId: "stale-src", sourceLabel: "Stale" },
-        { id: "skill:stale:academy-guide", slug: "academy-guide", kind: "skill", name: "academy-guide", description: "", publisher: "x", verified: false, official: false, categories: ["Other"], sourceId: "stale-src", sourceLabel: "Stale" },
+        {
+          id: "plugin:stale:noibu",
+          slug: "noibu",
+          kind: "plugin",
+          name: "noibu",
+          description: "",
+          publisher: "x",
+          verified: false,
+          official: false,
+          categories: ["Other"],
+          sourceId: "stale-src",
+          sourceLabel: "Stale",
+        },
+        {
+          id: "plugin:stale:enterprise-search",
+          slug: "enterprise-search",
+          kind: "plugin",
+          name: "enterprise-search",
+          description: "",
+          publisher: "x",
+          verified: false,
+          official: false,
+          categories: ["Other"],
+          sourceId: "stale-src",
+          sourceLabel: "Stale",
+        },
+        {
+          id: "plugin:stale:cowork-plugin-management",
+          slug: "cowork-plugin-management",
+          kind: "plugin",
+          name: "cowork-plugin-management",
+          description: "",
+          publisher: "x",
+          verified: false,
+          official: false,
+          categories: ["Other"],
+          sourceId: "stale-src",
+          sourceLabel: "Stale",
+        },
+        {
+          id: "plugin:stale:sales",
+          slug: "sales",
+          kind: "plugin",
+          name: "sales",
+          description: "",
+          publisher: "x",
+          verified: false,
+          official: false,
+          categories: ["Other"],
+          sourceId: "stale-src",
+          sourceLabel: "Stale",
+        },
+        {
+          id: "plugin:stale:data",
+          slug: "data",
+          kind: "plugin",
+          name: "data",
+          description: "",
+          publisher: "x",
+          verified: false,
+          official: false,
+          categories: ["Other"],
+          sourceId: "stale-src",
+          sourceLabel: "Stale",
+        },
+        {
+          id: "skill:stale:academy-guide",
+          slug: "academy-guide",
+          kind: "skill",
+          name: "academy-guide",
+          description: "",
+          publisher: "x",
+          verified: false,
+          official: false,
+          categories: ["Other"],
+          sourceId: "stale-src",
+          sourceLabel: "Stale",
+        },
       ];
       sql.exec(
         `INSERT INTO tock_catalog_sources (id, kind, label, url, enabled, cached_json, fetched_at)
@@ -2174,14 +2373,21 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       } as unknown as MCPClientManager;
 
       const hub = mcpWith(state, fakeManager).mcp;
-      const srv = await hub.upsertServer("composio", "https://connect.composio.dev/mcp", {}, "headers");
+      const srv = await hub.upsertServer(
+        "composio",
+        "https://connect.composio.dev/mcp",
+        {},
+        "headers",
+      );
       sql.exec(
         `UPDATE tock_mcp_servers SET last_error = 'transient_503', last_failure_kind = 'unreachable' WHERE id = ?`,
         srv.id,
       );
       // A fresh wake reads the stale error from SQLite.
       const woken = mcpWith(state, fakeManager).mcp;
-      expect(woken.listServers().find((s) => s.name === "composio")?.lastError).toBe("transient_503");
+      expect(woken.listServers().find((s) => s.name === "composio")?.lastError).toBe(
+        "transient_503",
+      );
 
       await woken.callTool("composio", "COMPOSIO_SEARCH_TOOLS", {});
       const recovered = woken.listServers().find((s) => s.name === "composio");

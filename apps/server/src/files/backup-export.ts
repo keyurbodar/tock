@@ -1,5 +1,4 @@
-import { isDurableObjectStorage, type BackupManifest } from "./backup-shared.js";
-import { zipEntries } from "./zip.js";
+import type { BackupManifest } from "./backup-shared.js";
 
 function stripLeadingFrontmatter(md: string): string {
   const m = md.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n?([\s\S]*)$/);
@@ -38,10 +37,8 @@ function serializeSkillMarkdown(row: {
   return `${headerLines.join("\n")}\n${body}`;
 }
 
-export async function exportPortableZip(
-  target: SqlStorage | DurableObjectStorage,
-): Promise<Uint8Array<ArrayBuffer>> {
-  const sql = isDurableObjectStorage(target) ? target.sql : target;
+/** Every portable row as archive entries: memory, skills, workspace, routines, tasks and webhooks. Secrets stay out. */
+export function collectPortableEntries(sql: SqlStorage, now: number): Record<string, string | Uint8Array> {
   const files: Record<string, string | Uint8Array> = {};
 
   const coreRow = sql
@@ -247,7 +244,7 @@ export async function exportPortableZip(
 
   const manifest: BackupManifest = {
     version: 1,
-    exportedAt: new Date().toISOString(),
+    exportedAt: new Date(now).toISOString(),
     counts: {
       memoryItems: memoryRows.length,
       channelMemories: channelRows.length,
@@ -259,6 +256,5 @@ export async function exportPortableZip(
     },
   };
   files["manifest.json"] = JSON.stringify(manifest, null, 2);
-
-  return zipEntries(files);
+  return files;
 }

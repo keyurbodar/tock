@@ -18,6 +18,7 @@ import type { RightPanelTabsHandle } from "~/components/right-panel/RightPanelTa
 import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { lazyChunk } from "~/lib/chunkReloadGuard"
 import { retireL0Paint } from "~/lib/l0"
+import { markOnce } from "~/lib/rum"
 import { loadCommandPalette, loadSettings, prefetchWhenIdle } from "~/lib/route-chunks"
 import { cn } from "~/lib/utils"
 import { createChannel, openThread, useActiveThreadId } from "~/state/app-store"
@@ -152,7 +153,10 @@ export function AppShell({
 
   useEffect(() => clearPeekTimers, [clearPeekTimers])
   // The shell is on screen: index.html's L0 paint of the cached sidebar and thread has done its job.
-  useLayoutEffect(retireL0Paint, [])
+  useLayoutEffect(() => {
+    retireL0Paint()
+    markOnce("shell-painted")
+  }, [])
   // The shell is idle after its first paint: warm the chunks a user opens next.
   useEffect(prefetchWhenIdle, [])
 

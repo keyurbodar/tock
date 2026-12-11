@@ -25,7 +25,7 @@ import { loadExplore, loadRoutineDetail, loadRoutines } from "~/lib/route-chunks
 import yukiFujiSvg from "../public/brand/yuki-fuji.svg?raw"
 
 const LazyAppShell = lazyChunk(() =>
-  import("~/shell").then((m) => ({ default: m.AppShell })),
+  import("~/shell/AppShell").then((m) => ({ default: m.AppShell })),
 )
 const LazyLightboxHost = lazyChunk(() =>
   import("~/chat/transcript/Lightbox").then((m) => ({ default: m.LightboxHost })),
@@ -137,10 +137,9 @@ function AppRootLayout() {
           {!needsOnboarding && (
             <div
               className={cn(
-                "h-dvh w-full transition-[filter,transform,opacity] duration-[560ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
-                revealPhase === "revealing"
-                  ? "scale-[1.015] opacity-85 blur-[12px]"
-                  : "scale-100 opacity-100 blur-0",
+                // Opacity only: a full-screen blur and scale repaint every pixel on every frame of the reveal.
+                "h-dvh w-full transition-opacity duration-[560ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+                revealPhase === "revealing" ? "opacity-0" : "opacity-100",
               )}
             >
               <Suspense fallback={<YukiBootSplash />}>

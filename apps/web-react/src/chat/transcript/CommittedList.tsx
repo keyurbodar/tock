@@ -38,13 +38,14 @@ import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { TimelineMinimap } from "~/components/chat/TimelineMinimap"
 import { deriveTimelineMinimapItems, type TimelineMinimapItem } from "~/components/chat/timelineMinimapItems"
 import { forwardWheelToTimeline } from "~/components/chat/timelineMinimapWheel"
-import { SecretRequestCard } from "~/chat/cards"
+import { SecretRequestCard } from "~/chat/cards/SecretRequestCard"
 import { registerQuotedMessageScroller } from "~/chat/quote"
 import { prefersReducedMotion } from "~/lib/motion"
 import { cn } from "~/lib/utils"
 import {
   setThreadPendingCards,
   useConnection,
+  loadOlder,
   useThreadCommitted,
   useThreadLiveStructure,
   useThreadSubagents,
@@ -734,10 +735,27 @@ export const CommittedList = memo(function CommittedList({
     [],
   )
 
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  const hasOlder = committed.hasOlder
   const listHeader = useMemo(
     () => (
       <>
         <div aria-hidden="true" style={{ height: topPadding }} />
+        {hasOlder ? (
+          <div className="mx-auto flex w-full max-w-[var(--chat-content-max-width)] justify-center py-2">
+            <button
+              type="button"
+              disabled={loadingOlder}
+              onClick={() => {
+                setLoadingOlder(true)
+                void loadOlder(sessionId).finally(() => setLoadingOlder(false))
+              }}
+              className="inline-flex h-8 cursor-pointer items-center rounded-full border-0 bg-control px-3.5 text-footnote font-medium text-secondary transition-colors hover:bg-control-hover hover:text-primary disabled:cursor-default disabled:opacity-60"
+            >
+              {loadingOlder ? "Loading earlier messages…" : "Load earlier messages"}
+            </button>
+          </div>
+        ) : null}
         {listHeaderContent ? (
           <div className="mx-auto w-full max-w-[var(--chat-content-max-width)]">
             {listHeaderContent}
@@ -745,7 +763,7 @@ export const CommittedList = memo(function CommittedList({
         ) : null}
       </>
     ),
-    [listHeaderContent, topPadding],
+    [listHeaderContent, topPadding, hasOlder, loadingOlder, sessionId],
   )
 
   const listEmpty = useMemo(() => {

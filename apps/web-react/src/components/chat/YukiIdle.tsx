@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { prefersReducedMotion } from "~/lib/motion"
 import { cn } from "~/lib/utils"
+import { observeVisibleAnimation } from "~/lib/visibleAnimation"
 import { YUKI_GREY_SVG } from "./yuki-grey"
 import "./yuki-idle.css"
 
@@ -71,6 +72,9 @@ export function YukiIdle({ size = 112, className }: YukiIdleProps) {
       cancelAnimationFrame(frame)
     }
   }, [reducedMotion])
+
+  // The idle loop runs only while Yuki is on screen, the tab is visible and motion is allowed.
+  useEffect(() => observeVisibleAnimation(rootRef.current), [])
 
   return (
     <div

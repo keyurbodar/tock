@@ -52,14 +52,9 @@ import {
   WifiOff01Icon,
 } from "@hugeicons/core-free-icons"
 import { AppIcon } from "~/components/ui/huge-icon"
-import {
-  ApprovalDock,
-  ComposerPendingUserInputPanel,
-  PendingQuestionPrimaryActions,
-  SubagentWaitingBar,
-  usePendingQuestionController,
-  type PendingQuestionPrimaryActionsState,
-} from "~/chat/cards"
+import { ApprovalDock } from "~/chat/cards/ApprovalDock"
+import { ComposerPendingUserInputPanel, PendingQuestionPrimaryActions, usePendingQuestionController, type PendingQuestionPrimaryActionsState } from "~/chat/cards/ComposerPendingUserInputPanel"
+import { SubagentWaitingBar } from "~/chat/cards/SubagentWaitingBar"
 import { registerComposerMentionInserter } from "~/components/files/fileTreeDragMention"
 import { openLightbox, type LightboxItem } from "~/chat/lightbox-state"
 import {

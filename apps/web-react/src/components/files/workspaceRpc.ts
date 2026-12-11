@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { invalidateQueries, useBackendMutation, useBackendQuery } from "~/state/query-atoms"
 import { callBackend } from "~/backend/calls"
 import { queryKeys } from "~/state/queries"
 import type { WorkspacePathEntry } from "~/state/workspace-source"
@@ -108,14 +108,14 @@ function workspaceFileQueryKey(path: string) {
 }
 
 export function useWorkspaceTreeDataQuery() {
-  return useQuery({
+  return useBackendQuery({
     queryKey: workspaceTreeQueryKey,
     queryFn: workspaceListTreeData,
   })
 }
 
 export function useWorkspaceFileReadQuery(path: string | null) {
-  return useQuery({
+  return useBackendQuery({
     queryKey: path ? workspaceFileQueryKey(path) : ["workspace", "read", null],
     enabled: path !== null && path.length > 0,
     queryFn: () => workspaceReadFile(path!),
@@ -123,64 +123,53 @@ export function useWorkspaceFileReadQuery(path: string | null) {
 }
 
 export function useWorkspaceWriteMutation() {
-  const queryClient = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: ({ path, content }: { readonly path: string; readonly content: string }) =>
       workspaceWriteFile(path, content),
-    onSuccess: (entry, variables) => {
-      queryClient.setQueryData<WorkspaceReadData>(workspaceFileQueryKey(variables.path), {
-        path: entry.path,
-        content: variables.content,
-        size: entry.size,
-        updatedAt: entry.updatedAt,
-      })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaceFiles })
-      void queryClient.invalidateQueries({ queryKey: workspaceTreeQueryKey })
+    onSuccess: () => {
+      invalidateQueries(queryKeys.workspaceFiles)
+      invalidateQueries(workspaceTreeQueryKey)
     },
   })
 }
 
 export function useWorkspaceMoveMutation() {
-  const queryClient = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: ({ fromPath, toPath }: { readonly fromPath: string; readonly toPath: string }) =>
       workspaceMovePath(fromPath, toPath),
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaceFiles })
-      void queryClient.invalidateQueries({ queryKey: workspaceTreeQueryKey })
+      invalidateQueries(queryKeys.workspaceFiles)
+      invalidateQueries(workspaceTreeQueryKey)
     },
   })
 }
 
 export function useWorkspaceMkdirMutation() {
-  const queryClient = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: ({ path }: { readonly path: string }) => workspaceMkdirPath(path),
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaceFiles })
-      void queryClient.invalidateQueries({ queryKey: workspaceTreeQueryKey })
+      invalidateQueries(queryKeys.workspaceFiles)
+      invalidateQueries(workspaceTreeQueryKey)
     },
   })
 }
 
 export function useWorkspaceDeleteMutation() {
-  const queryClient = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: ({ path, recursive }: { readonly path: string; readonly recursive?: boolean }) =>
       workspaceDeletePath(path, recursive),
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaceFiles })
-      void queryClient.invalidateQueries({ queryKey: workspaceTreeQueryKey })
+      invalidateQueries(queryKeys.workspaceFiles)
+      invalidateQueries(workspaceTreeQueryKey)
     },
   })
 }
 
 export function useDeleteStoredFileMutation() {
-  const queryClient = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: ({ fileId }: { readonly fileId: string }) => storedFileDelete(fileId),
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.files })
+      invalidateQueries(queryKeys.files)
     },
   })
 }

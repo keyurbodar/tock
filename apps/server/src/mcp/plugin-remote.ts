@@ -11,7 +11,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import type { Env } from "../env.js";
 import { decodeJsonOr } from "../platform/Json.js";
 import { Guards, SubrequestBudgetError } from "../runtime/Guards.js";
-import { githubHeaders, parseGitHubRepoUrl, parseMcpJsonConnectors } from "./catalog.js";
+import { githubHeaders, parseGitHubRepoUrl, parseMcpJsonConnectors } from "./catalog-shared.js";
 import {
   encodeGitHubPath,
   fileStem,

@@ -2,10 +2,8 @@ import * as Layer from "effect/Layer";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Predicate from "effect/Predicate";
-import * as Schema from "effect/Schema";
 import { DoStorage } from "../platform/DoStorage.js";
-import { decodeJsonOr, encodeJson } from "../platform/Json.js";
+import { encodeJson } from "../platform/Json.js";
 import { DomainEvents } from "../platform/DomainEvents.js";
 import * as Clock from "effect/Clock";
 import {
@@ -15,73 +13,16 @@ import {
   validateSurface,
   type SurfaceDataPatch,
   type SurfaceDocument,
-  type SurfaceNode,
-  type SurfacePalette,
 } from "@kiko/protocol/surface";
 import type { VisualSpec } from "@kiko/protocol/visual/patch";
 import { deleteReturningChanged, pruneByCutoff } from "../lib/sql.js";
+import { parseStoredSpec } from "./surface-spec.js";
 
 const MAX_OPEN_SURFACES = 50;
 const MAX_CLOSED_SURFACES = 200;
 
 export interface SurfaceRecord extends SurfaceDocument {
   readonly channelId: string | null;
-}
-
-interface StoredSpec {
-  readonly layout: readonly SurfaceNode[];
-  readonly data: Readonly<Record<string, unknown>>;
-  readonly palette?: SurfacePalette;
-  readonly openui?: string;
-  readonly visualSpec?: VisualSpec;
-}
-
-const decodeStoredJson = decodeJsonOr(Schema.Unknown, null);
-
-function parseStoredSpec(
-  raw: string,
-  isVisualSpec: (value: unknown) => value is VisualSpec,
-): StoredSpec {
-  const parsed = decodeStoredJson(raw);
-  if (!Predicate.isObject(parsed)) {
-    throw new Error("invalid_surface_spec");
-  }
-  const rec = parsed as {
-    layout?: unknown;
-    data?: unknown;
-    palette?: unknown;
-    openui?: unknown;
-    visualSpec?: unknown;
-  };
-  if (typeof rec.openui === "string" && rec.openui.trim().length > 0) {
-    return {
-      layout: [],
-      data: Predicate.isObject(rec.data) ? (rec.data as Record<string, unknown>) : {},
-      openui: rec.openui,
-    };
-  }
-  if (isVisualSpec(rec.visualSpec)) {
-    return {
-      layout: [],
-      data:
-        rec.visualSpec.state ??
-        (Predicate.isObject(rec.data) ? (rec.data as Record<string, unknown>) : {}),
-      visualSpec: rec.visualSpec,
-    };
-  }
-  if (!Array.isArray(rec.layout)) {
-    throw new Error("invalid_surface_spec");
-  }
-  const checked = validateSurface(rec.layout, rec.data);
-  if (!checked.ok || checked.layout.length === 0) {
-    throw new Error("invalid_surface_spec");
-  }
-  const palette = normalizePalette(rec.palette);
-  return {
-    layout: checked.layout,
-    data: checked.data,
-    ...(palette !== undefined ? { palette } : {}),
-  };
 }
 
 const SURFACE_COLUMNS = "id, channel_id, title, spec_json, status, version, updated_at";

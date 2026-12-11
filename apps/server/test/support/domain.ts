@@ -5,11 +5,15 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Routines from "../../src/automation/Routines.js";
+import * as Extract from "../../src/files/Extract.js";
+import * as Files from "../../src/files/Files.js";
+import type { Workspace } from "../../src/files/Workspace.js";
 import * as Mcp from "../../src/mcp/Mcp.js";
 import * as Embeddings from "../../src/memory/Embeddings.js";
 import * as Memory from "../../src/memory/Memory.js";
 import * as Skills from "../../src/memory/Skills.js";
 import * as Plugins from "../../src/mcp/Plugins.js";
+import * as Catalog from "../../src/mcp/Catalog.js";
 import { DoStorage } from "../../src/platform/DoStorage.js";
 import type { McpClientCapability } from "../../src/platform/DoMcpClient.js";
 import * as Guards from "../../src/runtime/Guards.js";
@@ -130,6 +134,7 @@ const view = <S extends object, Async extends keyof S>(
   service: S,
   asyncMethods: ReadonlyArray<Async>,
   fetch?: typeof globalThis.fetch,
+  clock?: Clock.Clock,
 ): Mixed<S, Async> =>
   new Proxy(service, {
     get: (target, key) => {
@@ -137,7 +142,10 @@ const view = <S extends object, Async extends keyof S>(
       if (typeof method !== "function") return method;
       const call = (...a: unknown[]) => {
         const effect = (method as (...b: unknown[]) => Effect.Effect<unknown>)(...a);
-        return fetch ? Effect.provideService(effect, FetchHttpClient.Fetch, fetch) : effect;
+        const fetched = fetch
+          ? Effect.provideService(effect, FetchHttpClient.Fetch, fetch)
+          : effect;
+        return clock ? Effect.provideService(fetched, Clock.Clock, clock) : fetched;
       };
       return asyncMethods.includes(key as Async)
         ? (...args: unknown[]) => domain.runPromise(call(...args))
@@ -244,6 +252,34 @@ export const syncView = <S extends object>(
     },
   }) as unknown as Mixed<S, never>;
 
+/** A TockDO instance's Workspace with every method run synchronously, for tests written against WorkspaceStore. */
+export const workspaceOf = (instance: unknown) => {
+  const { domain, workspace } = instance as { readonly domain: DomainRuntime; readonly workspace: Workspace["Service"] };
+  return syncView(domain, workspace);
+};
+
+const FILES_ASYNC = ["put", "get", "readText", "readExtracted", "delete", "registerR2"] as const;
+
+/** A TockDO instance's Files: methods that touch R2 or extraction return promises, the rest run synchronously. */
+export const filesOf = (instance: unknown) => {
+  const { domain, files } = instance as { readonly domain: DomainRuntime; readonly files: Files.Files["Service"] };
+  return view(domain, files, FILES_ASYNC);
+};
+
+/** The Files service of a fresh runtime over `state`, storing bytes in `bucket` (SQLite blobs when omitted). */
+export const filesWith = (state: DurableObjectState, bucket?: R2Bucket) => {
+  const domain = makeDomainRuntime(
+    testSeed({ ctx: state, env: { ...(testEnv as unknown as WorkerEnv), FILES: bucket } }),
+  );
+  return view(domain, domain.runSync(Files.Files), FILES_ASYNC);
+};
+
+/** Text and metadata of a document, read by a standalone Extract service. */
+export const extractDocument = (bytes: Uint8Array, name: string, mime: string) =>
+  Effect.runPromise(
+    Extract.Extract.use((extract) => extract.extract(bytes, name, mime)).pipe(Effect.provide(Extract.layer)),
+  );
+
 const MEMORY_ASYNC = [
   "searchHybrid",
   "applyBatchWithEmbeddings",
@@ -329,4 +365,26 @@ export const pluginsWith = (
     plugins: view(domain, domain.runSync(Plugins.Plugins), PLUGINS_ASYNC, fetch),
     skills: view(domain, domain.runSync(Skills.Skills), ["importSource"], fetch),
   };
+};
+
+const CATALOG_ASYNC = ["addSource", "refresh", "explore", "fetchItemTools"] as const;
+
+/** Catalog on a fresh runtime over `state` (its Mcp, Plugins and Skills read the same SQLite), with `env` overrides, outbound requests sent to `fetch`, and time read from `clock`. */
+export const catalogWith = (
+  state: DurableObjectState,
+  env: { readonly GITHUB_TOKEN?: string; readonly COMPOSIO_API_KEY?: string } = {},
+  fetch?: typeof globalThis.fetch,
+  clock?: Clock.Clock,
+) => {
+  const domain = makeDomainRuntime(
+    testSeed({
+      ctx: state,
+      env: {
+        ...(testEnv as unknown as WorkerEnv),
+        GITHUB_TOKEN: env.GITHUB_TOKEN ?? "",
+        COMPOSIO_API_KEY: env.COMPOSIO_API_KEY ?? "",
+      },
+    }),
+  );
+  return view(domain, domain.runSync(Catalog.Catalog), CATALOG_ASYNC, fetch, clock);
 };

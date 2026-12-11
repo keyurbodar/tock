@@ -7,7 +7,7 @@ import {
   type TaskId,
 } from "@earendil-works/pi-durable";
 import { ROOT_SESSION, type PiHarness, type PiReceipt } from "agents/harness/pi";
-import { fileParts, type ArtifactRefreshResult, type Mention, type ThreadMeta } from "@kiko/protocol";
+import { fileParts, newChatId, type ArtifactRefreshResult, type Mention, type ThreadMeta } from "@kiko/protocol";
 import type { Pipelines } from "../automation/Pipelines.js";
 import type { Followups } from "../automation/Followups.js";
 import type { Push } from "../automation/Push.js";
@@ -15,12 +15,13 @@ import type { Routines } from "../automation/Routines.js";
 import type { Webhooks } from "../automation/Webhooks.js";
 import type { EmailStore } from "../channels/email.js";
 import { replyOutboundEmail, sendOutboundEmail } from "../channels/email-service.js";
-import type { Threads, ThreadRow } from "../channels/Threads.js";
+import type { Threads } from "../channels/Threads.js";
+import type { ThreadRow } from "../channels/thread-row.js";
 import type { Env } from "../env.js";
-import type { FileStore } from "../files/store.js";
-import type { WorkspaceStore } from "../files/workspace.js";
+import type { Files } from "../files/Files.js";
+import type { Workspace } from "../files/Workspace.js";
 import type { Guards } from "../runtime/Guards.js";
-import type { CatalogStore } from "../mcp/catalog-store.js";
+import type { Catalog } from "../mcp/Catalog.js";
 import type { Mcp } from "../mcp/Mcp.js";
 import type { Plugins } from "../mcp/Plugins.js";
 import type { Notes } from "../memory/Notes.js";
@@ -61,12 +62,12 @@ export interface KikoContext {
   readonly memory: Memory["Service"];
   readonly guards: Guards["Service"];
   readonly mcp: Mcp["Service"];
-  readonly catalog: CatalogStore;
+  readonly catalog: Catalog["Service"];
   readonly plugins: Plugins["Service"];
   readonly subagents: SubagentPool;
-  readonly files: FileStore;
+  readonly files: Files["Service"];
   readonly skills: Skills["Service"];
-  readonly workspace: WorkspaceStore;
+  readonly workspace: Workspace["Service"];
   readonly routines: Routines["Service"];
   readonly pipelines: Pipelines["Service"];
   readonly reports: Reports["Service"];
@@ -237,7 +238,7 @@ export function searchHistory(ctx: KikoContext, query: string, channelId?: strin
   if (!piStorage) throw new Error("pi_storage_not_initialized");
   return piStorage.searchTranscript(needle, channelId, limit).map((hit) => ({
     channelId: hit.channelId,
-    role: hit.role,
+    role: "turn",
     text: hit.text.slice(0, 1200),
     ...(hit.timestamp !== undefined ? { timestamp: hit.timestamp } : {}),
   }));
@@ -478,7 +479,7 @@ export function buildKikoExtension(ctx: KikoContext) {
     bindSubagentThread: (childConvId, parentThreadId, title) => {
       const existing = ctx.domain.runSync(ctx.threads.threadOfSession(childConvId));
       if (existing) return existing;
-      const id = crypto.randomUUID();
+      const id = newChatId();
       ctx.domain.runSync(ctx.threads.bindSubagent(id, childConvId, parentThreadId, title));
       return id;
     },

@@ -1,21 +1,20 @@
 import { MAIN_THREAD_ID } from "@kiko/protocol"
-import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { Suspense, useCallback, useEffect } from "react"
-import { Composer } from "~/chat/composer"
-import { ChatMarkdown } from "~/chat/markdown"
-import {
-  Transcript,
-  type MarkdownRenderProps,
-  type OpenFileTarget,
-  type SurfaceRenderProps,
-} from "~/chat/transcript"
+import { ChatMarkdown } from "~/chat/markdown/ChatMarkdown"
+import { Transcript } from "~/chat/transcript/Transcript"
+import type { MarkdownRenderProps, OpenFileTarget, SurfaceRenderProps } from "~/chat/transcript/types"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { lazyChunk } from "~/lib/chunkReloadGuard"
+import { loadComposer } from "~/lib/route-chunks"
 import { openThread, sendMessage } from "~/state/app-store"
 import { queryKeys } from "~/state/queries"
+import { getQueryData } from "~/state/query-atoms"
 import type { WorkspaceFile } from "~/state/workspace-source"
 import { useWorkspaceStore } from "~/state/workspace-store"
+
+/** The composer (and its model picker, attachments and banners) is its own chunk, fetched with this one at boot (B3). */
+const LazyComposer = lazyChunk(() => loadComposer().then((m) => ({ default: m.Composer })))
 
 const LazyInlineVisualBlock = lazyChunk(() =>
   import("~/visual/VisualRenderer").then((m) => ({ default: m.InlineVisualBlock })),
@@ -26,7 +25,6 @@ const LazyLiveVisualCard = lazyChunk(() =>
 
 export function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const openFile = useWorkspaceStore((s) => s.openFile)
   const openStoredFile = useWorkspaceStore((s) => s.openStoredFile)
 
@@ -47,7 +45,7 @@ export function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
 
   const handleOpenFileTarget = useCallback(
     (target: OpenFileTarget) => {
-      const files = queryClient.getQueryData<readonly WorkspaceFile[]>(queryKeys.files) ?? []
+      const files = getQueryData<readonly WorkspaceFile[]>(queryKeys.files) ?? []
       if (target.id) {
         const stored = files.find((f) => f.id === target.id)
         if (stored || !target.path) {
@@ -82,14 +80,14 @@ export function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
         openFile({ source: "workspace", path: raw }, "kept")
       }
     },
-    [openFile, openStoredFile, queryClient],
+    [openFile, openStoredFile],
   )
 
   const handleOpenMarkdownFile = useCallback(
     (fileIdOrPath: string, label: string) => {
       const trimmed = fileIdOrPath.trim()
       if (!trimmed) return
-      const files = queryClient.getQueryData<readonly WorkspaceFile[]>(queryKeys.files) ?? []
+      const files = getQueryData<readonly WorkspaceFile[]>(queryKeys.files) ?? []
       const stored = files.find((f) => f.id === trimmed)
       if (stored) {
         openStoredFile(
@@ -116,7 +114,7 @@ export function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
       }
       openStoredFile({ fileId: trimmed, name: label || trimmed }, "kept")
     },
-    [openFile, openStoredFile, queryClient],
+    [openFile, openStoredFile],
   )
 
   const renderMarkdown = useCallback(
@@ -154,7 +152,14 @@ export function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
     [handleOpenFileTarget, handleOpenMarkdownFile, handleOpenThread, sessionId],
   )
 
-  const renderComposer = useCallback((id: string) => <Composer sessionId={id} />, [])
+  const renderComposer = useCallback(
+    (id: string) => (
+      <Suspense fallback={<div aria-hidden="true" className="h-[104px]" />}>
+        <LazyComposer sessionId={id} />
+      </Suspense>
+    ),
+    [],
+  )
 
   const renderSurface = useCallback(
     (props: SurfaceRenderProps) => (

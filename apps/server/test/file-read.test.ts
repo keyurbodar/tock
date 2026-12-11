@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { extractDocumentText } from "../src/files/extract.js";
-import { sniffImageDimensions } from "../src/files/store.js";
+import { sniffImageDimensions } from "../src/files/file-model.js";
+import { extractDocument as extractDocumentText } from "./support/domain.js";
 
 describe("file_read on a stored file", () => {
   it("extracts UTF-8 text as text", async () => {

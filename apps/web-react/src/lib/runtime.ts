@@ -9,8 +9,9 @@ import * as BackendConfig from "~/backend/BackendConfig"
 import * as BackendSync from "~/backend/BackendSync"
 import * as Connection from "~/backend/connection-layer"
 import * as ControlPlane from "~/backend/ControlPlane"
+import * as Rum from "~/backend/Rum"
 
-const AppLayer = Layer.mergeAll(BackendSync.layer, Connection.layer).pipe(
+const AppLayer = Layer.mergeAll(BackendSync.layer, Rum.layer.pipe(Layer.provideMerge(Connection.layer))).pipe(
   Layer.provideMerge(ControlPlane.layer),
   Layer.provideMerge(AuthSession.layer),
   Layer.provideMerge(BackendConfig.layer),

@@ -1,5 +1,5 @@
 import type { PendingAskRecord } from "./run-state.js";
-import type { ThreadRow } from "../channels/Threads.js";
+import type { ThreadRow } from "../channels/thread-row.js";
 import { summarizeEntries } from "../channels/summary.js";
 import type { KikoContext } from "./context.js";
 

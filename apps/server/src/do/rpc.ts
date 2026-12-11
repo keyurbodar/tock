@@ -1,6 +1,6 @@
 import { historyPage, toolOutput } from "./chat-history.js";
 import { ROOT_SESSION } from "agents/harness/pi";
-import { MAIN_THREAD_ID, type RequestTag, type WorkspaceSearchHit } from "@kiko/protocol";
+import type { RequestTag } from "@kiko/protocol";
 import {
   disconnectProvider,
   getProviderOAuthStatus,
@@ -11,13 +11,7 @@ import {
 } from "../runtime/provider-auth.js";
 import { summarizeSend } from "../channels/summary.js";
 import { isThreadId, type SettledCursor } from "../channels/Threads.js";
-import { searchStoredFiles } from "../files/store.js";
-import {
-  channelIdFromWorkspacePath,
-  folderFromWorkspacePath,
-  normalizeWorkspacePath,
-} from "../files/workspace.js";
-import { searchMcpRegistry } from "../mcp/catalog.js";
+import { searchMcpRegistry } from "../mcp/catalog-shared.js";
 import { mcpServerView } from "../mcp/policy.js";
 import type { ClientFrame } from "../types.js";
 import { cancelSubagentTask, refreshArtifactWithBroadcast, type KikoContext } from "./context.js";
@@ -242,13 +236,13 @@ export async function dispatchRpcRequest(
     case "mcp.registrySearch":
       return await searchMcpRegistry(frame.query, frame.cursor);
     case "catalog.sources.list":
-      return ctx.catalog.listSources();
+      return ctx.domain.runSync(ctx.catalog.listSources());
     case "catalog.sources.add":
-      return await ctx.catalog.addSource({ kind: frame.kind, label: frame.label, url: frame.url });
+      return await ctx.domain.runPromise(ctx.catalog.addSource({ kind: frame.kind, label: frame.label, url: frame.url }));
     case "catalog.sources.toggle":
-      return ctx.catalog.toggleSource(frame.id, { enabled: frame.enabled, autoSync: frame.autoSync });
+      return ctx.domain.runSync(ctx.catalog.toggleSource(frame.id, { enabled: frame.enabled, autoSync: frame.autoSync }));
     case "catalog.sources.remove": {
-      const deleted = ctx.catalog.removeSource(frame.id);
+      const deleted = ctx.domain.runSync(ctx.catalog.removeSource(frame.id));
       if (deleted && frame.uninstallPlugins !== false) {
         const removedCount = ctx.domain.runSync(ctx.plugins.uninstallBySource(frame.id));
         if (removedCount > 0) {
@@ -259,16 +253,16 @@ export async function dispatchRpcRequest(
       return { deleted };
     }
     case "catalog.explore":
-      return await ctx.catalog.explore({
+      return await ctx.domain.runPromise(ctx.catalog.explore({
         query: frame.query,
         kind: frame.kind,
         category: frame.category,
         forceRefresh: frame.forceRefresh,
-      });
+      }));
     case "catalog.refresh":
-      return await ctx.catalog.refresh(frame.sourceId);
+      return await ctx.domain.runPromise(ctx.catalog.refresh(frame.sourceId));
     case "catalog.tools":
-      return { tools: await ctx.catalog.fetchItemTools(frame.itemId) };
+      return { tools: await ctx.domain.runPromise(ctx.catalog.fetchItemTools(frame.itemId)) };
     case "catalog.inspectPlugin":
       return await ctx.domain.runPromise(ctx.plugins.inspectRemote({ slug: frame.slug, repoUrl: frame.repoUrl }));
     case "catalog.readRepoFile":
@@ -291,76 +285,6 @@ export async function dispatchRpcRequest(
       return await ctx.domain.runPromise(ctx.plugins.readFile(frame.slug, frame.path));
     case "plugin.upload":
       return await ctx.domain.runPromise(ctx.plugins.uploadArchive(frame.filename, frame.contentBase64));
-    case "workspace.list": {
-      const listOpts =
-        frame.includeScratch !== undefined ? { includeScratch: frame.includeScratch } : undefined;
-      return {
-        files: ctx.workspace.list(frame.prefix, listOpts),
-        folders: ctx.workspace.listFolders(frame.prefix, listOpts),
-      };
-    }
-    case "workspace.read": {
-      const norm = normalizeWorkspacePath(frame.path);
-      const entry = ctx.workspace.readEntry(norm);
-      if (!entry) {
-        return {
-          path: norm,
-          content: null,
-          size: 0,
-          updatedAt: 0,
-          ...(frame.includeHistory ? { revisions: [] } : {}),
-        };
-      }
-      return {
-        path: entry.path,
-        content: entry.content,
-        size: entry.size,
-        updatedAt: entry.updatedAt,
-        ...(frame.includeHistory ? { revisions: ctx.workspace.history(entry.path) } : {}),
-      };
-    }
-    case "workspace.write": {
-      const written = ctx.workspace.write(frame.path, frame.content);
-      ctx.announce("workspace.updated", {
-        path: written.path,
-        action: "write",
-        channelId: channelIdFromWorkspacePath(written.path),
-      });
-      return written;
-    }
-    case "workspace.move": {
-      const moved = ctx.workspace.move(frame.fromPath, frame.toPath);
-      ctx.announce("workspace.updated", {
-        path: moved.from,
-        toPath: moved.to,
-        action: "move",
-        channelId: channelIdFromWorkspacePath(moved.to) ?? channelIdFromWorkspacePath(moved.from),
-      });
-      return moved;
-    }
-    case "workspace.mkdir": {
-      const created = ctx.workspace.mkdir(frame.path);
-      ctx.announce("workspace.updated", {
-        path: created.path,
-        action: "write",
-        channelId: channelIdFromWorkspacePath(created.path),
-      });
-      return created;
-    }
-    case "workspace.delete": {
-      const norm = normalizeWorkspacePath(frame.path);
-      const { deleted, deletedCount } = ctx.workspace.deleteDetailed(norm, {
-        recursive: frame.recursive,
-      });
-      if (deleted) {
-        ctx.announce("workspace.updated", {
-          path: norm,
-          action: "delete",
-          channelId: channelIdFromWorkspacePath(norm),
-        });
-      }
-      return { deleted, deletedCount };
-    }
     case "subagent.list": {
       if (frame.childThreadId) {
         const record = ctx.subagents.getByChildThreadId(frame.childThreadId);
@@ -397,74 +321,6 @@ export async function dispatchRpcRequest(
         ctx.subagents.release(sub.taskId, { status: "cancelled", summary: "Stopped by user" });
       }
       return { stoppedIds: active.map((s) => s.taskId) };
-    }
-    case "workspace.rollback": {
-      const entry = ctx.workspace.rollback(frame.path, frame.revisionId);
-      const content = ctx.workspace.read(entry.path) ?? "";
-      ctx.announce("workspace.updated", {
-        path: entry.path,
-        action: "write",
-        channelId: channelIdFromWorkspacePath(entry.path),
-      });
-      return {
-        path: entry.path,
-        content,
-        size: entry.size,
-        updatedAt: entry.updatedAt,
-      };
-    }
-    case "workspace.search": {
-      const limit = frame.limit ?? 20;
-      const toChannelId = (sid: string | null | undefined): string | null => {
-        if (!sid) return null;
-        if (isThreadId(sid)) return sid;
-        return ctx.domain.runSync(ctx.threads.threadOfSession(sid)) ?? (sid === ROOT_SESSION ? MAIN_THREAD_ID : sid);
-      };
-      const wsHits = ctx.workspace.search(frame.query, limit);
-      const fileHits = searchStoredFiles(ctx.files, frame.query, limit);
-      const seenByChannelName = new Set<string>();
-      const hits: WorkspaceSearchHit[] = [];
-
-      for (const hit of wsHits) {
-        const name = hit.path.slice(hit.path.lastIndexOf("/") + 1);
-        const channelId = channelIdFromWorkspacePath(hit.path);
-        const dedupKey = `${channelId ?? "__shared__"}:${name.toLowerCase()}`;
-        seenByChannelName.add(dedupKey);
-        hits.push({
-          source: "workspace",
-          id: hit.path,
-          name,
-          folder: folderFromWorkspacePath(hit.path),
-          channelId,
-          size: hit.size,
-          updatedAt: hit.updatedAt,
-          ...(hit.snippet ? { snippet: hit.snippet } : {}),
-        });
-      }
-
-      for (const item of fileHits) {
-        if (hits.length >= limit) break;
-        const channelId = toChannelId(item.sessionId);
-        const dedupKey = `${channelId ?? "__shared__"}:${item.name.toLowerCase()}`;
-        if (seenByChannelName.has(dedupKey)) continue;
-        seenByChannelName.add(dedupKey);
-        const folder = channelId
-          ? `channels/${channelId === MAIN_THREAD_ID ? "main" : channelId}`
-          : "shared";
-        hits.push({
-          source: "file",
-          id: item.id,
-          name: item.name,
-          folder,
-          channelId,
-          size: item.size,
-          updatedAt: item.createdAt,
-          mime: item.mime,
-          ...(item.snippet ? { snippet: item.snippet } : {}),
-        });
-      }
-
-      return { hits: hits.slice(0, limit) };
     }
     case "surface.action": {
       const sessionId = frame.sessionId;
@@ -562,17 +418,5 @@ export async function dispatchRpcRequest(
       return await ctx.domain.runPromise(ctx.skills.importSource(frame.source));
     case "skill.delete":
       return { deleted: ctx.domain.runSync(ctx.skills.delete(frame.name)) };
-    case "file.list":
-      return ctx.files.list(frame.sessionId).map((f) => ({
-        ...f,
-        sessionId: f.sessionId
-          ? isThreadId(f.sessionId)
-            ? f.sessionId
-            : (ctx.domain.runSync(ctx.threads.threadOfSession(f.sessionId)) ??
-              (f.sessionId === ROOT_SESSION ? MAIN_THREAD_ID : f.sessionId))
-          : null,
-      }));
-    case "file.delete":
-      return { deleted: await ctx.files.delete(frame.fileId) };
   }
 }

@@ -496,9 +496,49 @@ describe("kiko production hardening", () => {
       const approval = new Request(`https://kiko.local/mcp/oauth/callback?code=c&state=n.${id}`);
       expect(client.isCallbackRequest(approval)).toBe(true);
 
-      const checked = await domainOf(instance).runPromise(mcp.checkServer("signin"));
-      expect(checked.lastError).toBe("mcp_signin_sign_in_required");
-      expect(client.isCallbackRequest(approval)).toBe(true);
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.origin !== "https://mcp.example.com") return realFetch(input, init);
+        if (url.pathname === "/mcp") {
+          return new Response("unauthorized", {
+            status: 401,
+            headers: {
+              "www-authenticate": `Bearer resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource"`,
+            },
+          });
+        }
+        if (url.pathname.startsWith("/.well-known/oauth-protected-resource")) {
+          return Response.json({
+            resource: "https://mcp.example.com/mcp",
+            authorization_servers: ["https://mcp.example.com"],
+          });
+        }
+        if (url.pathname.startsWith("/.well-known/oauth-authorization-server")) {
+          return Response.json({
+            issuer: "https://mcp.example.com",
+            authorization_endpoint: "https://mcp.example.com/authorize",
+            token_endpoint: "https://mcp.example.com/token",
+            registration_endpoint: "https://mcp.example.com/register",
+            response_types_supported: ["code"],
+            code_challenge_methods_supported: ["S256"],
+          });
+        }
+        if (url.pathname === "/register") {
+          return Response.json(
+            { client_id: "signin-client", redirect_uris: ["https://kiko.local/mcp/oauth/callback"] },
+            { status: 201 },
+          );
+        }
+        return new Response("not found", { status: 404 });
+      }) as typeof fetch;
+      try {
+        const checked = await domainOf(instance).runPromise(mcp.checkServer("signin"));
+        expect(checked.lastError).toBe("mcp_signin_sign_in_required");
+        expect(client.isCallbackRequest(approval)).toBe(true);
+      } finally {
+        globalThis.fetch = realFetch;
+      }
     });
   });
 

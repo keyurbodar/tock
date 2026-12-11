@@ -3,11 +3,17 @@ import * as Effect from "effect/Effect";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import { DoStorage } from "../platform/DoStorage.js";
+import {
+  type ChannelMemoryDoc,
+  makeMemoryDocs,
+  type MemoryRevision,
+  type MemoryScope,
+} from "./memory-docs.js";
 import type { VaultKeyMissing } from "../storage/Vault.js";
 import * as Clock from "effect/Clock";
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import { MEMORY_TOPICS, type MemoryTopic } from "@kiko/protocol";
-import { pruneByCutoff, sanitizeFtsQuery } from "../lib/sql.js";
+import { sanitizeFtsQuery } from "../lib/sql.js";
 import type { MemoryItem } from "../types.js";
 import {
   consolidateMemoryWithModel,
@@ -25,35 +31,15 @@ import {
   reciprocalRankFusion,
 } from "./Embeddings.js";
 
-const MAX_REVISIONS = 50;
 const MAX_RECALL_CACHE_ENTRIES = 64;
 const MEMORY_TOPIC_SET: ReadonlySet<string> = new Set(MEMORY_TOPICS);
 const ITEM_COLS =
   "id, kind, topic, content, keywords, source_session_id, channel_id, superseded_by, created_at";
 
-export type MemoryScope =
-  | { readonly kind: "core" }
-  | { readonly kind: "channel"; readonly channelId: string };
-
 export interface MemoryResetResult {
   readonly clearedCore: boolean;
   readonly clearedChannels: number;
   readonly clearedItems: number;
-}
-
-export interface MemoryRevision {
-  id: number;
-  version: number;
-  source: string;
-  content: string;
-  createdAt: number;
-}
-
-export interface ChannelMemoryDoc {
-  channelId: string;
-  content: string;
-  version: number;
-  updatedAt: number;
 }
 
 function normalizeFact(text: string): string {
@@ -84,20 +70,6 @@ function channelFilter(
     whereParams: [channelId] as SqlStorageValue[],
     orderParams: (opts.prioritize ? [channelId] : []) as SqlStorageValue[],
   };
-}
-
-function scopeRevisionSpec(scope: MemoryScope): {
-  readonly table: string;
-  readonly where?: string;
-  readonly params: readonly SqlStorageValue[];
-} {
-  return scope.kind === "core"
-    ? { table: "tock_memory_revisions", params: [] }
-    : {
-        table: "tock_channel_memory_revisions",
-        where: "channel_id = ?",
-        params: [scope.channelId],
-      };
 }
 
 export class Memory extends Context.Service<
@@ -197,9 +169,7 @@ const make = Effect.gen(function* () {
           ),
         ),
   });
-  let coreCache: { content: string; version: number; updatedAt: number } | null = null;
-
-  const channelCoreCache = new Map<string, ChannelMemoryDoc>();
+  const docs = makeMemoryDocs(sql);
 
   let recallEpoch = 0;
 
@@ -221,71 +191,19 @@ const make = Effect.gen(function* () {
   const hasEmbedder = Effect.fn("Memory.hasEmbedder")(() => Effect.succeed(embeddings.configured));
 
   const invalidateCaches = Effect.fn("Memory.invalidateCaches")(function* () {
-    coreCache = null;
-    channelCoreCache.clear();
+    docs.clear();
     yield* Cache.invalidateAll(queryVectors);
     bumpRecallEpoch();
   });
 
-  function readCore(): { content: string; version: number; updatedAt: number } {
-    if (coreCache) return coreCache;
-    const row = sql
-      .exec(`SELECT content, version, updated_at FROM tock_memory_core WHERE id = 1`)
-      .one();
-    coreCache = {
-      content: String(row.content ?? ""),
-      version: Number(row.version ?? 1),
-      updatedAt: Number(row.updated_at ?? 0),
-    };
-    return coreCache;
-  }
-
-  const getCore = Effect.fn("Memory.getCore")(() => Effect.sync(readCore));
-
-  function readChannelMemory(channelId: string): ChannelMemoryDoc {
-    const cached = channelCoreCache.get(channelId);
-    if (cached) return cached;
-    const row = sql
-      .exec<{ content: string; version: number; updated_at: number }>(
-        `SELECT content, version, updated_at FROM tock_channel_memory WHERE channel_id = ?`,
-        channelId,
-      )
-      .toArray()[0];
-    const doc: ChannelMemoryDoc = row
-      ? {
-          channelId,
-          content: String(row.content ?? ""),
-          version: Number(row.version ?? 1),
-          updatedAt: Number(row.updated_at ?? 0),
-        }
-      : { channelId, content: "", version: 0, updatedAt: 0 };
-    channelCoreCache.set(channelId, doc);
-    return doc;
-  }
+  const getCore = Effect.fn("Memory.getCore")(() => Effect.sync(docs.readCore));
 
   const getChannelMemory = Effect.fn("Memory.getChannelMemory")((channelId: string) =>
-    Effect.sync(() => readChannelMemory(channelId)),
+    Effect.sync(() => docs.readChannelMemory(channelId)),
   );
 
   const listRevisions = Effect.fn("Memory.listRevisions")((scope: MemoryScope, limit = 20) =>
-    Effect.sync((): MemoryRevision[] => {
-      const spec = scopeRevisionSpec(scope);
-      const whereSql = spec.where ? `WHERE ${spec.where} ` : "";
-      return sql
-        .exec<{ id: number; version: number; source: string; content: string; created_at: number }>(
-          `SELECT id, version, source, content, created_at FROM ${spec.table} ${whereSql}ORDER BY id DESC LIMIT ?`,
-          ...spec.params,
-          limit,
-        )
-        .toArray()
-        .map((r) => ({
-          id: Number(r.id),
-          version: Number(r.version),
-          source: String(r.source),
-          content: String(r.content),
-          createdAt: Number(r.created_at),
-        }));
-    }),
+    Effect.sync(() => docs.listRevisions(scope, limit)),
   );
 
   const listCoreRevisions = Effect.fn("Memory.listCoreRevisions")(function* (limit = 20) {
@@ -303,16 +221,8 @@ const make = Effect.gen(function* () {
     scope: MemoryScope,
     revisionId: number,
   ): Effect.fn.Return<{ restored: boolean; version?: number }> {
-    const spec = scopeRevisionSpec(scope);
-    const target = sql
-      .exec<{ content: string }>(
-        `SELECT content FROM ${spec.table} WHERE ${spec.where ? `${spec.where} AND id = ?` : "id = ?"}`,
-        ...spec.params,
-        revisionId,
-      )
-      .toArray()[0];
-    if (!target) return { restored: false };
-    const content = String(target.content);
+    const content = docs.revisionContent(scope, revisionId);
+    if (content === undefined) return { restored: false };
     if (scope.kind === "core") {
       yield* applyBatch({ coreContent: content, coreSource: `restore:${revisionId}` });
       return { restored: true, version: (yield* getCore()).version };
@@ -337,67 +247,6 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<{ restored: boolean; version?: number }> {
     return yield* restoreRevision({ kind: "channel", channelId }, revisionId);
   });
-
-  function writeDocWithRevision(
-    scope: MemoryScope,
-    content: string,
-    source: string,
-    now: number,
-  ): boolean {
-    const current = scope.kind === "core" ? readCore() : readChannelMemory(scope.channelId);
-    if (content === current.content) return false;
-    const nextVersion = current.version + 1;
-    const spec = scopeRevisionSpec(scope);
-    if (scope.kind === "core") {
-      sql.exec(
-        `UPDATE tock_memory_core SET content = ?, version = ?, updated_at = ? WHERE id = 1`,
-        content,
-        nextVersion,
-        now,
-      );
-      sql.exec(
-        `INSERT INTO tock_memory_revisions (version, source, content, created_at) VALUES (?, ?, ?, ?)`,
-        nextVersion,
-        source,
-        content,
-        now,
-      );
-      coreCache = { content, version: nextVersion, updatedAt: now };
-    } else {
-      sql.exec(
-        `INSERT INTO tock_channel_memory (channel_id, content, version, updated_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT(channel_id) DO UPDATE SET content = excluded.content, version = excluded.version, updated_at = excluded.updated_at`,
-        scope.channelId,
-        content,
-        nextVersion,
-        now,
-      );
-      sql.exec(
-        `INSERT INTO tock_channel_memory_revisions (channel_id, version, source, content, created_at) VALUES (?, ?, ?, ?, ?)`,
-        scope.channelId,
-        nextVersion,
-        source,
-        content,
-        now,
-      );
-      channelCoreCache.set(scope.channelId, {
-        channelId: scope.channelId,
-        content,
-        version: nextVersion,
-        updatedAt: now,
-      });
-    }
-    if (nextVersion % 64 === 0) {
-      pruneByCutoff(sql, {
-        table: spec.table,
-        orderColumn: "id",
-        keep: MAX_REVISIONS,
-        where: spec.where,
-        params: spec.params,
-      });
-    }
-    return true;
-  }
 
   const search = Effect.fn("Memory.search")(function* (
     query: string,
@@ -472,7 +321,7 @@ const make = Effect.gen(function* () {
           .toArray().length;
         sql.exec(`DELETE FROM tock_channel_memory WHERE channel_id = ?`, channelId);
         sql.exec(`DELETE FROM tock_channel_memory_revisions WHERE channel_id = ?`, channelId);
-        channelCoreCache.delete(channelId);
+        docs.forgetChannel(channelId);
         return;
       }
       clearedItems = Number(
@@ -495,8 +344,7 @@ const make = Effect.gen(function* () {
         sql.exec(`DELETE FROM ${tbl}`);
       }
       clearedCore = true;
-      coreCache = { content: "", version: 1, updatedAt: now };
-      channelCoreCache.clear();
+      docs.clear();
     });
     bumpRecallEpoch();
     return { clearedCore, clearedChannels, clearedItems };
@@ -662,7 +510,7 @@ const make = Effect.gen(function* () {
     storage.transactionSync(() => {
       if (typeof batch.coreContent === "string") {
         mutated =
-          writeDocWithRevision(
+          docs.writeDocWithRevision(
             { kind: "core" },
             batch.coreContent,
             batch.coreSource ?? "write",
@@ -671,7 +519,7 @@ const make = Effect.gen(function* () {
       }
       if (batch.channelId && typeof batch.channelContent === "string") {
         mutated =
-          writeDocWithRevision(
+          docs.writeDocWithRevision(
             { kind: "channel", channelId: batch.channelId },
             batch.channelContent,
             batch.coreSource ?? "write",

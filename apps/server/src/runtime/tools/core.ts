@@ -77,41 +77,36 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
     },
     }),
     defineTool({
-      name: "memory_save",
-    description:
-      "Persist an atomic fact, decision, preference, or summary into unified memory under a topic.",
-    parameters: obj({
-      kind: strEnum(["fact", "decision", "summary", "preference"]),
-      topic: opt(MemoryTopicParam),
-      content: str(),
-      supersedesId: opt(str()),
-    }),
-    async execute(args, api) {
-      const res = await saveRedactedMemory(
-        { domain: deps.domain, memory: deps.memory, vault: deps.vault, isMemoryPaused: () => deps.domain.runSync(deps.settings.get()).memoryPaused },
-        {
-          kind: args.kind,
-          topic: args.topic ?? "other",
-          content: args.content,
-          sourceSessionId: String(api.conversationId),
-          channelId: channelIdOf(deps, api),
-          supersedesId: args.supersedesId,
-        },
-      );
-      return okJson(res);
-    },
-    }),
-    defineTool({
       name: "memory_manage",
     description:
-      "Manage unified memory: action 'topics' lists saved items by topic, 'delete_topic' deletes items under a topic, and 'reset' wipes core, channel, and item memory (optionally scoped to one channelId).",
+      "Manage unified memory: action 'save' persists an atomic fact, decision, preference, or summary (kind, content, optional topic and supersedesId), 'topics' lists saved items by topic, 'delete_topic' deletes items under a topic, and 'reset' wipes core, channel, and item memory (optionally scoped to one channelId).",
     parameters: obj({
-      action: strEnum(["topics", "delete_topic", "reset"]),
+      action: strEnum(["save", "topics", "delete_topic", "reset"]),
+      kind: opt(strEnum(["fact", "decision", "summary", "preference"])),
+      content: opt(str({ minLength: 1 })),
+      supersedesId: opt(str()),
       topic: opt(MemoryTopicParam),
       channelId: opt(str({ minLength: 1 })),
     }),
     async execute(args, api) {
       switch (args.action) {
+        case "save": {
+          if (!args.kind || !args.content) return errJson("kind_and_content_required");
+          if (args.channelId !== undefined) return errJson("channel_scope_unsupported_for_save");
+          return okJson(
+            await saveRedactedMemory(
+              { domain: deps.domain, memory: deps.memory, vault: deps.vault, isMemoryPaused: () => deps.domain.runSync(deps.settings.get()).memoryPaused },
+              {
+                kind: args.kind,
+                topic: args.topic ?? "other",
+                content: args.content,
+                sourceSessionId: String(api.conversationId),
+                channelId: channelIdOf(deps, api),
+                supersedesId: args.supersedesId,
+              },
+            ),
+          );
+        }
         case "topics":
           return okJson({ topics: deps.domain.runSync(deps.memory.listTopics(channelIdOf(deps, api))) }, true);
         case "delete_topic":
@@ -196,7 +191,7 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
     async execute(args) {
       try {
         const res = await vaultFetch(deps, args);
-        const spilled = spillToolResult(deps.workspace, res.body, { prefix: "http" });
+        const spilled = deps.domain.runSync(spillToolResult(deps.workspace, res.body, { prefix: "http" }));
         return okJson(
           spilled.spilled
             ? { status: res.status, ok: res.ok, ...(res.location !== undefined ? { location: res.location } : {}), ...spilled.envelope }

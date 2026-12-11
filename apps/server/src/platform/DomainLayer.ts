@@ -4,6 +4,7 @@ import * as Pipelines from "../automation/Pipelines.js";
 import * as Push from "../automation/Push.js";
 import * as Routines from "../automation/Routines.js";
 import * as Webhooks from "../automation/Webhooks.js";
+import * as Catalog from "../mcp/Catalog.js";
 import * as Plugins from "../mcp/Plugins.js";
 import * as McpOAuth from "../mcp/McpOAuth.js";
 import * as Skills from "../memory/Skills.js";
@@ -12,6 +13,12 @@ import * as Notes from "../memory/Notes.js";
 import * as Steps from "../runtime/Steps.js";
 import * as ChatLog from "../runtime/ChatLog.js";
 import * as Threads from "../channels/Threads.js";
+import * as Backup from "../files/Backup.js";
+import * as Download from "../files/Download.js";
+import * as Extract from "../files/Extract.js";
+import * as Files from "../files/Files.js";
+import * as Workspace from "../files/Workspace.js";
+import * as Writers from "../files/Writers.js";
 import * as Mcp from "../mcp/Mcp.js";
 import * as Embeddings from "../memory/Embeddings.js";
 import * as Memory from "../memory/Memory.js";
@@ -39,6 +46,9 @@ const Base = Layer.mergeAll(
   Notes.layer,
   Reports.layer,
   McpOAuth.layer,
+  Workspace.layer,
+  Extract.layer,
+  Backup.layer,
 );
 
 /** Services built on the base tier. */
@@ -46,6 +56,7 @@ const Features = Layer.mergeAll(
   Mcp.layer,
   Embeddings.layer,
   Skills.layer,
+  Files.layer,
   Followups.layer,
   Pipelines.layer,
   Push.layer,
@@ -53,10 +64,14 @@ const Features = Layer.mergeAll(
 );
 
 /** Services built on the feature tier. */
-const Composite = Layer.mergeAll(Memory.layer, Plugins.layer, Routines.layer);
+const Composite = Layer.mergeAll(Memory.layer, Plugins.layer, Writers.layer, Download.layer, Routines.layer);
+
+/** Services built on the composite tier. */
+const Top = Layer.mergeAll(Catalog.layer);
 
 /** Every domain service, built lazily per Durable Object. Requires only the platform services; the schema is ensured first. */
-export const DomainLayer = Composite.pipe(
+export const DomainLayer = Top.pipe(
+  Layer.provideMerge(Composite),
   Layer.provideMerge(Features),
   Layer.provideMerge(Base),
   Layer.provide(Schema.layer),

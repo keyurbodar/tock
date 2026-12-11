@@ -1,23 +1,26 @@
 import * as Schema from "effect/Schema";
-import { InvalidBackupError } from "../lib/effect.js";
 
 const INVALID_BACKUP_PREFIX = "invalid_backup_";
 
-export function invalidBackup(code: string, detail?: string): InvalidBackupError {
+/** A backup archive the restore refuses: unreadable, too large, or not matching the portable format. */
+export class InvalidBackup extends Schema.TaggedError<InvalidBackup>()("InvalidBackup", {
+  reason: Schema.String,
+}) {
+  override get message(): string {
+    return `invalid_backup: ${this.reason}`;
+  }
+}
+
+export function invalidBackup(code: string, detail?: string): InvalidBackup {
   const reason = detail
     ? `${INVALID_BACKUP_PREFIX}${code}:${detail}`
     : `${INVALID_BACKUP_PREFIX}${code}`;
-  return new InvalidBackupError({ reason });
+  return new InvalidBackup({ reason });
 }
 
-const isInvalidBackupTagged = Schema.is(InvalidBackupError);
-
+/** A restore failure after it crossed the Durable Object RPC boundary, where only the message survives. */
 export function isInvalidBackupError(error: unknown): error is Error {
-  if (isInvalidBackupTagged(error)) return true;
-  return (
-    error instanceof Error &&
-    (error.message.startsWith(INVALID_BACKUP_PREFIX) || error.message.startsWith("invalid_backup:"))
-  );
+  return error instanceof Error && error.message.startsWith("invalid_backup:");
 }
 
 export const ManifestSchema = Schema.Struct({
@@ -98,11 +101,3 @@ export type MemoryItemBackup = typeof MemoryItemBackupSchema.Type;
 export type RoutineBackup = typeof RoutineBackupSchema.Type;
 export type TaskBackup = typeof TaskBackupSchema.Type;
 export type WebhookBackup = typeof WebhookBackupSchema.Type;
-
-export function isDurableObjectStorage(
-  target: SqlStorage | DurableObjectStorage,
-): target is DurableObjectStorage {
-  return (
-    "sql" in target && "transactionSync" in target && typeof target.transactionSync === "function"
-  );
-}

@@ -6,19 +6,13 @@ export interface SyncableStore {
 }
 
 export interface DomainSyncStores {
-  readonly workspace: SyncableStore;
-  readonly files: SyncableStore;
   readonly artifacts: SyncableStore;
-  readonly catalog: SyncableStore;
 }
 
 type AnnounceDomainChanged = (event: "domain.changed", payload: DomainChangedPayload) => void;
 
 const STORE_DOMAINS: readonly (readonly [keyof DomainSyncStores, SyncDomain])[] = [
-  ["workspace", "workspace"],
-  ["files", "files"],
   ["artifacts", "artifacts"],
-  ["catalog", "catalog"],
 ];
 
 function resolveChannelId(

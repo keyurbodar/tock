@@ -8,7 +8,7 @@ import {
   type HookRegistration,
   type PromptSection,
 } from "@earendil-works/pi-durable";
-import { workspaceChannelKey } from "../../files/workspace.js";
+import { workspaceChannelKey } from "../../files/workspace-tree.js";
 import { KIKO_CODEMODE_DTS } from "../djs.js";
 import { isBackgroundReadOnlyViolation } from "../resilience.js";
 import type { KikoToolsDeps } from "./helpers.js";
@@ -128,7 +128,7 @@ export function createPromptSections(deps: KikoToolsDeps): PromptSection[] {
     }
     const chKey = workspaceChannelKey(channelId) ?? "main";
     const chPrefix = `/workspace/channels/${chKey}`;
-    const channelTree = deps.workspace.tree(chPrefix, 3, { maxItems: 15 });
+    const channelTree = deps.domain.runSync(deps.workspace.tree(chPrefix, 3, { maxItems: 15 }));
     const layoutNote = `Workspace layout: relative paths default to ${chPrefix}/; use /workspace/shared/ for cross-channel docs and file_read({ tree: true }) to browse all folders.`;
     sections.push(
       channelTree

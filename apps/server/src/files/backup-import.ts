@@ -1,9 +1,8 @@
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { parseFrontmatter } from "../memory/Skills.js";
+import { parseFrontmatter } from "../memory/skill-frontmatter.js";
 import {
   invalidBackup,
-  isDurableObjectStorage,
   ManifestSchema,
   MemoryItemBackupSchema,
   RoutinesArraySchema,
@@ -14,12 +13,11 @@ import {
   type TaskBackup,
   type WebhookBackup,
 } from "./backup-shared.js";
-import { MAX_WORKSPACE_FILE_BYTES, normalizeWorkspacePath } from "./workspace.js";
-import { isZipLimitError, unzipFiltered } from "./zip.js";
+import { MAX_WORKSPACE_FILE_BYTES } from "./Workspace.js";
+import { normalizeWorkspacePath } from "./workspace-tree.js";
 
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder();
-const MAX_IMPORT_DECOMPRESSED_BYTES = 50 * 1024 * 1024;
 
 interface ParsedSkillBackup {
   readonly name: string;
@@ -44,7 +42,7 @@ interface ParsedChannelMemoryBackup {
   readonly content: string;
 }
 
-interface ParsedBackupPayload {
+export interface ParsedBackupPayload {
   readonly coreMemory: string | null;
   readonly memoryItems: readonly MemoryItemBackup[];
   readonly channelMemories: readonly ParsedChannelMemoryBackup[];
@@ -138,21 +136,8 @@ function parseSkillBackup(fileStem: string, raw: string, now: number): ParsedSki
   };
 }
 
-async function parseBackupZip(zipBytes: Uint8Array, now: number): Promise<ParsedBackupPayload> {
-  let entries: Record<string, Uint8Array>;
-  try {
-    entries = await unzipFiltered(zipBytes, {
-      acceptName: (name) => !name.endsWith("/"),
-      maxTotalBytes: MAX_IMPORT_DECOMPRESSED_BYTES,
-    });
-  } catch (error) {
-    if (isZipLimitError(error)) {
-      throw invalidBackup("zip_too_large", error.message);
-    }
-    const detail = error instanceof Error ? error.message : String(error);
-    throw invalidBackup("zip", detail);
-  }
-
+/** The archive's entries as a restore payload; throws InvalidBackup for anything off the portable format. */
+export function parseBackupEntries(entries: Record<string, Uint8Array>, now: number): ParsedBackupPayload {
   const manifest = readJsonEntry(entries, "manifest.json", ManifestSchema, "manifest");
   if (!manifest) {
     throw invalidBackup("manifest", "missing_manifest_json");
@@ -226,7 +211,7 @@ async function parseBackupZip(zipBytes: Uint8Array, now: number): Promise<Parsed
   };
 }
 
-function applyBackupRestore(
+export function applyBackupRestore(
   sql: SqlStorage,
   payload: ParsedBackupPayload,
   now: number,
@@ -442,16 +427,4 @@ function applyBackupRestore(
     tasks: payload.tasks.length,
     webhooks: payload.webhooks.length,
   };
-}
-
-export async function importPortableZip(
-  target: SqlStorage | DurableObjectStorage,
-  zipBytes: Uint8Array,
-): Promise<{ restored: Record<string, number> }> {
-  const now = Date.now();
-  const payload = await parseBackupZip(zipBytes, now);
-  const restored = isDurableObjectStorage(target)
-    ? target.transactionSync(() => applyBackupRestore(target.sql, payload, now))
-    : applyBackupRestore(target, payload, now);
-  return { restored };
 }

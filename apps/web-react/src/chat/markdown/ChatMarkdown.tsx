@@ -1,12 +1,12 @@
 import { Alert02Icon, AlertCircleIcon, AlertDiamondIcon, ArrowDown01Icon, ArrowRight01Icon, BulbIcon, Globe02Icon, InformationCircleIcon, SparklesIcon } from "@hugeicons/core-free-icons"
 import { AppIcon } from "~/components/ui/huge-icon"
-import { QueryClientContext } from "@tanstack/react-query"
 import { assistantCitationLabel, parseAssistantCitationHref } from "@kiko/client/shared/assistantCitations"
 import { parseMarkdownFileLink, safeDecodeURIComponent } from "@kiko/client/shared/markdownLinks"
 import { fileParts, type MentionKind } from "@kiko/protocol"
 import remarkMath from "remark-math"
 
 import { useKatexPlugin, type Pluggable } from "./math"
+import { BackendQueriesContext } from "~/state/query-atoms"
 import {
   Children,
   Suspense,
@@ -106,8 +106,7 @@ function MarkdownQueriesBridge({ children }: { readonly children: ReactNode }) {
 }
 
 function MarkdownDataProvider({ children }: { readonly children: ReactNode }) {
-  const queryClient = useContext(QueryClientContext)
-  if (!queryClient) {
+  if (!useContext(BackendQueriesContext)) {
     const cachedSkills = skillList()
     const fallback: MarkdownDataContextValue =
       cachedSkills.length > 0 ? { storedFiles: [], artifacts: [], skills: cachedSkills } : DEFAULT_MARKDOWN_DATA

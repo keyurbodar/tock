@@ -254,7 +254,7 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
       async execute(args) {
         const result = await deps.domain.runPromise(deps.mcp.callTool(args.server, args.tool, args.args ?? {}));
         const raw = typeof result === "string" ? result : JSON.stringify(result);
-        return okText(spillToolResult(deps.workspace, raw, { prefix: `mcp-${args.server}-${args.tool}` }).text);
+        return okText(deps.domain.runSync(spillToolResult(deps.workspace, raw, { prefix: `mcp-${args.server}-${args.tool}` })).text);
       },
     }),
     defineTool({

@@ -27,6 +27,7 @@ import {
 } from "@kiko/protocol"
 import {
   applyLocalEvent,
+  olderCursor,
   applyServerEvent,
   initialChatState,
   liveView,
@@ -42,6 +43,7 @@ import { assistantCitationsToPlainText } from "@kiko/client/shared/assistantCita
 import { idb } from "~/lib/idb"
 import { limits } from "~/lib/limits"
 import { splitPageData } from "~/lib/page-data-codec"
+import { markOnce } from "~/lib/rum"
 import { threadIdFromPath } from "~/lib/thread-path"
 import { callBackend, isBackendConnected, subscribeBackend } from "~/backend/calls"
 import { isConnected, RequestError, type ConnectionPhase } from "~/backend/connection-model"
@@ -85,6 +87,8 @@ export interface ThreadCommitted {
   readonly error: string | null
   readonly loaded: boolean
   readonly readFrom: number | null
+  /** The server holds entries older than the loaded window (C4); `loadOlder` fetches the next page. */
+  readonly hasOlder: boolean
 }
 
 export interface ThreadLive {
@@ -143,6 +147,7 @@ export const EMPTY_COMMITTED: ThreadCommitted = {
   error: null,
   loaded: false,
   readFrom: null,
+  hasOlder: false,
 }
 
 export const EMPTY_LIVE: ThreadLive = {
@@ -639,7 +644,8 @@ function flushChats(): void {
         prevC.queued !== chat.queued ||
         prevC.error !== chat.error ||
         prevC.loaded !== loaded ||
-        prevC.readFrom !== rf
+        prevC.readFrom !== rf ||
+        prevC.hasOlder !== chat.window.hasOlder
 
       if (cChanged) {
         nextCommitted ??= { ...prev.committed }
@@ -652,6 +658,7 @@ function flushChats(): void {
           error: chat.error,
           loaded,
           readFrom: rf,
+          hasOlder: chat.window.hasOlder,
         }
       }
 
@@ -863,6 +870,7 @@ function streamChat(sessionId: string, reset = false): void {
       }
   const unsub = subscribeBackend("chat.subscribe", typeof payload === "function" ? payload : () => payload, (ev: ChatEvent) => {
     if (streamGenerations.get(sessionId) !== generation) return
+    if (ev.type === "snapshot") markOnce("first-snapshot")
     fresh.add(sessionId)
     const prev = chatOf(sessionId)
     const next = applyServerEvent(prev, ev)
@@ -1265,6 +1273,29 @@ export function onConnectionPhase(connection: ConnectionPhase): void {
       .catch(() => undefined)
   }
   void flushOutbox()
+}
+
+const loadingOlder = new Set<string>()
+
+/** Prepends the next page of history before the loaded window (C4's chat.history). */
+export async function loadOlder(sessionId: string): Promise<void> {
+  const before = olderCursor(chatOf(sessionId))
+  if (before === null || loadingOlder.has(sessionId)) return
+  loadingOlder.add(sessionId)
+  try {
+    const page = await callBackend("chat.history", { sessionId, before, limit: 60 })
+    chats.set(sessionId, applyLocalEvent(chatOf(sessionId), { type: "older", ...page }))
+    markChatDirty(sessionId)
+  } finally {
+    loadingOlder.delete(sessionId)
+  }
+}
+
+/** Replaces an entry whose tool bodies the snapshot left out with its full version (C4's chat.toolOutput). */
+export async function expandToolOutput(sessionId: string, entryId: string): Promise<void> {
+  const { entry } = await callBackend("chat.toolOutput", { sessionId, entryId })
+  chats.set(sessionId, applyLocalEvent(chatOf(sessionId), { type: "toolOutput", entry }))
+  markChatDirty(sessionId)
 }
 
 // ============================================================================

@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react"
 import { formatAttachmentSize } from "@kiko/client/chat/attachmentFormat"
-import { ChatMarkdown } from "~/chat/markdown"
+import { ChatMarkdown } from "~/chat/markdown/ChatMarkdown"
 import { Button, IconButton } from "~/components/ui/button"
 import { Select } from "~/components/ui/controls"
 import { cn } from "~/lib/utils"
