@@ -51,7 +51,7 @@ export class Mcp extends Context.Service<
     readonly listServers: () => Effect.Effect<McpServerRecord[]>;
     readonly listServerViews: () => Effect.Effect<McpServerView[]>;
     readonly dropOrphanServers: () => Effect.Effect<void, McpFailure>;
-    readonly invalidateSecret: (secretName: string) => Effect.Effect<void, McpFailure>;
+    readonly invalidateSecret: (secretName: string) => Effect.Effect<void>;
     readonly upsertServer: (
       name: string,
       url: string,
@@ -79,7 +79,7 @@ export class Mcp extends Context.Service<
     ) => Effect.Effect<McpServerView, McpFailure>;
     readonly isOAuthCallback: (request: Request) => Effect.Effect<boolean>;
     readonly handleOAuthCallback: (request: Request) => Effect.Effect<Response, McpFailure>;
-    readonly deleteServer: (idOrName: string) => Effect.Effect<boolean, McpFailure>;
+    readonly deleteServer: (idOrName: string) => Effect.Effect<boolean>;
     readonly setEnabled: (
       idOrName: string,
       enabled: boolean,
@@ -130,7 +130,7 @@ export class Mcp extends Context.Service<
       toolName: string,
       args?: Record<string, unknown>,
       opts?: { silent?: boolean },
-    ) => Effect.Effect<unknown, McpFailure>;
+    ) => Effect.Effect<unknown, Exclude<McpFailure, SecretRefused>>;
     readonly listConnectedComposioToolkits: () => Effect.Effect<string[]>;
     readonly manageComposioToolkit: (
       slug: string,
@@ -232,7 +232,7 @@ const make = Effect.gen(function* () {
     // keyed by it stay valid across updates.
     explicitId?: string,
   ) {
-    const validatedUrl = validateMcpUrl(url);
+    const validatedUrl = yield* validateMcpUrl(name, url);
     const previous = ensureCache().get(name);
     const headersJson = headers ? yield* encodeJson(headers) : (previous?.headersJson ?? "{}");
     const allowTools =
@@ -285,7 +285,7 @@ const make = Effect.gen(function* () {
       const kept = index.pruneDisallowed(name, { allowTools, denyTools });
       if (kept !== null) recordCheck(name, kept, null, null);
     }
-    return yield* findServer(name);
+    return ensureCache().get(name)!;
   });
 
   const reconnect = Effect.fn("Mcp.reconnect")(function* (idOrName: string, callbackHost?: string) {

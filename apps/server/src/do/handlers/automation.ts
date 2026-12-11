@@ -90,7 +90,7 @@ export const routineHandlers = {
   ) {
     const routines = yield* Routines;
     const settings = yield* (yield* Settings).get();
-    return yield* routines.syncBuiltins(settings).pipe(Effect.mapError(toRpcFailure));
+    return yield* routines.syncBuiltins(settings);
   }),
 };
 

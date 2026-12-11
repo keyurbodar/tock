@@ -3,7 +3,6 @@ import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import * as Effect from "effect/Effect";
 import { Files } from "../files/Files.js";
 import { isVisionImageMime } from "../runtime/tools/files.js";
-import { pi } from "./DoInstance.js";
 
 const USER_IMAGE_LIMITS = { maxWidth: 2000, maxHeight: 2000, maxBytes: Math.floor(4.5 * 1024 * 1024) } as const;
 const MAX_RAW_USER_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -31,7 +30,7 @@ export const buildUserInput = Effect.fn("SessionOps.buildUserInput")(function* (
     const loaded = yield* files.get(id).pipe(Effect.catchCause(() => Effect.succeed(null)));
     if (!loaded) continue;
     if (!isVisionImageMime(loaded.meta.mime) || loaded.bytes.byteLength > MAX_RAW_USER_IMAGE_BYTES) continue;
-    const fitted = yield* pi(() => fitImage(loaded.bytes, loaded.meta.mime, USER_IMAGE_LIMITS, photonImages));
+    const fitted = yield* Effect.promise(() => fitImage(loaded.bytes, loaded.meta.mime, USER_IMAGE_LIMITS, photonImages));
     if (fitted.kind === "fitted") {
       images.push(fitted.image);
       notes.push(...fitted.notes);

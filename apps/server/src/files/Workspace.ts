@@ -451,11 +451,6 @@ const make = Effect.gen(function* () {
     const target = (oldPath: string) => (oldPath === from ? to : `${to}${oldPath.slice(from.length)}`);
     const pairs = fileRows.map((row) => ({ oldPath: String(row.path), newPath: target(String(row.path)), size: Number(row.size) }));
     const folderPairs = folderRows.map((row) => ({ oldPath: String(row.path), newPath: target(String(row.path)) }));
-    const collides = (items: ReadonlyArray<{ readonly oldPath: string; readonly newPath: string }>) => {
-      const olds = new Set(items.map((p) => p.oldPath));
-      return items.some((p) => olds.has(p.newPath));
-    };
-    const stagingTag = (kind: string) => `/workspace/.${kind}-${at}-${Math.random().toString(36).slice(2, 8)}`;
 
     storage.transactionSync(() => {
       const moveFile = (src: string, dst: string, touch: boolean) => {
@@ -468,24 +463,14 @@ const make = Effect.gen(function* () {
         }
         sql.exec(`UPDATE tock_workspace_revisions SET path = ? WHERE path = ?`, dst, src);
       };
-      if (collides(pairs)) {
-        const tag = stagingTag("move-tmp");
-        pairs.forEach((p, i) => moveFile(p.oldPath, `${tag}/${i}`, false));
-        pairs.forEach((p, i) => moveFile(`${tag}/${i}`, p.newPath, true));
-      } else {
-        for (const p of pairs) moveFile(p.oldPath, p.newPath, true);
-      }
+      pairs.forEach((p, i) => moveFile(p.oldPath, String(i), false));
+      pairs.forEach((p, i) => moveFile(String(i), p.newPath, true));
       const moveFolder = (src: string, dst: string) => {
         sql.exec(`DELETE FROM tock_workspace_folders WHERE path = ?`, dst);
         sql.exec(`UPDATE tock_workspace_folders SET path = ? WHERE path = ?`, dst, src);
       };
-      if (collides(folderPairs)) {
-        const tag = stagingTag("move-dir-tmp");
-        folderPairs.forEach((p, i) => moveFolder(p.oldPath, `${tag}/${i}`));
-        folderPairs.forEach((p, i) => moveFolder(`${tag}/${i}`, p.newPath));
-      } else {
-        for (const p of folderPairs) moveFolder(p.oldPath, p.newPath);
-      }
+      folderPairs.forEach((p, i) => moveFolder(p.oldPath, String(i)));
+      folderPairs.forEach((p, i) => moveFolder(String(i), p.newPath));
       if (folderPairs.length > 0) {
         for (const ancestor of parentFolderPaths(to)) {
           sql.exec(`INSERT OR IGNORE INTO tock_workspace_folders (path, created_at) VALUES (?, ?)`, ancestor, at);

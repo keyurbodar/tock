@@ -1,6 +1,8 @@
 import { clipOneLine } from "../lib/text.js";
 import type { McpFailureKind, McpServerRecord, McpServerView } from "../types.js";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { McpServerError } from "./mcp-errors.js";
 import { decodeJsonOr } from "../platform/Json.js";
 
 export type { McpFailureKind };
@@ -121,19 +123,19 @@ export function toolResultError(result: unknown): string | null {
   return text || "The MCP tool returned an error without a message";
 }
 
-export function validateMcpUrl(raw: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(raw);
-  } catch {
-    throw new Error(`Invalid MCP server URL: "${raw}"`);
-  }
-  const isLocal = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
-  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLocal)) {
-    throw new Error(`MCP server URL must use https:// (got "${parsed.protocol}")`);
-  }
-  return parsed.toString();
-}
+/** The server's URL, normalized: https, or http on localhost. */
+export const validateMcpUrl = (server: string, raw: string): Effect.Effect<string, McpServerError> =>
+  Effect.try({
+    try: () => new URL(raw),
+    catch: () => new McpServerError({ code: "invalid_url", server, detail: `"${raw}" is not a URL` }),
+  }).pipe(
+    Effect.flatMap((parsed) => {
+      const isLocal = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+      return parsed.protocol === "https:" || (parsed.protocol === "http:" && isLocal)
+        ? Effect.succeed(parsed.toString())
+        : Effect.fail(new McpServerError({ code: "invalid_url", server, detail: `must use https:// (got "${parsed.protocol}")` }));
+    }),
+  );
 
 export function referencedSecrets(headersJson: string): string[] {
   const names = new Set<string>();

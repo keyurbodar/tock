@@ -112,4 +112,77 @@ describe("catalog sources", () => {
       expect(catalog.listSources().filter((s) => ids.includes(s.id)).map((s) => s.lastError === null)).toEqual([false, false, false, false]);
     });
   });
+
+  it("fails a registry search the registry cannot answer", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("catalog-registry-down@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const answers: Array<() => Response> = [
+        () => new Response("busy", { status: 503 }),
+        () => {
+          throw new TypeError("fetch failed");
+        },
+      ];
+      const fetch = (async () => answers.shift()!()) as typeof globalThis.fetch;
+      const catalog = catalogWith(state, {}, fetch);
+
+      await expect(catalog.searchRegistry("notion")).rejects.toMatchObject({
+        _tag: "CatalogFetchFailed",
+        sourceId: "mcp-registry",
+        detail: "mcp_registry_http_503",
+      });
+      await expect(catalog.searchRegistry("notion")).rejects.toMatchObject({ _tag: "CatalogFetchFailed", sourceId: "mcp-registry" });
+    });
+  });
+
+  it("refuses a source without a label, and a toggle or refresh of a source it does not have", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("catalog-invalid@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const catalog = catalogWith(state, {}, upstream().fetch);
+      const thrown = (run: () => unknown) => {
+        try {
+          run();
+        } catch (error) {
+          return error;
+        }
+      };
+
+      await expect(catalog.addSource({ ...SOURCES[2], label: "  " })).rejects.toMatchObject({
+        _tag: "CatalogInvalid",
+        code: "catalog_source_label_required",
+      });
+      expect(thrown(() => catalog.toggleSource("src:ghost", false))).toMatchObject({
+        _tag: "CatalogInvalid",
+        code: "catalog_source_not_found",
+        subject: "src:ghost",
+      });
+      await expect(catalog.refresh("src:ghost")).rejects.toMatchObject({
+        _tag: "CatalogInvalid",
+        code: "catalog_source_not_found",
+        subject: "src:ghost",
+      });
+      expect(catalog.listSources().map((s) => s.label)).not.toContain("");
+    });
+  });
+
+  it("still lists cached Composio toolkits when live toolkit search cannot reach Composio", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("catalog-composio-search-down@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const fetch = (async (input: RequestInfo | URL) => {
+        const url = new URL(String(input));
+        if (url.hostname !== "backend.composio.dev") return new Response("not found", { status: 404 });
+        if (url.searchParams.has("search")) throw new TypeError("fetch failed");
+        return Response.json({
+          items: [{ name: "Gmail", slug: "gmail", meta: { tools_count: 61, description: "Email", categories: [] } }],
+          next_cursor: null,
+        });
+      }) as typeof globalThis.fetch;
+      const catalog = catalogWith(state, { COMPOSIO_API_KEY: "ak_test" }, fetch);
+      for (const source of catalog.listSources()) {
+        if (source.kind !== "composio-toolkits") catalog.removeSource(source.id);
+      }
+
+      const found = await catalog.explore({ query: "gmail" });
+      expect(found.items.map((item) => item.id)).toEqual(["composio:gmail"]);
+    });
+  });
 });

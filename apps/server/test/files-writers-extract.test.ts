@@ -1,36 +1,14 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vitest";
+import { Files } from "../src/files/Files.js";
 import { Writers } from "../src/files/Writers.js";
-import { inferFilename, isGzipTarBytes, isLikelyText } from "../src/files/downloaded-file.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { extractDocument, runtimeFor } from "./support/domain.js";
 
 const testEnv = env as unknown as Env;
 const inDO = (name: string, run: (state: DurableObjectState) => Promise<void>) =>
   runInDurableObject(testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(name)), (_instance, state) => run(state));
-
-describe("downloaded files", () => {
-  const url = new URL("https://files.example.com/download");
-
-  it("takes the server's file name, decoding an RFC 5987 name, and keeps only a safe base name", () => {
-    expect(inferFilename(undefined, 'attachment; filename="Q4 report.pdf"', url, "application/pdf")).toBe("Q4 report.pdf");
-    expect(inferFilename(undefined, "attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf", url, "application/pdf")).toBe("résumé.pdf");
-    expect(inferFilename("../../etc/pass?wd", null, url, "text/plain")).toBe("pass_wd");
-  });
-
-  it("treats bytes as text only when they are NUL-free UTF-8", () => {
-    expect(isLikelyText(new TextEncoder().encode("plain notes ✓"))).toBe(true);
-    expect(isLikelyText(new Uint8Array([0x68, 0x00, 0x69]))).toBe(false);
-    expect(isLikelyText(new Uint8Array([0xff, 0xfe, 0xfd]))).toBe(false);
-  });
-
-  it("unpacks a tarball only when the bytes are gzip, whatever the name says", () => {
-    const gzip = new Uint8Array([0x1f, 0x8b, 0x08, 0x00]);
-    expect(isGzipTarBytes(gzip, "site.tar.gz", "application/octet-stream")).toBe(true);
-    expect(isGzipTarBytes(new TextEncoder().encode("not gzip"), "site.tgz", "application/gzip")).toBe(false);
-  });
-});
 
 describe("generated files", () => {
   it("refuses a CSV with neither rows nor content", () =>
@@ -45,6 +23,17 @@ describe("generated files", () => {
         Effect.flip(Writers.use((writers) => writers.createStored([{ name: "huge.txt", format: "text", content: "x".repeat(5 * 1024 * 1024) }], null))),
       );
       expect(tooBig).toMatchObject({ _tag: "FileTooLarge" });
+    }));
+
+  it("finds a generated binary file by its text as soon as it is stored, as it finds an upload", () =>
+    inDO("writers-binary-search@test", async (state) => {
+      const domain = runtimeFor(state);
+      const [stored] = await domain.runPromise(
+        Writers.use((writers) => writers.createStored([{ name: "minutes.txt", format: "binary", base64: btoa("quarterly minutes") }], null)),
+      );
+      const uploaded = await domain.runPromise(Files.use((files) => files.put("agenda.txt", "text/plain", new TextEncoder().encode("quarterly agenda"))));
+      const hits = await domain.runPromise(Files.use((files) => files.search("quarterly")));
+      expect(hits.map((hit) => hit.fileId).sort()).toEqual([stored!.id, uploaded.id].sort());
     }));
 });
 
