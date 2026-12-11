@@ -9,6 +9,10 @@ import { bootClosureReport, chunkCycleGuard, dropUnreferencedAssets } from "./vi
 
 const WORDS_WASM_FILE = fileURLToPath(new URL("../../packages/client/node_modules/@pierre/words/dist/words.wasm", import.meta.url))
 
+/** t3code's floor: the first releases with regex lookbehind (Safari 16.4) and the CSS the theme uses. index.html shows an
+ * "update your browser" screen below it instead of a blank page. */
+const BROWSER_TARGET = ["chrome111", "edge111", "firefox114", "safari16.4", "ios16.4"]
+
 const fixturesEnabled = process.env.VITE_FIXTURES === "1" || process.env.VITE_FIXTURES === "true"
 
 function resolveWebBuildId(): string {
@@ -182,6 +186,7 @@ export default defineConfig(({ command }) => {
     }),
     tailwind(),
   ],
+  oxc: { target: BROWSER_TARGET },
   resolve: {
     alias: {
       "~": join(import.meta.dirname, "src"),
@@ -196,7 +201,7 @@ export default defineConfig(({ command }) => {
     },
   },
   build: {
-    target: "es2024",
+    target: BROWSER_TARGET,
     cssCodeSplit: true,
     assetsInlineLimit: 0,
   },

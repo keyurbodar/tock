@@ -1,4 +1,4 @@
-import { assert, type Scenario } from "./harness.ts"
+import { assert, expectText, type Scenario } from "./harness.ts"
 
 const fontBoot: Scenario = {
   name: "font-subset",
@@ -14,6 +14,7 @@ const fontBoot: Scenario = {
         .map((entry) => ({ name: entry.name.slice(entry.name.lastIndexOf("/") + 1), bytes: (entry as PerformanceResourceTiming).encodedBodySize })),
     )
     const bytes = fonts.reduce((sum, font) => sum + font.bytes, 0)
+    assert(fonts.some((font) => font.name.startsWith("allo-latin-") || font.name.startsWith("AlloVariable")), `boot fetched no Allo face: ${JSON.stringify(fonts)}`)
     assert(fonts.every((font) => !font.name.startsWith("AlloVariable")), `boot fetched the full variable font: ${JSON.stringify(fonts)}`)
     assert(bytes <= 128 * 1024, `boot fetched ${bytes} bytes of fonts: ${JSON.stringify(fonts)}`)
     const allo = await session.page.evaluate(() => document.fonts.check('500 14px "Allo"', "Yuki"))
@@ -21,4 +22,28 @@ const fontBoot: Scenario = {
   },
 }
 
-export const scenarios: Scenario[] = [fontBoot]
+/** A pre-16.4 WebKit has no regex lookbehind; the engine's RegExp is replaced with one that rejects it, as Safari 16.0 does. */
+const oldSafari: Scenario = {
+  name: "unsupported-browser",
+  covers: "P0.6 / H7: iOS and Safari below 16.4",
+  run: async ({ open }) => {
+    const session = await open({
+      setup: async (context) => {
+        await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: "https://app.kiko.works" })
+        await context.addInitScript(() => {
+          window.RegExp = new Proxy(RegExp, {
+            construct(target, args: [string | RegExp, string?]) {
+              if (/\(\?<[=!]/.test(String(args[0]))) throw new SyntaxError("Invalid regular expression: invalid group specifier name")
+              return Reflect.construct(target, args)
+            },
+          })
+        })
+      },
+    })
+    await expectText(session, "Yuki needs a newer browser")
+    await session.page.getByRole("button", { name: "Copy link" }).click()
+    await expectText(session, "Link copied", 6_000)
+  },
+}
+
+export const scenarios: Scenario[] = [fontBoot, oldSafari]

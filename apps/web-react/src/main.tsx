@@ -30,6 +30,8 @@ import { bootApp, noMeta, useAppStore, type Session } from "~/state/app-store"
 declare global {
   interface Window {
     __kikoBooted?: boolean
+    /** Set by index.html's feature check: the browser is below the build target, and a screen already says so. */
+    __kikoUnsupported?: boolean
   }
 }
 
@@ -126,6 +128,7 @@ function installHotSnapshotSync(): void {
 }
 
 async function start(): Promise<void> {
+  if (window.__kikoUnsupported) return
   installGlobalChunkRecovery()
   initTheme()
   installContextChipPalette()

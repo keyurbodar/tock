@@ -62,7 +62,8 @@ export async function makeEnv(origin: string): Promise<ScenarioEnv> {
       page.on("request", (request) => requests.push(request))
       page.on("pageerror", (error) => errors.push(error.message))
       const startedAt = Date.now()
-      await page.goto(`${APP}${options.path ?? "/"}`, { waitUntil: "commit" })
+      const response = await page.goto(`${APP}${options.path ?? "/"}`, { waitUntil: "commit" })
+      if (response?.status() !== 200) throw new Error(`the local stack answered ${response?.status()} for the document`)
       return { page, context, requests, errors, startedAt }
     },
   }
@@ -76,4 +77,25 @@ export async function closeAll(): Promise<void> {
 
 export function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
+}
+
+/** Waits until the page shows `text` (string or pattern) within `ms` of the session start. */
+export async function expectText(session: Session, text: string | RegExp, ms = 5_000): Promise<number> {
+  const deadline = session.startedAt + ms
+  const locator = session.page.getByText(text).first()
+  await locator.waitFor({ state: "visible", timeout: Math.max(1, deadline - Date.now()) }).catch(() => undefined)
+  const visible = await locator.isVisible().catch(() => false)
+  if (!visible) {
+    const body = await session.page.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 200)).catch(() => "")
+    throw new Error(`expected ${String(text)} within ${ms} ms; page shows: ${JSON.stringify(body)}`)
+  }
+  return Date.now() - session.startedAt
+}
+
+export const seedLocalStorage = (entries: Record<string, string>) => async (context: BrowserContext) => {
+  await context.addInitScript((values) => {
+    try {
+      for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value)
+    } catch {}
+  }, entries)
 }
