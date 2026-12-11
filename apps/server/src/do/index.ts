@@ -31,7 +31,7 @@ import { FileStore } from "../files/store.js";
 import { WorkspaceStore } from "../files/workspace.js";
 import { Guards } from "../runtime/Guards.js";
 import { isTriageSession } from "../lib/text.js";
-import { CatalogStore } from "../mcp/catalog-store.js";
+import { Catalog } from "../mcp/Catalog.js";
 import { Mcp } from "../mcp/Mcp.js";
 import { type McpToolPolicy } from "../mcp/policy.js";
 import { McpOAuth, type McpScope } from "../mcp/McpOAuth.js";
@@ -97,7 +97,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly memory: Memory["Service"];
   private readonly guards: Guards["Service"];
   private readonly mcp: Mcp["Service"];
-  private readonly catalog: CatalogStore;
+  private readonly catalog: Catalog["Service"];
   private readonly plugins: Plugins["Service"];
   private readonly oauth: McpOAuth["Service"];
   private readonly subagents: SubagentPool;
@@ -245,13 +245,7 @@ export class TockDO extends DurableObject<Env> {
     this.files = new FileStore(ctx.storage.sql, env.FILES);
     this.skills = this.domain.runSync(Skills);
     this.plugins = this.domain.runSync(Plugins);
-    this.catalog = new CatalogStore(this.domain, ctx.storage.sql, this.guards, env, {
-      listMcpViews: () => this.domain.runSync(this.mcp.listServerViews()),
-      listConnectedComposioToolkits: () => this.domain.runSync(this.mcp.listConnectedComposioToolkits()),
-      syncComposioConnectedToolkits: (slugs) => this.domain.runPromise(this.mcp.syncComposioConnectedToolkits(slugs)),
-      listPlugins: () => this.domain.runSync(this.plugins.list()),
-      listSkills: () => this.domain.runSync(this.skills.list()),
-    });
+    this.catalog = this.domain.runSync(Catalog);
     this.workspace = new WorkspaceStore(ctx.storage.sql, ctx.storage);
     this.routines = new RoutineStore(ctx.storage.sql, this.scheduler);
     this.pipelines = new PipelineStore(ctx.storage.sql, this.scheduler);

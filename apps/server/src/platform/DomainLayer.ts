@@ -1,4 +1,5 @@
 import * as Layer from "effect/Layer";
+import * as Catalog from "../mcp/Catalog.js";
 import * as Plugins from "../mcp/Plugins.js";
 import * as McpOAuth from "../mcp/McpOAuth.js";
 import * as Skills from "../memory/Skills.js";
@@ -42,8 +43,12 @@ const Features = Layer.mergeAll(Mcp.layer, Embeddings.layer, Skills.layer);
 /** Services built on the feature tier. */
 const Composite = Layer.mergeAll(Memory.layer, Plugins.layer);
 
+/** Services built on the composite tier. */
+const Top = Layer.mergeAll(Catalog.layer);
+
 /** Every domain service, built lazily per Durable Object. Requires only the platform services; the schema is ensured first. */
-export const DomainLayer = Composite.pipe(
+export const DomainLayer = Top.pipe(
+  Layer.provideMerge(Composite),
   Layer.provideMerge(Features),
   Layer.provideMerge(Base),
   Layer.provide(Schema.layer),

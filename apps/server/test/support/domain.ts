@@ -9,6 +9,7 @@ import * as Embeddings from "../../src/memory/Embeddings.js";
 import * as Memory from "../../src/memory/Memory.js";
 import * as Skills from "../../src/memory/Skills.js";
 import * as Plugins from "../../src/mcp/Plugins.js";
+import * as Catalog from "../../src/mcp/Catalog.js";
 import { DoStorage } from "../../src/platform/DoStorage.js";
 import type { McpClientCapability } from "../../src/platform/DoMcpClient.js";
 import * as Guards from "../../src/runtime/Guards.js";
@@ -123,6 +124,7 @@ const view = <S extends object, Async extends keyof S>(
   service: S,
   asyncMethods: ReadonlyArray<Async>,
   fetch?: typeof globalThis.fetch,
+  clock?: Clock.Clock,
 ): Mixed<S, Async> =>
   new Proxy(service, {
     get: (target, key) => {
@@ -130,7 +132,10 @@ const view = <S extends object, Async extends keyof S>(
       if (typeof method !== "function") return method;
       const call = (...a: unknown[]) => {
         const effect = (method as (...b: unknown[]) => Effect.Effect<unknown>)(...a);
-        return fetch ? Effect.provideService(effect, FetchHttpClient.Fetch, fetch) : effect;
+        const fetched = fetch
+          ? Effect.provideService(effect, FetchHttpClient.Fetch, fetch)
+          : effect;
+        return clock ? Effect.provideService(fetched, Clock.Clock, clock) : fetched;
       };
       return asyncMethods.includes(key as Async)
         ? (...args: unknown[]) => domain.runPromise(call(...args))
@@ -283,4 +288,26 @@ export const pluginsWith = (
     plugins: view(domain, domain.runSync(Plugins.Plugins), PLUGINS_ASYNC, fetch),
     skills: view(domain, domain.runSync(Skills.Skills), ["importSource"], fetch),
   };
+};
+
+const CATALOG_ASYNC = ["addSource", "refresh", "explore", "fetchItemTools"] as const;
+
+/** Catalog on a fresh runtime over `state` (its Mcp, Plugins and Skills read the same SQLite), with `env` overrides, outbound requests sent to `fetch`, and time read from `clock`. */
+export const catalogWith = (
+  state: DurableObjectState,
+  env: { readonly GITHUB_TOKEN?: string; readonly COMPOSIO_API_KEY?: string } = {},
+  fetch?: typeof globalThis.fetch,
+  clock?: Clock.Clock,
+) => {
+  const domain = makeDomainRuntime(
+    testSeed({
+      ctx: state,
+      env: {
+        ...(testEnv as unknown as WorkerEnv),
+        GITHUB_TOKEN: env.GITHUB_TOKEN ?? "",
+        COMPOSIO_API_KEY: env.COMPOSIO_API_KEY ?? "",
+      },
+    }),
+  );
+  return view(domain, domain.runSync(Catalog.Catalog), CATALOG_ASYNC, fetch, clock);
 };

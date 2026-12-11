@@ -20,7 +20,7 @@ import {
   folderFromWorkspacePath,
   normalizeWorkspacePath,
 } from "../files/workspace.js";
-import { searchMcpRegistry } from "../mcp/catalog.js";
+import { searchMcpRegistry } from "../mcp/catalog-shared.js";
 import { mcpServerView } from "../mcp/policy.js";
 import type { ClientFrame } from "../types.js";
 import { cancelSubagentTask, refreshArtifactWithBroadcast, type KikoContext } from "./context.js";
@@ -403,13 +403,13 @@ export async function dispatchRpcRequest(
     case "mcp.registrySearch":
       return await searchMcpRegistry(frame.query, frame.cursor);
     case "catalog.sources.list":
-      return ctx.catalog.listSources();
+      return ctx.domain.runSync(ctx.catalog.listSources());
     case "catalog.sources.add":
-      return await ctx.catalog.addSource({ kind: frame.kind, label: frame.label, url: frame.url });
+      return await ctx.domain.runPromise(ctx.catalog.addSource({ kind: frame.kind, label: frame.label, url: frame.url }));
     case "catalog.sources.toggle":
-      return ctx.catalog.toggleSource(frame.id, { enabled: frame.enabled, autoSync: frame.autoSync });
+      return ctx.domain.runSync(ctx.catalog.toggleSource(frame.id, { enabled: frame.enabled, autoSync: frame.autoSync }));
     case "catalog.sources.remove": {
-      const deleted = ctx.catalog.removeSource(frame.id);
+      const deleted = ctx.domain.runSync(ctx.catalog.removeSource(frame.id));
       if (deleted && frame.uninstallPlugins !== false) {
         const removedCount = ctx.domain.runSync(ctx.plugins.uninstallBySource(frame.id));
         if (removedCount > 0) {
@@ -420,16 +420,16 @@ export async function dispatchRpcRequest(
       return { deleted };
     }
     case "catalog.explore":
-      return await ctx.catalog.explore({
+      return await ctx.domain.runPromise(ctx.catalog.explore({
         query: frame.query,
         kind: frame.kind,
         category: frame.category,
         forceRefresh: frame.forceRefresh,
-      });
+      }));
     case "catalog.refresh":
-      return await ctx.catalog.refresh(frame.sourceId);
+      return await ctx.domain.runPromise(ctx.catalog.refresh(frame.sourceId));
     case "catalog.tools":
-      return { tools: await ctx.catalog.fetchItemTools(frame.itemId) };
+      return { tools: await ctx.domain.runPromise(ctx.catalog.fetchItemTools(frame.itemId)) };
     case "catalog.inspectPlugin":
       return await ctx.domain.runPromise(ctx.plugins.inspectRemote({ slug: frame.slug, repoUrl: frame.repoUrl }));
     case "catalog.readRepoFile":
