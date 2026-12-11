@@ -6,7 +6,7 @@ import type { EmailStore } from "../src/channels/email.js";
 import type { ReportLedger } from "../src/memory/reports.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { SkillStore } from "../src/memory/skills.js";
-import type { ThreadIds } from "../src/channels/threads.js";
+import type { Threads } from "../src/channels/Threads.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;
@@ -40,12 +40,12 @@ describe("Core tools: reports, surfaces, email, learned skills, history", () => 
         surfaces: Surfaces["Service"];
         emails: EmailStore;
         skills: SkillStore;
-        threads: ThreadIds;
+        threads: Threads["Service"];
       };
       const domain = domainOf(instance);
 
       const chId = crypto.randomUUID();
-      threads.bind(chId, "sess-core");
+      domain.runSync(threads.bind(chId, "sess-core"));
 
       expect(reports.wasReported("alert:btc-100k")).toBeNull();
       const marked = reports.markReported({

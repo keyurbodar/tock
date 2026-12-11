@@ -1,5 +1,6 @@
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import { publicUrl, readCapped } from "../lib/http.js";
-import type { Vault } from "../security/vault.js";
+import type { Vault } from "../storage/Vault.js";
 import { toStoredFileSummary, type FileStore, type StoredFileSummary } from "./store.js";
 import { unzipFiltered } from "./zip.js";
 import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "./workspace.js";
@@ -69,9 +70,10 @@ const EXT_TO_MIME: Readonly<Record<string, string>> = {
 };
 
 export interface DownloadUrlDeps {
+  readonly domain: DomainRuntime;
   readonly files: FileStore;
   readonly workspace: WorkspaceStore;
-  readonly vault: Vault;
+  readonly vault: Vault["Service"];
   readonly fetcher?: typeof fetch;
 }
 
@@ -314,7 +316,7 @@ export async function downloadUrlToKiko(
     return { ok: false, error: "disallowed_or_invalid_url" };
   }
 
-  const resolvedUrl = await deps.vault.injectForUrl(rawUrl, rawUrl);
+  const resolvedUrl = await deps.domain.runPromise(deps.vault.injectForUrl(rawUrl, rawUrl));
   const startUrl = publicUrl(resolvedUrl);
   if (!startUrl) {
     return { ok: false, error: "disallowed_or_invalid_url" };
@@ -322,7 +324,7 @@ export async function downloadUrlToKiko(
 
   const reqHeaders = new Headers({ "user-agent": USER_AGENT });
   if (input.headers && Object.keys(input.headers).length > 0) {
-    const injected = await deps.vault.injectRecordForUrl(startUrl.href, { ...input.headers });
+    const injected = await deps.domain.runPromise(deps.vault.injectRecordForUrl(startUrl.href, { ...input.headers }));
     for (const [key, val] of Object.entries(injected)) {
       reqHeaders.set(key, val);
     }

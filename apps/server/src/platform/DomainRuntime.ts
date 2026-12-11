@@ -21,16 +21,19 @@ export interface DoSeed {
 
 const platformLayer = (seed: DoSeed) =>
   Layer.mergeAll(
-    Layer.succeed(
-      DoStorage,
-      DoStorage.of({ storage: seed.ctx.storage, sql: seed.ctx.storage.sql }),
-    ),
     Layer.succeed(DoEnv, DoEnv.of(seed.env)),
     DoTasks.layer(seed),
     DomainEvents.layer(seed.announce),
     DoSessions.layer(seed.sessions),
     Outbound.layer,
     SecureRandom.layerWebCrypto,
+  ).pipe(
+    Layer.provideMerge(
+      Layer.succeed(
+        DoStorage,
+        DoStorage.of({ storage: seed.ctx.storage, sql: seed.ctx.storage.sql }),
+      ),
+    ),
   );
 
 /** One runtime per Durable Object instance. Its lifetime is the instance's; effects run only at the DO's boundaries. */

@@ -1,3 +1,4 @@
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import {
   newPluginId,
   newSkillId,
@@ -11,7 +12,7 @@ import {
 import type { Env } from "../env.js";
 import { unzipFiltered } from "../files/zip.js";
 import { runBounded } from "../lib/effect.js";
-import type { ExecutionGuards } from "../lib/guards.js";
+import type { Guards } from "../runtime/Guards.js";
 import { deleteReturningChanged, type StoreChangeListener } from "../lib/sql.js";
 import { parseFrontmatter, type SkillStore } from "../memory/skills.js";
 import { githubHeaders, parseGitHubRepoUrl, parseMcpJsonConnectors } from "./catalog.js";
@@ -457,7 +458,7 @@ export function findEnabledPluginAgentInSql(
 export class PluginStore {
   private readonly sql: SqlStorage;
   private readonly skills: SkillStore;
-  private readonly guards: ExecutionGuards;
+  private readonly guards: Guards["Service"];
   private readonly env: Pick<Env, "GITHUB_TOKEN">;
   private readonly fetcher: typeof fetch;
   private onChange?: StoreChangeListener;
@@ -467,9 +468,10 @@ export class PluginStore {
   >();
 
   constructor(
+    private readonly domain: DomainRuntime,
     sql: SqlStorage,
     skills: SkillStore,
-    guards: ExecutionGuards,
+    guards: Guards["Service"],
     env: Pick<Env, "GITHUB_TOKEN">,
     fetcher: typeof fetch = (input, init) => globalThis.fetch(input, init),
   ) {
@@ -485,12 +487,12 @@ export class PluginStore {
   }
 
   private remainingSubrequests(): number {
-    const status = this.guards.recordSubrequest(0);
+    const status = this.domain.runSync(this.guards.recordSubrequest(0));
     return Math.max(0, status.limit - status.used);
   }
 
   private async fetchText(url: string, headers: Record<string, string>): Promise<string | null> {
-    if (!this.guards.recordSubrequest(1).allowed) {
+    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) {
       throw new Error("subrequest_budget_exceeded");
     }
     const res = await this.fetcher(url, { headers });
@@ -576,7 +578,7 @@ export class PluginStore {
     const headers = githubHeaders(this.env);
     let commitSha: string | null = gh.ref;
     let commitFetched = false;
-    if (!this.guards.recordSubrequest(1).allowed) {
+    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) {
       throw new Error("subrequest_budget_exceeded");
     }
     const commitRes = await this.fetcher(
@@ -599,7 +601,7 @@ export class PluginStore {
     // Use Git Trees recursive API (1 subrequest) to index the full repo file list without blowing Worker subrequest limits.
     let treeFilePaths: string[] | null = null;
     if (commitFetched) {
-      if (!this.guards.recordSubrequest(1).allowed) {
+      if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) {
         throw new Error("subrequest_budget_exceeded");
       }
       const treeRes = await this.fetcher(
@@ -765,7 +767,7 @@ export class PluginStore {
       }
 
       const skillsDirPath = `${basePrefix}skills`;
-      if (!this.guards.recordSubrequest(1).allowed) {
+      if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) {
         throw new Error("subrequest_budget_exceeded");
       }
       const listRes = await this.fetcher(
@@ -779,7 +781,7 @@ export class PluginStore {
         const entries = (await listRes.json()) as GitHubContentEntry[];
         if (Array.isArray(entries)) {
           const dirs = entries.filter((e) => e.type === "dir").slice(0, 12);
-          if (dirs.length > 0 && !this.guards.recordSubrequest(dirs.length).allowed) {
+          if (dirs.length > 0 && !this.domain.runSync(this.guards.recordSubrequest(dirs.length)).allowed) {
             throw new Error("subrequest_budget_exceeded");
           }
           const loaded = await runBounded(dirs, 4, async (dir) => {
@@ -881,7 +883,7 @@ export class PluginStore {
     const prefix = gh.subpath ? `${encodeGitHubPath(gh.subpath)}/` : "";
     const rawUrl = `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${encodeURIComponent(gh.ref)}/${prefix}${encodeGitHubPath(cleanPath)}`;
 
-    if (!this.guards.recordSubrequest(1).allowed) {
+    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) {
       throw new Error("subrequest_budget_exceeded");
     }
     const res = await this.fetcher(rawUrl, { headers: this.rawGitHubHeaders() });
@@ -1045,7 +1047,7 @@ export class PluginStore {
     const prefix = gh.subpath ? `${encodeGitHubPath(gh.subpath)}/` : "";
     const rawUrl = `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${ref}/${prefix}${encodeGitHubPath(cleanPath)}`;
 
-    if (!this.guards.recordSubrequest(1).allowed) {
+    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) {
       throw new Error("subrequest_budget_exceeded");
     }
     const res = await this.fetcher(rawUrl, { headers: { "user-agent": "kiko-agent" } });

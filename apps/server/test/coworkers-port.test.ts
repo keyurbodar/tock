@@ -1,15 +1,18 @@
+import * as Effect from "effect/Effect";
 import { SELF, env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { domainOf } from "./support/domain.js";
+import { freshGuards } from "./support/domain.js";
 import { classifyAppFailure, toolResultError } from "../src/mcp/hub.js";
 import { isOfficialRegistryEndpoint, sameEndpoint } from "../src/mcp/catalog.js";
-import { clipToolResult, ExecutionGuards, stableJson, TurnBudget } from "../src/lib/guards.js";
+import { clipToolResult, stableJson, TurnBudget } from "../src/runtime/Guards.js";
 import { normalizeWorkspacePath } from "../src/files/workspace.js";
 import { validatePipeline } from "../src/automation/pipelines.js";
 import { sha256Base64Url } from "../src/lib/crypto.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import type { UnifiedMemory } from "../src/memory/store.js";
 import type { WorkspaceStore } from "../src/files/workspace.js";
-import type { ThreadIds } from "../src/channels/threads.js";
+import type { Threads } from "../src/channels/Threads.js";
 import type { RoutineStore } from "../src/automation/routines.js";
 
 const testEnv = env as unknown as Env;
@@ -33,10 +36,10 @@ describe("Coworkers port: Phases 1–5", () => {
 
   it("enforces stableJson loop detection, TurnBudget stages, and tool result clipping", () => {
     expect(stableJson({ b: 2, a: 1 })).toBe(stableJson({ a: 1, b: 2 }));
-    const guards = new ExecutionGuards({ maxConsecutiveIdentical: 2, maxSubrequestsPerSlice: 10 });
-    expect(guards.checkLoop("s1", "fetch", { a: 1, b: 2 }).blocked).toBe(false);
-    expect(guards.checkLoop("s1", "fetch", { b: 2, a: 1 }).blocked).toBe(false);
-    expect(guards.checkLoop("s1", "fetch", { a: 1, b: 2 }).blocked).toBe(true);
+    const guards = freshGuards({ maxConsecutiveIdentical: 2, maxSubrequestsPerSlice: 10 });
+    expect(Effect.runSync(guards.checkLoop("s1", "fetch", { a: 1, b: 2 })).blocked).toBe(false);
+    expect(Effect.runSync(guards.checkLoop("s1", "fetch", { b: 2, a: 1 })).blocked).toBe(false);
+    expect(Effect.runSync(guards.checkLoop("s1", "fetch", { a: 1, b: 2 })).blocked).toBe(true);
 
     const budget = new TurnBudget();
     budget.start(0);
@@ -54,24 +57,25 @@ describe("Coworkers port: Phases 1–5", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("channels-mem@test"));
     await runInDurableObject(stub, async (instance) => {
       const { threads, memory } = instance as unknown as {
-        threads: ThreadIds;
+        threads: Threads["Service"];
         memory: UnifiedMemory;
       };
+      const domain = domainOf(instance);
       const chId = crypto.randomUUID();
-      threads.bind(chId, "sess-finance");
-      const cfg = threads.configureChannel(chId, {
+      domain.runSync(threads.bind(chId, "sess-finance"));
+      const cfg = domain.runSync(threads.configureChannel(chId, {
         brief: "Track quarterly budgets and invoices.",
         emailAlias: "finance",
         allowedMcp: ["stripe"],
-      });
+      }));
       expect(cfg.brief).toBe("Track quarterly budgets and invoices.");
       expect(cfg.emailAlias).toBe("finance");
       expect(cfg.allowedMcp).toEqual(["stripe"]);
-      expect(threads.findByEmailAlias("finance")?.threadId).toBe(chId);
+      expect(domain.runSync(threads.findByEmailAlias("finance"))?.threadId).toBe(chId);
 
       const ch2 = crypto.randomUUID();
-      threads.bind(ch2, "sess-other");
-      expect(() => threads.configureChannel(ch2, { emailAlias: "finance" })).toThrow("email_alias_taken");
+      domain.runSync(threads.bind(ch2, "sess-other"));
+      expect(() => domain.runSync(threads.configureChannel(ch2, { emailAlias: "finance" }))).toThrow("email_alias_taken");
 
       memory.applyBatch({
         coreContent: "Owner lives in SF.",

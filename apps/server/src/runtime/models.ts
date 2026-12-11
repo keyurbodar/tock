@@ -1,3 +1,4 @@
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type {
   Api,
   Credential,
@@ -9,7 +10,7 @@ import type {
 } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { Env } from "../env.js";
-import type { Vault } from "../security/vault.js";
+import type { Vault } from "../storage/Vault.js";
 /** The scripted demo model's spec (apps/server/.dev.vars DEV_ALLOW_ANON=1); never allowed outside dev. */
 const DEMO_MODEL = "kiko/demo";
 
@@ -90,7 +91,7 @@ function encodeVaultCredential(cred: Credential): string {
   return `${JSON_CRED_PREFIX}${JSON.stringify(cred)}`;
 }
 
-export function createVaultCredentialStore(vault: Vault): CredentialStore {
+export function createVaultCredentialStore(domain: DomainRuntime, vault: Vault["Service"]): CredentialStore {
   const keyFor = (providerId: string): string => `${CREDENTIAL_PREFIX}${providerId}`;
   const chains = new Map<string, Promise<void>>();
 
@@ -111,7 +112,7 @@ export function createVaultCredentialStore(vault: Vault): CredentialStore {
   };
 
   const read = async (providerId: string): Promise<Credential | undefined> => {
-    const raw = await vault.resolve(keyFor(providerId));
+    const raw = await domain.runPromise(vault.resolve(keyFor(providerId)));
     if (!raw) return undefined;
     return decodeVaultCredential(raw);
   };
@@ -119,12 +120,12 @@ export function createVaultCredentialStore(vault: Vault): CredentialStore {
   return {
     read,
     async list(): Promise<readonly CredentialInfo[]> {
-      const metas = vault.listMeta();
+      const metas = domain.runSync(vault.listMeta());
       const out: CredentialInfo[] = [];
       for (const m of metas) {
         if (m.name.startsWith(CREDENTIAL_PREFIX)) {
           const providerId = m.name.slice(CREDENTIAL_PREFIX.length);
-          const raw = await vault.resolve(m.name).catch(() => null);
+          const raw = await domain.runPromise(vault.resolve(m.name)).catch(() => null);
           if (!raw) continue;
           const decoded = decodeVaultCredential(raw);
           if (!decoded) continue;
@@ -145,20 +146,20 @@ export function createVaultCredentialStore(vault: Vault): CredentialStore {
         // Deleting here would destroy that refreshed credential.
         if (next === undefined) return current;
         const desc = next.type === "oauth" ? `${providerId} OAuth` : `${providerId} API key`;
-        await vault.set(keyFor(providerId), encodeVaultCredential(next), desc, "llm");
+        await domain.runPromise(vault.set(keyFor(providerId), encodeVaultCredential(next), desc, "llm"));
         return next;
       });
     },
     delete(providerId: string): Promise<void> {
       return enqueue(providerId, async () => {
-        vault.delete(keyFor(providerId));
+        domain.runSync(vault.delete(keyFor(providerId)));
       });
     },
   };
 }
 
-export function buildModels(vault: Vault): { models: MutableModels; credentials: CredentialStore } {
-  const credentials = createVaultCredentialStore(vault);
+export function buildModels(domain: DomainRuntime, vault: Vault["Service"]): { models: MutableModels; credentials: CredentialStore } {
+  const credentials = createVaultCredentialStore(domain, vault);
   const models = builtinModels({ credentials });
 
   return { models, credentials };

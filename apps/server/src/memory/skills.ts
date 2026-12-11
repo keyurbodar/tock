@@ -1,3 +1,4 @@
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import { parseSkill, parseSkillName } from "agents/skills";
 import { newSkillId } from "@kiko/protocol";
 import * as Yaml from "effect/encoding/Yaml";
@@ -5,7 +6,7 @@ import * as Result from "effect/Result";
 import { sha256Hex } from "../lib/crypto.js";
 import { runBounded } from "../lib/effect.js";
 import { deleteReturningChanged, parseJsonStringList, type StoreChangeListener } from "../lib/sql.js";
-import type { ExecutionGuards } from "../lib/guards.js";
+import type { Guards } from "../runtime/Guards.js";
 import type { SkillRecord } from "../types.js";
 
 export interface ParsedSkillFrontmatter {
@@ -108,11 +109,16 @@ const SKILL_COLUMNS =
 
 export class SkillStore {
   private readonly sql: SqlStorage;
-  private readonly guards: ExecutionGuards;
+  private readonly guards: Guards["Service"];
   private readonly githubToken?: string;
   private onChange?: StoreChangeListener;
 
-  constructor(sql: SqlStorage, guards: ExecutionGuards, githubToken?: string) {
+  constructor(
+    private readonly domain: DomainRuntime,
+    sql: SqlStorage,
+    guards: Guards["Service"],
+    githubToken?: string,
+  ) {
     this.sql = sql;
     this.guards = guards;
     this.githubToken = githubToken;
@@ -124,10 +130,10 @@ export class SkillStore {
 
   private reserveUpTo(wanted: number): number {
     if (wanted <= 0) return 0;
-    const status = this.guards.recordSubrequest(0);
+    const status = this.domain.runSync(this.guards.recordSubrequest(0));
     const affordable = Math.max(0, Math.min(wanted, status.limit - status.used));
     if (affordable === 0) return 0;
-    return this.guards.recordSubrequest(affordable).allowed ? affordable : 0;
+    return this.domain.runSync(this.guards.recordSubrequest(affordable)).allowed ? affordable : 0;
   }
 
   list(): SkillRecord[] {
@@ -329,7 +335,7 @@ export class SkillStore {
     ref: string;
     path: string;
   }): Promise<SkillRecord> {
-    const check = this.guards.recordSubrequest(2);
+    const check = this.domain.runSync(this.guards.recordSubrequest(2));
     if (!check.allowed) throw new Error(`subrequest_budget_exceeded_${check.limit}`);
 
     const token = this.githubToken?.trim();
@@ -355,7 +361,7 @@ export class SkillStore {
     const bodyMd = await skillRes.text();
 
     const files: Record<string, string> = {};
-    if (this.guards.recordSubrequest(1).allowed) {
+    if (this.domain.runSync(this.guards.recordSubrequest(1)).allowed) {
       const dirPath = target.path || "";
       const listRes = await fetch(
         `https://api.github.com/repos/${target.owner}/${target.repo}/contents/${dirPath}?ref=${commitSha}`,
@@ -413,7 +419,7 @@ export class SkillStore {
   }
 
   private async importWellKnownOrRaw(url: string): Promise<SkillRecord[]> {
-    const check = this.guards.recordSubrequest(1);
+    const check = this.domain.runSync(this.guards.recordSubrequest(1));
     if (!check.allowed) throw new Error(`subrequest_budget_exceeded_${check.limit}`);
     const parsedUrl = new URL(url);
     if (parsedUrl.pathname.endsWith(".md")) {

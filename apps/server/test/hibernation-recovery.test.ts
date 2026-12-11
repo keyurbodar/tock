@@ -1,5 +1,8 @@
 import { evictDurableObject, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { domainOf } from "./support/domain.js";
+import type { Threads } from "../src/channels/Threads.js";
+import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import { fauxAssistantMessage, fauxText, fauxToolCall, type MutableModels, fauxProvider } from "@earendil-works/pi-ai";
 import type { ChatEvent } from "@kiko/protocol";
 import type { TockDO } from "../src/do/index.js";
@@ -83,10 +86,11 @@ describe("DO hibernation, eviction, and watch recovery", () => {
           liveSent: Map<string, string>;
           restoreSubscribedWatches(): Promise<void>;
         };
-        threads: { session(id: string): string | undefined };
+        threads: Threads["Service"];
+        domain: DomainRuntime;
         harness: { prompt(text: string, opts: { session: string }): Promise<unknown> };
       };
-      const sid = inner.threads.session(threadId)!;
+      const sid = inner.domain.runSync(inner.threads.session(threadId))!;
       for (const watch of inner.stream.activeWatches.values()) {
         await watch.stop().catch(() => undefined);
       }
@@ -140,7 +144,7 @@ describe("DO hibernation, eviction, and watch recovery", () => {
       faux.setResponses([fauxAssistantMessage(fauxText("While unwatched."))]);
       const model = faux.getModel();
       await instance.updateSettings({ model: `${model.provider}/${model.id}` });
-      const sid = (instance as unknown as { threads: { session(id: string): string | undefined } }).threads.session(threadId)!;
+      const sid = domainOf(instance).runSync((instance as unknown as { threads: Threads["Service"] }).threads.session(threadId))!;
       await instance.chatPrompt("turn 2 while unwatched", sid);
     });
 
