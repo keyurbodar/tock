@@ -9,7 +9,6 @@ import { DoStorage } from "../platform/DoStorage.js";
 import { DomainEvents } from "../platform/DomainEvents.js";
 import * as Clock from "effect/Clock";
 import type { MCPClientManager } from "agents/mcp/client";
-import type { DurableObjectOAuthClientProvider } from "agents/mcp/do-oauth-client-provider";
 import { newConnectorId } from "@kiko/protocol";
 import { parseJsonStringList } from "../lib/sql.js";
 import { Guards, SubrequestBudgetError } from "../runtime/Guards.js";
@@ -33,6 +32,7 @@ import { COMPOSIO_CONNECTED_TOOLKITS_META_KEY, makeComposioToolkits } from "./mc
 import { type McpConnectFailure, type McpFailure, McpServerError } from "./mcp-errors.js";
 import { makeToolDiscovery } from "./mcp-tools.js";
 import { makeFailureReporting } from "./mcp-failures.js";
+import { makeOAuthFlow } from "./mcp-oauth-flow.js";
 
 const COLUMNS =
   "id, name, url, headers_json, auth_mode, manager_server_id, enabled, updated_at, tool_count, checked_at, last_error, last_failure_kind, allow_tools_json, deny_tools_json";
@@ -355,101 +355,6 @@ const make = Effect.gen(function* () {
     return yield* findServer(name);
   });
 
-  /** Loaded with the MCP client: the OAuth provider pulls in the MCP SDK. */
-  async function createOAuthProvider(
-    serverId: string,
-    callbackUrl: string,
-    clientId?: string,
-  ): Promise<DurableObjectOAuthClientProvider> {
-    const { DurableObjectOAuthClientProvider } =
-      await import("agents/mcp/do-oauth-client-provider");
-    const authProvider = new DurableObjectOAuthClientProvider(storage, "kiko", callbackUrl);
-    authProvider.serverId = serverId;
-    if (clientId) authProvider.clientId = clientId;
-    return authProvider;
-  }
-
-  function isAuthConnectError(error: string | undefined): boolean {
-    if (!error) return false;
-    return /\b401\b|invalid_grant|token_revoked|invalid_token|unauthorized/i.test(error);
-  }
-
-  const connectWithTokenRetry = Effect.fnUntraced(function* (
-    serverId: string,
-    opts?: { readonly freshSignIn?: boolean },
-  ) {
-    let result = yield* Effect.promise(async () => (await client.load()).connectToServer(serverId));
-    if (result.state === "failed") {
-      const authFailure = isAuthConnectError(result.error);
-      // Only invalidate stored tokens on auth-specific failures (or an explicit
-      // fresh sign-in). Transient 5xx/DNS/timeout failures keep valid tokens.
-      if (!authFailure && !opts?.freshSignIn) {
-        return result;
-      }
-      yield* Effect.promise(async () =>
-        connections()[serverId]?.options.transport.authProvider?.invalidateCredentials?.("tokens"),
-      );
-      result = yield* Effect.promise(async () => (await client.load()).connectToServer(serverId));
-    }
-    return result;
-  });
-
-  const connectOAuth = Effect.fn("Mcp.connectOAuth")(function* (
-    name: string,
-    url: string,
-    callbackHost: string,
-  ) {
-    const server = yield* upsertServer(name, url, {}, "oauth");
-    const serverId = server.managerServerId ?? server.id;
-    const callbackUrl = `${callbackHost.replace(/\/$/, "")}/mcp/oauth/callback`;
-    yield* Effect.promise(async () =>
-      (await client.load()).registerServer(serverId, {
-        url: server.url,
-        name: server.name,
-        callbackUrl,
-        transport: { authProvider: await createOAuthProvider(serverId, callbackUrl), type: "auto" },
-      }),
-    );
-    return yield* Effect.gen(function* () {
-      const res = yield* connectWithTokenRetry(serverId);
-      if (res.state === "authenticating") {
-        return { id: serverId, state: res.state, authUrl: res.authUrl, clientId: res.clientId };
-      }
-      if (res.state === "connected") {
-        yield* Effect.promise(async () => (await client.load()).discoverIfConnected(serverId));
-      }
-      return { id: serverId, state: res.state };
-    }).pipe(
-      Effect.onError(() =>
-        connections()[serverId]?.connectionState !== "authenticating"
-          ? removeConnection(serverId, "connectOAuth cleanup")
-          : Effect.void,
-      ),
-    );
-  });
-
-  const freshSignIn = Effect.fn("Mcp.freshSignIn")(function* (
-    idOrName: string,
-    callbackHost: string,
-  ) {
-    const server = yield* findServer(idOrName);
-    const serverId = server.managerServerId ?? server.id;
-    if (!connections()[serverId]) {
-      const res = yield* connectOAuth(server.name, server.url, callbackHost);
-      return { id: serverId, state: res.state, authUrl: res.authUrl ?? null };
-    }
-    const result = yield* connectWithTokenRetry(serverId, { freshSignIn: true });
-    if (result.state === "connected") {
-      yield* Effect.promise(async () => (await client.load()).discoverIfConnected(serverId));
-      toolCache.delete(server.name);
-    }
-    return {
-      id: serverId,
-      state: result.state,
-      authUrl: result.state === "authenticating" ? (result.authUrl ?? null) : null,
-    };
-  });
-
   const reconnect = Effect.fn("Mcp.reconnect")(function* (idOrName: string, callbackHost?: string) {
     const server = yield* findServer(idOrName);
     const serverId = server.managerServerId ?? server.id;
@@ -476,95 +381,6 @@ const make = Effect.gen(function* () {
     yield* evictConnection(server);
     const checked = yield* checkServer(server.id);
     return mcpServerView(checked, { state: connections()[serverId]?.connectionState });
-  });
-
-  /**
-   * Every OAuth server registers `<host>/mcp/oauth/callback` and a `<nonce>.<serverId>` state, so a callback is
-   * ours when the path matches and the state names a stored server. Decided from SQLite without loading the client.
-   */
-  const isOAuthCallback = Effect.fn("Mcp.isOAuthCallback")((request: Request) =>
-    Effect.sync(() => {
-      const url = new URL(request.url);
-      if (url.pathname !== "/mcp/oauth/callback") return false;
-      const parts = (url.searchParams.get("state") ?? "").split(".");
-      const serverId = parts.length === 2 ? parts[1]! : "";
-      if (!serverId) return false;
-      return (
-        Boolean(lookupServer(serverId)) ||
-        storedAuthUrls().has(serverId) ||
-        storedClientServer(serverId)
-      );
-    }),
-  );
-
-  const handleOAuthCallback = Effect.fn("Mcp.handleOAuthCallback")(function* (request: Request) {
-    const state = new URL(request.url).searchParams.get("state");
-    const stateParts = state ? state.split(".") : [];
-    const targetServerId = stateParts.length === 2 ? stateParts[1] : null;
-    if (targetServerId && !connections()[targetServerId]) {
-      const server = (yield* listServers()).find(
-        (s) => (s.managerServerId ?? s.id) === targetServerId || s.id === targetServerId,
-      );
-      if (server) {
-        yield* restoreOAuthConnection(server, targetServerId);
-      } else {
-        const stored = (yield* Effect.promise(() => client.load()))
-          .listServers()
-          .find((s) => s.id === targetServerId);
-        if (stored?.callback_url) {
-          yield* Effect.promise(async () =>
-            (await client.load()).registerServer(targetServerId, {
-              url: stored.server_url,
-              name: stored.name,
-              callbackUrl: stored.callback_url,
-              clientId: stored.client_id ?? undefined,
-              authUrl: stored.auth_url ?? undefined,
-              transport: {
-                authProvider: await createOAuthProvider(
-                  targetServerId,
-                  stored.callback_url,
-                  stored.client_id ?? undefined,
-                ),
-                type: "auto",
-              },
-            }),
-          );
-        }
-      }
-    }
-    const result = yield* Effect.promise(async () =>
-      (await client.load()).handleCallbackRequest(request),
-    );
-    if (result.authSuccess && result.serverId) {
-      yield* Effect.promise(async () =>
-        (await client.load()).establishConnection(result.serverId).catch((err) => {
-          console.warn(
-            `mcp.handleOAuthCallback establishConnection(${result.serverId}) failed:`,
-            err,
-          );
-        }),
-      );
-      toolCache.clear();
-      yield* checkServer(result.serverId).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning(
-            `mcp.handleOAuthCallback checkServer(${result.serverId}) failed`,
-            cause,
-          ),
-        ),
-      );
-    }
-    if ((request.headers.get("accept") ?? "").includes("application/json")) {
-      return Response.json({
-        ok: result.authSuccess,
-        serverId: result.serverId,
-        ...(result.authSuccess ? {} : { error: result.authError }),
-      });
-    }
-    const redirect = result.authSuccess
-      ? `/?mcp=connected&server=${encodeURIComponent(result.serverId ?? "")}`
-      : `/?mcp=error&error=${encodeURIComponent(result.authError ?? "oauth_failed")}`;
-    return new Response(null, { status: 302, headers: { location: redirect } });
   });
 
   const deleteServer = Effect.fn("Mcp.deleteServer")(function* (idOrName: string) {
@@ -701,47 +517,6 @@ const make = Effect.gen(function* () {
     );
     connecting.set(serverId, shared);
     return yield* shared;
-  });
-
-  const restoreOAuthConnection = Effect.fnUntraced(function* (
-    server: McpServerRecord,
-    serverId: string,
-  ) {
-    if (connections()[serverId]) return;
-    // The client's restore reconnects every stored server, so drop the ones this table no longer knows first.
-    yield* dropOrphanServers();
-    yield* Effect.promise(async () =>
-      (await client.load()).restoreConnectionsFromStorage?.("kiko").catch((err) => {
-        console.warn(`mcp.ensureConnected restoreConnectionsFromStorage(${serverId}) failed:`, err);
-      }),
-    );
-    if (connections()[serverId]) {
-      yield* Effect.promise(async () =>
-        (await client.load()).waitForConnections({ timeout: 5_000 }),
-      );
-      return;
-    }
-    const stored = (yield* Effect.promise(() => client.load()))
-      .listServers()
-      .find((s) => s.id === serverId);
-    if (!stored?.callback_url) return;
-    yield* Effect.promise(async () =>
-      (await client.load()).registerServer(serverId, {
-        url: server.url,
-        name: server.name,
-        callbackUrl: stored.callback_url,
-        clientId: stored.client_id ?? undefined,
-        authUrl: stored.auth_url ?? undefined,
-        transport: {
-          authProvider: await createOAuthProvider(
-            serverId,
-            stored.callback_url,
-            stored.client_id ?? undefined,
-          ),
-          type: "auto",
-        },
-      }),
-    );
   });
 
   const connectServer = Effect.fnUntraced(function* (
@@ -946,6 +721,29 @@ const make = Effect.gen(function* () {
     isToolReadOnly,
     isIndexedToolReadOnly,
   } = makeToolDiscovery({ client, index, toolCache, getServer, ensureConnected, recordCheck });
+
+  const {
+    connectWithTokenRetry,
+    connectOAuth,
+    freshSignIn,
+    isOAuthCallback,
+    handleOAuthCallback,
+    restoreOAuthConnection,
+  } = makeOAuthFlow({
+    storage,
+    client,
+    toolCache,
+    connections,
+    storedAuthUrls,
+    storedClientServer,
+    lookupServer,
+    findServer,
+    listServers,
+    removeConnection,
+    dropOrphanServers,
+    checkServer,
+    upsertServer,
+  });
 
   return Mcp.of({
     listServers,
