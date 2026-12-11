@@ -22,7 +22,7 @@ import {
   type RenderedMode,
 } from "~/chat/composer/preview-kind"
 import { isLightboxOpen, openLightbox } from "~/chat/lightbox-state"
-import { ChatMarkdown } from "~/chat/markdown"
+import { ChatMarkdown } from "~/chat/markdown/ChatMarkdown"
 import { decodeText, maskFrontmatter, parseDelimited } from "~/chat/preview-read"
 import { AttachmentImage } from "~/components/chat/AttachmentImage"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"

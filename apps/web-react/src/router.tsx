@@ -25,7 +25,7 @@ import { loadExplore, loadRoutineDetail, loadRoutines } from "~/lib/route-chunks
 import yukiFujiSvg from "../public/brand/yuki-fuji.svg?raw"
 
 const LazyAppShell = lazyChunk(() =>
-  import("~/shell").then((m) => ({ default: m.AppShell })),
+  import("~/shell/AppShell").then((m) => ({ default: m.AppShell })),
 )
 const LazyLightboxHost = lazyChunk(() =>
   import("~/chat/transcript/Lightbox").then((m) => ({ default: m.LightboxHost })),

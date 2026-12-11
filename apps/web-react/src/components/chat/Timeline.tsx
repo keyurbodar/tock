@@ -61,7 +61,7 @@ import { getVirtualizedScrollFadeClassName } from "~/components/ui/scroll-area"
 import { highlightCode, SUGAR_HIGH } from "~/lib/code-highlight"
 import { cn } from "~/lib/utils"
 import { observeVisibleAnimation } from "~/lib/visibleAnimation"
-import { TimelinePendingApprovalRow } from "~/chat/cards"
+import { TimelinePendingApprovalRow } from "~/chat/cards/ApprovalDock"
 import { useLiveReasoningText } from "~/state/app-store"
 import { SubagentGroupCard, SubagentTimelineRow } from "./SubagentTimeline"
 import {

@@ -21,6 +21,7 @@ import { initTheme } from "~/lib/theme"
 import { CACHE_SCHEMA_VERSION } from "~/lib/idb"
 import { handleChunkLoadErrors, preloadChunk } from "~/lib/chunkReloadGuard"
 import "~/lib/l0"
+import { loadComposer } from "~/lib/route-chunks"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
@@ -172,8 +173,9 @@ async function start(): Promise<void> {
 
   // A returning user's L0 paint is up: fetch the shell and the thread screen now, in parallel with auth (B3).
   if (window.__kikoL0) {
-    preloadChunk(() => import("~/shell"))
+    preloadChunk(() => import("~/shell/AppShell"))
     preloadChunk(() => import("~/chat/ThreadScreen"))
+    preloadChunk(loadComposer)
   }
 
   // The app's services start now (B3: the socket dials in parallel with the first render). The store boots once a

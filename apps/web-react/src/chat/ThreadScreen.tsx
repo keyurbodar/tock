@@ -2,20 +2,19 @@ import { MAIN_THREAD_ID } from "@kiko/protocol"
 import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { Suspense, useCallback, useEffect } from "react"
-import { Composer } from "~/chat/composer"
-import { ChatMarkdown } from "~/chat/markdown"
-import {
-  Transcript,
-  type MarkdownRenderProps,
-  type OpenFileTarget,
-  type SurfaceRenderProps,
-} from "~/chat/transcript"
+import { ChatMarkdown } from "~/chat/markdown/ChatMarkdown"
+import { Transcript } from "~/chat/transcript/Transcript"
+import type { MarkdownRenderProps, OpenFileTarget, SurfaceRenderProps } from "~/chat/transcript/types"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { lazyChunk } from "~/lib/chunkReloadGuard"
+import { loadComposer } from "~/lib/route-chunks"
 import { openThread, sendMessage } from "~/state/app-store"
 import { queryKeys } from "~/state/queries"
 import type { WorkspaceFile } from "~/state/workspace-source"
 import { useWorkspaceStore } from "~/state/workspace-store"
+
+/** The composer (and its model picker, attachments and banners) is its own chunk, fetched with this one at boot (B3). */
+const LazyComposer = lazyChunk(() => loadComposer().then((m) => ({ default: m.Composer })))
 
 const LazyInlineVisualBlock = lazyChunk(() =>
   import("~/visual/VisualRenderer").then((m) => ({ default: m.InlineVisualBlock })),
@@ -154,7 +153,14 @@ export function ThreadScreen({ sessionId }: { readonly sessionId: string }) {
     [handleOpenFileTarget, handleOpenMarkdownFile, handleOpenThread, sessionId],
   )
 
-  const renderComposer = useCallback((id: string) => <Composer sessionId={id} />, [])
+  const renderComposer = useCallback(
+    (id: string) => (
+      <Suspense fallback={<div aria-hidden="true" className="h-[104px]" />}>
+        <LazyComposer sessionId={id} />
+      </Suspense>
+    ),
+    [],
+  )
 
   const renderSurface = useCallback(
     (props: SurfaceRenderProps) => (

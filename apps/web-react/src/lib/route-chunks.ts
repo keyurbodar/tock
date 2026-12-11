@@ -7,6 +7,7 @@ export const loadRoutines = () => import("~/pages/scheduled")
 export const loadRoutineDetail = () => import("~/pages/scheduled/RoutineDetailPage")
 export const loadCommandPalette = () => import("~/shell/CommandPalette")
 export const loadSettings = () => import("~/shell/SettingsDialog")
+export const loadComposer = () => import("~/chat/composer/Composer")
 
 /** Chunks a user is likely to open next, fetched once the shell is idle (B7). Failures never reload the page. */
 export function prefetchWhenIdle(): () => void {

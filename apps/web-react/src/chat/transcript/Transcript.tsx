@@ -33,7 +33,7 @@ import {
   useThreadSubagents,
   warmThread,
 } from "~/state/app-store"
-import { ThreadErrorBanner } from "~/chat/cards"
+import { ThreadErrorBanner } from "~/chat/cards/ThreadErrorBanner"
 import { openLightbox } from "~/chat/lightbox-state"
 import { ChatHeader } from "./ChatHeader"
 import { CommittedList } from "./CommittedList"

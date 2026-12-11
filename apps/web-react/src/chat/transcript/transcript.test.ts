@@ -24,20 +24,15 @@ import {
   plainText,
   useAppStore,
 } from "~/state/app-store"
-import {
-  DraftCard,
-  ProposedPlanCard,
-  RoutineCard,
-  SecretRequestCard,
-  SkillInstallCard,
-} from "~/chat/cards"
+import { DraftCard } from "~/chat/cards/DraftCard"
+import { ProposedPlanCard } from "~/chat/cards/ProposedPlanCard"
+import { RoutineCard } from "~/chat/cards/RoutineCard"
+import { SecretRequestCard } from "~/chat/cards/SecretRequestCard"
+import { SkillInstallCard } from "~/chat/cards/SkillInstallCard"
 import { revokeExpandedImagePreview } from "~/chat/composer/ExpandedImagePreview"
 import { MessageBubble } from "./MessageBubble"
 import { renderTimelineAssistantMeta, resolveMessageAttachments } from "./renderers"
-import {
-  createTimelineProjector,
-  toggleSetItem,
-} from "./index"
+import { createTimelineProjector, toggleSetItem } from "./projection"
 
 function makeRowCtx(overrides: Partial<TimelineRowContextValue> = {}): TimelineRowContextValue {
   return {
