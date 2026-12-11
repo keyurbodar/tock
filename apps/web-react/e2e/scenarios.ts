@@ -500,7 +500,45 @@ const rumBeacon: Scenario = {
   },
 }
 
+/** Phase 5: the versioned shell worker lets a returning user reload offline and still get the app with their data. */
+const offlineReload: Scenario = {
+  name: "offline-reload",
+  covers: "Phase 5: service worker shell precache and navigation fallback",
+  run: async ({ open }) => {
+    const session = await open({
+      setup: async (context) => {
+        await returningUser.setup(context)
+        await context.addInitScript((hot) => localStorage.setItem("kiko:l0:v2", hot), JSON.stringify({
+          v: 1,
+          schemaVersion: 5,
+          savedAt: Date.now(),
+          sessions: [{ id: "main", title: "Yuki", updatedAt: Date.now() }, { id: "chan-1", title: "Offline channel", updatedAt: Date.now() - 1 }],
+          active: { id: "main", entries: [{ id: "e1", role: "assistant", text: "Cached while online" }] },
+        }))
+        await signedInClerk(context)
+        await context.route(`${BACKEND}/**`, (route) => route.abort("namenotresolved"))
+      },
+    })
+    const { page, context } = session
+    await page.locator("aside").first().waitFor({ timeout: 10_000 })
+    const worker = await page.evaluate(() =>
+      Promise.race([navigator.serviceWorker.ready.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000))]),
+    )
+    assert(worker, "no service worker took control within 5 s")
+    // A second online load runs under the worker, which keeps the lazy shell chunks it fetches.
+    await page.reload()
+    await page.locator("aside").first().waitFor({ timeout: 10_000 })
+    await page.waitForTimeout(1_500)
+    await context.setOffline(true)
+    await page.reload({ waitUntil: "commit" }).catch(() => undefined)
+    await expectText({ ...session, startedAt: Date.now() }, "Offline channel", 5_000)
+    await page.locator("aside").first().waitFor({ timeout: 8_000 })
+    await context.setOffline(false)
+  },
+}
+
 export const scenarios: Scenario[] = [
+  offlineReload,
   rumBeacon,
   noEndlessMotion,
   idlePrefetch,

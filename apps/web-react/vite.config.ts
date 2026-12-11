@@ -5,6 +5,7 @@ import { join } from "node:path"
 import react from "@vitejs/plugin-react"
 import tailwind from "@tailwindcss/vite"
 import { defineConfig, type Plugin } from "vite"
+import { serviceWorker } from "./vite/service-worker"
 import { asyncAppStylesheet, bootClosureReport, chunkCycleGuard, dropUnreferencedAssets, earlyHintsHeaders } from "./vite/build-guards"
 
 const WORDS_WASM_FILE = fileURLToPath(new URL("../../packages/client/node_modules/@pierre/words/dist/words.wasm", import.meta.url))
@@ -107,6 +108,15 @@ export default defineConfig(({ command }) => {
       wordsWasmUrl(),
       inlineBootLogo(),
       preloadFonts(),
+      ...(command === "build" && !fixturesEnabled
+        ? [
+            serviceWorker({
+              buildId: webBuildId,
+              reportFile: join(import.meta.dirname, "node_modules/.cache/kiko-web/boot-closure.json"),
+              outDir: join(import.meta.dirname, "dist"),
+            }),
+          ]
+        : []),
       ...(command === "build" ? [emitBuildMeta(webBuildId)] : []),
       chunkCycleGuard(),
       dropUnreferencedAssets(),
