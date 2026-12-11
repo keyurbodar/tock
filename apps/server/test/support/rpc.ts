@@ -82,7 +82,7 @@ export const until = async <T>(read: () => T | undefined | Promise<T | undefined
 };
 
 /** Installs the scripted provider and its replies on a fresh chat's durable object. */
-async function script(owner: string, responses: FauxResponseStep[]): Promise<DurableObjectStub<TockDO>> {
+export async function scriptModel(owner: string, responses: FauxResponseStep[]): Promise<DurableObjectStub<TockDO>> {
   const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner)) as DurableObjectStub<TockDO>;
   await runInDurableObject(stub, async (instance) => {
     const faux = fauxProvider();
@@ -99,7 +99,7 @@ async function script(owner: string, responses: FauxResponseStep[]): Promise<Dur
  * websocket, JSON frames, and every method callable by its tag. The template is `writes.test.ts`.
  */
 export async function connect(owner: string, responses?: FauxResponseStep[]): Promise<Kiko> {
-  const stub = responses === undefined ? undefined : await script(owner, responses);
+  const stub = responses === undefined ? undefined : await scriptModel(owner, responses);
   const res = await SELF.fetch("https://kiko.local/ws", { headers: { upgrade: "websocket", "x-kiko-owner": owner } });
   const ws = res.webSocket!;
   ws.accept();
