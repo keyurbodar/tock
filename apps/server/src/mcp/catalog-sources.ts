@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { decodeJsonOr } from "../platform/Json.js";
-import { parseFrontmatter } from "../memory/skill-frontmatter.js";
+import { frontmatterOrUndefined } from "../memory/skill-frontmatter.js";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
 import type * as HttpClientError from "effect/http/HttpClientError";
@@ -28,15 +28,6 @@ const decodeManifestObject = decodeJsonOr(
   Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown)),
   null,
 );
-
-/** Frontmatter of an upstream SKILL.md, or null when it does not parse (counted as a warning). */
-const safeFrontmatter = (md: string) => {
-  try {
-    return parseFrontmatter(md);
-  } catch {
-    return null;
-  }
-};
 
 /** Upstream fetchers for every catalog source kind, over the outbound HttpClient and the subrequest budget. */
 export function makeSourceFetchers({
@@ -340,7 +331,7 @@ export function makeSourceFetchers({
           let name = dir.name;
           let description = "";
           let rawCategory: unknown;
-          const fm = safeFrontmatter(bodyMd);
+          const fm = frontmatterOrUndefined(bodyMd);
           if (fm) {
             if (fm.name) name = fm.name;
             if (fm.description) description = fm.description;

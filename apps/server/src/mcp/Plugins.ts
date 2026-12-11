@@ -49,19 +49,11 @@ import {
 import { unzipFiltered } from "../files/zip.js";
 import { Guards, SubrequestBudgetError } from "../runtime/Guards.js";
 import { deleteReturningChanged } from "../lib/sql.js";
-import { parseFrontmatter } from "../memory/skill-frontmatter.js";
+import { frontmatterOrUndefined } from "../memory/skill-frontmatter.js";
 import { Skills } from "../memory/Skills.js";
 import { parseGitHubRepoUrl } from "./catalog-shared.js";
 import { pluginFromRow } from "./plugin-row.js";
 import { archiveBundle, companionFilesOf } from "./plugin-archive.js";
-
-const safeFrontmatter = (text: string) => {
-  try {
-    return parseFrontmatter(text);
-  } catch {
-    return null;
-  }
-};
 
 /** A plugin request named nothing usable, or a plugin, file or archive that is not there. */
 export class PluginInvalid extends Schema.TaggedError<PluginInvalid>()("PluginInvalid", {
@@ -83,10 +75,7 @@ export class PluginInvalid extends Schema.TaggedError<PluginInvalid>()("PluginIn
   }
 }
 
-export type PluginFailure =
-  | PluginInvalid
-  | PluginFetchFailed
-  | SubrequestBudgetError;
+export type PluginFailure = PluginInvalid | PluginFetchFailed | SubrequestBudgetError;
 
 export class Plugins extends Context.Service<
   Plugins,
@@ -460,7 +449,7 @@ const make = Effect.gen(function* () {
       if (text.includes("\u0000"))
         return yield* new PluginInvalid({ code: "invalid_markdown_upload", subject: "" });
       // Unparseable frontmatter falls back to the file name.
-      const fm = safeFrontmatter(text);
+      const fm = frontmatterOrUndefined(text);
       const parsedName = fm?.name;
       const parsedDesc = fm?.description;
       const fallbackName = normalizeSlug(fileStem(cleanFilename)) || newSkillId();

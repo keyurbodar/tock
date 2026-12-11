@@ -1,3 +1,7 @@
+import * as Schema from "effect/Schema";
+import { decodeJsonOr } from "../platform/Json.js";
+const decodeUnknownJson = decodeJsonOr(Schema.Unknown, undefined);
+
 const ACTIVE_COMPOSIO_STATUSES = new Set(["ACTIVE", "CONNECTED", "ALREADY_CONNECTED"]);
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -82,13 +86,8 @@ export function parseComposioSearchConnectionStatuses(raw: unknown): Map<string,
   let payload: Record<string, unknown> | null = root;
   const combinedText = textChunks.join("\n").trim();
   if (combinedText) {
-    try {
-      const parsed = JSON.parse(combinedText);
-      const parsedRec = asRecord(parsed);
-      if (parsedRec) payload = parsedRec;
-    } catch {
-      // ignore non-JSON
-    }
+    const parsedRec = asRecord(decodeUnknownJson(combinedText));
+    if (parsedRec) payload = parsedRec;
   }
   if (!payload) return out;
   if (payload.isError === true || payload.success === false || payload.ok === false) return out;
@@ -258,13 +257,8 @@ export function parseComposioManageResult(
   let payload: Record<string, unknown> | null = root;
   const combinedText = textChunks.join("\n").trim();
   if (combinedText) {
-    try {
-      const parsedJson = JSON.parse(combinedText);
-      const parsedRec = asRecord(parsedJson);
-      if (parsedRec) payload = parsedRec;
-    } catch {
-      // keep raw text fallback
-    }
+    const parsedRec = asRecord(decodeUnknownJson(combinedText));
+    if (parsedRec) payload = parsedRec;
   }
 
   const entry = payload ? findToolkitEntry(payload, slug) : null;

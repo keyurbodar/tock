@@ -7,7 +7,9 @@ import {
   type PluginHookSpec,
 } from "@kiko/protocol";
 import type { Env } from "../env.js";
-import { parseFrontmatter } from "../memory/skill-frontmatter.js";
+import { frontmatterOrUndefined } from "../memory/skill-frontmatter.js";
+import * as Schema from "effect/Schema";
+import { decodeJsonOr } from "../platform/Json.js";
 
 export const PLUGIN_COLUMNS =
   "slug, name, description, version, source_id, repo_url, commit_sha, manifest_json, files_json, file_paths_json, connectors_json, skills_json, commands_json, agents_json, hooks_json, categories_json, author, enabled, installed_at, updated_at";
@@ -110,13 +112,12 @@ export function resolvePluginSlug(raw: string): string {
   return isPluginId(trimmed) ? trimmed : normalizeSlug(trimmed);
 }
 
+const decodeUnknownJson = decodeJsonOr(Schema.Unknown, undefined);
+
+/** A JSON column this store wrote, or `fallback` when it is empty or corrupt. */
 export function parseJsonSafe<T>(raw: SqlStorageValue | undefined, fallback: T): T {
-  if (typeof raw !== "string" || !raw) return fallback;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
+  const decoded = decodeUnknownJson(raw);
+  return decoded === undefined ? fallback : (decoded as T);
 }
 
 export function normalizePluginFilePath(raw: string): string {
@@ -192,13 +193,9 @@ export function parseSkillEntry(
 ): CatalogSkillSpec {
   let name = fallbackName;
   let description = "";
-  try {
-    const fm = parseFrontmatter(bodyMd);
-    if (fm.name) name = fm.name;
-    if (fm.description) description = fm.description;
-  } catch {
-    // keep fallback
-  }
+  const fm = frontmatterOrUndefined(bodyMd);
+  if (fm?.name) name = fm.name;
+  if (fm?.description) description = fm.description;
   return { name, description, path: relPath, bodyMd };
 }
 
@@ -206,14 +203,10 @@ export function parseCommandEntry(relPath: string, content: string): PluginComma
   let name = fileStem(relPath);
   let description = "";
   let bodyMd = content;
-  try {
-    const fm = parseFrontmatter(content);
-    if (fm.name) name = fm.name;
-    if (fm.description) description = fm.description;
-    if (fm.body.trim()) bodyMd = fm.body.trim();
-  } catch {
-    // keep filename fallback
-  }
+  const fm = frontmatterOrUndefined(content);
+  if (fm?.name) name = fm.name;
+  if (fm?.description) description = fm.description;
+  if (fm?.body.trim()) bodyMd = fm.body.trim();
   return { name, description, path: relPath, bodyMd };
 }
 
@@ -222,17 +215,13 @@ export function parseAgentEntry(relPath: string, content: string): PluginAgentSp
   let description = "";
   let model: string | undefined;
   let bodyMd = content;
-  try {
-    const fm = parseFrontmatter(content);
-    if (fm.name) name = fm.name;
-    if (fm.description) description = fm.description;
-    if (typeof fm.fields.model === "string" && fm.fields.model.trim()) {
-      model = fm.fields.model.trim();
-    }
-    if (fm.body.trim()) bodyMd = fm.body.trim();
-  } catch {
-    // keep filename fallback
+  const fm = frontmatterOrUndefined(content);
+  if (fm?.name) name = fm.name;
+  if (fm?.description) description = fm.description;
+  if (typeof fm?.fields.model === "string" && fm.fields.model.trim()) {
+    model = fm.fields.model.trim();
   }
+  if (fm?.body.trim()) bodyMd = fm.body.trim();
   return {
     name,
     description,
@@ -243,14 +232,7 @@ export function parseAgentEntry(relPath: string, content: string): PluginAgentSp
 }
 
 export function parseHooksJson(raw: unknown): PluginHookSpec[] {
-  let parsed: unknown = raw;
-  if (typeof raw === "string") {
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      return [];
-    }
-  }
+  const parsed = typeof raw === "string" ? decodeUnknownJson(raw) : raw;
   if (!parsed || typeof parsed !== "object") return [];
 
   const out: PluginHookSpec[] = [];

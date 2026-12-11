@@ -1,5 +1,7 @@
 import type { CatalogAuthMode, CatalogConnectorSpec, ManagedHubSpec } from "@kiko/protocol";
 import type { Env } from "../env.js";
+import * as Schema from "effect/Schema";
+import { decodeJsonOr } from "../platform/Json.js";
 
 export type IntegrationCategory =
   | "Search and web"
@@ -80,15 +82,10 @@ export function hostOf(url: string): string {
   }
 }
 
+const decodeUnknownJson = decodeJsonOr(Schema.Unknown, undefined);
+
 export function parseMcpJsonConnectors(raw: unknown): CatalogConnectorSpec[] {
-  let obj: unknown = raw;
-  if (typeof raw === "string") {
-    try {
-      obj = JSON.parse(raw);
-    } catch {
-      return [];
-    }
-  }
+  const obj = typeof raw === "string" ? decodeUnknownJson(raw) : raw;
   if (!obj || typeof obj !== "object") return [];
   const root = obj as Record<string, unknown>;
   const servers =

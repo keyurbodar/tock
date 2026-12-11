@@ -1,6 +1,16 @@
-import { CHANNEL_ICONS, CHANNEL_TONES, isChannelIcon, isChannelTone, type ChannelIcon, type ChannelTone } from "@kiko/protocol";
+import {
+  CHANNEL_ICONS,
+  CHANNEL_TONES,
+  isChannelIcon,
+  isChannelTone,
+  type ChannelIcon,
+  type ChannelTone,
+} from "@kiko/protocol";
 import { withTimeoutOption } from "../lib/effect.js";
 import { plainMarkdown } from "../lib/text.js";
+import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
+import { decodeJsonOr } from "../platform/Json.js";
 
 export interface ChannelName {
   readonly title: string;
@@ -15,15 +25,49 @@ const NAMER_TIMEOUT_MS = 8000;
 
 /** Each icon's home tone, so a glyph reads the same colour wherever the classifier or the model picks it. */
 const TONE_OF: Partial<Record<ChannelIcon, ChannelTone>> = {
-  code: "sky", "terminal-window": "sky", bug: "rose", "git-pull-request": "sky", wrench: "slate",
-  "calendar-check": "rose", "calendar-blank": "rose", clock: "rose", "list-checks": "sage",
-  "chart-line-up": "sage", "chart-bar": "sage", "currency-dollar": "teal", "shopping-cart": "teal",
-  hash: "lilac", "chat-circle": "lilac", users: "lilac", "envelope-simple": "lilac",
-  globe: "sand", "map-trifold": "sand", "airplane-tilt": "slate", "suitcase-rolling": "slate", "cloud-rain": "slate",
-  broom: "ochre", lightbulb: "ochre", lightning: "ochre", star: "ochre", sparkle: "ochre",
-  palette: "plum", image: "plum", heart: "plum", "pencil-simple": "plum", "note-pencil": "plum",
-  "book-open": "sand", "file-text": "sand", flask: "teal", "rocket-launch": "sky", "lock-simple": "slate",
-  "magnifying-glass": "lilac", question: "lilac", trash: "rose", "arrow-clockwise": "sage", play: "sage", "check-circle": "sage",
+  code: "sky",
+  "terminal-window": "sky",
+  bug: "rose",
+  "git-pull-request": "sky",
+  wrench: "slate",
+  "calendar-check": "rose",
+  "calendar-blank": "rose",
+  clock: "rose",
+  "list-checks": "sage",
+  "chart-line-up": "sage",
+  "chart-bar": "sage",
+  "currency-dollar": "teal",
+  "shopping-cart": "teal",
+  hash: "lilac",
+  "chat-circle": "lilac",
+  users: "lilac",
+  "envelope-simple": "lilac",
+  globe: "sand",
+  "map-trifold": "sand",
+  "airplane-tilt": "slate",
+  "suitcase-rolling": "slate",
+  "cloud-rain": "slate",
+  broom: "ochre",
+  lightbulb: "ochre",
+  lightning: "ochre",
+  star: "ochre",
+  sparkle: "ochre",
+  palette: "plum",
+  image: "plum",
+  heart: "plum",
+  "pencil-simple": "plum",
+  "note-pencil": "plum",
+  "book-open": "sand",
+  "file-text": "sand",
+  flask: "teal",
+  "rocket-launch": "sky",
+  "lock-simple": "slate",
+  "magnifying-glass": "lilac",
+  question: "lilac",
+  trash: "rose",
+  "arrow-clockwise": "sage",
+  play: "sage",
+  "check-circle": "sage",
 };
 
 /** Keyword families for the fallback: the first family whose pattern matches the message names the glyph. */
@@ -61,10 +105,14 @@ const KEYWORDS: readonly (readonly [RegExp, ChannelIcon])[] = [
 ];
 
 /** A title cut at the word limit should not end mid-phrase ("Book me a flight to"). */
-const TRAILING_FILLER = /(?:\s+(?:a|an|the|to|for|of|in|on|at|by|with|and|or|but|my|me|your|i|is|are|so|that|this|from|about|when))+$/i;
+const TRAILING_FILLER =
+  /(?:\s+(?:a|an|the|to|for|of|in|on|at|by|with|and|or|but|my|me|your|i|is|are|so|that|this|from|about|when))+$/i;
 
 const toneFor = (icon: ChannelIcon, seed: string): ChannelTone =>
-  TONE_OF[icon] ?? CHANNEL_TONES[[...seed].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % CHANNEL_TONES.length]!;
+  TONE_OF[icon] ??
+  CHANNEL_TONES[
+    [...seed].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % CHANNEL_TONES.length
+  ]!;
 
 /** At most limit.channel-title-words words and limit.channel-title-chars characters, cut at a word, no wrapping quotes or end punctuation. */
 export function clampTitle(raw: string): string {
@@ -92,17 +140,14 @@ export function classify(message: string): ChannelName {
   return { title: title || clampTitle(text) || "New chat", icon, tone: toneFor(icon, text) };
 }
 
+const decodeUnknownJson = decodeJsonOr(Schema.Unknown, undefined);
+
 /** Reads the model's answer: one JSON object, maybe fenced or wrapped in prose. Anything off-schema is null. */
 export function parseNaming(raw: string): ChannelName | null {
   const match = raw.match(/\{[\s\S]*\}/);
   if (!match) return null;
-  let value: unknown;
-  try {
-    value = JSON.parse(match[0]);
-  } catch {
-    return null;
-  }
-  if (!value || typeof value !== "object") return null;
+  const value = decodeUnknownJson(match[0]);
+  if (!Predicate.isObject(value)) return null;
   const { title, icon, tone } = value as Record<string, unknown>;
   if (typeof title !== "string" || !isChannelIcon(icon)) return null;
   const clamped = clampTitle(title);

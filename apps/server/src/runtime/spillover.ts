@@ -1,12 +1,25 @@
+import * as Clock from "effect/Clock";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
+import { encodeJson } from "../platform/Json.js";
 import { capUtf8Bytes } from "../lib/text.js";
-import { MAX_WORKSPACE_FILE_BYTES, type Workspace, type WorkspaceInvalid, type WorkspaceLimit } from "../files/Workspace.js";
+import {
+  MAX_WORKSPACE_FILE_BYTES,
+  type Workspace,
+  type WorkspaceInvalid,
+  type WorkspaceLimit,
+} from "../files/Workspace.js";
 
 const SPILLOVER_THRESHOLD_BYTES = 8_192;
 const SPILLOVER_PREVIEW_ITEMS = 8;
 const SPILLOVER_TEXT_PREVIEW_CHARS = 2_000;
 export const SPILLOVER_SCRATCH_TTL_MS = 24 * 60 * 60 * 1000;
 export const SPILLOVER_PRUNE_EVERY = 32;
+
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 const SPILLOVER_HINT =
   "Full payload saved to path. Use codemode (djs) with kiko.fsRead(path) to filter, slice, or aggregate without data loss.";
@@ -46,10 +59,6 @@ export interface SpilloverOptions {
   readonly pruneEvery?: number;
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function clipPreviewValue(value: unknown, depth = 0): unknown {
   if (
     value === null ||
@@ -75,7 +84,7 @@ function clipPreviewValue(value: unknown, depth = 0): unknown {
     }
     return items;
   }
-  if (isPlainRecord(value)) {
+  if (Predicate.isObject(value)) {
     if (depth >= MAX_PREVIEW_DEPTH) {
       return `[Object(${Object.keys(value).length} keys)]`;
     }
@@ -107,7 +116,7 @@ function describeArrayShape(items: readonly unknown[]): string {
   const objectKeys = new Set<string>();
   const primitiveTypes = new Set<string>();
   for (const item of sample) {
-    if (isPlainRecord(item)) {
+    if (Predicate.isObject(item)) {
       for (const k of Object.keys(item)) {
         if (objectKeys.size < MAX_SHAPE_KEYS) objectKeys.add(k);
       }
@@ -139,7 +148,7 @@ function summarizeJsonPayload(parsed: unknown): {
       preview: fitPreviewItems(parsed),
     };
   }
-  if (isPlainRecord(parsed)) {
+  if (Predicate.isObject(parsed)) {
     const keys = Object.keys(parsed);
     const arrayEntries: Array<{ readonly key: string; readonly items: readonly unknown[] }> = [];
     const fieldShapes: string[] = [];
@@ -211,69 +220,63 @@ export function spillToolResult(
   workspace: Workspace["Service"],
   raw: string,
   opts?: SpilloverOptions,
-): Effect.Effect<SpilloverOutcome, WorkspaceInvalid | WorkspaceLimit> {
+): Effect.Effect<SpilloverOutcome, WorkspaceInvalid | WorkspaceLimit, SecureRandom.SecureRandom> {
   const thresholdBytes = opts?.thresholdBytes ?? SPILLOVER_THRESHOLD_BYTES;
   const bytes = utf8Encoder.encode(raw).byteLength;
   if (bytes <= thresholdBytes) {
     return Effect.succeed({ spilled: false, text: raw });
   }
 
-  let parsed: unknown;
-  let isJson = false;
-  try {
-    parsed = JSON.parse(raw);
-    isJson = true;
-  } catch {
-    isJson = false;
-  }
+  return Effect.gen(function* () {
+    const decoded = decodeJson(raw);
+    const isJson = Option.isSome(decoded);
+    const parsed = Option.getOrUndefined(decoded);
 
-  const now = opts?.now ?? Date.now();
-  const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-  const prefix = sanitizePrefix(opts?.prefix);
-  const ext = isJson ? "json" : "txt";
-  const path = `/workspace/.scratch/${prefix}-${id}.${ext}`;
-  const truncated = bytes > MAX_WORKSPACE_FILE_BYTES;
-  const storedContent = truncated ? capUtf8Bytes(raw, MAX_WORKSPACE_FILE_BYTES) : raw;
-  const storedBytes = truncated ? utf8Encoder.encode(storedContent).byteLength : undefined;
+    const now = opts?.now ?? (yield* Clock.currentTimeMillis);
+    const id = (yield* (yield* SecureRandom.SecureRandom).uuidV4()).replace(/-/g, "").slice(0, 12);
+    const prefix = sanitizePrefix(opts?.prefix);
+    const ext = isJson ? "json" : "txt";
+    const path = `/workspace/.scratch/${prefix}-${id}.${ext}`;
+    const truncated = bytes > MAX_WORKSPACE_FILE_BYTES;
+    const storedContent = truncated ? capUtf8Bytes(raw, MAX_WORKSPACE_FILE_BYTES) : raw;
+    const storedBytes = truncated ? utf8Encoder.encode(storedContent).byteLength : undefined;
 
-  let shape: string;
-  let totalItems: number | undefined;
-  let preview: unknown;
+    let shape: string;
+    let totalItems: number | undefined;
+    let preview: unknown;
 
-  if (isJson) {
-    const summary = summarizeJsonPayload(parsed);
-    shape = summary.shape;
-    totalItems = summary.totalItems;
-    preview = summary.preview;
-  } else {
-    const lineCount = raw.length === 0 ? 0 : raw.split(/\r?\n/).length;
-    shape = `text (${lineCount} lines, ${bytes} bytes)`;
-    preview = raw.slice(0, SPILLOVER_TEXT_PREVIEW_CHARS);
-  }
+    if (isJson) {
+      const summary = summarizeJsonPayload(parsed);
+      shape = summary.shape;
+      totalItems = summary.totalItems;
+      preview = summary.preview;
+    } else {
+      const lineCount = raw.length === 0 ? 0 : raw.split(/\r?\n/).length;
+      shape = `text (${lineCount} lines, ${bytes} bytes)`;
+      preview = raw.slice(0, SPILLOVER_TEXT_PREVIEW_CHARS);
+    }
 
-  const envelope: SpilledToolEnvelope = {
-    spilled: true,
-    path,
-    bytes,
-    ...(truncated ? { truncated: true as const, storedBytes } : {}),
-    format: isJson ? "json" : "text",
-    shape,
-    ...(totalItems !== undefined ? { totalItems } : {}),
-    preview,
-    hint: truncated ? SPILLOVER_TRUNCATED_HINT : SPILLOVER_HINT,
-  };
+    const envelope: SpilledToolEnvelope = {
+      spilled: true,
+      path,
+      bytes,
+      ...(truncated ? { truncated: true as const, storedBytes } : {}),
+      format: isJson ? "json" : "text",
+      shape,
+      ...(totalItems !== undefined ? { totalItems } : {}),
+      preview,
+      hint: truncated ? SPILLOVER_TRUNCATED_HINT : SPILLOVER_HINT,
+    };
 
-  const outcome: SpilloverOutcome = {
-    spilled: true,
-    envelope,
-    text: JSON.stringify(envelope),
-  };
-  return Effect.as(
-    workspace.writeScratch(path, storedContent, {
+    yield* workspace.writeScratch(path, storedContent, {
       now,
       ttlMs: opts?.ttlMs ?? SPILLOVER_SCRATCH_TTL_MS,
       pruneEvery: opts?.pruneEvery ?? SPILLOVER_PRUNE_EVERY,
-    }),
-    outcome,
-  );
+    });
+    return {
+      spilled: true,
+      envelope,
+      text: yield* encodeJson(envelope),
+    } satisfies SpilloverOutcome;
+  });
 }
