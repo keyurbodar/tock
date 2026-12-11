@@ -27,7 +27,10 @@ function extractHtml(html: string): { title?: string; content: string } {
   const title = titleMatch ? decodeEntities(titleMatch[1]!).replace(/\s+/g, " ").trim() : undefined;
   const cleaned = html
     .replace(/<(script|style|noscript|svg|template)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<\/?(p|div|section|article|main|header|footer|aside|nav|li|tr|h[1-6]|blockquote|pre|br|hr)\b[^>]*>/gi, "\n")
+    .replace(
+      /<\/?(p|div|section|article|main|header|footer|aside|nav|li|tr|h[1-6]|blockquote|pre|br|hr)\b[^>]*>/gi,
+      "\n",
+    )
     .replace(/<[^>]+>/g, " ");
   const content = decodeEntities(cleaned)
     .replace(/[ \t]+\n/g, "\n")
@@ -60,7 +63,8 @@ function createPublicWebFetchSource(): WebFetchSource {
           signal: options?.signal,
           headers: {
             "user-agent": USER_AGENT,
-            accept: "text/markdown, text/html;q=0.9, application/json;q=0.8, text/plain;q=0.7, */*;q=0.1",
+            accept:
+              "text/markdown, text/html;q=0.9, application/json;q=0.8, text/plain;q=0.7, */*;q=0.1",
           },
         });
         if (response.status >= 300 && response.status < 400) {

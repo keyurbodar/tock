@@ -585,7 +585,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       const toolHook = ext.hooks?.[0] as unknown as {
         handlers: {
           beforeTool: (call: { name: string; arguments: unknown }, api: { conversationId: string }) => Promise<{ block?: string } | undefined>;
-          afterTool: (call: { name: string; arguments: unknown }, result: { output: Array<{ type: string; text: string }> }, api: { conversationId: string }) => { output: Array<{ type: string; text: string }> } | undefined;
+          afterTool: (call: { name: string; arguments: unknown }, result: { output: Array<{ type: string; text: string }> }, api: { conversationId: string }) => Promise<{ output: Array<{ type: string; text: string }> } | undefined>;
         };
       };
       const blockedMcp = await toolHook.handlers.beforeTool(
@@ -614,7 +614,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
 
       const nowMs = Date.now();
       doInst.domain.runSync(doInst.guards.startTurn("budget-sess", nowMs - 65_000));
-      const after1m = toolHook.handlers.afterTool(
+      const after1m = await toolHook.handlers.afterTool(
         { name: "file_read", arguments: {} },
         { output: [{ type: "text", text: "[]" }] },
         { conversationId: "budget-sess" },

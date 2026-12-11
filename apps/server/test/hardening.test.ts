@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import { env, evictDurableObject, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
@@ -171,34 +172,34 @@ describe("kiko production hardening", () => {
     expect(needsRetry({ ...baseMsg, errorMessage: "401 invalid api key" })).toBe(false);
     expect(needsRetry({ ...baseMsg, errorMessage: "insufficient credit balance" })).toBe(false);
 
-    const checkReadOnly = async (_server: string, tool: string) => tool === "list_issues";
+    const checkReadOnly = (_server: string, tool: string) => Effect.succeed(tool === "list_issues");
     expect(
-      await isBackgroundReadOnlyViolation(
+      await Effect.runPromise(isBackgroundReadOnlyViolation(
         "http_request",
         { method: "GET", url: "https://example.com" },
         checkReadOnly,
-      ),
+      )),
     ).toBeNull();
     expect(
-      await isBackgroundReadOnlyViolation(
+      await Effect.runPromise(isBackgroundReadOnlyViolation(
         "http_request",
         { method: "POST", url: "https://example.com" },
         checkReadOnly,
-      ),
+      )),
     ).toContain("background_read_only");
     expect(
-      await isBackgroundReadOnlyViolation(
+      await Effect.runPromise(isBackgroundReadOnlyViolation(
         "mcp_call",
         { server: "gh", tool: "list_issues" },
         checkReadOnly,
-      ),
+      )),
     ).toBeNull();
     expect(
-      await isBackgroundReadOnlyViolation(
+      await Effect.runPromise(isBackgroundReadOnlyViolation(
         "mcp_call",
         { server: "gh", tool: "delete_issue" },
         checkReadOnly,
-      ),
+      )),
     ).toContain("background_read_only");
   });
 

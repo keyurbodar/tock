@@ -384,12 +384,12 @@ describe("Wave 3 W11: tool spillover, webhook/followup tools, and workspace upgr
       expect(errors.errors).toHaveLength(1);
       expect(errors.errors[0]?.error).toBe("filter_syntax_error");
 
-      expect(await isBackgroundReadOnlyViolation("webhook", { action: "list" }, async () => true)).toBeNull();
-      expect(await isBackgroundReadOnlyViolation("webhook", { action: "errors" }, async () => true)).toBeNull();
-      expect(await isBackgroundReadOnlyViolation("webhook", { action: "upsert", id: "x" }, async () => true)).toContain(
+      expect(await Effect.runPromise(isBackgroundReadOnlyViolation("webhook", { action: "list" }, () => Effect.succeed(true)))).toBeNull();
+      expect(await Effect.runPromise(isBackgroundReadOnlyViolation("webhook", { action: "errors" }, () => Effect.succeed(true)))).toBeNull();
+      expect(await Effect.runPromise(isBackgroundReadOnlyViolation("webhook", { action: "upsert", id: "x" }, () => Effect.succeed(true)))).toContain(
         "background_read_only",
       );
-      expect(await isBackgroundReadOnlyViolation("webhook", { action: "delete", id: "x" }, async () => true)).toContain(
+      expect(await Effect.runPromise(isBackgroundReadOnlyViolation("webhook", { action: "delete", id: "x" }, () => Effect.succeed(true)))).toContain(
         "background_read_only",
       );
 

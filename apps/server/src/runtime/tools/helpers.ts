@@ -11,6 +11,8 @@ import type { Skills } from "../../memory/Skills.js";
 import type { Files } from "../../files/Files.js";
 import type { Settings } from "../../storage/Settings.js";
 import type { DomainRuntime } from "../../platform/DomainRuntime.js";
+import type * as Effect from "effect/Effect";
+import type * as ManagedRuntime from "effect/ManagedRuntime";
 import type { SurfaceRecord, Surfaces } from "../../storage/Surfaces.js";
 import type { Visuals } from "../../storage/Visuals.js";
 import type { Workspace } from "../../files/Workspace.js";
@@ -20,7 +22,11 @@ import type { FollowupRecord } from "../../automation/Followups.js";
 import type { FollowupWhenInput } from "../../automation/schedule.js";
 import type { Vault } from "../../storage/Vault.js";
 import type { NotificationUrgency, NotifyResult } from "../../types.js";
-import type { WebhookErrorRecord, WebhookRecord, WebhookUpsertInput } from "../../automation/Webhooks.js";
+import type {
+  WebhookErrorRecord,
+  WebhookRecord,
+  WebhookUpsertInput,
+} from "../../automation/Webhooks.js";
 import { clipToolResult, type Guards } from "../Guards.js";
 import type { Subagents } from "../Subagents.js";
 import type { Plugins } from "../../mcp/Plugins.js";
@@ -52,6 +58,16 @@ export const OwnerAnswer = defineSignal({
   version: 1,
   schema: obj({ answer: str() }),
 });
+
+/** Every service the domain runtime provides. */
+export type DomainServices = ManagedRuntime.ManagedRuntime.Services<DomainRuntime>;
+
+/** pi-durable calls tools, prompt sections and hooks with promises; this is where their domain effects run. */
+export const runEffect = <A, E>(
+  deps: { readonly domain: DomainRuntime },
+  effect: Effect.Effect<A, E, DomainServices>,
+  signal?: AbortSignal,
+): Promise<A> => deps.domain.runPromise(effect, signal ? { signal } : undefined);
 
 export interface KikoToolsDeps {
   memory: Memory["Service"];
@@ -111,11 +127,7 @@ export interface KikoToolsDeps {
     urgency?: NotificationUrgency,
     sessionId?: string,
   ) => Promise<NotifyResult>;
-  scheduleFollowup: (
-    when: FollowupWhenInput,
-    note: string,
-    sessionId?: string,
-  ) => Promise<string>;
+  scheduleFollowup: (when: FollowupWhenInput, note: string, sessionId?: string) => Promise<string>;
   listFollowups: (sessionId?: string) => Promise<FollowupRecord[]>;
   cancelFollowup: (scheduleId: string) => Promise<boolean>;
   listWebhooks: () => Promise<WebhookRecord[]>;
@@ -132,7 +144,10 @@ export interface KikoToolsDeps {
     parentConvId: string,
     background: boolean,
   ) => Promise<void>;
-  readonly readSubagentAnswer?: (childConvId: string, answerEntryId?: unknown) => Promise<string | null>;
+  readonly readSubagentAnswer?: (
+    childConvId: string,
+    answerEntryId?: unknown,
+  ) => Promise<string | null>;
   resolveThreadId?: (conversationId: string) => string;
   bindSubagentThread?: (conversationId: string, parentThreadId: string, title: string) => string;
   watchSubagentSession?: (conversationId: string) => Promise<void>;

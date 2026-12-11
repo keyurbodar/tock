@@ -1,8 +1,9 @@
+import * as Effect from "effect/Effect";
+import { encodeJson } from "../../platform/Json.js";
 import * as Schema from "effect/Schema";
 import { defineTool, SubmissionSettled, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, bool, map, num, obj, opt, str, unknown } from "@earendil-works/pi-schema";
 import { codeRunText } from "@kiko/protocol";
-import { SubrequestBudgetError } from "../Guards.js";
 import { type PluginAgentMatch } from "../../mcp/plugin-bundle.js";
 import { saveRedactedMemory, vaultFetch } from "../HostActions.js";
 import { spillToolResult } from "../spillover.js";
@@ -14,6 +15,7 @@ import {
   okText,
   OwnerAnswer,
   strEnum,
+  runEffect,
   type KikoToolsDeps,
 } from "./helpers.js";
 
@@ -78,6 +80,15 @@ function deriveSubagentTitle(task: string): string {
   return compact.length > 48 ? `${compact.slice(0, 47).trimEnd()}…` : compact;
 }
 
+/** The child conversation could not be configured or given its task. */
+class SubagentStartFailed extends Schema.TaggedError<SubagentStartFailed>()("SubagentStartFailed", {
+  detail: Schema.String,
+}) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
 export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
   return [
     defineTool({
@@ -86,17 +97,19 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
         "Search unified long-term memory across all previous threads using hybrid FTS5 and semantic recall.",
       parameters: obj({ query: str(), limit: opt(num()) }),
       replay: "safe",
-      async execute(args, api) {
-        const rawLimit = args.limit ?? 8;
-        const limit = Number.isFinite(rawLimit)
-          ? Math.min(50, Math.max(1, Math.floor(rawLimit)))
-          : 8;
-        return okJson(
-          await deps.domain.runPromise(
-            deps.memory.searchHybrid(args.query, limit, channelIdOf(deps, api)),
-          ),
-        );
-      },
+      execute: (args, api) =>
+        runEffect(
+          deps,
+          Effect.gen(function* () {
+            const rawLimit = args.limit ?? 8;
+            const limit = Number.isFinite(rawLimit)
+              ? Math.min(50, Math.max(1, Math.floor(rawLimit)))
+              : 8;
+            return okJson(
+              yield* deps.memory.searchHybrid(args.query, limit, channelIdOf(deps, api)),
+            );
+          }),
+        ),
     }),
     defineTool({
       name: "memory_manage",
@@ -114,162 +127,169 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
         topic: opt(MemoryTopicParam),
         channelId: opt(str({ minLength: 1 })),
       }),
-      async execute(args, api) {
-        switch (args.action) {
-          case "save": {
-            if (!args.kind || !args.content) return errJson("kind_and_content_required");
-            if (args.channelId !== undefined) return errJson("channel_scope_unsupported_for_save");
-            return okJson(
-              await deps.domain.runPromise(
-                saveRedactedMemory({
-                  kind: args.kind,
-                  topic: args.topic ?? "other",
-                  content: args.content,
-                  sourceSessionId: String(api.conversationId),
-                  channelId: channelIdOf(deps, api),
-                  supersedesId: args.supersedesId,
-                }),
-              ),
-            );
-          }
-          case "save_skill": {
-            if (!args.name || !args.description || !args.bodyMd) {
-              return errJson("name_description_and_body_required");
+      execute: (args, api) =>
+        runEffect(
+          deps,
+          Effect.gen(function* () {
+            switch (args.action) {
+              case "save": {
+                if (!args.kind || !args.content) return errJson("kind_and_content_required");
+                if (args.channelId !== undefined)
+                  return errJson("channel_scope_unsupported_for_save");
+                return okJson(
+                  yield* saveRedactedMemory({
+                    kind: args.kind,
+                    topic: args.topic ?? "other",
+                    content: args.content,
+                    sourceSessionId: String(api.conversationId),
+                    channelId: channelIdOf(deps, api),
+                    supersedesId: args.supersedesId,
+                  }),
+                );
+              }
+              case "save_skill": {
+                if (!args.name || !args.description || !args.bodyMd) {
+                  return errJson("name_description_and_body_required");
+                }
+                const saved = yield* deps.skills.upsert({
+                  name: args.name,
+                  description: args.description,
+                  source: "learned",
+                  bodyMd: args.bodyMd,
+                  channels: args.channels ?? null,
+                });
+                return okJson({ saved: true, name: saved.name, channels: saved.channels });
+              }
+              case "topics":
+                return okJson(
+                  { topics: yield* deps.memory.listTopics(channelIdOf(deps, api)) },
+                  true,
+                );
+              case "delete_topic":
+                if (!args.topic) return errJson("topic_required");
+                if (args.channelId !== undefined)
+                  return errJson("channel_scope_unsupported_for_delete_topic");
+                return okJson({ deleted: yield* deps.memory.deleteTopic(args.topic) });
+              case "reset":
+                return okJson(yield* deps.memory.reset(args.channelId ?? null));
+              default: {
+                const _exhaustive: never = args.action;
+                throw new Error(`unsupported_memory_action:${String(_exhaustive)}`);
+              }
             }
-            const saved = deps.domain.runSync(
-              deps.skills.upsert({
-                name: args.name,
-                description: args.description,
-                source: "learned",
-                bodyMd: args.bodyMd,
-                channels: args.channels ?? null,
-              }),
-            );
-            return okJson({ saved: true, name: saved.name, channels: saved.channels });
-          }
-          case "topics":
-            return okJson(
-              { topics: deps.domain.runSync(deps.memory.listTopics(channelIdOf(deps, api))) },
-              true,
-            );
-          case "delete_topic":
-            if (!args.topic) return errJson("topic_required");
-            if (args.channelId !== undefined)
-              return errJson("channel_scope_unsupported_for_delete_topic");
-            return okJson({ deleted: deps.domain.runSync(deps.memory.deleteTopic(args.topic)) });
-          case "reset":
-            return okJson(deps.domain.runSync(deps.memory.reset(args.channelId ?? null)));
-          default: {
-            const _exhaustive: never = args.action;
-            throw new Error(`unsupported_memory_action:${String(_exhaustive)}`);
-          }
-        }
-      },
+          }),
+        ),
     }),
     defineTool({
       name: "task_write",
       description:
         "Create or update a task: action 'propose' creates a task (proposed/working/to_do), 'update' changes status/summary/description (cannot set completed), 'suggest_done' marks suggested_done with a completion summary, and 'move' files a task into a topic channel.",
       parameters: TaskWriteParams,
-      async execute(args, api) {
-        switch (args.action) {
-          case "propose": {
-            if (!args.title) return errJson("title_required");
-            if (
-              args.status &&
-              args.status !== "proposed" &&
-              args.status !== "working" &&
-              args.status !== "to_do"
-            ) {
-              return errJson("invalid_propose_status");
+      execute: (args, api) =>
+        runEffect(
+          deps,
+          Effect.gen(function* () {
+            switch (args.action) {
+              case "propose": {
+                if (!args.title) return errJson("title_required");
+                if (
+                  args.status &&
+                  args.status !== "proposed" &&
+                  args.status !== "working" &&
+                  args.status !== "to_do"
+                ) {
+                  return errJson("invalid_propose_status");
+                }
+                const task = yield* deps.tasks.propose({
+                  title: args.title,
+                  description: args.description,
+                  channelId: args.channelId ?? channelIdOf(deps, api),
+                  status: args.status,
+                  dueAt: args.dueAt,
+                });
+                deps.onTaskUpdated(task);
+                return okJson(task);
+              }
+              case "update": {
+                if (!args.taskId) return errJson("task_id_required");
+                if (args.title !== undefined) return errJson("title_update_not_supported");
+                const task = yield* deps.tasks.updateByAgent(args.taskId, {
+                  status: args.status,
+                  summary: args.summary,
+                  description: args.description,
+                });
+                deps.onTaskUpdated(task);
+                return okJson(task);
+              }
+              case "suggest_done": {
+                if (!args.taskId || !args.summary) return errJson("task_id_and_summary_required");
+                const task = yield* deps.tasks.suggestDone(args.taskId, args.summary);
+                deps.onTaskUpdated(task);
+                return okJson(task);
+              }
+              case "move": {
+                if (!args.taskId || !args.channelId)
+                  return errJson("task_id_and_channel_id_required");
+                const task = yield* deps.tasks.move(args.taskId, args.channelId);
+                deps.onTaskUpdated(task);
+                return okJson(task);
+              }
+              default: {
+                const _exhaustive: never = args.action;
+                throw new Error(`unsupported_task_action:${String(_exhaustive)}`);
+              }
             }
-            const task = deps.domain.runSync(
-              deps.tasks.propose({
-                title: args.title,
-                description: args.description,
-                channelId: args.channelId ?? channelIdOf(deps, api),
-                status: args.status,
-                dueAt: args.dueAt,
-              }),
-            );
-            deps.onTaskUpdated(task);
-            return okJson(task);
-          }
-          case "update": {
-            if (!args.taskId) return errJson("task_id_required");
-            if (args.title !== undefined) return errJson("title_update_not_supported");
-            const task = deps.domain.runSync(
-              deps.tasks.updateByAgent(args.taskId, {
-                status: args.status,
-                summary: args.summary,
-                description: args.description,
-              }),
-            );
-            deps.onTaskUpdated(task);
-            return okJson(task);
-          }
-          case "suggest_done": {
-            if (!args.taskId || !args.summary) return errJson("task_id_and_summary_required");
-            const task = deps.domain.runSync(deps.tasks.suggestDone(args.taskId, args.summary));
-            deps.onTaskUpdated(task);
-            return okJson(task);
-          }
-          case "move": {
-            if (!args.taskId || !args.channelId) return errJson("task_id_and_channel_id_required");
-            const task = deps.domain.runSync(deps.tasks.move(args.taskId, args.channelId));
-            deps.onTaskUpdated(task);
-            return okJson(task);
-          }
-          default: {
-            const _exhaustive: never = args.action;
-            throw new Error(`unsupported_task_action:${String(_exhaustive)}`);
-          }
-        }
-      },
+          }),
+        ),
     }),
     defineTool({
       name: "task_list",
       description: "List tasks across all channels or for one channel.",
       parameters: TaskListParams,
       replay: "safe",
-      async execute(args) {
-        return okJson(
-          {
-            tasks: deps.domain.runSync(
-              deps.tasks.list({ channelId: args.channelId, status: args.status ?? "active" }),
-            ),
-          },
-          true,
-        );
-      },
+      execute: (args) =>
+        runEffect(
+          deps,
+          Effect.gen(function* () {
+            return okJson(
+              {
+                tasks: yield* deps.tasks.list({
+                  channelId: args.channelId,
+                  status: args.status ?? "active",
+                }),
+              },
+              true,
+            );
+          }),
+        ),
     }),
     defineTool({
       name: "http_request",
       description:
         "Call any external REST API directly. Supports origin-locked {{secret:name}} placeholders in https:// url, headers, and body with automatic secret redaction.",
       parameters: HttpRequestParams,
-      async execute(args) {
-        try {
-          const res = await deps.domain.runPromise(vaultFetch(args));
-          const spilled = deps.domain.runSync(
-            spillToolResult(deps.workspace, res.body, { prefix: "http" }),
-          );
-          return okJson(
-            spilled.spilled
-              ? {
-                  status: res.status,
-                  ok: res.ok,
-                  ...(res.location !== undefined ? { location: res.location } : {}),
-                  ...spilled.envelope,
-                }
-              : { status: res.status, ok: res.ok, location: res.location, body: spilled.text },
-          );
-        } catch (err) {
-          if (Schema.is(SubrequestBudgetError)(err))
-            return okJson({ ok: false, error: err.message });
-          throw err;
-        }
-      },
+      execute: (args) =>
+        runEffect(
+          deps,
+          Effect.gen(function* () {
+            const res = yield* vaultFetch(args);
+            const spilled = yield* spillToolResult(deps.workspace, res.body, { prefix: "http" });
+            return okJson(
+              spilled.spilled
+                ? {
+                    status: res.status,
+                    ok: res.ok,
+                    ...(res.location !== undefined ? { location: res.location } : {}),
+                    ...spilled.envelope,
+                  }
+                : { status: res.status, ok: res.ok, location: res.location, body: spilled.text },
+            );
+          }).pipe(
+            Effect.catchTag("SubrequestBudgetError", (err) =>
+              Effect.succeed(okJson({ ok: false, error: err.message })),
+            ),
+          ),
+        ),
     }),
     defineTool({
       name: "ask_owner",
@@ -370,176 +390,212 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
         role: opt(str()),
         background: opt(bool()),
       }),
-      async execute(args, api, context) {
-        const taskKey = String(api.taskId);
-        const settled = await api.readSignal(SubmissionSettled, "answered", context);
-        if (settled && "value" in settled) {
-          const val = settled.value as {
-            status?: string;
-            text?: string;
-            conversationId?: unknown;
-            answer?: unknown;
-            reason?: string;
-            detail?: unknown;
-          };
-          if (val.status === "done" || val.status === "answered") {
-            let text: string;
-            if (typeof val.text === "string" && val.text.trim()) {
-              text = val.text;
-            } else {
-              const childConvId = String(
-                val.conversationId ??
-                  deps.domain.runSync(deps.subagents.getSlot(taskKey))?.conversationId ??
-                  "",
-              );
-              const answerText = childConvId
-                ? await deps.readSubagentAnswer?.(childConvId, val.answer)
-                : null;
-              text = answerText?.trim() || "(subagent completed with no text output)";
-            }
-            deps.domain.runSync(
-              deps.subagents.release(taskKey, { status: "completed", summary: text.slice(0, 400) }),
+      execute: (args, api, context) =>
+        runEffect(
+          deps,
+          Effect.gen(function* () {
+            const taskKey = String(api.taskId);
+            const settled = yield* Effect.promise(() =>
+              api.readSignal(SubmissionSettled, "answered", context),
             );
-            return okText(text);
-          }
-          const reason = typeof val.reason === "string" ? val.reason : (val.status ?? "failed");
-          const status =
-            reason === "aborted" ||
-            reason === "cancelled" ||
-            val.status === "aborted" ||
-            val.status === "cancelled"
-              ? "cancelled"
-              : "failed";
-          const detailText =
-            val.detail === undefined || val.detail === null
-              ? ""
-              : typeof val.detail === "string"
-                ? val.detail
-                : JSON.stringify(val.detail);
-          const text = detailText ? `subagent_${reason}: ${detailText}` : `subagent_${reason}`;
-          deps.domain.runSync(
-            deps.subagents.release(taskKey, { status, summary: text.slice(0, 400) }),
-          );
-          return okText(text);
-        }
-        const parentConvId = String(api.conversationId);
-        const parentThreadId =
-          deps.resolveThreadId?.(parentConvId) ??
-          deps.getChannelForSession(parentConvId)?.threadId ??
-          "";
-        const resolvePluginAgent = (candidate: string): PluginAgentMatch | undefined =>
-          deps.domain.runSync(deps.plugins.findEnabledAgent(candidate));
-        let matchedAgent: PluginAgentMatch | undefined;
-        for (const candidate of [args.agent, args.role, args.title]) {
-          const trimmed = candidate?.trim();
-          if (!trimmed) continue;
-          matchedAgent = resolvePluginAgent(trimmed);
-          if (matchedAgent) break;
-        }
-        const title = args.title?.trim() || matchedAgent?.name || deriveSubagentTitle(args.task);
-        const workerHeader = `[Subagent worker: ${title}] You are an isolated child subagent spawned by the parent assistant. Complete ONLY the task below and return your concise final answer directly.`;
-        const effectivePrompt = matchedAgent?.bodyMd?.trim()
-          ? `${workerHeader}\n\n## Agent Instructions (${matchedAgent.pluginName}: ${matchedAgent.name})\n\n${matchedAgent.bodyMd.trim()}\n\n---\n\n${args.task}`
-          : `${workerHeader}\n\n${args.task}`;
-        const childId = await api.commit(async (tx) => {
-          const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
-          if (existing) return existing.id;
-          return (await tx.createConversation({ ownership: { kind: "task", taskId: api.taskId } }))
-            .id;
-        }, context);
-        const childConvId = String(childId);
-        const childThreadId = deps.bindSubagentThread?.(childConvId, parentThreadId, title) ?? "";
-        const modelInfo = deps.resolveSubagentModelInfo?.(parentConvId, Boolean(args.background));
-        const callId =
-          typeof (api as { callId?: unknown }).callId === "string"
-            ? (api as { callId: string }).callId
-            : "";
-        await deps.domain.runPromise(
-          deps.subagents.acquire({
-            taskId: taskKey,
-            callId,
-            conversationId: childConvId,
-            parentThreadId,
-            childThreadId,
-            title,
-            prompt: args.task,
-            model: modelInfo?.model ?? null,
-            thinkingLevel: modelInfo?.thinkingLevel ?? null,
+            if (settled && "value" in settled) {
+              const val = settled.value as {
+                status?: string;
+                text?: string;
+                conversationId?: unknown;
+                answer?: unknown;
+                reason?: string;
+                detail?: unknown;
+              };
+              if (val.status === "done" || val.status === "answered") {
+                let text: string;
+                if (typeof val.text === "string" && val.text.trim()) {
+                  text = val.text;
+                } else {
+                  const childConvId = String(
+                    val.conversationId ??
+                      (yield* deps.subagents.getSlot(taskKey))?.conversationId ??
+                      "",
+                  );
+                  const answerText =
+                    childConvId && deps.readSubagentAnswer
+                      ? yield* Effect.promise(() =>
+                          deps.readSubagentAnswer!(childConvId, val.answer),
+                        )
+                      : null;
+                  text = answerText?.trim() || "(subagent completed with no text output)";
+                }
+                yield* deps.subagents.release(taskKey, {
+                  status: "completed",
+                  summary: text.slice(0, 400),
+                });
+                return okText(text);
+              }
+              const reason = typeof val.reason === "string" ? val.reason : (val.status ?? "failed");
+              const status =
+                reason === "aborted" ||
+                reason === "cancelled" ||
+                val.status === "aborted" ||
+                val.status === "cancelled"
+                  ? "cancelled"
+                  : "failed";
+              const detailText =
+                val.detail === undefined || val.detail === null
+                  ? ""
+                  : typeof val.detail === "string"
+                    ? val.detail
+                    : yield* encodeJson(val.detail);
+              const text = detailText ? `subagent_${reason}: ${detailText}` : `subagent_${reason}`;
+              yield* deps.subagents.release(taskKey, { status, summary: text.slice(0, 400) });
+              return okText(text);
+            }
+            const parentConvId = String(api.conversationId);
+            const parentThreadId =
+              deps.resolveThreadId?.(parentConvId) ??
+              deps.getChannelForSession(parentConvId)?.threadId ??
+              "";
+            let matchedAgent: PluginAgentMatch | undefined;
+            for (const candidate of [args.agent, args.role, args.title]) {
+              const trimmed = candidate?.trim();
+              if (!trimmed) continue;
+              matchedAgent = yield* deps.plugins.findEnabledAgent(trimmed);
+              if (matchedAgent) break;
+            }
+            const title =
+              args.title?.trim() || matchedAgent?.name || deriveSubagentTitle(args.task);
+            const workerHeader = `[Subagent worker: ${title}] You are an isolated child subagent spawned by the parent assistant. Complete ONLY the task below and return your concise final answer directly.`;
+            const effectivePrompt = matchedAgent?.bodyMd?.trim()
+              ? `${workerHeader}\n\n## Agent Instructions (${matchedAgent.pluginName}: ${matchedAgent.name})\n\n${matchedAgent.bodyMd.trim()}\n\n---\n\n${args.task}`
+              : `${workerHeader}\n\n${args.task}`;
+            const childId = yield* Effect.promise(() =>
+              api.commit(async (tx) => {
+                const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1))
+                  .items[0];
+                if (existing) return existing.id;
+                return (
+                  await tx.createConversation({ ownership: { kind: "task", taskId: api.taskId } })
+                ).id;
+              }, context),
+            );
+            const childConvId = String(childId);
+            const childThreadId =
+              deps.bindSubagentThread?.(childConvId, parentThreadId, title) ?? "";
+            const modelInfo = deps.resolveSubagentModelInfo?.(
+              parentConvId,
+              Boolean(args.background),
+            );
+            const callId =
+              typeof (api as { callId?: unknown }).callId === "string"
+                ? (api as { callId: string }).callId
+                : "";
+            yield* deps.subagents.acquire({
+              taskId: taskKey,
+              callId,
+              conversationId: childConvId,
+              parentThreadId,
+              childThreadId,
+              title,
+              prompt: args.task,
+              model: modelInfo?.model ?? null,
+              thinkingLevel: modelInfo?.thinkingLevel ?? null,
+            });
+            if (deps.watchSubagentSession)
+              yield* Effect.promise(() => deps.watchSubagentSession!(childConvId));
+            yield* Effect.tryPromise({
+              try: async () => {
+                if (deps.configureSubagentModel) {
+                  await deps.configureSubagentModel(
+                    childConvId,
+                    parentConvId,
+                    Boolean(args.background),
+                  );
+                } else if (args.background) {
+                  await deps.configureSubagentBackgroundModel?.(childConvId);
+                }
+                const childConv = await api.conversation(childId, context);
+                await childConv?.submit(
+                  {
+                    type: "input",
+                    content: effectivePrompt,
+                    requestId: `subagent:${taskKey}`,
+                    notify: { taskId: api.taskId, key: "answered" },
+                  },
+                  context,
+                );
+              },
+              catch: (cause) =>
+                new SubagentStartFailed({
+                  detail: cause instanceof Error ? cause.message : String(cause),
+                }),
+            }).pipe(
+              Effect.tapError((error) =>
+                deps.subagents.release(taskKey, { status: "failed", summary: error.detail }),
+              ),
+            );
+            return { kind: "sleep" as const, signals: [SubmissionSettled.key("answered")] };
           }),
-          { signal: context.abortSignal },
-        );
-        await deps.watchSubagentSession?.(childConvId);
-        try {
-          if (deps.configureSubagentModel) {
-            await deps.configureSubagentModel(childConvId, parentConvId, Boolean(args.background));
-          } else if (args.background) {
-            await deps.configureSubagentBackgroundModel?.(childConvId);
-          }
-          const childConv = await api.conversation(childId, context);
-          await childConv?.submit(
-            {
-              type: "input",
-              content: effectivePrompt,
-              requestId: `subagent:${taskKey}`,
-              notify: { taskId: api.taskId, key: "answered" },
-            },
-            context,
-          );
-        } catch (err) {
-          deps.domain.runSync(
-            deps.subagents.release(taskKey, {
-              status: "failed",
-              summary: err instanceof Error ? err.message : String(err),
-            }),
-          );
-          throw err;
-        }
-        return { kind: "sleep", signals: [SubmissionSettled.key("answered")] };
-      },
-      async cancel(_args, api) {
-        const taskKey = String(api.taskId);
-        const slot = deps.domain.runSync(deps.subagents.getSlot(taskKey));
-        await deps.cancelSubagent?.(taskKey, slot?.conversationId);
-        deps.domain.runSync(deps.subagents.release(taskKey, { status: "cancelled" }));
-      },
+          context.abortSignal,
+        ),
+      cancel: (_args, api) =>
+        runEffect(
+          deps,
+          Effect.gen(function* () {
+            const taskKey = String(api.taskId);
+            const slot = yield* deps.subagents.getSlot(taskKey);
+            if (deps.cancelSubagent)
+              yield* Effect.promise(() => deps.cancelSubagent!(taskKey, slot?.conversationId));
+            yield* deps.subagents.release(taskKey, { status: "cancelled" });
+          }),
+        ),
     }),
     defineTool({
       name: "cancel_subagent",
       description: "Cancel a running child subagent by its taskId and free its concurrency slot.",
       parameters: obj({ taskId: str({ minLength: 1 }) }),
-      async execute(args) {
-        const slot = deps.domain.runSync(deps.subagents.getSlot(args.taskId));
-        const aborted = (await deps.cancelSubagent?.(args.taskId, slot?.conversationId)) ?? false;
-        const hadSlot = Boolean(slot);
-        if (hadSlot)
-          deps.domain.runSync(
-            deps.subagents.release(args.taskId, { status: "cancelled", summary: "cancelled" }),
-          );
-        const cancelled = hadSlot || aborted;
-        const payload = {
-          cancelled,
-          taskId: args.taskId,
-          conversationId: slot?.conversationId ?? null,
-          ...(cancelled ? {} : { error: "subagent_not_found" }),
-        };
-        return cancelled ? okJson(payload) : { ...okJson(payload), isError: true as const };
-      },
+      execute: (args) =>
+        runEffect(
+          deps,
+          Effect.gen(function* () {
+            const slot = yield* deps.subagents.getSlot(args.taskId);
+            const aborted = deps.cancelSubagent
+              ? yield* Effect.promise(() => deps.cancelSubagent!(args.taskId, slot?.conversationId))
+              : false;
+            const hadSlot = Boolean(slot);
+            if (hadSlot)
+              yield* deps.subagents.release(args.taskId, {
+                status: "cancelled",
+                summary: "cancelled",
+              });
+            const cancelled = hadSlot || aborted;
+            const payload = {
+              cancelled,
+              taskId: args.taskId,
+              conversationId: slot?.conversationId ?? null,
+              ...(cancelled ? {} : { error: "subagent_not_found" }),
+            };
+            return cancelled ? okJson(payload) : { ...okJson(payload), isError: true as const };
+          }),
+        ),
     }),
     defineTool({
       name: "codemode",
       description:
         'Execute TypeScript in the @earendil-works/djs WASM sandbox with kiko.* APIs (fetch, callMcp, memory, files, scheduleFollowup, notify). Pass description: a few words on what this run does (for example "Fetch a month of stories"); the owner sees it in the work log.',
       parameters: obj({ code: str(), params: opt(map(unknown())), description: opt(str()) }),
-      async execute(args, api) {
-        const convId = String(api.conversationId);
-        const channelInfo = deps.getChannelForSession(convId);
-        const res = await deps.domain.runPromise(deps.djs.runCode(args.code, args.params ?? {}, {
-          readOnly: deps.isBackgroundSession(convId),
-          allowedMcp: channelInfo?.config.allowedMcp ?? null,
-          channelId: channelInfo?.threadId ?? null,
-        }));
-        return { output: [{ type: "text", text: codeRunText(res) }], isError: !res.ok };
-      },
+      execute: (args, api) =>
+        runEffect(
+          deps,
+          Effect.gen(function* () {
+            const convId = String(api.conversationId);
+            const channelInfo = deps.getChannelForSession(convId);
+            const res = yield* deps.djs.runCode(args.code, args.params ?? {}, {
+              readOnly: deps.isBackgroundSession(convId),
+              allowedMcp: channelInfo?.config.allowedMcp ?? null,
+              channelId: channelInfo?.threadId ?? null,
+            });
+            return { output: [{ type: "text", text: codeRunText(res) }], isError: !res.ok };
+          }),
+        ),
     }),
   ];
 }

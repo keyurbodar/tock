@@ -398,20 +398,20 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       expect(badDeleteTopic).toMatchObject({ isError: true });
       expect(firstText(badDeleteTopic)).toContain("channel_scope_unsupported_for_delete_topic");
 
-      expect(await isBackgroundReadOnlyViolation("file_read", {}, async () => true)).toBeNull();
-      expect(await isBackgroundReadOnlyViolation("task_list", {}, async () => true)).toBeNull();
+      expect(await Effect.runPromise(isBackgroundReadOnlyViolation("file_read", {}, () => Effect.succeed(true)))).toBeNull();
+      expect(await Effect.runPromise(isBackgroundReadOnlyViolation("task_list", {}, () => Effect.succeed(true)))).toBeNull();
       expect(
-        await isBackgroundReadOnlyViolation("send_email", { body: "x" }, async () => true),
+        await Effect.runPromise(isBackgroundReadOnlyViolation("send_email", { body: "x" }, () => Effect.succeed(true))),
       ).toContain("background_read_only");
       expect(
-        await isBackgroundReadOnlyViolation("memory_manage", { action: "reset" }, async () => true),
+        await Effect.runPromise(isBackgroundReadOnlyViolation("memory_manage", { action: "reset" }, () => Effect.succeed(true))),
       ).toContain("background_read_only");
       expect(
-        await isBackgroundReadOnlyViolation(
+        await Effect.runPromise(isBackgroundReadOnlyViolation(
           "memory_manage",
           { action: "topics" },
-          async () => true,
-        ),
+          () => Effect.succeed(true),
+        )),
       ).toBeNull();
 
       const chDeliverable = crypto.randomUUID();
@@ -750,7 +750,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
           call: { name: string; arguments: unknown },
           result: { output: Array<{ type: string; text: string }> },
           api: { conversationId: string },
-        ) => { output: Array<{ type: string; text: string }> } | undefined;
+        ) => Promise<{ output: Array<{ type: string; text: string }> } | undefined>;
       };
 
       const sessionId = "sess-budget-split";
@@ -763,7 +763,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         { conversationId: sessionId },
       );
       expect(beforeUpdate).toBeUndefined();
-      const afterUpdate = handlers.afterTool(
+      const afterUpdate = await handlers.afterTool(
         { name: "memory_search", arguments: { query: "q1" } },
         { output: [{ type: "text", text: "ok" }] },
         { conversationId: sessionId },
