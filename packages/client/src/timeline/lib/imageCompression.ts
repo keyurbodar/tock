@@ -179,68 +179,83 @@ function canRecompress(): boolean {
   );
 }
 
-let imageWorker: Worker | null = null;
-let imageWorkerUnavailable = false;
-let nextImageWorkerId = 0;
-const pendingImageWorkerTasks = new Map<number, (response: ImageWorkerResponse | null) => void>();
-
-function settleImageWorkerTask(id: number, response: ImageWorkerResponse | null) {
-  pendingImageWorkerTasks.get(id)?.(response);
-  pendingImageWorkerTasks.delete(id);
+/** Image work for a dedicated worker; `run` answers null when the caller should do the work on this thread. */
+export interface ImageWorker {
+  readonly ready: () => boolean;
+  readonly run: <Task extends ImageWorkerTask>(
+    task: Task,
+    transfer?: Transferable[],
+  ) => Promise<{ value: ImageWorkerResults[Task["kind"]] } | null>;
 }
 
-function startImageWorker(): Worker | null {
-  if (imageWorker || imageWorkerUnavailable || typeof Worker !== "function") return imageWorker;
-  try {
-    imageWorker = new Worker(new URL("./imageCompression.worker.ts", import.meta.url), {
-      type: "module",
+/** An image worker started from `spawn` on first use; after it fails, every task runs on this thread. */
+export function createImageWorker(spawn: () => Worker): ImageWorker {
+  let worker: Worker | null = null;
+  let unavailable = false;
+  let nextId = 0;
+  const pending = new Map<number, (response: ImageWorkerResponse | null) => void>();
+
+  const settle = (id: number, response: ImageWorkerResponse | null) => {
+    pending.get(id)?.(response);
+    pending.delete(id);
+  };
+
+  const start = (): Worker | null => {
+    if (worker || unavailable || typeof Worker !== "function") return worker;
+    try {
+      worker = spawn();
+    } catch {
+      unavailable = true;
+      return null;
+    }
+    worker.addEventListener("message", (event: MessageEvent<ImageWorkerResponse>) =>
+      settle(event.data.id, event.data),
+    );
+    worker.addEventListener("error", () => {
+      unavailable = true;
+      worker?.terminate();
+      worker = null;
+      for (const id of pending.keys()) settle(id, null);
     });
-  } catch {
-    imageWorkerUnavailable = true;
-    return null;
-  }
-  imageWorker.addEventListener("message", (event: MessageEvent<ImageWorkerResponse>) =>
-    settleImageWorkerTask(event.data.id, event.data),
-  );
-  imageWorker.addEventListener("error", () => {
-    imageWorkerUnavailable = true;
-    imageWorker?.terminate();
-    imageWorker = null;
-    for (const id of pendingImageWorkerTasks.keys()) settleImageWorkerTask(id, null);
-  });
-  return imageWorker;
+    return worker;
+  };
+
+  return {
+    ready: () => start() !== null,
+    run: async (task, transfer = []) => {
+      const started = start();
+      if (!started) return null;
+      const id = nextId++;
+      const response = await new Promise<ImageWorkerResponse | null>((resolve) => {
+        pending.set(id, resolve);
+        started.postMessage({ id, task }, transfer);
+      });
+      return response && "value" in response
+        ? { value: response.value as ImageWorkerResults[typeof task["kind"]] }
+        : null;
+    },
+  };
 }
 
 /**
  * Chromium runs main-thread canvas encodes as idle tasks (~1 s each on a page with no idle time),
  * and main-thread Blob reads wait behind every busy frame. A worker does neither.
- * `null` means the caller should do the work on the main thread.
  */
-async function runInImageWorker<Task extends ImageWorkerTask>(
-  task: Task,
-  transfer: Transferable[] = [],
-): Promise<{ value: ImageWorkerResults[Task["kind"]] } | null> {
-  const worker = startImageWorker();
-  if (!worker) return null;
-  const id = nextImageWorkerId++;
-  const response = await new Promise<ImageWorkerResponse | null>((resolve) => {
-    pendingImageWorkerTasks.set(id, resolve);
-    worker.postMessage({ id, task }, transfer);
-  });
-  return response && "value" in response
-    ? { value: response.value as ImageWorkerResults[Task["kind"]] }
-    : null;
-}
+const pageImageWorker = createImageWorker(
+  () => new Worker(new URL("./imageCompression.worker.ts", import.meta.url), { type: "module" }),
+);
 
-export const encodeCanvas: EncodeCanvas = async (canvas, colorSpace, quality, mimeType) => {
-  if (
-    typeof OffscreenCanvas === "function" &&
-    canvas instanceof OffscreenCanvas &&
-    startImageWorker()
-  ) {
+export async function encodeCanvas(
+  canvas: OffscreenCanvas | HTMLCanvasElement,
+  colorSpace: PredefinedColorSpace,
+  quality: number,
+  mimeType: string,
+  worker = pageImageWorker,
+): Promise<Blob | null> {
+  if (typeof OffscreenCanvas === "function" && canvas instanceof OffscreenCanvas && worker.ready()) {
     const bitmap = await createImageBitmap(canvas);
     // The worker may have failed during the snapshot; then this falls back below.
-    const encoded = await runInImageWorker(
+    const encoded = await worker.run(
       { kind: "encode", bitmap, colorSpace, mimeType, quality },
       [bitmap],
     );
@@ -248,7 +263,12 @@ export const encodeCanvas: EncodeCanvas = async (canvas, colorSpace, quality, mi
     bitmap.close();
   }
   return encodeCanvasOnThisThread(canvas, colorSpace, quality, mimeType);
-};
+}
+
+const encodeWith =
+  (worker: ImageWorker): EncodeCanvas =>
+  (canvas, colorSpace, quality, mimeType) =>
+    encodeCanvas(canvas, colorSpace, quality, mimeType, worker);
 
 const composerThumbnails = new WeakMap<File, Promise<string | null>>();
 const settledComposerThumbnails = new WeakMap<File, string | null>();
@@ -268,22 +288,22 @@ export function readComposerImageThumbnail(file: File): string | null | undefine
   return settledComposerThumbnails.get(file);
 }
 
-export function createComposerImageThumbnail(file: File): Promise<string | null> {
+export function createComposerImageThumbnail(file: File, worker = pageImageWorker): Promise<string | null> {
   return (
     composerThumbnails.get(file) ??
-    cacheComposerImageThumbnail(file, renderComposerImageThumbnail(file))
+    cacheComposerImageThumbnail(file, renderComposerImageThumbnail(file, worker))
   );
 }
 
 /** t3code:apps/web/src/lib/imageCompression.ts:317-329 (renderComposerImageThumbnail). */
-async function renderComposerImageThumbnail(file: File): Promise<string | null> {
-  if (isHeicImageFile(file)) return prepareHeicImage(file).thumbnail;
+async function renderComposerImageThumbnail(file: File, worker: ImageWorker): Promise<string | null> {
+  if (isHeicImageFile(file)) return prepareHeicImage(file, worker).thumbnail;
   // Placeholders thumbnail the uncompressed source, which can be big enough to OOM the decode.
   if (!canRecompress() || file.size > MAX_COMPRESSIBLE_SOURCE_BYTES) return null;
   try {
-    const inWorker = await runInImageWorker({ kind: "thumbnail", file });
+    const inWorker = await worker.run({ kind: "thumbnail", file });
     if (inWorker) return inWorker.value;
-    const blob = await renderThumbnail(file, encodeCanvas);
+    const blob = await renderThumbnail(file, encodeWith(worker));
     return blob ? await readFileAsDataUrl(blob) : null;
   } catch {
     return null;
@@ -294,9 +314,10 @@ async function renderComposerImageThumbnail(file: File): Promise<string | null> 
 async function renderComposerImageThumbnailFromBitmap(
   bitmap: ImageBitmap,
   colorSpace: PredefinedColorSpace,
+  worker: ImageWorker,
 ): Promise<string | null> {
   try {
-    const blob = await renderThumbnailFromBitmap(bitmap, colorSpace, encodeCanvas);
+    const blob = await renderThumbnailFromBitmap(bitmap, colorSpace, encodeWith(worker));
     return blob ? await readFileAsDataUrl(blob) : null;
   } catch {
     return null;
@@ -309,6 +330,7 @@ async function encodeWithinBudget(
   colorSpace: PredefinedColorSpace,
   maxDimension: number,
   budgetChars: number,
+  worker: ImageWorker,
   preferredMimeType?: "image/jpeg",
 ): Promise<{ blob: Blob; mimeType: string; imageSize: ImageSize } | null> {
   const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
@@ -320,7 +342,7 @@ async function encodeWithinBudget(
   // Probe the codec before drawing; JPEG needs a white matte because it has no alpha.
   const mimeType =
     preferredMimeType ??
-    ((await encodeCanvas(target.canvas, colorSpace, QUALITY_STEPS[0], "image/webp"))
+    ((await encodeCanvas(target.canvas, colorSpace, QUALITY_STEPS[0], "image/webp", worker))
       ? "image/webp"
       : "image/jpeg");
 
@@ -331,7 +353,7 @@ async function encodeWithinBudget(
   target.context.drawImage(bitmap, 0, 0, width, height);
 
   for (const quality of QUALITY_STEPS) {
-    const encoded = await encodeCanvas(target.canvas, colorSpace, quality, mimeType);
+    const encoded = await encodeCanvas(target.canvas, colorSpace, quality, mimeType, worker);
     if (!encoded) break;
     if (dataUrlLength(encoded) <= budgetChars) {
       return { blob: encoded, mimeType, imageSize: { width, height } };
@@ -348,6 +370,7 @@ type ReencodeResult =
 async function reencodeWithinBudget(
   file: File,
   budgetChars: number,
+  worker: ImageWorker,
   preferredMimeType?: "image/jpeg",
 ): Promise<ReencodeResult> {
   if (!canRecompress()) {
@@ -376,6 +399,7 @@ async function reencodeWithinBudget(
           colorSpace,
           targetDimension,
           budgetChars,
+          worker,
           preferredMimeType,
         );
       } catch {
@@ -401,13 +425,14 @@ async function reencodeWithinBudget(
 /** t3code:apps/web/src/lib/imageCompression.ts:471-491 (fitImageFileToMaxEdge). */
 async function fitImageFileToMaxEdge(
   file: File,
+  worker: ImageWorker,
 ): Promise<{ file: File; imageSize: ImageSize } | null> {
   const mimeType = downscalableImageMimeType(file.type);
   if (!mimeType || !canRecompress() || file.size > MAX_COMPRESSIBLE_SOURCE_BYTES) return null;
   try {
     const fitted =
-      (await runInImageWorker({ kind: "fit", file, mimeType, quality: QUALITY_STEPS[0] })) ??
-      ({ value: await fitImageToMaxEdge(file, mimeType, QUALITY_STEPS[0], encodeCanvas) } as const);
+      (await worker.run({ kind: "fit", file, mimeType, quality: QUALITY_STEPS[0] })) ??
+      ({ value: await fitImageToMaxEdge(file, mimeType, QUALITY_STEPS[0], encodeWith(worker)) } as const);
     if (!fitted.value) return null;
     return {
       file: new File([fitted.value.blob], file.name, {
@@ -426,8 +451,9 @@ export async function compressImageToByteLimit(
   file: File,
   maxBytes: number,
   options?: { preferredMimeType?: "image/jpeg"; sourceSizeBytes?: number },
+  worker = pageImageWorker,
 ): Promise<CompressImageFileResult> {
-  const fitted = await fitImageFileToMaxEdge(file);
+  const fitted = await fitImageFileToMaxEdge(file, worker);
   if (fitted && fitted.file.size <= maxBytes) {
     return { ok: true, file: fitted.file, recompressed: true, imageSize: fitted.imageSize };
   }
@@ -441,6 +467,7 @@ export async function compressImageToByteLimit(
   const reencoded = await reencodeWithinBudget(
     fitted?.file ?? file,
     budgetChars,
+    worker,
     options?.preferredMimeType,
   );
   if (!reencoded.ok) {
@@ -466,7 +493,7 @@ const heicPreparations = new WeakMap<
 let heicPreparationQueue = Promise.resolve();
 
 /** t3code:apps/web/src/lib/imageCompression.ts:536-553 (prepareHeicImage). */
-function prepareHeicImage(file: File) {
+function prepareHeicImage(file: File, worker: ImageWorker) {
   const cached = heicPreparations.get(file);
   if (cached) return cached;
   let resolveThumbnail!: (src: string | null) => void;
@@ -474,7 +501,7 @@ function prepareHeicImage(file: File) {
     resolveThumbnail = resolve;
   });
   const image = heicPreparationQueue
-    .then(() => convertHeicImage(file, resolveThumbnail))
+    .then(() => convertHeicImage(file, resolveThumbnail, worker))
     .finally(() => resolveThumbnail(null));
   heicPreparationQueue = image.then(
     () => undefined,
@@ -531,6 +558,7 @@ async function decodeHeicInWorker(file: File): Promise<ImageBitmap | undefined> 
 async function convertHeicImage(
   file: File,
   onThumbnail: (src: string | null) => void,
+  worker: ImageWorker,
 ): Promise<CompressImageFileResult> {
   if (file.size > MAX_COMPRESSIBLE_SOURCE_BYTES) {
     return { ok: false, reason: "too-large" };
@@ -565,8 +593,8 @@ async function convertHeicImage(
     if (!surface) return { ok: false, reason: "unreadable" };
     surface.context.drawImage(bitmap, 0, 0, imageSize.width, imageSize.height);
     const [converted] = await Promise.all([
-      encodeCanvas(surface.canvas, colorSpace, QUALITY_STEPS[0], "image/jpeg"),
-      renderComposerImageThumbnailFromBitmap(bitmap, colorSpace).then(onThumbnail),
+      encodeCanvas(surface.canvas, colorSpace, QUALITY_STEPS[0], "image/jpeg", worker),
+      renderComposerImageThumbnailFromBitmap(bitmap, colorSpace, worker).then(onThumbnail),
     ]);
     if (!converted) return { ok: false, reason: "unreadable" };
     return {
@@ -589,14 +617,17 @@ async function convertHeicImage(
 export async function prepareImageForAttachment(
   file: File,
   maxBytes: number,
+  worker = pageImageWorker,
 ): Promise<CompressImageFileResult> {
-  if (!isHeicImageFile(file)) return compressImageToByteLimit(file, maxBytes);
-  const prepared = await prepareHeicImage(file).image;
+  if (!isHeicImageFile(file)) return compressImageToByteLimit(file, maxBytes, undefined, worker);
+  const prepared = await prepareHeicImage(file, worker).image;
   if (!prepared.ok || prepared.file.size <= maxBytes) return prepared;
-  const result = await compressImageToByteLimit(prepared.file, maxBytes, {
-    preferredMimeType: "image/jpeg",
-    sourceSizeBytes: file.size,
-  });
+  const result = await compressImageToByteLimit(
+    prepared.file,
+    maxBytes,
+    { preferredMimeType: "image/jpeg", sourceSizeBytes: file.size },
+    worker,
+  );
 
   return result.ok ? { ...result, recompressed: true } : result;
 }

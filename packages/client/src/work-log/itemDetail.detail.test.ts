@@ -65,12 +65,17 @@ describe("toolCallLines", () => {
 });
 
 describe("turnItemDetailRevision", () => {
-  it("keeps one key while an item runs and its update time once it settles", () => {
+  it("keeps one key while an item runs, and a key per update once it settles", () => {
+    const later = DateTime.makeUnsafe("2026-10-01T12:35:00.000Z");
+    const live = turnItemDetailRevision(command({ status: "running" }));
     for (const status of ["idle", "pending", "running", "waiting"] as const) {
-      expect(turnItemDetailRevision(command({ status }))).toBe("live");
+      expect(turnItemDetailRevision(command({ status }))).toBe(live);
+      expect(turnItemDetailRevision(command({ status, updatedAt: later }))).toBe(live);
     }
-    expect(turnItemDetailRevision(command({ status: "completed" }))).toBe(UPDATED_AT);
-    expect(turnItemDetailRevision(command({ status: "failed" }))).toBe(UPDATED_AT);
+    const settled = turnItemDetailRevision(command({ status: "completed" }));
+    expect(settled).not.toBe(live);
+    expect(turnItemDetailRevision(command({ status: "failed" }))).toBe(settled);
+    expect(turnItemDetailRevision(command({ status: "completed", updatedAt: later }))).not.toBe(settled);
   });
 });
 

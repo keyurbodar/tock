@@ -60,7 +60,7 @@ export class Mcp extends Context.Service<
       policy?: McpToolPolicy,
       /** Only for a brand-new server; an existing server keeps its ID so client and OAuth registrations stay valid. */
       explicitId?: string,
-    ) => Effect.Effect<McpServerRecord, McpServerError>;
+    ) => Effect.Effect<McpServerRecord>;
     readonly connectOAuth: (
       name: string,
       url: string,
@@ -130,7 +130,7 @@ export class Mcp extends Context.Service<
       toolName: string,
       args?: Record<string, unknown>,
       opts?: { silent?: boolean },
-    ) => Effect.Effect<unknown, McpFailure>;
+    ) => Effect.Effect<unknown, Exclude<McpFailure, SecretRefused>>;
     readonly listConnectedComposioToolkits: () => Effect.Effect<string[]>;
     readonly manageComposioToolkit: (
       slug: string,
@@ -285,7 +285,7 @@ const make = Effect.gen(function* () {
       const kept = index.pruneDisallowed(name, { allowTools, denyTools });
       if (kept !== null) recordCheck(name, kept, null, null);
     }
-    return yield* findServer(name);
+    return ensureCache().get(name)!;
   });
 
   const reconnect = Effect.fn("Mcp.reconnect")(function* (idOrName: string, callbackHost?: string) {
