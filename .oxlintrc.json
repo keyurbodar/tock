@@ -32,7 +32,6 @@
         "apps/server/src/files/zip.ts",
         "apps/server/src/files/extract.ts",
         "apps/server/src/files/writers/index.ts",
-        "apps/server/src/automation/push.ts",
         "apps/server/src/lib/effect.ts"
       ],
       "rules": {

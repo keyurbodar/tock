@@ -50,6 +50,8 @@ export interface ScheduledTask {
   readonly callback: string;
   readonly payload: unknown;
   readonly time: number;
+  /** How the job was armed: "delayed" for a delay in seconds, "scheduled" for a date, or a cron/interval kind. */
+  readonly type?: string;
 }
 
 /** Background work and alarms owned by the Durable Object: forked fibers and the alarm scheduler. */

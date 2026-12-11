@@ -17,7 +17,7 @@ import { Vault } from "../src/storage/Vault.js";
 import { assembleMorningBriefSnapshot } from "../src/automation/routine-runner.js";
 import { MORNING_BRIEF_ROUTINE_ID, type RoutineStore } from "../src/automation/routines.js";
 import { resolveFollowupWhen } from "../src/automation/schedule.js";
-import type { PushNotifier } from "../src/automation/push.js";
+import type { Push } from "../src/automation/Push.js";
 import type { Tasks } from "../src/storage/Tasks.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { EmailStore } from "../src/channels/email.js";
@@ -423,7 +423,7 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as {
         routines: RoutineStore;
-        push: PushNotifier;
+        push: Push["Service"];
         tasks: Tasks["Service"];
         domain: DomainRuntime;
         emails: EmailStore;
@@ -439,7 +439,7 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
       });
       expect(await doInst.harness.messages({ session: ROOT_SESSION })).toHaveLength(0);
 
-      doInst.push.enqueue("Deploy alert", "Canary error rate spiked", "normal");
+      doInst.domain.runSync(doInst.push.enqueue("Deploy alert", "Canary error rate spiked", "normal"));
       doInst.domain.runSync(
         doInst.tasks.propose({
           title: "Review Q4 security signoff",
@@ -466,10 +466,11 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
 
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as {
-        push: PushNotifier;
+        push: Push["Service"];
+        domain: DomainRuntime;
         harness: { messages: (opts: { session: string }) => Promise<unknown[]> };
       };
-      expect(doInst.push.listQueued()).toHaveLength(0);
+      expect(doInst.domain.runSync(doInst.push.listQueued())).toHaveLength(0);
       const messagesJson = JSON.stringify(await doInst.harness.messages({ session: ROOT_SESSION }));
       expect(messagesJson).toContain("Morning brief snapshot:");
       expect(messagesJson).toContain("Deploy alert");

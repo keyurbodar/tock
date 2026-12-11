@@ -105,8 +105,6 @@ export const residualHandlers = {
   "artifact.rollback": residual,
   "artifact.delete": residual,
   "proactive.sync": residual,
-  "notifications.list": residual,
-  "notifications.flush": residual,
   "skill.list": residual,
   "skill.upsert": residual,
   "skill.update": residual,
@@ -114,7 +112,4 @@ export const residualHandlers = {
   "skill.delete": residual,
   "file.list": residual,
   "file.delete": residual,
-  "push.subscribe": residual,
-  "push.list": residual,
-  "push.unsubscribe": residual,
 };

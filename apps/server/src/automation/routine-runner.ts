@@ -12,7 +12,8 @@ import type { Surfaces } from "../storage/Surfaces.js";
 import type { WorkspaceStore } from "../files/workspace.js";
 import type { Guards } from "../runtime/Guards.js";
 import { sha256Hex } from "../lib/crypto.js";
-import { isWithinQuietHours, type PushNotifier } from "./push.js";
+import type { Push } from "./Push.js";
+import { isWithinQuietHours } from "./schedule.js";
 import {
   HEARTBEAT_ROUTINE_ID,
   HEARTBEAT_TRIAGE_SESSION,
@@ -109,7 +110,7 @@ export interface RoutineRunnerDeps {
   readonly domain: DomainRuntime;
   readonly settingsStore: Settings["Service"];
   readonly threads: Threads["Service"];
-  readonly push: PushNotifier;
+  readonly push: Push["Service"];
   readonly tasks: Tasks["Service"];
   readonly emails: EmailStore;
   readonly webhooks: WebhookStore;
@@ -324,7 +325,7 @@ export async function executeRoutine(
       const lookbackStart = now - 24 * 60 * 60_000;
       const sinceMs = routine.lastRunAt ? Math.max(lookbackStart, routine.lastRunAt) : lookbackStart;
       const dueHorizon = now + 24 * 60 * 60_000;
-      const queuedNotifications = deps.push.listQueued();
+      const queuedNotifications = deps.domain.runSync(deps.push.listQueued());
       const dueTasks = deps.domain.runSync(deps.tasks
         .list({ status: "active", limit: 50 }))
         .filter((t) => t.dueAt !== null && t.dueAt <= dueHorizon)
@@ -376,7 +377,7 @@ export async function executeRoutine(
         morningBriefSnapshot.counts.queuedNotifications > 0
       ) {
         drainedNotifications = true;
-        const queued = deps.push.drainQueued();
+        const queued = deps.domain.runSync(deps.push.drainQueued());
         if (queued.length > 0) {
           deps.announce("notification.digest", { count: queued.length, items: queued, ts: Date.now() });
         }

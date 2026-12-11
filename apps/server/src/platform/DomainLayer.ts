@@ -1,4 +1,6 @@
 import * as Layer from "effect/Layer";
+import * as Followups from "../automation/Followups.js";
+import * as Push from "../automation/Push.js";
 import * as Plugins from "../mcp/Plugins.js";
 import * as McpOAuth from "../mcp/McpOAuth.js";
 import * as Skills from "../memory/Skills.js";
@@ -37,7 +39,13 @@ const Base = Layer.mergeAll(
 );
 
 /** Services built on the base tier. */
-const Features = Layer.mergeAll(Mcp.layer, Embeddings.layer, Skills.layer);
+const Features = Layer.mergeAll(
+  Mcp.layer,
+  Embeddings.layer,
+  Skills.layer,
+  Followups.layer,
+  Push.layer,
+);
 
 /** Services built on the feature tier. */
 const Composite = Layer.mergeAll(Memory.layer, Plugins.layer);

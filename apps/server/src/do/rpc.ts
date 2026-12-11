@@ -607,10 +607,6 @@ export async function dispatchRpcRequest(
     }
     case "proactive.sync":
       return await ctx.routines.syncBuiltins(ctx.domain.runSync(ctx.settingsStore.get()));
-    case "notifications.list":
-      return ctx.push.listQueued();
-    case "notifications.flush":
-      return await ops.flushQueuedNotifications(ctx);
     case "skill.list":
       return ctx.domain.runSync(ctx.skills.list());
     case "skill.upsert":
@@ -638,11 +634,5 @@ export async function dispatchRpcRequest(
       }));
     case "file.delete":
       return { deleted: await ctx.files.delete(frame.fileId) };
-    case "push.subscribe":
-      return ctx.push.subscribe(frame.endpoint, frame.p256dh, frame.auth, frame.label);
-    case "push.list":
-      return { devices: ctx.push.listDevices(frame.endpoint) };
-    case "push.unsubscribe":
-      return { deleted: ctx.push.unsubscribe(frame.endpoint) };
   }
 }

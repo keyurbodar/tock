@@ -1,37 +1,61 @@
 import { CLOCK_TIME_RE } from "@kiko/protocol";
-import { ROOT_SESSION } from "agents/harness/pi";
 import * as Cron from "effect/Cron";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 
 export interface FollowupWhenInput {
   readonly delaySeconds?: number;
   readonly runAt?: string;
 }
 
-export interface FollowupRecord {
-  readonly id: string;
-  readonly sessionId: string;
-  readonly note: string;
-  readonly runAt: number;
-  readonly type: "scheduled" | "delayed";
+/** A schedule, time or timezone that cannot be evaluated. The message is the reason code, with the offending value. */
+export class ScheduleInvalid extends Schema.TaggedError<ScheduleInvalid>()("ScheduleInvalid", {
+  reason: Schema.Literals([
+    "invalid_timezone",
+    "invalid_wall_clock",
+    "invalid_daily_time",
+    "invalid_cron",
+    "invalid_rrule",
+    "followup_schedule_required",
+    "followup_schedule_ambiguous",
+    "invalid_followup_delay",
+    "invalid_followup_run_at",
+    "followup_run_at_in_past",
+  ]),
+  value: Schema.optional(Schema.String),
+}) {
+  override get message(): string {
+    return this.value === undefined ? this.reason : `${this.reason}:${this.value}`;
+  }
 }
 
-export interface FollowupSchedulerLike {
-  set(
-    when: Date | string | number,
-    callback: "runFollowup",
-    payload: { sessionId: string; note: string },
-  ): Promise<{ id: string }>;
-  list(): Promise<Array<{ id: string; callback: string; payload: unknown; time: number; type: string }>>;
-  get(id: string): Promise<{ callback: string } | undefined>;
-  cancel(id: string): Promise<boolean>;
-}
+const isScheduleInvalid = Schema.is(ScheduleInvalid);
+
+const refail = (cause: unknown): Effect.Effect<never, ScheduleInvalid> =>
+  isScheduleInvalid(cause) ? Effect.fail(cause) : Effect.die(cause);
+
+/** Runs a schedule computation: its ScheduleInvalid is a typed failure, anything else it throws is a defect. */
+export const evaluateSchedule = <A>(compute: () => A): Effect.Effect<A, ScheduleInvalid> =>
+  Effect.suspend(() => {
+    try {
+      return Effect.succeed(compute());
+    } catch (cause) {
+      return refail(cause);
+    }
+  });
 
 export const DTSTART_LINE_RE = /^\s*DTSTART(?:;([^:\r\n]+))?:([^\r\n]+)/im;
 const WALL_CLOCK_RE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
 const EXPLICIT_OFFSET_RE = /(?:[zZ]|[+-]\d{2}:?\d{2})$/;
+
+function zoneOf(timezone: string): DateTime.TimeZone {
+  const zone = DateTime.zoneFromString(timezone);
+  if (Option.isNone(zone)) throw new ScheduleInvalid({ reason: "invalid_timezone", value: timezone });
+  return zone.value;
+}
 
 function localPartsInZone(date: Date, timezone: string): {
   year: number;
@@ -43,7 +67,7 @@ function localPartsInZone(date: Date, timezone: string): {
 } {
   const zoned = DateTime.makeZoned(date, { timeZone: timezone });
   if (Option.isNone(zoned)) {
-    throw new RangeError(`invalid_timezone:${timezone}`);
+    throw new ScheduleInvalid({ reason: "invalid_timezone", value: timezone });
   }
   const p = DateTime.toParts(zoned.value);
   return {
@@ -95,7 +119,10 @@ function wallClockToUtcMs(
     { timeZone: timezone, adjustForTimeZone: true },
   );
   if (Option.isNone(zoned)) {
-    throw new Error(`invalid_wall_clock:${parts.year}-${parts.month}-${parts.day}`);
+    throw new ScheduleInvalid({
+      reason: "invalid_wall_clock",
+      value: `${parts.year}-${parts.month}-${parts.day}`,
+    });
   }
   return DateTime.toEpochMillis(zoned.value);
 }
@@ -103,17 +130,14 @@ function wallClockToUtcMs(
 export function nextLocalOccurrence(hhmm: string, timezone: string, now = new Date()): Date {
   const m = CLOCK_TIME_RE.exec(hhmm.trim());
   if (!m) {
-    throw new Error(`invalid_daily_time:${hhmm}`);
+    throw new ScheduleInvalid({ reason: "invalid_daily_time", value: hhmm });
   }
-  const zone = DateTime.zoneFromString(timezone);
-  if (Option.isNone(zone)) {
-    throw new RangeError(`invalid_timezone:${timezone}`);
-  }
+  const zone = zoneOf(timezone);
   const targetH = Number(m[1]);
   const targetM = Number(m[2]);
-  const parsed = Cron.parse(`${targetM} ${targetH} * * *`, zone.value);
+  const parsed = Cron.parse(`${targetM} ${targetH} * * *`, zone);
   if (Result.isFailure(parsed)) {
-    throw new Error(`invalid_daily_time:${hhmm}`);
+    throw new ScheduleInvalid({ reason: "invalid_daily_time", value: hhmm });
   }
   return Cron.next(parsed.success, now);
 }
@@ -121,15 +145,12 @@ export function nextLocalOccurrence(hhmm: string, timezone: string, now = new Da
 export function nextCronOccurrence(expr: string, timezone: string, now = new Date()): Date {
   const trimmed = expr.trim();
   if (!trimmed) {
-    throw new Error(`invalid_cron:${expr}`);
+    throw new ScheduleInvalid({ reason: "invalid_cron", value: expr });
   }
-  const zone = DateTime.zoneFromString(timezone);
-  if (Option.isNone(zone)) {
-    throw new RangeError(`invalid_timezone:${timezone}`);
-  }
-  const parsed = Cron.parse(trimmed, zone.value);
+  const zone = zoneOf(timezone);
+  const parsed = Cron.parse(trimmed, zone);
   if (Result.isFailure(parsed)) {
-    throw new Error(`invalid_cron:${expr}`);
+    throw new ScheduleInvalid({ reason: "invalid_cron", value: expr });
   }
   return Cron.next(parsed.success, now);
 }
@@ -141,7 +162,7 @@ export async function nextRruleOccurrence(
 ): Promise<Date | null> {
   const trimmed = rruleStr.trim();
   if (!trimmed) {
-    throw new Error("invalid_rrule:empty");
+    throw new ScheduleInvalid({ reason: "invalid_rrule", value: "empty" });
   }
   const { RRule, RRuleSet, rrulestr } = await import("rrule");
   const dtstartMatch = DTSTART_LINE_RE.exec(trimmed);
@@ -176,8 +197,9 @@ export async function nextRruleOccurrence(
       rule = withTzid(parsed);
     }
   } catch (err) {
+    if (isScheduleInvalid(err)) throw err;
     const detail = err instanceof Error ? err.message : String(err);
-    throw new Error(`invalid_rrule:${detail}`);
+    throw new ScheduleInvalid({ reason: "invalid_rrule", value: detail });
   }
   return rule.after(now, false);
 }
@@ -192,19 +214,20 @@ export function resolveFollowupWhen(
   const hasDelay = input.delaySeconds !== undefined;
 
   if (!hasRunAt && !hasDelay) {
-    throw new Error("followup_schedule_required");
+    throw new ScheduleInvalid({ reason: "followup_schedule_required" });
   }
   if (hasRunAt && hasDelay) {
-    throw new Error("followup_schedule_ambiguous");
+    throw new ScheduleInvalid({ reason: "followup_schedule_ambiguous" });
   }
   if (hasDelay) {
     const secs = input.delaySeconds!;
     if (!Number.isFinite(secs) || secs <= 0) {
-      throw new Error(`invalid_followup_delay:${secs}`);
+      throw new ScheduleInvalid({ reason: "invalid_followup_delay", value: String(secs) });
     }
     return Math.max(5, Math.min(86_400, Math.floor(secs)));
   }
 
+  const invalidRunAt = () => new ScheduleInvalid({ reason: "invalid_followup_run_at", value: rawRunAt });
   let target: Date;
   if (EXPLICIT_OFFSET_RE.test(rawRunAt)) {
     const normalized = rawRunAt.includes(" ") ? rawRunAt.replace(" ", "T") : rawRunAt;
@@ -222,12 +245,12 @@ export function resolveFollowupWhen(
         mo < 1 || mo > 12 || d < 1 || d > 31 || hh > 23 || mm > 59 || ss > 59 ||
         check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d
       ) {
-        throw new Error(`invalid_followup_run_at:${rawRunAt}`);
+        throw invalidRunAt();
       }
     }
     target = new Date(normalized);
     if (Number.isNaN(target.getTime())) {
-      throw new Error(`invalid_followup_run_at:${rawRunAt}`);
+      throw invalidRunAt();
     }
   } else if (WALL_CLOCK_RE.test(rawRunAt)) {
     const m = WALL_CLOCK_RE.exec(rawRunAt)!;
@@ -251,7 +274,7 @@ export function resolveFollowupWhen(
       calendarCheck.getUTCMonth() !== month - 1 ||
       calendarCheck.getUTCDate() !== day
     ) {
-      throw new Error(`invalid_followup_run_at:${rawRunAt}`);
+      throw invalidRunAt();
     }
     target = new Date(
       wallClockToUtcMs({ year, month, day, hour, minute, second, ms }, timezone),
@@ -259,61 +282,44 @@ export function resolveFollowupWhen(
   } else if (CLOCK_TIME_RE.test(rawRunAt)) {
     target = nextLocalOccurrence(rawRunAt, timezone, now);
   } else {
-    throw new Error(`invalid_followup_run_at:${rawRunAt}`);
+    throw invalidRunAt();
   }
 
   if (target.getTime() <= now.getTime()) {
-    throw new Error(`followup_run_at_in_past:${rawRunAt}`);
+    throw new ScheduleInvalid({ reason: "followup_run_at_in_past", value: rawRunAt });
   }
   return target;
 }
 
-function isFollowupPayload(payload: unknown): payload is { readonly sessionId: string; readonly note: string } {
-  return (
-    typeof payload === "object" &&
-    payload !== null &&
-    "sessionId" in payload &&
-    "note" in payload &&
-    typeof payload.sessionId === "string" &&
-    typeof payload.note === "string"
-  );
+function parseMinutes(hhmm: string): number | null {
+  const m = CLOCK_TIME_RE.exec(hhmm.trim());
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
 }
 
-export async function scheduleFollowup(
-  scheduler: FollowupSchedulerLike,
-  timezone: string,
-  when: FollowupWhenInput,
-  note: string,
-  sessionId = ROOT_SESSION,
-): Promise<string> {
-  const resolved = resolveFollowupWhen(when, timezone);
-  const job = await scheduler.set(resolved, "runFollowup", { sessionId, note });
-  return job.id;
-}
-
-export async function listFollowups(
-  scheduler: FollowupSchedulerLike,
-  sessionId?: string,
-): Promise<FollowupRecord[]> {
-  const out: FollowupRecord[] = [];
-  for (const s of await scheduler.list()) {
-    if (s.callback !== "runFollowup" || !isFollowupPayload(s.payload)) continue;
-    if (sessionId && s.payload.sessionId !== sessionId) continue;
-    out.push({
-      id: s.id,
-      sessionId: s.payload.sessionId,
-      note: s.payload.note,
-      runAt: s.time * 1000,
-      type: s.type === "delayed" ? "delayed" : "scheduled",
-    });
+function getLocalMinutes(now: Date, timezone: string): number {
+  const zoned = DateTime.makeZoned(now, { timeZone: timezone });
+  if (Option.isSome(zoned)) {
+    const parts = DateTime.toParts(zoned.value);
+    return parts.hour * 60 + parts.minute;
   }
-  return out.sort((a, b) => a.runAt - b.runAt);
+  return now.getUTCHours() * 60 + now.getUTCMinutes();
 }
 
-export async function cancelFollowup(
-  scheduler: FollowupSchedulerLike,
-  scheduleId: string,
-): Promise<boolean> {
-  const existing = await scheduler.get(scheduleId);
-  return existing?.callback === "runFollowup" ? scheduler.cancel(scheduleId) : false;
+export function isWithinQuietHours(
+  now: Date,
+  timezone: string,
+  startHHMM: string | null,
+  endHHMM: string | null,
+): boolean {
+  if (!startHHMM || !endHHMM) return false;
+  zoneOf(timezone);
+  const start = parseMinutes(startHHMM);
+  const end = parseMinutes(endHHMM);
+  if (start === null || end === null || start === end) return false;
+  const cur = getLocalMinutes(now, timezone);
+  if (start < end) {
+    return cur >= start && cur < end;
+  }
+  return cur >= start || cur < end;
 }

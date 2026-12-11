@@ -3,7 +3,7 @@ import { getSupportedThinkingLevels, type ModelThinkingLevel } from "@earendil-w
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import { ROOT_SESSION } from "agents/harness/pi";
 import { fileParts, MAIN_THREAD_ID, splitMentions } from "@kiko/protocol";
-import { isWithinQuietHours } from "../automation/push.js";
+import { isWithinQuietHours } from "../automation/schedule.js";
 import { nameChannel } from "../channels/namer.js";
 import { importPortableZip } from "../files/backup-import.js";
 import {
@@ -18,7 +18,6 @@ import type {
   NotificationUrgency,
   NotifyResult,
   OwnerSettings,
-  QueuedNotificationRecord,
   ThinkingLevelOption,
 } from "../types.js";
 import { createCloudflarePhotonImages } from "@earendil-works/pi-durable/images/cloudflare";
@@ -195,27 +194,15 @@ export async function notifyOwner(
 ): Promise<NotifyResult> {
   const cfg = ctx.domain.runSync(ctx.settingsStore.get());
   if (isWithinQuietHours(new Date(), cfg.timezone, cfg.quietHoursStart, cfg.quietHoursEnd) && urgency !== "urgent") {
-    const queued = ctx.push.enqueue(title, body, urgency);
+    const queued = ctx.domain.runSync(ctx.push.enqueue(title, body, urgency));
     ctx.announce("notification.queued", queued);
     return { delivered: false, queued: true, urgency };
   }
   const ts = Date.now();
   ctx.domain.runSync(ctx.notes.put([{ id: `push:${ts}`, chat: sessionId ?? null, tone: urgency === "urgent" ? "needs" : "done", title, body, at: ts }]));
   ctx.announce("notification.push", { title, body, urgency, ts, ...(sessionId ? { sessionId } : {}) });
-  if (ctx.stream.watchers() === 0) await ctx.push.deliverOffline(title, body, urgency, sessionId);
+  if (ctx.stream.watchers() === 0) await ctx.domain.runPromise(ctx.push.deliverOffline(title, body, urgency, sessionId));
   return { delivered: true, queued: false, urgency };
-}
-
-export async function flushQueuedNotifications(
-  ctx: KikoContext,
-): Promise<{ flushed: number; items: QueuedNotificationRecord[] }> {
-  const items = ctx.push.drainQueued();
-  if (items.length > 0) {
-    const summary = items.map((n) => `- [${n.urgency}] ${n.title}: ${n.body}`).join("\n");
-    ctx.announce("notification.digest", { count: items.length, items, ts: Date.now() });
-    await ctx.push.deliverOffline(`Kiko Digest (${items.length})`, summary, "normal");
-  }
-  return { flushed: items.length, items };
 }
 
 export async function importBackupAndSync(

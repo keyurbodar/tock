@@ -9,15 +9,11 @@ import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
 import type { RequestTag, ThreadMeta } from "@kiko/protocol";
 import { advancePipelineRun, executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
 import { PipelineStore, type PipelineRunRecord } from "../automation/pipelines.js";
-import { PushNotifier } from "../automation/push.js";
+import * as Push from "../automation/Push.js";
+import * as Followups from "../automation/Followups.js";
 import { executeRoutine as runExecuteRoutine } from "../automation/routine-runner.js";
 import { HEARTBEAT_TRIAGE_SESSION, RoutineStore, type RoutineInput } from "../automation/routines.js";
-import {
-  cancelFollowup,
-  listFollowups,
-  scheduleFollowup,
-  type FollowupWhenInput,
-} from "../automation/schedule.js";
+import type { FollowupWhenInput } from "../automation/schedule.js";
 import { ingestWebhook, processWebhookDelivery } from "../automation/webhook-ingress.js";
 import type { WebhookDeliveryPayload } from "../platform/DoTasks.js";
 import { WebhookStore, type WebhookUpsertInput } from "../automation/webhooks.js";
@@ -116,7 +112,8 @@ export class TockDO extends DurableObject<Env> {
   private readonly deliverables: Deliverables["Service"];
   private readonly djs: DjsRuntime;
   private readonly routines: RoutineStore;
-  private readonly push: PushNotifier;
+  private readonly push: Push.Push["Service"];
+  private readonly followups: Followups.Followups["Service"];
   private readonly notes: Notes["Service"];
   private readonly models: MutableModels;
   private demoModels: Promise<void> | undefined;
@@ -269,9 +266,8 @@ export class TockDO extends DurableObject<Env> {
     this.tasks = this.domain.runSync(Tasks);
     this.deliverables = this.domain.runSync(Deliverables);
     this.notes = this.domain.runSync(Notes);
-    this.push = new PushNotifier(this.domain, ctx.storage.sql, this.guards, {
-      publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT,
-    });
+    this.push = this.domain.runSync(Push.Push);
+    this.followups = this.domain.runSync(Followups.Followups);
     this.djs = createDjsRuntime(
       {
         vault: this.vault, memory: this.memory, guards: this.guards, files: this.files,
@@ -280,8 +276,7 @@ export class TockDO extends DurableObject<Env> {
       },
       {
         notifyOwner: (t, b, u) => ops.notifyOwner(this.kikoCtx, t, b, u),
-        scheduleFollowup: (delaySeconds, note) =>
-          scheduleFollowup(this.scheduler, this.domain.runSync(this.settingsStore.get()).timezone, { delaySeconds }, note),
+        scheduleFollowup: (delaySeconds, note) => this.domain.runPromise(this.followups.schedule({ delaySeconds }, note)),
       },
     );
     this.kikoCtx = {
@@ -290,7 +285,7 @@ export class TockDO extends DurableObject<Env> {
       mcp: this.mcp, catalog: this.catalog, plugins: this.plugins, subagents: this.subagents, files: this.files, skills: this.skills,
       workspace: this.workspace, routines: this.routines, pipelines: this.pipelines, reports: this.reports,
       surfaces: this.surfaces, visuals: this.visuals, artifacts: this.artifacts, emails: this.emails, webhooks: this.webhooks,
-      tasks: this.tasks, deliverables: this.deliverables, push: this.push, notes: this.notes,
+      tasks: this.tasks, deliverables: this.deliverables, push: this.push, followups: this.followups, notes: this.notes,
       djs: this.djs, models: this.models, credentials: this.credentials, threads: this.threads,
       stream: this.stream, runState: this.runState, runningSessions: this.runningSessions,
       backgroundSessions: this.backgroundSessions, syncedModels: this.syncedModels, naming: this.naming,
@@ -582,8 +577,8 @@ export class TockDO extends DurableObject<Env> {
   }
   async syncProactiveRoutines() { await this.lifecycle.start(); return this.routines.syncBuiltins(this.domain.runSync(this.settingsStore.get())); }
   async notifyOwnerNow(title: string, body: string, urgency: NotificationUrgency = "normal") { await this.lifecycle.start(); return ops.notifyOwner(this.kikoCtx, title, body, urgency); }
-  async listQueuedNotifications() { await this.lifecycle.start(); return this.push.listQueued(); }
-  async flushQueuedNotifications() { await this.lifecycle.start(); return ops.flushQueuedNotifications(this.kikoCtx); }
+  async listQueuedNotifications() { await this.lifecycle.start(); return this.domain.runSync(this.push.listQueued()); }
+  async flushQueuedNotifications() { await this.lifecycle.start(); return this.domain.runPromise(this.push.flush()); }
   async setSecret(name: string, value: string, description = "", scopes = "", origin = "") {
     await this.lifecycle.start();
     await this.domain.runPromise(this.vault.set(name, value, description, scopes, origin));
@@ -646,9 +641,9 @@ export class TockDO extends DurableObject<Env> {
   }
   async handleEmail(from: string, to: string, subject: string, rawBody: string, messageId?: string | null) { await this.lifecycle.start(); return handleInboundEmail(this.kikoCtx, from, to, subject, rawBody, messageId); }
   async resumePipeline(runId: string, approved = true, note?: string): Promise<PipelineRunRecord> { await this.lifecycle.start(); return resumePipeline(this.kikoCtx, runId, approved, note); }
-  async scheduleFollowup(when: FollowupWhenInput, note: string, sessionId = ROOT_SESSION) { return scheduleFollowup(this.scheduler, this.domain.runSync(this.settingsStore.get()).timezone, when, note, sessionId); }
-  async listFollowups(sessionId?: string) { return listFollowups(this.scheduler, sessionId); }
-  async cancelFollowup(scheduleId: string) { return cancelFollowup(this.scheduler, scheduleId); }
+  async scheduleFollowup(when: FollowupWhenInput, note: string, sessionId = ROOT_SESSION) { return this.domain.runPromise(this.followups.schedule(when, note, sessionId)); }
+  async listFollowups(sessionId?: string) { return this.domain.runPromise(this.followups.list(sessionId)); }
+  async cancelFollowup(scheduleId: string) { return this.domain.runPromise(this.followups.cancel(scheduleId)); }
   async oauthRegisterClient(input: { clientName: string; redirectUris: string[] }) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.registerClient(input)); }
   async oauthGetClient(clientId: string) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.getClient(clientId)); }
   async oauthIssueCode(input: { clientId: string; owner: string; redirectUri: string; codeChallenge: string; scope: McpScope; label: string }) { await this.lifecycle.start(); return this.domain.runPromise(this.oauth.issueCode(input)); }

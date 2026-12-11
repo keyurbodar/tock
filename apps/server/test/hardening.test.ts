@@ -17,7 +17,7 @@ import * as Schema from "effect/Schema";
 import { Requests, SettingsPatch } from "@kiko/protocol";
 import { Vault } from "../src/storage/Vault.js";
 import type { McpClientCapability } from "../src/platform/DoMcpClient.js";
-import { encryptWebPushPayload, fitPushPayload } from "../src/automation/push.js";
+import { encryptWebPushPayload, fitPushPayload } from "../src/automation/web-push.js";
 import { isBackgroundReadOnlyViolation, needsRetry } from "../src/runtime/resilience.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import worker from "../src/index.js";
