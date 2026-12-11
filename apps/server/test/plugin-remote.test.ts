@@ -8,7 +8,6 @@ const testEnv = env as unknown as Env;
 const REPO = "https://github.com/acme/kit";
 const RAW = "https://raw.githubusercontent.com/acme/kit/c0ffee/";
 
-/** GitHub serving acme/kit at commit c0ffee: a manifest, a README and one command, except where `override` answers. */
 const github = (override: (url: string) => Response | undefined = () => undefined) =>
   (async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -46,7 +45,7 @@ describe("installing a plugin from GitHub", () => {
         if (url.includes("/commits/")) throw new TypeError("fetch failed");
         return undefined;
       }));
-      await expect(install(plugins)).rejects.toThrow("plugin_commit_unreachable");
+      await expect(install(plugins)).rejects.toMatchObject({ _tag: "PluginFetchFailed", reason: "unreachable", step: "commit" });
       expect(plugins.get("acme-kit")).toBeUndefined();
     });
   });
@@ -55,7 +54,7 @@ describe("installing a plugin from GitHub", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("plugin-remote-file-500@test"));
     await runInDurableObject(stub, async (_instance, state) => {
       const { plugins } = pluginsWith(state, {}, github((url) => (url === `${RAW}README.md` ? new Response("boom", { status: 500 }) : undefined)));
-      await expect(install(plugins)).rejects.toThrow("plugin_fetch_http_500");
+      await expect(install(plugins)).rejects.toMatchObject({ _tag: "PluginFetchFailed", reason: "http", step: "fetch", status: 500 });
       expect(plugins.get("acme-kit")).toBeUndefined();
     });
   });
@@ -65,7 +64,7 @@ describe("installing a plugin from GitHub", () => {
     await runInDurableObject(stub, async (_instance, state) => {
       const { domain, plugins } = pluginsWith(state, {}, github());
       domain.runSync(Guards.Guards.use((guards) => guards.recordSubrequest(32)));
-      await expect(install(plugins)).rejects.toThrow("subrequest_budget_exceeded_35");
+      await expect(install(plugins)).rejects.toMatchObject({ _tag: "SubrequestBudgetError", limit: 35 });
       expect(plugins.get("acme-kit")).toBeUndefined();
     });
   });

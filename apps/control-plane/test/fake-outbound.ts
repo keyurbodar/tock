@@ -1,13 +1,6 @@
-/**
- * A fake of everything the control plane calls out to (Cloudflare API, OAuth token endpoint, DNS-over-HTTPS, Clerk JWKS,
- * the deployed backend's health), served to the Workers runtime as its outbound service. Like Cloudflare, it refuses API
- * calls without a token it issued and serves a Worker's workers.dev route only once that route is enabled. Tests steer it
- * through https://fake.test/state and read back what was called. Its state is one per test run, so every test that uses
- * it lives in test/control-plane.test.ts (the Workers pool runs files concurrently).
- */
+/** One fake per test run, so every test that uses it lives in test/control-plane.test.ts: the Workers pool runs files concurrently. */
 import { generateKeyPairSync, type JsonWebKey } from "node:crypto"
 
-/** Endpoints a test can take down: each answers 502 with an HTML error page, as Cloudflare's edge does. */
 type Outage = "oauth" | "accounts" | "subdomain" | "r2" | "workers-dev"
 
 interface FakeState {
@@ -29,7 +22,6 @@ interface FakeState {
   deletes: number
 }
 
-/** The access tokens this fake accepts: the two it issues and a pasted API token. */
 export const API_TOKEN = "cf-api-token"
 const issuedTokens = new Set(["cf-access-1", "cf-access-2", API_TOKEN])
 

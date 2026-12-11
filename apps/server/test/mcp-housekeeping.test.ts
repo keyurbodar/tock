@@ -6,7 +6,6 @@ import { mcpWith } from "./support/domain.js";
 
 const testEnv = env as unknown as Env;
 
-/** An MCP client whose servers are all connected; it reports the servers and tools the test gives it and records removals. */
 const client = (options: {
   readonly servers?: ReadonlyArray<{ id: string }>;
   readonly tools?: (serverId: string) => ReadonlyArray<{ name: string; readOnly: boolean }>;
@@ -73,7 +72,7 @@ describe("MCP tool discovery", () => {
     inDO("mcp-discovery-failed@test", async (state) => {
       const { mcp } = mcpWith(state, client({ discovery: { success: false, error: "tools/list timed out" } }).manager);
       await mcp.upsertServer("slow", "https://slow.example/mcp", {}, "headers");
-      await expect(mcp.discoverTools("slow", true)).rejects.toThrow("mcp_slow_discovery_failed: tools/list timed out");
+      await expect(mcp.discoverTools("slow", true)).rejects.toMatchObject({ _tag: "McpServerError", code: "discovery_failed", server: "slow" });
     }));
 
   it("asks the connected server whether a tool it has never indexed is read-only", () =>

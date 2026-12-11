@@ -8,7 +8,6 @@ const testEnv = env as unknown as Env;
 
 type ConnectResult = { state: "failed"; error: string } | { state: "authenticating"; authUrl: string; clientId: string } | { state: "connected" };
 
-/** An MCP client that answers each connect attempt from `script`, and records registrations, token resets and discovery. */
 const oauthClient = (script: ConnectResult[]) => {
   const seen = { registered: [] as Array<{ id: string; callbackUrl: string }>, invalidated: 0, discovered: 0, connects: 0 };
   const connections: Record<string, unknown> = {};
@@ -77,11 +76,10 @@ describe("connecting an MCP server with OAuth", () => {
   it("refuses a fresh sign-in for a server it does not know", () =>
     inDO("mcp-oauth-fresh-unknown@test", async (state) => {
       const { mcp } = mcpWith(state, oauthClient([]).manager);
-      await expect(mcp.freshSignIn("ghost", "https://app.kiko.works")).rejects.toThrow("mcp_server_not_found:ghost");
+      await expect(mcp.freshSignIn("ghost", "https://app.kiko.works")).rejects.toMatchObject({ _tag: "McpServerError", code: "not_found", server: "ghost" });
     }));
 });
 
-/** A connected Composio hub: tool search reports gmail live and slack not, and connecting answers with a sign-in link. */
 const composioHub = () => {
   const calls: string[] = [];
   const manager = {

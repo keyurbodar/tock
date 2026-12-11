@@ -15,7 +15,6 @@ const tool = (serverName: string, name: string, readOnly: boolean): McpToolDef =
   readOnly,
 });
 
-/** A connected MCP server whose tools fail the way the test asks, recording every call it receives. */
 const manager = (answer: (name: string, call: number) => unknown) => {
   const calls: string[] = [];
   const fake = {
@@ -35,7 +34,6 @@ const manager = (answer: (name: string, call: number) => unknown) => {
   return { fake, calls };
 };
 
-/** A manager the test must never reach: every call fails loudly. */
 const unreachableManager = new Proxy(
   {},
   {
@@ -94,7 +92,7 @@ describe("MCP tool index", () => {
       });
       const restarted = mcpWith(state, fake).mcp;
       expect(await restarted.callTool("eps", "list_items", {})).toEqual({ ok: "list_items" });
-      await expect(restarted.callTool("eps", "create_item", {})).rejects.toThrow("mcp_unreachable:eps");
+      await expect(restarted.callTool("eps", "create_item", {})).rejects.toMatchObject({ _tag: "McpCallError", kind: "unreachable", serverName: "eps" });
       expect(calls).toEqual(["list_items", "list_items", "create_item"]);
     });
   });

@@ -62,7 +62,6 @@ const numericDateWithYearFormatter = new Intl.DateTimeFormat(undefined, {
   timeZone: "UTC",
 });
 
-/** Days since the epoch, so differences are whole days across DST shifts. */
 function calendarDayIndex(date: Date): number {
   return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
 }

@@ -6,7 +6,6 @@ import { pluginsWith } from "./support/domain.js";
 
 const testEnv = env as unknown as Env;
 
-/** GitHub serving acme/skills at commit 5ha: skills/deal-review/SKILL.md and the root SKILL.md. */
 const github = (requested: string[]) =>
   (async (input: RequestInfo | URL) => {
     const url = String(input);

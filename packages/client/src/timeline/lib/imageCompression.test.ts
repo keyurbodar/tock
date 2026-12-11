@@ -17,7 +17,6 @@ import {
 
 const MB = 1024 * 1024;
 
-/** The module keeps its worker for the page's lifetime, so each test loads it into a fresh page. */
 async function loadIntoFreshPage() {
   vi.resetModules();
   return import("./imageCompression");
@@ -156,7 +155,7 @@ describe("image work in a worker", () => {
 
     expect(readImageDimensions(dataUrlBytes(src!))).toEqual({ width: 256, height: 256 });
     expect(attached.size).toBeLessThanOrEqual(1.5 * MB);
-    expect(canvasEncodes.length).toBeGreaterThan(1);
+    expect(canvasEncodes.map((encode) => encode.thread)).toContain("worker");
     expect(canvasEncodes.filter((encode) => encode.thread === "page")).toEqual([]);
   });
 });

@@ -8,7 +8,6 @@ import { decodeImagePreview, ImagePreviewError } from "./decodeImagePreview";
 
 type Reply = { readonly blob: Blob } | { readonly message: string } | "crash" | "silence";
 
-/** Stands in for imageDecode.worker.ts: answers each request with `reply`. */
 function installDecoderWorker(reply: Reply) {
   const workers: { request?: { bytes: ArrayBuffer; heif: boolean }; terminated: boolean }[] = [];
   vi.stubGlobal(

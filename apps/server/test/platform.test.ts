@@ -83,7 +83,6 @@ describe("platform: outbound HTTP policy", () => {
         calls++;
         return Promise.resolve(new Response("unexpected"));
       };
-      // The retry schedule waits on the clock; a test clock that never moves would hold a retried request forever.
       const exit = runtime.runPromiseExit(
         HttpClient.get("not a url").pipe(withFetch(counted), Effect.provide(TestClock.layer())),
       );

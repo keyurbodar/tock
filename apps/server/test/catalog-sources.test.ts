@@ -5,7 +5,6 @@ import { catalogWith } from "./support/domain.js";
 
 const testEnv = env as unknown as Env;
 
-/** Four upstream catalogs: an MCP registry, a GitHub plugin marketplace, a JSON manifest and a GitHub skills folder. */
 const upstream = () => {
   const network = { down: false };
   const fetch = (async (input: RequestInfo | URL) => {

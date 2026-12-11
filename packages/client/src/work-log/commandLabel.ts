@@ -548,7 +548,6 @@ function commandWithoutShellComments(
   return result + command.slice(cursor, end);
 }
 
-/** The heredoc delimiter word at `start`, and how many characters it spans with the blanks before it. */
 function readHeredocDelimiter(
   command: string,
   start: number,
@@ -847,10 +846,6 @@ function withoutShellLineContinuations(command: string, joinCrlf = true): string
   return normalizedCommand;
 }
 
-/**
- * How many tokens the redirection at `index` spans: 1 when its target is attached (`>out`), 2 when
- * the target is the next token, "missing-target" when nothing follows it, or null for a non-redirection.
- */
 function shellRedirectionWidth(
   tokens: ReadonlyArray<string>,
   index: number,
