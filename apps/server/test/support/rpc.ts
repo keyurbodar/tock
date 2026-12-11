@@ -142,7 +142,12 @@ export async function connect(owner: string, responses?: ReturnType<typeof fauxA
   };
 
   const events: AppEvent[] = [];
-  collect<AppEvent>("events.subscribe", {}, events);
+  let live = false;
+  collect<AppEvent>("events.subscribe", {}, [], (event) => {
+    if (event.event === "events.subscribed") live = true;
+    else events.push(event);
+  });
+  await until(() => live || undefined, "the app event subscription");
 
   const messages = async (sessionId?: string): Promise<Message[]> => {
     const entries = (await unary("session.messages", { sessionId })) as Entry[];

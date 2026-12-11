@@ -9,7 +9,7 @@ import { DoSessions } from "../../platform/DoSessions.js";
 import { DomainEvents } from "../../platform/DomainEvents.js";
 import { Settings } from "../../storage/Settings.js";
 import { DoContext } from "./DoContext.js";
-import { toRpcFailure } from "./failure.js";
+import { asRpcFailure } from "./failure.js";
 import type { Payload } from "./types.js";
 
 const refreshSchedules = Effect.fnUntraced(function* (routineId: string) {
@@ -48,7 +48,7 @@ export const routineHandlers = {
     const { timezone } = yield* (yield* Settings).get();
     const saved = yield* routines
       .upsert(payload.routine, timezone)
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
     return yield* routines.toView(saved, timezone);
   }),
   "routine.delete": Effect.fn("Rpc.routine.delete")(function* (payload: Payload<"routine.delete">) {
@@ -103,7 +103,7 @@ export const pipelineHandlers = {
     payload: Payload<"pipeline.upsert">,
   ) {
     const pipelines = yield* Pipelines;
-    return yield* pipelines.upsert(payload.pipeline).pipe(Effect.mapError(toRpcFailure));
+    return yield* pipelines.upsert(payload.pipeline).pipe(asRpcFailure);
   }),
   "pipeline.delete": Effect.fn("Rpc.pipeline.delete")(function* (
     payload: Payload<"pipeline.delete">,
@@ -115,7 +115,7 @@ export const pipelineHandlers = {
     const pipelines = yield* Pipelines;
     return yield* pipelines
       .run(payload.pipelineId, payload.input ?? "")
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
   }),
   "pipeline.resume": Effect.fn("Rpc.pipeline.resume")(function* (
     payload: Payload<"pipeline.resume">,
@@ -123,7 +123,7 @@ export const pipelineHandlers = {
     const pipelines = yield* Pipelines;
     return yield* pipelines
       .resume(payload.runId, payload.approved ?? true, payload.note)
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
   }),
   "pipeline.runs": Effect.fn("Rpc.pipeline.runs")(function* (payload: Payload<"pipeline.runs">) {
     const pipelines = yield* Pipelines;

@@ -2,13 +2,13 @@ import * as Effect from "effect/Effect";
 import { DomainEvents } from "../../platform/DomainEvents.js";
 import { Models } from "../../runtime/Models.js";
 import { SessionOps } from "../SessionOps.js";
-import { toRpcFailure } from "./failure.js";
+import { asRpcFailure } from "./failure.js";
 import type { Payload } from "./types.js";
 
 /** A newly connected provider may become the owner's default model; clients refetch their model lists. */
 const providerConnected = Effect.fnUntraced(function* (providerId: string) {
   const events = yield* DomainEvents;
-  yield* (yield* SessionOps).adoptConnectedProvider(providerId).pipe(Effect.mapError(toRpcFailure));
+  yield* (yield* SessionOps).adoptConnectedProvider(providerId).pipe(asRpcFailure);
   yield* events.announce("domain.changed", { domain: "models", action: "upsert", id: providerId });
 });
 
@@ -17,7 +17,7 @@ export const providerHandlers = {
     _payload: Payload<"providers.list">,
   ) {
     const models = yield* Models;
-    return yield* models.listProviders().pipe(Effect.mapError(toRpcFailure));
+    return yield* models.listProviders().pipe(asRpcFailure);
   }),
   "providers.setApiKey": Effect.fn("Rpc.providers.setApiKey")(function* (
     payload: Payload<"providers.setApiKey">,
@@ -25,7 +25,7 @@ export const providerHandlers = {
     const models = yield* Models;
     const saved = yield* models
       .setApiKey(payload.providerId, payload.apiKey)
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
     yield* providerConnected(payload.providerId);
     return saved;
   }),
@@ -33,7 +33,7 @@ export const providerHandlers = {
     payload: Payload<"providers.oauthStart">,
   ) {
     const models = yield* Models;
-    return yield* models.oauthStart(payload.providerId).pipe(Effect.mapError(toRpcFailure));
+    return yield* models.oauthStart(payload.providerId).pipe(asRpcFailure);
   }),
   "providers.oauthSubmit": Effect.fn("Rpc.providers.oauthSubmit")(function* (
     payload: Payload<"providers.oauthSubmit">,
