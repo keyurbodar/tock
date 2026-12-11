@@ -75,7 +75,8 @@ import type {
 import { createWebFetchExtension } from "../runtime/tools/webfetch.js";
 import { buildKikoExtension, createDjsRuntime, openPiStorage, refreshArtifactWithBroadcast, renderArtifactForHttp, type KikoContext } from "./context.js";
 import { attachDomainSync } from "./domain-sync.js";
-import { dispatchRpcRequest, isMissingPiSessionError, publicPayload } from "./rpc.js";
+import { isMissingPiSessionError, publicPayload } from "./rpc.js";
+import { makeDoRpc, type DoRpc } from "./rpc-server.js";
 import { RunStateStore, type PendingAskRecord } from "./run-state.js";
 import * as ops from "./session-ops.js";
 import { SessionStreamHub } from "./stream.js";
@@ -90,6 +91,7 @@ export const DEFAULT_OWNER = DEFAULT_LOCAL_OWNER;
 
 export class TockDO extends DurableObject<Env> {
   readonly domain: DomainRuntime;
+  private readonly rpc: DoRpc;
   private readonly settingsStore: Settings["Service"];
   private readonly vault: Vault["Service"];
   private readonly memory: Memory["Service"];
@@ -118,6 +120,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly models: MutableModels;
   private demoModels: Promise<void> | undefined;
   private readonly credentials: CredentialStore;
+  private readonly loadModelCatalog: () => Promise<void>;
   private readonly chatLog: ChatLog["Service"];
   private readonly threads: Threads["Service"];
   private readonly steps: Steps["Service"];
@@ -138,7 +141,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly warned = new Set<string>();
   private piStorage: ConversationSqliteStorage | null = null;
   private readonly modelsReadyNow = (): Promise<void> =>
-    (this.demoModels ??= installDemoModels(this.models, this.env));
+    (this.demoModels ??= this.loadModelCatalog().then(() => installDemoModels(this.models, this.env)));
 
   readonly mcpClient = new McpClientCapability();
 
@@ -209,6 +212,7 @@ export class TockDO extends DurableObject<Env> {
     const built = buildModels(this.domain, this.vault);
     this.models = built.models;
     this.credentials = built.credentials;
+    this.loadModelCatalog = built.loadCatalog;
     this.memory = this.domain.runSync(Memory);
     this.guards = this.domain.runSync(Guards);
     this.chatLog = this.domain.runSync(ChatLog);
@@ -305,6 +309,7 @@ export class TockDO extends DurableObject<Env> {
       consolidateSessionMemory: (sid, entries) => ops.consolidateSessionMemory(this.kikoCtx, sid, entries),
       warn: (k, m, c) => this.warn(k, m, c),
     };
+    this.rpc = makeDoRpc(this.domain, this.kikoCtx);
     attachDomainSync(this.kikoCtx, (ev, p) => this.stream.announce(ev, p), (session) => this.domain.runSync(this.threads.threadOfSession(session)));
   }
 
@@ -863,17 +868,20 @@ export class TockDO extends DurableObject<Env> {
 
   // --- Public DO RPC surface ---
 
-  async request(tag: RequestTag, body: Record<string, unknown>): Promise<unknown> { return dispatchRpcRequest(this.kikoCtx, tag, body); }
+  /** Unary socket methods, answered by the RpcProtocol handlers (do/handlers) through the DO's RpcServer. */
+  async request(tag: RequestTag, body: Record<string, unknown>): Promise<unknown> { return this.rpc.call(tag, body); }
   async answerAsk(sessionId: string, answer: string) { return this.runState.answerAsk(sessionId, answer); }
   async listSessions() { await this.lifecycle.start(); return this.listSessionSummaries(); }
   async listAvailableModels(provider?: string) { return ops.listAvailableModels(this.kikoCtx, provider); }
   async refreshModels(providers?: readonly string[]) {
     await this.lifecycle.start();
+    await this.modelsReadyNow();
     const res = await this.models.refresh({ providers: providers ? [...providers] : undefined, force: true });
     return { refreshed: !res.aborted, errorCount: res.errors.size };
   }
   async listProviders() {
     await this.lifecycle.start();
+    await this.modelsReadyNow();
     const creds = new Set((await this.credentials.list()).map((c) => c.providerId));
     return this.models.getProviders().map((p) => ({ id: p.id, name: p.name, configured: creds.has(p.id) }));
   }
