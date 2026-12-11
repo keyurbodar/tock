@@ -20,7 +20,6 @@ interface HeadlessManifest {
   readonly compatibilityDate: string
   readonly compatibilityFlags: readonly string[]
   readonly modules: readonly PackagedModule[]
-  readonly wasmModules: readonly string[]
 }
 
 const serverDir = resolve(import.meta.dir, "..")
@@ -363,7 +362,6 @@ const manifest: HeadlessManifest = {
   compatibilityDate,
   compatibilityFlags,
   modules,
-  wasmModules: modules.filter((m) => m.name.endsWith(".wasm")).map((m) => m.name),
 }
 
 writeFileSync(resolve(outDir, "manifest.json"), JSON.stringify(manifest, null, 2))

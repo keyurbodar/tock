@@ -137,7 +137,7 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
                 autoDeleteOnMatch: args.autoDeleteOnMatch ?? false,
                 surfaceId: args.surfaceId ?? null,
               },
-              deps.settings.get().timezone,
+              deps.domain.runSync(deps.settings.get()).timezone,
             );
             return okJson(saved);
           }

@@ -7,7 +7,6 @@ import {
   artifactWorkspaceDir,
   type ArtifactSchedulerLike,
 } from "../src/storage/artifacts.js";
-import { ensureSchema } from "../src/storage/schema.js";
 import type { TockDO } from "../src/do/index.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect } from "./support/rpc.js";
@@ -64,7 +63,6 @@ describe("Server Artifact Engine", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("artifact-lifecycle@test"));
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
-      ensureSchema(sql);
       const workspace = new WorkspaceStore(sql, state.storage);
       const mockSched = createMockScheduler();
       const store = new ArtifactStore(sql, { workspace, scheduler: mockSched.scheduler });

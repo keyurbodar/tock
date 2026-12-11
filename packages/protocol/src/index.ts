@@ -1,4 +1,5 @@
 export * from "./backend"
+export * from "./connect"
 export * from "./ids"
 export * from "./releases"
 export * from "./channels"

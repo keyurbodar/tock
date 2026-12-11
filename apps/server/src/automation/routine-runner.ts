@@ -4,10 +4,11 @@ import { clipOneLine } from "../lib/text.js";
 import type { EmailThreadRecord, EmailStore } from "../channels/email.js";
 import type { ThreadIds } from "../channels/threads.js";
 import type { DjsRuntime } from "../runtime/djs.js";
-import type { TaskRecord, TaskStore } from "../storage/tasks.js";
+import type { TaskRecord, Tasks } from "../storage/Tasks.js";
 import type { McpHub } from "../mcp/hub.js";
-import type { SettingsStore } from "../storage/settings.js";
-import type { SurfaceStore } from "../storage/surfaces.js";
+import type { Settings } from "../storage/Settings.js";
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
+import type { Surfaces } from "../storage/Surfaces.js";
 import type { WorkspaceStore } from "../files/workspace.js";
 import type { ExecutionGuards } from "../lib/guards.js";
 import { sha256Hex } from "../lib/crypto.js";
@@ -105,16 +106,17 @@ export function assembleMorningBriefSnapshot(
 export interface RoutineRunnerDeps {
   readonly guards: ExecutionGuards;
   readonly routines: RoutineStore;
-  readonly settingsStore: SettingsStore;
+  readonly domain: DomainRuntime;
+  readonly settingsStore: Settings["Service"];
   readonly threads: ThreadIds;
   readonly push: PushNotifier;
-  readonly tasks: TaskStore;
+  readonly tasks: Tasks["Service"];
   readonly emails: EmailStore;
   readonly webhooks: WebhookStore;
   readonly workspace: WorkspaceStore;
   readonly mcp: McpHub;
   readonly djs: DjsRuntime;
-  readonly surfaces: SurfaceStore;
+  readonly surfaces: Surfaces["Service"];
   readonly scheduler: {
     set(
       when: Date | string | number,
@@ -274,7 +276,7 @@ export async function executeRoutine(
   if (!routine || (!routine.enabled && !manual)) {
     return { ran: false, skippedUnchanged: false, wokeModel: false };
   }
-  const cfg = deps.settingsStore.get();
+  const cfg = deps.domain.runSync(deps.settingsStore.get());
   if (routine.enabled) {
     try {
       await deps.routines.reschedule(routine.id, cfg.timezone);
@@ -323,8 +325,8 @@ export async function executeRoutine(
       const sinceMs = routine.lastRunAt ? Math.max(lookbackStart, routine.lastRunAt) : lookbackStart;
       const dueHorizon = now + 24 * 60 * 60_000;
       const queuedNotifications = deps.push.listQueued();
-      const dueTasks = deps.tasks
-        .list({ status: "active", limit: 50 })
+      const dueTasks = deps.domain.runSync(deps.tasks
+        .list({ status: "active", limit: 50 }))
         .filter((t) => t.dueAt !== null && t.dueAt <= dueHorizon)
         .sort((a, b) => (a.dueAt ?? 0) - (b.dueAt ?? 0));
       const recentEmails = deps.emails.listRecent(sinceMs, 50);
@@ -390,10 +392,10 @@ export async function executeRoutine(
     if (routine.surfaceId && checkPayload) {
       const extracted = extractSurfacePatches(checkPayload);
       if (extracted) {
-        const updated = deps.surfaces.update({
+        const updated = deps.domain.runSync(deps.surfaces.update({
           id: routine.surfaceId,
           dataPatches: extracted.patches,
-        });
+        }));
         if (!updated.ok) {
           throw new Error(`surface_patch_failed:${updated.error}`);
         }

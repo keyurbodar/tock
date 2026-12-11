@@ -22,7 +22,7 @@ import { decodePathId, parseJsonBody, readCappedOr413 } from "./lib/http.js";
 import { collectServerTiming, formatServerTiming } from "./lib/server-timing.js";
 import { handleInboundMcpRequest } from "./http/mcp.js";
 import { isInvalidBackupError } from "./files/backup-shared.js";
-import { verifyShareToken } from "./storage/visuals.js";
+import { verifyShareToken } from "./storage/Visuals.js";
 import { handleFileDownload, handleFileUpload, handleWorkspaceFileDownload } from "./http/files.js";
 import {
   extractDeliveryId,
