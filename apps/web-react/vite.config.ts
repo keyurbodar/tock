@@ -5,6 +5,7 @@ import { join } from "node:path"
 import react from "@vitejs/plugin-react"
 import tailwind from "@tailwindcss/vite"
 import { defineConfig, type Plugin } from "vite"
+import { bootClosureReport, chunkCycleGuard, dropUnreferencedAssets } from "./vite/build-guards"
 
 const WORDS_WASM_FILE = fileURLToPath(new URL("../../packages/client/node_modules/@pierre/words/dist/words.wasm", import.meta.url))
 
@@ -106,6 +107,9 @@ export default defineConfig(({ command }) => {
       inlineBootLogo(),
       preloadFonts(),
       ...(command === "build" ? [emitBuildMeta(webBuildId)] : []),
+      chunkCycleGuard(),
+      dropUnreferencedAssets(),
+      bootClosureReport(join(import.meta.dirname, "node_modules/.cache/kiko-web/boot-closure.json")),
     ...(fixturesEnabled
       ? [
           {
@@ -198,15 +202,6 @@ export default defineConfig(({ command }) => {
     target: "es2024",
     cssCodeSplit: true,
     assetsInlineLimit: 0,
-    rolldownOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes("node_modules/shiki")) return "shiki"
-          if (id.includes("node_modules/pdfjs-dist")) return "pdfjs"
-          if (id.includes("node_modules/@tiptap") || id.includes("node_modules/prosemirror")) return "tiptap"
-        },
-        },
-      },
-    },
+  },
   }
 })
