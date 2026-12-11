@@ -3,9 +3,9 @@ import { type ConversationId, ROOT_CONVERSATION_ID } from "@earendil-works/pi-du
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { Threads } from "../channels/Threads.js";
+import { Threads } from "./Threads.js";
 import { DoStorage } from "../platform/DoStorage.js";
-import { ConversationSqliteStorage, type TranscriptHit } from "./conversation-storage.js";
+import { ConversationSqliteStorage, type TranscriptHit } from "../storage/conversation-storage.js";
 
 /**
  * The Durable Object's pi conversations. `storage` is the pi-durable `Storage` adapter the harness runs on (opened
@@ -21,7 +21,7 @@ export class Conversations extends Context.Service<
       limit?: number,
     ) => Effect.Effect<TranscriptHit[]>;
   }
->()("@kiko/server/storage/Conversations") {}
+>()("@kiko/server/channels/Conversations") {}
 
 const make = Effect.gen(function* () {
   const { storage: doStorage } = yield* DoStorage;

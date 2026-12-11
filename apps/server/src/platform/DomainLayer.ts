@@ -14,7 +14,7 @@ import * as Steps from "../runtime/Steps.js";
 import * as ChatLog from "../runtime/ChatLog.js";
 import * as Threads from "../channels/Threads.js";
 import * as Email from "../channels/Email.js";
-import * as Conversations from "../storage/Conversations.js";
+import * as Conversations from "../channels/Conversations.js";
 import * as Artifacts from "../files/Artifacts.js";
 import * as Backup from "../files/Backup.js";
 import * as Download from "../files/Download.js";

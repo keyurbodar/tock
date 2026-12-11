@@ -42,7 +42,7 @@ import { Subagents } from "../runtime/Subagents.js";
 import { DEFAULT_LOCAL_OWNER } from "../security/access.js";
 import { Vault } from "../storage/Vault.js";
 import { extractDeliveryId } from "../security/webhook-auth.js";
-import { Conversations } from "../storage/Conversations.js";
+import { Conversations } from "../channels/Conversations.js";
 import { Deliverables } from "../storage/Deliverables.js";
 import { Settings } from "../storage/Settings.js";
 import { makeDomainRuntime, type DomainRuntime } from "../platform/DomainRuntime.js";
