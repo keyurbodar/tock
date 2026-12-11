@@ -34,7 +34,7 @@ import * as RpcClientError from "effect/rpc/RpcClientError"
 import * as RpcSerialization from "effect/rpc/RpcSerialization"
 import * as Socket from "effect/socket/Socket"
 import { AuthSession, type AuthState } from "./AuthSession"
-import { BackendConfig } from "./BackendConfig"
+import { BackendConfig, sameConnection } from "./BackendConfig"
 import {
   ConnectionBlockedError,
   ConnectionTransientError,
@@ -59,7 +59,8 @@ type Method = (
 interface Session {
   readonly generation: number
   readonly client: Record<string, Method>
-  readonly closing: { value: boolean }
+  /** Ends the session: its socket closes and the supervisor dials again. */
+  readonly end: Effect.Effect<void>
 }
 
 /** Where and how to dial. A hosted app never falls back to its own origin (H4). */
@@ -130,7 +131,9 @@ export const layer = Layer.effect(
     const appEvents = yield* PubSub.unbounded<AppEvent>()
     const wakeups = yield* SubscriptionRef.make(0)
     const wake = SubscriptionRef.update(wakeups, (n) => n + 1)
-    const nextWake = SubscriptionRef.changes(wakeups).pipe(Stream.drop(1), Stream.runHead, Effect.asVoid)
+    /** Resolves on the first wake after `seen`, including one that landed while the caller was still deciding to wait. */
+    const wokenSince = (seen: number) =>
+      SubscriptionRef.changes(wakeups).pipe(Stream.filter((count) => count > seen), Stream.runHead, Effect.asVoid)
 
     // Background tabs throttle timers, so deadlines count visible time only.
     let hiddenTotal = 0
@@ -249,7 +252,7 @@ export const layer = Layer.effect(
       const publish = Effect.suspend(() => {
         if (!connected || builtClient === null || closing.value) return Effect.void
         onOpen()
-        return SubscriptionRef.set(session, Option.some({ generation: sessionGeneration, client: builtClient, closing })).pipe(
+        return SubscriptionRef.set(session, Option.some({ generation: sessionGeneration, client: builtClient, end: Deferred.succeed(ended, undefined).pipe(Effect.asVoid) })).pipe(
           Effect.andThen(SubscriptionRef.set(phase, { _tag: "Connected", generation: sessionGeneration })),
         )
       })
@@ -302,33 +305,40 @@ export const layer = Layer.effect(
       while (true) {
         attemptNo++
         let openedAt: number | null = null
-        const exit = yield* attempt(attemptNo, () => {
+        const seen = yield* SubscriptionRef.get(wakeups)
+        // Only the attempt's typed failures are handled here; a defect or interruption ends the supervisor.
+        const result = yield* attempt(attemptNo, () => {
           openedAt = performance.now()
-        }).pipe(Effect.exit)
-        if (exit._tag === "Success") continue
-        const error = Cause.findErrorOption(exit.cause)
-        if (Option.isNone(error)) return yield* Effect.failCause(exit.cause)
-        if (error.value._tag === "ConnectionBlockedError") {
-          yield* SubscriptionRef.set(phase, { _tag: "Blocked", error: error.value })
-          yield* nextWake
+        }).pipe(Effect.result)
+        if (result._tag === "Success") continue
+        const error = result.failure
+        if (error._tag === "ConnectionBlockedError") {
+          yield* SubscriptionRef.set(phase, { _tag: "Blocked", error })
+          yield* wokenSince(seen)
           attemptNo = 0
           continue
         }
         if (openedAt !== null && performance.now() - openedAt >= STABLE_AFTER_MS) attemptNo = 1
-        const delayMs = error.value.retryAfterMs ?? Duration.toMillis(yield* delays(error.value))
+        // RECONNECT never ends, so its schedule cannot be done.
+        const delayMs = error.retryAfterMs ?? Duration.toMillis(yield* delays(error).pipe(Effect.orDie))
         const now = yield* Clock.currentTimeMillis
-        yield* SubscriptionRef.set(phase, { _tag: "Backoff", error: error.value, retryAtMs: now + delayMs, attempt: attemptNo })
-        yield* Effect.raceFirst(Effect.sleep(Duration.millis(delayMs)), nextWake)
+        yield* SubscriptionRef.set(phase, { _tag: "Backoff", error, retryAtMs: now + delayMs, attempt: attemptNo })
+        yield* Effect.raceFirst(Effect.sleep(Duration.millis(delayMs)), wokenSince(seen))
       }
     })
 
     // What the supervisor waits on: sign-in and backend changes, the network coming back, a restored page.
+    // Each change counts from the value read here, so one made before these streams subscribe still wakes it.
     const sameAuth = (a: AuthState, b: AuthState) =>
       a._tag === b._tag && (a._tag !== "SignedIn" || (b._tag === "SignedIn" && a.user.id === b.user.id))
+    const changesSince = <A>(ref: SubscriptionRef.SubscriptionRef<A>, initial: A, same: (a: A, b: A) => boolean) =>
+      Stream.concat(Stream.succeed(initial), SubscriptionRef.changes(ref)).pipe(Stream.changesWith(same), Stream.drop(1))
+    const configAtStart = yield* SubscriptionRef.get(config.current)
+    const authAtStart = yield* SubscriptionRef.get(auth.state)
     yield* Stream.mergeAll(
       [
-        config.connectionChanges.pipe(Stream.drop(1)),
-        SubscriptionRef.changes(auth.state).pipe(Stream.changesWith(sameAuth), Stream.drop(1)),
+        changesSince(config.current, configAtStart, sameConnection),
+        changesSince(auth.state, authAtStart, sameAuth),
         Stream.fromEventListener(window, "online"),
         Stream.fromEventListener<PageTransitionEvent>(window, "pageshow").pipe(Stream.filter((event) => event.persisted)),
       ],
@@ -355,9 +365,7 @@ export const layer = Layer.effect(
       const now = SubscriptionRef.getUnsafe(session)
       // Only a probe against the still-current session may replace it.
       if (Option.isNone(alive) && Option.isSome(now) && now.value.generation === current.value.generation) {
-        now.value.closing.value = true
-        yield* SubscriptionRef.set(session, Option.none())
-        yield* wake
+        yield* now.value.end
       }
     })
 
@@ -381,19 +389,16 @@ export const layer = Layer.effect(
       const forSession = (current: Session): Stream.Stream<unknown> => {
         const method = current.client[tag]
         if (!method) return Stream.empty
-        const isCurrent = () => !current.closing.value && Option.exists(SubscriptionRef.getUnsafe(session), (s) => s.generation === current.generation)
         const RETRY = { _tag: "RetryStream" } as const
+        // A new session switches this stream off (switchMap below), so it only ever runs against a live session.
         const run = Stream.suspend(() =>
-          isCurrent()
-            ? (method(read() as never) as Stream.Stream<unknown, RpcClientError.RpcClientError | RequestError>).pipe(
-                // A clean server-side end while this session is still open retries instead of going quiet.
-                Stream.concat(Stream.suspend(() => (isCurrent() ? Stream.fail(RETRY) : Stream.empty))),
-              )
-            : Stream.empty,
+          (method(read() as never) as Stream.Stream<unknown, RpcClientError.RpcClientError | RequestError>).pipe(
+            // A clean server-side end while the session is open retries instead of going quiet.
+            Stream.concat(Stream.fail(RETRY)),
+          ),
         )
         return run.pipe(
           Stream.catchCause((cause) => {
-            if (!isCurrent()) return Stream.empty
             if (Cause.hasInterruptsOnly(cause)) return Stream.failCause(cause)
             if (isRpcFailure(cause)) return Stream.empty
             return Stream.fail(RETRY)
@@ -402,7 +407,7 @@ export const layer = Layer.effect(
           Stream.catch(() => Stream.empty),
         )
       }
-      return SubscriptionRef.changes(session).pipe(Stream.switchMap(Option.match({ onNone: () => Stream.empty, onSome: forSession })))
+      return SubscriptionRef.changes(session).pipe(Stream.switchMap((current) => (Option.isSome(current) ? forSession(current.value) : Stream.empty)))
     }
 
     yield* sessionStream("events.subscribe", () => ({})).pipe(
