@@ -1,27 +1,29 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vitest";
-import { MAX_WORKSPACE_FILE_BYTES, Workspace } from "../src/files/Workspace.js";
+import { MAX_WORKSPACE_FILE_BYTES, Workspace, type WorkspaceError } from "../src/files/Workspace.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { runtimeFor } from "./support/domain.js";
 
 const testEnv = env as unknown as Env;
 
-const inWorkspace = (name: string, run: (ws: Workspace["Service"], failure: <A, E>(effect: Effect.Effect<A, E>) => Promise<E>, state: DurableObjectState) => Promise<void>) =>
+type Runner = {
+  readonly run: <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
+  readonly failure: <A, E>(effect: Effect.Effect<A, E>) => Promise<E>;
+};
+
+const inWorkspace = (name: string, test: (ws: Workspace["Service"], runner: Runner, state: DurableObjectState) => Promise<void>) =>
   runInDurableObject(testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(name)), async (_instance, state) => {
     const domain = runtimeFor(state);
-    const ws = domain.runSync(Workspace);
-    await run(ws, (effect) => domain.runPromise(Effect.flip(effect)), state);
+    await test(domain.runSync(Workspace), { run: (effect) => domain.runPromise(effect), failure: (effect) => domain.runPromise(Effect.flip(effect)) }, state);
   });
-
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect as Effect.Effect<A, never>);
 
 describe("workspace errors", () => {
   it("refuses every operation on a path that leaves the workspace", () =>
-    inWorkspace("workspace-outside@test", async (ws, failure) => {
+    inWorkspace("workspace-outside@test", async (ws, { run, failure }) => {
       await run(ws.write("/workspace/a.txt", "a"));
       const bad = "../outside";
-      const attempts = [
+      const attempts: ReadonlyArray<Effect.Effect<unknown, WorkspaceError>> = [
         ws.read(bad),
         ws.readEntry(bad),
         ws.readScript(bad),
@@ -41,13 +43,13 @@ describe("workspace errors", () => {
         ws.move("/workspace/a.txt", bad),
       ];
       for (const attempt of attempts) {
-        expect(await failure(attempt as Effect.Effect<unknown, unknown>)).toMatchObject({ _tag: "WorkspaceInvalid", reason: "path" });
+        expect(await failure(attempt)).toMatchObject({ _tag: "WorkspaceInvalid", reason: "path" });
       }
       expect(await run(ws.read("/workspace/a.txt"))).toBe("a");
     }));
 
   it("refuses content past the file size limit, whether written, edited in or scratched", () =>
-    inWorkspace("workspace-too-large@test", async (ws, failure) => {
+    inWorkspace("workspace-too-large@test", async (ws, { run, failure }) => {
       const tooLarge = "x".repeat(MAX_WORKSPACE_FILE_BYTES + 1);
       const limit = { _tag: "WorkspaceLimit", reason: "file_too_large", limit: MAX_WORKSPACE_FILE_BYTES };
       await run(ws.write("/workspace/notes.md", "short"));
@@ -60,7 +62,7 @@ describe("workspace errors", () => {
     }));
 
   it("keeps a folder that still holds files unless the delete is recursive", () =>
-    inWorkspace("workspace-delete-nonempty@test", async (ws, failure) => {
+    inWorkspace("workspace-delete-nonempty@test", async (ws, { run, failure }) => {
       await run(ws.mkdir("/workspace/docs"));
       await run(ws.write("/workspace/docs/a.md", "a"));
       const conflict = { _tag: "WorkspaceConflict", reason: "folder_not_empty", path: "/workspace/docs" };
@@ -73,7 +75,7 @@ describe("workspace errors", () => {
     }));
 
   it("fails to move a path that holds nothing", () =>
-    inWorkspace("workspace-move-missing@test", async (ws, failure) => {
+    inWorkspace("workspace-move-missing@test", async (ws, { run, failure }) => {
       expect(await failure(ws.move("/workspace/ghost", "/workspace/real"))).toMatchObject({
         _tag: "WorkspaceNotFound",
         reason: "file",
@@ -82,7 +84,7 @@ describe("workspace errors", () => {
     }));
 
   it("fails to roll back a missing file, a missing revision, or a damaged history", () =>
-    inWorkspace("workspace-rollback-failures@test", async (ws, failure, state) => {
+    inWorkspace("workspace-rollback-failures@test", async (ws, { run, failure }, state) => {
       expect(await failure(ws.rollback("/workspace/ghost.md", 1))).toMatchObject({ _tag: "WorkspaceNotFound", reason: "file" });
       await run(ws.write("/workspace/plan.md", "one"));
       await run(ws.write("/workspace/plan.md", "two"));
@@ -103,7 +105,7 @@ describe("workspace errors", () => {
     }));
 
   it("refuses to restore a version recorded before the file size limit shrank below it", () =>
-    inWorkspace("workspace-rollback-too-large@test", async (ws, failure, state) => {
+    inWorkspace("workspace-rollback-too-large@test", async (ws, { run, failure }, state) => {
       await run(ws.write("/workspace/log.txt", "old"));
       await run(ws.write("/workspace/log.txt", "new"));
       const [revision] = await run(ws.history("/workspace/log.txt"));
@@ -121,7 +123,7 @@ describe("workspace errors", () => {
 
 describe("moving workspace folders", () => {
   it("moves a folder up into its parent without losing a file or folder whose new path another one held", () =>
-    inWorkspace("workspace-move-overlap@test", async (ws) => {
+    inWorkspace("workspace-move-overlap@test", async (ws, { run }) => {
       await run(ws.write("/workspace/p/q/x.md", "outer"));
       await run(ws.write("/workspace/p/q/q/x.md", "inner"));
       await run(ws.mkdir("/workspace/p/q/z"));
@@ -138,7 +140,7 @@ describe("moving workspace folders", () => {
 
 describe("scratch files", () => {
   it("prunes only scratch files older than the given age and says how many went", () =>
-    inWorkspace("workspace-prune-scratch@test", async (ws) => {
+    inWorkspace("workspace-prune-scratch@test", async (ws, { run }) => {
       const hour = 60 * 60 * 1000;
       await run(ws.writeScratch("/workspace/.scratch/old-1.txt", "a", { now: 1_000 }));
       await run(ws.writeScratch("/workspace/.scratch/old-2.txt", "b", { now: 2_000 }));
