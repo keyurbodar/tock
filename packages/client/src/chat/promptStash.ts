@@ -29,15 +29,17 @@ export interface StashStorage {
   setItem(key: string, value: string): void
 }
 
+const sessionMemory = new Map<string, string>()
+const sessionMemoryStorage: StashStorage = {
+  getItem: (key) => sessionMemory.get(key) ?? null,
+  setItem: (key, value) => void sessionMemory.set(key, value),
+}
+
 function defaultStorage(): StashStorage {
   try {
     if (typeof localStorage !== "undefined") return localStorage
   } catch {}
-  const map = new Map<string, string>()
-  return {
-    getItem: (key) => map.get(key) ?? null,
-    setItem: (key, value) => void map.set(key, value),
-  }
+  return sessionMemoryStorage
 }
 
 export function loadStash(storage: StashStorage = defaultStorage()): readonly PromptStashEntry[] {

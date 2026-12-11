@@ -1,5 +1,5 @@
 // t3code:apps/web/src/components/chat/ThreadErrorBanner.test.tsx
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   dismissThreadErrorBannerForSession,
@@ -64,5 +64,52 @@ describe("ThreadErrorBanner", () => {
         isThreadErrorBannerDismissedForSession(laterRunKey),
       ),
     ).toBe(true);
+  });
+});
+
+describe("shouldShowThreadErrorBanner", () => {
+  it("hides the banner when the thread has no error or the owner dismissed it", () => {
+    expect(shouldShowThreadErrorBanner("env:thread-d", null, false)).toBe(false);
+    expect(shouldShowThreadErrorBanner("env:thread-d", "Turn failed", true)).toBe(false);
+    expect(shouldShowThreadErrorBanner("env:thread-d", "Turn failed", false)).toBe(true);
+  });
+});
+
+describe("dismissed banners across reloads", () => {
+  function memoryLocalStorage(): Storage {
+    const data = new Map<string, string>();
+    return {
+      get length() {
+        return data.size;
+      },
+      clear: () => data.clear(),
+      getItem: (key) => data.get(key) ?? null,
+      key: (index) => [...data.keys()][index] ?? null,
+      removeItem: (key) => void data.delete(key),
+      setItem: (key, value) => void data.set(key, value),
+    };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("keeps a dismissed banner hidden after the page reloads", async () => {
+    vi.stubGlobal("localStorage", memoryLocalStorage());
+    vi.resetModules();
+    const beforeReload = await import("./ThreadErrorBanner");
+    const key = beforeReload.getThreadErrorBannerKey("env:thread-e", "Turn failed", "run-a");
+    beforeReload.dismissThreadErrorBannerForSession(key);
+
+    vi.resetModules();
+    const afterReload = await import("./ThreadErrorBanner");
+
+    expect(afterReload.isThreadErrorBannerDismissedForSession(key)).toBe(true);
+    expect(
+      afterReload.isThreadErrorBannerDismissedForSession(
+        afterReload.getThreadErrorBannerKey("env:thread-e", "Turn failed", "run-b"),
+      ),
+    ).toBe(false);
   });
 });
