@@ -7,7 +7,8 @@
     "typecheck": "effect-tsgo tsrs --noEmit",
     "dev": "wrangler dev --port 8852",
     "deploy": "wrangler deploy",
-    "test": "bun test src && vitest run"
+    "test": "bun test src && vitest run",
+    "canary": "vitest run --config canary/vitest.config.ts"
   },
   "dependencies": {
     "@kiko/protocol": "workspace:*",

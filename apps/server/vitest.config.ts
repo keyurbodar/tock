@@ -6,7 +6,14 @@ import { cloudflareTest } from "@cloudflare/vitest-plugin";
  * request 400 ms late, so cold-start tests see what connecting to MCP servers costs. Everything else goes out unchanged.
  */
 async function outbound(request: Request): Promise<Response> {
-  if (!new URL(request.url).hostname.endsWith(".slow.test")) return fetch(request);
+  if (!new URL(request.url).hostname.endsWith(".slow.test")) {
+    return fetch(request.url, {
+      method: request.method,
+      headers: request.headers,
+      body: request.method === "GET" || request.method === "HEAD" ? undefined : await request.arrayBuffer(),
+      redirect: "manual",
+    });
+  }
   await new Promise((resolve) => setTimeout(resolve, 400));
   if (request.method !== "POST") return new Response(null, { status: request.method === "DELETE" ? 200 : 405 });
   const message = (await request.json()) as { id?: number | string; method?: string };
