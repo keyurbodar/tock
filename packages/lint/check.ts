@@ -154,6 +154,10 @@ export function runRepoChecks(repoRoot: string): string[] {
     }
     const TIER0_ZERO_LOCAL = new Set(["apps/server/src/env.ts", "apps/server/src/types.ts"])
     const TIER2_DIRS = ["apps/server/src/security/", "apps/server/src/storage/"]
+    // platform/ holds the base services every domain service depends on (tier 1, like lib/), plus the two modules that
+    // compose all of them (DomainLayer, DomainRuntime), which sit with do/ at the top.
+    const PLATFORM_TOP = new Set(["apps/server/src/platform/DomainLayer.ts", "apps/server/src/platform/DomainRuntime.ts"])
+    const isPlatformBase = (path: string) => path.startsWith("apps/server/src/platform/") && !PLATFORM_TOP.has(path)
     const DOMAIN_DIRS = [
       "apps/server/src/files/",
       "apps/server/src/memory/",
@@ -205,14 +209,23 @@ export function runRepoChecks(repoRoot: string): string[] {
         if (file.startsWith("apps/server/src/lib/") && !resolved.startsWith("apps/server/src/lib/")) {
           problems.push(`${file}: lib/ must only import lib/ (found ${resolved}).`)
         }
+        if (
+          isPlatformBase(file) &&
+          !TIER0_ZERO_LOCAL.has(resolved) &&
+          !resolved.startsWith("apps/server/src/lib/") &&
+          !isPlatformBase(resolved)
+        ) {
+          problems.push(`${file}: platform/ base services may only import env.ts, types.ts, lib/* or other platform base services (found ${resolved}).`)
+        }
         const tier2Dir = TIER2_DIRS.find((dir) => file.startsWith(dir))
         if (
           tier2Dir &&
           !TIER0_ZERO_LOCAL.has(resolved) &&
           !resolved.startsWith("apps/server/src/lib/") &&
+          !isPlatformBase(resolved) &&
           !resolved.startsWith(tier2Dir)
         ) {
-          problems.push(`${file}: ${tier2Dir.replace("apps/server/src/", "")} may only import env.ts, types.ts, lib/*, or own directory (found ${resolved}).`)
+          problems.push(`${file}: ${tier2Dir.replace("apps/server/src/", "")} may only import env.ts, types.ts, lib/*, platform/ base services, or own directory (found ${resolved}).`)
         }
         if (
           DOMAIN_DIRS.some((dir) => file.startsWith(dir)) &&

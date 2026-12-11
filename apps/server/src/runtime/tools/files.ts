@@ -137,7 +137,7 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
             ...(extracted.dimensions ? { dimensions: extracted.dimensions } : {}),
           });
         }
-        const safe = await deps.vault.redact(extracted.text.slice(0, 24_000));
+        const safe = await deps.domain.runPromise(deps.vault.redact(extracted.text.slice(0, 24_000)));
         return okJson({
           ...summary,
           kind: extracted.kind,

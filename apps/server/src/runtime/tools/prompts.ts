@@ -98,7 +98,7 @@ export function createPromptSections(deps: KikoToolsDeps): PromptSection[] {
         `## Connected MCP Servers\n${servers.map((s) => `- ${s.name} (${s.url}) [${s.authMode}]`).join("\n")}`,
       );
     }
-    const manifest = deps.vault.renderManifest();
+    const manifest = deps.domain.runSync(deps.vault.renderManifest());
     if (manifest) {
       sections.push(`## Vault Handles (origin-locked, never ask for values)\n${manifest}`);
     }
@@ -224,7 +224,7 @@ export function createRuntimeHooks(deps: KikoToolsDeps): HookRegistration[] {
           return { block: violation };
         }
       }
-      const loop = deps.guards.checkLoop(convId, call.name, call.arguments);
+      const loop = deps.domain.runSync(deps.guards.checkLoop(convId, call.name, call.arguments));
       if (loop.blocked) {
         return {
           block: `loop_guard: tool "${call.name}" called identically ${loop.count} times in a row. Change strategy.`,
@@ -234,7 +234,7 @@ export function createRuntimeHooks(deps: KikoToolsDeps): HookRegistration[] {
     },
     afterTool(_call, result, api) {
       const convId = String(api.conversationId);
-      const nudge = deps.guards.checkTurnNudge(convId);
+      const nudge = deps.domain.runSync(deps.guards.checkTurnNudge(convId));
       if (nudge) {
         return {
           ...result,

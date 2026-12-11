@@ -156,4 +156,18 @@ describe("C5 connect job", () => {
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ ok: false, error: "missing_clerk_token" });
   });
+
+  it("accepts a RUM batch without auth and refuses malformed ones", async () => {
+    const post = (body: unknown) =>
+      worker.fetch(new Request("https://app.kiko.works/api/control/rum", { method: "POST", body: JSON.stringify(body) }), testEnv);
+    const ok = await post({
+      buildId: "b1",
+      events: [
+        { kind: "mark", name: "shell-painted", ms: 120 },
+        { kind: "connection_failure", reason: "dns_pending", count: 2 },
+      ],
+    });
+    expect(ok.status).toBe(204);
+    expect((await post({ buildId: "b1", events: [{ kind: "mark", name: "made-up", ms: 1 }] })).status).toBe(400);
+  });
 });

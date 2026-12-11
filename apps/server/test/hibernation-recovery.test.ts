@@ -1,5 +1,8 @@
 import { evictDurableObject, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { domainOf } from "./support/domain.js";
+import type { Threads } from "../src/channels/Threads.js";
+import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import { fauxAssistantMessage, fauxText, fauxToolCall, type MutableModels, fauxProvider } from "@earendil-works/pi-ai";
 import type { ChatEvent } from "@kiko/protocol";
 import type { TockDO } from "../src/do/index.js";
@@ -83,10 +86,11 @@ describe("DO hibernation, eviction, and watch recovery", () => {
           liveSent: Map<string, string>;
           restoreSubscribedWatches(): Promise<void>;
         };
-        threads: { session(id: string): string | undefined };
+        threads: Threads["Service"];
+        domain: DomainRuntime;
         harness: { prompt(text: string, opts: { session: string }): Promise<unknown> };
       };
-      const sid = inner.threads.session(threadId)!;
+      const sid = inner.domain.runSync(inner.threads.session(threadId))!;
       for (const watch of inner.stream.activeWatches.values()) {
         await watch.stop().catch(() => undefined);
       }
@@ -113,7 +117,7 @@ describe("DO hibernation, eviction, and watch recovery", () => {
     kiko.close();
   }, 30_000);
 
-  it("forces a fresh snapshot instead of stale synced when resuming a cursor after DO eviction", async () => {
+  it("resumes a cursor across DO eviction with the deltas committed while unwatched, not a snapshot (C4)", async () => {
     const owner = "hibernation-stale-resume@test";
     const kiko = await connect(owner, [fauxAssistantMessage(fauxText("Before evict.")), fauxAssistantMessage(fauxText("While unwatched."))]);
     const threadId = crypto.randomUUID();
@@ -140,11 +144,12 @@ describe("DO hibernation, eviction, and watch recovery", () => {
       faux.setResponses([fauxAssistantMessage(fauxText("While unwatched."))]);
       const model = faux.getModel();
       await instance.updateSettings({ model: `${model.provider}/${model.id}` });
-      const sid = (instance as unknown as { threads: { session(id: string): string | undefined } }).threads.session(threadId)!;
+      const sid = domainOf(instance).runSync((instance as unknown as { threads: Threads["Service"] }).threads.session(threadId))!;
       await instance.chatPrompt("turn 2 while unwatched", sid);
     });
 
-    // Raw WS subscribe passing the OLD streamId + seq cursor: server MUST send a fresh snapshot (not just `synced`)!
+    // Raw WS subscribe passing the OLD streamId + seq cursor: the log still covers it, so the server replays the
+    // turn that ran while unwatched as updates instead of resending the whole chat.
     const res = await SELF.fetch("https://kiko.local/ws", {
       headers: { upgrade: "websocket", "x-kiko-owner": owner },
     });
@@ -164,11 +169,12 @@ describe("DO hibernation, eviction, and watch recovery", () => {
       }),
     );
 
-    const freshSnap = await until(
-      () => received.find((ev): ev is Extract<ChatEvent, { type: "snapshot" }> => ev.type === "snapshot"),
-      "fresh snapshot on stale post-eviction cursor",
-    );
-    expect(JSON.stringify(freshSnap.entries)).toContain("While unwatched.");
+    await until(() => received.find((ev) => ev.type === "synced"), "synced after the replay");
+    expect(received.some((ev) => ev.type === "snapshot")).toBe(false);
+    const replayed = received.filter((ev) => ev.type === "update");
+    expect(replayed.length).toBeGreaterThan(0);
+    expect(replayed[0]!.seq).toBe(lastUpdate.seq + 1);
+    expect(JSON.stringify(replayed)).toContain("While unwatched.");
     ws.close();
   }, 30_000);
 

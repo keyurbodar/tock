@@ -1,6 +1,8 @@
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationView, ConversationWatch, InboxItem } from "@earendil-works/pi-durable";
 import { ROOT_SESSION, type PiHarness } from "agents/harness/pi";
+import { entryWindow, omitToolBodies } from "@kiko/protocol";
 import type {
   AssistantMessage,
   ChatEvent,
@@ -9,9 +11,9 @@ import type {
   EntryRecord,
   LiveState,
 } from "@kiko/protocol";
-import { isThreadId, type ThreadIds } from "../channels/threads.js";
+import { isThreadId, type Threads } from "../channels/Threads.js";
 import type { ChatLog, ChatPatch } from "../runtime/chatlog.js";
-import type { ExecutionGuards } from "../lib/guards.js";
+import type { Guards } from "../runtime/Guards.js";
 import type { StepLog } from "../runtime/steps.js";
 import type { QueuedSend } from "../types.js";
 import {
@@ -39,12 +41,13 @@ export { computeStreamingDiff, inputText, publicEntries };
 const STREAMING_WINDOW_MS = 50;
 
 export interface SessionStreamDeps {
+  readonly domain: DomainRuntime;
   readonly ctx: DurableObjectState;
   readonly harness: PiHarness;
-  readonly threads: ThreadIds;
+  readonly threads: Threads["Service"];
   readonly chatLog: ChatLog;
   readonly steps: StepLog;
-  readonly guards: ExecutionGuards;
+  readonly guards: Guards["Service"];
   readonly runningSessions: Set<string>;
   readonly queuedSessions: Set<string>;
   readonly onRunView: (sessionId: string, value: ConversationView) => void;
@@ -113,7 +116,7 @@ export class SessionStreamHub {
     }
     await Promise.allSettled(
       [...subscribed.entries()].map(async ([threadId, hadSeenSeq]) => {
-        const sessionId = this.deps.threads.session(threadId);
+        const sessionId = this.deps.domain.runSync(this.deps.threads.session(threadId));
         if (!sessionId) return;
         try {
           await this.ensureSessionWatch(sessionId, { reconcileInitial: true });
@@ -156,7 +159,7 @@ export class SessionStreamHub {
   releaseThreadState(sessionId: string): void {
     const threadId = isThreadId(sessionId)
       ? sessionId
-      : (this.deps.threads.threadOfSession(sessionId) ?? sessionId);
+      : (this.deps.domain.runSync(this.deps.threads.threadOfSession(sessionId)) ?? sessionId);
     for (const key of new Set([sessionId, threadId])) {
       this.revisions.delete(key);
       this.liveSent.delete(key);
@@ -178,7 +181,7 @@ export class SessionStreamHub {
   }
 
   viewed(sessionId: string): boolean {
-    const threadId = this.deps.threads.threadOfSession(sessionId) ?? sessionId;
+    const threadId = this.deps.domain.runSync(this.deps.threads.threadOfSession(sessionId)) ?? sessionId;
     for (const ws of this.deps.ctx.getWebSockets()) {
       const attachment = readAttachment(ws);
       if (attachment.chatSubs.some((sub) => sub.threadId === threadId)) return true;
@@ -193,7 +196,7 @@ export class SessionStreamHub {
     } catch (cause) {
       this.deps.warn(`watch:${sessionId}`, `onView failed for session ${sessionId}`, cause);
       this.change(
-        this.deps.threads.threadOfSession(sessionId) ?? sessionId,
+        this.deps.domain.runSync(this.deps.threads.threadOfSession(sessionId)) ?? sessionId,
         { error: cause instanceof Error ? cause.message : String(cause) },
         undefined,
         true,
@@ -246,7 +249,7 @@ export class SessionStreamHub {
             this.activeWatches.delete(sessionId);
           }
           void watch.stop().catch(() => undefined);
-          this.change(this.deps.threads.threadOfSession(sessionId) ?? sessionId, { error: String(call.error) }, undefined, true);
+          this.change(this.deps.domain.runSync(this.deps.threads.threadOfSession(sessionId)) ?? sessionId, { error: String(call.error) }, undefined, true);
           if (this.deps.runningSessions.has(sessionId) || this.viewed(sessionId)) {
             void this.ensureSessionWatch(sessionId, { reconcileInitial: true }).catch((cause) =>
               this.deps.warn(`watch-rearm:${sessionId}`, `failed to re-arm watch for ${sessionId}`, cause),
@@ -291,7 +294,7 @@ export class SessionStreamHub {
   async onView(sessionId: string, view: ConversationView): Promise<void> {
     // Read path: never create a phantom thread row for a session that has no
     // mapping (e.g. the triage conversation); key caches by the raw id then.
-    const threadId = this.deps.threads.threadOfSession(sessionId) ?? sessionId;
+    const threadId = this.deps.domain.runSync(this.deps.threads.threadOfSession(sessionId)) ?? sessionId;
     const stream = this.deps.chatLog.stream(threadId);
     const live = (view.docs["pi.live"] as LiveState | undefined) ?? null;
     const logged = loggedLive(live);
@@ -361,11 +364,11 @@ export class SessionStreamHub {
       const hasAssistant = fresh.some((entry) =>
         (entry.model ?? []).some((m) => m.role === "assistant" && inputText(m.content).trim().length > 0),
       );
-      if (hasAssistant) this.deps.guards.noteSpoke(sessionId);
+      if (hasAssistant) this.deps.domain.runSync(this.deps.guards.noteSpoke(sessionId));
     }
     const streamingMsg = this.stampLiveMessage(threadId, live?.generation?.message ?? null);
     if (streamingMsg && inputText(streamingMsg.content).trim().length > 0) {
-      this.deps.guards.noteSpoke(sessionId);
+      this.deps.domain.runSync(this.deps.guards.noteSpoke(sessionId));
     }
 
     if (this.streamingPending.has(threadId) && (fresh.length > 0 || (liveChanged && (logged === null || logged.run === undefined)))) {
@@ -520,7 +523,7 @@ export class SessionStreamHub {
   }
 
   async announceQueue(sessionId: string): Promise<QueuedSend[]> {
-    const threadId = this.deps.threads.threadOfSession(sessionId) ?? sessionId;
+    const threadId = this.deps.domain.runSync(this.deps.threads.threadOfSession(sessionId)) ?? sessionId;
     const queued = await this.queuedSends(sessionId);
     const had = this.deps.queuedSessions.has(sessionId);
     if (queued.length > 0) this.deps.queuedSessions.add(sessionId);
@@ -614,29 +617,30 @@ export class SessionStreamHub {
     this.markPendingSubscribe(ws, requestId);
     try {
       const asked = payload.sessionId ?? ROOT_SESSION;
-      const threadId = isThreadId(asked) ? asked : (this.deps.threads.threadOfSession(asked) ?? asked);
-      const session = this.deps.threads.session(threadId);
+      const threadId = isThreadId(asked) ? asked : (this.deps.domain.runSync(this.deps.threads.threadOfSession(asked)) ?? asked);
+      const session = this.deps.domain.runSync(this.deps.threads.session(threadId));
       const watchWasLive = session === undefined || this.isWatchOpen(this.activeWatches.get(session));
 
-      // Only resume from ChatLog if the watch was continuously active; after DO eviction/hibernation,
-      // pi's SQLite may have advanced while unwatched, so always send a fresh snapshot.
+      // Attach the watch BEFORE reading the snapshot so zero commits can slip through between snapshot and live tail.
+      // After an eviction the watch first reconciles: whatever pi committed while nothing watched is logged as
+      // updates, so the persisted log covers the chat again and a client's cursor can resume from it (contract C4).
+      if (session !== undefined && !watchWasLive) {
+        await this.ensureSessionWatch(session, { reconcileInitial: true });
+        if (!this.isPendingSubscribe(ws, requestId) || ws.readyState !== 1) return;
+      }
+
       const resumed =
-        watchWasLive &&
         payload.streamId !== undefined &&
         payload.seq !== undefined &&
         this.deps.chatLog.replayable(threadId, payload.streamId, payload.seq);
-
-      // Attach the watch BEFORE reading the snapshot so zero commits can slip through between snapshot and live tail.
-      if (session !== undefined && !watchWasLive) {
-        await this.ensureSessionWatch(session);
-        if (!this.isPendingSubscribe(ws, requestId) || ws.readyState !== 1) return;
-      }
 
       const snapshot = resumed ? undefined : await this.snapshotFor(threadId, watchWasLive);
       if (!this.isPendingSubscribe(ws, requestId) || ws.readyState !== 1) return;
 
       const from = resumed ? payload.seq! : snapshot!.seq;
-      const updates = this.deps.chatLog.after(threadId, from);
+      const updates = this.deps.chatLog
+        .after(threadId, from)
+        .map((update) => (update.entries ? { ...update, entries: update.entries.map(omitToolBodies) } : update));
       const head: ChatEvent[] = snapshot === undefined ? [] : [snapshot];
       const lastSeq = updates.at(-1)?.seq ?? from;
       const activeStreaming = resumed ? (this.streamingEmitted.get(threadId)?.message ?? null) : null;
@@ -664,9 +668,7 @@ export class SessionStreamHub {
       ];
       writeAttachment(ws, { ...attachment, chatSubs });
 
-      if (session !== undefined) {
-        await this.ensureSessionWatch(session, { reconcileInitial: !watchWasLive });
-      }
+      if (session !== undefined) await this.ensureSessionWatch(session);
     } finally {
       this.clearPendingSubscribe(ws, requestId);
     }
@@ -674,7 +676,7 @@ export class SessionStreamHub {
 
   async snapshotFor(threadId: string, preserveSharedBaselines = false): Promise<ChatSnapshot> {
     this.seedFromSockets();
-    const session = this.deps.threads.session(threadId);
+    const session = this.deps.domain.runSync(this.deps.threads.session(threadId));
     let live: LiveState | null = null;
     let rawEntries: readonly { readonly id: unknown }[] = [];
     let queued: QueuedSend[] = [];
@@ -696,6 +698,7 @@ export class SessionStreamHub {
     }
 
     const entries = publicEntries(rawEntries);
+    const window = entryWindow(entries);
     const stamped = this.stampLiveMessage(threadId, live?.generation?.message ?? null);
     const logged = loggedLive(live);
     if (logged === null || logged.run === undefined) {
@@ -716,7 +719,8 @@ export class SessionStreamHub {
       type: "snapshot",
       streamId: stream.streamId,
       seq: stream.seq,
-      entries,
+      entries: window.entries,
+      window: { hasOlder: window.hasOlder, oldestCursor: window.oldestCursor },
       live: logged,
       streaming,
       rev: this.revisions.get(threadId) ?? 0,

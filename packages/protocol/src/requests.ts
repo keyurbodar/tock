@@ -78,6 +78,8 @@ export const Requests = {
   "session.configure": { sessionId: optional(NonEmpty), model: optional(NonEmpty), thinkingLevel: optional(ThinkingLevel) },
   "chat.subscribe": { sessionId: optional(NonEmpty), cursor: optional(NonNegative), streamId: optional(NonEmpty), seq: optional(NonNegative) },
   "events.subscribe": {},
+  "chat.history": { sessionId: NonEmpty, before: NonEmpty, limit: optional(IntIn(1, 60)) },
+  "chat.toolOutput": { sessionId: NonEmpty, entryId: NonEmpty },
   "chat.abort": { sessionId: optional(NonEmpty), operationId: optional(NonEmpty) },
   "chat.steer": { sessionId: optional(NonEmpty), operationId: NonEmpty },
   "ask.answer": { sessionId: optional(NonEmpty), answer: NonEmptyText(8000) },

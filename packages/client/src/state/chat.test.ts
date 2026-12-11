@@ -45,7 +45,7 @@ const streamed = (at: number, text: string): AssistantMessage => ({ role: "assis
  */
 function script(seed: number): Event[] {
   const next = random(seed)
-  const events: Event[] = [{ type: "snapshot", streamId: "s1", seq: 0, entries: [], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [] }]
+  const events: Event[] = [{ type: "snapshot", streamId: "s1", seq: 0, entries: [], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [], window: { hasOlder: false, oldestCursor: null } }]
   let seq = 0
   let id = 0
   let rev = 0
@@ -121,7 +121,7 @@ describe("applyServerEvent", () => {
 })
 
 describe("the bugs this reducer makes impossible", () => {
-  const start: ChatEvent = { type: "snapshot", streamId: "s", seq: 0, entries: [], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [] }
+  const start: ChatEvent = { type: "snapshot", streamId: "s", seq: 0, entries: [], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [], window: { hasOlder: false, oldestCursor: null } }
 
   it("a sent message is drawn once: as a pending bubble until its entry lands, then only by the transcript", () => {
     let state = fold([start, { type: "send", operationId: "op", text: "hey", at: 1 }])
@@ -150,7 +150,7 @@ describe("the bugs this reducer makes impossible", () => {
   it("an acked send settles from recent entries even if a DO restart lost in-memory placements", () => {
     let state = fold([start, { type: "send", operationId: "op", text: "hey", at: 1 }, { type: "acked", operationId: "op" }])
     expect(pendingSends(state)).toHaveLength(1)
-    state = applyServerEvent(state, { type: "snapshot", streamId: "s", seq: 2, entries: [user(1, "hey")], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [] })
+    state = applyServerEvent(state, { type: "snapshot", streamId: "s", seq: 2, entries: [user(1, "hey")], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [], window: { hasOlder: false, oldestCursor: null } })
     expect(pendingSends(state)).toEqual([])
     expect(isWorking(state, true)).toBe(false)
   })
@@ -215,7 +215,7 @@ describe("the bugs this reducer makes impossible", () => {
       { type: "streaming", seq: 1, rev: 1, message: streamed(9, "Hello") },
     ])
     expect(isWorking(state, true)).toBe(true)
-    const resumed: ChatEvent = { type: "snapshot", streamId: "s", seq: 2, entries: [user(1, "hey"), answer(2, 9, "Hello")], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [] }
+    const resumed: ChatEvent = { type: "snapshot", streamId: "s", seq: 2, entries: [user(1, "hey"), answer(2, 9, "Hello")], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [], window: { hasOlder: false, oldestCursor: null } }
     state = applyServerEvent(state, resumed)
     expect(isWorking(state, true)).toBe(false)
     expect(state.entries.map((entry) => entry.id)).toEqual(["1", "2"])
@@ -382,6 +382,7 @@ describe("the bugs this reducer makes impossible", () => {
       steps: [],
       queued: [],
       placed: [],
+      window: { hasOlder: false, oldestCursor: null },
     })
     expect(pendingSends(state)).toEqual([])
     expect(isWorking(state, true)).toBe(false)
@@ -400,6 +401,7 @@ describe("the bugs this reducer makes impossible", () => {
       steps: [],
       queued: [],
       placed: [],
+      window: { hasOlder: false, oldestCursor: null },
     })
     expect(pendingSends(unacked)).toEqual([])
     expect(isWorking(unacked, true)).toBe(false)
@@ -417,6 +419,7 @@ describe("the bugs this reducer makes impossible", () => {
       steps: [],
       queued: [],
       placed: [],
+      window: { hasOlder: false, oldestCursor: null },
     })
     expect(pendingSends(tooOld)).toHaveLength(1)
 
@@ -433,6 +436,7 @@ describe("the bugs this reducer makes impossible", () => {
         steps: [],
         queued: [],
         placed: [],
+        window: { hasOlder: false, oldestCursor: null },
       },
       { type: "send", operationId: "op-again", text: "ok", at: 11_000 },
     ])
@@ -454,6 +458,7 @@ describe("the bugs this reducer makes impossible", () => {
       steps: [],
       queued: [],
       placed: [],
+      window: { hasOlder: false, oldestCursor: null },
     })
     expect(state.error).toBeNull()
   })

@@ -1,5 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { domainOf } from "./support/domain.js";
 import {
   createModels,
   fauxAssistantMessage,
@@ -11,7 +12,7 @@ import type { WorkerEnv as Env } from "../src/worker-env.js";
 import * as memoryModule from "../src/memory/store.js";
 import { createProviderEmbedder, type UnifiedMemory } from "../src/memory/store.js";
 import { createVaultCredentialStore } from "../src/runtime/models.js";
-import type { Vault } from "../src/security/vault.js";
+import type { Vault } from "../src/storage/Vault.js";
 import { assembleMorningBriefSnapshot } from "../src/automation/routine-runner.js";
 import { MORNING_BRIEF_ROUTINE_ID, type RoutineStore } from "../src/automation/routines.js";
 import { resolveFollowupWhen } from "../src/automation/schedule.js";
@@ -223,10 +224,10 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w7-provider-embedder@test"));
     await runInDurableObject(stub, async (instance) => {
       const { vault, memory } = instance as unknown as {
-        vault: Vault;
+        vault: Vault["Service"];
         memory: UnifiedMemory;
       };
-      const credentials = createVaultCredentialStore(vault);
+      const credentials = createVaultCredentialStore(domainOf(instance), vault);
 
       expect(createProviderEmbedder(credentials, {})).toBeNull();
 
@@ -238,7 +239,7 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
         "embedding_credential_missing:openai",
       );
 
-      await vault.set("llm:openai", "sk-vault-openai-embed", "OpenAI key", "llm");
+      await domainOf(instance).runPromise(vault.set("llm:openai", "sk-vault-openai-embed", "OpenAI key", "llm"));
 
       const calls: Array<{ url: string; auth: string | null; body: unknown }> = [];
       vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -283,7 +284,7 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
         input: ["Pulls double espresso at 7am", "Monitors Postgres replica lag"],
       });
 
-      await vault.set("llm:custom", "sk-custom-embed", "Custom key", "llm");
+      await domainOf(instance).runPromise(vault.set("llm:custom", "sk-custom-embed", "Custom key", "llm"));
       const failingEmbedder = createProviderEmbedder(credentials, {
         EMBEDDING_MODEL: "custom/bge-large",
         EMBEDDING_URL: "https://fail.local/v1/embeddings",

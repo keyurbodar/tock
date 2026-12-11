@@ -19,6 +19,7 @@ import {
   CatalogSourceRecords,
   DomainChangedPayload,
   Entries,
+  EntryRecord,
   FileRows,
   McpServerViews,
   NeedsKind,
@@ -34,6 +35,7 @@ import {
   SubagentRecords,
   ThreadMeta,
   ThreadPage,
+  ToolResultContent,
   WorkspaceFileEntries,
   WorkspaceFileEntry,
   WorkspaceFolderEntries,
@@ -63,6 +65,8 @@ const ChatSendResponse = Open({
 
 /** What this client's asks can answer: the response schema per tag, and `unknown` where one is not written yet. */
 const ResponseSchemas = {
+  "chat.history": Schema.Struct({ entries: Entries, hasOlder: Schema.Boolean, oldestCursor: Schema.NullOr(Schema.String) }),
+  "chat.toolOutput": Schema.Struct({ body: ToolResultContent, entry: EntryRecord }),
   "chat.send": ChatSendResponse,
   "chat.steer": ChatSendResponse,
   "chat.abort": Schema.Struct({ aborted: Schema.Boolean, queued: Schema.optional(Schema.Array(QueuedSend)) }),
@@ -323,6 +327,8 @@ export const RpcProtocol = RpcGroup.make(
   unary("session.configure", Schema.Unknown),
   streamed("chat.subscribe", ChatEvent),
   streamed("events.subscribe", AppEvent),
+  unary("chat.history", ResponseSchemas["chat.history"]),
+  unary("chat.toolOutput", ResponseSchemas["chat.toolOutput"]),
   unary("chat.abort", ResponseSchemas["chat.abort"]),
   unary("chat.steer", ResponseSchemas["chat.steer"]),
   unary("ask.answer", ResponseSchemas["ask.answer"]),
