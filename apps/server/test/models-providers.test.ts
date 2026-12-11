@@ -32,7 +32,7 @@ describe("connecting a model provider", () => {
     expect(ids(await kiko.call("models.list", {}))).toEqual(["acme/deep", "acme/fast", "beta/b1"]);
     expect(ids(await kiko.call("models.list", { provider: "beta" }))).toEqual(["beta/b1"]);
     kiko.close();
-  }, 20_000);
+  });
 
   it("fails the connection and the model list when the stored credentials cannot be read back", async () => {
     const kiko = await connect("providers-adopt-unreadable@test");
@@ -44,7 +44,7 @@ describe("connecting a model provider", () => {
     expect(((await kiko.call("settings.get")) as OwnerSettings).model).toBeNull();
     expect(await kiko.fails("models.list", {})).toEqual({ code: "request_failed", message: "vault unreadable" });
     kiko.close();
-  }, 20_000);
+  });
 });
 
 describe("models.refresh", () => {
@@ -58,5 +58,5 @@ describe("models.refresh", () => {
     refresh.mockRejectedValueOnce(new Error("catalog offline"));
     expect(await kiko.fails("models.refresh", {})).toEqual({ code: "request_failed", message: "catalog offline" });
     kiko.close();
-  }, 20_000);
+  });
 });

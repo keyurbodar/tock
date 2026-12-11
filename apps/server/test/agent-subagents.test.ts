@@ -39,7 +39,7 @@ describe("the subagent tools", () => {
     await until(() => aboutChild("session.status") || undefined, "the child's run status");
     await until(() => aboutChild("thread.meta") || undefined, "the child's thread row");
     kiko.close();
-  }, 60_000);
+  });
 
   it("cancel a running child by its task id, and say when there is nothing to cancel", async () => {
     let taskId = "";
@@ -74,7 +74,7 @@ describe("the subagent tools", () => {
     const { subagents } = await kiko.call("subagent.list", { parentThreadId: main });
     expect(subagents.find((subagent) => subagent.taskId === taskId)?.status).toBe("cancelled");
     kiko.close();
-  }, 60_000);
+  });
 
   it("run a background child on the owner's background model", async () => {
     const kiko = await connect("agent-subagents-background@test");
@@ -92,7 +92,7 @@ describe("the subagent tools", () => {
     expect(subagents).toEqual([expect.objectContaining({ title: "Night shift", status: "completed", model: expect.stringMatching(/\/night$/) })]);
     expect((await kiko.messages(subagents[0]!.childThreadId)).find((message) => message.role === "assistant")).toMatchObject({ model: "night" });
     kiko.close();
-  }, 60_000);
+  });
 
   it("fail a child whose model the harness will not set", async () => {
     const kiko = await connect("agent-subagents-model-fault@test", scriptedAgent({}));
@@ -109,5 +109,5 @@ describe("the subagent tools", () => {
     });
     expect(failure).toMatchObject({ _tag: "SubagentStartFailed", detail: expect.stringContaining("model refused") });
     kiko.close();
-  }, 30_000);
+  });
 });

@@ -28,7 +28,7 @@ describe("queued sends", () => {
     expect((await until(() => empty.last("snapshot"), "the drained snapshot")).queued).toEqual([]);
     expect(feed.last("update")).toBeDefined();
     kiko.close();
-  }, 30_000);
+  });
 
   it("a send while the run waits on an ask ends that run, clears the ask and runs the message as the next turn", async () => {
     const kiko = await connect("queue-ends-ask@test", [askBranch(), fauxAssistantMessage(fauxText("Stopped, as you asked."))]);
@@ -48,7 +48,7 @@ describe("queued sends", () => {
     expect((await kiko.call("session.list")).threads.find((row) => row.id === sessionId)?.needs ?? null).toBeNull();
     expect((await kiko.fails("ask.answer", { sessionId, answer: "main" })).message).toContain("no_pending_ask");
     kiko.close();
-  }, 30_000);
+  });
 
   it("answers the ask first when the picks and a message go together, and keeps the message", async () => {
     const kiko = await connect("queue-ask@test", [askBranch(), fauxAssistantMessage(fauxText("Based on main.")), fauxAssistantMessage(fauxText("Running the long job."))]);
@@ -67,7 +67,7 @@ describe("queued sends", () => {
     expect(userTexts(list).some((text) => text.includes("run the long job"))).toBe(true);
     expect(feed.last("synced")).toBeDefined();
     kiko.close();
-  }, 30_000);
+  });
 
   it("Stop aborts the run but keeps the queued send, which then runs", async () => {
     const kiko = await connect("queue-abort@test", [askBranch(), fauxAssistantMessage(fauxText("Second answered."))]);
@@ -81,7 +81,7 @@ describe("queued sends", () => {
     const list = await kiko.reply(sessionId, "Second answered.");
     expect(userTexts(list).some((text) => text.includes("second message queued"))).toBe(true);
     kiko.close();
-  }, 30_000);
+  });
 
   it("Stop on a chat waiting on an ask settles the ask for every surface", async () => {
     const kiko = await connect("queue-abort-ask@test", [askBranch()]);
@@ -103,5 +103,5 @@ describe("queued sends", () => {
     expect((await kiko.fails("ask.answer", { sessionId, answer: "main" })).message).toContain("no_pending_ask");
     expect(feed.last("update")).toBeDefined();
     kiko.close();
-  }, 30_000);
+  });
 });

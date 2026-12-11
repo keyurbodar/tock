@@ -37,7 +37,7 @@ describe("skills over RPC", () => {
     expect(await kiko.call("skill.delete", { name: "trip-planner" })).toEqual({ deleted: false });
     expect(await kiko.fails("skill.update", { name: "nobody", description: "x", bodyMd: "# x" })).toEqual({ code: "skill_not_found", message: "skill_not_found:nobody" });
     kiko.close();
-  }, 30_000);
+  });
 
   it("imports a skill from GitHub and refuses a source it cannot reach", async () => {
     const kiko = await connect("skills-import-rpc@test");
@@ -50,5 +50,5 @@ describe("skills over RPC", () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"));
     expect(await kiko.fails("skill.import", { source: "acme/other" })).toEqual({ code: "request_failed", message: expect.stringMatching(/^skill_fetch_unreachable:/) });
     kiko.close();
-  }, 30_000);
+  });
 });

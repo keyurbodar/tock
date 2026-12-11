@@ -7,6 +7,8 @@ import { connect, until, type Message } from "./support/rpc.js";
 
 afterEach(() => vi.restoreAllMocks());
 
+const WAITS_FOR_A_REAL_DO_ALARM_MS = 30_000;
+
 const script = () => [
   fauxAssistantMessage([fauxToolCall("schedule_followup", { note: "check the deploy", delaySeconds: 1 })], { stopReason: "toolUse" }),
   fauxAssistantMessage(fauxText("Will do.")),
@@ -28,7 +30,7 @@ describe("a scheduled follow-up", () => {
     }, "the follow-up turn");
     expect(said(list, "user", "[scheduled-followup] check the deploy")).toBe(true);
     kiko.close();
-  }, 30_000);
+  }, WAITS_FOR_A_REAL_DO_ALARM_MS);
 
   it("runs its turn on a later attempt when pi refuses the first", async () => {
     const kiko = await connect("followup-retry@test", script());
@@ -40,5 +42,5 @@ describe("a scheduled follow-up", () => {
     });
     await until(async () => (said(await kiko.messages(chat), "assistant", "Deploy looks healthy.") ? true : undefined), "the retried follow-up turn");
     kiko.close();
-  }, 30_000);
+  }, WAITS_FOR_A_REAL_DO_ALARM_MS);
 });

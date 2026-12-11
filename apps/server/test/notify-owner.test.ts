@@ -31,7 +31,7 @@ describe("notify_owner", () => {
     const pushed = await until(() => kiko.events.find((event) => event.event === "notification.push"), "the push announcement");
     expect(pushed.payload).toMatchObject({ title: "Build green", body: "All checks passed", urgency: "low" });
     kiko.close();
-  }, 20_000);
+  });
 
   it("queues low and normal alerts during quiet hours and lets an urgent one through", async () => {
     const kiko = await connect(
@@ -54,5 +54,5 @@ describe("notify_owner", () => {
     const queued = () => kiko.events.filter((event) => event.event === "notification.queued").map((event) => (event.payload as { title: string }).title);
     expect(await until(() => (queued().length >= 2 ? queued() : undefined), "the queued announcements")).toEqual(["FYI", "Summary"]);
     kiko.close();
-  }, 20_000);
+  });
 });

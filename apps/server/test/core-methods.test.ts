@@ -23,7 +23,7 @@ describe("core socket methods", () => {
     expect(await kiko.fails("session.configure", { sessionId: draft, thinkingLevel: "low" })).toEqual(unknownThread);
     expect(await kiko.fails("surface.action", { sessionId: draft, surfaceId: "s", version: 1, target: "t" })).toEqual(unknownThread);
     kiko.close();
-  }, 30_000);
+  });
 
   it("reads the owner, lists and refreshes models, and refuses a model spec it cannot parse", async () => {
     const kiko = await connect("core-models@test", [fauxAssistantMessage(fauxText("hi"))]);
@@ -45,7 +45,7 @@ describe("core socket methods", () => {
     expect(await kiko.fails("settings.update", { patch: { model: "no-provider" } })).toEqual({ code: "request_failed", message: "invalid_model_spec" });
     expect(await kiko.fails("session.configure", { model: "no-provider" })).toEqual({ code: "request_failed", message: "invalid_model_spec" });
     kiko.close();
-  }, 30_000);
+  });
 
   it("configures a sent chat's pi session and steers nothing when no send is queued", async () => {
     const kiko = await connect("core-configure@test", [fauxAssistantMessage(fauxText("configured reply"))]);
@@ -58,7 +58,7 @@ describe("core socket methods", () => {
     expect(await kiko.call("chat.steer", { sessionId: threadId, operationId: "op-none" })).toEqual({ accepted: false, queued: [] });
     expect(await kiko.fails("chat.toolOutput", { sessionId: threadId, entryId: "missing" })).toEqual({ code: "request_failed", message: "tool_output_not_found" });
     kiko.close();
-  }, 30_000);
+  });
 
   it("shares a visual by a signed link and refuses one that does not exist", async () => {
     const kiko = await connect("core-visual@test");
@@ -72,7 +72,7 @@ describe("core socket methods", () => {
     expect(shared.exp).toBeGreaterThan(Date.now());
     expect(await kiko.fails("visual.share", { visualId: "missing" })).toEqual({ code: "request_failed", message: "visual_not_found:missing" });
     kiko.close();
-  }, 30_000);
+  });
 
   it("runs a surface action as the chat's next turn and refuses a target the surface does not have", async () => {
     const kiko = await connect("core-surface@test", [fauxAssistantMessage(fauxText("first reply")), fauxAssistantMessage(fauxText("action handled"))]);
@@ -109,5 +109,5 @@ describe("core socket methods", () => {
     const list = await kiko.reply(threadId, "action handled");
     expect(userTexts(list).some((text) => text.includes("[surface-action]") && text.includes("deploy_now"))).toBe(true);
     kiko.close();
-  }, 30_000);
+  });
 });

@@ -35,7 +35,7 @@ describe("stored files over RPC", () => {
     expect(names(await kiko.call("file.list", {}))).toEqual(["itinerary.txt"]);
     expect(await kiko.call("file.delete", { fileId: shared.id })).toEqual({ deleted: false });
     kiko.close();
-  }, 30_000);
+  });
 });
 
 describe("workspace refusals over RPC", () => {
@@ -59,5 +59,5 @@ describe("workspace refusals over RPC", () => {
       del: { code: "request_failed", message: "workspace_path_invalid:../etc" },
     });
     kiko.close();
-  }, 30_000);
+  });
 });

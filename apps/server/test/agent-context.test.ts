@@ -37,7 +37,7 @@ describe("what a turn tells the model and the app", () => {
       expect(flat).toContain(line);
     }
     kiko.close();
-  }, 60_000);
+  });
 
   it("announces the tasks, cards and workspace files a turn changes", async () => {
     const kiko = await connect(
@@ -59,5 +59,5 @@ describe("what a turn tells the model and the app", () => {
     await announced("surface.updated", (payload) => payload.title === "Budget");
     await announced("workspace.updated", (payload) => payload.path === "/workspace/notes.md");
     kiko.close();
-  }, 60_000);
+  });
 });

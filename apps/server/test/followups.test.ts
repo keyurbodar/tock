@@ -35,5 +35,5 @@ describe("suggest_followups", () => {
     expect(JSON.stringify(toolResult(list, "suggest_followups")?.content)).toContain('\\"shown\\":3');
     expect(kiko.events.some((event) => event.event.includes("followup"))).toBe(false);
     kiko.close();
-  }, 20_000);
+  });
 });

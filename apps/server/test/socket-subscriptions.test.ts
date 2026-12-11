@@ -71,7 +71,7 @@ describe("chat subscriptions on a socket", () => {
     expect(raw.of("sub-1").filter((frame) => frame._tag === "Chunk" && JSON.stringify(frame).includes("Second."))).toEqual([]);
     raw.ws.close();
     kiko.close();
-  }, 30_000);
+  });
 
   it("stops the pi watch of a chat once no socket views it, and keeps it while one still does", async () => {
     const owner = "sub-idle-watch@test";
@@ -101,7 +101,7 @@ describe("chat subscriptions on a socket", () => {
     await until(() => (watches[0]!.stopped ? true : undefined), "the idle watch stopping");
     leaving.ws.close();
     staying.ws.close();
-  }, 30_000);
+  });
 
   it("answers a subscription to a chat whose pi session is gone with a failure", async () => {
     const owner = "sub-orphan@test";
@@ -121,5 +121,5 @@ describe("chat subscriptions on a socket", () => {
     expect(exit.exit?.cause?.[0]?._tag).toBe("Fail");
     raw.ws.close();
     kiko.close();
-  }, 30_000);
+  });
 });

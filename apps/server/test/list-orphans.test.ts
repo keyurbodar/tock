@@ -50,7 +50,7 @@ describe("a thread whose pi session is gone", () => {
     expect(kept?.title).toBe("A chat pi forgot");
     expect(kept?.messageCount).toBe(4);
     kiko.close();
-  }, 20_000);
+  });
 
   it("never fails session.search or session.settled either", async () => {
     const kiko = await connect("orphan-search@test", replies());
@@ -66,7 +66,7 @@ describe("a thread whose pi session is gone", () => {
     const again = await kiko.call("session.list");
     expect(again.threads.map((row) => row.id)).toContain(real);
     kiko.close();
-  }, 20_000);
+  });
 });
 
 describe("listing a thread whose pi session is gone", () => {
@@ -81,5 +81,5 @@ describe("listing a thread whose pi session is gone", () => {
     );
     warn.mockRestore();
     kiko.close();
-  }, 20_000);
+  });
 });

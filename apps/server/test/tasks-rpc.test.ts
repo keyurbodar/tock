@@ -35,7 +35,7 @@ describe("tasks and deliverables over RPC", () => {
     expect(titles(await kiko.call("task.list", { status: "all" }))).toEqual(["Book Lisbon flights"]);
     expect(await kiko.call("task.delete", { taskId: visa.id })).toEqual({ deleted: false });
     kiko.close();
-  }, 30_000);
+  });
 
   it("lists a task's deliverables and deletes one once", async () => {
     const kiko = await connect("deliverables-rpc@test");
@@ -57,5 +57,5 @@ describe("tasks and deliverables over RPC", () => {
     expect(await kiko.call("deliverable.list", { taskId: published.taskId })).toEqual({ deliverables: [] });
     expect(await kiko.call("deliverable.delete", { deliverableId: published.itinerary.id })).toEqual({ deleted: false });
     kiko.close();
-  }, 30_000);
+  });
 });
