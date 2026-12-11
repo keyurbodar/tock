@@ -19,21 +19,24 @@ const parsed = (text: string): unknown => {
   }
 };
 
-export const scriptedAgent = (turns: Readonly<Record<string, readonly Step[]>>, steps = 60): FauxResponseStep[] => {
-  const respond: FauxResponseStep = (context) => {
+export const scriptedAgent = (turns: Readonly<Record<string, readonly Step[]>>, options: { readonly stallOn?: string; readonly steps?: number } = {}): FauxResponseStep[] => {
+  const respond: FauxResponseStep = (context, streamOptions) => {
     const messages: readonly Message[] = context.messages;
     const lastUser = messages.findLastIndex((message) => message.role === "user");
     const userText = textOf(messages[lastUser]?.content);
     const done = messages
       .slice(lastUser + 1)
       .flatMap((message) => (message.role === "toolResult" ? [{ name: message.toolName, isError: message.isError, value: parsed(textOf(message.content)) }] : []));
+    if (options.stallOn !== undefined && userText.includes(options.stallOn)) {
+      return new Promise((_, reject) => streamOptions?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+    }
     const key = Object.keys(turns).find((candidate) => userText.includes(candidate));
     const step = key === undefined ? undefined : turns[key]![done.length];
     if (!step) return fauxAssistantMessage(fauxText(`done: ${userText}`));
     const call = step(done);
     return fauxAssistantMessage([fauxToolCall(call.name, call.args, { id: `call-${done.length}` })], { stopReason: "toolUse" });
   };
-  return Array.from({ length: steps }, () => respond);
+  return Array.from({ length: options.steps ?? 60 }, () => respond);
 };
 
 export const toolOutcomes = (messages: readonly { role: string; toolName?: string; content: unknown; isError?: boolean }[]): ToolOutcome[] =>
