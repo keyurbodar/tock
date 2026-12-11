@@ -60,7 +60,7 @@ export class Mcp extends Context.Service<
       policy?: McpToolPolicy,
       /** Only for a brand-new server; an existing server keeps its ID so client and OAuth registrations stay valid. */
       explicitId?: string,
-    ) => Effect.Effect<McpServerRecord>;
+    ) => Effect.Effect<McpServerRecord, McpServerError>;
     readonly connectOAuth: (
       name: string,
       url: string,
