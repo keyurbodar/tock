@@ -17,7 +17,7 @@ import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { Visuals } from "../src/storage/Visuals.js";
-import type { WorkspaceStore } from "../src/files/workspace.js";
+import type { Workspace } from "../src/files/Workspace.js";
 import type { Guards } from "../src/runtime/Guards.js";
 import { isBackgroundReadOnlyViolation } from "../src/runtime/resilience.js";
 import {
@@ -33,6 +33,7 @@ import type { RoutineStore } from "../src/automation/routines.js";
 import type { Vault } from "../src/storage/Vault.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import type { WebhookStore } from "../src/automation/webhooks.js";
+import { workspaceOf } from "./support/domain.js";
 
 const testEnv = env as unknown as Env;
 
@@ -47,7 +48,7 @@ interface DOInternals {
   routines: RoutineStore;
   files: FileStore;
   skills: Skills["Service"];
-  workspace: WorkspaceStore;
+  workspace: Workspace["Service"];
   surfaces: Surfaces["Service"];
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
@@ -286,7 +287,7 @@ describe("Wave 3 W11: tool spillover, webhook/followup tools, and workspace upgr
         expect(bigParsed.ok).toBe(true);
         expect(bigParsed.spilled).toBe(true);
         expect(bigParsed.totalItems).toBe(180);
-        const fullRaw = doInst.workspace.read(bigParsed.path);
+        const fullRaw = workspaceOf(doInst).read(bigParsed.path);
         expect(fullRaw).toBe(bigBody);
       } finally {
         globalThis.fetch = origFetch;
@@ -302,29 +303,29 @@ describe("Wave 3 W11: tool spillover, webhook/followup tools, and workspace upgr
       const staleTs = now - SPILLOVER_SCRATCH_TTL_MS - 60_000;
       const freshTs = now - 60_000;
 
-      doInst.workspace.write("/workspace/.scratch/stale-old.json", "stale-data", {
+      workspaceOf(doInst).write("/workspace/.scratch/stale-old.json", "stale-data", {
         recordRevision: false,
         now: staleTs,
       });
-      doInst.workspace.write("/workspace/.scratch/fresh-keep.json", "fresh-data", {
+      workspaceOf(doInst).write("/workspace/.scratch/fresh-keep.json", "fresh-data", {
         recordRevision: false,
         now: freshTs,
       });
-      doInst.workspace.write("/workspace/notes/permanent.md", "keep me forever", {
+      workspaceOf(doInst).write("/workspace/notes/permanent.md", "keep me forever", {
         now: staleTs,
       });
 
       const payload = "x".repeat(9_000);
       for (let i = 1; i < SPILLOVER_PRUNE_EVERY; i++) {
-        spillToolResult(doInst.workspace, payload, { prefix: "batch", now });
+        doInst.domain.runSync(spillToolResult(doInst.workspace, payload, { prefix: "batch", now }));
       }
-      expect(doInst.workspace.read("/workspace/.scratch/stale-old.json")).toBe("stale-data");
+      expect(workspaceOf(doInst).read("/workspace/.scratch/stale-old.json")).toBe("stale-data");
 
-      spillToolResult(doInst.workspace, payload, { prefix: "batch", now });
+      doInst.domain.runSync(spillToolResult(doInst.workspace, payload, { prefix: "batch", now }));
 
-      expect(doInst.workspace.read("/workspace/.scratch/stale-old.json")).toBeNull();
-      expect(doInst.workspace.read("/workspace/.scratch/fresh-keep.json")).toBe("fresh-data");
-      expect(doInst.workspace.read("/workspace/notes/permanent.md")).toBe("keep me forever");
+      expect(workspaceOf(doInst).read("/workspace/.scratch/stale-old.json")).toBeNull();
+      expect(workspaceOf(doInst).read("/workspace/.scratch/fresh-keep.json")).toBe("fresh-data");
+      expect(workspaceOf(doInst).read("/workspace/notes/permanent.md")).toBe("keep me forever");
     });
   });
 
@@ -468,7 +469,7 @@ describe("Wave 3 W11: tool spillover, webhook/followup tools, and workspace upgr
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w11-workspace-upgrade@test")) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
-      const ws = doInst.workspace;
+      const ws = workspaceOf(doInst);
 
       ws.write("/workspace/src/app.ts", "const a = 1;  \r\nconst b = 2;\t\r\nconst c = 3;\r\n");
       ws.edit("/workspace/src/app.ts", "const a = 1;\nconst b = 2;", "const a = 10;\nconst b = 20;");

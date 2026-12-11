@@ -3,7 +3,7 @@ import { publicUrl, readCapped } from "../lib/http.js";
 import type { Vault } from "../storage/Vault.js";
 import { toStoredFileSummary, type FileStore, type StoredFileSummary } from "./store.js";
 import { unzipFiltered } from "./zip.js";
-import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "./workspace.js";
+import { MAX_WORKSPACE_FILE_BYTES, type Workspace } from "./Workspace.js";
 
 const MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 30_000;
@@ -72,7 +72,7 @@ const EXT_TO_MIME: Readonly<Record<string, string>> = {
 export interface DownloadUrlDeps {
   readonly domain: DomainRuntime;
   readonly files: FileStore;
-  readonly workspace: WorkspaceStore;
+  readonly workspace: Workspace["Service"];
   readonly vault: Vault["Service"];
   readonly fetcher?: typeof fetch;
 }
@@ -435,7 +435,7 @@ export async function downloadUrlToKiko(
       }
       const rel = commonRoot ? entry.path.slice(commonRoot.length) : entry.path;
       const target = prefix ? `${prefix}/${rel}` : rel;
-      deps.workspace.write(target, entryText);
+      deps.domain.runSync(deps.workspace.write(target, entryText));
       writtenPaths.push(target);
     }
 
@@ -468,7 +468,7 @@ export async function downloadUrlToKiko(
     } catch {
       return { ok: false, error: "invalid_utf8_cannot_write_to_workspace" };
     }
-    const saved = deps.workspace.write(input.workspacePath, text);
+    const saved = deps.domain.runSync(deps.workspace.write(input.workspacePath, text));
     return {
       ok: true,
       url: current.href,

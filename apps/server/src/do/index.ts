@@ -27,7 +27,7 @@ import { Threads } from "../channels/Threads.js";
 import type { Env } from "../env.js";
 import { exportPortableZip } from "../files/backup-export.js";
 import { FileStore } from "../files/store.js";
-import { WorkspaceStore } from "../files/workspace.js";
+import { Workspace } from "../files/Workspace.js";
 import { Guards } from "../runtime/Guards.js";
 import { isTriageSession } from "../lib/text.js";
 import { CatalogStore } from "../mcp/catalog-store.js";
@@ -104,7 +104,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly subagents: SubagentPool;
   private readonly files: FileStore;
   private readonly skills: Skills["Service"];
-  private readonly workspace: WorkspaceStore;
+  private readonly workspace: Workspace["Service"];
   private readonly pipelines: PipelineStore;
   private readonly reports: Reports["Service"];
   private readonly surfaces: Surfaces["Service"];
@@ -257,13 +257,21 @@ export class TockDO extends DurableObject<Env> {
       listPlugins: () => this.domain.runSync(this.plugins.list()),
       listSkills: () => this.domain.runSync(this.skills.list()),
     });
-    this.workspace = new WorkspaceStore(ctx.storage.sql, ctx.storage);
+    this.workspace = this.domain.runSync(Workspace);
     this.routines = new RoutineStore(ctx.storage.sql, this.scheduler);
     this.pipelines = new PipelineStore(ctx.storage.sql, this.scheduler);
     this.reports = this.domain.runSync(Reports);
     this.surfaces = this.domain.runSync(Surfaces);
     this.visuals = this.domain.runSync(Visuals);
-    this.artifacts = new ArtifactStore(ctx.storage.sql, { workspace: this.workspace, scheduler: this.scheduler });
+    this.artifacts = new ArtifactStore(ctx.storage.sql, {
+      workspace: {
+        read: (path) => this.domain.runSync(this.workspace.read(path)),
+        write: (path, content) => this.domain.runSync(this.workspace.write(path, content)),
+        delete: (path) => this.domain.runSync(this.workspace.delete(path)),
+        list: (prefix) => this.domain.runSync(this.workspace.list(prefix)),
+      },
+      scheduler: this.scheduler,
+    });
     this.emails = new EmailStore(ctx.storage.sql);
     this.webhooks = new WebhookStore(ctx.storage.sql);
     this.tasks = this.domain.runSync(Tasks);
@@ -664,8 +672,8 @@ export class TockDO extends DurableObject<Env> {
     await this.lifecycle.start();
     return this.domain.runSync(this.threads.list()).map((c) => ({ id: c.id, title: c.meta.title ?? c.title, preview: c.preview, unread: c.meta.unread, archived: c.meta.archived, folder: c.meta.folder }));
   }
-  async readWorkspaceFile(path: string) { await this.lifecycle.start(); return { path, content: this.workspace.read(path) }; }
-  async readWorkspaceEntry(path: string) { await this.lifecycle.start(); return this.workspace.readEntry(path); }
+  async readWorkspaceFile(path: string) { await this.lifecycle.start(); return { path, content: this.domain.runSync(this.workspace.read(path)) }; }
+  async readWorkspaceEntry(path: string) { await this.lifecycle.start(); return this.domain.runSync(this.workspace.readEntry(path)); }
   async renderAutoContext(query: string, channelId?: string) { await this.lifecycle.start(); return this.domain.runSync(this.memory.renderAutoContext(query, channelId)); }
   async listMemoryRevisions(limit = 20) { await this.lifecycle.start(); return this.domain.runSync(this.memory.listCoreRevisions(limit)); }
   async restoreMemoryRevision(revisionId: number) { await this.lifecycle.start(); return this.domain.runSync(this.memory.restoreCoreRevision(revisionId)); }

@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
+import type { Workspace } from "../../src/files/Workspace.js";
 import * as Mcp from "../../src/mcp/Mcp.js";
 import * as Embeddings from "../../src/memory/Embeddings.js";
 import * as Memory from "../../src/memory/Memory.js";
@@ -197,6 +198,12 @@ export const syncView = <S extends object>(
       };
     },
   }) as unknown as Mixed<S, never>;
+
+/** A TockDO instance's Workspace with every method run synchronously, for tests written against WorkspaceStore. */
+export const workspaceOf = (instance: unknown) => {
+  const { domain, workspace } = instance as { readonly domain: DomainRuntime; readonly workspace: Workspace["Service"] };
+  return syncView(domain, workspace);
+};
 
 const MEMORY_ASYNC = [
   "searchHybrid",

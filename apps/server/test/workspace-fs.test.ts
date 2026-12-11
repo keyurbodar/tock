@@ -1,14 +1,15 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import type { WorkspaceStore } from "../src/files/workspace.js";
+import type { Workspace } from "../src/files/Workspace.js";
 import { DEFAULT_LOCAL_OWNER } from "../src/security/access.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect } from "./support/rpc.js";
+import { workspaceOf } from "./support/domain.js";
 
 const testEnv = env as unknown as Env;
 
 interface DOInternals {
-  workspace: WorkspaceStore;
+  workspace: Workspace["Service"];
 }
 
 describe("workspace filesystem RPCs and raw HTTP serving", () => {
@@ -131,7 +132,7 @@ describe("workspace filesystem RPCs and raw HTTP serving", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(DEFAULT_LOCAL_OWNER));
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
-      doInst.workspace.write("/workspace/shared/hello.ts", "export const x = 42;\n");
+      workspaceOf(doInst).write("/workspace/shared/hello.ts", "export const x = 42;\n");
     });
 
     // Missing path -> 400

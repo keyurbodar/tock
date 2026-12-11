@@ -2,16 +2,15 @@ import * as Effect from "effect/Effect";
 import { SELF, env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { domainOf } from "./support/domain.js";
-import { freshGuards } from "./support/domain.js";
+import { freshGuards, workspaceOf } from "./support/domain.js";
 import { classifyAppFailure, toolResultError } from "../src/mcp/policy.js";
 import { isOfficialRegistryEndpoint, sameEndpoint } from "../src/mcp/catalog.js";
 import { clipToolResult, stableJson, TurnBudget } from "../src/runtime/Guards.js";
-import { normalizeWorkspacePath } from "../src/files/workspace.js";
+import { normalizeWorkspacePath } from "../src/files/workspace-tree.js";
 import { validatePipeline } from "../src/automation/pipelines.js";
 import { sha256Base64Url } from "../src/lib/crypto.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import type { Memory } from "../src/memory/Memory.js";
-import type { WorkspaceStore } from "../src/files/workspace.js";
 import type { Threads } from "../src/channels/Threads.js";
 import type { RoutineStore } from "../src/automation/routines.js";
 
@@ -120,10 +119,8 @@ describe("Coworkers port: Phases 1–5", () => {
 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("ws-routines@test"));
     await runInDurableObject(stub, async (instance) => {
-      const { workspace, routines } = instance as unknown as {
-        workspace: WorkspaceStore;
-        routines: RoutineStore;
-      };
+      const { routines } = instance as unknown as { routines: RoutineStore };
+      const workspace = workspaceOf(instance);
       workspace.write("/workspace/scripts/check.ts", "return { ok: true, count: 42 };");
       expect(workspace.readScript("check")).toContain("count: 42");
       workspace.edit("/workspace/scripts/check.ts", "42", "99");

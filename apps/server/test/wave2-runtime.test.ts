@@ -17,7 +17,7 @@ import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { Visuals } from "../src/storage/Visuals.js";
-import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "../src/files/workspace.js";
+import { MAX_WORKSPACE_FILE_BYTES, type Workspace } from "../src/files/Workspace.js";
 import {
   UPDATE_AFTER_MS,
   Guards,
@@ -46,7 +46,7 @@ interface DOInternals {
   routines: RoutineStore;
   files: FileStore;
   skills: Skills["Service"];
-  workspace: WorkspaceStore;
+  workspace: Workspace["Service"];
   surfaces: Surfaces["Service"];
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
@@ -754,7 +754,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
 
       // 3. spillover marks truncated: true + storedBytes and honest hint when exceeding MAX_WORKSPACE_FILE_BYTES
       const hugePayload = "😀".repeat(Math.ceil((MAX_WORKSPACE_FILE_BYTES + 2048) / 4));
-      const spilled = spillToolResult(doInst.workspace, hugePayload, { prefix: "huge" });
+      const spilled = doInst.domain.runSync(spillToolResult(doInst.workspace, hugePayload, { prefix: "huge" }));
       expect(spilled.spilled).toBe(true);
       if (spilled.spilled) {
         expect(spilled.envelope.truncated).toBe(true);

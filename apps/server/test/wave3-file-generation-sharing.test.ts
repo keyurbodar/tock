@@ -18,7 +18,7 @@ import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { Visuals } from "../src/storage/Visuals.js";
-import type { WorkspaceStore } from "../src/files/workspace.js";
+import type { Workspace } from "../src/files/Workspace.js";
 import { unzipFiltered } from "../src/files/zip.js";
 import type { Guards } from "../src/runtime/Guards.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
@@ -28,6 +28,7 @@ import type { RoutineStore } from "../src/automation/routines.js";
 import type { Vault } from "../src/storage/Vault.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import type { WebhookStore } from "../src/automation/webhooks.js";
+import { workspaceOf } from "./support/domain.js";
 
 const testEnv = env as unknown as Env;
 
@@ -42,7 +43,7 @@ interface DOInternals {
   routines: RoutineStore;
   files: FileStore;
   skills: Skills["Service"];
-  workspace: WorkspaceStore;
+  workspace: Workspace["Service"];
   surfaces: Surfaces["Service"];
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
@@ -394,7 +395,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
 
       const pngBytes = makeTestPng(800, 600);
       const pngMeta = await doInst.files.put("diagram.png", "image/png", pngBytes, "sess-zip");
-      doInst.workspace.write("/workspace/notes.md", "# Bundle Notes\nIncluded from workspace.");
+      workspaceOf(doInst).write("/workspace/notes.md", "# Bundle Notes\nIncluded from workspace.");
       const inlineJson = JSON.stringify({ bundled: true, count: 3 }, null, 2);
 
       const zipRes = await callTool(
@@ -504,7 +505,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
 
       const pngMeta = await doInst.files.put("hero screenshot.png", "image/png", pngBytes, "sess-media");
       const mp4Meta = await doInst.files.put("product-demo.mp4", "video/mp4", mp4Bytes, "sess-media");
-      doInst.workspace.write("/workspace/release-notes.md", "# Release 2.0\nRange streaming ready.");
+      workspaceOf(doInst).write("/workspace/release-notes.md", "# Release 2.0\nRange streaming ready.");
 
       const pngSearch = JSON.parse(
         firstText(await callTool(ext, "file_read", { query: "png" }, "sess-media")),
@@ -611,7 +612,7 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w12-djs@test")) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
-      doInst.workspace.write("/workspace/draft.md", "# Codemode Draft\nShared via djs.");
+      workspaceOf(doInst).write("/workspace/draft.md", "# Codemode Draft\nShared via djs.");
 
       const run = await doInst.djs.runCode(`
         const single = await kiko.createFile({
@@ -696,9 +697,9 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
 
       const doInst = instance as unknown as DOInternals;
       // Workspace edit preserves literal "$" patterns ($&, $$, $1).
-      doInst.workspace.write("/workspace/price.txt", "price: PLACEHOLDER");
-      doInst.workspace.edit("/workspace/price.txt", "PLACEHOLDER", "$& $$ $1 $99");
-      expect(doInst.workspace.read("/workspace/price.txt")).toBe("price: $& $$ $1 $99");
+      workspaceOf(doInst).write("/workspace/price.txt", "price: PLACEHOLDER");
+      workspaceOf(doInst).edit("/workspace/price.txt", "PLACEHOLDER", "$& $$ $1 $99");
+      expect(workspaceOf(doInst).read("/workspace/price.txt")).toBe("price: $& $$ $1 $99");
 
       // Visuals["Service"].renderDocument checks expectedNonce when supplied.
       const vis = doInst.domain.runSync(doInst.visuals.upsert({

@@ -14,11 +14,7 @@ import { executeRoutine } from "../automation/routine-runner.js";
 import { summarizeSend } from "../channels/summary.js";
 import { isThreadId, type SettledCursor } from "../channels/Threads.js";
 import { searchStoredFiles } from "../files/store.js";
-import {
-  channelIdFromWorkspacePath,
-  folderFromWorkspacePath,
-  normalizeWorkspacePath,
-} from "../files/workspace.js";
+import { channelIdFromWorkspacePath, folderFromWorkspacePath } from "../files/workspace-tree.js";
 import { searchMcpRegistry } from "../mcp/catalog.js";
 import { mcpServerView } from "../mcp/policy.js";
 import type { ClientFrame } from "../types.js";
@@ -349,76 +345,6 @@ export async function dispatchRpcRequest(
       return await resumePipeline(ctx, frame.runId, frame.approved ?? true, frame.note);
     case "pipeline.runs":
       return ctx.pipelines.listRuns(frame.pipelineId, frame.limit ?? 20);
-    case "workspace.list": {
-      const listOpts =
-        frame.includeScratch !== undefined ? { includeScratch: frame.includeScratch } : undefined;
-      return {
-        files: ctx.workspace.list(frame.prefix, listOpts),
-        folders: ctx.workspace.listFolders(frame.prefix, listOpts),
-      };
-    }
-    case "workspace.read": {
-      const norm = normalizeWorkspacePath(frame.path);
-      const entry = ctx.workspace.readEntry(norm);
-      if (!entry) {
-        return {
-          path: norm,
-          content: null,
-          size: 0,
-          updatedAt: 0,
-          ...(frame.includeHistory ? { revisions: [] } : {}),
-        };
-      }
-      return {
-        path: entry.path,
-        content: entry.content,
-        size: entry.size,
-        updatedAt: entry.updatedAt,
-        ...(frame.includeHistory ? { revisions: ctx.workspace.history(entry.path) } : {}),
-      };
-    }
-    case "workspace.write": {
-      const written = ctx.workspace.write(frame.path, frame.content);
-      ctx.announce("workspace.updated", {
-        path: written.path,
-        action: "write",
-        channelId: channelIdFromWorkspacePath(written.path),
-      });
-      return written;
-    }
-    case "workspace.move": {
-      const moved = ctx.workspace.move(frame.fromPath, frame.toPath);
-      ctx.announce("workspace.updated", {
-        path: moved.from,
-        toPath: moved.to,
-        action: "move",
-        channelId: channelIdFromWorkspacePath(moved.to) ?? channelIdFromWorkspacePath(moved.from),
-      });
-      return moved;
-    }
-    case "workspace.mkdir": {
-      const created = ctx.workspace.mkdir(frame.path);
-      ctx.announce("workspace.updated", {
-        path: created.path,
-        action: "write",
-        channelId: channelIdFromWorkspacePath(created.path),
-      });
-      return created;
-    }
-    case "workspace.delete": {
-      const norm = normalizeWorkspacePath(frame.path);
-      const { deleted, deletedCount } = ctx.workspace.deleteDetailed(norm, {
-        recursive: frame.recursive,
-      });
-      if (deleted) {
-        ctx.announce("workspace.updated", {
-          path: norm,
-          action: "delete",
-          channelId: channelIdFromWorkspacePath(norm),
-        });
-      }
-      return { deleted, deletedCount };
-    }
     case "subagent.list": {
       if (frame.childThreadId) {
         const record = ctx.subagents.getByChildThreadId(frame.childThreadId);
@@ -456,21 +382,6 @@ export async function dispatchRpcRequest(
       }
       return { stoppedIds: active.map((s) => s.taskId) };
     }
-    case "workspace.rollback": {
-      const entry = ctx.workspace.rollback(frame.path, frame.revisionId);
-      const content = ctx.workspace.read(entry.path) ?? "";
-      ctx.announce("workspace.updated", {
-        path: entry.path,
-        action: "write",
-        channelId: channelIdFromWorkspacePath(entry.path),
-      });
-      return {
-        path: entry.path,
-        content,
-        size: entry.size,
-        updatedAt: entry.updatedAt,
-      };
-    }
     case "workspace.search": {
       const limit = frame.limit ?? 20;
       const toChannelId = (sid: string | null | undefined): string | null => {
@@ -478,7 +389,7 @@ export async function dispatchRpcRequest(
         if (isThreadId(sid)) return sid;
         return ctx.domain.runSync(ctx.threads.threadOfSession(sid)) ?? (sid === ROOT_SESSION ? MAIN_THREAD_ID : sid);
       };
-      const wsHits = ctx.workspace.search(frame.query, limit);
+      const wsHits = ctx.domain.runSync(ctx.workspace.search(frame.query, limit));
       const fileHits = searchStoredFiles(ctx.files, frame.query, limit);
       const seenByChannelName = new Set<string>();
       const hits: WorkspaceSearchHit[] = [];

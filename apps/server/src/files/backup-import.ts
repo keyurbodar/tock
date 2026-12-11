@@ -14,7 +14,8 @@ import {
   type TaskBackup,
   type WebhookBackup,
 } from "./backup-shared.js";
-import { MAX_WORKSPACE_FILE_BYTES, normalizeWorkspacePath } from "./workspace.js";
+import { MAX_WORKSPACE_FILE_BYTES } from "./Workspace.js";
+import { normalizeWorkspacePath } from "./workspace-tree.js";
 import { isZipLimitError, unzipFiltered } from "./zip.js";
 
 const utf8Encoder = new TextEncoder();

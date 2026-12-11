@@ -1,3 +1,4 @@
+import type { Workspace } from "../src/files/Workspace.js";
 import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { Tasks } from "../src/storage/Tasks.js";
@@ -77,7 +78,7 @@ describe("store-owned domain.changed live sync", () => {
       // 3. Direct store writes (matching codemode, Pi tools, HTTP uploads, webhooks) -> Tab B sees every domain!
       const ids = await runInDurableObject(tabA.stub, async (instance: TockDO) => {
         const inner = instance as unknown as {
-          workspace: { write(p: string, c: string): void; delete(p: string): boolean };
+          workspace: Workspace["Service"];
           files: {
             put(name: string, mime: string, bytes: Uint8Array, sessionId?: string | null): Promise<{ id: string }>;
             delete(id: string): Promise<boolean>;
@@ -90,9 +91,9 @@ describe("store-owned domain.changed live sync", () => {
         };
 
         // Scratch writes must stay silent; real workspace writes must broadcast.
-        inner.workspace.write("/workspace/.scratch/internal-tmp.txt", "scratch");
-        inner.workspace.write("/workspace/notes/roadmap.md", "# Roadmap\nLive!");
-        inner.workspace.delete("/workspace/notes/roadmap.md");
+        inner.domain.runSync(inner.workspace.write("/workspace/.scratch/internal-tmp.txt", "scratch"));
+        inner.domain.runSync(inner.workspace.write("/workspace/notes/roadmap.md", "# Roadmap\nLive!"));
+        inner.domain.runSync(inner.workspace.delete("/workspace/notes/roadmap.md"));
 
         const uploaded = await inner.files.put(
           "report.txt",

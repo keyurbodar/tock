@@ -4,7 +4,8 @@ import { SubrequestBudgetError } from "./Guards.js";
 import type { Memory } from "../memory/Memory.js";
 import { inferMimeFromName } from "../files/mime.js";
 import { toStoredFileSummary, type FileStore, type StoredFileSummary } from "../files/store.js";
-import { normalizeWorkspacePath, resolveWorkspacePath, type WorkspaceStore } from "../files/workspace.js";
+import type { Workspace } from "../files/Workspace.js";
+import { normalizeWorkspacePath, resolveWorkspacePath } from "../files/workspace-tree.js";
 import {
   createArtifactResolvers,
   createStoredArtifacts,
@@ -122,7 +123,7 @@ export type ShareFileResult =
     };
 
 async function shareWorkspaceFile(
-  deps: { readonly files: FileStore; readonly workspace?: WorkspaceStore },
+  deps: { readonly domain: DomainRuntime; readonly files: FileStore; readonly workspace?: Workspace["Service"] },
   input: {
     readonly path: string;
     readonly name?: string;
@@ -146,7 +147,7 @@ async function shareWorkspaceFile(
     };
   }
   const norm = normalizeWorkspacePath(input.path);
-  const text = deps.workspace.read(norm);
+  const text = deps.domain.runSync(deps.workspace.read(norm));
   if (text === null) {
     return {
       ok: false,
@@ -167,7 +168,7 @@ async function shareWorkspaceFile(
 }
 
 export async function shareFile(
-  deps: { readonly files: FileStore; readonly workspace?: WorkspaceStore },
+  deps: { readonly domain: DomainRuntime; readonly files: FileStore; readonly workspace?: Workspace["Service"] },
   input: ShareFileInput,
 ): Promise<ShareFileResult> {
   switch (input.kind) {
@@ -214,14 +215,18 @@ export async function shareFile(
 }
 
 export async function createArtifacts(
-  deps: { readonly files: FileStore; readonly workspace?: WorkspaceStore },
+  deps: { readonly domain: DomainRuntime; readonly files: FileStore; readonly workspace?: Workspace["Service"] },
   specs: readonly unknown[],
   opts?: { readonly readOnly?: boolean; readonly sourceSessionId?: string | null },
 ): Promise<StoredFileSummary[]> {
   if (opts?.readOnly) {
     throw new Error("background_read_only: artifact creation blocked");
   }
-  const resolvers = createArtifactResolvers(deps.files, deps.workspace);
+  const workspace = deps.workspace;
+  const resolvers = createArtifactResolvers(
+    deps.files,
+    workspace && { read: (path) => deps.domain.runSync(workspace.read(path)) },
+  );
   const parsed = specs.map((item) => parseArtifactInput(item));
   return createStoredArtifacts(deps.files, parsed, resolvers, opts?.sourceSessionId ?? null);
 }
@@ -231,7 +236,8 @@ export type HtmlSourceResult =
   | { readonly ok: false; readonly error: string };
 
 export function resolveHtmlSource(
-  workspace: WorkspaceStore | undefined,
+  domain: DomainRuntime,
+  workspace: Workspace["Service"] | undefined,
   input: { readonly html?: unknown; readonly path?: unknown },
   channelId?: string | null,
 ): HtmlSourceResult {
@@ -250,7 +256,9 @@ export function resolveHtmlSource(
     }
     try {
       const resolved = resolveWorkspacePath(rawPath, channelId);
-      const content = workspace.read(resolved) ?? (resolved !== normalizeWorkspacePath(rawPath) ? workspace.read(rawPath) : null);
+      const content =
+        domain.runSync(workspace.read(resolved)) ??
+        (resolved !== normalizeWorkspacePath(rawPath) ? domain.runSync(workspace.read(rawPath)) : null);
       if (content === null) {
         return { ok: false, error: `Workspace file not found: ${rawPath}` };
       }

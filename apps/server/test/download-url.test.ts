@@ -7,7 +7,7 @@ import { downloadUrlToKiko } from "../src/files/download.js";
 import { zipEntries } from "../src/files/zip.js";
 import type { FileStore } from "../src/files/store.js";
 type StoredFileRecord = Awaited<ReturnType<FileStore["put"]>>;
-import type { WorkspaceStore } from "../src/files/workspace.js";
+import type { Workspace } from "../src/files/Workspace.js";
 import type { Vault } from "../src/storage/Vault.js";
 
 function makeMemoryDeps() {
@@ -33,11 +33,12 @@ function makeMemoryDeps() {
   } as unknown as FileStore;
 
   const workspace = {
-    write(path: string, content: string) {
-      workspaceFiles.set(path, content);
-      return { path, size: content.length, updatedAt: Date.now() };
-    },
-  } as unknown as WorkspaceStore;
+    write: (path: string, content: string) =>
+      Effect.sync(() => {
+        workspaceFiles.set(path, content);
+        return { path, size: content.length, updatedAt: 0 };
+      }),
+  } as unknown as Workspace["Service"];
 
   const vault = {
     injectForUrl: (_targetUrl: string, value: string) => Effect.succeed(value),

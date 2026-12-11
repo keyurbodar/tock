@@ -7,6 +7,7 @@ import * as Notes from "../memory/Notes.js";
 import * as Steps from "../runtime/Steps.js";
 import * as ChatLog from "../runtime/ChatLog.js";
 import * as Threads from "../channels/Threads.js";
+import * as Workspace from "../files/Workspace.js";
 import * as Mcp from "../mcp/Mcp.js";
 import * as Embeddings from "../memory/Embeddings.js";
 import * as Memory from "../memory/Memory.js";
@@ -34,6 +35,7 @@ const Base = Layer.mergeAll(
   Notes.layer,
   Reports.layer,
   McpOAuth.layer,
+  Workspace.layer,
 );
 
 /** Services built on the base tier. */

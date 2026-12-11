@@ -12,7 +12,7 @@ import type { Settings } from "../../storage/Settings.js";
 import type { DomainRuntime } from "../../platform/DomainRuntime.js";
 import type { SurfaceRecord, Surfaces } from "../../storage/Surfaces.js";
 import type { Visuals } from "../../storage/Visuals.js";
-import type { WorkspaceStore } from "../../files/workspace.js";
+import type { Workspace } from "../../files/Workspace.js";
 import type { PipelineRecord, PipelineRunRecord } from "../../automation/pipelines.js";
 import type { RoutineStore } from "../../automation/routines.js";
 import type { FollowupRecord, FollowupWhenInput } from "../../automation/schedule.js";
@@ -61,7 +61,7 @@ export interface KikoToolsDeps {
   routines: RoutineStore;
   files: FileStore;
   skills: Skills["Service"];
-  workspace: WorkspaceStore;
+  workspace: Workspace["Service"];
   surfaces: Surfaces["Service"];
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
