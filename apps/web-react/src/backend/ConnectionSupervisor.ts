@@ -60,6 +60,8 @@ interface Session {
   readonly generation: number
   readonly client: Record<string, Method>
   readonly closing: { value: boolean }
+  /** Ends the session: its socket closes and the supervisor dials again. */
+  readonly end: Effect.Effect<void>
 }
 
 /** Where and how to dial. A hosted app never falls back to its own origin (H4). */
@@ -251,7 +253,7 @@ export const layer = Layer.effect(
       const publish = Effect.suspend(() => {
         if (!connected || builtClient === null || closing.value) return Effect.void
         onOpen()
-        return SubscriptionRef.set(session, Option.some({ generation: sessionGeneration, client: builtClient, closing })).pipe(
+        return SubscriptionRef.set(session, Option.some({ generation: sessionGeneration, client: builtClient, closing, end: Deferred.succeed(ended, undefined).pipe(Effect.asVoid) })).pipe(
           Effect.andThen(SubscriptionRef.set(phase, { _tag: "Connected", generation: sessionGeneration })),
         )
       })
@@ -363,9 +365,7 @@ export const layer = Layer.effect(
       const now = SubscriptionRef.getUnsafe(session)
       // Only a probe against the still-current session may replace it.
       if (Option.isNone(alive) && Option.isSome(now) && now.value.generation === current.value.generation) {
-        now.value.closing.value = true
-        yield* SubscriptionRef.set(session, Option.none())
-        yield* wake
+        yield* now.value.end
       }
     })
 

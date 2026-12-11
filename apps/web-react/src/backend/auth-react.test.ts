@@ -108,7 +108,19 @@ describe("useKikoAuth", () => {
       latestWebBuildId: "build-9",
       webUpdateAvailable: true,
     })
-    expect(auth?.getToken).toBeTypeOf("function")
+    const opened: Array<string | undefined> = []
+    await act(() =>
+      runtime.runPromise(
+        Effect.flatMap(AuthSession, (session) =>
+          session.attachClerk({ getToken: async () => "jwt", openSignIn: (email) => void opened.push(email), signOut: async () => {} }),
+        ),
+      ),
+    )
+    auth?.openSignIn({ email: "ada@example.test" })
+    auth?.openSignIn()
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)))
+    expect(opened).toEqual(["ada@example.test", undefined])
+    expect(await auth?.getToken()).toBe("jwt")
   })
 })
 

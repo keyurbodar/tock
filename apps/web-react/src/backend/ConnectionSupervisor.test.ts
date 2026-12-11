@@ -360,3 +360,196 @@ describe("ConnectionSupervisor calls and streams", () => {
     expect(backend.requests.filter((tag) => tag === "events.subscribe")).toHaveLength(2)
   })
 })
+
+describe("ConnectionSupervisor waiting", () => {
+  /** Records every phase the supervisor enters. */
+  const recordPhases = Effect.gen(function* () {
+    const seen: ConnectionPhase[] = []
+    const connection = yield* ConnectionSupervisor
+    yield* SubscriptionRef.changes(connection.phase).pipe(
+      Stream.runForEach((phase) => Effect.sync(() => void seen.push(phase))),
+      Effect.forkScoped,
+    )
+    return seen
+  })
+
+  it("stays blocked until something changes, ignoring a repeat of the same sign-in", async () => {
+    const attempts = await run(
+      Effect.gen(function* () {
+        const seen = yield* recordPhases
+        const auth = yield* AuthSession.AuthSession
+        yield* (yield* BackendConfig.BackendConfig).set(Option.some(stored("user_other")))
+        yield* auth.publish({ _tag: "SignedIn", user: { id: "user_1", name: null, email: null } })
+        yield* phaseWhere((phase) => phase._tag === "Blocked" && phase.error.reason === "foreign_backend")
+        yield* Effect.sleep("60 millis")
+        const before = seen.filter((phase) => phase._tag === "Connecting").length
+        yield* auth.publish({ _tag: "SignedIn", user: { id: "user_1", name: "Renamed", email: null } })
+        yield* Effect.sleep("60 millis")
+        return seen.filter((phase) => phase._tag === "Connecting").length - before
+      }),
+    )
+    expect(attempts).toBe(0)
+  })
+})
+
+describe("ConnectionSupervisor subscriptions", () => {
+  it("does not re-ask a subscription the backend refused", async () => {
+    backend.subscribe = () => ({ failure: { code: "forbidden", message: "no events for you" } })
+    const asked = await run(
+      Effect.gen(function* () {
+        yield* signedInWithBackend
+        yield* phaseTag("Connected")
+        yield* Effect.sleep("1500 millis")
+        return backend.requests.filter((tag) => tag === "events.subscribe").length
+      }),
+    )
+    expect(asked).toBe(1)
+  })
+
+  it("re-subscribes when the backend ends a subscription on a live session", async () => {
+    let answered = 0
+    backend.subscribe = () => (answered++ === 0 ? { value: null } : "stream")
+    await run(
+      Effect.gen(function* () {
+        yield* signedInWithBackend
+        yield* phaseTag("Connected")
+        yield* subscribed.pipe(Effect.timeout("4 seconds"))
+      }),
+    )
+    expect(backend.requests.filter((tag) => tag === "events.subscribe")).toHaveLength(2)
+    expect(backend.sockets).toHaveLength(1)
+  }, 8_000)
+
+  it("fails a call as disconnected when the socket can no longer send", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        yield* signedInWithBackend
+        const connection = yield* ConnectionSupervisor
+        yield* connection.call("settings.get", {})
+        backend.brokenSend = true
+        return yield* Effect.exit(connection.call("settings.get", {}))
+      }),
+    )
+    expect(Exit.isFailure(exit) && exit.cause.reasons[0]?._tag === "Fail" && requestErrorOf(exit.cause.reasons[0].error)).toEqual({
+      _tag: "RequestError",
+      code: "disconnected",
+      message: "Connection lost",
+    })
+  })
+
+  it("fails a call as disconnected when the socket errors under it", async () => {
+    backend.rpc = () => "hang"
+    const exit = await run(
+      Effect.gen(function* () {
+        yield* signedInWithBackend
+        yield* phaseTag("Connected")
+        const pending = yield* Effect.forkScoped(Effect.flatMap(ConnectionSupervisor, (c) => c.call("settings.get", {})))
+        yield* Effect.sleep("30 millis")
+        backend.open[0]!.fail()
+        return yield* Fiber.await(pending)
+      }),
+    )
+    expect(Exit.isFailure(exit) && exit.cause.reasons[0]?._tag === "Fail" && requestErrorOf(exit.cause.reasons[0].error)).toEqual({
+      _tag: "RequestError",
+      code: "disconnected",
+      message: "Connection lost",
+    })
+  })
+})
+
+describe("ConnectionSupervisor deadlines", () => {
+  const FAKE: Parameters<typeof vi.useFakeTimers>[0] = { toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date"] }
+  const advance = (ms: number) => Effect.promise(() => vi.advanceTimersByTimeAsync(ms))
+  const setHidden = (hidden: boolean) => {
+    vi.spyOn(document, "hidden", "get").mockReturnValue(hidden)
+    document.dispatchEvent(new Event("visibilitychange"))
+  }
+
+  it("gives up on a call after fifteen visible seconds and replaces a session that stopped answering", async () => {
+    vi.useFakeTimers(FAKE)
+    backend.rpc = () => "hang"
+    const result = await run(
+      Effect.gen(function* () {
+        yield* signedInWithBackend
+        yield* advance(50)
+        const connection = yield* ConnectionSupervisor
+        const pending = yield* Effect.forkScoped(connection.call("settings.get", {}))
+        yield* advance(14_000)
+        const early = pending.pollUnsafe()
+        yield* advance(1_500)
+        const exit = yield* Fiber.await(pending)
+        const probed = backend.requests.includes("owner.get")
+        yield* advance(8_500)
+        yield* advance(1_000)
+        return { early, exit, probed, phase: yield* SubscriptionRef.get(connection.phase), sockets: backend.sockets.length }
+      }),
+    )
+    vi.useRealTimers()
+    expect(result.early).toBeUndefined()
+    expect(Exit.isFailure(result.exit) && result.exit.cause.reasons[0]?._tag === "Fail" && requestErrorOf(result.exit.cause.reasons[0].error)).toMatchObject({
+      code: "disconnected",
+    })
+    expect(result.probed).toBe(true)
+    expect(result.sockets).toBe(2)
+    expect(result.phase).toEqual({ _tag: "Connected", generation: 2 })
+  })
+
+  it("keeps a session whose liveness probe answers", async () => {
+    vi.useFakeTimers(FAKE)
+    backend.rpc = (tag) => (tag === "owner.get" ? { value: { email: "a@b.c", name: "A" } } : "hang")
+    const result = await run(
+      Effect.gen(function* () {
+        yield* signedInWithBackend
+        yield* advance(50)
+        const connection = yield* ConnectionSupervisor
+        yield* Effect.forkScoped(Effect.exit(connection.call("settings.get", {})))
+        yield* advance(25_000)
+        return { phase: yield* SubscriptionRef.get(connection.phase), sockets: backend.sockets.length }
+      }),
+    )
+    vi.useRealTimers()
+    expect(result).toEqual({ phase: { _tag: "Connected", generation: 1 }, sockets: 1 })
+  })
+
+  it("does not count time the tab spends hidden against a call", async () => {
+    vi.useFakeTimers(FAKE)
+    backend.rpc = (tag) => (tag === "owner.get" ? { value: { email: "a@b.c", name: "A" } } : "hang")
+    const result = await run(
+      Effect.gen(function* () {
+        yield* signedInWithBackend
+        yield* advance(50)
+        const connection = yield* ConnectionSupervisor
+        const pending = yield* Effect.forkScoped(connection.call("settings.get", {}))
+        yield* advance(5_000)
+        setHidden(true)
+        yield* advance(20_000)
+        setHidden(false)
+        yield* advance(9_000)
+        const stillWaiting = pending.pollUnsafe() === undefined
+        yield* advance(2_000)
+        return { stillWaiting, done: pending.pollUnsafe() !== undefined }
+      }),
+    )
+    vi.useRealTimers()
+    expect(result).toEqual({ stillWaiting: true, done: true })
+  })
+
+  it("checks a session's liveness when the tab returns after a long absence", async () => {
+    vi.useFakeTimers(FAKE)
+    backend.rpc = () => "hang"
+    const result = await run(
+      Effect.gen(function* () {
+        yield* signedInWithBackend
+        yield* advance(50)
+        setHidden(true)
+        yield* advance(16_000)
+        setHidden(false)
+        yield* advance(9_000)
+        yield* advance(2_000)
+        return { probed: backend.requests.includes("owner.get"), sockets: backend.sockets.length }
+      }),
+    )
+    vi.useRealTimers()
+    expect(result).toEqual({ probed: true, sockets: 2 })
+  })
+})

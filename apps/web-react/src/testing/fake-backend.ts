@@ -16,9 +16,13 @@ export class FakeBackend {
   readonly sockets: FakeWebSocket[] = []
   readonly requests: string[] = []
   refuseSocket = false
+  /** The socket throws on every send, as a socket the browser already closed does. */
+  brokenSend = false
   http: (url: URL, init: { readonly authorization?: string }) => Response | "network" = (url) =>
     url.pathname === "/api/v1/health" ? json(HEALTHY) : new Response(null, { status: 404 })
   rpc: (tag: string, payload: unknown) => Reply = (tag) => ({ value: { tag } })
+  /** How a subscription request is answered: kept open as a stream, or ended at once. */
+  subscribe: (tag: string) => "stream" | Reply = () => "stream"
 
   /** Sends one event to every open subscription of `tag`. */
   emit(event: unknown, tag = "events.subscribe") {
@@ -79,17 +83,18 @@ export class FakeWebSocket extends EventTarget {
     }, 0)
   }
   send(data: string) {
+    if (this.backend.brokenSend) throw new DOMException("The socket is closed", "InvalidStateError")
     const decoded: unknown = JSON.parse(data)
     for (const message of (Array.isArray(decoded) ? decoded : [decoded]) as Array<{ _tag: string; id: string; requestId: string; tag: string; payload: unknown }>) {
       if (message._tag === "Ping") this.reply({ _tag: "Pong" })
       if (message._tag === "Interrupt") this.streams.delete(message.requestId)
       if (message._tag !== "Request") continue
       this.backend.requests.push(message.tag)
-      if (message.tag.endsWith(".subscribe")) {
+      const answer = message.tag.endsWith(".subscribe") ? this.backend.subscribe(message.tag) : this.backend.rpc(message.tag, message.payload)
+      if (answer === "stream") {
         this.streams.set(message.id, message.tag)
         continue
       }
-      const answer = this.backend.rpc(message.tag, message.payload)
       if (answer === "hang") continue
       this.reply({
         _tag: "Exit",
@@ -109,5 +114,10 @@ export class FakeWebSocket extends EventTarget {
   /** The backend drops the connection. */
   drop() {
     this.close(1006)
+  }
+  /** The connection fails with a socket error, then closes. */
+  fail() {
+    this.dispatchEvent(new Event("error"))
+    this.drop()
   }
 }

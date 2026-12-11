@@ -17,6 +17,7 @@ import { AuthSession, type ClerkHandle } from "./AuthSession"
 import { BACKEND_CONFIG_KEY, BackendConfig, type StoredBackend } from "./BackendConfig"
 import { BackendSync } from "./BackendSync"
 import { callBackend, isBackendConnected, reconnectNow, subscribeBackend } from "./calls"
+import { ConnectionSupervisor } from "./ConnectionSupervisor"
 import { chooseConnectAccount, connectJobAtom, retryConnectJob } from "./connect-job"
 
 const KEY = `pk_test_${btoa("clerk.example.test$")}`
@@ -39,11 +40,13 @@ const connected = {
 const backend = useBackend(new FakeBackend())
 let controlBackend: () => Response = () => json({ connected: true, backend: connected })
 let jobStates: string[] = []
+let jobPolls = 0
 backend.http = (url) => {
   if (url.pathname === "/api/v1/health") return json(HEALTHY)
   if (url.pathname === "/api/control/health") return json({ webBuildId: null, latestServerVersion: "0.4.0", cfOAuthClientId: "", cfOAuthRedirectUri: "" })
   if (url.pathname === "/api/control/backend") return controlBackend()
   if (url.pathname === "/api/control/jobs/job-1") {
+    jobPolls++
     const state = jobStates.length > 1 ? jobStates.shift()! : jobStates[0]!
     return json({ id: "job-1", state, step: state, startedAt: 1, updatedAt: 2 })
   }
@@ -157,15 +160,20 @@ describe("backend calls", () => {
     expect(events).toHaveLength(1)
   })
 
-  it("redial on request after the socket drops", async () => {
-    backend.refuseSocket = true
+  it("redial on request instead of waiting out a long backoff", async () => {
+    const http = backend.http
+    backend.http = (url, init) => (url.pathname === "/api/v1/health" ? json({}, 503, { "retry-after": "60" }) : http(url, init))
     backend.open[0]!.drop()
-    await until(() => !isBackendConnected())
+    const phase = () => runtime.runSync(Effect.flatMap(ConnectionSupervisor, (connection) => SubscriptionRef.get(connection.phase)))
+    await until(() => {
+      const now = phase()
+      return now._tag === "Backoff" && now.error.reason === "backend_starting"
+    })
+    backend.http = http
     const sockets = backend.sockets.length
-    backend.refuseSocket = false
     reconnectNow()
     await until(() => isBackendConnected(), 1_000)
-    expect(backend.sockets.length).toBeGreaterThan(sockets)
+    expect(backend.sockets.length).toBe(sockets + 1)
   })
 })
 
@@ -180,10 +188,13 @@ describe("connect jobs", () => {
       if (AsyncResult.isSuccess(result) && states.at(-1) !== result.value.state) states.push(result.value.state)
       return states.at(-1) === "done"
     }, 8_000)
+    const polls = jobPolls
+    await new Promise((resolve) => setTimeout(resolve, 1_800))
     unmount()
     expect(states.at(-1)).toBe("done")
     expect(states[0]).toBe("uploading")
-  }, 10_000)
+    expect(jobPolls).toBe(polls)
+  }, 12_000)
 
   it("post the chosen account and a retry with the user's token", async () => {
     const seen: string[] = []
