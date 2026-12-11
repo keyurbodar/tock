@@ -73,7 +73,6 @@
     "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
-    "shiki": "^3.4.2",
     "sql.js": "1.15.0",
     "sugar-high": "2.7.0",
     "tailwind-merge": "3",
