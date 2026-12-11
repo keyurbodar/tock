@@ -155,7 +155,7 @@ const signedOutSignIn: Scenario = {
 
 const BACKEND = returningUser.backend.backendOrigin
 const CORS = { "access-control-allow-origin": "https://app.kiko.works", "access-control-allow-headers": "*", "access-control-expose-headers": "retry-after" }
-const HEALTH_V3 = { ok: true, version: "0.3.0", protocol: 3, capabilities: { r2: false, maxFileBytes: 4_194_304, email: false, headless: true } }
+const HEALTH_V4 = { ok: true, version: "0.3.0", protocol: 4, capabilities: { r2: false, maxFileBytes: 4_194_304, email: false, headless: true } }
 
 /** A returning user whose Clerk is unreachable (so only the cache and the session cookie speak), and a scripted backend. */
 const returningWithBackend =
@@ -218,7 +218,7 @@ const protocolMismatch: Scenario = {
   covers: "C1: a backend on an older protocol",
   run: async ({ open }) => {
     const session = await open({
-      setup: returningWithBackend((route) => route.fulfill({ headers: CORS, json: { ...HEALTH_V3, version: "0.2.1", protocol: 2 } })),
+      setup: returningWithBackend((route) => route.fulfill({ headers: CORS, json: { ...HEALTH_V4, protocol: 3 } })),
     })
     await expectText(session, "Your backend needs an update")
     assert(await session.page.getByRole("button", { name: "Update backend" }).isVisible(), "no one-click update")
@@ -233,7 +233,7 @@ const unauthorized: Scenario = {
       setup: returningWithBackend((route) =>
         /\/api\/v1\/auth/.test(route.request().url())
           ? route.fulfill({ status: 401, headers: CORS, json: { ok: false, error: "unauthorized", reason: "invalid_access_key" } })
-          : route.fulfill({ headers: CORS, json: HEALTH_V3 }),
+          : route.fulfill({ headers: CORS, json: HEALTH_V4 }),
       ),
     })
     await expectText(session, "Your backend refused the access key")

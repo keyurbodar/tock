@@ -115,7 +115,7 @@ function protocolMismatch(request: Request): Response | null {
 }
 
 /**
- * Forwards an authenticated upgrade to the owner's DO. A client that offered `kiko.v3` gets it selected on the 101
+ * Forwards an authenticated upgrade to the owner's DO. A client that offered `kiko.v4` gets it selected on the 101
  * (contract C2); the auth subprotocol never reaches the DO.
  */
 async function upgradeWebSocket(request: Request, stub: TockStub, owner: string): Promise<Response> {

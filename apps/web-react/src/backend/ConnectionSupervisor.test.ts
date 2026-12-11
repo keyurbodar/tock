@@ -184,10 +184,10 @@ describe("ConnectionSupervisor health check", () => {
     expect(errorOf(await settleOn(() => json({}, 401)))).toEqual({ _tag: "ConnectionBlockedError", reason: "unauthorized", httpStatus: 401 })
     expect(errorOf(await settleOn(() => json({}, 426)))).toEqual({ _tag: "ConnectionBlockedError", reason: "unsupported_version", httpStatus: 426 })
     expect(errorOf(await settleOn(() => json({ ok: true, version: "0.2.9" })))).toEqual({ _tag: "ConnectionBlockedError", reason: "unsupported_version" })
-    expect(errorOf(await settleOn(() => json({ ...HEALTHY, protocol: 2 })))).toEqual({
+    expect(errorOf(await settleOn(() => json({ ...HEALTHY, protocol: 3 })))).toEqual({
       _tag: "ConnectionBlockedError",
       reason: "unsupported_version",
-      backendProtocol: 2,
+      backendProtocol: 3,
     })
   })
 
