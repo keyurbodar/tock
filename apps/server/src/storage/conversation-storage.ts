@@ -183,7 +183,10 @@ export class ConversationSqliteStorage implements Storage {
     return toId<I>(id);
   }
 
-  async conversation(id: ConversationId, _context: Context): Promise<ConversationRecord | undefined> {
+  async conversation(
+    id: ConversationId,
+    _context: Context,
+  ): Promise<ConversationRecord | undefined> {
     this.#assertOpen();
     const record = this.#loadConversationRecord(id);
     return record === undefined ? undefined : clone(record);
@@ -347,16 +350,21 @@ export class ConversationSqliteStorage implements Storage {
     const matched: TaskRecord<JsonValue, JsonValue, JsonValue>[] = [];
     for (const state of states) {
       for (const task of state.tasks.values()) {
-        if (query.conversationId !== undefined && task.conversationId !== query.conversationId) continue;
+        if (query.conversationId !== undefined && task.conversationId !== query.conversationId)
+          continue;
         if (query.kind !== undefined && task.kind !== query.kind) continue;
         if (query.status !== undefined && task.state.status !== query.status) continue;
-        if (query.abortRequested !== undefined && task.abortRequested !== query.abortRequested) continue;
+        if (query.abortRequested !== undefined && task.abortRequested !== query.abortRequested)
+          continue;
         if (query.background !== undefined && task.background !== query.background) continue;
-        if (after !== undefined && (order === "ascending" ? task.id <= after : task.id >= after)) continue;
+        if (after !== undefined && (order === "ascending" ? task.id <= after : task.id >= after))
+          continue;
         matched.push(task);
       }
     }
-    matched.sort((left, right) => (order === "ascending" ? left.id - right.id : right.id - left.id));
+    matched.sort((left, right) =>
+      order === "ascending" ? left.id - right.id : right.id - left.id,
+    );
     return buildPage(matched, limit, order);
   }
 
@@ -378,15 +386,24 @@ export class ConversationSqliteStorage implements Storage {
     const matched: SubmissionRecord[] = [];
     for (const state of states) {
       for (const submission of state.submissions.values()) {
-        if (query.conversationId !== undefined && submission.conversationId !== query.conversationId) continue;
+        if (
+          query.conversationId !== undefined &&
+          submission.conversationId !== query.conversationId
+        )
+          continue;
         if (query.status !== undefined && submission.status !== query.status) continue;
-        if (after !== undefined && (order === "ascending" ? submission.id <= after : submission.id >= after)) {
+        if (
+          after !== undefined &&
+          (order === "ascending" ? submission.id <= after : submission.id >= after)
+        ) {
           continue;
         }
         matched.push(submission);
       }
     }
-    matched.sort((left, right) => (order === "ascending" ? left.id - right.id : right.id - left.id));
+    matched.sort((left, right) =>
+      order === "ascending" ? left.id - right.id : right.id - left.id,
+    );
     return buildPage(matched, limit, order);
   }
 
@@ -468,7 +485,8 @@ export class ConversationSqliteStorage implements Storage {
         filterConvId = this.#options.resolveConversationId(channelId);
       } else {
         const parsed = Number(channelId);
-        if (Number.isSafeInteger(parsed) && parsed >= 1) filterConvId = toId<ConversationId>(parsed);
+        if (Number.isSafeInteger(parsed) && parsed >= 1)
+          filterConvId = toId<ConversationId>(parsed);
       }
       if (filterConvId === undefined) return [];
     }
@@ -678,7 +696,9 @@ export class ConversationSqliteStorage implements Storage {
           stored.record.history !== write.record.history ||
           stored.record.fork !== write.record.fork
         ) {
-          throw new Error(`Fork source document ${write.source.id} does not match the copied record`);
+          throw new Error(
+            `Fork source document ${write.source.id} does not match the copied record`,
+          );
         }
         return {
           type: "document.create",
@@ -736,9 +756,13 @@ export class ConversationSqliteStorage implements Storage {
       if (cached.submissions.has(id)) return "submission";
       if (cached.documents.has(id)) return "document";
     }
-    const entryRow = this.#read<{ id: number }>("SELECT id FROM pi_entries WHERE id = ? LIMIT 1", [id])[0];
+    const entryRow = this.#read<{ id: number }>("SELECT id FROM pi_entries WHERE id = ? LIMIT 1", [
+      id,
+    ])[0];
     if (entryRow !== undefined) return "entry";
-    const convRow = this.#read<{ id: number }>("SELECT id FROM pi_conversations WHERE id = ?", [id])[0];
+    const convRow = this.#read<{ id: number }>("SELECT id FROM pi_conversations WHERE id = ?", [
+      id,
+    ])[0];
     if (convRow !== undefined) return "conversation";
     return this.#scanUnloadedConvStatesForId(id);
   }
@@ -862,138 +886,134 @@ export class ConversationSqliteStorage implements Storage {
     }
     const snapshot = this.#snapshotRollback(affectedStates);
     try {
-    const conversationsToWrite: ConversationRecord[] = [];
-    const entriesToWrite: EntryRecord[] = [];
-    const dirtyStates = new Set<CachedConvState>();
-    let flushBoundary = false;
+      const conversationsToWrite: ConversationRecord[] = [];
+      const entriesToWrite: EntryRecord[] = [];
+      const dirtyStates = new Set<CachedConvState>();
+      let flushBoundary = false;
 
-    for (const write of prepared.writes) {
-      switch (write.type) {
-        case "conversation": {
-          this.#mintedUnused.delete(write.value.id);
-          this.#convRecords.set(write.value.id, write.value);
-          conversationsToWrite.push(write.value);
-          this.#advanceNextId(write.value.id);
-          break;
-        }
-        case "entry": {
-          this.#mintedUnused.delete(write.value.id);
-          entriesToWrite.push(write.value);
-          this.#advanceNextId(write.value.id);
-          break;
-        }
-        case "task": {
-          this.#mintedUnused.delete(write.value.id);
-          const state = this.#getConvState(write.value.conversationId);
-          state.tasks.set(write.value.id, write.value);
-          state.dirty = true;
-          dirtyStates.add(state);
-          this.#taskConvIndex.set(write.value.id, write.value.conversationId);
-          this.#advanceNextId(write.value.id);
-          if (
-            write.value.state.status === "waiting" ||
-            write.value.state.status === "sleeping" ||
-            (write.value.state.status === "terminal" &&
-              state.persistedActive &&
-              !hasActiveWork(state, "all"))
-          ) {
-            flushBoundary = true;
+      for (const write of prepared.writes) {
+        switch (write.type) {
+          case "conversation": {
+            this.#mintedUnused.delete(write.value.id);
+            this.#convRecords.set(write.value.id, write.value);
+            conversationsToWrite.push(write.value);
+            this.#advanceNextId(write.value.id);
+            break;
           }
-          break;
-        }
-        case "submission": {
-          this.#mintedUnused.delete(write.value.id);
-          const state = this.#getConvState(write.value.conversationId);
-          const previous = state.submissions.get(write.value.id);
-          if (previous?.requestId !== undefined) {
-            if (state.submissionsByRequest.get(previous.requestId) === write.value.id) {
-              state.submissionsByRequest.delete(previous.requestId);
+          case "entry": {
+            this.#mintedUnused.delete(write.value.id);
+            entriesToWrite.push(write.value);
+            this.#advanceNextId(write.value.id);
+            break;
+          }
+          case "task": {
+            this.#mintedUnused.delete(write.value.id);
+            const state = this.#getConvState(write.value.conversationId);
+            state.tasks.set(write.value.id, write.value);
+            state.dirty = true;
+            dirtyStates.add(state);
+            this.#taskConvIndex.set(write.value.id, write.value.conversationId);
+            this.#advanceNextId(write.value.id);
+            if (
+              write.value.state.status === "waiting" ||
+              write.value.state.status === "sleeping" ||
+              (write.value.state.status === "terminal" &&
+                state.persistedActive &&
+                !hasActiveWork(state, "all"))
+            ) {
+              flushBoundary = true;
             }
+            break;
           }
-          state.submissions.set(write.value.id, write.value);
-          if (write.value.requestId !== undefined) {
-            state.submissionsByRequest.set(write.value.requestId, write.value.id);
+          case "submission": {
+            this.#mintedUnused.delete(write.value.id);
+            const state = this.#getConvState(write.value.conversationId);
+            const previous = state.submissions.get(write.value.id);
+            if (previous?.requestId !== undefined) {
+              if (state.submissionsByRequest.get(previous.requestId) === write.value.id) {
+                state.submissionsByRequest.delete(previous.requestId);
+              }
+            }
+            state.submissions.set(write.value.id, write.value);
+            if (write.value.requestId !== undefined) {
+              state.submissionsByRequest.set(write.value.requestId, write.value.id);
+            }
+            state.dirty = true;
+            dirtyStates.add(state);
+            flushBoundary = true;
+            this.#advanceNextId(write.value.id);
+            break;
           }
-          state.dirty = true;
-          dirtyStates.add(state);
-          flushBoundary = true;
-          this.#advanceNextId(write.value.id);
-          break;
+          case "document.copy":
+            throw new Error("Prepared document copy was not resolved");
+          case "document.create":
+          case "document.change":
+          case "document.retire":
+            break;
         }
-        case "document.copy":
-          throw new Error("Prepared document copy was not resolved");
-        case "document.create":
-        case "document.change":
-        case "document.retire":
-          break;
       }
-    }
 
-    for (const [id, action] of prepared.documentActions) {
-      const state = docStates.get(id)!;
-      const docKind = action.create?.kind ?? state.documents.get(id)?.record.kind;
-      const isLive = docKind === EPHEMERAL_DOC_KIND;
-      this.#applyDocumentActionToStore(id, action, seq, state.documents, state.documentAddresses);
-      state.dirty = true;
-      dirtyStates.add(state);
-      // Piggyback pi.live onto `state` on durable flush boundaries (0 extra SQLite writes for streaming deltas)
-      // while surviving DO eviction across run/tool boundaries.
-      if (!isLive) {
-        flushBoundary = true;
+      for (const [id, action] of prepared.documentActions) {
+        const state = docStates.get(id)!;
+        const docKind = action.create?.kind ?? state.documents.get(id)?.record.kind;
+        const isLive = docKind === EPHEMERAL_DOC_KIND;
+        this.#applyDocumentActionToStore(id, action, seq, state.documents, state.documentAddresses);
+        state.dirty = true;
+        dirtyStates.add(state);
+        // Piggyback pi.live onto `state` on durable flush boundaries (0 extra SQLite writes for streaming deltas)
+        // while surviving DO eviction across run/tool boundaries.
+        if (!isLive) {
+          flushBoundary = true;
+        }
+        if (action.create !== undefined) {
+          this.#mintedUnused.delete(id);
+          this.#docConvIndex.set(id, state.conversationId);
+          this.#advanceNextId(id);
+        }
       }
-      if (action.create !== undefined) {
-        this.#mintedUnused.delete(id);
-        this.#docConvIndex.set(id, state.conversationId);
-        this.#advanceNextId(id);
-      }
-    }
 
-    this.#nextSeq = seq + 1;
+      this.#nextSeq = seq + 1;
 
-    const statesToFlush = flushBoundary
-      ? Array.from(dirtyStates)
-      : [];
-    const needsSqlite =
-      conversationsToWrite.length > 0 ||
-      entriesToWrite.length > 0 ||
-      statesToFlush.length > 0;
+      const statesToFlush = flushBoundary ? Array.from(dirtyStates) : [];
+      const needsSqlite =
+        conversationsToWrite.length > 0 || entriesToWrite.length > 0 || statesToFlush.length > 0;
 
-    if (!needsSqlite) return;
+      if (!needsSqlite) return;
 
-    const needsMeta = this.#nextId > this.#reservedId || this.#nextSeq > this.#reservedSeq;
-    this.#store.transactionSync(() => {
-      if (needsMeta) this.#persistMetaReservation();
-      for (const conv of conversationsToWrite) {
-        const cached = this.#convCache.get(conv.id);
-        const active = cached !== undefined && hasActiveWork(cached, "all") ? 1 : 0;
-        if (cached !== undefined) cached.persistedActive = active === 1;
-        this.#write(
-          "INSERT INTO pi_conversations (id, owner_task, owner_conversation, active, record) VALUES (?, ?, ?, ?, ?)",
-          [
-            conv.id,
-            conv.owner?.taskId ?? null,
-            conv.owner?.conversationId ?? null,
-            active,
-            encodeBlob(conv),
-          ],
-        );
-      }
-      for (const entry of entriesToWrite) {
-        this.#write(
-          "INSERT INTO pi_entries (conversation_id, id, commit_seq, head, record) VALUES (?, ?, ?, ?, ?)",
-          [entry.conversationId, entry.id, seq, entry.head ?? null, encodeBlob(entry)],
-        );
-        for (const row of extractTranscriptRows(entry)) {
+      const needsMeta = this.#nextId > this.#reservedId || this.#nextSeq > this.#reservedSeq;
+      this.#store.transactionSync(() => {
+        if (needsMeta) this.#persistMetaReservation();
+        for (const conv of conversationsToWrite) {
+          const cached = this.#convCache.get(conv.id);
+          const active = cached !== undefined && hasActiveWork(cached, "all") ? 1 : 0;
+          if (cached !== undefined) cached.persistedActive = active === 1;
           this.#write(
-            "INSERT INTO tock_transcript_fts (conversation_id, entry_id, role, text, timestamp) VALUES (?, ?, ?, ?, ?)",
-            [entry.conversationId, entry.id, row.role, row.text, row.timestamp],
+            "INSERT INTO pi_conversations (id, owner_task, owner_conversation, active, record) VALUES (?, ?, ?, ?, ?)",
+            [
+              conv.id,
+              conv.owner?.taskId ?? null,
+              conv.owner?.conversationId ?? null,
+              active,
+              encodeBlob(conv),
+            ],
           );
         }
-      }
-      for (const state of statesToFlush) {
-        this.#persistConvState(state);
-      }
-    });
+        for (const entry of entriesToWrite) {
+          this.#write(
+            "INSERT INTO pi_entries (conversation_id, id, commit_seq, head, record) VALUES (?, ?, ?, ?, ?)",
+            [entry.conversationId, entry.id, seq, entry.head ?? null, encodeBlob(entry)],
+          );
+          for (const row of extractTranscriptRows(entry)) {
+            this.#write(
+              "INSERT INTO tock_transcript_fts (conversation_id, entry_id, role, text, timestamp) VALUES (?, ?, ?, ?, ?)",
+              [entry.conversationId, entry.id, row.role, row.text, row.timestamp],
+            );
+          }
+        }
+        for (const state of statesToFlush) {
+          this.#persistConvState(state);
+        }
+      });
     } catch (error) {
       this.#restoreRollback(snapshot);
       throw error;
@@ -1019,12 +1039,18 @@ export class ConversationSqliteStorage implements Storage {
             submissions: new Map(state.submissions),
             submissionsByRequest: new Map(state.submissionsByRequest),
             documents: new Map(
-              Array.from(state.documents, ([id, doc]): [number, StoredDocumentState] => [id, clone(doc)]),
+              Array.from(state.documents, ([id, doc]): [number, StoredDocumentState] => [
+                id,
+                clone(doc),
+              ]),
             ),
             documentAddresses: new Map(
               Array.from(state.documentAddresses, ([key, entry]): [string, AddressIndexEntry] => [
                 key,
-                { ids: [...entry.ids], ...(entry.currentId !== undefined ? { currentId: entry.currentId } : {}) },
+                {
+                  ids: [...entry.ids],
+                  ...(entry.currentId !== undefined ? { currentId: entry.currentId } : {}),
+                },
               ]),
             ),
             dirty: state.dirty,

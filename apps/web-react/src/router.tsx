@@ -12,9 +12,10 @@ import {
 import { MAIN_THREAD_ID } from "@kiko/protocol"
 import { RefreshCw, RotateCcw } from "lucide-react"
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react"
-import { useKikoAuth } from "~/lib/clerk"
+import { cachedOwner, useKikoAuth } from "~/backend/auth-react"
 import { cn } from "~/lib/utils"
-import { isOnboardingDone, OnboardingOverlay } from "~/shell/OnboardingOverlay"
+import { isOnboardingDone } from "~/lib/onboarding-flag"
+import { OnboardingOverlay } from "~/shell/OnboardingOverlay"
 import { AnchoredToastProvider, ToastProvider } from "~/components/ui/toast"
 import { TooltipProvider } from "~/components/ui/tooltip"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
@@ -91,15 +92,12 @@ function YukiBootSplash({ busy = false }: { readonly busy?: boolean }) {
 function AppRootLayout() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const { enabled: authEnabled, isLoaded, isSignedIn, backend, backendSyncing, userId } = useKikoAuth()
-  const [onboardingDone, setOnboardingDone] = useState(() => isOnboardingDone())
+  const auth = useKikoAuth()
+  const owner = cachedOwner(auth)
+  const flagUser = auth.userId ?? owner
+  const [completedFor, setCompletedFor] = useState<string | null>(null)
+  const onboardingDone = completedFor === flagUser || isOnboardingDone(flagUser)
   const [revealPhase, setRevealPhase] = useState<"idle" | "revealing" | "settled">("idle")
-
-  // Reset onboarding-done state whenever the signed-in account changes.
-  useEffect(() => {
-    setOnboardingDone(isOnboardingDone())
-    setRevealPhase("idle")
-  }, [userId])
 
   const handleNavigateThread = useCallback(
     (id: string) => {
@@ -113,7 +111,7 @@ function AppRootLayout() {
   )
 
   const handleOnboardingComplete = useCallback(() => {
-    setOnboardingDone(true)
+    setCompletedFor(flagUser)
     setRevealPhase("revealing")
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
@@ -123,33 +121,12 @@ function AppRootLayout() {
     window.setTimeout(() => {
       setRevealPhase("idle")
     }, 620)
-  }, [])
-
-  const [authTimedOut, setAuthTimedOut] = useState(false)
-
-  useEffect(() => {
-    if (!authEnabled || isLoaded) return
-    const t = window.setTimeout(() => setAuthTimedOut(true), 3500)
-    return () => window.clearTimeout(t)
-  }, [authEnabled, isLoaded])
+  }, [flagUser])
 
   const isCallbackRoute = pathname === "/connect/callback"
-  // While the control-plane sync verifies backend ownership, never mount AppShell.
-  const verifyingBackend = authEnabled && isLoaded && isSignedIn && backendSyncing
-  const needsOnboarding =
-    authEnabled &&
-    (isCallbackRoute || !isSignedIn || !backend || backendSyncing || !onboardingDone)
-
-  // Only show a brief splash for returning users who already have a backend & finished onboarding.
-  // Brand-new users (no backend or !onboardingDone) see OnboardingOverlay IMMEDIATELY at t=0
-  // without blocking on Clerk CDN hydration.
-  if (authEnabled && !isLoaded && !authTimedOut && Boolean(backend) && onboardingDone && !isCallbackRoute) {
-    return <YukiBootSplash />
-  }
-
-  if (verifyingBackend && !isCallbackRoute) {
-    return <YukiBootSplash busy />
-  }
+  // Stale-while-revalidate: a returning user's app renders from cache at once; only a confirmed sign-out or another
+  // user's backend (BackendSync clears it) sends them to onboarding. Clerk loading never blocks or flips the app.
+  const needsOnboarding = auth.enabled && (isCallbackRoute || owner === null || !onboardingDone)
 
   return (
     <TooltipProvider>
@@ -180,7 +157,7 @@ function AppRootLayout() {
 
           {(needsOnboarding || revealPhase !== "idle") && (
             <OnboardingOverlay
-              key={userId ?? "signed-out"}
+              key={auth.userId ?? "signed-out"}
               exiting={!needsOnboarding}
               onComplete={handleOnboardingComplete}
               onNavigateExplore={() => void navigate({ to: "/explore" })}

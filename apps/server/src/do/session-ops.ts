@@ -71,7 +71,7 @@ export async function syncSessionModel(ctx: KikoContext, sessionId: string): Pro
   const chCfg = ctx.threads.channelConfigBySession(sessionId)?.config;
   const creds = await ctx.credentials.list().catch(() => []);
   const configuredProviders = new Set(creds.map((c) => c.providerId));
-  const configuredSpec = chCfg?.model ?? ctx.settingsStore.get().model;
+  const configuredSpec = chCfg?.model ?? ctx.domain.runSync(ctx.settingsStore.get()).model;
   let spec: string | null = null;
   if (configuredSpec) {
     const parsedCandidate = parseModelSpec(configuredSpec);
@@ -127,7 +127,7 @@ export async function nameThread(
   ctx.naming.add(threadId);
   try {
     await ctx.modelsReadyNow();
-    const cfg = ctx.settingsStore.get();
+    const cfg = ctx.domain.runSync(ctx.settingsStore.get());
     const spec = chatModelSpec(ctx.env, cfg.backgroundModel || ctx.env.BACKGROUND_MODEL || preferredModel || cfg.model);
     const resolved = resolveModel(ctx.models, spec, ctx.env);
     const model = resolved && !String(resolved.api).startsWith("faux") ? resolved : undefined;
@@ -159,7 +159,7 @@ export async function consolidateSessionMemory(
   sessionId: string,
   preloadedEntries?: readonly EntryRecord[],
 ): Promise<void> {
-  const cfg = ctx.settingsStore.get();
+  const cfg = ctx.domain.runSync(ctx.settingsStore.get());
   if (cfg.memoryPaused) return;
   await ctx.modelsReadyNow();
   const entries = preloadedEntries
@@ -193,7 +193,7 @@ export async function notifyOwner(
   urgency: NotificationUrgency = "normal",
   sessionId?: string,
 ): Promise<NotifyResult> {
-  const cfg = ctx.settingsStore.get();
+  const cfg = ctx.domain.runSync(ctx.settingsStore.get());
   if (isWithinQuietHours(new Date(), cfg.timezone, cfg.quietHoursStart, cfg.quietHoursEnd) && urgency !== "urgent") {
     const queued = ctx.push.enqueue(title, body, urgency);
     ctx.announce("notification.queued", queued);
@@ -224,7 +224,7 @@ export async function importBackupAndSync(
 ): Promise<{ restored: Record<string, number> }> {
   const result = await importPortableZip(ctx.ctx.storage, bytes);
   ctx.memory.invalidateCaches();
-  await ctx.routines.resyncAll(ctx.settingsStore.get().timezone);
+  await ctx.routines.resyncAll(ctx.domain.runSync(ctx.settingsStore.get()).timezone);
   return result;
 }
 
@@ -271,11 +271,11 @@ export async function syncDefaultModelOnProviderConnect(
   if (providerModels.length === 0) return;
   const creds = await ctx.credentials.list();
   const connectedIds = new Set(creds.map((c) => c.providerId));
-  const current = ctx.settingsStore.get().model;
+  const current = ctx.domain.runSync(ctx.settingsStore.get()).model;
   const currentProvider = current ? parseModelSpec(current)?.provider : undefined;
   if (currentProvider && connectedIds.has(currentProvider)) return;
   const preferred = providerModels.find((m) => m.reasoning) ?? providerModels[0]!;
-  ctx.settingsStore.update({ model: `${preferred.provider}/${preferred.id}` });
+  ctx.domain.runSync(ctx.settingsStore.update({ model: `${preferred.provider}/${preferred.id}` }));
   ctx.announce("domain.changed", { domain: "settings", action: "upsert", id: "default" });
 }
 
@@ -321,7 +321,7 @@ export async function updateSettings(
   for (const k of ["model", "backgroundModel"] as const) {
     if (patch[k] && !allowedSpec(ctx.env, patch[k])) throw new Error("invalid_model_spec");
   }
-  const updated = ctx.settingsStore.update(patch);
+  const updated = ctx.domain.runSync(ctx.settingsStore.update(patch));
   if (patch.model) {
     const parsed = parseModelSpec(patch.model);
     if (parsed) {

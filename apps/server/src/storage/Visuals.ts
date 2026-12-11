@@ -1,3 +1,9 @@
+import * as Layer from "effect/Layer";
+import * as Effect from "effect/Effect";
+import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import { DoStorage } from "../platform/DoStorage.js";
+import * as Clock from "effect/Clock";
 import {
   extractInlineScripts,
   HTML_RENDER_MAX_HEIGHT,
@@ -38,7 +44,10 @@ function validateShareTokenPayload(value: unknown): ShareTokenPayload | null {
   ) {
     return null;
   }
-  if (parsed.exp !== undefined && (typeof parsed.exp !== "number" || !Number.isFinite(parsed.exp))) {
+  if (
+    parsed.exp !== undefined &&
+    (typeof parsed.exp !== "number" || !Number.isFinite(parsed.exp))
+  ) {
     return null;
   }
   return {
@@ -181,9 +190,7 @@ function blankNonMarkup(html: string): string {
 }
 
 function hasViewportMeta(markup: string): boolean {
-  for (const [, attrs = ""] of markup.matchAll(
-    /<meta(?=[\s/])((?:[^"'<>]|"[^"]*"|'[^']*')*)>/gi,
-  )) {
+  for (const [, attrs = ""] of markup.matchAll(/<meta(?=[\s/])((?:[^"'<>]|"[^"]*"|'[^']*')*)>/gi)) {
     for (const [, attrName, doubleQuoted, singleQuoted, unquoted] of attrs.matchAll(
       /([^\s"'/<=>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g,
     )) {
@@ -249,17 +256,46 @@ export function wrapHtmlVisualDocument(
   return `<!doctype html><html><head>${markup}</head><body>${trimmed}</body></html>`;
 }
 
-export class HtmlVisualStore {
-  private readonly sql: SqlStorage;
-  private cache: Map<string, HtmlVisualRecord> | null = null;
-
-  constructor(sql: SqlStorage) {
-    this.sql = sql;
+export class Visuals extends Context.Service<
+  Visuals,
+  {
+    readonly get: (id: string) => Effect.Effect<HtmlVisualRecord | undefined>;
+    readonly renderDocument: (
+      id: string,
+      origin?: string,
+      expectedNonce?: string,
+    ) => Effect.Effect<{ readonly document: string; readonly version: number } | null>;
+    readonly setShareToken: (
+      id: string,
+      nonce: string | null,
+    ) => Effect.Effect<HtmlVisualRecord | null>;
+    readonly createShareToken: (
+      visualId: string,
+      owner: string,
+      masterKey: string,
+      ttlSeconds?: number,
+    ) => Effect.Effect<{ readonly token: string; readonly urlPath: string; readonly exp?: number }>;
+    readonly upsert: (input: {
+      id?: string;
+      channelId?: string | null;
+      title: string;
+      html: string;
+      height?: number;
+    }) => Effect.Effect<
+      | { readonly ok: true; readonly visual: HtmlVisualRecord }
+      | { readonly ok: false; readonly problems: readonly string[] }
+    >;
   }
+>()("@kiko/server/storage/Visuals") {}
 
-  private ensureCache(): Map<string, HtmlVisualRecord> {
-    if (this.cache) return this.cache;
-    const rows = this.sql
+const make = Effect.gen(function* () {
+  const { sql } = yield* DoStorage;
+  const random = yield* SecureRandom.SecureRandom;
+  let cache: Map<string, HtmlVisualRecord> | null = null;
+
+  function ensureCache(): Map<string, HtmlVisualRecord> {
+    if (cache) return cache;
+    const rows = sql
       .exec(
         `SELECT id, channel_id, title, html, height, version, updated_at, share_token
          FROM tock_html_visuals ORDER BY updated_at DESC`,
@@ -267,23 +303,25 @@ export class HtmlVisualStore {
       .toArray();
     const map = new Map<string, HtmlVisualRecord>();
     for (const r of rows) {
-      const rec = this.mapRow(r);
+      const rec = mapRow(r);
       map.set(rec.id, rec);
     }
-    this.cache = map;
+    cache = map;
     return map;
   }
 
-  get(id: string): HtmlVisualRecord | undefined {
-    return this.ensureCache().get(id);
-  }
+  const get = Effect.fn("Visuals.get")((id: string) =>
+    Effect.sync((): HtmlVisualRecord | undefined => {
+      return ensureCache().get(id);
+    }),
+  );
 
-  renderDocument(
+  const renderDocument = Effect.fn("Visuals.renderDocument")(function* (
     id: string,
     origin?: string,
     expectedNonce?: string,
-  ): { readonly document: string; readonly version: number } | null {
-    const found = this.get(id);
+  ): Effect.fn.Return<{ readonly document: string; readonly version: number } | null> {
+    const found = yield* get(id);
     if (!found) return null;
     if (expectedNonce !== undefined) {
       if (!found.shareToken || !constantTimeEqual(found.shareToken, expectedNonce)) {
@@ -295,7 +333,10 @@ export class HtmlVisualStore {
     // (or aliased `--dim/--sub/--ink-muted: var(--muted)`), which renders near-black on dark surfaces.
     // Upgrade text/fill/text-alias uses at serve time while keeping `background: var(--muted)` intact.
     const readableHtml = found.html
-      .replace(/(?<![-\w])(color|fill)\s*:\s*var\(\s*--muted\s*(?=[,)])/gi, "$1: var(--muted-foreground")
+      .replace(
+        /(?<![-\w])(color|fill)\s*:\s*var\(\s*--muted\s*(?=[,)])/gi,
+        "$1: var(--muted-foreground",
+      )
       .replace(
         /(--(?:text|ink|fg|sub|dim|label|caption|meta|quiet|secondary)[a-z0-9-]*\s*:\s*)var\(\s*--muted\s*(?=[,)])/gi,
         "$1var(--muted-foreground",
@@ -304,59 +345,68 @@ export class HtmlVisualStore {
       document: wrapHtmlVisualDocument(found.title, readableHtml, { roughUrl }),
       version: found.version,
     };
-  }
+  });
 
-  setShareToken(id: string, nonce: string | null): HtmlVisualRecord | null {
-    const existing = this.get(id);
+  const setShareToken = Effect.fn("Visuals.setShareToken")(function* (
+    id: string,
+    nonce: string | null,
+  ): Effect.fn.Return<HtmlVisualRecord | null> {
+    const existing = yield* get(id);
     if (!existing) return null;
-    const now = Date.now();
-    this.sql.exec(
+    const now = yield* Clock.currentTimeMillis;
+    sql.exec(
       `UPDATE tock_html_visuals SET share_token = ?, updated_at = ? WHERE id = ?`,
       nonce,
       now,
       id,
     );
     const updated: HtmlVisualRecord = { ...existing, shareToken: nonce, updatedAt: now };
-    this.ensureCache().set(id, updated);
+    ensureCache().set(id, updated);
     return updated;
-  }
+  });
 
-  async createShareToken(
+  const createShareToken = Effect.fn("Visuals.createShareToken")(function* (
     visualId: string,
     owner: string,
     masterKey: string,
     ttlSeconds?: number,
-  ): Promise<{ readonly token: string; readonly urlPath: string; readonly exp?: number }> {
-    if (!this.get(visualId)) throw new Error(`visual_not_found:${visualId}`);
-    const nonce = crypto.randomUUID().replace(/-/g, "");
-    const exp = ttlSeconds !== undefined ? Date.now() + ttlSeconds * 1000 : undefined;
+  ): Effect.fn.Return<{ readonly token: string; readonly urlPath: string; readonly exp?: number }> {
+    if (!(yield* get(visualId))) throw new Error(`visual_not_found:${visualId}`);
+    const nonce = (yield* random.uuidV4()).replace(/-/g, "");
+    const exp =
+      ttlSeconds !== undefined ? (yield* Clock.currentTimeMillis) + ttlSeconds * 1000 : undefined;
     // Sign BEFORE rotating the stored nonce: if signing fails (e.g. missing
     // master key) the previously issued link must remain valid.
-    const token = await signShareToken(
-      { owner, visualId, nonce, ...(exp !== undefined ? { exp } : {}) },
-      masterKey,
+    const token = yield* Effect.promise(() =>
+      signShareToken({ owner, visualId, nonce, ...(exp !== undefined ? { exp } : {}) }, masterKey),
     );
-    this.setShareToken(visualId, nonce);
+    yield* setShareToken(visualId, nonce);
     return { token, urlPath: `/p/${token}`, ...(exp !== undefined ? { exp } : {}) };
-  }
+  });
 
-  upsert(input: {
+  const upsert = Effect.fn("Visuals.upsert")(function* (input: {
     id?: string;
     channelId?: string | null;
     title: string;
     html: string;
     height?: number;
-  }):
+  }): Effect.fn.Return<
     | { readonly ok: true; readonly visual: HtmlVisualRecord }
-    | { readonly ok: false; readonly problems: readonly string[] } {
+    | { readonly ok: false; readonly problems: readonly string[] }
+  > {
     const problems = validateHtmlRender(input.title, input.html);
     if (problems.length > 0) return { ok: false, problems };
 
     // Caller-supplied ids (including legacy non-prefixed ids) are preserved; only mint when absent.
     const sanitizedId = input.id?.trim().replace(/[^a-zA-Z0-9._-]/g, "-");
     const id = (sanitizedId || newVisualId()).slice(0, 64);
-    const existing = this.get(id);
-    if (existing && existing.channelId && input.channelId && existing.channelId !== input.channelId) {
+    const existing = yield* get(id);
+    if (
+      existing &&
+      existing.channelId &&
+      input.channelId &&
+      existing.channelId !== input.channelId
+    ) {
       return { ok: false, problems: [`Visual "${id}" belongs to another channel.`] };
     }
     const title = input.title.trim().slice(0, 120);
@@ -367,11 +417,12 @@ export class HtmlVisualStore {
             Math.min(HTML_RENDER_MAX_HEIGHT, Math.round(input.height)),
           )
         : existing?.height;
-    const now = Date.now();
+    const now = yield* Clock.currentTimeMillis;
     const version = (existing?.version ?? 0) + 1;
-    const channelId = input.channelId !== undefined ? input.channelId : (existing?.channelId ?? null);
+    const channelId =
+      input.channelId !== undefined ? input.channelId : (existing?.channelId ?? null);
 
-    this.sql.exec(
+    sql.exec(
       `INSERT INTO tock_html_visuals (id, channel_id, title, html, height, version, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
@@ -400,25 +451,24 @@ export class HtmlVisualStore {
       updatedAt: now,
       shareToken: existing?.shareToken ?? null,
     };
-    const cache = this.ensureCache();
+    const cache = ensureCache();
     cache.set(id, record);
 
     if (cache.size > MAX_STORED_VISUALS) {
       const sorted = [...cache.values()].sort((a, b) => b.updatedAt - a.updatedAt);
       for (const stale of sorted.slice(MAX_STORED_VISUALS)) {
         cache.delete(stale.id);
-        this.sql.exec(`DELETE FROM tock_html_visuals WHERE id = ?`, stale.id);
+        sql.exec(`DELETE FROM tock_html_visuals WHERE id = ?`, stale.id);
       }
     }
     return { ok: true, visual: record };
-  }
+  });
 
-  private mapRow(r: Record<string, unknown>): HtmlVisualRecord {
+  function mapRow(r: Record<string, unknown>): HtmlVisualRecord {
     const height = r.height === null || r.height === undefined ? undefined : Number(r.height);
     return {
       id: String(r.id),
-      channelId:
-        r.channel_id === null || r.channel_id === undefined ? null : String(r.channel_id),
+      channelId: r.channel_id === null || r.channel_id === undefined ? null : String(r.channel_id),
       title: String(r.title ?? ""),
       html: String(r.html ?? ""),
       ...(height !== undefined && Number.isFinite(height) ? { height } : {}),
@@ -428,4 +478,8 @@ export class HtmlVisualStore {
         r.share_token === null || r.share_token === undefined ? null : String(r.share_token),
     };
   }
-}
+
+  return Visuals.of({ get, renderDocument, setShareToken, createShareToken, upsert });
+});
+
+export const layer = Layer.effect(Visuals, make);

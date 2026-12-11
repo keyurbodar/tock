@@ -29,8 +29,18 @@ const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
 export type RecordTable = "conversation" | "entry" | "task" | "submission" | "document";
 
 export type StoredRevision =
-  | { readonly seq: Seq; readonly version: number; readonly kind: "base"; readonly value: JsonObject }
-  | { readonly seq: Seq; readonly version: number; readonly kind: "delta"; readonly ops: readonly Op[] };
+  | {
+      readonly seq: Seq;
+      readonly version: number;
+      readonly kind: "base";
+      readonly value: JsonObject;
+    }
+  | {
+      readonly seq: Seq;
+      readonly version: number;
+      readonly kind: "delta";
+      readonly ops: readonly Op[];
+    };
 
 export type StoredDocumentState = {
   record: DocumentRecord;
@@ -234,7 +244,9 @@ export function scanStart(
   }
   const order = stored ?? fallback;
   if (requested !== undefined && requested !== order) {
-    throw new StorageRequestError(`The cursor continues a ${order} scan; the query asks for ${requested}`);
+    throw new StorageRequestError(
+      `The cursor continues a ${order} scan; the query asks for ${requested}`,
+    );
   }
   return { order, after };
 }
@@ -277,9 +289,14 @@ function* documentDeltaBatches(
   }
 }
 
-export function materializeStored(stored: StoredDocumentState, at: DocumentPoint): StoredDocument | undefined {
+export function materializeStored(
+  stored: StoredDocumentState,
+  at: DocumentPoint,
+): StoredDocument | undefined {
   if (at !== "current" && isCurrentOnly(stored.record)) {
-    throw new StorageRequestError(`Document ${stored.record.id} does not retain historical content`);
+    throw new StorageRequestError(
+      `Document ${stored.record.id} does not retain historical content`,
+    );
   }
   if (!isAliveAt(stored.record, at)) return undefined;
   const revisions =
@@ -302,7 +319,10 @@ export function materializeStored(stored: StoredDocumentState, at: DocumentPoint
   };
 }
 
-export function createEmptyConvState(conversationId: number, persistedActive = false): CachedConvState {
+export function createEmptyConvState(
+  conversationId: number,
+  persistedActive = false,
+): CachedConvState {
   return {
     conversationId,
     tasks: new Map(),
@@ -375,9 +395,16 @@ export function hasActiveWork(state: CachedConvState, scope: "all" | "parked"): 
 
 export function extractTranscriptRows(
   entry: EntryRecord,
-): Array<{ readonly role: "user" | "assistant"; readonly text: string; readonly timestamp: number | null }> {
-  const rows: Array<{ readonly role: "user" | "assistant"; readonly text: string; readonly timestamp: number | null }> =
-    [];
+): Array<{
+  readonly role: "user" | "assistant";
+  readonly text: string;
+  readonly timestamp: number | null;
+}> {
+  const rows: Array<{
+    readonly role: "user" | "assistant";
+    readonly text: string;
+    readonly timestamp: number | null;
+  }> = [];
   if (entry.model !== undefined && entry.model.length > 0) {
     for (const message of entry.model) {
       const role = message.role;

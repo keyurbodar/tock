@@ -59,13 +59,13 @@ import { DEFAULT_LOCAL_OWNER } from "../security/access.js";
 import { Vault } from "../security/vault.js";
 import { extractDeliveryId } from "../security/webhook-auth.js";
 import type { ConversationSqliteStorage } from "../storage/conversation-storage.js";
-import { DeliverableStore } from "../storage/deliverables.js";
-import { ensureSchema } from "../storage/schema.js";
-import { SettingsStore } from "../storage/settings.js";
-import { SurfaceStore } from "../storage/surfaces.js";
-import { TaskStore } from "../storage/tasks.js";
+import { Deliverables } from "../storage/Deliverables.js";
+import { Settings } from "../storage/Settings.js";
+import { makeDomainRuntime, type DomainRuntime } from "../platform/DomainRuntime.js";
+import { Surfaces } from "../storage/Surfaces.js";
+import { Tasks } from "../storage/Tasks.js";
 import { ArtifactStore } from "../storage/artifacts.js";
-import { HtmlVisualStore } from "../storage/visuals.js";
+import { Visuals } from "../storage/Visuals.js";
 import type {
   FileMeta,
   NotificationUrgency,
@@ -91,7 +91,8 @@ const photonImages = createCloudflarePhotonImages();
 export const DEFAULT_OWNER = DEFAULT_LOCAL_OWNER;
 
 export class TockDO extends DurableObject<Env> {
-  private readonly settingsStore: SettingsStore;
+  readonly domain: DomainRuntime;
+  private readonly settingsStore: Settings["Service"];
   private readonly vault: Vault;
   private readonly memory: UnifiedMemory;
   private readonly guards: ExecutionGuards;
@@ -105,13 +106,13 @@ export class TockDO extends DurableObject<Env> {
   private readonly workspace: WorkspaceStore;
   private readonly pipelines: PipelineStore;
   private readonly reports: ReportLedger;
-  private readonly surfaces: SurfaceStore;
-  private readonly visuals: HtmlVisualStore;
+  private readonly surfaces: Surfaces["Service"];
+  private readonly visuals: Visuals["Service"];
   private readonly artifacts: ArtifactStore;
   private readonly emails: EmailStore;
   private readonly webhooks: WebhookStore;
-  private readonly tasks: TaskStore;
-  private readonly deliverables: DeliverableStore;
+  private readonly tasks: Tasks["Service"];
+  private readonly deliverables: Deliverables["Service"];
   private readonly djs: DjsRuntime;
   private readonly routines: RoutineStore;
   private readonly push: PushNotifier;
@@ -188,11 +189,23 @@ export class TockDO extends DurableObject<Env> {
     super(ctx, env);
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"_tag":"Ping"}', '{"_tag":"Pong"}'));
     this.owner = env.EMAIL_OWNER?.trim() || DEFAULT_LOCAL_OWNER;
-    ensureSchema(ctx.storage.sql, env.DEFAULT_TIMEZONE ?? "UTC");
+    this.domain = makeDomainRuntime({
+      ctx, env, scheduler: this.scheduler,
+      announce: (ev, p) => this.stream.announce(ev, p),
+      sessions: {
+        owner: () => this.owner,
+        wake: (o) => this.wakeSession(o),
+        prompt: (t, sid) => this.chatPrompt(t, sid),
+        endRun: (sid) => this.endRun(sid),
+        syncModel: (sid) => ops.syncSessionModel(this.kikoCtx, sid),
+        notifyOwner: (t, b, u, sid) => ops.notifyOwner(this.kikoCtx, t, b, u, sid),
+        refreshModels: (providers) => this.refreshModels(providers),
+      },
+    });
+    this.settingsStore = this.domain.runSync(Settings);
     this.threads = new ThreadIds(ctx.storage.sql);
     this.steps = new StepLog(ctx.storage.sql);
     this.threads.thread(ROOT_SESSION);
-    this.settingsStore = new SettingsStore(ctx.storage.sql);
     this.vault = new Vault(ctx.storage.sql, env.VAULT_MASTER_KEY ?? "");
     const built = buildModels(this.vault);
     this.models = built.models;
@@ -221,7 +234,7 @@ export class TockDO extends DurableObject<Env> {
     this.oauth = new McpOAuthStore(ctx.storage.sql);
     this.subagents = new SubagentPool(
       ctx.storage.sql,
-      this.settingsStore,
+      () => this.domain.runSync(this.settingsStore.get()).maxSubagents,
       (ev) => this.stream.announce("subagent.status", ev),
       (rec) => this.stream.announce("subagent.updated", rec),
     );
@@ -239,13 +252,13 @@ export class TockDO extends DurableObject<Env> {
     this.routines = new RoutineStore(ctx.storage.sql, this.scheduler);
     this.pipelines = new PipelineStore(ctx.storage.sql, this.scheduler);
     this.reports = new ReportLedger(ctx.storage.sql);
-    this.surfaces = new SurfaceStore(ctx.storage.sql);
-    this.visuals = new HtmlVisualStore(ctx.storage.sql);
+    this.surfaces = this.domain.runSync(Surfaces);
+    this.visuals = this.domain.runSync(Visuals);
     this.artifacts = new ArtifactStore(ctx.storage.sql, { workspace: this.workspace, scheduler: this.scheduler });
     this.emails = new EmailStore(ctx.storage.sql);
     this.webhooks = new WebhookStore(ctx.storage.sql);
-    this.tasks = new TaskStore(ctx.storage.sql);
-    this.deliverables = new DeliverableStore(ctx.storage.sql);
+    this.tasks = this.domain.runSync(Tasks);
+    this.deliverables = this.domain.runSync(Deliverables);
     this.notes = new NoteStore(ctx.storage.sql);
     this.push = new PushNotifier(ctx.storage.sql, this.guards, {
       publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT,
@@ -254,16 +267,16 @@ export class TockDO extends DurableObject<Env> {
       {
         vault: this.vault, memory: this.memory, guards: this.guards, files: this.files,
         workspace: this.workspace, reports: this.reports, deliverables: this.deliverables,
-        stream: this.stream, mcp: this.mcp, settingsStore: this.settingsStore,
+        stream: this.stream, mcp: this.mcp, settingsStore: this.settingsStore, domain: this.domain,
       },
       {
         notifyOwner: (t, b, u) => ops.notifyOwner(this.kikoCtx, t, b, u),
         scheduleFollowup: (delaySeconds, note) =>
-          scheduleFollowup(this.scheduler, this.settingsStore.get().timezone, { delaySeconds }, note),
+          scheduleFollowup(this.scheduler, this.domain.runSync(this.settingsStore.get()).timezone, { delaySeconds }, note),
       },
     );
     this.kikoCtx = {
-      ctx: this.ctx, env: this.env, harness: this.harness, scheduler: this.scheduler,
+      ctx: this.ctx, env: this.env, domain: this.domain, harness: this.harness, scheduler: this.scheduler,
       settingsStore: this.settingsStore, vault: this.vault, memory: this.memory, guards: this.guards,
       mcp: this.mcp, catalog: this.catalog, plugins: this.plugins, subagents: this.subagents, files: this.files, skills: this.skills,
       workspace: this.workspace, routines: this.routines, pipelines: this.pipelines, reports: this.reports,
@@ -303,7 +316,7 @@ export class TockDO extends DurableObject<Env> {
     this.ctx.waitUntil(
       Promise.allSettled([
         this.mcp.dropOrphanServers(),
-        this.routines.syncBuiltins(this.settingsStore.get()),
+        this.routines.syncBuiltins(this.domain.runSync(this.settingsStore.get())),
       ]),
     );
   }
@@ -445,7 +458,7 @@ export class TockDO extends DurableObject<Env> {
     if (opts.model || opts.thinkingLevel) {
       await this.configureSession(opts.sessionId, { model: opts.model, thinkingLevel: opts.thinkingLevel });
     } else if (opts.useBackgroundModel) {
-      const cfg = this.settingsStore.get();
+      const cfg = this.domain.runSync(this.settingsStore.get());
       const bg = parseModelSpec(chatModelSpec(this.env, cfg.backgroundModel || this.env.BACKGROUND_MODEL || cfg.model));
       if (bg) await this.harness.session(opts.sessionId).setModel(bg);
       else await ops.syncSessionModel(this.kikoCtx, opts.sessionId);
@@ -868,7 +881,7 @@ export class TockDO extends DurableObject<Env> {
   async getHealth() {
     await this.lifecycle.start();
     return {
-      ok: true as const, settings: this.settingsStore.get(), activeSubagents: this.subagents.runningCount,
+      ok: true as const, settings: this.domain.runSync(this.settingsStore.get()), activeSubagents: this.subagents.runningCount,
       mcpServers: this.mcp.listServers().length, skills: this.skills.list().length,
       files: this.files.list().length, pushPublicKey: this.env.VAPID_PUBLIC_KEY ?? null,
     };
@@ -877,7 +890,7 @@ export class TockDO extends DurableObject<Env> {
     await this.lifecycle.start();
     return ops.updateSettings(this.kikoCtx, patch);
   }
-  async syncProactiveRoutines() { await this.lifecycle.start(); return this.routines.syncBuiltins(this.settingsStore.get()); }
+  async syncProactiveRoutines() { await this.lifecycle.start(); return this.routines.syncBuiltins(this.domain.runSync(this.settingsStore.get())); }
   async notifyOwnerNow(title: string, body: string, urgency: NotificationUrgency = "normal") { await this.lifecycle.start(); return ops.notifyOwner(this.kikoCtx, title, body, urgency); }
   async listQueuedNotifications() { await this.lifecycle.start(); return this.push.listQueued(); }
   async flushQueuedNotifications() { await this.lifecycle.start(); return ops.flushQueuedNotifications(this.kikoCtx); }
@@ -908,14 +921,14 @@ export class TockDO extends DurableObject<Env> {
   async listFiles(sessionId?: string) { await this.lifecycle.start(); return this.files.list(sessionId); }
   async searchFiles(query: string, limit = 10) { await this.lifecycle.start(); return this.files.search(query, limit); }
   async readExtractedFile(id: string) { await this.lifecycle.start(); return this.files.readExtracted(id); }
-  renderHtmlVisual(visualId: string, origin?: string) { return this.visuals.renderDocument(visualId, origin); }
-  renderSharedHtmlVisual(visualId: string, nonce: string, origin?: string) { return this.visuals.renderDocument(visualId, origin, nonce); }
+  renderHtmlVisual(visualId: string, origin?: string) { return this.domain.runSync(this.visuals.renderDocument(visualId, origin)); }
+  renderSharedHtmlVisual(visualId: string, nonce: string, origin?: string) { return this.domain.runSync(this.visuals.renderDocument(visualId, origin, nonce)); }
   async renderArtifact(artifactId: string, version?: number) { await this.lifecycle.start(); return renderArtifactForHttp(this.kikoCtx, artifactId, version); }
   async createVisualShareToken(visualId: string, ttlSeconds?: number) {
     await this.lifecycle.start();
-    return this.visuals.createShareToken(visualId, this.owner, this.env.VAULT_MASTER_KEY ?? "", ttlSeconds);
+    return this.domain.runPromise(this.visuals.createShareToken(visualId, this.owner, this.env.VAULT_MASTER_KEY ?? "", ttlSeconds));
   }
-  revokeVisualShareToken(visualId: string): boolean { return this.visuals.setShareToken(visualId, null) !== null; }
+  revokeVisualShareToken(visualId: string): boolean { return this.domain.runSync(this.visuals.setShareToken(visualId, null)) !== null; }
   async exportBackup(): Promise<Uint8Array> { await this.lifecycle.start(); return exportPortableZip(this.ctx.storage); }
   async importBackup(bytes: Uint8Array) { await this.lifecycle.start(); return ops.importBackupAndSync(this.kikoCtx, bytes); }
   async upsertSkill(input: { name?: string; description?: string; bodyMd: string; files?: Record<string, string> }): Promise<SkillRecord> { await this.lifecycle.start(); return this.skills.upsert(input); }
@@ -924,7 +937,7 @@ export class TockDO extends DurableObject<Env> {
   async indexMcpTools(serverName: string, tools: ReadonlyArray<{ name: string; description: string; inputSchemaJson: string; readOnly: boolean }>) { await this.lifecycle.start(); return this.mcp.indexMcpTools(serverName, tools); }
   async searchMcpTools(query: string, opts?: { serverName?: string; limit?: number }) { await this.lifecycle.start(); return this.mcp.searchMcpTools(query, opts); }
   async listRoutines() { await this.lifecycle.start(); return this.routines.list(); }
-  async upsertRoutine(input: RoutineInput) { await this.lifecycle.start(); return this.routines.upsert(input, this.settingsStore.get().timezone); }
+  async upsertRoutine(input: RoutineInput) { await this.lifecycle.start(); return this.routines.upsert(input, this.domain.runSync(this.settingsStore.get()).timezone); }
   async triggerRoutineNow(routineId: string) { await this.lifecycle.start(); return runExecuteRoutine(this.kikoCtx, routineId, false); }
   async upsertWebhook(input: WebhookUpsertInput) { await this.lifecycle.start(); return this.webhooks.upsertHook(input); }
   async listWebhooks() { await this.lifecycle.start(); return this.webhooks.listHooks(); }
@@ -943,7 +956,7 @@ export class TockDO extends DurableObject<Env> {
   }
   async handleEmail(from: string, to: string, subject: string, rawBody: string, messageId?: string | null) { await this.lifecycle.start(); return handleInboundEmail(this.kikoCtx, from, to, subject, rawBody, messageId); }
   async resumePipeline(runId: string, approved = true, note?: string): Promise<PipelineRunRecord> { await this.lifecycle.start(); return resumePipeline(this.kikoCtx, runId, approved, note); }
-  async scheduleFollowup(when: FollowupWhenInput, note: string, sessionId = ROOT_SESSION) { return scheduleFollowup(this.scheduler, this.settingsStore.get().timezone, when, note, sessionId); }
+  async scheduleFollowup(when: FollowupWhenInput, note: string, sessionId = ROOT_SESSION) { return scheduleFollowup(this.scheduler, this.domain.runSync(this.settingsStore.get()).timezone, when, note, sessionId); }
   async listFollowups(sessionId?: string) { return listFollowups(this.scheduler, sessionId); }
   async cancelFollowup(scheduleId: string) { return cancelFollowup(this.scheduler, scheduleId); }
   async oauthRegisterClient(input: { clientName: string; redirectUris: string[] }) { await this.lifecycle.start(); return this.oauth.registerClient(input); }

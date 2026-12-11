@@ -5,7 +5,7 @@ import { compile, type JsonSchema } from "@earendil-works/pi-schema";
 import { describe, expect, it } from "vitest";
 import type { ThreadIds } from "../src/channels/threads.js";
 import type { DjsRuntime } from "../src/runtime/djs.js";
-import type { TaskStore } from "../src/storage/tasks.js";
+import type { Tasks } from "../src/storage/Tasks.js";
 import type { TockDO } from "../src/do/index.js";
 import type { McpHub } from "../src/mcp/hub.js";
 import type { UnifiedMemory } from "../src/memory/store.js";
@@ -14,9 +14,10 @@ import { inferMimeFromName } from "../src/files/mime.js";
 import { formatFileRef } from "../src/files/store.js";
 import { generateArtifact } from "../src/files/writers/index.js";
 import type { FileStore } from "../src/files/store.js";
-import type { SettingsStore } from "../src/storage/settings.js";
-import type { SurfaceStore } from "../src/storage/surfaces.js";
-import type { HtmlVisualStore } from "../src/storage/visuals.js";
+import type { Settings } from "../src/storage/Settings.js";
+import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
+import type { Surfaces } from "../src/storage/Surfaces.js";
+import type { Visuals } from "../src/storage/Visuals.js";
 import type { WorkspaceStore } from "../src/files/workspace.js";
 import { unzipFiltered } from "../src/files/zip.js";
 import type { ExecutionGuards } from "../src/lib/guards.js";
@@ -36,14 +37,15 @@ interface DOInternals {
   guards: ExecutionGuards;
   mcp: McpHub;
   subagents: SubagentPool;
-  settingsStore: SettingsStore;
+  settingsStore: Settings["Service"];
+  domain: DomainRuntime;
   routines: RoutineStore;
   files: FileStore;
   skills: SkillStore;
   workspace: WorkspaceStore;
-  surfaces: SurfaceStore;
-  visuals: HtmlVisualStore;
-  tasks: TaskStore;
+  surfaces: Surfaces["Service"];
+  visuals: Visuals["Service"];
+  tasks: Tasks["Service"];
   djs: DjsRuntime;
   threads: ThreadIds;
   pipelines: PipelineStore;
@@ -58,6 +60,7 @@ function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): Kik
     guards: doInst.guards,
     mcp: doInst.mcp,
     subagents: doInst.subagents,
+    domain: doInst.domain,
     settings: doInst.settingsStore,
     routines: doInst.routines,
     files: doInst.files,
@@ -697,16 +700,16 @@ describe("Wave 3 W12: fast multi-format file generation, parallel batching & med
       doInst.workspace.edit("/workspace/price.txt", "PLACEHOLDER", "$& $$ $1 $99");
       expect(doInst.workspace.read("/workspace/price.txt")).toBe("price: $& $$ $1 $99");
 
-      // HtmlVisualStore.renderDocument checks expectedNonce when supplied.
-      const vis = doInst.visuals.upsert({
+      // Visuals["Service"].renderDocument checks expectedNonce when supplied.
+      const vis = doInst.domain.runSync(doInst.visuals.upsert({
         id: "vis-render-helper",
         title: "Helper <Test>",
         html: "<div>ok</div>",
-      });
+      }));
       expect(vis.ok).toBe(true);
-      doInst.visuals.setShareToken("vis-render-helper", "nonce-abc");
-      expect(doInst.visuals.renderDocument("vis-render-helper", "https://kiko.local", "wrong")).toBeNull();
-      const renderedDoc = doInst.visuals.renderDocument("vis-render-helper", "https://kiko.local", "nonce-abc");
+      doInst.domain.runSync(doInst.visuals.setShareToken("vis-render-helper", "nonce-abc"));
+      expect(doInst.domain.runSync(doInst.visuals.renderDocument("vis-render-helper", "https://kiko.local", "wrong"))).toBeNull();
+      const renderedDoc = doInst.domain.runSync(doInst.visuals.renderDocument("vis-render-helper", "https://kiko.local", "nonce-abc"));
       expect(renderedDoc?.document).toContain("<title>Helper &lt;Test&gt;</title>");
     });
   });

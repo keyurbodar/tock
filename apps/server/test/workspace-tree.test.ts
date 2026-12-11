@@ -20,10 +20,11 @@ import type { SubagentPool } from "../src/runtime/subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { WorkspaceUpdatedEvent } from "../src/runtime/tools/helpers.js";
 import type { Vault } from "../src/security/vault.js";
-import type { SettingsStore } from "../src/storage/settings.js";
-import type { SurfaceStore } from "../src/storage/surfaces.js";
-import type { TaskStore } from "../src/storage/tasks.js";
-import type { HtmlVisualStore } from "../src/storage/visuals.js";
+import type { Settings } from "../src/storage/Settings.js";
+import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
+import type { Surfaces } from "../src/storage/Surfaces.js";
+import type { Tasks } from "../src/storage/Tasks.js";
+import type { Visuals } from "../src/storage/Visuals.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect } from "./support/rpc.js";
 
@@ -35,14 +36,15 @@ interface DOInternals {
   guards: ExecutionGuards;
   mcp: McpHub;
   subagents: SubagentPool;
-  settingsStore: SettingsStore;
+  settingsStore: Settings["Service"];
+  domain: DomainRuntime;
   routines: RoutineStore;
   files: FileStore;
   skills: SkillStore;
   workspace: WorkspaceStore;
-  surfaces: SurfaceStore;
-  visuals: HtmlVisualStore;
-  tasks: TaskStore;
+  surfaces: Surfaces["Service"];
+  visuals: Visuals["Service"];
+  tasks: Tasks["Service"];
   djs: DjsRuntime;
   threads: ThreadIds;
   pipelines: PipelineStore;
@@ -57,6 +59,7 @@ function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): Kik
     guards: doInst.guards,
     mcp: doInst.mcp,
     subagents: doInst.subagents,
+    domain: doInst.domain,
     settings: doInst.settingsStore,
     routines: doInst.routines,
     files: doInst.files,

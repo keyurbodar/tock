@@ -1,4 +1,4 @@
-import { assert, expectText, type Scenario } from "./harness.ts"
+import { assert, expectText, seedLocalStorage, type Scenario } from "./harness.ts"
 
 const fontBoot: Scenario = {
   name: "font-subset",
@@ -71,4 +71,85 @@ const bootChunkFails: Scenario = {
   },
 }
 
-export const scenarios: Scenario[] = [fontBoot, oldSafari, bootChunkFails]
+const blockClerk = async (context: import("playwright").BrowserContext) => {
+  await context.route(/^https:\/\/([\w-]+\.)*clerk\.(kiko\.works|com|accounts\.dev)\//, (route) => route.abort("blockedbyclient"))
+}
+
+const clerkBlocked: Scenario = {
+  name: "clerk-blocked",
+  covers: "P0.8 / H3: clerk.kiko.works blocked (ad blocker, firewall)",
+  run: async ({ open }) => {
+    const session = await open({ setup: blockClerk })
+    await expectText(session, "Sign-in service unreachable")
+    assert(!(await session.page.getByText("Continue with Google").isVisible()), "dead sign-in buttons are still offered")
+    await session.page.getByRole("button", { name: "Retry" }).click()
+    await session.page.waitForLoadState("domcontentloaded")
+    await expectText({ ...session, startedAt: Date.now() }, "Sign-in service unreachable")
+  },
+}
+
+/** A fake Clerk session cookie for `user_ret`: what Clerk leaves on app.kiko.works for a signed-in browser. */
+const sessionCookie = (userId: string) => {
+  const payload = Buffer.from(JSON.stringify({ sub: userId, exp: 1 })).toString("base64url")
+  return [
+    { name: "__session", value: `eyJhbGciOiJSUzI1NiJ9.${payload}.sig`, domain: "app.kiko.works", path: "/" },
+    { name: "__client_uat", value: "1765400000", domain: "app.kiko.works", path: "/" },
+  ]
+}
+
+const returningUser = {
+  backend: {
+    backendOrigin: "https://kiko.returning-user.workers.dev",
+    accessKey: "k".repeat(64),
+    clerkUserId: "user_ret",
+    cfAccountId: "acct",
+    cfSubdomain: "returning-user",
+    workerName: "yuki",
+    r2Enabled: false,
+    maxFileBytes: 4_194_304,
+    deployedVersion: "0.3.0",
+    latestVersion: "0.3.0",
+    updateAvailable: false,
+  },
+  setup: async (context: import("playwright").BrowserContext) => {
+    await context.addCookies(sessionCookie("user_ret"))
+    await seedLocalStorage({
+      "kiko.backend.config.v1": JSON.stringify(returningUser.backend),
+      "kiko.onboarding.done.v1.user_ret": "1",
+      "kiko.onboarding.done.v1": "1",
+    })(context)
+  },
+}
+
+const clerkSlowReturning: Scenario = {
+  name: "clerk-slow-returning-user",
+  covers: "B1 / H10: Clerk slow, a signed-in returning user",
+  run: async ({ open }) => {
+    const session = await open({
+      setup: async (context) => {
+        await returningUser.setup(context)
+        await context.route(/^https:\/\/([\w-]+\.)*clerk\.(kiko\.works|com)\//, () => undefined)
+      },
+    })
+    await session.page.waitForTimeout(4_500)
+    for (const text of ["Continue with Google", "Meet Yuki."])
+      assert(!(await session.page.getByText(text).first().isVisible()), `a signed-in user sees the signed-out onboarding ("${text}") while Clerk loads`)
+    const app = await session.page.locator("aside, nav, [data-sidebar]").first().isVisible()
+    assert(app, "the app shell is not on screen")
+  },
+}
+
+/** The happy path, against production Clerk (read-only: a signed-out visit). */
+const signedOutSignIn: Scenario = {
+  name: "signed-out-sign-in",
+  covers: "baseline: a new visitor opens Clerk's sign-in",
+  run: async ({ open }) => {
+    const session = await open()
+    await expectText(session, "Continue with Google", 8_000)
+    await session.page.waitForFunction(() => "Clerk" in window && (window as unknown as { Clerk: { loaded?: boolean } }).Clerk.loaded === true, null, { timeout: 15_000 })
+    await session.page.getByText("Continue with Google").click()
+    await session.page.locator(".cl-rootBox, .cl-signIn-root, [data-clerk-component]").first().waitFor({ timeout: 10_000 })
+  },
+}
+
+export const scenarios: Scenario[] = [fontBoot, oldSafari, bootChunkFails, clerkBlocked, clerkSlowReturning, signedOutSignIn]

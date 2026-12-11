@@ -103,13 +103,13 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
     parameters: ShowVisualParams,
     async execute(args, api) {
       const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      const saved = deps.surfaces.upsertVisual({
+      const saved = deps.domain.runSync(deps.surfaces.upsertVisual({
         id: args.id,
         channelId,
         title: args.title,
         code: args.code,
         state: args.state,
-      });
+      }));
       if (!saved.ok) {
         return errText(
           "Visual not shown. Fix these OpenUI validation errors and call show_visual again:\n" +
@@ -134,7 +134,7 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
       "Update an existing live OpenUI visual card in place by id without duplicating it: pass `patch` (partial OpenUI Lang statements merged by identifier), `code` (full replacement), `state` (initial $state overrides), or `close: true`.",
     parameters: UpdateVisualParams,
     async execute(args) {
-      const updated = deps.surfaces.updateVisual({
+      const updated = deps.domain.runSync(deps.surfaces.updateVisual({
         id: args.id,
         title: args.title,
         code: args.code,
@@ -142,7 +142,7 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
         state: args.state,
         status: args.status,
         close: args.close,
-      });
+      }));
       if (!updated.ok) {
         const detail = updated.problems?.map((p) => `- ${p.path}: ${p.message}`).join("\n");
         return errText(detail ? `${updated.error}\n${detail}` : updated.error);
@@ -167,12 +167,12 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
     async execute(args, api) {
       const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
       if (args.code !== undefined) {
-        const saved = deps.surfaces.upsertVisual({
+        const saved = deps.domain.runSync(deps.surfaces.upsertVisual({
           id: args.id,
           channelId,
           title: args.title,
           code: args.code,
-        });
+        }));
         if (!saved.ok) {
           return errText(
             "Visual not shown. Fix these and call show_surface again:\n" +
@@ -189,14 +189,14 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
           ...(saved.warnings.length ? { warnings: saved.warnings } : {}),
         });
       }
-      const saved = deps.surfaces.upsert({
+      const saved = deps.domain.runSync(deps.surfaces.upsert({
         id: args.id,
         channelId,
         title: args.title,
         palette: args.palette,
         layout: args.layout,
         data: args.data,
-      });
+      }));
       if (!saved.ok) {
         return errText(
           "Surface not shown. Fix these and call show_surface again:\n" +
@@ -222,14 +222,14 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
     parameters: UpdateSurfaceParams,
     async execute(args) {
       if (args.code !== undefined || args.patch !== undefined) {
-        const updated = deps.surfaces.updateVisual({
+        const updated = deps.domain.runSync(deps.surfaces.updateVisual({
           id: args.id,
           title: args.title,
           code: args.code,
           patch: args.patch,
           status: args.status,
           close: args.close,
-        });
+        }));
         if (!updated.ok) {
           const detail = updated.problems?.map((p) => `- ${p.path}: ${p.message}`).join("\n");
           return errText(detail ? `${updated.error}\n${detail}` : updated.error);
@@ -244,14 +244,14 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
           ...(updated.warnings.length ? { warnings: updated.warnings } : {}),
         });
       }
-      const updated = deps.surfaces.update({
+      const updated = deps.domain.runSync(deps.surfaces.update({
         id: args.id,
         title: args.title,
         palette: args.palette,
         layout: args.layout,
         dataPatches: args.data,
         close: args.close,
-      });
+      }));
       if (!updated.ok) {
         const detail = updated.problems?.map((p) => `- ${p.path}: ${p.message}`).join("\n");
         return errText(detail ? `${updated.error}\n${detail}` : updated.error);
@@ -275,13 +275,13 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
     parameters: HtmlRenderParams,
     async execute(args, api) {
       const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      const saved = deps.visuals.upsert({
+      const saved = deps.domain.runSync(deps.visuals.upsert({
         id: args.id,
         channelId,
         title: args.title,
         html: args.html,
         height: args.height,
-      });
+      }));
       if (!saved.ok) {
         return errText(
           "HTML visual not shown. Fix these issues and call html_render again:\n" +

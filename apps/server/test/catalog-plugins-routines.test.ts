@@ -19,8 +19,8 @@ import { SubagentPool } from "../src/runtime/subagents.js";
 import { createCoreTools } from "../src/runtime/tools/core.js";
 import type { KikoToolsDeps } from "../src/runtime/tools/helpers.js";
 import { Vault } from "../src/security/vault.js";
-import { ensureSchema } from "../src/storage/schema.js";
-import { SettingsStore } from "../src/storage/settings.js";
+import { Settings } from "../src/storage/Settings.js";
+import { domainOf } from "./support/domain.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect } from "./support/rpc.js";
 
@@ -38,7 +38,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("catalog-sources@test"));
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
-      ensureSchema(sql);
 
       const guards = new ExecutionGuards();
       const seenAuthHeaders: string[] = [];
@@ -118,7 +117,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(store.removeSource("default:anthropic-skills")).toBe(true);
       expect(store.removeSource("default:composio-toolkits")).toBe(true);
       sql.exec(`UPDATE tock_meta SET value = '6' WHERE key = 'schema_version'`);
-      ensureSchema(sql);
       expect(store.listSources().map((s) => s.id)).toEqual(["default:mcp-registry"]);
 
       // Non-HTTPS URL is rejected.
@@ -161,7 +159,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("plugins-lifecycle@test"));
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
-      ensureSchema(sql);
 
       const guards = new ExecutionGuards();
       const skills = new SkillStore(sql, guards, "ghp_plugin_token");
@@ -255,7 +252,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("routine-next-run@test"));
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
-      ensureSchema(sql);
       const jobs = new Map<string, number>();
       let seq = 0;
       const fakeScheduler: RoutineSchedulerLike = {
@@ -372,12 +368,10 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("composio-catalog@test"));
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
-      ensureSchema(sql);
 
       // Simulate an existing v7 DB that had not yet seeded composio_source_seeded.
       sql.exec(`DELETE FROM tock_catalog_sources WHERE id = 'default:composio-toolkits'`);
       sql.exec(`DELETE FROM tock_meta WHERE key = 'composio_source_seeded'`);
-      ensureSchema(sql);
       expect(
         sql
           .exec<{ id: string }>(`SELECT id FROM tock_catalog_sources WHERE id = 'default:composio-toolkits'`)
@@ -565,7 +559,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("catalog-hardening@test"));
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
-      ensureSchema(sql);
 
       for (const id of ["default:mcp-registry", "default:anthropic-plugins", "default:anthropic-skills", "default:composio-toolkits"]) {
         sql.exec(`UPDATE tock_catalog_sources SET enabled = 0 WHERE id = ?`, id);
@@ -761,7 +754,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("mcp-hub-fixes@test"));
     await runInDurableObject(stub, async (instance, state) => {
       const sql = state.storage.sql;
-      ensureSchema(sql);
 
       // 1. parseComposioManageResult & parseComposioSearchConnectionStatuses edge cases
       const noActiveText = parseComposioManageResult("User has no active connection for gmail", "gmail");
@@ -1022,7 +1014,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("plugins-skills-hardening@test"));
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
-      ensureSchema(sql);
 
       const guards = new ExecutionGuards();
       const skills = new SkillStore(sql, guards);
@@ -1127,7 +1118,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("routine-hardening@test"));
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
-      ensureSchema(sql);
 
       const scheduledCalls: Array<{ id: string; when: Date | string | number }> = [];
       let seq = 0;
@@ -1146,8 +1136,9 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       };
 
       const routines = new RoutineStore(sql, fakeScheduler);
-      const settingsStore = new SettingsStore(sql);
-      settingsStore.update({ timezone: "America/New_York" });
+      const domain = domainOf(_instance);
+      const settingsStore = domain.runSync(Settings);
+      domain.runSync(settingsStore.update({ timezone: "America/New_York" }));
 
       // 1. Cron routine arms as a computed Date in America/New_York (EDT = UTC-4 in May)
       const now = new Date("2026-05-01T12:00:00Z"); // 08:00 EDT
@@ -1209,6 +1200,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       const runnerDeps = {
         guards: new ExecutionGuards(),
         routines,
+        domain,
         settingsStore,
         threads: { session: () => undefined },
         push: { listQueued: () => [], drainQueued: () => [] },
@@ -1344,7 +1336,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("plugins-claude-parity@test"));
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
-      ensureSchema(sql);
 
       const guards = new ExecutionGuards();
       const skills = new SkillStore(sql, guards, "ghp_tree_token");
@@ -1488,9 +1479,11 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(rawFetches.length).toBe(fetchesBefore + 1);
 
       // spawn_subagent prepends enabled plugin agent instructions
-      const settings = new SettingsStore(sql);
-      const subagents = new SubagentPool(sql, settings);
+      const domain = domainOf(_instance);
+      const settings = domain.runSync(Settings);
+      const subagents = new SubagentPool(sql, () => domain.runSync(settings.get()).maxSubagents);
       const tools = createCoreTools({
+        domain,
         skills,
         subagents,
         settings,
@@ -1578,7 +1571,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("marketplace-parity@test"));
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
-      ensureSchema(sql);
       const guards = new ExecutionGuards();
       const skills = new SkillStore(sql, guards);
 
@@ -1731,7 +1723,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("routine-fixes-unit@test"));
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
-      ensureSchema(sql);
       const scheduledCalls: Array<{ when: Date | string | number; callback: string }> = [];
       let seq = 0;
       const fakeScheduler: RoutineSchedulerLike = {
@@ -1748,7 +1739,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       };
 
       const routines = new RoutineStore(sql, fakeScheduler);
-      const settingsStore = new SettingsStore(sql);
+      const domain = domainOf(_instance);
+      const settingsStore = domain.runSync(Settings);
       const now = new Date("2026-05-01T10:00:00Z");
 
       // 1. Paused routine with quietIfUnchanged=true
@@ -1770,6 +1762,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       const runnerDeps = {
         guards: new ExecutionGuards(),
         routines,
+        domain,
         settingsStore,
         threads: { session: (tid: string) => (tid === "chan-routine-1" ? "stale-session-1" : undefined) },
         push: { listQueued: () => [], drainQueued: () => [] },
@@ -1998,7 +1991,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("cursor-plugin-and-validation@test"));
     await runInDurableObject(stub, async (_instance, state) => {
       const sql = state.storage.sql;
-      ensureSchema(sql);
 
       for (const id of [
         "default:mcp-registry",

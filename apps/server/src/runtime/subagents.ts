@@ -5,7 +5,6 @@ import {
   type SubagentStatus as ProtocolSubagentStatus,
   type ThreadSubagentBadge,
 } from "@kiko/protocol";
-import type { SettingsStore } from "../storage/settings.js";
 
 const STALE_SLOT_MS = 15 * 60_000;
 const PROGRESS_THROTTLE_MS = 400;
@@ -123,7 +122,7 @@ function rowToRecordWithConversation(row: SubagentRow): SubagentRecordWithConver
 
 export class SubagentPool {
   private readonly sql: SqlStorage;
-  private readonly settings: SettingsStore;
+  private readonly maxSubagents: () => number;
   private readonly onStatus?: SubagentStatusListener;
   private readonly onUpdated?: SubagentUpdatedListener;
   private readonly waiters: Array<() => void> = [];
@@ -131,12 +130,12 @@ export class SubagentPool {
 
   constructor(
     sql: SqlStorage,
-    settings: SettingsStore,
+    maxSubagents: () => number,
     onStatus?: SubagentStatusListener,
     onUpdated?: SubagentUpdatedListener,
   ) {
     this.sql = sql;
-    this.settings = settings;
+    this.maxSubagents = maxSubagents;
     this.onStatus = onStatus;
     this.onUpdated = onUpdated;
   }
@@ -146,7 +145,7 @@ export class SubagentPool {
   }
 
   get limit(): number {
-    return this.settings.get().maxSubagents;
+    return this.maxSubagents();
   }
 
   private pruneStale(): void {

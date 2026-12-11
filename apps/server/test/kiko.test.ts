@@ -5,7 +5,6 @@ import { isWithinQuietHours } from "../src/automation/push.js";
 import { HEARTBEAT_ROUTINE_ID, MORNING_BRIEF_ROUTINE_ID } from "../src/automation/routines.js";
 import { nextLocalOccurrence } from "../src/automation/schedule.js";
 import { SubagentPool } from "../src/runtime/subagents.js";
-import type { SettingsStore } from "../src/storage/settings.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;
@@ -308,7 +307,7 @@ describe("kiko backend", () => {
   it("enforces durable subagent concurrency limits and loop/subrequest guards", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("subagent@test"));
     await runInDurableObject(stub, async (_instance, state) => {
-      const fakeSettings = { get: () => ({ maxSubagents: 2 }) } as unknown as SettingsStore;
+      const fakeSettings = () => 2;
       const pool = new SubagentPool(state.storage.sql, fakeSettings);
       await pool.acquire("t1", "c1");
       await pool.acquire("t2", "c2");
