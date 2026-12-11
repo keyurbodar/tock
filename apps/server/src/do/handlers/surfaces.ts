@@ -1,4 +1,6 @@
 import * as Effect from "effect/Effect";
+import { DoEnv } from "../../platform/DoEnv.js";
+import { DoSessions } from "../../platform/DoSessions.js";
 import { DomainEvents } from "../../platform/DomainEvents.js";
 import { Surfaces } from "../../storage/Surfaces.js";
 import { Visuals } from "../../storage/Visuals.js";
@@ -23,6 +25,12 @@ export const surfaceHandlers = {
   "surface.delete": Effect.fn("Rpc.surface.delete")(function* (payload: Payload<"surface.delete">) {
     const surfaces = yield* Surfaces;
     return { deleted: yield* surfaces.delete(payload.surfaceId) };
+  }),
+  "visual.share": Effect.fn("Rpc.visual.share")(function* (payload: Payload<"visual.share">) {
+    const visuals = yield* Visuals;
+    const owner = yield* (yield* DoSessions).owner;
+    const env = yield* DoEnv;
+    return yield* visuals.createShareToken(payload.visualId, owner, env.VAULT_MASTER_KEY ?? "", payload.ttlSeconds);
   }),
   "visual.unshare": Effect.fn("Rpc.visual.unshare")(function* (payload: Payload<"visual.unshare">) {
     const visuals = yield* Visuals;

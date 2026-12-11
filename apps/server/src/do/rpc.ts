@@ -152,15 +152,6 @@ export async function dispatchRpcRequest(
     }
     case "session.messages":
       return publicEntries(await ctx.harness.messages({ session: frame.sessionId ?? ROOT_SESSION }));
-    case "settings.update":
-      return await ops.updateSettings(ctx, frame.patch);
-    case "models.list":
-      return ops.listAvailableModels(ctx, frame.provider);
-    case "models.refresh": {
-      const refreshed = await ctx.refreshModels(frame.providers);
-      ctx.announce("domain.changed", { domain: "models", action: "upsert", id: "refresh" });
-      return refreshed;
-    }
     case "providers.list":
       await ctx.modelsReadyNow();
       return await listPiProviders(ctx.models, ctx.credentials);
@@ -340,13 +331,6 @@ export async function dispatchRpcRequest(
       await ctx.stream.announceQueue(sessionId);
       return { ok: true, event: checked.event, surfaceId: checked.surface.id, version: checked.surface.version };
     }
-    case "visual.share":
-      return await ctx.domain.runPromise(ctx.visuals.createShareToken(
-        frame.visualId,
-        ctx.getOwner(),
-        ctx.env.VAULT_MASTER_KEY ?? "",
-        frame.ttlSeconds,
-      ));
     case "artifact.list":
       return { artifacts: ctx.artifacts.list(frame.channelId) };
     case "artifact.get":
