@@ -1,16 +1,8 @@
 import { ArrowLeft, ArrowUpRight, Globe, KeyRound, Plug } from "lucide-react"
 import { type FormEvent, type ReactElement, useEffect, useRef, useState } from "react"
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-  Input,
-  toast,
-} from "~/components/ui"
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import { Input } from "~/components/ui/controls"
+import { toast } from "~/components/ui/toast"
 import { cn } from "~/lib/utils"
 import {
   type ManagedHubSpec,

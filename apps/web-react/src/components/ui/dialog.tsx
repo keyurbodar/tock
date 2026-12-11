@@ -20,15 +20,10 @@ export const DIALOG_MOBILE_SHEET_CLASS =
 export const Dialog = BaseDialog.Root
 export type DialogProps = ComponentProps<typeof BaseDialog.Root>
 
-export const DialogTrigger = BaseDialog.Trigger
 export type DialogTriggerProps = ComponentProps<typeof BaseDialog.Trigger>
 
 export const DialogClose = BaseDialog.Close
 export type DialogCloseProps = ComponentProps<typeof BaseDialog.Close>
-
-export const DialogPortal = BaseDialog.Portal
-export const DialogBackdrop = BaseDialog.Backdrop
-export const DialogViewport = BaseDialog.Viewport
 
 export interface DialogPopupProps extends Omit<ComponentProps<typeof BaseDialog.Popup>, "className"> {
   className?: string

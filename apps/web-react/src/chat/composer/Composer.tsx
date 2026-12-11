@@ -93,20 +93,9 @@ import {
   ComposerReplyBanner,
 } from "~/components/chat/composer-banner"
 import { usePierreIcons } from "~/components/chat/PierreEntryIcon"
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-  Button,
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuTrigger,
-} from "~/components/ui"
+import { AlertDialog, AlertDialogClose, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup, AlertDialogTitle } from "~/components/ui/alert-dialog"
+import { Button } from "~/components/ui/button"
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "~/components/ui/menu"
 import { behavior } from "~/lib/behavior"
 import { idb } from "~/lib/idb"
 import { isChunkLoadError, triggerGuardedChunkReload } from "~/lib/lazyWithRetry"

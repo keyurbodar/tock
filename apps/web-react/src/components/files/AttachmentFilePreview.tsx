@@ -44,7 +44,7 @@ import { decodeText, maskFrontmatter, parseDelimited } from "~/chat/preview-read
 import { AttachmentImage } from "~/components/chat/AttachmentImage"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import type { OfficeDocumentKind } from "~/components/files/OfficeViewer"
-import { toast } from "~/components/ui"
+import { toast } from "~/components/ui/toast"
 import { Button, IconButton } from "~/components/ui/button"
 import { Slider } from "~/components/ui/controls"
 import { ErrorBoundary } from "~/components/ui/error-boundary"

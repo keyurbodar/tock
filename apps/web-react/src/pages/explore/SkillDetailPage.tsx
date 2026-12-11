@@ -2,14 +2,9 @@ import { useNavigate, useParams } from "@tanstack/react-router"
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { ArrowUpRight, Check, Plus, Sparkles, Trash2 } from "lucide-react"
 import { type ReactElement, useMemo, useState } from "react"
-import {
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuTrigger,
-  Skeleton,
-  toast,
-} from "~/components/ui"
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "~/components/ui/menu"
+import { Skeleton } from "~/components/ui/controls"
+import { toast } from "~/components/ui/toast"
 import { MoreDotsIcon } from "~/components/ui/huge-icon"
 import { sendMessage } from "~/state/app-store"
 import {

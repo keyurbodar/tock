@@ -10,16 +10,9 @@ import {
   Trash2,
 } from "lucide-react"
 import { type ReactElement, useMemo, useState } from "react"
-import {
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuSeparator,
-  MenuTrigger,
-  Skeleton,
-  Switch,
-  toast,
-} from "~/components/ui"
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
+import { Skeleton, Switch } from "~/components/ui/controls"
+import { toast } from "~/components/ui/toast"
 import { MoreDotsIcon } from "~/components/ui/huge-icon"
 import { sendMessage } from "~/state/app-store"
 import {

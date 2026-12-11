@@ -31,7 +31,7 @@ import {
   Wrench,
 } from "lucide-react"
 import { type ReactElement, type ReactNode, useEffect, useState } from "react"
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui"
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
 import { cn } from "~/lib/utils"
 
 export type ExploreSegment = "all" | "connector" | "skill"

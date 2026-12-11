@@ -9,7 +9,7 @@ import {
   Tick02Icon,
 } from "@hugeicons/core-free-icons"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { toast } from "~/components/ui"
+import { toast } from "~/components/ui/toast"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { rpc } from "~/lib/rpc"
 import { useAppStore } from "~/state/app-store"

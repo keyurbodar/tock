@@ -1,10 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
-import type { OutputBundle, OutputChunk } from "rolldown"
-import type { Plugin } from "vite"
+import type { Plugin, Rollup } from "vite"
 
-const chunks = (bundle: OutputBundle): OutputChunk[] =>
-  Object.values(bundle).filter((file): file is OutputChunk => file.type === "chunk")
+const chunks = (bundle: Rollup.OutputBundle): Rollup.OutputChunk[] =>
+  Object.values(bundle).filter((file): file is Rollup.OutputChunk => file.type === "chunk")
 
 /** A static import cycle between chunks can run a chunk before the values it imports exist, which blanks the app at boot (t3code). */
 export function chunkCycleGuard(): Plugin {

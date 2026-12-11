@@ -8,18 +8,9 @@ import {
   Sparkles,
 } from "lucide-react"
 import { type FormEvent, type ReactElement, useEffect, useMemo, useState } from "react"
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-  Input,
-  Select,
-  toast,
-} from "~/components/ui"
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import { Input, Select } from "~/components/ui/controls"
+import { toast } from "~/components/ui/toast"
 import { cn } from "~/lib/utils"
 import {
   type CatalogSourceKind,

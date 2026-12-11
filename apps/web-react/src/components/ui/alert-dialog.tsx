@@ -11,7 +11,6 @@ import {
 export const AlertDialog = BaseAlertDialog.Root
 export type AlertDialogProps = ComponentProps<typeof BaseAlertDialog.Root>
 
-export const AlertDialogTrigger = BaseAlertDialog.Trigger
 export type AlertDialogTriggerProps = ComponentProps<typeof BaseAlertDialog.Trigger>
 
 export const AlertDialogClose = BaseAlertDialog.Close

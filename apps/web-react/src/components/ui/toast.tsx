@@ -917,27 +917,6 @@ export interface ToastViewportProps {
   position?: ToastPosition
 }
 
-/** Renders the top-right toast stack plus the anchored toast layer. */
-export function ToastViewport({
-  limit = 3,
-  timeout = 5000,
-  className,
-  position = "top-right",
-}: ToastViewportProps) {
-  useEffect(() => {
-    forwardAppToast(useAppStore.getState().lastToast)
-  }, [])
-
-  return (
-    <div className={className}>
-      <ToastProvider position={position} limit={limit} timeout={timeout}>
-        <AnchoredToastProvider limit={limit} timeout={timeout} />
-      </ToastProvider>
-    </div>
-  )
-}
-
-
 export { stackedThreadToast } from "./toastHelpers"
 export type { StackedThreadToastOptions } from "./toastHelpers"
-export { ANCHORED_COPY_TOAST_TIMEOUT_MS, showAnchoredCopyErrorToast } from "./anchoredCopyToast"
+

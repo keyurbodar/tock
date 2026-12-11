@@ -11,9 +11,6 @@ export type PopoverTriggerProps = ComponentProps<typeof BasePopover.Trigger>
 export const PopoverClose = BasePopover.Close
 export type PopoverCloseProps = ComponentProps<typeof BasePopover.Close>
 
-export const PopoverTitle = BasePopover.Title
-export const PopoverDescription = BasePopover.Description
-
 const popoverWidthClasses = {
   auto: "",
   sm: "w-64",
@@ -78,4 +75,3 @@ export function PopoverContent({
   )
 }
 
-export { PopoverContent as PopoverPopup }

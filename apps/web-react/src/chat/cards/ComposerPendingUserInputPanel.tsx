@@ -33,7 +33,9 @@ import {
   ComposerBannerToggleIcon,
   composerBannerRowClass,
 } from "~/components/chat/composer-banner"
-import { Button, Collapsible, CollapsiblePanel, CollapsibleTrigger, Kbd } from "~/components/ui"
+import { Button } from "~/components/ui/button"
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible"
+import { Kbd } from "~/components/ui/controls"
 import { cn } from "~/lib/utils"
 import { answerAsk } from "~/state/app-store"
 
