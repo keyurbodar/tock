@@ -25,6 +25,7 @@ export async function canaryOutbound(request: Request): Promise<Response> {
     return Response.json({ access_token: apiToken, expires_in: 3600 });
   }
   if (url.host === "clerk.test") return fakeOutbound(request);
+  if (url.host === "ws-hold.test") return Response.json(await holdSocket(url.searchParams.get("origin")!, url.searchParams.get("key")!, Number(url.searchParams.get("ms"))));
   if (url.host === "ws-handshake.test") return Response.json(await rawHandshake(url.searchParams.get("origin")!, url.searchParams.get("key")!));
   if (url.host === "ws-probe.test") return Response.json(await probeSocket(url.searchParams.get("origin")!, url.searchParams.get("key")!));
   if (url.host === "base-bundle.test") return new Response(readFileSync(`${BASE_BUNDLES}${url.pathname}`));
@@ -92,5 +93,25 @@ function rawHandshake(origin: string, accessKey: string): Promise<{ status: numb
     });
     req.on("error", (error) => resolve({ status: 0, body: String(error) }));
     req.end();
+  });
+}
+
+/** Keeps a socket open for up to \`ms\` and reports how it ended (close code and reason) and when. */
+function holdSocket(origin: string, accessKey: string, ms: number) {
+  const protocols = ["kiko.v3", `kiko.auth.${Buffer.from(accessKey, "utf8").toString("base64url")}`];
+  const started = performance.now();
+  return new Promise<{ opened: boolean; closedAtMs: number | null; close: string | null }>((resolve) => {
+    let opened = false;
+    const ws = new WebSocket(`${origin.replace(/^http/, "ws")}/ws`, protocols);
+    const timer = setTimeout(() => {
+      ws.close();
+      resolve({ opened, closedAtMs: null, close: null });
+    }, ms);
+    ws.onopen = () => (opened = true);
+    ws.onerror = () => undefined;
+    ws.onclose = (event) => {
+      clearTimeout(timer);
+      resolve({ opened, closedAtMs: Math.round(performance.now() - started), close: `${event.code} ${event.reason}`.trim() });
+    };
   });
 }

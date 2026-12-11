@@ -162,6 +162,41 @@ describe("canary on real Cloudflare", () => {
     expect(socket).toMatchObject({ status: 101, protocol: "kiko.v3", exit: "Success" });
   });
 
+  it("upgrade race: what a socket sees in the seconds right after an in-place upgrade", async () => {
+    expect(backend).not.toBeNull();
+    for (const version of ["0.3.2-canary", "0.3.3-canary"]) {
+      const held = fetch(
+        `https://ws-hold.test/?origin=${encodeURIComponent(backend!.backendOrigin)}&key=${encodeURIComponent(backend!.accessKey)}&ms=45000`,
+      ).then((r) => r.json() as Promise<Record<string, unknown>>);
+      await sleep(1_000);
+      const started = performance.now();
+      const deploy = control(
+        "/api/control/cloudflare/deploy",
+        {
+          method: "POST",
+          body: JSON.stringify({ cfAccessToken: canary.CANARY_API_TOKEN, accountId: canary.CANARY_ACCOUNT_ID, workerName: canary.BACKEND_WORKER_NAME, preferR2: false }),
+        },
+        { ...canary, KIKO_SERVER_VERSION: version },
+      );
+      // Probe while the upload is in flight and for a while after it returns.
+      let deployed = false;
+      void deploy.then(() => (deployed = true));
+      const outcomes: Array<Record<string, unknown>> = [];
+      while (performance.now() - started < 60_000) {
+        const [hs, health] = await Promise.all([
+          handshake(backend!.backendOrigin, backend!.accessKey),
+          fetch(`${backend!.backendOrigin}/api/v1/health`).then((r) => r.json() as Promise<{ version?: string }>).catch(() => ({ version: "error" })),
+        ]);
+        outcomes.push({ atMs: Math.round(performance.now() - started), deployed, handshake: hs.status, body: hs.body.slice(0, 120), version: health.version });
+        if (deployed && outcomes.filter((o) => o.deployed).length >= 15) break;
+        await sleep(300);
+      }
+      const res = await deploy;
+      report("socket_open_across_upgrade", { version, ...(await held) });
+      report("upgrade_race", { version, deployStatus: res.status, outcomes: outcomes.filter((o, i, all) => i === 0 || JSON.stringify({ ...o, atMs: 0 }) !== JSON.stringify({ ...all[i - 1], atMs: 0 })) });
+    }
+  });
+
   it("legacy class: an existing Worker with another Durable Object class fails as the user's to fix and is never deleted", async () => {
     const form = new FormData();
     form.append(
