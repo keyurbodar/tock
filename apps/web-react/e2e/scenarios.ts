@@ -560,6 +560,44 @@ const offlineReload: Scenario = {
   },
 }
 
+/** Offline open on the real network: the service worker's cached shell must be a navigation response Chromium accepts. */
+const offlineOpenRealNetwork: Scenario = {
+  name: "offline-open-real-network",
+  covers: "TOCA-14: offline open serves the precached shell, not a redirected response",
+  run: async ({ open }) => {
+    const session = await open({
+      direct: true,
+      setup: async (context) => {
+        await context.addInitScript((hot) => localStorage.setItem("kiko:l0:v2", hot), JSON.stringify({
+          v: 1,
+          schemaVersion: 5,
+          savedAt: Date.now(),
+          sessions: [{ id: "main", title: "Yuki", updatedAt: Date.now() }, { id: "chan-1", title: "Offline channel", updatedAt: Date.now() - 1 }],
+          active: { id: "main", entries: [{ id: "e1", role: "assistant", text: "Cached while online" }] },
+        }))
+      },
+    })
+    const { page, context } = session
+    await page.locator("aside").first().waitFor({ timeout: 10_000 })
+    const worker = await page.evaluate(() =>
+      Promise.race([navigator.serviceWorker.ready.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000))]),
+    )
+    assert(worker, "no service worker took control within 5 s")
+    await page.reload()
+    await page.locator("aside").first().waitFor({ timeout: 10_000 })
+    await page.waitForTimeout(1_500)
+    await context.setOffline(true)
+    const document = await page.reload().then(
+      (response) => response?.status() ?? 0,
+      (error: unknown) => (error instanceof Error ? error.message.split("\n")[0]! : String(error)),
+    )
+    assert(document === 200, `the offline open did not get the cached shell: ${document}`)
+    await expectText({ ...session, startedAt: Date.now() }, "Offline channel", 5_000)
+    await page.locator("aside").first().waitFor({ timeout: 8_000 })
+    await context.setOffline(false)
+  },
+}
+
 /**
  * Phase 5: a thread's IndexedDB cache is read when the thread opens. The seed puts 70 cached threads in
  * the read model and opens the least recent one with the backend unreachable, so only IndexedDB can answer.
@@ -784,6 +822,7 @@ export const composerSend: Scenario = {
 
 export const scenarios: Scenario[] = [
   offlineReload,
+  offlineOpenRealNetwork,
   cachedThreadOnOpen,
   rumBeacon,
   noEndlessMotion,
