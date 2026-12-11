@@ -14,7 +14,7 @@ import { resolveWorkspacePath, type WorkspaceStore } from "../src/files/workspac
 import type { Guards } from "../src/runtime/Guards.js";
 import type { Mcp } from "../src/mcp/Mcp.js";
 import type { SkillStore } from "../src/memory/skills.js";
-import type { UnifiedMemory } from "../src/memory/store.js";
+import type { Memory } from "../src/memory/Memory.js";
 import type { DjsRuntime } from "../src/runtime/djs.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
@@ -31,7 +31,7 @@ import { connect } from "./support/rpc.js";
 const testEnv = env as unknown as Env;
 
 interface DOInternals {
-  memory: UnifiedMemory;
+  memory: Memory["Service"];
   vault: Vault["Service"];
   guards: Guards["Service"];
   mcp: Mcp["Service"];

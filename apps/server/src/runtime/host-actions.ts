@@ -1,7 +1,7 @@
 import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type { MemoryTopic } from "@kiko/protocol";
 import { SubrequestBudgetError } from "./Guards.js";
-import type { UnifiedMemory } from "../memory/store.js";
+import type { Memory } from "../memory/Memory.js";
 import { inferMimeFromName } from "../files/mime.js";
 import { toStoredFileSummary, type FileStore, type StoredFileSummary } from "../files/store.js";
 import { normalizeWorkspacePath, resolveWorkspacePath, type WorkspaceStore } from "../files/workspace.js";
@@ -274,7 +274,7 @@ export interface SaveRedactedMemoryInput {
 
 export async function saveRedactedMemory(
   deps: {
-    readonly memory: UnifiedMemory;
+    readonly memory: Memory["Service"];
     readonly domain: DomainRuntime;
     readonly vault: Vault["Service"];
     readonly isMemoryPaused?: () => boolean;
@@ -282,7 +282,7 @@ export async function saveRedactedMemory(
   input: SaveRedactedMemoryInput,
 ): Promise<
   | { readonly paused: true; readonly addedIds: string[] }
-  | Awaited<ReturnType<UnifiedMemory["applyBatchWithEmbeddings"]>>
+  | { readonly addedIds: string[] }
 > {
   if (input.readOnly) {
     throw new Error("background_read_only: memorySave is blocked during background turns");
@@ -291,7 +291,7 @@ export async function saveRedactedMemory(
     return { paused: true, addedIds: [] };
   }
   const safeContent = await deps.domain.runPromise(deps.vault.redact(input.content));
-  return deps.memory.applyBatchWithEmbeddings({
+  return deps.domain.runPromise(deps.memory.applyBatchWithEmbeddings({
     addItems: [
       {
         kind: input.kind,
@@ -302,5 +302,5 @@ export async function saveRedactedMemory(
         ...(input.supersedesId !== undefined ? { supersedesId: input.supersedesId } : {}),
       },
     ],
-  });
+  }));
 }

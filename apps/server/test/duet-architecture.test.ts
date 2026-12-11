@@ -2,7 +2,7 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { Tasks } from "../src/storage/Tasks.js";
 import type { Deliverables } from "../src/storage/Deliverables.js";
-import type { UnifiedMemory } from "../src/memory/store.js";
+import type { Memory } from "../src/memory/Memory.js";
 import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
@@ -16,7 +16,7 @@ describe("Claude Duet architecture: tasks, deliverables, topics", () => {
       const { tasks, deliverables, memory, settingsStore, domain } = instance as unknown as {
         tasks: Tasks["Service"];
         deliverables: Deliverables["Service"];
-        memory: UnifiedMemory;
+        memory: Memory["Service"];
         settingsStore: Settings["Service"];
         domain: DomainRuntime;
       };
@@ -52,17 +52,17 @@ describe("Claude Duet architecture: tasks, deliverables, topics", () => {
       expect(del.sources).toEqual(["stripe:inv_101", "email:msg_42"]);
       expect(domain.runSync(deliverables.list({ taskId: t1.id }))).toHaveLength(1);
 
-      memory.applyBatch({
+      domain.runSync(memory.applyBatch({
         addItems: [
           { kind: "preference", topic: "preferences", content: "Prefers bullet summaries" },
           { kind: "fact", topic: "people", content: "Alex leads design" },
         ],
-      });
-      const topics = memory.listTopics();
+      }));
+      const topics = domain.runSync(memory.listTopics());
       expect(topics.map((g) => g.topic)).toContain("preferences");
       expect(topics.map((g) => g.topic)).toContain("people");
-      expect(memory.deleteTopic("people")).toBe(1);
-      expect(memory.listTopics().map((g) => g.topic)).not.toContain("people");
+      expect(domain.runSync(memory.deleteTopic("people"))).toBe(1);
+      expect(domain.runSync(memory.listTopics()).map((g) => g.topic)).not.toContain("people");
 
       expect(domain.runSync(settingsStore.get()).memoryPaused).toBe(false);
       expect(domain.runSync(settingsStore.update({ memoryPaused: true })).memoryPaused).toBe(true);

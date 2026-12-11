@@ -1,6 +1,12 @@
 import * as Layer from "effect/Layer";
+import * as Reports from "../memory/Reports.js";
+import * as Notes from "../memory/Notes.js";
+import * as Steps from "../runtime/Steps.js";
+import * as ChatLog from "../runtime/ChatLog.js";
 import * as Threads from "../channels/Threads.js";
 import * as Mcp from "../mcp/Mcp.js";
+import * as Embeddings from "../memory/Embeddings.js";
+import * as Memory from "../memory/Memory.js";
 import * as Guards from "../runtime/Guards.js";
 import * as Deliverables from "../storage/Deliverables.js";
 import * as Schema from "../storage/Schema.js";
@@ -20,10 +26,21 @@ const Base = Layer.mergeAll(
   Vault.layer,
   Guards.layer,
   Threads.layer,
+  ChatLog.layer,
+  Steps.layer,
+  Notes.layer,
+  Reports.layer,
 );
 
 /** Services built on the base tier. */
-const Features = Layer.mergeAll(Mcp.layer);
+const Features = Layer.mergeAll(Mcp.layer, Embeddings.layer);
+
+/** Services built on the feature tier. */
+const Composite = Layer.mergeAll(Memory.layer);
 
 /** Every domain service, built lazily per Durable Object. Requires only the platform services; the schema is ensured first. */
-export const DomainLayer = Features.pipe(Layer.provideMerge(Base), Layer.provide(Schema.layer));
+export const DomainLayer = Composite.pipe(
+  Layer.provideMerge(Features),
+  Layer.provideMerge(Base),
+  Layer.provide(Schema.layer),
+);

@@ -5,7 +5,7 @@ import type { ChannelConfig, ThreadRow } from "../../channels/Threads.js";
 import type { DjsRuntime } from "../djs.js";
 import type { TaskRecord, Tasks } from "../../storage/Tasks.js";
 import type { Mcp } from "../../mcp/Mcp.js";
-import type { UnifiedMemory } from "../../memory/store.js";
+import type { Memory } from "../../memory/Memory.js";
 import type { SkillStore } from "../../memory/skills.js";
 import type { FileStore } from "../../files/store.js";
 import type { Settings } from "../../storage/Settings.js";
@@ -51,7 +51,7 @@ export const OwnerAnswer = defineSignal({
 });
 
 export interface KikoToolsDeps {
-  memory: UnifiedMemory;
+  memory: Memory["Service"];
   vault: Vault["Service"];
   guards: Guards["Service"];
   mcp: Mcp["Service"];

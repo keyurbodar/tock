@@ -36,11 +36,11 @@ import { Mcp } from "../mcp/Mcp.js";
 import { type McpToolPolicy } from "../mcp/policy.js";
 import { McpOAuthStore, type McpScope } from "../mcp/oauth-store.js";
 import { PluginStore } from "../mcp/plugins.js";
-import { NoteStore } from "../memory/notes.js";
-import { ReportLedger } from "../memory/reports.js";
+import { Notes } from "../memory/Notes.js";
+import { Reports } from "../memory/Reports.js";
 import { SkillStore } from "../memory/skills.js";
-import { createProviderEmbedder, UnifiedMemory } from "../memory/store.js";
-import { ChatLog } from "../runtime/chatlog.js";
+import { Memory } from "../memory/Memory.js";
+import { ChatLog } from "../runtime/ChatLog.js";
 import type { DjsRunResult, DjsRuntime } from "../runtime/djs.js";
 import {
   buildModels,
@@ -50,7 +50,7 @@ import {
   parseModelSpec,
 } from "../runtime/models.js";
 import { classifyProviderFailure } from "../runtime/resilience.js";
-import { StepLog } from "../runtime/steps.js";
+import { Steps } from "../runtime/Steps.js";
 import { SubagentPool } from "../runtime/subagents.js";
 import { DEFAULT_LOCAL_OWNER } from "../security/access.js";
 import { Vault } from "../storage/Vault.js";
@@ -92,7 +92,7 @@ export class TockDO extends DurableObject<Env> {
   readonly domain: DomainRuntime;
   private readonly settingsStore: Settings["Service"];
   private readonly vault: Vault["Service"];
-  private readonly memory: UnifiedMemory;
+  private readonly memory: Memory["Service"];
   private readonly guards: Guards["Service"];
   private readonly mcp: Mcp["Service"];
   private readonly catalog: CatalogStore;
@@ -103,7 +103,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly skills: SkillStore;
   private readonly workspace: WorkspaceStore;
   private readonly pipelines: PipelineStore;
-  private readonly reports: ReportLedger;
+  private readonly reports: Reports["Service"];
   private readonly surfaces: Surfaces["Service"];
   private readonly visuals: Visuals["Service"];
   private readonly artifacts: ArtifactStore;
@@ -114,13 +114,13 @@ export class TockDO extends DurableObject<Env> {
   private readonly djs: DjsRuntime;
   private readonly routines: RoutineStore;
   private readonly push: PushNotifier;
-  private readonly notes: NoteStore;
+  private readonly notes: Notes["Service"];
   private readonly models: MutableModels;
   private demoModels: Promise<void> | undefined;
   private readonly credentials: CredentialStore;
-  private readonly chatLog: ChatLog;
+  private readonly chatLog: ChatLog["Service"];
   private readonly threads: Threads["Service"];
-  private readonly steps: StepLog;
+  private readonly steps: Steps["Service"];
   private readonly stream: SessionStreamHub;
   private readonly runState: RunStateStore;
   private readonly kikoCtx: KikoContext;
@@ -203,15 +203,15 @@ export class TockDO extends DurableObject<Env> {
     });
     this.settingsStore = this.domain.runSync(Settings);
     this.threads = this.domain.runSync(Threads);
-    this.steps = new StepLog(ctx.storage.sql);
+    this.steps = this.domain.runSync(Steps);
     this.domain.runSync(this.threads.thread(ROOT_SESSION));
     this.vault = this.domain.runSync(Vault);
     const built = buildModels(this.domain, this.vault);
     this.models = built.models;
     this.credentials = built.credentials;
-    this.memory = new UnifiedMemory(ctx.storage, createProviderEmbedder(this.credentials, env));
+    this.memory = this.domain.runSync(Memory);
     this.guards = this.domain.runSync(Guards);
-    this.chatLog = new ChatLog(ctx.storage.sql);
+    this.chatLog = this.domain.runSync(ChatLog);
     this.stream = new SessionStreamHub({
       domain: this.domain,
       ctx, harness: this.harness, threads: this.threads, chatLog: this.chatLog, steps: this.steps,
@@ -251,7 +251,7 @@ export class TockDO extends DurableObject<Env> {
     this.workspace = new WorkspaceStore(ctx.storage.sql, ctx.storage);
     this.routines = new RoutineStore(ctx.storage.sql, this.scheduler);
     this.pipelines = new PipelineStore(ctx.storage.sql, this.scheduler);
-    this.reports = new ReportLedger(ctx.storage.sql);
+    this.reports = this.domain.runSync(Reports);
     this.surfaces = this.domain.runSync(Surfaces);
     this.visuals = this.domain.runSync(Visuals);
     this.artifacts = new ArtifactStore(ctx.storage.sql, { workspace: this.workspace, scheduler: this.scheduler });
@@ -259,7 +259,7 @@ export class TockDO extends DurableObject<Env> {
     this.webhooks = new WebhookStore(ctx.storage.sql);
     this.tasks = this.domain.runSync(Tasks);
     this.deliverables = this.domain.runSync(Deliverables);
-    this.notes = new NoteStore(ctx.storage.sql);
+    this.notes = this.domain.runSync(Notes);
     this.push = new PushNotifier(this.domain, ctx.storage.sql, this.guards, {
       publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT,
     });
@@ -977,17 +977,17 @@ export class TockDO extends DurableObject<Env> {
   async oauthRevokeGrant(owner: string, idPrefix: string) { await this.lifecycle.start(); return this.oauth.revokeGrant(owner, idPrefix); }
   async connectMcpOAuth(name: string, url: string, callbackHost: string) { await this.lifecycle.start(); return this.domain.runPromise(this.mcp.connectOAuth(name, url, callbackHost)); }
   async runCodemode(code: string, params: Record<string, unknown> = {}): Promise<DjsRunResult> { await this.lifecycle.start(); this.domain.runSync(this.guards.resetSlice()); return this.djs.runCode(code, params); }
-  async writeMemory(batch: Parameters<UnifiedMemory["applyBatch"]>[0]) { await this.lifecycle.start(); return this.memory.applyBatch(batch); }
-  async searchMemory(query: string, limit = 6, channelId?: string) { await this.lifecycle.start(); return this.memory.searchHybrid(query, limit, channelId); }
+  async writeMemory(batch: Parameters<Memory["Service"]["applyBatch"]>[0]) { await this.lifecycle.start(); return this.domain.runSync(this.memory.applyBatch(batch)); }
+  async searchMemory(query: string, limit = 6, channelId?: string) { await this.lifecycle.start(); return this.domain.runPromise(this.memory.searchHybrid(query, limit, channelId)); }
   async listChannelsForMcp() {
     await this.lifecycle.start();
     return this.domain.runSync(this.threads.list()).map((c) => ({ id: c.id, title: c.meta.title ?? c.title, preview: c.preview, unread: c.meta.unread, archived: c.meta.archived, folder: c.meta.folder }));
   }
   async readWorkspaceFile(path: string) { await this.lifecycle.start(); return { path, content: this.workspace.read(path) }; }
   async readWorkspaceEntry(path: string) { await this.lifecycle.start(); return this.workspace.readEntry(path); }
-  async renderAutoContext(query: string, channelId?: string) { await this.lifecycle.start(); return this.memory.renderAutoContext(query, channelId); }
-  async listMemoryRevisions(limit = 20) { await this.lifecycle.start(); return this.memory.listCoreRevisions(limit); }
-  async restoreMemoryRevision(revisionId: number) { await this.lifecycle.start(); return this.memory.restoreCoreRevision(revisionId); }
+  async renderAutoContext(query: string, channelId?: string) { await this.lifecycle.start(); return this.domain.runSync(this.memory.renderAutoContext(query, channelId)); }
+  async listMemoryRevisions(limit = 20) { await this.lifecycle.start(); return this.domain.runSync(this.memory.listCoreRevisions(limit)); }
+  async restoreMemoryRevision(revisionId: number) { await this.lifecycle.start(); return this.domain.runSync(this.memory.restoreCoreRevision(revisionId)); }
   async sendChannelMessageForMcp(text: string, channelId?: string) {
     await this.lifecycle.start();
     if (channelId !== undefined && channelId !== "") {
