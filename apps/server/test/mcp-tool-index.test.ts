@@ -130,4 +130,28 @@ describe("MCP failure notifications", () => {
       ]);
     });
   });
+
+  it("repeat a failure at most once a minute, and again as soon as the server has worked", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("mcp-failure-cooldown@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      let notified = 0;
+      const { fake } = manager((name) => {
+        if (name === "create_item") throw new Error("fetch failed: ECONNREFUSED");
+        return { ok: true };
+      });
+      const { mcp } = mcpWith(state, fake, (event) => {
+        if (event === "mcp.failure") notified += 1;
+      });
+      await mcp.upsertServer("eta", "https://eta.example/mcp", {}, "headers");
+      mcp.indexTools("eta", [tool("eta", "create_item", false), tool("eta", "ping", false)]);
+
+      await mcp.callTool("eta", "create_item", {}).catch(() => undefined);
+      await mcp.callTool("eta", "create_item", {}).catch(() => undefined);
+      expect(notified).toBe(1);
+
+      await mcp.callTool("eta", "ping", {});
+      await mcp.callTool("eta", "create_item", {}).catch(() => undefined);
+      expect(notified).toBe(2);
+    });
+  });
 });

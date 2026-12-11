@@ -412,10 +412,7 @@ const make = Effect.gen(function* () {
     server: McpServerRecord,
   ): Effect.fn.Return<string, McpConnectFailure> {
     const serverId = server.managerServerId ?? server.id;
-    if (isConnectionReady(serverId)) {
-      clearLastError(server.name);
-      return serverId;
-    }
+    if (isConnectionReady(serverId)) return serverId;
     const inflight = connecting.get(serverId);
     if (inflight) return yield* inflight;
     // One connect per server at a time: concurrent callers share the same attempt.
