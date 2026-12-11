@@ -393,7 +393,6 @@ const make = Effect.gen(function* () {
       },
     });
   }, (effect, delivery) =>
-    // A failed attempt forgets the delivery, so a sender retry is not deduped away.
     Effect.onError(effect, () => forgetDelivery(delivery.hookId, delivery.deliveryId)),
   );
 
