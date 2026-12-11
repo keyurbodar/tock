@@ -6,7 +6,7 @@ import { createRegistry, Harness, type ConversationView } from "@earendil-works/
 import { createCloudflarePhotonImages } from "@earendil-works/pi-durable/images/cloudflare";
 import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit";
 import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
-import { fillSentence, MAIN_THREAD_ID, TOOL_SENTENCES, type RequestTag, type ThreadMeta } from "@kiko/protocol";
+import { MAIN_THREAD_ID, type RequestTag, type ThreadMeta } from "@kiko/protocol";
 import { advancePipelineRun, executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
 import { PipelineStore, type PipelineRunRecord } from "../automation/pipelines.js";
 import { PushNotifier } from "../automation/push.js";
@@ -79,10 +79,11 @@ import { isMissingPiSessionError, publicPayload } from "./frames.js";
 import { makeDoRpc, type DoRpc } from "./rpc-server.js";
 import { RunStateStore, type PendingAskRecord } from "./run-state.js";
 import * as ops from "./session-ops.js";
+import { McpIdleCloser } from "./mcp-idle.js";
+import { subagentProgress } from "./subagent-progress.js";
 import { SessionStreamHub } from "./stream.js";
 import { dispatchWebSocketMessage, OWNER_WS_TAG, readAttachment, writeAttachment } from "./ws-codec.js";
 
-const MCP_IDLE_GRACE_MS = 60_000;
 const CONSOLIDATE_EVERY_MESSAGES = 10;
 const HEARTBEAT_SESSION_META_KEY = "heartbeat_session_id";
 const photonImages = createCloudflarePhotonImages();
@@ -137,13 +138,17 @@ export class TockDO extends DurableObject<Env> {
   private readonly reconciledSessions = new Set<string>();
   private readonly backgroundSessions = new Set<string>();
   private readonly naming = new Set<string>();
-  private mcpIdleTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly warned = new Set<string>();
   private piStorage: ConversationSqliteStorage | null = null;
   private readonly modelsReadyNow = (): Promise<void> =>
     (this.demoModels ??= this.loadModelCatalog().then(() => installDemoModels(this.models, this.env)));
 
   readonly mcpClient = new McpClientCapability();
+  private readonly mcpIdle = new McpIdleCloser({
+    client: this.mcpClient,
+    busy: () => this.runningSessions.size > 0 || this.queuedSessions.size > 0 || this.wakingSessions.size > 0,
+    warn: (key, message, cause) => this.warn(key, message, cause),
+  });
 
   readonly scheduler = new Scheduler({
     callbacks: {
@@ -464,7 +469,7 @@ export class TockDO extends DurableObject<Env> {
     // A new turn is starting: its eventual !busy view must settle again even
     // if this instance already reconciled the previous idle view.
     this.reconciledSessions.delete(opts.sessionId);
-    this.cancelMcpIdleDisconnect();
+    this.mcpIdle.cancel();
     if (opts.background) this.backgroundSessions.add(opts.sessionId);
     else this.backgroundSessions.delete(opts.sessionId);
     this.runState.writeRunContext(opts.sessionId, opts.runContextQuery ?? opts.text, opts.visualContext ?? "");
@@ -559,84 +564,13 @@ export class TockDO extends DurableObject<Env> {
     }
   }
 
-  private extractSubagentProgress(
-    view: ConversationView,
-  ): { readonly text: string; readonly kind: "tool" | "thinking" | "text" } | null {
-    const docs = view.docs as Record<string, unknown> | undefined;
-    const live = docs?.["pi.live"] as
-      | {
-          generation?: {
-            message?: {
-              content?: ReadonlyArray<{
-                type?: string;
-                id?: string;
-                name?: string;
-                arguments?: Record<string, unknown>;
-                thinking?: string;
-                text?: string;
-              }>;
-            };
-          };
-          tools?: ReadonlyArray<{ callId?: string; name?: string; status?: string }>;
-        }
-      | undefined;
-    if (!live) return null;
-
-    const genBlocks = live.generation?.message?.content ?? [];
-    const activeTool = live.tools?.findLast((t) => t.status === "running" || t.status === "pending");
-    if (activeTool?.name) {
-      let args: Record<string, unknown> = {};
-      const genCall = genBlocks.find(
-        (b) => b.type === "toolCall" && activeTool.callId && b.id === activeTool.callId,
-      );
-      if (genCall?.arguments && typeof genCall.arguments === "object") {
-        args = genCall.arguments;
-      } else {
-        const rawEntries = (view as unknown as { entries?: ReadonlyArray<{ model?: ReadonlyArray<{ content?: unknown }> }> }).entries;
-        const lastEntry = rawEntries?.at(-1);
-        const entryBlocks = lastEntry?.model?.flatMap((m) => (Array.isArray(m.content) ? m.content : [])) ?? [];
-        const entryCall = entryBlocks.find(
-          (b): b is { type?: string; id?: string; arguments?: Record<string, unknown> } =>
-            typeof b === "object" &&
-            b !== null &&
-            (b as { type?: unknown }).type === "toolCall" &&
-            Boolean(activeTool.callId) &&
-            (b as { id?: unknown }).id === activeTool.callId,
-        );
-        if (entryCall?.arguments && typeof entryCall.arguments === "object") {
-          args = entryCall.arguments;
-        }
-      }
-      const sentence = TOOL_SENTENCES[activeTool.name];
-      const text = sentence
-        ? fillSentence(sentence.status.inProgress, sentence.object?.(args))
-        : activeTool.name;
-      return { text, kind: "tool" };
-    }
-
-    const trailing = genBlocks.at(-1);
-    if (trailing?.type === "thinking") {
-      return { text: "Thinking", kind: "thinking" };
-    }
-    if (trailing?.type === "text" && typeof trailing.text === "string") {
-      const line = trailing.text
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .find(Boolean);
-      if (line) {
-        return { text: line.slice(0, 120), kind: "text" };
-      }
-    }
-    return null;
-  }
-
   private announceRun(sessionId: string, view: ConversationView): void {
     const docs = view.docs as Record<string, unknown> | undefined;
     const live = docs?.["pi.live"] as { run?: unknown; runFailure?: { reason: string; detail?: string } } | undefined;
     if (!docs || !("pi.live" in docs)) return;
     const subagent = this.subagents.getByConversationId(sessionId);
     if (subagent && (subagent.status === "running" || subagent.status === "queued")) {
-      const prog = this.extractSubagentProgress(view);
+      const prog = subagentProgress(view);
       if (prog) {
         this.subagents.updateProgress(subagent.taskId, prog.text, prog.kind);
       }
@@ -647,7 +581,7 @@ export class TockDO extends DurableObject<Env> {
       // A live run invalidates any earlier idle reconcile for this session.
       this.reconciledSessions.delete(sessionId);
       if (this.runningSessions.has(sessionId)) return;
-      this.cancelMcpIdleDisconnect();
+      this.mcpIdle.cancel();
       this.runningSessions.add(sessionId);
       this.domain.runSync(this.guards.startTurn(sessionId));
     } else {
@@ -705,7 +639,7 @@ export class TockDO extends DurableObject<Env> {
       await this.stream.stopSessionWatch(sessionId);
     }
     if (!this.runningSessions.has(sessionId) && !this.queuedSessions.has(sessionId)) {
-      this.scheduleMcpIdleDisconnect();
+      this.mcpIdle.schedule();
     }
     if (
       !alreadySettled &&
@@ -728,52 +662,6 @@ export class TockDO extends DurableObject<Env> {
         ops.consolidateSessionMemory(this.kikoCtx, sessionId, entries).catch((c) => this.warn(`consolidate:${sessionId}`, "consolidateSessionMemory failed", c)),
       );
     }
-  }
-
-  private cancelMcpIdleDisconnect(): void {
-    if (this.mcpIdleTimer !== undefined) { clearTimeout(this.mcpIdleTimer); this.mcpIdleTimer = undefined; }
-  }
-
-  private hasBusySessions(): boolean {
-    return (
-      this.runningSessions.size > 0 || this.queuedSessions.size > 0 || this.wakingSessions.size > 0
-    );
-  }
-
-  private closeIdleMcpConnections(): Promise<void> {
-    if (this.hasBusySessions()) return Promise.resolve();
-    const snapshot = Object.entries(this.mcpClient.loaded()?.mcpConnections ?? {}).filter(
-      ([, conn]) => conn.connectionState !== "authenticating",
-    );
-    if (snapshot.length === 0) return Promise.resolve();
-    return Promise.allSettled(
-      snapshot.map(async ([id, conn]) => {
-        // Re-check at fire time: a session may have started during the grace
-        // period, and a reconnected server is a different connection object
-        // that must not be closed from under its fresh user.
-        if (this.hasBusySessions()) return;
-        if (this.mcpClient.loaded()?.mcpConnections[id] !== conn) return;
-        if (conn.connectionState === "authenticating") return;
-        await this.mcpClient
-          .load()
-          .then((client) => client.closeConnection(id))
-          .catch((c) => this.warn("mcp:idle-close", `closeConnection(${id}) failed`, c));
-      }),
-    ).then(() => undefined);
-  }
-
-  private scheduleMcpIdleDisconnect(): void {
-    const hasClosable = Object.values(this.mcpClient.loaded()?.mcpConnections ?? {}).some(
-      (conn) => conn.connectionState !== "authenticating",
-    );
-    if (this.hasBusySessions() || !hasClosable) return;
-    this.cancelMcpIdleDisconnect();
-    this.mcpIdleTimer = setTimeout(() => {
-      this.mcpIdleTimer = undefined;
-      if (!this.hasBusySessions()) {
-        void this.closeIdleMcpConnections();
-      }
-    }, MCP_IDLE_GRACE_MS);
   }
 
   private broadcastMeta(threadId: string, meta: ThreadMeta): void { this.stream.announce("thread.meta", { threadId, meta }); }
