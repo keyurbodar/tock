@@ -8,7 +8,7 @@ import {
   RotateClockwiseIcon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "~/components/ui/toast"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { reconnectNow } from "~/backend/calls"
@@ -17,12 +17,14 @@ import { useAppStore } from "~/state/app-store"
 import { useKikoAuth } from "~/backend/auth-react"
 import type { AuthState } from "~/backend/AuthSession"
 import { markOnboardingDone } from "~/lib/onboarding-flag"
+import { ConnectJobPanel } from "./ConnectJobPanel"
 import {
   CF_TOKEN_TEMPLATE_URL,
-  connectCloudflareCallback,
+  clearPendingConnectJob,
+  pendingConnectJob,
+  startConnectJob,
   deployCloudflareBackend,
   probeCloudflareApiToken,
-  registerCloudflareSubdomain,
   startCloudflareOAuth,
   type CloudflareAccountProbe,
 } from "~/lib/cloudflare-onboarding"
@@ -240,7 +242,7 @@ export function OnboardingOverlay({
   onNavigateExplore,
   onClearCallbackUrl,
 }: OnboardingOverlayProps) {
-  const { enabled, state: authState, hintUserId, isLoaded, isSignedIn, userId, backend, getToken, openSignIn, signOut } =
+  const { enabled, state: authState, hintUserId, isLoaded, isSignedIn, userId, backend, getToken, openSignIn, refreshBackend, signOut } =
     useKikoAuth()
   const authNotice = signInNotice(authState, hintUserId)
   const [step, setStep] = useState(0)
@@ -276,6 +278,17 @@ export function OnboardingOverlay({
     readonly accounts: readonly CloudflareAccountProbe[]
   } | null>(null)
   const callbackStartedRef = useRef(false)
+  // A connect job outlives the tab: resume watching the one this browser started (C5).
+  const [connectJobId, setConnectJobId] = useState<string | null>(() => pendingConnectJob())
+  const finishConnectJob = useCallback(() => {
+    clearPendingConnectJob()
+    setConnectJobId(null)
+    void refreshBackend().then(() => setStep(1))
+  }, [refreshBackend])
+  const startOverConnectJob = useCallback(() => {
+    clearPendingConnectJob()
+    setConnectJobId(null)
+  }, [])
 
   // Step 2 — live pi-ai provider auth state
   const [expandedProvider, setExpandedProvider] = useState<string | null>(null)
@@ -305,18 +318,11 @@ export function OnboardingOverlay({
     account: CloudflareAccountProbe,
   ) => {
     setCfPhase("deploying")
-    let subdomain = account.subdomain ?? undefined
-    if (!subdomain) {
-      subdomain = await registerCloudflareSubdomain(clerkToken, {
-        cfAccessToken: accessToken,
-        accountId: account.id,
-      })
-    }
     await deployCloudflareBackend(clerkToken, {
       cfAccessToken: accessToken,
       cfRefreshToken: refreshToken,
       accountId: account.id,
-      subdomain,
+      ...(account.subdomain ? { subdomain: account.subdomain } : {}),
       preferR2: account.r2Enabled,
     })
     setPendingGrant(null)
@@ -360,21 +366,7 @@ export function OnboardingOverlay({
         const token = await getToken()
         if (!token) throw new Error("Sign in first to connect your Cloudflare account.")
         setCfError(null)
-        setCfPhase("deploying")
-        const res = await connectCloudflareCallback(token, { code, state })
-        if (res.status === "choose_account") {
-          setPendingGrant({
-            accessToken: res.cfAccessToken,
-            refreshToken: res.cfRefreshToken,
-            accounts: res.accounts,
-          })
-          setCfPhase("choose_account")
-          return
-        }
-        setPendingGrant(null)
-        setCfPhase("idle")
-        setCfError(null)
-        setStep(1)
+        setConnectJobId(await startConnectJob(token, { code, state }))
       } catch (err) {
         setCfPhase("idle")
         setCfError(err instanceof Error ? err.message : String(err))
@@ -756,6 +748,8 @@ export function OnboardingOverlay({
                     </button>
                   </div>
                 )
+              ) : connectJobId ? (
+                <ConnectJobPanel jobId={connectJobId} onDone={finishConnectJob} onStartOver={startOverConnectJob} />
               ) : cfPhase === "exchanging" || cfPhase === "deploying" ? (
                 <div className="flex flex-col gap-3 rounded-[var(--yk-radius-card)] bg-field p-4">
                   <span className="text-body font-medium text-primary">

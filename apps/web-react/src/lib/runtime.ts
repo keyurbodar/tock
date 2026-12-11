@@ -25,3 +25,6 @@ export const runtime = ManagedRuntime.make(AppLayer)
 /** A React-readable atom over a service's `SubscriptionRef`, resolved on first read. */
 export const serviceRefAtom = <A>(select: Effect.Effect<SubscriptionRef.SubscriptionRef<A>, never, AppServices>): Atom.Writable<A> =>
   Atom.subscriptionRef(() => runtime.runSync(select))
+
+/** Atoms that run effects share the runtime's service instances (t3code's bridge). */
+export const runtimeAtom = Atom.runtime(Layer.effectContext(runtime.contextEffect))

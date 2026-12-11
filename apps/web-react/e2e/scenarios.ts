@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { assert, expectText, seedLocalStorage, type Scenario } from "./harness.ts"
 
 const fontBoot: Scenario = {
@@ -265,7 +266,74 @@ const signedOutStaleConfig: Scenario = {
   },
 }
 
+const fakeClerk = readFileSync(new URL("./fake-clerk.js", import.meta.url), "utf8")
+
+/** Clerk answers "signed in as user_ret" from a local stand-in, so signed-in flows run without production accounts. */
+const signedInClerk = async (context: import("playwright").BrowserContext) => {
+  await context.addCookies(sessionCookie("user_ret"))
+  await context.route(/clerk\.browser\.js/, (route) => route.fulfill({ contentType: "application/javascript", body: fakeClerk }))
+  await context.route(/^https:\/\/clerk\.kiko\.works\/v1\//, (route) => route.abort())
+}
+
+const clerkUiRequests = (session: { readonly requests: import("playwright").Request[] }) =>
+  session.requests.filter((request) => /\/npm\/@clerk\/ui@/.test(request.url())).map((request) => request.url())
+
+/** The Captain's target: a signed-in returning user downloads clerk-js only, never @clerk/ui (~266 KB). */
+const headlessClerk: Scenario = {
+  name: "returning-user-headless-clerk",
+  covers: "P0.8: @clerk/ui loads only when sign-in UI opens",
+  run: async ({ open }) => {
+    const session = await open({
+      setup: async (context) => {
+        await returningUser.setup(context)
+        await signedInClerk(context)
+        await context.route(`${BACKEND}/**`, (route) => route.abort("namenotresolved"))
+      },
+    })
+    await session.page.waitForTimeout(6_000)
+    assert(await session.page.locator("aside, nav, [data-sidebar]").first().isVisible(), "the app shell is not on screen")
+    const ui = clerkUiRequests(session)
+    assert(ui.length === 0, `a signed-in user fetched @clerk/ui: ${ui.slice(0, 3).join(", ")}`)
+  },
+}
+
+/** A connect job survives a closed tab: the next visit resumes it, shows its steps, and retries a failed step (C5). */
+const connectJobResume: Scenario = {
+  name: "connect-job-resume",
+  covers: "C5: progress steps, dns_pending, resumable retry",
+  run: async ({ open }) => {
+    let polls = 0
+    let retried = false
+    const job = (state: string, step: string, extra: object = {}) => ({ id: "job-1", state, step, startedAt: 1, updatedAt: 2, ...extra })
+    const session = await open({
+      setup: async (context) => {
+        await signedInClerk(context)
+        await seedLocalStorage({ "kiko.connect.job.v1": "job-1" })(context)
+        await context.route(/\/api\/control\/jobs\/job-1\/retry$/, (route) => {
+          retried = true
+          return route.fulfill({ json: { ok: true } })
+        })
+        await context.route(/\/api\/control\/jobs\/job-1$/, (route) => {
+          polls++
+          if (retried) return route.fulfill({ json: job("verifying_reachability", "dns_pending") })
+          return route.fulfill({
+            json: polls < 4 ? job("uploading", "uploading") : job("failed", "uploading", { error: { fault: "transient", message: "Cloudflare's API timed out uploading the script." } }),
+          })
+        })
+        await context.route(/\/api\/control\/backend$/, (route) => route.fulfill({ json: { ok: true, connected: false } }))
+      },
+    })
+    await expectText(session, "Uploading your private backend")
+    await expectText(session, "Cloudflare's API timed out uploading the script.", 8_000)
+    await session.page.getByRole("button", { name: "Retry from where it stopped" }).click()
+    await expectText({ ...session, startedAt: Date.now() }, "publishing its address (DNS)")
+    assert(retried, "Retry did not resume the job")
+  },
+}
+
 export const scenarios: Scenario[] = [
+  headlessClerk,
+  connectJobResume,
   fontBoot,
   oldSafari,
   bootChunkFails,

@@ -1,3 +1,4 @@
+import { CONTROL_API } from "@kiko/protocol"
 import { forgetBackend, getAuthToken, refreshBackend } from "~/backend/actions"
 import { getBackendConfig } from "./backend-config"
 
@@ -185,120 +186,57 @@ export async function startCloudflareOAuth(config?: {
   window.location.assign(authUrl.toString())
 }
 
-type CloudflareExchangeResult = {
-  readonly cfAccessToken: string
-  readonly cfRefreshToken: string | null
-  readonly expiresIn: number
-  readonly accounts: readonly CloudflareAccountProbe[]
+const CONNECT_JOB_KEY = "kiko.connect.job.v1"
+
+/** The connect job this browser started and has not finished watching: it survives a reload or a closed tab (C5). */
+export function pendingConnectJob(): string | null {
+  try {
+    return localStorage.getItem(CONNECT_JOB_KEY)
+  } catch {
+    return null
+  }
 }
 
-// Module-level deduplication so React StrictMode double-effects or remounts never
-// submit the same single-use Cloudflare authorization code twice.
-const inFlightCodeExchanges = new Map<string, Promise<CloudflareExchangeResult>>()
-
-/** Complete the PKCE callback on `/connect/callback` and probe the user's Cloudflare accounts. */
-export function exchangeCloudflareCallback(
-  clerkToken: string,
-  params: { readonly code: string; readonly state?: string | null },
-): Promise<CloudflareExchangeResult> {
-  const existing = inFlightCodeExchanges.get(params.code)
-  if (existing) return existing
-
-  const promise = (async () => {
-    const { verifier: codeVerifier, state: expectedState } = consumePkceGrant()
-
-    assertOAuthState(params.state, expectedState)
-    if (!codeVerifier) {
-      throw new Error("Missing PKCE verifier — please restart Cloudflare sign-in")
-    }
-
-    return controlPlaneFetch<CloudflareExchangeResult>("/api/control/cloudflare/exchange", clerkToken, {
-      method: "POST",
-      body: JSON.stringify({
-        code: params.code,
-        codeVerifier,
-        redirectUri: typeof window !== "undefined" ? `${window.location.origin}/connect/callback` : undefined,
-      }),
-    })
-  })()
-
-  inFlightCodeExchanges.set(params.code, promise)
-  void promise.then(
-    () => {
-      window.setTimeout(() => inFlightCodeExchanges.delete(params.code), 60_000)
-    },
-    () => {
-      inFlightCodeExchanges.delete(params.code)
-    },
-  )
-  return promise
+export function clearPendingConnectJob(): void {
+  try {
+    localStorage.removeItem(CONNECT_JOB_KEY)
+  } catch {}
 }
 
-/** Register a workers.dev subdomain for a brand-new Cloudflare account. */
-export async function registerCloudflareSubdomain(
-  clerkToken: string,
-  input: { readonly cfAccessToken: string; readonly accountId: string; readonly subdomain?: string },
-): Promise<string> {
-  const res = await controlPlaneFetch<{ readonly subdomain: string }>(
-    "/api/control/cloudflare/subdomain",
-    clerkToken,
-    { method: "POST", body: JSON.stringify(input) },
-  )
-  return res.subdomain
-}
-
-export type CloudflareConnectResult =
-  | { readonly status: "deployed" }
-  | {
-      readonly status: "choose_account"
-      readonly cfAccessToken: string
-      readonly cfRefreshToken: string | null
-      readonly accounts: readonly CloudflareAccountProbe[]
-    }
-
-const inFlightConnects = new Map<string, Promise<CloudflareConnectResult>>()
+// StrictMode double effects and remounts must never spend the single-use authorization code twice.
+const inFlightConnects = new Map<string, Promise<string>>()
 
 /**
- * Fast 1-round-trip PKCE exchange + immediate parallel deploy for `/connect/callback`.
- * Deduplicates StrictMode / remounts by `code` so the single-use code is never spent twice.
+ * Hands the `/connect/callback` code to the control plane, which exchanges it server-side exactly once and runs the
+ * deploy as a job (C5). Resolves with the job id.
  */
-export function connectCloudflareCallback(
-  clerkToken: string,
-  params: { readonly code: string; readonly state?: string | null },
-): Promise<CloudflareConnectResult> {
+export function startConnectJob(clerkToken: string, params: { readonly code: string; readonly state?: string | null }): Promise<string> {
   const existing = inFlightConnects.get(params.code)
   if (existing) return existing
 
   const promise = (async () => {
     const { verifier: codeVerifier, state: expectedState } = consumePkceGrant()
-
     assertOAuthState(params.state, expectedState)
-    if (!codeVerifier) {
-      throw new Error("Missing PKCE verifier — please restart Cloudflare sign-in")
-    }
-
-    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
-    const res = await controlPlaneFetch<CloudflareConnectResult>("/api/control/cloudflare/connect", clerkToken, {
+    if (!codeVerifier) throw new Error("Missing PKCE verifier. Start Cloudflare sign-in again.")
+    const { jobId } = await controlPlaneFetch<{ readonly jobId: string }>(CONTROL_API.connect(), clerkToken, {
       method: "POST",
       body: JSON.stringify({
         code: params.code,
         codeVerifier,
-        redirectUri: typeof window !== "undefined" ? `${window.location.origin}/connect/callback` : undefined,
-        timezone,
+        redirectUri: `${window.location.origin}/connect/callback`,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
       }),
     })
-    if (res.status === "deployed") await refreshBackend()
-    return res
+    try {
+      localStorage.setItem(CONNECT_JOB_KEY, jobId)
+    } catch {}
+    return jobId
   })()
 
   inFlightConnects.set(params.code, promise)
   void promise.then(
-    () => {
-      window.setTimeout(() => inFlightConnects.delete(params.code), 60_000)
-    },
-    () => {
-      inFlightConnects.delete(params.code)
-    },
+    () => window.setTimeout(() => inFlightConnects.delete(params.code), 60_000),
+    () => inFlightConnects.delete(params.code),
   )
   return promise
 }
