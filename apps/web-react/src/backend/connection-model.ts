@@ -22,7 +22,7 @@ export class ConnectionBlockedError extends Schema.TaggedError<ConnectionBlocked
 export type ConnectionPhase =
   | { readonly _tag: "Idle" }
   | { readonly _tag: "Connecting"; readonly attempt: number; readonly stage: "checking" | "opening" }
-  | { readonly _tag: "Connected"; readonly generation: number }
+  | { readonly _tag: "Connected"; readonly generation: number; readonly silent?: true }
   | { readonly _tag: "Backoff"; readonly error: ConnectionTransientError; readonly retryAtMs: number; readonly attempt: number }
   | { readonly _tag: "Blocked"; readonly error: ConnectionBlockedError }
 
@@ -85,8 +85,9 @@ const BLOCKED_COPY: Record<BlockedConnectionReason, PhaseCopy> = {
 export function phaseCopy(phase: ConnectionPhase, nowMs: number): PhaseCopy | null {
   switch (phase._tag) {
     case "Idle":
-    case "Connected":
       return null
+    case "Connected":
+      return phase.silent ? { title: "Your backend isn't answering", detail: "Messages wait here until it does.", action: null } : null
     case "Connecting":
       return phase.attempt > 1 ? { title: "Connecting to your backend", detail: "Trying again now.", action: null } : null
     case "Backoff": {

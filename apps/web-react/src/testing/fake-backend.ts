@@ -12,6 +12,10 @@ export class FakeBackend {
   readonly requests: string[] = []
   readonly interrupted: string[] = []
   refuseSocket = false
+  /** Lie-fi: the socket stays open and nothing comes back, not even a Pong. */
+  silent = false
+  /** One-way delay on everything the backend sends. */
+  latencyMs = 0
   brokenSend = false
   http: (url: URL, init: { readonly authorization?: string }) => Response | "network" = (url) =>
     url.pathname === "/api/v1/health" ? json(HEALTHY) : new Response(null, { status: 404 })
@@ -80,9 +84,10 @@ export class FakeWebSocket extends EventTarget {
     }, 0)
   }
   reply(message: unknown) {
+    if (this.backend.silent) return
     setTimeout(() => {
       if (this.readyState === 1) this.dispatchEvent(Object.assign(new Event("message"), { data: JSON.stringify(message) }))
-    }, 0)
+    }, this.backend.latencyMs)
   }
   send(data: string) {
     if (this.backend.brokenSend) throw new DOMException("The socket is closed", "InvalidStateError")

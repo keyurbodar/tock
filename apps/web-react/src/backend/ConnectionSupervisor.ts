@@ -77,6 +77,8 @@ const HEALTH_TIMEOUT = "8 seconds"
 const CALL_TIMEOUT_MS = 15_000
 const WAIT_OPEN = "5 seconds"
 const LIVENESS_TIMEOUT = "8 seconds"
+/** An open socket that has carried no frame for this long, pings included, is reported as not answering. */
+const SILENT_AFTER_MS = 6_000
 /** A socket that lived this long resets the backoff; a shorter one keeps backing off instead of tight-looping. */
 const STABLE_AFTER_MS = 5_000
 
@@ -142,6 +144,19 @@ export const layer = Layer.effect(
     let hiddenTotal = 0
     let hiddenAt: number | undefined = document.hidden ? performance.now() : undefined
     const hiddenSoFar = () => hiddenTotal + (hiddenAt === undefined ? 0 : performance.now() - hiddenAt)
+    let lastFrameAt = performance.now()
+    let lastFrameHidden = hiddenSoFar()
+    const stampFrame = () => {
+      lastFrameAt = performance.now()
+      lastFrameHidden = hiddenSoFar()
+    }
+    const frameStampingWebSocket = Layer.succeed(Socket.WebSocketConstructor)((url, options) => {
+      const socket = new globalThis.WebSocket(url, typeof options === "string" || Array.isArray(options) ? options : undefined)
+      socket.addEventListener("message", stampFrame)
+      return socket
+    })
+    const silentFor = () => performance.now() - lastFrameAt - (hiddenSoFar() - lastFrameHidden)
+
     const waitVisible = Effect.fnUntraced(function* (ms: number) {
       const start = performance.now()
       const hidden = hiddenSoFar()
@@ -265,6 +280,7 @@ export const layer = Layer.effect(
       const publish = Effect.suspend(() => {
         if (!connected || builtClient === null || closing.value) return Effect.void
         onOpen()
+        stampFrame()
         return SubscriptionRef.set(session, Option.some({ generation: sessionGeneration, client: builtClient, close: Deferred.succeed(ended, undefined).pipe(Effect.asVoid) })).pipe(
           Effect.andThen(SubscriptionRef.set(phase, { _tag: "Connected", generation: sessionGeneration })),
         )
@@ -279,10 +295,10 @@ export const layer = Layer.effect(
       const protocols = Option.match(endpoint.accessKey, { onNone: () => undefined, onSome: (key) => [...kikoWsProtocols(key)] })
       const protocol = Layer.effect(
         RpcClient.Protocol,
-        RpcClient.makeProtocolSocket({ pingInterval: "15 seconds", pingTimeout: "15 seconds", retryTransientErrors: false, retryPolicy: Schedule.recurs(0) }),
+        RpcClient.makeProtocolSocket({ pingInterval: "2.5 seconds", pingTimeout: "27.5 seconds", retryTransientErrors: false, retryPolicy: Schedule.recurs(0) }),
       ).pipe(
         Layer.provide(Socket.layerWebSocket(endpoint.wsUrl, { openTimeout: "10 seconds", ...(protocols ? { protocols } : {}) })),
-        Layer.provide(Socket.layerWebSocketConstructorGlobal),
+        Layer.provide(frameStampingWebSocket),
         Layer.provide(RpcSerialization.layerJson),
         Layer.provide(Layer.succeed(RpcClient.ConnectionHooks, hooks)),
       )
@@ -448,6 +464,13 @@ export const layer = Layer.effect(
     )
 
     yield* Effect.forkScoped(supervise)
+
+    yield* SubscriptionRef.updateSome(phase, (current): Option.Option<ConnectionPhase> => {
+      if (current._tag !== "Connected" || document.hidden) return Option.none()
+      const silent = silentFor() > SILENT_AFTER_MS
+      if (silent === (current.silent === true)) return Option.none()
+      return Option.some(silent ? { ...current, silent: true } : { _tag: "Connected", generation: current.generation })
+    }).pipe(Effect.delay("1 second"), Effect.forever, Effect.forkScoped)
 
     return ConnectionSupervisor.of({
       phase,

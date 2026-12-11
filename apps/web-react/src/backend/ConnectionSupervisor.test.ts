@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { FakeBackend, FakeWebSocket, HEALTHY, json, useBackend } from "~/testing/fake-backend"
 import * as AuthSession from "./AuthSession"
 import * as BackendConfig from "./BackendConfig"
-import type { ConnectionPhase } from "./connection-model"
+import { type ConnectionPhase, isConnected, phaseCopy } from "./connection-model"
 import { ConnectionSupervisor, layer } from "./ConnectionSupervisor"
 
 const KEY = `pk_test_${btoa("clerk.example.test$")}`
@@ -579,6 +579,69 @@ describe("ConnectionSupervisor deadlines", () => {
     )
     vi.useRealTimers()
     expect(result).toEqual({ stillWaiting: true, done: true })
+  })
+
+  it("says the backend is not answering within eight visible seconds of lie-fi, without dropping the socket", async () => {
+    vi.useFakeTimers(FAKE)
+    const result = await run(
+      Effect.gen(function* () {
+        yield* signedInWithBackend
+        yield* advance(50)
+        const connection = yield* ConnectionSupervisor
+        yield* advance(2_000)
+        backend.silent = true
+        const notices: (string | null)[] = []
+        for (let second = 1; second <= 8; second++) {
+          yield* advance(1_000)
+          notices.push(phaseCopy(yield* SubscriptionRef.get(connection.phase), yield* Clock.currentTimeMillis)?.title ?? null)
+        }
+        return { quietAtFirst: notices.slice(0, 3), atEight: notices.at(-1), sockets: backend.sockets.length }
+      }),
+    )
+    vi.useRealTimers()
+    expect(result.quietAtFirst).toEqual([null, null, null])
+    expect(result.atEight).toBe("Your backend isn't answering")
+    expect(result.sockets).toBe(1)
+  })
+
+  it("stays quiet on a slow but alive link (1,500 ms each way)", async () => {
+    vi.useFakeTimers(FAKE)
+    const notices = await run(
+      Effect.gen(function* () {
+        backend.latencyMs = 1_500
+        yield* signedInWithBackend
+        yield* advance(3_100)
+        const connection = yield* ConnectionSupervisor
+        const seen: (string | null)[] = []
+        for (let second = 0; second < 40; second++) {
+          yield* advance(1_000)
+          seen.push(phaseCopy(yield* SubscriptionRef.get(connection.phase), yield* Clock.currentTimeMillis)?.title ?? null)
+        }
+        return seen
+      }),
+    )
+    vi.useRealTimers()
+    expect(new Set(notices)).toEqual(new Set([null]))
+  }, 20_000)
+
+  it("clears the notice once the backend answers again", async () => {
+    vi.useFakeTimers(FAKE)
+    const result = await run(
+      Effect.gen(function* () {
+        yield* signedInWithBackend
+        yield* advance(50)
+        const connection = yield* ConnectionSupervisor
+        backend.silent = true
+        yield* advance(9_000)
+        const during = phaseCopy(yield* SubscriptionRef.get(connection.phase), yield* Clock.currentTimeMillis)?.title ?? null
+        backend.silent = false
+        yield* advance(4_000)
+        const after = yield* SubscriptionRef.get(connection.phase)
+        return { during, after: phaseCopy(after, yield* Clock.currentTimeMillis), connected: isConnected(after) }
+      }),
+    )
+    vi.useRealTimers()
+    expect(result).toEqual({ during: "Your backend isn't answering", after: null, connected: true })
   })
 
   it("checks a session's liveness when the tab returns after a long absence", async () => {
