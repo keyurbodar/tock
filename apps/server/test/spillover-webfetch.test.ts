@@ -43,25 +43,67 @@ describe("spillToolResult", () => {
 });
 
 describe("web_fetch", () => {
-  it("returns an HTML page's title and readable text without its scripts and styles", async () => {
+  const withFetch = async (answer: (url: string) => Response, run: (fetchPage: (url: string) => Promise<{ ok: boolean; output?: { title?: string; content: string; finalUrl?: string; redirects?: string[] }; code?: string }>, requested: string[]) => Promise<void>) => {
     const realFetch = globalThis.fetch;
-    globalThis.fetch = (async () =>
-      new Response(
-        "<html><head><title>Lisbon &amp; Porto</title><style>p{color:red}</style></head><body><script>steal()</script><p>Trams run every 8 minutes.</p></body></html>",
-        { headers: { "content-type": "text/html; charset=utf-8" } },
-      )) as typeof fetch;
+    const requested: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = input instanceof Request ? input.url : String(input);
+      requested.push(url);
+      return answer(url);
+    }) as typeof fetch;
     try {
-      const tool = createWebFetchExtension().tools![0]!;
-      const result = (await tool.execute({ url: "https://example.com/guide" } as never, {} as never, { abortSignal: new AbortController().signal } as never)) as {
-        details: { ok: boolean; output: { title?: string; content: string } };
-      };
-      expect(result.details.ok).toBe(true);
-      expect(result.details.output.title).toBe("Lisbon & Porto");
-      expect(result.details.output.content).toContain("Trams run every 8 minutes.");
-      expect(result.details.output.content).not.toContain("steal()");
-      expect(result.details.output.content).not.toContain("color:red");
+      await inDo(async (domain) => {
+        const tool = createWebFetchExtension((effect, signal) => domain.runPromise(effect, { signal })).tools![0]!;
+        const fetchPage = async (url: string) =>
+          ((await tool.execute({ url } as never, {} as never, { abortSignal: new AbortController().signal } as never)) as { details: never }).details;
+        await run(fetchPage, requested);
+      });
     } finally {
       globalThis.fetch = realFetch;
     }
+  };
+  const redirectTo = (location: string) => new Response(null, { status: 302, headers: { location } });
+
+  it("returns an HTML page's title and readable text without its scripts and styles", () =>
+    withFetch(
+      () =>
+        new Response(
+          "<html><head><title>Lisbon &amp; Porto</title><style>p{color:red}</style></head><body><script>steal()</script><p>Trams run every 8 minutes.</p></body></html>",
+          { headers: { "content-type": "text/html; charset=utf-8" } },
+        ),
+      async (fetchPage) => {
+        const page = await fetchPage("https://example.com/guide");
+        expect(page.ok).toBe(true);
+        expect(page.output?.title).toBe("Lisbon & Porto");
+        expect(page.output?.content).toContain("Trams run every 8 minutes.");
+        expect(page.output?.content).not.toContain("steal()");
+        expect(page.output?.content).not.toContain("color:red");
+      },
+    ));
+
+  it("follows public redirects and reports where it landed", () =>
+    withFetch(
+      (url) =>
+        url === "https://example.com/old" ? redirectTo("/new") : url === "https://example.com/new" ? redirectTo("https://docs.example.org/page") : new Response("final text"),
+      async (fetchPage, requested) => {
+        const page = await fetchPage("https://example.com/old");
+        expect(page.output).toMatchObject({ content: "final text", finalUrl: "https://docs.example.org/page", redirects: ["https://example.com/old", "https://example.com/new"] });
+        expect(requested).toEqual(["https://example.com/old", "https://example.com/new", "https://docs.example.org/page"]);
+      },
+    ));
+
+  it("refuses private addresses, redirects down to http, endless redirects and oversized pages", () => {
+    let loops = 0;
+    return withFetch(
+      (url) =>
+        url.endsWith("/down") ? redirectTo("http://example.com/plain") : url.includes("/loop") ? redirectTo(`https://example.com/loop${loops++}`) : new Response("x".repeat(2 * 1024 * 1024 + 1)),
+      async (fetchPage, requested) => {
+        expect((await fetchPage("http://127.0.0.1/admin")).code).toBe("web_fetch_disallowed_url");
+        expect(requested).toEqual([]);
+        expect((await fetchPage("https://example.com/down")).code).toBe("web_fetch_disallowed_redirect");
+        expect((await fetchPage("https://example.com/loop")).code).toBe("web_fetch_too_many_redirects");
+        expect((await fetchPage("https://example.com/huge")).code).toBe("web_fetch_too_large");
+      },
+    );
   });
 });
