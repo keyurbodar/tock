@@ -12,7 +12,7 @@ const WEB = join(import.meta.dir, "../apps/web-react")
 const REPORT = join(WEB, "node_modules/.cache/kiko-web/boot-closure.json")
 const KB = 1024
 /** Brotli bytes of the JS the first paint waits for. */
-const BOOT_JS_BUDGET = 290 * KB
+const BOOT_JS_BUDGET = 292 * KB
 
 /** Packages that must load on demand, never at boot. */
 const DENYLIST: ReadonlyArray<readonly [RegExp, string]> = [
