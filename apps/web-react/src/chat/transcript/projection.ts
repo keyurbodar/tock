@@ -18,7 +18,7 @@ import {
 } from "@kiko/client/timeline/session-logic"
 import type { ChatMessage } from "@kiko/client/timeline/types"
 import type { Pending } from "@kiko/client/tock/pending"
-import { tockTimelineInput as kikoTimelineInput, type TockTimelineInput as KikoTimelineInput } from "@kiko/client/tock/turnItems"
+import { kikoTimelineInput, type KikoTimelineInput } from "@kiko/client/tock/turnItems"
 
 const NO_OPTIMISTIC_MESSAGES: readonly ChatMessage[] = []
 
