@@ -22,7 +22,7 @@
       "ignore": ["test/fixtures/**"]
     },
     "apps/web-react": {
-      "entry": ["src/**/*.test.ts", "src/fixtures/connection.ts", "public/sw.js", "public/vendor/rough.js", "public/vendor/echarts.min.js"],
+      "entry": ["src/**/*.test.ts", "src/fixtures/connection.ts", "public/vendor/rough.js", "public/vendor/echarts.min.js"],
       // vite.config.ts reads @pierre/words by path; allo-font is read by scripts/subset-fonts.py and a CSS url().
       "ignoreDependencies": ["@pierre/words", "allo-font"]
     },

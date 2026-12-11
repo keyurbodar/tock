@@ -27,18 +27,6 @@ function unwrapAsyncOp<A>(effect: Effect.Effect<A, AsyncOpError>): Promise<A> {
   });
 }
 
-/** Runs an async mapper across items with Effect v4 structured bounded concurrency. */
-export function runBounded<A, B>(
-  items: readonly A[],
-  concurrency: number | "unbounded",
-  fn: (item: A, index: number) => Promise<B>,
-): Promise<B[]> {
-  if (items.length === 0) return Promise.resolve([]);
-  return unwrapAsyncOp(
-    Effect.forEach(items, (item, index) => wrapPromise(() => fn(item, index)), { concurrency }),
-  );
-}
-
 export type SettledItem<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: unknown };
