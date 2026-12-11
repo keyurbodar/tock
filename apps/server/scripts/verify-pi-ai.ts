@@ -11,6 +11,9 @@
  */
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { Credential, CredentialInfo, CredentialStore, MutableModels } from "@earendil-works/pi-ai";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import {
   listPiProviders,
   startProviderOAuth,
@@ -39,6 +42,10 @@ function createMemoryCredentialStore(): CredentialStore & { dump(): Map<string, 
   };
 }
 
+/** This script is an entry point: each provider-auth effect runs here, with the platform's web-crypto randomness. */
+const run = <A, E>(effect: Effect.Effect<A, E, SecureRandom.SecureRandom>) =>
+  Effect.runPromiseExit(Effect.provide(effect, SecureRandom.layerWebCrypto));
+
 let failures = 0;
 function pass(label: string, detail = "") {
   console.log(`[pi-ai] PASS  ${label}${detail ? ` — ${detail}` : ""}`);
@@ -52,7 +59,8 @@ const creds = createMemoryCredentialStore();
 const models = builtinModels({ credentials: creds });
 
 // 1. Live provider enumeration
-const providers = await listPiProviders(models, creds);
+const listed = await run(listPiProviders(models, creds));
+const providers = Exit.isSuccess(listed) ? listed.value : [];
 if (providers.length >= 20) {
   pass("listPiProviders", `${providers.length} providers enumerated from @earendil-works/pi-ai`);
 } else {
@@ -64,7 +72,7 @@ console.log(`[pi-ai] OAuth providers (${oauthProviders.length}): ${oauthProvider
 
 // 2. Verify every OAuth provider can start without import.meta.url.endsWith or missing deviceId
 const realFetch = globalThis.fetch;
-globalThis.fetch = (async (input: RequestInfo | URL) => {
+globalThis.fetch = (async (input: string | URL | Request) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
   // Stub device-code initiation endpoints so we prove the loader + flow wiring offline
   return new Response(
@@ -82,8 +90,11 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
 
 try {
   for (const prov of oauthProviders) {
-    try {
-      const snap = await startProviderOAuth(models, prov.id);
+    const started = await run(startProviderOAuth(models, prov.id));
+    if (Exit.isFailure(started)) {
+      fail(`oauth:${prov.id}`, String(started.cause));
+    } else {
+      const snap = started.value;
       if (snap.status === "failed") {
         fail(`oauth:${prov.id}`, snap.error ?? "failed without error message");
       } else if (snap.status === "awaiting_auth" || snap.status === "awaiting_input") {
@@ -96,8 +107,6 @@ try {
       } else {
         fail(`oauth:${prov.id}`, `unexpected initial status: ${snap.status}`);
       }
-    } catch (err) {
-      fail(`oauth:${prov.id}`, err instanceof Error ? err.message : String(err));
     }
   }
 } finally {
@@ -119,7 +128,7 @@ try {
   } as unknown as MutableModels;
 
   const ocCreds = createMemoryCredentialStore();
-  await validateAndSaveProviderApiKey(spyModels, ocCreds, "opencode-go", "test-opencode-key");
+  await run(validateAndSaveProviderApiKey(spyModels, ocCreds, "opencode-go", "test-opencode-key"));
   if (capturedApiKey === "test-opencode-key" && capturedSessionId && capturedSessionId.startsWith("kiko-probe-opencode-go-")) {
     pass("apiKey:opencode-go sessionId", `sessionId=${capturedSessionId}`);
   } else {
@@ -144,12 +153,7 @@ try {
   } as unknown as MutableModels;
 
   const badCreds = createMemoryCredentialStore();
-  let rejected = false;
-  try {
-    await validateAndSaveProviderApiKey(spyFailModels, badCreds, "opencode-go", "bad-key");
-  } catch {
-    rejected = true;
-  }
+  const rejected = Exit.isFailure(await run(validateAndSaveProviderApiKey(spyFailModels, badCreds, "opencode-go", "bad-key")));
   if (rejected && (await badCreds.read("opencode-go")) === undefined) {
     pass("apiKey:reject-invalid", "rejected 401 probe and left Vault untouched");
   } else {
