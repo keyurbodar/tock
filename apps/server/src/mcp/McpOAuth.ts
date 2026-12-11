@@ -1,3 +1,10 @@
+import * as Layer from "effect/Layer";
+import * as Effect from "effect/Effect";
+import * as Context from "effect/Context";
+import * as Schema from "effect/Schema";
+import { DoStorage } from "../platform/DoStorage.js";
+import { decodeJsonOr, encodeJson } from "../platform/Json.js";
+import * as Clock from "effect/Clock";
 import {
   bytesToBase64Url,
   createHmacTokenCodec,
@@ -75,7 +82,10 @@ const ENVELOPE_CODECS: Record<OAuthEnvelopeKind, HmacTokenCodec<readonly [string
   token: makeEnvelopeCodec("t"),
 };
 
-const LEGACY_ENVELOPE_CODECS: Record<OAuthEnvelopeKind, HmacTokenCodec<readonly [string, string]>> = {
+const LEGACY_ENVELOPE_CODECS: Record<
+  OAuthEnvelopeKind,
+  HmacTokenCodec<readonly [string, string]>
+> = {
   client: makeEnvelopeCodec("k", LEGACY_OAUTH_ROUTE_KEY_DOMAIN, "tock"),
   code: makeEnvelopeCodec("c", LEGACY_OAUTH_ROUTE_KEY_DOMAIN, "tock"),
   token: makeEnvelopeCodec("t", LEGACY_OAUTH_ROUTE_KEY_DOMAIN, "tock"),
@@ -109,71 +119,111 @@ function randomToken(bytes = 32): string {
   return bytesToBase64Url(crypto.getRandomValues(new Uint8Array(bytes)));
 }
 
-export class McpOAuthStore {
-  private readonly sql: SqlStorage;
-
-  constructor(sql: SqlStorage) {
-    this.sql = sql;
+/** A client registration named no redirect URI, or one that is not https (or loopback http). */
+export class OAuthClientInvalid extends Schema.TaggedError<OAuthClientInvalid>()(
+  "OAuthClientInvalid",
+  { uri: Schema.String },
+) {
+  override get message(): string {
+    return this.uri ? `invalid_redirect_uri:${this.uri}` : "redirect_uris_required";
   }
+}
 
-  registerClient(input: { clientName: string; redirectUris: string[] }): OAuthClientRecord {
+const decodeRedirectUris = decodeJsonOr(Schema.Array(Schema.String), []);
+
+export class McpOAuth extends Context.Service<
+  McpOAuth,
+  {
+    readonly registerClient: (input: {
+      clientName: string;
+      redirectUris: string[];
+    }) => Effect.Effect<OAuthClientRecord, OAuthClientInvalid>;
+    readonly getClient: (clientId: string) => Effect.Effect<OAuthClientRecord | null>;
+    readonly issueCode: (input: {
+      clientId: string;
+      owner: string;
+      redirectUri: string;
+      codeChallenge: string;
+      scope: McpScope;
+      label: string;
+    }) => Effect.Effect<string>;
+    readonly exchangeCode: (input: {
+      code: string;
+      clientId: string;
+      redirectUri: string;
+      codeVerifier: string;
+    }) => Effect.Effect<OAuthExchangeResult>;
+    readonly verifyToken: (accessToken: string) => Effect.Effect<OAuthTokenRecord | null>;
+    readonly listGrants: (owner: string) => Effect.Effect<OAuthGrantView[]>;
+    readonly revokeGrant: (owner: string, grantId: string) => Effect.Effect<boolean>;
+  }
+>()("@kiko/server/mcp/McpOAuth") {}
+
+const make = Effect.gen(function* () {
+  const { sql } = yield* DoStorage;
+  const registerClient = Effect.fn("McpOAuth.registerClient")(function* (input: {
+    clientName: string;
+    redirectUris: string[];
+  }) {
     if (!Array.isArray(input.redirectUris) || input.redirectUris.length === 0) {
-      throw new Error("redirect_uris_required");
+      return yield* new OAuthClientInvalid({ uri: "" });
     }
     for (const uri of input.redirectUris) {
       const parsed = new URL(uri);
       const isLocal = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
       if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLocal)) {
-        throw new Error(`invalid_redirect_uri:${uri}`);
+        return yield* new OAuthClientInvalid({ uri });
       }
     }
     const clientId = `kiko_${randomToken(12)}`;
-    const now = Date.now();
+    const now = yield* Clock.currentTimeMillis;
     const clientName = input.clientName.trim().slice(0, 80) || "MCP Client";
-    this.sql.exec(
+    sql.exec(
       `INSERT INTO oauth_clients (client_id, client_name, redirect_uris_json, created_at) VALUES (?, ?, ?, ?)`,
       clientId,
       clientName,
-      JSON.stringify(input.redirectUris),
+      yield* encodeJson(input.redirectUris),
       now,
     );
     return { clientId, clientName, redirectUris: input.redirectUris, createdAt: now };
-  }
+  });
 
-  getClient(clientId: string): OAuthClientRecord | null {
-    const row = this.sql
-      .exec<{
-        client_id: string;
-        client_name: string;
-        redirect_uris_json: string;
-        created_at: number;
-      }>(
-        `SELECT client_id, client_name, redirect_uris_json, created_at FROM oauth_clients WHERE client_id = ?`,
-        clientId,
-      )
-      .toArray()[0];
-    if (!row) return null;
-    return {
-      clientId: String(row.client_id),
-      clientName: String(row.client_name),
-      redirectUris: JSON.parse(String(row.redirect_uris_json)) as string[],
-      createdAt: Number(row.created_at),
-    };
-  }
+  const getClient = Effect.fn("McpOAuth.getClient")((clientId: string) =>
+    Effect.sync((): OAuthClientRecord | null => {
+      const row = sql
+        .exec<{
+          client_id: string;
+          client_name: string;
+          redirect_uris_json: string;
+          created_at: number;
+        }>(
+          `SELECT client_id, client_name, redirect_uris_json, created_at FROM oauth_clients WHERE client_id = ?`,
+          clientId,
+        )
+        .toArray()[0];
+      if (!row) return null;
+      return {
+        clientId: String(row.client_id),
+        clientName: String(row.client_name),
+        redirectUris: decodeRedirectUris(row.redirect_uris_json),
+        createdAt: Number(row.created_at),
+      };
+    }),
+  );
 
-  async issueCode(input: {
+  const issueCode = Effect.fn("McpOAuth.issueCode")(function* (input: {
     clientId: string;
     owner: string;
     redirectUri: string;
     codeChallenge: string;
     scope: McpScope;
     label: string;
-  }): Promise<string> {
+  }): Effect.fn.Return<string> {
     const code = randomToken(24);
-    const codeHash = await sha256Base64Url(code);
-    const expiresAt = Date.now() + 5 * 60_000;
-    this.sql.exec(`DELETE FROM oauth_codes WHERE expires_at <= ?`, Date.now());
-    this.sql.exec(
+    const codeHash = yield* Effect.promise(() => sha256Base64Url(code));
+    const expiresAt = (yield* Clock.currentTimeMillis) + 5 * 60_000;
+    sql.exec(`DELETE FROM oauth_codes WHERE expires_at <= ?`, yield* Clock.currentTimeMillis);
+    sql.exec(
       `INSERT INTO oauth_codes (code_hash, client_id, owner, redirect_uri, code_challenge, scope, label, expires_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       codeHash,
@@ -186,16 +236,16 @@ export class McpOAuthStore {
       expiresAt,
     );
     return code;
-  }
+  });
 
-  async exchangeCode(input: {
+  const exchangeCode = Effect.fn("McpOAuth.exchangeCode")(function* (input: {
     code: string;
     clientId: string;
     redirectUri: string;
     codeVerifier: string;
-  }): Promise<OAuthExchangeResult> {
-    const codeHash = await sha256Base64Url(input.code);
-    const row = this.sql
+  }): Effect.fn.Return<OAuthExchangeResult> {
+    const codeHash = yield* Effect.promise(() => sha256Base64Url(input.code));
+    const row = sql
       .exec<{
         client_id: string;
         owner: string;
@@ -207,25 +257,26 @@ export class McpOAuthStore {
       }>(`SELECT * FROM oauth_codes WHERE code_hash = ?`, codeHash)
       .toArray()[0];
     if (!row) return { ok: false, error: "invalid_grant" };
-    this.sql.exec(`DELETE FROM oauth_codes WHERE code_hash = ?`, codeHash);
-    if (Number(row.expires_at) <= Date.now()) return { ok: false, error: "invalid_grant" };
+    sql.exec(`DELETE FROM oauth_codes WHERE code_hash = ?`, codeHash);
+    if (Number(row.expires_at) <= (yield* Clock.currentTimeMillis))
+      return { ok: false, error: "invalid_grant" };
     if (
       String(row.client_id) !== input.clientId ||
       String(row.redirect_uri) !== input.redirectUri
     ) {
       return { ok: false, error: "invalid_grant" };
     }
-    const computedChallenge = await sha256Base64Url(input.codeVerifier);
+    const computedChallenge = yield* Effect.promise(() => sha256Base64Url(input.codeVerifier));
     if (computedChallenge !== String(row.code_challenge)) {
       return { ok: false, error: "invalid_grant" };
     }
     const accessToken = `kiko_at_${randomToken(32)}`;
-    const tokenHash = await sha256Base64Url(accessToken);
-    const now = Date.now();
+    const tokenHash = yield* Effect.promise(() => sha256Base64Url(accessToken));
+    const now = yield* Clock.currentTimeMillis;
     const ttlMs = 30 * 86_400_000;
     const scope: McpScope = row.scope === "write" ? "write" : "read";
     const owner = String(row.owner);
-    this.sql.exec(
+    sql.exec(
       `INSERT INTO oauth_tokens (token_hash, client_id, owner, scope, label, created_at, expires_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
       tokenHash,
@@ -237,11 +288,13 @@ export class McpOAuthStore {
       now + ttlMs,
     );
     return { ok: true, accessToken, owner, scope, expiresIn: Math.floor(ttlMs / 1000) };
-  }
+  });
 
-  async verifyToken(accessToken: string): Promise<OAuthTokenRecord | null> {
-    const tokenHash = await sha256Base64Url(accessToken);
-    const row = this.sql
+  const verifyToken = Effect.fn("McpOAuth.verifyToken")(function* (
+    accessToken: string,
+  ): Effect.fn.Return<OAuthTokenRecord | null> {
+    const tokenHash = yield* Effect.promise(() => sha256Base64Url(accessToken));
+    const row = sql
       .exec<{
         token_hash: string;
         client_id: string;
@@ -253,8 +306,8 @@ export class McpOAuthStore {
       }>(`SELECT * FROM oauth_tokens WHERE token_hash = ?`, tokenHash)
       .toArray()[0];
     if (!row) return null;
-    if (Number(row.expires_at) <= Date.now()) {
-      this.sql.exec(`DELETE FROM oauth_tokens WHERE token_hash = ?`, tokenHash);
+    if (Number(row.expires_at) <= (yield* Clock.currentTimeMillis)) {
+      sql.exec(`DELETE FROM oauth_tokens WHERE token_hash = ?`, tokenHash);
       return null;
     }
     return {
@@ -266,11 +319,13 @@ export class McpOAuthStore {
       createdAt: Number(row.created_at),
       expiresAt: Number(row.expires_at),
     };
-  }
+  });
 
-  listGrants(owner: string): OAuthGrantView[] {
-    const now = Date.now();
-    const rows = this.sql
+  const listGrants = Effect.fn("McpOAuth.listGrants")(function* (
+    owner: string,
+  ): Effect.fn.Return<OAuthGrantView[]> {
+    const now = yield* Clock.currentTimeMillis;
+    const rows = sql
       .exec<{
         token_hash: string;
         client_id: string;
@@ -294,16 +349,30 @@ export class McpOAuthStore {
       createdAt: Number(r.created_at),
       expiresAt: Number(r.expires_at),
     }));
-  }
+  });
 
-  revokeGrant(owner: string, grantId: string): boolean {
-    const trimmed = grantId.trim();
-    if (trimmed.length !== 16) return false;
-    return deleteReturningChanged(
-      this.sql,
-      `DELETE FROM oauth_tokens WHERE owner = ? AND substr(token_hash, 1, 16) = ?`,
-      owner,
-      trimmed,
-    );
-  }
-}
+  const revokeGrant = Effect.fn("McpOAuth.revokeGrant")((owner: string, grantId: string) =>
+    Effect.sync((): boolean => {
+      const trimmed = grantId.trim();
+      if (trimmed.length !== 16) return false;
+      return deleteReturningChanged(
+        sql,
+        `DELETE FROM oauth_tokens WHERE owner = ? AND substr(token_hash, 1, 16) = ?`,
+        owner,
+        trimmed,
+      );
+    }),
+  );
+
+  return McpOAuth.of({
+    registerClient,
+    getClient,
+    issueCode,
+    exchangeCode,
+    verifyToken,
+    listGrants,
+    revokeGrant,
+  });
+});
+
+export const layer = Layer.effect(McpOAuth, make);

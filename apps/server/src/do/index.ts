@@ -2,11 +2,11 @@ import { DurableObject } from "cloudflare:workers";
 import { Lifecycle } from "agents/lifecycle";
 import { Scheduler } from "agents/schedules";
 import { PiHarness, ROOT_SESSION, type PiReceipt } from "agents/harness/pi";
-import { createRegistry, Harness, type ConversationView } from "@earendil-works/pi-durable";
+import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { createCloudflarePhotonImages } from "@earendil-works/pi-durable/images/cloudflare";
 import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit";
 import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
-import { fillSentence, MAIN_THREAD_ID, TOOL_SENTENCES, type RequestTag, type ThreadMeta } from "@kiko/protocol";
+import type { RequestTag, ThreadMeta } from "@kiko/protocol";
 import { advancePipelineRun, executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
 import { PipelineStore, type PipelineRunRecord } from "../automation/pipelines.js";
 import { PushNotifier } from "../automation/push.js";
@@ -23,8 +23,7 @@ import type { WebhookDeliveryPayload } from "../platform/DoTasks.js";
 import { WebhookStore, type WebhookUpsertInput } from "../automation/webhooks.js";
 import { EmailStore } from "../channels/email.js";
 import { handleInboundEmail } from "../channels/email-service.js";
-import { summarizeEntries } from "../channels/summary.js";
-import { Threads, type ThreadRow } from "../channels/Threads.js";
+import { Threads } from "../channels/Threads.js";
 import type { Env } from "../env.js";
 import { exportPortableZip } from "../files/backup-export.js";
 import { FileStore } from "../files/store.js";
@@ -34,11 +33,11 @@ import { isTriageSession } from "../lib/text.js";
 import { CatalogStore } from "../mcp/catalog-store.js";
 import { Mcp } from "../mcp/Mcp.js";
 import { type McpToolPolicy } from "../mcp/policy.js";
-import { McpOAuthStore, type McpScope } from "../mcp/oauth-store.js";
-import { PluginStore } from "../mcp/plugins.js";
+import { McpOAuth, type McpScope } from "../mcp/McpOAuth.js";
+import { Plugins } from "../mcp/Plugins.js";
 import { Notes } from "../memory/Notes.js";
 import { Reports } from "../memory/Reports.js";
-import { SkillStore } from "../memory/skills.js";
+import { Skills } from "../memory/Skills.js";
 import { Memory } from "../memory/Memory.js";
 import { ChatLog } from "../runtime/ChatLog.js";
 import type { DjsRunResult, DjsRuntime } from "../runtime/djs.js";
@@ -49,7 +48,6 @@ import {
   OPENCODE_PROVIDER,
   parseModelSpec,
 } from "../runtime/models.js";
-import { classifyProviderFailure } from "../runtime/resilience.js";
 import { Steps } from "../runtime/Steps.js";
 import { SubagentPool } from "../runtime/subagents.js";
 import { DEFAULT_LOCAL_OWNER } from "../security/access.js";
@@ -75,16 +73,17 @@ import type {
 import { createWebFetchExtension } from "../runtime/tools/webfetch.js";
 import { buildKikoExtension, createDjsRuntime, openPiStorage, refreshArtifactWithBroadcast, renderArtifactForHttp, type KikoContext } from "./context.js";
 import { attachDomainSync } from "./domain-sync.js";
-import { isMissingPiSessionError, publicPayload } from "./rpc.js";
+import { publicPayload } from "./frames.js";
 import { makeDoRpc, type DoRpc } from "./rpc-server.js";
-import { RunStateStore, type PendingAskRecord } from "./run-state.js";
+import { RunStateStore } from "./run-state.js";
 import * as ops from "./session-ops.js";
+import { ensureLiveSession, heartbeatSessionId, persistSettledTurnMarker, settledTurnMarker } from "./live-session.js";
+import { McpIdleCloser } from "./mcp-idle.js";
+import { RunSettlement } from "./run-settlement.js";
+import { SessionList } from "./session-list.js";
 import { SessionStreamHub } from "./stream.js";
 import { dispatchWebSocketMessage, OWNER_WS_TAG, readAttachment, writeAttachment } from "./ws-codec.js";
 
-const MCP_IDLE_GRACE_MS = 60_000;
-const CONSOLIDATE_EVERY_MESSAGES = 10;
-const HEARTBEAT_SESSION_META_KEY = "heartbeat_session_id";
 const photonImages = createCloudflarePhotonImages();
 
 export const DEFAULT_OWNER = DEFAULT_LOCAL_OWNER;
@@ -92,17 +91,19 @@ export const DEFAULT_OWNER = DEFAULT_LOCAL_OWNER;
 export class TockDO extends DurableObject<Env> {
   readonly domain: DomainRuntime;
   private readonly rpc: DoRpc;
+  private readonly runs: RunSettlement;
+  private readonly sessionList: SessionList;
   private readonly settingsStore: Settings["Service"];
   private readonly vault: Vault["Service"];
   private readonly memory: Memory["Service"];
   private readonly guards: Guards["Service"];
   private readonly mcp: Mcp["Service"];
   private readonly catalog: CatalogStore;
-  private readonly plugins: PluginStore;
-  private readonly oauth: McpOAuthStore;
+  private readonly plugins: Plugins["Service"];
+  private readonly oauth: McpOAuth["Service"];
   private readonly subagents: SubagentPool;
   private readonly files: FileStore;
-  private readonly skills: SkillStore;
+  private readonly skills: Skills["Service"];
   private readonly workspace: WorkspaceStore;
   private readonly pipelines: PipelineStore;
   private readonly reports: Reports["Service"];
@@ -137,13 +138,17 @@ export class TockDO extends DurableObject<Env> {
   private readonly reconciledSessions = new Set<string>();
   private readonly backgroundSessions = new Set<string>();
   private readonly naming = new Set<string>();
-  private mcpIdleTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly warned = new Set<string>();
   private piStorage: ConversationSqliteStorage | null = null;
   private readonly modelsReadyNow = (): Promise<void> =>
     (this.demoModels ??= this.loadModelCatalog().then(() => installDemoModels(this.models, this.env)));
 
   readonly mcpClient = new McpClientCapability();
+  private readonly mcpIdle = new McpIdleCloser({
+    client: this.mcpClient,
+    busy: () => this.runningSessions.size > 0 || this.queuedSessions.size > 0 || this.wakingSessions.size > 0,
+    warn: (key, message, cause) => this.warn(key, message, cause),
+  });
 
   readonly scheduler = new Scheduler({
     callbacks: {
@@ -220,7 +225,7 @@ export class TockDO extends DurableObject<Env> {
       domain: this.domain,
       ctx, harness: this.harness, threads: this.threads, chatLog: this.chatLog, steps: this.steps,
       guards: this.guards, runningSessions: this.runningSessions, queuedSessions: this.queuedSessions,
-      onRunView: (sid, view) => this.announceRun(sid, view),
+      onRunView: (sid, view) => this.runs.announce(sid, view),
       onPlaced: (sid, opId) => this.lastOperationId.set(sid, opId),
       publicPayload: (p) => publicPayload(this.domain, this.threads, p),
       warn: (k, m, c) => this.warn(k, m, c),
@@ -235,7 +240,7 @@ export class TockDO extends DurableObject<Env> {
       warn: (k, m, c) => this.warn(k, m, c),
     });
     this.mcp = this.domain.runSync(Mcp);
-    this.oauth = new McpOAuthStore(ctx.storage.sql);
+    this.oauth = this.domain.runSync(McpOAuth);
     this.subagents = new SubagentPool(
       ctx.storage.sql,
       () => this.domain.runSync(this.settingsStore.get()).maxSubagents,
@@ -243,14 +248,14 @@ export class TockDO extends DurableObject<Env> {
       (rec) => this.stream.announce("subagent.updated", rec),
     );
     this.files = new FileStore(ctx.storage.sql, env.FILES);
-    this.skills = new SkillStore(this.domain, ctx.storage.sql, this.guards, env.GITHUB_TOKEN);
-    this.plugins = new PluginStore(this.domain, ctx.storage.sql, this.skills, this.guards, env);
+    this.skills = this.domain.runSync(Skills);
+    this.plugins = this.domain.runSync(Plugins);
     this.catalog = new CatalogStore(this.domain, ctx.storage.sql, this.guards, env, {
       listMcpViews: () => this.domain.runSync(this.mcp.listServerViews()),
       listConnectedComposioToolkits: () => this.domain.runSync(this.mcp.listConnectedComposioToolkits()),
       syncComposioConnectedToolkits: (slugs) => this.domain.runPromise(this.mcp.syncComposioConnectedToolkits(slugs)),
-      listPlugins: () => this.plugins.list(),
-      listSkills: () => this.skills.list(),
+      listPlugins: () => this.domain.runSync(this.plugins.list()),
+      listSkills: () => this.domain.runSync(this.skills.list()),
     });
     this.workspace = new WorkspaceStore(ctx.storage.sql, ctx.storage);
     this.routines = new RoutineStore(ctx.storage.sql, this.scheduler);
@@ -300,9 +305,9 @@ export class TockDO extends DurableObject<Env> {
       endWake: (sid) => { this.wakingSessions.delete(sid); },
       chatPrompt: (t, sid) => this.chatPrompt(t, sid),
       endRun: (sid) => this.endRun(sid),
-      listSessionSummaries: () => this.listSessionSummaries(),
-      busySessions: () => this.busySessions(),
-      listed: (rows, busy, asks) => this.listed(rows, busy, asks),
+      listSessionSummaries: () => this.sessionList.list(),
+      busySessions: () => this.sessionList.busySessions(),
+      listed: (rows, busy, asks) => this.sessionList.listed(rows, busy, asks),
       refreshModels: (providers) => this.refreshModels(providers),
       syncSessionModel: (sid) => ops.syncSessionModel(this.kikoCtx, sid),
       notifyOwner: (t, b, u, sid) => ops.notifyOwner(this.kikoCtx, t, b, u, sid),
@@ -310,6 +315,20 @@ export class TockDO extends DurableObject<Env> {
       warn: (k, m, c) => this.warn(k, m, c),
     };
     this.rpc = makeDoRpc(this.domain, this.kikoCtx);
+    this.sessionList = new SessionList(this.kikoCtx, {
+      queuedSessions: this.queuedSessions,
+      isTriageSessionId: (sid) => this.isTriageSessionId(sid),
+    });
+    this.runs = new RunSettlement(this.kikoCtx, {
+      reconciledSessions: this.reconciledSessions,
+      queuedSessions: this.queuedSessions,
+      lastOperationId: this.lastOperationId,
+      mcpIdle: this.mcpIdle,
+      isTriageSessionId: (sid) => this.isTriageSessionId(sid),
+      settledTurnMarker: (sid) => settledTurnMarker(this.ctx.storage.sql, sid),
+      persistSettledTurnMarker: (sid, marker) => persistSettledTurnMarker(this.ctx.storage.sql, sid, marker),
+      canStopSessionWatch: (sid) => this.canStopSessionWatch(sid),
+    });
     attachDomainSync(this.kikoCtx, (ev, p) => this.stream.announce(ev, p), (session) => this.domain.runSync(this.threads.threadOfSession(session)));
   }
 
@@ -325,7 +344,7 @@ export class TockDO extends DurableObject<Env> {
 
   private async recoverAfterWake(): Promise<void> {
     try {
-      await this.busySessions();
+      await this.sessionList.busySessions();
       await this.reconcileRoutineSessions();
       await this.stream.restoreSubscribedWatches();
       await this.routines.syncBuiltins(this.domain.runSync(this.settingsStore.get()));
@@ -334,29 +353,8 @@ export class TockDO extends DurableObject<Env> {
     }
   }
 
-  /** The real pi conversation id behind the heartbeat triage placeholder, if one was ever created. */
-  private heartbeatSessionId(): string | undefined {
-    return this.ctx.storage.sql
-      .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = ?`, HEARTBEAT_SESSION_META_KEY)
-      .toArray()[0]?.value;
-  }
-
   private isTriageSessionId(sessionId: string): boolean {
-    return isTriageSession(sessionId) || sessionId === this.heartbeatSessionId();
-  }
-
-  private settledTurnMarker(sessionId: string): string | undefined {
-    return this.ctx.storage.sql
-      .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = ?`, `settled_turn:${sessionId}`)
-      .toArray()[0]?.value;
-  }
-
-  private persistSettledTurnMarker(sessionId: string, marker: string): void {
-    this.ctx.storage.sql.exec(
-      `INSERT OR REPLACE INTO tock_meta (key, value) VALUES (?, ?)`,
-      `settled_turn:${sessionId}`,
-      marker,
-    );
+    return isTriageSession(sessionId) || sessionId === heartbeatSessionId(this.ctx.storage.sql);
   }
 
   /**
@@ -369,7 +367,7 @@ export class TockDO extends DurableObject<Env> {
     for (const run of this.routines.listRuns(undefined, 200)) {
       if (run.status !== "running" || !run.sessionId) continue;
       const sid =
-        run.sessionId === HEARTBEAT_TRIAGE_SESSION ? this.heartbeatSessionId() : run.sessionId;
+        run.sessionId === HEARTBEAT_TRIAGE_SESSION ? heartbeatSessionId(this.ctx.storage.sql) : run.sessionId;
       if (sid) sessionIds.add(sid);
     }
     await Promise.allSettled(
@@ -464,7 +462,7 @@ export class TockDO extends DurableObject<Env> {
     // A new turn is starting: its eventual !busy view must settle again even
     // if this instance already reconciled the previous idle view.
     this.reconciledSessions.delete(opts.sessionId);
-    this.cancelMcpIdleDisconnect();
+    this.mcpIdle.cancel();
     if (opts.background) this.backgroundSessions.add(opts.sessionId);
     else this.backgroundSessions.delete(opts.sessionId);
     this.runState.writeRunContext(opts.sessionId, opts.runContextQuery ?? opts.text, opts.visualContext ?? "");
@@ -491,53 +489,8 @@ export class TockDO extends DurableObject<Env> {
     );
   }
 
-  private async ensureLiveSession(sessionId: string, threadId?: string | null): Promise<string> {
-    if (sessionId === ROOT_SESSION) {
-      return ROOT_SESSION;
-    }
-    if (sessionId === HEARTBEAT_TRIAGE_SESSION) {
-      const existing = this.heartbeatSessionId();
-      if (existing) {
-        try {
-          await this.harness.conversation(existing);
-          return existing;
-        } catch (err) {
-          if (!isMissingPiSessionError(err)) throw err;
-        }
-      }
-      const fresh = await this.harness.sessions.create();
-      const freshId = String(fresh.id);
-      this.ctx.storage.sql.exec(
-        `INSERT OR REPLACE INTO tock_meta (key, value) VALUES (?, ?)`,
-        HEARTBEAT_SESSION_META_KEY,
-        freshId,
-      );
-      return freshId;
-    }
-
-    try {
-      await this.harness.conversation(sessionId);
-      return sessionId;
-    } catch (err) {
-      if (!isMissingPiSessionError(err)) throw err;
-      const fresh = await this.harness.sessions.create();
-      const freshId = String(fresh.id);
-      // Heal onto the caller's thread (or the thread already bound to the dead
-      // session) so the fresh conversation never spawns a ghost thread.
-      const tid = threadId ?? this.domain.runSync(this.threads.threadOfSession(sessionId));
-      if (tid && tid !== MAIN_THREAD_ID) {
-        if (this.domain.runSync(this.threads.session(tid))) {
-          this.domain.runSync(this.threads.rebind(tid, freshId));
-        } else {
-          this.domain.runSync(this.threads.bind(tid, freshId));
-        }
-      }
-      return freshId;
-    }
-  }
-
   private async wakeSession(opts: WakeSessionOptions): Promise<PiReceipt & { readonly sessionId?: string }> {
-    const liveSessionId = await this.ensureLiveSession(
+    const liveSessionId = await ensureLiveSession(this.kikoCtx, 
       opts.sessionId,
       opts.threadId ?? this.domain.runSync(this.threads.threadOfSession(opts.sessionId)),
     );
@@ -559,223 +512,6 @@ export class TockDO extends DurableObject<Env> {
     }
   }
 
-  private extractSubagentProgress(
-    view: ConversationView,
-  ): { readonly text: string; readonly kind: "tool" | "thinking" | "text" } | null {
-    const docs = view.docs as Record<string, unknown> | undefined;
-    const live = docs?.["pi.live"] as
-      | {
-          generation?: {
-            message?: {
-              content?: ReadonlyArray<{
-                type?: string;
-                id?: string;
-                name?: string;
-                arguments?: Record<string, unknown>;
-                thinking?: string;
-                text?: string;
-              }>;
-            };
-          };
-          tools?: ReadonlyArray<{ callId?: string; name?: string; status?: string }>;
-        }
-      | undefined;
-    if (!live) return null;
-
-    const genBlocks = live.generation?.message?.content ?? [];
-    const activeTool = live.tools?.findLast((t) => t.status === "running" || t.status === "pending");
-    if (activeTool?.name) {
-      let args: Record<string, unknown> = {};
-      const genCall = genBlocks.find(
-        (b) => b.type === "toolCall" && activeTool.callId && b.id === activeTool.callId,
-      );
-      if (genCall?.arguments && typeof genCall.arguments === "object") {
-        args = genCall.arguments;
-      } else {
-        const rawEntries = (view as unknown as { entries?: ReadonlyArray<{ model?: ReadonlyArray<{ content?: unknown }> }> }).entries;
-        const lastEntry = rawEntries?.at(-1);
-        const entryBlocks = lastEntry?.model?.flatMap((m) => (Array.isArray(m.content) ? m.content : [])) ?? [];
-        const entryCall = entryBlocks.find(
-          (b): b is { type?: string; id?: string; arguments?: Record<string, unknown> } =>
-            typeof b === "object" &&
-            b !== null &&
-            (b as { type?: unknown }).type === "toolCall" &&
-            Boolean(activeTool.callId) &&
-            (b as { id?: unknown }).id === activeTool.callId,
-        );
-        if (entryCall?.arguments && typeof entryCall.arguments === "object") {
-          args = entryCall.arguments;
-        }
-      }
-      const sentence = TOOL_SENTENCES[activeTool.name];
-      const text = sentence
-        ? fillSentence(sentence.status.inProgress, sentence.object?.(args))
-        : activeTool.name;
-      return { text, kind: "tool" };
-    }
-
-    const trailing = genBlocks.at(-1);
-    if (trailing?.type === "thinking") {
-      return { text: "Thinking", kind: "thinking" };
-    }
-    if (trailing?.type === "text" && typeof trailing.text === "string") {
-      const line = trailing.text
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .find(Boolean);
-      if (line) {
-        return { text: line.slice(0, 120), kind: "text" };
-      }
-    }
-    return null;
-  }
-
-  private announceRun(sessionId: string, view: ConversationView): void {
-    const docs = view.docs as Record<string, unknown> | undefined;
-    const live = docs?.["pi.live"] as { run?: unknown; runFailure?: { reason: string; detail?: string } } | undefined;
-    if (!docs || !("pi.live" in docs)) return;
-    const subagent = this.subagents.getByConversationId(sessionId);
-    if (subagent && (subagent.status === "running" || subagent.status === "queued")) {
-      const prog = this.extractSubagentProgress(view);
-      if (prog) {
-        this.subagents.updateProgress(subagent.taskId, prog.text, prog.kind);
-      }
-    }
-    const busy = live?.run !== undefined;
-    let emitFailure = false;
-    if (busy) {
-      // A live run invalidates any earlier idle reconcile for this session.
-      this.reconciledSessions.delete(sessionId);
-      if (this.runningSessions.has(sessionId)) return;
-      this.cancelMcpIdleDisconnect();
-      this.runningSessions.add(sessionId);
-      this.domain.runSync(this.guards.startTurn(sessionId));
-    } else {
-      // First !busy reconcile in this instance (e.g. after hibernation, when
-      // runningSessions was reset and a plain transition check would skip
-      // settlement) must still run settleTurn below, exactly once — without
-      // re-broadcasting a stale failure toast to reconnecting clients.
-      const firstReconcile = !this.reconciledSessions.has(sessionId);
-      this.reconciledSessions.add(sessionId);
-      const wasRunning = this.runningSessions.has(sessionId);
-      if (!wasRunning && !firstReconcile) return;
-      if (wasRunning) {
-        this.runningSessions.delete(sessionId);
-        this.stream.flushStreaming(this.domain.runSync(this.threads.threadOfSession(sessionId)) ?? sessionId);
-        emitFailure = true;
-      }
-    }
-    const announcedFailure = !busy && emitFailure ? live?.runFailure : undefined;
-    const fail = announcedFailure ? classifyProviderFailure(announcedFailure.detail ?? announcedFailure.reason) : undefined;
-    this.stream.announce("session.status", {
-      sessionId, busy, failure: announcedFailure,
-      ...(fail ? { failureKind: fail.kind, failureHint: fail.hint, retryable: fail.retryable } : {}),
-    });
-    if (!busy) {
-      this.ctx.waitUntil(
-        this.settleTurn(sessionId, live?.runFailure).catch((err) => console.warn(`settleTurn(${sessionId}) failed:`, err)),
-      );
-    }
-  }
-
-  private async settleTurn(sessionId: string, failure: { reason: string; detail?: string } | undefined): Promise<void> {
-    const entries = await this.harness.session(sessionId).messages();
-    const summary = summarizeEntries(entries);
-    const threadId = this.domain.runSync(this.threads.threadOfSession(sessionId)) ?? sessionId;
-    const reply = entries.flatMap((e) => e.model ?? []).findLast((m) => m.role === "assistant");
-    if (reply) this.domain.runSync(this.guards.noteSpoke(sessionId));
-    const at = failure?.reason === "aborted" ? 0 : typeof reply?.timestamp === "number" ? reply.timestamp : Date.now();
-    const meta = this.isTriageSessionId(sessionId) ? null : this.domain.runSync(this.threads.replied(threadId, at, summary));
-    if (meta) this.broadcastMeta(threadId, meta);
-    const settledRun = this.routines.settleByOperationOrSession(
-      this.lastOperationId.get(sessionId),
-      sessionId,
-      failure ? { status: "failed", error: failure.detail ?? failure.reason } : { status: "done", summary: summary.preview || null },
-    );
-    if (settledRun) {
-      this.stream.announce("domain.changed", { domain: "schedules", action: "refresh", id: settledRun.routineId });
-    }
-    // Persisted settled-entry marker: a post-hibernation reconcile of the
-    // same conversation tail must not re-notify or re-consolidate.
-    const lastEntryId = (entries.at(-1) as { readonly id?: unknown } | undefined)?.id;
-    const marker = `${lastEntryId !== undefined && lastEntryId !== null ? String(lastEntryId) : ""}|${failure?.reason ?? ""}|${typeof reply?.timestamp === "number" ? reply.timestamp : ""}`;
-    const alreadySettled = this.settledTurnMarker(sessionId) === marker;
-    this.persistSettledTurnMarker(sessionId, marker);
-    if (this.canStopSessionWatch(sessionId)) {
-      await this.stream.stopSessionWatch(sessionId);
-    }
-    if (!this.runningSessions.has(sessionId) && !this.queuedSessions.has(sessionId)) {
-      this.scheduleMcpIdleDisconnect();
-    }
-    if (
-      !alreadySettled &&
-      summary.messageCount > 0 &&
-      failure?.reason !== "aborted" &&
-      !this.stream.viewed(sessionId) &&
-      this.stream.watchers() === 0 &&
-      !this.backgroundSessions.has(sessionId)
-    ) {
-      this.ctx.waitUntil(
-        ops.notifyOwner(
-          this.kikoCtx, meta?.title || summary.title || "Kiko",
-          failure ? (failure.detail ?? failure.reason) : summary.preview || "Finished",
-          failure ? "urgent" : "normal", sessionId,
-        ).catch((c) => this.warn(`notify:${sessionId}`, "notifyOwner failed", c)),
-      );
-    }
-    if (!alreadySettled && summary.messageCount > 0 && summary.messageCount % CONSOLIDATE_EVERY_MESSAGES === 0) {
-      this.ctx.waitUntil(
-        ops.consolidateSessionMemory(this.kikoCtx, sessionId, entries).catch((c) => this.warn(`consolidate:${sessionId}`, "consolidateSessionMemory failed", c)),
-      );
-    }
-  }
-
-  private cancelMcpIdleDisconnect(): void {
-    if (this.mcpIdleTimer !== undefined) { clearTimeout(this.mcpIdleTimer); this.mcpIdleTimer = undefined; }
-  }
-
-  private hasBusySessions(): boolean {
-    return (
-      this.runningSessions.size > 0 || this.queuedSessions.size > 0 || this.wakingSessions.size > 0
-    );
-  }
-
-  private closeIdleMcpConnections(): Promise<void> {
-    if (this.hasBusySessions()) return Promise.resolve();
-    const snapshot = Object.entries(this.mcpClient.loaded()?.mcpConnections ?? {}).filter(
-      ([, conn]) => conn.connectionState !== "authenticating",
-    );
-    if (snapshot.length === 0) return Promise.resolve();
-    return Promise.allSettled(
-      snapshot.map(async ([id, conn]) => {
-        // Re-check at fire time: a session may have started during the grace
-        // period, and a reconnected server is a different connection object
-        // that must not be closed from under its fresh user.
-        if (this.hasBusySessions()) return;
-        if (this.mcpClient.loaded()?.mcpConnections[id] !== conn) return;
-        if (conn.connectionState === "authenticating") return;
-        await this.mcpClient
-          .load()
-          .then((client) => client.closeConnection(id))
-          .catch((c) => this.warn("mcp:idle-close", `closeConnection(${id}) failed`, c));
-      }),
-    ).then(() => undefined);
-  }
-
-  private scheduleMcpIdleDisconnect(): void {
-    const hasClosable = Object.values(this.mcpClient.loaded()?.mcpConnections ?? {}).some(
-      (conn) => conn.connectionState !== "authenticating",
-    );
-    if (this.hasBusySessions() || !hasClosable) return;
-    this.cancelMcpIdleDisconnect();
-    this.mcpIdleTimer = setTimeout(() => {
-      this.mcpIdleTimer = undefined;
-      if (!this.hasBusySessions()) {
-        void this.closeIdleMcpConnections();
-      }
-    }, MCP_IDLE_GRACE_MS);
-  }
-
   private broadcastMeta(threadId: string, meta: ThreadMeta): void { this.stream.announce("thread.meta", { threadId, meta }); }
 
   private async endRun(sessionId: string): Promise<void> {
@@ -783,69 +519,6 @@ export class TockDO extends DurableObject<Env> {
     const ask = this.runState.getPendingAsk(sessionId);
     if (ask) this.runState.trackAsk(sessionId, ask.taskId, null);
     if (this.runningSessions.delete(sessionId)) this.stream.announce("session.status", { sessionId, busy: false });
-  }
-
-  private async busySessions(): Promise<ReadonlySet<string>> {
-    const sessions = await this.harness.sessions.list().catch((c) => { this.warn("session.list", "pi sessions could not be listed", c); return []; });
-    const busyWatches: Promise<void>[] = [];
-    for (const s of sessions) {
-      const sid = String(s.id);
-      // Never create a thread row for the triage conversation (its real pi id
-      // does not match the `triage:` prefix the thread list filters on), or
-      // it shows up as a mystery untitled thread.
-      if (
-        !this.isTriageSessionId(sid) &&
-        !this.subagents.isSubagentConversation(sid) &&
-        !this.domain.runSync(this.threads.threadOfSession(sid))
-      ) {
-        this.domain.runSync(this.threads.thread(sid));
-      }
-      if (s.busy) {
-        this.runningSessions.add(sid);
-        busyWatches.push(this.stream.ensureSessionWatch(sid, { reconcileInitial: true }).catch((e) => this.warn(`ensureSessionWatch:${sid}`, `session watch failed for ${sid}`, e)));
-      }
-    }
-    if (busyWatches.length) await Promise.allSettled(busyWatches);
-    return new Set(sessions.filter((s) => s.busy).map((s) => String(s.id)));
-  }
-
-  private listed(rows: readonly ThreadRow[], busy: ReadonlySet<string>, asks?: ReadonlyMap<string, PendingAskRecord>) {
-    const pending = asks ?? this.runState.listPendingAsks();
-    const badgesByParent = this.subagents.listBadgesByParent();
-    return rows.map(({ session, ...row }) => ({
-      ...row, busy: busy.has(session),
-      needs: pending.get(session)?.ask.question ?? null,
-      needsKind: pending.get(session)?.ask.kind ?? null,
-      subagents: badgesByParent.get(row.id) ?? [],
-    }));
-  }
-
-  private async listSessionSummaries() {
-    const busy = await this.busySessions();
-    const unsummarized = this.domain.runSync(this.threads.unsummarized());
-    if (unsummarized.length > 0) {
-      await Promise.all(unsummarized.slice(0, 3).map(({ id, session }) => this.backfillSummary(id, session)));
-      if (unsummarized.length > 3) {
-        this.ctx.waitUntil(Promise.allSettled(unsummarized.slice(3).map(({ id, session }) => this.backfillSummary(id, session))));
-      }
-    }
-    const asks = this.runState.listPendingAsks();
-    const settled = this.domain.runSync(this.threads.autoSettle(Date.now(), (s) => busy.has(s) || asks.has(s) || this.queuedSessions.has(s)));
-    if (settled.length) {
-      this.stream.announce("threads.settled", { settled: settled.map(({ threadId, meta }) => ({ threadId, settledAt: meta.settledAt })) });
-    }
-    const cut = this.domain.runSync(this.threads.settledCut());
-    const rows = this.domain.runSync(this.threads.list()).filter((r) => !cut || !r.meta.archived || (r.meta.settledAt ?? 0) >= cut.before);
-    return { threads: this.listed(rows, busy, asks), olderSettled: cut };
-  }
-
-  private async backfillSummary(threadId: string, session: string): Promise<void> {
-    try {
-      this.domain.runSync(this.threads.summarize(threadId, summarizeEntries(await this.harness.session(session).messages())));
-    } catch (cause) {
-      this.warn(`session.list:${threadId}`, `pi session ${session} could not be read for ${threadId}`, cause);
-      this.domain.runSync(this.threads.markSummaryAttempted(threadId, Date.now()));
-    }
   }
 
   private warn(key: string, message: string, cause: unknown): void {
@@ -871,7 +544,7 @@ export class TockDO extends DurableObject<Env> {
   /** Unary socket methods, answered by the RpcProtocol handlers (do/handlers) through the DO's RpcServer. */
   async request(tag: RequestTag, body: Record<string, unknown>): Promise<unknown> { return this.rpc.call(tag, body); }
   async answerAsk(sessionId: string, answer: string) { return this.runState.answerAsk(sessionId, answer); }
-  async listSessions() { await this.lifecycle.start(); return this.listSessionSummaries(); }
+  async listSessions() { await this.lifecycle.start(); return this.sessionList.list(); }
   async listAvailableModels(provider?: string) { return ops.listAvailableModels(this.kikoCtx, provider); }
   async refreshModels(providers?: readonly string[]) {
     await this.lifecycle.start();
@@ -899,7 +572,7 @@ export class TockDO extends DurableObject<Env> {
     await this.lifecycle.start();
     return {
       ok: true as const, settings: this.domain.runSync(this.settingsStore.get()), activeSubagents: this.subagents.runningCount,
-      mcpServers: this.domain.runSync(this.mcp.listServers()).length, skills: this.skills.list().length,
+      mcpServers: this.domain.runSync(this.mcp.listServers()).length, skills: this.domain.runSync(this.skills.list()).length,
       files: this.files.list().length, pushPublicKey: this.env.VAPID_PUBLIC_KEY ?? null,
     };
   }
@@ -948,8 +621,8 @@ export class TockDO extends DurableObject<Env> {
   revokeVisualShareToken(visualId: string): boolean { return this.domain.runSync(this.visuals.setShareToken(visualId, null)) !== null; }
   async exportBackup(): Promise<Uint8Array> { await this.lifecycle.start(); return exportPortableZip(this.ctx.storage); }
   async importBackup(bytes: Uint8Array) { await this.lifecycle.start(); return ops.importBackupAndSync(this.kikoCtx, bytes); }
-  async upsertSkill(input: { name?: string; description?: string; bodyMd: string; files?: Record<string, string> }): Promise<SkillRecord> { await this.lifecycle.start(); return this.skills.upsert(input); }
-  async listSkills(): Promise<SkillRecord[]> { await this.lifecycle.start(); return this.skills.list(); }
+  async upsertSkill(input: { name?: string; description?: string; bodyMd: string; files?: Record<string, string> }): Promise<SkillRecord> { await this.lifecycle.start(); return this.domain.runSync(this.skills.upsert(input)); }
+  async listSkills(): Promise<SkillRecord[]> { await this.lifecycle.start(); return this.domain.runSync(this.skills.list()); }
   async upsertMcpServer(name: string, url: string, headers: Record<string, string> = {}, authMode: "headers" | "oauth" | "sse" = "headers", policy?: McpToolPolicy) { await this.lifecycle.start(); return this.domain.runPromise(this.mcp.upsertServer(name, url, headers, authMode, policy)); }
   async indexMcpTools(serverName: string, tools: ReadonlyArray<{ name: string; description: string; inputSchemaJson: string; readOnly: boolean }>) { await this.lifecycle.start(); return this.domain.runSync(this.mcp.indexMcpTools(serverName, tools)); }
   async searchMcpTools(query: string, opts?: { serverName?: string; limit?: number }) { await this.lifecycle.start(); return this.domain.runSync(this.mcp.searchMcpTools(query, opts)); }
@@ -976,13 +649,13 @@ export class TockDO extends DurableObject<Env> {
   async scheduleFollowup(when: FollowupWhenInput, note: string, sessionId = ROOT_SESSION) { return scheduleFollowup(this.scheduler, this.domain.runSync(this.settingsStore.get()).timezone, when, note, sessionId); }
   async listFollowups(sessionId?: string) { return listFollowups(this.scheduler, sessionId); }
   async cancelFollowup(scheduleId: string) { return cancelFollowup(this.scheduler, scheduleId); }
-  async oauthRegisterClient(input: { clientName: string; redirectUris: string[] }) { await this.lifecycle.start(); return this.oauth.registerClient(input); }
-  async oauthGetClient(clientId: string) { await this.lifecycle.start(); return this.oauth.getClient(clientId); }
-  async oauthIssueCode(input: { clientId: string; owner: string; redirectUri: string; codeChallenge: string; scope: McpScope; label: string }) { await this.lifecycle.start(); return this.oauth.issueCode(input); }
-  async oauthExchangeCode(input: { code: string; clientId: string; redirectUri: string; codeVerifier: string }) { await this.lifecycle.start(); return this.oauth.exchangeCode(input); }
-  async oauthVerifyToken(accessToken: string) { await this.lifecycle.start(); return this.oauth.verifyToken(accessToken); }
-  async oauthListGrants(owner: string) { await this.lifecycle.start(); return this.oauth.listGrants(owner); }
-  async oauthRevokeGrant(owner: string, idPrefix: string) { await this.lifecycle.start(); return this.oauth.revokeGrant(owner, idPrefix); }
+  async oauthRegisterClient(input: { clientName: string; redirectUris: string[] }) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.registerClient(input)); }
+  async oauthGetClient(clientId: string) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.getClient(clientId)); }
+  async oauthIssueCode(input: { clientId: string; owner: string; redirectUri: string; codeChallenge: string; scope: McpScope; label: string }) { await this.lifecycle.start(); return this.domain.runPromise(this.oauth.issueCode(input)); }
+  async oauthExchangeCode(input: { code: string; clientId: string; redirectUri: string; codeVerifier: string }) { await this.lifecycle.start(); return this.domain.runPromise(this.oauth.exchangeCode(input)); }
+  async oauthVerifyToken(accessToken: string) { await this.lifecycle.start(); return this.domain.runPromise(this.oauth.verifyToken(accessToken)); }
+  async oauthListGrants(owner: string) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.listGrants(owner)); }
+  async oauthRevokeGrant(owner: string, idPrefix: string) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.revokeGrant(owner, idPrefix)); }
   async connectMcpOAuth(name: string, url: string, callbackHost: string) { await this.lifecycle.start(); return this.domain.runPromise(this.mcp.connectOAuth(name, url, callbackHost)); }
   async runCodemode(code: string, params: Record<string, unknown> = {}): Promise<DjsRunResult> { await this.lifecycle.start(); this.domain.runSync(this.guards.resetSlice()); return this.djs.runCode(code, params); }
   async writeMemory(batch: Parameters<Memory["Service"]["applyBatch"]>[0]) { await this.lifecycle.start(); return this.domain.runSync(this.memory.applyBatch(batch)); }
@@ -1011,7 +684,7 @@ export class TockDO extends DurableObject<Env> {
     opts?: { model?: string; thinkingLevel?: ThinkingLevelOption; threadId?: string | null },
   ) {
     await this.lifecycle.start();
-    const liveSessionId = await this.ensureLiveSession(
+    const liveSessionId = await ensureLiveSession(this.kikoCtx, 
       sessionId,
       opts?.threadId ?? this.domain.runSync(this.threads.threadOfSession(sessionId)),
     );

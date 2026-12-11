@@ -1,9 +1,10 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { ROOT_SESSION } from "agents/harness/pi";
 import { describe, expect, it } from "vitest";
+import { domainOf } from "./support/domain.js";
 import { buildRawMime, parseMimeEmail, type EmailStore } from "../src/channels/email.js";
 import { parseHead, resolveLink, type Fetcher } from "../src/http/links.js";
-import { parseFrontmatter, type SkillStore } from "../src/memory/skills.js";
+import { parseFrontmatter, type Skills } from "../src/memory/Skills.js";
 import type { FileStore } from "../src/files/store.js";
 import type { RoutineStore } from "../src/automation/routines.js";
 import {
@@ -160,7 +161,7 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
     });
   });
 
-  it("parses multiline, folded, and quoted YAML frontmatter in SkillStore and rejects invalid YAML", async () => {
+  it("parses multiline, folded, and quoted YAML frontmatter in Skills and rejects invalid YAML", async () => {
     const md = [
       "---",
       'name: "Deploy: Production"',
@@ -192,8 +193,9 @@ describe("Wave 3 W9: OSS plumbing consolidation & calendar recurrence", () => {
 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w9-skills-yaml@test"));
     await runInDurableObject(stub, async (instance) => {
-      const { skills } = instance as unknown as { skills: SkillStore };
-      const saved = skills.upsert({ bodyMd: md });
+      const { skills } = instance as unknown as { skills: Skills["Service"] };
+      const domain = domainOf(instance);
+      const saved = domain.runSync(skills.upsert({ bodyMd: md }));
       expect(saved.name).toBe("deploy--production");
       expect(saved.description).toBe("Run pre-flight checks, verify migrations, and ship cleanly.");
     });

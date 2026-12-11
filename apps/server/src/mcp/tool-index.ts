@@ -49,7 +49,11 @@ export class McpToolIndex {
     return kept;
   }
 
-  replace(serverName: string, policy: McpToolPolicy, rawTools: readonly McpToolDef[]): McpToolDef[] {
+  replace(
+    serverName: string,
+    policy: McpToolPolicy,
+    rawTools: readonly McpToolDef[],
+  ): McpToolDef[] {
     const filtered = rawTools
       .filter((t) => isToolAllowed(t.name, policy))
       .map((t) => ({ ...t, serverName }));
@@ -67,7 +71,9 @@ export class McpToolIndex {
         now,
       );
       const tokenizedName = tool.name.replace(/[_.-]+/g, " ");
-      const ftsDescription = tool.description ? `${tool.description} ${tokenizedName}` : tokenizedName;
+      const ftsDescription = tool.description
+        ? `${tool.description} ${tokenizedName}`
+        : tokenizedName;
       this.sql.exec(
         `INSERT INTO tock_mcp_tools_fts (server_name, tool_name, description) VALUES (?, ?, ?)`,
         serverName,
@@ -81,7 +87,10 @@ export class McpToolIndex {
   count(serverName?: string): number {
     const row = serverName
       ? this.sql
-          .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM tock_mcp_tools WHERE server_name = ?`, serverName)
+          .exec<{ n: number }>(
+            `SELECT COUNT(*) AS n FROM tock_mcp_tools WHERE server_name = ?`,
+            serverName,
+          )
           .one()
       : this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM tock_mcp_tools`).one();
     return Number(row.n ?? 0);

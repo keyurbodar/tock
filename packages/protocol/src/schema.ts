@@ -51,7 +51,7 @@ export type ThinkingBlock = typeof ThinkingBlock.Type
 const ImageBlock = Open({ type: Schema.Literal("image"), data: Schema.String, mimeType: Schema.String })
 export type ImageBlock = typeof ImageBlock.Type
 /** A tool body left out of a snapshot or history page because it is over 2 KB (contract C4); `chat.toolOutput` fetches it. */
-export const OmittedBody = Schema.Struct({ omitted: Schema.Literal(true), bytes: Schema.Number })
+const OmittedBody = Schema.Struct({ omitted: Schema.Literal(true), bytes: Schema.Number })
 export type OmittedBody = typeof OmittedBody.Type
 
 const ToolCallBlock = Open({

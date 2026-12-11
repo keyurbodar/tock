@@ -3,7 +3,7 @@ import { authenticateRequest } from "../security/runtime.js";
 import { bytesToBase64Url, constantTimeEqual } from "../lib/crypto.js";
 import { escapeHtml } from "../lib/text.js";
 import type { WorkerEnv as Env } from "../worker-env.js";
-import { signOAuthEnvelope, verifyOAuthEnvelope, type McpScope } from "../mcp/oauth-store.js";
+import { signOAuthEnvelope, verifyOAuthEnvelope, type McpScope } from "../mcp/McpOAuth.js";
 
 interface JsonRpcRequest {
   jsonrpc?: string;

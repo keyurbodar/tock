@@ -12,7 +12,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openPiSessionStore } from "agents/harness/pi";
 import type { Mcp } from "../src/mcp/Mcp.js";
-import type { SkillStore } from "../src/memory/skills.js";
+import type { Skills } from "../src/memory/Skills.js";
 import * as Schema from "effect/Schema";
 import { Requests, SettingsPatch } from "@kiko/protocol";
 import { Vault } from "../src/storage/Vault.js";
@@ -430,15 +430,16 @@ describe("kiko production hardening", () => {
   it("edits a skill's description and instructions without losing where it came from", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("skill-update@test"));
     await runInDurableObject(stub, async (instance) => {
-      const { skills } = instance as unknown as { skills: SkillStore };
-      skills.upsert({
+      const { skills } = instance as unknown as { skills: Skills["Service"] };
+      const domain = domainOf(instance);
+      domain.runSync(skills.upsert({
         name: "release-check",
         description: "old",
         source: "github:acme/skills/release-check",
         commitSha: "abc1234",
         bodyMd: "old body",
         files: { "notes.md": "kept" },
-      });
+      }));
     });
     const kiko = await connect("skill-update@test");
     expect(await kiko.call("skill.update", { name: "release-check", description: "new", bodyMd: "new body" })).toMatchObject({

@@ -11,7 +11,7 @@ import type { Env } from "../env.js";
 import { runBounded, runSettledBounded } from "../lib/effect.js";
 import type { Guards } from "../runtime/Guards.js";
 import { deleteReturningChanged, type StoreChangeListener } from "../lib/sql.js";
-import { parseFrontmatter } from "../memory/skills.js";
+import { parseFrontmatter } from "../memory/Skills.js";
 import type { McpServerView, SkillRecord } from "../types.js";
 import {
   githubHeaders,
@@ -440,20 +440,44 @@ const KEYWORD_CATEGORY_RULES: ReadonlyArray<readonly [RegExp, CanonicalCategory]
   [/\b(?:calendar|schedul|booking|appointment)\b/, "Scheduling"],
   [/\b(?:security|auth|identity|compliance|privacy|iam|vault)\b/, "Security"],
   [/\b(?:crm|sales|lead|revenue|deal|outreach)\b/, "CRM & Sales"],
-  [/\b(?:support|helpdesk|help-desk|customer-service|customer-success|service-desk)\b/, "Customer support"],
+  [
+    /\b(?:support|helpdesk|help-desk|customer-service|customer-success|service-desk)\b/,
+    "Customer support",
+  ],
   [/\b(?:hr|recruit|hiring|talent|human-resource|people-ops|workforce)\b/, "HR & Recruiting"],
-  [/\b(?:ecommerce|e-commerce|commerce|retail|shop|store|shipping|inventory|logistics)\b/, "E-commerce"],
-  [/\b(?:finance|financial|accounting|payment|billing|invoic|bank|crypto|fintech|tax|expense|erp|payroll)\b/, "Finance"],
+  [
+    /\b(?:ecommerce|e-commerce|commerce|retail|shop|store|shipping|inventory|logistics)\b/,
+    "E-commerce",
+  ],
+  [
+    /\b(?:finance|financial|accounting|payment|billing|invoic|bank|crypto|fintech|tax|expense|erp|payroll)\b/,
+    "Finance",
+  ],
   [/\b(?:market|advertis|seo|campaign|growth|adtech)\b/, "Marketing"],
   [/\b(?:social|community|forum|creator|influencer)\b/, "Social"],
   [/\b(?:storage|drive|backup|file-shar|file-manag|files)\b/, "Storage"],
-  [/\b(?:project|task|issue|agile|scrum|kanban|roadmap|product-management|todo)\b/, "Project management"],
-  [/\b(?:document|docs|note|wiki|knowledge|writing|cms|content|publish|pdf|form|survey|signature|contract|legal)\b/, "Documents & Notes"],
+  [
+    /\b(?:project|task|issue|agile|scrum|kanban|roadmap|product-management|todo)\b/,
+    "Project management",
+  ],
+  [
+    /\b(?:document|docs|note|wiki|knowledge|writing|cms|content|publish|pdf|form|survey|signature|contract|legal)\b/,
+    "Documents & Notes",
+  ],
   [/\b(?:design|ui|ux|graphic|prototyp|creative|whiteboard|brand)\b/, "Design"],
-  [/\b(?:data|analytic|database|sql|bi|metric|monitor|observability|warehouse|etl|scrap|spreadsheet|report)\b/, "Data & Analytics"],
-  [/\b(?:dev|developer|devops|engineer|code|coding|program|git|ci|cd|cloud|infra|deploy|test|api|sdk|cli|mcp|ops|it)\b/, "Developer tools"],
+  [
+    /\b(?:data|analytic|database|sql|bi|metric|monitor|observability|warehouse|etl|scrap|spreadsheet|report)\b/,
+    "Data & Analytics",
+  ],
+  [
+    /\b(?:dev|developer|devops|engineer|code|coding|program|git|ci|cd|cloud|infra|deploy|test|api|sdk|cli|mcp|ops|it)\b/,
+    "Developer tools",
+  ],
   [/\b(?:communicat|chat|messag|collaborat|meeting|conferenc|sms|phone|notif)\b/, "Communication"],
-  [/\b(?:ai|ml|llm|agent|machine-learning|artificial-intelligence|search|research|automat|media|audio|video|voice|image)\b/, "AI"],
+  [
+    /\b(?:ai|ml|llm|agent|machine-learning|artificial-intelligence|search|research|automat|media|audio|video|voice|image)\b/,
+    "AI",
+  ],
   [/\b(?:productiv|workspace|office|workflow|utilit|time-track)\b/, "Productivity"],
 ];
 
@@ -490,12 +514,7 @@ function categoryMatchKeys(value: string): readonly [string, string] {
 function matchesCategoryFilter(category: string, filter: string): boolean {
   const [catDash, catAnd] = categoryMatchKeys(category);
   const [fltDash, fltAnd] = categoryMatchKeys(filter);
-  return (
-    catDash === fltDash ||
-    catDash === fltAnd ||
-    catAnd === fltDash ||
-    catAnd === fltAnd
-  );
+  return catDash === fltDash || catDash === fltAnd || catAnd === fltDash || catAnd === fltAnd;
 }
 
 export function canonicalizeCategory(raw: string): CanonicalCategory {
@@ -611,7 +630,9 @@ function normalizeComposioToolkits(
     const rawSchemes = Array.isArray(raw.auth_schemes)
       ? raw.auth_schemes.filter((s): s is string => typeof s === "string" && s.trim().length > 0)
       : Array.isArray(raw.composio_managed_auth_schemes)
-        ? raw.composio_managed_auth_schemes.filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+        ? raw.composio_managed_auth_schemes.filter(
+            (s): s is string => typeof s === "string" && s.trim().length > 0,
+          )
         : [];
     const authSchemes = [...new Set(rawSchemes.map((s) => s.trim().toUpperCase()))];
     const isNoAuth =
@@ -665,7 +686,9 @@ interface SourceRow extends CatalogSourceRecord {
 interface CatalogStoreDeps {
   readonly listMcpViews: () => McpServerView[];
   readonly listConnectedComposioToolkits?: () => readonly string[];
-  readonly syncComposioConnectedToolkits?: (candidateSlugs: readonly string[]) => Promise<readonly string[]>;
+  readonly syncComposioConnectedToolkits?: (
+    candidateSlugs: readonly string[],
+  ) => Promise<readonly string[]>;
   readonly listPlugins: () => PluginRecord[];
   readonly listSkills: () => SkillRecord[];
   readonly uninstallPluginsBySource?: (sourceId: string) => number;
@@ -744,14 +767,23 @@ function normalizeRegistryServers(
     if (seen.has(key)) continue;
     seen.add(key);
 
-    const headers = Array.isArray(remote.headers) ? (remote.headers as Array<Record<string, unknown>>) : [];
+    const headers = Array.isArray(remote.headers)
+      ? (remote.headers as Array<Record<string, unknown>>)
+      : [];
     const hasSecret = headers.some((h) => Boolean(h.isSecret || h.isRequired));
     const official = isOfficialRegistryEndpoint(srv.name, remote.url);
     const websiteUrl = typeof srv.websiteUrl === "string" ? srv.websiteUrl : undefined;
-    const repoObj = srv.repository && typeof srv.repository === "object" ? (srv.repository as Record<string, unknown>) : undefined;
+    const repoObj =
+      srv.repository && typeof srv.repository === "object"
+        ? (srv.repository as Record<string, unknown>)
+        : undefined;
     const repoUrl = typeof repoObj?.url === "string" ? repoObj.url : undefined;
-    const publisher = (srv.name.split("/")[0] ?? "").split(".").reverse().join(".") || hostOf(remote.url);
-    const title = typeof srv.title === "string" && srv.title.trim() ? srv.title.trim() : (srv.name.split("/").pop() || srv.name);
+    const publisher =
+      (srv.name.split("/")[0] ?? "").split(".").reverse().join(".") || hostOf(remote.url);
+    const title =
+      typeof srv.title === "string" && srv.title.trim()
+        ? srv.title.trim()
+        : srv.name.split("/").pop() || srv.name;
     items.push({
       id: `connector:${source.id}:${srv.name}`,
       slug: slugify(srv.name),
@@ -800,7 +832,10 @@ function resolveMarketplacePluginRepoUrl(
     const ref = (typeof src.ref === "string" && src.ref.trim()) || "main";
     const subPath =
       typeof src.path === "string"
-        ? src.path.trim().replace(/^\.\/+/, "").replace(/^\/+|\/+$/g, "")
+        ? src.path
+            .trim()
+            .replace(/^\.\/+/, "")
+            .replace(/^\/+|\/+$/g, "")
         : "";
     const baseUrl = rawUrl
       ? rawUrl.replace(/\.git$/, "").replace(/\/+$/, "")
@@ -845,7 +880,9 @@ function normalizeMarketplacePlugins(
     const name = humanizePluginName(rawName, slug);
     const repoUrl = resolveMarketplacePluginRepoUrl(rec.source, ownerRepoUrl, rec.repoUrl);
     const kind: CatalogItemKind =
-      rec.kind === "connector" || rec.kind === "skill" || rec.kind === "plugin" ? rec.kind : "plugin";
+      rec.kind === "connector" || rec.kind === "skill" || rec.kind === "plugin"
+        ? rec.kind
+        : "plugin";
     const categories = canonicalizeCategories(rec.categories ?? rec.category, "Other");
     const connectors = rec.mcpServers
       ? parseMcpJsonConnectors({ mcpServers: rec.mcpServers })
@@ -875,7 +912,9 @@ function normalizeMarketplacePlugins(
       ...(typeof rec.connectorUrl === "string" ? { connectorUrl: rec.connectorUrl } : {}),
       ...(connectors ? { connectors } : {}),
       ...(Array.isArray(rec.skills) ? { skills: rec.skills as CatalogItem["skills"] } : {}),
-      ...(Array.isArray(rec.tryPrompts) ? { tryPrompts: rec.tryPrompts.filter((p): p is string => typeof p === "string") } : {}),
+      ...(Array.isArray(rec.tryPrompts)
+        ? { tryPrompts: rec.tryPrompts.filter((p): p is string => typeof p === "string") }
+        : {}),
     });
   }
   return { items, warningCount };
@@ -1031,7 +1070,11 @@ export class CatalogStore {
   }
 
   removeSource(id: string, uninstallPlugins = false): boolean {
-    const deleted = deleteReturningChanged(this.sql, `DELETE FROM tock_catalog_sources WHERE id = ?`, id);
+    const deleted = deleteReturningChanged(
+      this.sql,
+      `DELETE FROM tock_catalog_sources WHERE id = ?`,
+      id,
+    );
     if (deleted) {
       if (uninstallPlugins && this.deps.uninstallPluginsBySource) {
         this.deps.uninstallPluginsBySource(id);
@@ -1087,9 +1130,9 @@ export class CatalogStore {
     }
     const syncedComposio =
       composioCandidateSlugs.length > 0 && this.deps.syncComposioConnectedToolkits
-        ? await this.deps.syncComposioConnectedToolkits(composioCandidateSlugs).catch(() =>
-            this.deps.listConnectedComposioToolkits?.() ?? [],
-          )
+        ? await this.deps
+            .syncComposioConnectedToolkits(composioCandidateSlugs)
+            .catch(() => this.deps.listConnectedComposioToolkits?.() ?? [])
         : (this.deps.listConnectedComposioToolkits?.() ?? []);
     const composioConnected = new Set(syncedComposio.map((s) => s.toLowerCase()));
     const plugins = this.deps.listPlugins();
@@ -1111,7 +1154,9 @@ export class CatalogStore {
           const hub = mcpViews.find((v) => sameEndpoint(v.url, COMPOSIO_CONNECT_MCP_URL));
           return {
             ...item,
-            connected: Boolean(hub && hub.enabled && composioConnected.has(item.slug.toLowerCase())),
+            connected: Boolean(
+              hub && hub.enabled && composioConnected.has(item.slug.toLowerCase()),
+            ),
             enabled: hub?.enabled,
           };
         }
@@ -1132,9 +1177,7 @@ export class CatalogStore {
       }
       if (item.kind === "skill") {
         const match =
-          skillByName.get(item.slug) ??
-          skillByName.get(rawItem.name) ??
-          skillByName.get(item.name);
+          skillByName.get(item.slug) ?? skillByName.get(rawItem.name) ?? skillByName.get(item.name);
         return {
           ...item,
           installed: Boolean(match),
@@ -1190,11 +1233,15 @@ export class CatalogStore {
 
     const filtered = allItems.filter((item) => {
       if (kindFilter && item.kind !== kindFilter) return false;
-      if (categoryFilter && !item.categories.some((c) => matchesCategoryFilter(c, categoryFilter))) {
+      if (
+        categoryFilter &&
+        !item.categories.some((c) => matchesCategoryFilter(c, categoryFilter))
+      ) {
         return false;
       }
       if (q && !liveMatchedIds.has(item.id)) {
-        const hay = `${item.name} ${item.slug} ${item.description} ${item.publisher} ${item.categories.join(" ")}`.toLowerCase();
+        const hay =
+          `${item.name} ${item.slug} ${item.description} ${item.publisher} ${item.categories.join(" ")}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -1272,8 +1319,12 @@ export class CatalogStore {
   private async fetchMcpRegistry(
     source: SourceRow,
     etag: string | null,
-  ): Promise<{ notModified: true; etag: string | null } | { notModified: false; items: CatalogItem[]; etag: string | null }> {
-    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) throw new Error("subrequest_budget_exceeded");
+  ): Promise<
+    | { notModified: true; etag: string | null }
+    | { notModified: false; items: CatalogItem[]; etag: string | null }
+  > {
+    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed)
+      throw new Error("subrequest_budget_exceeded");
     const sep = source.url.includes("?") ? "&" : "?";
     const res = await this.fetcher(`${source.url}${sep}limit=50`, {
       headers: {
@@ -1286,10 +1337,18 @@ export class CatalogStore {
     if (res.status === 304) return { notModified: true, etag: res.headers.get("etag") };
     if (!res.ok) throw new Error(`mcp_registry_http_${res.status}`);
     const body = (await res.json()) as { servers?: Array<{ server?: Record<string, unknown> }> };
-    return { notModified: false, items: normalizeRegistryServers(source, body), etag: res.headers.get("etag") };
+    return {
+      notModified: false,
+      items: normalizeRegistryServers(source, body),
+      etag: res.headers.get("etag"),
+    };
   }
 
-  private async fetchGitHubCommitSha(owner: string, repo: string, ref: string): Promise<string | null> {
+  private async fetchGitHubCommitSha(
+    owner: string,
+    repo: string,
+    ref: string,
+  ): Promise<string | null> {
     if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) return null;
     try {
       const res = await this.fetcher(
@@ -1321,7 +1380,8 @@ export class CatalogStore {
       ".claude-plugin/marketplace.json",
       ".cursor-plugin/marketplace.json",
     ] as const) {
-      if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) throw new Error("subrequest_budget_exceeded");
+      if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed)
+        throw new Error("subrequest_budget_exceeded");
       const res = await this.fetcher(`${rawRoot}${candidate}`, {
         headers: {
           accept: "application/json",
@@ -1330,7 +1390,8 @@ export class CatalogStore {
         },
         signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
       });
-      if (res.status === 304) return { notModified: true, etag: res.headers.get("etag"), commitSha };
+      if (res.status === 304)
+        return { notModified: true, etag: res.headers.get("etag"), commitSha };
       if (res.ok) {
         const body = (await res.json()) as Record<string, unknown>;
         const normalized = normalizeMarketplacePlugins(source, source.url, body);
@@ -1356,7 +1417,8 @@ export class CatalogStore {
     ] as const;
 
     for (const candidate of pluginManifestCandidates) {
-      if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) throw new Error("subrequest_budget_exceeded");
+      if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed)
+        throw new Error("subrequest_budget_exceeded");
       const pRes = await this.fetcher(`${rawRoot}${candidate}`, {
         headers: {
           accept: "application/json",
@@ -1365,7 +1427,8 @@ export class CatalogStore {
         },
         signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
       });
-      if (pRes.status === 304) return { notModified: true, etag: pRes.headers.get("etag"), commitSha };
+      if (pRes.status === 304)
+        return { notModified: true, etag: pRes.headers.get("etag"), commitSha };
       if (pRes.status === 404) continue;
       if (!pRes.ok) throw new Error(`github_marketplace_plugin_http_${pRes.status}`);
       const manifest = (await pRes.json()) as Record<string, unknown>;
@@ -1409,7 +1472,8 @@ export class CatalogStore {
       };
     }
 
-    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) throw new Error("subrequest_budget_exceeded");
+    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed)
+      throw new Error("subrequest_budget_exceeded");
     const contentsPath = gh.subpath ? `/${gh.subpath}` : "";
     const apiRes = await this.fetcher(
       `https://api.github.com/repos/${gh.owner}/${gh.repo}/contents${contentsPath}?ref=${gh.ref}`,
@@ -1418,7 +1482,8 @@ export class CatalogStore {
         signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
       },
     );
-    if (apiRes.status === 304) return { notModified: true, etag: apiRes.headers.get("etag"), commitSha };
+    if (apiRes.status === 304)
+      return { notModified: true, etag: apiRes.headers.get("etag"), commitSha };
     if (!apiRes.ok) throw new Error(`github_marketplace_http_${apiRes.status}`);
     const entries = (await apiRes.json()) as Array<{ name: string; type: string }>;
     const dirs = Array.isArray(entries)
@@ -1450,7 +1515,10 @@ export class CatalogStore {
     for (const hit of fetched) {
       if (!hit) continue;
       const slug = slugify(hit.dir);
-      const rawName = typeof hit.manifest.name === "string" && hit.manifest.name.trim() ? hit.manifest.name.trim() : hit.dir;
+      const rawName =
+        typeof hit.manifest.name === "string" && hit.manifest.name.trim()
+          ? hit.manifest.name.trim()
+          : hit.dir;
       items.push({
         id: `plugin:${source.id}:${slug}`,
         slug,
@@ -1460,7 +1528,10 @@ export class CatalogStore {
         publisher: extractAuthorName(hit.manifest.author) ?? gh.owner,
         verified: source.id.startsWith("default:"),
         official: source.id.startsWith("default:"),
-        categories: canonicalizeCategories(hit.manifest.categories ?? hit.manifest.category, "Other"),
+        categories: canonicalizeCategories(
+          hit.manifest.categories ?? hit.manifest.category,
+          "Other",
+        ),
         sourceId: source.id,
         sourceLabel: source.label,
         repoUrl: `https://github.com/${gh.owner}/${gh.repo}/tree/${gh.ref}/${basePrefix}${hit.dir}`,
@@ -1477,13 +1548,15 @@ export class CatalogStore {
     const gh = parseGitHubRepoUrl(source.url);
     if (!gh) throw new Error("invalid_github_skills_url");
     const commitSha = await this.fetchGitHubCommitSha(gh.owner, gh.repo, gh.ref);
-    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) throw new Error("subrequest_budget_exceeded");
+    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed)
+      throw new Error("subrequest_budget_exceeded");
     const listUrl = `https://api.github.com/repos/${gh.owner}/${gh.repo}/contents/${gh.subpath || "skills"}?ref=${gh.ref}`;
     const listRes = await this.fetcher(listUrl, {
       headers: githubHeaders(this.env, etag),
       signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
     });
-    if (listRes.status === 304) return { notModified: true, etag: listRes.headers.get("etag"), commitSha };
+    if (listRes.status === 304)
+      return { notModified: true, etag: listRes.headers.get("etag"), commitSha };
     if (!listRes.ok) throw new Error(`github_skills_http_${listRes.status}`);
     const entries = (await listRes.json()) as Array<{ name: string; type: string; path: string }>;
     const dirs = Array.isArray(entries) ? entries.filter((e) => e.type === "dir").slice(0, 16) : [];
@@ -1545,7 +1618,8 @@ export class CatalogStore {
     source: SourceRow,
     etag: string | null,
   ): Promise<FetchSourceResult> {
-    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed) throw new Error("subrequest_budget_exceeded");
+    if (!this.domain.runSync(this.guards.recordSubrequest(1)).allowed)
+      throw new Error("subrequest_budget_exceeded");
     const res = await this.fetcher(source.url, {
       headers: {
         accept: "application/json",
@@ -1606,7 +1680,10 @@ export class CatalogStore {
         seenIds.add(item.id);
         items.push(item);
       }
-      cursor = typeof body.next_cursor === "string" && body.next_cursor.trim() ? body.next_cursor.trim() : null;
+      cursor =
+        typeof body.next_cursor === "string" && body.next_cursor.trim()
+          ? body.next_cursor.trim()
+          : null;
       if (!cursor) break;
     }
 

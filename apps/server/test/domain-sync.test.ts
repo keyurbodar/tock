@@ -1,6 +1,7 @@
 import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { Tasks } from "../src/storage/Tasks.js";
+import type { Skills } from "../src/memory/Skills.js";
 import type { Deliverables } from "../src/storage/Deliverables.js";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
@@ -83,7 +84,7 @@ describe("store-owned domain.changed live sync", () => {
           };
           tasks: Tasks["Service"];
           deliverables: Deliverables["Service"];
-          skills: { upsert(input: { name: string; bodyMd: string }): { name: string }; delete(name: string): boolean };
+          skills: Skills["Service"];
           settingsStore: Settings["Service"];
           domain: DomainRuntime;
         };
@@ -112,8 +113,8 @@ describe("store-owned domain.changed live sync", () => {
         }));
         inner.domain.runSync(inner.deliverables.delete(deliv.id));
 
-        inner.skills.upsert({ name: "sync-skill", bodyMd: "# Skill" });
-        inner.skills.delete("sync-skill");
+        inner.domain.runSync(inner.skills.upsert({ name: "sync-skill", bodyMd: "# Skill" }));
+        inner.domain.runSync(inner.skills.delete("sync-skill"));
 
         inner.domain.runSync(inner.settingsStore.update({ timezone: "America/Los_Angeles" }));
 

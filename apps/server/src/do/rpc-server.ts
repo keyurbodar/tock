@@ -57,6 +57,12 @@ export function makeDoRpc(domain: DomainRuntime, ctx: KikoContext): DoRpc {
   };
   const settle = (response: RpcMessage.FromServer<Rpcs>) =>
     Effect.sync(() => {
+      if (response._tag === "Defect") {
+        // A server-level defect ends every request in flight; none may wait forever.
+        for (const waiting of pending.values()) waiting.reject(new Error(String(response.defect)));
+        pending.clear();
+        return;
+      }
       if (response._tag !== "Exit") return;
       const waiting = pending.get(String(response.requestId));
       if (!waiting) return;
@@ -70,7 +76,7 @@ export function makeDoRpc(domain: DomainRuntime, ctx: KikoContext): DoRpc {
       }
     });
   const runtime = ManagedRuntime.make(
-    Layer.effect(DoRpcServer, RpcServer.makeNoSerialization(RpcProtocol, { onFromServer: settle, concurrency: "unbounded" })).pipe(
+    Layer.effect(DoRpcServer, RpcServer.makeNoSerialization(RpcProtocol, { onFromServer: settle, concurrency: "unbounded", disableFatalDefects: true })).pipe(
       Layer.provide(HandlersLayer),
       Layer.provide(Layer.succeed(DoContext, ctx)),
       Layer.provide(Layer.effectContext(domain.contextEffect)),

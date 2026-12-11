@@ -9,7 +9,7 @@ import type { Tasks } from "../src/storage/Tasks.js";
 import type { TockDO } from "../src/do/index.js";
 import type { Mcp } from "../src/mcp/Mcp.js";
 import type { Memory } from "../src/memory/Memory.js";
-import type { SkillStore } from "../src/memory/skills.js";
+import type { Skills } from "../src/memory/Skills.js";
 import { inferMimeFromName } from "../src/files/mime.js";
 import { formatFileRef } from "../src/files/store.js";
 import { generateArtifact } from "../src/files/writers/index.js";
@@ -41,7 +41,7 @@ interface DOInternals {
   domain: DomainRuntime;
   routines: RoutineStore;
   files: FileStore;
-  skills: SkillStore;
+  skills: Skills["Service"];
   workspace: WorkspaceStore;
   surfaces: Surfaces["Service"];
   visuals: Visuals["Service"];
