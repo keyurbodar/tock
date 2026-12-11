@@ -6,7 +6,7 @@ import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { createCloudflarePhotonImages } from "@earendil-works/pi-durable/images/cloudflare";
 import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit";
 import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
-import type { RequestTag } from "@kiko/protocol";
+import type { UnaryTag } from "@kiko/protocol";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -401,7 +401,7 @@ export class TockDO extends DurableObject<Env> {
   // --- Public DO RPC surface ---
 
   /** Unary socket methods, answered by the RpcProtocol handlers (do/handlers) through the DO's RpcServer. */
-  async request(tag: RequestTag, body: Record<string, unknown>): Promise<unknown> { return this.domain.runPromise(this.rpc.call(tag, body)); }
+  async request(tag: UnaryTag, body: Record<string, unknown>): Promise<unknown> { return this.domain.runPromise(this.rpc.call(tag, body)); }
   async answerAsk(sessionId: string, answer: string) { return this.domain.runPromise(this.runState.answerAsk(sessionId, answer)); }
   async listSessions() { return this.started(this.sessionList.list); }
   async listAvailableModels(provider?: string) { return this.domain.runPromise(this.ops.listModels(provider)); }

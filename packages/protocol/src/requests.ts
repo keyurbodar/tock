@@ -235,6 +235,10 @@ export const Requests = {
 } as const satisfies Record<string, Schema.Struct.Fields>
 export type RequestTag = keyof typeof Requests
 
+/** The methods answered by a stream of events over the socket; every other method answers once. */
+export const StreamTags = ["chat.subscribe", "events.subscribe"] as const
+export type UnaryTag = Exclude<RequestTag, (typeof StreamTags)[number]>
+
 /** HTTP bodies the worker accepts (index.ts), decoded at the same boundary. */
 export const HttpBodies = {
   providerCredential: Schema.Struct({ apiKey: NonEmpty }),

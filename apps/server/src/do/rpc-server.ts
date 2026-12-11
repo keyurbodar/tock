@@ -1,4 +1,4 @@
-import { RpcProtocol, type RequestTag } from "@kiko/protocol";
+import type { UnaryTag } from "@kiko/protocol";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -9,9 +9,9 @@ import * as Layer from "effect/Layer";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcMessage from "effect/rpc/RpcMessage";
 import * as RpcServer from "effect/rpc/RpcServer";
-import { HandlersLayer } from "./handlers/index.js";
+import { HandlersLayer, UnaryProtocol } from "./handlers/index.js";
 
-type Rpcs = RpcGroup.Rpcs<typeof RpcProtocol>;
+type Rpcs = RpcGroup.Rpcs<typeof UnaryProtocol>;
 
 /** The error a socket frame reports: a domain failure keeps its code, a defect stays an Error. */
 const rejection = (cause: Cause.Cause<unknown>): unknown => {
@@ -26,7 +26,7 @@ const rejection = (cause: Cause.Cause<unknown>): unknown => {
 /** Unary methods answered by `RpcServer.makeNoSerialization` over the RpcProtocol handlers, inside the DO's runtime. */
 export class DoRpc extends Context.Service<
   DoRpc,
-  { readonly call: (tag: RequestTag, payload: Record<string, unknown>) => Effect.Effect<unknown> }
+  { readonly call: (tag: UnaryTag, payload: Record<string, unknown>) => Effect.Effect<unknown> }
 >()("@kiko/server/do/rpc-server/DoRpc") {}
 
 const make = Effect.gen(function* () {
@@ -47,8 +47,8 @@ const make = Effect.gen(function* () {
     const exit = response.exit as Exit.Exit<unknown, unknown>;
     yield* Exit.isFailure(exit) ? Deferred.die(deferred, rejection(exit.cause)) : Deferred.succeed(deferred, exit.value);
   });
-  const server = yield* RpcServer.makeNoSerialization(RpcProtocol, { onFromServer: settle, concurrency: "unbounded", disableFatalDefects: true });
-  const call = Effect.fn("DoRpc.call")(function* (tag: RequestTag, payload: Record<string, unknown>) {
+  const server = yield* RpcServer.makeNoSerialization(UnaryProtocol, { onFromServer: settle, concurrency: "unbounded", disableFatalDefects: true });
+  const call = Effect.fn("DoRpc.call")(function* (tag: UnaryTag, payload: Record<string, unknown>) {
     const id = String((next += 1));
     const deferred = yield* Deferred.make<unknown>();
     pending.set(id, deferred);

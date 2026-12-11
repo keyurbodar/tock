@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
-import { RpcProtocol, type AppEvent, type ChatEvent, type RequestTag } from "@kiko/protocol"
+import { RpcProtocol, type AppEvent, type ChatEvent, type RequestTag, type UnaryTag } from "@kiko/protocol"
 import type { PiError } from "./DoInstance.js"
 
 export const OWNER_WS_TAG = "kiko-owner"
@@ -33,7 +33,7 @@ export interface ChatSubscribePayload {
 /** What a socket's frames ask the DO for; each may fail with anything, which the socket gets back as a failure frame. */
 export interface HibernatableRpcCommands {
   /** A unary method; a refusal arrives as a defect carrying the Error the RPC server answered with. */
-  readonly request: (tag: RequestTag, payload: Record<string, unknown>) => Effect.Effect<unknown>
+  readonly request: (tag: UnaryTag, payload: Record<string, unknown>) => Effect.Effect<unknown>
   readonly subscribeChat: (ws: WebSocket, requestId: RpcRequestId, payload: ChatSubscribePayload) => Effect.Effect<void, PiError>
   readonly subscribeEvents: (ws: WebSocket, requestId: RpcRequestId) => Effect.Effect<void>
   readonly unsubscribe: (ws: WebSocket, requestId: RpcRequestId) => Effect.Effect<void>
