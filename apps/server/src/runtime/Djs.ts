@@ -166,7 +166,9 @@ export class Djs extends Context.Service<
 
 const make = Effect.gen(function* () {
   const context = yield* Effect.context<DjsRequirements>();
+  /** The sandbox's host functions are promise callbacks (djs `asyncFunctions`), so each runs its effect here. */
   const run = <A, E>(effect: Effect.Effect<A, E, DjsRequirements>): Promise<A> =>
+    // oxlint-disable-next-line kiko/effect-run-at-boundary -- djs host functions must return promises
     Effect.runPromiseWith(context)(effect);
   const files = yield* Files;
   const workspace = yield* Workspace;
@@ -180,89 +182,62 @@ const make = Effect.gen(function* () {
   const mcp = yield* Mcp;
   const scriptAuditCache = new Map<string, readonly string[]>();
 
-  async function previewHtml(source: string): Promise<{
-    readonly ok: boolean;
-    readonly problems: readonly string[];
-    readonly warnings: readonly string[];
-    readonly stats: ReturnType<typeof auditHtmlRender>["stats"];
-  }> {
+  const auditInlineScripts = async (scripts: ReturnType<typeof auditHtmlRender>["inlineScripts"]): Promise<readonly string[]> => {
+    const cacheKey = await sha256Hex(
+      scripts.map((s) => `${s.index}:${s.line}:${s.isModule ? 1 : 0}:${s.code}`).join("\0"),
+    );
+    const cached = scriptAuditCache.get(cacheKey);
+    if (cached) return cached;
+    const scriptProblems: string[] = [];
+    const { createDjsSandbox } = await import("./djs-wasm.js");
+    const sb = await createDjsSandbox({
+      memoryLimit: SYNTAX_MEMORY_LIMIT,
+      maxFuel: SYNTAX_FUEL_PER_SCRIPT,
+      jsonBoundary: true,
+      typescript: false,
+    });
+    try {
+      for (const script of scripts) {
+        const check = await checkScriptInSandbox(sb, script.code, script.isModule);
+        if (!check.ok) {
+          scriptProblems.push(`Script #${script.index} (line ${script.line}) syntax error: ${check.error}`);
+        }
+      }
+    } finally {
+      sb.dispose();
+    }
+    if (scriptAuditCache.size >= 16) {
+      const oldest = scriptAuditCache.keys().next().value;
+      if (oldest !== undefined) scriptAuditCache.delete(oldest);
+    }
+    scriptAuditCache.set(cacheKey, scriptProblems);
+    return scriptProblems;
+  };
+
+  const previewHtml = Effect.fnUntraced(function* (source: string) {
     const audit = auditHtmlRender(source);
     const problems = [...audit.problems];
-    const warnings = [...audit.warnings];
-
     if (audit.inlineScripts.length > 0) {
-      const cacheKey = await sha256Hex(
-        audit.inlineScripts
-          .map((s) => `${s.index}:${s.line}:${s.isModule ? 1 : 0}:${s.code}`)
-          .join("\0"),
-      );
-      const cached = scriptAuditCache.get(cacheKey);
-      if (cached) {
-        problems.push(...cached);
-      } else {
-        const scriptProblems: string[] = [];
-        const { createDjsSandbox } = await import("./djs-wasm.js");
-        const sb = await createDjsSandbox({
-          memoryLimit: SYNTAX_MEMORY_LIMIT,
-          maxFuel: SYNTAX_FUEL_PER_SCRIPT,
-          jsonBoundary: true,
-          typescript: false,
-        });
-        try {
-          for (const script of audit.inlineScripts) {
-            const check = await checkScriptInSandbox(sb, script.code, script.isModule);
-            if (!check.ok) {
-              scriptProblems.push(
-                `Script #${script.index} (line ${script.line}) syntax error: ${check.error}`,
-              );
-            }
-          }
-        } finally {
-          sb.dispose();
-        }
-        if (scriptAuditCache.size >= 16) {
-          const oldest = scriptAuditCache.keys().next().value;
-          if (oldest !== undefined) scriptAuditCache.delete(oldest);
-        }
-        scriptAuditCache.set(cacheKey, scriptProblems);
-        problems.push(...scriptProblems);
-      }
+      problems.push(...(yield* Effect.promise(() => auditInlineScripts(audit.inlineScripts))));
     }
-
     for (const fileId of audit.stats.fileRefs) {
-      if (!(await run(files.getMeta(fileId)))) {
+      if (!(yield* files.getMeta(fileId))) {
         problems.push(`Referenced attachment /api/files/${fileId} does not exist.`);
       }
     }
+    return { ok: problems.length === 0, problems, warnings: [...audit.warnings], stats: audit.stats };
+  });
 
-    return {
-      ok: problems.length === 0,
-      problems,
-      warnings,
-      stats: audit.stats,
-    };
-  }
-
-  async function runWebhookFilter(
+  const runWebhookFilter = Effect.fnUntraced(function* (
     scriptNameOrPath: string,
     input: { headers: Record<string, string>; payload: unknown },
-  ): Promise<
-    | {
-        readonly ok: true;
-        readonly pass: boolean;
-        readonly summary?: string;
-        readonly channelId?: string;
-      }
-    | { readonly ok: false; readonly error: string }
-  > {
-    const tsSource = await run(workspace.readScript(scriptNameOrPath));
+  ): Effect.fn.Return<WebhookFilterResult> {
+    const tsSource = yield* Effect.orDie(workspace.readScript(scriptNameOrPath));
     if (!tsSource) {
       return { ok: false, error: `webhook_filter_not_found:${scriptNameOrPath}` };
     }
-    const res = await runCode(
-      tsSource,
-      { headers: input.headers, payload: input.payload },
-      { readOnly: true },
+    const res = yield* Effect.promise(() =>
+      runCode(tsSource, { headers: input.headers, payload: input.payload }, { readOnly: true }),
     );
     if (!res.ok) {
       return { ok: false, error: res.error ?? "webhook_filter_execution_failed" };
@@ -294,7 +269,7 @@ const make = Effect.gen(function* () {
       ...(summary !== undefined ? { summary } : {}),
       ...(channelId !== undefined ? { channelId } : {}),
     };
-  }
+  });
 
   async function runCode(
     tsSource: string,
@@ -417,7 +392,7 @@ const make = Effect.gen(function* () {
             stats: EMPTY_HTML_STATS,
           };
         }
-        return previewHtml(source.html);
+        return run(previewHtml(source.html));
       },
       "kiko.notify": async (title: unknown, body: unknown, urgency?: unknown) => {
         if (opts?.readOnly) throw new Error("background_read_only: notify blocked");
@@ -537,13 +512,8 @@ const make = Effect.gen(function* () {
       (tsSource: string, params?: Record<string, unknown>, opts?: DjsRunOptions) =>
         Effect.promise(() => runCode(tsSource, params, opts)),
     ),
-    runWebhookFilter: Effect.fn("Djs.runWebhookFilter")(
-      (scriptNameOrPath: string, input: { headers: Record<string, string>; payload: unknown }) =>
-        Effect.promise(() => runWebhookFilter(scriptNameOrPath, input)),
-    ),
-    previewHtml: Effect.fn("Djs.previewHtml")((source: string) =>
-      Effect.promise(() => previewHtml(source)),
-    ),
+    runWebhookFilter: Effect.fn("Djs.runWebhookFilter")(runWebhookFilter),
+    previewHtml: Effect.fn("Djs.previewHtml")(previewHtml),
   });
 });
 
