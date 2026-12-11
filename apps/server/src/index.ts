@@ -8,6 +8,7 @@ import {
   type BackendFailure,
   type BackendHealth,
 } from "@kiko/protocol";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Cookies from "effect/http/Cookies";
@@ -18,6 +19,7 @@ import { DEFAULT_LOCAL_OWNER, isWebSocketUpgrade, resolveRequestOwner } from "./
 import * as AccessVerifier from "./security/AccessVerifier.js";
 import { corsPreflight, withCors } from "./security/cors.js";
 import { workerRuntime } from "./security/runtime.js";
+import { attempt } from "./http/boundary.js";
 import { handleLink } from "./http/links.js";
 import { fixtureFetch } from "./http/link-fixtures.js";
 import { decodePathId, parseJsonBody, readCappedOr413 } from "./lib/http.js";
@@ -49,10 +51,9 @@ const SERVER_TIMING_METRICS = {
 
 type TockStub = DurableObjectStub<import("./do/index.js").TockDO>;
 
-class WorkerHandlerError extends Schema.TaggedError<WorkerHandlerError, { readonly brand: unique symbol }>()(
-  "WorkerHandlerError",
-  { cause: Schema.Unknown },
-) {}
+const decodeSegment = Option.liftThrowable(decodeURIComponent);
+
+const decodeJsonBody = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 const failure = (body: BackendFailure, status: number, headers?: HeadersInit): Response =>
   Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
@@ -119,11 +120,11 @@ function protocolMismatch(request: Request): Response | null {
  * Forwards an authenticated upgrade to the owner's DO. A client that offered `kiko.v4` gets it selected on the 101
  * (contract C2); the auth subprotocol never reaches the DO.
  */
-async function upgradeWebSocket(request: Request, stub: TockStub, owner: string): Promise<Response> {
+const upgradeWebSocket = Effect.fnUntraced(function* (request: Request, stub: TockStub, owner: string) {
   const headers = new Headers(request.headers);
   headers.delete("sec-websocket-protocol");
   headers.set("x-kiko-owner", owner);
-  const upgraded = await stub.fetch(new Request(request.url, { method: request.method, headers }));
+  const upgraded = yield* Effect.promise(() => stub.fetch(new Request(request.url, { method: request.method, headers })));
   if (upgraded.status !== 101 || !offeredWsProtocols(request.headers.get("sec-websocket-protocol")).includes(KIKO_WS_PROTOCOL)) {
     return upgraded;
   }
@@ -132,12 +133,13 @@ async function upgradeWebSocket(request: Request, stub: TockStub, owner: string)
     webSocket: upgraded.webSocket,
     headers: { "sec-websocket-protocol": KIKO_WS_PROTOCOL },
   });
-}
+});
 
 /** Static assets and the SPA shell, for the self-hosted Worker that serves the web build itself. */
-async function serveAssets(request: Request, url: URL, env: Env): Promise<Response | null> {
-  if (url.pathname.startsWith("/assets/") && env.ASSETS) {
-    const asset = await env.ASSETS.fetch(request);
+const serveAssets = Effect.fn("Worker.assets")(function* (request: Request, url: URL, env: Env) {
+  const assets = env.ASSETS;
+  if (url.pathname.startsWith("/assets/") && assets) {
+    const asset = yield* Effect.promise(() => assets.fetch(request));
     if (asset.headers.get("content-type")?.startsWith("text/html")) {
       return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
     }
@@ -149,7 +151,7 @@ async function serveAssets(request: Request, url: URL, env: Env): Promise<Respon
     return asset;
   }
 
-  if (env.ASSETS && (request.method === "GET" || request.method === "HEAD")) {
+  if (assets && (request.method === "GET" || request.method === "HEAD")) {
     const isWorkerPath =
       url.pathname.startsWith("/api/") ||
       url.pathname === "/ws" ||
@@ -160,7 +162,7 @@ async function serveAssets(request: Request, url: URL, env: Env): Promise<Respon
       url.pathname.startsWith("/oauth/") ||
       url.pathname.startsWith("/.well-known/");
     if (!isWorkerPath) {
-      const asset = await env.ASSETS.fetch(request);
+      const asset = yield* Effect.promise(() => assets.fetch(request));
       const isHtml = asset.headers.get("content-type")?.startsWith("text/html");
       if (url.pathname === "/sw.js" || isHtml) {
         return withCacheControl(asset, "no-cache", true);
@@ -169,18 +171,18 @@ async function serveAssets(request: Request, url: URL, env: Env): Promise<Respon
   }
 
   return null;
-}
+});
 
 /** Routes that answer before authentication: shared pages, vitals and inbound webhooks. */
-async function handlePublic(request: Request, url: URL, env: Env, nowMs: number): Promise<Response | null> {
+const handlePublic = Effect.fn("Worker.public")(function* (request: Request, url: URL, env: Env, nowMs: number) {
   if (url.pathname.startsWith("/p/") && request.method === "GET") {
     const token = url.pathname.slice("/p/".length);
-    const verified = await verifyShareToken(token, env.VAULT_MASTER_KEY ?? "", nowMs);
+    const verified = yield* Effect.promise(() => verifyShareToken(token, env.VAULT_MASTER_KEY ?? "", nowMs));
     if (!verified) {
       return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
     }
     const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(verified.owner));
-    const rendered = await stub.renderSharedHtmlVisual(verified.visualId, verified.nonce, url.origin);
+    const rendered = yield* Effect.promise(() => stub.renderSharedHtmlVisual(verified.visualId, verified.nonce, url.origin));
     if (!rendered) {
       return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
     }
@@ -195,7 +197,7 @@ async function handlePublic(request: Request, url: URL, env: Env, nowMs: number)
   }
 
   if (url.pathname === "/api/vitals" && request.method === "POST") {
-    console.log("vitals", (await request.text()).slice(0, 512));
+    yield* Effect.logInfo("vitals", (yield* Effect.promise(() => request.text())).slice(0, 512));
     return new Response(null, { status: 204 });
   }
 
@@ -209,74 +211,47 @@ async function handlePublic(request: Request, url: URL, env: Env, nowMs: number)
       "";
     const filterPlugin = url.searchParams.get("filter") ?? undefined;
     const channelId = url.searchParams.get("channel") ?? undefined;
-    const capped = await readCappedOr413(request, MAX_WEBHOOK_BYTES);
+    const capped = yield* readCappedOr413(request, MAX_WEBHOOK_BYTES);
     if (!capped.ok) return capped.response;
-    const edgeAuth = await verifyEdgeWebhookRequest(request, capped.bytes, env, hookId, token);
+    const edgeAuth = yield* Effect.promise(() => verifyEdgeWebhookRequest(request, capped.bytes, env, hookId, token));
     if (!edgeAuth.ok) {
       return Response.json({ ok: false, error: edgeAuth.error }, { status: edgeAuth.status });
     }
     const rawBody = new TextDecoder().decode(capped.bytes);
-    let payload: unknown = {};
-    if (capped.bytes.byteLength > 0) {
-      try {
-        payload = JSON.parse(rawBody);
-      } catch {
-        return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
-      }
-    }
-    const deliveryId = await extractDeliveryId(request.headers, capped.bytes);
+    const payload = capped.bytes.byteLength > 0 ? decodeJsonBody(rawBody) : Option.some<unknown>({});
+    if (Option.isNone(payload)) return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
+    const deliveryId = yield* Effect.promise(() => extractDeliveryId(request.headers, capped.bytes));
     const headers = normalizeHeaders(request.headers);
     const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(owner));
-    const res = await stub.enqueueWebhook({
+    const res = yield* Effect.promise(() => stub.enqueueWebhook({
       hookId,
       deliveryId,
       token,
       headers,
       rawBody,
-      payload,
+      payload: payload.value,
       verifiedAtEdge: edgeAuth.verifiedAtEdge,
       filterPlugin,
       channelId,
-    });
+    }));
     const status = res.accepted ? 202 : res.code === "webhook_disabled" ? 403 : 401;
     return Response.json(res, { status });
   }
 
   return null;
-}
+});
 
 /** Routes behind authentication, for `owner`. */
-async function handleAuthed(request: Request, url: URL, env: Env, owner: string, ctx?: ExecutionContext): Promise<Response> {
-  if ((url.pathname === "/api/link" || url.pathname === "/api/link/icon") && request.method === "GET") {
-    const cookieHeader = request.headers.get("cookie");
-    const fixture =
-      env.DEV_ALLOW_ANON === "1" &&
-      cookieHeader !== null &&
-      Cookies.parseHeader(cookieHeader)["kiko-link-fixture"] === "1";
-    if (!fixture) {
-      return handleLink(
-        url,
-        (input, init) => fetch(input, init),
-        caches.default,
-        ctx ? (p) => ctx.waitUntil(p) : undefined,
-      );
-    }
-    const response = await handleLink(url, fixtureFetch, null);
-    return new Response(response.body, {
-      status: response.status,
-      headers: { ...Object.fromEntries(response.headers), "cache-control": "no-store" },
-    });
-  }
-
+const handleAuthed = Effect.fn("Worker.authed")(function* (request: Request, url: URL, env: Env, owner: string) {
   const hint = locationHintFor(request);
   const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(owner), hint ? { locationHint: hint } : undefined);
 
-  if (url.pathname.startsWith("/mcp/oauth/")) return stub.fetch(request);
+  if (url.pathname.startsWith("/mcp/oauth/")) return yield* Effect.promise(() => stub.fetch(request));
 
-  if (url.pathname === "/api/status" && request.method === "GET") return Response.json(await stub.getHealth());
+  if (url.pathname === "/api/status" && request.method === "GET") return Response.json(yield* Effect.promise(() => stub.getHealth()));
 
   if (url.pathname === "/api/export" && request.method === "GET") {
-    const zipBytes = await stub.exportBackup();
+    const zipBytes = yield* Effect.promise(() => stub.exportBackup());
     return new Response(zipBytes, {
       status: 200,
       headers: {
@@ -290,81 +265,77 @@ async function handleAuthed(request: Request, url: URL, env: Env, owner: string,
   }
 
   if (url.pathname === "/api/import" && request.method === "POST") {
-    const capped = await readCappedOr413(request, MAX_BACKUP_IMPORT_BYTES);
+    const capped = yield* readCappedOr413(request, MAX_BACKUP_IMPORT_BYTES);
     if (!capped.ok) return capped.response;
     if (capped.bytes.byteLength === 0) return Response.json({ ok: false, error: "empty_backup" }, { status: 400 });
-    try {
-      return Response.json({ ok: true, restored: (await stub.importBackup(capped.bytes)).restored });
-    } catch (error) {
-      if (isInvalidBackupError(error)) return Response.json({ ok: false, error: error.message }, { status: 400 });
-      throw error;
-    }
+    const imported = yield* Effect.result(attempt(() => stub.importBackup(capped.bytes)));
+    if (Result.isSuccess(imported)) return Response.json({ ok: true, restored: imported.success.restored });
+    const refused = imported.failure.cause;
+    if (isInvalidBackupError(refused)) return Response.json({ ok: false, error: refused.message }, { status: 400 });
+    return yield* Effect.die(refused);
   }
 
   if (url.pathname === "/api/memory/revisions" && request.method === "GET") {
-    return Response.json({ revisions: await stub.listMemoryRevisions() });
+    return Response.json({ revisions: yield* Effect.promise(() => stub.listMemoryRevisions()) });
   }
   const memRestoreMatch = url.pathname.match(/^\/api\/memory\/revisions\/(\d+)\/restore$/);
   if (memRestoreMatch && request.method === "POST") {
-    return Response.json(await stub.restoreMemoryRevision(Number(memRestoreMatch[1])));
+    return Response.json(yield* Effect.promise(() => stub.restoreMemoryRevision(Number(memRestoreMatch[1]))));
   }
 
   if (url.pathname === "/api/models" && request.method === "GET") {
-    return Response.json({ models: await stub.listAvailableModels(url.searchParams.get("provider") ?? undefined) });
+    return Response.json({ models: yield* Effect.promise(() => stub.listAvailableModels(url.searchParams.get("provider") ?? undefined)) });
   }
-  if (url.pathname === "/api/sessions" && request.method === "GET") return Response.json(await stub.listSessions());
+  if (url.pathname === "/api/sessions" && request.method === "GET") return Response.json(yield* Effect.promise(() => stub.listSessions()));
   if (url.pathname === "/api/providers" && request.method === "GET") {
-    return Response.json({ providers: await stub.listProviders() });
+    return Response.json({ providers: yield* Effect.promise(() => stub.listProviders()) });
   }
 
   const providerCredMatch = url.pathname.match(/^\/api\/providers\/([^/]+)\/credential$/);
   if (providerCredMatch) {
-    let providerId: string;
-    try {
-      providerId = decodeURIComponent(providerCredMatch[1]!);
-    } catch {
-      return Response.json({ ok: false, error: "invalid_provider_id" }, { status: 400 });
-    }
+    const decodedProvider = decodeSegment(providerCredMatch[1]!);
+    if (Option.isNone(decodedProvider)) return Response.json({ ok: false, error: "invalid_provider_id" }, { status: 400 });
+    const providerId = decodedProvider.value;
     if (request.method === "POST") {
-      const parsed = await parseJsonBody(request, HttpBodies.providerCredential);
-      return parsed.ok ? Response.json(await stub.setProviderCredential(providerId, parsed.value.apiKey)) : parsed.response;
+      const parsed = yield* parseJsonBody(request, HttpBodies.providerCredential);
+      return parsed.ok ? Response.json(yield* Effect.promise(() => stub.setProviderCredential(providerId, parsed.value.apiKey))) : parsed.response;
     }
-    if (request.method === "DELETE") return Response.json(await stub.deleteProviderCredential(providerId));
+    if (request.method === "DELETE") return Response.json(yield* Effect.promise(() => stub.deleteProviderCredential(providerId)));
   }
 
   if (url.pathname === "/api/settings" && request.method === "PATCH") {
-    const parsed = await parseJsonBody(request, HttpBodies.settingsPatch);
-    return parsed.ok ? Response.json(await stub.updateSettings(parsed.value)) : parsed.response;
+    const parsed = yield* parseJsonBody(request, HttpBodies.settingsPatch);
+    return parsed.ok ? Response.json(yield* Effect.promise(() => stub.updateSettings(parsed.value))) : parsed.response;
   }
 
   if (url.pathname === "/api/secrets" && request.method === "GET") {
-    return Response.json({ secrets: await stub.listSecrets() });
+    return Response.json({ secrets: yield* Effect.promise(() => stub.listSecrets()) });
   }
   if (url.pathname === "/api/secrets" && request.method === "POST") {
-    const parsed = await parseJsonBody(request, HttpBodies.secretSet);
+    const parsed = yield* parseJsonBody(request, HttpBodies.secretSet);
     if (!parsed.ok) return parsed.response;
     const { name, value, description, scopes, origin } = parsed.value;
-    return Response.json(await stub.setSecret(name, value, description, scopes, origin));
+    return Response.json(yield* Effect.promise(() => stub.setSecret(name, value, description, scopes, origin)));
   }
 
   if (url.pathname === "/api/files" && request.method === "GET") {
-    return Response.json({ files: await stub.listFiles(url.searchParams.get("sessionId") ?? undefined) });
+    return Response.json({ files: yield* Effect.promise(() => stub.listFiles(url.searchParams.get("sessionId") ?? undefined)) });
   }
   if (url.pathname === "/api/files" && request.method === "POST") {
-    return handleFileUpload(request, url, env, stub);
+    return yield* handleFileUpload(request, url, env, stub);
   }
   if (url.pathname.startsWith("/api/files/") && (request.method === "GET" || request.method === "HEAD")) {
     const decoded = decodePathId(url.pathname, "/api/files/");
-    return decoded.ok ? handleFileDownload(request, decoded.id, env, stub) : decoded.response;
+    return decoded.ok ? yield* handleFileDownload(request, decoded.id, env, stub) : decoded.response;
   }
   if (url.pathname === "/api/workspace/raw" && (request.method === "GET" || request.method === "HEAD")) {
-    return handleWorkspaceFileDownload(request, url, stub);
+    return yield* handleWorkspaceFileDownload(request, url, stub);
   }
 
   if (url.pathname.startsWith("/api/visuals/") && request.method === "GET") {
     const decoded = decodePathId(url.pathname, "/api/visuals/");
     if (!decoded.ok) return decoded.response;
-    const rendered = await stub.renderHtmlVisual(decoded.id, url.origin);
+    const rendered = yield* Effect.promise(() => stub.renderHtmlVisual(decoded.id, url.origin));
     if (!rendered) return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
     return new Response(rendered.document, {
       headers: {
@@ -376,62 +347,54 @@ async function handleAuthed(request: Request, url: URL, env: Env, owner: string,
   }
 
   if (url.pathname === "/api/skills" && request.method === "GET") {
-    return Response.json({ skills: await stub.listSkills() });
+    return Response.json({ skills: yield* Effect.promise(() => stub.listSkills()) });
   }
   if (url.pathname === "/api/skills" && request.method === "POST") {
-    const parsed = await parseJsonBody(request, HttpBodies.skillUpsert);
-    return parsed.ok ? Response.json(await stub.upsertSkill(parsed.value), { status: 201 }) : parsed.response;
+    const parsed = yield* parseJsonBody(request, HttpBodies.skillUpsert);
+    return parsed.ok ? Response.json(yield* Effect.promise(() => stub.upsertSkill(parsed.value)), { status: 201 }) : parsed.response;
   }
 
   if (url.pathname === "/api/mcp/grants" && request.method === "GET") {
-    return Response.json({ grants: await stub.oauthListGrants(owner) });
+    return Response.json({ grants: yield* Effect.promise(() => stub.oauthListGrants(owner)) });
   }
   const revokeGrantMatch = url.pathname.match(/^\/api\/mcp\/grants\/([^/]+)$/);
   if (revokeGrantMatch && request.method === "DELETE") {
-    let grantId: string;
-    try {
-      grantId = decodeURIComponent(revokeGrantMatch[1]!);
-    } catch {
-      return Response.json({ ok: false, error: "invalid_grant_id" }, { status: 400 });
-    }
-    return Response.json({ revoked: await stub.oauthRevokeGrant(owner, grantId) });
+    const decodedGrant = decodeSegment(revokeGrantMatch[1]!);
+    if (Option.isNone(decodedGrant)) return Response.json({ ok: false, error: "invalid_grant_id" }, { status: 400 });
+    const grantId = decodedGrant.value;
+    return Response.json({ revoked: yield* Effect.promise(() => stub.oauthRevokeGrant(owner, grantId)) });
   }
 
   if (url.pathname.startsWith("/api/sessions/") && request.method === "PATCH") {
     const decoded = decodePathId(url.pathname, "/api/sessions/");
     if (!decoded.ok) return decoded.response;
-    const parsed = await parseJsonBody(request, HttpBodies.sessionConfigure);
-    return parsed.ok ? Response.json(await stub.configureSession(decoded.id, parsed.value)) : parsed.response;
+    const parsed = yield* parseJsonBody(request, HttpBodies.sessionConfigure);
+    return parsed.ok ? Response.json(yield* Effect.promise(() => stub.configureSession(decoded.id, parsed.value))) : parsed.response;
   }
 
   if (url.pathname === "/api/chat" && request.method === "POST") {
-    const parsed = await parseJsonBody(request, HttpBodies.chat);
+    const parsed = yield* parseJsonBody(request, HttpBodies.chat);
     if (!parsed.ok) return parsed.response;
     return Response.json(
-      await stub.chatPrompt(parsed.value.text, parsed.value.sessionId, {
+      (yield* Effect.promise(() => stub.chatPrompt(parsed.value.text, parsed.value.sessionId, {
         model: parsed.value.model,
         thinkingLevel: parsed.value.thinkingLevel,
-      }),
+      }))),
     );
   }
 
   return Response.json({ ok: false, error: "not_found" }, { status: 404 });
-}
-
-const step = <A>(span: string, run: () => Promise<A>) =>
-  Effect.tryPromise({ try: run, catch: (cause) => new WorkerHandlerError({ cause }) }).pipe(Effect.withSpan(span));
-
-const handler = <A>(run: () => Promise<A>) => step("Worker.handler", run);
+});
 
 const route = Effect.fn("Worker.fetch")(function* (request: Request, env: Env, ctx?: ExecutionContext) {
   const rawUrl = new URL(request.url);
   const normalizedPath = normalizeApiPath(rawUrl.pathname);
   const url = normalizedPath === rawUrl.pathname ? rawUrl : new URL(normalizedPath + rawUrl.search, rawUrl.origin);
 
-  const asset = yield* step("Worker.assets", () => serveAssets(request, url, env));
+  const asset = yield* serveAssets(request, url, env);
   if (asset) return asset;
 
-  const inboundMcp = yield* step("Worker.inboundMcp", () => handleInboundMcpRequest(request, env));
+  const inboundMcp = yield* handleInboundMcpRequest(request, env);
   if (inboundMcp) return inboundMcp;
 
   if (url.pathname === "/api/health") return health(env);
@@ -440,7 +403,7 @@ const route = Effect.fn("Worker.fetch")(function* (request: Request, env: Env, c
   if (mismatch) return mismatch;
 
   const nowMs = yield* Clock.currentTimeMillis;
-  const publicResponse = yield* step("Worker.public", () => handlePublic(request, url, env, nowMs));
+  const publicResponse = yield* handlePublic(request, url, env, nowMs);
   if (publicResponse) return publicResponse;
 
   const verifier = yield* AccessVerifier.AccessVerifier;
@@ -454,15 +417,30 @@ const route = Effect.fn("Worker.fetch")(function* (request: Request, env: Env, c
     const owner = Result.isSuccess(auth) ? auth.success : resolveRequestOwner(request, env);
     const hint = locationHintFor(request);
     const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(owner), hint ? { locationHint: hint } : undefined);
-    return yield* handler(() => stub.fetch(request));
+    return yield* Effect.promise(() => stub.fetch(request)).pipe(Effect.withSpan("Worker.handler"));
   }
   if (Result.isFailure(auth)) return unauthorized(auth.failure.reason);
+
+  if ((url.pathname === "/api/link" || url.pathname === "/api/link/icon") && request.method === "GET") {
+    const cookieHeader = request.headers.get("cookie");
+    const fixture =
+      env.DEV_ALLOW_ANON === "1" && cookieHeader !== null && Cookies.parseHeader(cookieHeader)["kiko-link-fixture"] === "1";
+    if (!fixture) {
+      return yield* handleLink(url, (input, init) => fetch(input, init), caches.default, ctx ? (p) => ctx.waitUntil(p) : undefined);
+    }
+    const response = yield* handleLink(url, fixtureFetch, null);
+    return new Response(response.body, {
+      status: response.status,
+      headers: { ...Object.fromEntries(response.headers), "cache-control": "no-store" },
+    });
+  }
 
   if (url.pathname === "/ws" && isWebSocketUpgrade(request)) {
     const hint = locationHintFor(request);
     const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(auth.success), hint ? { locationHint: hint } : undefined);
     // A Durable Object still starting up holds the upgrade; past the budget the client gets a typed 503 and retries.
-    const upgraded = yield* handler(() => upgradeWebSocket(request, stub, auth.success)).pipe(
+    const upgraded = yield* upgradeWebSocket(request, stub, auth.success).pipe(
+      Effect.withSpan("Worker.handler"),
       Effect.timeoutOption(Number(env.DO_START_BUDGET_MS ?? DO_START_BUDGET_MS)),
     );
     return Option.isSome(upgraded)
@@ -470,7 +448,7 @@ const route = Effect.fn("Worker.fetch")(function* (request: Request, env: Env, c
       : failure({ ok: false, error: "starting" }, 503, { "retry-after": "1" });
   }
 
-  return yield* handler(() => handleAuthed(request, url, env, auth.success, ctx));
+  return yield* handleAuthed(request, url, env, auth.success).pipe(Effect.withSpan("Worker.handler"));
 });
 
 /** One request: CORS on every answer (errors included), Server-Timing from the request's spans. */
@@ -484,12 +462,9 @@ const serve = (request: Request, env: Env, ctx?: ExecutionContext) => {
       headers.append("server-timing", formatServerTiming(timings));
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
     }),
-    Effect.catchTags({
-      WorkerHandlerError: (error) =>
-        Effect.logError("worker handler failed", error.cause).pipe(
-          Effect.as(failure({ ok: false, error: "internal_error" }, 500)),
-        ),
-    }),
+    Effect.catchCause((cause) =>
+      Effect.logError("worker handler failed", Cause.squash(cause)).pipe(Effect.as(failure({ ok: false, error: "internal_error" }, 500))),
+    ),
     Effect.map((response) => withCors(request, env, response)),
   );
 };

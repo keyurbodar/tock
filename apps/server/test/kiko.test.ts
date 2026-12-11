@@ -30,9 +30,9 @@ describe("kiko backend", () => {
   });
 
   it("enforces fail-closed auth when DEV_ALLOW_ANON is off", async () => {
-    const { authenticateRequest } = await import("../src/security/runtime.js");
+    const { authenticate } = await import("./support/access.js");
     const lockedEnv = { ...testEnv, DEV_ALLOW_ANON: "0", ACCESS_TEAM_DOMAIN: "", ACCESS_AUD: "" };
-    const result = await authenticateRequest(
+    const result = await authenticate(
       new Request("https://kiko.local/api/status"),
       lockedEnv,
     );

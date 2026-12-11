@@ -1,4 +1,5 @@
 import { SELF } from "cloudflare:test";
+import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vitest";
 import { handleLink, parseHead, publicUrl, resolveIcon, resolveLink, type Fetcher } from "../src/http/links.js";
 import { fixtureFetch } from "../src/http/link-fixtures.js";
@@ -44,7 +45,7 @@ describe("link resolver", () => {
 
   it("follows redirects only to public hosts and falls back when the fetch fails", async () => {
     const toPrivate: Fetcher = async () => new Response(null, { status: 302, headers: { location: "http://127.0.0.1/admin" } });
-    const preview = await resolveLink(new URL("https://example.com/x"), toPrivate);
+    const preview = await Effect.runPromise(resolveLink(new URL("https://example.com/x"), toPrivate));
     expect(preview).toMatchObject({ title: null, site: "example.com", favicon: "https://example.com/favicon.ico" });
 
     const hops: string[] = [];
@@ -52,20 +53,29 @@ describe("link resolver", () => {
       hops.push(input);
       return input.endsWith("/old") ? new Response(null, { status: 301, headers: { location: "/new" } }) : html("<title>Moved</title>");
     };
-    expect((await resolveLink(new URL("https://example.com/old"), redirecting)).title).toBe("Moved");
+    expect((await Effect.runPromise(resolveLink(new URL("https://example.com/old"), redirecting))).title).toBe("Moved");
     expect(hops).toEqual(["https://example.com/old", "https://example.com/new"]);
+
+    const released: string[] = [];
+    const tracked = (name: string) => new ReadableStream({ pull: (controller) => controller.enqueue(new Uint8Array(1024)), cancel: () => void released.push(name) });
+    const wasteful: Fetcher = async (input) =>
+      input.endsWith("/moved")
+        ? new Response(tracked("redirect"), { status: 302, headers: { location: "/gone" } })
+        : new Response(tracked("error page"), { status: 500 });
+    expect((await Effect.runPromise(resolveLink(new URL("https://example.com/moved"), wasteful))).title).toBeNull();
+    expect(released).toEqual(["redirect", "error page"]);
 
     const throwing: Fetcher = async () => {
       throw new Error("offline");
     };
-    expect((await resolveLink(new URL("https://example.com/"), throwing)).title).toBeNull();
+    expect((await Effect.runPromise(resolveLink(new URL("https://example.com/"), throwing))).title).toBeNull();
   });
 
   it("caps oversized icons and refuses non-image bodies", async () => {
     const big: Fetcher = async (input) =>
       input.endsWith("/") ? html('<link rel="icon" href="/big.png">') : input.endsWith("big.png") ? new Response(new Uint8Array(200 * 1024), { headers: { "content-type": "image/png" } }) : new Response("<html>", { headers: { "content-type": "text/html" } });
-    expect(await resolveIcon("example.com", big)).toBeNull();
-    const icon = await resolveIcon("github.com", fixtureFetch);
+    expect(await Effect.runPromise(resolveIcon("example.com", big))).toBeNull();
+    const icon = await Effect.runPromise(resolveIcon("github.com", fixtureFetch));
     expect(icon?.type).toBe("image/svg+xml");
   });
 
@@ -73,12 +83,12 @@ describe("link resolver", () => {
     let calls = 0;
     const counting: Fetcher = async (input, init) => (calls++, fixtureFetch(input, init));
     const cache = await caches.open("links-test");
-    const first = await handleLink(new URL("http://x/api/link?url=https://github.com/keyurbodar/kiko"), counting, cache);
+    const first = await Effect.runPromise(handleLink(new URL("http://x/api/link?url=https://github.com/keyurbodar/kiko"), counting, cache));
     expect(await first.json()).toMatchObject({ title: "keyurbodar/kiko", site: "GitHub", favicon: "https://github.com/fixture-icon.svg" });
-    const again = await handleLink(new URL("http://x/api/link?url=https://github.com/keyurbodar/kiko"), counting, cache);
+    const again = await Effect.runPromise(handleLink(new URL("http://x/api/link?url=https://github.com/keyurbodar/kiko"), counting, cache));
     expect(await again.json()).toMatchObject({ title: "keyurbodar/kiko" });
     expect(calls).toBe(1);
-    const icon = await handleLink(new URL("http://x/api/link/icon?host=example.com"), fixtureFetch, null);
+    const icon = await Effect.runPromise(handleLink(new URL("http://x/api/link/icon?host=example.com"), fixtureFetch, null));
     expect(icon.headers.get("content-type")).toBe("image/svg+xml");
     expect(icon.headers.get("x-content-type-options")).toBe("nosniff");
   });
