@@ -10,10 +10,11 @@ import {
   useIsStreaming,
   useSetFieldValue,
   useTriggerAction,
-  type ActionPlan,
 } from "@openuidev/react-lang"
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { cn } from "~/lib/utils"
+
+type TriggeredAction = Parameters<ReturnType<typeof useTriggerAction>>[2]
 
 /**
  * Registers a form field with the nearest VisualForm's validation context so
@@ -151,7 +152,7 @@ export function VisualListBlock({
     readonly enabled?: boolean
     readonly tone?: string
     readonly url?: string
-    readonly action?: ActionPlan
+    readonly action?: TriggeredAction
   }[]
   readonly compact?: boolean
 }) {
@@ -278,7 +279,7 @@ export function VisualForm({
   readonly title?: string
   readonly description?: string
   readonly submitLabel?: string
-  readonly action?: ActionPlan
+  readonly action?: TriggeredAction
   readonly children?: ReactNode
 }) {
   const validation = useCreateFormValidation()
