@@ -41,6 +41,8 @@ import { cn } from "~/lib/utils"
 import { answerAsk } from "~/state/app-store"
 import { isRequestError, unless } from "~/lib/expected"
 
+const NO_ANSWERS: Readonly<Record<string, PendingUserInputDraftAnswer>> = {}
+
 const OVERLAY_SELECTORS = [
   '[role="dialog"]',
   '[role="alertdialog"]',
@@ -139,7 +141,7 @@ export function usePendingQuestionController(
     setIsResponding(false)
   }
 
-  const effectiveAnswers = trackedRequestId === requestId ? answers : {}
+  const effectiveAnswers = trackedRequestId === requestId ? answers : NO_ANSWERS
   const effectiveQuestionIndex = trackedRequestId === requestId ? questionIndex : 0
   const effectiveResponding = trackedRequestId === requestId ? isResponding : false
 

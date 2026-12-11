@@ -36,6 +36,7 @@ import {
   isMcpServerConnected,
 } from "./explore-shared"
 import { isRequestError, unless } from "~/lib/expected"
+import { NO_ITEMS } from "~/lib/no-items"
 
 const COMPOSIO_DASHBOARD_URL = "https://connect.composio.dev"
 
@@ -136,6 +137,7 @@ export function ConnectorDetailPage(): ReactElement {
   const reconnectMcp = useMcpReconnectMutation()
   const deleteMcp = useMcpDeleteMutation()
   const composioToolkit = useComposioToolkitMutation()
+  const runComposioToolkit = composioToolkit.mutateAsync
 
   const hubPreset = useMemo(
     () =>
@@ -147,7 +149,7 @@ export function ConnectorDetailPage(): ReactElement {
 
   const cachedCatalogItem = useMemo<CatalogItem | undefined>(() => {
     if (isHubDetail) return undefined
-    const items = exploreQuery.data?.items ?? []
+    const items = exploreQuery.data?.items ?? NO_ITEMS
     return items.find(
       (i) =>
         i.kind === "connector" &&
@@ -167,7 +169,7 @@ export function ConnectorDetailPage(): ReactElement {
   const catalogItem = useMemo<CatalogItem | undefined>(() => {
     if (isHubDetail) return undefined
     if (cachedCatalogItem) return cachedCatalogItem
-    const items = composioLookupQuery.data?.items ?? []
+    const items = composioLookupQuery.data?.items ?? NO_ITEMS
     return items.find(
       (i) => i.kind === "connector" && (i.id === rawId || i.slug === composioLookupSlug),
     )
@@ -177,7 +179,7 @@ export function ConnectorDetailPage(): ReactElement {
     !isHubDetail && (rawId.startsWith("composio:") || Boolean(catalogItem?.id.startsWith("composio:")))
 
   const composioHubServer = useMemo(() => {
-    const servers = mcpQuery.data ?? []
+    const servers = mcpQuery.data ?? NO_ITEMS
     return servers.find(
       (s) => s.url.trim().replace(/\/+$/, "").toLowerCase() === COMPOSIO_CONNECT_MCP_URL,
     )
@@ -185,7 +187,7 @@ export function ConnectorDetailPage(): ReactElement {
 
   const liveServer = useMemo(() => {
     if (isComposioToolkit) return undefined
-    const servers = mcpQuery.data ?? []
+    const servers = mcpQuery.data ?? NO_ITEMS
     if (isHubDetail && hubPreset) {
       const targetUrl = hubPreset.endpointUrl.trim().replace(/\/+$/, "").toLowerCase()
       return servers.find(
@@ -327,7 +329,7 @@ export function ConnectorDetailPage(): ReactElement {
   }, [catalogItem?.tryPrompts, name])
 
   const relatedItems = useMemo(() => {
-    const all = exploreQuery.data?.items ?? []
+    const all = exploreQuery.data?.items ?? NO_ITEMS
     const cats = new Set(catalogItem?.categories ?? [])
     return all
       .filter((i) => i.id !== catalogItem?.id && i.slug !== slug)
@@ -350,7 +352,7 @@ export function ConnectorDetailPage(): ReactElement {
     async (action: "status" | "connect" | "reconnect" | "disconnect", silent = false) => {
       const startedRouteId = rawId
       try {
-        const res = await composioToolkit.mutateAsync({ slug, action })
+        const res = await runComposioToolkit({ slug, action })
         if (!mountedRef.current || activeRouteIdRef.current !== startedRouteId) return
         if (action === "disconnect") {
           setAwaitingToolkitAuth(false)
@@ -393,7 +395,7 @@ export function ConnectorDetailPage(): ReactElement {
         }
       }
     },
-    [composioToolkit, name, rawId, slug],
+    [runComposioToolkit, name, rawId, slug],
   )
 
   const handleReconnectServer = useCallback(async () => {
@@ -419,8 +421,7 @@ export function ConnectorDetailPage(): ReactElement {
     if (!isComposioToolkit || !isHubConnected || !slug) return
     let cancelled = false
     const startedRouteId = rawId
-    void composioToolkit
-      .mutateAsync({ slug, action: "status" })
+    void runComposioToolkit({ slug, action: "status" })
       .then((res) => {
         if (
           !cancelled &&
@@ -435,7 +436,7 @@ export function ConnectorDetailPage(): ReactElement {
     return () => {
       cancelled = true
     }
-  }, [isComposioToolkit, isHubConnected, rawId, slug])
+  }, [isComposioToolkit, isHubConnected, rawId, runComposioToolkit, slug])
 
   // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window focus and visibility listeners recheck auth when the user returns from the OAuth tab
   useEffect(() => {

@@ -21,6 +21,7 @@ import {
 } from "~/state/app-store"
 import { useSessionSearchQuery } from "~/state/queries"
 import { useWorkspaceStore } from "~/state/workspace-store"
+import { NO_ITEMS } from "~/lib/no-items"
 
 export interface CommandPaletteProps {
   readonly onNavigateThread: (id: string) => void
@@ -69,7 +70,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
   }, [query, open])
   const sessionSearch = useSessionSearchQuery(debouncedQuery, open)
   // Ignore stale placeholder data from a previous query.
-  const searchData = sessionSearch.isPlaceholderData ? [] : (sessionSearch.data ?? [])
+  const searchData = sessionSearch.isPlaceholderData ? NO_ITEMS : (sessionSearch.data ?? NO_ITEMS)
 
   const trimmedQuery = query.trim()
   const typed = trimmedQuery.length > 0

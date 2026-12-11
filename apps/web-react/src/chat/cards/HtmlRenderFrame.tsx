@@ -331,6 +331,8 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
   // Listen for ready / height / Escape messages and sync theme changes.
   // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window message listener for the sandboxed iframes
   useEffect(() => {
+    const frames = frameRefs.current
+    const awaitingHeight = awaitingHeightRef.current
     const findSlotKeyBySource = (source: MessageEventSource | null): string | undefined => {
       for (const [k, el] of frameRefs.current.entries()) {
         if (el.contentWindow === source) return k
@@ -406,9 +408,9 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
       window.removeEventListener("message", onMessage)
       media?.removeEventListener?.("change", onThemeChange)
       themeObserver?.disconnect()
-      for (const timer of awaitingHeightRef.current.values()) clearTimeout(timer)
-      awaitingHeightRef.current.clear()
-      frameRefs.current.clear()
+      for (const timer of awaitingHeight.values()) clearTimeout(timer)
+      awaitingHeight.clear()
+      frames.clear()
     }
   }, [postThemeAll, postThemeTo, promoteLoaded])
 

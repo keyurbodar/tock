@@ -274,33 +274,65 @@ export function useTimelineProjection(source: TimelineProjectionInput): Timeline
   }
   const projector = projectorRef.current.projector
 
+  const {
+    sessionId,
+    entries,
+    live,
+    steps,
+    placed,
+    parting,
+    subagentsByCallId,
+    pending,
+    online,
+    expandedWorkGroupIds,
+    expandedRunIds,
+    expandedAttemptIds,
+    fallbackActiveTurnStartedAt,
+    now,
+  } = source
   return useMemo(() => {
     try {
-      const result = projector.project(source)
-      lastResultRef.current = { sessionId: source.sessionId, result }
+      const result = projector.project({
+        sessionId,
+        entries,
+        live,
+        steps,
+        placed,
+        parting,
+        subagentsByCallId,
+        pending,
+        online,
+        expandedWorkGroupIds,
+        expandedRunIds,
+        expandedAttemptIds,
+        fallbackActiveTurnStartedAt,
+        now,
+      })
+      lastResultRef.current = { sessionId: sessionId, result }
       return result
     } catch (error) {
       console.error("[useTimelineProjection] projection failed", error)
       const previous = lastResultRef.current
-      if (previous && previous.sessionId === source.sessionId) {
+      if (previous && previous.sessionId === sessionId) {
         return previous.result
       }
       return EMPTY_TIMELINE_PROJECTION
     }
   }, [
     projector,
-    source.sessionId,
-    source.entries,
-    source.live,
-    source.steps,
-    source.placed,
-    source.parting,
-    source.subagentsByCallId,
-    source.pending,
-    source.online,
-    source.expandedWorkGroupIds,
-    source.expandedRunIds,
-    source.expandedAttemptIds,
-    source.fallbackActiveTurnStartedAt,
+    sessionId,
+    entries,
+    live,
+    steps,
+    placed,
+    parting,
+    subagentsByCallId,
+    pending,
+    online,
+    expandedWorkGroupIds,
+    expandedRunIds,
+    expandedAttemptIds,
+    fallbackActiveTurnStartedAt,
+    now,
   ])
 }

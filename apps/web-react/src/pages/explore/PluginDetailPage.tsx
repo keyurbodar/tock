@@ -42,6 +42,7 @@ import {
   formatShortDate,
   isMcpServerConnected,
 } from "./explore-shared"
+import { NO_ITEMS } from "~/lib/no-items"
 
 function toggleSetKey(prev: ReadonlySet<string>, key: string): ReadonlySet<string> {
   const next = new Set(prev)
@@ -138,16 +139,16 @@ export function PluginDetailPage(): ReactElement {
   const connectors: readonly CatalogConnectorSpec[] =
     sourcePlugin?.connectors && sourcePlugin.connectors.length > 0
       ? sourcePlugin.connectors
-      : catalogItem?.connectors ?? []
+      : catalogItem?.connectors ?? NO_ITEMS
 
   const skills: readonly CatalogSkillSpec[] =
     sourcePlugin?.skills && sourcePlugin.skills.length > 0
       ? sourcePlugin.skills
-      : catalogItem?.skills ?? []
+      : catalogItem?.skills ?? NO_ITEMS
 
-  const commands: readonly PluginCommandSpec[] = sourcePlugin?.commands ?? []
-  const agents: readonly PluginAgentSpec[] = sourcePlugin?.agents ?? []
-  const hooks: readonly PluginHookSpec[] = sourcePlugin?.hooks ?? []
+  const commands: readonly PluginCommandSpec[] = sourcePlugin?.commands ?? NO_ITEMS
+  const agents: readonly PluginAgentSpec[] = sourcePlugin?.agents ?? NO_ITEMS
+  const hooks: readonly PluginHookSpec[] = sourcePlugin?.hooks ?? NO_ITEMS
 
   const categories = useMemo<readonly string[]>(() => {
     const merged = new Set<string>()
@@ -210,7 +211,7 @@ export function PluginDetailPage(): ReactElement {
   const fileCount = allFilePaths.length
 
   const mcpByNameOrUrl = useMemo(() => {
-    const servers = mcpQuery.data ?? []
+    const servers = mcpQuery.data ?? NO_ITEMS
     return (spec: CatalogConnectorSpec) =>
       servers.find(
         (s) =>

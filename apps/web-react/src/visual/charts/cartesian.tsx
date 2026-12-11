@@ -20,6 +20,7 @@ import {
   useChartWidth,
   type ChartLegendItem,
 } from "./chart-utils"
+import { NO_ITEMS } from "~/lib/no-items"
 
 export interface SeriesConfig {
   readonly key: string
@@ -68,8 +69,8 @@ export function LineChart({
   showDots = false,
   referenceLine,
 }: LineChartProps) {
-  const data = Array.isArray(dataProp) ? dataProp : []
-  const series = Array.isArray(seriesProp) ? seriesProp : []
+  const data = Array.isArray(dataProp) ? dataProp : NO_ITEMS
+  const series = Array.isArray(seriesProp) ? seriesProp : NO_ITEMS
   const curve = curveProp ?? (curved === false ? "linear" : "monotone")
   const wrapRef = useRef<HTMLDivElement>(null)
   const width = useChartWidth(wrapRef)
@@ -331,8 +332,8 @@ export function AreaChart({
   showGrid = true,
   showLegend = true,
 }: AreaChartProps) {
-  const data = Array.isArray(dataProp) ? dataProp : []
-  const series = Array.isArray(seriesProp) ? seriesProp : []
+  const data = Array.isArray(dataProp) ? dataProp : NO_ITEMS
+  const series = Array.isArray(seriesProp) ? seriesProp : NO_ITEMS
   const uid = useId().replace(/:/g, "")
   const wrapRef = useRef<HTMLDivElement>(null)
   const width = useChartWidth(wrapRef)
@@ -625,8 +626,8 @@ export function BarChart({
   showLegend = true,
   showValues = false,
 }: BarChartProps) {
-  const data = Array.isArray(dataProp) ? dataProp : []
-  const series = Array.isArray(seriesProp) ? seriesProp : []
+  const data = Array.isArray(dataProp) ? dataProp : NO_ITEMS
+  const series = Array.isArray(seriesProp) ? seriesProp : NO_ITEMS
   const wrapRef = useRef<HTMLDivElement>(null)
   const width = useChartWidth(wrapRef)
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
@@ -909,7 +910,7 @@ export function ComposedChart({
   showGrid = true,
   showLegend = true,
 }: ComposedChartProps) {
-  const data = Array.isArray(dataProp) ? dataProp : []
+  const data = Array.isArray(dataProp) ? dataProp : NO_ITEMS
   const derivedBars = Array.isArray(seriesProp)
     ? seriesProp.filter((s) => s.type === "bar")
     : []
@@ -1090,7 +1091,7 @@ export function ScatterChart({
   showGrid = true,
   showLegend = true,
 }: ScatterChartProps) {
-  const data = Array.isArray(dataProp) ? dataProp : []
+  const data = Array.isArray(dataProp) ? dataProp : NO_ITEMS
   const wrapRef = useRef<HTMLDivElement>(null)
   const width = useChartWidth(wrapRef)
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
@@ -1227,7 +1228,7 @@ export function CandlestickChart({
   unit = "$",
   showVolume: showVolumeProp,
 }: CandlestickChartProps) {
-  const data = Array.isArray(dataProp) ? dataProp : []
+  const data = Array.isArray(dataProp) ? dataProp : NO_ITEMS
   const showVolume =
     showVolumeProp ?? data.some((d) => typeof d.volume === "number")
   const wrapRef = useRef<HTMLDivElement>(null)

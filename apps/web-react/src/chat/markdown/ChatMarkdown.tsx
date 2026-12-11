@@ -23,6 +23,7 @@ import type { WorkspaceFile } from "~/state/workspace-source"
 import { FogTextLeaf, FogTotalReporter, StreamPlayoutScope } from "./AiryStreamingText"
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock"
 import { createIncrementalBlockSplitter, splitOpenUISegments } from "./splitOpenUISegments"
+import { NO_ITEMS } from "~/lib/no-items"
 
 const LazyMermaidViewer = lazyChunk(() => import("~/components/files/MermaidViewer"))
 
@@ -73,7 +74,7 @@ const MarkdownDataContext = createContext<MarkdownDataContextValue>(DEFAULT_MARK
 function MarkdownQueriesBridge({ children }: { readonly children: ReactNode }) {
   const { data: storedFiles = [] } = useStoredFilesQuery()
   const skillsQuery = useSkillsQuery()
-  const skills = skillsQuery.data ?? []
+  const skills = skillsQuery.data ?? NO_ITEMS
 
   const value = useMemo<MarkdownDataContextValue>(
     () => ({ storedFiles, skills }),
