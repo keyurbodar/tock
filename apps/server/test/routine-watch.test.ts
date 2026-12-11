@@ -1,5 +1,8 @@
 import { env, runInDurableObject } from "cloudflare:test";
+import * as Effect from "effect/Effect";
+import * as TestClock from "effect/testing/TestClock";
 import { describe, expect, it, vi } from "vitest";
+import { Routines } from "../src/automation/Routines.js";
 import { Workspace } from "../src/files/Workspace.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { Mcp } from "../src/mcp/Mcp.js";
@@ -102,6 +105,48 @@ describe("routine watches", () => {
         const down = await routines.upsert({ ...watch, name: "Down", watchKind: "url", watchTarget: "https://status.example.com/down" });
         expect(await routines.execute(down.id, true)).toMatchObject({ ran: true, wokeModel: false });
         expect(routines.listRuns(down.id)[0]).toMatchObject({ status: "failed", error: "watch_url_http_503" });
+      });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("records a watched URL that cannot be reached, or does not answer in time, as the run's error", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+      String(input).endsWith("/refused")
+        ? Promise.reject(new TypeError("connection refused"))
+        : new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason))),
+    );
+    try {
+      const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("routine-url-unreachable@test"));
+      await runInDurableObject(stub, async (_instance, state) => {
+        const woke: string[] = [];
+        const { domain, routines } = routinesWith(state, {
+          sessions: {
+            wake: async (opts) => {
+              woke.push(opts.text);
+              return { operationId: "op-url" } as never;
+            },
+          },
+        });
+        const urlWatch = { ...watch, quietIfUnchanged: false, watchKind: "url" } as const;
+        const refused = await routines.upsert({ ...urlWatch, name: "Refused", watchTarget: "https://status.example.com/refused" });
+        const silent = await routines.upsert({ ...urlWatch, name: "Silent", watchTarget: "https://status.example.com/silent" });
+
+        await routines.execute(refused.id, true);
+        await domain.runPromise(
+          Effect.gen(function* () {
+            const run = yield* Effect.forkChild(Routines.use((r) => r.execute(silent.id, true)));
+            while (!run.pollUnsafe()) {
+              yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 5)));
+              yield* TestClock.adjust("13 seconds");
+            }
+          }).pipe(Effect.provide(TestClock.layer())),
+        );
+
+        expect(routines.listRuns(refused.id)[0]).toMatchObject({ status: "failed", error: expect.stringContaining("https://status.example.com/refused") });
+        expect(routines.listRuns(silent.id)[0]).toMatchObject({ status: "failed", error: "watch_url_timeout" });
+        expect(woke).toEqual([]);
       });
     } finally {
       fetchSpy.mockRestore();
