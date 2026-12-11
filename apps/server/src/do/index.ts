@@ -42,7 +42,7 @@ import { Subagents } from "../runtime/Subagents.js";
 import { DEFAULT_LOCAL_OWNER } from "../security/access.js";
 import { Vault } from "../storage/Vault.js";
 import { extractDeliveryId } from "../security/webhook-auth.js";
-import type { ConversationSqliteStorage } from "../storage/conversation-storage.js";
+import { Conversations } from "../storage/Conversations.js";
 import { Deliverables } from "../storage/Deliverables.js";
 import { Settings } from "../storage/Settings.js";
 import { makeDomainRuntime, type DomainRuntime } from "../platform/DomainRuntime.js";
@@ -59,7 +59,7 @@ import type {
   WakeSessionOptions,
 } from "../types.js";
 import { createWebFetchExtension } from "../runtime/tools/webfetch.js";
-import { buildKikoExtension, openPiStorage, type KikoContext } from "./context.js";
+import { buildKikoExtension, type KikoContext } from "./context.js";
 import { djsFormulas } from "./handlers/artifacts.js";
 import { publicPayload } from "./frames.js";
 import { makeDoRpc, type DoRpc } from "./rpc-server.js";
@@ -91,6 +91,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly catalog: Catalog["Service"];
   private readonly plugins: Plugins["Service"];
   private readonly oauth: McpOAuth["Service"];
+  private readonly conversations: Conversations["Service"];
   private readonly subagents: Subagents["Service"];
   private readonly files: Files["Service"];
   private readonly skills: Skills["Service"];
@@ -128,7 +129,6 @@ export class TockDO extends DurableObject<Env> {
   private readonly backgroundSessions = new Set<string>();
   private readonly naming = new Set<string>();
   private readonly warned = new Set<string>();
-  private piStorage: ConversationSqliteStorage | null = null;
   private readonly modelsReadyNow = (): Promise<void> =>
     this.domain.runPromise(this.modelService.ready()).then(() => undefined);
 
@@ -154,10 +154,7 @@ export class TockDO extends DurableObject<Env> {
   });
 
   readonly harness = new PiHarness({
-    storage: async (doStorage) => {
-      this.piStorage = openPiStorage(doStorage, this.domain, this.threads);
-      return this.piStorage;
-    },
+    storage: async () => this.domain.runSync(this.conversations.storage()),
     harness: async ({ storage, context, onWake }) => {
       const registry = createRegistry();
       registry.install(buildKikoExtension(this.kikoCtx));
@@ -195,6 +192,7 @@ export class TockDO extends DurableObject<Env> {
     });
     this.settingsStore = this.domain.runSync(Settings);
     this.threads = this.domain.runSync(Threads);
+    this.conversations = this.domain.runSync(Conversations);
     this.steps = this.domain.runSync(Steps);
     this.domain.runSync(this.threads.thread(ROOT_SESSION));
     this.vault = this.domain.runSync(Vault);
@@ -254,7 +252,7 @@ export class TockDO extends DurableObject<Env> {
       stream: this.stream, runState: this.runState, runningSessions: this.runningSessions,
       backgroundSessions: this.backgroundSessions, syncedModels: this.syncedModels, naming: this.naming,
       getOwner: () => this.owner,
-      getPiStorage: () => this.piStorage,
+      conversations: this.conversations,
       startLifecycle: () => this.lifecycle.start(),
       modelsReadyNow: this.modelsReadyNow,
       announce: (ev, p) => this.stream.announce(ev, p),

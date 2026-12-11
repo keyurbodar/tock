@@ -1,11 +1,6 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
-import {
-  ROOT_CONVERSATION_ID,
-  type ConversationId,
-  type EntryRecord,
-  type TaskId,
-} from "@earendil-works/pi-durable";
+import { type ConversationId, type EntryRecord, type TaskId } from "@earendil-works/pi-durable";
 import { ROOT_SESSION, type PiHarness, type PiReceipt } from "agents/harness/pi";
 import { fileParts, newChatId, type Mention, type ThreadMeta } from "@kiko/protocol";
 import type { Pipelines } from "../automation/Pipelines.js";
@@ -32,7 +27,7 @@ import { allowedSpec, parseModelSpec } from "../runtime/model-spec.js";
 import type { Subagents } from "../runtime/Subagents.js";
 import { createKikoExtension } from "../runtime/tools/index.js";
 import type { Vault } from "../storage/Vault.js";
-import { ConversationSqliteStorage } from "../storage/conversation-storage.js";
+import type { Conversations } from "../storage/Conversations.js";
 import type { Deliverables } from "../storage/Deliverables.js";
 import type { Settings } from "../storage/Settings.js";
 import type { DomainRuntime } from "../platform/DomainRuntime.js";
@@ -89,7 +84,7 @@ export interface KikoContext {
   readonly syncedModels: Map<string, string>;
   readonly naming: Set<string>;
   readonly getOwner: () => string;
-  readonly getPiStorage: () => ConversationSqliteStorage | null;
+  readonly conversations: Conversations["Service"];
   readonly startLifecycle: () => Promise<void>;
   readonly modelsReadyNow: () => Promise<void>;
   readonly announce: (event: string, payload: unknown) => void;
@@ -124,24 +119,6 @@ export interface KikoContext {
     preloadedEntries?: readonly EntryRecord[],
   ) => Promise<void>;
   readonly warn: (key: string, message: string, cause: unknown) => void;
-}
-
-export function openPiStorage(
-  doStorage: DurableObjectStorage,
-  domain: DomainRuntime,
-  threads: Threads["Service"],
-): ConversationSqliteStorage {
-  return ConversationSqliteStorage.open(doStorage, {
-    resolveChannelId: (cid) =>
-      domain.runSync(threads.threadOfSession(cid === ROOT_CONVERSATION_ID ? ROOT_SESSION : String(cid))) ?? ROOT_SESSION,
-    resolveConversationId: (ch) => {
-      const s = ch === ROOT_SESSION ? ROOT_SESSION : domain.runSync(threads.session(ch));
-      if (!s) return undefined;
-      if (s === ROOT_SESSION) return ROOT_CONVERSATION_ID;
-      const n = Number(s);
-      return Number.isSafeInteger(n) && n >= 1 ? (n as ConversationId) : undefined;
-    },
-  });
 }
 
 async function createChannelByAgent(
@@ -203,9 +180,7 @@ async function readChannelHistory(ctx: KikoContext, channelId: string, limit = 1
 export function searchHistory(ctx: KikoContext, query: string, channelId?: string, limit = 10) {
   const needle = query.trim();
   if (!needle) return [];
-  const piStorage = ctx.getPiStorage();
-  if (!piStorage) throw new Error("pi_storage_not_initialized");
-  return piStorage.searchTranscript(needle, channelId, limit).map((hit) => ({
+  return ctx.domain.runSync(ctx.conversations.searchTranscript(needle, channelId, limit)).map((hit) => ({
     channelId: hit.channelId,
     role: "turn",
     text: hit.text.slice(0, 1200),
