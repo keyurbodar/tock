@@ -1,7 +1,8 @@
+import { ArrowExpand01Icon, Cancel01Icon, SparklesIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import type { SurfaceDocument } from "@kiko/protocol/surface"
 import { isOpenUICode, parseInlineVisualBlock } from "@kiko/protocol/visual"
 import { Renderer, type LibraryActionEvent, type OpenUIError } from "@openuidev/react-lang"
-import { Maximize2, Sparkles, X } from "lucide-react"
 import {
   Component,
   useCallback,
@@ -352,7 +353,7 @@ export function VisualRenderer({
             aria-label="Expand visual"
             className="absolute top-2 right-2 z-10 inline-flex size-7 cursor-pointer items-center justify-center rounded-lg bg-surface-panel/90 text-secondary opacity-0 shadow-panel-sm backdrop-blur-sm transition-opacity hover:bg-fill-ghost-selected hover:text-primary group-hover/viz:opacity-100 focus-visible:opacity-100"
           >
-            <Maximize2 className="size-3.5" />
+            <AppIcon icon={ArrowExpand01Icon} className="size-3.5" />
           </button>
         ) : null}
 
@@ -370,7 +371,7 @@ export function VisualRenderer({
                   onClick={handleAskFix}
                   className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md bg-fill-ghost-selected px-2 text-caption font-medium text-primary hover:bg-fill-control"
                 >
-                  <Sparkles className="size-3" />
+                  <AppIcon icon={SparklesIcon} className="size-3" />
                   <span>Ask Yuki to fix</span>
                 </button>
               ) : null}
@@ -407,7 +408,7 @@ export function VisualRenderer({
                     aria-label="Close expanded visual"
                     className="inline-flex size-7 cursor-pointer items-center justify-center rounded-lg bg-fill-ghost-hover text-secondary hover:bg-fill-ghost-selected hover:text-primary"
                   >
-                    <X className="size-4" />
+                    <AppIcon icon={Cancel01Icon} className="size-4" />
                   </button>
                 </div>
                 {renderEngine}

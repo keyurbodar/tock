@@ -182,9 +182,6 @@
   ):focus-visible {
     @apply outline-none ring-0;
   }
-  :where(svg.lucide[stroke-width="2"]) {
-    stroke-width: 1.75;
-  }
   button,
   a,
   [role="button"],

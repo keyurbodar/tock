@@ -1,5 +1,6 @@
+import { Cancel01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog"
-import { X } from "lucide-react"
 import type { CSSProperties, ComponentProps } from "react"
 import { cn } from "~/lib/utils"
 import { buttonClass } from "./button"
@@ -109,7 +110,7 @@ function SheetPopup({
               aria-label="Close"
               className={cn(buttonClass("ghost", "icon-sm"), "absolute end-2 top-2")}
             >
-              <X className="size-4" />
+              <AppIcon icon={Cancel01Icon} className="size-4" />
             </SheetPrimitive.Close>
           )}
         </SheetPrimitive.Popup>

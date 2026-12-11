@@ -1,3 +1,5 @@
+import { Search01Icon, StarIcon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   memo,
   useCallback,
@@ -8,7 +10,6 @@ import {
   useState,
   type KeyboardEvent,
 } from "react"
-import { Check, Search, Star } from "lucide-react"
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover"
 import { toast } from "~/components/ui/toast"
 import { ProviderLogo } from "~/components/ui/provider-logo"
@@ -619,7 +620,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                       selectedTab === "favorites" && "text-primary",
                     )}
                   >
-                    <Star className="size-4.5 shrink-0 fill-current" aria-hidden="true" />
+                    <AppIcon icon={StarIcon} className="size-4.5 shrink-0 fill-current" aria-hidden="true" />
                   </button>
                 </div>
 
@@ -659,7 +660,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
             className="flex min-h-0 w-64 flex-1 flex-col overflow-hidden border-l border-hairline bg-surface-1/40 sm:w-72 max-sm:w-full max-sm:border-t max-sm:border-l-0"
           >
             <div className="flex h-10 shrink-0 items-center gap-2 border-b border-hairline px-3">
-              <Search className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+              <AppIcon icon={Search01Icon} className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -748,7 +749,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                             {model.name}
                           </span>
                           {isSelected ? (
-                            <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                            <AppIcon icon={Tick02Icon} className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
                           ) : null}
                         </div>
                         <button
@@ -769,7 +770,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                               : "opacity-0 group-hover:opacity-100 group-data-[highlighted]:opacity-100 pointer-coarse:opacity-100",
                           )}
                         >
-                          <Star
+                          <AppIcon icon={StarIcon}
                             className={cn(
                               "size-3.5",
                               isFavorite && "fill-current text-warning",
@@ -824,7 +825,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                     >
                       <span className="min-w-0 flex-1 truncate">{formatEffortLabel(level)}</span>
                       {isActive ? (
-                        <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                        <AppIcon icon={Tick02Icon} className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
                       ) : null}
                     </button>
                   )

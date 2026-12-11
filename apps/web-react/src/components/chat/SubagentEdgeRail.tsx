@@ -1,10 +1,11 @@
+import { Brain01Icon, Cancel01Icon, ComputerTerminal01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useMemo, useState, type ReactNode } from "react"
 import type { SubagentRecord } from "@kiko/protocol"
 import {
   isActiveSubagentDisplayStatus,
   subagentCardDetail,
 } from "@kiko/client/state/subagentDisplay"
-import { Brain, Terminal, X } from "lucide-react"
 import {
   SubagentElapsed,
   isSubagentActive,
@@ -52,13 +53,13 @@ function RailPeekBody({ subagent }: { readonly subagent: SubagentRecord }) {
           key={`${subagent.taskId}:${index}`}
           className="flex items-start gap-2 text-caption text-secondary"
         >
-          <Terminal className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden="true" />
+          <AppIcon icon={ComputerTerminal01Icon} className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden="true" />
           <span className="min-w-0 flex-1">{entry}</span>
         </div>
       ))}
       {showThinking ? (
         <div className="flex items-start gap-2 text-caption text-primary">
-          <Brain className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden="true" />
+          <AppIcon icon={Brain01Icon} className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden="true" />
           <span className="min-w-0 flex-1 animate-pulse [animation-duration:1.6s] motion-reduce:animate-none">
             Thinking
           </span>
@@ -71,7 +72,7 @@ function RailPeekBody({ subagent }: { readonly subagent: SubagentRecord }) {
             subagent.status === "failed" ? "text-danger" : "text-muted",
           )}
         >
-          <Terminal className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <AppIcon icon={ComputerTerminal01Icon} className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1">{subagentStatusLabel(subagent.status)}</span>
         </div>
       ) : null}
@@ -160,7 +161,7 @@ function SubagentRailItem({
             aria-label="Close"
             className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-secondary transition-colors hover:bg-fill-ghost-hover hover:text-primary focus-visible:shadow-focus"
           >
-            <X className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={Cancel01Icon} className="size-3.5" aria-hidden="true" />
           </PopoverClose>
         </div>
 

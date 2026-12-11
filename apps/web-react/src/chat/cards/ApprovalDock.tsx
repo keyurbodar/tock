@@ -1,5 +1,6 @@
+import { Alert02Icon, Shield01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { memo, useCallback, useState } from "react"
-import { AlertTriangle, Shield } from "lucide-react"
 import type {
   ProviderApprovalDecision,
   ProviderApprovalOption,
@@ -84,7 +85,7 @@ function PendingApprovalActions({
             }
           }}
         >
-          {option.warning ? <AlertTriangle className="size-3 shrink-0" aria-hidden="true" /> : null}
+          {option.warning ? <AppIcon icon={Alert02Icon} className="size-3 shrink-0" aria-hidden="true" /> : null}
           <span className="max-w-40 truncate">{option.label}</span>
         </Button>
       ))}
@@ -130,7 +131,7 @@ export const ApprovalDock = memo(function ApprovalDock({
       >
         <ComposerBannerRow layout="approval">
           <ComposerBannerIcon>
-            <Shield aria-hidden="true" />
+            <AppIcon icon={Shield01Icon} size={24} aria-hidden="true" />
           </ComposerBannerIcon>
           <ComposerBannerContent className="flex-col items-start gap-0.5 py-0.5">
             <span className="min-w-0 font-medium text-primary select-text wrap-anywhere">
@@ -229,7 +230,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
           {canRespond ? (
             <>
               <span className="inline-flex items-center gap-1 text-warning">
-                <Shield aria-hidden="true" className="size-3 shrink-0" />
+                <AppIcon icon={Shield01Icon} aria-hidden="true" className="size-3 shrink-0" />
                 Waiting for approval
               </span>
               <span aria-hidden="true" className="text-secondary">

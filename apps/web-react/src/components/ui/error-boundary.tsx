@@ -1,5 +1,6 @@
+import { ArrowTurnBackwardIcon, RefreshIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { Component, type ErrorInfo, type ReactNode } from "react"
-import { RefreshCw, RotateCcw } from "lucide-react"
 import { chunkLoadState, isChunkLoadError } from "~/lib/chunkReloadGuard"
 
 export interface ErrorBoundaryProps {
@@ -71,7 +72,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                   onClick={() => window.location.reload()}
                   className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-primary-cta px-3.5 text-footnote text-on-primary-cta transition-opacity duration-fast hover:opacity-90"
                 >
-                  <RefreshCw className="size-3.5" />
+                  <AppIcon icon={RefreshIcon} className="size-3.5" />
                   <span>Reload</span>
                 </button>
               ) : (
@@ -81,7 +82,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                     onClick={this.reset}
                     className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-primary-cta px-3.5 text-footnote text-on-primary-cta transition-opacity duration-fast hover:opacity-90"
                   >
-                    <RotateCcw className="size-3.5" />
+                    <AppIcon icon={ArrowTurnBackwardIcon} className="size-3.5" />
                     <span>Try again</span>
                   </button>
                   <button
@@ -89,7 +90,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                     onClick={() => window.location.reload()}
                     className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-ghost-selected px-3.5 text-footnote text-primary transition-colors duration-fast hover:bg-fill-control"
                   >
-                    <RefreshCw className="size-3.5" />
+                    <AppIcon icon={RefreshIcon} className="size-3.5" />
                     <span>Reload</span>
                   </button>
                 </>
@@ -110,7 +111,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             onClick={chunkError ? () => window.location.reload() : this.reset}
             className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-ghost-selected px-3 text-caption text-primary hover:bg-fill-control"
           >
-            {chunkError ? <RefreshCw className="size-3" /> : <RotateCcw className="size-3" />}
+            {chunkError ? <AppIcon icon={RefreshIcon} className="size-3" /> : <AppIcon icon={ArrowTurnBackwardIcon} className="size-3" />}
             <span>{chunkError ? "Reload" : "Try again"}</span>
           </button>
         </div>
@@ -128,7 +129,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           onClick={chunkError ? () => window.location.reload() : this.reset}
           className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md bg-fill-ghost-selected px-2.5 text-caption text-primary hover:bg-fill-control"
         >
-          {chunkError ? <RefreshCw className="size-3" /> : <RotateCcw className="size-3" />}
+          {chunkError ? <AppIcon icon={RefreshIcon} className="size-3" /> : <AppIcon icon={ArrowTurnBackwardIcon} className="size-3" />}
           <span>{chunkError ? "Reload" : "Retry"}</span>
         </button>
       </div>

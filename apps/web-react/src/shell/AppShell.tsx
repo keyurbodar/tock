@@ -1,3 +1,5 @@
+import { Cancel01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   createContext,
   Suspense,
@@ -9,7 +11,6 @@ import {
   useState,
   type ReactNode,
 } from "react"
-import { X } from "lucide-react"
 import { ChatRightPanel } from "~/components/right-panel/ChatRightPanel"
 import { QuickPeekDialog } from "~/components/right-panel/QuickPeekDialog"
 import type { RightPanelTabsHandle } from "~/components/right-panel/RightPanelTabs"
@@ -332,7 +333,7 @@ export function AppShell({
               onClick={() => toggleSidebar(false)}
               className="fixed top-3 end-3 z-50 grid size-9 cursor-pointer place-items-center rounded-full bg-control text-primary shadow-md md:hidden"
             >
-              <X className="size-4" />
+              <AppIcon icon={Cancel01Icon} className="size-4" />
             </button>
           </>
         )}

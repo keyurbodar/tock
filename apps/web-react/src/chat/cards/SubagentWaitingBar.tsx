@@ -1,3 +1,5 @@
+import { ComputerTerminal01Icon, DashedLineCircleIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useState } from "react"
 import type { SubagentRecord } from "@kiko/protocol"
 import {
@@ -6,7 +8,6 @@ import {
   subagentCardDetail,
   subagentDetailPreview,
 } from "@kiko/client/state/subagentDisplay"
-import { CircleDashed, Terminal } from "lucide-react"
 import {
   SubagentElapsed,
   isSubagentActive,
@@ -129,7 +130,7 @@ function SubagentDetailsDialog({
 
                   {progress ? (
                     <div className="flex items-start gap-1.5 text-caption leading-5 text-muted">
-                      <Terminal className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+                      <AppIcon icon={ComputerTerminal01Icon} className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
                       <span className="line-clamp-2 min-w-0 flex-1">{progress}</span>
                     </div>
                   ) : null}
@@ -221,7 +222,7 @@ export function SubagentWaitingBar({
           className,
         )}
       >
-        <CircleDashed
+        <AppIcon icon={DashedLineCircleIcon}
           className="size-[13px] shrink-0 animate-spin text-muted [animation-duration:2.2s] motion-reduce:animate-none"
           aria-hidden="true"
         />

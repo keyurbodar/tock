@@ -1,3 +1,5 @@
+import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   memo,
   useCallback,
@@ -7,7 +9,6 @@ import {
   useState,
   type PointerEventHandler,
 } from "react"
-import { ChevronLeft } from "lucide-react"
 import type { PendingQuestion } from "@kiko/client/tock/turnItems"
 import {
   derivePendingUserInputProgress,
@@ -670,7 +671,7 @@ export const PendingQuestionPrimaryActions = memo(function PendingQuestionPrimar
             onPointerDown={keepFocus}
             onClick={action.onPrevious}
           >
-            <ChevronLeft className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={ArrowLeft01Icon} className="size-3.5" aria-hidden="true" />
           </Button>
         ) : (
           <Button

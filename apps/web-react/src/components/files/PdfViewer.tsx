@@ -1,3 +1,5 @@
+import { AlertCircleIcon, ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, MinusSignIcon, PlusSignIcon, Search01Icon, SquareLock01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   useCallback,
   useEffect,
@@ -10,16 +12,6 @@ import {
   type MouseEvent,
 } from "react"
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, TextLayer as PdfTextLayer } from "pdfjs-dist"
-import {
-  AlertCircle,
-  ChevronDown,
-  ChevronUp,
-  Lock,
-  Minus,
-  Plus,
-  Search,
-  X,
-} from "lucide-react"
 import { Button, IconButton } from "~/components/ui/button"
 import { Input } from "~/components/ui/controls"
 import { lazyModule } from "~/lib/lazy"
@@ -271,7 +263,7 @@ function PdfPasswordPrompt({
         className="flex w-full max-w-xs flex-col items-center gap-3 rounded-lg bg-fill-card p-5 text-center shadow-card-ring"
       >
         <span className="grid size-10 place-items-center rounded-lg bg-neutral text-secondary">
-          <Lock className="size-4" aria-hidden="true" />
+          <AppIcon icon={SquareLock01Icon} className="size-4" aria-hidden="true" />
         </span>
         <div className="space-y-1">
           <p className="text-body font-medium text-primary">Password-protected PDF</p>
@@ -831,7 +823,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
             disabled={current === 0}
             onClick={() => stepPage(-1)}
           >
-            <ChevronUp className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={ArrowUp01Icon} className="size-3.5" aria-hidden="true" />
           </IconButton>
           <IconButton
             size="icon-xs"
@@ -840,7 +832,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
             disabled={current + 1 >= pdf.numPages}
             onClick={() => stepPage(1)}
           >
-            <ChevronDown className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={ArrowDown01Icon} className="size-3.5" aria-hidden="true" />
           </IconButton>
           <IconButton
             size="icon-xs"
@@ -849,7 +841,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
             disabled={scale <= PDF_MIN_ZOOM}
             onClick={() => stepZoom(-1)}
           >
-            <Minus className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={MinusSignIcon} className="size-3.5" aria-hidden="true" />
           </IconButton>
           <Button
             type="button"
@@ -871,7 +863,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
             disabled={scale >= PDF_MAX_ZOOM}
             onClick={() => stepZoom(1)}
           >
-            <Plus className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={PlusSignIcon} className="size-3.5" aria-hidden="true" />
           </IconButton>
           <IconButton
             size="icon-xs"
@@ -883,7 +875,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
               else setFindOpen(true)
             }}
           >
-            <Search className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={Search01Icon} className="size-3.5" aria-hidden="true" />
           </IconButton>
         </div>
       ) : null}
@@ -932,7 +924,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
                     disabled={!matches.length}
                     onClick={() => jumpMatch(-1)}
                   >
-                    <ChevronUp className="size-3.5" aria-hidden="true" />
+                    <AppIcon icon={ArrowUp01Icon} className="size-3.5" aria-hidden="true" />
                   </IconButton>
                   <IconButton
                     size="icon-xs"
@@ -941,7 +933,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
                     disabled={!matches.length}
                     onClick={() => jumpMatch(1)}
                   >
-                    <ChevronDown className="size-3.5" aria-hidden="true" />
+                    <AppIcon icon={ArrowDown01Icon} className="size-3.5" aria-hidden="true" />
                   </IconButton>
                 </>
               ) : null}
@@ -951,7 +943,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
                 label="Close find"
                 onClick={closeFind}
               >
-                <X className="size-3.5" aria-hidden="true" />
+                <AppIcon icon={Cancel01Icon} className="size-3.5" aria-hidden="true" />
               </IconButton>
             </div>
             {findError ? (
@@ -981,7 +973,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
               role="alert"
             >
               <span className="grid size-10 place-items-center rounded-lg bg-neutral text-secondary">
-                <AlertCircle className="size-4" aria-hidden="true" />
+                <AppIcon icon={AlertCircleIcon} className="size-4" aria-hidden="true" />
               </span>
               <p className="max-w-md text-body text-secondary wrap-anywhere">{error}</p>
               <div className="flex items-center gap-2">

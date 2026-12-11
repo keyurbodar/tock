@@ -1,4 +1,5 @@
-import { ArrowDown } from "lucide-react"
+import { ArrowDown01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 
 export interface ScrollPillProps {
@@ -29,7 +30,7 @@ export function ScrollPill({
         className,
       )}
     >
-      <ArrowDown className="size-3.5 text-secondary" />
+      <AppIcon icon={ArrowDown01Icon} className="size-3.5 text-secondary" />
       <span>{label}</span>
     </button>
   )

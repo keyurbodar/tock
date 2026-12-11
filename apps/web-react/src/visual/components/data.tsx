@@ -1,14 +1,5 @@
-import {
-  AlertTriangle,
-  ArrowUpDown,
-  Check,
-  CheckCircle2,
-  Copy,
-  ExternalLink,
-  Info,
-  Search,
-  XCircle,
-} from "lucide-react"
+import { Alert02Icon, ArrowUpDownIcon, CancelCircleIcon, CheckmarkCircle02Icon, Copy01Icon, InformationCircleIcon, LinkSquare02Icon, Search01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { safeHref } from "~/lib/safe-href"
 import { cn } from "~/lib/utils"
@@ -114,7 +105,7 @@ export function VisualDataTable({
           <div className="flex items-center gap-2">
             {searchable ? (
               <label className="relative flex items-center">
-                <Search className="pointer-events-none absolute left-2.5 size-3.5 text-muted" />
+                <AppIcon icon={Search01Icon} className="pointer-events-none absolute left-2.5 size-3.5 text-muted" />
                 <input
                   type="search"
                   value={query}
@@ -130,7 +121,7 @@ export function VisualDataTable({
                 onClick={handleCopyCsv}
                 className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-hairline bg-surface-1 px-2 text-3xs font-medium text-secondary transition-colors duration-fast hover:layers-1-fill-ghost-hover hover:text-primary"
               >
-                {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+                {copied ? <AppIcon icon={Tick02Icon} className="size-3 text-success" /> : <AppIcon icon={Copy01Icon} className="size-3" />}
                 <span>{copied ? "Copied CSV" : "Copy CSV"}</span>
               </button>
             ) : null}
@@ -162,7 +153,7 @@ export function VisualDataTable({
                         className="inline-flex cursor-pointer items-center gap-1 hover:text-primary"
                       >
                         <span>{col.label}</span>
-                        <ArrowUpDown
+                        <AppIcon icon={ArrowUpDownIcon}
                           className={cn(
                             "size-3",
                             sortCol === col.key ? "text-accent" : "text-muted opacity-60",
@@ -421,7 +412,7 @@ export function VisualKeyValueList({
                     className="inline-flex items-center gap-1 truncate text-footnote font-medium text-accent hover:underline"
                   >
                     <span className="truncate">{text}</span>
-                    <ExternalLink className="size-3 shrink-0" />
+                    <AppIcon icon={LinkSquare02Icon} className="size-3 shrink-0" />
                   </a>
                 ) : (
                   <span
@@ -448,7 +439,7 @@ export function VisualKeyValueList({
                     onClick={() => doCopy(idx, text)}
                     className="cursor-pointer rounded p-0.5 text-muted hover:bg-fill-control hover:text-primary"
                   >
-                    {copiedIdx === idx ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+                    {copiedIdx === idx ? <AppIcon icon={Tick02Icon} className="size-3 text-success" /> : <AppIcon icon={Copy01Icon} className="size-3" />}
                   </button>
                 ) : null}
               </div>
@@ -491,12 +482,12 @@ export function VisualCallout({
   })()
   const Icon =
     tone === "success"
-      ? CheckCircle2
+      ? CheckmarkCircle02Icon
       : tone === "warning"
-        ? AlertTriangle
+        ? Alert02Icon
         : tone === "danger"
-          ? XCircle
-          : Info
+          ? CancelCircleIcon
+          : InformationCircleIcon
   const toneCls =
     tone === "success"
       ? "border-success/35 bg-success/40 text-primary"
@@ -520,7 +511,7 @@ export function VisualCallout({
 
   return (
     <div className={cn("flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-footnote", toneCls)}>
-      <Icon className={cn("mt-0.5 size-4 shrink-0", iconCls)} aria-hidden="true" />
+      <AppIcon icon={Icon} className={cn("mt-0.5 size-4 shrink-0", iconCls)} />
       <div className="min-w-0">
         {title ? <div className="font-semibold text-primary">{title}</div> : null}
         <div className="text-secondary leading-relaxed">{text}</div>
@@ -666,7 +657,7 @@ export function VisualLinkCard({
         {description ? <div className="mt-0.5 line-clamp-2 text-caption text-secondary">{description}</div> : null}
         <div className="mt-1 text-3xs text-muted">{resolvedDomain}</div>
       </div>
-      <ExternalLink className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden="true" />
+      <AppIcon icon={LinkSquare02Icon} className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden="true" />
     </div>
   )
 
@@ -846,7 +837,7 @@ export function VisualCodeSnippet({
             onClick={handleCopy}
             className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-secondary hover:bg-fill-control hover:text-primary"
           >
-            {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+            {copied ? <AppIcon icon={Tick02Icon} className="size-3 text-success" /> : <AppIcon icon={Copy01Icon} className="size-3" />}
             <span>{copied ? "Copied" : "Copy"}</span>
           </button>
         ) : null}

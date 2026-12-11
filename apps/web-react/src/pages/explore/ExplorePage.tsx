@@ -1,22 +1,12 @@
+import { Clock01Icon, Layers01Icon, PinIcon, Plug01Icon, RefreshIcon, SlidersHorizontalIcon, SparklesIcon, Store01Icon, Upload01Icon } from "@hugeicons/core-free-icons"
 import { useNavigate } from "@tanstack/react-router"
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
-import {
-  Clock,
-  Layers,
-  Pin,
-  Plug,
-  RefreshCw,
-  SlidersHorizontal,
-  Sparkles,
-  Store,
-  Upload,
-} from "lucide-react"
 import { type FormEvent, type ReactElement, useMemo, useState } from "react"
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog"
 import { Input, Skeleton } from "~/components/ui/controls"
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
 import { toast } from "~/components/ui/toast"
-import { MoreDotsIcon } from "~/components/ui/huge-icon"
+import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 import { sendMessage } from "~/state/app-store"
 import {
@@ -399,10 +389,10 @@ export function ExplorePage(): ReactElement {
                 className="relative h-[90px] w-[150px] cursor-pointer rounded-[12px] bg-fill-ghost-hover px-[11px] pt-3.5 pb-2.5 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-selected"
               >
                 <div className="mb-[15px] flex h-5 items-center text-primary">
-                  <Clock className="size-[17px]" />
+                  <AppIcon icon={Clock01Icon} className="size-[17px]" />
                 </div>
                 <span className="absolute top-3 right-[11px] grid size-3.5 place-items-center text-primary">
-                  <Pin className="size-3.5 fill-current" />
+                  <AppIcon icon={PinIcon} className="size-3.5 fill-current" />
                 </span>
                 <div className="text-body text-primary">Routines</div>
                 <div className="truncate text-caption text-secondary">Run it at a set time</div>
@@ -475,30 +465,30 @@ export function ExplorePage(): ReactElement {
               </MenuTrigger>
               <MenuContent align="end" width="content">
                 <MenuItem onClick={() => setAddMarketplaceOpen(true)}>
-                  <Store className="size-4" />
+                  <AppIcon icon={Store01Icon} className="size-4" />
                   <span>Add marketplace</span>
                 </MenuItem>
                 <MenuItem onClick={() => setSourcesOpen(true)}>
-                  <SlidersHorizontal className="size-4" />
+                  <AppIcon icon={SlidersHorizontalIcon} className="size-4" />
                   <span>Manage marketplaces</span>
                 </MenuItem>
                 <MenuItem onClick={handleRefreshAll} disabled={refreshCatalog.isPending}>
-                  <RefreshCw className="size-4" />
+                  <AppIcon icon={RefreshIcon} className="size-4" />
                   <span>
                     {refreshCatalog.isPending ? "Refreshing…" : "Refresh all marketplaces"}
                   </span>
                 </MenuItem>
                 <MenuSeparator />
                 <MenuItem onClick={() => setUploadOpen(true)}>
-                  <Upload className="size-4" />
+                  <AppIcon icon={Upload01Icon} className="size-4" />
                   <span>Upload plugin</span>
                 </MenuItem>
                 <MenuItem onClick={() => setConnectState({ open: true, mode: "oauth" })}>
-                  <Plug className="size-4" />
+                  <AppIcon icon={Plug01Icon} className="size-4" />
                   <span>Add custom connector</span>
                 </MenuItem>
                 <MenuItem onClick={() => setImportSkillOpen(true)}>
-                  <Sparkles className="size-4" />
+                  <AppIcon icon={SparklesIcon} className="size-4" />
                   <span>Import SKILL.md URL</span>
                 </MenuItem>
               </MenuContent>
@@ -739,7 +729,7 @@ export function ExplorePage(): ReactElement {
               onClick={() => setSourcesOpen(true)}
               className={SECONDARY_PILL_BUTTON_CLASS}
             >
-              <Layers className="size-[15px]" />
+              <AppIcon icon={Layers01Icon} className="size-[15px]" />
               <span>Manage sources</span>
             </button>
             <button

@@ -1,12 +1,6 @@
+import { AlertCircleIcon, BubbleChatQuestionIcon, CheckmarkCircle02Icon, CircleIcon, DashedLineCircleIcon, Shield02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import type { HTMLAttributes } from "react"
-import {
-  AlertCircle,
-  CheckCircle2,
-  Circle,
-  CircleDashed,
-  MessageCircleQuestion,
-  ShieldAlert,
-} from "lucide-react"
 import type { ChatStatus } from "~/lib/status"
 import { cn } from "~/lib/utils"
 
@@ -40,17 +34,17 @@ function StatusGlyph({ status }: { status: OrbStatus }) {
   switch (status) {
     case "working":
     case "thinking":
-      return <CircleDashed className="size-full animate-spin" />
+      return <AppIcon icon={DashedLineCircleIcon} className="size-full animate-spin" />
     case "needs":
-      return <MessageCircleQuestion className="size-full" />
+      return <AppIcon icon={BubbleChatQuestionIcon} className="size-full" />
     case "approval":
-      return <ShieldAlert className="size-full" />
+      return <AppIcon icon={Shield02Icon} className="size-full" />
     case "failed":
-      return <AlertCircle className="size-full" />
+      return <AppIcon icon={AlertCircleIcon} className="size-full" />
     case "done":
-      return <CheckCircle2 className="size-full" />
+      return <AppIcon icon={CheckmarkCircle02Icon} className="size-full" />
     case "idle":
-      return <Circle className="size-full opacity-50" />
+      return <AppIcon icon={CircleIcon} className="size-full opacity-50" />
     default: {
       const _exhaustive: never = status
       return _exhaustive
