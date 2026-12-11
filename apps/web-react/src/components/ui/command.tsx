@@ -1,7 +1,8 @@
+import { Search01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import type { ComponentProps, HTMLAttributes, ReactNode } from "react"
 import { Dialog as BaseDialog } from "@base-ui/react/dialog"
 import { Command as CmdkCommand } from "cmdk"
-import { Search } from "lucide-react"
 import { cn } from "~/lib/utils"
 import { DIALOG_BACKDROP_CLASS } from "./dialog"
 
@@ -145,7 +146,7 @@ export function CommandInput({
         aria-hidden="true"
         className="pointer-events-none me-2.5 flex shrink-0 items-center text-secondary [&_svg:not([class*='size-'])]:size-4"
       >
-        {icon ?? <Search className="size-4" />}
+        {icon ?? <AppIcon icon={Search01Icon} className="size-4" />}
       </span>
       {badge && <span className="me-2 flex shrink-0 items-center">{badge}</span>}
       <CmdkCommand.Input

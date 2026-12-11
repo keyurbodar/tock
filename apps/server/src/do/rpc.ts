@@ -26,7 +26,7 @@ import type { ClientFrame } from "../types.js";
 import { cancelSubagentTask, refreshArtifactWithBroadcast, type KikoContext } from "./context.js";
 import { ANSWER_SEND_WINDOW_MS } from "./run-state.js";
 import * as ops from "./session-ops.js";
-import { publicEntries } from "./stream.js";
+import { publicEntries } from "./stream-diff.js";
 
 /** Pi errors meaning the stored conversation no longer exists (orphaned session). */
 export function isMissingPiSessionError(err: unknown): boolean {

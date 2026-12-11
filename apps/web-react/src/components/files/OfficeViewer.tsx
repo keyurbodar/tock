@@ -1,3 +1,5 @@
+import { AlertCircleIcon, ArrowLeft01Icon, ArrowRight01Icon, BookOpen01Icon, MinusSignIcon, PlusSignIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   useCallback,
   useEffect,
@@ -8,14 +10,6 @@ import {
   type ReactNode,
 } from "react"
 import { formatAttachmentSize } from "@kiko/client/chat/attachmentFormat"
-import {
-  AlertCircle,
-  BookOpen,
-  ChevronLeft,
-  ChevronRight,
-  Minus,
-  Plus,
-} from "lucide-react"
 import { ChatMarkdown } from "~/chat/markdown"
 import { Button, IconButton } from "~/components/ui/button"
 import { Select } from "~/components/ui/controls"
@@ -1101,7 +1095,7 @@ function DocxViewer({
             disabled={zoom <= 0.5}
             onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))}
           >
-            <Minus className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={MinusSignIcon} className="size-3.5" aria-hidden="true" />
           </IconButton>
           <span className="min-w-10 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
           <IconButton
@@ -1111,7 +1105,7 @@ function DocxViewer({
             disabled={zoom >= 2}
             onClick={() => setZoom((z) => Math.min(2, Math.round((z + 0.25) * 100) / 100))}
           >
-            <Plus className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={PlusSignIcon} className="size-3.5" aria-hidden="true" />
           </IconButton>
         </div>
       </div>
@@ -1420,7 +1414,7 @@ function PptxViewer({
               disabled={activeIndex === 0}
               onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
             >
-              <ChevronLeft className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={ArrowLeft01Icon} className="size-3.5" aria-hidden="true" />
             </IconButton>
             <span className="px-1.5 tabular-nums" aria-live="polite">
               Slide {activeIndex + 1} of {slides.length}
@@ -1432,7 +1426,7 @@ function PptxViewer({
               disabled={activeIndex + 1 >= slides.length}
               onClick={() => setActiveIndex((i) => Math.min(slides.length - 1, i + 1))}
             >
-              <ChevronRight className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={ArrowRight01Icon} className="size-3.5" aria-hidden="true" />
             </IconButton>
           </div>
           {sizeBytes ? <span className="tabular-nums">{formatAttachmentSize(sizeBytes)}</span> : null}
@@ -1549,7 +1543,7 @@ function ExtractedDocumentViewer({
               disabled={index === 0}
               onClick={() => setIndex((i) => Math.max(0, i - 1))}
             >
-              <ChevronLeft className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={ArrowLeft01Icon} className="size-3.5" aria-hidden="true" />
             </IconButton>
             <span className="px-1.5 tabular-nums" aria-live="polite">
               Slide {index + 1} of {state.slides.length}
@@ -1561,7 +1555,7 @@ function ExtractedDocumentViewer({
               disabled={index + 1 >= state.slides.length}
               onClick={() => setIndex((i) => Math.min(state.slides.length - 1, i + 1))}
             >
-              <ChevronRight className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={ArrowRight01Icon} className="size-3.5" aria-hidden="true" />
             </IconButton>
           </div>
           {slide?.title ? <span className="truncate text-muted">{slide.title}</span> : null}
@@ -1596,7 +1590,7 @@ function ExtractedDocumentViewer({
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-hairline bg-page px-3 py-1 text-caption text-secondary">
-          <BookOpen className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+          <AppIcon icon={BookOpen01Icon} className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
           <span className="max-w-44 truncate font-medium text-primary">{state.bookTitle}</span>
           {state.author ? <span className="hidden truncate text-muted sm:inline">· {state.author}</span> : null}
           <div className="ms-auto flex items-center gap-1">
@@ -1616,7 +1610,7 @@ function ExtractedDocumentViewer({
               disabled={index === 0}
               onClick={() => setIndex((i) => Math.max(0, i - 1))}
             >
-              <ChevronLeft className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={ArrowLeft01Icon} className="size-3.5" aria-hidden="true" />
             </IconButton>
             <span className="px-1 tabular-nums">
               {index + 1}/{state.chapters.length}
@@ -1628,7 +1622,7 @@ function ExtractedDocumentViewer({
               disabled={index + 1 >= state.chapters.length}
               onClick={() => setIndex((i) => Math.min(state.chapters.length - 1, i + 1))}
             >
-              <ChevronRight className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={ArrowRight01Icon} className="size-3.5" aria-hidden="true" />
             </IconButton>
           </div>
         </div>
@@ -1706,7 +1700,7 @@ export default function OfficeViewer({ kind, blob, name, sizeBytes }: OfficeView
     body = (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center" role="status">
         <span className="grid size-10 place-items-center rounded-lg bg-neutral text-secondary">
-          <AlertCircle className="size-4" aria-hidden="true" />
+          <AppIcon icon={AlertCircleIcon} className="size-4" aria-hidden="true" />
         </span>
         <p className="max-w-md text-body text-secondary">
           This document is {formatAttachmentSize(effectiveSize)} (preview limit is 50 MB). Save it or load anyway.
@@ -1720,7 +1714,7 @@ export default function OfficeViewer({ kind, blob, name, sizeBytes }: OfficeView
     body = (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center" role="alert">
         <span className="grid size-10 place-items-center rounded-lg bg-neutral text-secondary">
-          <AlertCircle className="size-4" aria-hidden="true" />
+          <AppIcon icon={AlertCircleIcon} className="size-4" aria-hidden="true" />
         </span>
         <p className="max-w-md text-body text-secondary wrap-anywhere">{error}</p>
         <p className="text-caption text-muted">Save it to open in another app.</p>

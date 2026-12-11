@@ -1,0 +1,96 @@
+import { readFileSync } from "node:fs";
+import { request as httpsRequest } from "node:https";
+import { fakeOutbound } from "../test/fake-outbound.ts";
+
+const suffix = Date.now().toString(36);
+const apiToken = process.env.CLOUDFLARE_API_TOKEN ?? "";
+const accountId = process.env.CLOUDFLARE_ACCOUNT_ID ?? "";
+
+/** The throwaway Workers this run may create; afterAll deletes exactly these. */
+export const CANARY = {
+  fresh: `kiko-canary-ryz-${suffix}`,
+  legacy: `kiko-canary-ryz-legacy-${suffix}`,
+  base: `kiko-canary-ryz-base-${suffix}`,
+  cold: `kiko-canary-ryz-cold-${suffix}`,
+  accountId,
+  apiToken,
+} as const;
+
+/** The base (44428255) headless bundle, built in the measurement checkout, served to the canary under /__base/. */
+const BASE_BUNDLES = process.env.CANARY_BASE_BUNDLES ?? "/home/ubuntu/.capy/work/ryz-edge/base/apps/web-react/dist/_bundles";
+
+export async function canaryOutbound(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  if (url.host === "dash.cloudflare.com" && url.pathname === "/oauth2/token") {
+    return Response.json({ access_token: apiToken, expires_in: 3600 });
+  }
+  if (url.host === "clerk.test") return fakeOutbound(request);
+  if (url.host === "ws-handshake.test") return Response.json(await rawHandshake(url.searchParams.get("origin")!, url.searchParams.get("key")!));
+  if (url.host === "ws-probe.test") return Response.json(await probeSocket(url.searchParams.get("origin")!, url.searchParams.get("key")!));
+  if (url.host === "base-bundle.test") return new Response(readFileSync(`${BASE_BUNDLES}${url.pathname}`));
+  if (url.host === "api.cloudflare.com" && url.pathname.endsWith("/r2/buckets")) {
+    return Response.json({ success: false, errors: [{ code: 10042, message: "R2 refused by the canary harness" }] }, { status: 403 });
+  }
+  // miniflare hands over its own Request class, which Node's fetch does not accept: pass the parts instead.
+  return fetch(request.url, {
+    method: request.method,
+    headers: [...request.headers],
+    body: request.method === "GET" || request.method === "HEAD" ? undefined : await request.arrayBuffer(),
+    redirect: "manual",
+  });
+}
+
+/**
+ * Opens the backend's socket the way the browser does (Node's WebSocket; the Workers runtime here cannot open an
+ * outbound socket through the test's outbound service) and times it until the first RPC answer.
+ */
+async function probeSocket(origin: string, accessKey: string) {
+  const protocols = ["kiko.v3", `kiko.auth.${Buffer.from(accessKey, "utf8").toString("base64url")}`];
+  const started = performance.now();
+  return new Promise<{ status: number; protocol: string | null; exit?: string; ms: number | null; closed?: string }>((resolve) => {
+    const ws = new WebSocket(`${origin.replace(/^http/, "ws")}/ws`, protocols);
+    const timer = setTimeout(() => {
+      ws.close();
+      resolve({ status: 0, protocol: null, exit: "timeout", ms: null });
+    }, 20_000);
+    ws.onerror = () => undefined;
+    ws.onclose = (event) => {
+      clearTimeout(timer);
+      resolve({ status: 0, protocol: null, ms: null, closed: `${event.code} ${event.reason}`.trim() });
+    };
+    ws.onopen = () => ws.send(JSON.stringify({ _tag: "Request", id: "1", tag: "owner.get", payload: {}, headers: [] }));
+    ws.onmessage = (event) => {
+      const frame = JSON.parse(String(event.data)) as { _tag?: string; exit?: { _tag: string } };
+      if (frame._tag !== "Exit") return;
+      clearTimeout(timer);
+      resolve({ status: 101, protocol: ws.protocol, exit: frame.exit?._tag, ms: Math.round(performance.now() - started) });
+      ws.close();
+    };
+  });
+}
+
+/** The upgrade handshake's own answer (status, body), which a WebSocket client never exposes. */
+function rawHandshake(origin: string, accessKey: string): Promise<{ status: number; body: string }> {
+  return new Promise((resolve) => {
+    const req = httpsRequest(`${origin}/ws`, {
+      headers: {
+        connection: "Upgrade",
+        upgrade: "websocket",
+        "sec-websocket-version": "13",
+        "sec-websocket-key": Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64"),
+        "sec-websocket-protocol": `kiko.v3, kiko.auth.${Buffer.from(accessKey, "utf8").toString("base64url")}`,
+      },
+    });
+    req.on("upgrade", (res, socket) => {
+      socket.destroy();
+      resolve({ status: res.statusCode ?? 101, body: "" });
+    });
+    req.on("response", (res) => {
+      let body = "";
+      res.on("data", (chunk) => (body += chunk));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: body.slice(0, 200) }));
+    });
+    req.on("error", (error) => resolve({ status: 0, body: String(error) }));
+    req.end();
+  });
+}

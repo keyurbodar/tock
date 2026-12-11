@@ -1,6 +1,7 @@
+import { ArrowRight01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import type { ComponentProps, HTMLAttributes, ReactNode } from "react"
 import { Menu as BaseMenu } from "@base-ui/react/menu"
-import { Check, ChevronRight } from "lucide-react"
 import { cn } from "~/lib/utils"
 
 export const Menu = BaseMenu.Root
@@ -41,7 +42,7 @@ export function MenuRadioItem({
       <span className="min-w-0 flex-1">{children}</span>
       <span aria-hidden="true" className="ms-auto flex w-4 shrink-0 items-center justify-center">
         <BaseMenu.RadioItemIndicator className="flex shrink-0 items-center text-accent">
-          <Check className="size-3.5" />
+          <AppIcon icon={Tick02Icon} className="size-3.5" />
         </BaseMenu.RadioItemIndicator>
       </span>
     </BaseMenu.RadioItem>
@@ -60,7 +61,7 @@ export function MenuSubmenuTrigger({
       {...props}
     >
       {children}
-      <ChevronRight className="-me-0.5 ms-auto size-3.5 opacity-80" />
+      <AppIcon icon={ArrowRight01Icon} className="-me-0.5 ms-auto size-3.5 opacity-80" />
     </BaseMenu.SubmenuTrigger>
   )
 }

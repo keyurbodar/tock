@@ -35,8 +35,6 @@ import {
   type RpcRequestId,
 } from "./ws-codec.js";
 
-export { computeStreamingDiff, inputText, publicEntries };
-
 /** Coalesce streaming text deltas so bursts emit at most one frame per window with the newest text. */
 const STREAMING_WINDOW_MS = 50;
 
@@ -135,12 +133,7 @@ export class SessionStreamHub {
   }
 
   private setSeen(store: WeakMap<WebSocket, Map<string, number>>, ws: WebSocket, key: string, value: number): void {
-    let map = store.get(ws);
-    if (!map) {
-      map = new Map<string, number>();
-      store.set(ws, map);
-    }
-    map.set(key, value);
+    store.set(ws, (store.get(ws) ?? new Map<string, number>()).set(key, value));
   }
 
   clearLiveSent(threadId: string): void {
@@ -413,17 +406,7 @@ export class SessionStreamHub {
         if (pending.timer !== undefined) clearTimeout(pending.timer);
         this.streamingPending.delete(threadId);
       }
-      if (this.streamingEmitted.get(threadId)?.message === null) return;
-      this.seedFromSockets();
-      this.streamingEmitted.set(threadId, { message: null, blockLengths: [] });
-      const rev = (this.revisions.get(threadId) ?? 0) + 1;
-      this.revisions.set(threadId, rev);
-      this.broadcastChatEvent(threadId, {
-        type: "streaming",
-        seq: this.deps.chatLog.stream(threadId).seq,
-        rev,
-        message: null,
-      });
+      this.clearStreaming(threadId);
       return;
     }
     const pending = this.streamingPending.get(threadId);
@@ -450,44 +433,28 @@ export class SessionStreamHub {
     if (!pending) return;
     this.streamingPending.delete(threadId);
     if (pending.message === null) {
-      if (this.streamingEmitted.get(threadId)?.message === null) return;
-      this.streamingEmitted.set(threadId, { message: null, blockLengths: [] });
-      this.seedFromSockets();
-      const rev = (this.revisions.get(threadId) ?? 0) + 1;
-      this.revisions.set(threadId, rev);
-      this.broadcastChatEvent(threadId, {
-        type: "streaming",
-        seq: this.deps.chatLog.stream(threadId).seq,
-        rev,
-        message: null,
-      });
+      this.clearStreaming(threadId);
       return;
     }
     const diff = computeStreamingDiff(this.streamingEmitted.get(threadId), pending.message);
     if (diff.kind === "same") return;
-    this.streamingEmitted.set(threadId, {
-      message: pending.message,
-      blockLengths: blockLengthsOf(pending.message),
-    });
+    this.streamingEmitted.set(threadId, { message: pending.message, blockLengths: blockLengthsOf(pending.message) });
+    this.sendStreaming(threadId, diff.kind === "append" ? { append: diff.append } : { message: pending.message });
+  }
+
+  /** The answer being generated is gone: tell subscribers once. */
+  private clearStreaming(threadId: string): void {
+    if (this.streamingEmitted.get(threadId)?.message === null) return;
+    this.streamingEmitted.set(threadId, { message: null, blockLengths: [] });
+    this.sendStreaming(threadId, { message: null });
+  }
+
+  /** Broadcasts one streaming event at the stream's current sequence and the next revision. */
+  private sendStreaming(threadId: string, body: { readonly message: AssistantMessage | null } | { readonly append: ReadonlyArray<{ readonly index: number; readonly text: string }> }): void {
     this.seedFromSockets();
     const rev = (this.revisions.get(threadId) ?? 0) + 1;
     this.revisions.set(threadId, rev);
-    this.broadcastChatEvent(
-      threadId,
-      diff.kind === "append"
-        ? {
-            type: "streaming",
-            seq: this.deps.chatLog.stream(threadId).seq,
-            rev,
-            append: diff.append,
-          }
-        : {
-            type: "streaming",
-            seq: this.deps.chatLog.stream(threadId).seq,
-            rev,
-            message: pending.message,
-          },
-    );
+    this.broadcastChatEvent(threadId, { type: "streaming", seq: this.deps.chatLog.stream(threadId).seq, rev, ...body });
   }
 
   async conversationDoc(sessionId: string, kind: string): Promise<unknown> {

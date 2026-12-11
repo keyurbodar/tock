@@ -1,12 +1,5 @@
-import {
-  AlertTriangle,
-  ArrowLeft,
-  Check,
-  ChevronRight,
-  FolderGit2,
-  Plus,
-  Sparkles,
-} from "lucide-react"
+import { Alert02Icon, ArrowLeft01Icon, ArrowRight01Icon, FolderCodeIcon, PlusSignIcon, SparklesIcon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { type FormEvent, type ReactElement, useEffect, useMemo, useState } from "react"
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog"
 import { Input, Select } from "~/components/ui/controls"
@@ -291,7 +284,7 @@ export function AddMarketplaceModal({
                 className="flex w-full cursor-pointer items-center gap-3.5 rounded-[12px] bg-fill-ghost-hover px-4 py-3.5 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-selected focus-visible:shadow-focus focus-visible:outline-none"
               >
                 <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-fill-ghost-selected text-primary">
-                  <Sparkles className="size-4" />
+                  <AppIcon icon={SparklesIcon} className="size-4" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-body font-medium text-primary">
@@ -301,7 +294,7 @@ export function AddMarketplaceModal({
                     Curated marketplaces of plugins and skills
                   </span>
                 </span>
-                <ChevronRight className="size-4 shrink-0 text-secondary" />
+                <AppIcon icon={ArrowRight01Icon} className="size-4 shrink-0 text-secondary" />
               </button>
 
               <button
@@ -313,7 +306,7 @@ export function AddMarketplaceModal({
                 className="flex w-full cursor-pointer items-center gap-3.5 rounded-[12px] bg-fill-ghost-hover px-4 py-3.5 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-selected focus-visible:shadow-focus focus-visible:outline-none"
               >
                 <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-fill-ghost-selected text-primary">
-                  <FolderGit2 className="size-4" />
+                  <AppIcon icon={FolderCodeIcon} className="size-4" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-body font-medium text-primary">
@@ -323,7 +316,7 @@ export function AddMarketplaceModal({
                     Sync a plugin marketplace from a GitHub repository or Git URL
                   </span>
                 </span>
-                <ChevronRight className="size-4 shrink-0 text-secondary" />
+                <AppIcon icon={ArrowRight01Icon} className="size-4 shrink-0 text-secondary" />
               </button>
             </DialogPanel>
 
@@ -348,7 +341,7 @@ export function AddMarketplaceModal({
                 }}
                 className="inline-flex w-fit cursor-pointer items-center gap-1.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary"
               >
-                <ArrowLeft className="size-3.5" />
+                <AppIcon icon={ArrowLeft01Icon} className="size-3.5" />
                 <span>Back</span>
               </button>
               <DialogTitle className="font-title font-normal text-title">
@@ -365,7 +358,7 @@ export function AddMarketplaceModal({
                   role="alert"
                   className="flex items-start gap-2.5 rounded-[10px] bg-danger px-3 py-2.5 text-footnote text-danger"
                 >
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  <AppIcon icon={Alert02Icon} className="mt-0.5 size-4 shrink-0" />
                   <span className="min-w-0 flex-1 break-words">{errorMessage}</span>
                 </div>
               ) : null}
@@ -393,7 +386,7 @@ export function AddMarketplaceModal({
 
                       {isAdded ? (
                         <span className="inline-flex h-[26px] shrink-0 items-center gap-1 rounded-[7px] bg-success px-2.5 text-footnote font-control text-success">
-                          <Check className="size-3.5" />
+                          <AppIcon icon={Tick02Icon} className="size-3.5" />
                           <span>Added</span>
                         </span>
                       ) : (
@@ -403,7 +396,7 @@ export function AddMarketplaceModal({
                           onClick={() => void handleAddCurated(preset)}
                           className={cn(SECONDARY_PILL_BUTTON_CLASS, "px-2.5")}
                         >
-                          <Plus className="size-3.5" />
+                          <AppIcon icon={PlusSignIcon} className="size-3.5" />
                           <span>{isAdding ? "Adding…" : "Add"}</span>
                         </button>
                       )}
@@ -434,7 +427,7 @@ export function AddMarketplaceModal({
                 }}
                 className="inline-flex w-fit cursor-pointer items-center gap-1.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary"
               >
-                <ArrowLeft className="size-3.5" />
+                <AppIcon icon={ArrowLeft01Icon} className="size-3.5" />
                 <span>Back</span>
               </button>
               <DialogTitle className="font-title font-normal text-title">
@@ -453,7 +446,7 @@ export function AddMarketplaceModal({
             >
               <DialogPanel className="space-y-4">
                 <div className="flex items-start gap-2.5 rounded-[10px] bg-warning px-3 py-2.5 text-footnote text-warning">
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  <AppIcon icon={Alert02Icon} className="mt-0.5 size-4 shrink-0" />
                   <span>
                     Only sync marketplaces from repositories you trust. Plugins and skills in
                     synced marketplaces can introduce instructions and commands.
@@ -515,7 +508,7 @@ export function AddMarketplaceModal({
                     role="alert"
                     className="flex items-start gap-2.5 rounded-[10px] bg-danger px-3 py-2.5 text-footnote text-danger"
                   >
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                    <AppIcon icon={Alert02Icon} className="mt-0.5 size-4 shrink-0" />
                     <span className="min-w-0 flex-1 break-words">{errorMessage}</span>
                   </div>
                 ) : null}

@@ -1,5 +1,6 @@
+import { Cancel01Icon, KeyboardIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { Dialog } from "@base-ui/react/dialog"
-import { Keyboard, X } from "lucide-react"
 import { useWorkspaceStore } from "~/state/workspace-store"
 
 const isMac =
@@ -45,7 +46,7 @@ export function ShortcutsDialog() {
         <Dialog.Popup className="glass-dialog fixed top-1/2 left-1/2 z-50 w-[min(440px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 p-5 text-primary outline-none">
           <div className="flex items-center justify-between gap-2 pb-3">
             <div className="flex items-center gap-2">
-              <Keyboard className="size-4 text-secondary" />
+              <AppIcon icon={KeyboardIcon} className="size-4 text-secondary" />
               <Dialog.Title className="text-heading font-semibold text-primary">
                 Keyboard shortcuts
               </Dialog.Title>
@@ -54,7 +55,7 @@ export function ShortcutsDialog() {
               aria-label="Close shortcuts dialog"
               className="flex size-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-fill-ghost-hover hover:text-primary"
             >
-              <X className="size-4" />
+              <AppIcon icon={Cancel01Icon} className="size-4" />
             </Dialog.Close>
           </div>
 

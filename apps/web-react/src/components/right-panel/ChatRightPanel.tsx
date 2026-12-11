@@ -1,4 +1,5 @@
-import { Maximize2, Minimize2, X } from "lucide-react"
+import { ArrowExpand01Icon, ArrowShrink02Icon, Cancel01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { type Ref, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { IconButton } from "~/components/ui/button"
 import { toastManager } from "~/components/ui/toast"
@@ -215,7 +216,7 @@ export function ChatRightPanel({
           size="icon-xs"
           onClick={() => toggleRightSidebarExpanded()}
         >
-          {maximized ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+          {maximized ? <AppIcon icon={ArrowShrink02Icon} className="size-3.5" /> : <AppIcon icon={ArrowExpand01Icon} className="size-3.5" />}
         </IconButton>
       ) : null}
       <IconButton
@@ -224,7 +225,7 @@ export function ChatRightPanel({
         size="icon-xs"
         onClick={() => toggleRightSidebar(false)}
       >
-        <X className="size-3.5" />
+        <AppIcon icon={Cancel01Icon} className="size-3.5" />
       </IconButton>
     </div>
   )

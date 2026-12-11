@@ -1,3 +1,5 @@
+import { ArrowLeft01Icon, ArrowRight01Icon, Files01Icon, Message01Icon, PlusSignIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   closestCenter,
   DndContext,
@@ -14,7 +16,6 @@ import {
   useSortable,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
-import { ChevronLeft, ChevronRight, Files, MessageSquare, Plus } from "lucide-react"
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -124,7 +125,7 @@ function observeResize(elements: readonly Element[], callback: () => void): () =
 function TabIcon({ tab }: { readonly tab: RightSidebarTab }) {
   switch (tab.kind) {
     case "files":
-      return <Files className="size-3 shrink-0" />
+      return <AppIcon icon={Files01Icon} className="size-3 shrink-0" />
     case "file":
       return (
         <PierreEntryIcon
@@ -378,7 +379,7 @@ function RightPanelEmptyState(props: {
               highlighted && "bg-fill-ghost-hover",
             )}
           >
-            <Files className="size-4 shrink-0 text-secondary" />
+            <AppIcon icon={Files01Icon} className="size-4 shrink-0 text-secondary" />
             <span className="min-w-0 flex-1 truncate">Files</span>
             <kbd className="rounded bg-fill-secondary px-1.5 py-0.5 font-sans text-2xs text-secondary">
               F
@@ -636,7 +637,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                 onClick={props.onRestoreChat}
                 className="shrink-0 gap-1.5 px-2 text-caption font-medium text-secondary hover:text-primary"
               >
-                <MessageSquare className="size-3.5 shrink-0" aria-hidden="true" />
+                <AppIcon icon={Message01Icon} className="size-3.5 shrink-0" aria-hidden="true" />
                 <span>Chat</span>
               </Button>
             }
@@ -697,7 +698,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       />
                     }
                   >
-                    <Plus className="size-3.5" />
+                    <AppIcon icon={PlusSignIcon} className="size-3.5" />
                   </MenuTrigger>
                   <MenuPopup
                     align="start"
@@ -706,7 +707,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                     onKeyDownCapture={handleAddSurfaceMenuKeyDown}
                   >
                     <MenuItem aria-keyshortcuts="F" onClick={props.onAddFiles}>
-                      <Files className="size-4" />
+                      <AppIcon icon={Files01Icon} className="size-4" />
                       <span>Files</span>
                       <MenuShortcut>F</MenuShortcut>
                     </MenuItem>
@@ -733,7 +734,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       size="icon-xs"
                       variant="ghost"
                     >
-                      <ChevronLeft className="size-3.5" />
+                      <AppIcon icon={ArrowLeft01Icon} className="size-3.5" />
                     </Button>
                   </span>
                 }
@@ -749,7 +750,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       size="icon-xs"
                       variant="ghost"
                     >
-                      <ChevronRight className="size-3.5" />
+                      <AppIcon icon={ArrowRight01Icon} className="size-3.5" />
                     </Button>
                   </span>
                 }

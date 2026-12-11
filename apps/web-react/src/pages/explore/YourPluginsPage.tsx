@@ -1,19 +1,11 @@
+import { ArrowDown01Icon, ArrowRight01Icon, Delete02Icon, LinkSquare02Icon, Plug01Icon, RefreshIcon, SparklesIcon } from "@hugeicons/core-free-icons"
 import { useNavigate } from "@tanstack/react-router"
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
-import {
-  ChevronDown,
-  ChevronRight,
-  ExternalLink,
-  Plug,
-  RefreshCw,
-  Sparkles,
-  Trash2,
-} from "lucide-react"
 import { type ReactElement, useMemo, useState } from "react"
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
 import { Skeleton, Switch } from "~/components/ui/controls"
 import { toast } from "~/components/ui/toast"
-import { MoreDotsIcon } from "~/components/ui/huge-icon"
+import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
 import { sendMessage } from "~/state/app-store"
 import {
   useCatalogExploreQuery,
@@ -332,7 +324,7 @@ export function YourPluginsPage(): ReactElement {
                 onClick={() => handleTry(entry)}
                 className={SECONDARY_PILL_BUTTON_CLASS}
               >
-                <Sparkles className="size-3.5" />
+                <AppIcon icon={SparklesIcon} className="size-3.5" />
                 <span>Try</span>
               </button>
             ) : entry.kind === "connector" ? (
@@ -345,7 +337,7 @@ export function YourPluginsPage(): ReactElement {
                 }
                 className={SECONDARY_PILL_BUTTON_CLASS}
               >
-                <Plug className="size-3.5" />
+                <AppIcon icon={Plug01Icon} className="size-3.5" />
                 <span>Connect</span>
               </button>
             ) : entry.kind === "plugin" ? (
@@ -403,7 +395,7 @@ export function YourPluginsPage(): ReactElement {
               </MenuTrigger>
               <MenuContent align="end" width="content">
                 <MenuItem onClick={() => handleInspect(entry)}>
-                  <ExternalLink className="size-4" />
+                  <AppIcon icon={LinkSquare02Icon} className="size-4" />
                   <span>Inspect details</span>
                 </MenuItem>
                 {entry.kind === "plugin" ? (
@@ -421,7 +413,7 @@ export function YourPluginsPage(): ReactElement {
                         )
                     }
                   >
-                    <RefreshCw className="size-4" />
+                    <AppIcon icon={RefreshIcon} className="size-4" />
                     <span>Refresh from repo</span>
                   </MenuItem>
                 ) : null}
@@ -433,7 +425,7 @@ export function YourPluginsPage(): ReactElement {
                         : handleReconnectDirectMcp(entry, false))
                     }
                   >
-                    <RefreshCw className="size-4" />
+                    <AppIcon icon={RefreshIcon} className="size-4" />
                     <span>Reconnect</span>
                   </MenuItem>
                 ) : null}
@@ -479,7 +471,7 @@ export function YourPluginsPage(): ReactElement {
                     }
                   }}
                 >
-                  <Trash2 className="size-4" />
+                  <AppIcon icon={Delete02Icon} className="size-4" />
                   <span>
                     {entry.kind === "connector"
                       ? "Disconnect"
@@ -501,9 +493,9 @@ export function YourPluginsPage(): ReactElement {
               className="flex cursor-pointer items-center gap-2 text-body text-secondary transition-colors duration-fast ease-out hover:text-primary"
             >
               {isExpanded ? (
-                <ChevronDown className="size-[15px]" />
+                <AppIcon icon={ArrowDown01Icon} className="size-[15px]" />
               ) : (
-                <ChevronRight className="size-[15px]" />
+                <AppIcon icon={ArrowRight01Icon} className="size-[15px]" />
               )}
               <span>
                 Included:{" "}

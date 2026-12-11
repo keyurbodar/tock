@@ -1,3 +1,5 @@
+import { AlertCircleIcon, ArrowExpand01Icon, ArrowRight01Icon, Cancel01Icon, CenterFocusIcon, CodeIcon, Copy01Icon, Delete02Icon, Download01Icon, MinusSignIcon, PauseIcon, PlayIcon, PlusSignIcon, Table01Icon, TextWrapIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   Suspense,
   useCallback,
@@ -11,25 +13,6 @@ import {
 } from "react"
 import { createPortal } from "react-dom"
 import { formatAttachmentSize } from "@kiko/client/chat/attachmentFormat"
-import {
-  AlertCircle,
-  Check,
-  ChevronRight,
-  Code2,
-  Copy,
-  Download,
-  Eye,
-  Maximize2,
-  Minus,
-  Pause,
-  Play,
-  Plus,
-  Scan,
-  Table2,
-  Trash2,
-  WrapText,
-  X,
-} from "lucide-react"
 import { lang } from "sugar-high/lang"
 import {
   previewDelimiter,
@@ -169,7 +152,7 @@ function FileFailureBand({
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center" role="alert">
       <span className="grid size-10 place-items-center rounded-lg bg-neutral text-secondary">
-        <AlertCircle className="size-4" aria-hidden="true" />
+        <AppIcon icon={AlertCircleIcon} className="size-4" aria-hidden="true" />
       </span>
       <p className="max-w-md text-body text-secondary wrap-anywhere">{message}</p>
       <Button type="button" size="xs" variant="ghost" onClick={onRetry}>
@@ -496,7 +479,7 @@ function ImagePreviewBody({
             disabled={!natural.width || scale <= 0.05}
             onClick={() => changeZoom(1 / 1.25)}
           >
-            <Minus className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={MinusSignIcon} className="size-3.5" aria-hidden="true" />
           </IconButton>
           <span className="min-w-10 text-center tabular-nums">{Math.round(scale * 100)}%</span>
           <IconButton
@@ -506,7 +489,7 @@ function ImagePreviewBody({
             disabled={!natural.width || scale >= 8}
             onClick={() => changeZoom(1.25)}
           >
-            <Plus className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={PlusSignIcon} className="size-3.5" aria-hidden="true" />
           </IconButton>
           <IconButton
             size="icon-xs"
@@ -515,7 +498,7 @@ function ImagePreviewBody({
             aria-pressed={zoom === null ? "true" : "false"}
             onClick={() => setZoom(null)}
           >
-            <Scan className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={CenterFocusIcon} className="size-3.5" aria-hidden="true" />
           </IconButton>
           <IconButton
             size="icon-xs"
@@ -523,7 +506,7 @@ function ImagePreviewBody({
             label="Expand image"
             onClick={(event) => handleExpand(event.currentTarget)}
           >
-            <Maximize2 className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={ArrowExpand01Icon} className="size-3.5" aria-hidden="true" />
           </IconButton>
         </div>
       </div>
@@ -887,7 +870,7 @@ function AudioPreview({
           else el.pause()
         }}
       >
-        {playing ? <Pause className="size-4" aria-hidden="true" /> : <Play className="size-4" aria-hidden="true" />}
+        {playing ? <AppIcon icon={PauseIcon} className="size-4" aria-hidden="true" /> : <AppIcon icon={PlayIcon} className="size-4" aria-hidden="true" />}
       </IconButton>
       <Slider
         label="Seek"
@@ -1196,11 +1179,11 @@ export function AttachmentFilePreview({
           }}
         >
           {rendered ? (
-            <Code2 className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={CodeIcon} className="size-3.5" aria-hidden="true" />
           ) : mode === "table" ? (
-            <Table2 className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={Table01Icon} className="size-3.5" aria-hidden="true" />
           ) : (
-            <Eye className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={ViewIcon} className="size-3.5" aria-hidden="true" />
           )}
         </FileSurfaceAction>
       ) : null}
@@ -1210,29 +1193,29 @@ export function AttachmentFilePreview({
           pressed={wrap}
           onPress={toggleWrap}
         >
-          <WrapText className="size-3.5" aria-hidden="true" />
+          <AppIcon icon={TextWrapIcon} className="size-3.5" aria-hidden="true" />
         </FileSurfaceAction>
       ) : null}
       {!failure && content !== null ? (
         <FileSurfaceAction label={copied ? "Copied" : "Copy contents"} onPress={handleCopy}>
           {copied ? (
-            <Check className="size-3.5 text-success" aria-hidden="true" />
+            <AppIcon icon={Tick02Icon} className="size-3.5 text-success" aria-hidden="true" />
           ) : (
-            <Copy className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={Copy01Icon} className="size-3.5" aria-hidden="true" />
           )}
         </FileSurfaceAction>
       ) : null}
       <FileSurfaceAction label={saving ? "Preparing file…" : "Save file"} disabled={saving} onPress={handleSave}>
-        <Download className="size-3.5" aria-hidden="true" />
+        <AppIcon icon={Download01Icon} className="size-3.5" aria-hidden="true" />
       </FileSurfaceAction>
       {onRemove ? (
         <FileSurfaceAction label="Remove from draft" onPress={onRemove}>
-          <Trash2 className="size-3.5" aria-hidden="true" />
+          <AppIcon icon={Delete02Icon} className="size-3.5" aria-hidden="true" />
         </FileSurfaceAction>
       ) : null}
       {onClose ? (
         <FileSurfaceAction label="Close" onPress={onClose}>
-          <X className="size-3.5" aria-hidden="true" />
+          <AppIcon icon={Cancel01Icon} className="size-3.5" aria-hidden="true" />
         </FileSurfaceAction>
       ) : null}
     </>
@@ -1249,7 +1232,7 @@ export function AttachmentFilePreview({
           <div className="flex min-w-0 flex-1 items-center gap-1 text-caption">
             <PierreEntryIcon pathValue={name} kind="file" className="me-1 size-4 shrink-0" />
             <span className="shrink-0 px-0.5 text-secondary">{origin ?? "Attachment"}</span>
-            <ChevronRight className="mx-0.5 size-3.5 shrink-0 text-secondary" aria-hidden="true" />
+            <AppIcon icon={ArrowRight01Icon} className="mx-0.5 size-3.5 shrink-0 text-secondary" aria-hidden="true" />
             <span aria-current="page" className="min-w-0 truncate px-0.5 font-medium text-primary">
               {name}
             </span>

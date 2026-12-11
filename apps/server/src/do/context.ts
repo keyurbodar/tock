@@ -54,7 +54,8 @@ import type {
   WakeSessionOptions,
 } from "../types.js";
 import type { PendingAskRecord, RunStateStore } from "./run-state.js";
-import { inputText, type SessionStreamHub } from "./stream.js";
+import { inputText } from "./stream-diff.js";
+import type { SessionStreamHub } from "./stream.js";
 
 export interface KikoScheduler extends FollowupSchedulerLike {
   set(

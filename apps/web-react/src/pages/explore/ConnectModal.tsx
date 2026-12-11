@@ -1,4 +1,5 @@
-import { ArrowLeft, ArrowUpRight, Globe, KeyRound, Plug } from "lucide-react"
+import { ArrowLeft01Icon, ArrowUpRight01Icon, Globe02Icon, Key01Icon, Plug01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { type FormEvent, type ReactElement, useEffect, useRef, useState } from "react"
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog"
 import { Input } from "~/components/ui/controls"
@@ -385,7 +386,7 @@ export function ConnectModal({
               }}
               className="mb-1 inline-flex w-fit cursor-pointer items-center gap-1.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary"
             >
-              <ArrowLeft className="size-3.5" />
+              <AppIcon icon={ArrowLeft01Icon} className="size-3.5" />
               <span>All connector hubs</span>
             </button>
           ) : null}
@@ -543,7 +544,7 @@ export function ConnectModal({
                           className="inline-flex items-center gap-0.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary"
                         >
                           <span>{activeHub.docsLabel}</span>
-                          <ArrowUpRight className="size-3.5" />
+                          <AppIcon icon={ArrowUpRight01Icon} className="size-3.5" />
                         </a>
                       </div>
                     </div>
@@ -564,7 +565,7 @@ export function ConnectModal({
                             className="inline-flex items-center gap-0.5 text-footnote text-tint-blue underline underline-offset-2"
                           >
                             <span>{activeHub.docsLabel}</span>
-                            <ArrowUpRight className="size-3" />
+                            <AppIcon icon={ArrowUpRight01Icon} className="size-3" />
                           </a>
                         </div>
                         <Input
@@ -625,7 +626,7 @@ export function ConnectModal({
                             className="inline-flex items-center gap-0.5 text-footnote text-tint-blue underline underline-offset-2"
                           >
                             <span>{extractHost(initialDocsUrl) ?? "Docs"}</span>
-                            <ArrowUpRight className="size-3" />
+                            <AppIcon icon={ArrowUpRight01Icon} className="size-3" />
                           </a>
                         ) : null}
                       </div>
@@ -649,9 +650,9 @@ export function ConnectModal({
                   <div className="grid grid-cols-3 rounded-[8px] bg-fill-ghost-hover p-0.5 text-footnote">
                     {(
                       [
-                        { id: "oauth", label: "OAuth (DCR)", icon: Plug },
-                        { id: "headers", label: "API Key", icon: KeyRound },
-                        { id: "none", label: "No auth", icon: Globe },
+                        { id: "oauth", label: "OAuth (DCR)", icon: Plug01Icon },
+                        { id: "headers", label: "API Key", icon: Key01Icon },
+                        { id: "none", label: "No auth", icon: Globe02Icon },
                       ] as const
                     ).map(({ id, label, icon: Icon }) => (
                       <button
@@ -666,7 +667,7 @@ export function ConnectModal({
                           customAuth === id && "bg-fill-ghost-selected text-primary shadow-card-ring",
                         )}
                       >
-                        <Icon className="size-3.5" />
+                        <AppIcon icon={Icon} className="size-3.5" />
                         <span>{label}</span>
                       </button>
                     ))}

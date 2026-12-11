@@ -1,4 +1,5 @@
-import { Check, Loader2 } from "lucide-react"
+import { Loading03Icon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { motion } from "motion/react"
 import { useId, useRef, useState, type ReactNode } from "react"
 import { cn } from "~/lib/utils"
@@ -327,7 +328,7 @@ export function VisualChecklist({
                     animate={{ scale: 1, opacity: 1 }}
                     transition={{ type: "spring", stiffness: 520, damping: 22 }}
                   >
-                    <Check className="size-3 stroke-[2.6]" aria-hidden="true" />
+                    <AppIcon icon={Tick02Icon} className="size-3 stroke-[2.6]" aria-hidden="true" />
                   </motion.span>
                 ) : null}
               </span>
@@ -469,7 +470,7 @@ export function VisualButton({
         variantCls,
       )}
     >
-      {loading ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : null}
+      {loading ? <AppIcon icon={Loading03Icon} className="size-3.5 animate-spin" aria-hidden="true" /> : null}
       <span>{label}</span>
     </motion.button>
   )

@@ -1,4 +1,5 @@
-import { Check, Copy, WrapText } from "lucide-react"
+import { Copy01Icon, TextWrapIcon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { memo, useEffect, useRef, useState } from "react"
 import { cn } from "~/lib/utils"
 import { getCachedHighlight, highlightCacheKey, highlightCode, normalizeHighlightLanguage } from "./shiki"
@@ -136,7 +137,7 @@ export const MarkdownCodeBlock = memo(function MarkdownCodeBlock({
                 : "text-secondary hover:bg-fill-ghost-hover hover:text-primary",
             )}
           >
-            <WrapText className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={TextWrapIcon} className="size-3.5" aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -151,9 +152,9 @@ export const MarkdownCodeBlock = memo(function MarkdownCodeBlock({
             )}
           >
             {copied ? (
-              <Check className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={Tick02Icon} className="size-3.5" aria-hidden="true" />
             ) : (
-              <Copy className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={Copy01Icon} className="size-3.5" aria-hidden="true" />
             )}
           </button>
         </span>

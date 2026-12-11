@@ -1,15 +1,5 @@
-import {
-  AlertTriangle,
-  ArrowDownRight,
-  ArrowUpRight,
-  Check,
-  ChevronDown,
-  Clock,
-  Loader2,
-  Minus,
-  SkipForward,
-  X,
-} from "lucide-react"
+import { Alert02Icon, ArrowDown01Icon, ArrowDownRight01Icon, ArrowUpRight01Icon, Cancel01Icon, Clock01Icon, Loading03Icon, MinusSignIcon, NextIcon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { AnimatePresence, animate, motion, useMotionValue } from "motion/react"
 import { useEffect, useState, type ReactNode } from "react"
 import { cn } from "~/lib/utils"
@@ -68,7 +58,7 @@ function ElapsedTimer({
 
   return (
     <span className="inline-flex items-center gap-1 rounded-full bg-fill-control px-2 py-0.5 font-mono text-3xs tabular-nums text-secondary">
-      <Clock className="size-3 text-muted" aria-hidden="true" />
+      <AppIcon icon={Clock01Icon} className="size-3 text-muted" aria-hidden="true" />
       <span>{formatElapsed(now - startedAt)}</span>
     </span>
   )
@@ -103,7 +93,7 @@ function StatusIndicator({ status }: { readonly status: LiveStatus }) {
             exit={{ scale: 0.7, opacity: 0 }}
             className="flex items-center justify-center text-accent"
           >
-            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            <AppIcon icon={Loading03Icon} className="size-4 animate-spin" aria-hidden="true" />
           </motion.span>
         ) : status === "waiting" ? (
           <motion.span
@@ -131,7 +121,7 @@ function StatusIndicator({ status }: { readonly status: LiveStatus }) {
             transition={{ type: "spring", stiffness: 520, damping: 24 }}
             className="flex size-5 items-center justify-center rounded-full bg-success text-success"
           >
-            <Check className="size-3 stroke-[2.5]" aria-hidden="true" />
+            <AppIcon icon={Tick02Icon} className="size-3 stroke-[2.5]" aria-hidden="true" />
           </motion.span>
         ) : status === "warning" ? (
           <motion.span
@@ -141,7 +131,7 @@ function StatusIndicator({ status }: { readonly status: LiveStatus }) {
             exit={{ scale: 0.6, opacity: 0 }}
             className="flex size-5 items-center justify-center rounded-full bg-warning text-warning"
           >
-            <AlertTriangle className="size-3" aria-hidden="true" />
+            <AppIcon icon={Alert02Icon} className="size-3" aria-hidden="true" />
           </motion.span>
         ) : status === "error" ? (
           <motion.span
@@ -152,7 +142,7 @@ function StatusIndicator({ status }: { readonly status: LiveStatus }) {
             transition={{ type: "spring", stiffness: 480, damping: 24 }}
             className="flex size-5 items-center justify-center rounded-full bg-danger text-danger"
           >
-            <X className="size-3 stroke-[2.5]" aria-hidden="true" />
+            <AppIcon icon={Cancel01Icon} className="size-3 stroke-[2.5]" aria-hidden="true" />
           </motion.span>
         ) : (
           <motion.span
@@ -492,7 +482,7 @@ function StepNodeIcon({ status }: { readonly status: StepStatus }) {
             transition={{ type: "spring", stiffness: 520, damping: 24 }}
             className="flex size-5 items-center justify-center rounded-full bg-success text-success"
           >
-            <Check className="size-3 stroke-[2.5]" aria-hidden="true" />
+            <AppIcon icon={Tick02Icon} className="size-3 stroke-[2.5]" aria-hidden="true" />
           </motion.span>
         ) : status === "running" ? (
           <motion.span
@@ -501,7 +491,7 @@ function StepNodeIcon({ status }: { readonly status: StepStatus }) {
             animate={{ scale: 1, opacity: 1 }}
             className="flex size-5 items-center justify-center rounded-full bg-accent/15 text-accent ring-2 ring-fill-accent/25"
           >
-            <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+            <AppIcon icon={Loading03Icon} className="size-3 animate-spin" aria-hidden="true" />
           </motion.span>
         ) : status === "failed" ? (
           <motion.span
@@ -510,7 +500,7 @@ function StepNodeIcon({ status }: { readonly status: StepStatus }) {
             animate={{ scale: 1, opacity: 1 }}
             className="flex size-5 items-center justify-center rounded-full bg-danger text-danger"
           >
-            <X className="size-3 stroke-[2.5]" aria-hidden="true" />
+            <AppIcon icon={Cancel01Icon} className="size-3 stroke-[2.5]" aria-hidden="true" />
           </motion.span>
         ) : status === "skipped" ? (
           <motion.span
@@ -519,7 +509,7 @@ function StepNodeIcon({ status }: { readonly status: StepStatus }) {
             animate={{ opacity: 1 }}
             className="flex size-5 items-center justify-center rounded-full bg-fill-control text-muted"
           >
-            <SkipForward className="size-3" aria-hidden="true" />
+            <AppIcon icon={NextIcon} className="size-3" aria-hidden="true" />
           </motion.span>
         ) : (
           <motion.span
@@ -639,7 +629,7 @@ export function VisualStepPipeline({
                       <span className="font-mono text-3xs tabular-nums text-muted">{step.duration}</span>
                     ) : null}
                     {expandable ? (
-                      <ChevronDown
+                      <AppIcon icon={ArrowDown01Icon}
                         className={cn(
                           "size-3.5 text-muted transition-transform duration-fast",
                           isOpen && "rotate-180",
@@ -833,11 +823,11 @@ export function VisualAnimatedMetric({
             )}
           >
             {deltaTone === "up" ? (
-              <ArrowUpRight className="size-3" aria-hidden="true" />
+              <AppIcon icon={ArrowUpRight01Icon} className="size-3" aria-hidden="true" />
             ) : deltaTone === "down" ? (
-              <ArrowDownRight className="size-3" aria-hidden="true" />
+              <AppIcon icon={ArrowDownRight01Icon} className="size-3" aria-hidden="true" />
             ) : (
-              <Minus className="size-3" aria-hidden="true" />
+              <AppIcon icon={MinusSignIcon} className="size-3" aria-hidden="true" />
             )}
             <span>{delta}</span>
           </span>

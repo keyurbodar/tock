@@ -1,3 +1,5 @@
+import { ArrowTurnBackwardIcon, RefreshIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   createRootRoute,
   createRoute,
@@ -10,7 +12,6 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router"
 import { MAIN_THREAD_ID } from "@kiko/protocol"
-import { RefreshCw, RotateCcw } from "lucide-react"
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react"
 import { cachedOwner, useKikoAuth } from "~/backend/auth-react"
 import { cn } from "~/lib/utils"
@@ -389,7 +390,7 @@ function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
               onClick={() => window.location.reload()}
               className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-primary-cta px-3.5 text-footnote text-on-primary-cta transition-opacity duration-fast hover:opacity-90"
             >
-              <RefreshCw className="size-3.5" />
+              <AppIcon icon={RefreshIcon} className="size-3.5" />
               <span>Reload</span>
             </button>
           ) : (
@@ -399,7 +400,7 @@ function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
                 onClick={reset}
                 className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-primary-cta px-3.5 text-footnote text-on-primary-cta transition-opacity duration-fast hover:opacity-90"
               >
-                <RotateCcw className="size-3.5" />
+                <AppIcon icon={ArrowTurnBackwardIcon} className="size-3.5" />
                 <span>Try again</span>
               </button>
               <button
@@ -407,7 +408,7 @@ function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
                 onClick={() => window.location.reload()}
                 className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-ghost-selected px-3.5 text-footnote text-primary transition-colors duration-fast hover:bg-fill-control"
               >
-                <RefreshCw className="size-3.5" />
+                <AppIcon icon={RefreshIcon} className="size-3.5" />
                 <span>Reload</span>
               </button>
             </>

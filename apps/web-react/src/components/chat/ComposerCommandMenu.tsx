@@ -1,6 +1,7 @@
+import { CommandIcon, HashtagIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { Command, Hash } from "lucide-react"
 import { LeadOnly, type View } from "~/chat/composer/mention"
 import {
   findTriggerMatch,
@@ -55,9 +56,9 @@ export interface ComposerMenuController {
 
 function CommandRowIcon({ icon, kind }: { readonly icon?: ComposerCommandIcon; readonly kind: ComposerCommandKind }) {
   if (icon === "hash" || kind === "thread") {
-    return <Hash className="size-3.5" aria-hidden="true" />
+    return <AppIcon icon={HashtagIcon} className="size-3.5" aria-hidden="true" />
   }
-  return <Command className="size-3.5" aria-hidden="true" />
+  return <AppIcon icon={CommandIcon} className="size-3.5" aria-hidden="true" />
 }
 
 export function ComposerCommandMenu({

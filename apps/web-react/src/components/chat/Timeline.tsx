@@ -1,3 +1,5 @@
+import { ArrowRight01Icon, ArrowShrink02Icon, SquareIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   createContext,
   Fragment,
@@ -12,7 +14,6 @@ import {
   type ReactNode,
 } from "react"
 import { LegendList, useSyncLayout, type LegendListRef } from "@legendapp/list/react"
-import { ArrowRight, Minimize2, Square } from "lucide-react"
 import type { SubagentRecord } from "@kiko/protocol"
 import { m, msg } from "@kiko/client/i18n"
 import type { OrchestrationV2TurnItem, RunId } from "@kiko/client/contracts/index"
@@ -258,13 +259,13 @@ function ContextCompactionTimelineRow({
       {row.failed ? (
         <CircleAlertIcon className="size-3 shrink-0" />
       ) : (
-        <Minimize2 aria-hidden="true" className="size-3 shrink-0" />
+        <AppIcon icon={ArrowShrink02Icon} aria-hidden="true" className="size-3 shrink-0" />
       )}
       {row.tokenCounts ? (
         <>
           <span>{row.title ?? m(msg("Context compacted"))}</span>
           <span>{row.tokenCounts.before}</span>
-          <ArrowRight aria-hidden="true" className="size-3 shrink-0" />
+          <AppIcon icon={ArrowRight01Icon} aria-hidden="true" className="size-3 shrink-0" />
           <span>{row.tokenCounts.after} tokens</span>
         </>
       ) : row.failure ? (
@@ -367,7 +368,7 @@ function V2EventTimelineRow({ row }: { readonly row: Row<"event"> }) {
       <TimelineSystemDivider
         label={m(msg("Run interrupted"))}
         detail={item.message}
-        icon={<Square className="size-3 shrink-0 self-center" aria-hidden="true" />}
+        icon={<AppIcon icon={SquareIcon} className="size-3 shrink-0 self-center" aria-hidden="true" />}
         wrapDetail
       />
     )
@@ -690,7 +691,7 @@ function WorkingTimer({ createdAt }: { readonly createdAt: string }) {
 function CompactingLabel({ createdAt }: { readonly createdAt: string | null }) {
   return (
     <span className="inline-flex items-center gap-1.5">
-      <Minimize2 aria-hidden="true" className="size-3" />
+      <AppIcon icon={ArrowShrink02Icon} aria-hidden="true" className="size-3" />
       {createdAt ? (
         <span>
           Compacting for <WorkingTimer createdAt={createdAt} />

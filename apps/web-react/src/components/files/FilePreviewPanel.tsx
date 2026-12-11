@@ -1,14 +1,6 @@
+import { Copy01Icon, Download01Icon, FolderTreeIcon, PencilEdit01Icon, RefreshIcon, TextWrapIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { formatAttachmentSize } from "@kiko/client/chat/attachmentFormat"
-import {
-  Check,
-  Copy,
-  Download,
-  Eye,
-  FolderTree,
-  Pencil,
-  RefreshCw,
-  WrapText,
-} from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "~/components/ui/button"
 import { ScrollArea } from "~/components/ui/scroll-area"
@@ -517,12 +509,12 @@ export function FilePreviewPanel({
             >
               {editing ? (
                 <>
-                  <Eye className="size-3.5" />
+                  <AppIcon icon={ViewIcon} className="size-3.5" />
                   <span>Done</span>
                 </>
               ) : (
                 <>
-                  <Pencil className="size-3.5" />
+                  <AppIcon icon={PencilEdit01Icon} className="size-3.5" />
                   <span>Edit</span>
                 </>
               )}
@@ -536,16 +528,16 @@ export function FilePreviewPanel({
                 pressed={wordWrap}
                 onPress={() => setWordWrap((prev) => !prev)}
               >
-                <WrapText className="size-3.5" />
+                <AppIcon icon={TextWrapIcon} className="size-3.5" />
               </FileSurfaceAction>
               <FileSurfaceAction
                 label={copied ? "Copied" : "Copy contents"}
                 onPress={handleCopyContents}
               >
-                {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
+                {copied ? <AppIcon icon={Tick02Icon} className="size-3.5 text-success" /> : <AppIcon icon={Copy01Icon} className="size-3.5" />}
               </FileSurfaceAction>
               <FileSurfaceAction label="Save file" onPress={handleDownload}>
-                <Download className="size-3.5" />
+                <AppIcon icon={Download01Icon} className="size-3.5" />
               </FileSurfaceAction>
             </>
           ) : (
@@ -557,7 +549,7 @@ export function FilePreviewPanel({
             pressed={explorerOpen}
             onPress={toggleExplorer}
           >
-            <FolderTree className="size-3.5" />
+            <AppIcon icon={FolderTreeIcon} className="size-3.5" />
           </FileSurfaceAction>
         </div>
       ) : null}
@@ -580,7 +572,7 @@ export function FilePreviewPanel({
                   {errorMessage(workspaceReadQuery.error, `Could not read ${fileName}.`)}
                 </p>
                 <Button variant="secondary" size="sm" onClick={handleRefresh}>
-                  <RefreshCw className="size-3.5" />
+                  <AppIcon icon={RefreshIcon} className="size-3.5" />
                   <span>Retry</span>
                 </Button>
               </div>
@@ -640,7 +632,7 @@ export function FilePreviewPanel({
                   {storedError ?? `Could not load ${storedFile.name}.`}
                 </p>
                 <Button variant="secondary" size="sm" onClick={handleRefresh}>
-                  <RefreshCw className="size-3.5" />
+                  <AppIcon icon={RefreshIcon} className="size-3.5" />
                   <span>Retry</span>
                 </Button>
               </div>

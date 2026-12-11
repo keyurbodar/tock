@@ -1,7 +1,8 @@
+import { AlertCircleIcon, ArrowExpand01Icon, ArrowTurnBackwardIcon, Copy01Icon, MinusSignIcon, PlusSignIcon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useEffect, useRef, useState } from "react"
 import DOMPurify from "dompurify"
 import type { DiagramType } from "pele/lazy"
-import { AlertCircle, Check, Copy, Maximize2, Minus, Plus, RotateCcw } from "lucide-react"
 import { isLightboxOpen, openLightbox } from "~/chat/lightbox-state"
 import { Button, IconButton } from "~/components/ui/button"
 
@@ -252,7 +253,7 @@ export default function MermaidViewer({ text, title, variant = "panel" }: Mermai
         className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center"
       >
         <span className="grid size-10 place-items-center rounded-lg bg-neutral text-secondary">
-          <AlertCircle className="size-4" aria-hidden="true" />
+          <AppIcon icon={AlertCircleIcon} className="size-4" aria-hidden="true" />
         </span>
         <p className="max-w-md text-caption leading-relaxed text-secondary">
           This diagram contains resource URLs, markup, node metadata, or custom configuration. Show
@@ -301,9 +302,9 @@ export default function MermaidViewer({ text, title, variant = "panel" }: Mermai
               onClick={handleCopySource}
             >
               {copied ? (
-                <Check className="size-3.5 text-success" aria-hidden="true" />
+                <AppIcon icon={Tick02Icon} className="size-3.5 text-success" aria-hidden="true" />
               ) : (
-                <Copy className="size-3.5" aria-hidden="true" />
+                <AppIcon icon={Copy01Icon} className="size-3.5" aria-hidden="true" />
               )}
             </IconButton>
             <IconButton
@@ -312,7 +313,7 @@ export default function MermaidViewer({ text, title, variant = "panel" }: Mermai
               label="Expand diagram"
               onClick={(event) => handleExpand(event.currentTarget)}
             >
-              <Maximize2 className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={ArrowExpand01Icon} className="size-3.5" aria-hidden="true" />
             </IconButton>
           </div>
         ) : null}
@@ -369,9 +370,9 @@ export default function MermaidViewer({ text, title, variant = "panel" }: Mermai
               onClick={handleCopySource}
             >
               {copied ? (
-                <Check className="size-3.5 text-success" aria-hidden="true" />
+                <AppIcon icon={Tick02Icon} className="size-3.5 text-success" aria-hidden="true" />
               ) : (
-                <Copy className="size-3.5" aria-hidden="true" />
+                <AppIcon icon={Copy01Icon} className="size-3.5" aria-hidden="true" />
               )}
             </IconButton>
             <IconButton
@@ -381,7 +382,7 @@ export default function MermaidViewer({ text, title, variant = "panel" }: Mermai
               disabled={zoom <= 0.5}
               onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))}
             >
-              <Minus className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={MinusSignIcon} className="size-3.5" aria-hidden="true" />
             </IconButton>
             <span className="min-w-10 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
             <IconButton
@@ -391,7 +392,7 @@ export default function MermaidViewer({ text, title, variant = "panel" }: Mermai
               disabled={zoom >= 3}
               onClick={() => setZoom((z) => Math.min(3, Math.round((z + 0.25) * 100) / 100))}
             >
-              <Plus className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={PlusSignIcon} className="size-3.5" aria-hidden="true" />
             </IconButton>
             {zoom !== 1 ? (
               <IconButton
@@ -400,7 +401,7 @@ export default function MermaidViewer({ text, title, variant = "panel" }: Mermai
                 label="Reset zoom"
                 onClick={() => setZoom(1)}
               >
-                <RotateCcw className="size-3.5" aria-hidden="true" />
+                <AppIcon icon={ArrowTurnBackwardIcon} className="size-3.5" aria-hidden="true" />
               </IconButton>
             ) : null}
             <IconButton
@@ -409,7 +410,7 @@ export default function MermaidViewer({ text, title, variant = "panel" }: Mermai
               label="Expand diagram"
               onClick={(event) => handleExpand(event.currentTarget)}
             >
-              <Maximize2 className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={ArrowExpand01Icon} className="size-3.5" aria-hidden="true" />
             </IconButton>
           </div>
         </div>
@@ -422,7 +423,7 @@ export default function MermaidViewer({ text, title, variant = "panel" }: Mermai
             className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-center"
           >
             <span className="grid size-10 place-items-center rounded-lg bg-neutral text-secondary">
-              <AlertCircle className="size-4" aria-hidden="true" />
+              <AppIcon icon={AlertCircleIcon} className="size-4" aria-hidden="true" />
             </span>
             <p className="max-w-md text-body text-secondary wrap-anywhere">
               {errorMessage ?? "Could not render Mermaid diagram."}

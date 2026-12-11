@@ -1,3 +1,5 @@
+import { ArrowDown01Icon, MinusSignIcon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import type {
   ComponentProps,
   HTMLAttributes,
@@ -10,7 +12,6 @@ import { Select as BaseSelect } from "@base-ui/react/select"
 import { Slider as BaseSlider } from "@base-ui/react/slider"
 import { Switch as BaseSwitch } from "@base-ui/react/switch"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Check, ChevronDown, Minus } from "lucide-react"
 import { cn } from "~/lib/utils"
 
 // ============================================================================
@@ -34,7 +35,7 @@ export function Checkbox({ className, indeterminate, ...props }: CheckboxProps) 
       {...props}
     >
       <BaseCheckbox.Indicator data-slot="checkbox-indicator" className="grid place-items-center">
-        {indeterminate ? <Minus className="size-3 stroke-[2.5]" /> : <Check className="size-3 stroke-[2.5]" />}
+        {indeterminate ? <AppIcon icon={MinusSignIcon} className="size-3 stroke-[2.5]" /> : <AppIcon icon={Tick02Icon} className="size-3 stroke-[2.5]" />}
       </BaseCheckbox.Indicator>
     </BaseCheckbox.Root>
   )
@@ -222,7 +223,7 @@ export function Select({
           className="truncate data-placeholder:text-secondary"
         />
         <BaseSelect.Icon className="shrink-0 text-secondary">
-          <ChevronDown className="size-3.5 opacity-70" />
+          <AppIcon icon={ArrowDown01Icon} className="size-3.5 opacity-70" />
         </BaseSelect.Icon>
       </BaseSelect.Trigger>
       <BaseSelect.Portal>
@@ -277,7 +278,7 @@ function SelectItem({ className, children, ...props }: SelectItemProps) {
       <BaseSelect.ItemText className="min-w-0 truncate">{children}</BaseSelect.ItemText>
       <span aria-hidden="true" className="flex w-4 shrink-0 items-center justify-center">
         <BaseSelect.ItemIndicator className="flex shrink-0 items-center text-accent">
-          <Check className="size-3.5" />
+          <AppIcon icon={Tick02Icon} className="size-3.5" />
         </BaseSelect.ItemIndicator>
       </span>
     </BaseSelect.Item>
