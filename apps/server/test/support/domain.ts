@@ -3,6 +3,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
+import * as Scope from "effect/Scope";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Routines from "../../src/automation/Routines.js";
 import * as Extract from "../../src/files/Extract.js";
@@ -19,9 +20,10 @@ import type { McpClientCapability } from "../../src/platform/DoMcpClient.js";
 import * as Guards from "../../src/runtime/Guards.js";
 import * as Subagents from "../../src/runtime/Subagents.js";
 import * as Settings from "../../src/storage/Settings.js";
-import { makeDomainRuntime } from "../../src/platform/DomainRuntime.js";
 import type { WorkerEnv } from "../../src/worker-env.js";
-import type { DomainRuntime, DoSeed } from "../../src/platform/DomainRuntime.js";
+import { makeDoRuntime, type DoRuntime } from "../../src/do/runtime.js";
+import * as DomainEvents from "../../src/platform/DomainEvents.js";
+import * as DoSessions from "../../src/platform/DoSessions.js";
 import type { DoScheduler, ScheduledTask } from "../../src/platform/DoTasks.js";
 import type { SessionCommands } from "../../src/platform/DoSessions.js";
 
@@ -68,6 +70,57 @@ const commandsOf = (callbacks: SessionCallbacks): SessionCommands => ({
   syncModel: (sessionId) => Effect.promise(() => callbacks.syncModel(sessionId)),
   notifyOwner: (title, body, urgency, sessionId) => Effect.promise(() => callbacks.notifyOwner(title, body, urgency, sessionId)),
 });
+
+/** What a test hands the DO runtime: storage and bindings, a scheduler, and stand-ins for the events sink and session commands. */
+export interface DoSeed {
+  readonly ctx: DurableObjectState;
+  readonly env: WorkerEnv;
+  readonly scheduler: DoScheduler;
+  readonly announce: DomainEvents.DomainEventSink;
+  readonly sessions: SessionCommands;
+  readonly mcpClient: McpClientCapability;
+}
+
+export type DomainRuntime = DoRuntime;
+
+const askScheduler = { set: () => Promise.resolve(undefined) };
+
+/**
+ * The Durable Object's own runtime over a test seed: the harness and lifecycle are never reached by these domain tests,
+ * and the seed's events sink and session commands replace the DO's once it is built.
+ */
+export const makeDomainRuntime = (seed: DoSeed): DomainRuntime => {
+  const runtime = makeDoRuntime({
+    ctx: seed.ctx,
+    env: seed.env,
+    scheduler: { ...askScheduler, ...seed.scheduler },
+    mcpClient: seed.mcpClient,
+    harness: {} as never,
+    lifecycle: { start: () => Promise.resolve() },
+    owner: () => "owner@test",
+    state: {
+      runningSessions: new Set(),
+      queuedSessions: new Set(),
+      wakingSessions: new Set(),
+      backgroundSessions: new Set(),
+      reconciledSessions: new Set(),
+      lastOperationId: new Map(),
+      syncedModels: new Map(),
+      naming: new Set(),
+      warn: () => Effect.void,
+    },
+  });
+  runtime.runSync(
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      yield* Effect.gen(function* () {
+        yield* (yield* DomainEvents.DomainEvents).listen(seed.announce);
+        yield* (yield* DoSessions.DoSessions).serve(seed.sessions);
+      }).pipe(Scope.provide(scope));
+    }),
+  );
+  return runtime;
+};
 
 export type TestSeedOverrides = Partial<Pick<DoSeed, "scheduler" | "mcpClient">> &
   Pick<DoSeed, "ctx" | "env"> & {

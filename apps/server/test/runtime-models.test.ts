@@ -7,7 +7,7 @@ import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 import { describe, expect, it } from "vitest";
 import type { TockDO } from "../src/do/index.js";
-import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
+import { makeDomainRuntime } from "./support/domain.js";
 import { decodeVaultCredential, encodeVaultCredential } from "../src/runtime/credentials.js";
 import { DEFAULT_MODEL, usesDemo } from "../src/runtime/model-spec.js";
 import { Models } from "../src/runtime/Models.js";

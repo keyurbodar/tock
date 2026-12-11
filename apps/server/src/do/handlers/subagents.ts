@@ -1,15 +1,14 @@
 import * as Effect from "effect/Effect";
 import { Threads } from "../../channels/Threads.js";
 import { Subagents } from "../../runtime/Subagents.js";
-import { cancelSubagentTask } from "../context.js";
-import { DoContext } from "./DoContext.js";
+import { cancelSubagentTask, DoInstance } from "../DoInstance.js";
 import { asRpcFailure } from "./failure.js";
 import type { Payload } from "./types.js";
 
 /** Aborts a child run in the harness; the slot is released by the caller. */
 const cancelRun = Effect.fnUntraced(function* (taskId: string, conversationId: string) {
-  const ctx = yield* DoContext;
-  return yield* cancelSubagentTask(ctx, taskId, conversationId).pipe(asRpcFailure);
+  const { harness } = yield* DoInstance;
+  return yield* cancelSubagentTask(harness, taskId, conversationId).pipe(asRpcFailure);
 });
 
 export const subagentHandlers = {

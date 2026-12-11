@@ -17,7 +17,7 @@ import { formatFileRef } from "../src/files/file-model.js";
 import { Writers } from "../src/files/Writers.js";
 import type { Files } from "../src/files/Files.js";
 import type { Settings } from "../src/storage/Settings.js";
-import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
+import type { DomainRuntime } from "./support/domain.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { Visuals } from "../src/storage/Visuals.js";
 import type { Workspace } from "../src/files/Workspace.js";

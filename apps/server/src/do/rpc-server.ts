@@ -1,34 +1,17 @@
-import { RpcProtocol, type RequestTag } from "@kiko/protocol";
+import type { UnaryTag } from "@kiko/protocol";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Headers from "effect/http/Headers";
 import * as Layer from "effect/Layer";
-import * as ManagedRuntime from "effect/ManagedRuntime";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcMessage from "effect/rpc/RpcMessage";
 import * as RpcServer from "effect/rpc/RpcServer";
-import type { KikoContext } from "./context.js";
-import { DoContext } from "./handlers/DoContext.js";
-import { HandlersLayer } from "./handlers/index.js";
-import type { DoRuntime } from "./runtime.js";
+import { HandlersLayer, UnaryProtocol } from "./handlers/index.js";
 
-type Rpcs = RpcGroup.Rpcs<typeof RpcProtocol>;
-
-class DoRpcServer extends Context.Service<DoRpcServer, RpcServer.RpcServer<Rpcs>>()(
-  "@kiko/server/do/rpc-server/DoRpcServer",
-) {}
-
-/** Unary methods answered by `RpcServer.makeNoSerialization` over the RpcProtocol handlers, on the DO's own runtime. */
-export interface DoRpc {
-  readonly call: (tag: RequestTag, payload: Record<string, unknown>) => Promise<unknown>;
-}
-
-interface Pending {
-  readonly resolve: (value: unknown) => void;
-  readonly reject: (error: unknown) => void;
-}
+type Rpcs = RpcGroup.Rpcs<typeof UnaryProtocol>;
 
 /** The error a socket frame reports: a domain failure keeps its code, a defect stays an Error. */
 const rejection = (cause: Cause.Cause<unknown>): unknown => {
@@ -40,42 +23,39 @@ const rejection = (cause: Cause.Cause<unknown>): unknown => {
   return Cause.squash(cause);
 };
 
-export function makeDoRpc(domain: DoRuntime, ctx: KikoContext): DoRpc {
-  const pending = new Map<string, Pending>();
+/** Unary methods answered by `RpcServer.makeNoSerialization` over the RpcProtocol handlers, inside the DO's runtime. */
+export class DoRpc extends Context.Service<
+  DoRpc,
+  { readonly call: (tag: UnaryTag, payload: Record<string, unknown>) => Effect.Effect<unknown> }
+>()("@kiko/server/do/rpc-server/DoRpc") {}
+
+const make = Effect.gen(function* () {
+  const pending = new Map<string, Deferred.Deferred<unknown>>();
   let next = 0;
-  const settle = (response: RpcMessage.FromServer<Rpcs>) =>
-    Effect.sync(() => {
-      if (response._tag === "Defect") {
-        // A server-level defect ends every request in flight; none may wait forever.
-        for (const waiting of pending.values()) waiting.reject(new Error(String(response.defect)));
-        pending.clear();
-        return;
-      }
-      if (response._tag !== "Exit") return;
-      const waiting = pending.get(String(response.requestId));
-      if (!waiting) return;
-      pending.delete(String(response.requestId));
-      const exit = response.exit as Exit.Exit<unknown, unknown>;
-      if (Exit.isFailure(exit)) return waiting.reject(rejection(exit.cause));
-      waiting.resolve(exit.value);
-    });
-  const runtime = ManagedRuntime.make(
-    Layer.effect(DoRpcServer, RpcServer.makeNoSerialization(RpcProtocol, { onFromServer: settle, concurrency: "unbounded", disableFatalDefects: true })).pipe(
-      Layer.provide(HandlersLayer),
-      Layer.provide(Layer.succeed(DoContext, ctx)),
-      Layer.provide(Layer.effectContext(domain.contextEffect)),
-    ),
-  );
-  return {
-    call: (tag, payload) =>
-      new Promise((resolve, reject) => {
-        const id = String((next += 1));
-        pending.set(id, { resolve, reject });
-        runtime.runFork(
-          DoRpcServer.use((server) =>
-            server.write(0, { _tag: "Request", id: RpcMessage.RequestId(id), tag, payload, headers: Headers.empty } as never),
-          ),
-        );
-      }),
-  };
-}
+  const settle = Effect.fnUntraced(function* (response: RpcMessage.FromServer<Rpcs>) {
+    if (response._tag === "Defect") {
+      // A server-level defect ends every request in flight; none may wait forever.
+      const waiting = [...pending.values()];
+      pending.clear();
+      for (const deferred of waiting) yield* Deferred.die(deferred, new Error(String(response.defect)));
+      return;
+    }
+    if (response._tag !== "Exit") return;
+    const deferred = pending.get(String(response.requestId));
+    if (!deferred) return;
+    pending.delete(String(response.requestId));
+    const exit = response.exit as Exit.Exit<unknown, unknown>;
+    yield* Exit.isFailure(exit) ? Deferred.die(deferred, rejection(exit.cause)) : Deferred.succeed(deferred, exit.value);
+  });
+  const server = yield* RpcServer.makeNoSerialization(UnaryProtocol, { onFromServer: settle, concurrency: "unbounded", disableFatalDefects: true });
+  const call = Effect.fn("DoRpc.call")(function* (tag: UnaryTag, payload: Record<string, unknown>) {
+    const id = String((next += 1));
+    const deferred = yield* Deferred.make<unknown>();
+    pending.set(id, deferred);
+    yield* server.write(0, { _tag: "Request", id: RpcMessage.RequestId(id), tag, payload, headers: Headers.empty } as never);
+    return yield* Deferred.await(deferred);
+  });
+  return DoRpc.of({ call });
+});
+
+export const layer = Layer.effect(DoRpc, make).pipe(Layer.provide(HandlersLayer));

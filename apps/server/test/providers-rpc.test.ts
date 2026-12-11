@@ -6,7 +6,7 @@ import type { TockDO } from "../src/do/index.js";
 import { PiError } from "../src/do/DoInstance.js";
 import { providerHandlers } from "../src/do/handlers/providers.js";
 import { SessionOps } from "../src/do/SessionOps.js";
-import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
+import { makeDomainRuntime } from "./support/domain.js";
 import { Models } from "../src/runtime/Models.js";
 import type { WorkerEnv } from "../src/worker-env.js";
 import { testSeed } from "./support/domain.js";

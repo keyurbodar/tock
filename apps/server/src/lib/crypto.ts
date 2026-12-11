@@ -3,7 +3,6 @@ import * as Base64 from "effect/encoding/Base64";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Hex from "effect/encoding/Hex";
 import * as Result from "effect/Result";
-import { createSingleFlightCache } from "./effect.js";
 
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder();
@@ -86,22 +85,20 @@ export function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-const hmacKeyCache = createSingleFlightCache<string, CryptoKey>({
-  capacity: 64,
-  lookup: async (cacheKey) => {
-    const sep = cacheKey.indexOf("\0");
-    const domain = cacheKey.slice(0, sep);
-    const secret = cacheKey.slice(sep + 1);
-    const material = await sha256Bytes(`${domain}:${secret}`);
-    return crypto.subtle.importKey("raw", material, { name: "HMAC", hash: "SHA-256" }, false, [
-      "sign",
-      "verify",
-    ]);
-  },
-});
+const HMAC_KEY_CAPACITY = 64;
+const hmacKeys = new Map<string, Promise<CryptoKey>>();
 
 function importDomainHmacKey(secret: string, domain: string): Promise<CryptoKey> {
-  return hmacKeyCache.get(`${domain}\0${secret}`);
+  const cacheKey = `${domain}\0${secret}`;
+  const known = hmacKeys.get(cacheKey);
+  if (known) return known;
+  const key = sha256Bytes(`${domain}:${secret}`).then((material) =>
+    crypto.subtle.importKey("raw", material, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]),
+  );
+  hmacKeys.set(cacheKey, key);
+  if (hmacKeys.size > HMAC_KEY_CAPACITY) hmacKeys.delete(hmacKeys.keys().next().value!);
+  key.catch(() => hmacKeys.delete(cacheKey));
+  return key;
 }
 
 export interface HmacTokenCodec<T> {
