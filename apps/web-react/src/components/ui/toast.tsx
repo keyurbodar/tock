@@ -58,8 +58,6 @@ export type ThreadToastData = {
   expandableDescriptionTrigger?: boolean
   actionLayout?: "inline" | "stacked-end"
   actionVariant?: ButtonVariant
-  /** Legacy Kiko field kept for backward-compatible callers; not rendered on its own. */
-  detail?: string
 }
 
 type BaseToastManager = ReturnType<typeof Toast.createToastManager<ThreadToastData>>
@@ -817,13 +815,10 @@ function AnchoredToasts() {
 }
 
 // ---------------------------------------------------------------------------
-// Backward-compatible imperative API (Kiko's pre-port surface).
+// Imperative API.
 // ---------------------------------------------------------------------------
 
 export type ToastType = "info" | "success" | "warning" | "error"
-
-/** Legacy alias kept so older Kiko callers keep compiling. */
-export type ToastExtraData = ThreadToastData
 
 export interface ToastInput {
   readonly id?: string

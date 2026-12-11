@@ -34,14 +34,8 @@ function readStoredWidth(storageKey: string): number | null {
   try {
     const raw = window.localStorage.getItem(storageKey)
     if (raw === null) return null
-    try {
-      const value: unknown = JSON.parse(raw)
-      return typeof value === "number" && Number.isFinite(value) ? value : null
-    } catch {
-      // Tolerate widths written as a plain number by older builds.
-      const legacy = Number(raw)
-      return Number.isFinite(legacy) && legacy > 0 ? legacy : null
-    }
+    const value = Number(raw)
+    return Number.isFinite(value) && value > 0 ? value : null
   } catch (error) {
     console.error("Could not read persisted panel width.", error)
     return null
