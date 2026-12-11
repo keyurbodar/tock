@@ -21,6 +21,7 @@ import { AnchoredToastProvider, ToastProvider } from "~/components/ui/toast"
 import { TooltipProvider } from "~/components/ui/tooltip"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { chunkLoadState, isChunkLoadError, lazyChunk } from "~/lib/chunkReloadGuard"
+import { loadExplore, loadRoutineDetail, loadRoutines } from "~/lib/route-chunks"
 import yukiFujiSvg from "../public/brand/yuki-fuji.svg?raw"
 
 const LazyAppShell = lazyChunk(() =>
@@ -34,28 +35,28 @@ const LazyThreadScreen = lazyChunk(() =>
 )
 
 const LazyExplorePage = lazyChunk(() =>
-  import("~/pages/explore").then((m) => ({ default: m.ExplorePage })),
+  loadExplore().then((m) => ({ default: m.ExplorePage })),
 )
 const LazyExploreCategoryPage = lazyChunk(() =>
-  import("~/pages/explore").then((m) => ({ default: m.ExploreCategoryPage })),
+  loadExplore().then((m) => ({ default: m.ExploreCategoryPage })),
 )
 const LazyYourPluginsPage = lazyChunk(() =>
-  import("~/pages/explore").then((m) => ({ default: m.YourPluginsPage })),
+  loadExplore().then((m) => ({ default: m.YourPluginsPage })),
 )
 const LazyConnectorDetailPage = lazyChunk(() =>
-  import("~/pages/explore").then((m) => ({ default: m.ConnectorDetailPage })),
+  loadExplore().then((m) => ({ default: m.ConnectorDetailPage })),
 )
 const LazyPluginDetailPage = lazyChunk(() =>
-  import("~/pages/explore").then((m) => ({ default: m.PluginDetailPage })),
+  loadExplore().then((m) => ({ default: m.PluginDetailPage })),
 )
 const LazySkillDetailPage = lazyChunk(() =>
-  import("~/pages/explore").then((m) => ({ default: m.SkillDetailPage })),
+  loadExplore().then((m) => ({ default: m.SkillDetailPage })),
 )
 const LazyScheduledTasksPage = lazyChunk(() =>
-  import("~/pages/scheduled").then((m) => ({ default: m.ScheduledTasksPage })),
+  loadRoutines().then((m) => ({ default: m.ScheduledTasksPage })),
 )
 const LazyRoutineDetailPage = lazyChunk(() =>
-  import("~/pages/scheduled/RoutineDetailPage").then((m) => ({ default: m.RoutineDetailPage })),
+  loadRoutineDetail().then((m) => ({ default: m.RoutineDetailPage })),
 )
 
 function PageSuspense({ children }: { readonly children: ReactNode }) {

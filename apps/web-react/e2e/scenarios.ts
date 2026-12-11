@@ -401,7 +401,35 @@ const commandPalette: Scenario = {
   },
 }
 
+/** B7: the shell warms likely-next chunks when idle, and a speculative fetch that fails never reloads the page. */
+const idlePrefetch: Scenario = {
+  name: "idle-prefetch",
+  covers: "B7: idle prefetch without reload on speculative failure",
+  run: async ({ open }) => {
+    const session = await open({
+      host: "https://kiko.test",
+      setup: async (context) => {
+        await seedLocalStorage({ "kiko.onboarding.done.v1": "1" })(context)
+        // The Explore chunk fails, as it would across a deploy.
+        await context.route(/\/assets\/explore-[\w-]+\.js$/, (route) => route.abort("connectionreset"))
+        // Counts documents: a reload runs this again.
+        await context.addInitScript(() => sessionStorage.setItem("e2e.loads", String(Number(sessionStorage.getItem("e2e.loads") ?? "0") + 1)))
+      },
+    })
+    const { page } = session
+    await page.locator("aside").first().waitFor({ timeout: 10_000 })
+    const deadline = Date.now() + 6_000
+    const fetched = () => ["CommandPalette-", "SettingsDialog-", "scheduled-", "explore-"].filter((name) => session.requests.some((r) => r.url().includes(`/assets/${name}`)))
+    while (fetched().length < 4 && Date.now() < deadline) await page.waitForTimeout(200)
+    assert(fetched().length === 4, `idle prefetch fetched only ${fetched().join(", ") || "nothing"}`)
+    await page.waitForTimeout(1_000)
+    const loads = await page.evaluate(() => sessionStorage.getItem("e2e.loads"))
+    assert(loads === "1", `a failed speculative prefetch reloaded the page (${loads} loads)`)
+  },
+}
+
 export const scenarios: Scenario[] = [
+  idlePrefetch,
   commandPalette,
   notABackend,
   headlessClerk,
