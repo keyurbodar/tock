@@ -46,7 +46,7 @@ export async function canaryOutbound(request: Request): Promise<Response> {
  * outbound socket through the test's outbound service) and times it until the first RPC answer.
  */
 async function probeSocket(origin: string, accessKey: string) {
-  const protocols = ["kiko.v3", `kiko.auth.${Buffer.from(accessKey, "utf8").toString("base64url")}`];
+  const protocols = ["kiko.v4", `kiko.auth.${Buffer.from(accessKey, "utf8").toString("base64url")}`];
   const started = performance.now();
   return new Promise<{ status: number; protocol: string | null; exit?: string; ms: number | null; closed?: string }>((resolve) => {
     const ws = new WebSocket(`${origin.replace(/^http/, "ws")}/ws`, protocols);
@@ -79,7 +79,7 @@ function rawHandshake(origin: string, accessKey: string): Promise<{ status: numb
         upgrade: "websocket",
         "sec-websocket-version": "13",
         "sec-websocket-key": Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64"),
-        "sec-websocket-protocol": `kiko.v3, kiko.auth.${Buffer.from(accessKey, "utf8").toString("base64url")}`,
+        "sec-websocket-protocol": `kiko.v4, kiko.auth.${Buffer.from(accessKey, "utf8").toString("base64url")}`,
       },
     });
     req.on("upgrade", (res, socket) => {
@@ -98,7 +98,7 @@ function rawHandshake(origin: string, accessKey: string): Promise<{ status: numb
 
 /** Keeps a socket open for up to \`ms\` and reports how it ended (close code and reason) and when. */
 function holdSocket(origin: string, accessKey: string, ms: number) {
-  const protocols = ["kiko.v3", `kiko.auth.${Buffer.from(accessKey, "utf8").toString("base64url")}`];
+  const protocols = ["kiko.v4", `kiko.auth.${Buffer.from(accessKey, "utf8").toString("base64url")}`];
   const started = performance.now();
   return new Promise<{ opened: boolean; closedAtMs: number | null; close: string | null }>((resolve) => {
     let opened = false;

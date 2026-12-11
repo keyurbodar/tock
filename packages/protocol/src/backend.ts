@@ -3,13 +3,13 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 
 /** The wire protocol this backend speaks (contract C1). A client refuses a backend whose health reports less. */
-export const KIKO_PROTOCOL = 3
+export const KIKO_PROTOCOL = 4
 
 /** HTTP header a client sends with its protocol; a backend answers a different value with 426 (contract C3). */
 export const KIKO_PROTOCOL_HEADER = "x-kiko-protocol"
 
 /** WebSocket subprotocol the backend selects on a successful upgrade (contract C2). */
-export const KIKO_WS_PROTOCOL = "kiko.v3"
+export const KIKO_WS_PROTOCOL = "kiko.v4"
 
 const WS_AUTH_PREFIX = "kiko.auth."
 

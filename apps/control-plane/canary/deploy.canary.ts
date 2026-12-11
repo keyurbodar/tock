@@ -91,7 +91,7 @@ afterAll(async () => {
 });
 
 describe("canary on real Cloudflare", () => {
-  it("fresh: the connect job deploys, waits for reachability, and serves protocol 3 with subprotocol auth", async () => {
+  it("fresh: the connect job deploys, waits for reachability, and serves protocol 4 with subprotocol auth", async () => {
     const posted = performance.now();
     const res = await control("/api/control/cloudflare/connect", {
       method: "POST",
@@ -123,12 +123,12 @@ describe("canary on real Cloudflare", () => {
     expect(backend.backendOrigin).toBe(`https://${canary.BACKEND_WORKER_NAME}.hubblock.workers.dev`);
 
     const { cold } = await coldThenWarm(backend.backendOrigin, "fresh 0.3.0");
-    expect(JSON.parse(cold.body)).toMatchObject({ ok: true, protocol: 3, version: "0.3.0" });
+    expect(JSON.parse(cold.body)).toMatchObject({ ok: true, protocol: 4, version: "0.3.0" });
     report("server_timing", { timing: cold.timing });
 
     const socket = await socketRpc(backend.backendOrigin, backend.accessKey);
     report("subprotocol_rpc", socket);
-    expect(socket).toMatchObject({ status: 101, protocol: "kiko.v3", exit: "Success" });
+    expect(socket).toMatchObject({ status: 101, protocol: "kiko.v4", exit: "Success" });
     const refused = await handshake(backend.backendOrigin, "not-the-key");
     report("subprotocol_wrong_key", refused);
     expect(refused.status).toBe(401);
@@ -159,7 +159,7 @@ describe("canary on real Cloudflare", () => {
     report("handshake_after_upgrade", await handshake(backend!.backendOrigin, backend!.accessKey));
     const socket = await socketRpc(backend!.backendOrigin, backend!.accessKey);
     report("subprotocol_rpc_after_upgrade", socket);
-    expect(socket).toMatchObject({ status: 101, protocol: "kiko.v3", exit: "Success" });
+    expect(socket).toMatchObject({ status: 101, protocol: "kiko.v4", exit: "Success" });
   });
 
   it("upgrade race: what a socket sees in the seconds right after an in-place upgrade", async () => {
