@@ -7,9 +7,10 @@ import type * as SubscriptionRef from "effect/SubscriptionRef"
 import * as AuthSession from "~/backend/AuthSession"
 import * as BackendConfig from "~/backend/BackendConfig"
 import * as BackendSync from "~/backend/BackendSync"
+import * as Connection from "~/backend/connection-layer"
 import * as ControlPlane from "~/backend/ControlPlane"
 
-const AppLayer = BackendSync.layer.pipe(
+const AppLayer = Layer.mergeAll(BackendSync.layer, Connection.layer).pipe(
   Layer.provideMerge(ControlPlane.layer),
   Layer.provideMerge(AuthSession.layer),
   Layer.provideMerge(BackendConfig.layer),

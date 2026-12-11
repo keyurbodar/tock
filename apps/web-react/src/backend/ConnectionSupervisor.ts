@@ -1,0 +1,436 @@
+import {
+  BackendHealth,
+  KIKO_API,
+  KIKO_PROTOCOL,
+  kikoWsProtocols,
+  RpcProtocol,
+  type AppEvent,
+  type ChatEvent,
+  type PayloadOf,
+  type RequestTag,
+  type ResponseOf,
+} from "@kiko/protocol"
+import * as Cause from "effect/Cause"
+import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as PubSub from "effect/PubSub"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientError from "effect/http/HttpClientError"
+import * as HttpClientResponse from "effect/http/HttpClientResponse"
+import * as RpcClient from "effect/rpc/RpcClient"
+import * as RpcClientError from "effect/rpc/RpcClientError"
+import * as RpcSerialization from "effect/rpc/RpcSerialization"
+import * as Socket from "effect/socket/Socket"
+import { AuthSession, type AuthState } from "./AuthSession"
+import { BackendConfig } from "./BackendConfig"
+import {
+  ConnectionBlockedError,
+  ConnectionTransientError,
+  RequestError,
+  type ConnectionPhase,
+} from "./connection-model"
+
+/** The methods whose answer is a stream, and what each stream carries. */
+interface Streamed {
+  readonly "chat.subscribe": ChatEvent
+  readonly "events.subscribe": AppEvent
+}
+export type EventOf<Tag extends RequestTag> = Tag extends keyof Streamed ? Streamed[Tag] : never
+
+type Method = (
+  payload: never,
+) =>
+  | Effect.Effect<unknown, RpcClientError.RpcClientError | RequestError>
+  | Stream.Stream<unknown, RpcClientError.RpcClientError | RequestError>
+
+/** One open socket's client, published for as long as the socket lives (t3code's `RpcSession`). */
+interface Session {
+  readonly generation: number
+  readonly client: Record<string, Method>
+  readonly closing: { value: boolean }
+}
+
+/** Where and how to dial. A hosted app never falls back to its own origin (H4). */
+interface Endpoint {
+  readonly origin: string
+  readonly wsUrl: string
+  readonly accessKey: Option.Option<string>
+}
+
+const RECONNECT = Schedule.min([Schedule.exponential("400 millis"), Schedule.spaced("8 seconds")]).pipe(Schedule.jittered)
+const STREAM_RETRY = Schedule.min([Schedule.exponential("1 second"), Schedule.spaced("30 seconds")]).pipe(Schedule.jittered)
+const HEALTH_TIMEOUT = "8 seconds"
+const CALL_TIMEOUT_MS = 15_000
+const WAIT_OPEN = "5 seconds"
+const LIVENESS_TIMEOUT = "8 seconds"
+/** A socket that lived this long resets the backoff; a shorter one keeps backing off instead of tight-looping. */
+const STABLE_AFTER_MS = 5_000
+
+const connectionLost = () => new RequestError({ code: "disconnected", message: "Connection lost" })
+
+const asRequestError = (cause: unknown): RequestError => {
+  if (Schema.is(RequestError)(cause)) return cause
+  if (typeof cause === "object" && cause !== null && "code" in cause && typeof cause.code === "string") {
+    const message = "message" in cause && typeof cause.message === "string" ? cause.message : String(cause)
+    return new RequestError({ code: cause.code, message })
+  }
+  return new RequestError({ code: "failed", message: cause instanceof Error ? cause.message : String(cause) })
+}
+
+const isTransportFailure = (cause: Cause.Cause<unknown>): boolean =>
+  cause.reasons.length > 0 && cause.reasons.every((reason) => reason._tag === "Fail" && Schema.is(RpcClientError.RpcClientError)(reason.error))
+
+/** A server refusal ends a stream for this session: retrying re-asks the same refusal forever. */
+const isRpcFailure = (cause: Cause.Cause<unknown>): boolean =>
+  cause.reasons.some(
+    (reason) => reason._tag === "Fail" && typeof reason.error === "object" && reason.error !== null && "_tag" in reason.error && reason.error._tag === "RpcFailure",
+  )
+
+const DohAnswer = Schema.Struct({ Status: Schema.Number, Answer: Schema.optionalKey(Schema.Array(Schema.Unknown)) })
+
+const isLoopback = (host: string) => host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost")
+
+export class ConnectionSupervisor extends Context.Service<
+  ConnectionSupervisor,
+  {
+    readonly phase: SubscriptionRef.SubscriptionRef<ConnectionPhase>
+    /** Every app announcement, from one shared `events.subscribe` per session. */
+    readonly appEvents: PubSub.PubSub<AppEvent>
+    /** One unary call on the live session; waits briefly for a socket, then fails `disconnected`. */
+    readonly call: <Tag extends RequestTag>(tag: Tag, payload: PayloadOf<Tag>) => Effect.Effect<ResponseOf<Tag>, RequestError>
+    /** A subscription that follows the connection: it restarts on every new session and ends only when interrupted. */
+    readonly stream: <Tag extends "chat.subscribe">(tag: Tag, payload: () => PayloadOf<Tag>) => Stream.Stream<EventOf<Tag>>
+    /** Dial now: the user pressed Retry, or something the supervisor waits on changed. */
+    readonly wake: Effect.Effect<void>
+  }
+>()("@kiko/web-react/backend/ConnectionSupervisor") {}
+
+export const layer = Layer.effect(
+  ConnectionSupervisor,
+  Effect.gen(function* () {
+    const auth = yield* AuthSession
+    const config = yield* BackendConfig
+    const http = yield* HttpClient.HttpClient
+    const phase = yield* SubscriptionRef.make<ConnectionPhase>({ _tag: "Idle" })
+    const session = yield* SubscriptionRef.make(Option.none<Session>())
+    const appEvents = yield* PubSub.unbounded<AppEvent>()
+    const wakeups = yield* SubscriptionRef.make(0)
+    const wake = SubscriptionRef.update(wakeups, (n) => n + 1)
+    const nextWake = SubscriptionRef.changes(wakeups).pipe(Stream.drop(1), Stream.runHead, Effect.asVoid)
+
+    // Background tabs throttle timers, so deadlines count visible time only.
+    let hiddenTotal = 0
+    let hiddenAt: number | undefined = document.hidden ? performance.now() : undefined
+    const hiddenSoFar = () => hiddenTotal + (hiddenAt === undefined ? 0 : performance.now() - hiddenAt)
+    const waitVisible = Effect.fnUntraced(function* (ms: number) {
+      const start = performance.now()
+      const hidden = hiddenSoFar()
+      while (true) {
+        const left = ms - (performance.now() - start - (hiddenSoFar() - hidden))
+        if (left <= 0 && !document.hidden) return
+        yield* Effect.sleep(Duration.millis(Math.max(left, ms / 4)))
+      }
+    })
+
+    // ---- endpoint and checks ----------------------------------------------------------------------------------------
+
+    const prepare = Effect.fn("Connection.prepare")(function* () {
+      if (!auth.enabled) {
+        const scheme = location.protocol === "https:" ? "wss" : "ws"
+        return { origin: location.origin, wsUrl: `${scheme}://${location.host}${KIKO_API.ws()}`, accessKey: Option.none() } satisfies Endpoint
+      }
+      const stored = yield* SubscriptionRef.get(config.current)
+      if (Option.isNone(stored)) return yield* new ConnectionBlockedError({ reason: "no_backend" })
+      const state: AuthState = yield* SubscriptionRef.get(auth.state)
+      // Before Clerk answers, dial only for the user whose session cookie owns this config (B2): never a foreign key.
+      const user =
+        state._tag === "SignedIn" ? Option.some(state.user.id) : state._tag === "SignedOut" ? Option.none() : auth.hintUserId
+      if (Option.isNone(user)) return yield* new ConnectionBlockedError({ reason: "signed_out" })
+      if (user.value !== stored.value.clerkUserId) return yield* new ConnectionBlockedError({ reason: "foreign_backend" })
+      const origin = stored.value.backendOrigin
+      return {
+        origin,
+        wsUrl: `${origin.replace(/^http/i, "ws")}${KIKO_API.ws()}`,
+        accessKey: Option.some(stored.value.accessKey),
+      } satisfies Endpoint
+    })
+
+    /** Why a backend's health is unreachable: DNS that isn't published yet, a CORS refusal, or the network. */
+    const diagnose = Effect.fn("Connection.diagnose")(function* (endpoint: Endpoint) {
+      const host = new URL(endpoint.origin).hostname
+      if (!isLoopback(host)) {
+        const dns = yield* http
+          .get(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`, { headers: { accept: "application/dns-json" } })
+          .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(DohAnswer)), Effect.timeoutOption("4 seconds"), Effect.option, Effect.map(Option.flatten))
+        if (Option.isSome(dns) && (dns.value.Status === 3 || (dns.value.Answer?.length ?? 0) === 0))
+          return new ConnectionTransientError({ reason: "dns_pending" })
+      }
+      // A no-cors request still reaches a live server; if it answers, the earlier failure was the browser's CORS check.
+      const reachable = yield* http.get(`${endpoint.origin}${KIKO_API.health()}`).pipe(
+        Effect.provideService(FetchHttpClient.RequestInit, { mode: "no-cors" }),
+        Effect.timeoutOption("4 seconds"),
+        Effect.option,
+        Effect.map(Option.flatten),
+      )
+      return Option.isSome(reachable)
+        ? new ConnectionBlockedError({ reason: "cors_blocked" })
+        : new ConnectionTransientError({ reason: "network" })
+    })
+
+    const checkHealth = Effect.fn("Connection.checkHealth")(function* (endpoint: Endpoint) {
+      const sent = yield* http.get(`${endpoint.origin}${KIKO_API.health()}`).pipe(Effect.timeoutOption(HEALTH_TIMEOUT), Effect.result)
+      if (sent._tag === "Failure") {
+        const error = sent.failure
+        if (HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError") return yield* yield* diagnose(endpoint)
+        return yield* new ConnectionTransientError({ reason: "network" })
+      }
+      if (Option.isNone(sent.success)) return yield* new ConnectionTransientError({ reason: "timeout" })
+      const response = sent.success.value
+      if (response.status === 503) {
+        const retryAfter = Number(response.headers["retry-after"] ?? "1")
+        return yield* new ConnectionTransientError({
+          reason: "backend_starting",
+          httpStatus: 503,
+          retryAfterMs: Math.max(1, Number.isFinite(retryAfter) ? retryAfter : 1) * 1000,
+        })
+      }
+      if (response.status === 401) return yield* new ConnectionBlockedError({ reason: "unauthorized", httpStatus: 401 })
+      if (response.status === 426) return yield* new ConnectionBlockedError({ reason: "unsupported_version", httpStatus: 426 })
+      if (response.status !== 200) return yield* new ConnectionTransientError({ reason: "network", httpStatus: response.status })
+      const health = yield* HttpClientResponse.schemaBodyJson(BackendHealth)(response).pipe(
+        Effect.mapError(() => new ConnectionBlockedError({ reason: "unsupported_version", httpStatus: 200 })),
+      )
+      if (health.protocol < KIKO_PROTOCOL)
+        return yield* new ConnectionBlockedError({ reason: "unsupported_version", backendProtocol: health.protocol })
+    })
+
+    /** After a socket that never opened: a rejected key reads as 401 on an authenticated GET. */
+    const probeUnauthorized = Effect.fn("Connection.probeUnauthorized")(function* (endpoint: Endpoint) {
+      if (Option.isNone(endpoint.accessKey)) return false
+      const status = yield* http
+        .get(`${endpoint.origin}${KIKO_API.auth()}`, { headers: { authorization: `Bearer ${endpoint.accessKey.value}` } })
+        .pipe(Effect.map((response) => response.status), Effect.timeoutOption("5 seconds"), Effect.option, Effect.map(Option.flatten))
+      return Option.isSome(status) && status.value === 401
+    })
+
+    // ---- one session ------------------------------------------------------------------------------------------------
+
+    let generation = 0
+    const open = Effect.fn("Connection.open")(function* (endpoint: Endpoint, onOpen: () => void) {
+      const ended = yield* Deferred.make<void>()
+      const sessionGeneration = ++generation
+      const closing = { value: false }
+      let connected = false
+      let builtClient: Record<string, Method> | null = null
+      const teardown = Effect.suspend(() => {
+        closing.value = true
+        const current = SubscriptionRef.getUnsafe(session)
+        return Option.isSome(current) && current.value.generation === sessionGeneration ? SubscriptionRef.set(session, Option.none()) : Effect.void
+      })
+      const publish = Effect.suspend(() => {
+        if (!connected || builtClient === null || closing.value) return Effect.void
+        onOpen()
+        return SubscriptionRef.set(session, Option.some({ generation: sessionGeneration, client: builtClient, closing })).pipe(
+          Effect.andThen(SubscriptionRef.set(phase, { _tag: "Connected", generation: sessionGeneration })),
+        )
+      })
+      const hooks = RpcClient.ConnectionHooks.of({
+        onConnect: Effect.suspend(() => {
+          connected = true
+          return publish
+        }),
+        onDisconnect: teardown.pipe(Effect.andThen(Deferred.succeed(ended, undefined)), Effect.asVoid),
+      })
+      const protocols = Option.match(endpoint.accessKey, { onNone: () => undefined, onSome: (key) => [...kikoWsProtocols(key)] })
+      const protocol = Layer.effect(
+        RpcClient.Protocol,
+        RpcClient.makeProtocolSocket({ pingInterval: "15 seconds", pingTimeout: "15 seconds", retryTransientErrors: false, retryPolicy: Schedule.recurs(0) }),
+      ).pipe(
+        Layer.provide(Socket.layerWebSocket(endpoint.wsUrl, { openTimeout: "10 seconds", ...(protocols ? { protocols } : {}) })),
+        Layer.provide(Socket.layerWebSocketConstructorGlobal),
+        Layer.provide(RpcSerialization.layerJson),
+        Layer.provide(Layer.succeed(RpcClient.ConnectionHooks, hooks)),
+      )
+      const context = yield* Layer.build(protocol)
+      const client = yield* RpcClient.make(RpcProtocol).pipe(Effect.provideContext(context))
+      // LIFO: unpublish before RpcClient's finalizer interrupts open streams.
+      yield* Effect.addFinalizer(() => teardown)
+      // oxlint-disable-next-line kiko/no-as-cast -- RpcClient's typed client indexed by tag; each caller narrows by RequestTag
+      builtClient = client as unknown as Record<string, Method>
+      yield* publish
+      yield* Deferred.await(ended)
+    })
+
+    // ---- supervision ------------------------------------------------------------------------------------------------
+
+    const attempt = Effect.fn("Connection.attempt")(function* (attemptNo: number, onOpen: () => void) {
+      yield* SubscriptionRef.set(phase, { _tag: "Connecting", attempt: attemptNo, stage: "checking" })
+      const endpoint = yield* prepare()
+      yield* checkHealth(endpoint)
+      yield* SubscriptionRef.set(phase, { _tag: "Connecting", attempt: attemptNo, stage: "opening" })
+      let opened = false
+      yield* open(endpoint, () => {
+        opened = true
+        onOpen()
+      }).pipe(Effect.scoped)
+      if (!opened && (yield* probeUnauthorized(endpoint))) return yield* new ConnectionBlockedError({ reason: "unauthorized", httpStatus: 401 })
+      return yield* new ConnectionTransientError({ reason: "socket_closed" })
+    })
+
+    const supervise = Effect.gen(function* () {
+      const delays = yield* Schedule.toStepWithSleep(RECONNECT)
+      let attemptNo = 0
+      while (true) {
+        attemptNo++
+        let openedAt: number | null = null
+        const exit = yield* attempt(attemptNo, () => {
+          openedAt = performance.now()
+        }).pipe(Effect.exit)
+        if (exit._tag === "Success") continue
+        const error = Cause.findErrorOption(exit.cause)
+        if (Option.isNone(error)) return yield* Effect.failCause(exit.cause)
+        if (error.value._tag === "ConnectionBlockedError") {
+          yield* SubscriptionRef.set(phase, { _tag: "Blocked", error: error.value })
+          yield* nextWake
+          attemptNo = 0
+          continue
+        }
+        if (openedAt !== null && performance.now() - openedAt >= STABLE_AFTER_MS) attemptNo = 1
+        const delayMs = error.value.retryAfterMs ?? Duration.toMillis(yield* delays(error.value))
+        const now = yield* Clock.currentTimeMillis
+        yield* SubscriptionRef.set(phase, { _tag: "Backoff", error: error.value, retryAtMs: now + delayMs, attempt: attemptNo })
+        yield* Effect.raceFirst(Effect.sleep(Duration.millis(delayMs)), nextWake)
+      }
+    })
+
+    // What the supervisor waits on: sign-in and backend changes, the network coming back, a restored page.
+    const sameAuth = (a: AuthState, b: AuthState) =>
+      a._tag === b._tag && (a._tag !== "SignedIn" || (b._tag === "SignedIn" && a.user.id === b.user.id))
+    yield* Stream.mergeAll(
+      [
+        config.connectionChanges.pipe(Stream.drop(1)),
+        SubscriptionRef.changes(auth.state).pipe(Stream.changesWith(sameAuth), Stream.drop(1)),
+        Stream.fromEventListener(window, "online"),
+        Stream.fromEventListener<PageTransitionEvent>(window, "pageshow").pipe(Stream.filter((event) => event.persisted)),
+      ],
+      { concurrency: "unbounded" },
+    ).pipe(Stream.runForEach(() => wake), Effect.forkScoped)
+
+    // ---- calls and streams ------------------------------------------------------------------------------------------
+
+    const liveSession = SubscriptionRef.changes(session).pipe(
+      Stream.filter(Option.isSome),
+      Stream.map((current) => current.value),
+      Stream.runHead,
+      Effect.timeoutOption(WAIT_OPEN),
+      Effect.map(Option.flatten),
+    )
+
+    const probeLiveness = Effect.fn("Connection.probeLiveness")(function* () {
+      const current = SubscriptionRef.getUnsafe(session)
+      if (Option.isNone(current)) return
+      const method = current.value.client["owner.get"]
+      if (!method) return
+      const probe = method({} as never) as Effect.Effect<unknown, RpcClientError.RpcClientError | RequestError>
+      const alive = yield* probe.pipe(Effect.timeoutOption(LIVENESS_TIMEOUT), Effect.option, Effect.map(Option.flatten))
+      const now = SubscriptionRef.getUnsafe(session)
+      // Only a probe against the still-current session may replace it.
+      if (Option.isNone(alive) && Option.isSome(now) && now.value.generation === current.value.generation) {
+        now.value.closing.value = true
+        yield* SubscriptionRef.set(session, Option.none())
+        yield* wake
+      }
+    })
+
+    const call = <Tag extends RequestTag>(tag: Tag, payload: PayloadOf<Tag>): Effect.Effect<ResponseOf<Tag>, RequestError> =>
+      Effect.gen(function* () {
+        const current = yield* liveSession
+        if (Option.isNone(current)) return yield* connectionLost()
+        const method = current.value.client[tag]
+        if (!method) return yield* connectionLost()
+        const raw = method(payload as never) as Effect.Effect<ResponseOf<Tag>, RpcClientError.RpcClientError | RequestError>
+        const exit = yield* Effect.raceFirst(
+          raw,
+          waitVisible(CALL_TIMEOUT_MS).pipe(Effect.andThen(Effect.forkDetach(probeLiveness())), Effect.andThen(Effect.fail(connectionLost()))),
+        ).pipe(Effect.exit)
+        if (exit._tag === "Success") return exit.value
+        if (Cause.hasInterruptsOnly(exit.cause) || isTransportFailure(exit.cause)) return yield* connectionLost()
+        return yield* asRequestError(Cause.squash(exit.cause))
+      }).pipe(Effect.withSpan(`Connection.call ${tag}`))
+
+    const sessionStream = (tag: RequestTag, read: () => unknown): Stream.Stream<unknown> => {
+      const forSession = (current: Session): Stream.Stream<unknown> => {
+        const method = current.client[tag]
+        if (!method) return Stream.empty
+        const isCurrent = () => !current.closing.value && Option.exists(SubscriptionRef.getUnsafe(session), (s) => s.generation === current.generation)
+        const RETRY = { _tag: "RetryStream" } as const
+        const run = Stream.suspend(() =>
+          isCurrent()
+            ? (method(read() as never) as Stream.Stream<unknown, RpcClientError.RpcClientError | RequestError>).pipe(
+                // A clean server-side end while this session is still open retries instead of going quiet.
+                Stream.concat(Stream.suspend(() => (isCurrent() ? Stream.fail(RETRY) : Stream.empty))),
+              )
+            : Stream.empty,
+        )
+        return run.pipe(
+          Stream.catchCause((cause) => {
+            if (!isCurrent()) return Stream.empty
+            if (Cause.hasInterruptsOnly(cause)) return Stream.failCause(cause)
+            if (isRpcFailure(cause)) return Stream.empty
+            return Stream.fail(RETRY)
+          }),
+          Stream.retry(STREAM_RETRY),
+          Stream.catch(() => Stream.empty),
+        )
+      }
+      return SubscriptionRef.changes(session).pipe(Stream.switchMap(Option.match({ onNone: () => Stream.empty, onSome: forSession })))
+    }
+
+    yield* sessionStream("events.subscribe", () => ({})).pipe(
+      Stream.runForEach((event) => PubSub.publish(appEvents, event as AppEvent)),
+      Effect.forkScoped,
+    )
+
+    yield* Stream.fromEventListener(document, "visibilitychange").pipe(
+      Stream.runForEach(() =>
+        Effect.gen(function* () {
+          if (document.hidden) {
+            hiddenAt ??= performance.now()
+            return
+          }
+          const hiddenFor = hiddenAt === undefined ? 0 : performance.now() - hiddenAt
+          if (hiddenAt !== undefined) hiddenTotal += hiddenFor
+          hiddenAt = undefined
+          const current = yield* SubscriptionRef.get(phase)
+          if (current._tag !== "Connected") yield* wake
+          else if (hiddenFor >= 15_000) yield* probeLiveness()
+        }),
+      ),
+      Effect.forkScoped,
+    )
+
+    yield* Effect.forkScoped(supervise)
+
+    return ConnectionSupervisor.of({
+      phase,
+      appEvents,
+      call,
+      // oxlint-disable-next-line kiko/no-as-cast -- the stream carries the tag's event schema type
+      stream: (tag, payload) => sessionStream(tag, payload) as Stream.Stream<EventOf<typeof tag>>,
+      wake,
+    })
+  }),
+)
+
+export type { Scope }

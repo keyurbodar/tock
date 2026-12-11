@@ -11,7 +11,8 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "~/components/ui/toast"
 import { AppIcon } from "~/components/ui/huge-icon"
-import { rpc } from "~/lib/rpc"
+import { reconnectNow } from "~/backend/calls"
+import { isConnected } from "~/backend/connection-model"
 import { useAppStore } from "~/state/app-store"
 import { useKikoAuth } from "~/backend/auth-react"
 import type { AuthState } from "~/backend/AuthSession"
@@ -533,15 +534,15 @@ export function OnboardingOverlay({
   }
 
   const waitForBackendReady = async (timeoutMs = 12_000): Promise<boolean> => {
-    if (useAppStore.getState().connection === "open") return true
-    rpc.reconnectNow(true)
+    if (isConnected(useAppStore.getState().connection)) return true
+    reconnectNow()
     return await new Promise<boolean>((resolve) => {
       const timer = window.setTimeout(() => {
         unsub()
-        resolve(useAppStore.getState().connection === "open")
+        resolve(isConnected(useAppStore.getState().connection))
       }, timeoutMs)
       const unsub = useAppStore.subscribe((state) => {
-        if (state.connection === "open") {
+        if (isConnected(state.connection)) {
           window.clearTimeout(timer)
           unsub()
           resolve(true)

@@ -35,7 +35,12 @@ let browser: Browser | undefined
 const sessions: BrowserContext[] = []
 
 export async function makeEnv(origin: string): Promise<ScenarioEnv> {
-  browser ??= await chromium.launch({ headless: true })
+  // Local Network Access checks would treat the local stack's loopback backends as a private network, which a real
+  // *.workers.dev backend is not; turn them off so CORS and no-cors behave as they do against a public host.
+  browser ??= await chromium.launch({
+    headless: true,
+    args: ["--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,BlockInsecurePrivateNetworkRequests"],
+  })
   const launched = browser
   return {
     origin,

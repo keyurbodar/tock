@@ -1,4 +1,5 @@
-import { forgetBackend, refreshBackend } from "~/backend/actions"
+import { forgetBackend, getAuthToken, refreshBackend } from "~/backend/actions"
+import { getBackendConfig } from "./backend-config"
 
 const CF_OAUTH_AUTH_URL = "https://dash.cloudflare.com/oauth2/auth"
 const PKCE_VERIFIER_KEY = "kiko.cf.pkce.verifier"
@@ -346,4 +347,12 @@ export async function deployCloudflareBackend(
 export async function disconnectBackend(clerkToken: string): Promise<void> {
   await controlPlaneFetch("/api/control/backend", clerkToken, { method: "DELETE" })
   await forgetBackend()
+}
+
+/** One-click update of the connected backend to the release the control plane serves (C1's unsupported_version). */
+export async function updateBackend(): Promise<void> {
+  const token = await getAuthToken()
+  const backend = getBackendConfig()
+  if (!token || !backend?.cfAccountId) throw new Error("Sign in to update your backend.")
+  await deployCloudflareBackend(token, { accountId: backend.cfAccountId, ...(backend.workerName ? { workerName: backend.workerName } : {}) })
 }

@@ -189,6 +189,7 @@ export default defineConfig(({ command }) => {
   oxc: { target: BROWSER_TARGET },
   resolve: {
     alias: {
+      ...(fixturesEnabled ? { "~/backend/connection-layer": join(import.meta.dirname, "src/fixtures/connection.ts") } : {}),
       "~": join(import.meta.dirname, "src"),
       "@pierre/words/core": fileURLToPath(new URL("../../packages/client/node_modules/@pierre/words/dist/core.js", import.meta.url)),
     },
