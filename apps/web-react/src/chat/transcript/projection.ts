@@ -18,7 +18,8 @@ import {
 } from "@kiko/client/timeline/session-logic"
 import type { ChatMessage } from "@kiko/client/timeline/types"
 import type { Pending } from "@kiko/client/tock/pending"
-import { kikoTimelineInput, type KikoTimelineInput } from "@kiko/client/tock/turnItems"
+import type { KikoTimelineInput } from "@kiko/client/tock/turnItems"
+import { threadTimelineInput } from "~/state/thread-timeline"
 
 const NO_OPTIMISTIC_MESSAGES: readonly ChatMessage[] = []
 
@@ -138,7 +139,7 @@ export function createTimelineProjector(): TimelineProjector {
       for (const id of optimisticTimes.keys()) {
         if (!livePendingIds.has(id)) optimisticTimes.delete(id)
       }
-      const rawInput = kikoTimelineInput({
+      const rawInput = threadTimelineInput({
         threadId: source.sessionId,
         entries: source.entries,
         live: source.live,
@@ -146,7 +147,7 @@ export function createTimelineProjector(): TimelineProjector {
         placed: source.placed,
         parting: source.parting,
         subagentsByCallId: source.subagentsByCallId,
-        now,
+        ...(source.now === undefined ? {} : { now: source.now }),
       })
       const input: KikoTimelineInput = {
         ...rawInput,

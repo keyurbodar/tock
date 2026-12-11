@@ -36,6 +36,8 @@ export interface OpenOptions {
   /** The origin the app believes it runs on; anything but app.kiko.works runs it self-hosted (no sign-in). */
   readonly host?: string
   readonly mobile?: boolean
+  /** Opens the local stack at its own origin with no request routing, so the browser and service worker see its real responses. */
+  readonly direct?: boolean
   /** Runs before navigation: routes, init scripts, cookies. */
   readonly setup?: (context: BrowserContext) => Promise<void>
 }
@@ -68,8 +70,8 @@ export async function makeEnv(origin: string): Promise<ScenarioEnv> {
           : { viewport: { width: 1280, height: 800 } },
       )
       sessions.push(context)
-      const host = options.host ?? APP
-      await context.route(`${host}/**`, async (route) => {
+      const host = options.direct ? origin : (options.host ?? APP)
+      if (!options.direct) await context.route(`${host}/**`, async (route) => {
         if (origin.startsWith("file:")) return serveDist(route, origin.slice("file:".length))
         const url = new URL(route.request().url())
         try {
