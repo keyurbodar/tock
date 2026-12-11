@@ -94,3 +94,8 @@ EDGE turns on the Effect language service for every package (it owns the `tsconf
 - **EDGE freeze:** until the Captain announces "DOMAIN conversions integrated", EDGE makes no structural edits to `do/index.ts`, `do/rpc.ts`, `do/session-ops.ts`, `do/context.ts` or `http/**`. Frozen work: the DO runtime composition, startup/`blockConcurrencyWhile` (D2), and the `RpcProtocol.toLayer` handler rewrite. EDGE works first on the lint and tsconfig, `security/` (AccessVerifier), the Worker-entry parts of C1–C3 and C6, C5 in the control plane, the C4 protocol and `packages/client` reducer, and the deploy guardrails.
 - **EDGE-owned `do/` files outside the freeze** (`stream.ts`, `ws-codec.ts`, `run-state.ts`, `stream-diff.ts`, `domain-sync.ts`): DOMAIN's call-site edits there go in their own small commits. The Captain integrates often and resolves conflicts.
 - **Integration rhythm:** every lane merges `ryz/full-send` before starting work on any `apps/server/src/do/**` file, and the Captain merges finished lane units into `ryz/full-send` at least hourly.
+
+## Ruling R2 (02:38): Vault, ExecutionGuards and the domain errors move to DOMAIN
+
+- DOMAIN moves `security/vault.ts` to `storage/Vault.ts` and `lib/guards.ts` to `runtime/Guards.ts`, and moves the four domain errors in `lib/effect.ts` into their areas. Each move deletes the old file and migrates every caller in the same commit, with no shim.
+- EDGE keeps `security/access.ts`, `security/webhook-auth.ts`, the rest of `lib/` and anything left in `lib/effect.ts`. EDGE does not edit the three moved files.
