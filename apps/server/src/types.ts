@@ -1,11 +1,15 @@
 import type { InputEntry } from "@earendil-works/pi-durable";
 import type { MemoryTopic, QueuedSend, RoutineTriggerKind, ThinkingLevel } from "@kiko/protocol";
-import type { ModelSpec } from "./runtime/model-spec.js";
 
 export type { MemoryTopic, QueuedSend };
 export type ThinkingLevelOption = ThinkingLevel;
 export type NotificationUrgency = "low" | "normal" | "urgent";
 export type McpFailureKind = "auth" | "rate_limited" | "unreachable" | "tool";
+
+export interface ModelSpec {
+  readonly provider: string;
+  readonly id: string;
+}
 
 export interface WakeSessionOptions {
   readonly sessionId: string;
