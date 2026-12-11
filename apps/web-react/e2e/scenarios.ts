@@ -560,6 +560,32 @@ export const loadOlderHistory: Scenario = {
   },
 }
 
+/** C4 on a fixture build whose snapshots leave tool bodies out: "Show output (N KB)" fetches chat.toolOutput. */
+export const expandToolOutput: Scenario = {
+  name: "expand-tool-output",
+  covers: "C4: expand-to-fetch for omitted tool bodies",
+  run: async ({ open }) => {
+    const session = await open({
+      host: "https://kiko.test",
+      path: "/c/7a2b3c4d-5e6f-4a8b-9c0d-112233445566",
+      setup: async (context) => {
+        await seedLocalStorage({ "kiko.onboarding.done.v1": "1" })(context)
+        await context.addInitScript(() => Object.assign(window, { __kikoFixtureOmit: true }))
+      },
+    })
+    const { page } = session
+    await page.getByRole("button", { name: /Worked for 1m 4s/ }).click({ timeout: 10_000 })
+    await page.getByRole("button", { name: /Read 2 files/ }).click({ timeout: 3_000 })
+    await page.getByText("Read src/server/gateway.ts").first().click({ timeout: 3_000 })
+    const show = page.getByRole("button", { name: "Show output (5 KB)" })
+    await show.waitFor({ timeout: 3_000 })
+    await show.click()
+    // The fetched entry replaces the omitted one: its item carries no omission, so the button goes away.
+    await show.waitFor({ state: "hidden", timeout: 5_000 })
+    assert(!(await page.getByText(/Couldn't load the output/).isVisible()), "the fetch failed")
+  },
+}
+
 export const scenarios: Scenario[] = [
   offlineReload,
   rumBeacon,

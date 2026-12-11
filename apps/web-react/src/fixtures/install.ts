@@ -32,6 +32,17 @@ import {
 
 type ChatListener = (event: ChatEvent) => void
 
+/** With window.__kikoFixtureOmit set, snapshots leave tool result bodies out as a bounded C4 window does. */
+const omitToolBodies = (entry: EntryRecord): EntryRecord =>
+  (window as { __kikoFixtureOmit?: boolean }).__kikoFixtureOmit && entry.model
+    ? {
+        ...entry,
+        model: entry.model.map((message) =>
+          message.role === "toolResult" ? { ...message, content: [], body: { omitted: true as const, bytes: 5_000 } } : message,
+        ),
+      }
+    : entry
+
 const fixtureOlder = (): Readonly<Record<string, readonly string[]>> =>
   (window as { __kikoFixtureOlder?: Record<string, readonly string[]> }).__kikoFixtureOlder ?? {}
 
@@ -54,6 +65,12 @@ class FixtureRpcTransport {
         // Older history the snapshot left out (C4), seeded by a test through window.__kikoFixtureOlder.
         const { sessionId } = payload as unknown as PayloadOf<"chat.history">
         return answer({ entries: (fixtureOlder()[sessionId] ?? []).map((text) => nextEntry("user", text)), hasOlder: false, oldestCursor: null })
+      }
+      case "chat.toolOutput": {
+        const { sessionId, entryId } = payload as unknown as PayloadOf<"chat.toolOutput">
+        const entry = (fixtureEntries[sessionId] ?? []).find((each) => each.id === entryId)
+        if (!entry) throw new Error(`no fixture entry ${entryId}`)
+        return answer({ entry, body: [] })
       }
       case "session.messages":
         return answer([...(fixtureEntries[(payload as { sessionId?: string }).sessionId ?? ""] ?? [])])
@@ -238,7 +255,7 @@ class FixtureRpcTransport {
         type: "snapshot",
         streamId: `fixture-${id}`,
         seq,
-        entries: [...(fixtureEntries[id] ?? [])],
+        entries: (fixtureEntries[id] ?? []).map(omitToolBodies),
         live: null,
         streaming: null,
         rev: 0,
