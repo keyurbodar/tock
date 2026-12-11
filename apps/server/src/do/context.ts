@@ -39,7 +39,7 @@ import type {
   ThinkingLevelOption,
   WakeSessionOptions,
 } from "../types.js";
-import type { PendingAskRecord, RunStateStore } from "./run-state.js";
+import type { PendingAskRecord, RunState } from "./RunState.js";
 import { inputText } from "./stream-diff.js";
 import type { DoRuntime } from "./runtime.js";
 import type { StreamHub } from "./StreamHub.js";
@@ -78,7 +78,7 @@ export interface KikoContext {
   readonly credentials: CredentialStore;
   readonly threads: Threads["Service"];
   readonly stream: StreamHub["Service"];
-  readonly runState: RunStateStore;
+  readonly runState: RunState["Service"];
   readonly runningSessions: Set<string>;
   readonly backgroundSessions: Set<string>;
   readonly syncedModels: Map<string, string>;
@@ -379,8 +379,8 @@ export function buildKikoExtension(ctx: KikoContext) {
     visuals: ctx.visuals,
     tasks: ctx.tasks,
     djs: ctx.djs,
-    getLastUserQuery: (cid) => ctx.runState.readRunContext(cid).lastUserQuery,
-    getVisualContext: (cid) => ctx.runState.readRunContext(cid).lastVisualContext,
+    getLastUserQuery: (cid) => ctx.domain.runSync(ctx.runState.readRunContext(cid)).lastUserQuery,
+    getVisualContext: (cid) => ctx.domain.runSync(ctx.runState.readRunContext(cid)).lastVisualContext,
     isBackgroundSession: (cid) => ctx.backgroundSessions.has(cid),
     getChannelForSession: (cid) => ctx.domain.runSync(ctx.threads.channelConfigBySession(cid)),
     listChannels: () => ctx.domain.runSync(ctx.threads.list()),
@@ -407,7 +407,7 @@ export function buildKikoExtension(ctx: KikoContext) {
     upsertWebhook: async (i) => { await ctx.startLifecycle(); return ctx.domain.runPromise(ctx.webhooks.upsertHook(i)); },
     deleteWebhook: async (id) => { await ctx.startLifecycle(); return ctx.domain.runPromise(ctx.webhooks.deleteHook(id)); },
     listWebhookErrors: async (id, limit) => { await ctx.startLifecycle(); return ctx.domain.runPromise(ctx.webhooks.listErrors(id, limit)); },
-    onAsk: (sid, tid, ask) => ctx.runState.trackAsk(sid, tid, ask),
+    onAsk: (sid, tid, ask) => ctx.domain.runSync(ctx.runState.trackAsk(sid, tid, ask)),
     describeMention: (m) => describeMention(ctx, m),
     onBeforeCompact: async (sid) => {
       await ctx

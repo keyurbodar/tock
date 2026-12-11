@@ -58,7 +58,7 @@ import type {
 import { createWebFetchExtension } from "../runtime/tools/webfetch.js";
 import { buildKikoExtension, type KikoContext } from "./context.js";
 import { makeDoRpc, type DoRpc } from "./rpc-server.js";
-import { RunStateStore } from "./run-state.js";
+import { RunState } from "./RunState.js";
 import * as ops from "./session-ops.js";
 import { ensureLiveSession, heartbeatSessionId, persistSettledTurnMarker, settledTurnMarker } from "./live-session.js";
 import { McpIdleCloser } from "./mcp-idle.js";
@@ -110,7 +110,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly modelService: Models["Service"];
   private readonly threads: Threads["Service"];
   private readonly stream: StreamHub["Service"];
-  private readonly runState: RunStateStore;
+  private readonly runState: RunState["Service"];
   private readonly kikoCtx: KikoContext;
   private readonly syncedModels = new Map<string, string>();
   private readonly lastOperationId = new Map<string, string>();
@@ -138,8 +138,8 @@ export class TockDO extends DurableObject<Env> {
       runRoutine: async (p: { routineId: string }) => { await this.domain.runPromise(this.routines.execute(p.routineId, false)); },
       retryRoutine: async (p: { routineId: string }) => { await this.domain.runPromise(this.routines.execute(p.routineId, true)); },
       runPipeline: async (p: { pipelineId: string; input?: string }) => { this.domain.runSync(this.guards.resetSlice()); await this.domain.runPromise(this.pipelines.run(p.pipelineId, p.input ?? "")); },
-      sweepStuck: async () => { this.domain.runSync(this.guards.resetSlice()); await this.runState.sweepStuck(); },
-      sweepAnswered: async () => { this.domain.runSync(this.guards.resetSlice()); await this.runState.sweepStuck(); },
+      sweepStuck: async () => { await this.domain.runPromise(Effect.andThen(Guards.use((guards) => guards.resetSlice()), RunState.use((runs) => runs.sweepStuck))); },
+      sweepAnswered: async () => { await this.domain.runPromise(Effect.andThen(Guards.use((guards) => guards.resetSlice()), RunState.use((runs) => runs.sweepStuck))); },
       runFollowup: async (p: { sessionId: string; note: string }) => { this.domain.runSync(this.guards.resetSlice()); await this.executeFollowup(p.sessionId, p.note); },
       consolidateMemory: async (p: { sessionId: string }) => { this.domain.runSync(this.guards.resetSlice()); await ops.consolidateSessionMemory(this.kikoCtx, p.sessionId); },
       processWebhook: async (payload: WebhookDeliveryPayload) => { this.domain.runSync(this.guards.resetSlice()); await this.domain.runPromise(this.webhooks.processQueued(payload)); },
@@ -199,15 +199,7 @@ export class TockDO extends DurableObject<Env> {
     this.memory = this.domain.runSync(Memory);
     this.guards = this.domain.runSync(Guards);
     this.stream = this.domain.runSync(StreamHub);
-    this.runState = new RunStateStore({
-      sql: ctx.storage.sql, scheduler: this.scheduler, harness: this.harness,
-      announce: (ev, p) => this.domain.runSync(this.stream.announce(ev, p)),
-      notifyOwner: (t, b, u, sid) => ops.notifyOwner(this.kikoCtx, t, b, u, sid),
-      endRun: (sid) => this.endRun(sid), ensureSessionWatch: (sid) => this.domain.runPromise(this.stream.ensureSessionWatch(sid)),
-      queuedSends: (sid) => this.domain.runPromise(this.stream.queuedSends(sid)),
-      announceQueue: (sid) => this.domain.runPromise(this.stream.announceQueue(sid)),
-      warn: (k, m, c) => this.warn(k, m, c),
-    });
+    this.runState = this.domain.runSync(RunState);
     this.mcp = this.domain.runSync(Mcp);
     this.oauth = this.domain.runSync(McpOAuth);
     this.subagents = this.domain.runSync(Subagents);
@@ -409,7 +401,7 @@ export class TockDO extends DurableObject<Env> {
     this.mcpIdle.cancel();
     if (opts.background) this.backgroundSessions.add(opts.sessionId);
     else this.backgroundSessions.delete(opts.sessionId);
-    this.runState.writeRunContext(opts.sessionId, opts.runContextQuery ?? opts.text, opts.visualContext ?? "");
+    this.domain.runSync(this.runState.writeRunContext(opts.sessionId, opts.runContextQuery ?? opts.text, opts.visualContext ?? ""));
     if (opts.model || opts.thinkingLevel) {
       await this.configureSession(opts.sessionId, { model: opts.model, thinkingLevel: opts.thinkingLevel });
     } else if (opts.useBackgroundModel) {
@@ -460,8 +452,8 @@ export class TockDO extends DurableObject<Env> {
 
   private async endRun(sessionId: string): Promise<void> {
     await this.harness.abort({ session: sessionId });
-    const ask = this.runState.getPendingAsk(sessionId);
-    if (ask) this.runState.trackAsk(sessionId, ask.taskId, null);
+    const ask = this.domain.runSync(this.runState.getPendingAsk(sessionId));
+    if (ask) this.domain.runSync(this.runState.trackAsk(sessionId, ask.taskId, null));
     if (this.runningSessions.delete(sessionId)) this.domain.runSync(this.stream.announce("session.status", { sessionId, busy: false }));
   }
 
@@ -487,7 +479,7 @@ export class TockDO extends DurableObject<Env> {
 
   /** Unary socket methods, answered by the RpcProtocol handlers (do/handlers) through the DO's RpcServer. */
   async request(tag: RequestTag, body: Record<string, unknown>): Promise<unknown> { return this.rpc.call(tag, body); }
-  async answerAsk(sessionId: string, answer: string) { return this.runState.answerAsk(sessionId, answer); }
+  async answerAsk(sessionId: string, answer: string) { return this.domain.runPromise(this.runState.answerAsk(sessionId, answer)); }
   async listSessions() { await this.lifecycle.start(); return this.sessionList.list(); }
   async listAvailableModels(provider?: string) { return ops.listAvailableModels(this.kikoCtx, provider); }
   async refreshModels(providers?: readonly string[]) {

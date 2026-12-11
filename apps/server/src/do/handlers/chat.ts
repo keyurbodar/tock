@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import { summarizeSend } from "../../channels/summary.js";
 import { Threads } from "../../channels/Threads.js";
 import { DomainEvents } from "../../platform/DomainEvents.js";
-import { ANSWER_SEND_WINDOW_MS } from "../run-state.js";
+import { ANSWER_SEND_WINDOW_MS, RunState } from "../RunState.js";
 import * as ops from "../session-ops.js";
 import { publicEntries } from "../stream-diff.js";
 import { boundSession, sendSession, sessionOf, takeOverAndFoldBacklog } from "./chat-session.js";
@@ -52,7 +52,7 @@ export const chatHandlers = {
     const now = yield* Clock.currentTimeMillis;
     const resumed = yield* threads.sent(threadId, summarizeSend(payload.text), now);
     if (resumed) ctx.broadcastMeta(threadId, resumed);
-    const ask = ctx.runState.getPendingAsk(session);
+    const ask = yield* (yield* RunState).getPendingAsk(session);
     const answeredAsk = ask?.answered === true && now - (ask.answeredAt ?? 0) < ANSWER_SEND_WINDOW_MS;
     const receipt = yield* waking(
       ctx,
@@ -112,8 +112,9 @@ export const chatHandlers = {
     if (session === undefined) return { aborted: false };
     const aborted = yield* promised(() => ctx.harness.abort({ session, operationId: payload.operationId }));
     if (payload.operationId === undefined) {
-      const ask = ctx.runState.getPendingAsk(session);
-      if (ask) ctx.runState.trackAsk(session, ask.taskId, null);
+      const runs = yield* RunState;
+      const ask = yield* runs.getPendingAsk(session);
+      if (ask) yield* runs.trackAsk(session, ask.taskId, null);
       if ((yield* hub.queuedSends(session).pipe(Effect.mapError(toRpcFailure))).length > 0) {
         yield* hub.ensureSessionWatch(session).pipe(Effect.mapError(toRpcFailure));
         yield* promised(() => ctx.harness.session(session).continue());
@@ -138,8 +139,7 @@ export const chatHandlers = {
     return { body: result?.role === "toolResult" ? result.content : [], entry };
   }),
   "ask.answer": Effect.fn("Rpc.ask.answer")(function* (payload: Payload<"ask.answer">) {
-    const ctx = yield* DoContext;
     const session = yield* boundSession(payload.sessionId);
-    return yield* promised(() => ctx.runState.answerAsk(session, payload.answer));
+    return yield* (yield* RunState).answerAsk(session, payload.answer).pipe(Effect.mapError(toRpcFailure));
   }),
 };

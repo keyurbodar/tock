@@ -1,4 +1,4 @@
-import type { PendingAskRecord } from "./run-state.js";
+import type { PendingAskRecord } from "./RunState.js";
 import type { ThreadRow } from "../channels/thread-row.js";
 import { summarizeEntries } from "../channels/summary.js";
 import type { KikoContext } from "./context.js";
@@ -39,7 +39,7 @@ export class SessionList {
   }
 
   listed(rows: readonly ThreadRow[], busy: ReadonlySet<string>, asks?: ReadonlyMap<string, PendingAskRecord>) {
-    const pending = asks ?? this.ctx.runState.listPendingAsks();
+    const pending = asks ?? this.ctx.domain.runSync(this.ctx.runState.listPendingAsks);
     const badgesByParent = this.ctx.domain.runSync(this.ctx.subagents.listBadgesByParent());
     return rows.map(({ session, ...row }) => ({
       ...row, busy: busy.has(session),
@@ -58,7 +58,7 @@ export class SessionList {
         this.ctx.ctx.waitUntil(Promise.allSettled(unsummarized.slice(3).map(({ id, session }) => this.backfillSummary(id, session))));
       }
     }
-    const asks = this.ctx.runState.listPendingAsks();
+    const asks = this.ctx.domain.runSync(this.ctx.runState.listPendingAsks);
     const settled = this.ctx.domain.runSync(this.ctx.threads.autoSettle(Date.now(), (s) => busy.has(s) || asks.has(s) || this.deps.queuedSessions.has(s)));
     if (settled.length) {
       this.ctx.domain.runSync(this.ctx.stream.announce("threads.settled", { settled: settled.map(({ threadId, meta }) => ({ threadId, settledAt: meta.settledAt })) }));

@@ -17,6 +17,7 @@ import { DomainLayer } from "../platform/DomainLayer.js";
 import * as Outbound from "../platform/Outbound.js";
 import { DoInstance } from "./DoInstance.js";
 import { DoState } from "./DoState.js";
+import * as RunState from "./RunState.js";
 import * as StreamHub from "./StreamHub.js";
 
 /** Everything the Durable Object hands its runtime: its handles, bindings and scheduler, and the parts not yet services. */
@@ -24,7 +25,7 @@ export interface DoSeed {
   readonly ctx: DurableObjectState;
   readonly env: Env;
   readonly harness: PiHarness;
-  readonly scheduler: DoTasks.DoScheduler;
+  readonly scheduler: DoTasks.DoScheduler & RunState.AskScheduler;
   readonly mcpClient: DoMcpClient.McpClientCapability;
   readonly state: DoState["Service"];
   readonly sessions: DoSessions.DoSessionsCallbacks;
@@ -84,7 +85,12 @@ export const makeDoRuntime = (seed: DoSeed) => {
     }),
   );
   return ManagedRuntime.make(
-    bindings.pipe(Layer.provideMerge(StreamHub.layer), Layer.provideMerge(DomainLayer), Layer.provideMerge(platform)),
+    bindings.pipe(
+      Layer.provideMerge(RunState.layer(seed.scheduler)),
+      Layer.provideMerge(StreamHub.layer),
+      Layer.provideMerge(DomainLayer),
+      Layer.provideMerge(platform),
+    ),
   );
 };
 

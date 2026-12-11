@@ -3,6 +3,7 @@ import { ROOT_SESSION } from "agents/harness/pi";
 import * as Effect from "effect/Effect";
 import { isThreadId, Threads } from "../../channels/Threads.js";
 import { isMissingPiSessionError } from "../DoInstance.js";
+import { RunState } from "../RunState.js";
 import { StreamHub } from "../StreamHub.js";
 import { DoContext } from "./DoContext.js";
 import { promised, toRpcFailure } from "./failure.js";
@@ -77,7 +78,7 @@ export const takeOverAndFoldBacklog = Effect.fn("Rpc.takeOverAndFoldBacklog")(fu
   const shouldEnd =
     !answeredAsk &&
     ((live as { run?: unknown } | undefined)?.run !== undefined ||
-      ctx.runState.getPendingAsk(session) !== undefined ||
+      (yield* (yield* RunState).getPendingAsk(session)) !== undefined ||
       ctx.runningSessions.has(session));
   if (shouldEnd) yield* promised(() => ctx.endRun(session));
   if (!(inbox as { items?: readonly unknown[] } | undefined)?.items?.length) return text;

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import type { TockDO } from "../src/do/index.js";
 import { connect, pendingAsk, until, type Message } from "./support/rpc.js";
+import { RunState } from "../src/do/RunState.js";
 
 const ask = () => fauxAssistantMessage([fauxToolCall("ask_owner", { kind: "question", question: "Which?" })], { stopReason: "toolUse" });
 const userTexts = (list: readonly Message[]) => list.filter((m) => m.role === "user").map((m) => JSON.stringify(m.content));
@@ -80,8 +81,7 @@ describe("a send always takes over the chat", () => {
     await until(() => kiko.messages(sessionId).then(pendingAsk), "the pending ask");
     await runInDurableObject(kiko.stub, async (instance: TockDO, state) => {
       state.storage.sql.exec("UPDATE pending_asks SET answered = 1, answered_at = ?", Date.now() - 120_000);
-      const inner = instance as unknown as { runState: { sweepStuck(): Promise<void> } };
-      await inner.runState.sweepStuck();
+      await instance.domain.runPromise(RunState.use((runs) => runs.sweepStuck));
     });
     await until(() => kiko.events.find((event) => event.event === "session.needs" && (event.payload as { needs: unknown }).needs === null), "session.needs cleared");
     await until(async () => ((await kiko.call("session.list")).threads.find((row) => row.id === sessionId)?.busy === false ? true : undefined), "the chat idle");
