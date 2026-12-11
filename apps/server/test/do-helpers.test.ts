@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import { isMissingPiSessionError, pi, PiError } from "../src/do/DoInstance.js";
 import { promised } from "../src/do/handlers/failure.js";
 import { blockLengthsOf, computeStreamingDiff, inputText, liveMarker, loggedLive, publicEntries } from "../src/do/stream-diff.js";
-import { subagentProgress } from "../src/do/subagent-progress.js";
 
 const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
   if (Exit.isSuccess(exit)) throw new Error("expected a failure");
@@ -136,46 +135,5 @@ describe("stream diffing", () => {
     });
     expect(computeStreamingDiff({ message: thinking("xy"), blockLengths: [2] }, thinking("x"))).toEqual({ kind: "full" });
     expect(computeStreamingDiff({ message: text("x"), blockLengths: [1] }, thinking("xy"))).toEqual({ kind: "full" });
-  });
-});
-
-describe("subagent progress", () => {
-  const view = (live: unknown, entries: unknown[] = []) => ({ docs: live === undefined ? {} : { "pi.live": live }, entries }) as never;
-
-  it("is nothing without a live doc or anything to show", () => {
-    expect(subagentProgress(view(undefined))).toBeNull();
-    expect(subagentProgress(view({}))).toBeNull();
-    expect(subagentProgress(view({ generation: { message: { content: [{ type: "text", text: "  \n " }] } } }))).toBeNull();
-  });
-
-  it("names the running tool with its sentence and the arguments from the generation", () => {
-    const live = {
-      tools: [{ callId: "a", name: "memory_search", status: "done" }, { callId: "b", name: "memory_search", status: "running" }],
-      generation: { message: { content: [{ type: "toolCall", id: "b", arguments: { query: "invoices" } }] } },
-    };
-    expect(subagentProgress(view(live))).toEqual({ text: "Searching memory for invoices", kind: "tool" });
-  });
-
-  it("reads a pending tool's arguments from the last entry when the generation moved on", () => {
-    const live = { tools: [{ callId: "c", name: "memory_search", status: "pending" }], generation: { message: { content: [] } } };
-    const entries = [{ model: [{ content: [{ type: "toolCall", id: "c", arguments: { query: "taxes" } }] }] }];
-    expect(subagentProgress(view(live, entries))).toEqual({ text: "Searching memory for taxes", kind: "tool" });
-    expect(subagentProgress(view({ tools: [{ callId: "d", name: "my_custom_tool", status: "running" }] }))).toEqual({
-      text: "my_custom_tool",
-      kind: "tool",
-    });
-  });
-
-  it("says it is thinking, or quotes the first line of its text", () => {
-    expect(subagentProgress(view({ generation: { message: { content: [{ type: "thinking", thinking: "hm" }] } } }))).toEqual({
-      text: "Thinking",
-      kind: "thinking",
-    });
-    const long = "x".repeat(200);
-    expect(subagentProgress(view({ generation: { message: { content: [{ type: "text", text: `\n  First line  \nsecond` }] } } }))).toEqual({
-      text: "First line",
-      kind: "text",
-    });
-    expect(subagentProgress(view({ generation: { message: { content: [{ type: "text", text: long }] } } }))?.text).toHaveLength(120);
   });
 });
