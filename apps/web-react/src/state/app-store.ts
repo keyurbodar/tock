@@ -755,6 +755,7 @@ function purgeThread(id: string): void {
 
   void idb.del("threads", id)
   void idb.del("sessions", id)
+  outbox = outbox.filter((item) => item.sessionId !== id)
   void (async () => {
     try {
       const items = await idb.all<Outgoing>("outbox")
@@ -1225,7 +1226,7 @@ export function onConnectionPhase(connection: ConnectionPhase): void {
       .then((owner) => useAppStore.setState({ owner }))
       .catch(unless(isRequestError))
   }
-  void flushOutbox()
+  void drainOutbox()
 }
 
 export function onAppEventsLive(): void {
@@ -1275,11 +1276,17 @@ function parseThinkingLevel(value: string | undefined): ThinkingLevel | undefine
   return VALID_THINKING_LEVELS.find((level) => level === value)
 }
 
-const outboxInflight = new Set<string>()
+/** Sends not yet received by the backend, oldest first. IndexedDB mirrors it so a reload resends them. */
+let outbox: readonly Outgoing[] = []
+let draining = false
+const RESEND_AFTER_MS = 1_000
 
-async function deliverOutboxItem(item: Outgoing): Promise<void> {
-  if (outboxInflight.has(item.id)) return
-  outboxInflight.add(item.id)
+const settleOutgoing = (item: Outgoing) => {
+  outbox = outbox.filter((queued) => queued.id !== item.id)
+  void idb.del("outbox", item.id)
+}
+
+async function deliverOutgoing(item: Outgoing): Promise<"settled" | "resend"> {
   try {
     const override = useAppStore.getState().threadModelOverrides[item.sessionId]
     const model = item.model ?? override?.model
@@ -1297,27 +1304,38 @@ async function deliverOutboxItem(item: Outgoing): Promise<void> {
         : undefined
     chats.set(item.sessionId, applyLocalEvent(chatOf(item.sessionId), { type: "acked", operationId: item.id, entryId }))
     markChatDirty(item.sessionId)
-    void idb.del("outbox", item.id)
+    settleOutgoing(item)
+    return "settled"
   } catch (err) {
-    if (Schema.is(RequestError)(err) && err.code === "disconnected") return
+    if (Schema.is(RequestError)(err) && err.code === "disconnected") return "resend"
     const msg = err instanceof Error ? err.message : String(err)
     chats.set(
       item.sessionId,
       applyLocalEvent(chatOf(item.sessionId), { type: "failed", operationId: item.id, error: msg }),
     )
     markChatDirty(item.sessionId)
-    void idb.del("outbox", item.id)
+    settleOutgoing(item)
     pushAppToast({ type: "error", title: "Failed to send message", description: msg })
-  } finally {
-    outboxInflight.delete(item.id)
+    return "settled"
   }
 }
 
-async function flushOutbox(): Promise<void> {
-  const items = await idb.all<Outgoing>("outbox")
-  for (const item of [...items].sort((a, b) => (a.at ?? 0) - (b.at ?? 0))) {
-    void deliverOutboxItem(item)
+async function drainOutbox(): Promise<void> {
+  if (draining) return
+  draining = true
+  try {
+    while (outbox.length > 0 && isBackendConnected()) {
+      const next = outbox[0]!
+      if ((await deliverOutgoing(next)) === "resend") await new Promise((resolve) => setTimeout(resolve, RESEND_AFTER_MS))
+    }
+  } finally {
+    draining = false
   }
+}
+
+const queueOutgoing = (item: Outgoing) => {
+  if (outbox.some((queued) => queued.id === item.id)) return
+  outbox = [...outbox, item].sort((a, b) => a.at - b.at)
 }
 
 export async function sendMessage(sessionId: string, text: string): Promise<void> {
@@ -1337,10 +1355,9 @@ export async function sendMessage(sessionId: string, text: string): Promise<void
   chats.set(sessionId, applyLocalEvent(chatOf(sessionId), { type: "send", operationId, text: trimmed, at }))
   markChatDirty(sessionId)
   streamChat(sessionId)
+  queueOutgoing(item)
   void idb.putOutbox(item.id, item)
-  if (isBackendConnected()) {
-    void deliverOutboxItem(item)
-  }
+  void drainOutbox()
 }
 
 export async function abortThread(sessionId: string): Promise<void> {
@@ -1498,6 +1515,10 @@ export async function deleteThread(threadId: string): Promise<void> {
 export function bootApp(): void {
   if (booted) return
   booted = true
+  window.addEventListener("online", () => {
+    const open = useAppStore.getState().activeThreadId
+    if (streams.has(open)) streamChat(open, true)
+  })
 
   const activeId = typeof location !== "undefined" ? threadIdFromPath(location.pathname) : MAIN_THREAD_ID
 
@@ -1559,8 +1580,9 @@ export function bootApp(): void {
           applyLocalEvent(chatOf(item.sessionId), { type: "send", operationId: item.id, text: item.text, at: item.at }),
         )
         markChatDirty(item.sessionId)
-        if (isBackendConnected()) void deliverOutboxItem(item)
+        queueOutgoing(item)
       }
+      void drainOutbox()
     }
   })
 
