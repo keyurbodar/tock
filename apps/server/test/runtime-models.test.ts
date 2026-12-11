@@ -1,4 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { describe, expect, it } from "vitest";
 import type { TockDO } from "../src/do/index.js";
@@ -7,7 +9,7 @@ import { decodeVaultCredential, encodeVaultCredential } from "../src/runtime/cre
 import { DEFAULT_MODEL, usesDemo } from "../src/runtime/model-spec.js";
 import { Models } from "../src/runtime/Models.js";
 import type { WorkerEnv } from "../src/worker-env.js";
-import { testSeed } from "./support/domain.js";
+import { manualClock, testSeed } from "./support/domain.js";
 
 const testEnv = env as unknown as WorkerEnv;
 
@@ -76,4 +78,25 @@ describe("Models provider auth", () => {
       await expect(models.credentials.read("anthropic")).rejects.toBeDefined();
     });
   });
+});
+
+describe("provider sign-in flows", () => {
+  it("fails a sign-in another sign-in replaces, and one left waiting for more than ten minutes", () =>
+    withModels({}, async (domain, models) => {
+      let now = 1_800_000_000_000;
+      const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
+        domain.runPromise(Effect.provideService(effect, Clock.Clock, manualClock(() => now)));
+      const first = await run(models.oauthStart("anthropic"));
+      expect(first.status).toBe("awaiting_input");
+      const second = await run(models.oauthStart("anthropic"));
+      expect(await run(models.oauthStatus(first.flowId))).toMatchObject({ status: "failed", error: "Sign-in replaced by a new sign-in attempt." });
+
+      now += 9 * 60_000;
+      expect(await run(models.oauthStatus(second.flowId))).toMatchObject({ status: "awaiting_input" });
+      now += 2 * 60_000;
+      expect(await run(models.oauthSubmit(second.flowId, "code"))).toMatchObject({
+        status: "failed",
+        error: "Sign-in session expired. Please start sign-in again.",
+      });
+    }), 30_000);
 });
