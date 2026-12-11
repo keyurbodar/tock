@@ -18,6 +18,7 @@ const BlockedReason = Schema.Literals([
   "unauthorized",
   "cors_blocked",
   "unsupported_version",
+  "not_a_backend",
 ])
 export type BlockedReason = typeof BlockedReason.Type
 
@@ -76,6 +77,11 @@ const BLOCKED_COPY: Record<BlockedReason, PhaseCopy> = {
   cors_blocked: {
     title: "Your backend refused this site",
     detail: "Its allowed origins don't include this address (CORS).",
+    action: { label: "Retry", kind: "retry" },
+  },
+  not_a_backend: {
+    title: "No Yuki backend answers here",
+    detail: "The backend address returned something other than Yuki's health check. Check the deployment.",
     action: { label: "Retry", kind: "retry" },
   },
   unsupported_version: {

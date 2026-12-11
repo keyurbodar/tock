@@ -331,7 +331,19 @@ const connectJobResume: Scenario = {
   },
 }
 
+/** Self-hosted (no sign-in) on an origin whose /api answers with the SPA, not a backend. */
+const notABackend: Scenario = {
+  name: "self-hosted-not-a-backend",
+  covers: "P0.12: the backend address answers HTML",
+  run: async ({ open }) => {
+    const session = await open({ host: "https://kiko.test", setup: seedLocalStorage({ "kiko.onboarding.done.v1": "1" }) })
+    await expectText(session, "No Yuki backend answers here")
+    assert(!(await session.page.getByText("needs an update").isVisible()), "an HTML answer reads as an old backend")
+  },
+}
+
 export const scenarios: Scenario[] = [
+  notABackend,
   headlessClerk,
   connectJobResume,
   fontBoot,
