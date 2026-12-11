@@ -17,6 +17,7 @@ import {
   parseAssistantCitationHref,
   renderAssistantCitationsAsText,
   serializeAssistantCitation,
+  splitsSurrogatePair,
   withAssistantCitationComment,
 } from "./assistantCitations";
 
@@ -279,5 +280,15 @@ describe("assistant citation references", () => {
         "",
       ].join("\n"),
     );
+  });
+});
+
+describe("splitsSurrogatePair", () => {
+  it("is true only for an offset between the two halves of one character", () => {
+    const text = "a😀b";
+    expect(splitsSurrogatePair(text, 2)).toBe(true);
+    expect(splitsSurrogatePair(text, 1)).toBe(false);
+    expect(splitsSurrogatePair(text, 3)).toBe(false);
+    expect(splitsSurrogatePair("ab", 1)).toBe(false);
   });
 });
