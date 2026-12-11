@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import { Catalog } from "../../mcp/Catalog.js";
 import { Plugins } from "../../mcp/Plugins.js";
 import { DomainEvents } from "../../platform/DomainEvents.js";
-import { toRpcFailure } from "./failure.js";
+import { asRpcFailure } from "./failure.js";
 import type { Payload } from "./types.js";
 
 export const catalogHandlers = {
@@ -18,7 +18,7 @@ export const catalogHandlers = {
     const catalog = yield* Catalog;
     return yield* catalog
       .addSource({ kind: payload.kind, label: payload.label, url: payload.url })
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
   }),
   "catalog.sources.toggle": Effect.fn("Rpc.catalog.sources.toggle")(function* (
     payload: Payload<"catalog.sources.toggle">,
@@ -26,7 +26,7 @@ export const catalogHandlers = {
     const catalog = yield* Catalog;
     return yield* catalog
       .toggleSource(payload.id, { enabled: payload.enabled, autoSync: payload.autoSync })
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
   }),
   "catalog.sources.remove": Effect.fn("Rpc.catalog.sources.remove")(function* (
     payload: Payload<"catalog.sources.remove">,
@@ -59,18 +59,18 @@ export const catalogHandlers = {
         category: payload.category,
         forceRefresh: payload.forceRefresh,
       })
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
   }),
   "catalog.refresh": Effect.fn("Rpc.catalog.refresh")(function* (
     payload: Payload<"catalog.refresh">,
   ) {
     const catalog = yield* Catalog;
-    return yield* catalog.refresh(payload.sourceId).pipe(Effect.mapError(toRpcFailure));
+    return yield* catalog.refresh(payload.sourceId).pipe(asRpcFailure);
   }),
   "catalog.tools": Effect.fn("Rpc.catalog.tools")(function* (payload: Payload<"catalog.tools">) {
     const catalog = yield* Catalog;
     return {
-      tools: yield* catalog.fetchItemTools(payload.itemId).pipe(Effect.mapError(toRpcFailure)),
+      tools: yield* catalog.fetchItemTools(payload.itemId).pipe(asRpcFailure),
     };
   }),
   "catalog.inspectPlugin": Effect.fn("Rpc.catalog.inspectPlugin")(function* (
@@ -79,7 +79,7 @@ export const catalogHandlers = {
     const plugins = yield* Plugins;
     return yield* plugins
       .inspectRemote({ slug: payload.slug, repoUrl: payload.repoUrl })
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
   }),
   "catalog.readRepoFile": Effect.fn("Rpc.catalog.readRepoFile")(function* (
     payload: Payload<"catalog.readRepoFile">,
@@ -87,7 +87,7 @@ export const catalogHandlers = {
     const plugins = yield* Plugins;
     return yield* plugins
       .readRemoteFile(payload.repoUrl, payload.path)
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
   }),
 };
 
@@ -100,11 +100,11 @@ export const pluginHandlers = {
     const plugins = yield* Plugins;
     return yield* plugins
       .install({ slug: payload.slug, repoUrl: payload.repoUrl, sourceId: payload.sourceId })
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
   }),
   "plugin.toggle": Effect.fn("Rpc.plugin.toggle")(function* (payload: Payload<"plugin.toggle">) {
     const plugins = yield* Plugins;
-    return yield* plugins.toggle(payload.slug, payload.enabled).pipe(Effect.mapError(toRpcFailure));
+    return yield* plugins.toggle(payload.slug, payload.enabled).pipe(asRpcFailure);
   }),
   "plugin.uninstall": Effect.fn("Rpc.plugin.uninstall")(function* (
     payload: Payload<"plugin.uninstall">,
@@ -114,18 +114,18 @@ export const pluginHandlers = {
   }),
   "plugin.refresh": Effect.fn("Rpc.plugin.refresh")(function* (payload: Payload<"plugin.refresh">) {
     const plugins = yield* Plugins;
-    return yield* plugins.refresh(payload.slug).pipe(Effect.mapError(toRpcFailure));
+    return yield* plugins.refresh(payload.slug).pipe(asRpcFailure);
   }),
   "plugin.readFile": Effect.fn("Rpc.plugin.readFile")(function* (
     payload: Payload<"plugin.readFile">,
   ) {
     const plugins = yield* Plugins;
-    return yield* plugins.readFile(payload.slug, payload.path).pipe(Effect.mapError(toRpcFailure));
+    return yield* plugins.readFile(payload.slug, payload.path).pipe(asRpcFailure);
   }),
   "plugin.upload": Effect.fn("Rpc.plugin.upload")(function* (payload: Payload<"plugin.upload">) {
     const plugins = yield* Plugins;
     return yield* plugins
       .uploadArchive(payload.filename, payload.contentBase64)
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
   }),
 };

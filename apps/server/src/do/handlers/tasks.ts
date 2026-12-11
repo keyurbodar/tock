@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import { DomainEvents } from "../../platform/DomainEvents.js";
 import { Deliverables } from "../../storage/Deliverables.js";
 import { Tasks } from "../../storage/Tasks.js";
-import { toRpcFailure } from "./failure.js";
+import { asRpcFailure } from "./failure.js";
 import type { Payload } from "./types.js";
 
 export const taskHandlers = {
@@ -21,7 +21,7 @@ export const taskHandlers = {
     const events = yield* DomainEvents;
     const task = yield* tasks
       .decideByOwner(payload.taskId, payload.status)
-      .pipe(Effect.mapError(toRpcFailure));
+      .pipe(asRpcFailure);
     yield* events.announce("task.updated", task);
     return task;
   }),

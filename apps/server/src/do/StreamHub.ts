@@ -685,7 +685,7 @@ export const layer = Layer.effect(
       announce,
       subscribeChat,
       subscribeEvents: Effect.fn("StreamHub.subscribeEvents")((ws: WebSocket, requestId: RpcRequestId) =>
-        Effect.sync(() => subscribeAppEvents(ws, requestId)),
+        Effect.sync(() => subscribeAppEvents(ws, requestId, appSeq)),
       ),
       unsubscribeSocket: Effect.fn("StreamHub.unsubscribeSocket")((ws: WebSocket, requestId: RpcRequestId) =>
         Effect.sync(() => {

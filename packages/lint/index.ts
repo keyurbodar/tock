@@ -47,7 +47,30 @@ const effectRunAtBoundary = defineRule({
   },
 })
 
+/** An RPC failure mapping goes through `asRpcFailure`, whose type refuses an Effect that cannot fail. */
+const rpcFailureThroughTypedHelper = defineRule({
+  meta: {
+    type: "problem",
+    docs: { description: "Map handler failures with asRpcFailure, never Effect.mapError(toRpcFailure)." },
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const call = memberCall(node.callee)
+        if (!call || call.object !== "Effect" || call.property !== "mapError") return
+        const [mapper] = node.arguments as readonly Node[]
+        if (mapper?.type !== "Identifier" || mapper.name !== "toRpcFailure") return
+        context.report({
+          node,
+          message:
+            "Effect.mapError(toRpcFailure) also compiles on an Effect that cannot fail, which leaves a dead RPC error path. Pipe through asRpcFailure from do/handlers/failure.ts instead; if it does not compile, the step cannot fail: drop the mapping.",
+        })
+      },
+    }
+  },
+})
+
 export default definePlugin({
   meta: { name: "kiko" },
-  rules: { "effect-run-at-boundary": effectRunAtBoundary },
+  rules: { "effect-run-at-boundary": effectRunAtBoundary, "rpc-failure-through-typed-helper": rpcFailureThroughTypedHelper },
 })

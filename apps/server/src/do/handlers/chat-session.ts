@@ -7,7 +7,7 @@ import { DoState } from "../DoState.js";
 import { RunState } from "../RunState.js";
 import { SessionOps } from "../SessionOps.js";
 import { StreamHub } from "../StreamHub.js";
-import { promised, toRpcFailure } from "./failure.js";
+import { asRpcFailure, promised } from "./failure.js";
 
 /**
  * The pi session a request's chat id names: no id is the root chat, a thread id is the session bound to it, and any
@@ -30,7 +30,7 @@ export const boundSession = Effect.fn("Rpc.boundSession")(function* (chat: strin
 export const newSession = Effect.fn("Rpc.newSession")(function* () {
   const { harness } = yield* DoInstance;
   const session = String((yield* promised(() => harness.sessions.create())).id);
-  yield* (yield* SessionOps).syncModel(session).pipe(Effect.mapError(toRpcFailure));
+  yield* (yield* SessionOps).syncModel(session).pipe(asRpcFailure);
   return session;
 });
 
@@ -82,9 +82,9 @@ export const takeOverAndFoldBacklog = Effect.fn("Rpc.takeOverAndFoldBacklog")(fu
     ((live as { run?: unknown } | undefined)?.run !== undefined ||
       (yield* (yield* RunState).getPendingAsk(session)) !== undefined ||
       state.runningSessions.has(session));
-  if (shouldEnd) yield* (yield* SessionOps).endRun(session).pipe(Effect.mapError(toRpcFailure));
+  if (shouldEnd) yield* (yield* SessionOps).endRun(session).pipe(asRpcFailure);
   if (!(inbox as { items?: readonly unknown[] } | undefined)?.items?.length) return text;
-  const backlog = yield* hub.queuedSends(session, shouldEnd ? undefined : inbox).pipe(Effect.mapError(toRpcFailure));
+  const backlog = yield* hub.queuedSends(session, shouldEnd ? undefined : inbox).pipe(asRpcFailure);
   if (backlog.length === 0) return text;
   yield* promised(() => Promise.all(backlog.map((send) => harness.abort({ session, operationId: send.operationId }))));
   const threadId = yield* (yield* Threads).thread(session);

@@ -85,6 +85,37 @@ describe("kiko/effect-run-at-boundary", () => {
   })
 })
 
+describe("kiko/rpc-failure-through-typed-helper", () => {
+  it("reports Effect.mapError(toRpcFailure) with the fix in the message, and allows asRpcFailure and other mappers", () => {
+    const workDir = mkdtempSync(join(tmpdir(), "kiko-lint-rpc-"))
+    try {
+      writeFileSync(
+        join(workDir, ".oxlintrc.json"),
+        JSON.stringify({ jsPlugins: [pluginPath], rules: { "no-unused-vars": "off", "kiko/rpc-failure-through-typed-helper": "error" } }),
+      )
+      mkdirSync(join(workDir, "src"))
+      writeFileSync(
+        join(workDir, "src/handler.ts"),
+        [
+          'import * as Effect from "effect/Effect"',
+          "declare const toRpcFailure: (e: unknown) => Error",
+          "declare const asRpcFailure: <A, E, R>(e: Effect.Effect<A, E, R>) => Effect.Effect<A, Error, R>",
+          "declare const other: (e: unknown) => Error",
+          "export const bad = Effect.fail(1).pipe(Effect.mapError(toRpcFailure))",
+          "export const good = Effect.fail(1).pipe(asRpcFailure)",
+          "export const elsewhere = Effect.fail(1).pipe(Effect.mapError(other))",
+        ].join("\n"),
+      )
+      const proc = Bun.spawnSync([oxlintBin, "-c", join(workDir, ".oxlintrc.json"), "--format=json", join(workDir, "src")], { cwd: workDir, stdout: "pipe" })
+      const diags = (JSON.parse(proc.stdout.toString("utf8").trim()) as { diagnostics?: OxlintDiagnostic[] }).diagnostics ?? []
+      expect(diags.map((d) => d.code)).toEqual(["kiko(rpc-failure-through-typed-helper)"])
+      expect(diags[0]?.message).toContain("asRpcFailure")
+    } finally {
+      rmSync(workDir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe("client architecture (packages/lint/check.ts)", () => {
   it("enforces the 4-tier client DAG, zero cycles and dead-file reachability", () => {
     const badClient = new Map([

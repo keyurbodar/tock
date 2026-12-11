@@ -10,7 +10,7 @@ import { StreamHub } from "../StreamHub.js";
 import { publicEntries } from "../stream-diff.js";
 import { SessionList } from "../SessionList.js";
 import { boundSession, newSession, sessionOf } from "./chat-session.js";
-import { promised, toRpcFailure } from "./failure.js";
+import { asRpcFailure, promised } from "./failure.js";
 import type { Payload } from "./types.js";
 
 /** Thread rows as the sidebar reads them: busy, needs-you and subagent badges on each. */
@@ -23,8 +23,8 @@ const threadPage = Effect.fn("Rpc.session.page")(function* (rows: readonly Threa
 export const sessionHandlers = {
   "session.configure": Effect.fn("Rpc.session.configure")(function* (payload: Payload<"session.configure">) {
     const session = yield* boundSession(payload.sessionId);
-    const model = yield* requestedModel(payload.model).pipe(Effect.mapError(toRpcFailure));
-    return yield* (yield* SessionOps).configure(session, { model, thinkingLevel: payload.thinkingLevel }).pipe(Effect.mapError(toRpcFailure));
+    const model = yield* requestedModel(payload.model).pipe(asRpcFailure);
+    return yield* (yield* SessionOps).configure(session, { model, thinkingLevel: payload.thinkingLevel }).pipe(asRpcFailure);
   }),
   "session.list": Effect.fn("Rpc.session.list")(function* (_payload: Payload<"session.list">) {
     const listed = yield* (yield* SessionList).list;
