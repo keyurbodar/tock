@@ -567,7 +567,7 @@ describe("kiko production hardening", () => {
   });
 
   it("fits long multibyte push notifications inside one aes128gcm record", async () => {
-    const bytes = fitPushPayload("通知".repeat(300), "😀".repeat(1500));
+    const bytes = fitPushPayload("通知".repeat(300), "😀".repeat(1500), "/", 0);
     expect(bytes.length).toBeLessThanOrEqual(3993);
     const subscriber = await crypto.subtle.generateKey(
       { name: "ECDH", namedCurve: "P-256" },
