@@ -503,7 +503,7 @@ const route = Effect.fn("Worker.fetch")(function* (request: Request, env: Env, c
   const mismatch = protocolMismatch(request);
   if (mismatch) return mismatch;
 
-  const publicResponse = yield* handler(() => handlePublic(request, url, env));
+  const publicResponse = yield* step("Worker.public", () => handlePublic(request, url, env));
   if (publicResponse) return publicResponse;
 
   const verifier = yield* AccessVerifier.AccessVerifier;

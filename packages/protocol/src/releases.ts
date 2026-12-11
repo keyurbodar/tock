@@ -20,6 +20,30 @@ export interface ReleaseNote {
  */
 const RELEASE_CHANGELOG: readonly ReleaseNote[] = [
   {
+    version: "0.3.0",
+    releasedAt: "2026-12-11",
+    headline: "Always loads, or says why",
+    summary: "A clear reason and a way forward whenever Yuki can't reach your backend.",
+    unwrappedTitle: "What’s new in 0.3.0",
+    highlights: [
+      {
+        title: "Says why, offers a fix",
+        detail: "Typed connection errors with one-click recovery instead of a spinner",
+        icon: "tick",
+      },
+      {
+        title: "Faster wake",
+        detail: "Your backend answers sooner after it has been idle",
+        icon: "flash",
+      },
+      {
+        title: "Resumable setup",
+        detail: "Connecting Cloudflare runs as a job you can close and come back to",
+        icon: "sparkles",
+      },
+    ],
+  },
+  {
     version: "0.2.1",
     releasedAt: "2026-12-10",
     headline: "Fixed pi-ai OAuth & OpenCode Go",
