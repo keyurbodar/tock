@@ -27,18 +27,11 @@ const residual = <Current extends Rpc.AnyWithProps>(
 /** Methods still answered by the residual dispatcher. Each moves to its area's handler module as the area converts. */
 export const residualHandlers = {
   "chat.send": residual,
-  "session.configure": residual,
   "chat.history": residual,
   "chat.toolOutput": residual,
   "chat.abort": residual,
   "chat.steer": residual,
   "ask.answer": residual,
-  "session.list": residual,
-  "session.settled": residual,
-  "session.search": residual,
-  "owner.get": residual,
-  "session.create": residual,
-  "session.messages": residual,
   "providers.list": residual,
   "providers.setApiKey": residual,
   "providers.oauthStart": residual,

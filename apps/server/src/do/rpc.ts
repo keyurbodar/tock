@@ -10,7 +10,6 @@ import {
   validateAndSaveProviderApiKey,
 } from "../runtime/provider-auth.js";
 import { summarizeSend } from "../channels/summary.js";
-import { isThreadId, type SettledCursor } from "../channels/Threads.js";
 import { searchMcpRegistry } from "../mcp/catalog-shared.js";
 import { mcpServerView } from "../mcp/policy.js";
 import type { ClientFrame } from "../types.js";
@@ -18,7 +17,6 @@ import { cancelSubagentTask, refreshArtifactWithBroadcast, type KikoContext } fr
 import { ANSWER_SEND_WINDOW_MS } from "./run-state.js";
 import { draftFrame, resolveThread, sanitizeVisualContext, takeOverAndFoldBacklog } from "./frames.js";
 import * as ops from "./session-ops.js";
-import { publicEntries } from "./stream-diff.js";
 
 /**
  * One request from a client: the transport decoded the payload with the `Requests` schema table,
@@ -41,11 +39,6 @@ export async function dispatchRpcRequest(
       return await toolOutput(ctx, frame.sessionId, frame.entryId);
     case "ask.answer":
       return await ctx.runState.answerAsk(frame.sessionId ?? ROOT_SESSION, frame.answer);
-    case "session.configure":
-      return await ops.configureSession(ctx, frame.sessionId ?? ROOT_SESSION, {
-        model: frame.model,
-        thinkingLevel: frame.thinkingLevel,
-      });
     case "chat.send": {
       const sessionId = frame.sessionId ?? ROOT_SESSION;
       const cleanCtx = sanitizeVisualContext(frame.visualContext);
@@ -120,38 +113,6 @@ export async function dispatchRpcRequest(
       }
       return { ...receipt, queued: await ctx.stream.announceQueue(sessionId) };
     }
-    case "session.list":
-      return await ctx.listSessionSummaries();
-    case "session.settled":
-      return {
-        threads: ctx.listed(
-          ctx.domain.runSync(ctx.threads.settledPage(frame.before satisfies SettledCursor, frame.limit)),
-          await ctx.busySessions(),
-        ),
-      };
-    case "session.search":
-      return { threads: ctx.listed(ctx.domain.runSync(ctx.threads.search(frame.query, frame.limit ?? 20)), await ctx.busySessions()) };
-    case "owner.get": {
-      const email = ctx.getOwner();
-      const local = email.split("@")[0] || email;
-      return { email, name: local.charAt(0).toUpperCase() + local.slice(1) };
-    }
-    case "session.create": {
-      const session = await ctx.harness.sessions.create();
-      await ctx.syncSessionModel(String(session.id));
-      const threadId =
-        frame.threadId && isThreadId(frame.threadId) && !ctx.domain.runSync(ctx.threads.session(frame.threadId))
-          ? (ctx.domain.runSync(ctx.threads.bind(frame.threadId, String(session.id))), frame.threadId)
-          : ctx.domain.runSync(ctx.threads.thread(String(session.id)));
-      const title = frame.title?.trim();
-      if (title) {
-        const meta = ctx.domain.runSync(ctx.threads.update(threadId, { title }));
-        ctx.broadcastMeta(threadId, meta);
-      }
-      return { id: threadId };
-    }
-    case "session.messages":
-      return publicEntries(await ctx.harness.messages({ session: frame.sessionId ?? ROOT_SESSION }));
     case "providers.list":
       await ctx.modelsReadyNow();
       return await listPiProviders(ctx.models, ctx.credentials);

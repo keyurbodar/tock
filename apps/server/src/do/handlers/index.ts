@@ -6,6 +6,7 @@ import { mcpHandlers } from "./mcp.js";
 import { memoryHandlers, notesHandlers, vaultHandlers } from "./memory.js";
 import { modelHandlers } from "./models.js";
 import { residualHandlers } from "./residual.js";
+import { sessionHandlers } from "./session.js";
 import { settingsHandlers } from "./settings.js";
 import { surfaceHandlers } from "./surfaces.js";
 import { taskHandlers } from "./tasks.js";
@@ -18,6 +19,7 @@ const notThroughRpcServer = () =>
 /** Every RpcProtocol method's handler; the compiler rejects a missing or mistyped one. */
 export const HandlersLayer = RpcProtocol.toLayer({
   ...residualHandlers,
+  ...sessionHandlers,
   ...taskHandlers,
   ...surfaceHandlers,
   ...settingsHandlers,
