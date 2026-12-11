@@ -1,4 +1,4 @@
-import type { ConversationView } from "@earendil-works/pi-durable";
+import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { DomainChangedPayload, SyncDomain } from "@kiko/protocol";
 import type { PiHarness } from "agents/harness/pi";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -17,6 +17,7 @@ import { DomainLayer } from "../platform/DomainLayer.js";
 import * as Outbound from "../platform/Outbound.js";
 import { DoInstance } from "./DoInstance.js";
 import { DoState } from "./DoState.js";
+import * as RunSettlement from "./RunSettlement.js";
 import * as RunState from "./RunState.js";
 import * as StreamHub from "./StreamHub.js";
 
@@ -30,7 +31,8 @@ export interface DoSeed {
   readonly state: DoState["Service"];
   readonly sessions: DoSessions.DoSessionsCallbacks;
   readonly automation: AutomationHost.AutomationHostCallbacks;
-  readonly onRunView: (sessionId: string, view: ConversationView) => void;
+  readonly mcpIdle: RunSettlement.IdleCloser;
+  readonly consolidate: (sessionId: string, entries: readonly EntryRecord[]) => Promise<void>;
 }
 
 /** Where domain events go once the stream hub exists; the domain is built first, and nothing it says before is heard. */
@@ -79,14 +81,12 @@ export const makeDoRuntime = (seed: DoSeed) => {
   ).pipe(Layer.provideMerge(Layer.succeed(DoStorage, DoStorage.of({ storage: seed.ctx.storage, sql: seed.ctx.storage.sql }))));
   const bindings = Layer.effectDiscard(
     Effect.gen(function* () {
-      const hub = yield* StreamHub.StreamHub;
-      sink.announce = hub.announce;
-      yield* hub.observeRuns((sessionId, view) => Effect.sync(() => seed.onRunView(sessionId, view)));
+      sink.announce = (yield* StreamHub.StreamHub).announce;
     }),
   );
   return ManagedRuntime.make(
     bindings.pipe(
-      Layer.provideMerge(RunState.layer(seed.scheduler)),
+      Layer.provideMerge(Layer.merge(RunState.layer(seed.scheduler), RunSettlement.layer(seed))),
       Layer.provideMerge(StreamHub.layer),
       Layer.provideMerge(DomainLayer),
       Layer.provideMerge(platform),

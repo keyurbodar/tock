@@ -61,6 +61,8 @@ export class StreamHub extends Context.Service<
     readonly viewed: (sessionId: string) => Effect.Effect<boolean>;
     readonly ensureSessionWatch: (sessionId: string, opts?: { readonly reconcileInitial?: boolean }) => Effect.Effect<void, PiError>;
     readonly stopSessionWatch: (sessionId: string) => Effect.Effect<void>;
+    /** Stops a session's watch when nothing needs it: no run, no queued send, no wake in progress and no viewer. */
+    readonly stopIdleWatch: (sessionId: string) => Effect.Effect<void>;
     readonly change: (threadId: string, patch: ChatPatch, sentEntry?: string, durable?: boolean) => Effect.Effect<ChatUpdate | null>;
     readonly onView: (sessionId: string, view: ConversationView) => Effect.Effect<void, PiError>;
     readonly queueStreaming: (threadId: string, message: AssistantMessage | null) => Effect.Effect<void>;
@@ -665,6 +667,11 @@ export const layer = Layer.effect(
       viewed,
       ensureSessionWatch,
       stopSessionWatch,
+      stopIdleWatch: Effect.fn("StreamHub.stopIdleWatch")(function* (sessionId: string) {
+        if (state.runningSessions.has(sessionId) || state.queuedSessions.has(sessionId) || state.wakingSessions.has(sessionId)) return;
+        if (yield* viewed(sessionId)) return;
+        yield* stopSessionWatch(sessionId);
+      }),
       change,
       onView,
       queueStreaming,

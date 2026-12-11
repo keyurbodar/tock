@@ -60,9 +60,9 @@ import { buildKikoExtension, type KikoContext } from "./context.js";
 import { makeDoRpc, type DoRpc } from "./rpc-server.js";
 import { RunState } from "./RunState.js";
 import * as ops from "./session-ops.js";
-import { ensureLiveSession, heartbeatSessionId, persistSettledTurnMarker, settledTurnMarker } from "./live-session.js";
+import { ensureLiveSession } from "./live-session.js";
+import { heartbeatSessionId } from "./session-meta.js";
 import { McpIdleCloser } from "./mcp-idle.js";
-import { RunSettlement } from "./run-settlement.js";
 import { SessionList } from "./session-list.js";
 import { StreamHub } from "./StreamHub.js";
 import { makeDoRuntime, type DoRuntime } from "./runtime.js";
@@ -77,7 +77,6 @@ export const DEFAULT_OWNER = DEFAULT_LOCAL_OWNER;
 export class TockDO extends DurableObject<Env> {
   readonly domain: DoRuntime;
   private readonly rpc: DoRpc;
-  private readonly runs: RunSettlement;
   private readonly sessionList: SessionList;
   private readonly settingsStore: Settings["Service"];
   private readonly vault: Vault["Service"];
@@ -172,7 +171,8 @@ export class TockDO extends DurableObject<Env> {
         lastOperationId: this.lastOperationId, syncedModels: this.syncedModels, naming: this.naming,
         warn: (k, m, c) => Effect.sync(() => this.warn(k, m, c)),
       },
-      onRunView: (sid, view) => this.runs.announce(sid, view),
+      mcpIdle: this.mcpIdle,
+      consolidate: (sid, entries) => ops.consolidateSessionMemory(this.kikoCtx, sid, entries),
       sessions: {
         owner: () => this.owner,
         wake: (o) => this.wakeSession(o),
@@ -255,16 +255,6 @@ export class TockDO extends DurableObject<Env> {
     this.sessionList = new SessionList(this.kikoCtx, {
       queuedSessions: this.queuedSessions,
       isTriageSessionId: (sid) => this.isTriageSessionId(sid),
-    });
-    this.runs = new RunSettlement(this.kikoCtx, {
-      reconciledSessions: this.reconciledSessions,
-      queuedSessions: this.queuedSessions,
-      lastOperationId: this.lastOperationId,
-      mcpIdle: this.mcpIdle,
-      isTriageSessionId: (sid) => this.isTriageSessionId(sid),
-      settledTurnMarker: (sid) => settledTurnMarker(this.ctx.storage.sql, sid),
-      persistSettledTurnMarker: (sid, marker) => persistSettledTurnMarker(this.ctx.storage.sql, sid, marker),
-      canStopSessionWatch: (sid) => this.canStopSessionWatch(sid),
     });
   }
 
@@ -366,9 +356,7 @@ export class TockDO extends DurableObject<Env> {
         const removedThreads = this.domain.runSync(this.stream.unsubscribeSocket(s, id));
         for (const threadId of removedThreads) {
           const sid = this.domain.runSync(this.threads.session(threadId));
-          if (sid && this.canStopSessionWatch(sid)) {
-            void this.domain.runPromise(this.stream.stopSessionWatch(sid));
-          }
+          if (sid) void this.domain.runPromise(this.stream.stopIdleWatch(sid));
         }
       },
     });
@@ -381,9 +369,7 @@ export class TockDO extends DurableObject<Env> {
     }
     for (const sub of attachment.chatSubs) {
       const sid = this.domain.runSync(this.threads.session(sub.threadId));
-      if (sid && this.canStopSessionWatch(sid)) {
-        void this.domain.runPromise(this.stream.stopSessionWatch(sid));
-      }
+      if (sid) void this.domain.runPromise(this.stream.stopIdleWatch(sid));
     }
   }
 
@@ -414,15 +400,6 @@ export class TockDO extends DurableObject<Env> {
     }
     if (watch) await this.domain.runPromise(this.stream.ensureSessionWatch(opts.sessionId));
     this.domain.runSync(this.guards.startTurn(opts.sessionId));
-  }
-
-  private canStopSessionWatch(sessionId: string): boolean {
-    return (
-      !this.runningSessions.has(sessionId) &&
-      !this.queuedSessions.has(sessionId) &&
-      !this.wakingSessions.has(sessionId) &&
-      !this.domain.runSync(this.stream.viewed(sessionId))
-    );
   }
 
   private async wakeSession(opts: WakeSessionOptions): Promise<PiReceipt & { readonly sessionId?: string }> {
