@@ -10,8 +10,11 @@ const metaValue = (sql: SqlStorage, key: string): string | undefined =>
   sql.exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = ?`, key).toArray()[0]?.value;
 
 const setMetaValue = (sql: SqlStorage, key: string, value: string): void => {
-  // An upsert bills one row; INSERT OR REPLACE bills a delete and an insert.
-  sql.exec(`INSERT INTO tock_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value);
+  sql.exec(
+    `INSERT INTO tock_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    key,
+    value,
+  );
 };
 
 /** The real pi conversation id behind the heartbeat triage placeholder, if one was ever created. */

@@ -9,15 +9,12 @@ import { DoStorage } from "../platform/DoStorage.js";
 import { DomainEvents } from "../platform/DomainEvents.js";
 import * as Clock from "effect/Clock";
 import type { MCPClientManager } from "agents/mcp/client";
-import type { DurableObjectOAuthClientProvider } from "agents/mcp/do-oauth-client-provider";
 import { newConnectorId } from "@kiko/protocol";
-import { parseJsonStringList } from "../lib/sql.js";
 import { Guards, SubrequestBudgetError } from "../runtime/Guards.js";
 import { Vault, type SecretRefused, type VaultKeyMissing } from "../storage/Vault.js";
-import type { McpFailureKind, McpServerRecord, McpServerView } from "../types.js";
+import type { McpServerRecord, McpServerView } from "../types.js";
 import {
   classifyAppFailure,
-  formatMcpCallError,
   isToolAllowed,
   mcpServerView,
   normalizePatternList,
@@ -31,46 +28,22 @@ import {
 import { McpToolIndex } from "./tool-index.js";
 import { isComposioEndpoint } from "./composio-parse.js";
 import { COMPOSIO_CONNECTED_TOOLKITS_META_KEY, makeComposioToolkits } from "./mcp-composio.js";
-import {
-  McpCallError,
-  type McpConnectFailure,
-  type McpFailure,
-  McpServerError,
-} from "./mcp-errors.js";
+import { type McpConnectFailure, type McpFailure, McpServerError } from "./mcp-errors.js";
 import { makeToolDiscovery } from "./mcp-tools.js";
-
-const COLUMNS =
-  "id, name, url, headers_json, auth_mode, manager_server_id, enabled, updated_at, tool_count, checked_at, last_error, last_failure_kind, allow_tools_json, deny_tools_json";
-const FAILURE_NOTIFY_COOLDOWN_MS = 60_000;
+import { makeFailureReporting } from "./mcp-failures.js";
+import { makeOAuthFlow } from "./mcp-oauth-flow.js";
+import {
+  SERVER_COLUMNS,
+  serverFromRow,
+  readStoredAuthUrls,
+  readStoredClientServerIds,
+} from "./mcp-row.js";
+import { makeConnectionHousekeeping } from "./mcp-connections.js";
 
 const failureMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 const decodeStoredHeaders = decodeJsonOr(Schema.Record(Schema.String, Schema.String), {});
 const decodeJsonValue = decodeJsonOr(Schema.Unknown, undefined);
-
-const readStoredClientServerIds = (sql: SqlStorage): string[] => {
-  try {
-    return sql
-      .exec<{ id: string }>("SELECT id FROM cf_agents_mcp_servers WHERE callback_url IS NOT NULL")
-      .toArray()
-      .map((row) => row.id);
-  } catch {
-    return [];
-  }
-};
-
-const readStoredAuthUrls = (sql: SqlStorage): { id: string; auth_url: string }[] => {
-  try {
-    return sql
-      .exec<{ id: string; auth_url: string }>(
-        "SELECT id, auth_url FROM cf_agents_mcp_servers WHERE auth_url IS NOT NULL",
-      )
-      .toArray();
-  } catch {
-    // The client creates its table on first load; before that no server has an auth URL.
-    return [];
-  }
-};
 
 export class Mcp extends Context.Service<
   Mcp,
@@ -188,7 +161,6 @@ const make = Effect.gen(function* () {
   const events = yield* DomainEvents;
   const client = yield* DoMcpClient;
   const index = new McpToolIndex(sql);
-  const lastFailureNotifiedAt = new Map<string, number>();
 
   const toolCache = new Map<string, McpToolDef[]>();
 
@@ -219,10 +191,12 @@ const make = Effect.gen(function* () {
 
   function ensureCache(): Map<string, McpServerRecord> {
     if (serverCache) return serverCache;
-    const rows = sql.exec(`SELECT ${COLUMNS} FROM tock_mcp_servers ORDER BY name ASC`).toArray();
+    const rows = sql
+      .exec(`SELECT ${SERVER_COLUMNS} FROM tock_mcp_servers ORDER BY name ASC`)
+      .toArray();
     serverCache = new Map(
       rows.map((r) => {
-        const rec = mapRow(r);
+        const rec = serverFromRow(r);
         return [rec.name, rec];
       }),
     );
@@ -244,54 +218,6 @@ const make = Effect.gen(function* () {
         authUrl: authUrls.get(sid),
       });
     });
-  });
-
-  const removeConnection = Effect.fnUntraced(function* (serverId: string, label: string) {
-    yield* Effect.promise(async () =>
-      (await client.load()).removeServer(serverId).catch((err) => {
-        console.warn(`mcp.${label} removeServer(${serverId}) failed:`, err);
-      }),
-    );
-  });
-
-  const evictConnection = Effect.fnUntraced(function* (server: McpServerRecord) {
-    const serverId = server.managerServerId ?? server.id;
-    if (server.authMode === "oauth") {
-      if (connections()[serverId]) {
-        yield* Effect.promise(async () =>
-          (await client.load()).closeConnection(serverId).catch((err) => {
-            console.warn(`mcp.evictConnection closeConnection(${server.name}) failed:`, err);
-          }),
-        );
-      }
-      return;
-    }
-    yield* removeConnection(serverId, `evictConnection(${server.name})`);
-  });
-
-  const dropOrphanServers = Effect.fn("Mcp.dropOrphanServers")(function* () {
-    const knownIds = new Set((yield* listServers()).map((s) => s.managerServerId ?? s.id));
-    for (const s of (yield* Effect.promise(() => client.load())).listServers() ?? []) {
-      if (!knownIds.has(s.id)) {
-        yield* removeConnection(s.id, "dropOrphanServers");
-      }
-    }
-  });
-
-  const invalidateSecret = Effect.fn("Mcp.invalidateSecret")(function* (secretName: string) {
-    const affected = new Set<string>(secretBoundServers.get(secretName) ?? []);
-    for (const server of yield* listServers()) {
-      if (referencedSecrets(server.headersJson).includes(secretName)) {
-        affected.add(server.name);
-      }
-    }
-    for (const name of affected) {
-      const server = ensureCache().get(name);
-      if (!server) continue;
-      toolCache.delete(name);
-      yield* evictConnection(server);
-    }
-    secretBoundServers.delete(secretName);
   });
 
   const upsertServer = Effect.fn("Mcp.upsertServer")(function* (
@@ -362,101 +288,6 @@ const make = Effect.gen(function* () {
     return yield* findServer(name);
   });
 
-  /** Loaded with the MCP client: the OAuth provider pulls in the MCP SDK. */
-  async function createOAuthProvider(
-    serverId: string,
-    callbackUrl: string,
-    clientId?: string,
-  ): Promise<DurableObjectOAuthClientProvider> {
-    const { DurableObjectOAuthClientProvider } =
-      await import("agents/mcp/do-oauth-client-provider");
-    const authProvider = new DurableObjectOAuthClientProvider(storage, "kiko", callbackUrl);
-    authProvider.serverId = serverId;
-    if (clientId) authProvider.clientId = clientId;
-    return authProvider;
-  }
-
-  function isAuthConnectError(error: string | undefined): boolean {
-    if (!error) return false;
-    return /\b401\b|invalid_grant|token_revoked|invalid_token|unauthorized/i.test(error);
-  }
-
-  const connectWithTokenRetry = Effect.fnUntraced(function* (
-    serverId: string,
-    opts?: { readonly freshSignIn?: boolean },
-  ) {
-    let result = yield* Effect.promise(async () => (await client.load()).connectToServer(serverId));
-    if (result.state === "failed") {
-      const authFailure = isAuthConnectError(result.error);
-      // Only invalidate stored tokens on auth-specific failures (or an explicit
-      // fresh sign-in). Transient 5xx/DNS/timeout failures keep valid tokens.
-      if (!authFailure && !opts?.freshSignIn) {
-        return result;
-      }
-      yield* Effect.promise(async () =>
-        connections()[serverId]?.options.transport.authProvider?.invalidateCredentials?.("tokens"),
-      );
-      result = yield* Effect.promise(async () => (await client.load()).connectToServer(serverId));
-    }
-    return result;
-  });
-
-  const connectOAuth = Effect.fn("Mcp.connectOAuth")(function* (
-    name: string,
-    url: string,
-    callbackHost: string,
-  ) {
-    const server = yield* upsertServer(name, url, {}, "oauth");
-    const serverId = server.managerServerId ?? server.id;
-    const callbackUrl = `${callbackHost.replace(/\/$/, "")}/mcp/oauth/callback`;
-    yield* Effect.promise(async () =>
-      (await client.load()).registerServer(serverId, {
-        url: server.url,
-        name: server.name,
-        callbackUrl,
-        transport: { authProvider: await createOAuthProvider(serverId, callbackUrl), type: "auto" },
-      }),
-    );
-    return yield* Effect.gen(function* () {
-      const res = yield* connectWithTokenRetry(serverId);
-      if (res.state === "authenticating") {
-        return { id: serverId, state: res.state, authUrl: res.authUrl, clientId: res.clientId };
-      }
-      if (res.state === "connected") {
-        yield* Effect.promise(async () => (await client.load()).discoverIfConnected(serverId));
-      }
-      return { id: serverId, state: res.state };
-    }).pipe(
-      Effect.onError(() =>
-        connections()[serverId]?.connectionState !== "authenticating"
-          ? removeConnection(serverId, "connectOAuth cleanup")
-          : Effect.void,
-      ),
-    );
-  });
-
-  const freshSignIn = Effect.fn("Mcp.freshSignIn")(function* (
-    idOrName: string,
-    callbackHost: string,
-  ) {
-    const server = yield* findServer(idOrName);
-    const serverId = server.managerServerId ?? server.id;
-    if (!connections()[serverId]) {
-      const res = yield* connectOAuth(server.name, server.url, callbackHost);
-      return { id: serverId, state: res.state, authUrl: res.authUrl ?? null };
-    }
-    const result = yield* connectWithTokenRetry(serverId, { freshSignIn: true });
-    if (result.state === "connected") {
-      yield* Effect.promise(async () => (await client.load()).discoverIfConnected(serverId));
-      toolCache.delete(server.name);
-    }
-    return {
-      id: serverId,
-      state: result.state,
-      authUrl: result.state === "authenticating" ? (result.authUrl ?? null) : null,
-    };
-  });
-
   const reconnect = Effect.fn("Mcp.reconnect")(function* (idOrName: string, callbackHost?: string) {
     const server = yield* findServer(idOrName);
     const serverId = server.managerServerId ?? server.id;
@@ -483,95 +314,6 @@ const make = Effect.gen(function* () {
     yield* evictConnection(server);
     const checked = yield* checkServer(server.id);
     return mcpServerView(checked, { state: connections()[serverId]?.connectionState });
-  });
-
-  /**
-   * Every OAuth server registers `<host>/mcp/oauth/callback` and a `<nonce>.<serverId>` state, so a callback is
-   * ours when the path matches and the state names a stored server. Decided from SQLite without loading the client.
-   */
-  const isOAuthCallback = Effect.fn("Mcp.isOAuthCallback")((request: Request) =>
-    Effect.sync(() => {
-      const url = new URL(request.url);
-      if (url.pathname !== "/mcp/oauth/callback") return false;
-      const parts = (url.searchParams.get("state") ?? "").split(".");
-      const serverId = parts.length === 2 ? parts[1]! : "";
-      if (!serverId) return false;
-      return (
-        Boolean(lookupServer(serverId)) ||
-        storedAuthUrls().has(serverId) ||
-        storedClientServer(serverId)
-      );
-    }),
-  );
-
-  const handleOAuthCallback = Effect.fn("Mcp.handleOAuthCallback")(function* (request: Request) {
-    const state = new URL(request.url).searchParams.get("state");
-    const stateParts = state ? state.split(".") : [];
-    const targetServerId = stateParts.length === 2 ? stateParts[1] : null;
-    if (targetServerId && !connections()[targetServerId]) {
-      const server = (yield* listServers()).find(
-        (s) => (s.managerServerId ?? s.id) === targetServerId || s.id === targetServerId,
-      );
-      if (server) {
-        yield* restoreOAuthConnection(server, targetServerId);
-      } else {
-        const stored = (yield* Effect.promise(() => client.load()))
-          .listServers()
-          .find((s) => s.id === targetServerId);
-        if (stored?.callback_url) {
-          yield* Effect.promise(async () =>
-            (await client.load()).registerServer(targetServerId, {
-              url: stored.server_url,
-              name: stored.name,
-              callbackUrl: stored.callback_url,
-              clientId: stored.client_id ?? undefined,
-              authUrl: stored.auth_url ?? undefined,
-              transport: {
-                authProvider: await createOAuthProvider(
-                  targetServerId,
-                  stored.callback_url,
-                  stored.client_id ?? undefined,
-                ),
-                type: "auto",
-              },
-            }),
-          );
-        }
-      }
-    }
-    const result = yield* Effect.promise(async () =>
-      (await client.load()).handleCallbackRequest(request),
-    );
-    if (result.authSuccess && result.serverId) {
-      yield* Effect.promise(async () =>
-        (await client.load()).establishConnection(result.serverId).catch((err) => {
-          console.warn(
-            `mcp.handleOAuthCallback establishConnection(${result.serverId}) failed:`,
-            err,
-          );
-        }),
-      );
-      toolCache.clear();
-      yield* checkServer(result.serverId).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning(
-            `mcp.handleOAuthCallback checkServer(${result.serverId}) failed`,
-            cause,
-          ),
-        ),
-      );
-    }
-    if ((request.headers.get("accept") ?? "").includes("application/json")) {
-      return Response.json({
-        ok: result.authSuccess,
-        serverId: result.serverId,
-        ...(result.authSuccess ? {} : { error: result.authError }),
-      });
-    }
-    const redirect = result.authSuccess
-      ? `/?mcp=connected&server=${encodeURIComponent(result.serverId ?? "")}`
-      : `/?mcp=error&error=${encodeURIComponent(result.authError ?? "oauth_failed")}`;
-    return new Response(null, { status: 302, headers: { location: redirect } });
   });
 
   const deleteServer = Effect.fn("Mcp.deleteServer")(function* (idOrName: string) {
@@ -648,54 +390,6 @@ const make = Effect.gen(function* () {
     return server;
   });
 
-  function recordCheck(
-    name: string,
-    toolCount: number | null,
-    error: string | null,
-    failureKind: McpFailureKind | null = null,
-  ): void {
-    const now = Date.now();
-    sql.exec(
-      `UPDATE tock_mcp_servers SET tool_count = ?, checked_at = ?, last_error = ?, last_failure_kind = ? WHERE name = ?`,
-      toolCount,
-      now,
-      error,
-      failureKind,
-      name,
-    );
-    const cached = serverCache?.get(name);
-    if (cached)
-      Object.assign(cached, {
-        toolCount,
-        checkedAt: now,
-        lastError: error,
-        lastFailureKind: failureKind,
-      });
-  }
-
-  function mapRow(r: Record<string, SqlStorageValue>): McpServerRecord {
-    const kind = r.last_failure_kind;
-    return {
-      id: String(r.id),
-      name: String(r.name),
-      url: String(r.url),
-      headersJson: String(r.headers_json ?? "{}"),
-      authMode: r.auth_mode === "oauth" ? "oauth" : r.auth_mode === "sse" ? "sse" : "headers",
-      managerServerId: r.manager_server_id ? String(r.manager_server_id) : String(r.id),
-      enabled: Number(r.enabled) === 1,
-      updatedAt: Number(r.updated_at),
-      toolCount: r.tool_count === null ? null : Number(r.tool_count),
-      checkedAt: r.checked_at === null ? null : Number(r.checked_at),
-      lastError: r.last_error === null ? null : String(r.last_error),
-      lastFailureKind:
-        kind === "auth" || kind === "rate_limited" || kind === "unreachable" || kind === "tool"
-          ? kind
-          : null,
-      allowTools: parseJsonStringList(r.allow_tools_json),
-      denyTools: parseJsonStringList(r.deny_tools_json),
-    };
-  }
-
   function getServer(name: string): McpServerRecord | undefined {
     const server = ensureCache().get(name);
     return server?.enabled ? server : undefined;
@@ -712,33 +406,6 @@ const make = Effect.gen(function* () {
   function isConnectionReady(serverId: string): boolean {
     const state = connections()[serverId]?.connectionState;
     return state === "ready" || state === "connected";
-  }
-
-  function clearFailureCooldown(serverId: string): void {
-    const prefix = `${serverId}:`;
-    for (const key of lastFailureNotifiedAt.keys()) {
-      if (key.startsWith(prefix)) {
-        lastFailureNotifiedAt.delete(key);
-      }
-    }
-  }
-
-  function clearLastError(name: string): void {
-    const cached = serverCache?.get(name);
-    if (cached) {
-      clearFailureCooldown(cached.id);
-    }
-    if (cached && cached.lastError === null && cached.lastFailureKind === null) {
-      return;
-    }
-    sql.exec(
-      `UPDATE tock_mcp_servers SET last_error = NULL, last_failure_kind = NULL WHERE name = ?`,
-      name,
-    );
-    if (cached) {
-      cached.lastError = null;
-      cached.lastFailureKind = null;
-    }
   }
 
   const ensureConnected = Effect.fnUntraced(function* (
@@ -760,47 +427,6 @@ const make = Effect.gen(function* () {
     );
     connecting.set(serverId, shared);
     return yield* shared;
-  });
-
-  const restoreOAuthConnection = Effect.fnUntraced(function* (
-    server: McpServerRecord,
-    serverId: string,
-  ) {
-    if (connections()[serverId]) return;
-    // The client's restore reconnects every stored server, so drop the ones this table no longer knows first.
-    yield* dropOrphanServers();
-    yield* Effect.promise(async () =>
-      (await client.load()).restoreConnectionsFromStorage?.("kiko").catch((err) => {
-        console.warn(`mcp.ensureConnected restoreConnectionsFromStorage(${serverId}) failed:`, err);
-      }),
-    );
-    if (connections()[serverId]) {
-      yield* Effect.promise(async () =>
-        (await client.load()).waitForConnections({ timeout: 5_000 }),
-      );
-      return;
-    }
-    const stored = (yield* Effect.promise(() => client.load()))
-      .listServers()
-      .find((s) => s.id === serverId);
-    if (!stored?.callback_url) return;
-    yield* Effect.promise(async () =>
-      (await client.load()).registerServer(serverId, {
-        url: server.url,
-        name: server.name,
-        callbackUrl: stored.callback_url,
-        clientId: stored.client_id ?? undefined,
-        authUrl: stored.auth_url ?? undefined,
-        transport: {
-          authProvider: await createOAuthProvider(
-            serverId,
-            stored.callback_url,
-            stored.client_id ?? undefined,
-          ),
-          type: "auto",
-        },
-      }),
-    );
   });
 
   const connectServer = Effect.fnUntraced(function* (
@@ -846,27 +472,16 @@ const make = Effect.gen(function* () {
     const rawHeaders = decodeStoredHeaders(server.headersJson || "{}");
     const secretRefs = referencedSecrets(server.headersJson);
     const resolvedHeaders = yield* vault.injectRecordForUrl(server.url, rawHeaders);
-    // Detect unresolved {{secret:...}} templates before connecting: sending the
-    // literal placeholder would fail with a misleading auth error (and the
-    // placeholder must never reach the remote server).
-    const unresolvedSecret = (value: string) => /\{\{\s*secret:[^}]+\}\}/i.exec(value)?.[0];
-    const unresolvedInUrl = unresolvedSecret(server.url);
-    if (unresolvedInUrl) {
+    // A {{secret:...}} left unresolved would reach the remote server and fail with a misleading auth error.
+    const unresolved = [server.url, ...Object.values(resolvedHeaders)]
+      .map((value) => /\{\{\s*secret:[^}]+\}\}/i.exec(value)?.[0])
+      .find((match) => match !== undefined);
+    if (unresolved) {
       return yield* new McpServerError({
         code: "unresolved_secret",
         server: server.name,
-        detail: unresolvedInUrl,
+        detail: unresolved,
       });
-    }
-    for (const value of Object.values(resolvedHeaders)) {
-      const unresolved = unresolvedSecret(value);
-      if (unresolved) {
-        return yield* new McpServerError({
-          code: "unresolved_secret",
-          server: server.name,
-          detail: unresolved,
-        });
-      }
     }
     if (secretRefs.length > 0 && connections()[serverId] && !isConnectionReady(serverId)) {
       yield* evictConnection(server);
@@ -884,12 +499,10 @@ const make = Effect.gen(function* () {
     if (secretRefs.length > 0) {
       stripPersistedSecrets(serverId);
       for (const secretName of secretRefs) {
-        let bound = secretBoundServers.get(secretName);
-        if (!bound) {
-          bound = new Set();
-          secretBoundServers.set(secretName, bound);
-        }
-        bound.add(server.name);
+        secretBoundServers.set(
+          secretName,
+          (secretBoundServers.get(secretName) ?? new Set<string>()).add(server.name),
+        );
       }
     }
     const conn = yield* Effect.promise(async () => (await client.load()).connectToServer(serverId));
@@ -909,77 +522,6 @@ const make = Effect.gen(function* () {
     }
     yield* discover(serverId, server.name);
     return serverId;
-  });
-
-  function formatFailureNotification(
-    serverName: string,
-    kind: McpFailureKind,
-    rawMessage: string,
-  ): string {
-    switch (kind) {
-      case "auth":
-        return `${serverName} needs reconnection`;
-      case "rate_limited":
-        return `${serverName} is rate-limited; try again shortly`;
-      case "unreachable":
-        return `${serverName} is unreachable`;
-      case "tool":
-        return rawMessage.slice(0, 300);
-      default: {
-        const _exhaustive: never = kind;
-        return _exhaustive;
-      }
-    }
-  }
-
-  const emitFailureNotification = Effect.fnUntraced(function* (
-    server: McpServerRecord,
-    kind: McpFailureKind,
-    rawMessage: string,
-  ) {
-    const key = `${server.id}:${kind}`;
-    const now = yield* Clock.currentTimeMillis;
-    const lastNotified = lastFailureNotifiedAt.get(key);
-    if (lastNotified !== undefined && now - lastNotified < FAILURE_NOTIFY_COOLDOWN_MS) {
-      return;
-    }
-    lastFailureNotifiedAt.set(key, now);
-    yield* events.announce("mcp.failure", {
-      serverName: server.name,
-      kind,
-      message: formatFailureNotification(server.name, kind, rawMessage),
-      authMode: server.authMode,
-    });
-  });
-
-  const handleToolFailure = Effect.fnUntraced(function* (
-    server: McpServerRecord,
-    message: string,
-    rawErr: unknown,
-    evict = false,
-    silent = false,
-  ) {
-    const kind = classifyAppFailure(message);
-    if (evict || kind === "auth") {
-      yield* evictConnection(server);
-      if (kind === "auth") {
-        toolCache.delete(server.name);
-        index.clear(server.name);
-      }
-    }
-    const clipped = message.slice(0, 300);
-    recordCheck(server.name, kind === "auth" ? null : server.toolCount, clipped, kind);
-    if (!silent) {
-      yield* emitFailureNotification(server, kind, clipped);
-    }
-    if (kind !== "tool") {
-      return yield* new McpCallError({
-        serverName: server.name,
-        kind,
-        detail: formatMcpCallError(server.name, kind, message),
-      });
-    }
-    return yield* Effect.die(rawErr);
   });
 
   const callTool = Effect.fn("Mcp.callTool")(function* (
@@ -1052,9 +594,28 @@ const make = Effect.gen(function* () {
     return decodeJsonValue(safe) ?? safe;
   });
 
+  const { evictConnection, removeConnection, dropOrphanServers, invalidateSecret } =
+    makeConnectionHousekeeping({
+      client,
+      toolCache,
+      secretBoundServers,
+      connections,
+      ensureCache,
+      listServers,
+    });
+
   const { listConnectedComposioToolkits, manageComposioToolkit, syncComposioConnectedToolkits } =
     makeComposioToolkits({ sql, servers: () => ensureCache().values(), callTool });
 
+  const { recordCheck, clearFailureCooldown, clearLastError, handleToolFailure } =
+    makeFailureReporting({
+      sql,
+      events,
+      index,
+      toolCache,
+      cachedServer: (name) => serverCache?.get(name),
+      evictConnection,
+    });
   const {
     discover,
     indexTools,
@@ -1067,6 +628,29 @@ const make = Effect.gen(function* () {
     isToolReadOnly,
     isIndexedToolReadOnly,
   } = makeToolDiscovery({ client, index, toolCache, getServer, ensureConnected, recordCheck });
+
+  const {
+    connectWithTokenRetry,
+    connectOAuth,
+    freshSignIn,
+    isOAuthCallback,
+    handleOAuthCallback,
+    restoreOAuthConnection,
+  } = makeOAuthFlow({
+    storage,
+    client,
+    toolCache,
+    connections,
+    storedAuthUrls,
+    storedClientServer,
+    lookupServer,
+    findServer,
+    listServers,
+    removeConnection,
+    dropOrphanServers,
+    checkServer,
+    upsertServer,
+  });
 
   return Mcp.of({
     listServers,
