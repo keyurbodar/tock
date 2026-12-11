@@ -83,7 +83,7 @@ import { ChannelIconColorDialog } from "./ChannelIconColorDialog"
 import { hold } from "./resize"
 import { SidebarPeek, hidePeek, peekEnter, peekLeave } from "./SidebarPeek"
 import { ReleasePeekCard } from "./ReleasePeekCard"
-import { YukiMonoFace } from "./YukiMonoFace"
+import { YukiMonoFace } from "~/components/chat/YukiMonoFace"
 
 export interface LeftSidebarProps {
   readonly onNavigateThread: (id: string) => void

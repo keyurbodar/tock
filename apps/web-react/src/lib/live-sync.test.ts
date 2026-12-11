@@ -1,9 +1,8 @@
 /// <reference types="bun" />
 import { describe, expect, it } from "bun:test"
 import { createLiveSyncHub, normalizeAppEvent, type DomainChangeEvent } from "./live-sync"
-import { queryClient } from "./query-client"
 
-describe("web-react live-sync + TanStack Query bridge", () => {
+describe("web-react live-sync + query invalidation", () => {
   it("normalizes canonical domain.changed and legacy AppEvents consistently", () => {
     const canonical = normalizeAppEvent({
       seq: 1,
@@ -38,16 +37,13 @@ describe("web-react live-sync + TanStack Query bridge", () => {
     expect(artifactDelete?.id).toBe("art-1")
   })
 
-  it("invalidates TanStack Query domain keys on domain.changed and isolates listener faults", () => {
-    const hub = createLiveSyncHub()
+  it("invalidates query domains on domain.changed and isolates listener faults", () => {
     const invalidated: unknown[] = []
-    const origInvalidate = queryClient.invalidateQueries.bind(queryClient)
-    queryClient.invalidateQueries = ((filters?: unknown) => {
-      invalidated.push(filters)
-      return Promise.resolve()
-    }) as typeof queryClient.invalidateQueries
-
-    try {
+    const hub = createLiveSyncHub({
+      invalidate: (...keys) => invalidated.push(...keys),
+      invalidateAll: () => invalidated.push("all"),
+    })
+    {
       const seen: DomainChangeEvent[] = []
       hub.onDomainChange("files", () => {
         throw new Error("boom")
@@ -70,15 +66,9 @@ describe("web-react live-sync + TanStack Query bridge", () => {
         "files:upsert:file-1",
         "schedules:delete:sched-1",
       ])
-      expect(invalidated).toEqual([
-        { queryKey: ["files"] },
-        { queryKey: ["schedules"] },
-        undefined,
-      ])
+      expect(invalidated).toEqual([["files"], ["schedules"], "all"])
 
       off()
-    } finally {
-      queryClient.invalidateQueries = origInvalidate
     }
   })
 })

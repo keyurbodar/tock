@@ -560,6 +560,53 @@ export const loadOlderHistory: Scenario = {
   },
 }
 
+/** C4 on a fixture build whose snapshots leave tool bodies out: "Show output (N KB)" fetches chat.toolOutput. */
+export const expandToolOutput: Scenario = {
+  name: "expand-tool-output",
+  covers: "C4: expand-to-fetch for omitted tool bodies",
+  run: async ({ open }) => {
+    const session = await open({
+      host: "https://kiko.test",
+      path: "/c/7a2b3c4d-5e6f-4a8b-9c0d-112233445566",
+      setup: async (context) => {
+        await seedLocalStorage({ "kiko.onboarding.done.v1": "1" })(context)
+        await context.addInitScript(() => Object.assign(window, { __kikoFixtureOmit: true }))
+      },
+    })
+    const { page } = session
+    await page.getByRole("button", { name: /Worked for 1m 4s/ }).click({ timeout: 10_000 })
+    await page.getByRole("button", { name: /Read 2 files/ }).click({ timeout: 3_000 })
+    await page.getByText("Read src/server/gateway.ts").first().click({ timeout: 3_000 })
+    const show = page.getByRole("button", { name: "Show output (5 KB)" })
+    await show.waitFor({ timeout: 3_000 })
+    await show.click()
+    // The fetched entry replaces the omitted one: its item carries no omission, so the button goes away.
+    await show.waitFor({ state: "hidden", timeout: 5_000 })
+    assert(!(await page.getByText(/Couldn't load the output/).isVisible()), "the fetch failed")
+  },
+}
+
+/**
+ * Phase 3 on a fixture build: queries are atoms, a domain.changed push refetches its domain (LiveSync → Reactivity),
+ * and persisted reads (B6) land in localStorage for the next load.
+ */
+export const atomQueries: Scenario = {
+  name: "atom-queries",
+  covers: "Phase 3: atoms replace TanStack Query; push invalidation; B6 persisted reads",
+  run: async ({ open }) => {
+    const session = await open({ host: "https://kiko.test", setup: seedLocalStorage({ "kiko.onboarding.done.v1": "1" }) })
+    const { page } = session
+    await page.locator("aside").first().waitFor({ timeout: 10_000 })
+    await page.waitForTimeout(1_500)
+    const persisted = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("kiko.query.v1:")))
+    assert(persisted.length > 0, "the composer's reads were not persisted")
+    await page.getByRole("link", { name: "Routines" }).first().click()
+    await page.waitForTimeout(1_000)
+    await page.evaluate(() => (window as unknown as { __kikoVerify: { addFixtureSchedule: (name: string) => void } }).__kikoVerify.addFixtureSchedule("Nightly digest from a push"))
+    await expectText({ ...session, startedAt: Date.now() }, "Nightly digest from a push", 5_000)
+  },
+}
+
 export const scenarios: Scenario[] = [
   offlineReload,
   rumBeacon,

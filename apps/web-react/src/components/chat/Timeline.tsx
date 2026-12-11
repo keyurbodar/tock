@@ -17,6 +17,7 @@ import { LegendList, useSyncLayout, type LegendListRef } from "@legendapp/list/r
 import type { SubagentRecord } from "@kiko/protocol"
 import { m, msg } from "@kiko/client/i18n"
 import type { OrchestrationV2TurnItem, RunId } from "@kiko/client/contracts/index"
+import { turnItemOmission } from "@kiko/client/tock/turnItems"
 import type { ThreadPendingApproval } from "@kiko/client/state/threadRequests"
 import {
   workEntryDisplayIndicatesToolFailure,
@@ -61,7 +62,8 @@ import { getVirtualizedScrollFadeClassName } from "~/components/ui/scroll-area"
 import { highlightCode, SUGAR_HIGH } from "~/lib/code-highlight"
 import { cn } from "~/lib/utils"
 import { observeVisibleAnimation } from "~/lib/visibleAnimation"
-import { TimelinePendingApprovalRow } from "~/chat/cards"
+import { expandToolOutput } from "~/state/app-store"
+import { TimelinePendingApprovalRow } from "~/chat/cards/ApprovalDock"
 import { useLiveReasoningText } from "~/state/app-store"
 import { SubagentGroupCard, SubagentTimelineRow } from "./SubagentTimeline"
 import {
@@ -1290,6 +1292,7 @@ export function WorkEntryDetailRow({
           <WorkLogDetails
             kind={workEntry.projectedItem?.item.type === "file_change" ? "compact-panel" : "panel"}
           >
+            {workEntry.projectedItem && <OmittedToolBody item={workEntry.projectedItem.item} />}
             {workEntry.projectedItem && plainOutput === undefined ? (
               <V2ItemInspector item={workEntry.projectedItem.item} />
             ) : (
@@ -1420,6 +1423,31 @@ function CommandCallBody({
         <div className="text-danger">exit {item.exitCode}</div>
       )}
     </div>
+  )
+}
+
+/** C4: a bounded window left this tool's body out; fetch the full entry on demand. */
+function OmittedToolBody({ item }: { readonly item: OrchestrationV2TurnItem }) {
+  const omitted = turnItemOmission(item)
+  const ctx = useContext(TimelineRowCtx)
+  const [state, setState] = useState<"idle" | "loading" | "failed">("idle")
+  if (!omitted || !ctx) return null
+  const kb = Math.max(1, Math.round(omitted.bytes / 1024))
+  return (
+    <button
+      type="button"
+      disabled={state === "loading"}
+      onClick={() => {
+        setState("loading")
+        void expandToolOutput(ctx.sessionId, omitted.entryId).then(
+          () => setState("idle"),
+          () => setState("failed"),
+        )
+      }}
+      className="inline-flex h-7 cursor-pointer items-center rounded-md border-0 bg-control px-2.5 text-caption font-medium text-secondary hover:bg-control-hover hover:text-primary disabled:cursor-default disabled:opacity-60"
+    >
+      {state === "loading" ? "Loading output…" : state === "failed" ? `Couldn't load the output. Retry (${kb} KB)` : `Show output (${kb} KB)`}
+    </button>
   )
 }
 

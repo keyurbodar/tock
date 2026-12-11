@@ -23,7 +23,7 @@ export interface YukiMonoFaceProps {
 }
 
 /** Statuses during which the face stays grey. Everything settled takes the agent's own hue. */
-export function isYukiFaceWorking(status: YukiFaceStatus): boolean {
+function isYukiFaceWorking(status: YukiFaceStatus): boolean {
   return status === "queued" || status === "running"
 }
 

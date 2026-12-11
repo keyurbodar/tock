@@ -1,5 +1,5 @@
 import "./index.css"
-import { QueryClientProvider } from "@tanstack/react-query"
+import { RegistryContext } from "@effect/atom-react"
 import { RouterProvider } from "@tanstack/react-router"
 import { ChannelIcon, ChannelTone, MAIN_THREAD_ID, type NeedsKind } from "@kiko/protocol"
 import * as Schema from "effect/Schema"
@@ -21,6 +21,7 @@ import { initTheme } from "~/lib/theme"
 import { CACHE_SCHEMA_VERSION } from "~/lib/idb"
 import { handleChunkLoadErrors, preloadChunk } from "~/lib/chunkReloadGuard"
 import "~/lib/l0"
+import { loadComposer } from "~/lib/route-chunks"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
@@ -31,7 +32,7 @@ import { getBackendConfig } from "~/lib/backend-config"
 import { runtime } from "~/lib/runtime"
 import { AuthBridgeHost } from "~/backend/auth-react"
 import { clerkPublishableKey } from "~/backend/clerk-key"
-import { queryClient } from "~/lib/query-client"
+import { appRegistry, BackendQueriesContext } from "~/state/query-atoms"
 import { router } from "~/router"
 import { installLiveResize } from "~/shell/resize"
 import { bootApp, noMeta, useAppStore, type Session } from "~/state/app-store"
@@ -172,8 +173,9 @@ async function start(): Promise<void> {
 
   // A returning user's L0 paint is up: fetch the shell and the thread screen now, in parallel with auth (B3).
   if (window.__kikoL0) {
-    preloadChunk(() => import("~/shell"))
+    preloadChunk(() => import("~/shell/AppShell"))
     preloadChunk(() => import("~/chat/ThreadScreen"))
+    preloadChunk(loadComposer)
   }
 
   // The app's services start now (B3: the socket dials in parallel with the first render). The store boots once a
@@ -202,9 +204,11 @@ async function start(): Promise<void> {
       <StrictMode>
         <ErrorBoundary variant="page" label="Kiko">
           <AuthBridgeHost />
-          <QueryClientProvider client={queryClient}>
-            <RouterProvider router={router} />
-          </QueryClientProvider>
+          <RegistryContext.Provider value={appRegistry}>
+            <BackendQueriesContext value={true}>
+              <RouterProvider router={router} />
+            </BackendQueriesContext>
+          </RegistryContext.Provider>
         </ErrorBoundary>
       </StrictMode>,
     )

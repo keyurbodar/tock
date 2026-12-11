@@ -27,7 +27,7 @@ import {
   disconnectBackend,
   startCloudflareOAuth,
 } from "~/lib/cloudflare-onboarding"
-import { queryClient } from "~/lib/query-client"
+import { clearQueries } from "~/state/query-atoms"
 import { applyTheme, getStoredTheme, type YukiTheme } from "~/lib/theme"
 import { cn } from "~/lib/utils"
 import {
@@ -388,7 +388,7 @@ export function SettingsDialog() {
       const token = await getToken()
       if (!token) throw new Error("Sign in to disconnect your backend.")
       await disconnectBackend(token)
-      queryClient.clear()
+      clearQueries()
       setSettingsOpen(false)
       toast.info("Backend disconnected.")
     } catch (err) {
@@ -399,7 +399,7 @@ export function SettingsDialog() {
   }
 
   const handleSignOut = async () => {
-    queryClient.clear()
+    clearQueries()
     setSettingsOpen(false)
     await signOut()
   }

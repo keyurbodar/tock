@@ -217,6 +217,15 @@ export default defineConfig(({ command }) => {
     target: BROWSER_TARGET,
     cssCodeSplit: true,
     assetsInlineLimit: 0,
+    rolldownOptions: {
+      output: {
+        // The transcript's virtual list is a large vendor only the lazy thread route uses: its own chunk keeps
+        // ThreadScreen within its budget and stays cached across deploys. Only the list's own modules move.
+        codeSplitting: {
+          groups: [{ name: "legend-list", test: /node_modules[\\/]@legendapp[\\/]list/, includeDependenciesRecursively: false }],
+        },
+      },
+    },
   },
   }
 })

@@ -1,21 +1,22 @@
-import type { ReactNode } from "react"
+import { Suspense, type ReactNode } from "react"
+import { lazyChunk } from "~/lib/chunkReloadGuard"
 import { videoMimeType } from "@kiko/client/shared/video"
 import type { MessagesTimelineRow } from "@kiko/client/timeline/MessagesTimeline.logic"
 import type { Pending } from "@kiko/client/tock/pending"
 import type { TockTimelineCard as KikoTimelineCard, TockTimelineInput as KikoTimelineInput } from "@kiko/client/tock/turnItems"
 import { fileParts, splitMentions } from "@kiko/protocol"
 import type { TimelineMarkdownProps } from "~/components/chat/Timeline"
-import {
-  DraftCard,
-  HtmlRenderFrame,
-  ProposedPlanCard,
-  RoutineCard,
-  SkillInstallCard,
-} from "~/chat/cards"
+import { DraftCard } from "~/chat/cards/DraftCard"
+import { ProposedPlanCard } from "~/chat/cards/ProposedPlanCard"
+import { RoutineCard } from "~/chat/cards/RoutineCard"
+import { SkillInstallCard } from "~/chat/cards/SkillInstallCard"
 import { fileUrl, isImage, isVideo, splitFiles } from "~/chat/composer/attachments"
 import { cn } from "~/lib/utils"
 import { plainText, useLiveMessageText } from "~/state/app-store"
 import { MessageBubble } from "./MessageBubble"
+
+/** html_render visuals are rare in a thread: their sandboxed frame loads with the first one. */
+const LazyHtmlRenderFrame = lazyChunk(() => import("~/chat/cards/HtmlRenderFrame").then((m) => ({ default: m.HtmlRenderFrame })))
 import type {
   MarkdownRenderProps,
   MessageAttachment,
@@ -445,13 +446,15 @@ export function renderTimelineHtmlRender(row: Row<"html-render">): ReactNode {
   const version = streaming ? 0 : match ? Number(match[2]) : 1
   return (
     <div className="min-w-0 px-1">
-      <HtmlRenderFrame
-        id={id}
-        title={ref.title || "Visual"}
-        version={version}
-        initialHeight={ref.height}
-        streaming={streaming}
-      />
+      <Suspense fallback={<div aria-hidden="true" style={{ height: ref.height ?? 160 }} />}>
+        <LazyHtmlRenderFrame
+          id={id}
+          title={ref.title || "Visual"}
+          version={version}
+          initialHeight={ref.height}
+          streaming={streaming}
+        />
+      </Suspense>
     </div>
   )
 }

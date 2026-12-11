@@ -6,6 +6,7 @@ import * as Schedule from "effect/Schedule"
 import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
 import { clearHotSnapshot } from "~/lib/hot-snapshot"
+import { clearPersistedQueries } from "~/lib/query-cache"
 import { AuthSession, type AuthState, type AuthUnavailable } from "./AuthSession"
 import { BackendConfig, type StoredBackend } from "./BackendConfig"
 import { ControlPlane, type ControlPlaneError } from "./ControlPlane"
@@ -78,7 +79,10 @@ export const layer = Layer.effect(
 
     const signedOut = Effect.gen(function* () {
       yield* config.set(Option.none())
-      yield* Effect.sync(clearHotSnapshot)
+      yield* Effect.sync(() => {
+        clearHotSnapshot()
+        clearPersistedQueries()
+      })
     })
 
     yield* SubscriptionRef.changes(auth.state).pipe(
