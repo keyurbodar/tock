@@ -14,6 +14,7 @@ import {
   Skeleton,
   buttonClass,
 } from "~/components/ui"
+import { backendFetch, isCrossOriginBackend } from "~/lib/backend-config"
 
 /** How long a loaded frame may stay hidden waiting for its first height report before it is shown anyway. */
 const FIRST_HEIGHT_WAIT_MS = 600
@@ -108,10 +109,33 @@ const dropThemePayload = () => {
   cachedThemePayload = undefined
 }
 
-function buildFrameUrl(id: string, version: number, containScroll: boolean): string {
+function buildFrameHash(containScroll: boolean): string {
   const theme = encodeURIComponent(JSON.stringify(readThemePayload()))
-  const hash = `kiko-theme=${theme}${containScroll ? "&kiko-contain-scroll" : ""}&tock-theme=${theme}${containScroll ? "&tock-contain-scroll" : ""}`
-  return `/api/visuals/${encodeURIComponent(id)}?v=${version}&r=${VISUAL_BOOTSTRAP_REV}#${hash}`
+  return `kiko-theme=${theme}${containScroll ? "&kiko-contain-scroll" : ""}&tock-theme=${theme}${containScroll ? "&tock-contain-scroll" : ""}`
+}
+
+function buildFramePath(id: string, version: number): string {
+  return `/api/visuals/${encodeURIComponent(id)}?v=${version}&r=${VISUAL_BOOTSTRAP_REV}`
+}
+
+function buildFrameUrl(id: string, version: number, containScroll: boolean): string {
+  return `${buildFramePath(id, version)}#${buildFrameHash(containScroll)}`
+}
+
+async function resolveFrameSrc(
+  id: string,
+  version: number,
+  containScroll: boolean,
+  signal?: AbortSignal,
+): Promise<{ readonly src: string; readonly blobUrl: string | null }> {
+  if (!isCrossOriginBackend()) {
+    return { src: buildFrameUrl(id, version, containScroll), blobUrl: null }
+  }
+  const res = await backendFetch(buildFramePath(id, version), { signal })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  const html = await res.text()
+  const blobUrl = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }))
+  return { src: `${blobUrl}#${buildFrameHash(containScroll)}`, blobUrl }
 }
 
 // Bounded LRU height cache mirrored to sessionStorage (ported from apps/web/src/lib/visual-heights.ts).
@@ -242,8 +266,10 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
   const widthRef = useRef(0)
 
   const [frames, setFrames] = useState<readonly FrameSlot[]>(() =>
-    streaming ? [] : [{ key: slotKey, src: buildFrameUrl(id, version, true) }],
+    streaming || isCrossOriginBackend() ? [] : [{ key: slotKey, src: buildFrameUrl(id, version, true) }],
   )
+  const blobUrlsRef = useRef<Set<string>>(new Set())
+  const modalBlobUrlRef = useRef<string | null>(null)
   const [activeKey, setActiveKey] = useState<string | null>(() => (streaming ? null : slotKey))
   const [readyKey, setReadyKey] = useState<string | null>(null)
   const [height, setHeight] = useState<number>(
@@ -435,6 +461,19 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
     }
   }, [])
 
+  // Revoke any cross-origin visual blob URLs on unmount.
+  useEffect(() => {
+    const urls = blobUrlsRef.current
+    return () => {
+      for (const u of urls) URL.revokeObjectURL(u)
+      urls.clear()
+      if (modalBlobUrlRef.current) {
+        URL.revokeObjectURL(modalBlobUrlRef.current)
+        modalBlobUrlRef.current = null
+      }
+    }
+  }, [])
+
   // Queue a new double-buffered frame slot whenever id/version/streaming changes.
   useEffect(() => {
     if (streaming) {
@@ -443,18 +482,51 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
     }
     const cached = readVisualHeight(slotKey, widthRef.current)
     if (cached !== undefined) setHeight(cached)
-    setFrames((prev) => {
-      if (prev.some((f) => f.key === slotKey)) return prev
-      const currentActive = prev.find((f) => f.key === stateRef.current.activeKey)
-      const nextSlot: FrameSlot = { key: slotKey, src: buildFrameUrl(id, version, true) }
-      return currentActive ? [currentActive, nextSlot] : [nextSlot]
-    })
-    setActiveKey((prev) => prev ?? slotKey)
+    if (!isCrossOriginBackend()) {
+      setFrames((prev) => {
+        if (prev.some((f) => f.key === slotKey)) return prev
+        const currentActive = prev.find((f) => f.key === stateRef.current.activeKey)
+        const nextSlot: FrameSlot = { key: slotKey, src: buildFrameUrl(id, version, true) }
+        return currentActive ? [currentActive, nextSlot] : [nextSlot]
+      })
+      setActiveKey((prev) => prev ?? slotKey)
+      return
+    }
+    const controller = new AbortController()
+    void resolveFrameSrc(id, version, true, controller.signal)
+      .then(({ src, blobUrl }) => {
+        if (controller.signal.aborted) {
+          if (blobUrl) URL.revokeObjectURL(blobUrl)
+          return
+        }
+        if (blobUrl) blobUrlsRef.current.add(blobUrl)
+        setFrames((prev) => {
+          if (prev.some((f) => f.key === slotKey)) return prev
+          const currentActive = prev.find((f) => f.key === stateRef.current.activeKey)
+          const nextSlot: FrameSlot = { key: slotKey, src }
+          return currentActive ? [currentActive, nextSlot] : [nextSlot]
+        })
+        setActiveKey((prev) => prev ?? slotKey)
+      })
+      .catch(() => {
+        // Ignore aborts / transient fetch failures; skeleton stays until retry.
+      })
+    return () => controller.abort()
   }, [id, slotKey, streaming, version])
 
   const openModal = useCallback(() => {
-    setModalSrc(buildFrameUrl(id, version, false))
     setExpanded(true)
+    if (!isCrossOriginBackend()) {
+      setModalSrc(buildFrameUrl(id, version, false))
+      return
+    }
+    void resolveFrameSrc(id, version, false)
+      .then(({ src, blobUrl }) => {
+        if (modalBlobUrlRef.current) URL.revokeObjectURL(modalBlobUrlRef.current)
+        modalBlobUrlRef.current = blobUrl
+        setModalSrc(src)
+      })
+      .catch(() => undefined)
   }, [id, version])
 
   return (
@@ -534,7 +606,13 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
         open={expanded}
         onOpenChange={(open) => {
           setExpanded(open)
-          if (!open) setModalSrc(null)
+          if (!open) {
+            setModalSrc(null)
+            if (modalBlobUrlRef.current) {
+              URL.revokeObjectURL(modalBlobUrlRef.current)
+              modalBlobUrlRef.current = null
+            }
+          }
         }}
       >
         <DialogContent
