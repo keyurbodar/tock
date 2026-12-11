@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { readImageDimensions } from "../../shared/imageDimensions";
 import { readImageColorSpace } from "./imageCanvas";
-import type { CompressImageFileResult } from "./imageCompression";
+import {
+  createComposerImageThumbnail,
+  createImageWorker,
+  prepareImageForAttachment,
+  readComposerImageThumbnail,
+  type CompressImageFileResult,
+} from "./imageCompression";
 import {
   canvasEncodes,
   dataUrlBytes,
@@ -17,9 +23,15 @@ import {
 
 const MB = 1024 * 1024;
 
-async function loadIntoFreshPage() {
-  vi.resetModules();
-  return import("./imageCompression");
+function inFreshPage() {
+  const worker = createImageWorker(
+    () => new Worker(new URL("./imageCompression.worker.ts", import.meta.url), { type: "module" }),
+  );
+  return {
+    prepareImageForAttachment: (file: File, maxBytes: number) => prepareImageForAttachment(file, maxBytes, worker),
+    createComposerImageThumbnail: (file: File) => createComposerImageThumbnail(file, worker),
+    readComposerImageThumbnail,
+  };
 }
 
 const imageSizeOf = async (file: Blob) => readImageDimensions(new Uint8Array(await file.arrayBuffer()));
@@ -36,7 +48,7 @@ afterEach(() => {
 describe("prepareImageForAttachment", () => {
   it("attaches an image within both the byte limit and the 2000px edge unchanged", async () => {
     installFakeBrowser();
-    const { prepareImageForAttachment } = await loadIntoFreshPage();
+    const { prepareImageForAttachment } = inFreshPage();
     const file = new File([pngBytes(800, 600)], "shot.png", { type: "image/png" });
 
     expect(await prepareImageForAttachment(file, 10 * MB)).toEqual({ ok: true, file, recompressed: false });
@@ -44,7 +56,7 @@ describe("prepareImageForAttachment", () => {
 
   it("scales a PNG with an edge over 2000px down, keeping its name and type", async () => {
     installFakeBrowser();
-    const { prepareImageForAttachment } = await loadIntoFreshPage();
+    const { prepareImageForAttachment } = inFreshPage();
     const file = new File([pngBytes(4000, 3000)], "shot.png", { type: "image/png", lastModified: 5 });
 
     const result = await prepareImageForAttachment(file, 100 * MB);
@@ -57,7 +69,7 @@ describe("prepareImageForAttachment", () => {
 
   it("re-encodes an image over the byte limit as a WebP that fits the limit", async () => {
     installFakeBrowser();
-    const { prepareImageForAttachment } = await loadIntoFreshPage();
+    const { prepareImageForAttachment } = inFreshPage();
     const maxBytes = 1.5 * MB;
     const file = new File([jpegBytes(1600, 1200, undefined, 2 * MB)], "photo.jpeg", { type: "image/jpeg" });
 
@@ -72,7 +84,7 @@ describe("prepareImageForAttachment", () => {
 
   it("re-encodes as a .jpg where the browser cannot encode WebP", async () => {
     installFakeBrowser({ encodes: ["image/png", "image/jpeg"] });
-    const { prepareImageForAttachment } = await loadIntoFreshPage();
+    const { prepareImageForAttachment } = inFreshPage();
     const maxBytes = 1.5 * MB;
     const file = new File([pngBytes(1600, 1200, {}, 3 * MB)], "photo.final.png", { type: "image/png" });
 
@@ -83,7 +95,7 @@ describe("prepareImageForAttachment", () => {
   });
 
   it("calls an image over the limit too large where the browser cannot re-encode images", async () => {
-    const { prepareImageForAttachment } = await loadIntoFreshPage();
+    const { prepareImageForAttachment } = inFreshPage();
     const file = new File([pngBytes(800, 600, {}, 2 * MB)], "shot.png", { type: "image/png" });
 
     expect(await prepareImageForAttachment(file, MB)).toEqual({ ok: false, reason: "too-large" });
@@ -91,7 +103,7 @@ describe("prepareImageForAttachment", () => {
 
   it("converts a HEIC photo to a JPEG in the photo's own color space", async () => {
     installFakeBrowser({ decodesHeic: true });
-    const { prepareImageForAttachment } = await loadIntoFreshPage();
+    const { prepareImageForAttachment } = inFreshPage();
     const heic = (name: string, bytes: Uint8Array<ArrayBuffer>) => new File([bytes], name, { type: "image/heic" });
 
     const p3 = prepared(await prepareImageForAttachment(heic("IMG_1.HEIC", heicBytes(4032, 3024, { nclxPrimaries: 12 })), 100 * MB));
@@ -112,7 +124,7 @@ describe("prepareImageForAttachment", () => {
 
   it("refuses a HEIC photo too large to decode and one with no readable metadata", async () => {
     installFakeBrowser({ decodesHeic: true });
-    const { prepareImageForAttachment } = await loadIntoFreshPage();
+    const { prepareImageForAttachment } = inFreshPage();
 
     expect(await prepareImageForAttachment(new File([heicBytes(10_000, 10_000)], "huge.heic", { type: "image/heic" }), 100 * MB)).toEqual({
       ok: false,
@@ -128,7 +140,7 @@ describe("prepareImageForAttachment", () => {
 describe("composer image thumbnails", () => {
   it("renders a 256px square thumbnail once per file and reads it back after it settles", async () => {
     installFakeBrowser();
-    const { createComposerImageThumbnail, readComposerImageThumbnail } = await loadIntoFreshPage();
+    const { createComposerImageThumbnail, readComposerImageThumbnail } = inFreshPage();
     const file = new File([pngBytes(1200, 800)], "shot.png", { type: "image/png" });
 
     expect(readComposerImageThumbnail(file)).toBeUndefined();
@@ -146,7 +158,7 @@ describe("image work in a worker", () => {
   it("renders thumbnails and encodes images off the page when the browser has workers", async () => {
     installFakeBrowser();
     installInProcessWorker(() => import("./imageCompression.worker"));
-    const { createComposerImageThumbnail, prepareImageForAttachment } = await loadIntoFreshPage();
+    const { createComposerImageThumbnail, prepareImageForAttachment } = inFreshPage();
 
     const src = await createComposerImageThumbnail(new File([pngBytes(1200, 800)], "shot.png", { type: "image/png" }));
     const attached = prepared(
