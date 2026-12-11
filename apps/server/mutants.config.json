@@ -1,4 +1,11 @@
 {
-  "include": ["src/do/**/*.ts"],
-  "exclude": ["src/**/*.test.ts"]
+  "include": [
+    "src/do/**/*.ts"
+  ],
+  "exclude": [
+    "src/**/*.test.ts"
+  ],
+  "skipped": {
+    "src/files/Writers.ts putOptions": "Equivalent: it only spares Files from re-extracting text the writer already produced; readExtracted returns the same text with or without it (measured for PDF, DOCX and XLSX). Marked @mutants-skip in place."
+  }
 }
