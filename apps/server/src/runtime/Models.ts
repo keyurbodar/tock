@@ -1,9 +1,4 @@
-import type {
-  Credential,
-  CredentialInfo,
-  CredentialStore,
-  MutableModels,
-} from "@earendil-works/pi-ai";
+import type { CredentialInfo, CredentialStore, MutableModels } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -98,42 +93,49 @@ const vaultCredentialStore = (vault: Vault["Service"]): CredentialStore => {
     return run;
   };
 
-  const read = async (providerId: string): Promise<Credential | undefined> => {
-    const raw = await Effect.runPromise(vault.resolve(keyFor(providerId)));
-    return raw ? decodeVaultCredential(raw) : undefined;
-  };
+  // pi-ai calls the store with promises: each call is one vault program run here.
+  const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(effect);
+  const read = (providerId: string) =>
+    Effect.map(vault.resolve(keyFor(providerId)), (raw) =>
+      raw ? decodeVaultCredential(raw) : undefined,
+    );
 
   return {
-    read,
-    async list(): Promise<readonly CredentialInfo[]> {
-      const out: CredentialInfo[] = [];
-      for (const meta of await Effect.runPromise(vault.listMeta())) {
-        if (!meta.name.startsWith(CREDENTIAL_PREFIX)) continue;
-        const raw = await Effect.runPromise(vault.resolve(meta.name)).catch(() => null);
-        const decoded = raw ? decodeVaultCredential(raw) : undefined;
-        if (decoded)
-          out.push({ providerId: meta.name.slice(CREDENTIAL_PREFIX.length), type: decoded.type });
-      }
-      return out;
-    },
-    modify(providerId, fn) {
-      return enqueue(providerId, async () => {
-        const current = await read(providerId);
-        const next = await fn(current);
-        // pi-ai contract: `undefined` means leave unchanged (another request may have refreshed it under the lock).
-        if (next === undefined) return current;
-        const desc = next.type === "oauth" ? `${providerId} OAuth` : `${providerId} API key`;
-        await Effect.runPromise(
-          vault.set(keyFor(providerId), encodeVaultCredential(next), desc, "llm"),
-        );
-        return next;
-      });
-    },
-    delete(providerId) {
-      return enqueue(providerId, () =>
-        Effect.runPromise(vault.delete(keyFor(providerId))).then(() => undefined),
-      );
-    },
+    read: (providerId) => run(read(providerId)),
+    list: () =>
+      run(
+        Effect.gen(function* () {
+          const out: CredentialInfo[] = [];
+          for (const meta of yield* vault.listMeta()) {
+            if (!meta.name.startsWith(CREDENTIAL_PREFIX)) continue;
+            const raw = yield* Effect.orElseSucceed(vault.resolve(meta.name), () => null);
+            const decoded = raw ? decodeVaultCredential(raw) : undefined;
+            if (decoded) {
+              out.push({
+                providerId: meta.name.slice(CREDENTIAL_PREFIX.length),
+                type: decoded.type,
+              });
+            }
+          }
+          return out;
+        }),
+      ),
+    modify: (providerId, fn) =>
+      enqueue(providerId, () =>
+        run(
+          Effect.gen(function* () {
+            const current = yield* read(providerId);
+            const next = yield* Effect.promise(() => fn(current));
+            // pi-ai contract: `undefined` means leave unchanged (another request may have refreshed it under the lock).
+            if (next === undefined) return current;
+            const desc = next.type === "oauth" ? `${providerId} OAuth` : `${providerId} API key`;
+            yield* vault.set(keyFor(providerId), encodeVaultCredential(next), desc, "llm");
+            return next;
+          }),
+        ),
+      ),
+    delete: (providerId) =>
+      enqueue(providerId, () => run(Effect.asVoid(vault.delete(keyFor(providerId))))),
   };
 };
 
