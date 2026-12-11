@@ -1,9 +1,13 @@
-import { CONTROL_API, isTimeZone } from "@kiko/protocol"
+import { isTimeZone, type CloudflareAccount } from "@kiko/protocol"
+import * as Effect from "effect/Effect"
+import { ControlPlane, ControlPlaneError } from "~/backend/ControlPlane"
+import { runtime } from "~/lib/runtime"
 import { forgetBackend, getAuthToken, refreshBackend } from "~/backend/actions"
 import { getBackendConfig } from "./backend-config"
 import * as Schema from "effect/Schema"
 import { storedJson, withStorage } from "./web-storage"
-import { unless } from "~/lib/expected"
+
+const controlPlane = <A, E>(use: (plane: ControlPlane["Service"]) => Effect.Effect<A, E>): Promise<A> => runtime.runPromise(Effect.flatMap(ControlPlane, use))
 
 const CF_OAUTH_AUTH_URL = "https://dash.cloudflare.com/oauth2/auth"
 const PKCE_VERIFIER_KEY = "kiko.cf.pkce.verifier"
@@ -26,32 +30,15 @@ function savePkceGrant(verifier: string, state: string): void {
   pkceFallback.write({ verifier, state, expiresAt: Date.now() + PKCE_TTL_MS })
 }
 
-export type ControlPlaneFault = "user" | "platform" | "unknown"
-
-// @effect-diagnostics-next-line extendsNativeError:off
-class ControlPlaneError extends Error {
-  readonly _tag = "ControlPlaneError" as const
-  readonly status: number
-  readonly fault: ControlPlaneFault
-  readonly code: string | null
-
-  constructor(init: { readonly status: number; readonly fault?: ControlPlaneFault; readonly code?: string | null; readonly message: string }) {
-    super(init.message)
-    this.name = "ControlPlaneError"
-    this.status = init.status
-    this.fault = init.fault ?? "unknown"
-    this.code = init.code ?? null
-  }
-}
-
 function assertOAuthState(paramsState: string | null | undefined, expectedState: string | null): void {
   // When state was stored at flow start, the callback MUST echo it exactly.
   if (expectedState && (!paramsState || expectedState !== paramsState)) {
     throw new ControlPlaneError({
+      operation: "connect",
       status: 400,
       fault: "user",
       code: "oauth_state_mismatch",
-      message: "Cloudflare OAuth state mismatch — please try connecting again",
+      reason: "Cloudflare OAuth state mismatch — please try connecting again",
     })
   }
 }
@@ -88,21 +75,6 @@ const CF_TOKEN_TEMPLATE_KEYS = [
 
 export const CF_TOKEN_TEMPLATE_URL = `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=${encodeURIComponent(JSON.stringify(CF_TOKEN_TEMPLATE_KEYS))}&accountId=*&zoneId=all&name=Yuki`
 
-export interface CloudflareAccountProbe {
-  readonly id: string
-  readonly name: string
-  readonly subdomain: string | null
-  readonly r2Enabled: boolean
-  readonly existingWorker: boolean
-}
-
-export interface ControlPlaneConfig {
-  readonly latestServerVersion: string
-  readonly webBuildId?: string | null
-  readonly cfOAuthClientId: string
-  readonly cfOAuthRedirectUri: string
-}
-
 function base64Url(bytes: Uint8Array): string {
   let bin = ""
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!)
@@ -115,47 +87,12 @@ async function generatePkcePair(): Promise<{ readonly verifier: string; readonly
   return { verifier, challenge: base64Url(new Uint8Array(digest)) }
 }
 
-async function controlPlaneFetch<T>(
-  path: string,
-  clerkToken: string | null,
-  init: RequestInit = {},
-): Promise<T> {
-  const headers = new Headers(init.headers)
-  if (clerkToken) headers.set("authorization", `Bearer ${clerkToken}`)
-  if (init.body && !headers.has("content-type")) {
-    headers.set("content-type", "application/json")
-  }
-  const signal =
-    init.signal ?? (typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(35_000) : undefined)
-  const res = await fetch(path, { ...init, headers, ...(signal ? { signal } : {}) })
-  const json = (await res.json().catch(unless((error) => error instanceof SyntaxError))) as
-    | (T & { ok?: boolean; error?: string; code?: string; errorCode?: string; fault?: string; message?: string; detail?: string })
-    | null
-    | undefined
-  if (!res.ok || !json || json.ok === false) {
-    const rawMessage = json?.error || json?.message || json?.detail || `Control plane request failed (${res.status})`
-    const fault: ControlPlaneFault =
-      json?.fault === "user" || json?.fault === "platform" ? json.fault : res.status >= 500 ? "platform" : "unknown"
-    throw new ControlPlaneError({
-      status: res.status,
-      fault,
-      code: json?.code ?? json?.errorCode ?? (typeof json?.error === "string" ? json.error : null),
-      message: rawMessage,
-    })
-  }
-  return json
-}
-
-async function fetchControlPlaneHealth(): Promise<ControlPlaneConfig> {
-  return controlPlaneFetch<ControlPlaneConfig>("/api/control/health", null)
-}
-
 /** Launch the PKCE Cloudflare OAuth redirect flow (public client, zero secrets in browser). */
 export async function startCloudflareOAuth(config?: {
   readonly clientId?: string
   readonly redirectUri?: string
 }): Promise<void> {
-  const health = config?.clientId ? null : await fetchControlPlaneHealth()
+  const health = config?.clientId ? null : await controlPlane((plane) => plane.health)
   const clientId = config?.clientId ?? health?.cfOAuthClientId ?? "0167bbe4f0276693ae891ad22026958a"
   const redirectUri =
     config?.redirectUri ??
@@ -208,15 +145,14 @@ export function startConnectJob(clerkToken: string, params: { readonly code: str
     const { verifier: codeVerifier, state: expectedState } = consumePkceGrant()
     assertOAuthState(params.state, expectedState)
     if (!codeVerifier) throw new Error("Missing PKCE verifier. Start Cloudflare sign-in again.")
-    const { jobId } = await controlPlaneFetch<{ readonly jobId: string }>(CONTROL_API.connect(), clerkToken, {
-      method: "POST",
-      body: JSON.stringify({
+    const jobId = await controlPlane((plane) =>
+      plane.connect(clerkToken, {
         code: params.code,
         codeVerifier,
         redirectUri: `${window.location.origin}/connect/callback`,
         timezone: browserTimeZone(),
       }),
-    })
+    )
     withStorage("local", (storage) => storage.setItem(CONNECT_JOB_KEY, jobId))
     return jobId
   })()
@@ -233,11 +169,8 @@ export function startConnectJob(clerkToken: string, params: { readonly code: str
 export async function probeCloudflareApiToken(
   clerkToken: string,
   cfApiToken: string,
-): Promise<{ readonly accounts: readonly CloudflareAccountProbe[] }> {
-  return controlPlaneFetch("/api/control/cloudflare/probe-token", clerkToken, {
-    method: "POST",
-    body: JSON.stringify({ cfApiToken }),
-  })
+): Promise<readonly CloudflareAccount[]> {
+  return controlPlane((plane) => plane.probeToken(clerkToken, cfApiToken))
 }
 
 /** Deploy (or 1-click upgrade) the headless Kiko Worker into the user's own Cloudflare account. */
@@ -254,23 +187,14 @@ export async function deployCloudflareBackend(
   },
 ): Promise<void> {
   const { cfAccessToken, ...rest } = input
-  await controlPlaneFetch<{ readonly backend: unknown }>(
-    "/api/control/cloudflare/deploy",
-    clerkToken,
-    {
-      method: "POST",
-      body: JSON.stringify({
-        ...rest,
-        ...(cfAccessToken?.trim() ? { cfAccessToken } : {}),
-        timezone: browserTimeZone(),
-      }),
-    },
+  await controlPlane((plane) =>
+    plane.deploy(clerkToken, { ...rest, ...(cfAccessToken?.trim() ? { cfAccessToken } : {}), timezone: browserTimeZone() }),
   )
   await refreshBackend()
 }
 
 export async function disconnectBackend(clerkToken: string): Promise<void> {
-  await controlPlaneFetch("/api/control/backend", clerkToken, { method: "DELETE" })
+  await controlPlane((plane) => plane.disconnect(clerkToken))
   await forgetBackend()
 }
 

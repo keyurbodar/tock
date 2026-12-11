@@ -27,8 +27,8 @@ import {
   deployCloudflareBackend,
   probeCloudflareApiToken,
   startCloudflareOAuth,
-  type CloudflareAccountProbe,
 } from "~/lib/cloudflare-onboarding"
+import type { CloudflareAccount } from "@kiko/protocol"
 import { cn } from "~/lib/utils"
 import {
   useMcpServersQuery,
@@ -45,6 +45,7 @@ import {
   applyFlowSnapshot,
   useBoundedOAuthPolling,
 } from "./provider-oauth"
+import { reloadPage } from "~/lib/reload"
 
 interface OnboardingProviderOption {
   readonly id: string
@@ -227,7 +228,7 @@ function SignInNotice({ notice }: { readonly notice: SignInNoticeContent }) {
       {notice.retry && (
         <button
           type="button"
-          onClick={() => window.location.reload()}
+          onClick={() => reloadPage("sign-in-unavailable")}
           className="inline-flex h-8 shrink-0 cursor-pointer items-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-3 text-footnote font-medium text-primary transition-colors duration-base hover:bg-hover"
         >
           Retry
@@ -280,7 +281,7 @@ export function OnboardingOverlay({
   const [pendingGrant, setPendingGrant] = useState<{
     readonly accessToken: string
     readonly refreshToken: string | null
-    readonly accounts: readonly CloudflareAccountProbe[]
+    readonly accounts: readonly CloudflareAccount[]
   } | null>(null)
   const callbackStartedRef = useRef(false)
   // A connect job outlives the tab: resume watching the one this browser started (C5).
@@ -320,7 +321,7 @@ export function OnboardingOverlay({
     clerkToken: string,
     accessToken: string,
     refreshToken: string | null,
-    account: CloudflareAccountProbe,
+    account: CloudflareAccount,
   ) => {
     setCfPhase("deploying")
     await deployCloudflareBackend(clerkToken, {
@@ -483,27 +484,27 @@ export function OnboardingOverlay({
     try {
       const clerkToken = await getToken()
       if (!clerkToken) throw new Error("Sign in first to connect your Cloudflare account.")
-      const probed = await probeCloudflareApiToken(clerkToken, raw)
-      if (probed.accounts.length === 0) {
+      const accounts = await probeCloudflareApiToken(clerkToken, raw)
+      if (accounts.length === 0) {
         throw new Error("That token has no accessible Cloudflare accounts.")
       }
-      if (probed.accounts.length > 1) {
+      if (accounts.length > 1) {
         setPendingGrant({
           accessToken: raw,
           refreshToken: null,
-          accounts: probed.accounts,
+          accounts,
         })
         setCfPhase("choose_account")
         return
       }
-      await deployToAccount(clerkToken, raw, null, probed.accounts[0]!)
+      await deployToAccount(clerkToken, raw, null, accounts[0]!)
     } catch (err) {
       setCfPhase("idle")
       setCfError(err instanceof Error ? err.message : String(err))
     }
   }
 
-  const handlePickAccount = async (account: CloudflareAccountProbe) => {
+  const handlePickAccount = async (account: CloudflareAccount) => {
     if (!pendingGrant) return
     setCfError(null)
     try {

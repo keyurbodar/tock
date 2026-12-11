@@ -2,6 +2,7 @@ import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { TockDO } from "../src/do/index.js";
 import { Backup } from "../src/files/Backup.js";
+import { Files } from "../src/files/Files.js";
 import { InvalidBackup } from "../src/files/backup-shared.js";
 import * as Effect from "effect/Effect";
 import { isZipLimitError, unzipFiltered as unzipFilteredEffect, zipEntries as zipEntriesEffect } from "../src/files/zip.js";
@@ -293,12 +294,13 @@ describe("Wave 3 FileStore FTS5 indexing & readExtracted", () => {
     const docxHits = await stub.searchFiles("downtime", 10);
     expect(docxHits.some((h) => h.fileId === docxMeta.id)).toBe(true);
 
-    const extractedPdf = await stub.readExtractedFile(pdfMeta.id);
+    const readExtracted = (id: string) => runInDurableObject(stub, (instance: TockDO) => instance.domain.runPromise(Files.use((files) => files.readExtracted(id))));
+    const extractedPdf = await readExtracted(pdfMeta.id);
     expect(extractedPdf?.kind).toBe("pdf");
     expect(extractedPdf?.text).toContain("Photonic Lattice Spectrometer invoice 7781");
     expect(extractedPdf?.metadata?.pages).toBe(1);
 
-    const extractedPng = await stub.readExtractedFile(pngMeta.id);
+    const extractedPng = await readExtracted(pngMeta.id);
     expect(extractedPng?.kind).toBe("binary");
     expect(extractedPng?.text).toBeNull();
 

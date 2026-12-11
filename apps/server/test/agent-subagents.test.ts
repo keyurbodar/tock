@@ -73,6 +73,8 @@ describe("the subagent tools", () => {
     expect(unknown).toEqual({ name: "cancel_subagent", isError: true, value: { cancelled: false, taskId: "999999", conversationId: null, error: "subagent_not_found" } });
     const { subagents } = await kiko.call("subagent.list", { parentThreadId: main });
     expect(subagents.find((subagent) => subagent.taskId === taskId)?.status).toBe("cancelled");
+    const [spawned] = toolOutcomes(await kiko.reply(main, "done: start the long search"));
+    expect(spawned).toMatchObject({ name: "spawn_subagent", isError: true, value: expect.stringContaining("spawn_subagent was aborted") });
     kiko.close();
   });
 
@@ -108,6 +110,24 @@ describe("the subagent tools", () => {
       return Exit.isFailure(exit) ? exit.cause.reasons.find((reason) => reason._tag === "Fail")?.error : undefined;
     });
     expect(failure).toMatchObject({ _tag: "SubagentStartFailed", detail: expect.stringContaining("model refused") });
+    kiko.close();
+  });
+
+  it("mark a child that has run past fifteen minutes without settling as failed", async () => {
+    const kiko = await connect(
+      "agent-subagents-stale@test",
+      scriptedAgent({ "start the slow job": [() => ({ name: "spawn_subagent", args: { task: "Wait", title: "Slow" } })] }, { stallOn: "[Subagent worker: Slow]" }),
+    );
+    const main = newChatId();
+    await kiko.call("chat.send", { sessionId: main, text: "start the slow job" });
+    const running = await until(
+      async () => (await kiko.call("subagent.list", { parentThreadId: main })).subagents.find((subagent) => subagent.status === "running"),
+      "the child to start",
+    );
+    await runInDurableObject(kiko.stub, (_instance, state) => {
+      state.storage.sql.exec("UPDATE tock_subagents SET started_at = ? WHERE task_id = ?", Date.now() - 16 * 60_000, running.taskId);
+    });
+    expect((await kiko.call("subagent.list", { parentThreadId: main })).subagents.find((subagent) => subagent.taskId === running.taskId)?.status).toBe("failed");
     kiko.close();
   });
 });

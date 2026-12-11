@@ -37,6 +37,7 @@ import { router } from "~/router"
 import { installLiveResize } from "~/shell/resize"
 import { bootApp, noMeta, useAppStore, type Session } from "~/state/app-store"
 import { reportAndNull } from "~/lib/expected"
+import { reloadPage } from "~/lib/reload"
 
 declare global {
   interface Window {
@@ -53,7 +54,7 @@ const HOT_SNAPSHOT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 function showBootError(err: unknown): void {
   const detail = err instanceof Error && err.message ? err.message : String(err)
-  window.__kikoShowBootScreen?.("Yuki hit a startup snag", detail, "Reload", () => location.reload())
+  window.__kikoShowBootScreen?.("Yuki hit a startup snag", detail, "Reload", () => reloadPage("boot-failed"))
 }
 
 const isChannelIcon = Schema.is(ChannelIcon)

@@ -9,7 +9,8 @@ import { providerHandlers } from "../src/do/handlers/providers.js";
 import type { TockDO } from "../src/do/index.js";
 import { SessionOps } from "../src/do/SessionOps.js";
 import { DomainEvents } from "../src/platform/DomainEvents.js";
-import { Models, ProviderAuthFailed } from "../src/runtime/Models.js";
+import { Models } from "../src/runtime/Models.js";
+import { ProviderAuthFailed } from "../src/runtime/provider-auth.js";
 import { connect } from "./support/rpc.js";
 
 const ESCAPE = "/workspace/../etc/passwd";

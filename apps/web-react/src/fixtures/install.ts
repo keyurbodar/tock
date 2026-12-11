@@ -403,6 +403,7 @@ export function installFixtures(): void {
   const transport = fixtureTransport()
 
   if (typeof window !== "undefined") {
+    // Boundary: fixture builds fake the network itself, so this stands in for the browser's fetch under HttpClient.
     const realFetch = window.fetch.bind(window)
     window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url

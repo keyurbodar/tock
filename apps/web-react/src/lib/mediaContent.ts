@@ -3,7 +3,10 @@ import { lazyModule } from "~/lib/lazy"
 
 const MAX_COPY_IMAGE_PIXELS = 64_000_000
 import { runtime } from "~/lib/runtime"
-import { isFetchFailure, unless } from "~/lib/expected"
+import * as Effect from "effect/Effect"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as HttpClient from "effect/http/HttpClient"
+import * as Schema from "effect/Schema"
 
 const loadDecodePreview = lazyModule(() => import("@kiko/client/lib/decodeImagePreview"))
 
@@ -51,15 +54,38 @@ function readDataUrlBlob(src: string): Blob {
   }
 }
 
-async function fetchMediaBlob(src: string): Promise<Blob> {
-  const response = await fetch(src).catch(unless(isFetchFailure))
-  if (response?.ok) return response.blob()
-  const status = response?.status
-  if (status !== undefined) {
-    throw new Error(`The file could not be fetched (HTTP ${status}).`)
+export class MediaFetchError extends Schema.TaggedError<MediaFetchError>()("MediaFetchError", {
+  status: Schema.optionalKey(Schema.Number),
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {
+  override get message(): string {
+    return this.status === undefined
+      ? "The file could not be fetched. The host may block browser access (CORS), or the connection may be unavailable."
+      : `The file could not be fetched (HTTP ${this.status}).`
   }
-  throw new Error(
-    "The file could not be fetched. The host may block browser access (CORS), or the connection may be unavailable.",
+}
+
+/** A media file over HTTP, as the browser fetches it: `reload` skips the HTTP cache for a retry. */
+export function fetchMediaBlob(src: string, options: { readonly reload?: boolean; readonly timeoutMs?: number } = {}): Promise<Blob> {
+  const read = Effect.gen(function* () {
+    const response = yield* (yield* HttpClient.HttpClient).get(src)
+    if (response.status < 200 || response.status >= 300) return yield* new MediaFetchError({ status: response.status })
+    return new Blob([yield* response.arrayBuffer], { type: response.headers["content-type"] ?? "" })
+  }).pipe(
+    Effect.provideService(FetchHttpClient.RequestInit, options.reload ? { cache: "reload" } : {}),
+    Effect.timeoutOrElse({ duration: options.timeoutMs ?? Number.POSITIVE_INFINITY, orElse: () => Effect.fail(new MediaFetchError({})) }),
+    Effect.mapError((cause) => (Schema.is(MediaFetchError)(cause) ? cause : new MediaFetchError({ cause }))),
+  )
+  return runtime.runPromise(read)
+}
+
+/** Whether a media URL answers, and its size when the host says, without downloading it. */
+export function probeMedia(src: string): Promise<{ readonly ok: boolean; readonly bytes: number | undefined }> {
+  return runtime.runPromise(
+    Effect.map(Effect.flatMap(HttpClient.HttpClient, (http) => http.head(src)), (response) => {
+      const bytes = Number(response.headers["content-length"])
+      return { ok: response.status >= 200 && response.status < 300, bytes: bytes > 0 ? bytes : undefined }
+    }),
   )
 }
 

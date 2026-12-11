@@ -1,7 +1,7 @@
 import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import type { TockDO } from "../src/do/index.js";
-import type { Mcp } from "../src/mcp/Mcp.js";
+import { Mcp } from "../src/mcp/Mcp.js";
 import type { McpClientCapability } from "../src/platform/DoMcpClient.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { domainOf } from "./support/domain.js";
@@ -39,7 +39,7 @@ describe("DO cold start with MCP servers configured", () => {
         instance as unknown as { mcpClient: McpClientCapability }
       ).mcpClient.load();
       for (let i = 0; i < SERVERS; i++) {
-        const server = await instance.upsertMcpServer(`cold${i}`, `https://${host(i)}/mcp`);
+        const server = await instance.domain.runPromise(Mcp.use((mcp) => mcp.upsertServer(`cold${i}`, `https://${host(i)}/mcp`)));
         await client.registerServer(server.managerServerId ?? server.id, {
           url: server.url,
           name: server.name,

@@ -107,6 +107,24 @@ describe("C5 connect job", () => {
     expect(ok.status).toBe(204);
     expect((await post({ buildId: "b1", events: [{ kind: "mark", name: "made-up", ms: 1 }] })).status).toBe(400);
   });
+
+  it("records the blocked screens the web app can show: an outdated app and an address that is not a backend", async () => {
+    const points: AnalyticsEngineDataPoint[] = [];
+    const rum = { writeDataPoint: (point?: AnalyticsEngineDataPoint) => void (point && points.push(point)) } as AnalyticsEngineDataset;
+    const body = {
+      buildId: "b2",
+      events: [
+        { kind: "connection_failure", reason: "app_outdated", count: 1 },
+        { kind: "connection_failure", reason: "not_a_backend", count: 3 },
+      ],
+    };
+    const res = await worker.fetch(new Request("https://app.kiko.works/api/control/rum", { method: "POST", body: JSON.stringify(body) }), { ...testEnv, RUM: rum });
+    expect(res.status).toBe(204);
+    expect(points.map(({ indexes, blobs, doubles }) => ({ indexes, reason: blobs?.[1], count: doubles?.[1] }))).toEqual([
+      { indexes: ["b2"], reason: "app_outdated", count: 1 },
+      { indexes: ["b2"], reason: "not_a_backend", count: 3 },
+    ]);
+  });
 });
 
 const EXPIRED_SIGN_IN = "Cloudflare authorization expired. Connect Cloudflare again.";

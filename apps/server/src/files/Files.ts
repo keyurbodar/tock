@@ -170,7 +170,7 @@ const make = Effect.gen(function* () {
       ),
     );
     yield* bucket && r2Key
-      ? insert.pipe(Effect.onError(() => Effect.promise(() => bucket.delete(r2Key).catch(() => {}))))
+      ? insert.pipe(Effect.onError(() => Effect.ignoreCause(Effect.promise(() => bucket.delete(r2Key)))))
       : insert;
     if (payload && (pre !== null || extracted?.ok)) indexFts(id, name, mime, now, payload);
     yield* events.changed("files", { action: "upsert", id, channelId: sessionId });

@@ -22,6 +22,7 @@ import {
   type TaskRecord,
 } from "@earendil-works/pi-durable";
 import { extractMessageText } from "../lib/text.js";
+import * as Schema from "effect/Schema";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
@@ -128,7 +129,10 @@ export function toSeq(value: number): Seq {
 
 export function clone<T>(value: T): T {
   if (value === null || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map((item) => clone(item)) as unknown as T;
+  if (Array.isArray(value)) {
+    const items: unknown = value.map((item) => clone(item));
+    return items as T;
+  }
   const source = value as Record<string, unknown>;
   const nullPrototype = Object.getPrototypeOf(value) === null;
   const result = (nullPrototype ? Object.create(null) : {}) as Record<string, unknown>;
@@ -158,7 +162,8 @@ export function freeze<T>(value: T): T {
 export function cloneAndFreeze<T>(value: T): T {
   if (value === null || typeof value !== "object") return value;
   if (Array.isArray(value)) {
-    return Object.freeze(value.map((item) => cloneAndFreeze(item))) as unknown as T;
+    const items: unknown = Object.freeze(value.map((item) => cloneAndFreeze(item)));
+    return items as T;
   }
   const source = value as Record<string, unknown>;
   const nullPrototype = Object.getPrototypeOf(value) === null;
@@ -179,16 +184,22 @@ export function cloneAndFreeze<T>(value: T): T {
   return Object.freeze(result) as T;
 }
 
+const StoredJson = Schema.fromJsonString(Schema.Unknown);
+const encodeStoredJson = Schema.encodeSync(StoredJson);
+const decodeStoredJson = Schema.decodeUnknownSync(StoredJson);
+
 export function encodeBlob(value: unknown): ArrayBuffer {
-  const bytes = encoder.encode(JSON.stringify(value));
+  const bytes = encoder.encode(encodeStoredJson(value));
   if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
     return bytes.buffer as ArrayBuffer;
   }
   return bytes.slice().buffer as ArrayBuffer;
 }
 
+/** A record this store wrote with encodeBlob; pi-durable owns its shape, so the type is the caller's. */
 export function decodeBlob<T>(buffer: ArrayBuffer): T {
-  return JSON.parse(decoder.decode(new Uint8Array(buffer))) as T;
+  const value: unknown = decodeStoredJson(decoder.decode(new Uint8Array(buffer)));
+  return value as T;
 }
 
 function lowerBound(ids: readonly number[], target: number): number {

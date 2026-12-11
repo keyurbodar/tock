@@ -7,7 +7,7 @@ import { Button } from "~/components/ui/button"
 import { ScrollArea } from "~/components/ui/scroll-area"
 import { toastManager } from "~/components/ui/toast"
 import { writeTextToClipboard } from "~/lib/clipboard"
-import { backendFetch, downloadBackendFile, resolveBackendUrl } from "~/lib/backend-config"
+import { backendBlob, downloadBackendFile, resolveBackendUrl } from "~/lib/backend-config"
 import { cn } from "~/lib/utils"
 import { useStoredFilesQuery } from "~/state/queries"
 import type { WorkspaceFile } from "~/state/workspace-source"
@@ -241,11 +241,7 @@ export function FilePreviewPanel({
     const controller = new AbortController()
     setStoredLoading(true)
     setStoredError(null)
-    void backendFetch(storedUrl, { signal: controller.signal })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        return res.blob()
-      })
+    void backendBlob(storedUrl, controller.signal)
       .then((blob) => {
         if (controller.signal.aborted) return
         setStoredBlob(blob)

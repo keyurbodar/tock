@@ -23,6 +23,7 @@ import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { chunkLoadState, isChunkLoadError, lazyChunk } from "~/lib/chunkReloadGuard"
 import { loadExplore, loadRoutineDetail, loadRoutines } from "~/lib/route-chunks"
 import yukiFujiSvg from "../public/brand/yuki-fuji.svg?raw"
+import { reloadPage } from "~/lib/reload"
 
 const LazyAppShell = lazyChunk(() =>
   import("~/shell/AppShell").then((m) => ({ default: m.AppShell })),
@@ -392,7 +393,7 @@ function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
           {chunkError ? (
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={() => reloadPage(chunkError ? "chunk-load-failed" : "crashed")}
               className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-primary-cta px-3.5 text-footnote text-on-primary-cta transition-opacity duration-fast hover:opacity-90"
             >
               <AppIcon icon={RefreshIcon} className="size-3.5" />
@@ -410,7 +411,7 @@ function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
               </button>
               <button
                 type="button"
-                onClick={() => window.location.reload()}
+                onClick={() => reloadPage(chunkError ? "chunk-load-failed" : "crashed")}
                 className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-ghost-selected px-3.5 text-footnote text-primary transition-colors duration-fast hover:bg-fill-control"
               >
                 <AppIcon icon={RefreshIcon} className="size-3.5" />

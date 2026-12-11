@@ -155,7 +155,7 @@ const signedOutSignIn: Scenario = {
 
 const BACKEND = returningUser.backend.backendOrigin
 const CORS = { "access-control-allow-origin": "https://app.kiko.works", "access-control-allow-headers": "*", "access-control-expose-headers": "retry-after" }
-const HEALTH_V3 = { ok: true, version: "0.3.0", protocol: 3, capabilities: { r2: false, maxFileBytes: 4_194_304, email: false, headless: true } }
+const HEALTH_V4 = { ok: true, version: "0.3.0", protocol: 4, capabilities: { r2: false, maxFileBytes: 4_194_304, email: false, headless: true } }
 
 /** A returning user whose Clerk is unreachable (so only the cache and the session cookie speak), and a scripted backend. */
 const returningWithBackend =
@@ -218,10 +218,33 @@ const protocolMismatch: Scenario = {
   covers: "C1: a backend on an older protocol",
   run: async ({ open }) => {
     const session = await open({
-      setup: returningWithBackend((route) => route.fulfill({ headers: CORS, json: { ...HEALTH_V3, version: "0.2.1", protocol: 2 } })),
+      setup: returningWithBackend((route) => route.fulfill({ headers: CORS, json: { ...HEALTH_V4, protocol: 3 } })),
     })
     await expectText(session, "Your backend needs an update")
     assert(await session.page.getByRole("button", { name: "Update backend" }).isVisible(), "no one-click update")
+  },
+}
+
+const appOutdated: Scenario = {
+  name: "app-outdated",
+  covers: "C1: a cached app against a backend already on a newer protocol updates itself in one click",
+  run: async ({ open }) => {
+    let backendProtocol = HEALTH_V4.protocol + 1
+    const session = await open({
+      setup: returningWithBackend((route) =>
+        /\/api\/v1\/health/.test(route.request().url())
+          ? route.fulfill({ headers: CORS, json: { ...HEALTH_V4, protocol: backendProtocol } })
+          : route.fulfill({ status: 426, headers: CORS, json: { ok: false, error: "protocol_mismatch", protocol: backendProtocol } }),
+      ),
+    })
+    const { page } = session
+    await expectText(session, "A newer Yuki is available")
+    assert(!(await page.getByRole("button", { name: "Update backend" }).isVisible()), "offered a backend update the backend does not need")
+    await page.evaluate(() => void ((window as unknown as { beforeUpdate?: boolean }).beforeUpdate = true))
+    backendProtocol = HEALTH_V4.protocol
+    await Promise.all([page.waitForEvent("load", { timeout: 10_000 }), page.getByRole("button", { name: "Update Yuki" }).click()])
+    assert((await page.evaluate(() => (window as unknown as { beforeUpdate?: boolean }).beforeUpdate)) === undefined, "Update Yuki did not load the app again")
+    await page.getByText("A newer Yuki is available").waitFor({ state: "detached", timeout: 5_000 })
   },
 }
 
@@ -233,7 +256,7 @@ const unauthorized: Scenario = {
       setup: returningWithBackend((route) =>
         /\/api\/v1\/auth/.test(route.request().url())
           ? route.fulfill({ status: 401, headers: CORS, json: { ok: false, error: "unauthorized", reason: "invalid_access_key" } })
-          : route.fulfill({ headers: CORS, json: HEALTH_V3 }),
+          : route.fulfill({ headers: CORS, json: HEALTH_V4 }),
       ),
     })
     await expectText(session, "Your backend refused the access key")
@@ -732,6 +755,7 @@ export const scenarios: Scenario[] = [
   dnsPending,
   corsDenied,
   protocolMismatch,
+  appOutdated,
   unauthorized,
   backendStarting,
   signedOutStaleConfig,

@@ -12,9 +12,6 @@ export const unless =
 /** The backend refused or could not be reached; the caller already shows the failure where it happened. */
 export const isRequestError = Schema.is(RequestError)
 
-/** fetch() could not reach the network (it rejects with TypeError). */
-export const isFetchFailure = (error: unknown): boolean => error instanceof TypeError
-
 /** A browser API refused the operation (EncodingError, NotAllowedError, AbortError, …). */
 export const isDomException = (error: unknown): boolean => error instanceof DOMException
 

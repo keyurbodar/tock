@@ -9,10 +9,10 @@ import {
 import { Button, buttonClass } from "~/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "~/components/ui/dialog"
 import { Skeleton } from "~/components/ui/controls"
-import { backendFetch, isCrossOriginBackend } from "~/lib/backend-config"
+import { backendBlob, isBackendUnreachable, isCrossOriginBackend } from "~/lib/backend-config"
 import * as Schema from "effect/Schema"
 import { storedJson } from "../../lib/web-storage"
-import { isFetchFailure, isRequestError, reportAndNull, unless } from "~/lib/expected"
+import { isRequestError, reportAndNull, unless } from "~/lib/expected"
 
 /** How long a loaded frame may stay hidden waiting for its first height report before it is shown anyway. */
 const FIRST_HEIGHT_WAIT_MS = 600
@@ -129,9 +129,7 @@ async function resolveFrameSrc(
   if (!isCrossOriginBackend()) {
     return { src: buildFrameUrl(id, version, containScroll), blobUrl: null }
   }
-  const res = await backendFetch(buildFramePath(id, version), { signal })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  const html = await res.text()
+  const html = await (await backendBlob(buildFramePath(id, version), signal)).text()
   const blobUrl = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }))
   return { src: `${blobUrl}#${buildFrameHash(containScroll)}`, blobUrl }
 }
@@ -503,7 +501,7 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
         })
         setActiveKey((prev) => prev ?? slotKey)
       })
-      .catch(unless((error) => controller.signal.aborted || isFetchFailure(error) || isRequestError(error)))
+      .catch(unless((error) => controller.signal.aborted || isBackendUnreachable(error) || isRequestError(error)))
     return () => controller.abort()
   }, [id, slotKey, streaming, version])
 

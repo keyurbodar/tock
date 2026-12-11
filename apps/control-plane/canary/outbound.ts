@@ -19,16 +19,20 @@ export const CANARY = {
 /** The base (44428255) headless bundle, built in the measurement checkout, served to the canary under /__base/. */
 const BASE_BUNDLES = process.env.CANARY_BASE_BUNDLES ?? "/home/ubuntu/.capy/work/ryz-edge/base/apps/web-react/dist/_bundles";
 
+/** A headless bundle on the protocol before this branch's, served under previous-bundle.test for the update canary. */
+const PREVIOUS_BUNDLES = process.env.CANARY_PREVIOUS_BUNDLES ?? "/home/ubuntu/.capy/work/ryz-edge/v3tree/apps/web-react/dist/_bundles";
+
 export async function canaryOutbound(request: Request): Promise<Response> {
   const url = new URL(request.url);
   if (url.host === "dash.cloudflare.com" && url.pathname === "/oauth2/token") {
-    return Response.json({ access_token: apiToken, expires_in: 3600 });
+    return Response.json({ access_token: apiToken, refresh_token: `canary-refresh-${suffix}`, expires_in: 3600 });
   }
   if (url.host === "clerk.test") return fakeOutbound(request);
   if (url.host === "ws-hold.test") return Response.json(await holdSocket(url.searchParams.get("origin")!, url.searchParams.get("key")!, Number(url.searchParams.get("ms"))));
   if (url.host === "ws-handshake.test") return Response.json(await rawHandshake(url.searchParams.get("origin")!, url.searchParams.get("key")!));
   if (url.host === "ws-probe.test") return Response.json(await probeSocket(url.searchParams.get("origin")!, url.searchParams.get("key")!));
   if (url.host === "base-bundle.test") return new Response(readFileSync(`${BASE_BUNDLES}${url.pathname}`));
+  if (url.host === "previous-bundle.test") return new Response(readFileSync(`${PREVIOUS_BUNDLES}${url.pathname}`));
   if (url.host === "api.cloudflare.com" && url.pathname.endsWith("/r2/buckets")) {
     return Response.json({ success: false, errors: [{ code: 10042, message: "R2 refused by the canary harness" }] }, { status: 403 });
   }
@@ -46,7 +50,7 @@ export async function canaryOutbound(request: Request): Promise<Response> {
  * outbound socket through the test's outbound service) and times it until the first RPC answer.
  */
 async function probeSocket(origin: string, accessKey: string) {
-  const protocols = ["kiko.v3", `kiko.auth.${Buffer.from(accessKey, "utf8").toString("base64url")}`];
+  const protocols = ["kiko.v4", `kiko.auth.${Buffer.from(accessKey, "utf8").toString("base64url")}`];
   const started = performance.now();
   return new Promise<{ status: number; protocol: string | null; exit?: string; ms: number | null; closed?: string }>((resolve) => {
     const ws = new WebSocket(`${origin.replace(/^http/, "ws")}/ws`, protocols);
@@ -79,7 +83,7 @@ function rawHandshake(origin: string, accessKey: string): Promise<{ status: numb
         upgrade: "websocket",
         "sec-websocket-version": "13",
         "sec-websocket-key": Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64"),
-        "sec-websocket-protocol": `kiko.v3, kiko.auth.${Buffer.from(accessKey, "utf8").toString("base64url")}`,
+        "sec-websocket-protocol": `kiko.v4, kiko.auth.${Buffer.from(accessKey, "utf8").toString("base64url")}`,
       },
     });
     req.on("upgrade", (res, socket) => {
@@ -98,7 +102,7 @@ function rawHandshake(origin: string, accessKey: string): Promise<{ status: numb
 
 /** Keeps a socket open for up to \`ms\` and reports how it ended (close code and reason) and when. */
 function holdSocket(origin: string, accessKey: string, ms: number) {
-  const protocols = ["kiko.v3", `kiko.auth.${Buffer.from(accessKey, "utf8").toString("base64url")}`];
+  const protocols = ["kiko.v4", `kiko.auth.${Buffer.from(accessKey, "utf8").toString("base64url")}`];
   const started = performance.now();
   return new Promise<{ opened: boolean; closedAtMs: number | null; close: string | null }>((resolve) => {
     let opened = false;

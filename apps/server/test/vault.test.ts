@@ -59,4 +59,17 @@ describe("Vault", () => {
       expect(await keyed.runPromise(Effect.flatMap(Vault, (v) => v.resolve("API_KEY")))).toBe("s3cret");
     });
   });
+
+  it("lists the secrets the agent may template, each with the only origin it may reach", async () => {
+    await withVault(async (domain) => {
+      const vault = domain.runSync(Vault);
+      await domain.runPromise(vault.set("GITHUB_TOKEN", "ghp_1", "GitHub API", "", "https://api.github.com"));
+      await domain.runPromise(vault.set("STRIPE_KEY", "sk_1", "", "", "https://api.stripe.com"));
+      await domain.runPromise(vault.set("UNBOUND", "x"));
+      expect((await domain.runPromise(vault.renderManifest())).split("\n").sort()).toEqual([
+        "- {{secret:GITHUB_TOKEN}} (origin: https://api.github.com, GitHub API)",
+        "- {{secret:STRIPE_KEY}} (origin: https://api.stripe.com)",
+      ]);
+    });
+  });
 });

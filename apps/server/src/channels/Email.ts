@@ -72,6 +72,8 @@ export class Email extends Context.Service<
   }
 >()("@kiko/server/channels/Email") {}
 
+const EMAIL_THREAD_COLUMNS = "id, channel_id, message_id, from_addr, to_addr, subject, received_at";
+
 const mapRow = (r: Record<string, SqlStorageValue>): EmailThreadRecord => ({
   id: String(r.id),
   channelId: r.channel_id ? String(r.channel_id) : null,
@@ -97,12 +99,12 @@ const make = Effect.gen(function* () {
   };
 
   const get = Effect.fn("Email.get")((id: string) =>
-    Effect.sync(() => first(`SELECT * FROM tock_email_threads WHERE id = ?`, id)),
+    Effect.sync(() => first(`SELECT ${EMAIL_THREAD_COLUMNS} FROM tock_email_threads WHERE id = ?`, id)),
   );
 
   const findByMessageId = (messageId: string) =>
     first(
-      `SELECT * FROM tock_email_threads WHERE message_id = ? ORDER BY received_at DESC LIMIT 1`,
+      `SELECT ${EMAIL_THREAD_COLUMNS} FROM tock_email_threads WHERE message_id = ? ORDER BY received_at DESC LIMIT 1`,
       messageId.trim(),
     );
 
@@ -110,11 +112,11 @@ const make = Effect.gen(function* () {
     Effect.sync(() =>
       channelId
         ? first(
-            `SELECT * FROM tock_email_threads WHERE channel_id = ? ORDER BY received_at DESC LIMIT 1`,
+            `SELECT ${EMAIL_THREAD_COLUMNS} FROM tock_email_threads WHERE channel_id = ? ORDER BY received_at DESC LIMIT 1`,
             channelId,
           )
         : first(
-            `SELECT * FROM tock_email_threads WHERE channel_id IS NULL ORDER BY received_at DESC LIMIT 1`,
+            `SELECT ${EMAIL_THREAD_COLUMNS} FROM tock_email_threads WHERE channel_id IS NULL ORDER BY received_at DESC LIMIT 1`,
           ),
     ),
   );
@@ -123,7 +125,7 @@ const make = Effect.gen(function* () {
     Effect.sync(() =>
       sql
         .exec(
-          `SELECT * FROM tock_email_threads WHERE received_at >= ? ORDER BY received_at DESC LIMIT ?`,
+          `SELECT ${EMAIL_THREAD_COLUMNS} FROM tock_email_threads WHERE received_at >= ? ORDER BY received_at DESC LIMIT ?`,
           sinceMs,
           Math.max(1, Math.min(100, Math.floor(limit))),
         )

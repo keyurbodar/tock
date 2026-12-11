@@ -8,7 +8,7 @@ import { useWorkspaceFileReadQuery } from "~/components/files/workspaceRpc"
 import { Button, IconButton, buttonClass } from "~/components/ui/button"
 import { Dialog, DialogClose, DialogPopup, DialogTitle } from "~/components/ui/dialog"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
-import { backendFetch, resolveBackendUrl } from "~/lib/backend-config"
+import { backendBlob, resolveBackendUrl } from "~/lib/backend-config"
 import { useWorkspaceStore, type RightSidebarTab } from "~/state/workspace-store"
 
 function fileNameOf(tab: RightSidebarTab): string {
@@ -33,17 +33,11 @@ function errorMessage(error: unknown, fallback: string): string {
   return fallback
 }
 
-async function fetchBlob(url: string): Promise<Blob> {
-  const res = await backendFetch(url)
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return await res.blob()
-}
-
 function useRemoteBlobQuery(url: string | null, enabled: boolean) {
   return useBackendQuery({
     queryKey: ["quick-peek", "blob", url ?? ""],
     enabled: enabled && Boolean(url),
-    queryFn: () => fetchBlob(url!),
+    queryFn: () => backendBlob(url!),
   })
 }
 

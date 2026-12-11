@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { kikoWsProtocols, type AppEvent } from "@kiko/protocol"
+import { KIKO_PROTOCOL, kikoWsProtocols, type AppEvent } from "@kiko/protocol"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -184,10 +184,27 @@ describe("ConnectionSupervisor health check", () => {
     expect(errorOf(await settleOn(() => json({}, 401)))).toEqual({ _tag: "ConnectionBlockedError", reason: "unauthorized", httpStatus: 401 })
     expect(errorOf(await settleOn(() => json({}, 426)))).toEqual({ _tag: "ConnectionBlockedError", reason: "unsupported_version", httpStatus: 426 })
     expect(errorOf(await settleOn(() => json({ ok: true, version: "0.2.9" })))).toEqual({ _tag: "ConnectionBlockedError", reason: "unsupported_version" })
-    expect(errorOf(await settleOn(() => json({ ...HEALTHY, protocol: 2 })))).toEqual({
+    expect(errorOf(await settleOn(() => json({ ...HEALTHY, protocol: 3 })))).toEqual({
       _tag: "ConnectionBlockedError",
       reason: "unsupported_version",
-      backendProtocol: 2,
+      backendProtocol: 3,
+    })
+  })
+
+  it("asks for a newer app, not a backend update, when the backend speaks a newer protocol", async () => {
+    const newer = KIKO_PROTOCOL + 1
+    expect(errorOf(await settleOn(() => json({ ...HEALTHY, protocol: newer })))).toEqual({ _tag: "ConnectionBlockedError", reason: "app_outdated", backendProtocol: newer })
+    expect(errorOf(await settleOn(() => json({ ok: false, error: "protocol_mismatch", protocol: newer }, 426)))).toEqual({
+      _tag: "ConnectionBlockedError",
+      reason: "app_outdated",
+      httpStatus: 426,
+      backendProtocol: newer,
+    })
+    expect(errorOf(await settleOn(() => json({ ok: false, error: "protocol_mismatch", protocol: KIKO_PROTOCOL - 1 }, 426)))).toEqual({
+      _tag: "ConnectionBlockedError",
+      reason: "unsupported_version",
+      httpStatus: 426,
+      backendProtocol: KIKO_PROTOCOL - 1,
     })
   })
 
@@ -337,25 +354,27 @@ describe("ConnectionSupervisor calls and streams", () => {
     })
   })
 
-  it("publishes app events from the session's subscription, each opening with its ack, across reconnects", async () => {
+  it("publishes app events from the session's subscription and counts each subscription that goes live, across reconnects", async () => {
     const events = await run(
       Effect.gen(function* () {
         const connection = yield* ConnectionSupervisor
         const subscription = yield* PubSub.subscribe(connection.appEvents)
+        const liveAt = (generation: number) =>
+          SubscriptionRef.changes(connection.appEventsLive).pipe(Stream.filter((live) => live === generation), Stream.runHead, Effect.timeout("3 seconds"))
         const take = Effect.map(PubSub.take(subscription), (event) => `${event.event}:${event.seq}`)
         yield* signedInWithBackend
         yield* phaseTag("Connected")
-        yield* subscribed
+        yield* liveAt(1)
         backend.emitAppEvent({ seq: 1, event: "thread.created", payload: { id: "t1" } } as AppEvent)
-        const first = [yield* take, yield* take]
+        const first = yield* take
         backend.open[0]!.drop()
         yield* phaseWhere((phase) => phase._tag === "Connected" && phase.generation === 2, 5_000)
-        yield* subscribed
+        yield* liveAt(2)
         backend.emitAppEvent({ seq: 2, event: "thread.created", payload: { id: "t2" } } as AppEvent)
-        return [...first, yield* take, yield* take]
+        return [first, yield* take]
       }),
     )
-    expect(events).toEqual(["events.subscribed:0", "thread.created:1", "events.subscribed:0", "thread.created:2"])
+    expect(events).toEqual(["thread.created:1", "thread.created:2"])
     expect(backend.requests.filter((tag) => tag === "events.subscribe")).toHaveLength(2)
   })
 })

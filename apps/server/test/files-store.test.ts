@@ -57,4 +57,26 @@ describe("stored files", () => {
       expect(files.list("s1").map((file) => file.id)).toEqual([meta.id]);
       expect((await files.readText(meta.id))?.text).toBe("# Meeting notes");
     }));
+
+  it("removes the uploaded object when the file row cannot be stored, even if that removal fails", () =>
+    inDO("files-r2-orphan@test", async (state) => {
+      const put: string[] = [];
+      const deleted: string[] = [];
+      const bucket = {
+        async put(key: string) {
+          put.push(key);
+          return null;
+        },
+        async delete(key: string) {
+          deleted.push(key);
+          throw new Error("r2 unavailable");
+        },
+      } as unknown as R2Bucket;
+      const files = filesWith(state, bucket);
+      state.storage.sql.exec("DROP TABLE tock_files");
+
+      await expect(files.put("notes.md", "text/markdown", text("# Notes"))).rejects.toThrow();
+      expect(put).toHaveLength(1);
+      expect(deleted).toEqual(put);
+    }));
 });

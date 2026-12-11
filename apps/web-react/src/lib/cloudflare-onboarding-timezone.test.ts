@@ -1,37 +1,17 @@
+// @vitest-environment happy-dom
 import { isTimeZone } from "@kiko/protocol"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { startConnectJob } from "./cloudflare-onboarding"
 
-const memoryStorage = (): Storage => {
-  const map = new Map<string, string>()
-  return {
-    get length() {
-      return map.size
-    },
-    clear: () => map.clear(),
-    getItem: (k) => map.get(k) ?? null,
-    key: (i) => [...map.keys()][i] ?? null,
-    removeItem: (k) => void map.delete(k),
-    setItem: (k, v) => void map.set(k, String(v)),
-  }
-}
-
 describe("the timezone a new backend starts in", () => {
-  const original = { window: globalThis.window, fetch: globalThis.fetch, tz: process.env.TZ }
+  const original = { fetch: globalThis.fetch, tz: process.env.TZ }
 
   beforeEach(() => {
-    const session = memoryStorage()
-    const local = memoryStorage()
-    Object.defineProperty(globalThis, "sessionStorage", { value: session, configurable: true })
-    Object.defineProperty(globalThis, "localStorage", { value: local, configurable: true })
-    Object.defineProperty(globalThis, "window", {
-      value: { location: { origin: "https://app.kiko.works" }, localStorage: local, sessionStorage: session, setTimeout: globalThis.setTimeout.bind(globalThis) },
-      configurable: true,
-    })
+    sessionStorage.clear()
+    localStorage.clear()
   })
 
   afterEach(() => {
-    Object.defineProperty(globalThis, "window", { value: original.window, configurable: true })
     globalThis.fetch = original.fetch
     process.env.TZ = original.tz
   })
@@ -39,8 +19,8 @@ describe("the timezone a new backend starts in", () => {
   const sentTimezone = async (hostZone: string, code: string): Promise<unknown> => {
     process.env.TZ = hostZone
     let sent: unknown
-    globalThis.fetch = (async (_url: string, init: RequestInit) => {
-      sent = (JSON.parse(String(init.body)) as { timezone?: unknown }).timezone
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      sent = ((await new Request(input, init).json()) as { timezone?: unknown }).timezone
       return Response.json({ ok: true, jobId: "job-tz" }, { status: 202 })
     }) as unknown as typeof fetch
     sessionStorage.setItem("kiko.cf.pkce.verifier", "verifier")

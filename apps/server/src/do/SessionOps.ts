@@ -404,7 +404,7 @@ export const layer = Layer.effect(
             state.syncedModels.set(ROOT_SESSION, `${parsed.provider}/${parsed.id}`);
           }
           if (patch.proactiveHeartbeat !== undefined || patch.morningBriefTime !== undefined || patch.timezone !== undefined) {
-            yield* routines.syncBuiltins(updated, patch.timezone !== undefined).pipe(Effect.orDie);
+            yield* routines.syncBuiltins(updated, patch.timezone !== undefined);
           }
           return updated;
         }),
