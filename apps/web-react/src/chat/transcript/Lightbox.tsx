@@ -406,17 +406,18 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
   )
 
   // Reveal on next frame + preload modular neighbours two frames after open.
+  const preloadNeighbours = useEffectEvent(() => {
+    if (count > 1) {
+      preload(items[(safeIndex + 1) % count])
+      preload(items[(safeIndex - 1 + count) % count])
+    }
+  })
+
   // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- starts the open transition on the next frame and preloads neighbours when idle
   useEffect(() => {
     const raf = requestAnimationFrame(() => setReady(true))
-    whenIdleOpen(() => {
-      if (count > 1) {
-        preload(items[(safeIndex + 1) % count])
-        preload(items[(safeIndex - 1 + count) % count])
-      }
-    })
+    whenIdleOpen(preloadNeighbours)
     return () => cancelAnimationFrame(raf)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Populate file size when not already known on item.
