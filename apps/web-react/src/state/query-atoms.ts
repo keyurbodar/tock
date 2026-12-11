@@ -139,7 +139,7 @@ export function useBackendQuery<A>(options: QueryOptions<A>): QueryView<A> {
 
 export interface MutationView<V, R> {
   readonly mutate: (variables: V, callbacks?: MutationCallbacks<V, R>) => void
-  readonly mutateAsync: (variables: V) => Promise<R>
+  readonly mutateAsync: (variables: V, options?: { readonly signal?: AbortSignal }) => Promise<R>
   readonly isPending: boolean
   readonly error: Error | null
   readonly data: R | undefined
@@ -153,7 +153,7 @@ export interface MutationCallbacks<V, R> {
 }
 
 export interface MutationOptions<V, R> extends MutationCallbacks<V, R> {
-  readonly mutationFn: (variables: V) => Promise<R>
+  readonly mutationFn: (variables: V, signal?: AbortSignal) => Promise<R>
 }
 
 /** A backend write: tracks its own pending state and error; `onSuccess` invalidates what it changed. */
@@ -165,14 +165,19 @@ export function useBackendMutation<V, R>(options: MutationOptions<V, R>): Mutati
   })
   const latest = useRef(options)
   latest.current = options
-  const mutateAsync = useCallback(async (variables: V): Promise<R> => {
+  const mutateAsync = useCallback(async (variables: V, options?: { readonly signal?: AbortSignal }): Promise<R> => {
+    const signal = options?.signal
     setState((prev) => ({ ...prev, pending: prev.pending + 1, error: null }))
     try {
-      const data = await latest.current.mutationFn(variables)
+      const data = await latest.current.mutationFn(variables, signal)
       setState((prev) => ({ pending: prev.pending - 1, error: null, data }))
       latest.current.onSuccess?.(data, variables)
       return data
     } catch (cause) {
+      if (signal?.aborted) {
+        setState((prev) => ({ ...prev, pending: prev.pending - 1 }))
+        throw signal.reason
+      }
       const error = cause instanceof Error ? cause : new Error(String(cause))
       setState((prev) => ({ ...prev, pending: prev.pending - 1, error }))
       latest.current.onError?.(error, variables)

@@ -893,11 +893,12 @@ export function useComposioToolkitMutation() {
     mutationFn: async (input: {
       readonly slug: string
       readonly action?: "status" | "connect" | "reconnect" | "disconnect"
-    }): Promise<ComposioToolkitResult> => {
-      const res = await callBackend("mcp.composioToolkit", {
-        slug: input.slug,
-        action: input.action ?? "connect",
-      })
+    }, signal?: AbortSignal): Promise<ComposioToolkitResult> => {
+      const res = await callBackend(
+        "mcp.composioToolkit",
+        { slug: input.slug, action: input.action ?? "connect" },
+        { signal },
+      )
       return res as ComposioToolkitResult
     },
     onSuccess: () => {
