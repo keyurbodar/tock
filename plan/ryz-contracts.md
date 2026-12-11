@@ -137,3 +137,19 @@ DOMAIN's remaining areas take about 8 h, so the EDGE freeze from R1 lifts now, a
   - Making `agents/harness/pi` (pi-ai, about 1.1 MB) lazy in the harness wiring, which is EDGE's part of D1.
 - **DOMAIN, for each later area,** migrates call sites in the residual `do/rpc.ts` or in that area's handler module, whichever holds them, and in `do/index.ts` wiring as call-site edits only.
 - **Both lanes:** merge `ryz/full-send` before every `do/` edit, and keep `do/` commits small. The Captain integrates every ~30 min while both lanes are in `do/`.
+
+## Ruling R5 (04:05): rebalancing DOMAIN's queue onto EDGE; the writes budget
+
+EDGE has finished its lane. These areas, which DOMAIN has not started, now belong to EDGE, under the same C7 rules (Context.Service plus layer, `Effect.fn`, typed errors, callers migrated and old classes deleted in the same unit, the area's handler module, its tests green, and its files under the size ceilings):
+- `apps/server/src/files/**`
+- `apps/server/src/storage/artifacts*.ts` and `storage/artifact-render.ts`
+- `apps/server/src/automation/**`
+- their tests
+
+DOMAIN keeps:
+- memory, mcp (Mcp, Plugins, catalog-store), channels (Threads, email) and runtime
+- storage/conversation-storage and storage/Surfaces
+- the platform import cycle `runtime/models → DomainRuntime`
+- the pi-ai provider catalog lazy load (startup)
+
+**`writes.test.ts`:** the budgets stay (10 rows for an HTTP turn, 18 for a WebSocket turn). DOMAIN cuts rows in its storage: `pi_conversations.active` and per-entry FTS indexing, per `handoffs/edge-needs-domain.md`. EDGE trims its own run-context row. Raising the budget is not approved.

@@ -144,7 +144,22 @@ const askQuestions = (args: Record<string, unknown>, fallback: string, header = 
   }));
 };
 
-type ItemBody = DistributiveOmit<OrchestrationV2TurnItem, keyof ItemBase> & { readonly title?: string | null };
+/** A tool body a C4 window left out: `chat.toolOutput { sessionId, entryId }` fetches the entry with it. */
+export interface ToolItemOmission {
+  readonly entryId: string;
+  readonly bytes: number;
+}
+
+type ItemBody = DistributiveOmit<OrchestrationV2TurnItem, keyof ItemBase> & {
+  readonly title?: string | null;
+  readonly omitted?: ToolItemOmission;
+};
+
+/** The omission a dynamic_tool or command_execution item carries, or undefined when its bodies are all there. */
+export const turnItemOmission = (item: OrchestrationV2TurnItem): ToolItemOmission | undefined =>
+  (item.type === "dynamic_tool" || item.type === "command_execution") && "omitted" in item
+    ? (item as { readonly omitted?: ToolItemOmission }).omitted
+    : undefined;
 type ItemBase = Pick<
   OrchestrationV2TurnItem,
   | "id"
@@ -182,7 +197,7 @@ const STEP_CLOCK_SLACK_MS = 1_000;
 
 const ROUTINE_TAG = (name: string) => `[routine:${name}] `;
 
-type ToolResultBucketEntry = { readonly position: number; readonly message: ToolResultMessage; readonly aborted: boolean };
+type ToolResultBucketEntry = { readonly position: number; readonly message: ToolResultMessage; readonly aborted: boolean; readonly entryId: string };
 type SurfaceRef = { readonly cardId: string; readonly createdInRunId: RunId | null; readonly createdInTurn: string };
 type ErrorChainState = { readonly id: string; readonly startedAt: number | undefined; endedAt: number | undefined; count: number; message: string };
 
@@ -387,7 +402,7 @@ export function kikoTimelineInput(source: KikoTimelineSource): KikoTimelineInput
           bucket = [];
           results.set(tr.callId, bucket);
         }
-        bucket.push({ position: basePos + tr.localOffset, message: tr.message, aborted: tr.aborted });
+        bucket.push({ position: basePos + tr.localOffset, message: tr.message, aborted: tr.aborted, entryId: entry.id });
       }
       for (const ts of extracted.assistantTimestamps) savedAt.add(ts);
       for (const m of extracted.messages) {
@@ -509,7 +524,12 @@ export function kikoTimelineInput(source: KikoTimelineSource): KikoTimelineInput
   /** Item ids are unique even when a provider reuses a call id: a repeat takes its occurrence as a suffix. */
   let usedIds: Map<string, number> = cacheHit ? (cachedPrefix.usedIds as Map<string, number>) : new Map();
   let usedIdsOwned = !cacheHit;
+  /** The omission of the tool block being turned into items; push() puts it on that block's tool item. */
+  let toolOmission: ToolItemOmission | undefined;
   const push = (id: string, at: number | undefined | null, endedAt: number | null, status: OrchestrationV2TurnItemStatus, body: ItemBody): TurnItemId => {
+    if (toolOmission !== undefined && (body.type === "dynamic_tool" || body.type === "command_execution") && body.omitted === undefined) {
+      body = { ...body, omitted: toolOmission };
+    }
     const startedAt = time(at);
     if (!usedIdsOwned) {
       usedIds = new Map(usedIds);
@@ -628,6 +648,7 @@ export function kikoTimelineInput(source: KikoTimelineSource): KikoTimelineInput
     if (message.stopReason !== "error" && message.content.length > 0) flushErrors("recovered");
     message.content.forEach((block, index) => {
       const last = index === message.content.length - 1;
+      toolOmission = undefined;
       if (block.type === "text") {
         if (block.text.trim() === "") return;
         const id = occurrenceAwareId(at === undefined ? `${key}:${index}` : `text:${at}:${index}`);
@@ -646,6 +667,12 @@ export function kikoTimelineInput(source: KikoTimelineSource): KikoTimelineInput
       }
       if (block.name === FOLLOWUPS_TOOL) return;
       const result = resultFor(block.id);
+      toolOmission =
+        result?.message.body !== undefined
+          ? { entryId: result.entryId, bytes: result.message.body.bytes }
+          : block.argumentsOmitted !== undefined && fromEntries
+            ? { entryId: turnKey, bytes: block.argumentsOmitted.bytes }
+            : undefined;
       if (fromEntries && result === undefined) entryHasUnresolvedCall = true;
       const isLatestCallForId =
         !fromEntries ||
