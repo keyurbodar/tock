@@ -28,7 +28,7 @@ import type { FileStore } from "../files/store.js";
 import type { WorkspaceStore } from "../files/workspace.js";
 import type { Guards } from "../runtime/Guards.js";
 import type { CatalogStore } from "../mcp/catalog-store.js";
-import type { McpHub } from "../mcp/hub.js";
+import type { Mcp } from "../mcp/Mcp.js";
 import type { PluginStore } from "../mcp/plugins.js";
 import type { NoteStore } from "../memory/notes.js";
 import type { ReportLedger } from "../memory/reports.js";
@@ -86,7 +86,7 @@ export interface KikoContext {
   readonly vault: Vault["Service"];
   readonly memory: UnifiedMemory;
   readonly guards: Guards["Service"];
-  readonly mcp: McpHub;
+  readonly mcp: Mcp["Service"];
   readonly catalog: CatalogStore;
   readonly plugins: PluginStore;
   readonly subagents: SubagentPool;
@@ -193,8 +193,8 @@ export function createDjsRuntime(
     onDeliverablePublished: (d: DeliverableRecord) => stores.stream.announce("deliverable.published", d),
     notifyOwner: callbacks.notifyOwner,
     scheduleFollowup: callbacks.scheduleFollowup,
-    callMcpTool: (s, t, a) => stores.mcp.callTool(s, t, a),
-    isMcpToolReadOnly: (s, t) => stores.mcp.isToolReadOnly(s, t),
+    callMcpTool: (s, t, a) => stores.domain.runPromise(stores.mcp.callTool(s, t, a)),
+    isMcpToolReadOnly: (s, t) => stores.domain.runPromise(stores.mcp.isToolReadOnly(s, t)),
     isMemoryPaused: () => stores.domain.runSync(stores.settingsStore.get()).memoryPaused,
   });
 }

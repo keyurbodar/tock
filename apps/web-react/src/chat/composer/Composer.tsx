@@ -41,15 +41,17 @@ import {
   type EntryRecord,
   type MentionKind,
 } from "@kiko/protocol"
-import { Add01Icon, ArrowUp02Icon, StopIcon } from "@hugeicons/core-free-icons"
-import { AppIcon } from "~/components/ui/huge-icon"
 import {
-  AtSign,
-  FileText,
-  Image as ImageIcon,
-  Paperclip,
-  WifiOff,
-} from "lucide-react"
+  Add01Icon,
+  ArrowUp02Icon,
+  AtIcon,
+  Attachment01Icon,
+  File02Icon,
+  Image01Icon,
+  StopIcon,
+  WifiOff01Icon,
+} from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   ApprovalDock,
   ComposerPendingUserInputPanel,
@@ -574,7 +576,7 @@ const ConnectionNotice = memo(function ConnectionNotice() {
     <ComposerBannerAttachment>
       <ComposerNotice
         variant={connection._tag === "Blocked" ? "error" : "warning"}
-        icon={<WifiOff className="size-3.5" aria-hidden="true" />}
+        icon={<AppIcon icon={WifiOff01Icon} className="size-3.5" aria-hidden="true" />}
         title={copy.title}
         description={copy.detail}
         actions={
@@ -2431,7 +2433,7 @@ export function Composer({
       {held && pendingItems.length > 0 ? (
         <ComposerBannerAttachment>
           <ComposerNotice
-            icon={<Paperclip className="size-3.5" aria-hidden="true" />}
+            icon={<AppIcon icon={Attachment01Icon} className="size-3.5" aria-hidden="true" />}
             title={`Waiting for ${pendingItems.length === 1 ? "attachment" : `${pendingItems.length} attachments`} to finish uploading…`}
             actions={
               <Button type="button" variant="ghost-muted" size="xs" onClick={() => setHeld(false)}>
@@ -2538,11 +2540,11 @@ export function Composer({
             </MenuTrigger>
             <MenuContent side="top" align="start" sideOffset={C.menuOffset}>
               <MenuItem onClick={() => fileInputRef.current?.click()}>
-                <Paperclip className="size-4" aria-hidden="true" />
+                <AppIcon icon={Attachment01Icon} className="size-4" aria-hidden="true" />
                 <span>Add files</span>
               </MenuItem>
               <MenuItem onClick={handleInsertAt}>
-                <AtSign className="size-4" aria-hidden="true" />
+                <AppIcon icon={AtIcon} className="size-4" aria-hidden="true" />
                 <span>Mention</span>
               </MenuItem>
             </MenuContent>
@@ -2667,13 +2669,13 @@ export function Composer({
             >
               <span className="mb-2 flex gap-0 [&_i]:-mx-1 [&_i]:grid [&_i]:h-14 [&_i]:w-11.5 [&_i]:place-items-center [&_i]:rounded-xl [&_i]:bg-neutral [&_i]:text-primary [&_i]:shadow-md [&_i:first-child]:translate-x-2.5 [&_i:first-child]:translate-y-1 [&_i:first-child]:-rotate-10 [&_i:last-child]:-translate-x-2.5 [&_i:last-child]:translate-y-1 [&_i:last-child]:rotate-10">
                 <i>
-                  <FileText className="size-4" />
+                  <AppIcon icon={File02Icon} className="size-4" />
                 </i>
                 <i>
-                  <ImageIcon className="size-4" />
+                  <AppIcon icon={Image01Icon} className="size-4" />
                 </i>
                 <i>
-                  <FileText className="size-4" />
+                  <AppIcon icon={File02Icon} className="size-4" />
                 </i>
               </span>
               <b>Drop files here</b>

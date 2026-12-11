@@ -1,6 +1,7 @@
+import { Alert02Icon, Download01Icon, LinkSquare02Icon, PlayIcon, RotateClockwiseIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 // Ported 1:1 from t3code:apps/web/src/components/media/MediaVideoPlayer.tsx (@29426f3f).
 import { prepareVideoFirstFrame } from "@kiko/client/lib/videoFirstFrame"
-import { DownloadIcon, ExternalLinkIcon, PlayIcon, RotateCwIcon, TriangleAlertIcon } from "lucide-react"
 import { useState, type CSSProperties } from "react"
 import { Button } from "~/components/ui/button"
 import { downloadMedia } from "~/lib/mediaContent"
@@ -214,7 +215,7 @@ export function MediaVideoPlayer({
           )}
         >
           <span className="inline-flex items-center gap-1.5">
-            <TriangleAlertIcon aria-hidden="true" className="size-3.5 shrink-0" />
+            <AppIcon icon={Alert02Icon} aria-hidden="true" className="size-3.5 shrink-0" />
             {[
               "Video unavailable",
               label,
@@ -232,7 +233,7 @@ export function MediaVideoPlayer({
                 disabled={retrying}
                 onClick={() => void retry()}
               >
-                <RotateCwIcon className="size-3.5" aria-hidden="true" />
+                <AppIcon icon={RotateClockwiseIcon} className="size-3.5" aria-hidden="true" />
                 {retrying ? "Retrying…" : "Retry video"}
               </Button>
             ) : null}
@@ -243,7 +244,7 @@ export function MediaVideoPlayer({
                 rel="noopener noreferrer"
                 className="inline-flex h-control items-center justify-center gap-1.5 rounded bg-fill-secondary px-md text-body font-control text-primary transition-colors duration-fast hover:bg-fill-secondary-hover"
               >
-                <ExternalLinkIcon className="size-3.5" aria-hidden="true" />
+                <AppIcon icon={LinkSquare02Icon} className="size-3.5" aria-hidden="true" />
                 Open original
               </a>
             ) : downloadSrc ? (
@@ -254,7 +255,7 @@ export function MediaVideoPlayer({
                 disabled={downloading}
                 onClick={() => void handleDownload()}
               >
-                <DownloadIcon className="size-3.5" aria-hidden="true" />
+                <AppIcon icon={Download01Icon} className="size-3.5" aria-hidden="true" />
                 {downloading ? "Downloading…" : "Download video"}
               </Button>
             ) : null}
@@ -310,7 +311,7 @@ export function MediaVideoPlayer({
           className="absolute inset-0 flex cursor-pointer items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fill-accent"
         >
           <span className="flex size-8 items-center justify-center rounded-full bg-scrim-control text-on-scrim">
-            <PlayIcon aria-hidden="true" className="size-4 fill-current" />
+            <AppIcon icon={PlayIcon} aria-hidden="true" className="size-4 fill-current" />
           </span>
         </button>
       ) : null}

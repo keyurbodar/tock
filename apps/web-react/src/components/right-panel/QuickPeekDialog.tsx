@@ -1,13 +1,6 @@
+import { ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, File01Icon, File02Icon, Image01Icon, LinkSquare02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useQuery } from "@tanstack/react-query"
-import {
-  ChevronLeft,
-  ChevronRight,
-  ExternalLink,
-  File,
-  FileText,
-  Image as ImageIcon,
-  X,
-} from "lucide-react"
 import { useEffect, useMemo } from "react"
 import { AttachmentFilePreview } from "~/components/files/AttachmentFilePreview"
 import { mimeForWorkspaceFilename } from "~/components/files/filePath"
@@ -27,11 +20,11 @@ function isImageTab(tab: RightSidebarTab): boolean {
 }
 
 function TabIcon({ tab, className }: { readonly tab: RightSidebarTab; readonly className?: string }) {
-  if (isImageTab(tab)) return <ImageIcon className={className} />
+  if (isImageTab(tab)) return <AppIcon icon={Image01Icon} size={24} className={className} />
   if (tab.mime?.startsWith("text/") || tab.mime === "application/pdf") {
-    return <FileText className={className} />
+    return <AppIcon icon={File02Icon} size={24} className={className} />
   }
-  return <File className={className} />
+  return <AppIcon icon={File01Icon} size={24} className={className} />
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -210,7 +203,7 @@ export function QuickPeekDialog() {
                   disabled={!canStep}
                   onClick={() => stepQuickPeek(-1)}
                 >
-                  <ChevronLeft className="size-4" />
+                  <AppIcon icon={ArrowLeft01Icon} className="size-4" />
                 </IconButton>
                 <IconButton
                   variant="ghost-muted"
@@ -219,17 +212,17 @@ export function QuickPeekDialog() {
                   disabled={!canStep}
                   onClick={() => stepQuickPeek(1)}
                 >
-                  <ChevronRight className="size-4" />
+                  <AppIcon icon={ArrowRight01Icon} className="size-4" />
                 </IconButton>
                 <Button size="xs" variant="secondary" className="ms-1.5 gap-1" onClick={promoteToTab}>
-                  <ExternalLink className="size-3.5" />
+                  <AppIcon icon={LinkSquare02Icon} className="size-3.5" />
                   Open in tab
                 </Button>
                 <DialogClose
                   aria-label="Close quick peek"
                   className={buttonClass("ghost", "icon-xs", "ms-0.5")}
                 >
-                  <X className="size-4" />
+                  <AppIcon icon={Cancel01Icon} className="size-4" />
                 </DialogClose>
               </div>
             </header>

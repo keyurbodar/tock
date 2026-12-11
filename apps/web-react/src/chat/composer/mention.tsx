@@ -1,13 +1,7 @@
+import { CheckmarkCircle02Icon, Clock01Icon, Folder01Icon, Globe02Icon, HashtagIcon, Plug01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { formatAttachmentSize, middleTruncateAttachmentName } from "@kiko/client/chat/attachmentFormat"
 import { fileParts, MAIN_THREAD_ID, type MentionKind } from "@kiko/protocol"
-import {
-  CheckCircle2,
-  Clock,
-  Folder,
-  Globe,
-  Hash,
-  Plug,
-} from "lucide-react"
 import { useState } from "react"
 import {
   APP_BRAND_SVG_PATHS,
@@ -304,7 +298,7 @@ const PATH_TAG = `${SVG_NS} path`
 const CIRCLE_TAG = `${SVG_NS} circle`
 const LINE_TAG = `${SVG_NS} line`
 
-/** Crisp inline Lucide paths for ProseMirror's static DOMOutputSpec (web-react uses lucide-react, not #i-* sprite). */
+/** Crisp inline icon paths for ProseMirror's static DOMOutputSpec, which cannot render React components. */
 function inlineIconSpec(icon: MentionIconKey, extraAttrs: Record<string, string> = {}): [string, Record<string, string>, ...unknown[]] {
   const base = {
     viewBox: "0 0 24 24",
@@ -535,15 +529,15 @@ export const GROUP_NAMES: Record<string, string> = {
 function MentionLeadIcon({ icon }: { readonly icon: MentionIconKey }) {
   switch (icon) {
     case "hash":
-      return <Hash className="size-[1em] shrink-0" />
+      return <AppIcon icon={HashtagIcon} className="size-[1em] shrink-0" />
     case "check-circle":
-      return <CheckCircle2 className="size-[1em] shrink-0" />
+      return <AppIcon icon={CheckmarkCircle02Icon} className="size-[1em] shrink-0" />
     case "folder-simple":
-      return <Folder className="size-[1em] shrink-0" />
+      return <AppIcon icon={Folder01Icon} className="size-[1em] shrink-0" />
     case "clock":
-      return <Clock className="size-[1em] shrink-0" />
+      return <AppIcon icon={Clock01Icon} className="size-[1em] shrink-0" />
     case "globe":
-      return <Globe className="size-[1em] shrink-0" />
+      return <AppIcon icon={Globe02Icon} className="size-[1em] shrink-0" />
     case "github-logo":
       return <AppBrandIcon app="github" />
     case "notion-logo":
@@ -551,7 +545,7 @@ function MentionLeadIcon({ icon }: { readonly icon: MentionIconKey }) {
     case "google-drive-logo":
       return <AppBrandIcon app="drive" />
     default:
-      return <Plug className="size-[1em] shrink-0" />
+      return <AppIcon icon={Plug01Icon} className="size-[1em] shrink-0" />
   }
 }
 
@@ -583,7 +577,7 @@ function LeadSlot({ lead }: { readonly lead: Lead }) {
     case "favicon":
       return (
         <span className={cn(chipLead.slot, chipLead.favicon)} aria-hidden="true">
-          <Globe className="pointer-events-none block size-[1em] shrink-0" data-fav-glyph="" />
+          <AppIcon icon={Globe02Icon} className="pointer-events-none block size-[1em] shrink-0" data-fav-glyph="" />
           {!faviconFailed && lead.host ? (
             <img
               src={iconUrl(lead.host)}

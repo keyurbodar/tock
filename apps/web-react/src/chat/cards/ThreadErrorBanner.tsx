@@ -1,5 +1,6 @@
+import { AlertCircleIcon, Cancel01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { memo, useCallback, useId, useState, type ReactNode } from "react"
-import { AlertCircle, X } from "lucide-react"
 import {
   dismissThreadErrorBannerForSession,
   getThreadErrorBannerKey,
@@ -131,7 +132,7 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
       >
         <div className="flex min-h-7 items-start gap-2 pt-1 sm:min-h-6 sm:pt-0.5">
           <div className="flex h-lh w-4 shrink-0 items-center justify-center [&>svg]:size-4">
-            <AlertCircle className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={AlertCircleIcon} className="size-3.5" aria-hidden="true" />
           </div>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div data-slot="alert-description" className="flex flex-col gap-2.5 text-danger">
@@ -148,7 +149,7 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
                 tooltip={false}
                 onClick={handleDismiss}
               >
-                <X className="size-3" aria-hidden="true" />
+                <AppIcon icon={Cancel01Icon} className="size-3" aria-hidden="true" />
               </IconButton>
             </div>
           </div>

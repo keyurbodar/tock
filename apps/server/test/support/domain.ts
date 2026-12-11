@@ -1,5 +1,7 @@
 import { env as testEnv } from "cloudflare:test";
 import * as Effect from "effect/Effect";
+import * as Mcp from "../../src/mcp/Mcp.js";
+import type { McpClientCapability } from "../../src/platform/DoMcpClient.js";
 import * as Guards from "../../src/runtime/Guards.js";
 import { makeDomainRuntime } from "../../src/platform/DomainRuntime.js";
 import type { WorkerEnv } from "../../src/worker-env.js";
@@ -47,6 +49,12 @@ export const testSeed = (
         Promise.resolve({ delivered: false, queued: true, urgency }),
       refreshModels: () => Promise.resolve({ refreshed: false, errorCount: 0 }),
     },
+    mcpClient:
+      overrides.mcpClient ??
+      ({
+        load: () => Promise.reject(new Error("mcp client not stubbed")),
+        loaded: () => undefined,
+      } as unknown as McpClientCapability),
   };
 };
 
@@ -89,3 +97,64 @@ export const freshGuards = (budget?: {
 /** A domain runtime over a DO's storage, with the test bindings. */
 export const runtimeFor = (state: DurableObjectState): DomainRuntime =>
   makeDomainRuntime(testSeed({ ctx: state, env: testEnv as unknown as WorkerEnv }));
+
+type Mixed<S, Async extends PropertyKey> = {
+  readonly [K in keyof S]: S[K] extends (
+    ...args: infer P
+  ) => Effect.Effect<infer A, infer _E, never>
+    ? K extends Async
+      ? (...args: P) => Promise<A>
+      : (...args: P) => A
+    : never;
+};
+
+/** A service view for tests written against the old store classes: `asyncMethods` return promises, the rest run synchronously. */
+const view = <S extends object, Async extends keyof S>(
+  domain: DomainRuntime,
+  service: S,
+  asyncMethods: ReadonlyArray<Async>,
+): Mixed<S, Async> =>
+  new Proxy(service, {
+    get: (target, key) => {
+      const method = Reflect.get(target, key);
+      if (typeof method !== "function") return method;
+      const call = method as (...a: unknown[]) => Effect.Effect<unknown>;
+      return asyncMethods.includes(key as Async)
+        ? (...args: unknown[]) => domain.runPromise(call(...args))
+        : (...args: unknown[]) => domain.runSync(call(...args));
+    },
+  }) as unknown as Mixed<S, Async>;
+
+const MCP_ASYNC = [
+  "dropOrphanServers",
+  "invalidateSecret",
+  "upsertServer",
+  "connectOAuth",
+  "freshSignIn",
+  "reconnect",
+  "handleOAuthCallback",
+  "deleteServer",
+  "setEnabled",
+  "checkServer",
+  "discoverTools",
+  "isToolReadOnly",
+  "callTool",
+  "manageComposioToolkit",
+  "syncComposioConnectedToolkits",
+] as const;
+
+/** The Mcp service of a fresh runtime over `state`, talking to `manager` instead of the real MCP client. */
+export const mcpWith = (
+  state: DurableObjectState,
+  manager: unknown,
+  onAnnounce: (event: string, payload: unknown) => void = () => {},
+) => {
+  const mcpClient = {
+    load: async () => manager,
+    loaded: () => manager,
+  } as unknown as McpClientCapability;
+  const domain = makeDomainRuntime(
+    testSeed({ ctx: state, env: testEnv as unknown as WorkerEnv, mcpClient, announce: onAnnounce }),
+  );
+  return { domain, mcp: view(domain, domain.runSync(Mcp.Mcp), MCP_ASYNC) };
+};

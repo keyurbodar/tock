@@ -1,5 +1,6 @@
+import { ArrowExpand01Icon, Cancel01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { memo, useCallback, useEffect, useRef, useState } from "react"
-import { Maximize2, X } from "lucide-react"
 import {
   HTML_RENDER_DEFAULT_HEIGHT,
   HTML_RENDER_MAX_HEIGHT,
@@ -591,7 +592,7 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
             className="glass rounded-full shadow-sm"
             onClick={openModal}
           >
-            <Maximize2 className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={ArrowExpand01Icon} className="size-3.5" aria-hidden="true" />
           </Button>
         </div>
       ) : null}
@@ -619,7 +620,7 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
             </DialogTitle>
             {/* DialogClose is the button: never nest a Button inside DialogClose. */}
             <DialogClose aria-label="Close" className={buttonClass("ghost", "icon-xs")}>
-              <X className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={Cancel01Icon} className="size-3.5" aria-hidden="true" />
             </DialogClose>
           </div>
           {expanded && modalSrc ? (

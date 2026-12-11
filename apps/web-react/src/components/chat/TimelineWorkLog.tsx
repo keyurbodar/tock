@@ -1,3 +1,6 @@
+import type { IconSvgElement } from "@hugeicons/react"
+import { AlertCircleIcon, ArrowDown01Icon, ArrowRight01Icon, Brain01Icon, BubbleChatIcon, Cancel01Icon, CheckListIcon, CodeIcon, ComputerIcon, ComputerTerminal01Icon, FlashIcon, GitPullRequestIcon, Globe02Icon, Hammer01Icon, PencilEdit02Icon, Search01Icon, SmartPhone01Icon, SparklesIcon, Tick02Icon, ViewIcon, Wrench01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   createContext,
   useContext,
@@ -11,30 +14,6 @@ import type { ToolActivityIcon } from "@kiko/client/contracts/index"
 import type { WorkEntryIconName } from "@kiko/client/timeline/TimelineToolActivityIcon"
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "@kiko/client/timeline/timestampFormat"
 import { m } from "@kiko/client/i18n"
-import {
-  AlertCircle,
-  Brain,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Code2,
-  Eye,
-  GitPullRequest,
-  Globe,
-  Hammer,
-  ListChecks,
-  MessageCircle,
-  Monitor,
-  Search,
-  Smartphone,
-  Sparkles,
-  SquarePen,
-  Terminal,
-  Wrench,
-  X,
-  Zap,
-  type LucideIcon,
-} from "lucide-react"
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip"
 import { cn } from "~/lib/utils"
 
@@ -44,16 +23,16 @@ import { cn } from "~/lib/utils"
  */
 
 export const ChevronDownIcon = ({ className }: { readonly className?: string }) => (
-  <ChevronDown className={className} aria-hidden="true" />
+  <AppIcon icon={ArrowDown01Icon} size={24} className={className} aria-hidden="true" />
 )
 export const ChevronRightIcon = ({ className }: { readonly className?: string }) => (
-  <ChevronRight className={className} aria-hidden="true" />
+  <AppIcon icon={ArrowRight01Icon} size={24} className={className} aria-hidden="true" />
 )
 export const CircleAlertIcon = ({ className }: { readonly className?: string }) => (
-  <AlertCircle className={className} aria-hidden="true" />
+  <AppIcon icon={AlertCircleIcon} size={24} className={className} aria-hidden="true" />
 )
 export const XIcon = ({ className }: { readonly className?: string }) => (
-  <X className={className} aria-hidden="true" />
+  <AppIcon icon={Cancel01Icon} size={24} className={className} aria-hidden="true" />
 )
 
 // ---- WorkLog.tsx ----
@@ -327,28 +306,28 @@ export function toolIconAcceptsTint(toolIcon: ToolActivityIcon | undefined): boo
   return toolIcon === undefined
 }
 
-const WORK_ENTRY_ICONS: Record<WorkEntryIconName, LucideIcon> = {
-  bot: Sparkles,
-  brain: Brain,
-  browser: Globe,
-  check: Check,
-  "list-todo": ListChecks,
-  "circle-alert": AlertCircle,
-  computer: Monitor,
-  code: Code2,
-  device: Smartphone,
-  eye: Eye,
-  globe: Globe,
-  hammer: Hammer,
-  "message-circle": MessageCircle,
-  search: Search,
-  "square-pen": SquarePen,
-  terminal: Terminal,
-  "pull-request": GitPullRequest,
-  "t3-code": Sparkles,
-  wrench: Wrench,
-  x: X,
-  zap: Zap,
+const WORK_ENTRY_ICONS: Record<WorkEntryIconName, IconSvgElement> = {
+  bot: SparklesIcon,
+  brain: Brain01Icon,
+  browser: Globe02Icon,
+  check: Tick02Icon,
+  "list-todo": CheckListIcon,
+  "circle-alert": AlertCircleIcon,
+  computer: ComputerIcon,
+  code: CodeIcon,
+  device: SmartPhone01Icon,
+  eye: ViewIcon,
+  globe: Globe02Icon,
+  hammer: Hammer01Icon,
+  "message-circle": BubbleChatIcon,
+  search: Search01Icon,
+  "square-pen": PencilEdit02Icon,
+  terminal: ComputerTerminal01Icon,
+  "pull-request": GitPullRequestIcon,
+  "t3-code": SparklesIcon,
+  wrench: Wrench01Icon,
+  x: Cancel01Icon,
+  zap: FlashIcon,
 }
 
 export function ToolActivityIconView({
@@ -361,6 +340,5 @@ export function ToolActivityIconView({
   readonly className: string
   readonly muted: boolean
 }) {
-  const IconComp = WORK_ENTRY_ICONS[fallbackName]
-  return <IconComp className={cn(className, muted && "text-secondary")} aria-hidden="true" />
+  return <AppIcon icon={WORK_ENTRY_ICONS[fallbackName]} className={cn(className, muted && "text-secondary")} />
 }

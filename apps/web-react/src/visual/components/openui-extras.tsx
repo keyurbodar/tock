@@ -1,3 +1,5 @@
+import { ArrowLeft01Icon, ArrowRight01Icon, ArrowUpRight01Icon, SparklesIcon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   FormNameContext,
   FormValidationContext,
@@ -10,7 +12,6 @@ import {
   useTriggerAction,
   type ActionPlan,
 } from "@openuidev/react-lang"
-import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Sparkles } from "lucide-react"
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { cn } from "~/lib/utils"
 
@@ -107,7 +108,7 @@ export function VisualCarousel({
             onClick={() => slide(-1)}
             className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md bg-fill-ghost-hover text-secondary transition-colors hover:bg-fill-ghost-selected hover:text-primary"
           >
-            <ChevronLeft className="size-3.5" />
+            <AppIcon icon={ArrowLeft01Icon} className="size-3.5" />
           </button>
           <button
             type="button"
@@ -115,7 +116,7 @@ export function VisualCarousel({
             onClick={() => slide(1)}
             className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md bg-fill-ghost-hover text-secondary transition-colors hover:bg-fill-ghost-selected hover:text-primary"
           >
-            <ChevronRight className="size-3.5" />
+            <AppIcon icon={ArrowRight01Icon} className="size-3.5" />
           </button>
         </div>
       </div>
@@ -186,7 +187,7 @@ export function VisualListBlock({
               {item.meta ? (
                 <span className="shrink-0 text-caption tabular-nums text-muted">{item.meta}</span>
               ) : null}
-              {item.url ? <ArrowUpRight className="size-3.5 shrink-0 text-muted" /> : null}
+              {item.url ? <AppIcon icon={ArrowUpRight01Icon} className="size-3.5 shrink-0 text-muted" /> : null}
             </>
           )
           const rowClass = cn(
@@ -579,7 +580,7 @@ export function VisualCheckBoxGroup({
                   checked ? "border-fill-accent bg-fill-accent text-on-accent" : "border-line-strong",
                 )}
               >
-                {checked ? <Check className="size-3" /> : null}
+                {checked ? <AppIcon icon={Tick02Icon} className="size-3" /> : null}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-body font-medium text-primary">{opt.label}</span>
@@ -624,7 +625,7 @@ export function VisualFollowUpBlock({
               }
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-fill-ghost-hover px-3 py-1.5 text-caption font-medium text-primary transition-colors hover:bg-fill-ghost-selected disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <Sparkles className="size-3 shrink-0 text-accent" aria-hidden="true" />
+              <AppIcon icon={SparklesIcon} className="size-3 shrink-0 text-accent" aria-hidden="true" />
               <span>{label}</span>
             </button>
           )

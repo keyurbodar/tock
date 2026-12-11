@@ -4,7 +4,7 @@ import { MEMORY_TOPICS, type Mention } from "@kiko/protocol";
 import type { ChannelConfig, ThreadRow } from "../../channels/Threads.js";
 import type { DjsRuntime } from "../djs.js";
 import type { TaskRecord, Tasks } from "../../storage/Tasks.js";
-import type { McpHub } from "../../mcp/hub.js";
+import type { Mcp } from "../../mcp/Mcp.js";
 import type { UnifiedMemory } from "../../memory/store.js";
 import type { SkillStore } from "../../memory/skills.js";
 import type { FileStore } from "../../files/store.js";
@@ -54,7 +54,7 @@ export interface KikoToolsDeps {
   memory: UnifiedMemory;
   vault: Vault["Service"];
   guards: Guards["Service"];
-  mcp: McpHub;
+  mcp: Mcp["Service"];
   subagents: SubagentPool;
   domain: DomainRuntime;
   settings: Settings["Service"];

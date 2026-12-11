@@ -1,7 +1,8 @@
+import { Bookmark01Icon, Cancel01Icon, File02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useEffect, useState, type KeyboardEvent } from "react"
 import type { PromptStashEntry } from "@kiko/client/chat/promptStash"
 import { stashSnippet } from "@kiko/client/chat/promptStash"
-import { Bookmark, FileText, X } from "lucide-react"
 import { buttonClass } from "~/components/ui/button"
 import { menuItemClass, menuPopupClass, menuViewportClass } from "~/components/ui/menu"
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover"
@@ -88,7 +89,7 @@ export function ComposerStash({
         >
           <ComposerBannerRow>
             <ComposerBannerIcon>
-              <Bookmark className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={Bookmark01Icon} className="size-3.5" aria-hidden="true" />
             </ComposerBannerIcon>
             <ComposerBannerContent>Stash</ComposerBannerContent>
             <ComposerBannerActions>
@@ -128,7 +129,7 @@ export function ComposerStash({
                 onClick={() => onRestore(item)}
                 className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left text-inherit"
               >
-                <FileText className="size-4 shrink-0 text-secondary" aria-hidden="true" />
+                <AppIcon icon={File02Icon} className="size-4 shrink-0 text-secondary" aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate">
                   {stashSnippet({ ...item, prompt: plainText(item.prompt) }) || plainText(stashSnippet(item)) || "(empty)"}
                 </span>
@@ -147,7 +148,7 @@ export function ComposerStash({
                   onDelete(item)
                 }}
               >
-                <X className="size-3.5" aria-hidden="true" />
+                <AppIcon icon={Cancel01Icon} className="size-3.5" aria-hidden="true" />
               </button>
             </div>
           ))}

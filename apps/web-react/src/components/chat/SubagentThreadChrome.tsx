@@ -1,6 +1,7 @@
+import { ArrowTurnBackwardIcon, ArrowUpLeft01Icon, File02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useEffect, useRef, useState } from "react"
 import type { SubagentRecord } from "@kiko/protocol"
-import { ArrowUpLeft, CornerUpLeft, FileText } from "lucide-react"
 import { formatModelShortLabel, formatSubagentElapsed } from "@kiko/client/state/subagentDisplay"
 import { YukiMonoFace } from "~/components/chat/YukiMonoFace"
 import { Button } from "~/components/ui/button"
@@ -150,7 +151,7 @@ export function SubagentParentDivider({
           size={15}
           bg="var(--cds-page-bg)"
         />
-        <CornerUpLeft className="size-3 shrink-0" aria-hidden="true" />
+        <AppIcon icon={ArrowTurnBackwardIcon} className="size-3 shrink-0" aria-hidden="true" />
         <span className="font-medium">Subagent of</span>
         <span className="max-w-80 truncate opacity-70">· {parentTitle}</span>
       </button>
@@ -190,7 +191,7 @@ export function SubagentBriefPill({ parentTitle, prompt, className }: SubagentBr
           />
         }
       >
-        <FileText className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+        <AppIcon icon={File02Icon} className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
         <span className="shrink-0 whitespace-nowrap text-muted">{parentTitle}</span>
         <span className="min-w-0 truncate text-primary">{brief}</span>
       </PopoverTrigger>
@@ -284,7 +285,7 @@ export function SubagentReadOnlyFooter({
             size="sm"
             onClick={() => onOpenThread?.(subagentMeta.parentThreadId)}
           >
-            <ArrowUpLeft className="size-4" aria-hidden="true" />
+            <AppIcon icon={ArrowUpLeft01Icon} className="size-4" aria-hidden="true" />
             Open parent
           </Button>
         </span>

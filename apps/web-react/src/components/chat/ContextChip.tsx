@@ -1,17 +1,7 @@
+import { CheckmarkCircle02Icon, Clock01Icon, DashedLineCircleIcon, Film01Icon, Folder01Icon, Globe02Icon, HashtagIcon, Image01Icon, Plug01Icon, QuoteDownIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { formatAttachmentSize, middleTruncateAttachmentName } from "@kiko/client/chat/attachmentFormat"
 import { fileParts, type MentionKind } from "@kiko/protocol"
-import {
-  CheckCircle2,
-  CircleDashed,
-  Clock,
-  Film,
-  Folder,
-  Globe,
-  Hash,
-  Image as ImageIcon,
-  Plug,
-  Quote,
-} from "lucide-react"
 import { useState, type MouseEvent, type ReactNode } from "react"
 import { PierreEntryIcon, pierreIcons, usePierreIcons } from "~/components/chat/PierreEntryIcon"
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip"
@@ -147,7 +137,7 @@ export const APP_BRAND_SVG_PATHS: Readonly<Record<string, string>> = {
 
 export function AppBrandIcon({ app, className }: { readonly app: string; readonly className?: string }) {
   const path = APP_BRAND_SVG_PATHS[app]
-  if (!path) return <Plug className={cn("size-[1em] shrink-0", className)} aria-hidden="true" />
+  if (!path) return <AppIcon icon={Plug01Icon} className={cn("size-[1em] shrink-0", className)} aria-hidden="true" />
   return (
     <svg
       viewBox="0 0 256 256"
@@ -180,11 +170,11 @@ function FaviconLead({ href }: { readonly href: string }) {
     host = ""
   }
   if (!host || failed) {
-    return <Globe className="size-[1em] shrink-0" aria-hidden="true" />
+    return <AppIcon icon={Globe02Icon} className="size-[1em] shrink-0" aria-hidden="true" />
   }
   return (
     <span className={cn(chipLead.slot, chipLead.favicon)} aria-hidden="true">
-      <Globe data-fav-glyph="" className="size-[1em] shrink-0" />
+      <AppIcon icon={Globe02Icon} data-fav-glyph="" className="size-[1em] shrink-0" />
       <img
         src={`/api/link/icon?host=${encodeURIComponent(host)}`}
         alt=""
@@ -210,7 +200,7 @@ function initialsOf(name: string): string {
 }
 
 function FileLeadIcon({ name, gone, thumbSrc }: { readonly name: string; readonly gone?: boolean; readonly thumbSrc?: string }) {
-  if (gone) return <CircleDashed className="size-[1em] shrink-0" aria-hidden="true" />
+  if (gone) return <AppIcon icon={DashedLineCircleIcon} className="size-[1em] shrink-0" aria-hidden="true" />
   if (thumbSrc) {
     return (
       <img
@@ -223,9 +213,9 @@ function FileLeadIcon({ name, gone, thumbSrc }: { readonly name: string; readonl
     )
   }
   if (IMAGE_EXT.test(name)) {
-    return <ImageIcon className="size-[1em] shrink-0" aria-hidden="true" />
+    return <AppIcon icon={Image01Icon} className="size-[1em] shrink-0" aria-hidden="true" />
   }
-  if (VIDEO_EXT.test(name)) return <Film className="size-[1em] shrink-0" aria-hidden="true" />
+  if (VIDEO_EXT.test(name)) return <AppIcon icon={Film01Icon} className="size-[1em] shrink-0" aria-hidden="true" />
   return (
     <span className={chipLead.slot} data-lead="pierre" aria-hidden="true">
       <PierreEntryIcon pathValue={name} kind="file" className="size-[1em]" />
@@ -315,13 +305,13 @@ export function ContextChip({
       lead = <FileLeadIcon name={resolvedLabel} gone={gone} thumbSrc={thumbSrc} />
       break
     case "folder":
-      lead = <Folder className="size-[1em] shrink-0" aria-hidden="true" />
+      lead = <AppIcon icon={Folder01Icon} className="size-[1em] shrink-0" aria-hidden="true" />
       break
     case "channel":
-      lead = <Hash className="size-[1em] shrink-0" aria-hidden="true" />
+      lead = <AppIcon icon={HashtagIcon} className="size-[1em] shrink-0" aria-hidden="true" />
       break
     case "task":
-      lead = <CheckCircle2 className="size-[1em] shrink-0" aria-hidden="true" />
+      lead = <AppIcon icon={CheckmarkCircle02Icon} className="size-[1em] shrink-0" aria-hidden="true" />
       break
     case "skill":
       lead = (
@@ -342,13 +332,13 @@ export function ContextChip({
       lead = <AppBrandIcon app={value} />
       break
     case "date":
-      lead = <Clock className="size-[1em] shrink-0" aria-hidden="true" />
+      lead = <AppIcon icon={Clock01Icon} className="size-[1em] shrink-0" aria-hidden="true" />
       break
     case "link":
       lead = <FaviconLead href={value} />
       break
     case "citation":
-      lead = <Quote className="size-[1em] shrink-0" aria-hidden="true" />
+      lead = <AppIcon icon={QuoteDownIcon} className="size-[1em] shrink-0" aria-hidden="true" />
       break
   }
 

@@ -1,5 +1,6 @@
+import { ArrowDown01Icon, ArrowRight01Icon, Cancel01Icon, File02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useState } from "react"
-import { ChevronDown, ChevronRight, FileText, X } from "lucide-react"
 import type { PageDataPayload } from "@kiko/artifact-runtime"
 import { formatPageDataForPrompt, resolvePageDataWriteTo } from "~/lib/page-data-codec"
 import { useWorkspaceStore } from "~/state/workspace-store"
@@ -43,15 +44,15 @@ export function PageDataChip() {
           className="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-fill-accent"
         >
           <div className="flex min-w-0 items-center gap-1.5">
-            <FileText className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />
+            <AppIcon icon={File02Icon} className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />
             <span className="min-w-0 truncate text-footnote font-medium text-primary">{pageData.title}</span>
             <span className="shrink-0 rounded-sm bg-fill-secondary px-1.5 py-px text-3xs font-medium text-secondary">
               Page data
             </span>
             {expanded ? (
-              <ChevronDown className="size-3 shrink-0 text-muted" aria-hidden="true" />
+              <AppIcon icon={ArrowDown01Icon} className="size-3 shrink-0 text-muted" aria-hidden="true" />
             ) : (
-              <ChevronRight className="size-3 shrink-0 text-muted" aria-hidden="true" />
+              <AppIcon icon={ArrowRight01Icon} className="size-3 shrink-0 text-muted" aria-hidden="true" />
             )}
           </div>
           <p className="m-0 line-clamp-1 text-caption text-secondary wrap-anywhere">
@@ -65,7 +66,7 @@ export function PageDataChip() {
           aria-label="Remove page data"
           className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors duration-fast hover:bg-fill-button-ghost-hover hover:text-primary"
         >
-          <X className="size-3.5" aria-hidden="true" />
+          <AppIcon icon={Cancel01Icon} className="size-3.5" aria-hidden="true" />
         </button>
       </div>
 

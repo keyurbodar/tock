@@ -1,18 +1,9 @@
+import { Alert02Icon, AlertCircleIcon, AlertDiamondIcon, ArrowDown01Icon, ArrowRight01Icon, BulbIcon, Globe02Icon, InformationCircleIcon, SparklesIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { QueryClientContext } from "@tanstack/react-query"
 import { assistantCitationLabel, parseAssistantCitationHref } from "@kiko/client/shared/assistantCitations"
 import { parseMarkdownFileLink, safeDecodeURIComponent } from "@kiko/client/shared/markdownLinks"
 import { fileParts, type MentionKind } from "@kiko/protocol"
-import {
-  AlertCircle,
-  AlertTriangle,
-  ChevronDown,
-  ChevronRight,
-  Globe,
-  Info,
-  Lightbulb,
-  OctagonAlert,
-  Sparkles,
-} from "lucide-react"
 import "katex/dist/katex.min.css"
 import rehypeKatex from "rehype-katex"
 import remarkMath from "remark-math"
@@ -539,7 +530,7 @@ const MarkdownLinkFavicon = memo(function MarkdownLinkFavicon({ host }: { readon
   if (failed || failedFaviconHosts.has(host)) {
     return (
       <span className="ms-[0.15em] me-[0.2em]" aria-hidden="true">
-        <Globe className={MARKDOWN_LINK_FAVICON_CLASS} />
+        <AppIcon icon={Globe02Icon} size={24} className={MARKDOWN_LINK_FAVICON_CLASS} />
       </span>
     )
   }
@@ -1164,37 +1155,37 @@ type AlertKind = "NOTE" | "TIP" | "IMPORTANT" | "WARNING" | "CAUTION"
 
 const ALERT_META: Record<
   AlertKind,
-  { readonly label: string; readonly accent: string; readonly bg: string; readonly icon: typeof Info }
+  { readonly label: string; readonly accent: string; readonly bg: string; readonly icon: typeof InformationCircleIcon }
 > = {
   NOTE: {
     label: "Note",
     accent: "border-l-[var(--cds-text-tint-blue)] text-tint-blue",
     bg: "bg-tint-blue",
-    icon: Info,
+    icon: InformationCircleIcon,
   },
   TIP: {
     label: "Tip",
     accent: "border-l-[var(--cds-text-tint-green)] text-tint-green",
     bg: "bg-tint-green",
-    icon: Lightbulb,
+    icon: BulbIcon,
   },
   IMPORTANT: {
     label: "Important",
     accent: "border-l-[var(--cds-text-tint-violet)] text-tint-violet",
     bg: "bg-tint-violet",
-    icon: AlertCircle,
+    icon: AlertCircleIcon,
   },
   WARNING: {
     label: "Warning",
     accent: "border-l-[var(--cds-text-tint-yellow)] text-tint-yellow",
     bg: "bg-tint-yellow",
-    icon: AlertTriangle,
+    icon: Alert02Icon,
   },
   CAUTION: {
     label: "Caution",
     accent: "border-l-[var(--cds-text-tint-red)] text-tint-red",
     bg: "bg-tint-red",
-    icon: OctagonAlert,
+    icon: AlertDiamondIcon,
   },
 }
 
@@ -1263,7 +1254,7 @@ function MarkdownBlockquote({ children }: ComponentPropsWithoutRef<"blockquote">
       )}
     >
       <div className="mb-1 flex items-center gap-1.5 text-footnote font-medium">
-        <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+        <AppIcon icon={Icon} className="size-3.5 shrink-0" />
         <span>{meta.label}</span>
       </div>
       <div className="text-primary">{body}</div>
@@ -1429,13 +1420,13 @@ function OpenUIFallbackCard({ code, isStreaming }: { readonly code: string; read
         className="flex w-full items-center justify-between gap-2 px-3 py-2 text-start text-footnote font-medium text-primary transition-colors duration-snap hover:bg-fill-card-hover"
       >
         <span className="inline-flex min-w-0 items-center gap-2">
-          <Sparkles className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+          <AppIcon icon={SparklesIcon} className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
           <span className="truncate">{isStreaming ? "Generating interactive visual…" : "Interactive visual"}</span>
         </span>
         {expanded ? (
-          <ChevronDown className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />
+          <AppIcon icon={ArrowDown01Icon} className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />
         ) : (
-          <ChevronRight className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />
+          <AppIcon icon={ArrowRight01Icon} className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />
         )}
       </button>
       {expanded ? (

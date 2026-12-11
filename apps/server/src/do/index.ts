@@ -2,7 +2,6 @@ import { DurableObject } from "cloudflare:workers";
 import { Lifecycle } from "agents/lifecycle";
 import { Scheduler } from "agents/schedules";
 import { PiHarness, ROOT_SESSION, type PiReceipt } from "agents/harness/pi";
-import { MCPClientManager } from "agents/mcp/client";
 import { createRegistry, Harness, type ConversationView } from "@earendil-works/pi-durable";
 import { createCloudflarePhotonImages } from "@earendil-works/pi-durable/images/cloudflare";
 import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit";
@@ -33,7 +32,8 @@ import { WorkspaceStore } from "../files/workspace.js";
 import { Guards } from "../runtime/Guards.js";
 import { isTriageSession } from "../lib/text.js";
 import { CatalogStore } from "../mcp/catalog-store.js";
-import { McpHub, type McpToolPolicy } from "../mcp/hub.js";
+import { Mcp } from "../mcp/Mcp.js";
+import { type McpToolPolicy } from "../mcp/policy.js";
 import { McpOAuthStore, type McpScope } from "../mcp/oauth-store.js";
 import { PluginStore } from "../mcp/plugins.js";
 import { NoteStore } from "../memory/notes.js";
@@ -59,6 +59,7 @@ import type { ConversationSqliteStorage } from "../storage/conversation-storage.
 import { Deliverables } from "../storage/Deliverables.js";
 import { Settings } from "../storage/Settings.js";
 import { makeDomainRuntime, type DomainRuntime } from "../platform/DomainRuntime.js";
+import { McpClientCapability } from "../platform/DoMcpClient.js";
 import { Surfaces } from "../storage/Surfaces.js";
 import { Tasks } from "../storage/Tasks.js";
 import { ArtifactStore } from "../storage/artifacts.js";
@@ -93,7 +94,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly vault: Vault["Service"];
   private readonly memory: UnifiedMemory;
   private readonly guards: Guards["Service"];
-  private readonly mcp: McpHub;
+  private readonly mcp: Mcp["Service"];
   private readonly catalog: CatalogStore;
   private readonly plugins: PluginStore;
   private readonly oauth: McpOAuthStore;
@@ -139,7 +140,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly modelsReadyNow = (): Promise<void> =>
     (this.demoModels ??= installDemoModels(this.models, this.env));
 
-  readonly mcpManager = new MCPClientManager("kiko", "0.1.0");
+  readonly mcpClient = new McpClientCapability();
 
   readonly scheduler = new Scheduler({
     callbacks: {
@@ -180,14 +181,14 @@ export class TockDO extends DurableObject<Env> {
     },
   });
 
-  readonly lifecycle = Lifecycle.install(this).use(this.scheduler).use(this.harness).use(this.mcpManager);
+  readonly lifecycle = Lifecycle.install(this).use(this.scheduler).use(this.harness).use(this.mcpClient);
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"_tag":"Ping"}', '{"_tag":"Pong"}'));
     this.owner = env.EMAIL_OWNER?.trim() || DEFAULT_LOCAL_OWNER;
     this.domain = makeDomainRuntime({
-      ctx, env, scheduler: this.scheduler,
+      ctx, env, scheduler: this.scheduler, mcpClient: this.mcpClient,
       // Changes made while the constructor is still wiring (before the stream hub exists) have no listener yet.
       announce: (ev, p) => this.stream?.announce(ev, p),
       sessions: {
@@ -229,7 +230,7 @@ export class TockDO extends DurableObject<Env> {
       announceQueue: (sid) => this.stream.announceQueue(sid),
       warn: (k, m, c) => this.warn(k, m, c),
     });
-    this.mcp = new McpHub(this.domain, ctx.storage, this.vault, this.guards, this.mcpManager, (ev) => this.stream.announce("mcp.failure", ev));
+    this.mcp = this.domain.runSync(Mcp);
     this.oauth = new McpOAuthStore(ctx.storage.sql);
     this.subagents = new SubagentPool(
       ctx.storage.sql,
@@ -241,9 +242,9 @@ export class TockDO extends DurableObject<Env> {
     this.skills = new SkillStore(this.domain, ctx.storage.sql, this.guards, env.GITHUB_TOKEN);
     this.plugins = new PluginStore(this.domain, ctx.storage.sql, this.skills, this.guards, env);
     this.catalog = new CatalogStore(this.domain, ctx.storage.sql, this.guards, env, {
-      listMcpViews: () => this.mcp.listServerViews(),
-      listConnectedComposioToolkits: () => this.mcp.listConnectedComposioToolkits(),
-      syncComposioConnectedToolkits: (slugs) => this.mcp.syncComposioConnectedToolkits(slugs),
+      listMcpViews: () => this.domain.runSync(this.mcp.listServerViews()),
+      listConnectedComposioToolkits: () => this.domain.runSync(this.mcp.listConnectedComposioToolkits()),
+      syncComposioConnectedToolkits: (slugs) => this.domain.runPromise(this.mcp.syncComposioConnectedToolkits(slugs)),
       listPlugins: () => this.plugins.list(),
       listSkills: () => this.skills.list(),
     });
@@ -314,7 +315,6 @@ export class TockDO extends DurableObject<Env> {
     await this.stream.restoreSubscribedWatches();
     this.ctx.waitUntil(
       Promise.allSettled([
-        this.mcp.dropOrphanServers(),
         this.routines.syncBuiltins(this.domain.runSync(this.settingsStore.get())),
       ]),
     );
@@ -381,8 +381,8 @@ export class TockDO extends DurableObject<Env> {
 
   async onRequest(request: Request): Promise<Response> {
     this.domain.runSync(this.guards.resetSlice());
-    if (this.mcp.isOAuthCallback(request)) {
-      const response = await this.mcp.handleOAuthCallback(request);
+    if (this.domain.runSync(this.mcp.isOAuthCallback(request))) {
+      const response = await this.domain.runPromise(this.mcp.handleOAuthCallback(request));
       this.stream.announce("domain.changed", { domain: "mcp", action: "refresh" });
       return response;
     }
@@ -399,7 +399,7 @@ export class TockDO extends DurableObject<Env> {
       const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
       this.ctx.acceptWebSocket(server, [OWNER_WS_TAG]);
       writeAttachment(server, { owner, chatSubs: [], appSubIds: [] });
-      this.ctx.waitUntil(Promise.allSettled([this.domain.runPromise(this.vault.resolve(`llm:${OPENCODE_PROVIDER}`)).catch(() => undefined), this.mcp.prewarmEnabled()]));
+      this.ctx.waitUntil(this.domain.runPromise(this.vault.resolve(`llm:${OPENCODE_PROVIDER}`)).catch(() => undefined));
       return new Response(null, { status: 101, webSocket: client });
     }
     return Response.json({ ok: true, service: "kiko" });
@@ -728,7 +728,7 @@ export class TockDO extends DurableObject<Env> {
 
   private closeIdleMcpConnections(): Promise<void> {
     if (this.hasBusySessions()) return Promise.resolve();
-    const snapshot = Object.entries(this.mcpManager.mcpConnections).filter(
+    const snapshot = Object.entries(this.mcpClient.loaded()?.mcpConnections ?? {}).filter(
       ([, conn]) => conn.connectionState !== "authenticating",
     );
     if (snapshot.length === 0) return Promise.resolve();
@@ -738,17 +738,18 @@ export class TockDO extends DurableObject<Env> {
         // period, and a reconnected server is a different connection object
         // that must not be closed from under its fresh user.
         if (this.hasBusySessions()) return;
-        if (this.mcpManager.mcpConnections[id] !== conn) return;
+        if (this.mcpClient.loaded()?.mcpConnections[id] !== conn) return;
         if (conn.connectionState === "authenticating") return;
-        await this.mcpManager
-          .closeConnection(id)
+        await this.mcpClient
+          .load()
+          .then((client) => client.closeConnection(id))
           .catch((c) => this.warn("mcp:idle-close", `closeConnection(${id}) failed`, c));
       }),
     ).then(() => undefined);
   }
 
   private scheduleMcpIdleDisconnect(): void {
-    const hasClosable = Object.values(this.mcpManager.mcpConnections).some(
+    const hasClosable = Object.values(this.mcpClient.loaded()?.mcpConnections ?? {}).some(
       (conn) => conn.connectionState !== "authenticating",
     );
     if (this.hasBusySessions() || !hasClosable) return;
@@ -881,7 +882,7 @@ export class TockDO extends DurableObject<Env> {
     await this.lifecycle.start();
     return {
       ok: true as const, settings: this.domain.runSync(this.settingsStore.get()), activeSubagents: this.subagents.runningCount,
-      mcpServers: this.mcp.listServers().length, skills: this.skills.list().length,
+      mcpServers: this.domain.runSync(this.mcp.listServers()).length, skills: this.skills.list().length,
       files: this.files.list().length, pushPublicKey: this.env.VAPID_PUBLIC_KEY ?? null,
     };
   }
@@ -896,7 +897,7 @@ export class TockDO extends DurableObject<Env> {
   async setSecret(name: string, value: string, description = "", scopes = "", origin = "") {
     await this.lifecycle.start();
     await this.domain.runPromise(this.vault.set(name, value, description, scopes, origin));
-    await this.mcp.invalidateSecret(name);
+    await this.domain.runPromise(this.mcp.invalidateSecret(name));
     return { saved: true as const };
   }
   async listSecrets() { await this.lifecycle.start(); return this.domain.runSync(this.vault.listMeta()); }
@@ -932,9 +933,9 @@ export class TockDO extends DurableObject<Env> {
   async importBackup(bytes: Uint8Array) { await this.lifecycle.start(); return ops.importBackupAndSync(this.kikoCtx, bytes); }
   async upsertSkill(input: { name?: string; description?: string; bodyMd: string; files?: Record<string, string> }): Promise<SkillRecord> { await this.lifecycle.start(); return this.skills.upsert(input); }
   async listSkills(): Promise<SkillRecord[]> { await this.lifecycle.start(); return this.skills.list(); }
-  async upsertMcpServer(name: string, url: string, headers: Record<string, string> = {}, authMode: "headers" | "oauth" | "sse" = "headers", policy?: McpToolPolicy) { await this.lifecycle.start(); return this.mcp.upsertServer(name, url, headers, authMode, policy); }
-  async indexMcpTools(serverName: string, tools: ReadonlyArray<{ name: string; description: string; inputSchemaJson: string; readOnly: boolean }>) { await this.lifecycle.start(); return this.mcp.indexMcpTools(serverName, tools); }
-  async searchMcpTools(query: string, opts?: { serverName?: string; limit?: number }) { await this.lifecycle.start(); return this.mcp.searchMcpTools(query, opts); }
+  async upsertMcpServer(name: string, url: string, headers: Record<string, string> = {}, authMode: "headers" | "oauth" | "sse" = "headers", policy?: McpToolPolicy) { await this.lifecycle.start(); return this.domain.runPromise(this.mcp.upsertServer(name, url, headers, authMode, policy)); }
+  async indexMcpTools(serverName: string, tools: ReadonlyArray<{ name: string; description: string; inputSchemaJson: string; readOnly: boolean }>) { await this.lifecycle.start(); return this.domain.runSync(this.mcp.indexMcpTools(serverName, tools)); }
+  async searchMcpTools(query: string, opts?: { serverName?: string; limit?: number }) { await this.lifecycle.start(); return this.domain.runSync(this.mcp.searchMcpTools(query, opts)); }
   async listRoutines() { await this.lifecycle.start(); return this.routines.list(); }
   async upsertRoutine(input: RoutineInput) { await this.lifecycle.start(); return this.routines.upsert(input, this.domain.runSync(this.settingsStore.get()).timezone); }
   async triggerRoutineNow(routineId: string) { await this.lifecycle.start(); return runExecuteRoutine(this.kikoCtx, routineId, false); }
@@ -965,7 +966,7 @@ export class TockDO extends DurableObject<Env> {
   async oauthVerifyToken(accessToken: string) { await this.lifecycle.start(); return this.oauth.verifyToken(accessToken); }
   async oauthListGrants(owner: string) { await this.lifecycle.start(); return this.oauth.listGrants(owner); }
   async oauthRevokeGrant(owner: string, idPrefix: string) { await this.lifecycle.start(); return this.oauth.revokeGrant(owner, idPrefix); }
-  async connectMcpOAuth(name: string, url: string, callbackHost: string) { await this.lifecycle.start(); return this.mcp.connectOAuth(name, url, callbackHost); }
+  async connectMcpOAuth(name: string, url: string, callbackHost: string) { await this.lifecycle.start(); return this.domain.runPromise(this.mcp.connectOAuth(name, url, callbackHost)); }
   async runCodemode(code: string, params: Record<string, unknown> = {}): Promise<DjsRunResult> { await this.lifecycle.start(); this.domain.runSync(this.guards.resetSlice()); return this.djs.runCode(code, params); }
   async writeMemory(batch: Parameters<UnifiedMemory["applyBatch"]>[0]) { await this.lifecycle.start(); return this.memory.applyBatch(batch); }
   async searchMemory(query: string, limit = 6, channelId?: string) { await this.lifecycle.start(); return this.memory.searchHybrid(query, limit, channelId); }

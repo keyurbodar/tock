@@ -90,8 +90,8 @@ export function createPromptSections(deps: KikoToolsDeps): PromptSection[] {
     const skillIndex = deps.skills.renderIndex(channelId, channelCfg?.allowedSkills ?? null);
     if (skillIndex) sections.push(`## Installed Skills (call skill_read to load)\n${skillIndex}`);
     const allowedMcp = channelCfg?.allowedMcp ? new Set(channelCfg.allowedMcp) : null;
-    const servers = deps.mcp
-      .listServers()
+    const servers = deps.domain.runSync(deps.mcp
+      .listServers())
       .filter((s) => s.enabled && (!allowedMcp || allowedMcp.has(s.name)));
     if (servers.length > 0) {
       sections.push(
@@ -218,7 +218,7 @@ export function createRuntimeHooks(deps: KikoToolsDeps): HookRegistration[] {
         const violation = await isBackgroundReadOnlyViolation(
           call.name,
           call.arguments,
-          (server, tool) => deps.mcp.isToolReadOnly(server, tool),
+          (server, tool) => deps.domain.runPromise(deps.mcp.isToolReadOnly(server, tool)),
         );
         if (violation) {
           return { block: violation };

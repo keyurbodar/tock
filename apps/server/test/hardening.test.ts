@@ -11,11 +11,12 @@ import {
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openPiSessionStore } from "agents/harness/pi";
-import type { McpHub } from "../src/mcp/hub.js";
+import type { Mcp } from "../src/mcp/Mcp.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import * as Schema from "effect/Schema";
 import { Requests, SettingsPatch } from "@kiko/protocol";
 import { Vault } from "../src/storage/Vault.js";
+import type { McpClientCapability } from "../src/platform/DoMcpClient.js";
 import { encryptWebPushPayload, fitPushPayload } from "../src/automation/push.js";
 import { isBackgroundReadOnlyViolation, needsRetry } from "../src/runtime/resilience.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
@@ -476,7 +477,7 @@ describe("kiko production hardening", () => {
   it("keeps a sign-in MCP server's pending approval when it is tested", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("mcp-signin@test"));
     await runInDurableObject(stub, async (instance) => {
-      const { mcp } = instance as unknown as { mcp: McpHub };
+      const { mcp } = instance as unknown as { mcp: Mcp["Service"] };
       const server = await instance.upsertMcpServer(
         "signin",
         "https://mcp.example.com/mcp",
@@ -484,18 +485,19 @@ describe("kiko production hardening", () => {
         "oauth",
       );
       const id = server.managerServerId ?? server.id;
-      await mcp.manager.registerServer(id, {
+      const client = await (instance as unknown as { mcpClient: McpClientCapability }).mcpClient.load();
+      await client.registerServer(id, {
         url: server.url,
         name: server.name,
         callbackUrl: "https://kiko.local/mcp/oauth/callback",
         transport: { type: "auto" },
       });
       const approval = new Request(`https://kiko.local/mcp/oauth/callback?code=c&state=n.${id}`);
-      expect(mcp.manager.isCallbackRequest(approval)).toBe(true);
+      expect(client.isCallbackRequest(approval)).toBe(true);
 
-      const checked = await mcp.checkServer("signin");
+      const checked = await domainOf(instance).runPromise(mcp.checkServer("signin"));
       expect(checked.lastError).toBe("mcp_signin_sign_in_required");
-      expect(mcp.manager.isCallbackRequest(approval)).toBe(true);
+      expect(client.isCallbackRequest(approval)).toBe(true);
     });
   });
 

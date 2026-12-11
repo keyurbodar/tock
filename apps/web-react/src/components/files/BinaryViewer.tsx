@@ -1,16 +1,8 @@
+import { AlertCircleIcon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowUp01Icon, ArrowUpDownIcon, Database01Icon, TextWrapIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { formatAttachmentSize } from "@kiko/client/chat/attachmentFormat"
 import type { Database } from "sql.js"
-import {
-  AlertCircle,
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  ChevronLeft,
-  ChevronRight,
-  Database as DatabaseIcon,
-  WrapText,
-} from "lucide-react"
 import { lang } from "sugar-high/lang"
 import { previewDelimiter, previewKind } from "~/chat/composer/preview-kind"
 import { decodeText, parseDelimited } from "~/chat/preview-read"
@@ -303,7 +295,7 @@ function ArchiveEntryPreview({
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center" role="status">
         <span className="grid size-10 place-items-center rounded-lg bg-neutral text-secondary">
-          <AlertCircle className="size-4" aria-hidden="true" />
+          <AppIcon icon={AlertCircleIcon} className="size-4" aria-hidden="true" />
         </span>
         <p className="max-w-sm text-caption text-secondary">
           Only UTF-8 text, CSV/TSV, JSON, and images can be previewed inside an archive.
@@ -390,7 +382,7 @@ function ArchiveEntryPreview({
           aria-pressed={wrap ? "true" : "false"}
           onClick={() => setWrap((w) => !w)}
         >
-          <WrapText className="size-3.5" aria-hidden="true" />
+          <AppIcon icon={TextWrapIcon} className="size-3.5" aria-hidden="true" />
         </IconButton>
       </div>
       <div
@@ -558,7 +550,7 @@ function ArchiveBrowser({
           disabled={!selected && !entryError && !folder}
           onClick={handleBack}
         >
-          <ChevronLeft className="size-3.5" aria-hidden="true" />
+          <AppIcon icon={ArrowLeft01Icon} className="size-3.5" aria-hidden="true" />
         </IconButton>
         <span className="min-w-0 flex-1 truncate font-medium text-primary">
           {selected?.path ?? (folder || "Archive contents")}
@@ -575,7 +567,7 @@ function ArchiveBrowser({
       ) : entryError ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center" role="alert">
           <span className="grid size-10 place-items-center rounded-lg bg-neutral text-secondary">
-            <AlertCircle className="size-4" aria-hidden="true" />
+            <AppIcon icon={AlertCircleIcon} className="size-4" aria-hidden="true" />
           </span>
           <p className="max-w-sm text-caption text-secondary">{entryError}</p>
         </div>
@@ -806,7 +798,7 @@ function SqliteBrowser({
   if (tables.length === 0 || !activeTable) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-caption text-secondary">
-        <DatabaseIcon className="size-5 text-muted" aria-hidden="true" />
+        <AppIcon icon={Database01Icon} className="size-5 text-muted" aria-hidden="true" />
         <p className="m-0">This SQLite database has no readable tables.</p>
       </div>
     )
@@ -840,7 +832,7 @@ function SqliteBrowser({
             disabled={page === 0}
             onClick={() => handleSelectPage(page - 1)}
           >
-            <ChevronLeft className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={ArrowLeft01Icon} className="size-3.5" aria-hidden="true" />
           </IconButton>
           <span className="px-1 whitespace-nowrap tabular-nums" aria-live="polite">
             {activeTable.count === 0
@@ -854,7 +846,7 @@ function SqliteBrowser({
             disabled={(page + 1) * SQLITE_PAGE_SIZE >= activeTable.count}
             onClick={() => handleSelectPage(page + 1)}
           >
-            <ChevronRight className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={ArrowRight01Icon} className="size-3.5" aria-hidden="true" />
           </IconButton>
         </div>
       </div>
@@ -898,11 +890,11 @@ function SqliteBrowser({
                         >
                           <span className="truncate">{col}</span>
                           {activeSort === "asc" ? (
-                            <ArrowUp className="size-3 shrink-0 text-accent" aria-hidden="true" />
+                            <AppIcon icon={ArrowUp01Icon} className="size-3 shrink-0 text-accent" aria-hidden="true" />
                           ) : activeSort === "desc" ? (
-                            <ArrowDown className="size-3 shrink-0 text-accent" aria-hidden="true" />
+                            <AppIcon icon={ArrowDown01Icon} className="size-3 shrink-0 text-accent" aria-hidden="true" />
                           ) : (
-                            <ArrowUpDown className="size-3 shrink-0 text-muted" aria-hidden="true" />
+                            <AppIcon icon={ArrowUpDownIcon} className="size-3 shrink-0 text-muted" aria-hidden="true" />
                           )}
                         </button>
                       </th>
@@ -989,7 +981,7 @@ export default function BinaryViewer({ kind, blob, name, sizeBytes }: BinaryView
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center" role="status">
         <span className="grid size-10 place-items-center rounded-lg bg-neutral text-secondary">
-          <AlertCircle className="size-4" aria-hidden="true" />
+          <AppIcon icon={AlertCircleIcon} className="size-4" aria-hidden="true" />
         </span>
         <p className="max-w-md text-body text-secondary">
           This file is {formatAttachmentSize(effectiveSize)} (preview limit is 50 MB). Save it or load anyway.
@@ -1005,7 +997,7 @@ export default function BinaryViewer({ kind, blob, name, sizeBytes }: BinaryView
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center" role="alert">
         <span className="grid size-10 place-items-center rounded-lg bg-neutral text-secondary">
-          <AlertCircle className="size-4" aria-hidden="true" />
+          <AppIcon icon={AlertCircleIcon} className="size-4" aria-hidden="true" />
         </span>
         <p className="max-w-md text-body text-secondary wrap-anywhere">{error}</p>
         <Button

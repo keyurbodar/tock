@@ -1,11 +1,11 @@
+import { ArrowUpRight01Icon, Delete02Icon, PlusSignIcon, SparklesIcon, Tick02Icon } from "@hugeicons/core-free-icons"
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
-import { ArrowUpRight, Check, Plus, Sparkles, Trash2 } from "lucide-react"
 import { type ReactElement, useMemo, useState } from "react"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "~/components/ui/menu"
 import { Skeleton } from "~/components/ui/controls"
 import { toast } from "~/components/ui/toast"
-import { MoreDotsIcon } from "~/components/ui/huge-icon"
+import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
 import { sendMessage } from "~/state/app-store"
 import {
   useCatalogExploreQuery,
@@ -197,7 +197,7 @@ export function SkillDetailPage(): ReactElement {
               }}
               className={SECONDARY_PILL_BUTTON_CLASS}
             >
-              <Sparkles className="size-3.5" />
+              <AppIcon icon={SparklesIcon} className="size-3.5" />
               <span>Try</span>
             </button>
 
@@ -225,7 +225,7 @@ export function SkillDetailPage(): ReactElement {
                         )
                     }
                   >
-                    <Trash2 className="size-4" />
+                    <AppIcon icon={Delete02Icon} className="size-4" />
                     <span>Delete skill</span>
                   </MenuItem>
                 </MenuContent>
@@ -234,7 +234,7 @@ export function SkillDetailPage(): ReactElement {
 
             {installedSkill ? (
               <span className={SECONDARY_PILL_BUTTON_CLASS}>
-                <Check className="size-3.5 text-tint-green" />
+                <AppIcon icon={Tick02Icon} className="size-3.5 text-tint-green" />
                 <span>Installed</span>
               </span>
             ) : repoUrl ? (
@@ -244,7 +244,7 @@ export function SkillDetailPage(): ReactElement {
                 onClick={() => void handleImport()}
                 className={PRIMARY_PILL_BUTTON_CLASS}
               >
-                <Plus className="size-3.5" />
+                <AppIcon icon={PlusSignIcon} className="size-3.5" />
                 <span>{importSkill.isPending ? "Importing…" : "Add"}</span>
               </button>
             ) : null}
@@ -274,7 +274,7 @@ export function SkillDetailPage(): ReactElement {
               className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
             >
               <span>{repoSlug ?? repoUrl}</span>
-              <ArrowUpRight className="size-3.5" />
+              <AppIcon icon={ArrowUpRight01Icon} className="size-3.5" />
             </a>
           </div>
         ) : null}
