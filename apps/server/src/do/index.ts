@@ -120,6 +120,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly models: MutableModels;
   private demoModels: Promise<void> | undefined;
   private readonly credentials: CredentialStore;
+  private readonly loadModelCatalog: () => Promise<void>;
   private readonly chatLog: ChatLog["Service"];
   private readonly threads: Threads["Service"];
   private readonly steps: Steps["Service"];
@@ -140,7 +141,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly warned = new Set<string>();
   private piStorage: ConversationSqliteStorage | null = null;
   private readonly modelsReadyNow = (): Promise<void> =>
-    (this.demoModels ??= installDemoModels(this.models, this.env));
+    (this.demoModels ??= this.loadModelCatalog().then(() => installDemoModels(this.models, this.env)));
 
   readonly mcpClient = new McpClientCapability();
 
@@ -211,6 +212,7 @@ export class TockDO extends DurableObject<Env> {
     const built = buildModels(this.domain, this.vault);
     this.models = built.models;
     this.credentials = built.credentials;
+    this.loadModelCatalog = built.loadCatalog;
     this.memory = this.domain.runSync(Memory);
     this.guards = this.domain.runSync(Guards);
     this.chatLog = this.domain.runSync(ChatLog);
@@ -873,11 +875,13 @@ export class TockDO extends DurableObject<Env> {
   async listAvailableModels(provider?: string) { return ops.listAvailableModels(this.kikoCtx, provider); }
   async refreshModels(providers?: readonly string[]) {
     await this.lifecycle.start();
+    await this.modelsReadyNow();
     const res = await this.models.refresh({ providers: providers ? [...providers] : undefined, force: true });
     return { refreshed: !res.aborted, errorCount: res.errors.size };
   }
   async listProviders() {
     await this.lifecycle.start();
+    await this.modelsReadyNow();
     const creds = new Set((await this.credentials.list()).map((c) => c.providerId));
     return this.models.getProviders().map((p) => ({ id: p.id, name: p.name, configured: creds.has(p.id) }));
   }
