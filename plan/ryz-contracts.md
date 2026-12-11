@@ -23,13 +23,14 @@ Local dev ports, so the lanes never collide:
 ## Wire contracts (both lanes build to these, so neither waits on the other)
 
 **C1. Protocol version gate.**
-- Server `GET /api/v1/health` returns `{ ok: true, version: string, protocol: 3, capabilities: {...existing} }`.
+- Server `GET /api/v1/health` returns `{ ok: true, version: string, protocol: 4, capabilities: {...existing} }`.
 - `KIKO_SERVER_VERSION` becomes `0.3.0` (control-plane `wrangler.jsonc` and `packages/protocol/src/releases.ts`).
-- The client requires `protocol >= 3`. A lower or missing value maps to the connection state `Blocked: unsupported_version`, whose UI is a one-click backend update through the existing control-plane upgrade route.
+- The client requires `protocol >= 4`. A lower or missing value maps to the connection state `Blocked: unsupported_version`, whose UI is a one-click backend update through the existing control-plane upgrade route.
+- Any wire contract change bumps `KIKO_PROTOCOL` and `KIKO_WS_PROTOCOL` together, in the same commit, so an older backend is refused rather than half-working. Example: protocol 4 added the `events.subscribed` ack that opens `events.subscribe`.
 
 **C2. WebSocket auth without a ticket.**
-- The client opens `new WebSocket(url, ["kiko.v3", "kiko.auth." + base64url(accessKey)])`.
-- The Worker reads `Sec-WebSocket-Protocol`, authenticates the key in constant time, and forwards the upgrade to the DO. The 101 response carries `Sec-WebSocket-Protocol: kiko.v3`.
+- The client opens `new WebSocket(url, ["kiko.v4", "kiko.auth." + base64url(accessKey)])`.
+- The Worker reads `Sec-WebSocket-Protocol`, authenticates the key in constant time, and forwards the upgrade to the DO. The 101 response carries `Sec-WebSocket-Protocol: kiko.v4`.
 - `POST /api/v1/auth/ws-ticket` and `KIKO_API.wsTicket` are deleted.
 - Same-origin cookie auth (self-hosted single-tenant) keeps working: no `kiko.auth.*` subprotocol means the cookie is used.
 
@@ -54,7 +55,7 @@ Local dev ports, so the lanes never collide:
 - `POST /api/control/jobs/:id/account { accountId }` continues a `choose_account` job.
 - `POST /api/control/jobs/:id/retry` resumes from the failed step without restarting OAuth.
 - The job runs in a Durable Object (or `ctx.waitUntil` plus D1 state, the lane picks and proves it) and survives the browser closing.
-- `verifying_reachability` passes only when a DNS-over-HTTPS lookup of the backend host answers and `/api/v1/health` returns protocol 3. It retries with backoff for up to 10 minutes, and the job reports `step: "dns_pending"` meanwhile.
+- `verifying_reachability` passes only when a DNS-over-HTTPS lookup of the backend host answers and `/api/v1/health` returns protocol 4 or higher. It retries with backoff for up to 10 minutes, and the job reports `step: "dns_pending"` meanwhile.
 - The client must not resolve the backend host before `done`, which avoids poisoning negative DNS caches.
 - An existing Worker is never deleted automatically. That case ends `failed` with `fault: "user"` and an explanation.
 
