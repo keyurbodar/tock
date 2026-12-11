@@ -66,7 +66,8 @@ export const layer = Layer.effectDiscard(
         events: [...marks, ...[...failures].map(([reason, count]) => ({ kind: "connection_failure" as const, reason, count }))].slice(0, 50),
       }
       if (batch.events.length === 0) return
-      const body = yield* encodeBatch(batch)
+      // The batch is built within RumBatch's bounds, so failing to encode it is a bug.
+      const body = yield* encodeBatch(batch).pipe(Effect.orDie)
       yield* Effect.sync(() => navigator.sendBeacon(CONTROL_API.rum(), body))
     })
 
