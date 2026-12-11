@@ -8,7 +8,7 @@ import {
   ThreadId,
   type OrchestrationV2ThreadShell,
 } from "../contracts";
-import { presentThreadShell, resolveThreadWorkingStartedAt, threadRuntimeIsActive, type ThreadStructureRuntime } from "./models";
+import { presentThreadShell, threadRuntimeIsActive, type ThreadStructureRuntime } from "./models";
 
 const CREATED = "2026-01-01T00:00:00.000Z";
 const UPDATED = "2026-01-02T03:04:05.000Z";
@@ -123,29 +123,5 @@ describe("threadRuntimeIsActive", () => {
     }
     expect(threadRuntimeIsActive(null)).toBe(false);
     expect(threadRuntimeIsActive(undefined)).toBe(false);
-  });
-});
-
-describe("resolveThreadWorkingStartedAt", () => {
-  const run = { runId: RUN, startedAt: "2026-01-02T01:00:00.000Z", requestedAt: "2026-01-02T00:59:00.000Z", completedAt: null };
-
-  it("counts from the runtime's activity start when it reports one", () => {
-    expect(resolveThreadWorkingStartedAt({ latestRun: run, runtime: { activeRunId: RUN, activityStartedAt: "2026-01-02T02:00:00.000Z" } })).toBe(
-      "2026-01-02T02:00:00.000Z",
-    );
-    expect(resolveThreadWorkingStartedAt({ latestRun: run, runtime: { activeRunId: RUN, activityStartedAt: null } })).toBeNull();
-    expect(resolveThreadWorkingStartedAt({ latestRun: run, runtime: { activeRunId: RUN, activityStartedAt: "not a time" } })).toBeNull();
-  });
-
-  it("otherwise counts from the active, unfinished run's start, or its request", () => {
-    expect(resolveThreadWorkingStartedAt({ latestRun: run, runtime: { activeRunId: RUN } })).toBe("2026-01-02T01:00:00.000Z");
-    expect(resolveThreadWorkingStartedAt({ latestRun: { ...run, startedAt: null }, runtime: { activeRunId: RUN } })).toBe("2026-01-02T00:59:00.000Z");
-    expect(resolveThreadWorkingStartedAt({ latestRun: { ...run, startedAt: null, requestedAt: null }, runtime: { activeRunId: RUN } })).toBeNull();
-  });
-
-  it("does not count for a finished run, another run, or no run", () => {
-    expect(resolveThreadWorkingStartedAt({ latestRun: { ...run, completedAt: "2026-01-02T01:30:00.000Z" }, runtime: { activeRunId: RUN } })).toBeNull();
-    expect(resolveThreadWorkingStartedAt({ latestRun: run, runtime: { activeRunId: RunId.make("run-2") } })).toBeNull();
-    expect(resolveThreadWorkingStartedAt({ latestRun: null, runtime: null })).toBeNull();
   });
 });
