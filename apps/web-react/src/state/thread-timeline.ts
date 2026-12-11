@@ -1,5 +1,7 @@
 import type { EntryRecord, SubagentRecord } from "@kiko/protocol"
-import { kikoTimelineInput, type KikoTimelineInput, type KikoTimelineSource } from "@kiko/client/tock/turnItems"
+import type { ThreadPendingApproval } from "@kiko/client/state/threadRequests"
+import { kikoTimelineInput, type KikoTimelineInput, type KikoTimelineSource, type PendingQuestion } from "@kiko/client/tock/turnItems"
+import { type AppStoreState, EMPTY_COMMITTED, useAppStore } from "./app-store"
 
 export type ThreadTimelineSource = Omit<KikoTimelineSource, "now"> & { readonly now?: number }
 
@@ -35,3 +37,44 @@ export function subagentsByCallIdOf(subagents: readonly SubagentRecord[]): Reado
   }
   return map
 }
+
+const NO_SUBAGENTS: readonly SubagentRecord[] = []
+
+const threadTimelineOf = (s: AppStoreState, id: string): KikoTimelineInput => {
+  const committed = s.committed[id] ?? EMPTY_COMMITTED
+  const live = s.liveStructure[id]
+  return threadTimelineInput({
+    threadId: id,
+    entries: committed.entries,
+    live: live?.live ?? null,
+    steps: committed.steps,
+    placed: committed.placed,
+    parting: live?.parting ?? null,
+    subagentsByCallId: subagentsByCallIdOf(s.subagentsByParent[id] ?? NO_SUBAGENTS),
+  })
+}
+
+export const pendingAskIds = (s: AppStoreState, id: string): readonly string[] => {
+  const timeline = threadTimelineOf(s, id)
+  return [...timeline.pendingQuestions, ...timeline.pendingApprovals].map((ask) => ask.requestId)
+}
+
+const unanswered = new WeakMap<
+  readonly { readonly requestId: string }[],
+  { readonly answered: readonly string[]; readonly result: readonly { readonly requestId: string }[] }
+>()
+
+const withoutAnswered = <A extends { readonly requestId: string }>(asks: readonly A[], answered: readonly string[] | undefined): readonly A[] => {
+  if (!answered || !asks.some((ask) => answered.includes(ask.requestId))) return asks
+  const cached = unanswered.get(asks)
+  if (cached?.answered === answered) return cached.result as readonly A[]
+  const result = asks.filter((ask) => !answered.includes(ask.requestId))
+  unanswered.set(asks, { answered, result })
+  return result
+}
+
+export const useThreadPendingQuestions = (id: string): readonly PendingQuestion[] =>
+  useAppStore((s) => withoutAnswered(threadTimelineOf(s, id).pendingQuestions, s.answeredAsks[id]))
+
+export const useThreadPendingApprovals = (id: string): readonly ThreadPendingApproval[] =>
+  useAppStore((s) => withoutAnswered(threadTimelineOf(s, id).pendingApprovals, s.answeredAsks[id]))

@@ -36,9 +36,7 @@ import {
   pendingSends,
   type ChatState,
 } from "@kiko/client/state/chat"
-import type { ThreadPendingApproval } from "@kiko/client/state/threadRequests"
 import type { Pending as PendingSend } from "@kiko/client/tock/pending"
-import type { PendingQuestion as KikoPendingQuestion } from "@kiko/client/tock/turnItems"
 import { chatStatus, isWorking as workingNow } from "@kiko/client/tock/status"
 import { assistantCitationsToPlainText } from "@kiko/client/shared/assistantCitations"
 import { idb } from "~/lib/idb"
@@ -50,7 +48,6 @@ import { isConnected, RequestError, type ConnectionPhase } from "~/backend/conne
 import { runtime } from "~/lib/runtime"
 import type { ChatStatus } from "~/lib/status"
 import { mergeSessions } from "./sessions"
-import { subagentsByCallIdOf, threadTimelineInput } from "./thread-timeline"
 import { isRequestError, unless } from "~/lib/expected"
 
 export interface Outgoing {
@@ -343,32 +340,6 @@ export const useLiveReasoningText = (
   useAppStore((s) =>
     enabled && entryId ? extractLiveReasoningText(s.live[sessionId]?.live, entryId) : null,
   )
-const threadTimelineOf = (s: AppStoreState, id: string) => {
-  const committed = s.committed[id] ?? EMPTY_COMMITTED
-  const live = s.liveStructure[id] ?? EMPTY_LIVE_STRUCTURE
-  return threadTimelineInput({
-    threadId: id,
-    entries: committed.entries,
-    live: live.live,
-    steps: committed.steps,
-    placed: committed.placed,
-    parting: live.parting,
-    subagentsByCallId: subagentsByCallIdOf(s.subagentsByParent[id] ?? EMPTY_SUBAGENTS),
-  })
-}
-const unanswered = new WeakMap<readonly { readonly requestId: string }[], { readonly answered: readonly string[]; readonly result: readonly { readonly requestId: string }[] }>()
-const withoutAnswered = <A extends { readonly requestId: string }>(asks: readonly A[], answered: readonly string[] | undefined): readonly A[] => {
-  if (!answered || !asks.some((ask) => answered.includes(ask.requestId))) return asks
-  const cached = unanswered.get(asks)
-  if (cached?.answered === answered) return cached.result as readonly A[]
-  const result = asks.filter((ask) => !answered.includes(ask.requestId))
-  unanswered.set(asks, { answered, result })
-  return result
-}
-export const useThreadPendingQuestions = (id: string): readonly KikoPendingQuestion[] =>
-  useAppStore((s) => withoutAnswered(threadTimelineOf(s, id).pendingQuestions, s.answeredAsks[id]))
-export const useThreadPendingApprovals = (id: string): readonly ThreadPendingApproval[] =>
-  useAppStore((s) => withoutAnswered(threadTimelineOf(s, id).pendingApprovals, s.answeredAsks[id]))
 export const useThreadModelOverride = (id: string): ThreadModelOverride | undefined =>
   useAppStore((s) => s.threadModelOverrides[id])
 export const useThreadSubagents = (parentThreadId: string): readonly SubagentRecord[] =>
@@ -1439,11 +1410,8 @@ export async function answerAsk(sessionId: string, answer: string): Promise<void
   try {
     const { answered } = await callBackend("ask.answer", { sessionId, answer })
     if (answered) {
-      useAppStore.setState((s) => {
-        const timeline = threadTimelineOf(s, sessionId)
-        const asked = [...timeline.pendingQuestions, ...timeline.pendingApprovals].map((ask) => ask.requestId)
-        return { answeredAsks: { ...s.answeredAsks, [sessionId]: asked } }
-      })
+      const { pendingAskIds } = await import("./thread-timeline")
+      useAppStore.setState((s) => ({ answeredAsks: { ...s.answeredAsks, [sessionId]: pendingAskIds(s, sessionId) } }))
     }
   } catch (err) {
     if (Schema.is(RequestError)(err) && err.code === "disconnected") return

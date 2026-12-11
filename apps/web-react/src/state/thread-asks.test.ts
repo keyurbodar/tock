@@ -17,7 +17,8 @@ vi.mock("~/backend/calls", () => ({
   },
 }))
 
-const { answerAsk, useThreadPendingApprovals, warmThread } = await import("./app-store")
+const { answerAsk, warmThread } = await import("./app-store")
+const { useThreadPendingApprovals } = await import("./thread-timeline")
 
 beforeAll(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

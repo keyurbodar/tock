@@ -11,6 +11,7 @@ import {
   type FormEvent,
 } from "react"
 import { useStableCallback } from "~/hooks/useStableCallback"
+import { useThreadPendingApprovals, useThreadPendingQuestions } from "~/state/thread-timeline"
 import { createPortal } from "react-dom"
 import { useNavigate } from "@tanstack/react-router"
 import type { Editor, JSONContent } from "@tiptap/core"
@@ -118,8 +119,6 @@ import {
   useSessionById,
   useSessions,
   useSubagentByChildThread,
-  useThreadPendingApprovals,
-  useThreadPendingQuestions,
   useThreadRunActive,
   useThreadSubagents,
 } from "~/state/app-store"
