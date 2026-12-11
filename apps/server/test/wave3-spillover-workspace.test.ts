@@ -12,7 +12,7 @@ import type { TockDO } from "../src/do/index.js";
 import type { Mcp } from "../src/mcp/Mcp.js";
 import type { Memory } from "../src/memory/Memory.js";
 import type { Skills } from "../src/memory/Skills.js";
-import type { FileStore } from "../src/files/store.js";
+import type { Files } from "../src/files/Files.js";
 import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
@@ -46,7 +46,7 @@ interface DOInternals {
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
   routines: RoutineStore;
-  files: FileStore;
+  files: Files["Service"];
   skills: Skills["Service"];
   workspace: Workspace["Service"];
   surfaces: Surfaces["Service"];

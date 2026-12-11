@@ -1,7 +1,8 @@
 import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import { publicUrl, readCapped } from "../lib/http.js";
 import type { Vault } from "../storage/Vault.js";
-import { toStoredFileSummary, type FileStore, type StoredFileSummary } from "./store.js";
+import { toStoredFileSummary, type StoredFileSummary } from "./file-model.js";
+import type { Files } from "./Files.js";
 import { unzipFiltered } from "./zip.js";
 import { MAX_WORKSPACE_FILE_BYTES, type Workspace } from "./Workspace.js";
 
@@ -71,7 +72,7 @@ const EXT_TO_MIME: Readonly<Record<string, string>> = {
 
 export interface DownloadUrlDeps {
   readonly domain: DomainRuntime;
-  readonly files: FileStore;
+  readonly files: Files["Service"];
   readonly workspace: Workspace["Service"];
   readonly vault: Vault["Service"];
   readonly fetcher?: typeof fetch;
@@ -480,12 +481,7 @@ export async function downloadUrlToKiko(
   }
 
   // Mode 3: Store raw bytes in FileStore (R2/SQLite) for preview & download
-  const meta = await deps.files.put(
-    filename,
-    mime,
-    bytes,
-    input.sourceSessionId ?? null,
-  );
+  const meta = await deps.domain.runPromise(deps.files.put(filename, mime, bytes, input.sourceSessionId ?? null));
 
   return {
     ok: true,

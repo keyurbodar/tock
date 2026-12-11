@@ -2,7 +2,7 @@ import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, bool, lit, map, num, obj, opt, str, union, unknown } from "@earendil-works/pi-schema";
 import { downloadUrlToKiko } from "../../files/download.js";
 import { ARTIFACT_FORMATS } from "../../files/mime.js";
-import { searchStoredFiles, toStoredFileSummary } from "../../files/store.js";
+import { toStoredFileSummary } from "../../files/file-model.js";
 import { bytesToBase64 } from "../../lib/crypto.js";
 import {
   channelIdFromWorkspacePath,
@@ -105,12 +105,12 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
     async execute(args, api) {
       const channelId = channelIdOf(deps, api);
       if (args.id) {
-        const extracted = await deps.files.readExtracted(args.id);
+        const extracted = await deps.domain.runPromise(deps.files.readExtracted(args.id));
         if (!extracted) return okJson({ error: "file_not_found" });
         const summary = toStoredFileSummary(extracted.meta);
         if (extracted.text === null) {
           if (isVisionImageMime(extracted.meta.mime) && extracted.meta.size <= MAX_VISION_IMAGE_BYTES) {
-            const loaded = await deps.files.get(args.id);
+            const loaded = await deps.domain.runPromise(deps.files.get(args.id));
             if (loaded) {
               return {
                 output: [
@@ -147,7 +147,7 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
       }
       if (args.query) {
         return okJson(
-          { query: args.query, files: searchStoredFiles(deps.files, args.query, args.limit ?? 20) },
+          { query: args.query, files: deps.domain.runSync(deps.files.searchStored(args.query, args.limit ?? 20)) },
           true,
         );
       }
@@ -180,7 +180,7 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
         );
         return okJson({ workspace: entries });
       }
-      const files = deps.files.list().map((f) => ({ ...f, ...toStoredFileSummary(f) }));
+      const files = deps.domain.runSync(deps.files.list()).map((f) => ({ ...f, ...toStoredFileSummary(f) }));
       return okJson({ files, workspace: deps.domain.runSync(deps.workspace.list()) });
     },
   });

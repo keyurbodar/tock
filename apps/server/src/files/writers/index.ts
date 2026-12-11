@@ -8,7 +8,7 @@ import {
   toStoredFileSummary,
   type FilePutOptions,
   type StoredFileSummary,
-} from "../store.js";
+} from "../file-model.js";
 import {
   extensionOf,
   FORMAT_BY_EXTENSION,

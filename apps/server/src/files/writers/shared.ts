@@ -1,4 +1,4 @@
-import type { ExtractedDocument } from "../extract.js";
+import type { ExtractedDocument } from "../file-model.js";
 import type { ArtifactFormat } from "../mime.js";
 
 export type CellScalar = string | number | boolean | null | undefined;

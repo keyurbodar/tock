@@ -3,7 +3,8 @@ import type { MemoryTopic } from "@kiko/protocol";
 import { SubrequestBudgetError } from "./Guards.js";
 import type { Memory } from "../memory/Memory.js";
 import { inferMimeFromName } from "../files/mime.js";
-import { toStoredFileSummary, type FileStore, type StoredFileSummary } from "../files/store.js";
+import { toStoredFileSummary, type StoredFileSummary } from "../files/file-model.js";
+import type { Files } from "../files/Files.js";
 import type { Workspace } from "../files/Workspace.js";
 import { normalizeWorkspacePath, resolveWorkspacePath } from "../files/workspace-tree.js";
 import {
@@ -123,7 +124,7 @@ export type ShareFileResult =
     };
 
 async function shareWorkspaceFile(
-  deps: { readonly domain: DomainRuntime; readonly files: FileStore; readonly workspace?: Workspace["Service"] },
+  deps: { readonly domain: DomainRuntime; readonly files: Files["Service"]; readonly workspace?: Workspace["Service"] },
   input: {
     readonly path: string;
     readonly name?: string;
@@ -158,22 +159,19 @@ async function shareWorkspaceFile(
   }
   const fileName = input.name?.trim() || norm.split("/").pop() || "workspace-file.txt";
   const mime = input.mime?.trim() || inferMimeFromName(fileName);
-  const meta = await deps.files.put(
-    fileName,
-    mime,
-    utf8Encoder.encode(text),
-    input.sourceSessionId ?? null,
+  const meta = await deps.domain.runPromise(
+    deps.files.put(fileName, mime, utf8Encoder.encode(text), input.sourceSessionId ?? null),
   );
   return { ok: true, file: toStoredFileSummary(meta) };
 }
 
 export async function shareFile(
-  deps: { readonly domain: DomainRuntime; readonly files: FileStore; readonly workspace?: Workspace["Service"] },
+  deps: { readonly domain: DomainRuntime; readonly files: Files["Service"]; readonly workspace?: Workspace["Service"] },
   input: ShareFileInput,
 ): Promise<ShareFileResult> {
   switch (input.kind) {
     case "fileId": {
-      const meta = deps.files.getMeta(input.fileId);
+      const meta = deps.domain.runSync(deps.files.getMeta(input.fileId));
       if (!meta) {
         return {
           ok: false,
@@ -195,7 +193,7 @@ export async function shareFile(
           message: "share_file_target_required",
         };
       }
-      const existing = deps.files.getMeta(target);
+      const existing = deps.domain.runSync(deps.files.getMeta(target));
       if (existing) {
         return { ok: true, file: toStoredFileSummary(existing) };
       }
@@ -215,20 +213,22 @@ export async function shareFile(
 }
 
 export async function createArtifacts(
-  deps: { readonly domain: DomainRuntime; readonly files: FileStore; readonly workspace?: Workspace["Service"] },
+  deps: { readonly domain: DomainRuntime; readonly files: Files["Service"]; readonly workspace?: Workspace["Service"] },
   specs: readonly unknown[],
   opts?: { readonly readOnly?: boolean; readonly sourceSessionId?: string | null },
 ): Promise<StoredFileSummary[]> {
   if (opts?.readOnly) {
     throw new Error("background_read_only: artifact creation blocked");
   }
-  const workspace = deps.workspace;
-  const resolvers = createArtifactResolvers(
-    deps.files,
-    workspace && { read: (path) => deps.domain.runSync(workspace.read(path)) },
-  );
+  const { domain, files, workspace } = deps;
+  const store = {
+    get: (id: string) => domain.runPromise(files.get(id)),
+    put: (...args: Parameters<typeof files.put>) => domain.runPromise(files.put(...args)),
+    delete: (id: string) => domain.runPromise(files.delete(id)),
+  };
+  const resolvers = createArtifactResolvers(store, workspace && { read: (path) => domain.runSync(workspace.read(path)) });
   const parsed = specs.map((item) => parseArtifactInput(item));
-  return createStoredArtifacts(deps.files, parsed, resolvers, opts?.sourceSessionId ?? null);
+  return createStoredArtifacts(store, parsed, resolvers, opts?.sourceSessionId ?? null);
 }
 
 export type HtmlSourceResult =

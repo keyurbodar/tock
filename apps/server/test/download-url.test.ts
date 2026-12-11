@@ -5,32 +5,33 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import { downloadUrlToKiko } from "../src/files/download.js";
 import { zipEntries } from "../src/files/zip.js";
-import type { FileStore } from "../src/files/store.js";
-type StoredFileRecord = Awaited<ReturnType<FileStore["put"]>>;
+import type { Files } from "../src/files/Files.js";
+import type { FileMeta } from "../src/types.js";
 import type { Workspace } from "../src/files/Workspace.js";
 import type { Vault } from "../src/storage/Vault.js";
 
 function makeMemoryDeps() {
-  const storedFiles = new Map<string, { meta: StoredFileRecord; bytes: Uint8Array }>();
+  const storedFiles = new Map<string, { meta: FileMeta; bytes: Uint8Array }>();
   const workspaceFiles = new Map<string, string>();
   let seq = 1;
 
   const files = {
-    async put(name: string, mime: string, bytes: Uint8Array, sourceSessionId?: string | null) {
-      const id = `file-${seq++}`;
-      const meta: StoredFileRecord = {
-        id,
-        name,
-        mime,
-        size: bytes.byteLength,
-        storageKind: "sqlite",
-        sessionId: sourceSessionId ?? null,
-        createdAt: Date.now(),
-      };
-      storedFiles.set(id, { meta, bytes });
-      return meta;
-    },
-  } as unknown as FileStore;
+    put: (name: string, mime: string, bytes: Uint8Array, sourceSessionId?: string | null) =>
+      Effect.sync(() => {
+        const id = `file-${seq++}`;
+        const meta: FileMeta = {
+          id,
+          name,
+          mime,
+          size: bytes.byteLength,
+          storageKind: "sqlite",
+          sessionId: sourceSessionId ?? null,
+          createdAt: 0,
+        };
+        storedFiles.set(id, { meta, bytes });
+        return meta;
+      }),
+  } as unknown as Files["Service"];
 
   const workspace = {
     write: (path: string, content: string) =>

@@ -1,5 +1,5 @@
 import { escapeXml } from "../../lib/text.js";
-import type { ExtractedDocument } from "../extract.js";
+import type { ExtractedDocument } from "../file-model.js";
 import { zipEntries } from "../zip.js";
 import {
   formatCellText,

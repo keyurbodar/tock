@@ -13,18 +13,6 @@ class AsyncOpError extends Schema.TaggedError<AsyncOpError, { readonly brand: un
   },
 ) {}
 
-export class FileTooLargeError extends Schema.TaggedError<FileTooLargeError, { readonly brand: unique symbol }>()(
-  "FileTooLargeError",
-  {
-    limit: Schema.Number,
-    actual: Schema.Number,
-  },
-) {
-  override get message(): string {
-    return `file_too_large_without_r2_max_${this.limit}`;
-  }
-}
-
 export class InvalidBackupError extends Schema.TaggedError<InvalidBackupError, { readonly brand: unique symbol }>()(
   "InvalidBackupError",
   {

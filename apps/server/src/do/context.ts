@@ -24,7 +24,7 @@ import type { EmailStore } from "../channels/email.js";
 import { replyOutboundEmail, sendOutboundEmail } from "../channels/email-service.js";
 import type { Threads, ThreadRow } from "../channels/Threads.js";
 import type { Env } from "../env.js";
-import type { FileStore } from "../files/store.js";
+import type { Files } from "../files/Files.js";
 import type { Workspace } from "../files/Workspace.js";
 import type { Guards } from "../runtime/Guards.js";
 import type { CatalogStore } from "../mcp/catalog-store.js";
@@ -90,7 +90,7 @@ export interface KikoContext {
   readonly catalog: CatalogStore;
   readonly plugins: Plugins["Service"];
   readonly subagents: SubagentPool;
-  readonly files: FileStore;
+  readonly files: Files["Service"];
   readonly skills: Skills["Service"];
   readonly workspace: Workspace["Service"];
   readonly routines: RoutineStore;

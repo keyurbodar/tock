@@ -7,7 +7,7 @@ import type { TaskRecord, Tasks } from "../../storage/Tasks.js";
 import type { Mcp } from "../../mcp/Mcp.js";
 import type { Memory } from "../../memory/Memory.js";
 import type { Skills } from "../../memory/Skills.js";
-import type { FileStore } from "../../files/store.js";
+import type { Files } from "../../files/Files.js";
 import type { Settings } from "../../storage/Settings.js";
 import type { DomainRuntime } from "../../platform/DomainRuntime.js";
 import type { SurfaceRecord, Surfaces } from "../../storage/Surfaces.js";
@@ -59,7 +59,7 @@ export interface KikoToolsDeps {
   domain: DomainRuntime;
   settings: Settings["Service"];
   routines: RoutineStore;
-  files: FileStore;
+  files: Files["Service"];
   skills: Skills["Service"];
   workspace: Workspace["Service"];
   surfaces: Surfaces["Service"];

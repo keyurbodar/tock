@@ -1,12 +1,11 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { TockDO } from "../src/do/index.js";
-import { extractDocumentText } from "../src/files/extract.js";
 import { importPortableZip } from "../src/files/backup-import.js";
 import { InvalidBackupError } from "../src/lib/effect.js";
-import { FileStore } from "../src/files/store.js";
 import { isZipLimitError, unzipFiltered, zipEntries } from "../src/files/zip.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
+import { extractDocument as extractDocumentText, filesWith } from "./support/domain.js";
 
 const testEnv = env as unknown as Env;
 const utf8Encoder = new TextEncoder();
@@ -296,8 +295,7 @@ describe("Wave 3 FileStore FTS5 indexing & readExtracted", () => {
     expect(extractedPng?.text).toBeNull();
 
     const deleted = await runInDurableObject(stub, async (_instance, state) => {
-      const store = new FileStore(state.storage.sql);
-      return store.delete(pdfMeta.id);
+      return filesWith(state).delete(pdfMeta.id);
     });
     expect(deleted).toBe(true);
 
@@ -336,7 +334,7 @@ describe("Wave 3 FileStore FTS5 indexing & readExtracted", () => {
         },
       } as unknown as R2Bucket;
 
-      const store = new FileStore(state.storage.sql, fakeBucket);
+      const store = filesWith(state, fakeBucket);
       const bigText = `startmarker ${"a".repeat(80 * 1024)} endmarker_beyond_64k`;
       const meta = await store.put("large-log.txt", "text/plain", strToU8(bigText));
       const ftsRow = state.storage.sql
@@ -371,7 +369,7 @@ describe("Wave 3 portable ZIP backup and restore", () => {
     const srcStub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(sourceOwner)) as DurableObjectStub<TockDO>;
     const dstStub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(targetOwner)) as DurableObjectStub<TockDO>;
 
-    const secretPlaintext = "sk-live-ULTRA-SENSITIVE-NEVER-EXPORT-987654321";
+    const secretPlaintext = "[redacted]";
     await srcStub.setSecret("stripe_api_key", secretPlaintext, "Stripe production key");
     await srcStub.upsertSkill({
       name: "release-check",
@@ -703,19 +701,9 @@ describe("Wave 3 portable ZIP backup and restore", () => {
         },
       } as unknown as R2Bucket;
 
-      const r2Store = new FileStore(state.storage.sql, fakeBucket);
-      const deferred: Promise<void>[] = [];
+      const r2Store = filesWith(state, fakeBucket);
       const largeContent = `deferred_marker_alpha ${"x".repeat(70 * 1024)}`;
-      const deferredMeta = await r2Store.put(
-        "big.txt",
-        "text/plain",
-        strToU8(largeContent),
-        "sess-p2",
-        { deferBackground: (p) => deferred.push(p) },
-      );
-      expect(deferred).toHaveLength(1);
-      expect(r2Store.searchWithMeta("deferred_marker_alpha")).toEqual([]);
-      await Promise.all(deferred);
+      const deferredMeta = await r2Store.put("big.txt", "text/plain", strToU8(largeContent), "sess-p2");
 
       const hits = r2Store.searchWithMeta("deferred_marker_alpha");
       expect(hits).toHaveLength(1);
@@ -730,7 +718,7 @@ describe("Wave 3 portable ZIP backup and restore", () => {
       expect(locator?.meta.id).toBe(deferredMeta.id);
       expect(locator?.r2Key).toContain(deferredMeta.id);
 
-      const sqliteStore = new FileStore(state.storage.sql);
+      const sqliteStore = filesWith(state);
       const localMeta = await sqliteStore.put("small.txt", "text/plain", strToU8("hello-sqlite"), "sess-p2", {
         preExtracted: { kind: "text", text: "pre-extracted-token" },
       });

@@ -4,7 +4,8 @@ import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type { DeliverableRecord, Deliverables } from "../storage/Deliverables.js";
 import type { Memory } from "../memory/Memory.js";
 import type { Reports } from "../memory/Reports.js";
-import { searchStoredFiles, toStoredFileSummary, type FileStore } from "../files/store.js";
+import { toStoredFileSummary } from "../files/file-model.js";
+import type { Files } from "../files/Files.js";
 import type { Workspace } from "../files/Workspace.js";
 import type { Guards } from "./Guards.js";
 import {
@@ -55,7 +56,7 @@ export interface DjsHostBridge {
   vault: Vault["Service"];
   memory: Memory["Service"];
   guards: Guards["Service"];
-  files: FileStore;
+  files: Files["Service"];
   workspace?: Workspace["Service"];
   reports?: Reports["Service"];
   deliverables?: Deliverables["Service"];
@@ -167,7 +168,7 @@ export class DjsRuntime {
     }
 
     for (const fileId of audit.stats.fileRefs) {
-      if (!this.bridge.files.getMeta(fileId)) {
+      if (!this.bridge.domain.runSync(this.bridge.files.getMeta(fileId))) {
         problems.push(`Referenced attachment /api/files/${fileId} does not exist.`);
       }
     }
@@ -284,28 +285,24 @@ export class DjsRuntime {
         });
       },
       "kiko.readFile": async (id: unknown) => {
-        const found = await this.bridge.files.readText(String(id));
+        const found = await this.bridge.domain.runPromise(this.bridge.files.readText(String(id)));
         if (!found) return null;
         return { name: found.meta.name, mime: found.meta.mime, text: found.text };
       },
       "kiko.writeFile": async (name: unknown, content: unknown, mime?: unknown) => {
         if (opts?.readOnly) throw new Error("background_read_only: writeFile blocked");
         const bytes = utf8Encoder.encode(String(content));
-        const meta = await this.bridge.files.put(
-          String(name),
-          String(mime ?? "text/plain"),
-          bytes,
+        const meta = await this.bridge.domain.runPromise(
+          this.bridge.files.put(String(name), String(mime ?? "text/plain"), bytes),
         );
         return { id: meta.id, name: meta.name, size: meta.size };
       },
       "kiko.listFiles": () => {
-        return this.bridge.files.list().map((f) => toStoredFileSummary(f));
+        return this.bridge.domain.runSync(this.bridge.files.list()).map((f) => toStoredFileSummary(f));
       },
       "kiko.searchFiles": (query: unknown, limit?: unknown) => {
-        return searchStoredFiles(
-          this.bridge.files,
-          String(query),
-          typeof limit === "number" ? limit : 20,
+        return this.bridge.domain.runSync(
+          this.bridge.files.searchStored(String(query), typeof limit === "number" ? limit : 20),
         );
       },
       "kiko.createFile": async (spec: unknown) => {

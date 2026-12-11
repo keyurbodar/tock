@@ -9,7 +9,7 @@ import type { RoutineStore } from "../src/automation/routines.js";
 import type { WebhookStore } from "../src/automation/webhooks.js";
 import type { Threads } from "../src/channels/Threads.js";
 import type { TockDO } from "../src/do/index.js";
-import type { FileStore } from "../src/files/store.js";
+import type { Files } from "../src/files/Files.js";
 import type { Workspace } from "../src/files/Workspace.js";
 import { resolveWorkspacePath } from "../src/files/workspace-tree.js";
 import type { Guards } from "../src/runtime/Guards.js";
@@ -28,7 +28,7 @@ import type { Tasks } from "../src/storage/Tasks.js";
 import type { Visuals } from "../src/storage/Visuals.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect } from "./support/rpc.js";
-import { workspaceOf } from "./support/domain.js";
+import { workspaceOf, filesOf } from "./support/domain.js";
 
 const testEnv = env as unknown as Env;
 
@@ -41,7 +41,7 @@ interface DOInternals {
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
   routines: RoutineStore;
-  files: FileStore;
+  files: Files["Service"];
   skills: Skills["Service"];
   workspace: Workspace["Service"];
   surfaces: Surfaces["Service"];
@@ -311,13 +311,13 @@ describe("Structured workspace tree filesystem", () => {
       await runInDurableObject(kiko.stub, async (instance) => {
         const doInst = instance as unknown as DOInternals;
         workspaceOf(doInst).writeScratch("/workspace/.scratch/temp.json", '{"quantum": true}');
-        await doInst.files.put(
+        await filesOf(doInst).put(
           "spec.md",
           "text/markdown",
           new TextEncoder().encode("# Spec v2\nQuantum telescope design updated"),
           channelId,
         );
-        await doInst.files.put(
+        await filesOf(doInst).put(
           "telemetry.txt",
           "text/plain",
           new TextEncoder().encode("Quantum sensor calibration log"),

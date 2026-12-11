@@ -26,7 +26,7 @@ import { handleInboundEmail } from "../channels/email-service.js";
 import { Threads } from "../channels/Threads.js";
 import type { Env } from "../env.js";
 import { exportPortableZip } from "../files/backup-export.js";
-import { FileStore } from "../files/store.js";
+import { Files } from "../files/Files.js";
 import { Workspace } from "../files/Workspace.js";
 import { Guards } from "../runtime/Guards.js";
 import { isTriageSession } from "../lib/text.js";
@@ -102,7 +102,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly plugins: Plugins["Service"];
   private readonly oauth: McpOAuth["Service"];
   private readonly subagents: SubagentPool;
-  private readonly files: FileStore;
+  private readonly files: Files["Service"];
   private readonly skills: Skills["Service"];
   private readonly workspace: Workspace["Service"];
   private readonly pipelines: PipelineStore;
@@ -247,7 +247,7 @@ export class TockDO extends DurableObject<Env> {
       (ev) => this.stream.announce("subagent.status", ev),
       (rec) => this.stream.announce("subagent.updated", rec),
     );
-    this.files = new FileStore(ctx.storage.sql, env.FILES);
+    this.files = this.domain.runSync(Files);
     this.skills = this.domain.runSync(Skills);
     this.plugins = this.domain.runSync(Plugins);
     this.catalog = new CatalogStore(this.domain, ctx.storage.sql, this.guards, env, {
@@ -581,7 +581,7 @@ export class TockDO extends DurableObject<Env> {
     return {
       ok: true as const, settings: this.domain.runSync(this.settingsStore.get()), activeSubagents: this.subagents.runningCount,
       mcpServers: this.domain.runSync(this.mcp.listServers()).length, skills: this.domain.runSync(this.skills.list()).length,
-      files: this.files.list().length, pushPublicKey: this.env.VAPID_PUBLIC_KEY ?? null,
+      files: this.domain.runSync(this.files.list()).length, pushPublicKey: this.env.VAPID_PUBLIC_KEY ?? null,
     };
   }
   async updateSettings(patch: Partial<Omit<OwnerSettings, "updatedAt">>): Promise<OwnerSettings> {
@@ -599,26 +599,23 @@ export class TockDO extends DurableObject<Env> {
     return { saved: true as const };
   }
   async listSecrets() { await this.lifecycle.start(); return this.domain.runSync(this.vault.listMeta()); }
-  async uploadFile(name: string, mime: string, bytes: Uint8Array, sessionId?: string): Promise<FileMeta> { await this.lifecycle.start(); return this.files.put(name, mime, bytes, sessionId ?? null); }
-  async getFile(id: string) { await this.lifecycle.start(); return this.files.get(id); }
+  async uploadFile(name: string, mime: string, bytes: Uint8Array, sessionId?: string): Promise<FileMeta> { await this.lifecycle.start(); return this.domain.runPromise(this.files.put(name, mime, bytes, sessionId ?? null)); }
+  async getFile(id: string) { await this.lifecycle.start(); return this.domain.runPromise(this.files.get(id)); }
   async getFileMetaOrInline(id: string): Promise<{ readonly kind: "r2"; readonly meta: FileMeta; readonly r2Key: string } | { readonly kind: "inline"; readonly meta: FileMeta; readonly bytes: Uint8Array } | null> {
     await this.lifecycle.start();
-    const located = this.files.getMetaWithLocator(id);
+    const located = this.domain.runSync(this.files.getMetaWithLocator(id));
     if (!located) return null;
     if (located.meta.storageKind === "r2" && located.r2Key) return { kind: "r2", meta: located.meta, r2Key: located.r2Key };
-    const bytes = this.files.getSqliteBytes(id);
+    const bytes = this.domain.runSync(this.files.getSqliteBytes(id));
     return bytes ? { kind: "inline", meta: located.meta, bytes } : null;
   }
   async registerR2File(input: { id: string; name: string; mime: string; size: number; r2Key: string; sessionId?: string | null }) {
     await this.lifecycle.start();
-    return this.files.registerR2(input, {
-      waitUntil: (p) => this.ctx.waitUntil(p),
-      onExtractError: (err) => this.warn(`r2-extract:${input.id}`, "deferred R2 extraction failed", err),
-    });
+    return this.domain.runPromise(this.files.registerR2(input));
   }
-  async listFiles(sessionId?: string) { await this.lifecycle.start(); return this.files.list(sessionId); }
-  async searchFiles(query: string, limit = 10) { await this.lifecycle.start(); return this.files.search(query, limit); }
-  async readExtractedFile(id: string) { await this.lifecycle.start(); return this.files.readExtracted(id); }
+  async listFiles(sessionId?: string) { await this.lifecycle.start(); return this.domain.runSync(this.files.list(sessionId)); }
+  async searchFiles(query: string, limit = 10) { await this.lifecycle.start(); return this.domain.runSync(this.files.search(query, limit)); }
+  async readExtractedFile(id: string) { await this.lifecycle.start(); return this.domain.runPromise(this.files.readExtracted(id)); }
   renderHtmlVisual(visualId: string, origin?: string) { return this.domain.runSync(this.visuals.renderDocument(visualId, origin)); }
   renderSharedHtmlVisual(visualId: string, nonce: string, origin?: string) { return this.domain.runSync(this.visuals.renderDocument(visualId, origin, nonce)); }
   async renderArtifact(artifactId: string, version?: number) { await this.lifecycle.start(); return renderArtifactForHttp(this.kikoCtx, artifactId, version); }

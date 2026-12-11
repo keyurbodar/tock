@@ -48,7 +48,7 @@ export async function buildUserInput(
   const images: Array<{ type: "image"; data: string; mimeType: string }> = [];
   const notes: string[] = [];
   for (const id of fileIds) {
-    const loaded = await ctx.files.get(id).catch(() => null);
+    const loaded = await ctx.domain.runPromise(ctx.files.get(id)).catch(() => null);
     if (!loaded) continue;
     if (!isVisionImageMime(loaded.meta.mime) || loaded.bytes.byteLength > MAX_RAW_USER_IMAGE_BYTES) continue;
     const fitted = await fitImage(loaded.bytes, loaded.meta.mime, USER_IMAGE_LIMITS, photonImages);

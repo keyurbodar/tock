@@ -1,6 +1,6 @@
 import { historyPage, toolOutput } from "./chat-history.js";
 import { ROOT_SESSION } from "agents/harness/pi";
-import { MAIN_THREAD_ID, type RequestTag, type WorkspaceSearchHit } from "@kiko/protocol";
+import { MAIN_THREAD_ID, type RequestTag } from "@kiko/protocol";
 import { executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
 import {
   disconnectProvider,
@@ -13,8 +13,6 @@ import {
 import { executeRoutine } from "../automation/routine-runner.js";
 import { summarizeSend } from "../channels/summary.js";
 import { isThreadId, type SettledCursor } from "../channels/Threads.js";
-import { searchStoredFiles } from "../files/store.js";
-import { channelIdFromWorkspacePath, folderFromWorkspacePath } from "../files/workspace-tree.js";
 import { searchMcpRegistry } from "../mcp/catalog.js";
 import { mcpServerView } from "../mcp/policy.js";
 import type { ClientFrame } from "../types.js";
@@ -382,59 +380,6 @@ export async function dispatchRpcRequest(
       }
       return { stoppedIds: active.map((s) => s.taskId) };
     }
-    case "workspace.search": {
-      const limit = frame.limit ?? 20;
-      const toChannelId = (sid: string | null | undefined): string | null => {
-        if (!sid) return null;
-        if (isThreadId(sid)) return sid;
-        return ctx.domain.runSync(ctx.threads.threadOfSession(sid)) ?? (sid === ROOT_SESSION ? MAIN_THREAD_ID : sid);
-      };
-      const wsHits = ctx.domain.runSync(ctx.workspace.search(frame.query, limit));
-      const fileHits = searchStoredFiles(ctx.files, frame.query, limit);
-      const seenByChannelName = new Set<string>();
-      const hits: WorkspaceSearchHit[] = [];
-
-      for (const hit of wsHits) {
-        const name = hit.path.slice(hit.path.lastIndexOf("/") + 1);
-        const channelId = channelIdFromWorkspacePath(hit.path);
-        const dedupKey = `${channelId ?? "__shared__"}:${name.toLowerCase()}`;
-        seenByChannelName.add(dedupKey);
-        hits.push({
-          source: "workspace",
-          id: hit.path,
-          name,
-          folder: folderFromWorkspacePath(hit.path),
-          channelId,
-          size: hit.size,
-          updatedAt: hit.updatedAt,
-          ...(hit.snippet ? { snippet: hit.snippet } : {}),
-        });
-      }
-
-      for (const item of fileHits) {
-        if (hits.length >= limit) break;
-        const channelId = toChannelId(item.sessionId);
-        const dedupKey = `${channelId ?? "__shared__"}:${item.name.toLowerCase()}`;
-        if (seenByChannelName.has(dedupKey)) continue;
-        seenByChannelName.add(dedupKey);
-        const folder = channelId
-          ? `channels/${channelId === MAIN_THREAD_ID ? "main" : channelId}`
-          : "shared";
-        hits.push({
-          source: "file",
-          id: item.id,
-          name: item.name,
-          folder,
-          channelId,
-          size: item.size,
-          updatedAt: item.createdAt,
-          mime: item.mime,
-          ...(item.snippet ? { snippet: item.snippet } : {}),
-        });
-      }
-
-      return { hits: hits.slice(0, limit) };
-    }
     case "surface.action": {
       const sessionId = frame.sessionId;
       const channelId = ctx.domain.runSync(ctx.threads.channelConfigBySession(sessionId))?.threadId ?? null;
@@ -537,18 +482,6 @@ export async function dispatchRpcRequest(
       return await ctx.domain.runPromise(ctx.skills.importSource(frame.source));
     case "skill.delete":
       return { deleted: ctx.domain.runSync(ctx.skills.delete(frame.name)) };
-    case "file.list":
-      return ctx.files.list(frame.sessionId).map((f) => ({
-        ...f,
-        sessionId: f.sessionId
-          ? isThreadId(f.sessionId)
-            ? f.sessionId
-            : (ctx.domain.runSync(ctx.threads.threadOfSession(f.sessionId)) ??
-              (f.sessionId === ROOT_SESSION ? MAIN_THREAD_ID : f.sessionId))
-          : null,
-      }));
-    case "file.delete":
-      return { deleted: await ctx.files.delete(frame.fileId) };
     case "push.subscribe":
       return ctx.push.subscribe(frame.endpoint, frame.p256dh, frame.auth, frame.label);
     case "push.list":
