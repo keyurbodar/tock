@@ -59,7 +59,6 @@ type Method = (
 interface Session {
   readonly generation: number
   readonly client: Record<string, Method>
-  readonly closing: { value: boolean }
   /** Ends the session: its socket closes and the supervisor dials again. */
   readonly end: Effect.Effect<void>
 }
@@ -253,7 +252,7 @@ export const layer = Layer.effect(
       const publish = Effect.suspend(() => {
         if (!connected || builtClient === null || closing.value) return Effect.void
         onOpen()
-        return SubscriptionRef.set(session, Option.some({ generation: sessionGeneration, client: builtClient, closing, end: Deferred.succeed(ended, undefined).pipe(Effect.asVoid) })).pipe(
+        return SubscriptionRef.set(session, Option.some({ generation: sessionGeneration, client: builtClient, end: Deferred.succeed(ended, undefined).pipe(Effect.asVoid) })).pipe(
           Effect.andThen(SubscriptionRef.set(phase, { _tag: "Connected", generation: sessionGeneration })),
         )
       })
@@ -307,22 +306,23 @@ export const layer = Layer.effect(
         attemptNo++
         let openedAt: number | null = null
         const seen = yield* SubscriptionRef.get(wakeups)
-        const exit = yield* attempt(attemptNo, () => {
+        // Only the attempt's typed failures are handled here; a defect or interruption ends the supervisor.
+        const result = yield* attempt(attemptNo, () => {
           openedAt = performance.now()
-        }).pipe(Effect.exit)
-        if (exit._tag === "Success") continue
-        const error = Cause.findErrorOption(exit.cause)
-        if (Option.isNone(error)) return yield* Effect.failCause(exit.cause)
-        if (error.value._tag === "ConnectionBlockedError") {
-          yield* SubscriptionRef.set(phase, { _tag: "Blocked", error: error.value })
+        }).pipe(Effect.result)
+        if (result._tag === "Success") continue
+        const error = result.failure
+        if (error._tag === "ConnectionBlockedError") {
+          yield* SubscriptionRef.set(phase, { _tag: "Blocked", error })
           yield* wokenSince(seen)
           attemptNo = 0
           continue
         }
         if (openedAt !== null && performance.now() - openedAt >= STABLE_AFTER_MS) attemptNo = 1
-        const delayMs = error.value.retryAfterMs ?? Duration.toMillis(yield* delays(error.value))
+        // RECONNECT never ends, so its schedule cannot be done.
+        const delayMs = error.retryAfterMs ?? Duration.toMillis(yield* delays(error).pipe(Effect.orDie))
         const now = yield* Clock.currentTimeMillis
-        yield* SubscriptionRef.set(phase, { _tag: "Backoff", error: error.value, retryAtMs: now + delayMs, attempt: attemptNo })
+        yield* SubscriptionRef.set(phase, { _tag: "Backoff", error, retryAtMs: now + delayMs, attempt: attemptNo })
         yield* Effect.raceFirst(Effect.sleep(Duration.millis(delayMs)), wokenSince(seen))
       }
     })
@@ -389,19 +389,16 @@ export const layer = Layer.effect(
       const forSession = (current: Session): Stream.Stream<unknown> => {
         const method = current.client[tag]
         if (!method) return Stream.empty
-        const isCurrent = () => !current.closing.value && Option.exists(SubscriptionRef.getUnsafe(session), (s) => s.generation === current.generation)
         const RETRY = { _tag: "RetryStream" } as const
+        // A new session switches this stream off (switchMap below), so it only ever runs against a live session.
         const run = Stream.suspend(() =>
-          isCurrent()
-            ? (method(read() as never) as Stream.Stream<unknown, RpcClientError.RpcClientError | RequestError>).pipe(
-                // A clean server-side end while this session is still open retries instead of going quiet.
-                Stream.concat(Stream.suspend(() => (isCurrent() ? Stream.fail(RETRY) : Stream.empty))),
-              )
-            : Stream.empty,
+          (method(read() as never) as Stream.Stream<unknown, RpcClientError.RpcClientError | RequestError>).pipe(
+            // A clean server-side end while the session is open retries instead of going quiet.
+            Stream.concat(Stream.fail(RETRY)),
+          ),
         )
         return run.pipe(
           Stream.catchCause((cause) => {
-            if (!isCurrent()) return Stream.empty
             if (Cause.hasInterruptsOnly(cause)) return Stream.failCause(cause)
             if (isRpcFailure(cause)) return Stream.empty
             return Stream.fail(RETRY)
@@ -410,7 +407,7 @@ export const layer = Layer.effect(
           Stream.catch(() => Stream.empty),
         )
       }
-      return SubscriptionRef.changes(session).pipe(Stream.switchMap(Option.match({ onNone: () => Stream.empty, onSome: forSession })))
+      return SubscriptionRef.changes(session).pipe(Stream.switchMap((current) => (Option.isSome(current) ? forSession(current.value) : Stream.empty)))
     }
 
     yield* sessionStream("events.subscribe", () => ({})).pipe(
