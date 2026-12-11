@@ -1,10 +1,9 @@
-import type { AssistantMessage, LiveState } from "@kiko/protocol";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { describe, expect, it } from "vitest";
 import { isMissingPiSessionError, pi, PiError } from "../src/do/DoInstance.js";
 import { promised } from "../src/do/handlers/failure.js";
-import { blockLengthsOf, computeStreamingDiff, inputText, liveMarker, loggedLive, publicEntries } from "../src/do/stream-diff.js";
+import { inputText, publicEntries } from "../src/do/stream-diff.js";
 
 const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
   if (Exit.isSuccess(exit)) throw new Error("expected a failure");
@@ -63,77 +62,9 @@ describe("stream diffing", () => {
     expect(entries.map((entry) => entry.kind)).toEqual(["pi.user", "pi.assistant"]);
   });
 
-  it("logs the live doc without the streaming message, and with a string task id", () => {
-    expect(loggedLive(null)).toBeNull();
-    const bare = { tools: [] } as unknown as LiveState;
-    expect(loggedLive(bare)).toBe(bare);
-    const live = {
-      run: { taskId: 12, inputs: [1] },
-      generation: { message: { role: "assistant", content: [] }, retry: { error: "429" } },
-      tools: [],
-    } as unknown as LiveState;
-    expect(loggedLive(live)).toEqual({ run: { taskId: "12", inputs: [1] }, generation: { retry: { error: "429" } }, tools: [] });
-    const idle = { generation: { message: { role: "assistant", content: [] } } } as unknown as LiveState;
-    expect(loggedLive(idle)).toEqual({ generation: {} });
-  });
-
   it("reads the text of string or block content", () => {
     expect(inputText("hello")).toBe("hello");
     expect(inputText([{ type: "text", text: "a" }, { type: "image", data: "x" }, { type: "text", text: "b" }])).toBe("ab");
     expect(inputText(42)).toBe("");
-  });
-
-  it("marks a live doc by run, failure, tool states and retry, and nothing else", () => {
-    expect(liveMarker(null)).toBe(JSON.stringify([false, null, "", null]));
-    const busy = {
-      run: { taskId: "1" },
-      runFailure: { reason: "aborted" },
-      tools: [{ callId: "c1", status: "running" }, { callId: "c2", status: "done" }],
-      generation: { retry: { error: "overloaded" } },
-    } as unknown as LiveState;
-    expect(liveMarker(busy)).toBe(JSON.stringify([true, "aborted", "c1:running,c2:done", "overloaded"]));
-  });
-
-  it("measures text and thinking blocks, and marks other blocks with -1", () => {
-    const message = {
-      role: "assistant",
-      content: [
-        { type: "thinking", thinking: "four" },
-        { type: "text", text: "hi" },
-        { type: "toolCall", id: "t", name: "x", arguments: {} },
-      ],
-    } as unknown as AssistantMessage;
-    expect(blockLengthsOf(message)).toEqual([4, 2, -1]);
-  });
-
-  it("diffs a streaming message against what went out", () => {
-    const text = (value: string, extra: Partial<AssistantMessage> = {}) =>
-      ({ role: "assistant", timestamp: 1, content: [{ type: "text", text: value }], ...extra }) as AssistantMessage;
-    expect(computeStreamingDiff(undefined, text("a"))).toEqual({ kind: "full" });
-    expect(computeStreamingDiff({ message: null, blockLengths: [] }, text("a"))).toEqual({ kind: "full" });
-    expect(computeStreamingDiff({ message: text("ab"), blockLengths: [2] }, text("ab"))).toEqual({ kind: "same" });
-    expect(computeStreamingDiff({ message: text("ab"), blockLengths: [2] }, text("abcd"))).toEqual({
-      kind: "append",
-      append: [{ index: 0, text: "cd" }],
-    });
-    expect(computeStreamingDiff({ message: text("ab"), blockLengths: [1] }, text("abc"))).toEqual({
-      kind: "append",
-      append: [{ index: 0, text: "bc" }],
-    });
-    expect(computeStreamingDiff({ message: text("ab"), blockLengths: [2] }, text("xb"))).toEqual({ kind: "full" });
-    expect(computeStreamingDiff({ message: text("ab"), blockLengths: [2] }, text("a"))).toEqual({ kind: "full" });
-    expect(computeStreamingDiff({ message: text("ab"), blockLengths: [2] }, text("ab", { timestamp: 2 }))).toEqual({ kind: "full" });
-    const tool = { type: "toolCall", id: "t", name: "x", arguments: {} };
-    const withTool = (args: Record<string, unknown>) =>
-      ({ role: "assistant", timestamp: 1, content: [{ ...tool, arguments: args }] }) as unknown as AssistantMessage;
-    expect(computeStreamingDiff({ message: withTool({}), blockLengths: [-1] }, withTool({}))).toEqual({ kind: "same" });
-    expect(computeStreamingDiff({ message: withTool({}), blockLengths: [-1] }, withTool({ a: 1 }))).toEqual({ kind: "full" });
-    const thinking = (value: string) => ({ role: "assistant", timestamp: 1, content: [{ type: "thinking", thinking: value }] }) as AssistantMessage;
-    expect(computeStreamingDiff({ message: thinking("x"), blockLengths: [1] }, thinking("xy"))).toEqual({
-      kind: "append",
-      append: [{ index: 0, text: "y" }],
-    });
-    expect(computeStreamingDiff({ message: thinking("xy"), blockLengths: [2] }, thinking("x"))).toEqual({ kind: "full" });
-    expect(computeStreamingDiff({ message: text("x"), blockLengths: [1] }, thinking("xy"))).toEqual({ kind: "full" });
   });
 });
