@@ -76,6 +76,13 @@ describe("reading documents", () => {
       expect(read.text).toContain("Quarterly plan");
     }));
 
+  it("fails on a CSV whose quoted field never closes instead of reading it as empty", async () => {
+    const broken = new TextEncoder().encode('name,notes\nAda,"unterminated\n');
+    await expect(extractDocument(broken, "people.csv", "text/csv")).rejects.toMatchObject({ _tag: "ExtractFailed" });
+    const fine = await extractDocument(new TextEncoder().encode('name,notes\nAda,"quoted, ok"\n'), "people.csv", "text/csv");
+    expect(fine.metadata).toMatchObject({ rows: 2, columns: 2 });
+  });
+
   it("fails on a damaged PDF instead of reading it as empty or binary", async () => {
     const damaged = new TextEncoder().encode("%PDF-1.7\nthis is not a pdf body\n%%EOF");
     await expect(extractDocument(damaged, "broken.pdf", "application/pdf")).rejects.toMatchObject({ _tag: "ExtractFailed" });
