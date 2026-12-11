@@ -180,6 +180,7 @@ const make = Effect.gen(function* () {
     recallCache.clear();
   }
 
+  /** @mutants-skip A cache: recall returns the same text with or without it. */
   function setRecallCache(key: string, value: string): void {
     if (recallCache.size >= MAX_RECALL_CACHE_ENTRIES && !recallCache.has(key)) {
       const oldest = recallCache.keys().next().value;

@@ -2,6 +2,7 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { newSkillId } from "@kiko/protocol";
 import { describe, expect, it } from "vitest";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
+import * as Guards from "../src/runtime/Guards.js";
 import { pluginsWith } from "./support/domain.js";
 
 const testEnv = env as unknown as Env;
@@ -47,6 +48,38 @@ describe("importing skills", () => {
       const saved = await skills.upsert({ name: id, bodyMd: "# Untitled skill" });
       expect(saved.name).toBe(id);
       expect(skills.get(id)?.name).toBe(id);
+    });
+  });
+
+  it("fails an import as unreachable when GitHub cannot be reached, and when the skill file is missing", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("skills-import-failures@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const down = pluginsWith(state, {}, (async () => {
+        throw new TypeError("fetch failed");
+      }) as typeof fetch);
+      await expect(down.skills.importSource("acme/skills")).rejects.toMatchObject({ _tag: "SkillImportFailed", reason: "unreachable" });
+      const { skills } = pluginsWith(state, {}, github([]));
+      await expect(skills.importSource("acme/skills/skills/missing")).rejects.toMatchObject({ _tag: "SkillImportFailed", reason: "github_fetch" });
+    });
+  });
+
+  it("fails an import that would exceed the slice's subrequest budget", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("skills-import-budget@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const { domain, skills } = pluginsWith(state, {}, github([]));
+      domain.runSync(Guards.Guards.use((guards) => guards.recordSubrequest(35)));
+      await expect(skills.importSource("acme/skills")).rejects.toMatchObject({ _tag: "SubrequestBudgetError", limit: 35 });
+    });
+  });
+
+  it("finds a skill by its display name to delete it, and lists installed skills with their descriptions", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("skills-names@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const { skills } = pluginsWith(state);
+      await skills.upsert({ bodyMd: "---\nname: deal-review\ndescription: Review open deals\n---\n# Deals" });
+      expect(skills.renderIndex()).toBe("- deal-review — Review open deals");
+      expect(skills.delete("Deal Review")).toBe(true);
+      expect(skills.get("deal-review")).toBeUndefined();
     });
   });
 });
