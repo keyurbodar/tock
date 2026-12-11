@@ -26,8 +26,8 @@ import { spillToolResult } from "../src/runtime/spillover.js";
 import { isBackgroundReadOnlyViolation } from "../src/runtime/resilience.js";
 import { SubagentPool, type SubagentStatusEvent } from "../src/runtime/subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
-import type { PipelineRunRecord, PipelineStore } from "../src/automation/pipelines.js";
-import type { RoutineStore } from "../src/automation/routines.js";
+import type { PipelineRunRecord, Pipelines } from "../src/automation/Pipelines.js";
+import type { Routines } from "../src/automation/Routines.js";
 import type { Vault } from "../src/storage/Vault.js";
 import type { KikoContext } from "../src/do/context.js";
 import { nameThread } from "../src/do/session-ops.js";
@@ -43,7 +43,7 @@ interface DOInternals {
   subagents: SubagentPool;
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
-  routines: RoutineStore;
+  routines: Routines["Service"];
   files: Files["Service"];
   skills: Skills["Service"];
   workspace: Workspace["Service"];
@@ -54,7 +54,7 @@ interface DOInternals {
   djs: DjsRuntime;
   threads: Threads["Service"];
   emails: EmailStore;
-  pipelines: PipelineStore;
+  pipelines: Pipelines["Service"];
 }
 
 function makeDeps(
@@ -87,7 +87,7 @@ function makeDeps(
     searchHistory: async () => [],
     sendEmail: async () => ({ ok: true, messageId: "<sent@kiko.test>" }),
     replyEmail: async () => ({ ok: true, messageId: "<reply@kiko.test>" }),
-    listPipelines: () => doInst.pipelines.list(),
+    listPipelines: () => doInst.domain.runSync(doInst.pipelines.list()),
     runPipeline: async (pipelineId) =>
       ({
         id: "run-1",

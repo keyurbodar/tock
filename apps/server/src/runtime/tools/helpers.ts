@@ -14,12 +14,13 @@ import type { DomainRuntime } from "../../platform/DomainRuntime.js";
 import type { SurfaceRecord, Surfaces } from "../../storage/Surfaces.js";
 import type { Visuals } from "../../storage/Visuals.js";
 import type { Workspace } from "../../files/Workspace.js";
-import type { PipelineRecord, PipelineRunRecord } from "../../automation/pipelines.js";
-import type { RoutineStore } from "../../automation/routines.js";
-import type { FollowupRecord, FollowupWhenInput } from "../../automation/schedule.js";
+import type { PipelineRecord, PipelineRunRecord } from "../../automation/Pipelines.js";
+import type { Routines } from "../../automation/Routines.js";
+import type { FollowupRecord } from "../../automation/Followups.js";
+import type { FollowupWhenInput } from "../../automation/schedule.js";
 import type { Vault } from "../../storage/Vault.js";
 import type { NotificationUrgency, NotifyResult } from "../../types.js";
-import type { WebhookErrorRecord, WebhookRecord, WebhookUpsertInput } from "../../automation/webhooks.js";
+import type { WebhookErrorRecord, WebhookRecord, WebhookUpsertInput } from "../../automation/Webhooks.js";
 import { clipToolResult, type Guards } from "../Guards.js";
 import type { SubagentPool } from "../subagents.js";
 
@@ -59,7 +60,7 @@ export interface KikoToolsDeps {
   subagents: SubagentPool;
   domain: DomainRuntime;
   settings: Settings["Service"];
-  routines: RoutineStore;
+  routines: Routines["Service"];
   files: Files["Service"];
   skills: Skills["Service"];
   workspace: Workspace["Service"];

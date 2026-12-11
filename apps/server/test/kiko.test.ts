@@ -3,8 +3,8 @@ import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { freshGuards } from "./support/domain.js";
 
-import { isWithinQuietHours } from "../src/automation/push.js";
-import { HEARTBEAT_ROUTINE_ID, MORNING_BRIEF_ROUTINE_ID } from "../src/automation/routines.js";
+import { isWithinQuietHours } from "../src/automation/schedule.js";
+import { HEARTBEAT_ROUTINE_ID, MORNING_BRIEF_ROUTINE_ID } from "../src/automation/routine-records.js";
 import { nextLocalOccurrence } from "../src/automation/schedule.js";
 import { SubagentPool } from "../src/runtime/subagents.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";

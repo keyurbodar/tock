@@ -27,34 +27,6 @@ function unwrapAsyncOp<A>(effect: Effect.Effect<A, AsyncOpError>): Promise<A> {
   });
 }
 
-export type SettledItem<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: unknown };
-
-/** Runs an async mapper with bounded concurrency, capturing per-item failures without aborting siblings. */
-export function runSettledBounded<A, B>(
-  items: readonly A[],
-  concurrency: number | "unbounded",
-  fn: (item: A, index: number) => Promise<B>,
-): Promise<SettledItem<B>[]> {
-  if (items.length === 0) return Promise.resolve([]);
-  return Effect.runPromise(
-    Effect.forEach(
-      items,
-      (item, index) =>
-        Effect.result(wrapPromise(() => fn(item, index))).pipe(
-          Effect.map(
-            (res): SettledItem<B> =>
-              Result.isSuccess(res)
-                ? { ok: true, value: res.success }
-                : { ok: false, error: res.failure.cause },
-          ),
-        ),
-      { concurrency },
-    ),
-  );
-}
-
 /**
  * Races multiple abort-aware async tasks using Effect.raceAll.
  * The first task that resolves to a non-null/non-undefined value wins; all losers receive AbortSignal immediately.

@@ -28,11 +28,11 @@ import {
 } from "../src/runtime/spillover.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
-import type { PipelineStore } from "../src/automation/pipelines.js";
-import type { RoutineStore } from "../src/automation/routines.js";
+import type { Pipelines } from "../src/automation/Pipelines.js";
+import type { Routines } from "../src/automation/Routines.js";
 import type { Vault } from "../src/storage/Vault.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
-import type { WebhookStore } from "../src/automation/webhooks.js";
+import type { Webhooks } from "../src/automation/Webhooks.js";
 import { workspaceOf } from "./support/domain.js";
 
 const testEnv = env as unknown as Env;
@@ -45,7 +45,7 @@ interface DOInternals {
   subagents: SubagentPool;
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
-  routines: RoutineStore;
+  routines: Routines["Service"];
   files: Files["Service"];
   skills: Skills["Service"];
   workspace: Workspace["Service"];
@@ -54,8 +54,8 @@ interface DOInternals {
   tasks: Tasks["Service"];
   djs: DjsRuntime;
   threads: Threads["Service"];
-  pipelines: PipelineStore;
-  webhooks: WebhookStore;
+  pipelines: Pipelines["Service"];
+  webhooks: Webhooks["Service"];
 }
 
 function makeDeps(
@@ -89,7 +89,7 @@ function makeDeps(
     searchHistory: async () => [],
     sendEmail: async () => ({ ok: true, messageId: "<sent@kiko.test>" }),
     replyEmail: async () => ({ ok: true, messageId: "<reply@kiko.test>" }),
-    listPipelines: () => doInst.pipelines.list(),
+    listPipelines: () => doInst.domain.runSync(doInst.pipelines.list()),
     runPipeline: async () => {
       throw new Error("unused");
     },
@@ -363,12 +363,14 @@ describe("Wave 3 W11: tool spillover, webhook/followup tools, and workspace upgr
       const listed = JSON.parse(firstText(listRes)) as { webhooks: Array<{ id: string }> };
       expect(listed.webhooks.map((h) => h.id)).toContain("github-ci");
 
-      doInst.webhooks.recordError({
-        hookId: "github-ci",
-        deliveryId: "deliv-1",
-        filterScript: "ci-filter",
-        error: "filter_syntax_error",
-      });
+      doInst.domain.runSync(
+        doInst.webhooks.recordError({
+          hookId: "github-ci",
+          deliveryId: "deliv-1",
+          filterScript: "ci-filter",
+          error: "filter_syntax_error",
+        }),
+      );
       const errRes = await callTool(
         ext,
         "webhook",

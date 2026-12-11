@@ -1,6 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { domainOf, testSeed } from "./support/domain.js";
+import { domainOf, routinesOf, testSeed } from "./support/domain.js";
 import {
   createModels,
   fauxAssistantMessage,
@@ -14,14 +14,14 @@ import { Memory } from "../src/memory/Memory.js";
 import { Embeddings } from "../src/memory/Embeddings.js";
 import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
 import { Vault } from "../src/storage/Vault.js";
-import { assembleMorningBriefSnapshot } from "../src/automation/routine-runner.js";
-import { MORNING_BRIEF_ROUTINE_ID, type RoutineStore } from "../src/automation/routines.js";
+import { assembleMorningBriefSnapshot } from "../src/automation/morning-brief.js";
+import { MORNING_BRIEF_ROUTINE_ID } from "../src/automation/routine-records.js";
 import { resolveFollowupWhen } from "../src/automation/schedule.js";
-import type { PushNotifier } from "../src/automation/push.js";
+import type { Push } from "../src/automation/Push.js";
 import type { Tasks } from "../src/storage/Tasks.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { EmailStore } from "../src/channels/email.js";
-import type { WebhookStore } from "../src/automation/webhooks.js";
+import type { Webhooks } from "../src/automation/Webhooks.js";
 import type { TockDO } from "../src/do/index.js";
 
 const testEnv = env as unknown as Env;
@@ -329,10 +329,8 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
     expect(filtered[0]?.id).toBe(id2);
 
     await runInDurableObject(stub, async (instance) => {
-      const doInst = instance as unknown as Pick<TockDO, "cancelFollowup"> & {
-        routines: RoutineStore;
-      };
-      const briefRoutine = doInst.routines.get(MORNING_BRIEF_ROUTINE_ID);
+      const doInst = instance as unknown as Pick<TockDO, "cancelFollowup">;
+      const briefRoutine = routinesOf(instance).get(MORNING_BRIEF_ROUTINE_ID);
       expect(briefRoutine?.schedulerJobId).toBeTruthy();
       expect(await doInst.cancelFollowup(briefRoutine!.schedulerJobId!)).toBe(false);
     });
@@ -422,15 +420,14 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
 
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as {
-        routines: RoutineStore;
-        push: PushNotifier;
+        push: Push["Service"];
         tasks: Tasks["Service"];
         domain: DomainRuntime;
         emails: EmailStore;
-        webhooks: WebhookStore;
+        webhooks: Webhooks["Service"];
         harness: { messages: (opts: { session: string }) => Promise<unknown[]> };
       };
-      const runs = doInst.routines.listRuns(MORNING_BRIEF_ROUTINE_ID);
+      const runs = routinesOf(instance).listRuns(MORNING_BRIEF_ROUTINE_ID);
       expect(runs[0]).toMatchObject({
         status: "done",
         changed: false,
@@ -439,7 +436,7 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
       });
       expect(await doInst.harness.messages({ session: ROOT_SESSION })).toHaveLength(0);
 
-      doInst.push.enqueue("Deploy alert", "Canary error rate spiked", "normal");
+      doInst.domain.runSync(doInst.push.enqueue("Deploy alert", "Canary error rate spiked", "normal"));
       doInst.domain.runSync(
         doInst.tasks.propose({
           title: "Review Q4 security signoff",
@@ -454,11 +451,13 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
         toAddr: "owner@kiko.local",
         subject: "Nightly backup report",
       });
-      doInst.webhooks.recordError({
-        hookId: "stripe",
-        deliveryId: "del-1",
-        error: "filter_timeout",
-      });
+      doInst.domain.runSync(
+        doInst.webhooks.recordError({
+          hookId: "stripe",
+          deliveryId: "del-1",
+          error: "filter_timeout",
+        }),
+      );
     });
 
     const nonEmptyRun = await stub.triggerRoutineNow(MORNING_BRIEF_ROUTINE_ID);
@@ -466,10 +465,11 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
 
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as {
-        push: PushNotifier;
+        push: Push["Service"];
+        domain: DomainRuntime;
         harness: { messages: (opts: { session: string }) => Promise<unknown[]> };
       };
-      expect(doInst.push.listQueued()).toHaveLength(0);
+      expect(doInst.domain.runSync(doInst.push.listQueued())).toHaveLength(0);
       const messagesJson = JSON.stringify(await doInst.harness.messages({ session: ROOT_SESSION }));
       expect(messagesJson).toContain("Morning brief snapshot:");
       expect(messagesJson).toContain("Deploy alert");

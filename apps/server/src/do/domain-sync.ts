@@ -6,14 +6,12 @@ export interface SyncableStore {
 }
 
 export interface DomainSyncStores {
-  readonly routines: SyncableStore;
   readonly artifacts: SyncableStore;
 }
 
 type AnnounceDomainChanged = (event: "domain.changed", payload: DomainChangedPayload) => void;
 
 const STORE_DOMAINS: readonly (readonly [keyof DomainSyncStores, SyncDomain])[] = [
-  ["routines", "schedules"],
   ["artifacts", "artifacts"],
 ];
 

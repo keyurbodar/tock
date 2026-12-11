@@ -1,5 +1,5 @@
 import type { InputEntry } from "@earendil-works/pi-durable";
-import type { MemoryTopic, QueuedSend, Requests, RequestTag, ThinkingLevel } from "@kiko/protocol";
+import type { MemoryTopic, QueuedSend, Requests, RequestTag, RoutineTriggerKind, ThinkingLevel } from "@kiko/protocol";
 import type * as Schema from "effect/Schema";
 
 type Payload<K extends RequestTag> = Schema.Struct<(typeof Requests)[K]>["Type"];
@@ -81,6 +81,8 @@ export interface SecretMeta {
 export interface RoutineRecord {
   id: string;
   name: string;
+  description?: string | null;
+  triggerKind?: RoutineTriggerKind | null;
   schedule: string;
   scheduleType: "cron" | "interval" | "delayed" | "daily" | "rrule";
   prompt: string;
@@ -97,14 +99,6 @@ export interface RoutineRecord {
   autoDeleteOnMatch?: boolean;
   surfaceId?: string | null;
 }
-
-export type RoutineView = RoutineRecord & {
-  nextRunAt: number | null;
-  runCount?: number;
-  lastRunStatus?: "running" | "done" | "skipped" | "failed" | null;
-  lastRunError?: string | null;
-  hasActiveRun?: boolean;
-};
 
 export interface McpServerRecord {
   id: string;

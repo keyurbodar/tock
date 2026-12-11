@@ -1,4 +1,9 @@
 import * as Layer from "effect/Layer";
+import * as Followups from "../automation/Followups.js";
+import * as Pipelines from "../automation/Pipelines.js";
+import * as Push from "../automation/Push.js";
+import * as Routines from "../automation/Routines.js";
+import * as Webhooks from "../automation/Webhooks.js";
 import * as Catalog from "../mcp/Catalog.js";
 import * as Plugins from "../mcp/Plugins.js";
 import * as McpOAuth from "../mcp/McpOAuth.js";
@@ -47,10 +52,19 @@ const Base = Layer.mergeAll(
 );
 
 /** Services built on the base tier. */
-const Features = Layer.mergeAll(Mcp.layer, Embeddings.layer, Skills.layer, Files.layer);
+const Features = Layer.mergeAll(
+  Mcp.layer,
+  Embeddings.layer,
+  Skills.layer,
+  Files.layer,
+  Followups.layer,
+  Pipelines.layer,
+  Push.layer,
+  Webhooks.layer,
+);
 
 /** Services built on the feature tier. */
-const Composite = Layer.mergeAll(Memory.layer, Plugins.layer, Writers.layer, Download.layer);
+const Composite = Layer.mergeAll(Memory.layer, Plugins.layer, Writers.layer, Download.layer, Routines.layer);
 
 /** Services built on the composite tier. */
 const Top = Layer.mergeAll(Catalog.layer);

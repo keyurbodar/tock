@@ -1,5 +1,6 @@
 import { RpcFailure, RpcProtocol } from "@kiko/protocol";
 import * as Stream from "effect/Stream";
+import { pipelineHandlers, pushHandlers, routineHandlers } from "./automation.js";
 import { fileHandlers, workspaceHandlers } from "./files.js";
 import { mcpHandlers } from "./mcp.js";
 import { memoryHandlers, notesHandlers, vaultHandlers } from "./memory.js";
@@ -24,6 +25,9 @@ export const HandlersLayer = RpcProtocol.toLayer({
   ...notesHandlers,
   ...vaultHandlers,
   ...threadHandlers,
+  ...pushHandlers,
+  ...pipelineHandlers,
+  ...routineHandlers,
   ...workspaceHandlers,
   ...fileHandlers,
   "chat.subscribe": notThroughRpcServer,

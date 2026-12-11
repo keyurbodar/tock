@@ -4,9 +4,9 @@ import type { Extension } from "@earendil-works/pi-durable";
 import { compile, type JsonSchema } from "@earendil-works/pi-schema";
 import { MAIN_THREAD_ID } from "@kiko/protocol";
 import { describe, expect, it } from "vitest";
-import type { PipelineStore } from "../src/automation/pipelines.js";
-import type { RoutineStore } from "../src/automation/routines.js";
-import type { WebhookStore } from "../src/automation/webhooks.js";
+import type { Pipelines } from "../src/automation/Pipelines.js";
+import type { Routines } from "../src/automation/Routines.js";
+import type { Webhooks } from "../src/automation/Webhooks.js";
 import type { Threads } from "../src/channels/Threads.js";
 import type { TockDO } from "../src/do/index.js";
 import type { Files } from "../src/files/Files.js";
@@ -40,7 +40,7 @@ interface DOInternals {
   subagents: SubagentPool;
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
-  routines: RoutineStore;
+  routines: Routines["Service"];
   files: Files["Service"];
   skills: Skills["Service"];
   workspace: Workspace["Service"];
@@ -49,8 +49,8 @@ interface DOInternals {
   tasks: Tasks["Service"];
   djs: DjsRuntime;
   threads: Threads["Service"];
-  pipelines: PipelineStore;
-  webhooks: WebhookStore;
+  pipelines: Pipelines["Service"];
+  webhooks: Webhooks["Service"];
 }
 
 function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): KikoToolsDeps {
@@ -81,7 +81,7 @@ function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): Kik
     searchHistory: async () => [],
     sendEmail: async () => ({ ok: true, messageId: "<sent@kiko.test>" }),
     replyEmail: async () => ({ ok: true, messageId: "<reply@kiko.test>" }),
-    listPipelines: () => doInst.pipelines.list(),
+    listPipelines: () => doInst.domain.runSync(doInst.pipelines.list()),
     runPipeline: async () => {
       throw new Error("unused");
     },
