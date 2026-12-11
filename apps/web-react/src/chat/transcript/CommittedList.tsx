@@ -10,6 +10,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react"
+import { isConnected } from "~/backend/connection-model"
 import {
   LegendList,
   type LegendListRef,
@@ -246,7 +247,7 @@ export const CommittedList = memo(function CommittedList({
   const liveStructure = useThreadLiveStructure(sessionId)
   const subagents = useThreadSubagents(sessionId)
   const connection = useConnection()
-  const online = connection === "open"
+  const online = isConnected(connection)
 
   const subagentsByCallId = useMemo(() => {
     if (subagents.length === 0) return undefined

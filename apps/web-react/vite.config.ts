@@ -5,7 +5,7 @@ import { join } from "node:path"
 import react from "@vitejs/plugin-react"
 import tailwind from "@tailwindcss/vite"
 import { defineConfig, type Plugin } from "vite"
-import { bootClosureReport, chunkCycleGuard, dropUnreferencedAssets } from "./vite/build-guards"
+import { bootClosureReport, chunkCycleGuard, dropUnreferencedAssets, earlyHintsHeaders } from "./vite/build-guards"
 
 const WORDS_WASM_FILE = fileURLToPath(new URL("../../packages/client/node_modules/@pierre/words/dist/words.wasm", import.meta.url))
 
@@ -111,6 +111,7 @@ export default defineConfig(({ command }) => {
       chunkCycleGuard(),
       dropUnreferencedAssets(),
       bootClosureReport(join(import.meta.dirname, "node_modules/.cache/kiko-web/boot-closure.json")),
+      earlyHintsHeaders(join(import.meta.dirname, "dist")),
     ...(fixturesEnabled
       ? [
           {
@@ -189,6 +190,7 @@ export default defineConfig(({ command }) => {
   oxc: { target: BROWSER_TARGET },
   resolve: {
     alias: {
+      ...(fixturesEnabled ? { "~/backend/connection-layer": join(import.meta.dirname, "src/fixtures/connection.ts") } : {}),
       "~": join(import.meta.dirname, "src"),
       "@pierre/words/core": fileURLToPath(new URL("../../packages/client/node_modules/@pierre/words/dist/core.js", import.meta.url)),
     },

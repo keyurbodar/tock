@@ -2,7 +2,7 @@ import type { SurfaceDocument } from "@kiko/protocol/surface"
 import { isOpenUICode, isVisualSpec, mergeOpenUI } from "@kiko/protocol/visual/patch"
 import { create } from "zustand"
 import { onDomainChange } from "~/lib/live-sync"
-import { rpc } from "~/lib/rpc"
+import { callBackend } from "~/backend/calls"
 
 const MAX_CACHED_VISUALS = 100
 
@@ -173,8 +173,7 @@ onDomainChange("surfaces", (event) => {
   }
   if (event.id) {
     const surfaceId = event.id
-    void rpc
-      .call("surface.get", { surfaceId })
+    void callBackend("surface.get", { surfaceId })
       .then((res) => {
         const fetched = normalizeIncomingDoc(res)
         if (fetched) useVisualStore.getState().receiveVisualUpdate(fetched)

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { rpc } from "~/lib/rpc"
+import { callBackend } from "~/backend/calls"
 import { queryKeys } from "~/state/queries"
 import type { WorkspacePathEntry } from "~/state/workspace-source"
 
@@ -39,7 +39,7 @@ export interface WorkspaceDeleteResult {
 }
 
 async function workspaceListTreeData(): Promise<WorkspaceTreeData> {
-  const res = await rpc.call("workspace.list", {})
+  const res = await callBackend("workspace.list", {})
   const rawFiles = Array.isArray(res.files) ? res.files : []
   const rawFolders = Array.isArray(res.folders) ? res.folders : []
   const files: WorkspacePathEntry[] = rawFiles.map((entry) => ({
@@ -55,7 +55,7 @@ async function workspaceListTreeData(): Promise<WorkspaceTreeData> {
 }
 
 async function workspaceReadFile(path: string): Promise<WorkspaceReadData> {
-  const res = await rpc.call("workspace.read", { path })
+  const res = await callBackend("workspace.read", { path })
   if (res.content === null) {
     throw new Error(`File not found: ${path}`)
   }
@@ -68,7 +68,7 @@ async function workspaceReadFile(path: string): Promise<WorkspaceReadData> {
 }
 
 async function workspaceWriteFile(path: string, content: string): Promise<WorkspacePathEntry> {
-  const res = await rpc.call("workspace.write", { path, content })
+  const res = await callBackend("workspace.write", { path, content })
   return {
     path: res.path,
     size: res.size,
@@ -80,25 +80,25 @@ async function workspaceMovePath(
   fromPath: string,
   toPath: string,
 ): Promise<WorkspaceMoveResult> {
-  return await rpc.call("workspace.move", { fromPath, toPath })
+  return await callBackend("workspace.move", { fromPath, toPath })
 }
 
 async function workspaceMkdirPath(path: string): Promise<WorkspaceFolderEntry> {
-  return await rpc.call("workspace.mkdir", { path })
+  return await callBackend("workspace.mkdir", { path })
 }
 
 async function workspaceDeletePath(
   path: string,
   recursive?: boolean,
 ): Promise<WorkspaceDeleteResult> {
-  return await rpc.call(
+  return await callBackend(
     "workspace.delete",
     recursive ? { path, recursive: true } : { path },
   )
 }
 
 async function storedFileDelete(fileId: string): Promise<void> {
-  await rpc.call("file.delete", { fileId })
+  await callBackend("file.delete", { fileId })
 }
 
 const workspaceTreeQueryKey = ["workspace", "tree"] as const

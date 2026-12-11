@@ -20,7 +20,14 @@ import { installKeyboardFocusModality } from "~/lib/keyboard-focus"
 import { initTheme } from "~/lib/theme"
 import { CACHE_SCHEMA_VERSION } from "~/lib/idb"
 import { handleChunkLoadErrors } from "~/lib/chunkReloadGuard"
-import { getBackendConfig, subscribeBackendConfig } from "~/lib/backend-config"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Stream from "effect/Stream"
+import { BackendConfig } from "~/backend/BackendConfig"
+import * as LiveSync from "~/backend/LiveSync"
+import { getBackendConfig } from "~/lib/backend-config"
+import { runtime } from "~/lib/runtime"
 import { AuthBridgeHost } from "~/backend/auth-react"
 import { clerkPublishableKey } from "~/backend/clerk-key"
 import { queryClient } from "~/lib/query-client"
@@ -153,50 +160,18 @@ async function start(): Promise<void> {
     }
   }
 
-  const authEnabled = Boolean(clerkPublishableKey())
-  // Sign-out / disconnect surfaces as a null backend: drop the hot snapshot.
-  subscribeBackendConfig(() => {
-    if (!getBackendConfig()) clearHotSnapshot()
-  })
-
-  let liveBackendStarted = false
-  const canBootLiveBackend = (): boolean => {
-    if (!authEnabled) return true
-    // Auth on: only boot once a backend exists (written by the auth bridge
-    // after sync/deploy for the signed-in user). The bridge masks any
-    // mismatched-owner config before the shell can use it.
-    return Boolean(getBackendConfig())
-  }
-  const startLiveBackend = async (): Promise<void> => {
-    if (liveBackendStarted) return
-    liveBackendStarted = true
-    try {
-      // Await registration before bootApp() so early appEvents are not dropped.
-      await import("./lib/live-sync")
-    } catch (err) {
-      console.error("[boot] Failed to load live-sync, booting anyway:", err)
-    }
-    if (!canBootLiveBackend()) {
-      liveBackendStarted = false
-      waitForBackend()
-      return
-    }
-    bootApp()
-  }
-  const waitForBackend = (): void => {
-    const unsub = subscribeBackendConfig(() => {
-      if (canBootLiveBackend()) {
-        unsub()
-        void startLiveBackend()
-      }
-    })
-  }
-
-  if (canBootLiveBackend()) {
-    void startLiveBackend()
-  } else {
-    waitForBackend()
-  }
+  // The app's services start now (B3: the socket dials in parallel with the first render). The store boots once a
+  // backend is known: at once for a returning user's cached config, after onboarding for a new one.
+  runtime.runFork(Layer.launch(LiveSync.layer))
+  runtime.runFork(
+    Effect.flatMap(BackendConfig, (config) =>
+      config.connectionChanges.pipe(
+        Stream.filter((stored) => Option.isSome(stored) || !clerkPublishableKey()),
+        Stream.runHead,
+        Effect.andThen(Effect.sync(bootApp)),
+      ),
+    ),
+  )
 
   const rootEl = document.getElementById("app")
   if (rootEl) {

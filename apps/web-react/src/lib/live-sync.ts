@@ -1,11 +1,6 @@
-import * as Cause from "effect/Cause"
-import * as Effect from "effect/Effect"
-import * as Stream from "effect/Stream"
-import * as SubscriptionRef from "effect/SubscriptionRef"
 import type { AppEvent, SyncDomain } from "@kiko/protocol"
 import { toastManager } from "~/components/ui/toast"
 import { queryClient } from "./query-client"
-import { rpc } from "./rpc"
 
 const MCP_FAILURE_DEDUPE_WINDOW_MS = 60_000
 
@@ -279,38 +274,7 @@ export function createLiveSyncHub(): LiveSyncHub {
   }
 }
 
-const hub = createLiveSyncHub()
+/** The app's one hub; the LiveSync service feeds it events and reconnects. */
+export const liveSyncHub = createLiveSyncHub()
 
-// Single Effect v4 consumer feeding TanStack Query + all domain listeners from rpc.appEvents.
-Effect.runFork(
-  Stream.fromPubSub(rpc.appEvents).pipe(
-    Stream.runForEach((event) =>
-      Effect.sync(() => hub.dispatchEvent(event)).pipe(
-        Effect.catchCauseIf(
-          (cause) => !Cause.hasInterruptsOnly(cause),
-          (cause) => Effect.logError(`[live-sync] dispatchEvent(${event.event}) failed`, cause),
-        ),
-      ),
-    ),
-  ),
-)
-
-// Single reconnect observer reconciling every active TanStack Query on WebSocket reopen.
-Effect.runFork(
-  SubscriptionRef.changes(rpc.stateRef).pipe(
-    Stream.drop(1),
-    Stream.runForEach((state) =>
-      state === "open"
-        ? Effect.sync(() => hub.dispatchReconnect()).pipe(
-            Effect.catchCauseIf(
-              (cause) => !Cause.hasInterruptsOnly(cause),
-              (cause) => Effect.logError("[live-sync] dispatchReconnect failed", cause),
-            ),
-          )
-        : Effect.void,
-    ),
-  ),
-)
-
-export const onDomainChange = hub.onDomainChange
-export const onReconnect = hub.onReconnect
+export const onDomainChange = liveSyncHub.onDomainChange

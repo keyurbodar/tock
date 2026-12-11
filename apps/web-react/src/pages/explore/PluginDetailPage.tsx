@@ -20,7 +20,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/compo
 import { Skeleton } from "~/components/ui/controls"
 import { toast } from "~/components/ui/toast"
 import { MoreDotsIcon } from "~/components/ui/huge-icon"
-import { rpc } from "~/lib/rpc"
+import { callBackend } from "~/backend/calls"
 import { cn } from "~/lib/utils"
 import { sendMessage } from "~/state/app-store"
 import {
@@ -280,7 +280,7 @@ export function PluginDetailPage(): ReactElement {
   const handleReadFile = useCallback(
     async (path: string): Promise<string> => {
       if (installedSlug) {
-        const res = (await rpc.call("plugin.readFile", {
+        const res = (await callBackend("plugin.readFile", {
           slug: installedSlug,
           path,
         })) as { readonly content: string }

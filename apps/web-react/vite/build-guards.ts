@@ -1,5 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs"
-import { dirname } from "node:path"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 import type { Plugin, Rollup } from "vite"
 
 const chunks = (bundle: Rollup.OutputBundle): Rollup.OutputChunk[] =>
@@ -94,6 +94,38 @@ export function bootClosureReport(outFile: string): Plugin {
       const report: BootClosureReport = { entry: entry.fileName, files: [...files].sort(), modules: modules.sort() }
       mkdirSync(dirname(outFile), { recursive: true })
       writeFileSync(outFile, JSON.stringify(report, null, 1))
+    },
+  }
+}
+
+/** The HTML routes; their responses carry the Link headers Cloudflare replays as 103 Early Hints. */
+const HTML_ROUTES = ["/", "/index.html", "/c/*", "/explore", "/explore/*", "/routines", "/routines/*", "/connect/*"]
+
+/**
+ * Appends `Link: rel=preload` rules for the boot entry, its CSS and the Latin font face to `dist/_headers`. Early
+ * Hints only replay Link response headers, and the hashed names change every build, so they are written here.
+ */
+export function earlyHintsHeaders(outDir: string): Plugin {
+  let links: string[] = []
+  return {
+    name: "kiko:early-hints-headers",
+    apply: "build",
+    generateBundle(_options, bundle) {
+      const entry = chunks(bundle).find((chunk) => chunk.isEntry)
+      if (!entry) return
+      const css = [...(entry.viteMetadata?.importedCss ?? [])]
+      const font = Object.keys(bundle).find((file) => /assets\/allo-latin-[\w-]{8}\.woff2$/.test(file))
+      links = [
+        `</${entry.fileName}>; rel=modulepreload`,
+        ...css.map((file) => `</${file}>; rel=preload; as=style`),
+        ...(font ? [`</${font}>; rel=preload; as=font; type="font/woff2"; crossorigin`] : []),
+      ]
+    },
+    closeBundle() {
+      if (links.length === 0) return
+      const path = join(outDir, "_headers")
+      const rules = HTML_ROUTES.map((route) => `${route}\n  Link: ${links.join(", ")}`).join("\n")
+      writeFileSync(path, `${readFileSync(path, "utf8").trimEnd()}\n${rules}\n`)
     },
   }
 }

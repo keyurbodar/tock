@@ -101,7 +101,11 @@ import { idb } from "~/lib/idb"
 import { isChunkLoadError, reloadOnceForChunkLoadError } from "~/lib/chunkReloadGuard"
 import { limits } from "~/lib/limits"
 import { formatPageDataForPrompt, splitPageData } from "~/lib/page-data-codec"
-import { rpc } from "~/lib/rpc"
+import { reconnectNow } from "~/backend/calls"
+import { openSignIn } from "~/backend/actions"
+import { isConnected, phaseCopy } from "~/backend/connection-model"
+import { toast } from "~/components/ui/toast"
+import { updateBackend } from "~/lib/cloudflare-onboarding"
 import { STATUS_LABEL, statusOf } from "~/lib/status"
 import { cn } from "~/lib/utils"
 import {
@@ -534,62 +538,51 @@ function useMainPaneFileDrop(
 
 const ConnectionNotice = memo(function ConnectionNotice() {
   const connection = useConnection()
-  const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine))
-  const [graceElapsed, setGraceElapsed] = useState(false)
-  const seenOpenRef = useRef(connection === "open")
-
+  const [now, setNow] = useState(() => Date.now())
+  const [updating, setUpdating] = useState(false)
+  // A backoff shows a live countdown: tick once a second while it lasts.
   useEffect(() => {
-    const onNet = () => setOnline(navigator.onLine)
-    window.addEventListener("online", onNet)
-    window.addEventListener("offline", onNet)
-    return () => {
-      window.removeEventListener("online", onNet)
-      window.removeEventListener("offline", onNet)
-    }
-  }, [])
-
-  useEffect(() => {
-    setGraceElapsed(false)
-    if (connection === "open") {
-      seenOpenRef.current = true
-      return
-    }
-    const timer = window.setTimeout(() => setGraceElapsed(true), behavior.reconnectGraceMs)
-    return () => window.clearTimeout(timer)
+    if (connection._tag !== "Backoff") return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
   }, [connection])
 
-  if (connection === "open") return null
-  const phase =
-    connection === "unauthorized"
-      ? "unauthorized"
-      : !online
-        ? "offline"
-        : seenOpenRef.current && graceElapsed
-          ? "reconnecting"
-          : null
-  if (!phase) return null
+  const copy = phaseCopy(connection, now)
+  if (!copy) return null
+  const act = () => {
+    switch (copy.action?.kind) {
+      case "retry":
+        return reconnectNow()
+      case "reload":
+        return window.location.reload()
+      case "sign_in":
+        return openSignIn()
+      case "update":
+        setUpdating(true)
+        void updateBackend()
+          .then(() => window.location.reload())
+          .catch((err: unknown) => toast.error(err instanceof Error ? err.message : "Could not update your backend."))
+          .finally(() => setUpdating(false))
+        return
+      case undefined:
+        return
+    }
+  }
 
   return (
     <ComposerBannerAttachment>
       <ComposerNotice
-        variant={phase === "unauthorized" ? "error" : "warning"}
+        variant={connection._tag === "Blocked" ? "error" : "warning"}
         icon={<WifiOff className="size-3.5" aria-hidden="true" />}
-        title={
-          phase === "unauthorized"
-            ? "Backend session expired"
-            : phase === "offline"
-              ? "Kiko is offline"
-              : "Kiko is reconnecting"
-        }
+        title={copy.title}
+        description={copy.detail}
         actions={
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            onClick={() => rpc.reconnectNow(phase === "unauthorized")}
-          >
-            {phase === "reconnecting" ? "Retry now" : "Reconnect"}
-          </Button>
+          copy.action ? (
+            <Button type="button" size="xs" variant="ghost" disabled={updating} onClick={act}>
+              {updating ? "Updating…" : copy.action.label}
+            </Button>
+          ) : undefined
         }
       />
     </ComposerBannerAttachment>
@@ -817,7 +810,7 @@ export function Composer({
 
   const activeQuote = useQuote(sessionId)
   const connection = useConnection()
-  const online = connection === "open"
+  const online = isConnected(connection)
   const pendingQuestions = useThreadPendingQuestions(sessionId)
   const pendingApprovals = useThreadPendingApprovals(sessionId)
   const threadSubagents = useThreadSubagents(sessionId)
