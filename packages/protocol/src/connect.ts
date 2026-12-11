@@ -16,6 +16,16 @@ export type ConnectJobState = typeof ConnectJobState.Type
 export const DeployFault = Schema.Literals(["user", "platform", "transient"])
 export type DeployFault = typeof DeployFault.Type
 
+/** True when the runtime's Intl knows `zone` as an IANA time zone. */
+export const isTimeZone = (zone: string): boolean => {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone })
+    return true
+  } catch {
+    return false
+  }
+}
+
 export const CloudflareAccount = Schema.Struct({
   id: Schema.String,
   name: Schema.String,

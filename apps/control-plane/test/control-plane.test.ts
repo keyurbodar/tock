@@ -316,6 +316,20 @@ describe("deploy requests", () => {
   it("refuses a body that is not a deploy request", async () => {
     expect(await deploy("user_bad_body", { preferR2: "yes" })).toEqual({ status: 400, body: { ok: false, error: "invalid_body" } });
   });
+
+  it("refuses a timezone that does not exist as the user's to fix, before spending the code or touching Cloudflare", async () => {
+    const refusal = { ok: false, fault: "user", code: "invalid_timezone", error: expect.stringContaining('"Mars/Olympus_Mons"') };
+    expect(await deploy("user_mars", { cfAccessToken: API_TOKEN, accountId: ACCOUNT, timezone: "Mars/Olympus_Mons" })).toEqual({ status: 400, body: refusal });
+    const connected = await control("user_mars", "/api/control/cloudflare/connect", {
+      method: "POST",
+      body: JSON.stringify({ code: "code-mars", codeVerifier: "verifier", timezone: "Mars/Olympus_Mons" }),
+    });
+    expect({ status: connected.status, body: await connected.json() }).toEqual({ status: 400, body: refusal });
+
+    const calls = await fake();
+    expect(calls.exchanges["code-mars"]).toBeUndefined();
+    expect(calls.uploads).toEqual([]);
+  });
 });
 
 describe("upgrade through the stored Cloudflare grant", () => {

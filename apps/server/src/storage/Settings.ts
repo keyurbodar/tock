@@ -1,4 +1,4 @@
-import { CLOCK_TIME_RE } from "@kiko/protocol";
+import { CLOCK_TIME_RE, isTimeZone } from "@kiko/protocol";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -20,15 +20,6 @@ export class InvalidSetting extends Schema.TaggedError<InvalidSetting>()("Invali
 }
 
 export type SettingsPatch = Partial<Omit<OwnerSettings, "updatedAt">>;
-
-export const isTimeZone = (zone: string): boolean => {
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: zone });
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 const normalizeClockTime = Effect.fnUntraced(function* (
   value: string | null | undefined,

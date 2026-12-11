@@ -1,4 +1,4 @@
-import { CONTROL_API } from "@kiko/protocol"
+import { CONTROL_API, isTimeZone } from "@kiko/protocol"
 import { forgetBackend, getAuthToken, refreshBackend } from "~/backend/actions"
 import { getBackendConfig } from "./backend-config"
 import * as Schema from "effect/Schema"
@@ -188,6 +188,11 @@ export function clearPendingConnectJob(): void {
   withStorage("local", (storage) => storage.removeItem(CONNECT_JOB_KEY))
 }
 
+function browserTimeZone(): string {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  return zone && isTimeZone(zone) ? zone : "UTC"
+}
+
 // StrictMode double effects and remounts must never spend the single-use authorization code twice.
 const inFlightConnects = new Map<string, Promise<string>>()
 
@@ -209,7 +214,7 @@ export function startConnectJob(clerkToken: string, params: { readonly code: str
         code: params.code,
         codeVerifier,
         redirectUri: `${window.location.origin}/connect/callback`,
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+        timezone: browserTimeZone(),
       }),
     })
     withStorage("local", (storage) => storage.setItem(CONNECT_JOB_KEY, jobId))
@@ -248,7 +253,6 @@ export async function deployCloudflareBackend(
     readonly preferR2?: boolean
   },
 ): Promise<void> {
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
   const { cfAccessToken, ...rest } = input
   await controlPlaneFetch<{ readonly backend: unknown }>(
     "/api/control/cloudflare/deploy",
@@ -258,7 +262,7 @@ export async function deployCloudflareBackend(
       body: JSON.stringify({
         ...rest,
         ...(cfAccessToken?.trim() ? { cfAccessToken } : {}),
-        timezone,
+        timezone: browserTimeZone(),
       }),
     },
   )
