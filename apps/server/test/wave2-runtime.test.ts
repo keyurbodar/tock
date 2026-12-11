@@ -30,7 +30,8 @@ import type { PipelineRunRecord, Pipelines } from "../src/automation/Pipelines.j
 import type { Routines } from "../src/automation/Routines.js";
 import type { Vault } from "../src/storage/Vault.js";
 import type { KikoContext } from "../src/do/context.js";
-import { nameThread } from "../src/do/session-ops.js";
+import type { DoRuntime } from "../src/do/runtime.js";
+import { SessionOps } from "../src/do/SessionOps.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;
@@ -719,11 +720,8 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
             backgroundModel: "opencode-go/deepseek-v4.1-flash",
           }),
         );
-        await nameThread(
-          doInst.kikoCtx,
-          "sess-name-bg",
-          "Sync our monthly billing invoices",
-          "anthropic/claude-sonnet-4-5",
+        await (doInst.domain as unknown as DoRuntime).runPromise(
+          SessionOps.use((ops) => ops.nameThread("sess-name-bg", "Sync our monthly billing invoices", "anthropic/claude-sonnet-4-5")),
         );
         expect(usedModels).toEqual(["opencode-go/deepseek-v4.1-flash"]);
       } finally {

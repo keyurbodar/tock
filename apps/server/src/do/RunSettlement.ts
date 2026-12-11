@@ -1,4 +1,4 @@
-import type { ConversationView, EntryRecord } from "@earendil-works/pi-durable";
+import type { ConversationView } from "@earendil-works/pi-durable";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -8,25 +8,19 @@ import { Routines } from "../automation/Routines.js";
 import { summarizeEntries } from "../channels/summary.js";
 import { Threads } from "../channels/Threads.js";
 import { isTriageSession } from "../lib/text.js";
-import { DoSessions } from "../platform/DoSessions.js";
 import { DoStorage } from "../platform/DoStorage.js";
 import { DoTasks } from "../platform/DoTasks.js";
 import { Guards } from "../runtime/Guards.js";
 import { classifyProviderFailure } from "../runtime/resilience.js";
 import { Subagents } from "../runtime/Subagents.js";
 import { DoInstance, pi } from "./DoInstance.js";
-import { DoState } from "./DoState.js";
+import { DoState, type IdleCloser } from "./DoState.js";
 import { heartbeatSessionId, persistSettledTurnMarker, settledTurnMarker } from "./session-meta.js";
 import { StreamHub } from "./StreamHub.js";
+import { SessionOps } from "./SessionOps.js";
 import { subagentProgress } from "./subagent-progress.js";
 
 const CONSOLIDATE_EVERY_MESSAGES = 10;
-
-/** The MCP connections' idle closer: a turn starting holds them open, a settled turn starts the grace period. */
-export interface IdleCloser {
-  readonly cancel: () => void;
-  readonly schedule: () => void;
-}
 
 /**
  * Turns pi run views into run state: busy and idle transitions, the session.status announcement, and settling a finished
@@ -40,10 +34,7 @@ export class RunSettlement extends Context.Service<
   }
 >()("@kiko/server/do/RunSettlement") {}
 
-export const layer = (deps: {
-  readonly mcpIdle: IdleCloser;
-  readonly consolidate: (sessionId: string, entries: readonly EntryRecord[]) => Promise<void>;
-}) =>
+export const layer = (mcpIdle: IdleCloser) =>
   Layer.effect(
     RunSettlement,
     Effect.gen(function* () {
@@ -55,7 +46,7 @@ export const layer = (deps: {
       const guards = yield* Guards;
       const subagents = yield* Subagents;
       const routines = yield* Routines;
-      const sessions = yield* DoSessions;
+      const sessions = yield* SessionOps;
       const tasks = yield* DoTasks;
 
       /** Background work a settled turn starts; a failure is logged once per key and never fails the turn. */
@@ -90,7 +81,7 @@ export const layer = (deps: {
         const alreadySettled = settledTurnMarker(sql, sessionId) === marker;
         persistSettledTurnMarker(sql, sessionId, marker);
         yield* hub.stopIdleWatch(sessionId);
-        if (!state.runningSessions.has(sessionId) && !state.queuedSessions.has(sessionId)) deps.mcpIdle.schedule();
+        if (!state.runningSessions.has(sessionId) && !state.queuedSessions.has(sessionId)) mcpIdle.schedule();
         if (
           !alreadySettled &&
           summary.messageCount > 0 &&
@@ -112,7 +103,7 @@ export const layer = (deps: {
         }
         if (!alreadySettled && summary.messageCount > 0 && summary.messageCount % CONSOLIDATE_EVERY_MESSAGES === 0) {
           yield* background(
-            Effect.promise(() => deps.consolidate(sessionId, entries)),
+            sessions.consolidateMemory(sessionId, entries),
             `consolidate:${sessionId}`,
             "consolidateSessionMemory failed",
           );
@@ -134,7 +125,7 @@ export const layer = (deps: {
           // A live run invalidates any earlier idle reconcile for this session.
           state.reconciledSessions.delete(sessionId);
           if (state.runningSessions.has(sessionId)) return;
-          deps.mcpIdle.cancel();
+          mcpIdle.cancel();
           state.runningSessions.add(sessionId);
           yield* guards.startTurn(sessionId);
         } else {

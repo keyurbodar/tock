@@ -10,6 +10,10 @@ export class DoInstance extends Context.Service<
   {
     readonly ctx: DurableObjectState;
     readonly harness: PiHarness;
+    /** Starts the DO's lifecycle (scheduler, harness, MCP client) once; later calls wait for the first. */
+    readonly lifecycle: { readonly start: () => Promise<void> };
+    /** The owner the latest socket or request named. */
+    readonly owner: () => string;
   }
 >()("@kiko/server/do/DoInstance") {}
 

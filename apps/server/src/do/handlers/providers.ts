@@ -1,19 +1,14 @@
 import * as Effect from "effect/Effect";
 import { DomainEvents } from "../../platform/DomainEvents.js";
 import { Models } from "../../runtime/Models.js";
-import * as ops from "../session-ops.js";
-import { DoContext } from "./DoContext.js";
+import { SessionOps } from "../SessionOps.js";
 import { toRpcFailure } from "./failure.js";
 import type { Payload } from "./types.js";
 
 /** A newly connected provider may become the owner's default model; clients refetch their model lists. */
 const providerConnected = Effect.fnUntraced(function* (providerId: string) {
-  const ctx = yield* DoContext;
   const events = yield* DomainEvents;
-  yield* Effect.tryPromise({
-    try: () => ops.syncDefaultModelOnProviderConnect(ctx, providerId),
-    catch: toRpcFailure,
-  });
+  yield* (yield* SessionOps).adoptConnectedProvider(providerId).pipe(Effect.mapError(toRpcFailure));
   yield* events.announce("domain.changed", { domain: "models", action: "upsert", id: providerId });
 });
 

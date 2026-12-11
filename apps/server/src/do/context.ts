@@ -2,7 +2,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
 import { type ConversationId, type EntryRecord, type TaskId } from "@earendil-works/pi-durable";
 import { ROOT_SESSION, type PiHarness, type PiReceipt } from "agents/harness/pi";
-import { fileParts, newChatId, type Mention, type ThreadMeta } from "@kiko/protocol";
+import { fileParts, newChatId, type Mention } from "@kiko/protocol";
 import type { Pipelines } from "../automation/Pipelines.js";
 import type { Followups } from "../automation/Followups.js";
 import type { Push } from "../automation/Push.js";
@@ -85,20 +85,8 @@ export interface KikoContext {
   readonly getOwner: () => string;
   readonly conversations: Conversations["Service"];
   readonly startLifecycle: () => Promise<void>;
-  readonly modelsReadyNow: () => Promise<void>;
   readonly announce: (event: string, payload: unknown) => void;
-  readonly broadcastMeta: (threadId: string, meta: ThreadMeta) => void;
   readonly wakeSession: (opts: WakeSessionOptions) => Promise<PiReceipt>;
-  readonly beginWake: (sessionId: string) => void;
-  readonly endWake: (sessionId: string) => void;
-  readonly chatPrompt: (
-    text: string,
-    sessionId: string,
-  ) => Promise<{ status: string; text?: string; reason?: string }>;
-  readonly endRun: (sessionId: string) => Promise<void>;
-  readonly refreshModels: (
-    providers?: readonly string[],
-  ) => Promise<{ refreshed: boolean; errorCount: number }>;
   readonly syncSessionModel: (sessionId: string) => Promise<void>;
   readonly notifyOwner: (
     title: string,

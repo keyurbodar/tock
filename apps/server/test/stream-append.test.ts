@@ -84,7 +84,7 @@ describe("streaming append deltas", () => {
 
     let seq = 0;
     const fakes = Layer.mergeAll(
-      Layer.succeed(DoInstance, DoInstance.of({ ctx: { getWebSockets: () => [ws] } as unknown as DurableObjectState, harness: {} as never })),
+      Layer.succeed(DoInstance, DoInstance.of({ ctx: { getWebSockets: () => [ws] } as unknown as DurableObjectState, harness: {} as never, lifecycle: { start: async () => undefined }, owner: () => "owner@test" })),
       Layer.succeed(
         DoState,
         DoState.of({

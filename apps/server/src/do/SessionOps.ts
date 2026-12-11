@@ -1,0 +1,434 @@
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { getSupportedThinkingLevels, type ModelThinkingLevel } from "@earendil-works/pi-ai";
+import type { EntryRecord } from "@earendil-works/pi-durable";
+import { fileParts, MAIN_THREAD_ID, splitMentions } from "@kiko/protocol";
+import { ROOT_SESSION, type PiReceipt } from "agents/harness/pi";
+import * as DateTime from "effect/DateTime";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import { Push } from "../automation/Push.js";
+import { Routines } from "../automation/Routines.js";
+import { isWithinQuietHours } from "../automation/schedule.js";
+import { nameChannel } from "../channels/namer.js";
+import { Threads } from "../channels/Threads.js";
+import { Backup } from "../files/Backup.js";
+import { Files } from "../files/Files.js";
+import type { InvalidBackup } from "../files/backup-shared.js";
+import { Memory } from "../memory/Memory.js";
+import { Notes } from "../memory/Notes.js";
+import { DoEnv } from "../platform/DoEnv.js";
+import { DoStorage } from "../platform/DoStorage.js";
+import { encodeJson } from "../platform/Json.js";
+import { Guards } from "../runtime/Guards.js";
+import { allowedSpec, chatModelSpec, defaultModelSpec, parseModelSpec, resolveModel, usesDemo } from "../runtime/model-spec.js";
+import { Models } from "../runtime/Models.js";
+import { Settings, type InvalidSetting } from "../storage/Settings.js";
+import { Vault } from "../storage/Vault.js";
+import type { NotificationUrgency, NotifyResult, OwnerSettings, ThinkingLevelOption, WakeSessionOptions } from "../types.js";
+import { DoInstance, pi, type PiError } from "./DoInstance.js";
+import { DoState, type IdleCloser } from "./DoState.js";
+import { ensureLiveSession } from "./live-session.js";
+import { RunState } from "./RunState.js";
+import { StreamHub } from "./StreamHub.js";
+import { buildUserInput } from "./user-input.js";
+
+const VALID_THINKING_LEVELS = new Set<ThinkingLevelOption>(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+
+/** A model spec this deployment cannot parse or does not allow. */
+export class InvalidModelSpec extends Schema.TaggedError<InvalidModelSpec>()("InvalidModelSpec", {
+  message: Schema.String,
+}) {}
+
+type ScheduleError = Effect.Error<ReturnType<Routines["Service"]["resyncAll"]>>;
+type TurnError = PiError | InvalidModelSpec;
+
+export interface ModelChoice {
+  readonly provider: string;
+  readonly id: string;
+  readonly name: string;
+  readonly reasoning: boolean;
+  readonly thinkingLevels: ModelThinkingLevel[];
+  readonly contextWindow: number;
+  readonly cost: { readonly input: number; readonly output: number };
+}
+
+/**
+ * How a turn reaches pi: waking a session with a message, prompting it inline, ending its run, and the model and settings
+ * a turn runs on, plus what a finished turn leaves behind (a name, a notification, consolidated memory).
+ */
+export class SessionOps extends Context.Service<
+  SessionOps,
+  {
+    readonly wake: (opts: WakeSessionOptions) => Effect.Effect<PiReceipt & { readonly sessionId?: string }, TurnError>;
+    readonly prompt: (
+      text: string,
+      sessionId: string,
+      opts?: { readonly model?: string; readonly thinkingLevel?: ThinkingLevelOption; readonly threadId?: string | null },
+    ) => Effect.Effect<{ status: string; text?: string; reason?: string }, TurnError>;
+    /** A scheduled follow-up wakes its session in the background with the note. */
+    readonly followup: (sessionId: string, note: string) => Effect.Effect<void, TurnError>;
+    readonly endRun: (sessionId: string) => Effect.Effect<void, PiError>;
+    /** Points a session at the model its chat (or the owner's settings) chose, if pi does not run it already. */
+    readonly syncModel: (sessionId: string) => Effect.Effect<void, PiError>;
+    readonly configure: (
+      sessionId: string,
+      opts: { readonly model?: string; readonly thinkingLevel?: ThinkingLevelOption },
+    ) => Effect.Effect<{ sessionId: string; model?: { provider: string; id: string }; thinkingLevel?: ThinkingLevelOption }, TurnError>;
+    readonly updateSettings: (
+      patch: Partial<Omit<OwnerSettings, "updatedAt">>,
+    ) => Effect.Effect<OwnerSettings, InvalidModelSpec | InvalidSetting | PiError | ScheduleError>;
+    readonly listModels: (provider?: string) => Effect.Effect<ModelChoice[], PiError>;
+    readonly refreshModels: (providers?: readonly string[]) => Effect.Effect<{ refreshed: boolean; errorCount: number }, PiError>;
+    /** A newly connected provider becomes the default model when the current one is unset or not connected. */
+    readonly adoptConnectedProvider: (providerId: string) => Effect.Effect<void, PiError | InvalidSetting>;
+    readonly nameThread: (sessionId: string, text: string, preferredModel?: string) => Effect.Effect<void, PiError>;
+    readonly notifyOwner: (title: string, body: string, urgency?: NotificationUrgency, sessionId?: string) => Effect.Effect<NotifyResult>;
+    readonly consolidateMemory: (sessionId: string, preloaded?: readonly EntryRecord[]) => Effect.Effect<void, PiError>;
+    readonly importBackup: (bytes: Uint8Array) => Effect.Effect<{ restored: Record<string, number> }, InvalidBackup | ScheduleError | PiError>;
+  }
+>()("@kiko/server/do/SessionOps") {}
+
+export const layer = (mcpIdle: IdleCloser) =>
+  Layer.effect(
+    SessionOps,
+    Effect.gen(function* () {
+      const { harness, lifecycle } = yield* DoInstance;
+      const env = yield* DoEnv;
+      const state = yield* DoState;
+      const hub = yield* StreamHub;
+      const runs = yield* RunState;
+      const threads = yield* Threads;
+      const settings = yield* Settings;
+      const guards = yield* Guards;
+      const models = yield* Models;
+      const routines = yield* Routines;
+      const memory = yield* Memory;
+      const vault = yield* Vault;
+      const notes = yield* Notes;
+      const push = yield* Push;
+      const backup = yield* Backup;
+
+      // What resolving a session and reading its attached files need, for the helpers outside this layer.
+      const turnContext = yield* Effect.context<DoInstance | DoStorage | Threads | Files>();
+      const ready = Effect.asVoid(models.ready());
+      const connectedProviders = pi(() => models.credentials.list()).pipe(Effect.map((creds) => new Set(creds.map((c) => c.providerId))));
+
+      const syncModel = Effect.fn("SessionOps.syncModel")(function* (sessionId: string) {
+        yield* ready;
+        const chCfg = (yield* threads.channelConfigBySession(sessionId))?.config;
+        const configuredProviders = yield* connectedProviders.pipe(Effect.orElseSucceed(() => new Set<string>()));
+        const configuredSpec = chCfg?.model ?? (yield* settings.get()).model;
+        let spec: string | null = null;
+        if (configuredSpec) {
+          const parsedCandidate = parseModelSpec(configuredSpec);
+          if (
+            parsedCandidate &&
+            resolveModel(models.registry, configuredSpec, env) &&
+            (configuredProviders.size === 0 || configuredProviders.has(parsedCandidate.provider))
+          ) {
+            spec = configuredSpec;
+          }
+        }
+        if (!spec && configuredProviders.size > 0) {
+          for (const providerId of configuredProviders) {
+            const first = models.registry.getModels(providerId)?.[0];
+            if (first) {
+              spec = `${providerId}/${first.id}`;
+              break;
+            }
+          }
+        }
+        if (!spec) {
+          const fallback = chatModelSpec(env, configuredSpec);
+          spec = resolveModel(models.registry, fallback, env) ? fallback : defaultModelSpec(env);
+        }
+        const parsed = parseModelSpec(spec);
+        const thinking =
+          chCfg?.thinkingLevel && VALID_THINKING_LEVELS.has(chCfg.thinkingLevel as ThinkingLevelOption)
+            ? (chCfg.thinkingLevel as ThinkingLevelOption)
+            : undefined;
+        if (!parsed && !thinking) return;
+        const key = `${parsed?.provider ?? ""}/${parsed?.id ?? ""}|${thinking ?? ""}`;
+        if (state.syncedModels.get(sessionId) === key) return;
+        if (thinking) {
+          const conv = yield* pi(() => harness.conversation(sessionId));
+          yield* pi(() =>
+            conv.configure(
+              { ...(parsed ? { model: { provider: parsed.provider, modelId: parsed.id } } : {}), thinkingLevel: thinking },
+              BACKGROUND_CONTEXT,
+            ),
+          );
+        } else if (parsed) {
+          yield* pi(() => harness.session(sessionId).setModel(parsed));
+        }
+        state.syncedModels.set(sessionId, key);
+      });
+
+      const configure = Effect.fn("SessionOps.configure")(function* (
+        sessionId: string,
+        opts: { readonly model?: string; readonly thinkingLevel?: ThinkingLevelOption },
+      ) {
+        yield* pi(() => lifecycle.start());
+        const conv = yield* pi(() => harness.conversation(sessionId));
+        const parsedModel = opts.model ? parseModelSpec(allowedSpec(env, opts.model)) : undefined;
+        if (opts.model && !parsedModel) return yield* new InvalidModelSpec({ message: "invalid_model_spec" });
+        yield* pi(() =>
+          conv.configure(
+            {
+              ...(parsedModel ? { model: { provider: parsedModel.provider, modelId: parsedModel.id } } : {}),
+              ...(opts.thinkingLevel ? { thinkingLevel: opts.thinkingLevel } : {}),
+            },
+            BACKGROUND_CONTEXT,
+          ),
+        );
+        // Persist onto the thread row so reloads (syncModel reads the channel
+        // config) keep the choice, and broadcast thread.meta so other tabs follow.
+        const threadId = (yield* threads.threadOfSession(sessionId)) ?? (sessionId === ROOT_SESSION ? MAIN_THREAD_ID : undefined);
+        if (threadId) {
+          const prev = yield* threads.channelConfig(threadId);
+          const modelChanged = opts.model !== undefined && prev?.model !== opts.model;
+          const thinkingChanged = opts.thinkingLevel !== undefined && prev?.thinkingLevel !== opts.thinkingLevel;
+          if (prev && (modelChanged || thinkingChanged)) {
+            yield* threads.configureChannel(threadId, {
+              ...(opts.model !== undefined ? { model: opts.model } : {}),
+              ...(opts.thinkingLevel !== undefined ? { thinkingLevel: opts.thinkingLevel } : {}),
+            });
+            const meta = yield* threads.meta(threadId);
+            if (meta) yield* hub.announce("thread.meta", { threadId, meta });
+          }
+        }
+        return { sessionId, model: parsedModel ?? undefined, thinkingLevel: opts.thinkingLevel };
+      });
+
+      const prepareWake = Effect.fn("SessionOps.prepareWake")(function* (opts: WakeSessionOptions, watch: boolean) {
+        // A new turn is starting: its eventual !busy view must settle again even
+        // if this instance already reconciled the previous idle view.
+        state.reconciledSessions.delete(opts.sessionId);
+        mcpIdle.cancel();
+        if (opts.background) state.backgroundSessions.add(opts.sessionId);
+        else state.backgroundSessions.delete(opts.sessionId);
+        yield* runs.writeRunContext(opts.sessionId, opts.runContextQuery ?? opts.text, opts.visualContext ?? "");
+        if (opts.model || opts.thinkingLevel) {
+          yield* configure(opts.sessionId, { model: opts.model, thinkingLevel: opts.thinkingLevel });
+        } else if (opts.useBackgroundModel) {
+          const cfg = yield* settings.get();
+          const bg = parseModelSpec(chatModelSpec(env, cfg.backgroundModel || env.BACKGROUND_MODEL || cfg.model));
+          if (bg) yield* pi(() => harness.session(opts.sessionId).setModel(bg));
+          else yield* syncModel(opts.sessionId);
+        } else if (!opts.skipModelSync) {
+          yield* syncModel(opts.sessionId);
+        }
+        if (watch) yield* hub.ensureSessionWatch(opts.sessionId);
+        yield* guards.startTurn(opts.sessionId);
+      });
+
+      const wake = Effect.fn("SessionOps.wake")(function* (opts: WakeSessionOptions) {
+        const live = yield* ensureLiveSession(opts.sessionId, opts.threadId ?? (yield* threads.threadOfSession(opts.sessionId))).pipe(
+          Effect.provideContext(turnContext),
+        );
+        state.wakingSessions.add(live);
+        return yield* Effect.gen(function* () {
+          yield* prepareWake({ ...opts, sessionId: live }, true);
+          const input = yield* buildUserInput(opts.text).pipe(Effect.provideContext(turnContext));
+          const receipt = yield* pi(() =>
+            harness.submit(input, {
+              session: live,
+              ...(opts.operationId ? { operationId: opts.operationId } : {}),
+              ...(opts.onAbort ? { onAbort: opts.onAbort } : {}),
+              ...(opts.entry ? { entry: opts.entry } : {}),
+            }),
+          );
+          state.lastOperationId.set(live, String(receipt.operationId));
+          yield* hub.ensureSessionWatch(live);
+          return { ...receipt, sessionId: live };
+        }).pipe(Effect.ensuring(Effect.sync(() => state.wakingSessions.delete(live))));
+      });
+
+      const prompt = Effect.fn("SessionOps.prompt")(function* (
+        text: string,
+        sessionId: string,
+        opts?: { readonly model?: string; readonly thinkingLevel?: ThinkingLevelOption; readonly threadId?: string | null },
+      ) {
+        yield* pi(() => lifecycle.start());
+        const live = yield* ensureLiveSession(sessionId, opts?.threadId ?? (yield* threads.threadOfSession(sessionId))).pipe(
+          Effect.provideContext(turnContext),
+        );
+        yield* prepareWake(
+          { sessionId: live, threadId: opts?.threadId ?? null, text, model: opts?.model, thinkingLevel: opts?.thinkingLevel },
+          yield* hub.viewed(live),
+        );
+        const res = yield* pi(() => harness.prompt(text, { session: live }));
+        if (res.text) yield* guards.noteSpoke(live);
+        return { status: res.status, text: res.text, reason: res.reason };
+      });
+
+      const endRun = Effect.fn("SessionOps.endRun")(function* (sessionId: string) {
+        yield* pi(() => harness.abort({ session: sessionId }));
+        const ask = yield* runs.getPendingAsk(sessionId);
+        if (ask) yield* runs.trackAsk(sessionId, ask.taskId, null);
+        if (state.runningSessions.delete(sessionId)) yield* hub.announce("session.status", { sessionId, busy: false });
+      });
+
+      const notifyOwner = Effect.fn("SessionOps.notifyOwner")(function* (
+        title: string,
+        body: string,
+        urgency: NotificationUrgency = "normal",
+        sessionId?: string,
+      ) {
+        const cfg = yield* settings.get();
+        const today = DateTime.toDateUtc(yield* DateTime.now);
+        const now = today.getTime();
+        if (isWithinQuietHours(today, cfg.timezone, cfg.quietHoursStart, cfg.quietHoursEnd) && urgency !== "urgent") {
+          const queued = yield* push.enqueue(title, body, urgency);
+          yield* hub.announce("notification.queued", queued);
+          return { delivered: false, queued: true, urgency } satisfies NotifyResult;
+        }
+        yield* notes.put([{ id: `push:${now}`, chat: sessionId ?? null, tone: urgency === "urgent" ? "needs" : "done", title, body, at: now }]);
+        yield* hub.announce("notification.push", { title, body, urgency, ts: now, ...(sessionId ? { sessionId } : {}) });
+        if ((yield* hub.watchers) === 0) yield* push.deliverOffline(title, body, urgency, sessionId);
+        return { delivered: true, queued: false, urgency } satisfies NotifyResult;
+      });
+
+      const consolidateMemory = Effect.fn("SessionOps.consolidateMemory")(function* (sessionId: string, preloaded?: readonly EntryRecord[]) {
+        const cfg = yield* settings.get();
+        if (cfg.memoryPaused) return;
+        yield* ready;
+        const entries = preloaded
+          ? preloaded.slice(-20)
+          : [...(yield* pi(() => harness.session(sessionId).entries({ order: "descending" }, 20))).items].reverse();
+        if (entries.length === 0) return;
+        const spec = chatModelSpec(env, cfg.backgroundModel || cfg.model);
+        const model = usesDemo(spec) ? undefined : resolveModel(models.registry, spec, env);
+        if (!model) return;
+        const channelId = (yield* threads.channelConfigBySession(sessionId))?.threadId ?? null;
+        const transcript = (yield* Effect.forEach(entries, encodeJson)).join("\n");
+        yield* memory.consolidateWithModel(models.registry, model, sessionId, transcript, (text) => vault.redact(text), channelId).pipe(
+          Effect.catch((failure) =>
+            Effect.gen(function* () {
+              yield* memory.recordConsolidationFailure(sessionId, failure.message);
+              yield* Effect.logWarning(`consolidateSessionMemory failed for ${sessionId}`, failure.message);
+            }),
+          ),
+        );
+      });
+
+      const nameThread = Effect.fn("SessionOps.nameThread")(function* (sessionId: string, text: string, preferredModel?: string) {
+        const threadId = yield* threads.thread(sessionId);
+        if (threadId === MAIN_THREAD_ID || (yield* threads.named(threadId)) || state.naming.has(threadId)) return;
+        state.naming.add(threadId);
+        yield* Effect.gen(function* () {
+          yield* ready;
+          const cfg = yield* settings.get();
+          const spec = chatModelSpec(env, cfg.backgroundModel || env.BACKGROUND_MODEL || preferredModel || cfg.model);
+          const resolved = resolveModel(models.registry, spec, env);
+          const model = resolved && !String(resolved.api).startsWith("faux") ? resolved : undefined;
+          const plain = splitMentions(text)
+            .map((p) => (typeof p === "string" ? p : p.kind === "file" ? fileParts(p.value).name : p.kind === "channel" ? "" : p.value))
+            .join("");
+          const named = yield* pi(() =>
+            nameChannel(
+              plain,
+              model
+                ? async (systemPrompt, prompt, signal) => {
+                    const reply = await models.registry.completeSimple(
+                      model,
+                      { systemPrompt, messages: [{ role: "user", content: prompt, timestamp: Date.now() }] },
+                      { sessionId: `kiko-name-${sessionId}`, signal },
+                    );
+                    return reply.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+                  }
+                : null,
+            ),
+          );
+          const meta = yield* threads.name(threadId, named);
+          if (meta) yield* hub.announce("thread.meta", { threadId, meta });
+        }).pipe(Effect.ensuring(Effect.sync(() => state.naming.delete(threadId))));
+      });
+
+      const listModels = Effect.fn("SessionOps.listModels")(function* (provider?: string) {
+        yield* ready;
+        const providers = provider
+          ? [provider]
+          : yield* Effect.map(connectedProviders, (connected) => models.registry.getProviders().map((p) => p.id).filter((id) => connected.has(id)));
+        return providers.flatMap((pid) =>
+          models.registry.getModels(pid).map(
+            (m): ModelChoice => ({
+              provider: m.provider,
+              id: m.id,
+              name: m.name,
+              reasoning: m.reasoning,
+              thinkingLevels: getSupportedThinkingLevels(m),
+              contextWindow: m.contextWindow,
+              cost: { input: m.cost.input, output: m.cost.output },
+            }),
+          ),
+        );
+      });
+
+      return SessionOps.of({
+        wake,
+        prompt,
+        followup: Effect.fn("SessionOps.followup")(function* (sessionId: string, note: string) {
+          yield* guards.resetSlice();
+          yield* wake({
+            sessionId,
+            threadId: (yield* threads.threadOfSession(sessionId)) ?? null,
+            text: `[scheduled-followup] ${note}`,
+            runContextQuery: note,
+            background: true,
+            entry: { kind: "kiko.followup", data: { note } },
+          });
+        }),
+        endRun,
+        syncModel,
+        configure,
+        updateSettings: Effect.fn("SessionOps.updateSettings")(function* (patch: Partial<Omit<OwnerSettings, "updatedAt">>) {
+          yield* pi(() => lifecycle.start());
+          for (const k of ["model", "backgroundModel"] as const) {
+            if (patch[k] && !allowedSpec(env, patch[k])) return yield* new InvalidModelSpec({ message: "invalid_model_spec" });
+          }
+          const updated = yield* settings.update(patch);
+          const parsed = patch.model ? parseModelSpec(patch.model) : undefined;
+          if (parsed) {
+            yield* pi(() => harness.session(ROOT_SESSION).setModel(parsed));
+            state.syncedModels.set(ROOT_SESSION, `${parsed.provider}/${parsed.id}`);
+          }
+          if (patch.proactiveHeartbeat !== undefined || patch.morningBriefTime !== undefined || patch.timezone !== undefined) {
+            yield* routines.syncBuiltins(updated, patch.timezone !== undefined);
+          }
+          return updated;
+        }),
+        listModels,
+        refreshModels: Effect.fn("SessionOps.refreshModels")(function* (providers?: readonly string[]) {
+          yield* pi(() => lifecycle.start());
+          yield* ready;
+          const res = yield* pi(() => models.registry.refresh({ providers: providers ? [...providers] : undefined, force: true }));
+          return { refreshed: !res.aborted, errorCount: res.errors.size };
+        }),
+        adoptConnectedProvider: Effect.fn("SessionOps.adoptConnectedProvider")(function* (providerId: string) {
+          yield* ready;
+          const providerModels = models.registry.getModels(providerId);
+          if (providerModels.length === 0) return;
+          const connected = yield* connectedProviders;
+          const current = (yield* settings.get()).model;
+          const currentProvider = current ? parseModelSpec(current)?.provider : undefined;
+          if (currentProvider && connected.has(currentProvider)) return;
+          const preferred = providerModels.find((m) => m.reasoning) ?? providerModels[0]!;
+          yield* settings.update({ model: `${preferred.provider}/${preferred.id}` });
+          yield* hub.announce("domain.changed", { domain: "settings", action: "upsert", id: "default" });
+        }),
+        nameThread,
+        notifyOwner,
+        consolidateMemory,
+        importBackup: Effect.fn("SessionOps.importBackup")(function* (bytes: Uint8Array) {
+          yield* pi(() => lifecycle.start());
+          const result = yield* backup.importZip(bytes);
+          yield* memory.invalidateCaches();
+          yield* routines.resyncAll((yield* settings.get()).timezone);
+          return result;
+        }),
+      });
+    }),
+  );

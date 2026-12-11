@@ -4,12 +4,14 @@ import * as Effect from "effect/Effect";
 import { summarizeSend } from "../../channels/summary.js";
 import { Threads } from "../../channels/Threads.js";
 import { DomainEvents } from "../../platform/DomainEvents.js";
+import { DoInstance } from "../DoInstance.js";
+import { DoState } from "../DoState.js";
+import { DoWork } from "../DoWork.js";
 import { ANSWER_SEND_WINDOW_MS, RunState } from "../RunState.js";
-import * as ops from "../session-ops.js";
+import { SessionOps } from "../SessionOps.js";
 import { publicEntries } from "../stream-diff.js";
-import { boundSession, sendSession, sessionOf, takeOverAndFoldBacklog } from "./chat-session.js";
 import { StreamHub } from "../StreamHub.js";
-import { DoContext } from "./DoContext.js";
+import { boundSession, sendSession, sessionOf, takeOverAndFoldBacklog } from "./chat-session.js";
 import { promised, toRpcFailure } from "./failure.js";
 import type { Payload } from "./types.js";
 
@@ -26,16 +28,16 @@ const sanitizeVisualContext = (visualContext: string | undefined): string => {
 };
 
 /** Runs `work` with the session marked waking, so neither the MCP idle closer nor a watch stop treats it as idle. */
-const waking = <A, E, R>(ctx: DoContext["Service"], session: string, work: Effect.Effect<A, E, R>) =>
+const waking = <A, E, R>(state: DoState["Service"], session: string, work: Effect.Effect<A, E, R>) =>
   Effect.acquireUseRelease(
-    Effect.sync(() => ctx.beginWake(session)),
+    Effect.sync(() => state.wakingSessions.add(session)),
     () => work,
-    () => Effect.sync(() => ctx.endWake(session)),
+    () => Effect.sync(() => state.wakingSessions.delete(session)),
   );
 
 /** A chat's public transcript; a session no thread names has none. */
 const transcript = Effect.fn("Rpc.chat.transcript")(function* (session: string) {
-  const ctx = yield* DoContext;
+  const ctx = yield* DoInstance;
   const threads = yield* Threads;
   const bound = yield* threads.session((yield* threads.threadOfSession(session)) ?? session);
   return bound === undefined ? [] : publicEntries(yield* promised(() => ctx.harness.session(bound).messages()));
@@ -43,7 +45,8 @@ const transcript = Effect.fn("Rpc.chat.transcript")(function* (session: string) 
 
 export const chatHandlers = {
   "chat.send": Effect.fn("Rpc.chat.send")(function* (payload: Payload<"chat.send">) {
-    const ctx = yield* DoContext;
+    const state = yield* DoState;
+    const ops = yield* SessionOps;
     const hub = yield* StreamHub;
     const threads = yield* Threads;
     const session = yield* sendSession(payload.sessionId);
@@ -51,16 +54,16 @@ export const chatHandlers = {
     const threadId = yield* threads.thread(session);
     const now = yield* Clock.currentTimeMillis;
     const resumed = yield* threads.sent(threadId, summarizeSend(payload.text), now);
-    if (resumed) ctx.broadcastMeta(threadId, resumed);
+    if (resumed) yield* hub.announce("thread.meta", { threadId, meta: resumed });
     const ask = yield* (yield* RunState).getPendingAsk(session);
     const answeredAsk = ask?.answered === true && now - (ask.answeredAt ?? 0) < ANSWER_SEND_WINDOW_MS;
     const receipt = yield* waking(
-      ctx,
+      state,
       session,
       Effect.gen(function* () {
         const text = yield* takeOverAndFoldBacklog(session, payload.text, answeredAsk);
-        return yield* promised(() =>
-          ctx.wakeSession({
+        return yield* ops
+          .wake({
             sessionId: session,
             // Always carry the thread id so ensureLiveSession rebinds a healed fresh pi session to this thread
             // instead of spawning a ghost.
@@ -72,20 +75,20 @@ export const chatHandlers = {
             thinkingLevel: payload.thinkingLevel,
             operationId: payload.operationId,
             onAbort: "keep",
-          }),
-        );
+          })
+          .pipe(Effect.mapError(toRpcFailure));
       }),
     );
-    // Started at once, not on a forked fiber's later tick, so a quick turn's settle never broadcasts the thread before its name.
-    yield* Effect.sync(() =>
-      ctx.ctx.waitUntil(
-        ops.nameThread(ctx, session, payload.text, payload.model).catch((err) => console.warn(`nameThread(${session}) failed:`, err)),
-      ),
+    // Started at once, so a quick turn's settle never broadcasts the thread before its name.
+    yield* (yield* DoWork).start(
+      ops.nameThread(session, payload.text, payload.model).pipe(Effect.catch((failure) => Effect.logWarning(`nameThread(${session}) failed`, failure))),
     );
     return { ...receipt, queued: yield* hub.announceQueue(session).pipe(Effect.mapError(toRpcFailure)) };
   }),
   "chat.steer": Effect.fn("Rpc.chat.steer")(function* (payload: Payload<"chat.steer">) {
-    const ctx = yield* DoContext;
+    const { harness } = yield* DoInstance;
+    const state = yield* DoState;
+    const ops = yield* SessionOps;
     const hub = yield* StreamHub;
     const threads = yield* Threads;
     const session = yield* boundSession(payload.sessionId);
@@ -93,34 +96,34 @@ export const chatHandlers = {
     const target = queued.find((send) => send.operationId === payload.operationId);
     if (!target) return { accepted: false, queued };
     const receipt = yield* waking(
-      ctx,
+      state,
       session,
       Effect.gen(function* () {
-        yield* promised(() => ctx.harness.abort({ session, operationId: payload.operationId }));
-        yield* promised(() => ctx.harness.abort({ session }));
+        yield* promised(() => harness.abort({ session, operationId: payload.operationId }));
+        yield* promised(() => harness.abort({ session }));
         const threadId = (yield* threads.threadOfSession(session)) ?? null;
         const operationId = `${payload.operationId}:steer:${yield* Clock.currentTimeMillis}`;
-        return yield* promised(() => ctx.wakeSession({ sessionId: session, threadId, text: target.text, operationId, onAbort: "keep" }));
+        return yield* ops.wake({ sessionId: session, threadId, text: target.text, operationId, onAbort: "keep" }).pipe(Effect.mapError(toRpcFailure));
       }),
     );
     return { ...receipt, queued: yield* hub.announceQueue(session).pipe(Effect.mapError(toRpcFailure)) };
   }),
   "chat.abort": Effect.fn("Rpc.chat.abort")(function* (payload: Payload<"chat.abort">) {
-    const ctx = yield* DoContext;
+    const { harness } = yield* DoInstance;
     const hub = yield* StreamHub;
     const session = yield* sessionOf(payload.sessionId);
     if (session === undefined) return { aborted: false };
-    const aborted = yield* promised(() => ctx.harness.abort({ session, operationId: payload.operationId }));
+    const aborted = yield* promised(() => harness.abort({ session, operationId: payload.operationId }));
     if (payload.operationId === undefined) {
       const runs = yield* RunState;
       const ask = yield* runs.getPendingAsk(session);
       if (ask) yield* runs.trackAsk(session, ask.taskId, null);
       if ((yield* hub.queuedSends(session).pipe(Effect.mapError(toRpcFailure))).length > 0) {
         yield* hub.ensureSessionWatch(session).pipe(Effect.mapError(toRpcFailure));
-        yield* promised(() => ctx.harness.session(session).continue());
+        yield* promised(() => harness.session(session).continue());
       }
       if (!aborted) {
-        ctx.runningSessions.delete(session);
+        (yield* DoState).runningSessions.delete(session);
         yield* hub.clearLiveSent((yield* (yield* Threads).threadOfSession(session)) ?? session);
         yield* (yield* DomainEvents).announce("session.status", { sessionId: session, busy: false });
       }

@@ -4,11 +4,12 @@ import * as Schema from "effect/Schema";
 import { isThreadId, Threads } from "../../channels/Threads.js";
 import type { ThreadRow } from "../../channels/thread-row.js";
 import { DoSessions } from "../../platform/DoSessions.js";
-import * as ops from "../session-ops.js";
+import { DoInstance } from "../DoInstance.js";
+import { SessionOps } from "../SessionOps.js";
+import { StreamHub } from "../StreamHub.js";
 import { publicEntries } from "../stream-diff.js";
 import { SessionList } from "../SessionList.js";
 import { boundSession, newSession, sessionOf } from "./chat-session.js";
-import { DoContext } from "./DoContext.js";
 import { promised, toRpcFailure } from "./failure.js";
 import type { Payload } from "./types.js";
 
@@ -21,9 +22,10 @@ const threadPage = Effect.fn("Rpc.session.page")(function* (rows: readonly Threa
 
 export const sessionHandlers = {
   "session.configure": Effect.fn("Rpc.session.configure")(function* (payload: Payload<"session.configure">) {
-    const ctx = yield* DoContext;
     const session = yield* boundSession(payload.sessionId);
-    return yield* promised(() => ops.configureSession(ctx, session, { model: payload.model, thinkingLevel: payload.thinkingLevel }));
+    return yield* (yield* SessionOps)
+      .configure(session, { model: payload.model, thinkingLevel: payload.thinkingLevel })
+      .pipe(Effect.mapError(toRpcFailure));
   }),
   "session.list": Effect.fn("Rpc.session.list")(function* (_payload: Payload<"session.list">) {
     const listed = yield* (yield* SessionList).list;
@@ -38,7 +40,6 @@ export const sessionHandlers = {
     return yield* threadPage(yield* threads.search(payload.query, payload.limit ?? 20));
   }),
   "session.create": Effect.fn("Rpc.session.create")(function* (payload: Payload<"session.create">) {
-    const ctx = yield* DoContext;
     const threads = yield* Threads;
     const session = yield* newSession();
     const requested = payload.threadId;
@@ -47,14 +48,14 @@ export const sessionHandlers = {
         ? yield* Effect.as(threads.bind(requested, session), requested)
         : yield* threads.thread(session);
     const title = payload.title?.trim();
-    if (title) ctx.broadcastMeta(threadId, yield* threads.update(threadId, { title }));
+    if (title) yield* (yield* StreamHub).announce("thread.meta", { threadId, meta: yield* threads.update(threadId, { title }) });
     return { id: threadId };
   }),
   "session.messages": Effect.fn("Rpc.session.messages")(function* (payload: Payload<"session.messages">) {
-    const ctx = yield* DoContext;
+    const { harness } = yield* DoInstance;
     const session = yield* sessionOf(payload.sessionId);
     if (session === undefined) return [];
-    return publicEntries(yield* promised(() => ctx.harness.messages({ session })));
+    return publicEntries(yield* promised(() => harness.messages({ session })));
   }),
   "owner.get": Effect.fn("Rpc.owner.get")(function* (_payload: Payload<"owner.get">) {
     const email = yield* (yield* DoSessions).owner;

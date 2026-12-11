@@ -2,10 +2,11 @@ import { RpcFailure } from "@kiko/protocol";
 import { ROOT_SESSION } from "agents/harness/pi";
 import * as Effect from "effect/Effect";
 import { isThreadId, Threads } from "../../channels/Threads.js";
-import { isMissingPiSessionError } from "../DoInstance.js";
+import { DoInstance, isMissingPiSessionError } from "../DoInstance.js";
+import { DoState } from "../DoState.js";
 import { RunState } from "../RunState.js";
+import { SessionOps } from "../SessionOps.js";
 import { StreamHub } from "../StreamHub.js";
-import { DoContext } from "./DoContext.js";
 import { promised, toRpcFailure } from "./failure.js";
 
 /**
@@ -27,9 +28,9 @@ export const boundSession = Effect.fn("Rpc.boundSession")(function* (chat: strin
 
 /** A fresh pi session, on the model its chat would run. */
 export const newSession = Effect.fn("Rpc.newSession")(function* () {
-  const ctx = yield* DoContext;
-  const session = String((yield* promised(() => ctx.harness.sessions.create())).id);
-  yield* promised(() => ctx.syncSessionModel(session));
+  const { harness } = yield* DoInstance;
+  const session = String((yield* promised(() => harness.sessions.create())).id);
+  yield* (yield* SessionOps).syncModel(session).pipe(Effect.mapError(toRpcFailure));
   return session;
 });
 
@@ -39,12 +40,12 @@ export const newSession = Effect.fn("Rpc.newSession")(function* () {
  */
 export const sendSession = Effect.fn("Rpc.sendSession")(function* (chat: string | undefined) {
   if (chat === undefined || !isThreadId(chat)) return chat ?? ROOT_SESSION;
-  const ctx = yield* DoContext;
+  const { harness } = yield* DoInstance;
   const threads = yield* Threads;
   const known = yield* threads.session(chat);
   if (known === ROOT_SESSION) return known;
   if (known !== undefined) {
-    const lost = yield* promised(() => ctx.harness.session(known).messages()).pipe(
+    const lost = yield* promised(() => harness.session(known).messages()).pipe(
       Effect.match({ onSuccess: () => false, onFailure: isMissingPiSessionError }),
     );
     if (!lost) return known;
@@ -63,7 +64,8 @@ export const takeOverAndFoldBacklog = Effect.fn("Rpc.takeOverAndFoldBacklog")(fu
   text: string,
   answeredAsk: boolean,
 ) {
-  const ctx = yield* DoContext;
+  const { harness } = yield* DoInstance;
+  const state = yield* DoState;
   const hub = yield* StreamHub;
   const doc = (kind: string) => hub.conversationDoc(session, kind);
   const [live, inbox] = yield* Effect.all(
@@ -79,12 +81,12 @@ export const takeOverAndFoldBacklog = Effect.fn("Rpc.takeOverAndFoldBacklog")(fu
     !answeredAsk &&
     ((live as { run?: unknown } | undefined)?.run !== undefined ||
       (yield* (yield* RunState).getPendingAsk(session)) !== undefined ||
-      ctx.runningSessions.has(session));
-  if (shouldEnd) yield* promised(() => ctx.endRun(session));
+      state.runningSessions.has(session));
+  if (shouldEnd) yield* (yield* SessionOps).endRun(session).pipe(Effect.mapError(toRpcFailure));
   if (!(inbox as { items?: readonly unknown[] } | undefined)?.items?.length) return text;
   const backlog = yield* hub.queuedSends(session, shouldEnd ? undefined : inbox).pipe(Effect.mapError(toRpcFailure));
   if (backlog.length === 0) return text;
-  yield* promised(() => Promise.all(backlog.map((send) => ctx.harness.abort({ session, operationId: send.operationId }))));
+  yield* promised(() => Promise.all(backlog.map((send) => harness.abort({ session, operationId: send.operationId }))));
   const threadId = yield* (yield* Threads).thread(session);
   yield* hub.change(threadId, { placed: backlog.map((send) => ({ operationId: send.operationId, entryId: "folded" })), queued: [] });
   return [...backlog.map((send) => send.text), text].join("\n\n");

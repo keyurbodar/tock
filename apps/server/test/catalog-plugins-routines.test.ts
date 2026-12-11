@@ -5,7 +5,8 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { McpClientCapability } from "../src/platform/DoMcpClient.js";
 import { Threads as ThreadsService, type Threads } from "../src/channels/Threads.js";
-import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
+import type { DoRuntime } from "../src/do/runtime.js";
+import { SessionOps } from "../src/do/SessionOps.js";
 import type { MCPClientManager } from "agents/mcp/client";
 import type { AppEvent, DomainChangedPayload } from "@kiko/protocol";
 import type { DoScheduler } from "../src/platform/DoTasks.js";
@@ -2020,16 +2021,15 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
 
       // 4. Orphaned / missing Pi session auto-healing in TockDO.wakeSession
       await runInDurableObject(client.stub, async (instance: TockDO, state) => {
-        const inner = instance as unknown as {
+        const held = instance as unknown as {
           threads: Threads["Service"];
-          domain: DomainRuntime;
-          wakeSession: (opts: {
-            sessionId: string;
-            threadId?: string | null;
-            text: string;
-            background?: boolean;
-          }) => Promise<{ operationId: string; sessionId?: string }>;
+          domain: DoRuntime;
           harness: { conversation(id: string): Promise<unknown> };
+        };
+        const inner = {
+          ...held,
+          wakeSession: (opts: { sessionId: string; threadId?: string | null; text: string; background?: boolean }) =>
+            held.domain.runPromise(SessionOps.use((ops) => ops.wake(opts))),
         };
         const orphanThreadId = CHAT_A;
         inner.domain.runSync(inner.threads.bind(orphanThreadId, "999999"));
