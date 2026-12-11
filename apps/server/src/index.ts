@@ -19,7 +19,7 @@ import { DEFAULT_LOCAL_OWNER, isWebSocketUpgrade, resolveRequestOwner } from "./
 import * as AccessVerifier from "./security/AccessVerifier.js";
 import { corsPreflight, withCors } from "./security/cors.js";
 import { workerRuntime } from "./security/runtime.js";
-import { call } from "./http/boundary.js";
+import { attempt } from "./http/boundary.js";
 import { handleLink } from "./http/links.js";
 import { fixtureFetch } from "./http/link-fixtures.js";
 import { decodePathId, parseJsonBody, readCappedOr413 } from "./lib/http.js";
@@ -124,7 +124,7 @@ const upgradeWebSocket = Effect.fnUntraced(function* (request: Request, stub: To
   const headers = new Headers(request.headers);
   headers.delete("sec-websocket-protocol");
   headers.set("x-kiko-owner", owner);
-  const upgraded = yield* call(() => stub.fetch(new Request(request.url, { method: request.method, headers })));
+  const upgraded = yield* Effect.promise(() => stub.fetch(new Request(request.url, { method: request.method, headers })));
   if (upgraded.status !== 101 || !offeredWsProtocols(request.headers.get("sec-websocket-protocol")).includes(KIKO_WS_PROTOCOL)) {
     return upgraded;
   }
@@ -139,7 +139,7 @@ const upgradeWebSocket = Effect.fnUntraced(function* (request: Request, stub: To
 const serveAssets = Effect.fn("Worker.assets")(function* (request: Request, url: URL, env: Env) {
   const assets = env.ASSETS;
   if (url.pathname.startsWith("/assets/") && assets) {
-    const asset = yield* call(() => assets.fetch(request));
+    const asset = yield* Effect.promise(() => assets.fetch(request));
     if (asset.headers.get("content-type")?.startsWith("text/html")) {
       return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
     }
@@ -162,7 +162,7 @@ const serveAssets = Effect.fn("Worker.assets")(function* (request: Request, url:
       url.pathname.startsWith("/oauth/") ||
       url.pathname.startsWith("/.well-known/");
     if (!isWorkerPath) {
-      const asset = yield* call(() => assets.fetch(request));
+      const asset = yield* Effect.promise(() => assets.fetch(request));
       const isHtml = asset.headers.get("content-type")?.startsWith("text/html");
       if (url.pathname === "/sw.js" || isHtml) {
         return withCacheControl(asset, "no-cache", true);
@@ -177,12 +177,12 @@ const serveAssets = Effect.fn("Worker.assets")(function* (request: Request, url:
 const handlePublic = Effect.fn("Worker.public")(function* (request: Request, url: URL, env: Env, nowMs: number) {
   if (url.pathname.startsWith("/p/") && request.method === "GET") {
     const token = url.pathname.slice("/p/".length);
-    const verified = yield* call(() => verifyShareToken(token, env.VAULT_MASTER_KEY ?? "", nowMs));
+    const verified = yield* Effect.promise(() => verifyShareToken(token, env.VAULT_MASTER_KEY ?? "", nowMs));
     if (!verified) {
       return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
     }
     const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(verified.owner));
-    const rendered = yield* call(() => stub.renderSharedHtmlVisual(verified.visualId, verified.nonce, url.origin));
+    const rendered = yield* Effect.promise(() => stub.renderSharedHtmlVisual(verified.visualId, verified.nonce, url.origin));
     if (!rendered) {
       return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
     }
@@ -197,7 +197,7 @@ const handlePublic = Effect.fn("Worker.public")(function* (request: Request, url
   }
 
   if (url.pathname === "/api/vitals" && request.method === "POST") {
-    yield* Effect.logInfo("vitals", (yield* call(() => request.text())).slice(0, 512));
+    yield* Effect.logInfo("vitals", (yield* Effect.promise(() => request.text())).slice(0, 512));
     return new Response(null, { status: 204 });
   }
 
@@ -213,17 +213,17 @@ const handlePublic = Effect.fn("Worker.public")(function* (request: Request, url
     const channelId = url.searchParams.get("channel") ?? undefined;
     const capped = yield* readCappedOr413(request, MAX_WEBHOOK_BYTES);
     if (!capped.ok) return capped.response;
-    const edgeAuth = yield* call(() => verifyEdgeWebhookRequest(request, capped.bytes, env, hookId, token));
+    const edgeAuth = yield* Effect.promise(() => verifyEdgeWebhookRequest(request, capped.bytes, env, hookId, token));
     if (!edgeAuth.ok) {
       return Response.json({ ok: false, error: edgeAuth.error }, { status: edgeAuth.status });
     }
     const rawBody = new TextDecoder().decode(capped.bytes);
     const payload = capped.bytes.byteLength > 0 ? decodeJsonBody(rawBody) : Option.some<unknown>({});
     if (Option.isNone(payload)) return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
-    const deliveryId = yield* call(() => extractDeliveryId(request.headers, capped.bytes));
+    const deliveryId = yield* Effect.promise(() => extractDeliveryId(request.headers, capped.bytes));
     const headers = normalizeHeaders(request.headers);
     const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(owner));
-    const res = yield* call(() => stub.enqueueWebhook({
+    const res = yield* Effect.promise(() => stub.enqueueWebhook({
       hookId,
       deliveryId,
       token,
@@ -246,12 +246,12 @@ const handleAuthed = Effect.fn("Worker.authed")(function* (request: Request, url
   const hint = locationHintFor(request);
   const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(owner), hint ? { locationHint: hint } : undefined);
 
-  if (url.pathname.startsWith("/mcp/oauth/")) return yield* call(() => stub.fetch(request));
+  if (url.pathname.startsWith("/mcp/oauth/")) return yield* Effect.promise(() => stub.fetch(request));
 
-  if (url.pathname === "/api/status" && request.method === "GET") return Response.json(yield* call(() => stub.getHealth()));
+  if (url.pathname === "/api/status" && request.method === "GET") return Response.json(yield* Effect.promise(() => stub.getHealth()));
 
   if (url.pathname === "/api/export" && request.method === "GET") {
-    const zipBytes = yield* call(() => stub.exportBackup());
+    const zipBytes = yield* Effect.promise(() => stub.exportBackup());
     return new Response(zipBytes, {
       status: 200,
       headers: {
@@ -268,27 +268,27 @@ const handleAuthed = Effect.fn("Worker.authed")(function* (request: Request, url
     const capped = yield* readCappedOr413(request, MAX_BACKUP_IMPORT_BYTES);
     if (!capped.ok) return capped.response;
     if (capped.bytes.byteLength === 0) return Response.json({ ok: false, error: "empty_backup" }, { status: 400 });
-    const imported = yield* Effect.result(call(() => stub.importBackup(capped.bytes)));
+    const imported = yield* Effect.result(attempt(() => stub.importBackup(capped.bytes)));
     if (Result.isSuccess(imported)) return Response.json({ ok: true, restored: imported.success.restored });
     const refused = imported.failure.cause;
     if (isInvalidBackupError(refused)) return Response.json({ ok: false, error: refused.message }, { status: 400 });
-    return yield* imported.failure;
+    return yield* Effect.die(refused);
   }
 
   if (url.pathname === "/api/memory/revisions" && request.method === "GET") {
-    return Response.json({ revisions: yield* call(() => stub.listMemoryRevisions()) });
+    return Response.json({ revisions: yield* Effect.promise(() => stub.listMemoryRevisions()) });
   }
   const memRestoreMatch = url.pathname.match(/^\/api\/memory\/revisions\/(\d+)\/restore$/);
   if (memRestoreMatch && request.method === "POST") {
-    return Response.json(yield* call(() => stub.restoreMemoryRevision(Number(memRestoreMatch[1]))));
+    return Response.json(yield* Effect.promise(() => stub.restoreMemoryRevision(Number(memRestoreMatch[1]))));
   }
 
   if (url.pathname === "/api/models" && request.method === "GET") {
-    return Response.json({ models: yield* call(() => stub.listAvailableModels(url.searchParams.get("provider") ?? undefined)) });
+    return Response.json({ models: yield* Effect.promise(() => stub.listAvailableModels(url.searchParams.get("provider") ?? undefined)) });
   }
-  if (url.pathname === "/api/sessions" && request.method === "GET") return Response.json(yield* call(() => stub.listSessions()));
+  if (url.pathname === "/api/sessions" && request.method === "GET") return Response.json(yield* Effect.promise(() => stub.listSessions()));
   if (url.pathname === "/api/providers" && request.method === "GET") {
-    return Response.json({ providers: yield* call(() => stub.listProviders()) });
+    return Response.json({ providers: yield* Effect.promise(() => stub.listProviders()) });
   }
 
   const providerCredMatch = url.pathname.match(/^\/api\/providers\/([^/]+)\/credential$/);
@@ -298,28 +298,28 @@ const handleAuthed = Effect.fn("Worker.authed")(function* (request: Request, url
     const providerId = decodedProvider.value;
     if (request.method === "POST") {
       const parsed = yield* parseJsonBody(request, HttpBodies.providerCredential);
-      return parsed.ok ? Response.json(yield* call(() => stub.setProviderCredential(providerId, parsed.value.apiKey))) : parsed.response;
+      return parsed.ok ? Response.json(yield* Effect.promise(() => stub.setProviderCredential(providerId, parsed.value.apiKey))) : parsed.response;
     }
-    if (request.method === "DELETE") return Response.json(yield* call(() => stub.deleteProviderCredential(providerId)));
+    if (request.method === "DELETE") return Response.json(yield* Effect.promise(() => stub.deleteProviderCredential(providerId)));
   }
 
   if (url.pathname === "/api/settings" && request.method === "PATCH") {
     const parsed = yield* parseJsonBody(request, HttpBodies.settingsPatch);
-    return parsed.ok ? Response.json(yield* call(() => stub.updateSettings(parsed.value))) : parsed.response;
+    return parsed.ok ? Response.json(yield* Effect.promise(() => stub.updateSettings(parsed.value))) : parsed.response;
   }
 
   if (url.pathname === "/api/secrets" && request.method === "GET") {
-    return Response.json({ secrets: yield* call(() => stub.listSecrets()) });
+    return Response.json({ secrets: yield* Effect.promise(() => stub.listSecrets()) });
   }
   if (url.pathname === "/api/secrets" && request.method === "POST") {
     const parsed = yield* parseJsonBody(request, HttpBodies.secretSet);
     if (!parsed.ok) return parsed.response;
     const { name, value, description, scopes, origin } = parsed.value;
-    return Response.json(yield* call(() => stub.setSecret(name, value, description, scopes, origin)));
+    return Response.json(yield* Effect.promise(() => stub.setSecret(name, value, description, scopes, origin)));
   }
 
   if (url.pathname === "/api/files" && request.method === "GET") {
-    return Response.json({ files: yield* call(() => stub.listFiles(url.searchParams.get("sessionId") ?? undefined)) });
+    return Response.json({ files: yield* Effect.promise(() => stub.listFiles(url.searchParams.get("sessionId") ?? undefined)) });
   }
   if (url.pathname === "/api/files" && request.method === "POST") {
     return yield* handleFileUpload(request, url, env, stub);
@@ -335,7 +335,7 @@ const handleAuthed = Effect.fn("Worker.authed")(function* (request: Request, url
   if (url.pathname.startsWith("/api/visuals/") && request.method === "GET") {
     const decoded = decodePathId(url.pathname, "/api/visuals/");
     if (!decoded.ok) return decoded.response;
-    const rendered = yield* call(() => stub.renderHtmlVisual(decoded.id, url.origin));
+    const rendered = yield* Effect.promise(() => stub.renderHtmlVisual(decoded.id, url.origin));
     if (!rendered) return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
     return new Response(rendered.document, {
       headers: {
@@ -347,36 +347,36 @@ const handleAuthed = Effect.fn("Worker.authed")(function* (request: Request, url
   }
 
   if (url.pathname === "/api/skills" && request.method === "GET") {
-    return Response.json({ skills: yield* call(() => stub.listSkills()) });
+    return Response.json({ skills: yield* Effect.promise(() => stub.listSkills()) });
   }
   if (url.pathname === "/api/skills" && request.method === "POST") {
     const parsed = yield* parseJsonBody(request, HttpBodies.skillUpsert);
-    return parsed.ok ? Response.json(yield* call(() => stub.upsertSkill(parsed.value)), { status: 201 }) : parsed.response;
+    return parsed.ok ? Response.json(yield* Effect.promise(() => stub.upsertSkill(parsed.value)), { status: 201 }) : parsed.response;
   }
 
   if (url.pathname === "/api/mcp/grants" && request.method === "GET") {
-    return Response.json({ grants: yield* call(() => stub.oauthListGrants(owner)) });
+    return Response.json({ grants: yield* Effect.promise(() => stub.oauthListGrants(owner)) });
   }
   const revokeGrantMatch = url.pathname.match(/^\/api\/mcp\/grants\/([^/]+)$/);
   if (revokeGrantMatch && request.method === "DELETE") {
     const decodedGrant = decodeSegment(revokeGrantMatch[1]!);
     if (Option.isNone(decodedGrant)) return Response.json({ ok: false, error: "invalid_grant_id" }, { status: 400 });
     const grantId = decodedGrant.value;
-    return Response.json({ revoked: yield* call(() => stub.oauthRevokeGrant(owner, grantId)) });
+    return Response.json({ revoked: yield* Effect.promise(() => stub.oauthRevokeGrant(owner, grantId)) });
   }
 
   if (url.pathname.startsWith("/api/sessions/") && request.method === "PATCH") {
     const decoded = decodePathId(url.pathname, "/api/sessions/");
     if (!decoded.ok) return decoded.response;
     const parsed = yield* parseJsonBody(request, HttpBodies.sessionConfigure);
-    return parsed.ok ? Response.json(yield* call(() => stub.configureSession(decoded.id, parsed.value))) : parsed.response;
+    return parsed.ok ? Response.json(yield* Effect.promise(() => stub.configureSession(decoded.id, parsed.value))) : parsed.response;
   }
 
   if (url.pathname === "/api/chat" && request.method === "POST") {
     const parsed = yield* parseJsonBody(request, HttpBodies.chat);
     if (!parsed.ok) return parsed.response;
     return Response.json(
-      (yield* call(() => stub.chatPrompt(parsed.value.text, parsed.value.sessionId, {
+      (yield* Effect.promise(() => stub.chatPrompt(parsed.value.text, parsed.value.sessionId, {
         model: parsed.value.model,
         thinkingLevel: parsed.value.thinkingLevel,
       }))),
@@ -417,7 +417,7 @@ const route = Effect.fn("Worker.fetch")(function* (request: Request, env: Env, c
     const owner = Result.isSuccess(auth) ? auth.success : resolveRequestOwner(request, env);
     const hint = locationHintFor(request);
     const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName(owner), hint ? { locationHint: hint } : undefined);
-    return yield* call(() => stub.fetch(request)).pipe(Effect.withSpan("Worker.handler"));
+    return yield* Effect.promise(() => stub.fetch(request)).pipe(Effect.withSpan("Worker.handler"));
   }
   if (Result.isFailure(auth)) return unauthorized(auth.failure.reason);
 

@@ -201,9 +201,11 @@ const discard = (response: Response) => Effect.promise(async () => void (await r
 const fetchPublic = Effect.fnUntraced(function* (start: URL, fetcher: Fetcher, accept: string) {
   let url = start;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const response = yield* attempt((signal) =>
-      fetcher(url.href, { redirect: "manual", signal, headers: { accept, "user-agent": "KikoLinkPreview/1.0" } }),
+    const fetched = yield* Effect.option(
+      attempt((signal) => fetcher(url.href, { redirect: "manual", signal, headers: { accept, "user-agent": "KikoLinkPreview/1.0" } })),
     );
+    if (Option.isNone(fetched)) return null;
+    const response = fetched.value;
     if (response.status >= 300 && response.status < 400) {
       yield* discard(response);
       const next = publicUrl(resolve(response.headers.get("location") ?? "", url) ?? "");
@@ -259,7 +261,7 @@ const fetchIconCandidate = Effect.fnUntraced(function* (href: string, fetcher: F
     yield* discard(response);
     return yield* new NoIcon();
   }
-  const body = yield* readCapped(response.body, ICON_CAP);
+  const body = yield* readCapped(response.body, ICON_CAP).pipe(Effect.orElseSucceed(() => null));
   if (!body || body.byteLength === 0) return yield* new NoIcon();
   const type =
     ICON_TYPE.exec(contentType)?.[0] ??

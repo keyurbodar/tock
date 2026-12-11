@@ -56,6 +56,15 @@ describe("link resolver", () => {
     expect((await Effect.runPromise(resolveLink(new URL("https://example.com/old"), redirecting))).title).toBe("Moved");
     expect(hops).toEqual(["https://example.com/old", "https://example.com/new"]);
 
+    const released: string[] = [];
+    const tracked = (name: string) => new ReadableStream({ pull: (controller) => controller.enqueue(new Uint8Array(1024)), cancel: () => void released.push(name) });
+    const wasteful: Fetcher = async (input) =>
+      input.endsWith("/moved")
+        ? new Response(tracked("redirect"), { status: 302, headers: { location: "/gone" } })
+        : new Response(tracked("error page"), { status: 500 });
+    expect((await Effect.runPromise(resolveLink(new URL("https://example.com/moved"), wasteful))).title).toBeNull();
+    expect(released).toEqual(["redirect", "error page"]);
+
     const throwing: Fetcher = async () => {
       throw new Error("offline");
     };

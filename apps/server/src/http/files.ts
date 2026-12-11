@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { attachmentDisposition, inlineDisposition, parseByteRange, readCappedOr413 } from "../lib/http.js";
-import { call } from "./boundary.js";
+import { attempt } from "./boundary.js";
 import { mimeForWorkspacePath } from "../files/mime.js";
 import { normalizeWorkspacePath } from "../files/workspace-tree.js";
 import type { TockDO } from "../do/index.js";
@@ -55,19 +55,19 @@ export const handleFileUpload = Effect.fn("Files.upload")(function* (
     // declared Content-Length alone (which a client can understate).
     const capped = yield* readCappedOr413(request, MAX_FILE_UPLOAD_BYTES);
     if (!capped.ok) return capped.response;
-    const stored = yield* call(() => r2.put(r2Key, capped.bytes, { httpMetadata: { contentType: mime } }));
+    const stored = yield* Effect.promise(() => r2.put(r2Key, capped.bytes, { httpMetadata: { contentType: mime } }));
     const size = stored?.size ?? capped.bytes.byteLength;
-    const meta = yield* call(() => stub.registerR2File({ id, name, mime, size, r2Key, sessionId }));
+    const meta = yield* Effect.promise(() => stub.registerR2File({ id, name, mime, size, r2Key, sessionId }));
     return Response.json(meta, { status: 201 });
   }
 
   const capped = yield* readCappedOr413(request, MAX_FILE_UPLOAD_BYTES);
   if (!capped.ok) return capped.response;
-  const uploaded = yield* Effect.result(call(() => stub.uploadFile(name, mime, capped.bytes, sessionId)));
+  const uploaded = yield* Effect.result(attempt(() => stub.uploadFile(name, mime, capped.bytes, sessionId)));
   if (Result.isSuccess(uploaded)) return Response.json(uploaded.success, { status: 201 });
   const refused = uploaded.failure.cause;
   const limit = /file_too_large_without_r2_max_(\d+)/.exec(refused instanceof Error ? refused.message : "");
-  if (!limit) return yield* uploaded.failure;
+  if (!limit) return yield* Effect.die(refused);
   return Response.json({ ok: false, error: "file_too_large", limit: Number(limit[1]) }, { status: 413 });
 });
 
@@ -77,7 +77,7 @@ export const handleFileDownload = Effect.fn("Files.download")(function* (
   env: Env,
   stub: DurableObjectStub<TockDO>,
 ) {
-  const found = yield* call(async () => stub.getFileMetaOrInline(fileId));
+  const found = yield* Effect.promise(async () => stub.getFileMetaOrInline(fileId));
   if (!found) return Response.json({ ok: false, error: "not_found" }, { status: 404 });
 
   const total = found.kind === "inline" ? found.bytes.byteLength : found.meta.size;
@@ -109,7 +109,7 @@ export const handleFileDownload = Effect.fn("Files.download")(function* (
   if (found.kind === "r2" && r2) {
     if (parsedRange?.kind === "range") {
       const length = parsedRange.end - parsedRange.start + 1;
-      const obj = yield* call(() => r2.get(found.r2Key, { range: { offset: parsedRange.start, length } }));
+      const obj = yield* Effect.promise(() => r2.get(found.r2Key, { range: { offset: parsedRange.start, length } }));
       if (!obj) return Response.json({ ok: false, error: "not_found" }, { status: 404 });
       return new Response(obj.body, {
         status: 206,
@@ -120,12 +120,12 @@ export const handleFileDownload = Effect.fn("Files.download")(function* (
         },
       });
     }
-    const obj = yield* call(() => r2.get(found.r2Key));
+    const obj = yield* Effect.promise(() => r2.get(found.r2Key));
     if (!obj) return Response.json({ ok: false, error: "not_found" }, { status: 404 });
     return new Response(obj.body, { headers: { ...baseHeaders, "content-length": String(total) } });
   }
 
-  const bytes = found.kind === "inline" ? found.bytes : (yield* call(async () => stub.getFile(fileId)))?.bytes;
+  const bytes = found.kind === "inline" ? found.bytes : (yield* Effect.promise(async () => stub.getFile(fileId)))?.bytes;
   if (!bytes) return Response.json({ ok: false, error: "not_found" }, { status: 404 });
   if (parsedRange?.kind === "range") {
     const slice = bytes.subarray(parsedRange.start, parsedRange.end + 1);
@@ -153,7 +153,7 @@ export const handleWorkspaceFileDownload = Effect.fn("Files.workspaceDownload")(
   const normalized = normalizePath(rawPath);
   if (Option.isNone(normalized)) return Response.json({ ok: false, error: "invalid_path" }, { status: 400 });
   const norm = normalized.value;
-  const entry = yield* call(() => stub.readWorkspaceEntry(norm));
+  const entry = yield* Effect.promise(() => stub.readWorkspaceEntry(norm));
   if (!entry) {
     return Response.json({ ok: false, error: "not_found" }, { status: 404 });
   }

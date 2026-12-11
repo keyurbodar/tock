@@ -91,7 +91,7 @@ const tooLarge = (maxBytes: number) => Response.json({ ok: false, error: "payloa
 export const readCappedOr413 = Effect.fn("Http.readCappedOr413")(function* (request: Request, maxBytes: number) {
   const declaredLen = Number(request.headers.get("content-length") ?? "0");
   if (Number.isFinite(declaredLen) && declaredLen > maxBytes) return { ok: false as const, response: tooLarge(maxBytes) };
-  const bytes = yield* readCapped(request.body, maxBytes);
+  const bytes = yield* Effect.orDie(readCapped(request.body, maxBytes));
   return bytes === null ? { ok: false as const, response: tooLarge(maxBytes) } : { ok: true as const, bytes };
 });
 
