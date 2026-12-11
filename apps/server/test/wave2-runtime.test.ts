@@ -26,7 +26,7 @@ import { SubagentPool, type SubagentStatusEvent } from "../src/runtime/subagents
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { PipelineRunRecord, PipelineStore } from "../src/automation/pipelines.js";
 import type { RoutineStore } from "../src/automation/routines.js";
-import type { Vault } from "../src/security/vault.js";
+import type { Vault } from "../src/storage/Vault.js";
 import type { KikoContext } from "../src/do/context.js";
 import { nameThread } from "../src/do/session-ops.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
@@ -35,7 +35,7 @@ const testEnv = env as unknown as Env;
 
 interface DOInternals {
   memory: UnifiedMemory;
-  vault: Vault;
+  vault: Vault["Service"];
   guards: ExecutionGuards;
   mcp: McpHub;
   subagents: SubagentPool;
@@ -704,13 +704,13 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const doInst = instance as unknown as DOInternals;
 
       // 1. kiko.memorySave blocks readOnly and redacts vault secrets
-      await doInst.vault.set(
+      await doInst.domain.runPromise(doInst.vault.set(
         "STRIPE_KEY",
         "sk_live_supersecret_999",
         "Stripe",
         "",
         "https://api.stripe.com",
-      );
+      ));
       const roSave = await doInst.djs.runCode(
         `return await kiko.memorySave("fact", "should block");`,
         {},

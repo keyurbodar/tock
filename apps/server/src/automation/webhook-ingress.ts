@@ -1,7 +1,8 @@
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import { ROOT_SESSION, type PiReceipt } from "agents/harness/pi";
 import type { ThreadIds } from "../channels/threads.js";
 import type { DjsRuntime } from "../runtime/djs.js";
-import type { Vault } from "../security/vault.js";
+import type { Vault } from "../storage/Vault.js";
 import type { WakeSessionOptions } from "../types.js";
 import {
   defaultWebhookSecretName,
@@ -11,8 +12,9 @@ import {
 import { verifyWebhookAuth } from "../security/webhook-auth.js";
 
 export interface WebhookIngressDeps {
+  readonly domain: DomainRuntime;
   readonly webhooks: WebhookStore;
-  readonly vault: Vault;
+  readonly vault: Vault["Service"];
   readonly djs: DjsRuntime;
   readonly threads: ThreadIds;
   readonly scheduler: {
@@ -67,7 +69,8 @@ export interface WebhookInlineResult {
 }
 
 async function authenticateWebhook(
-  vault: Vault,
+  domain: DomainRuntime,
+  vault: Vault["Service"],
   input: {
     readonly hookId: string;
     readonly hook: WebhookRecord | null;
@@ -85,7 +88,7 @@ async function authenticateWebhook(
   }
   if (input.verifiedAtEdge) return { ok: true };
   const secretName = input.hook ? input.hook.secretName : defaultWebhookSecretName(input.hookId);
-  const expected = await vault.resolve(secretName);
+  const expected = await domain.runPromise(vault.resolve(secretName));
   if (!expected) {
     return { ok: false, code: "unauthorized", reason: "invalid_webhook_token" };
   }
@@ -99,7 +102,7 @@ async function authenticateWebhook(
 }
 
 async function acceptWebhookDelivery(
-  deps: Pick<WebhookIngressDeps, "webhooks" | "vault">,
+  deps: Pick<WebhookIngressDeps, "webhooks" | "vault" | "domain">,
   input: Omit<WebhookIngestInput, "payload">,
 ): Promise<
   | { readonly status: "rejected"; readonly code: "webhook_disabled" | "unauthorized"; readonly reason: string }
@@ -112,7 +115,7 @@ async function acceptWebhookDelivery(
     }
 > {
   const hook = deps.webhooks.getHook(input.hookId);
-  const auth = await authenticateWebhook(deps.vault, {
+  const auth = await authenticateWebhook(deps.domain, deps.vault, {
     hookId: input.hookId,
     hook,
     token: input.token,

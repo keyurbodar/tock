@@ -1,3 +1,4 @@
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type { MemoryTopic } from "@kiko/protocol";
 import { SubrequestBudgetError } from "../lib/effect.js";
 import type { UnifiedMemory } from "../memory/store.js";
@@ -9,7 +10,7 @@ import {
   createStoredArtifacts,
   parseArtifactInput,
 } from "../files/writers/index.js";
-import type { Vault } from "../security/vault.js";
+import type { Vault } from "../storage/Vault.js";
 import type { MemoryItem } from "../types.js";
 import type { ExecutionGuards } from "../lib/guards.js";
 import { publicUrl } from "../lib/http.js";
@@ -46,7 +47,7 @@ export interface VaultFetchResult {
 }
 
 export async function vaultFetch(
-  deps: { readonly vault: Vault; readonly guards: ExecutionGuards },
+  deps: { readonly domain: DomainRuntime; readonly vault: Vault["Service"]; readonly guards: ExecutionGuards },
   input: VaultFetchInput,
 ): Promise<VaultFetchResult> {
   const method = (input.method ?? "GET").toUpperCase();
@@ -57,20 +58,20 @@ export async function vaultFetch(
   if (!check.allowed) {
     throw new SubrequestBudgetError({ limit: check.limit });
   }
-  const baseUrl = await deps.vault.injectForUrl(input.url, input.url);
+  const baseUrl = await deps.domain.runPromise(deps.vault.injectForUrl(input.url, input.url));
   let finalUrl = baseUrl;
   if (input.query && Object.keys(input.query).length > 0) {
     const parsedUrl = new URL(baseUrl);
     for (const [k, v] of Object.entries(input.query)) {
-      parsedUrl.searchParams.set(k, await deps.vault.injectForUrl(parsedUrl.toString(), v));
+      parsedUrl.searchParams.set(k, await deps.domain.runPromise(deps.vault.injectForUrl(parsedUrl.toString(), v)));
     }
     finalUrl = parsedUrl.toString();
   }
   const headers = input.headers
-    ? await deps.vault.injectRecordForUrl(finalUrl, input.headers)
+    ? await deps.domain.runPromise(deps.vault.injectRecordForUrl(finalUrl, input.headers))
     : undefined;
   const body =
-    input.body !== undefined ? await deps.vault.injectForUrl(finalUrl, input.body) : undefined;
+    input.body !== undefined ? await deps.domain.runPromise(deps.vault.injectForUrl(finalUrl, input.body)) : undefined;
   // SSRF guard: only fetch public URLs (after secret injection resolves the real URL).
   if (!publicUrl(finalUrl)) {
     throw new Error("vault_fetch_blocked_by_ssrf_guard_disallowed_url");
@@ -81,9 +82,9 @@ export async function vaultFetch(
     body,
     redirect: "manual",
   });
-  const safeText = await deps.vault.redact(await res.text());
+  const safeText = await deps.domain.runPromise(deps.vault.redact(await res.text()));
   const rawLocation = res.headers.get("location");
-  const location = rawLocation ? await deps.vault.redact(rawLocation) : undefined;
+  const location = rawLocation ? await deps.domain.runPromise(deps.vault.redact(rawLocation)) : undefined;
   return {
     status: res.status,
     ok: res.ok,
@@ -274,7 +275,8 @@ export interface SaveRedactedMemoryInput {
 export async function saveRedactedMemory(
   deps: {
     readonly memory: UnifiedMemory;
-    readonly vault: Vault;
+    readonly domain: DomainRuntime;
+    readonly vault: Vault["Service"];
     readonly isMemoryPaused?: () => boolean;
   },
   input: SaveRedactedMemoryInput,
@@ -288,7 +290,7 @@ export async function saveRedactedMemory(
   if (deps.isMemoryPaused?.()) {
     return { paused: true, addedIds: [] };
   }
-  const safeContent = await deps.vault.redact(input.content);
+  const safeContent = await deps.domain.runPromise(deps.vault.redact(input.content));
   return deps.memory.applyBatchWithEmbeddings({
     addItems: [
       {

@@ -25,7 +25,7 @@ import type { SubagentPool } from "../src/runtime/subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { PipelineStore } from "../src/automation/pipelines.js";
 import type { RoutineStore } from "../src/automation/routines.js";
-import type { Vault } from "../src/security/vault.js";
+import type { Vault } from "../src/storage/Vault.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import type { WebhookStore } from "../src/automation/webhooks.js";
 
@@ -33,7 +33,7 @@ const testEnv = env as unknown as Env;
 
 interface DOInternals {
   memory: UnifiedMemory;
-  vault: Vault;
+  vault: Vault["Service"];
   guards: ExecutionGuards;
   mcp: McpHub;
   subagents: SubagentPool;

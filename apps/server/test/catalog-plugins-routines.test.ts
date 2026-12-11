@@ -18,7 +18,8 @@ import { SkillStore } from "../src/memory/skills.js";
 import { SubagentPool } from "../src/runtime/subagents.js";
 import { createCoreTools } from "../src/runtime/tools/core.js";
 import type { KikoToolsDeps } from "../src/runtime/tools/helpers.js";
-import { Vault } from "../src/security/vault.js";
+import { Vault } from "../src/storage/Vault.js";
+import { domainOf as vaultDomainOf } from "./support/domain.js";
 import { Settings } from "../src/storage/Settings.js";
 import { domainOf } from "./support/domain.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
@@ -787,8 +788,9 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
 
       // 2. McpHub behaviors: freshSignIn/reconnect token retry, secret header eviction,
       //    handleOAuthCallback restoration, auth eviction clearing toolCache + index, Composio sync/error envelope
-      const vault = new Vault(sql, "test-master-key-32-bytes-minimum-1234");
-      await vault.set("api_secret", "super-secret-val", "API key", "", "https://secret.example.com");
+      const vaultDomain = vaultDomainOf(instance);
+      const vault = vaultDomain.runSync(Vault);
+      await vaultDomain.runPromise(vault.set("api_secret", "super-secret-val", "API key", "", "https://secret.example.com"));
       const guards = new ExecutionGuards();
 
       let invalidatedTokensCount = 0;
@@ -887,7 +889,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         },
       } as unknown as MCPClientManager;
 
-      const hub = new McpHub(state.storage, vault, guards, fakeManager);
+      const hub = new McpHub(vaultDomain, state.storage, vault, guards, fakeManager);
 
       // 2a. freshSignIn invalidates tokens once on generic state === "failed" and retries
       const oauthRec = await hub.upsertServer("linear-oauth", "https://mcp.linear.app/mcp", {}, "oauth");
@@ -2179,7 +2181,8 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       expect(bySlug.get("academy-guide")).toBe("Academy Guide");
 
       // 6. McpHub clears stale lastError & lastFailureKind on successful callTool / ensureConnected
-      const vault = new Vault(sql, "test-master-key-32-bytes-minimum-1234");
+      const vaultDomain = vaultDomainOf(_instance);
+      const vault = vaultDomain.runSync(Vault);
       const fakeConnections: Record<string, { connectionState: string }> = {};
       const fakeManager = {
         mcpConnections: fakeConnections,
@@ -2196,7 +2199,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
         removeServer: async () => {},
       } as unknown as MCPClientManager;
 
-      const hub = new McpHub(state.storage, vault, guards, fakeManager);
+      const hub = new McpHub(vaultDomain, state.storage, vault, guards, fakeManager);
       const srv = await hub.upsertServer("composio", "https://connect.composio.dev/mcp", {}, "headers");
       sql.exec(
         `UPDATE tock_mcp_servers SET last_error = 'transient_503', last_failure_kind = 'unreachable' WHERE id = ?`,

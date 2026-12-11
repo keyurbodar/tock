@@ -16,7 +16,7 @@ import type { WorkspaceStore } from "../../files/workspace.js";
 import type { PipelineRecord, PipelineRunRecord } from "../../automation/pipelines.js";
 import type { RoutineStore } from "../../automation/routines.js";
 import type { FollowupRecord, FollowupWhenInput } from "../../automation/schedule.js";
-import type { Vault } from "../../security/vault.js";
+import type { Vault } from "../../storage/Vault.js";
 import type { NotificationUrgency, NotifyResult } from "../../types.js";
 import type { WebhookErrorRecord, WebhookRecord, WebhookUpsertInput } from "../../automation/webhooks.js";
 import { clipToolResult, type ExecutionGuards } from "../../lib/guards.js";
@@ -52,7 +52,7 @@ export const OwnerAnswer = defineSignal({
 
 export interface KikoToolsDeps {
   memory: UnifiedMemory;
-  vault: Vault;
+  vault: Vault["Service"];
   guards: ExecutionGuards;
   mcp: McpHub;
   subagents: SubagentPool;

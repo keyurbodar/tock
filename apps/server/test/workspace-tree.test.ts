@@ -19,7 +19,7 @@ import type { DjsRuntime } from "../src/runtime/djs.js";
 import type { SubagentPool } from "../src/runtime/subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { WorkspaceUpdatedEvent } from "../src/runtime/tools/helpers.js";
-import type { Vault } from "../src/security/vault.js";
+import type { Vault } from "../src/storage/Vault.js";
 import type { Settings } from "../src/storage/Settings.js";
 import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
@@ -32,7 +32,7 @@ const testEnv = env as unknown as Env;
 
 interface DOInternals {
   memory: UnifiedMemory;
-  vault: Vault;
+  vault: Vault["Service"];
   guards: ExecutionGuards;
   mcp: McpHub;
   subagents: SubagentPool;

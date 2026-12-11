@@ -176,7 +176,7 @@ export async function consolidateSessionMemory(
       model,
       sessionId,
       entries.map((e) => JSON.stringify(e)).join("\n"),
-      (text) => ctx.vault.redact(text),
+      (text) => ctx.domain.runPromise(ctx.vault.redact(text)),
       channelId,
     );
   } catch (err) {

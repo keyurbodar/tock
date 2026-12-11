@@ -38,7 +38,7 @@ import { DjsRuntime } from "../runtime/djs.js";
 import { allowedSpec, parseModelSpec } from "../runtime/models.js";
 import type { SubagentPool } from "../runtime/subagents.js";
 import { createKikoExtension } from "../runtime/tools/index.js";
-import type { Vault } from "../security/vault.js";
+import type { Vault } from "../storage/Vault.js";
 import type { ArtifactFormulaRunner, ArtifactStore } from "../storage/artifacts.js";
 import { ConversationSqliteStorage } from "../storage/conversation-storage.js";
 import type { DeliverableRecord, Deliverables } from "../storage/Deliverables.js";
@@ -82,7 +82,7 @@ export interface KikoContext {
   readonly harness: PiHarness;
   readonly scheduler: KikoScheduler;
   readonly settingsStore: Settings["Service"];
-  readonly vault: Vault;
+  readonly vault: Vault["Service"];
   readonly memory: UnifiedMemory;
   readonly guards: ExecutionGuards;
   readonly mcp: McpHub;

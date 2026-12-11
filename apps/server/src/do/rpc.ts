@@ -332,26 +332,26 @@ export async function dispatchRpcRequest(
       return res;
     }
     case "vault.list":
-      return ctx.vault.listMeta().filter((meta) => meta.scopes !== "llm");
+      return ctx.domain.runSync(ctx.vault.listMeta()).filter((meta) => meta.scopes !== "llm");
     case "vault.set":
-      if (ctx.vault.listMeta().some((meta) => meta.name === frame.name && meta.scopes === "llm")) {
+      if (ctx.domain.runSync(ctx.vault.listMeta()).some((meta) => meta.name === frame.name && meta.scopes === "llm")) {
         throw new Error(`secret_exists:${frame.name}`);
       }
-      await ctx.vault.set(frame.name, frame.value, frame.description, frame.scopes, frame.origin);
+      await ctx.domain.runPromise(ctx.vault.set(frame.name, frame.value, frame.description, frame.scopes, frame.origin));
       await ctx.mcp.invalidateSecret(frame.name);
       return { name: frame.name, saved: true };
     case "vault.update":
-      await ctx.vault.update(frame.name, {
+      await ctx.domain.runPromise(ctx.vault.update(frame.name, {
         rename: frame.rename,
         value: frame.value,
         description: frame.description,
         origin: frame.origin,
-      });
+      }));
       await ctx.mcp.invalidateSecret(frame.name);
       if (frame.rename) await ctx.mcp.invalidateSecret(frame.rename);
       return { name: frame.rename ?? frame.name, saved: true };
     case "vault.delete": {
-      const deleted = ctx.vault.delete(frame.name);
+      const deleted = ctx.domain.runSync(ctx.vault.delete(frame.name));
       if (deleted) await ctx.mcp.invalidateSecret(frame.name);
       return { deleted };
     }

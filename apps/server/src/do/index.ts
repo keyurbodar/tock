@@ -56,7 +56,7 @@ import { classifyProviderFailure } from "../runtime/resilience.js";
 import { StepLog } from "../runtime/steps.js";
 import { SubagentPool } from "../runtime/subagents.js";
 import { DEFAULT_LOCAL_OWNER } from "../security/access.js";
-import { Vault } from "../security/vault.js";
+import { Vault } from "../storage/Vault.js";
 import { extractDeliveryId } from "../security/webhook-auth.js";
 import type { ConversationSqliteStorage } from "../storage/conversation-storage.js";
 import { Deliverables } from "../storage/Deliverables.js";
@@ -93,7 +93,7 @@ export const DEFAULT_OWNER = DEFAULT_LOCAL_OWNER;
 export class TockDO extends DurableObject<Env> {
   readonly domain: DomainRuntime;
   private readonly settingsStore: Settings["Service"];
-  private readonly vault: Vault;
+  private readonly vault: Vault["Service"];
   private readonly memory: UnifiedMemory;
   private readonly guards: ExecutionGuards;
   private readonly mcp: McpHub;
@@ -206,8 +206,8 @@ export class TockDO extends DurableObject<Env> {
     this.threads = new ThreadIds(ctx.storage.sql);
     this.steps = new StepLog(ctx.storage.sql);
     this.threads.thread(ROOT_SESSION);
-    this.vault = new Vault(ctx.storage.sql, env.VAULT_MASTER_KEY ?? "");
-    const built = buildModels(this.vault);
+    this.vault = this.domain.runSync(Vault);
+    const built = buildModels(this.domain, this.vault);
     this.models = built.models;
     this.credentials = built.credentials;
     this.memory = new UnifiedMemory(ctx.storage, createProviderEmbedder(this.credentials, env));
@@ -230,7 +230,7 @@ export class TockDO extends DurableObject<Env> {
       announceQueue: (sid) => this.stream.announceQueue(sid),
       warn: (k, m, c) => this.warn(k, m, c),
     });
-    this.mcp = new McpHub(ctx.storage, this.vault, this.guards, this.mcpManager, (ev) => this.stream.announce("mcp.failure", ev));
+    this.mcp = new McpHub(this.domain, ctx.storage, this.vault, this.guards, this.mcpManager, (ev) => this.stream.announce("mcp.failure", ev));
     this.oauth = new McpOAuthStore(ctx.storage.sql);
     this.subagents = new SubagentPool(
       ctx.storage.sql,
@@ -400,7 +400,7 @@ export class TockDO extends DurableObject<Env> {
       const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
       this.ctx.acceptWebSocket(server, [OWNER_WS_TAG]);
       writeAttachment(server, { owner, chatSubs: [], appSubIds: [] });
-      this.ctx.waitUntil(Promise.allSettled([this.vault.resolve(`llm:${OPENCODE_PROVIDER}`).catch(() => undefined), this.mcp.prewarmEnabled()]));
+      this.ctx.waitUntil(Promise.allSettled([this.domain.runPromise(this.vault.resolve(`llm:${OPENCODE_PROVIDER}`)).catch(() => undefined), this.mcp.prewarmEnabled()]));
       return new Response(null, { status: 101, webSocket: client });
     }
     return Response.json({ ok: true, service: "kiko" });
@@ -896,11 +896,11 @@ export class TockDO extends DurableObject<Env> {
   async flushQueuedNotifications() { await this.lifecycle.start(); return ops.flushQueuedNotifications(this.kikoCtx); }
   async setSecret(name: string, value: string, description = "", scopes = "", origin = "") {
     await this.lifecycle.start();
-    await this.vault.set(name, value, description, scopes, origin);
+    await this.domain.runPromise(this.vault.set(name, value, description, scopes, origin));
     await this.mcp.invalidateSecret(name);
     return { saved: true as const };
   }
-  async listSecrets() { await this.lifecycle.start(); return this.vault.listMeta(); }
+  async listSecrets() { await this.lifecycle.start(); return this.domain.runSync(this.vault.listMeta()); }
   async uploadFile(name: string, mime: string, bytes: Uint8Array, sessionId?: string): Promise<FileMeta> { await this.lifecycle.start(); return this.files.put(name, mime, bytes, sessionId ?? null); }
   async getFile(id: string) { await this.lifecycle.start(); return this.files.get(id); }
   async getFileMetaOrInline(id: string): Promise<{ readonly kind: "r2"; readonly meta: FileMeta; readonly r2Key: string } | { readonly kind: "inline"; readonly meta: FileMeta; readonly bytes: Uint8Array } | null> {

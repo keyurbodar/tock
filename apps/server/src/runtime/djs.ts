@@ -15,7 +15,7 @@ import {
   shareFile,
   vaultFetch,
 } from "./host-actions.js";
-import type { Vault } from "../security/vault.js";
+import type { Vault } from "../storage/Vault.js";
 import type { NotificationUrgency, NotifyResult } from "../types.js";
 import type { Sandbox, SandboxOptions } from "./djs-wasm.js";
 
@@ -52,7 +52,7 @@ export const KIKO_CODEMODE_DTS = `declare namespace kiko {${KIKO_CODEMODE_METHOD
 
 export interface DjsHostBridge {
   domain: DomainRuntime;
-  vault: Vault;
+  vault: Vault["Service"];
   memory: UnifiedMemory;
   guards: ExecutionGuards;
   files: FileStore;
@@ -480,7 +480,7 @@ export class DjsRuntime {
 
     try {
       const value = await sb.runAsync(tsSource, params);
-      const safeLogs = await Promise.all(logs.map((l) => this.bridge.vault.redact(l)));
+      const safeLogs = await Promise.all(logs.map((l) => this.bridge.domain.runPromise(this.bridge.vault.redact(l))));
       return {
         ok: true,
         valueJson: value === undefined ? undefined : JSON.stringify(value),
@@ -488,8 +488,8 @@ export class DjsRuntime {
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      const safeError = await this.bridge.vault.redact(msg);
-      const safeLogs = await Promise.all(logs.map((l) => this.bridge.vault.redact(l)));
+      const safeError = await this.bridge.domain.runPromise(this.bridge.vault.redact(msg));
+      const safeLogs = await Promise.all(logs.map((l) => this.bridge.domain.runPromise(this.bridge.vault.redact(l))));
       return { ok: false, error: safeError, logs: safeLogs };
     } finally {
       sb.dispose();

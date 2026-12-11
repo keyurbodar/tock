@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
+import { testSeed } from "./support/domain.js";
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import type { MCPClientManager } from "agents/mcp/client";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { classifyAppFailure, McpHub } from "../src/mcp/hub.js";
 import { sha256Base64Url } from "../src/lib/crypto.js";
 import { ExecutionGuards } from "../src/lib/guards.js";
-import { Vault } from "../src/security/vault.js";
+import { Vault } from "../src/storage/Vault.js";
 import { signHmacSha256 } from "../src/security/webhook-auth.js";
 
 const testEnv = env as unknown as Env;
@@ -330,9 +332,11 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
         callTool: async () => nextBehavior(),
       } as unknown as MCPClientManager;
 
+      const domain = makeDomainRuntime(testSeed({ ctx: state, env: testEnv }));
       const hub = new McpHub(
+        domain,
         state.storage,
-        new Vault(state.storage.sql, "test-master-key-32-bytes-minimum-1234"),
+        domain.runSync(Vault),
         new ExecutionGuards(),
         fakeManager,
       );

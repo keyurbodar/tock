@@ -98,7 +98,7 @@ export function createPromptSections(deps: KikoToolsDeps): PromptSection[] {
         `## Connected MCP Servers\n${servers.map((s) => `- ${s.name} (${s.url}) [${s.authMode}]`).join("\n")}`,
       );
     }
-    const manifest = deps.vault.renderManifest();
+    const manifest = deps.domain.runSync(deps.vault.renderManifest());
     if (manifest) {
       sections.push(`## Vault Handles (origin-locked, never ask for values)\n${manifest}`);
     }

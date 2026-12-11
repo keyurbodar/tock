@@ -1,9 +1,11 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { makeDomainRuntime } from "../src/platform/DomainRuntime.js";
+import { testSeed } from "./support/domain.js";
 import type { MCPClientManager } from "agents/mcp/client";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { McpHub, type McpFailureEvent } from "../src/mcp/hub.js";
-import { Vault } from "../src/security/vault.js";
+import { Vault } from "../src/storage/Vault.js";
 import { ExecutionGuards } from "../src/lib/guards.js";
 import { classifyProviderFailure } from "../src/runtime/resilience.js";
 
@@ -75,9 +77,10 @@ describe("MCP and provider error resilience", () => {
         },
       } as unknown as MCPClientManager;
 
-      const vault = new Vault(state.storage.sql, "test-master-key");
+      const domain = makeDomainRuntime(testSeed({ ctx: state, env: testEnv }));
+      const vault = domain.runSync(Vault);
       const guards = new ExecutionGuards();
-      const hub = new McpHub(state.storage, vault, guards, fakeManager, (ev) => {
+      const hub = new McpHub(domain, state.storage, vault, guards, fakeManager, (ev) => {
         failureEvents.push(ev);
       });
 
@@ -180,9 +183,10 @@ describe("MCP and provider error resilience", () => {
         },
       } as unknown as MCPClientManager;
 
-      const vault = new Vault(state.storage.sql, "test-master-key");
+      const domain = makeDomainRuntime(testSeed({ ctx: state, env: testEnv }));
+      const vault = domain.runSync(Vault);
       const guards = new ExecutionGuards();
-      const hub = new McpHub(state.storage, vault, guards, fakeManager);
+      const hub = new McpHub(domain, state.storage, vault, guards, fakeManager);
 
       const oauthServer = await hub.upsertServer("gcal", "https://gcal.example/mcp", {}, "oauth");
       const oauthServerId = oauthServer.managerServerId ?? oauthServer.id;
@@ -214,7 +218,7 @@ describe("MCP and provider error resilience", () => {
       expect(restoreCalls).toBe(1);
 
       // 4. Warm SQLite discoverTools(serverName, false) skips network discovery when toolCache is cold
-      const coldHub = new McpHub(state.storage, vault, guards, fakeManager);
+      const coldHub = new McpHub(domain, state.storage, vault, guards, fakeManager);
       const waitBeforeWarm = waitCalls;
       const discoverBeforeWarm = discoverCalls;
       const listToolsBeforeWarm = listToolsCalls;

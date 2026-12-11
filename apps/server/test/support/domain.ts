@@ -1,3 +1,4 @@
+import type * as Effect from "effect/Effect";
 import type { DomainRuntime, DoSeed } from "../../src/platform/DomainRuntime.js";
 import type { DoScheduler, ScheduledTask } from "../../src/platform/DoTasks.js";
 
@@ -48,3 +49,23 @@ export const testSeed = (
 /** The per-DO domain runtime of a TockDO instance handed to runInDurableObject. */
 export const domainOf = (instance: unknown): DomainRuntime =>
   (instance as { readonly domain: DomainRuntime }).domain;
+
+type Promised<S> = {
+  readonly [K in keyof S]: S[K] extends (
+    ...args: infer P
+  ) => Effect.Effect<infer A, infer _E, never>
+    ? (...args: P) => Promise<A>
+    : never;
+};
+
+/** A service whose methods run through the domain runtime and return promises, for terse behaviour tests. */
+export const promised = <S extends object>(domain: DomainRuntime, service: S): Promised<S> =>
+  new Proxy(service, {
+    get: (target, key) => {
+      const method = Reflect.get(target, key);
+      return typeof method === "function"
+        ? (...args: unknown[]) =>
+            domain.runPromise((method as (...a: unknown[]) => Effect.Effect<unknown>)(...args))
+        : method;
+    },
+  }) as unknown as Promised<S>;
