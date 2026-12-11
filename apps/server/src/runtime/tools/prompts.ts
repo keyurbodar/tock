@@ -120,7 +120,7 @@ export function createPromptSections(deps: KikoToolsDeps): PromptSection[] {
     if (activeTasks) {
       sections.push(`## Active Tasks\n${activeTasks}`);
     }
-    const activeRoutines = deps.routines.list().filter((r) => r.enabled);
+    const activeRoutines = deps.domain.runSync(deps.routines.list()).filter((r) => r.enabled);
     if (activeRoutines.length > 0) {
       sections.push(
         `## Active Routines\n${activeRoutines.map((r) => `- ${r.name} (id: ${r.id}) [${r.scheduleType}:${r.schedule}]`).join("\n")}`,

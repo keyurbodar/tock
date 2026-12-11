@@ -1,7 +1,6 @@
 import { historyPage, toolOutput } from "./chat-history.js";
 import { ROOT_SESSION } from "agents/harness/pi";
-import { MAIN_THREAD_ID, type RequestTag } from "@kiko/protocol";
-import { executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
+import type { RequestTag } from "@kiko/protocol";
 import {
   disconnectProvider,
   getProviderOAuthStatus,
@@ -10,7 +9,6 @@ import {
   submitProviderOAuthPrompt,
   validateAndSaveProviderApiKey,
 } from "../runtime/provider-auth.js";
-import { executeRoutine } from "../automation/routine-runner.js";
 import { summarizeSend } from "../channels/summary.js";
 import { isThreadId, type SettledCursor } from "../channels/Threads.js";
 import { searchMcpRegistry } from "../mcp/catalog-shared.js";
@@ -287,62 +285,6 @@ export async function dispatchRpcRequest(
       return await ctx.domain.runPromise(ctx.plugins.readFile(frame.slug, frame.path));
     case "plugin.upload":
       return await ctx.domain.runPromise(ctx.plugins.uploadArchive(frame.filename, frame.contentBase64));
-    case "routine.list":
-      return await ctx.routines.listViews(ctx.domain.runSync(ctx.settingsStore.get()).timezone);
-    case "routine.runs":
-      return ctx.routines.listRuns(frame.routineId, frame.limit ?? 25).map((r) => ({
-        ...r,
-        threadId: r.sessionId
-          ? (ctx.domain.runSync(ctx.threads.threadOfSession(r.sessionId)) ?? (r.sessionId === ROOT_SESSION ? MAIN_THREAD_ID : null))
-          : null,
-      }));
-    case "routine.upsert": {
-      const tz = ctx.domain.runSync(ctx.settingsStore.get()).timezone;
-      const saved = await ctx.routines.upsert(frame.routine, tz);
-      return await ctx.routines.toView(saved, tz);
-    }
-    case "routine.delete":
-      return { deleted: await ctx.routines.delete(frame.routineId) };
-    case "routine.runNow": {
-      const res = await executeRoutine(ctx, frame.routineId, false, { manual: true });
-      if (res.ran) {
-        ctx.announce("domain.changed", { domain: "schedules", action: "refresh", id: frame.routineId });
-      }
-      return {
-        started: res.ran,
-        routineId: frame.routineId,
-        ...(res.runId ? { runId: res.runId } : {}),
-      };
-    }
-    case "routine.stopRun": {
-      const run = ctx.routines.getActiveRun(frame.routineId, frame.runId);
-      if (!run) {
-        return { stopped: false, routineId: frame.routineId };
-      }
-      if (run.sessionId) {
-        const withdrawn = run.operationId
-          ? await ctx.harness.withdraw(run.sessionId, run.operationId).catch(() => false)
-          : false;
-        if (!withdrawn) {
-          await ctx.endRun(run.sessionId).catch(() => undefined);
-        }
-      }
-      ctx.routines.finishRun(run.id, { status: "skipped", summary: "Stopped by user" });
-      ctx.announce("domain.changed", { domain: "schedules", action: "refresh", id: frame.routineId });
-      return { stopped: true, routineId: frame.routineId, runId: run.id };
-    }
-    case "pipeline.list":
-      return ctx.pipelines.list();
-    case "pipeline.upsert":
-      return await ctx.pipelines.upsert(frame.pipeline, (channelId) => Boolean(ctx.domain.runSync(ctx.threads.session(channelId))));
-    case "pipeline.delete":
-      return { deleted: await ctx.pipelines.delete(frame.pipelineId) };
-    case "pipeline.run":
-      return await executePipeline(ctx, frame.pipelineId, frame.input ?? "");
-    case "pipeline.resume":
-      return await resumePipeline(ctx, frame.runId, frame.approved ?? true, frame.note);
-    case "pipeline.runs":
-      return ctx.pipelines.listRuns(frame.pipelineId, frame.limit ?? 20);
     case "subagent.list": {
       if (frame.childThreadId) {
         const record = ctx.subagents.getByChildThreadId(frame.childThreadId);
@@ -461,12 +403,6 @@ export async function dispatchRpcRequest(
       }
       return { deleted };
     }
-    case "proactive.sync":
-      return await ctx.routines.syncBuiltins(ctx.domain.runSync(ctx.settingsStore.get()));
-    case "notifications.list":
-      return ctx.push.listQueued();
-    case "notifications.flush":
-      return await ops.flushQueuedNotifications(ctx);
     case "skill.list":
       return ctx.domain.runSync(ctx.skills.list());
     case "skill.upsert":
@@ -482,11 +418,5 @@ export async function dispatchRpcRequest(
       return await ctx.domain.runPromise(ctx.skills.importSource(frame.source));
     case "skill.delete":
       return { deleted: ctx.domain.runSync(ctx.skills.delete(frame.name)) };
-    case "push.subscribe":
-      return ctx.push.subscribe(frame.endpoint, frame.p256dh, frame.auth, frame.label);
-    case "push.list":
-      return { devices: ctx.push.listDevices(frame.endpoint) };
-    case "push.unsubscribe":
-      return { deleted: ctx.push.unsubscribe(frame.endpoint) };
   }
 }

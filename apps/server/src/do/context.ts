@@ -8,18 +8,11 @@ import {
 } from "@earendil-works/pi-durable";
 import { ROOT_SESSION, type PiHarness, type PiReceipt } from "agents/harness/pi";
 import { fileParts, newChatId, type ArtifactRefreshResult, type Mention, type ThreadMeta } from "@kiko/protocol";
-import { executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
-import type { PipelineStore } from "../automation/pipelines.js";
-import type { PushNotifier } from "../automation/push.js";
-import type { RoutineStore } from "../automation/routines.js";
-import {
-  cancelFollowup,
-  listFollowups,
-  scheduleFollowup,
-  type FollowupSchedulerLike,
-} from "../automation/schedule.js";
-import type { WebhookDeliveryPayload } from "../platform/DoTasks.js";
-import type { WebhookStore } from "../automation/webhooks.js";
+import type { Pipelines } from "../automation/Pipelines.js";
+import type { Followups } from "../automation/Followups.js";
+import type { Push } from "../automation/Push.js";
+import type { Routines } from "../automation/Routines.js";
+import type { Webhooks } from "../automation/Webhooks.js";
 import type { EmailStore } from "../channels/email.js";
 import { replyOutboundEmail, sendOutboundEmail } from "../channels/email-service.js";
 import type { Threads } from "../channels/Threads.js";
@@ -58,31 +51,12 @@ import type { PendingAskRecord, RunStateStore } from "./run-state.js";
 import { inputText } from "./stream-diff.js";
 import type { SessionStreamHub } from "./stream.js";
 
-export interface KikoScheduler extends FollowupSchedulerLike {
-  set(
-    when: Date | string | number,
-    callback: "runFollowup",
-    payload: { sessionId: string; note: string },
-  ): Promise<{ id: string }>;
-  set(
-    when: Date | string | number,
-    callback: "retryRoutine",
-    payload: { routineId: string },
-  ): Promise<unknown>;
-  set(
-    when: Date | string | number,
-    callback: "processWebhook",
-    payload: WebhookDeliveryPayload,
-  ): Promise<unknown>;
-}
-
 /** Single immutable dependency context constructed once per TockDO instance. */
 export interface KikoContext {
   readonly ctx: DurableObjectState;
   readonly env: Env;
   readonly domain: DomainRuntime;
   readonly harness: PiHarness;
-  readonly scheduler: KikoScheduler;
   readonly settingsStore: Settings["Service"];
   readonly vault: Vault["Service"];
   readonly memory: Memory["Service"];
@@ -94,17 +68,18 @@ export interface KikoContext {
   readonly files: Files["Service"];
   readonly skills: Skills["Service"];
   readonly workspace: Workspace["Service"];
-  readonly routines: RoutineStore;
-  readonly pipelines: PipelineStore;
+  readonly routines: Routines["Service"];
+  readonly pipelines: Pipelines["Service"];
   readonly reports: Reports["Service"];
   readonly surfaces: Surfaces["Service"];
   readonly visuals: Visuals["Service"];
   readonly artifacts: ArtifactStore;
   readonly emails: EmailStore;
-  readonly webhooks: WebhookStore;
+  readonly webhooks: Webhooks["Service"];
   readonly tasks: Tasks["Service"];
   readonly deliverables: Deliverables["Service"];
-  readonly push: PushNotifier;
+  readonly push: Push["Service"];
+  readonly followups: Followups["Service"];
   readonly notes: Notes["Service"];
   readonly djs: DjsRuntime;
   readonly models: MutableModels;
@@ -473,20 +448,20 @@ export function buildKikoExtension(ctx: KikoContext) {
     },
     sendEmail: (input) => sendOutboundEmail(ctx, input),
     replyEmail: (input) => replyOutboundEmail(ctx, input),
-    listPipelines: () => ctx.pipelines.list(),
-    runPipeline: (id, input) => executePipeline(ctx, id, input ?? ""),
-    resumePipeline: (id, ok, note) => resumePipeline(ctx, id, ok, note),
+    listPipelines: () => ctx.domain.runSync(ctx.pipelines.list()),
+    runPipeline: (id, input) => ctx.domain.runPromise(ctx.pipelines.run(id, input ?? "")),
+    resumePipeline: (id, ok, note) => ctx.domain.runPromise(ctx.pipelines.resume(id, ok, note)),
     onSurfaceUpdated: (s: SurfaceRecord) => ctx.announce("surface.updated", s),
     onTaskUpdated: (t: TaskRecord) => ctx.announce("task.updated", t),
     onWorkspaceUpdated: (ev) => ctx.announce("workspace.updated", ev),
     notifyOwner: (t, b, u, sid) => ctx.notifyOwner(t, b, u, sid),
-    scheduleFollowup: (w, n, sid) => scheduleFollowup(ctx.scheduler, ctx.domain.runSync(ctx.settingsStore.get()).timezone, w, n, sid),
-    listFollowups: (sid) => listFollowups(ctx.scheduler, sid),
-    cancelFollowup: (id) => cancelFollowup(ctx.scheduler, id),
-    listWebhooks: async () => { await ctx.startLifecycle(); return ctx.webhooks.listHooks(); },
-    upsertWebhook: async (i) => { await ctx.startLifecycle(); return ctx.webhooks.upsertHook(i); },
-    deleteWebhook: async (id) => { await ctx.startLifecycle(); return ctx.webhooks.deleteHook(id); },
-    listWebhookErrors: async (id, limit) => { await ctx.startLifecycle(); return ctx.webhooks.listErrors(id, limit); },
+    scheduleFollowup: (w, n, sid) => ctx.domain.runPromise(ctx.followups.schedule(w, n, sid)),
+    listFollowups: (sid) => ctx.domain.runPromise(ctx.followups.list(sid)),
+    cancelFollowup: (id) => ctx.domain.runPromise(ctx.followups.cancel(id)),
+    listWebhooks: async () => { await ctx.startLifecycle(); return ctx.domain.runPromise(ctx.webhooks.listHooks()); },
+    upsertWebhook: async (i) => { await ctx.startLifecycle(); return ctx.domain.runPromise(ctx.webhooks.upsertHook(i)); },
+    deleteWebhook: async (id) => { await ctx.startLifecycle(); return ctx.domain.runPromise(ctx.webhooks.deleteHook(id)); },
+    listWebhookErrors: async (id, limit) => { await ctx.startLifecycle(); return ctx.domain.runPromise(ctx.webhooks.listErrors(id, limit)); },
     onAsk: (sid, tid, ask) => ctx.runState.trackAsk(sid, tid, ask),
     describeMention: (m) => describeMention(ctx, m),
     onBeforeCompact: async (sid) => {

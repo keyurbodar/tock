@@ -29,7 +29,6 @@
     {
       "files": [
         "apps/web-react/src/fixtures/install.ts",
-        "apps/server/src/automation/push.ts",
         "apps/server/src/lib/effect.ts"
       ],
       "rules": {
