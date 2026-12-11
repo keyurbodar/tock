@@ -427,18 +427,12 @@ const make = Effect.gen(function* () {
     const pipeline = read(run.pipelineId);
     const steps = [...run.steps];
     // Execute from the step definitions snapshotted into the run at creation.
-    const defs: PipelineStep[] = steps.map((s, i) => {
-      const live = pipeline?.steps[i];
-      if (s.kind === "approval") {
-        return { kind: "approval", note: s.note ?? (live?.kind === "approval" ? live.note : "") };
-      }
-      return {
-        kind: "channel",
-        channelId: s.channelId ?? (live?.kind === "channel" ? live.channelId : ""),
-        instructions: s.instructions ?? (live?.kind === "channel" ? live.instructions : ""),
-      };
-    });
-    if (defs.length === 0 && pipeline) defs.push(...pipeline.steps);
+    const defs = steps.map(
+      (s): PipelineStep =>
+        s.kind === "approval"
+          ? { kind: "approval", note: s.note ?? "" }
+          : { kind: "channel", channelId: s.channelId ?? "", instructions: s.instructions ?? "" },
+    );
     if (defs.length === 0) {
       const failed: PipelineRunRecord = {
         ...run,

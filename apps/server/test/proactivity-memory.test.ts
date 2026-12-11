@@ -465,9 +465,9 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         status: "waiting_approval",
         currentStep: 1,
         steps: [
-          { index: 0, kind: "channel", channelId: ch1, status: "done", output: "Drafted summary text" },
-          { index: 1, kind: "approval", status: "waiting_approval", startedAt: Date.now() },
-          { index: 2, kind: "channel", channelId: ch2, status: "pending" },
+          { index: 0, kind: "channel", channelId: ch1, instructions: "Draft summary", status: "done", output: "Drafted summary text" },
+          { index: 1, kind: "approval", note: "Approve before publishing", status: "waiting_approval", startedAt: Date.now() },
+          { index: 2, kind: "channel", channelId: ch2, instructions: "Publish final", status: "pending" },
         ],
       }));
 
@@ -482,9 +482,9 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         status: "waiting_approval",
         currentStep: 1,
         steps: [
-          { index: 0, kind: "channel", channelId: ch1, status: "done", output: "Drafted summary text" },
-          { index: 1, kind: "approval", status: "waiting_approval", startedAt: Date.now() },
-          { index: 2, kind: "channel", channelId: ch2, status: "pending" },
+          { index: 0, kind: "channel", channelId: ch1, instructions: "Draft summary", status: "done", output: "Drafted summary text" },
+          { index: 1, kind: "approval", note: "Approve before publishing", status: "waiting_approval", startedAt: Date.now() },
+          { index: 2, kind: "channel", channelId: ch2, instructions: "Publish final", status: "pending" },
         ],
       }));
       const resumed = await doInst.request("pipeline.resume", {
