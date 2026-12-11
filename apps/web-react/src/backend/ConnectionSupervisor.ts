@@ -20,6 +20,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as PubSub from "effect/PubSub"
+import * as Random from "effect/Random"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
@@ -69,7 +70,8 @@ interface Endpoint {
   readonly accessKey: Option.Option<string>
 }
 
-const RECONNECT = Schedule.min([Schedule.exponential("400 millis"), Schedule.spaced("8 seconds")]).pipe(Schedule.jittered)
+const RECONNECT_FIRST_MS = 400
+const RECONNECT_MAX_MS = 8_000
 const STREAM_RETRY = Schedule.min([Schedule.exponential("1 second"), Schedule.spaced("30 seconds")]).pipe(Schedule.jittered)
 const HEALTH_TIMEOUT = "8 seconds"
 const CALL_TIMEOUT_MS = 15_000
@@ -297,8 +299,10 @@ export const layer = Layer.effect(
       return yield* new ConnectionTransientError({ reason: "socket_closed" })
     })
 
+    const reconnectDelayMs = (attemptNo: number) =>
+      Effect.map(Random.nextBetween(0.8, 1.2), (jitter) => Math.min(RECONNECT_FIRST_MS * 2 ** (attemptNo - 1), RECONNECT_MAX_MS) * jitter)
+
     const supervise = Effect.gen(function* () {
-      const delays = yield* Schedule.toStepWithSleep(RECONNECT)
       let attemptNo = 0
       while (true) {
         attemptNo++
@@ -316,7 +320,7 @@ export const layer = Layer.effect(
           continue
         }
         if (openedAt !== null && performance.now() - openedAt >= STABLE_AFTER_MS) attemptNo = 1
-        const delayMs = error.retryAfterMs ?? Duration.toMillis(yield* delays(error).pipe(Effect.orDie))
+        const delayMs = error.retryAfterMs ?? (yield* reconnectDelayMs(attemptNo))
         const now = yield* Clock.currentTimeMillis
         yield* SubscriptionRef.set(phase, { _tag: "Backoff", error, retryAtMs: now + delayMs, attempt: attemptNo })
         yield* Effect.raceFirst(Effect.sleep(Duration.millis(delayMs)), wokenSince(seen))
