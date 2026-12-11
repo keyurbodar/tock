@@ -23,8 +23,7 @@ import type { WebhookDeliveryPayload } from "../platform/DoTasks.js";
 import { WebhookStore, type WebhookUpsertInput } from "../automation/webhooks.js";
 import { EmailStore } from "../channels/email.js";
 import { handleInboundEmail } from "../channels/email-service.js";
-import { summarizeEntries } from "../channels/summary.js";
-import { Threads, type ThreadRow } from "../channels/Threads.js";
+import { Threads } from "../channels/Threads.js";
 import type { Env } from "../env.js";
 import { exportPortableZip } from "../files/backup-export.js";
 import { FileStore } from "../files/store.js";
@@ -76,10 +75,11 @@ import { buildKikoExtension, createDjsRuntime, openPiStorage, refreshArtifactWit
 import { attachDomainSync } from "./domain-sync.js";
 import { isMissingPiSessionError, publicPayload } from "./frames.js";
 import { makeDoRpc, type DoRpc } from "./rpc-server.js";
-import { RunStateStore, type PendingAskRecord } from "./run-state.js";
+import { RunStateStore } from "./run-state.js";
 import * as ops from "./session-ops.js";
 import { McpIdleCloser } from "./mcp-idle.js";
 import { RunSettlement } from "./run-settlement.js";
+import { SessionList } from "./session-list.js";
 import { SessionStreamHub } from "./stream.js";
 import { dispatchWebSocketMessage, OWNER_WS_TAG, readAttachment, writeAttachment } from "./ws-codec.js";
 
@@ -92,6 +92,7 @@ export class TockDO extends DurableObject<Env> {
   readonly domain: DomainRuntime;
   private readonly rpc: DoRpc;
   private readonly runs: RunSettlement;
+  private readonly sessionList: SessionList;
   private readonly settingsStore: Settings["Service"];
   private readonly vault: Vault["Service"];
   private readonly memory: Memory["Service"];
@@ -304,9 +305,9 @@ export class TockDO extends DurableObject<Env> {
       endWake: (sid) => { this.wakingSessions.delete(sid); },
       chatPrompt: (t, sid) => this.chatPrompt(t, sid),
       endRun: (sid) => this.endRun(sid),
-      listSessionSummaries: () => this.listSessionSummaries(),
-      busySessions: () => this.busySessions(),
-      listed: (rows, busy, asks) => this.listed(rows, busy, asks),
+      listSessionSummaries: () => this.sessionList.list(),
+      busySessions: () => this.sessionList.busySessions(),
+      listed: (rows, busy, asks) => this.sessionList.listed(rows, busy, asks),
       refreshModels: (providers) => this.refreshModels(providers),
       syncSessionModel: (sid) => ops.syncSessionModel(this.kikoCtx, sid),
       notifyOwner: (t, b, u, sid) => ops.notifyOwner(this.kikoCtx, t, b, u, sid),
@@ -314,6 +315,10 @@ export class TockDO extends DurableObject<Env> {
       warn: (k, m, c) => this.warn(k, m, c),
     };
     this.rpc = makeDoRpc(this.domain, this.kikoCtx);
+    this.sessionList = new SessionList(this.kikoCtx, {
+      queuedSessions: this.queuedSessions,
+      isTriageSessionId: (sid) => this.isTriageSessionId(sid),
+    });
     this.runs = new RunSettlement(this.kikoCtx, {
       reconciledSessions: this.reconciledSessions,
       queuedSessions: this.queuedSessions,
@@ -339,7 +344,7 @@ export class TockDO extends DurableObject<Env> {
 
   private async recoverAfterWake(): Promise<void> {
     try {
-      await this.busySessions();
+      await this.sessionList.busySessions();
       await this.reconcileRoutineSessions();
       await this.stream.restoreSubscribedWatches();
       await this.routines.syncBuiltins(this.domain.runSync(this.settingsStore.get()));
@@ -582,69 +587,6 @@ export class TockDO extends DurableObject<Env> {
     if (this.runningSessions.delete(sessionId)) this.stream.announce("session.status", { sessionId, busy: false });
   }
 
-  private async busySessions(): Promise<ReadonlySet<string>> {
-    const sessions = await this.harness.sessions.list().catch((c) => { this.warn("session.list", "pi sessions could not be listed", c); return []; });
-    const busyWatches: Promise<void>[] = [];
-    for (const s of sessions) {
-      const sid = String(s.id);
-      // Never create a thread row for the triage conversation (its real pi id
-      // does not match the `triage:` prefix the thread list filters on), or
-      // it shows up as a mystery untitled thread.
-      if (
-        !this.isTriageSessionId(sid) &&
-        !this.subagents.isSubagentConversation(sid) &&
-        !this.domain.runSync(this.threads.threadOfSession(sid))
-      ) {
-        this.domain.runSync(this.threads.thread(sid));
-      }
-      if (s.busy) {
-        this.runningSessions.add(sid);
-        busyWatches.push(this.stream.ensureSessionWatch(sid, { reconcileInitial: true }).catch((e) => this.warn(`ensureSessionWatch:${sid}`, `session watch failed for ${sid}`, e)));
-      }
-    }
-    if (busyWatches.length) await Promise.allSettled(busyWatches);
-    return new Set(sessions.filter((s) => s.busy).map((s) => String(s.id)));
-  }
-
-  private listed(rows: readonly ThreadRow[], busy: ReadonlySet<string>, asks?: ReadonlyMap<string, PendingAskRecord>) {
-    const pending = asks ?? this.runState.listPendingAsks();
-    const badgesByParent = this.subagents.listBadgesByParent();
-    return rows.map(({ session, ...row }) => ({
-      ...row, busy: busy.has(session),
-      needs: pending.get(session)?.ask.question ?? null,
-      needsKind: pending.get(session)?.ask.kind ?? null,
-      subagents: badgesByParent.get(row.id) ?? [],
-    }));
-  }
-
-  private async listSessionSummaries() {
-    const busy = await this.busySessions();
-    const unsummarized = this.domain.runSync(this.threads.unsummarized());
-    if (unsummarized.length > 0) {
-      await Promise.all(unsummarized.slice(0, 3).map(({ id, session }) => this.backfillSummary(id, session)));
-      if (unsummarized.length > 3) {
-        this.ctx.waitUntil(Promise.allSettled(unsummarized.slice(3).map(({ id, session }) => this.backfillSummary(id, session))));
-      }
-    }
-    const asks = this.runState.listPendingAsks();
-    const settled = this.domain.runSync(this.threads.autoSettle(Date.now(), (s) => busy.has(s) || asks.has(s) || this.queuedSessions.has(s)));
-    if (settled.length) {
-      this.stream.announce("threads.settled", { settled: settled.map(({ threadId, meta }) => ({ threadId, settledAt: meta.settledAt })) });
-    }
-    const cut = this.domain.runSync(this.threads.settledCut());
-    const rows = this.domain.runSync(this.threads.list()).filter((r) => !cut || !r.meta.archived || (r.meta.settledAt ?? 0) >= cut.before);
-    return { threads: this.listed(rows, busy, asks), olderSettled: cut };
-  }
-
-  private async backfillSummary(threadId: string, session: string): Promise<void> {
-    try {
-      this.domain.runSync(this.threads.summarize(threadId, summarizeEntries(await this.harness.session(session).messages())));
-    } catch (cause) {
-      this.warn(`session.list:${threadId}`, `pi session ${session} could not be read for ${threadId}`, cause);
-      this.domain.runSync(this.threads.markSummaryAttempted(threadId, Date.now()));
-    }
-  }
-
   private warn(key: string, message: string, cause: unknown): void {
     if (this.warned.has(key)) return;
     this.warned.add(key);
@@ -668,7 +610,7 @@ export class TockDO extends DurableObject<Env> {
   /** Unary socket methods, answered by the RpcProtocol handlers (do/handlers) through the DO's RpcServer. */
   async request(tag: RequestTag, body: Record<string, unknown>): Promise<unknown> { return this.rpc.call(tag, body); }
   async answerAsk(sessionId: string, answer: string) { return this.runState.answerAsk(sessionId, answer); }
-  async listSessions() { await this.lifecycle.start(); return this.listSessionSummaries(); }
+  async listSessions() { await this.lifecycle.start(); return this.sessionList.list(); }
   async listAvailableModels(provider?: string) { return ops.listAvailableModels(this.kikoCtx, provider); }
   async refreshModels(providers?: readonly string[]) {
     await this.lifecycle.start();
