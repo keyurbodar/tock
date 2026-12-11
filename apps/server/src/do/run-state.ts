@@ -68,7 +68,16 @@ export interface RunStateDeps {
 export class RunStateStore {
   constructor(private readonly deps: RunStateDeps) {}
 
+  /**
+   * The current turn's query and visual context, for tools that run inside it. Held in memory; only a turn with a
+   * visual context is persisted (one row), so an ordinary warm turn writes no row here, and a turn that outlives an
+   * eviction keeps the part the transcript cannot give back.
+   */
+  private readonly runContext = new Map<string, { lastUserQuery: string; lastVisualContext: string }>();
+
   readRunContext(sessionId: string): { lastUserQuery: string; lastVisualContext: string } {
+    const held = this.runContext.get(sessionId);
+    if (held) return held;
     const row = this.deps.sql
       .exec<{ last_user_query: string; last_visual_context: string }>(
         "SELECT last_user_query, last_visual_context FROM tock_run_context WHERE session_id = ?",
@@ -76,14 +85,17 @@ export class RunStateStore {
       )
       .toArray()[0];
     return row
-      ? {
-          lastUserQuery: String(row.last_user_query ?? ""),
-          lastVisualContext: String(row.last_visual_context ?? ""),
-        }
+      ? { lastUserQuery: String(row.last_user_query ?? ""), lastVisualContext: String(row.last_visual_context ?? "") }
       : { lastUserQuery: "", lastVisualContext: "" };
   }
 
   writeRunContext(sessionId: string, lastUserQuery: string, lastVisualContext = ""): void {
+    this.runContext.set(sessionId, { lastUserQuery, lastVisualContext });
+    if (!lastVisualContext) {
+      // Drops a visual context an earlier turn persisted; writes nothing when there is none.
+      this.deps.sql.exec("DELETE FROM tock_run_context WHERE session_id = ?", sessionId);
+      return;
+    }
     this.deps.sql.exec(
       `INSERT INTO tock_run_context (session_id, last_user_query, last_visual_context, updated_at)
        VALUES (?, ?, ?, ?)
@@ -99,6 +111,7 @@ export class RunStateStore {
   }
 
   clearRunContext(sessionId: string): void {
+    this.runContext.delete(sessionId);
     this.deps.sql.exec("DELETE FROM tock_run_context WHERE session_id = ?", sessionId);
   }
 
