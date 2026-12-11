@@ -47,3 +47,5 @@ export const makeDoRuntime = (seed: DoSeed) => {
 };
 
 export type DoRuntime = ReturnType<typeof makeDoRuntime>;
+
+export type DoServices = ManagedRuntime.ManagedRuntime.Services<DoRuntime>;

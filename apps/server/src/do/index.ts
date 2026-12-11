@@ -60,7 +60,7 @@ import { requestedModel, SessionOps } from "./SessionOps.js";
 import { heartbeatSessionId } from "./session-meta.js";
 import { SessionList } from "./SessionList.js";
 import { StreamHub } from "./StreamHub.js";
-import { makeDoRuntime, type DoRuntime } from "./runtime.js";
+import { makeDoRuntime, type DoRuntime, type DoServices } from "./runtime.js";
 import { DoWork } from "./DoWork.js";
 import { dispatchWebSocketMessage, OWNER_WS_TAG, readAttachment, writeAttachment } from "./ws-codec.js";
 
@@ -309,14 +309,21 @@ export class TockDO extends DurableObject<Env> {
     await this.credentials.modify(OPENCODE_PROVIDER, async () => ({ type: "api_key", key }));
   }
 
+  /** Runs an entry point's effect once the DO's lifecycle (scheduler, harness, MCP client) has started. */
+  private started<A, E>(effect: Effect.Effect<A, E, DoServices>): Promise<A> {
+    return this.domain.runPromise(Effect.andThen(Effect.promise(() => this.lifecycle.start()), effect));
+  }
+
   override async fetch(request: Request): Promise<Response> {
-    await this.lifecycle.start();
-    return this.onRequest(request);
+    return this.started(this.answer(request));
   }
 
   async onRequest(request: Request): Promise<Response> {
-    return this.domain.runPromise(
-      Effect.gen({ self: this }, function* () {
+    return this.domain.runPromise(this.answer(request));
+  }
+
+  private answer(request: Request) {
+    return Effect.gen({ self: this }, function* () {
         yield* resetSlice;
         if (yield* this.mcp.isOAuthCallback(request)) {
           const response = yield* this.mcp.handleOAuthCallback(request);
@@ -338,17 +345,19 @@ export class TockDO extends DurableObject<Env> {
           return new Response(null, { status: 101, webSocket: client });
         }
         return Response.json({ ok: true, service: "kiko" });
-      }),
-    );
+    });
   }
 
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    await this.lifecycle.start();
-    const attachment = readAttachment(ws);
-    if (attachment.owner) this.owner = attachment.owner;
-    await this.domain.runPromise(
+    await this.started(
       Effect.andThen(
-        resetSlice,
+        Effect.andThen(
+          Effect.sync(() => {
+            const attachment = readAttachment(ws);
+            if (attachment.owner) this.owner = attachment.owner;
+          }),
+          resetSlice,
+        ),
         dispatchWebSocketMessage(ws, message, {
           request: (tag, payload) => this.rpc.call(tag, payload),
           subscribeChat: (s, id, p) => this.stream.subscribeChat(s, id, p),
@@ -394,27 +403,31 @@ export class TockDO extends DurableObject<Env> {
   /** Unary socket methods, answered by the RpcProtocol handlers (do/handlers) through the DO's RpcServer. */
   async request(tag: RequestTag, body: Record<string, unknown>): Promise<unknown> { return this.domain.runPromise(this.rpc.call(tag, body)); }
   async answerAsk(sessionId: string, answer: string) { return this.domain.runPromise(this.runState.answerAsk(sessionId, answer)); }
-  async listSessions() { await this.lifecycle.start(); return this.domain.runPromise(this.sessionList.list); }
+  async listSessions() { return this.started(this.sessionList.list); }
   async listAvailableModels(provider?: string) { return this.domain.runPromise(this.ops.listModels(provider)); }
   async refreshModels(providers?: readonly string[]) { return this.domain.runPromise(this.ops.refreshModels(providers)); }
   async listProviders() {
-    await this.lifecycle.start();
-    await this.domain.runPromise(this.modelService.ready());
-    const creds = new Set((await this.credentials.list()).map((c) => c.providerId));
-    return this.models.getProviders().map((p) => ({ id: p.id, name: p.name, configured: creds.has(p.id) }));
+    return this.started(
+      Effect.gen({ self: this }, function* () {
+        yield* this.modelService.ready();
+        const creds = new Set((yield* Effect.promise(() => this.credentials.list())).map((c) => c.providerId));
+        return this.models.getProviders().map((p) => ({ id: p.id, name: p.name, configured: creds.has(p.id) }));
+      }),
+    );
   }
   async setProviderCredential(providerId: string, apiKey: string) {
-    await this.lifecycle.start();
-    await this.credentials.modify(providerId, async () => ({ type: "api_key", key: apiKey }));
-    return { saved: true as const, providerId };
+    return this.started(
+      Effect.as(Effect.promise(() => this.credentials.modify(providerId, async () => ({ type: "api_key", key: apiKey }))), { saved: true as const, providerId }),
+    );
   }
-  async deleteProviderCredential(providerId: string) { await this.lifecycle.start(); await this.credentials.delete(providerId); return { deleted: true as const, providerId }; }
+  async deleteProviderCredential(providerId: string) {
+    return this.started(Effect.as(Effect.promise(() => this.credentials.delete(providerId)), { deleted: true as const, providerId }));
+  }
   async configureSession(sessionId: string, opts: { model?: string; thinkingLevel?: ThinkingLevelOption }) {
     return this.domain.runPromise(Effect.flatMap(requestedModel(opts.model), (model) => this.ops.configure(sessionId, { ...opts, model })));
   }
   async getHealth() {
-    await this.lifecycle.start();
-    return this.domain.runSync(
+    return this.started(
       Effect.gen({ self: this }, function* () {
         return {
           ok: true as const, settings: yield* this.settingsStore.get(), activeSubagents: yield* this.subagents.runningCount(),
@@ -428,16 +441,15 @@ export class TockDO extends DurableObject<Env> {
     return this.domain.runPromise(this.ops.updateSettings(patch));
   }
   async setSecret(name: string, value: string, description = "", scopes = "", origin = "") {
-    await this.lifecycle.start();
-    await this.domain.runPromise(Effect.andThen(this.vault.set(name, value, description, scopes, origin), this.mcp.invalidateSecret(name)));
-    return { saved: true as const };
+    return this.started(
+      Effect.as(Effect.andThen(this.vault.set(name, value, description, scopes, origin), this.mcp.invalidateSecret(name)), { saved: true as const }),
+    );
   }
-  async listSecrets() { await this.lifecycle.start(); return this.domain.runSync(this.vault.listMeta()); }
-  async uploadFile(name: string, mime: string, bytes: Uint8Array, sessionId?: string): Promise<FileMeta> { await this.lifecycle.start(); return this.domain.runPromise(this.files.put(name, mime, bytes, sessionId ?? null)); }
-  async getFile(id: string) { await this.lifecycle.start(); return this.domain.runPromise(this.files.get(id)); }
+  async listSecrets() { return this.started(this.vault.listMeta()); }
+  async uploadFile(name: string, mime: string, bytes: Uint8Array, sessionId?: string): Promise<FileMeta> { return this.started(this.files.put(name, mime, bytes, sessionId ?? null)); }
+  async getFile(id: string) { return this.started(this.files.get(id)); }
   async getFileMetaOrInline(id: string): Promise<{ readonly kind: "r2"; readonly meta: FileMeta; readonly r2Key: string } | { readonly kind: "inline"; readonly meta: FileMeta; readonly bytes: Uint8Array } | null> {
-    await this.lifecycle.start();
-    return this.domain.runSync(
+    return this.started(
       Effect.gen({ self: this }, function* () {
         const located = yield* this.files.getMetaWithLocator(id);
         if (!located) return null;
@@ -448,53 +460,49 @@ export class TockDO extends DurableObject<Env> {
     );
   }
   async registerR2File(input: { id: string; name: string; mime: string; size: number; r2Key: string; sessionId?: string | null }) {
-    await this.lifecycle.start();
-    return this.domain.runPromise(this.files.registerR2(input));
+    return this.started(this.files.registerR2(input));
   }
-  async listFiles(sessionId?: string) { await this.lifecycle.start(); return this.domain.runSync(this.files.list(sessionId)); }
-  async searchFiles(query: string, limit = 10) { await this.lifecycle.start(); return this.domain.runSync(this.files.search(query, limit)); }
+  async listFiles(sessionId?: string) { return this.started(this.files.list(sessionId)); }
+  async searchFiles(query: string, limit = 10) { return this.started(this.files.search(query, limit)); }
   renderHtmlVisual(visualId: string, origin?: string) { return this.domain.runSync(this.visuals.renderDocument(visualId, origin)); }
   renderSharedHtmlVisual(visualId: string, nonce: string, origin?: string) { return this.domain.runSync(this.visuals.renderDocument(visualId, origin, nonce)); }
-  async exportBackup(): Promise<Uint8Array> { await this.lifecycle.start(); return this.domain.runPromise(Backup.use((backup) => backup.exportZip())); }
+  async exportBackup(): Promise<Uint8Array> { return this.started(Backup.use((backup) => backup.exportZip())); }
   async importBackup(bytes: Uint8Array) { return this.domain.runPromise(this.ops.importBackup(bytes)); }
-  async upsertSkill(input: { name?: string; description?: string; bodyMd: string; files?: Record<string, string> }): Promise<SkillRecord> { await this.lifecycle.start(); return this.domain.runSync(this.skills.upsert(input)); }
-  async listSkills(): Promise<SkillRecord[]> { await this.lifecycle.start(); return this.domain.runSync(this.skills.list()); }
-  async indexMcpTools(serverName: string, tools: ReadonlyArray<{ name: string; description: string; inputSchemaJson: string; readOnly: boolean }>) { await this.lifecycle.start(); return this.domain.runSync(this.mcp.indexMcpTools(serverName, tools)); }
-  async searchMcpTools(query: string, opts?: { serverName?: string; limit?: number }) { await this.lifecycle.start(); return this.domain.runSync(this.mcp.searchMcpTools(query, opts)); }
-  async triggerRoutineNow(routineId: string) { await this.lifecycle.start(); return this.domain.runPromise(this.routines.execute(routineId, false)); }
-  async upsertWebhook(input: Webhooks.WebhookUpsertInput) { await this.lifecycle.start(); return this.domain.runPromise(this.webhooks.upsertHook(input)); }
-  async listWebhooks() { await this.lifecycle.start(); return this.domain.runPromise(this.webhooks.listHooks()); }
-  async deleteWebhook(id: string) { await this.lifecycle.start(); return this.domain.runPromise(this.webhooks.deleteHook(id)); }
-  async listWebhookErrors(hookId?: string, limit = 25) { await this.lifecycle.start(); return this.domain.runPromise(this.webhooks.listErrors(hookId, limit)); }
+  async upsertSkill(input: { name?: string; description?: string; bodyMd: string; files?: Record<string, string> }): Promise<SkillRecord> { return this.started(this.skills.upsert(input)); }
+  async listSkills(): Promise<SkillRecord[]> { return this.started(this.skills.list()); }
+  async indexMcpTools(serverName: string, tools: ReadonlyArray<{ name: string; description: string; inputSchemaJson: string; readOnly: boolean }>) { return this.started(this.mcp.indexMcpTools(serverName, tools)); }
+  async searchMcpTools(query: string, opts?: { serverName?: string; limit?: number }) { return this.started(this.mcp.searchMcpTools(query, opts)); }
+  async triggerRoutineNow(routineId: string) { return this.started(this.routines.execute(routineId, false)); }
+  async upsertWebhook(input: Webhooks.WebhookUpsertInput) { return this.started(this.webhooks.upsertHook(input)); }
+  async listWebhooks() { return this.started(this.webhooks.listHooks()); }
+  async deleteWebhook(id: string) { return this.started(this.webhooks.deleteHook(id)); }
+  async listWebhookErrors(hookId?: string, limit = 25) { return this.started(this.webhooks.listErrors(hookId, limit)); }
   async enqueueWebhook(input: { hookId: string; deliveryId: string; token: string; headers: Record<string, string>; rawBody: string; payload: unknown; verifiedAtEdge: boolean; filterPlugin?: string; channelId?: string }) {
-    await this.lifecycle.start();
-    return this.domain.runPromise(this.webhooks.enqueue({ ...input, rawBody: new TextEncoder().encode(input.rawBody) }));
+    return this.started(this.webhooks.enqueue({ ...input, rawBody: new TextEncoder().encode(input.rawBody) }));
   }
-  async handleEmail(from: string, to: string, subject: string, rawBody: string, messageId?: string | null) { await this.lifecycle.start(); return this.domain.runPromise(this.emails.handleInbound(from, to, subject, rawBody, messageId)); }
-  async resumePipeline(runId: string, approved = true, note?: string): Promise<Pipelines.PipelineRunRecord> { await this.lifecycle.start(); return this.domain.runPromise(this.pipelines.resume(runId, approved, note)); }
+  async handleEmail(from: string, to: string, subject: string, rawBody: string, messageId?: string | null) { return this.started(this.emails.handleInbound(from, to, subject, rawBody, messageId)); }
+  async resumePipeline(runId: string, approved = true, note?: string): Promise<Pipelines.PipelineRunRecord> { return this.started(this.pipelines.resume(runId, approved, note)); }
   async scheduleFollowup(when: FollowupWhenInput, note: string, sessionId = ROOT_SESSION) { return this.domain.runPromise(this.followups.schedule(when, note, sessionId)); }
   async listFollowups(sessionId?: string) { return this.domain.runPromise(this.followups.list(sessionId)); }
   async cancelFollowup(scheduleId: string) { return this.domain.runPromise(this.followups.cancel(scheduleId)); }
-  async oauthRegisterClient(input: { clientName: string; redirectUris: string[] }) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.registerClient(input)); }
-  async oauthGetClient(clientId: string) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.getClient(clientId)); }
-  async oauthIssueCode(input: { clientId: string; owner: string; redirectUri: string; codeChallenge: string; scope: McpScope; label: string }) { await this.lifecycle.start(); return this.domain.runPromise(this.oauth.issueCode(input)); }
-  async oauthExchangeCode(input: { code: string; clientId: string; redirectUri: string; codeVerifier: string }) { await this.lifecycle.start(); return this.domain.runPromise(this.oauth.exchangeCode(input)); }
-  async oauthVerifyToken(accessToken: string) { await this.lifecycle.start(); return this.domain.runPromise(this.oauth.verifyToken(accessToken)); }
-  async oauthListGrants(owner: string) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.listGrants(owner)); }
-  async oauthRevokeGrant(owner: string, idPrefix: string) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.revokeGrant(owner, idPrefix)); }
-  async searchMemory(query: string, limit = 6, channelId?: string) { await this.lifecycle.start(); return this.domain.runPromise(this.memory.searchHybrid(query, limit, channelId)); }
+  async oauthRegisterClient(input: { clientName: string; redirectUris: string[] }) { return this.started(this.oauth.registerClient(input)); }
+  async oauthGetClient(clientId: string) { return this.started(this.oauth.getClient(clientId)); }
+  async oauthIssueCode(input: { clientId: string; owner: string; redirectUri: string; codeChallenge: string; scope: McpScope; label: string }) { return this.started(this.oauth.issueCode(input)); }
+  async oauthExchangeCode(input: { code: string; clientId: string; redirectUri: string; codeVerifier: string }) { return this.started(this.oauth.exchangeCode(input)); }
+  async oauthVerifyToken(accessToken: string) { return this.started(this.oauth.verifyToken(accessToken)); }
+  async oauthListGrants(owner: string) { return this.started(this.oauth.listGrants(owner)); }
+  async oauthRevokeGrant(owner: string, idPrefix: string) { return this.started(this.oauth.revokeGrant(owner, idPrefix)); }
+  async searchMemory(query: string, limit = 6, channelId?: string) { return this.started(this.memory.searchHybrid(query, limit, channelId)); }
   async listChannelsForMcp() {
-    await this.lifecycle.start();
-    return this.domain.runSync(this.threads.list()).map((c) => ({ id: c.id, title: c.meta.title ?? c.title, preview: c.preview, unread: c.meta.unread, archived: c.meta.archived, folder: c.meta.folder }));
+    return this.started(Effect.map(this.threads.list(), (channels) => channels.map((c) => ({ id: c.id, title: c.meta.title ?? c.title, preview: c.preview, unread: c.meta.unread, archived: c.meta.archived, folder: c.meta.folder }))));
   }
-  async readWorkspaceFile(path: string) { await this.lifecycle.start(); return { path, content: this.domain.runSync(this.workspace.read(path)) }; }
-  async readWorkspaceEntry(path: string) { await this.lifecycle.start(); return this.domain.runSync(this.workspace.readEntry(path)); }
-  async renderAutoContext(query: string, channelId?: string) { await this.lifecycle.start(); return this.domain.runSync(this.memory.renderAutoContext(query, channelId)); }
-  async listMemoryRevisions(limit = 20) { await this.lifecycle.start(); return this.domain.runSync(this.memory.listCoreRevisions(limit)); }
-  async restoreMemoryRevision(revisionId: number) { await this.lifecycle.start(); return this.domain.runSync(this.memory.restoreCoreRevision(revisionId)); }
+  async readWorkspaceFile(path: string) { return this.started(Effect.map(this.workspace.read(path), (content) => ({ path, content }))); }
+  async readWorkspaceEntry(path: string) { return this.started(this.workspace.readEntry(path)); }
+  async renderAutoContext(query: string, channelId?: string) { return this.started(this.memory.renderAutoContext(query, channelId)); }
+  async listMemoryRevisions(limit = 20) { return this.started(this.memory.listCoreRevisions(limit)); }
+  async restoreMemoryRevision(revisionId: number) { return this.started(this.memory.restoreCoreRevision(revisionId)); }
   async sendChannelMessageForMcp(text: string, channelId?: string) {
-    await this.lifecycle.start();
-    return this.domain.runPromise(
+    return this.started(
       Effect.gen({ self: this }, function* () {
         if (channelId === undefined || channelId === "") return yield* this.ops.prompt(text, ROOT_SESSION);
         const targetSession = yield* this.threads.session(channelId);
