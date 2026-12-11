@@ -79,10 +79,7 @@ export const chatHandlers = {
           .pipe(Effect.mapError(toRpcFailure));
       }),
     );
-    // Started at once, so a quick turn's settle never broadcasts the thread before its name.
-    yield* (yield* DoWork).start(
-      ops.nameThread(session, payload.text, payload.model).pipe(Effect.catch((failure) => Effect.logWarning(`nameThread(${session}) failed`, failure))),
-    );
+    yield* (yield* DoWork).start(ops.nameThread(session, payload.text, payload.model));
     return { ...receipt, queued: yield* hub.announceQueue(session).pipe(Effect.mapError(toRpcFailure)) };
   }),
   "chat.steer": Effect.fn("Rpc.chat.steer")(function* (payload: Payload<"chat.steer">) {
