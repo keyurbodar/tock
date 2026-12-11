@@ -18,11 +18,13 @@ import { videoMimeType } from "@kiko/client/shared/video"
 import { KIKO_API, fileParts, splitMentions } from "@kiko/protocol"
 import {
   ArrowTurnBackwardIcon,
+  Clock01Icon,
   Copy01Icon,
+  File02Icon,
+  PlayIcon,
   SmilePlusIcon,
   Tick01Icon,
 } from "@hugeicons/core-free-icons"
-import { Clock, FileText, Play } from "lucide-react"
 import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
 import { isImage, isVideo } from "~/chat/composer/attachments"
 import { splitOpenUISegments } from "~/chat/markdown/splitOpenUISegments"
@@ -217,7 +219,7 @@ function PageDataBubbleChip({ data }: { readonly data: ParsedPageData }) {
           setInspectOpen(true)
         }}
       >
-        <FileText className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />
+        <AppIcon icon={File02Icon} className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate text-caption font-medium text-primary">
           {data.title}
         </span>
@@ -657,7 +659,7 @@ function VideoAttachmentTile({
         className="pointer-events-none absolute inset-0 grid place-items-center bg-linear-to-t from-(--cds-backdrop) via-(--background-color-scrim-wash) to-(--background-color-scrim-wash) text-on-scrim"
         aria-hidden="true"
       >
-        <Play className="relative z-10 size-5 fill-current" />
+        <AppIcon icon={PlayIcon} className="relative z-10 size-5 fill-current" />
       </span>
       {duration !== null && (
         <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-backdrop px-1 text-center text-3xs tabular-nums text-primary">
@@ -1022,7 +1024,7 @@ export function MessageBubble(props: MessageBubbleProps) {
 
             {isPending && (
               <div className="mt-1 mr-1.5 flex items-center gap-1 text-2xs text-muted">
-                <Clock className="size-3" />
+                <AppIcon icon={Clock01Icon} className="size-3" />
                 <span>{status === "queued" ? "Queued" : "Sending…"}</span>
               </div>
             )}

@@ -1,4 +1,5 @@
-import { ChevronDown } from "lucide-react"
+import { ArrowDown01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { AnimatePresence, motion } from "motion/react"
 import {
   Children,
@@ -424,7 +425,7 @@ export function VisualAccordion({
           transition={{ duration: 0.18 }}
           className="shrink-0 text-secondary"
         >
-          <ChevronDown className="size-4" />
+          <AppIcon icon={ArrowDown01Icon} className="size-4" />
         </motion.span>
       </button>
       <AnimatePresence initial={false}>

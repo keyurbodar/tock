@@ -1,5 +1,6 @@
+import { SparklesIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { memo } from "react"
-import { Sparkles } from "lucide-react"
 
 export interface SkillInstallCardProps {
   readonly name: string
@@ -19,7 +20,7 @@ export const SkillInstallCard = memo(function SkillInstallCard({
     <section className="flex w-full max-w-190 min-w-0 flex-col gap-1.5 overflow-x-clip rounded-xl bg-surface-panel p-3.5 shadow-sm">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <Sparkles className="size-4 shrink-0 text-accent" aria-hidden="true" />
+          <AppIcon icon={SparklesIcon} className="size-4 shrink-0 text-accent" aria-hidden="true" />
           <span className="truncate font-mono text-body font-medium text-primary">/{name}</span>
         </div>
         <span className="rounded-md bg-tint-green px-1.5 py-0.5 text-caption font-medium text-success">

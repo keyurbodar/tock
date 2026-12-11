@@ -1,3 +1,5 @@
+import { ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, Copy01Icon, Download01Icon, File01Icon, Image01Icon, LinkSquare02Icon, MessageAdd01Icon, PencilEdit01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   useCallback,
   useEffect,
@@ -9,19 +11,6 @@ import {
 import { flushSync } from "react-dom"
 import { Dialog as BaseDialog } from "@base-ui/react/dialog"
 import { formatAttachmentSize } from "@kiko/client/chat/attachmentFormat"
-import {
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Copy,
-  Download,
-  ExternalLink,
-  File as FileIcon,
-  Image as ImageIcon,
-  MessageSquarePlus,
-  Pencil,
-  X,
-} from "lucide-react"
 import { fileUrl, isImage } from "~/chat/composer/attachments"
 import { previewDelimiter, previewKind, renderedMode } from "~/chat/composer/preview-kind"
 import {
@@ -710,9 +699,9 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
                     onClick={() => void handleCopy()}
                   >
                     {copied === "yes" ? (
-                      <Check className={ACK_ICON} aria-hidden="true" />
+                      <AppIcon icon={Tick02Icon} size={24} className={ACK_ICON} aria-hidden="true" />
                     ) : (
-                      <Copy className="size-3.5" aria-hidden="true" />
+                      <AppIcon icon={Copy01Icon} className="size-3.5" aria-hidden="true" />
                     )}
                     <span className={LABELS}>
                       {COPY_LABELS.map((entry) => (
@@ -740,9 +729,9 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
                     onClick={() => void handleDownload()}
                   >
                     {downloaded ? (
-                      <Check className={ACK_ICON} aria-hidden="true" />
+                      <AppIcon icon={Tick02Icon} size={24} className={ACK_ICON} aria-hidden="true" />
                     ) : (
-                      <Download className="size-3.5" aria-hidden="true" />
+                      <AppIcon icon={Download01Icon} className="size-3.5" aria-hidden="true" />
                     )}
                     <span className={LABELS}>
                       <span className={downloaded ? "invisible" : undefined}>Download</span>
@@ -775,7 +764,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
                 )}
                 onClick={editing ? cancelEdit : handleClose}
               >
-                <X className="size-4" aria-hidden="true" />
+                <AppIcon icon={Cancel01Icon} className="size-4" aria-hidden="true" />
               </button>
             </div>
           ) : null}
@@ -792,7 +781,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
               )}
               onClick={() => navigateImage(-1)}
             >
-              <ChevronLeft className="size-5" aria-hidden="true" />
+              <AppIcon icon={ArrowLeft01Icon} className="size-5" aria-hidden="true" />
             </button>
           ) : null}
 
@@ -816,7 +805,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
               currentFailure ? (
                 <div role="alert" className={EXPANDED_MEDIA_STATE_CLASS}>
                   <span className="grid size-10 place-items-center rounded-lg bg-on-scrim-wash text-on-scrim-muted">
-                    <ImageIcon className="size-4" aria-hidden="true" />
+                    <AppIcon icon={Image01Icon} className="size-4" aria-hidden="true" />
                   </span>
                   <p className="m-0">{currentFailure}</p>
                   <div className="flex flex-wrap items-center justify-center gap-2">
@@ -835,7 +824,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
                         rel="noopener noreferrer"
                         className={buttonClass("media-close", "sm", "rounded-full text-on-scrim")}
                       >
-                        <ExternalLink className="size-3.5" aria-hidden="true" />
+                        <AppIcon icon={LinkSquare02Icon} className="size-3.5" aria-hidden="true" />
                         Open original
                       </a>
                     ) : null}
@@ -878,7 +867,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
             ) : currentFailure ? (
               <div role="alert" className={EXPANDED_MEDIA_STATE_CLASS}>
                 <span className="grid size-10 place-items-center rounded-lg bg-on-scrim-wash text-on-scrim-muted">
-                  <FileIcon className="size-4" aria-hidden="true" />
+                  <AppIcon icon={File01Icon} className="size-4" aria-hidden="true" />
                 </span>
                 <p className="m-0">{currentFailure}</p>
                 <button
@@ -956,7 +945,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
                             "size-6 rounded-md",
                           )}
                         >
-                          <Pencil className="size-3" aria-hidden="true" />
+                          <AppIcon icon={PencilEdit01Icon} className="size-3" aria-hidden="true" />
                         </button>
                       }
                     />
@@ -976,7 +965,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
                           onClick={() => currentItem.onAttachToChat?.()}
                           className={buttonClass("overlay", "icon-xs", "size-6 rounded-md")}
                         >
-                          <MessageSquarePlus className="size-3" aria-hidden="true" />
+                          <AppIcon icon={MessageAdd01Icon} className="size-3" aria-hidden="true" />
                         </button>
                       }
                     />
@@ -1034,7 +1023,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
               )}
               onClick={() => navigateImage(1)}
             >
-              <ChevronRight className="size-5" aria-hidden="true" />
+              <AppIcon icon={ArrowRight01Icon} className="size-5" aria-hidden="true" />
             </button>
           ) : null}
         </BaseDialog.Popup>

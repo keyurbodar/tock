@@ -1,4 +1,5 @@
-import { AlertTriangle, FileArchive, FileText, Upload, X } from "lucide-react"
+import { Alert02Icon, Cancel01Icon, File02Icon, FileZipIcon, Upload01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   type ChangeEvent,
   type DragEvent,
@@ -211,7 +212,7 @@ export function UploadPluginModal({
 
         <DialogPanel className="space-y-4">
           <div className="flex items-start gap-2.5 rounded-[10px] bg-warning px-3 py-2.5 text-footnote text-warning">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+            <AppIcon icon={Alert02Icon} className="mt-0.5 size-4 shrink-0" />
             <span>
               Only upload plugins you trust. Uploaded plugins and skills can add instructions,
               tools, and slash commands to your workspace.
@@ -256,7 +257,7 @@ export function UploadPluginModal({
             )}
           >
             <div className="grid size-10 place-items-center rounded-[10px] bg-fill-ghost-selected text-primary">
-              <Upload className="size-4" />
+              <AppIcon icon={Upload01Icon} className="size-4" />
             </div>
             <div className="mt-3 text-body font-medium text-primary">
               Drop files here or click to browse
@@ -276,9 +277,9 @@ export function UploadPluginModal({
                     className="inline-flex max-w-full items-center gap-1.5 rounded-[8px] bg-fill-ghost-selected py-1 pr-1.5 pl-2.5 text-footnote text-primary"
                   >
                     {isMarkdown ? (
-                      <FileText className="size-3.5 shrink-0 text-secondary" />
+                      <AppIcon icon={File02Icon} className="size-3.5 shrink-0 text-secondary" />
                     ) : (
-                      <FileArchive className="size-3.5 shrink-0 text-secondary" />
+                      <AppIcon icon={FileZipIcon} className="size-3.5 shrink-0 text-secondary" />
                     )}
                     <span className="truncate">{file.name}</span>
                     <span className="shrink-0 text-caption text-muted">
@@ -291,7 +292,7 @@ export function UploadPluginModal({
                       aria-label={`Remove ${file.name}`}
                       className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-[5px] text-secondary transition-colors duration-fast ease-out hover:bg-fill-secondary-hover hover:text-primary disabled:pointer-events-none disabled:opacity-disabled"
                     >
-                      <X className="size-3" />
+                      <AppIcon icon={Cancel01Icon} className="size-3" />
                     </button>
                   </div>
                 )

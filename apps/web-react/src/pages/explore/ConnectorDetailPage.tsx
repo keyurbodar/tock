@@ -1,21 +1,11 @@
+import { ArrowDown01Icon, ArrowUpRight01Icon, Copy01Icon, Delete02Icon, Plug01Icon, RefreshIcon, Search01Icon, Tick02Icon, UserAdd01Icon } from "@hugeicons/core-free-icons"
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
-import {
-  ArrowUpRight,
-  Check,
-  ChevronDown,
-  Copy,
-  Plug,
-  RefreshCw,
-  Search,
-  Trash2,
-  UserPlus,
-} from "lucide-react"
 import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
 import { Skeleton } from "~/components/ui/controls"
 import { toast } from "~/components/ui/toast"
-import { MoreDotsIcon } from "~/components/ui/huge-icon"
+import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 import { sendMessage } from "~/state/app-store"
 import {
@@ -543,7 +533,7 @@ export function ConnectorDetailPage(): ReactElement {
               }}
               className={cn(SECONDARY_PILL_BUTTON_CLASS, "mt-4")}
             >
-              <RefreshCw className="size-3.5" />
+              <AppIcon icon={RefreshIcon} className="size-3.5" />
               <span>Retry</span>
             </button>
           </div>
@@ -601,18 +591,18 @@ export function ConnectorDetailPage(): ReactElement {
               <MenuContent align="end" width="content">
                 {connectorUrl ? (
                   <MenuItem onClick={handleCopyUrl}>
-                    <Copy className="size-4" />
+                    <AppIcon icon={Copy01Icon} className="size-4" />
                     <span>Copy connector URL</span>
                   </MenuItem>
                 ) : null}
                 {isComposioToolkit && isHubConnected ? (
                   <>
                     <MenuItem onClick={() => void runComposioToolkitAction("reconnect")}>
-                      <UserPlus className="size-4" />
+                      <AppIcon icon={UserAdd01Icon} className="size-4" />
                       <span>{isConnected ? "Add another account" : "Connect in Composio"}</span>
                     </MenuItem>
                     <MenuItem onClick={() => void runComposioToolkitAction("status")}>
-                      <RefreshCw className="size-4" />
+                      <AppIcon icon={RefreshIcon} className="size-4" />
                       <span>Check connection status</span>
                     </MenuItem>
                     <MenuItem
@@ -620,7 +610,7 @@ export function ConnectorDetailPage(): ReactElement {
                         window.open(COMPOSIO_DASHBOARD_URL, "_blank", "noopener,noreferrer")
                       }
                     >
-                      <ArrowUpRight className="size-4" />
+                      <AppIcon icon={ArrowUpRight01Icon} className="size-4" />
                       <span>Manage &amp; revoke in Composio</span>
                     </MenuItem>
                     {isConnected ? (
@@ -630,7 +620,7 @@ export function ConnectorDetailPage(): ReactElement {
                           variant="danger"
                           onClick={() => void runComposioToolkitAction("disconnect")}
                         >
-                          <Trash2 className="size-4" />
+                          <AppIcon icon={Delete02Icon} className="size-4" />
                           <span>Disconnect</span>
                         </MenuItem>
                       </>
@@ -643,7 +633,7 @@ export function ConnectorDetailPage(): ReactElement {
                       disabled={reconnectMcp.isPending}
                       onClick={() => void handleReconnectServer()}
                     >
-                      <RefreshCw className="size-4" />
+                      <AppIcon icon={RefreshIcon} className="size-4" />
                       <span>Reconnect</span>
                     </MenuItem>
                     <MenuSeparator />
@@ -662,7 +652,7 @@ export function ConnectorDetailPage(): ReactElement {
                           )
                       }
                     >
-                      <Trash2 className="size-4" />
+                      <AppIcon icon={Delete02Icon} className="size-4" />
                       <span>Disconnect</span>
                     </MenuItem>
                   </>
@@ -684,19 +674,19 @@ export function ConnectorDetailPage(): ReactElement {
             >
               {isConnected ? (
                 <>
-                  <Check className="size-3.5 text-tint-green" />
+                  <AppIcon icon={Tick02Icon} className="size-3.5 text-tint-green" />
                   <span>Connected</span>
                 </>
               ) : composioToolkit.isPending ? (
                 <span>Connecting…</span>
               ) : isComposioToolkit && awaitingToolkitAuth ? (
                 <>
-                  <RefreshCw className="size-3.5" />
+                  <AppIcon icon={RefreshIcon} className="size-3.5" />
                   <span>Verify connection</span>
                 </>
               ) : (
                 <>
-                  <Plug className="size-3.5" />
+                  <AppIcon icon={Plug01Icon} className="size-3.5" />
                   <span>Connect</span>
                 </>
               )}
@@ -747,7 +737,7 @@ export function ConnectorDetailPage(): ReactElement {
           <div>
             <div className="mb-4 flex items-center gap-2.5">
               <div className="flex h-8 flex-1 items-center gap-2 rounded-[9px] bg-fill-ghost-hover px-3 text-body text-primary focus-within:shadow-focus">
-                <Search className="size-3.5 shrink-0 text-secondary" />
+                <AppIcon icon={Search01Icon} className="size-3.5 shrink-0 text-secondary" />
                 <input
                   type="text"
                   value={toolSearch}
@@ -850,7 +840,7 @@ export function ConnectorDetailPage(): ReactElement {
                       ? "Connect Composio first"
                       : "Not connected"}
               </span>
-              <ChevronDown
+              <AppIcon icon={ArrowDown01Icon}
                 className={cn(
                   "size-[15px] shrink-0 text-secondary transition-transform duration-fast ease-out",
                   connectorExpanded && "rotate-180",
@@ -908,9 +898,9 @@ export function ConnectorDetailPage(): ReactElement {
                       className="grid size-6 cursor-pointer place-items-center rounded-[6px] text-secondary transition-colors duration-fast ease-out hover:bg-fill-ghost-selected hover:text-primary focus-visible:shadow-focus"
                     >
                       {copiedUrl ? (
-                        <Check className="size-3.5 text-tint-green" />
+                        <AppIcon icon={Tick02Icon} className="size-3.5 text-tint-green" />
                       ) : (
-                        <Copy className="size-3.5" />
+                        <AppIcon icon={Copy01Icon} className="size-3.5" />
                       )}
                     </button>
                   ) : null}
@@ -1005,7 +995,7 @@ export function ConnectorDetailPage(): ReactElement {
                       className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
                     >
                       <span>Developer website</span>
-                      <ArrowUpRight className="size-3.5" />
+                      <AppIcon icon={ArrowUpRight01Icon} className="size-3.5" />
                     </a>
                   ) : null}
                   {docsUrl ? (
@@ -1016,7 +1006,7 @@ export function ConnectorDetailPage(): ReactElement {
                       className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
                     >
                       <span>Documentation</span>
-                      <ArrowUpRight className="size-3.5" />
+                      <AppIcon icon={ArrowUpRight01Icon} className="size-3.5" />
                     </a>
                   ) : null}
                   {catalogItem?.privacyUrl ? (
@@ -1027,7 +1017,7 @@ export function ConnectorDetailPage(): ReactElement {
                       className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
                     >
                       <span>Privacy policy</span>
-                      <ArrowUpRight className="size-3.5" />
+                      <AppIcon icon={ArrowUpRight01Icon} className="size-3.5" />
                     </a>
                   ) : null}
                 </div>

@@ -1,5 +1,6 @@
+import { ArrowDown01Icon, Cancel01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import type { HTMLAttributes, ReactNode } from "react"
-import { ChevronDown, X } from "lucide-react"
 import { buttonClass } from "~/components/ui/button"
 import { ScrollArea } from "~/components/ui/scroll-area"
 import { cn } from "~/lib/utils"
@@ -333,7 +334,7 @@ export function ComposerBannerBody({
 export function ComposerBannerToggleIcon({ expanded }: { readonly expanded: boolean }) {
   return (
     <span aria-hidden="true" tabIndex={-1} className={buttonClass("ghost", "icon-xs", "pointer-events-none")}>
-      <ChevronDown className={cn("size-3.5 transition-[rotate] duration-snap ease-out", !expanded && "rotate-180")} />
+      <AppIcon icon={ArrowDown01Icon} className={cn("size-3.5 transition-[rotate] duration-snap ease-out", !expanded && "rotate-180")} />
     </span>
   )
 }
@@ -359,7 +360,7 @@ export function ComposerBannerDismiss({
       className={buttonClass("ghost", "icon-xs", className)}
       onClick={onDismiss}
     >
-      <X className="size-3.5" aria-hidden="true" />
+      <AppIcon icon={Cancel01Icon} className="size-3.5" aria-hidden="true" />
     </button>
   )
 }
@@ -403,7 +404,7 @@ export function ComposerReplyBanner({
         title="Cancel reply (Esc)"
         className="tk-composer-quote-dismiss focus-visible:outline-none focus-visible:shadow-focus"
       >
-        <X className="size-[9px]" strokeWidth={2.4} aria-hidden="true" />
+        <AppIcon icon={Cancel01Icon} className="size-[9px]" strokeWidth={2.4} aria-hidden="true" />
       </button>
     </div>
   )

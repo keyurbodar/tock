@@ -1,3 +1,5 @@
+import { CancelCircleIcon, ComputerTerminal01Icon, CpuIcon, DashedLineCircleIcon, SquareIcon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useContext, useMemo, useState } from "react"
 import type { OrchestrationV2TurnItem } from "@kiko/client/contracts/index"
 import type { MessagesTimelineRow } from "@kiko/client/timeline/MessagesTimeline.logic"
@@ -12,7 +14,6 @@ import {
   summarizeSubagentStatuses,
 } from "@kiko/client/state/subagentDisplay"
 import type { SubagentRecord } from "@kiko/protocol"
-import { Check, CircleDashed, CircleX, Cpu, Square, Terminal } from "lucide-react"
 import {
   SubagentElapsed,
   isSubagentActive,
@@ -123,13 +124,13 @@ function HoverStatusIcon({ status }: { readonly status: YukiFaceStatus }) {
   switch (status) {
     case "queued":
     case "running":
-      return <CircleDashed className={cn("size-3.5 shrink-0", tone)} aria-hidden="true" />
+      return <AppIcon icon={DashedLineCircleIcon} className={cn("size-3.5 shrink-0", tone)} aria-hidden="true" />
     case "completed":
-      return <Check className={cn("size-3.5 shrink-0", tone)} aria-hidden="true" />
+      return <AppIcon icon={Tick02Icon} className={cn("size-3.5 shrink-0", tone)} aria-hidden="true" />
     case "failed":
-      return <CircleX className={cn("size-3.5 shrink-0", tone)} aria-hidden="true" />
+      return <AppIcon icon={CancelCircleIcon} className={cn("size-3.5 shrink-0", tone)} aria-hidden="true" />
     case "cancelled":
-      return <Square className={cn("size-3 shrink-0", tone)} aria-hidden="true" />
+      return <AppIcon icon={SquareIcon} className={cn("size-3 shrink-0", tone)} aria-hidden="true" />
   }
 }
 
@@ -164,7 +165,7 @@ function SubagentHoverCard({ subagent }: SubagentHoverCardProps) {
 
       {modelLabel || subagent.thinkingLevel ? (
         <div className="flex items-center gap-1.5 text-caption text-primary/75">
-          <Cpu className="size-3 shrink-0 text-muted" aria-hidden="true" />
+          <AppIcon icon={CpuIcon} className="size-3 shrink-0 text-muted" aria-hidden="true" />
           <span className="min-w-0 truncate">
             {modelLabel || "Subagent"}
             {subagent.thinkingLevel ? ` · ${subagent.thinkingLevel}` : null}
@@ -187,7 +188,7 @@ function SubagentHoverCard({ subagent }: SubagentHoverCardProps) {
 
       {preview ? (
         <div className="flex items-start gap-1.5 text-caption text-secondary">
-          <Terminal className="mt-0.5 size-3 shrink-0 text-muted" aria-hidden="true" />
+          <AppIcon icon={ComputerTerminal01Icon} className="mt-0.5 size-3 shrink-0 text-muted" aria-hidden="true" />
           <span className="line-clamp-2 min-w-0 flex-1">{preview}</span>
         </div>
       ) : null}

@@ -1,13 +1,5 @@
-import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Code2,
-  Copy,
-  Eye,
-  Folder,
-  RefreshCw,
-} from "lucide-react"
+import { ArrowDown01Icon, ArrowRight01Icon, CodeIcon, Copy01Icon, Folder01Icon, RefreshIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { type ReactElement, useEffect, useMemo, useState } from "react"
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
@@ -316,13 +308,13 @@ export function SkillMarkdownViewer({
               style={{ paddingLeft }}
               className="flex h-[24px] w-full cursor-pointer items-center gap-[7px] rounded-[7px] pr-1.5 text-left text-footnote text-primary transition-colors duration-fast ease-out hover:bg-fill-ghost-hover"
             >
-              <Folder className="size-[14px] shrink-0 text-secondary" />
+              <AppIcon icon={Folder01Icon} className="size-[14px] shrink-0 text-secondary" />
               <span className="min-w-0 flex-1 truncate">{node.name}</span>
               <span className="grid shrink-0 place-items-center text-secondary">
                 {expanded ? (
-                  <ChevronDown className="size-3" />
+                  <AppIcon icon={ArrowDown01Icon} className="size-3" />
                 ) : (
-                  <ChevronRight className="size-3" />
+                  <AppIcon icon={ArrowRight01Icon} className="size-3" />
                 )}
               </span>
             </button>
@@ -404,7 +396,7 @@ export function SkillMarkdownViewer({
             aria-label="Copy file contents"
             className={ICON_BUTTON_CLASS}
           >
-            {copied ? <Check className="size-4 text-tint-green" /> : <Copy className="size-4" />}
+            {copied ? <AppIcon icon={Tick02Icon} className="size-4 text-tint-green" /> : <AppIcon icon={Copy01Icon} className="size-4" />}
           </button>
           {onRefresh ? (
             <button
@@ -415,7 +407,7 @@ export function SkillMarkdownViewer({
               aria-label="Refresh files"
               className={ICON_BUTTON_CLASS}
             >
-              <RefreshCw className={cn("size-4", isRefreshing && "animate-spin")} />
+              <AppIcon icon={RefreshIcon} className={cn("size-4", isRefreshing && "animate-spin")} />
             </button>
           ) : null}
         </div>
@@ -443,7 +435,7 @@ export function SkillMarkdownViewer({
                   viewMode === "md" && "bg-fill-ghost-selected text-primary shadow-card-ring",
                 )}
               >
-                <Eye className="size-3.5" />
+                <AppIcon icon={ViewIcon} className="size-3.5" />
               </button>
               <button
                 type="button"
@@ -455,7 +447,7 @@ export function SkillMarkdownViewer({
                   viewMode === "raw" && "bg-fill-ghost-selected text-primary shadow-card-ring",
                 )}
               >
-                <Code2 className="size-3.5" />
+                <AppIcon icon={CodeIcon} className="size-3.5" />
               </button>
             </div>
             ) : null}

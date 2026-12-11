@@ -1,3 +1,5 @@
+import { Alert02Icon, AlertCircleIcon, ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, CheckmarkCircle02Icon, Copy01Icon, InformationCircleIcon, Loading03Icon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { Toast } from "@base-ui/react/toast"
 import {
   useEffect,
@@ -9,18 +11,6 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react"
-import {
-  AlertCircle,
-  AlertTriangle,
-  Check,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Copy,
-  Info,
-  Loader2,
-  X,
-} from "lucide-react"
 
 import { cn } from "~/lib/utils"
 import { useActiveThreadId, useAppStore, type AppStoreState } from "~/state/app-store"
@@ -100,11 +90,11 @@ const threadToastVisibleTimeoutRemainingMs = new Map<ToastId, number>()
 type ToastIconComponent = (props: { className?: string }) => ReactNode
 
 const TOAST_ICONS: Record<string, ToastIconComponent> = {
-  error: (props) => <AlertCircle {...props} />,
-  info: (props) => <Info {...props} />,
-  loading: (props) => <Loader2 className={cn(props.className, "animate-spin")} />,
-  success: (props) => <CheckCircle2 {...props} />,
-  warning: (props) => <AlertTriangle {...props} />,
+  error: (props) => <AppIcon icon={AlertCircleIcon} size={24} {...props} />,
+  info: (props) => <AppIcon icon={InformationCircleIcon} size={24} {...props} />,
+  loading: (props) => <AppIcon icon={Loading03Icon} size={24} className={cn(props.className, "animate-spin")} />,
+  success: (props) => <AppIcon icon={CheckmarkCircle02Icon} size={24} {...props} />,
+  warning: (props) => <AppIcon icon={Alert02Icon} size={24} {...props} />,
 }
 
 const ERROR_DESCRIPTION_CLAMP_MIN_CHARS = 180
@@ -173,7 +163,7 @@ function CopyErrorButton({ text }: { text: string }) {
         onClick={handleCopy}
         type="button"
       >
-        {isCopied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+        {isCopied ? <AppIcon icon={Tick02Icon} className="size-3 text-success" /> : <AppIcon icon={Copy01Icon} className="size-3" />}
       </Button>
     </TooltipLabel>
   )
@@ -202,9 +192,9 @@ function ToastExpandableSection({
         type="button"
       >
         {open ? (
-          <ChevronUp className="size-3.5 shrink-0 opacity-80" strokeWidth={2.25} />
+          <AppIcon icon={ArrowUp01Icon} className="size-3.5 shrink-0 opacity-80" strokeWidth={2.25} />
         ) : (
-          <ChevronDown className="size-3.5 shrink-0 opacity-80" strokeWidth={2.25} />
+          <AppIcon icon={ArrowDown01Icon} className="size-3.5 shrink-0 opacity-80" strokeWidth={2.25} />
         )}
         {open ? collapseLabel : expandLabel}
       </button>
@@ -286,13 +276,13 @@ function ToastDescriptionAndExpandable({
             />
           </div>
           {open ? (
-            <ChevronUp
+            <AppIcon icon={ArrowUp01Icon}
               aria-hidden
               className="size-3.5 h-lh shrink-0 text-secondary opacity-80"
               strokeWidth={2.25}
             />
           ) : (
-            <ChevronDown
+            <AppIcon icon={ArrowDown01Icon}
               aria-hidden
               className="size-3.5 h-lh shrink-0 text-secondary opacity-80"
               strokeWidth={2.25}
@@ -679,7 +669,7 @@ function Toasts({ position }: { position: ToastPosition }) {
                   }
                   type="button"
                 >
-                  <X className="size-3" strokeWidth={2.25} />
+                  <AppIcon icon={Cancel01Icon} className="size-3" strokeWidth={2.25} />
                 </button>
               </div>
               <Toast.Content
@@ -780,7 +770,7 @@ function AnchoredToasts() {
                           }
                           type="button"
                         >
-                          <X className="size-3" strokeWidth={2.25} />
+                          <AppIcon icon={Cancel01Icon} className="size-3" strokeWidth={2.25} />
                         </button>
                       </div>
                       <Toast.Content

@@ -1,8 +1,9 @@
+import { Cancel01Icon, Image01Icon, PlayIcon, RotateClockwiseIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useEffect, useRef } from "react"
 import { formatAttachmentSize, formatAttachmentUploadProgress } from "@kiko/client/chat/attachmentFormat"
 import { prepareVideoFirstFrame } from "@kiko/client/lib/videoFirstFrame"
 import { isHeicImageFile } from "@kiko/client/timeline/lib/imageCompression"
-import { Image as ImageIcon, Play, RotateCw, X } from "lucide-react"
 import { isImage, isVideo, type Attachment } from "~/chat/composer/attachments"
 import {
   attachVideoThumbnail,
@@ -27,7 +28,7 @@ import { cn } from "~/lib/utils"
 function ComposerImageFallback() {
   return (
     <span role="img" aria-label="Image attachment" className="flex size-full items-center justify-center p-3 text-secondary">
-      <ImageIcon aria-hidden="true" className="size-4" />
+      <AppIcon icon={Image01Icon} aria-hidden="true" className="size-4" />
     </span>
   )
 }
@@ -95,7 +96,7 @@ function RetryUploadButton({
         onClick={() => onRetry(item.key)}
         aria-label={`Retry upload for ${item.name}`}
       >
-        <RotateCw className="size-3.5" aria-hidden="true" />
+        <AppIcon icon={RotateClockwiseIcon} className="size-3.5" aria-hidden="true" />
       </Button>
     </TooltipLabel>
   )
@@ -226,7 +227,7 @@ export function ComposerAttachmentMediaRow({
                 onClick={() => onRemoveImage(image.key)}
                 aria-label={`Remove ${image.name}`}
               >
-                <X className="size-3" aria-hidden="true" />
+                <AppIcon icon={Cancel01Icon} className="size-3" aria-hidden="true" />
               </Button>
             </span>
           </div>
@@ -250,7 +251,7 @@ export function ComposerAttachmentMediaRow({
                 <span className="pointer-events-none absolute inset-0 bg-linear-to-t from-(--cds-backdrop) via-(--background-color-scrim-wash) to-(--background-color-scrim-wash)" />
               </>
             ) : null}
-            <Play className="relative z-10 size-4 fill-current" aria-hidden="true" />
+            <AppIcon icon={PlayIcon} className="relative z-10 size-4 fill-current" aria-hidden="true" />
           </button>
           {file.status === "uploading" ? (
             <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-backdrop px-1 text-center text-3xs text-primary">
@@ -268,7 +269,7 @@ export function ComposerAttachmentMediaRow({
             onClick={() => onRemoveFile(file.key)}
             aria-label={`Remove ${file.name}`}
           >
-            <X className="size-3" aria-hidden="true" />
+            <AppIcon icon={Cancel01Icon} className="size-3" aria-hidden="true" />
           </Button>
         </div>
       ))}
@@ -316,7 +317,7 @@ export function ComposerAttachmentFileList({
             onClick={() => onRemoveFile(file.key)}
             aria-label={`Remove ${file.name}`}
           >
-            <X className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={Cancel01Icon} className="size-3.5" aria-hidden="true" />
           </Button>
         </div>
       ))}
