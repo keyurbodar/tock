@@ -5,7 +5,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as AutomationHost from "../automation/AutomationHost.js";
+import { Email } from "../channels/Email.js";
 import type { Env } from "../env.js";
+import { Djs } from "../runtime/Djs.js";
 import type { NotificationUrgency, WakeSessionOptions } from "../types.js";
 import { DoEnv } from "../platform/DoEnv.js";
 import * as DoMcpClient from "../platform/DoMcpClient.js";
@@ -35,7 +37,6 @@ export interface DoSeed {
   readonly scheduler: DoTasks.DoScheduler & RunState.AskScheduler;
   readonly mcpClient: DoMcpClient.McpClientCapability;
   readonly state: DoState["Service"];
-  readonly automation: AutomationHost.AutomationHostCallbacks;
 }
 
 /**
@@ -45,7 +46,34 @@ export interface DoSeed {
 interface Ports {
   announce: (event: string, payload: unknown) => Effect.Effect<void>;
   sessions?: SessionOps.SessionOps["Service"];
+  djs?: Djs["Service"];
+  emails?: Email["Service"];
 }
+
+/** A port's call, once its service is built; a call before that is a defect, as a domain layer never makes one. */
+const bound = <S, A, E>(service: () => S | undefined, use: (service: S) => Effect.Effect<A, E>) =>
+  Effect.suspend(() => {
+    const built = service();
+    return built === undefined ? Effect.die(new Error("a DO port was called before its service was built")) : use(built);
+  }).pipe(Effect.orDie);
+
+/** Routine check scripts, webhook filters and recent mail for automation: the domain's Djs and Email, bound late. */
+const automationHost = (ports: Ports) =>
+  Layer.succeed(
+    AutomationHost.AutomationHost,
+    AutomationHost.AutomationHost.of({
+      runCheckScript: Effect.fn("AutomationHost.runCheckScript")((source: string) =>
+        bound(() => ports.djs, (djs) => djs.runCode(source, {}, { readOnly: true })),
+      ),
+      runWebhookFilter: Effect.fn("AutomationHost.runWebhookFilter")(
+        (script: string, input: { readonly headers: Record<string, string>; readonly payload: unknown }) =>
+          bound(() => ports.djs, (djs) => djs.runWebhookFilter(script, { headers: input.headers, payload: input.payload })),
+      ),
+      recentEmails: Effect.fn("AutomationHost.recentEmails")((sinceMs: number, limit: number) =>
+        bound(() => ports.emails, (emails) => emails.listRecent(sinceMs, limit)),
+      ),
+    }),
+  );
 
 const domainEvents = (ports: Ports) =>
   Layer.effect(
@@ -77,18 +105,17 @@ const doSessions = (ports: Ports) =>
     DoSessions.DoSessions,
     Effect.gen(function* () {
       const instance = yield* DoInstance;
-      const bound = <A, E>(use: (ops: SessionOps.SessionOps["Service"]) => Effect.Effect<A, E>) =>
-        Effect.suspend(() => (ports.sessions ? use(ports.sessions) : Effect.die(new Error("session ops are not built yet")))).pipe(Effect.orDie);
+      const sessions = <A, E>(use: (ops: SessionOps.SessionOps["Service"]) => Effect.Effect<A, E>) => bound(() => ports.sessions, use);
       return DoSessions.DoSessions.of({
         owner: Effect.sync(() => instance.owner()),
-        wake: Effect.fn("DoSessions.wake")((opts: WakeSessionOptions) => bound((ops) => ops.wake(opts))),
-        prompt: Effect.fn("DoSessions.prompt")((text: string, sessionId: string) => bound((ops) => ops.prompt(text, sessionId))),
-        endRun: Effect.fn("DoSessions.endRun")((sessionId: string) => bound((ops) => ops.endRun(sessionId))),
-        syncModel: Effect.fn("DoSessions.syncModel")((sessionId: string) => bound((ops) => ops.syncModel(sessionId))),
+        wake: Effect.fn("DoSessions.wake")((opts: WakeSessionOptions) => sessions((ops) => ops.wake(opts))),
+        prompt: Effect.fn("DoSessions.prompt")((text: string, sessionId: string) => sessions((ops) => ops.prompt(text, sessionId))),
+        endRun: Effect.fn("DoSessions.endRun")((sessionId: string) => sessions((ops) => ops.endRun(sessionId))),
+        syncModel: Effect.fn("DoSessions.syncModel")((sessionId: string) => sessions((ops) => ops.syncModel(sessionId))),
         notifyOwner: Effect.fn("DoSessions.notifyOwner")((title: string, body: string, urgency?: NotificationUrgency, sessionId?: string) =>
-          bound((ops) => ops.notifyOwner(title, body, urgency, sessionId)),
+          sessions((ops) => ops.notifyOwner(title, body, urgency, sessionId)),
         ),
-        refreshModels: Effect.fn("DoSessions.refreshModels")((providers?: readonly string[]) => bound((ops) => ops.refreshModels(providers))),
+        refreshModels: Effect.fn("DoSessions.refreshModels")((providers?: readonly string[]) => sessions((ops) => ops.refreshModels(providers))),
       });
     }),
   );
@@ -102,7 +129,7 @@ export const makeDoRuntime = (seed: DoSeed) => {
     domainEvents(ports),
     doSessions(ports),
     DoMcpClient.layer(seed.mcpClient),
-    AutomationHost.layer(seed.automation),
+    automationHost(ports),
     Outbound.layer,
     SecureRandom.layerWebCrypto,
   ).pipe(
@@ -118,6 +145,8 @@ export const makeDoRuntime = (seed: DoSeed) => {
     Effect.gen(function* () {
       ports.announce = (yield* StreamHub.StreamHub).announce;
       ports.sessions = yield* SessionOps.SessionOps;
+      ports.djs = yield* Djs;
+      ports.emails = yield* Email;
     }),
   );
   return ManagedRuntime.make(
