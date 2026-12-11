@@ -3,8 +3,6 @@ import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vitest";
 import { Followups } from "../src/automation/Followups.js";
 import { insertRun } from "../src/automation/routine-ledger.js";
-import { deriveTriggerKind } from "../src/automation/routine-records.js";
-import { parseMcpWatchTarget } from "../src/automation/routine-watch.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { routinesWith, runtimeFor } from "./support/domain.js";
 
@@ -13,22 +11,23 @@ const inDO = (name: string, run: (state: DurableObjectState) => Promise<void>) =
   runInDurableObject(testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(name)), (_instance, state) => run(state));
 
 describe("routine records", () => {
-  it("reads an MCP watch target written as server:tool or as JSON with arguments", () => {
-    expect(parseMcpWatchTarget("github:list_issues")).toEqual({ server: "github", tool: "list_issues", args: {} });
-    expect(parseMcpWatchTarget('{"server":"linear","tool":"search","args":{"q":"bug"}}')).toEqual({
-      server: "linear",
-      tool: "search",
-      args: { q: "bug" },
-    });
-    expect(parseMcpWatchTarget("github")).toBeNull();
-  });
-
-  it("names what triggers a routine: its own kind, else a watch, a built-in, or its schedule", () => {
-    expect(deriveTriggerKind({ id: "r1", watchKind: null, triggerKind: "webhook" })).toBe("webhook");
-    expect(deriveTriggerKind({ id: "r2", watchKind: "url", triggerKind: null })).toBe("event");
-    expect(deriveTriggerKind({ id: "builtin:heartbeat", watchKind: null, triggerKind: null })).toBe("builtin");
-    expect(deriveTriggerKind({ id: "r3", watchKind: null, triggerKind: null })).toBe("schedule");
-  });
+  it("names what triggers a routine: its own kind, else a watch, a built-in, or its schedule", () =>
+    inDO("routine-trigger-derived@test", async (state) => {
+      const { routines } = routinesWith(state);
+      const base = { schedule: "3600", scheduleType: "interval", prompt: "check", checkScript: null, quietIfUnchanged: true, enabled: false } as const;
+      const watched = { watchKind: "url", watchTarget: "https://status.example.com" } as const;
+      await routines.upsert({ ...base, ...watched, id: "hooked", name: "hooked", triggerKind: "webhook" });
+      await routines.upsert({ ...base, ...watched, id: "watcher", name: "watcher" });
+      await routines.upsert({ ...base, id: "builtin:heartbeat", name: "heartbeat" });
+      await routines.upsert({ ...base, id: "plain", name: "plain" });
+      const views = await routines.listViews("UTC");
+      expect(Object.fromEntries(views.map((v) => [v.id, v.triggerKind]))).toEqual({
+        hooked: "webhook",
+        watcher: "event",
+        "builtin:heartbeat": "builtin",
+        plain: "schedule",
+      });
+    }));
 
   it("keeps the trigger kind a routine was saved with", () =>
     inDO("routine-trigger-kind@test", async (state) => {

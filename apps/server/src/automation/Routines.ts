@@ -56,7 +56,7 @@ export class Routines extends Context.Service<
     readonly syncBuiltins: (
       settings: OwnerSettings,
       forceRescheduleDaily?: boolean,
-    ) => Effect.Effect<{ heartbeat: RoutineRecord; morningBrief: RoutineRecord }, ScheduleError>;
+    ) => Effect.Effect<{ heartbeat: RoutineRecord; morningBrief: RoutineRecord }>;
     readonly delete: (id: string) => Effect.Effect<boolean>;
     readonly hasActiveRun: (routineId: string) => Effect.Effect<boolean>;
     readonly getActiveRun: (routineId: string, runId?: string) => Effect.Effect<RoutineRunRecord | null>;
@@ -107,16 +107,22 @@ const make = Effect.gen(function* () {
     return { found: job !== undefined, time: null };
   });
 
+  const occurrenceTime = (next: Effect.Effect<Date | null, ScheduleInvalid>) =>
+    next.pipe(
+      Effect.map((date) => date?.getTime() ?? null),
+      Effect.catchTag("ScheduleInvalid", () => Effect.succeed(null)),
+    );
+
   const computeNextRunAt = Effect.fnUntraced(
     function* (routine: RoutineRecord, timezone: string, now: Date) {
       if (!routine.enabled) return null;
       switch (routine.scheduleType) {
         case "daily":
-          return (yield* evaluateSchedule(() => nextLocalOccurrence(routine.schedule, timezone, now))).getTime();
+          return yield* occurrenceTime(evaluateSchedule(() => nextLocalOccurrence(routine.schedule, timezone, now)));
         case "rrule":
-          return (yield* nextRrule(routine.schedule, timezone, now))?.getTime() ?? null;
+          return yield* occurrenceTime(nextRrule(routine.schedule, timezone, now));
         case "cron":
-          return (yield* evaluateSchedule(() => nextCronOccurrence(routine.schedule, timezone, now))).getTime();
+          return yield* occurrenceTime(evaluateSchedule(() => nextCronOccurrence(routine.schedule, timezone, now)));
         case "interval": {
           const job = yield* jobTime(routine.schedulerJobId);
           if (job.time !== null) return job.time;
@@ -133,7 +139,6 @@ const make = Effect.gen(function* () {
         }
       }
     },
-    (effect) => effect.pipe(Effect.catchCause(() => Effect.succeed(null))),
   );
 
   /** A one-shot `delayed` routine that already ran or whose job already fired. */
@@ -355,7 +360,7 @@ const make = Effect.gen(function* () {
     const sync = Effect.fnUntraced(function* (input: RoutineInput) {
       const current = input.id ? read(input.id) : undefined;
       if (!forceRescheduleDaily && current && builtinUnchanged(current, input)) return current;
-      return yield* upsert(input, settings.timezone);
+      return yield* Effect.orDie(upsert(input, settings.timezone));
     });
     const builtins = builtinRoutines(settings);
     return { heartbeat: yield* sync(builtins.heartbeat), morningBrief: yield* sync(builtins.morningBrief) };

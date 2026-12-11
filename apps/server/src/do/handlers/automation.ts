@@ -90,7 +90,7 @@ export const routineHandlers = {
   ) {
     const routines = yield* Routines;
     const settings = yield* (yield* Settings).get();
-    return yield* Effect.orDie(routines.syncBuiltins(settings));
+    return yield* routines.syncBuiltins(settings);
   }),
 };
 
