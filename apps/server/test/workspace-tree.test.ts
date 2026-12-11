@@ -17,7 +17,7 @@ import type { Guards } from "../src/runtime/Guards.js";
 import type { Mcp } from "../src/mcp/Mcp.js";
 import type { Skills } from "../src/memory/Skills.js";
 import type { Memory } from "../src/memory/Memory.js";
-import type { DjsRuntime } from "../src/runtime/djs.js";
+import type { Djs } from "../src/runtime/Djs.js";
 import type { Subagents } from "../src/runtime/Subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { WorkspaceUpdatedEvent } from "../src/runtime/tools/helpers.js";
@@ -49,7 +49,7 @@ interface DOInternals {
   surfaces: Surfaces["Service"];
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
-  djs: DjsRuntime;
+  djs: Djs["Service"];
   threads: Threads["Service"];
   pipelines: Pipelines["Service"];
   webhooks: Webhooks["Service"];

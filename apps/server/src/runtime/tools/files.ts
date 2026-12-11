@@ -9,7 +9,7 @@ import {
   normalizeWorkspacePrefix,
   resolveWorkspacePath,
 } from "../../files/workspace-tree.js";
-import { createArtifacts, shareFile } from "../host-actions.js";
+import { createArtifacts, shareFile } from "../HostActions.js";
 import { channelIdOf, errJson, okJson, okText, type KikoToolsDeps } from "./helpers.js";
 
 const ArtifactFormatParam = union(ARTIFACT_FORMATS.map((f) => lit(f)));
@@ -271,26 +271,28 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
       }
 
       if (args.shareFileId) {
-        const shared = await shareFile(deps, { kind: "fileId", fileId: args.shareFileId });
+        const shared = await deps.domain.runPromise(shareFile({ kind: "fileId", fileId: args.shareFileId }));
         return shared.ok ? okJson(shared.file) : errJson(shared.error, shared.detail);
       }
 
       if (args.shareWorkspacePath) {
-        const shared = await shareFile(deps, {
-          kind: "workspacePath",
-          path: resolveWorkspacePath(args.shareWorkspacePath, channelId),
-          name: args.name,
-          mime: args.mime,
-          sourceSessionId: String(api.conversationId),
-        });
+        const shared = await deps.domain.runPromise(
+          shareFile({
+            kind: "workspacePath",
+            path: resolveWorkspacePath(args.shareWorkspacePath, channelId),
+            name: args.name,
+            mime: args.mime,
+            sourceSessionId: String(api.conversationId),
+          }),
+        );
         return shared.ok ? okJson(shared.file) : errJson(shared.error, shared.detail);
       }
 
       if (args.files) {
         try {
-          const created = await createArtifacts(deps, args.files, {
-            sourceSessionId: String(api.conversationId),
-          });
+          const created = await deps.domain.runPromise(
+            createArtifacts(args.files, { sourceSessionId: String(api.conversationId) }),
+          );
           return okJson({ files: created });
         } catch (error) {
           return errJson(error instanceof Error ? error.message : String(error));
@@ -299,9 +301,9 @@ export function createFileTools(deps: KikoToolsDeps): ToolRegistration[] {
 
       if (!args.name) return errJson("name_files_share_or_path_required");
       try {
-        const created = await createArtifacts(deps, [args], {
-          sourceSessionId: String(api.conversationId),
-        });
+        const created = await deps.domain.runPromise(
+          createArtifacts([args], { sourceSessionId: String(api.conversationId) }),
+        );
         return okJson(created[0]!);
       } catch (error) {
         return errJson(error instanceof Error ? error.message : String(error));

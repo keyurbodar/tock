@@ -34,7 +34,7 @@ import { Reports } from "../memory/Reports.js";
 import { Skills } from "../memory/Skills.js";
 import { Memory } from "../memory/Memory.js";
 import { ChatLog } from "../runtime/ChatLog.js";
-import type { DjsRunResult, DjsRuntime } from "../runtime/djs.js";
+import { Djs, type DjsRunResult } from "../runtime/Djs.js";
 import { chatModelSpec, OPENCODE_PROVIDER, parseModelSpec } from "../runtime/model-spec.js";
 import { Models } from "../runtime/Models.js";
 import { Steps } from "../runtime/Steps.js";
@@ -59,7 +59,7 @@ import type {
   WakeSessionOptions,
 } from "../types.js";
 import { createWebFetchExtension } from "../runtime/tools/webfetch.js";
-import { buildKikoExtension, createDjsRuntime, openPiStorage, type KikoContext } from "./context.js";
+import { buildKikoExtension, openPiStorage, type KikoContext } from "./context.js";
 import { djsFormulas } from "./handlers/artifacts.js";
 import { publicPayload } from "./frames.js";
 import { makeDoRpc, type DoRpc } from "./rpc-server.js";
@@ -101,7 +101,7 @@ export class TockDO extends DurableObject<Env> {
   private readonly webhooks: Webhooks.Webhooks["Service"];
   private readonly tasks: Tasks["Service"];
   private readonly deliverables: Deliverables["Service"];
-  private readonly djs: DjsRuntime;
+  private readonly djs: Djs["Service"];
   private readonly routines: Routines.Routines["Service"];
   private readonly push: Push.Push["Service"];
   private readonly followups: Followups.Followups["Service"];
@@ -186,8 +186,8 @@ export class TockDO extends DurableObject<Env> {
         refreshModels: (providers) => this.refreshModels(providers),
       },
       automation: {
-        runCheckScript: (source) => this.djs.runCode(source, {}, { readOnly: true }),
-        runWebhookFilter: (script, input) => this.djs.runWebhookFilter(script, { headers: input.headers, payload: input.payload }),
+        runCheckScript: (source) => this.domain.runPromise(this.djs.runCode(source, {}, { readOnly: true })),
+        runWebhookFilter: (script, input) => this.domain.runPromise(this.djs.runWebhookFilter(script, { headers: input.headers, payload: input.payload })),
         recentEmails: (sinceMs, limit) => this.domain.runSync(this.emails.listRecent(sinceMs, limit)),
       },
     });
@@ -240,17 +240,7 @@ export class TockDO extends DurableObject<Env> {
     this.notes = this.domain.runSync(Notes);
     this.push = this.domain.runSync(Push.Push);
     this.followups = this.domain.runSync(Followups.Followups);
-    this.djs = createDjsRuntime(
-      {
-        vault: this.vault, memory: this.memory, guards: this.guards, files: this.files,
-        workspace: this.workspace, reports: this.reports, deliverables: this.deliverables,
-        stream: this.stream, mcp: this.mcp, settingsStore: this.settingsStore, domain: this.domain,
-      },
-      {
-        notifyOwner: (t, b, u) => ops.notifyOwner(this.kikoCtx, t, b, u),
-        scheduleFollowup: (delaySeconds, note) => this.domain.runPromise(this.followups.schedule({ delaySeconds }, note)),
-      },
-    );
+    this.djs = this.domain.runSync(Djs);
     this.kikoCtx = {
       ctx: this.ctx, env: this.env, domain: this.domain, harness: this.harness,
       settingsStore: this.settingsStore, vault: this.vault, memory: this.memory, guards: this.guards,
@@ -620,7 +610,7 @@ export class TockDO extends DurableObject<Env> {
   async oauthListGrants(owner: string) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.listGrants(owner)); }
   async oauthRevokeGrant(owner: string, idPrefix: string) { await this.lifecycle.start(); return this.domain.runSync(this.oauth.revokeGrant(owner, idPrefix)); }
   async connectMcpOAuth(name: string, url: string, callbackHost: string) { await this.lifecycle.start(); return this.domain.runPromise(this.mcp.connectOAuth(name, url, callbackHost)); }
-  async runCodemode(code: string, params: Record<string, unknown> = {}): Promise<DjsRunResult> { await this.lifecycle.start(); this.domain.runSync(this.guards.resetSlice()); return this.djs.runCode(code, params); }
+  async runCodemode(code: string, params: Record<string, unknown> = {}): Promise<DjsRunResult> { await this.lifecycle.start(); this.domain.runSync(this.guards.resetSlice()); return this.domain.runPromise(this.djs.runCode(code, params)); }
   async writeMemory(batch: Parameters<Memory["Service"]["applyBatch"]>[0]) { await this.lifecycle.start(); return this.domain.runSync(this.memory.applyBatch(batch)); }
   async searchMemory(query: string, limit = 6, channelId?: string) { await this.lifecycle.start(); return this.domain.runPromise(this.memory.searchHybrid(query, limit, channelId)); }
   async listChannelsForMcp() {

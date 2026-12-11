@@ -27,13 +27,13 @@ import type { Notes } from "../memory/Notes.js";
 import type { Reports } from "../memory/Reports.js";
 import type { Skills } from "../memory/Skills.js";
 import type { Memory } from "../memory/Memory.js";
-import { DjsRuntime } from "../runtime/djs.js";
+import type { Djs } from "../runtime/Djs.js";
 import { allowedSpec, parseModelSpec } from "../runtime/model-spec.js";
 import type { Subagents } from "../runtime/Subagents.js";
 import { createKikoExtension } from "../runtime/tools/index.js";
 import type { Vault } from "../storage/Vault.js";
 import { ConversationSqliteStorage } from "../storage/conversation-storage.js";
-import type { DeliverableRecord, Deliverables } from "../storage/Deliverables.js";
+import type { Deliverables } from "../storage/Deliverables.js";
 import type { Settings } from "../storage/Settings.js";
 import type { DomainRuntime } from "../platform/DomainRuntime.js";
 import type { SurfaceRecord, Surfaces } from "../storage/Surfaces.js";
@@ -78,7 +78,7 @@ export interface KikoContext {
   readonly push: Push["Service"];
   readonly followups: Followups["Service"];
   readonly notes: Notes["Service"];
-  readonly djs: DjsRuntime;
+  readonly djs: Djs["Service"];
   readonly models: MutableModels;
   readonly credentials: CredentialStore;
   readonly threads: Threads["Service"];
@@ -141,34 +141,6 @@ export function openPiStorage(
       const n = Number(s);
       return Number.isSafeInteger(n) && n >= 1 ? (n as ConversationId) : undefined;
     },
-  });
-}
-
-export function createDjsRuntime(
-  stores: Pick<
-    KikoContext,
-    "vault" | "memory" | "guards" | "files" | "workspace" | "reports" | "deliverables" | "stream" | "mcp" | "settingsStore" | "domain"
-  >,
-  callbacks: {
-    readonly notifyOwner: (title: string, body: string, urgency?: NotificationUrgency) => Promise<NotifyResult>;
-    readonly scheduleFollowup: (delaySeconds: number, note: string) => Promise<string>;
-  },
-): DjsRuntime {
-  return new DjsRuntime({
-    domain: stores.domain,
-    vault: stores.vault,
-    memory: stores.memory,
-    guards: stores.guards,
-    files: stores.files,
-    workspace: stores.workspace,
-    reports: stores.reports,
-    deliverables: stores.deliverables,
-    onDeliverablePublished: (d: DeliverableRecord) => stores.stream.announce("deliverable.published", d),
-    notifyOwner: callbacks.notifyOwner,
-    scheduleFollowup: callbacks.scheduleFollowup,
-    callMcpTool: (s, t, a) => stores.domain.runPromise(stores.mcp.callTool(s, t, a)),
-    isMcpToolReadOnly: (s, t) => stores.domain.runPromise(stores.mcp.isToolReadOnly(s, t)),
-    isMemoryPaused: () => stores.domain.runSync(stores.settingsStore.get()).memoryPaused,
   });
 }
 

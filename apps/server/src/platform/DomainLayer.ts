@@ -27,6 +27,7 @@ import * as Memory from "../memory/Memory.js";
 import * as Guards from "../runtime/Guards.js";
 import * as Subagents from "../runtime/Subagents.js";
 import * as Models from "../runtime/Models.js";
+import * as Djs from "../runtime/Djs.js";
 import * as Deliverables from "../storage/Deliverables.js";
 import * as Schema from "../storage/Schema.js";
 import * as Settings from "../storage/Settings.js";
@@ -74,7 +75,7 @@ const Features = Layer.mergeAll(
 const Composite = Layer.mergeAll(Email.layer, Memory.layer, Plugins.layer, Writers.layer, Download.layer, Routines.layer);
 
 /** Services built on the composite tier. */
-const Top = Layer.mergeAll(Catalog.layer);
+const Top = Layer.mergeAll(Catalog.layer, Djs.layer);
 
 /** Every domain service, built lazily per Durable Object. Requires only the platform services; the schema is ensured first. */
 export const DomainLayer = Top.pipe(

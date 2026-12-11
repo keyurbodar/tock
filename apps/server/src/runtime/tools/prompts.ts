@@ -9,7 +9,7 @@ import {
   type PromptSection,
 } from "@earendil-works/pi-durable";
 import { workspaceChannelKey } from "../../files/workspace-tree.js";
-import { KIKO_CODEMODE_DTS } from "../djs.js";
+import { KIKO_CODEMODE_DTS } from "../Djs.js";
 import { isBackgroundReadOnlyViolation } from "../resilience.js";
 import type { KikoToolsDeps } from "./helpers.js";
 

@@ -4,7 +4,7 @@ import { arr, bool, map, num, obj, opt, str, unknown } from "@earendil-works/pi-
 import { codeRunText } from "@kiko/protocol";
 import { SubrequestBudgetError } from "../Guards.js";
 import { type PluginAgentMatch } from "../../mcp/plugin-bundle.js";
-import { saveRedactedMemory, vaultFetch } from "../host-actions.js";
+import { saveRedactedMemory, vaultFetch } from "../HostActions.js";
 import { spillToolResult } from "../spillover.js";
 import {
   channelIdOf,
@@ -120,21 +120,15 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
             if (!args.kind || !args.content) return errJson("kind_and_content_required");
             if (args.channelId !== undefined) return errJson("channel_scope_unsupported_for_save");
             return okJson(
-              await saveRedactedMemory(
-                {
-                  domain: deps.domain,
-                  memory: deps.memory,
-                  vault: deps.vault,
-                  isMemoryPaused: () => deps.domain.runSync(deps.settings.get()).memoryPaused,
-                },
-                {
+              await deps.domain.runPromise(
+                saveRedactedMemory({
                   kind: args.kind,
                   topic: args.topic ?? "other",
                   content: args.content,
                   sourceSessionId: String(api.conversationId),
                   channelId: channelIdOf(deps, api),
                   supersedesId: args.supersedesId,
-                },
+                }),
               ),
             );
           }
@@ -256,7 +250,7 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
       parameters: HttpRequestParams,
       async execute(args) {
         try {
-          const res = await vaultFetch(deps, args);
+          const res = await deps.domain.runPromise(vaultFetch(args));
           const spilled = deps.domain.runSync(
             spillToolResult(deps.workspace, res.body, { prefix: "http" }),
           );
@@ -539,11 +533,11 @@ export function createCoreTools(deps: KikoToolsDeps): ToolRegistration[] {
       async execute(args, api) {
         const convId = String(api.conversationId);
         const channelInfo = deps.getChannelForSession(convId);
-        const res = await deps.djs.runCode(args.code, args.params ?? {}, {
+        const res = await deps.domain.runPromise(deps.djs.runCode(args.code, args.params ?? {}, {
           readOnly: deps.isBackgroundSession(convId),
           allowedMcp: channelInfo?.config.allowedMcp ?? null,
           channelId: channelInfo?.threadId ?? null,
-        });
+        }));
         return { output: [{ type: "text", text: codeRunText(res) }], isError: !res.ok };
       },
     }),

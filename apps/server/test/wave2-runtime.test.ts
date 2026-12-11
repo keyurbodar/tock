@@ -7,10 +7,11 @@ import { describe, expect, it } from "vitest";
 import { memoryRuntime, filesOf } from "./support/domain.js";
 import type { Email } from "../src/channels/Email.js";
 import type { Threads } from "../src/channels/Threads.js";
-import { DjsRuntime } from "../src/runtime/djs.js";
+import * as Djs from "../src/runtime/Djs.js";
+import { Mcp } from "../src/mcp/Mcp.js";
+import * as Layer from "effect/Layer";
 import type { Deliverables } from "../src/storage/Deliverables.js";
 import type { Tasks } from "../src/storage/Tasks.js";
-import type { Mcp } from "../src/mcp/Mcp.js";
 import type { Memory } from "../src/memory/Memory.js";
 import type { Skills } from "../src/memory/Skills.js";
 import type { Files } from "../src/files/Files.js";
@@ -19,10 +20,7 @@ import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { Visuals } from "../src/storage/Visuals.js";
 import { MAX_WORKSPACE_FILE_BYTES, type Workspace } from "../src/files/Workspace.js";
-import {
-  UPDATE_AFTER_MS,
-  Guards,
-} from "../src/runtime/Guards.js";
+import { UPDATE_AFTER_MS, Guards } from "../src/runtime/Guards.js";
 import { spillToolResult } from "../src/runtime/spillover.js";
 import { isBackgroundReadOnlyViolation } from "../src/runtime/resilience.js";
 import { type Subagents, type SubagentStatusEvent } from "../src/runtime/Subagents.js";
@@ -54,16 +52,13 @@ interface DOInternals {
   visuals: Visuals["Service"];
   tasks: Tasks["Service"];
   deliverables: Deliverables["Service"];
-  djs: DjsRuntime;
+  djs: Djs.Djs["Service"];
   threads: Threads["Service"];
   emails: Email["Service"];
   pipelines: Pipelines["Service"];
 }
 
-function makeDeps(
-  doInst: DOInternals,
-  overrides: Partial<KikoToolsDeps> = {},
-): KikoToolsDeps {
+function makeDeps(doInst: DOInternals, overrides: Partial<KikoToolsDeps> = {}): KikoToolsDeps {
   return {
     memory: doInst.memory,
     vault: doInst.vault,
@@ -153,38 +148,36 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const doInst = instance as unknown as DOInternals;
       const called: Array<{ server: string; tool: string }> = [];
 
-      const djs = new DjsRuntime({
-        domain: doInst.domain,
-        vault: doInst.vault,
-        memory: doInst.memory,
-        guards: doInst.guards,
-        files: doInst.files,
-        workspace: doInst.workspace,
-        notifyOwner: async () => ({ delivered: true, queued: false, urgency: "normal" }),
-        scheduleFollowup: async () => "sched-1",
-        callMcpTool: async (server, tool) => {
-          called.push({ server, tool });
-          return { ok: true, server, tool };
-        },
-        isMcpToolReadOnly: async (_server, tool) => {
-          await Promise.resolve();
-          return tool === "list_items";
-        },
+      const realMcp = doInst.domain.runSync(Mcp);
+      const fakeMcp = Mcp.of({
+        ...realMcp,
+        callTool: (server, tool) =>
+          Effect.sync(() => {
+            called.push({ server, tool });
+            return { ok: true, server, tool };
+          }),
+        isToolReadOnly: (_server, tool) => Effect.yieldNow.pipe(Effect.as(tool === "list_items")),
       });
+      const djs = doInst.domain.runSync(
+        Effect.provide(
+          Djs.Djs,
+          Layer.fresh(Djs.layer).pipe(Layer.provide(Layer.succeed(Mcp, fakeMcp))),
+        ),
+      );
 
-      const blocked = await djs.runCode(
-        `return await kiko.callMcp("crm", "delete_customer", { id: "c1" });`,
-        {},
-        { readOnly: true },
+      const blocked = await doInst.domain.runPromise(
+        djs.runCode(
+          `return await kiko.callMcp("crm", "delete_customer", { id: "c1" });`,
+          {},
+          { readOnly: true },
+        ),
       );
       expect(blocked.ok).toBe(false);
       expect(blocked.error).toContain("background_read_only");
       expect(called).toHaveLength(0);
 
-      const allowed = await djs.runCode(
-        `return await kiko.callMcp("crm", "list_items", {});`,
-        {},
-        { readOnly: true },
+      const allowed = await doInst.domain.runPromise(
+        djs.runCode(`return await kiko.callMcp("crm", "list_items", {});`, {}, { readOnly: true }),
       );
       expect(allowed.ok).toBe(true);
       expect(called).toEqual([{ server: "crm", tool: "list_items" }]);
@@ -195,7 +188,12 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w6-tool-diet@test"));
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
-      const sentEmails: Array<{ to: string; subject: string; body: string; inReplyTo?: string | null }> = [];
+      const sentEmails: Array<{
+        to: string;
+        subject: string;
+        body: string;
+        inReplyTo?: string | null;
+      }> = [];
       const repliedEmails: Array<{ emailId?: string; body: string }> = [];
 
       const ext = createKikoExtension(
@@ -315,20 +313,28 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       );
       expect(saveRes.isError).not.toBe(true);
       const skillRes = await toolByName("memory_manage").execute(
-        { action: "save_skill", name: "weekly-report", description: "Draft the weekly report", bodyMd: "# Weekly report" } as never,
+        {
+          action: "save_skill",
+          name: "weekly-report",
+          description: "Draft the weekly report",
+          bodyMd: "# Weekly report",
+        } as never,
         api,
         BACKGROUND_CONTEXT,
       );
       expect(JSON.parse(firstText(skillRes))).toMatchObject({ saved: true, name: "weekly-report" });
-      doInst.domain.runSync(doInst.memory.applyBatch({
-        addItems: [{ kind: "preference", topic: "preferences", content: "Concise replies" }],
-      }));
+      doInst.domain.runSync(
+        doInst.memory.applyBatch({
+          addItems: [{ kind: "preference", topic: "preferences", content: "Concise replies" }],
+        }),
+      );
       const topicsRes = await toolByName("memory_manage").execute(
         { action: "topics" } as never,
         api,
         BACKGROUND_CONTEXT,
       );
-      const topics = (JSON.parse(firstText(topicsRes)) as { topics: Array<{ topic: string }> }).topics;
+      const topics = (JSON.parse(firstText(topicsRes)) as { topics: Array<{ topic: string }> })
+        .topics;
       expect(topics.map((t) => t.topic)).toContain("projects");
 
       const delTopicRes = await toolByName("memory_manage").execute(
@@ -394,14 +400,18 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
 
       expect(await isBackgroundReadOnlyViolation("file_read", {}, async () => true)).toBeNull();
       expect(await isBackgroundReadOnlyViolation("task_list", {}, async () => true)).toBeNull();
-      expect(await isBackgroundReadOnlyViolation("send_email", { body: "x" }, async () => true)).toContain(
-        "background_read_only",
-      );
+      expect(
+        await isBackgroundReadOnlyViolation("send_email", { body: "x" }, async () => true),
+      ).toContain("background_read_only");
       expect(
         await isBackgroundReadOnlyViolation("memory_manage", { action: "reset" }, async () => true),
       ).toContain("background_read_only");
       expect(
-        await isBackgroundReadOnlyViolation("memory_manage", { action: "topics" }, async () => true),
+        await isBackgroundReadOnlyViolation(
+          "memory_manage",
+          { action: "topics" },
+          async () => true,
+        ),
       ).toBeNull();
 
       const chDeliverable = crypto.randomUUID();
@@ -409,7 +419,17 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         makeDeps(doInst, {
           getChannelForSession: (cid) =>
             cid === "sess-ch-deliv"
-              ? { threadId: chDeliverable, config: { brief: null, emailAlias: null, allowedMcp: null, allowedSkills: null, model: null, thinkingLevel: null } }
+              ? {
+                  threadId: chDeliverable,
+                  config: {
+                    brief: null,
+                    emailAlias: null,
+                    allowedMcp: null,
+                    allowedSkills: null,
+                    model: null,
+                    thinkingLevel: null,
+                  },
+                }
               : undefined,
         }),
       );
@@ -423,7 +443,9 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         BACKGROUND_CONTEXT,
       );
       expect(delivRun).not.toMatchObject({ isError: true });
-      expect(doInst.domain.runSync(doInst.deliverables.list({ channelId: chDeliverable }))).toHaveLength(1);
+      expect(
+        doInst.domain.runSync(doInst.deliverables.list({ channelId: chDeliverable })),
+      ).toHaveLength(1);
     });
   });
 
@@ -450,7 +472,9 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const ownerBefore = await ext.sections![1]!.render(input, BACKGROUND_CONTEXT);
       const activeBefore = await ext.sections![2]!.render(input, BACKGROUND_CONTEXT);
 
-      doInst.domain.runSync(doInst.tasks.propose({ title: "New urgent task after turn 1", status: "working" }));
+      doInst.domain.runSync(
+        doInst.tasks.propose({ title: "New urgent task after turn 1", status: "working" }),
+      );
 
       const staticAfter = await ext.sections![0]!.render(input, BACKGROUND_CONTEXT);
       const ownerAfter = await ext.sections![1]!.render(input, BACKGROUND_CONTEXT);
@@ -468,9 +492,13 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w6-async-recall@test"));
     await runInDurableObject(stub, async (instance, state) => {
       const doInst = instance as unknown as DOInternals;
-      doInst.domain.runSync(doInst.memory.applyBatch({
-        addItems: [{ kind: "decision", content: "Use Cloudflare Durable Objects for Kiko storage." }],
-      }));
+      doInst.domain.runSync(
+        doInst.memory.applyBatch({
+          addItems: [
+            { kind: "decision", content: "Use Cloudflare Durable Objects for Kiko storage." },
+          ],
+        }),
+      );
 
       const extFallback = createKikoExtension(
         makeDeps(doInst, {
@@ -480,12 +508,16 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const recallSection = extFallback.sections?.find((s) => s.key === "kiko_recall");
       expect(recallSection).toBeDefined();
 
-      const fallbackText = await recallSection!.render({ conversationId: "sess-r1" } as never, BACKGROUND_CONTEXT);
+      const fallbackText = await recallSection!.render(
+        { conversationId: "sess-r1" } as never,
+        BACKGROUND_CONTEXT,
+      );
       expect(String(fallbackText)).toContain("## Relevant Memory");
       expect(String(fallbackText)).toContain("Cloudflare Durable Objects");
 
       const customMemory = Object.assign(Object.create(doInst.memory) as Memory["Service"], {
-        renderQueryRecallHybrid: (query: string) => Effect.succeed(`## Relevant Memory\n- (fact, global) hybrid-hit:${query}`),
+        renderQueryRecallHybrid: (query: string) =>
+          Effect.succeed(`## Relevant Memory\n- (fact, global) hybrid-hit:${query}`),
       });
       const extHybrid = createKikoExtension(
         makeDeps(doInst, {
@@ -494,7 +526,10 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         }),
       );
       const hybridSection = extHybrid.sections?.find((s) => s.key === "kiko_recall");
-      const hybridText = await hybridSection!.render({ conversationId: "sess-r2" } as never, BACKGROUND_CONTEXT);
+      const hybridText = await hybridSection!.render(
+        { conversationId: "sess-r2" } as never,
+        BACKGROUND_CONTEXT,
+      );
       expect(hybridText).toBe("## Relevant Memory\n- (fact, global) hybrid-hit:semantic query");
 
       const failing = memoryRuntime(state, async () => {
@@ -504,7 +539,12 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       failing.runtime.runSync(
         failing.memory.applyBatch({
           addItems: [
-            { kind: "fact", topic: "projects", content: "Cloudflare Durable Objects hold state", embedding: new Float32Array([1, 0, 0]) },
+            {
+              kind: "fact",
+              topic: "projects",
+              content: "Cloudflare Durable Objects hold state",
+              embedding: new Float32Array([1, 0, 0]),
+            },
           ],
         }),
       );
@@ -588,7 +628,11 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       );
       expect(spawnPark).toMatchObject({ kind: "sleep" });
       expect(bgModelCalls).toEqual(["123"]);
-      expect(events.at(-1)).toEqual({ taskId: "task-bg-1", conversationId: "123", status: "started" });
+      expect(events.at(-1)).toEqual({
+        taskId: "task-bg-1",
+        conversationId: "123",
+        status: "started",
+      });
       pool.release("task-bg-1", { status: "completed", summary: "Summary ready" });
       expect(events.at(-1)).toEqual({
         taskId: "task-bg-1",
@@ -644,7 +688,10 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         kikoCtx: KikoContext;
         models: {
           getModel(provider: string, id: string): unknown;
-          completeSimple(model: { provider: string; id: string }): Promise<{ content: Array<{ type: "text"; text: string }> }>;
+          completeSimple(model: {
+            provider: string;
+            id: string;
+          }): Promise<{ content: Array<{ type: "text"; text: string }> }>;
         };
       };
       const usedModels: string[] = [];
@@ -657,16 +704,27 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       });
       doInst.models.completeSimple = async (model) => {
         usedModels.push(`${model.provider}/${model.id}`);
-        return { content: [{ type: "text", text: JSON.stringify({ title: "Billing Sync", glyph: "receipt" }) }] };
+        return {
+          content: [
+            { type: "text", text: JSON.stringify({ title: "Billing Sync", glyph: "receipt" }) },
+          ],
+        };
       };
       try {
         const chId = crypto.randomUUID();
         doInst.domain.runSync(doInst.threads.bind(chId, "sess-name-bg"));
-        doInst.domain.runSync(doInst.settingsStore.update({
-          model: "anthropic/claude-sonnet-4-5",
-          backgroundModel: "opencode-go/deepseek-v4.1-flash",
-        }));
-        await nameThread(doInst.kikoCtx, "sess-name-bg", "Sync our monthly billing invoices", "anthropic/claude-sonnet-4-5");
+        doInst.domain.runSync(
+          doInst.settingsStore.update({
+            model: "anthropic/claude-sonnet-4-5",
+            backgroundModel: "opencode-go/deepseek-v4.1-flash",
+          }),
+        );
+        await nameThread(
+          doInst.kikoCtx,
+          "sess-name-bg",
+          "Sync our monthly billing invoices",
+          "anthropic/claude-sonnet-4-5",
+        );
         expect(usedModels).toEqual(["opencode-go/deepseek-v4.1-flash"]);
       } finally {
         doInst.models.completeSimple = origComplete;
@@ -680,7 +738,9 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
       const ext = createKikoExtension(makeDeps(doInst));
-      const toolHook = ext.hooks!.find((h: HookRegistration) => h.task === ToolTask.definition.name)!;
+      const toolHook = ext.hooks!.find(
+        (h: HookRegistration) => h.task === ToolTask.definition.name,
+      )!;
       const handlers = toolHook.handlers as {
         beforeTool: (
           call: { name: string; arguments: unknown },
@@ -726,23 +786,29 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const doInst = instance as unknown as DOInternals;
 
       // 1. kiko.memorySave blocks readOnly and redacts vault secrets
-      await doInst.domain.runPromise(doInst.vault.set(
-        "STRIPE_KEY",
-        "sk_live_supersecret_999",
-        "Stripe",
-        "",
-        "https://api.stripe.com",
-      ));
-      const roSave = await doInst.djs.runCode(
-        `return await kiko.memorySave("fact", "should block");`,
-        {},
-        { readOnly: true },
+      await doInst.domain.runPromise(
+        doInst.vault.set(
+          "STRIPE_KEY",
+          "sk_live_supersecret_999",
+          "Stripe",
+          "",
+          "https://api.stripe.com",
+        ),
+      );
+      const roSave = await doInst.domain.runPromise(
+        doInst.djs.runCode(
+          `return await kiko.memorySave("fact", "should block");`,
+          {},
+          { readOnly: true },
+        ),
       );
       expect(roSave.ok).toBe(false);
       expect(roSave.error).toContain("background_read_only");
 
-      const redactedSave = await doInst.djs.runCode(
-        `return await kiko.memorySave("fact", "Used key sk_live_supersecret_999 for billing");`,
+      const redactedSave = await doInst.domain.runPromise(
+        doInst.djs.runCode(
+          `return await kiko.memorySave("fact", "Used key sk_live_supersecret_999 for billing");`,
+        ),
       );
       expect(redactedSave.ok).toBe(true);
       const recent = doInst.domain.runSync(doInst.memory.recent(5));
@@ -761,15 +827,19 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         <script>const ok = 1 + 2;</script>
         <script>const broken = (;</script>
       </body></html>`;
-      const preview = await doInst.djs.previewHtml(htmlWithIssues);
+      const preview = await doInst.domain.runPromise(doInst.djs.previewHtml(htmlWithIssues));
       expect(preview.ok).toBe(false);
-      expect(preview.problems.some((p) => p.includes("Script #2") && p.includes("syntax error"))).toBe(true);
+      expect(
+        preview.problems.some((p) => p.includes("Script #2") && p.includes("syntax error")),
+      ).toBe(true);
       expect(preview.problems.some((p) => p.includes("missing-id-404"))).toBe(true);
       expect(preview.problems.some((p) => p.includes(existingFile.id))).toBe(false);
 
       // 3. spillover marks truncated: true + storedBytes and honest hint when exceeding MAX_WORKSPACE_FILE_BYTES
       const hugePayload = "😀".repeat(Math.ceil((MAX_WORKSPACE_FILE_BYTES + 2048) / 4));
-      const spilled = doInst.domain.runSync(spillToolResult(doInst.workspace, hugePayload, { prefix: "huge" }));
+      const spilled = doInst.domain.runSync(
+        spillToolResult(doInst.workspace, hugePayload, { prefix: "huge" }),
+      );
       expect(spilled.spilled).toBe(true);
       if (spilled.spilled) {
         expect(spilled.envelope.truncated).toBe(true);
