@@ -19,8 +19,6 @@ describe("routine watches", () => {
   it("runs a workspace watch script and wakes the model only once its output changes", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("routine-script-watch@test"));
     await runInDurableObject(stub, async (_instance, state) => {
-      let observed = "pending";
-      const ranScripts: string[] = [];
       const woke: string[] = [];
       const { domain, routines } = routinesWith(state, {
         sessions: {
@@ -29,23 +27,17 @@ describe("routine watches", () => {
             return { operationId: `op-${woke.length}` } as never;
           },
         },
-        automation: {
-          runCheckScript: async (source) => {
-            ranScripts.push(source);
-            return { ok: true, valueJson: JSON.stringify(observed) };
-          },
-        },
       });
       const workspace = domain.runSync(Workspace);
       domain.runSync(workspace.write("/workspace/scripts/job-state.ts", "return kiko.fsRead('/workspace/job.txt');"));
+      domain.runSync(workspace.write("/workspace/job.txt", "pending"));
       const routine = await routines.upsert({ ...watch, name: "Job watcher", watchKind: "script", watchTarget: "job-state" });
 
       expect(await routines.execute(routine.id)).toMatchObject({ ran: true, skippedUnchanged: true, wokeModel: false });
       expect(await routines.execute(routine.id)).toMatchObject({ ran: true, skippedUnchanged: true, wokeModel: false });
-      observed = "done";
+      domain.runSync(workspace.write("/workspace/job.txt", "done"));
       expect(await routines.execute(routine.id)).toMatchObject({ ran: true, skippedUnchanged: false, wokeModel: true });
 
-      expect(ranScripts).toEqual(Array(3).fill("return kiko.fsRead('/workspace/job.txt');"));
       expect(woke).toHaveLength(1);
       expect(woke[0]).toContain('Check output: "done"');
       expect(routines.listRuns(routine.id).map((r) => r.status).sort()).toEqual(["running", "skipped", "skipped"]);

@@ -27,6 +27,7 @@ import { Models } from "../runtime/Models.js";
 import { Settings, type InvalidSetting } from "../storage/Settings.js";
 import { Vault } from "../storage/Vault.js";
 import type { NotificationUrgency, NotifyResult, OwnerSettings, ThinkingLevelOption, WakeSessionOptions } from "../types.js";
+import { DoSessions } from "../platform/DoSessions.js";
 import { DoInstance, pi, type PiError } from "./DoInstance.js";
 import { DoState } from "./DoState.js";
 import { McpIdle } from "./McpIdle.js";
@@ -94,7 +95,7 @@ export class SessionOps extends Context.Service<
 export const layer = Layer.effect(
     SessionOps,
     Effect.gen(function* () {
-      const { harness, lifecycle } = yield* DoInstance;
+      const { harness, lifecycle, owner } = yield* DoInstance;
       const env = yield* DoEnv;
       const state = yield* DoState;
       const hub = yield* StreamHub;
@@ -368,7 +369,7 @@ export const layer = Layer.effect(
         );
       });
 
-      return SessionOps.of({
+      const ops = SessionOps.of({
         wake,
         prompt,
         followup: Effect.fn("SessionOps.followup")(function* (sessionId: string, note: string) {
@@ -431,5 +432,15 @@ export const layer = Layer.effect(
           return result;
         }),
       });
+      yield* (yield* DoSessions).serve({
+        owner: Effect.sync(() => owner()),
+        wake: (opts) => Effect.orDie(ops.wake(opts)),
+        prompt: (text, sessionId) => Effect.orDie(ops.prompt(text, sessionId)),
+        endRun: (sessionId) => Effect.orDie(ops.endRun(sessionId)),
+        syncModel: (sessionId) => Effect.orDie(ops.syncModel(sessionId)),
+        notifyOwner: ops.notifyOwner,
+        refreshModels: (providers) => Effect.orDie(ops.refreshModels(providers)),
+      });
+      return ops;
     }),
   );

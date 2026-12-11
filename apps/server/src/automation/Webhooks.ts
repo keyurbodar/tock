@@ -14,7 +14,7 @@ import { DoTasks, type WebhookDeliveryPayload } from "../platform/DoTasks.js";
 import { encodeJson } from "../platform/Json.js";
 import { verifyWebhookAuth } from "../security/webhook-auth.js";
 import { Vault, type VaultKeyMissing } from "../storage/Vault.js";
-import { AutomationHost } from "./AutomationHost.js";
+import { Djs } from "../runtime/Djs.js";
 
 const DEFAULT_WEBHOOK_DELIVERY_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_ERRORS_PER_HOOK = 50;
@@ -177,7 +177,7 @@ const make = Effect.gen(function* () {
   const sessions = yield* DoSessions;
   const threads = yield* Threads;
   const vault = yield* Vault;
-  const host = yield* AutomationHost;
+  const djs = yield* Djs;
   const random = yield* SecureRandom.SecureRandom;
   let deliveryWrites = 0;
   let errorWrites = 0;
@@ -373,7 +373,7 @@ const make = Effect.gen(function* () {
     let summary: string | undefined;
     let routedChannelId = delivery.channelId;
     if (delivery.filterPlugin) {
-      const verdict = yield* host.runWebhookFilter(delivery.filterPlugin, {
+      const verdict = yield* djs.runWebhookFilter(delivery.filterPlugin, {
         headers: delivery.headers,
         payload: delivery.payload,
       });

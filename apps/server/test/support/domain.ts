@@ -65,11 +65,6 @@ export const testSeed = (
         Promise.resolve({ delivered: false, queued: true, urgency }),
       refreshModels: () => Promise.resolve({ refreshed: false, errorCount: 0 }),
     },
-    automation: overrides.automation ?? {
-      runCheckScript: () => Promise.reject(new Error("runCheckScript not stubbed")),
-      runWebhookFilter: () => Promise.reject(new Error("runWebhookFilter not stubbed")),
-      recentEmails: () => [],
-    },
     mcpClient:
       overrides.mcpClient ??
       ({
@@ -205,12 +200,11 @@ export const routinesOf = (instance: unknown) => {
   return view(domain, domain.runSync(Routines.Routines), ROUTINES_ASYNC);
 };
 
-/** Routines on a fresh runtime over `state`, with the seed's scheduler or event sink, and any session or automation callbacks, replaced. */
+/** Routines on a fresh runtime over `state`, with the seed's scheduler or event sink, and any session callbacks, replaced. */
 export const routinesWith = (
   state: DurableObjectState,
   overrides: Partial<Pick<DoSeed, "scheduler" | "announce">> & {
     readonly sessions?: Partial<DoSeed["sessions"]>;
-    readonly automation?: Partial<DoSeed["automation"]>;
   } = {},
 ) => {
   const seed = testSeed({
@@ -222,7 +216,6 @@ export const routinesWith = (
   const domain = makeDomainRuntime({
     ...seed,
     sessions: { ...seed.sessions, ...overrides.sessions },
-    automation: { ...seed.automation, ...overrides.automation },
   });
   return { domain, routines: view(domain, domain.runSync(Routines.Routines), ROUTINES_ASYNC) };
 };

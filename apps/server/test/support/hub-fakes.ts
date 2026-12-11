@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { Threads } from "../../src/channels/Threads.js";
+import { DomainEvents } from "../../src/platform/DomainEvents.js";
 import { DoInstance } from "../../src/do/DoInstance.js";
 import { DoState } from "../../src/do/DoState.js";
 import * as StreamHub from "../../src/do/StreamHub.js";
@@ -162,6 +163,7 @@ export function makeHub(opts: {
         Layer.succeed(ChatLog, chatLog.service as never),
         Layer.succeed(Steps, { observe: () => Effect.succeed([]), list: () => Effect.succeed({}) } as never),
         Layer.succeed(Guards, { noteSpoke: (session: string) => Effect.sync(() => void spoke.push(session)) } as never),
+        Layer.succeed(DomainEvents, { listen: () => Effect.void } as never),
       ),
     ),
   );
