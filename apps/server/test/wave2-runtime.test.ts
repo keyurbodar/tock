@@ -5,15 +5,16 @@ import { describe, expect, it } from "vitest";
 import type { EmailStore } from "../src/channels/email.js";
 import type { ThreadIds } from "../src/channels/threads.js";
 import { DjsRuntime } from "../src/runtime/djs.js";
-import type { DeliverableStore } from "../src/storage/deliverables.js";
-import type { TaskStore } from "../src/storage/tasks.js";
+import type { Deliverables } from "../src/storage/Deliverables.js";
+import type { Tasks } from "../src/storage/Tasks.js";
 import type { McpHub } from "../src/mcp/hub.js";
 import type { UnifiedMemory } from "../src/memory/store.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import type { FileStore } from "../src/files/store.js";
-import type { SettingsStore } from "../src/storage/settings.js";
-import type { SurfaceStore } from "../src/storage/surfaces.js";
-import type { HtmlVisualStore } from "../src/storage/visuals.js";
+import type { Settings } from "../src/storage/Settings.js";
+import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
+import type { Surfaces } from "../src/storage/Surfaces.js";
+import type { Visuals } from "../src/storage/Visuals.js";
 import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "../src/files/workspace.js";
 import {
   UPDATE_AFTER_MS,
@@ -38,15 +39,16 @@ interface DOInternals {
   guards: ExecutionGuards;
   mcp: McpHub;
   subagents: SubagentPool;
-  settingsStore: SettingsStore;
+  settingsStore: Settings["Service"];
+  domain: DomainRuntime;
   routines: RoutineStore;
   files: FileStore;
   skills: SkillStore;
   workspace: WorkspaceStore;
-  surfaces: SurfaceStore;
-  visuals: HtmlVisualStore;
-  tasks: TaskStore;
-  deliverables: DeliverableStore;
+  surfaces: Surfaces["Service"];
+  visuals: Visuals["Service"];
+  tasks: Tasks["Service"];
+  deliverables: Deliverables["Service"];
   djs: DjsRuntime;
   threads: ThreadIds;
   emails: EmailStore;
@@ -63,6 +65,7 @@ function makeDeps(
     guards: doInst.guards,
     mcp: doInst.mcp,
     subagents: doInst.subagents,
+    domain: doInst.domain,
     settings: doInst.settingsStore,
     routines: doInst.routines,
     files: doInst.files,
@@ -145,6 +148,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const called: Array<{ server: string; tool: string }> = [];
 
       const djs = new DjsRuntime({
+        domain: doInst.domain,
         vault: doInst.vault,
         memory: doInst.memory,
         guards: doInst.guards,
@@ -402,7 +406,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         BACKGROUND_CONTEXT,
       );
       expect(delivRun).not.toMatchObject({ isError: true });
-      expect(doInst.deliverables.list({ channelId: chDeliverable })).toHaveLength(1);
+      expect(doInst.domain.runSync(doInst.deliverables.list({ channelId: chDeliverable }))).toHaveLength(1);
     });
   });
 
@@ -429,7 +433,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const ownerBefore = await ext.sections![1]!.render(input, BACKGROUND_CONTEXT);
       const activeBefore = await ext.sections![2]!.render(input, BACKGROUND_CONTEXT);
 
-      doInst.tasks.propose({ title: "New urgent task after turn 1", status: "working" });
+      doInst.domain.runSync(doInst.tasks.propose({ title: "New urgent task after turn 1", status: "working" }));
 
       const staticAfter = await ext.sections![0]!.render(input, BACKGROUND_CONTEXT);
       const ownerAfter = await ext.sections![1]!.render(input, BACKGROUND_CONTEXT);
@@ -501,7 +505,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
     await runInDurableObject(stub, async (instance, state) => {
       const doInst = instance as unknown as DOInternals;
       const events: SubagentStatusEvent[] = [];
-      const pool = new SubagentPool(state.storage.sql, doInst.settingsStore, (event) => {
+      const pool = new SubagentPool(state.storage.sql, () => doInst.domain.runSync(doInst.settingsStore.get()).maxSubagents, (event) => {
         events.push(event);
       });
 
@@ -636,10 +640,10 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       try {
         const chId = crypto.randomUUID();
         doInst.threads.bind(chId, "sess-name-bg");
-        doInst.settingsStore.update({
+        doInst.domain.runSync(doInst.settingsStore.update({
           model: "anthropic/claude-sonnet-4-5",
           backgroundModel: "opencode-go/deepseek-v4.1-flash",
-        });
+        }));
         await nameThread(doInst.kikoCtx, "sess-name-bg", "Sync our monthly billing invoices", "anthropic/claude-sonnet-4-5");
         expect(usedModels).toEqual(["opencode-go/deepseek-v4.1-flash"]);
       } finally {

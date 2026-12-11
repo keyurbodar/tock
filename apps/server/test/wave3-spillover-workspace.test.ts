@@ -6,15 +6,16 @@ import { describe, expect, it } from "vitest";
 import { TOOL_SENTENCES } from "@kiko/protocol/work-log/sentences";
 import type { ThreadIds } from "../src/channels/threads.js";
 import type { DjsRuntime } from "../src/runtime/djs.js";
-import type { TaskStore } from "../src/storage/tasks.js";
+import type { Tasks } from "../src/storage/Tasks.js";
 import type { TockDO } from "../src/do/index.js";
 import type { McpHub } from "../src/mcp/hub.js";
 import type { UnifiedMemory } from "../src/memory/store.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import type { FileStore } from "../src/files/store.js";
-import type { SettingsStore } from "../src/storage/settings.js";
-import type { SurfaceStore } from "../src/storage/surfaces.js";
-import type { HtmlVisualStore } from "../src/storage/visuals.js";
+import type { Settings } from "../src/storage/Settings.js";
+import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
+import type { Surfaces } from "../src/storage/Surfaces.js";
+import type { Visuals } from "../src/storage/Visuals.js";
 import type { WorkspaceStore } from "../src/files/workspace.js";
 import type { ExecutionGuards } from "../src/lib/guards.js";
 import { isBackgroundReadOnlyViolation } from "../src/runtime/resilience.js";
@@ -40,14 +41,15 @@ interface DOInternals {
   guards: ExecutionGuards;
   mcp: McpHub;
   subagents: SubagentPool;
-  settingsStore: SettingsStore;
+  settingsStore: Settings["Service"];
+  domain: DomainRuntime;
   routines: RoutineStore;
   files: FileStore;
   skills: SkillStore;
   workspace: WorkspaceStore;
-  surfaces: SurfaceStore;
-  visuals: HtmlVisualStore;
-  tasks: TaskStore;
+  surfaces: Surfaces["Service"];
+  visuals: Visuals["Service"];
+  tasks: Tasks["Service"];
   djs: DjsRuntime;
   threads: ThreadIds;
   pipelines: PipelineStore;
@@ -65,6 +67,7 @@ function makeDeps(
     guards: doInst.guards,
     mcp: doInst.mcp,
     subagents: doInst.subagents,
+    domain: doInst.domain,
     settings: doInst.settingsStore,
     routines: doInst.routines,
     files: doInst.files,

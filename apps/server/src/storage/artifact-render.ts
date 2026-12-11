@@ -40,9 +40,10 @@ export function resolveArtifactTheme(
       }
     }
   }
-  const palette = typeof prev.palette === "string" && prev.palette.trim()
-    ? prev.palette.trim().toLowerCase()
-    : DEFAULT_ARTIFACT_PALETTE;
+  const palette =
+    typeof prev.palette === "string" && prev.palette.trim()
+      ? prev.palette.trim().toLowerCase()
+      : DEFAULT_ARTIFACT_PALETTE;
   return {
     ...(prev as unknown as ArtifactTheme),
     palette,
@@ -68,13 +69,34 @@ function toCoreThemeSpec(theme: ArtifactTheme): ThemeSpec {
 function buildArtifactThemeCss(theme: ArtifactTheme): string {
   const coreCss = buildCoreThemeCss(toCoreThemeSpec(theme));
   const overrides: string[] = [];
-  if (theme.background) overrides.push(`--art-bg:${sanitizeCssValue(theme.background)};--artifact-bg:${sanitizeCssValue(theme.background)}`);
-  if (theme.surface) overrides.push(`--art-surface:${sanitizeCssValue(theme.surface)};--artifact-surface:${sanitizeCssValue(theme.surface)}`);
-  if (theme.foreground) overrides.push(`--art-text:${sanitizeCssValue(theme.foreground)};--artifact-fg:${sanitizeCssValue(theme.foreground)}`);
-  if (theme.accent) overrides.push(`--art-accent:${sanitizeCssValue(theme.accent)};--artifact-accent:${sanitizeCssValue(theme.accent)}`);
-  if (theme.radius) overrides.push(`--art-radius:${sanitizeCssValue(theme.radius)};--artifact-radius:${sanitizeCssValue(theme.radius)}`);
-  if (theme.fontSans) overrides.push(`--art-font-sans:${sanitizeCssValue(theme.fontSans)};--artifact-font-sans:${sanitizeCssValue(theme.fontSans)}`);
-  if (theme.fontMono) overrides.push(`--art-font-mono:${sanitizeCssValue(theme.fontMono)};--artifact-font-mono:${sanitizeCssValue(theme.fontMono)}`);
+  if (theme.background)
+    overrides.push(
+      `--art-bg:${sanitizeCssValue(theme.background)};--artifact-bg:${sanitizeCssValue(theme.background)}`,
+    );
+  if (theme.surface)
+    overrides.push(
+      `--art-surface:${sanitizeCssValue(theme.surface)};--artifact-surface:${sanitizeCssValue(theme.surface)}`,
+    );
+  if (theme.foreground)
+    overrides.push(
+      `--art-text:${sanitizeCssValue(theme.foreground)};--artifact-fg:${sanitizeCssValue(theme.foreground)}`,
+    );
+  if (theme.accent)
+    overrides.push(
+      `--art-accent:${sanitizeCssValue(theme.accent)};--artifact-accent:${sanitizeCssValue(theme.accent)}`,
+    );
+  if (theme.radius)
+    overrides.push(
+      `--art-radius:${sanitizeCssValue(theme.radius)};--artifact-radius:${sanitizeCssValue(theme.radius)}`,
+    );
+  if (theme.fontSans)
+    overrides.push(
+      `--art-font-sans:${sanitizeCssValue(theme.fontSans)};--artifact-font-sans:${sanitizeCssValue(theme.fontSans)}`,
+    );
+  if (theme.fontMono)
+    overrides.push(
+      `--art-font-mono:${sanitizeCssValue(theme.fontMono)};--artifact-font-mono:${sanitizeCssValue(theme.fontMono)}`,
+    );
   if (theme.customVars) {
     for (const [key, val] of Object.entries(theme.customVars)) {
       if (/^--[a-z0-9-]+$/i.test(key)) {
@@ -111,7 +133,10 @@ function buildProvenanceFromData(data: Record<string, unknown>): {
   const now = Date.now();
   for (const [key, value] of Object.entries(data)) {
     let rows: readonly Record<string, unknown>[];
-    if (Array.isArray(value) && value.every((r) => r && typeof r === "object" && !Array.isArray(r))) {
+    if (
+      Array.isArray(value) &&
+      value.every((r) => r && typeof r === "object" && !Array.isArray(r))
+    ) {
       rows = value as Record<string, unknown>[];
     } else if (value && typeof value === "object" && !Array.isArray(value)) {
       rows = [value as Record<string, unknown>];
@@ -151,12 +176,19 @@ function renderDataSection(data: Record<string, unknown>): string {
       scalars.push([key, String(value)]);
       continue;
     }
-    if (Array.isArray(value) && value.length > 0 && value.every((r) => r && typeof r === "object" && !Array.isArray(r))) {
+    if (
+      Array.isArray(value) &&
+      value.length > 0 &&
+      value.every((r) => r && typeof r === "object" && !Array.isArray(r))
+    ) {
       const rows = value as Record<string, unknown>[];
       const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))];
       const head = cols.map((c) => `<th>${escapeHtml(c)}</th>`).join("");
       const body = rows
-        .map((r) => `<tr>${cols.map((c) => `<td>${escapeHtml(String(r[c] ?? ""))}</td>`).join("")}</tr>`)
+        .map(
+          (r) =>
+            `<tr>${cols.map((c) => `<td>${escapeHtml(String(r[c] ?? ""))}</td>`).join("")}</tr>`,
+        )
         .join("");
       blocks.push(
         `<section class="kiko-card"><h2>${escapeHtml(key)}</h2><table class="kiko-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></section>`,
@@ -192,7 +224,12 @@ function mergeInlineSourcesAndData(manifest: Record<string, unknown>): Record<st
     for (const src of manifest.sources) {
       if (src && typeof src === "object" && !Array.isArray(src)) {
         const rec = src as Record<string, unknown>;
-        if (typeof rec.id === "string" && rec.id && rec.kind === "inline" && rec.data !== undefined) {
+        if (
+          typeof rec.id === "string" &&
+          rec.id &&
+          rec.kind === "inline" &&
+          rec.data !== undefined
+        ) {
           merged[rec.id] = rec.data;
         }
       }
@@ -226,7 +263,8 @@ export function compileArtifactHtml(input: {
     data: dataObj,
   }).replace(/</g, "\\u003c");
 
-  const bodyHtml = typeof input.manifest.bodyHtml === "string" ? input.manifest.bodyHtml.trim() : "";
+  const bodyHtml =
+    typeof input.manifest.bodyHtml === "string" ? input.manifest.bodyHtml.trim() : "";
   if (bodyHtml && /<!doctype|<html[\s>]/i.test(bodyHtml)) {
     const provenanceFull = buildProvenanceFromData(dataObj);
     const provenanceJson = JSON.stringify(provenanceFull.runtime).replace(/</g, "\\u003c");

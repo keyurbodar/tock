@@ -1,3 +1,10 @@
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import { DoEnv } from "../platform/DoEnv.js";
+import { DoStorage } from "../platform/DoStorage.js";
+
 const SCHEMA_VERSION = "1";
 
 const WORKSPACE_REVISIONS_STATEMENTS: readonly string[] = [
@@ -542,35 +549,37 @@ const INDEX_STATEMENTS: readonly string[] = [
   WORKSPACE_REVISIONS_STATEMENTS[1]!,
 ];
 
-export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
+class SchemaVersionUnsupported extends Schema.TaggedError<SchemaVersionUnsupported>()(
+  "SchemaVersionUnsupported",
+  { found: Schema.String, expected: Schema.String },
+) {
+  override get message(): string {
+    return `schema_version_unsupported:${this.found}`;
+  }
+}
+
+/**
+ * Creates the single current schema on a fresh database, and does nothing else on every later wake:
+ * no index re-assertion and no cleanup statements. A database written by another schema version is refused.
+ */
+const ensure = Effect.fn("Schema.ensure")(function* () {
+  const { sql } = yield* DoStorage;
+  const env = yield* DoEnv;
   sql.exec(`CREATE TABLE IF NOT EXISTS tock_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
-  const rows = sql
+  const found = sql
     .exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'schema_version'`)
-    .toArray();
-  if (rows[0]?.value === SCHEMA_VERSION) {
-    // Indexes are idempotent (`IF NOT EXISTS`); (re)assert them on every open so
-    // databases created before an index was added still gain it without a version bump.
-    for (const stmt of INDEX_STATEMENTS) {
-      sql.exec(stmt);
-    }
-    // Remove uncurated/junk default catalog sources from existing DBs.
-    sql.exec(
-      `DELETE FROM tock_catalog_sources WHERE id IN ('default:mcp-registry', 'default:anthropic-plugins')`,
-    );
-    return;
-  }
+    .toArray()[0]?.value;
+  if (found === SCHEMA_VERSION) return;
+  if (found !== undefined)
+    return yield* Effect.die(new SchemaVersionUnsupported({ found, expected: SCHEMA_VERSION }));
 
-  for (const stmt of V1_STATEMENTS) {
-    sql.exec(stmt);
-  }
-  for (const stmt of INDEX_STATEMENTS) {
-    sql.exec(stmt);
-  }
+  for (const stmt of V1_STATEMENTS) sql.exec(stmt);
+  for (const stmt of INDEX_STATEMENTS) sql.exec(stmt);
 
-  const now = Date.now();
+  const now = yield* Clock.currentTimeMillis;
   sql.exec(
     `INSERT OR IGNORE INTO tock_settings (id, max_subagents, timezone, updated_at) VALUES (1, 3, ?, ?)`,
-    defaultTimezone,
+    env.DEFAULT_TIMEZONE ?? "UTC",
     now,
   );
   sql.exec(
@@ -579,8 +588,18 @@ export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
   );
 
   const defaults: readonly (readonly [string, string, string, string])[] = [
-    ["default:anthropic-skills", "github-skills", "Anthropic Skills", "https://github.com/anthropics/skills"],
-    ["default:composio-toolkits", "composio-toolkits", "Composio Toolkits", "https://backend.composio.dev/api/v3.1/toolkits"],
+    [
+      "default:anthropic-skills",
+      "github-skills",
+      "Anthropic Skills",
+      "https://github.com/anthropics/skills",
+    ],
+    [
+      "default:composio-toolkits",
+      "composio-toolkits",
+      "Composio Toolkits",
+      "https://backend.composio.dev/api/v3.1/toolkits",
+    ],
   ];
   for (const [id, kind, label, url] of defaults) {
     sql.exec(
@@ -592,9 +611,8 @@ export function ensureSchema(sql: SqlStorage, defaultTimezone = "UTC"): void {
     );
   }
 
-  sql.exec(
-    `INSERT INTO tock_meta (key, value) VALUES ('schema_version', ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-    SCHEMA_VERSION,
-  );
-}
+  sql.exec(`INSERT INTO tock_meta (key, value) VALUES ('schema_version', ?)`, SCHEMA_VERSION);
+});
+
+/** Runs before every other domain layer is built (see DomainLayer). */
+export const layer = Layer.effectDiscard(ensure());

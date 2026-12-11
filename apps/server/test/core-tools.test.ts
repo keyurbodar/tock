@@ -1,9 +1,10 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { domainOf } from "./support/domain.js";
 import { buildRawMime } from "../src/channels/email.js";
 import type { EmailStore } from "../src/channels/email.js";
 import type { ReportLedger } from "../src/memory/reports.js";
-import type { SurfaceStore } from "../src/storage/surfaces.js";
+import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import type { ThreadIds } from "../src/channels/threads.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
@@ -36,11 +37,12 @@ describe("Core tools: reports, surfaces, email, learned skills, history", () => 
     await runInDurableObject(stub, async (instance) => {
       const { reports, surfaces, emails, skills, threads } = instance as unknown as {
         reports: ReportLedger;
-        surfaces: SurfaceStore;
+        surfaces: Surfaces["Service"];
         emails: EmailStore;
         skills: SkillStore;
         threads: ThreadIds;
       };
+      const domain = domainOf(instance);
 
       const chId = crypto.randomUUID();
       threads.bind(chId, "sess-core");
@@ -56,28 +58,28 @@ describe("Core tools: reports, surfaces, email, learned skills, history", () => 
       expect(reports.wasReported("alert:btc-100k")?.summary).toBe("BTC crossed 100k");
       expect(reports.wasReported("alert:btc-100k", Date.now() + 7200_000)).toBeNull();
 
-      const s1 = surfaces.upsert({
+      const s1 = domain.runSync(surfaces.upsert({
         id: "portfolio-board",
         channelId: chId,
         title: "Portfolio",
         layout: [{ type: "Stats", items: [{ label: "Total", value: { $bind: "/total" } }] }],
         data: { total: "$10,000" },
-      });
+      }));
       expect(s1.ok).toBe(true);
       if (!s1.ok) throw new Error("expected s1 ok");
       expect(s1.surface.version).toBe(1);
       expect(s1.surface.status).toBe("open");
 
-      const s2 = surfaces.update({
+      const s2 = domain.runSync(surfaces.update({
         id: "portfolio-board",
         dataPatches: [{ path: "/total", value: "$12,500" }],
-      });
+      }));
       expect(s2.ok).toBe(true);
       if (!s2.ok) throw new Error("expected s2 ok");
       expect(s2.surface.version).toBe(2);
-      expect(surfaces.list({ channelId: chId })).toHaveLength(1);
-      expect(surfaces.close("portfolio-board")?.status).toBe("closed");
-      expect(surfaces.list({ channelId: chId, status: "open" })).toHaveLength(0);
+      expect(domain.runSync(surfaces.list({ channelId: chId }))).toHaveLength(1);
+      expect(domain.runSync(surfaces.close("portfolio-board"))?.status).toBe("closed");
+      expect(domain.runSync(surfaces.list({ channelId: chId, status: "open" }))).toHaveLength(0);
 
       const rec = emails.recordInbound({
         channelId: chId,

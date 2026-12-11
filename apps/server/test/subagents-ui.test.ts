@@ -4,7 +4,8 @@ import type { ThreadIds } from "../src/channels/threads.js";
 import { AGENT_HUES, SubagentPool } from "../src/runtime/subagents.js";
 import { createCoreTools } from "../src/runtime/tools/core.js";
 import type { KikoToolsDeps } from "../src/runtime/tools/helpers.js";
-import type { SettingsStore } from "../src/storage/settings.js";
+import type { Settings } from "../src/storage/Settings.js";
+import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect } from "./support/rpc.js";
 
@@ -12,7 +13,8 @@ const testEnv = env as unknown as Env;
 
 interface DOInternals {
   subagents: SubagentPool;
-  settingsStore: SettingsStore;
+  settingsStore: Settings["Service"];
+  domain: DomainRuntime;
   threads: ThreadIds;
 }
 
@@ -24,7 +26,7 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
       const updates: Array<{ taskId: string; status: string; progress: string | null }> = [];
       const pool = new SubagentPool(
         state.storage.sql,
-        doInst.settingsStore,
+        () => doInst.domain.runSync(doInst.settingsStore.get()).maxSubagents,
         undefined,
         (rec) => updates.push({ taskId: rec.taskId, status: rec.status, progress: rec.progress }),
       );
@@ -189,12 +191,13 @@ describe("subagents persistence, lineage, live progress, and stop RPCs", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("subagent-settled@test"));
     await runInDurableObject(stub, async (instance, state) => {
       const doInst = instance as unknown as DOInternals;
-      const pool = new SubagentPool(state.storage.sql, doInst.settingsStore);
+      const pool = new SubagentPool(state.storage.sql, () => doInst.domain.runSync(doInst.settingsStore.get()).maxSubagents);
       const modelCalls: Array<{ childConvId: string; parentConvId: string; background: boolean }> = [];
       const readCalls: Array<{ childConvId: string; answerEntryId: unknown }> = [];
 
       const tools = createCoreTools({
         subagents: pool,
+        domain: doInst.domain,
         settings: doInst.settingsStore,
         getChannelForSession: () => undefined,
         configureSubagentModel: async (

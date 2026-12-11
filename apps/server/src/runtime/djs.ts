@@ -1,6 +1,7 @@
 import { auditHtmlRender } from "@kiko/protocol/html-render";
 import { sha256Hex } from "../lib/crypto.js";
-import type { DeliverableRecord, DeliverableStore } from "../storage/deliverables.js";
+import type { DomainRuntime } from "../platform/DomainRuntime.js";
+import type { DeliverableRecord, Deliverables } from "../storage/Deliverables.js";
 import type { UnifiedMemory } from "../memory/store.js";
 import type { ReportLedger } from "../memory/reports.js";
 import { searchStoredFiles, toStoredFileSummary, type FileStore } from "../files/store.js";
@@ -50,13 +51,14 @@ export const KIKO_CODEMODE_DTS = `declare namespace kiko {${KIKO_CODEMODE_METHOD
 
 
 export interface DjsHostBridge {
+  domain: DomainRuntime;
   vault: Vault;
   memory: UnifiedMemory;
   guards: ExecutionGuards;
   files: FileStore;
   workspace?: WorkspaceStore;
   reports?: ReportLedger;
-  deliverables?: DeliverableStore;
+  deliverables?: Deliverables["Service"];
   onDeliverablePublished?: (deliverable: DeliverableRecord) => void;
   notifyOwner: (title: string, body: string, urgency?: NotificationUrgency) => Promise<NotifyResult>;
   scheduleFollowup: (delaySeconds: number, note: string) => Promise<string>;
@@ -404,7 +406,7 @@ export class DjsRuntime {
             ? raw.kind
             : null;
         if (!kind) throw new Error("deliverable_invalid_kind");
-        const deliverable = this.bridge.deliverables.publish({
+        const deliverable = this.bridge.domain.runSync(this.bridge.deliverables.publish({
           id: typeof raw.id === "string" ? raw.id : undefined,
           taskId: typeof raw.taskId === "string" ? raw.taskId : null,
           channelId:
@@ -414,17 +416,17 @@ export class DjsRuntime {
           title: String(raw.title ?? ""),
           summary: typeof raw.summary === "string" ? raw.summary : undefined,
           sources: Array.isArray(raw.sources) ? raw.sources.map(String) : undefined,
-        });
+        }));
         this.bridge.onDeliverablePublished?.(deliverable);
         return deliverable;
       },
       "kiko.listDeliverables": (filter?: unknown) => {
         if (!this.bridge.deliverables) throw new Error("deliverables_not_available");
         const raw = filter && typeof filter === "object" ? (filter as Record<string, unknown>) : {};
-        return this.bridge.deliverables.list({
+        return this.bridge.domain.runSync(this.bridge.deliverables.list({
           channelId: typeof raw.channelId === "string" ? raw.channelId : undefined,
           taskId: typeof raw.taskId === "string" ? raw.taskId : undefined,
-        });
+        }));
       },
       "kiko.scheduleFollowup": async (delaySeconds: unknown, note: unknown) => {
         if (opts?.readOnly) throw new Error("background_read_only: scheduleFollowup blocked");

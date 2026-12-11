@@ -285,7 +285,7 @@ export async function dispatchRpcRequest(
     case "session.messages":
       return publicEntries(await ctx.harness.messages({ session: frame.sessionId ?? ROOT_SESSION }));
     case "settings.get":
-      return ctx.settingsStore.get();
+      return ctx.domain.runSync(ctx.settingsStore.get());
     case "settings.update":
       return await ops.updateSettings(ctx, frame.patch);
     case "models.list":
@@ -462,7 +462,7 @@ export async function dispatchRpcRequest(
     case "plugin.upload":
       return await ctx.plugins.uploadArchive(frame.filename, frame.contentBase64);
     case "routine.list":
-      return await ctx.routines.listViews(ctx.settingsStore.get().timezone);
+      return await ctx.routines.listViews(ctx.domain.runSync(ctx.settingsStore.get()).timezone);
     case "routine.runs":
       return ctx.routines.listRuns(frame.routineId, frame.limit ?? 25).map((r) => ({
         ...r,
@@ -471,7 +471,7 @@ export async function dispatchRpcRequest(
           : null,
       }));
     case "routine.upsert": {
-      const tz = ctx.settingsStore.get().timezone;
+      const tz = ctx.domain.runSync(ctx.settingsStore.get()).timezone;
       const saved = await ctx.routines.upsert(frame.routine, tz);
       return await ctx.routines.toView(saved, tz);
     }
@@ -693,13 +693,13 @@ export async function dispatchRpcRequest(
       return { hits: hits.slice(0, limit) };
     }
     case "surface.list":
-      return { surfaces: ctx.surfaces.list({ channelId: frame.channelId, status: frame.status }) };
+      return { surfaces: ctx.domain.runSync(ctx.surfaces.list({ channelId: frame.channelId, status: frame.status })) };
     case "surface.get":
-      return { surface: ctx.surfaces.get(frame.surfaceId) ?? null };
+      return { surface: ctx.domain.runSync(ctx.surfaces.get(frame.surfaceId)) ?? null };
     case "surface.action": {
       const sessionId = frame.sessionId;
       const channelId = ctx.threads.channelConfigBySession(sessionId)?.threadId ?? null;
-      const checked = ctx.surfaces.validateAction(frame.surfaceId, frame.version, frame.target, frame.values, channelId);
+      const checked = ctx.domain.runSync(ctx.surfaces.validateAction(frame.surfaceId, frame.version, frame.target, frame.values, channelId));
       if (!checked.ok) return { ok: false, error: checked.error };
       ctx.announce("surface.updated", checked.surface);
       const payload = JSON.stringify({
@@ -715,21 +715,21 @@ export async function dispatchRpcRequest(
       return { ok: true, event: checked.event, surfaceId: checked.surface.id, version: checked.surface.version };
     }
     case "surface.close": {
-      const closed = ctx.surfaces.close(frame.surfaceId);
+      const closed = ctx.domain.runSync(ctx.surfaces.close(frame.surfaceId));
       if (closed) ctx.announce("surface.updated", closed);
       return { surface: closed };
     }
     case "surface.delete":
-      return { deleted: ctx.surfaces.delete(frame.surfaceId) };
+      return { deleted: ctx.domain.runSync(ctx.surfaces.delete(frame.surfaceId)) };
     case "visual.share":
-      return await ctx.visuals.createShareToken(
+      return await ctx.domain.runPromise(ctx.visuals.createShareToken(
         frame.visualId,
         ctx.getOwner(),
         ctx.env.VAULT_MASTER_KEY ?? "",
         frame.ttlSeconds,
-      );
+      ));
     case "visual.unshare":
-      return { revoked: ctx.visuals.setShareToken(frame.visualId, null) !== null };
+      return { revoked: ctx.domain.runSync(ctx.visuals.setShareToken(frame.visualId, null)) !== null };
     case "artifact.list":
       return { artifacts: ctx.artifacts.list(frame.channelId) };
     case "artifact.get":
@@ -787,30 +787,30 @@ export async function dispatchRpcRequest(
       return { deleted };
     }
     case "proactive.sync":
-      return await ctx.routines.syncBuiltins(ctx.settingsStore.get());
+      return await ctx.routines.syncBuiltins(ctx.domain.runSync(ctx.settingsStore.get()));
     case "notifications.list":
       return ctx.push.listQueued();
     case "notifications.flush":
       return await ops.flushQueuedNotifications(ctx);
     case "task.list":
-      return { tasks: ctx.tasks.list({ channelId: frame.channelId, status: frame.status, limit: frame.limit }) };
+      return { tasks: ctx.domain.runSync(ctx.tasks.list({ channelId: frame.channelId, status: frame.status, limit: frame.limit })) };
     case "task.decide": {
-      const task = ctx.tasks.decideByOwner(frame.taskId, frame.status);
+      const task = ctx.domain.runSync(ctx.tasks.decideByOwner(frame.taskId, frame.status));
       ctx.announce("task.updated", task);
       return task;
     }
     case "task.delete":
-      return { deleted: ctx.tasks.delete(frame.taskId) };
+      return { deleted: ctx.domain.runSync(ctx.tasks.delete(frame.taskId)) };
     case "deliverable.list":
       return {
-        deliverables: ctx.deliverables.list({
+        deliverables: ctx.domain.runSync(ctx.deliverables.list({
           channelId: frame.channelId,
           taskId: frame.taskId,
           limit: frame.limit,
-        }),
+        })),
       };
     case "deliverable.delete":
-      return { deleted: ctx.deliverables.delete(frame.deliverableId) };
+      return { deleted: ctx.domain.runSync(ctx.deliverables.delete(frame.deliverableId)) };
     case "memory.topics":
       return { topics: ctx.memory.listTopics(frame.channelId) };
     case "memory.deleteTopic":

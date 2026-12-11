@@ -8,7 +8,6 @@ import {
 } from "@earendil-works/pi-ai";
 import { ROOT_SESSION } from "agents/harness/pi";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
-import { ensureSchema } from "../src/storage/schema.js";
 import * as memoryModule from "../src/memory/store.js";
 import { createProviderEmbedder, type UnifiedMemory } from "../src/memory/store.js";
 import { createVaultCredentialStore } from "../src/runtime/models.js";
@@ -17,7 +16,8 @@ import { assembleMorningBriefSnapshot } from "../src/automation/routine-runner.j
 import { MORNING_BRIEF_ROUTINE_ID, type RoutineStore } from "../src/automation/routines.js";
 import { resolveFollowupWhen } from "../src/automation/schedule.js";
 import type { PushNotifier } from "../src/automation/push.js";
-import type { TaskStore } from "../src/storage/tasks.js";
+import type { Tasks } from "../src/storage/Tasks.js";
+import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { EmailStore } from "../src/channels/email.js";
 import type { WebhookStore } from "../src/automation/webhooks.js";
 import type { TockDO } from "../src/do/index.js";
@@ -124,7 +124,6 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
       sql.exec(`INSERT INTO tock_memory_fts (id, content) VALUES ('legacy-1', 'Legacy alpha note')`);
       sql.exec(`UPDATE tock_meta SET value = '1' WHERE key = 'schema_version'`);
 
-      ensureSchema(sql, "UTC");
 
       const legacyHits = memory.search("Legacy alpha", 5);
       expect(legacyHits.map((item) => item.id)).toEqual(["legacy-1"]);
@@ -422,7 +421,8 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
       const doInst = instance as unknown as {
         lifecycle: { start: () => Promise<void> };
         models: MutableModels;
-        tasks: TaskStore;
+        tasks: Tasks["Service"];
+        domain: DomainRuntime;
         updateSettings: (patch: {
           timezone?: string;
           proactiveHeartbeat?: boolean;
@@ -445,11 +445,11 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
         backgroundModel: spec,
       });
 
-      doInst.tasks.propose({
+      doInst.domain.runSync(doInst.tasks.propose({
         title: "Quarter-end audit",
         status: "to_do",
         dueAt: Date.now() + 10 * 24 * 60 * 60_000,
-      });
+      }));
     });
 
     const emptyRun = await stub.triggerRoutineNow(MORNING_BRIEF_ROUTINE_ID);
@@ -459,7 +459,8 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
       const doInst = instance as unknown as {
         routines: RoutineStore;
         push: PushNotifier;
-        tasks: TaskStore;
+        tasks: Tasks["Service"];
+        domain: DomainRuntime;
         emails: EmailStore;
         webhooks: WebhookStore;
         harness: { messages: (opts: { session: string }) => Promise<unknown[]> };
@@ -474,11 +475,11 @@ describe("Workstream W7: pi-ai Memory Intelligence, Smart Reminders & Zero-Noise
       expect(await doInst.harness.messages({ session: ROOT_SESSION })).toHaveLength(0);
 
       doInst.push.enqueue("Deploy alert", "Canary error rate spiked", "normal");
-      doInst.tasks.propose({
+      doInst.domain.runSync(doInst.tasks.propose({
         title: "Review Q4 security signoff",
         status: "to_do",
         dueAt: Date.now() + 2 * 60 * 60_000,
-      });
+      }));
       doInst.emails.recordInbound({
         channelId: null,
         messageId: "<m-brief-1@example.com>",

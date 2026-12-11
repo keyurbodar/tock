@@ -12,7 +12,7 @@ import {
   validateSurface,
 } from "@kiko/protocol/surface";
 import { auditHtmlRender, findViewportHeightUnit, htmlRenderPrompt, validateHtmlRender } from "@kiko/protocol/html-render";
-import { wrapHtmlVisualDocument } from "../src/storage/visuals.js";
+import { wrapHtmlVisualDocument } from "../src/storage/Visuals.js";
 
 describe("surface protocol", () => {
   it("validates a nested interactive surface with bindings and actions", () => {

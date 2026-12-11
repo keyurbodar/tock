@@ -22,11 +22,13 @@ import {
 } from "../src/automation/routines.js";
 import { nextLocalOccurrence } from "../src/automation/schedule.js";
 import { parseMimeEmail, stripHtmlToText } from "../src/channels/email.js";
-import { signShareToken, verifyShareToken, type HtmlVisualStore } from "../src/storage/visuals.js";
-import type { SurfaceStore } from "../src/storage/surfaces.js";
+import { signShareToken, verifyShareToken, type Visuals } from "../src/storage/Visuals.js";
+import type { Surfaces } from "../src/storage/Surfaces.js";
 import type { PipelineStore } from "../src/automation/pipelines.js";
 import type { ThreadIds } from "../src/channels/threads.js";
-import type { SettingsStore } from "../src/storage/settings.js";
+import type { Settings } from "../src/storage/Settings.js";
+import { domainOf } from "./support/domain.js";
+import type { DomainRuntime } from "../src/platform/DomainRuntime.js";
 import type { FileStore } from "../src/files/store.js";
 import type { SkillStore } from "../src/memory/skills.js";
 import type { ExecutionGuards } from "../src/lib/guards.js";
@@ -42,7 +44,8 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as Pick<TockDO, "request" | "runCodemode"> & {
         memory: UnifiedMemory;
-        settingsStore: SettingsStore;
+        settingsStore: Settings["Service"];
+  domain: DomainRuntime;
         threads: ThreadIds;
       };
       const chId = crypto.randomUUID();
@@ -91,7 +94,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       expect(failures[0]?.sessionId).toBe("sess-alpha");
       expect(failures[0]?.error).toBe("consolidation_no_json_object");
 
-      doInst.settingsStore.update({ memoryPaused: true });
+      doInst.domain.runSync(doInst.settingsStore.update({ memoryPaused: true }));
       const djsPaused = await doInst.runCodemode(`return await kiko.memorySave("fact", "should not save");`);
       expect(djsPaused.ok).toBe(true);
       expect(JSON.parse(djsPaused.valueJson!)).toEqual({ paused: true, addedIds: [] });
@@ -346,15 +349,16 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     let routineId = "";
     await runInDurableObject(stub, async (instance) => {
       const { surfaces, routines } = instance as unknown as {
-        surfaces: SurfaceStore;
+        surfaces: Surfaces["Service"];
         routines: RoutineStore;
       };
-      const created = surfaces.upsert({
+      const domain = domainOf(instance);
+      const created = domain.runSync(surfaces.upsert({
         id: "metrics-panel",
         title: "Live Metrics",
         layout: [{ type: "Stats", items: [{ label: "Active Users", value: { $bind: "/users" } }] }],
         data: { users: 10 },
-      });
+      }));
       expect(created.ok).toBe(true);
 
       const r = await routines.upsert({
@@ -375,11 +379,12 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
 
     await runInDurableObject(stub, async (instance) => {
       const { surfaces, routines, visuals } = instance as unknown as {
-        surfaces: SurfaceStore;
+        surfaces: Surfaces["Service"];
         routines: RoutineStore;
-        visuals: HtmlVisualStore;
+        visuals: Visuals["Service"];
       };
-      const updated = surfaces.get("metrics-panel");
+      const domain = domainOf(instance);
+      const updated = domain.runSync(surfaces.get("metrics-panel"));
       expect(updated?.data).toEqual({ users: 42 });
       expect(updated?.version).toBe(2);
       const lastRun = routines.listRuns(routineId)[0];
@@ -387,11 +392,11 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       expect(lastRun?.wokeModel).toBe(false);
       expect(lastRun?.summary).toContain("surface_patched:metrics-panel");
 
-      const v = visuals.upsert({
+      const v = domain.runSync(visuals.upsert({
         id: "q4-chart",
         title: "Q4 Chart",
         html: "<div><h1>Q4 Revenue</h1></div>",
-      });
+      }));
       expect(v.ok).toBe(true);
     });
 
@@ -404,12 +409,13 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
 
     const ownerStub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(DEFAULT_OWNER));
     await runInDurableObject(ownerStub, async (instance) => {
-      const { visuals } = instance as unknown as { visuals: HtmlVisualStore };
-      visuals.upsert({
+      const { visuals } = instance as unknown as { visuals: Visuals["Service"] };
+      const domain = domainOf(instance);
+      domain.runSync(visuals.upsert({
         id: "public-report",
         title: "Public Report",
         html: "<div><h2>Public Snapshot</h2></div>",
-      });
+      }));
     });
     const shared = await ownerStub.createVisualShareToken("public-report", 3600);
     expect(shared.urlPath).toMatch(/^\/p\//);
@@ -517,13 +523,14 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
         guards: doInst.guards,
         mcp: (instance as unknown as { mcp: never }).mcp,
         subagents: doInst.subagents,
-        settings: (instance as unknown as { settingsStore: SettingsStore }).settingsStore,
+        domain: domainOf(instance),
+        settings: (instance as unknown as { settingsStore: Settings["Service"] }).settingsStore,
         routines: (instance as unknown as { routines: RoutineStore }).routines,
         files: (instance as unknown as { files: FileStore }).files,
         skills: doInst.skills,
         workspace: (instance as unknown as { workspace: never }).workspace,
-        surfaces: (instance as unknown as { surfaces: SurfaceStore }).surfaces,
-        visuals: (instance as unknown as { visuals: HtmlVisualStore }).visuals,
+        surfaces: (instance as unknown as { surfaces: Surfaces["Service"] }).surfaces,
+        visuals: (instance as unknown as { visuals: Visuals["Service"] }).visuals,
         tasks: (instance as unknown as { tasks: never }).tasks,
         djs: (instance as unknown as { djs: never }).djs,
         getLastUserQuery: () => "",
