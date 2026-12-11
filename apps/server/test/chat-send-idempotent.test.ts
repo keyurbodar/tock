@@ -91,4 +91,24 @@ describe("chat.send with an operationId", () => {
     await until(() => (unplaced().length === 0 ? true : undefined), "every send placed on an entry the transcript holds");
     kiko.close();
   }, 30_000);
+
+  it("refuses a send it cannot check for a replay, and stores it once when the outbox sends it again", async () => {
+    const kiko = await connect("send-once-unsure@test", [fauxAssistantMessage(fauxText("stored once"))]);
+    const chat = newChatId();
+    await runInDurableObject(kiko.stub, (instance) => {
+      const harness = (instance as unknown as { harness: { wait: (...args: unknown[]) => Promise<unknown> } }).harness;
+      const wait = harness.wait.bind(harness);
+      harness.wait = () => {
+        harness.wait = wait;
+        return Promise.reject(new Error("storage unavailable"));
+      };
+    });
+    expect((await kiko.fails("chat.send", { sessionId: chat, text: "Pay the deposit", operationId: "op-unsure" })).message).toContain("storage unavailable");
+    expect(said(await kiko.messages(chat), "user")).toEqual([]);
+    await kiko.call("chat.send", { sessionId: chat, text: "Pay the deposit", operationId: "op-unsure" });
+    await kiko.reply(chat, "stored once");
+    expect(said(await kiko.messages(chat), "user")).toEqual(["Pay the deposit"]);
+    kiko.close();
+  }, 30_000);
 });
+
