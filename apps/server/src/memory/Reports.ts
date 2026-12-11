@@ -43,31 +43,30 @@ const make = Effect.gen(function* () {
   const { sql } = yield* DoStorage;
   let inserts = 0;
 
-  const wasReported = Effect.fn("Reports.wasReported")((key: string, now = Date.now()) =>
-    Effect.sync((): ReportedItem | null => {
-      const normalized = key.trim().slice(0, 200);
-      if (!normalized) return null;
-      const r = sql
-        .exec<{
-          key: string;
-          channel_id: string | null;
-          summary: string;
-          reported_at: number;
-          expires_at: number | null;
-        }>(
-          `SELECT key, channel_id, summary, reported_at, expires_at FROM tock_reported_items WHERE key = ?`,
-          normalized,
-        )
-        .toArray()[0];
-      if (!r) return null;
-      const item = mapRow(r);
-      if (item.expiresAt !== null && item.expiresAt <= now) {
-        sql.exec(`DELETE FROM tock_reported_items WHERE key = ?`, normalized);
-        return null;
-      }
-      return item;
-    }),
-  );
+  const wasReported = Effect.fn("Reports.wasReported")(function* (key: string, at?: number) {
+    const now = at ?? (yield* Clock.currentTimeMillis);
+    const normalized = key.trim().slice(0, 200);
+    if (!normalized) return null;
+    const r = sql
+      .exec<{
+        key: string;
+        channel_id: string | null;
+        summary: string;
+        reported_at: number;
+        expires_at: number | null;
+      }>(
+        `SELECT key, channel_id, summary, reported_at, expires_at FROM tock_reported_items WHERE key = ?`,
+        normalized,
+      )
+      .toArray()[0];
+    if (!r) return null;
+    const item = mapRow(r);
+    if (item.expiresAt !== null && item.expiresAt <= now) {
+      sql.exec(`DELETE FROM tock_reported_items WHERE key = ?`, normalized);
+      return null;
+    }
+    return item;
+  });
 
   const markReported = Effect.fn("Reports.markReported")(function* (input: {
     key: string;

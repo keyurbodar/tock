@@ -6,6 +6,7 @@ import type { McpServerRecord } from "../types.js";
 import { isToolAllowed, type McpToolDef, type McpToolSummary } from "./policy.js";
 import type { McpToolIndex } from "./tool-index.js";
 import { McpServerError } from "./mcp-errors.js";
+import * as Clock from "effect/Clock";
 
 export function makeToolDiscovery<E>({
   client,
@@ -48,7 +49,7 @@ export function makeToolDiscovery<E>({
     if (!server) {
       return yield* new McpServerError({ code: "not_found", server: serverName, detail: "" });
     }
-    const filtered = index.replace(serverName, server, rawTools);
+    const filtered = index.replace(serverName, server, rawTools, yield* Clock.currentTimeMillis);
     toolCache.set(serverName, filtered);
     recordCheck(serverName, filtered.length, null, null);
     return filtered;

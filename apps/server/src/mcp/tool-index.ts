@@ -56,11 +56,11 @@ export function makeToolIndex(sql: SqlStorage) {
     serverName: string,
     policy: McpToolPolicy,
     rawTools: readonly McpToolDef[],
+    now: number,
   ): McpToolDef[] {
     const filtered = rawTools
       .filter((t) => isToolAllowed(t.name, policy))
       .map((t) => ({ ...t, serverName }));
-    const now = Date.now();
     clear(serverName);
     for (const tool of filtered) {
       sql.exec(
