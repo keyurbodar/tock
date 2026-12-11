@@ -55,6 +55,11 @@ describe("recallableComposerPrompt", () => {
     expect(recallableComposerPrompt(sent)).toBe(expected)
   })
 
+  it("removes the label of a terminal whose name holds regex characters", () => {
+    const sent = "Run @npm-(dev):4 again\n\n<terminal_context>\n- npm (dev) line 4:\n  4 | npm run dev\n</terminal_context>"
+    expect(recallableComposerPrompt(sent)).toBe("Run again")
+  })
+
   it("strips only review comments appended at the end", () => {
     const block = '<review_comment filePath="src/app.ts">Keep this configurable.</review_comment>'
     expect(recallableComposerPrompt("Please update this.\n\n" + block)).toBe("Please update this.")
