@@ -2,6 +2,7 @@ import { RpcFailure } from "@kiko/protocol";
 import { ROOT_SESSION } from "agents/harness/pi";
 import * as Effect from "effect/Effect";
 import { isThreadId, Threads } from "../../channels/Threads.js";
+import { isMissingPiSessionError } from "../frames.js";
 import { DoContext } from "./DoContext.js";
 import { promised } from "./failure.js";
 
@@ -28,4 +29,60 @@ export const newSession = Effect.fn("Rpc.newSession")(function* () {
   const session = String((yield* promised(() => ctx.harness.sessions.create())).id);
   yield* promised(() => ctx.syncSessionModel(session));
   return session;
+});
+
+/**
+ * The pi session a send goes to. A draft's first send binds a fresh session to it, and a thread whose stored
+ * conversation is gone is rebound to a fresh one rather than failing the send.
+ */
+export const sendSession = Effect.fn("Rpc.sendSession")(function* (chat: string | undefined) {
+  if (chat === undefined || !isThreadId(chat)) return chat ?? ROOT_SESSION;
+  const ctx = yield* DoContext;
+  const threads = yield* Threads;
+  const known = yield* threads.session(chat);
+  if (known === ROOT_SESSION) return known;
+  if (known !== undefined) {
+    const lost = yield* promised(() => ctx.harness.session(known).messages()).pipe(
+      Effect.match({ onSuccess: () => false, onFailure: isMissingPiSessionError }),
+    );
+    if (!lost) return known;
+  }
+  const fresh = yield* newSession();
+  yield* known === undefined ? threads.bind(chat, fresh) : threads.rebind(chat, fresh);
+  return fresh;
+});
+
+/**
+ * Readies a chat for a turn from `text`: ends the run in flight unless the text answers its ask, and folds the sends
+ * queued behind that run into this turn, in the order they were sent.
+ */
+export const takeOverAndFoldBacklog = Effect.fn("Rpc.takeOverAndFoldBacklog")(function* (
+  session: string,
+  text: string,
+  answeredAsk: boolean,
+) {
+  const ctx = yield* DoContext;
+  const doc = (kind: string) => promised(() => ctx.stream.conversationDoc(session, kind));
+  const [live, inbox] = yield* Effect.all(
+    [
+      doc("pi.live").pipe(
+        Effect.catch((failure) => Effect.logWarning(`takeOverAndFoldBacklog conversationDoc(${session}, pi.live) failed`, failure)),
+      ),
+      doc("pi.inbox").pipe(Effect.orElseSucceed(() => undefined)),
+    ],
+    { concurrency: "unbounded" },
+  );
+  const shouldEnd =
+    !answeredAsk &&
+    ((live as { run?: unknown } | undefined)?.run !== undefined ||
+      ctx.runState.getPendingAsk(session) !== undefined ||
+      ctx.runningSessions.has(session));
+  if (shouldEnd) yield* promised(() => ctx.endRun(session));
+  if (!(inbox as { items?: readonly unknown[] } | undefined)?.items?.length) return text;
+  const backlog = yield* promised(() => ctx.stream.queuedSends(session, shouldEnd ? undefined : inbox));
+  if (backlog.length === 0) return text;
+  yield* promised(() => Promise.all(backlog.map((send) => ctx.harness.abort({ session, operationId: send.operationId }))));
+  const threadId = yield* (yield* Threads).thread(session);
+  ctx.stream.change(threadId, { placed: backlog.map((send) => ({ operationId: send.operationId, entryId: "folded" })), queued: [] });
+  return [...backlog.map((send) => send.text), text].join("\n\n");
 });

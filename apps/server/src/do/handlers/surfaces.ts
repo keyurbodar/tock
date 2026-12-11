@@ -1,9 +1,14 @@
 import * as Effect from "effect/Effect";
+import { Threads } from "../../channels/Threads.js";
 import { DoEnv } from "../../platform/DoEnv.js";
 import { DoSessions } from "../../platform/DoSessions.js";
 import { DomainEvents } from "../../platform/DomainEvents.js";
+import { encodeJson } from "../../platform/Json.js";
 import { Surfaces } from "../../storage/Surfaces.js";
 import { Visuals } from "../../storage/Visuals.js";
+import { boundSession, takeOverAndFoldBacklog } from "./chat-session.js";
+import { DoContext } from "./DoContext.js";
+import { promised } from "./failure.js";
 import type { Payload } from "./types.js";
 
 export const surfaceHandlers = {
@@ -14,6 +19,26 @@ export const surfaceHandlers = {
   "surface.get": Effect.fn("Rpc.surface.get")(function* (payload: Payload<"surface.get">) {
     const surfaces = yield* Surfaces;
     return { surface: (yield* surfaces.get(payload.surfaceId)) ?? null };
+  }),
+  "surface.action": Effect.fn("Rpc.surface.action")(function* (payload: Payload<"surface.action">) {
+    const ctx = yield* DoContext;
+    const surfaces = yield* Surfaces;
+    const events = yield* DomainEvents;
+    const session = yield* boundSession(payload.sessionId);
+    const channelId = (yield* (yield* Threads).channelConfigBySession(session))?.threadId ?? null;
+    const checked = yield* surfaces.validateAction(payload.surfaceId, payload.version, payload.target, payload.values, channelId);
+    if (!checked.ok) return { ok: false, error: checked.error };
+    yield* events.announce("surface.updated", checked.surface);
+    const action = yield* encodeJson({
+      surfaceId: checked.surface.id,
+      title: checked.surface.title ?? checked.surface.id,
+      event: checked.event,
+      values: checked.values,
+    });
+    const text = yield* takeOverAndFoldBacklog(session, `[surface-action] ${action}`, false);
+    yield* promised(() => ctx.wakeSession({ sessionId: session, threadId: channelId, text, onAbort: "keep" }));
+    yield* promised(() => ctx.stream.announceQueue(session));
+    return { ok: true, event: checked.event, surfaceId: checked.surface.id, version: checked.surface.version };
   }),
   "surface.close": Effect.fn("Rpc.surface.close")(function* (payload: Payload<"surface.close">) {
     const surfaces = yield* Surfaces;

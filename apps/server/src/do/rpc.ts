@@ -1,5 +1,3 @@
-import { historyPage, toolOutput } from "./chat-history.js";
-import { ROOT_SESSION } from "agents/harness/pi";
 import type { RequestTag } from "@kiko/protocol";
 import {
   disconnectProvider,
@@ -9,13 +7,10 @@ import {
   submitProviderOAuthPrompt,
   validateAndSaveProviderApiKey,
 } from "../runtime/provider-auth.js";
-import { summarizeSend } from "../channels/summary.js";
 import { searchMcpRegistry } from "../mcp/catalog-shared.js";
 import { mcpServerView } from "../mcp/policy.js";
 import type { ClientFrame } from "../types.js";
 import { cancelSubagentTask, refreshArtifactWithBroadcast, type KikoContext } from "./context.js";
-import { ANSWER_SEND_WINDOW_MS } from "./run-state.js";
-import { draftFrame, resolveThread, sanitizeVisualContext, takeOverAndFoldBacklog } from "./frames.js";
 import * as ops from "./session-ops.js";
 
 /**
@@ -27,92 +22,8 @@ export async function dispatchRpcRequest(
   tag: RequestTag,
   body: Record<string, unknown>,
 ): Promise<unknown> {
-  const { frame, draft } = await resolveThread(ctx, { ...body, type: tag } as ClientFrame);
-  if (draft !== undefined) return draftFrame(frame);
+  const frame = { ...body, type: tag } as ClientFrame;
   switch (frame.type) {
-    case "chat.subscribe":
-    case "events.subscribe":
-      throw new Error("streamed_method");
-    case "chat.history":
-      return await historyPage(ctx, frame.sessionId, frame.before, frame.limit);
-    case "chat.toolOutput":
-      return await toolOutput(ctx, frame.sessionId, frame.entryId);
-    case "ask.answer":
-      return await ctx.runState.answerAsk(frame.sessionId ?? ROOT_SESSION, frame.answer);
-    case "chat.send": {
-      const sessionId = frame.sessionId ?? ROOT_SESSION;
-      const cleanCtx = sanitizeVisualContext(frame.visualContext);
-      const threadId = ctx.domain.runSync(ctx.threads.thread(sessionId));
-      const resumed = ctx.domain.runSync(ctx.threads.sent(threadId, summarizeSend(frame.text), Date.now()));
-      if (resumed) ctx.broadcastMeta(threadId, resumed);
-      const ask = ctx.runState.getPendingAsk(sessionId);
-      const justAnswered = ask?.answered === true && Date.now() - (ask.answeredAt ?? 0) < ANSWER_SEND_WINDOW_MS;
-      ctx.beginWake(sessionId);
-      let receipt: Awaited<ReturnType<KikoContext["wakeSession"]>>;
-      try {
-        const text = await takeOverAndFoldBacklog(ctx, sessionId, frame.text, { answeredAsk: justAnswered });
-        receipt = await ctx.wakeSession({
-          sessionId,
-          // Always carry the thread id so ensureLiveSession rebinds a healed
-          // fresh pi session to this thread instead of spawning a ghost.
-          threadId,
-          text,
-          runContextQuery: frame.text,
-          visualContext: cleanCtx,
-          model: frame.model,
-          thinkingLevel: frame.thinkingLevel,
-          operationId: frame.operationId,
-          onAbort: "keep",
-        });
-      } finally {
-        ctx.endWake(sessionId);
-      }
-      ctx.ctx.waitUntil(
-        ops.nameThread(ctx, sessionId, frame.text, frame.model).catch((err) => {
-          console.warn(`nameThread(${sessionId}) failed:`, err);
-        }),
-      );
-      return { ...receipt, queued: await ctx.stream.announceQueue(sessionId) };
-    }
-    case "chat.abort": {
-      const sessionId = frame.sessionId ?? ROOT_SESSION;
-      const aborted = await ctx.harness.abort({ session: sessionId, operationId: frame.operationId });
-      const ask = ctx.runState.getPendingAsk(sessionId);
-      if (ask && frame.operationId === undefined) ctx.runState.trackAsk(sessionId, ask.taskId, null);
-      if (frame.operationId === undefined && (await ctx.stream.queuedSends(sessionId)).length > 0) {
-        await ctx.stream.ensureSessionWatch(sessionId);
-        await ctx.harness.session(sessionId).continue();
-      }
-      if (frame.operationId === undefined && !aborted) {
-        ctx.runningSessions.delete(sessionId);
-        ctx.stream.clearLiveSent(ctx.domain.runSync(ctx.threads.threadOfSession(sessionId)) ?? sessionId);
-        ctx.announce("session.status", { sessionId, busy: false });
-      }
-      return { aborted, queued: await ctx.stream.announceQueue(sessionId) };
-    }
-    case "chat.steer": {
-      const sessionId = frame.sessionId ?? ROOT_SESSION;
-      const queued = await ctx.stream.queuedSends(sessionId);
-      const target = queued.find((q) => q.operationId === frame.operationId);
-      if (!target) return { accepted: false, queued };
-      ctx.beginWake(sessionId);
-      let receipt: Awaited<ReturnType<KikoContext["wakeSession"]>>;
-      try {
-        await ctx.harness.abort({ session: sessionId, operationId: frame.operationId });
-        await ctx.harness.abort({ session: sessionId });
-        const steeredOpId = `${frame.operationId}:steer:${Date.now()}`;
-        receipt = await ctx.wakeSession({
-          sessionId,
-          threadId: ctx.domain.runSync(ctx.threads.threadOfSession(sessionId)) ?? null,
-          text: target.text,
-          operationId: steeredOpId,
-          onAbort: "keep",
-        });
-      } finally {
-        ctx.endWake(sessionId);
-      }
-      return { ...receipt, queued: await ctx.stream.announceQueue(sessionId) };
-    }
     case "providers.list":
       await ctx.modelsReadyNow();
       return await listPiProviders(ctx.models, ctx.credentials);
@@ -273,24 +184,6 @@ export async function dispatchRpcRequest(
         ctx.subagents.release(sub.taskId, { status: "cancelled", summary: "Stopped by user" });
       }
       return { stoppedIds: active.map((s) => s.taskId) };
-    }
-    case "surface.action": {
-      const sessionId = frame.sessionId;
-      const channelId = ctx.domain.runSync(ctx.threads.channelConfigBySession(sessionId))?.threadId ?? null;
-      const checked = await ctx.domain.runPromise(ctx.surfaces.validateAction(frame.surfaceId, frame.version, frame.target, frame.values, channelId));
-      if (!checked.ok) return { ok: false, error: checked.error };
-      ctx.announce("surface.updated", checked.surface);
-      const payload = JSON.stringify({
-        surfaceId: checked.surface.id,
-        title: checked.surface.title ?? checked.surface.id,
-        event: checked.event,
-        values: checked.values,
-      });
-      const message = `[surface-action] ${payload}`;
-      const text = await takeOverAndFoldBacklog(ctx, sessionId, message, { answeredAsk: false });
-      await ctx.wakeSession({ sessionId, threadId: channelId, text, onAbort: "keep" });
-      await ctx.stream.announceQueue(sessionId);
-      return { ok: true, event: checked.event, surfaceId: checked.surface.id, version: checked.surface.version };
     }
     case "artifact.list":
       return { artifacts: ctx.artifacts.list(frame.channelId) };
