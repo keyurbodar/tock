@@ -21,7 +21,7 @@ export class InvalidSetting extends Schema.TaggedError<InvalidSetting>()("Invali
 
 export type SettingsPatch = Partial<Omit<OwnerSettings, "updatedAt">>;
 
-const isTimeZone = (zone: string): boolean => {
+export const isTimeZone = (zone: string): boolean => {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: zone });
     return true;

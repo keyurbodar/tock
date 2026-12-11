@@ -4,6 +4,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { DoEnv } from "../platform/DoEnv.js";
 import { DoStorage } from "../platform/DoStorage.js";
+import { isTimeZone } from "./Settings.js";
 
 const SCHEMA_VERSION = "1";
 
@@ -546,9 +547,10 @@ const ensure = Effect.fn("Schema.ensure")(function* () {
   for (const stmt of INDEX_STATEMENTS) sql.exec(stmt);
 
   const now = yield* Clock.currentTimeMillis;
+  const defaultTimezone = env.DEFAULT_TIMEZONE?.trim() ?? "";
   sql.exec(
     `INSERT OR IGNORE INTO tock_settings (id, max_subagents, timezone, updated_at) VALUES (1, 3, ?, ?)`,
-    env.DEFAULT_TIMEZONE ?? "UTC",
+    isTimeZone(defaultTimezone) ? defaultTimezone : "UTC",
     now,
   );
   sql.exec(

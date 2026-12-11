@@ -16,7 +16,7 @@ import { DoStorage } from "../platform/DoStorage.js";
 import { DoTasks } from "../platform/DoTasks.js";
 import { decodeJsonOr, encodeJson } from "../platform/Json.js";
 import { Settings } from "../storage/Settings.js";
-import { evaluateSchedule, nextCronOccurrence, type ScheduleInvalid } from "./schedule.js";
+import { evaluateSchedule, nextCronOccurrence } from "./schedule.js";
 
 const MAX_PIPELINE_STEPS = 10;
 const MAX_PIPELINE_INPUT_CHARS = 20_000;
@@ -211,7 +211,7 @@ export class Pipelines extends Context.Service<
   {
     readonly list: () => Effect.Effect<PipelineRecord[]>;
     readonly get: (id: string) => Effect.Effect<PipelineRecord | undefined>;
-    readonly upsert: (draft: PipelineDraft) => Effect.Effect<PipelineRecord, PipelineInvalid | ScheduleInvalid>;
+    readonly upsert: (draft: PipelineDraft) => Effect.Effect<PipelineRecord, PipelineInvalid>;
     readonly delete: (id: string) => Effect.Effect<boolean>;
     readonly createRun: (pipeline: PipelineRecord, inputText: string) => Effect.Effect<PipelineRunRecord>;
     readonly getRun: (runId: string) => Effect.Effect<PipelineRunRecord | undefined>;
@@ -280,7 +280,7 @@ const make = Effect.gen(function* () {
     const existing = read(id);
     let schedulerJobId: string | null = null;
     if (validated.enabled && validated.cron) {
-      const when = yield* nextCron(validated.cron);
+      const when = yield* Effect.orDie(nextCron(validated.cron));
       schedulerJobId = (yield* tasks.schedule(when.toISOString(), "runPipeline", { pipelineId: id })).id;
     }
     if (existing?.schedulerJobId && existing.schedulerJobId !== schedulerJobId) {
