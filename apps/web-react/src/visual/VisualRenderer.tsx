@@ -66,7 +66,6 @@ function writePersistedState(key: string | null, state: Record<string, unknown>)
 
 export interface VisualActionCallbacks {
   readonly onSend?: (text: string) => void
-  readonly onOpenArtifact?: (artifactId: string, title?: string) => void
   readonly onOpenFile?: (target: { readonly id?: string; readonly path?: string; readonly title?: string }) => void
 }
 
@@ -172,12 +171,11 @@ export function VisualRenderer({
   visualId,
   isStreaming = false,
   onSend,
-  onOpenArtifact,
   onOpenFile,
   className,
 }: VisualRendererProps) {
-  const callbacksRef = useRef({ onSend, onOpenArtifact, onOpenFile })
-  callbacksRef.current = { onSend, onOpenArtifact, onOpenFile }
+  const callbacksRef = useRef({ onSend, onOpenFile })
+  callbacksRef.current = { onSend, onOpenFile }
 
   const toolProvider = useMemo(() => createKikoToolProvider(), [])
 
@@ -270,14 +268,6 @@ export function VisualRenderer({
           const title = typeof params.title === "string" ? params.title : undefined
           if (path || fileId) {
             callbacksRef.current.onOpenFile?.({ id: fileId, path, title })
-          }
-          break
-        }
-        case "OpenArtifact": {
-          const artifactId = typeof params.artifactId === "string" ? params.artifactId.trim() : ""
-          const title = typeof params.title === "string" ? params.title : undefined
-          if (artifactId) {
-            callbacksRef.current.onOpenArtifact?.(artifactId, title)
           }
           break
         }
@@ -467,7 +457,6 @@ export interface LiveVisualCardProps extends VisualActionCallbacks {
 export function LiveVisualCard({
   surface,
   onSend,
-  onOpenArtifact,
   onOpenFile,
   className,
 }: LiveVisualCardProps) {
@@ -493,7 +482,6 @@ export function LiveVisualCard({
         visualId={effective.id}
         isStreaming={Boolean(effective.streaming)}
         onSend={onSend}
-        onOpenArtifact={onOpenArtifact}
         onOpenFile={onOpenFile}
         className={className}
       />
@@ -527,7 +515,6 @@ export function InlineVisualBlock({
   language = "openui",
   isStreaming = false,
   onSend,
-  onOpenArtifact,
   onOpenFile,
 }: InlineVisualBlockProps) {
   const trimmed = code.trim()
@@ -550,7 +537,6 @@ export function InlineVisualBlock({
         specVersion={code.length}
         isStreaming={isStreaming}
         onSend={onSend}
-        onOpenArtifact={onOpenArtifact}
         onOpenFile={onOpenFile}
       />
     )
@@ -571,7 +557,6 @@ export function InlineVisualBlock({
         specVersion={parsed.openui.length}
         isStreaming={false}
         onSend={onSend}
-        onOpenArtifact={onOpenArtifact}
         onOpenFile={onOpenFile}
       />
     )

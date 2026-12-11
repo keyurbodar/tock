@@ -98,7 +98,6 @@ import { behavior } from "~/lib/behavior"
 import { idb } from "~/lib/idb"
 import { isChunkLoadError, reloadOnceForChunkLoadError } from "~/lib/chunkReloadGuard"
 import { limits } from "~/lib/limits"
-import { formatPageDataForPrompt, splitPageData } from "~/lib/page-data-codec"
 import { reconnectNow } from "~/backend/calls"
 import { openSignIn } from "~/backend/actions"
 import { isConnected, phaseCopy } from "~/backend/connection-model"
@@ -129,7 +128,6 @@ import {
   useStoredFilesQuery,
   useWorkspaceTreeDataQuery,
 } from "~/state/queries"
-import { useWorkspaceStore } from "~/state/workspace-store"
 import {
   exceedsPastedTextByteThreshold,
   extension,
@@ -160,7 +158,6 @@ import {
   viewOf,
 } from "./mention"
 import { editorAdapter, PROGRAM_EDIT, type EditorAdapter } from "./mention-input"
-import { PageDataChip } from "./PageDataChip"
 import { QueueStrip } from "./QueueStrip"
 
 type Kit = typeof import("./editor-kit")
@@ -316,7 +313,7 @@ export function extractSentPromptHistory(entries: readonly EntryRecord[]): Compo
       messages.push({
         id: `${entry.id}:${index}`,
         role: message.role,
-        text: splitPageData(rawText).text,
+        text: rawText,
       })
     }
   }
@@ -715,7 +712,6 @@ export function Composer({
   const navigate = useNavigate()
   const session = useSessionById(sessionId)
   const sessions = useSessions()
-  const hasPageData = useWorkspaceStore((s) => s.pageDataAttachment !== null)
   const { data: storedFiles = [] } = useStoredFilesQuery()
   const { data: workspaceTree } = useWorkspaceTreeDataQuery()
   const workspaceFiles = workspaceTree?.files ?? []
@@ -858,7 +854,7 @@ export function Composer({
     () => attachmentItems.filter((item) => item.status === "failed"),
     [attachmentItems],
   )
-  const blank = empty && attachmentItems.length === 0 && !hasPageData
+  const blank = empty && attachmentItems.length === 0
 
   const noteComposer = useCallback((text: string, tone: "failed" | "mono" = "failed") => {
     setNote({ text, tone })
@@ -1317,9 +1313,8 @@ export function Composer({
     }
     const currentAttachments = attachmentsRef.current
     const items = currentAttachments.items()
-    const { pageDataAttachment, setPageDataAttachment } = useWorkspaceStore.getState()
     const lengthErr = getComposerPromptLengthValidationMessage(ed.getText(), limits["prompt-chars"])
-    if ((!body && items.length === 0 && pageDataAttachment === null) || lengthErr) {
+    if ((!body && items.length === 0) || lengthErr) {
       return
     }
     const broken = items.filter((item) => item.status === "failed")
@@ -1337,16 +1332,12 @@ export function Composer({
     const unreferenced = uploadedFiles.filter((file) => !inline.has(file.id) || isMedia(file.name))
     const expandedBody = expandPluginSlashCommand(body, pluginsData)
     const bodyText = withFiles(expandedBody, unreferenced)
-    const withPageData = pageDataAttachment
-      ? `[Page data]\n${formatPageDataForPrompt(pageDataAttachment)}\n\n${bodyText}`.trimEnd()
-      : bodyText
     const quote = quoteFor(sessionIdRef.current)
-    const outgoing = withQuote(quote, withPageData)
+    const outgoing = withQuote(quote, bodyText)
 
     void sendMessage(sessionIdRef.current, outgoing)
 
     if (quote) clearQuote(sessionIdRef.current)
-    if (pageDataAttachment) setPageDataAttachment(null)
     // From here the keys are sent: the attachment-sync effect must never
     // re-insert their chips into the fresh draft.
     for (const item of items) submittedAttachmentKeysRef.current.add(item.key)
@@ -2464,7 +2455,6 @@ export function Composer({
       ) : null}
 
       <ConnectionNotice />
-      <PageDataChip />
       <QueueStrip sessionId={sessionId} />
 
       {questionController.panelProps ? (

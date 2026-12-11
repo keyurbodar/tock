@@ -39,7 +39,7 @@ bun run --cwd apps/control-plane typecheck && \
 bun run --cwd apps/web-react typecheck && \
 bunx oxlint --deny-warnings apps packages scripts alchemy.run.ts && \
 bun scripts/verify-v3-ui.ts && \
-bun test apps/web-react/src packages/artifacts/src packages/artifact-runtime/src packages/lint/lint.test.ts
+bun test apps/web-react/src packages/lint/lint.test.ts
 ```
 
 For production (`https://app.kiko.works`), also check that `/_bundles/*` is blocked publicly (must return `404`):

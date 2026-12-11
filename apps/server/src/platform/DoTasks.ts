@@ -19,7 +19,6 @@ export interface ScheduledCallbacks {
   readonly runPipeline: { readonly pipelineId: string; readonly input?: string };
   readonly runFollowup: { readonly sessionId: string; readonly note: string };
   readonly consolidateMemory: { readonly sessionId: string };
-  readonly refreshArtifact: { readonly artifactId: string };
   readonly processWebhook: WebhookDeliveryPayload;
   readonly sweepStuck: Record<string, never>;
   readonly sweepAnswered: Record<string, never>;

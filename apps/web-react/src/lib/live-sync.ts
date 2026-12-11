@@ -47,15 +47,6 @@ export function normalizeAppEvent(ev: AppEvent): DomainChangeEvent | null {
         sourceEvent: ev.event,
         payload: ev.payload,
       }
-    case "artifact.updated":
-      return {
-        domain: "artifacts",
-        action: ev.payload.action === "delete" ? "delete" : "upsert",
-        id: ev.payload.artifactId,
-        channelId: ev.payload.channelId ?? null,
-        sourceEvent: ev.event,
-        payload: ev.payload,
-      }
     case "task.updated": {
       const rec = isRecord(ev.payload) ? ev.payload : null
       return {

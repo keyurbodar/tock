@@ -69,7 +69,6 @@ const ID_PREFIXES = {
   run: "run",
   file: "file",
   visual: "vis",
-  artifact: "art",
   hook: "hook",
   connector: "conn",
   plugin: "plg",
@@ -110,9 +109,6 @@ export type FileId = typeof FileId.Type
 export const VisualId = prefixedIdSchema(ID_PREFIXES.visual).pipe(Schema.brand("VisualId"))
 export type VisualId = typeof VisualId.Type
 
-export const ArtifactId = prefixedIdSchema(ID_PREFIXES.artifact).pipe(Schema.brand("ArtifactId"))
-export type ArtifactId = typeof ArtifactId.Type
-
 export const HookId = prefixedIdSchema(ID_PREFIXES.hook).pipe(Schema.brand("HookId"))
 export type HookId = typeof HookId.Type
 
@@ -139,7 +135,6 @@ export const newRoutineId = (now?: number): RoutineId => makePrefixedId(ID_PREFI
 export const newRunId = (now?: number): RunId => makePrefixedId(ID_PREFIXES.run, now) as RunId
 export const newFileId = (now?: number): FileId => makePrefixedId(ID_PREFIXES.file, now) as FileId
 export const newVisualId = (now?: number): VisualId => makePrefixedId(ID_PREFIXES.visual, now) as VisualId
-export const newArtifactId = (now?: number): ArtifactId => makePrefixedId(ID_PREFIXES.artifact, now) as ArtifactId
 export const newHookId = (now?: number): HookId => makePrefixedId(ID_PREFIXES.hook, now) as HookId
 export const newConnectorId = (now?: number): ConnectorId => makePrefixedId(ID_PREFIXES.connector, now) as ConnectorId
 export const newPluginId = (now?: number): PluginId => makePrefixedId(ID_PREFIXES.plugin, now) as PluginId
@@ -189,7 +184,6 @@ export const KIKO_API = {
   file: (fileId: string) => `/api/v1/files/${encodeURIComponent(fileId)}`,
   workspaceFile: (path: string) => `/api/v1/workspace/raw?path=${encodeURIComponent(path)}`,
   visual: (visualId: string) => `/api/v1/visuals/${encodeURIComponent(visualId)}`,
-  artifact: (artifactId: string) => `/api/v1/artifacts/${encodeURIComponent(artifactId)}`,
   hook: (hookId: string) => `/api/v1/hooks/${encodeURIComponent(hookId)}`,
   backupExport: () => "/api/v1/backup/export",
   backupImport: () => "/api/v1/backup/import",

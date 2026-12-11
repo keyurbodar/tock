@@ -564,28 +564,6 @@ describe("lenient protocol decoding", () => {
     })
     expect(ws.event).toBe("workspace.updated")
 
-    const artifact = decodeApp({
-      seq: 4,
-      event: "artifact.updated",
-      payload: {
-        artifactId: "a1",
-        action: "theme",
-        channelId: null,
-        publishedVersion: null,
-        artifact: {
-          id: "a1",
-          slug: "dash",
-          title: "Dash",
-          kind: "dashboard",
-          format: "html",
-          theme: { palette: "sunset", mode: null, accent: null },
-          manifest: null,
-          provenance: null,
-        },
-      },
-    })
-    expect(artifact.event).toBe("artifact.updated")
-
     const meta = decodeApp({ seq: 5, event: "thread.meta", payload: { threadId: "t1", meta: null } })
     expect(meta.event).toBe("thread.meta")
 

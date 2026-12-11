@@ -94,7 +94,6 @@ export interface CommittedListProps {
   readonly renderMarkdown?: (props: MarkdownRenderProps) => ReactNode
   readonly renderSurface?: (props: SurfaceRenderProps) => ReactNode
   readonly onOpenFile?: (file: OpenFileTarget) => void
-  readonly onOpenArtifact?: (artifactId: string, title?: string) => void
   readonly onOpenThread?: (threadId: string) => void
   readonly onOpenImage?: (src: string, alt: string) => void
   readonly onPreserveDisclosure?: PreserveDisclosureFn
@@ -238,7 +237,6 @@ export const CommittedList = memo(function CommittedList({
   renderMarkdown,
   renderSurface,
   onOpenFile,
-  onOpenArtifact,
   onOpenThread,
   onOpenImage,
   onPreserveDisclosure,
@@ -436,7 +434,6 @@ export const CommittedList = memo(function CommittedList({
           sessionId,
           renderMarkdown,
           onOpenFile,
-          onOpenArtifact,
           onOpenThread,
           onOpenImage,
         }),
@@ -448,7 +445,6 @@ export const CommittedList = memo(function CommittedList({
           renderMarkdown,
           renderSurface,
           onOpenFile,
-          onOpenArtifact,
           onOpenThread,
           onOpenImage,
         }),
@@ -458,7 +454,6 @@ export const CommittedList = memo(function CommittedList({
           sessionId,
           renderMarkdown,
           onOpenFile,
-          onOpenArtifact,
           onOpenThread,
         }),
       renderHtmlRender: (row) => renderTimelineHtmlRender(row),
@@ -471,7 +466,6 @@ export const CommittedList = memo(function CommittedList({
         }),
     }),
     [
-      onOpenArtifact,
       onOpenFile,
       onOpenImage,
       onOpenThread,

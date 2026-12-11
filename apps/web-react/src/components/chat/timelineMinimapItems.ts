@@ -9,7 +9,6 @@ import {
 } from "@kiko/client/shared/composerContextReferences"
 import type { MessagesTimelineRow } from "@kiko/client/timeline/MessagesTimeline.logic"
 import { markdownTree } from "@kiko/client/timeline/markdown/wordsHast"
-import { splitPageData } from "~/lib/page-data-codec"
 
 type HastRoot = ReturnType<typeof markdownTree>
 type HastNode = HastRoot | HastRoot["children"][number]
@@ -103,10 +102,9 @@ const KIKO_QUOTE_PREFIX = /^(?:>\s*[^\n]*\n)+\n?/
 const KIKO_FILE_TAIL_LINE = /^\[([^\]]+)\]\((?:kiko|tock)-file:[^)\s]+\)$/
 const IMAGE_NOTES_TAIL = /\n\n\[Image notes:[^\]]*\]\s*$/
 
-/** Replaces Kiko wire tokens (`@file:`, `@channel:`, `kiko-file:`, page data) with readable labels. */
+/** Replaces Kiko wire tokens (`@file:`, `@channel:`, `kiko-file:`) with readable labels. */
 function normalizeKikoMinimapText(raw: string): string {
-  const split = splitPageData(raw.replace(IMAGE_NOTES_TAIL, ""))
-  let text = split.text.replace(KIKO_QUOTE_PREFIX, "").trim()
+  let text = raw.replace(IMAGE_NOTES_TAIL, "").replace(KIKO_QUOTE_PREFIX, "").trim()
 
   const lines = text.split("\n")
   const attachedNames: string[] = []
@@ -120,9 +118,6 @@ function normalizeKikoMinimapText(raw: string): string {
 
   if (!text && attachedNames.length > 0) {
     return attachedNames.join(", ")
-  }
-  if (!text && split.pageData) {
-    return split.pageData.title || split.pageData.kindLabel || "Page data"
   }
 
   // Replace inline Kiko `@kind:value` tokens with their readable label.

@@ -12,7 +12,6 @@ import {
   ArrowTurnBackwardIcon,
   Clock01Icon,
   Copy01Icon,
-  File02Icon,
   PlayIcon,
   SmilePlusIcon,
   Tick01Icon,
@@ -37,17 +36,9 @@ import {
 } from "~/chat/reactions"
 import { AttachmentImage } from "~/components/chat/AttachmentImage"
 import { ContextChip } from "~/components/chat/ContextChip"
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogPanel,
-  DialogTitle,
-} from "~/components/ui/dialog"
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover"
 import { dirOf } from "~/lib/dir"
-import { splitPageData, type ParsedPageData } from "~/lib/page-data-codec"
 import { cn } from "~/lib/utils"
 import { plainText, pushAppToast, titleOf, useSessions } from "~/state/app-store"
 import { useStoredFilesQuery } from "~/state/queries"
@@ -85,7 +76,6 @@ export interface AssistantMessageBubbleProps {
   readonly groupedWithNext?: boolean
   readonly renderMarkdown?: (props: MarkdownRenderProps) => ReactNode
   readonly onOpenFile?: (file: OpenFileTarget) => void
-  readonly onOpenArtifact?: (artifactId: string, title?: string) => void
   readonly onOpenThread?: (threadId: string) => void
   readonly onOpenImage?: (src: string, alt: string) => void
   readonly className?: string
@@ -193,45 +183,6 @@ function ReplyQuoteBlock({
       <span className="tk-quote-author truncate">{author}</span>
       <span className="tk-quote-text">{excerptText}</span>
     </button>
-  )
-}
-
-function PageDataBubbleChip({ data }: { readonly data: ParsedPageData }) {
-  const [inspectOpen, setInspectOpen] = useState(false)
-
-  return (
-    <div className="mb-1.5">
-      <button
-        type="button"
-        data-page-data-bubble-chip=""
-        className="flex max-w-full cursor-pointer items-center gap-2 rounded-lg bg-surface-1 px-2.5 py-1.5 text-left transition-colors duration-fast hover:layers-1-fill-ghost-hover focus-visible:outline-none focus-visible:shadow-focus"
-        aria-label={`Inspect page data from ${data.title}`}
-        onClick={(event) => {
-          event.stopPropagation()
-          setInspectOpen(true)
-        }}
-      >
-        <AppIcon icon={File02Icon} className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate text-caption font-medium text-primary">
-          {data.title}
-        </span>
-        <span className="shrink-0 rounded-sm bg-fill-secondary px-1.5 py-0.5 text-3xs text-secondary">
-          Page data
-        </span>
-      </button>
-      <Dialog open={inspectOpen} onOpenChange={setInspectOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Page data.txt</DialogTitle>
-          </DialogHeader>
-          <DialogPanel>
-            <pre className="m-0 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-hairline bg-fill-secondary p-3 font-mono text-caption text-primary">
-              {data.raw}
-            </pre>
-          </DialogPanel>
-        </DialogContent>
-      </Dialog>
-    </div>
   )
 }
 
@@ -849,23 +800,9 @@ export function MessageBubble(props: MessageBubbleProps) {
   const reaction = useMessageReaction(props.sessionId, props.messageRef)
   const safeText = typeof props.text === "string" ? props.text : ""
 
-  const { parsedQuote, pageData, displayBody } = useMemo(() => {
-    const firstQuote = parseQuote(safeText)
-    const afterFirstQuote = firstQuote ? firstQuote.body : safeText
-    const firstPage = splitPageData(afterFirstQuote)
-    if (firstQuote || !firstPage.pageData) {
-      return {
-        parsedQuote: firstQuote,
-        pageData: firstPage.pageData,
-        displayBody: firstPage.text,
-      }
-    }
-    const secondQuote = parseQuote(firstPage.text)
-    return {
-      parsedQuote: secondQuote,
-      pageData: firstPage.pageData,
-      displayBody: secondQuote ? secondQuote.body : firstPage.text,
-    }
+  const { parsedQuote, displayBody } = useMemo(() => {
+    const parsedQuote = parseQuote(safeText)
+    return { parsedQuote, displayBody: parsedQuote ? parsedQuote.body : safeText }
   }, [safeText])
 
   if (props.role === "user") {
@@ -891,13 +828,12 @@ export function MessageBubble(props: MessageBubbleProps) {
     const effectiveGroupNext = groupedWithNext ?? groupNext ?? false
     const effectiveTail = tail ?? !effectiveGroupNext
     const isPending = status === "sending" || status === "queued"
-    const showUserBubble = displayBody.length > 0 || Boolean(pageData) || Boolean(parsedQuote)
+    const showUserBubble = displayBody.length > 0 || Boolean(parsedQuote)
     const cleanReplyText =
       plainText(displayBody) ||
       safeAttachments.map((att) => att.name).join(", ") ||
-      pageData?.title ||
       ""
-    const copyText = displayBody || pageData?.raw || ""
+    const copyText = displayBody
 
     const handleDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
       if (!sessionId || !messageRef || isPending) return
@@ -971,7 +907,6 @@ export function MessageBubble(props: MessageBubbleProps) {
                     Routine
                   </span>
                 )}
-                {pageData && <PageDataBubbleChip data={pageData} />}
                 {displayBody.length > 0 &&
                   (renderMarkdown ? (
                     renderMarkdown({
@@ -1026,7 +961,6 @@ export function MessageBubble(props: MessageBubbleProps) {
     groupedWithNext = false,
     renderMarkdown,
     onOpenFile,
-    onOpenArtifact,
     onOpenThread,
     onOpenImage,
     className,
@@ -1101,12 +1035,9 @@ export function MessageBubble(props: MessageBubbleProps) {
           className,
         )}
       >
-        {firstProseIdx === -1 && (parsedQuote || pageData) && (
+        {firstProseIdx === -1 && parsedQuote && (
           <div className={cn(BUBBLE_COLUMN_CLASS, "items-start")}>
-            {parsedQuote && (
-              <ReplyQuoteBlock quote={parsedQuote} side="agent" sessionId={sessionId} />
-            )}
-            {pageData && <PageDataBubbleChip data={pageData} />}
+            <ReplyQuoteBlock quote={parsedQuote} side="agent" sessionId={sessionId} />
           </div>
         )}
         {visibleSegments.map((seg, idx) => {
@@ -1131,13 +1062,11 @@ export function MessageBubble(props: MessageBubbleProps) {
                     {showHeaderExtras && parsedQuote && (
                       <ReplyQuoteBlock quote={parsedQuote} side="agent" sessionId={sessionId} />
                     )}
-                    {showHeaderExtras && pageData && <PageDataBubbleChip data={pageData} />}
                     {renderMarkdown({
                       content: seg.text.trim(),
                       isStreaming: isStreaming && isLast,
                       sessionId,
                       onOpenFile,
-                      onOpenArtifact,
                       onOpenThread,
                       onOpenImage,
                     })}
@@ -1161,7 +1090,6 @@ export function MessageBubble(props: MessageBubbleProps) {
                   isStreaming: seg.open,
                   sessionId,
                   onOpenFile,
-                  onOpenArtifact,
                   onOpenThread,
                   onOpenImage,
                 })}
@@ -1199,14 +1127,12 @@ export function MessageBubble(props: MessageBubbleProps) {
             {parsedQuote && (
               <ReplyQuoteBlock quote={parsedQuote} side="agent" sessionId={sessionId} />
             )}
-            {pageData && <PageDataBubbleChip data={pageData} />}
             {renderMarkdown ? (
               renderMarkdown({
                 content: displayBody,
                 isStreaming,
                 sessionId,
                 onOpenFile,
-                onOpenArtifact,
                 onOpenThread,
                 onOpenImage,
               })

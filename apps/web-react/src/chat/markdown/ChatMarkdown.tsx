@@ -18,8 +18,8 @@ import { threadPath } from "~/lib/thread-path"
 import { safeHref } from "~/lib/safe-href"
 import { cn } from "~/lib/utils"
 import { titleOf, useSessions } from "~/state/app-store"
-import { useArtifactsQuery, useSkillsQuery, useStoredFilesQuery } from "~/state/queries"
-import type { ArtifactSummary, WorkspaceFile } from "~/state/workspace-source"
+import { useSkillsQuery, useStoredFilesQuery } from "~/state/queries"
+import type { WorkspaceFile } from "~/state/workspace-source"
 import { FogTextLeaf, FogTotalReporter, StreamPlayoutScope } from "./AiryStreamingText"
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock"
 import { createIncrementalBlockSplitter, splitOpenUISegments } from "./splitOpenUISegments"
@@ -60,13 +60,11 @@ const MarkdownActionsContext = createContext<MarkdownActionsContextValue>({
 
 interface MarkdownDataContextValue {
   readonly storedFiles: readonly WorkspaceFile[]
-  readonly artifacts: readonly ArtifactSummary[]
   readonly skills: readonly SkillInfo[]
 }
 
 const DEFAULT_MARKDOWN_DATA: MarkdownDataContextValue = {
   storedFiles: [],
-  artifacts: [],
   skills: [],
 }
 
@@ -74,13 +72,12 @@ const MarkdownDataContext = createContext<MarkdownDataContextValue>(DEFAULT_MARK
 
 function MarkdownQueriesBridge({ children }: { readonly children: ReactNode }) {
   const { data: storedFiles = [] } = useStoredFilesQuery()
-  const { data: artifacts = [] } = useArtifactsQuery()
   const skillsQuery = useSkillsQuery()
   const skills = skillsQuery.data ?? []
 
   const value = useMemo<MarkdownDataContextValue>(
-    () => ({ storedFiles, artifacts, skills }),
-    [artifacts, skills, storedFiles],
+    () => ({ storedFiles, skills }),
+    [skills, storedFiles],
   )
 
   return <MarkdownDataContext value={value}>{children}</MarkdownDataContext>
@@ -90,7 +87,7 @@ function MarkdownDataProvider({ children }: { readonly children: ReactNode }) {
   if (!useContext(BackendQueriesContext)) {
     const cachedSkills = skillList()
     const fallback: MarkdownDataContextValue =
-      cachedSkills.length > 0 ? { storedFiles: [], artifacts: [], skills: cachedSkills } : DEFAULT_MARKDOWN_DATA
+      cachedSkills.length > 0 ? { storedFiles: [], skills: cachedSkills } : DEFAULT_MARKDOWN_DATA
     return <MarkdownDataContext value={fallback}>{children}</MarkdownDataContext>
   }
   return <MarkdownQueriesBridge>{children}</MarkdownQueriesBridge>
@@ -959,13 +956,12 @@ function MarkdownMentionChip({
   readonly raw?: string
 }) {
   const actions = useContext(MarkdownActionsContext)
-  const { storedFiles, artifacts, skills } = useContext(MarkdownDataContext)
+  const { storedFiles, skills } = useContext(MarkdownDataContext)
   const sessions = useSessions()
 
   if (kind === "file") {
     const parts = fileParts(value)
     const matchedFile = storedFiles.find((f) => f.id === parts.id)
-    const matchedArtifact = artifacts.find((a) => a.id === parts.id)
     const isExplicitWorkspacePath =
       value.startsWith("/") ||
       value.startsWith("./") ||
@@ -974,7 +970,6 @@ function MarkdownMentionChip({
     const isStored =
       !isExplicitWorkspacePath &&
       (Boolean(matchedFile) ||
-        Boolean(matchedArtifact) ||
         STORED_FILE_UUID_RE.test(parts.id) ||
         parts.id.startsWith("pending:") ||
         (!value.includes("/") && parseMarkdownFileLink(value) === null))
@@ -995,7 +990,7 @@ function MarkdownMentionChip({
     const label =
       parts.name !== parts.id
         ? parts.name
-        : matchedFile?.name ?? matchedArtifact?.title ?? `file-${parts.id.slice(0, 8)}`
+        : matchedFile?.name ?? `file-${parts.id.slice(0, 8)}`
     const isImg = matchedFile?.kind === "image" || IMAGE_FILENAME_EXT_RE.test(label)
     const thumbSrc =
       isImg && !parts.id.startsWith("pending:")
