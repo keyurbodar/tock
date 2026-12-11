@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { Lifecycle } from "agents/lifecycle";
 import { Scheduler } from "agents/schedules";
 import { PiHarness, ROOT_SESSION, type PiReceipt } from "agents/harness/pi";
-import { createRegistry, Harness, type ConversationView } from "@earendil-works/pi-durable";
+import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { createCloudflarePhotonImages } from "@earendil-works/pi-durable/images/cloudflare";
 import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit";
 import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
@@ -49,7 +49,6 @@ import {
   OPENCODE_PROVIDER,
   parseModelSpec,
 } from "../runtime/models.js";
-import { classifyProviderFailure } from "../runtime/resilience.js";
 import { Steps } from "../runtime/Steps.js";
 import { SubagentPool } from "../runtime/subagents.js";
 import { DEFAULT_LOCAL_OWNER } from "../security/access.js";
@@ -80,11 +79,10 @@ import { makeDoRpc, type DoRpc } from "./rpc-server.js";
 import { RunStateStore, type PendingAskRecord } from "./run-state.js";
 import * as ops from "./session-ops.js";
 import { McpIdleCloser } from "./mcp-idle.js";
-import { subagentProgress } from "./subagent-progress.js";
+import { RunSettlement } from "./run-settlement.js";
 import { SessionStreamHub } from "./stream.js";
 import { dispatchWebSocketMessage, OWNER_WS_TAG, readAttachment, writeAttachment } from "./ws-codec.js";
 
-const CONSOLIDATE_EVERY_MESSAGES = 10;
 const HEARTBEAT_SESSION_META_KEY = "heartbeat_session_id";
 const photonImages = createCloudflarePhotonImages();
 
@@ -93,6 +91,7 @@ export const DEFAULT_OWNER = DEFAULT_LOCAL_OWNER;
 export class TockDO extends DurableObject<Env> {
   readonly domain: DomainRuntime;
   private readonly rpc: DoRpc;
+  private readonly runs: RunSettlement;
   private readonly settingsStore: Settings["Service"];
   private readonly vault: Vault["Service"];
   private readonly memory: Memory["Service"];
@@ -225,7 +224,7 @@ export class TockDO extends DurableObject<Env> {
       domain: this.domain,
       ctx, harness: this.harness, threads: this.threads, chatLog: this.chatLog, steps: this.steps,
       guards: this.guards, runningSessions: this.runningSessions, queuedSessions: this.queuedSessions,
-      onRunView: (sid, view) => this.announceRun(sid, view),
+      onRunView: (sid, view) => this.runs.announce(sid, view),
       onPlaced: (sid, opId) => this.lastOperationId.set(sid, opId),
       publicPayload: (p) => publicPayload(this.domain, this.threads, p),
       warn: (k, m, c) => this.warn(k, m, c),
@@ -315,6 +314,16 @@ export class TockDO extends DurableObject<Env> {
       warn: (k, m, c) => this.warn(k, m, c),
     };
     this.rpc = makeDoRpc(this.domain, this.kikoCtx);
+    this.runs = new RunSettlement(this.kikoCtx, {
+      reconciledSessions: this.reconciledSessions,
+      queuedSessions: this.queuedSessions,
+      lastOperationId: this.lastOperationId,
+      mcpIdle: this.mcpIdle,
+      isTriageSessionId: (sid) => this.isTriageSessionId(sid),
+      settledTurnMarker: (sid) => this.settledTurnMarker(sid),
+      persistSettledTurnMarker: (sid, marker) => this.persistSettledTurnMarker(sid, marker),
+      canStopSessionWatch: (sid) => this.canStopSessionWatch(sid),
+    });
     attachDomainSync(this.kikoCtx, (ev, p) => this.stream.announce(ev, p), (session) => this.domain.runSync(this.threads.threadOfSession(session)));
   }
 
@@ -561,106 +570,6 @@ export class TockDO extends DurableObject<Env> {
       return { ...receipt, sessionId: liveSessionId };
     } finally {
       this.wakingSessions.delete(liveSessionId);
-    }
-  }
-
-  private announceRun(sessionId: string, view: ConversationView): void {
-    const docs = view.docs as Record<string, unknown> | undefined;
-    const live = docs?.["pi.live"] as { run?: unknown; runFailure?: { reason: string; detail?: string } } | undefined;
-    if (!docs || !("pi.live" in docs)) return;
-    const subagent = this.subagents.getByConversationId(sessionId);
-    if (subagent && (subagent.status === "running" || subagent.status === "queued")) {
-      const prog = subagentProgress(view);
-      if (prog) {
-        this.subagents.updateProgress(subagent.taskId, prog.text, prog.kind);
-      }
-    }
-    const busy = live?.run !== undefined;
-    let emitFailure = false;
-    if (busy) {
-      // A live run invalidates any earlier idle reconcile for this session.
-      this.reconciledSessions.delete(sessionId);
-      if (this.runningSessions.has(sessionId)) return;
-      this.mcpIdle.cancel();
-      this.runningSessions.add(sessionId);
-      this.domain.runSync(this.guards.startTurn(sessionId));
-    } else {
-      // First !busy reconcile in this instance (e.g. after hibernation, when
-      // runningSessions was reset and a plain transition check would skip
-      // settlement) must still run settleTurn below, exactly once — without
-      // re-broadcasting a stale failure toast to reconnecting clients.
-      const firstReconcile = !this.reconciledSessions.has(sessionId);
-      this.reconciledSessions.add(sessionId);
-      const wasRunning = this.runningSessions.has(sessionId);
-      if (!wasRunning && !firstReconcile) return;
-      if (wasRunning) {
-        this.runningSessions.delete(sessionId);
-        this.stream.flushStreaming(this.domain.runSync(this.threads.threadOfSession(sessionId)) ?? sessionId);
-        emitFailure = true;
-      }
-    }
-    const announcedFailure = !busy && emitFailure ? live?.runFailure : undefined;
-    const fail = announcedFailure ? classifyProviderFailure(announcedFailure.detail ?? announcedFailure.reason) : undefined;
-    this.stream.announce("session.status", {
-      sessionId, busy, failure: announcedFailure,
-      ...(fail ? { failureKind: fail.kind, failureHint: fail.hint, retryable: fail.retryable } : {}),
-    });
-    if (!busy) {
-      this.ctx.waitUntil(
-        this.settleTurn(sessionId, live?.runFailure).catch((err) => console.warn(`settleTurn(${sessionId}) failed:`, err)),
-      );
-    }
-  }
-
-  private async settleTurn(sessionId: string, failure: { reason: string; detail?: string } | undefined): Promise<void> {
-    const entries = await this.harness.session(sessionId).messages();
-    const summary = summarizeEntries(entries);
-    const threadId = this.domain.runSync(this.threads.threadOfSession(sessionId)) ?? sessionId;
-    const reply = entries.flatMap((e) => e.model ?? []).findLast((m) => m.role === "assistant");
-    if (reply) this.domain.runSync(this.guards.noteSpoke(sessionId));
-    const at = failure?.reason === "aborted" ? 0 : typeof reply?.timestamp === "number" ? reply.timestamp : Date.now();
-    const meta = this.isTriageSessionId(sessionId) ? null : this.domain.runSync(this.threads.replied(threadId, at, summary));
-    if (meta) this.broadcastMeta(threadId, meta);
-    const settledRun = this.routines.settleByOperationOrSession(
-      this.lastOperationId.get(sessionId),
-      sessionId,
-      failure ? { status: "failed", error: failure.detail ?? failure.reason } : { status: "done", summary: summary.preview || null },
-    );
-    if (settledRun) {
-      this.stream.announce("domain.changed", { domain: "schedules", action: "refresh", id: settledRun.routineId });
-    }
-    // Persisted settled-entry marker: a post-hibernation reconcile of the
-    // same conversation tail must not re-notify or re-consolidate.
-    const lastEntryId = (entries.at(-1) as { readonly id?: unknown } | undefined)?.id;
-    const marker = `${lastEntryId !== undefined && lastEntryId !== null ? String(lastEntryId) : ""}|${failure?.reason ?? ""}|${typeof reply?.timestamp === "number" ? reply.timestamp : ""}`;
-    const alreadySettled = this.settledTurnMarker(sessionId) === marker;
-    this.persistSettledTurnMarker(sessionId, marker);
-    if (this.canStopSessionWatch(sessionId)) {
-      await this.stream.stopSessionWatch(sessionId);
-    }
-    if (!this.runningSessions.has(sessionId) && !this.queuedSessions.has(sessionId)) {
-      this.mcpIdle.schedule();
-    }
-    if (
-      !alreadySettled &&
-      summary.messageCount > 0 &&
-      failure?.reason !== "aborted" &&
-      !this.stream.viewed(sessionId) &&
-      this.stream.watchers() === 0 &&
-      !this.backgroundSessions.has(sessionId)
-    ) {
-      this.ctx.waitUntil(
-        ops.notifyOwner(
-          this.kikoCtx, meta?.title || summary.title || "Kiko",
-          failure ? (failure.detail ?? failure.reason) : summary.preview || "Finished",
-          failure ? "urgent" : "normal", sessionId,
-        ).catch((c) => this.warn(`notify:${sessionId}`, "notifyOwner failed", c)),
-      );
-    }
-    if (!alreadySettled && summary.messageCount > 0 && summary.messageCount % CONSOLIDATE_EVERY_MESSAGES === 0) {
-      this.ctx.waitUntil(
-        ops.consolidateSessionMemory(this.kikoCtx, sessionId, entries).catch((c) => this.warn(`consolidate:${sessionId}`, "consolidateSessionMemory failed", c)),
-      );
     }
   }
 
