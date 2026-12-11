@@ -1,3 +1,4 @@
+import { newChatId } from "@kiko/protocol";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
@@ -12,7 +13,7 @@ describe("a send always takes over the chat", () => {
   it("ends a run pi still holds after a restart, even when this object forgot it (no stored ask, no running flag)", async () => {
     const owner = "unstick-forgot@test";
     const kiko = await connect(owner, [ask()]);
-    const sessionId = crypto.randomUUID();
+    const sessionId = newChatId();
     await kiko.chat(sessionId);
     await kiko.call("chat.send", { sessionId, text: "ask me", operationId: "op-ask" });
     await until(() => kiko.messages(sessionId).then(pendingAsk), "the pending ask");
@@ -35,7 +36,7 @@ describe("a send always takes over the chat", () => {
   it("folds sends a stuck run left queued into the next turn instead of replaying a turn per message", async () => {
     const owner = "unstick-backlog@test";
     const kiko = await connect(owner, [ask(), fauxAssistantMessage(fauxText("All of it, at once.")), fauxAssistantMessage(fauxText("never"))]);
-    const sessionId = crypto.randomUUID();
+    const sessionId = newChatId();
     await kiko.chat(sessionId);
     const first = (await kiko.call("chat.send", { sessionId, text: "ask me", operationId: "op-ask" })) as { session: string };
     await until(() => kiko.messages(sessionId).then(pendingAsk), "the pending ask");
@@ -57,7 +58,7 @@ describe("a send always takes over the chat", () => {
   it("an ask answered long ago whose run never resumed does not shield that run from a new send", async () => {
     const owner = "unstick-answered@test";
     const kiko = await connect(owner, [ask(), fauxAssistantMessage(fauxText("Unstuck."))]);
-    const sessionId = crypto.randomUUID();
+    const sessionId = newChatId();
     await kiko.chat(sessionId);
     await kiko.call("chat.send", { sessionId, text: "ask me", operationId: "op-ask" });
     await until(() => kiko.messages(sessionId).then(pendingAsk), "the pending ask");
@@ -73,7 +74,7 @@ describe("a send always takes over the chat", () => {
   it("the sweep ends a run that never took a delivered answer, with no send needed", async () => {
     const owner = "unstick-sweep@test";
     const kiko = await connect(owner, [ask()]);
-    const sessionId = crypto.randomUUID();
+    const sessionId = newChatId();
     await kiko.chat(sessionId);
     await kiko.call("chat.send", { sessionId, text: "ask me", operationId: "op-ask" });
     await until(() => kiko.messages(sessionId).then(pendingAsk), "the pending ask");

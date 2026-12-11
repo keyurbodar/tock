@@ -29,8 +29,8 @@ import type { Reports } from "../memory/Reports.js";
 import type { Skills } from "../memory/Skills.js";
 import type { Memory } from "../memory/Memory.js";
 import { DjsRuntime } from "../runtime/djs.js";
-import { allowedSpec, parseModelSpec } from "../runtime/models.js";
-import type { SubagentPool } from "../runtime/subagents.js";
+import { allowedSpec, parseModelSpec } from "../runtime/model-spec.js";
+import type { Subagents } from "../runtime/Subagents.js";
 import { createKikoExtension } from "../runtime/tools/index.js";
 import type { Vault } from "../storage/Vault.js";
 import { ConversationSqliteStorage } from "../storage/conversation-storage.js";
@@ -63,7 +63,7 @@ export interface KikoContext {
   readonly mcp: Mcp["Service"];
   readonly catalog: Catalog["Service"];
   readonly plugins: Plugins["Service"];
-  readonly subagents: SubagentPool;
+  readonly subagents: Subagents["Service"];
   readonly files: Files["Service"];
   readonly skills: Skills["Service"];
   readonly workspace: Workspace["Service"];
@@ -422,6 +422,7 @@ export function buildKikoExtension(ctx: KikoContext) {
     guards: ctx.guards,
     mcp: ctx.mcp,
     subagents: ctx.subagents,
+    plugins: ctx.plugins,
     domain: ctx.domain,
     settings: ctx.settingsStore,
     routines: ctx.routines,

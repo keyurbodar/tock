@@ -22,7 +22,8 @@ import type { Vault } from "../../storage/Vault.js";
 import type { NotificationUrgency, NotifyResult } from "../../types.js";
 import type { WebhookErrorRecord, WebhookRecord, WebhookUpsertInput } from "../../automation/Webhooks.js";
 import { clipToolResult, type Guards } from "../Guards.js";
-import type { SubagentPool } from "../subagents.js";
+import type { Subagents } from "../Subagents.js";
+import type { Plugins } from "../../mcp/Plugins.js";
 
 export interface WorkspaceUpdatedEvent {
   readonly path: string;
@@ -57,7 +58,8 @@ export interface KikoToolsDeps {
   vault: Vault["Service"];
   guards: Guards["Service"];
   mcp: Mcp["Service"];
-  subagents: SubagentPool;
+  subagents: Subagents["Service"];
+  plugins: Plugins["Service"];
   domain: DomainRuntime;
   settings: Settings["Service"];
   routines: Routines["Service"];

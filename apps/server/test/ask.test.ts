@@ -1,3 +1,4 @@
+import { newChatId } from "@kiko/protocol";
 import { describe, expect, it } from "vitest";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { connect, until, type Message } from "./support/rpc.js";
@@ -16,7 +17,7 @@ describe("ask_owner", () => {
       fauxAssistantMessage(fauxText("Deployed.")),
     ];
     const kiko = await connect("ask-owner@test", rows);
-    const sessionId = crypto.randomUUID();
+    const sessionId = newChatId();
     const feed = await kiko.chat(sessionId);
     await until(() => feed.last("snapshot"), "the chat's snapshot");
 
@@ -65,7 +66,7 @@ describe("ask_owner", () => {
       fauxAssistantMessage([fauxToolCall("ask_owner", { kind: "question", question: "Two choices", questions })], { stopReason: "toolUse" }),
       fauxAssistantMessage(fauxText("Done.")),
     ]);
-    const sessionId = crypto.randomUUID();
+    const sessionId = newChatId();
     await kiko.chat(sessionId);
     await kiko.call("chat.send", { sessionId, text: "two questions" });
     const pending = await until(

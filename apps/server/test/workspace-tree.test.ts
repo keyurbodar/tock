@@ -1,3 +1,4 @@
+import type { Plugins } from "../src/mcp/Plugins.js";
 import { env, runInDurableObject } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Extension } from "@earendil-works/pi-durable";
@@ -17,7 +18,7 @@ import type { Mcp } from "../src/mcp/Mcp.js";
 import type { Skills } from "../src/memory/Skills.js";
 import type { Memory } from "../src/memory/Memory.js";
 import type { DjsRuntime } from "../src/runtime/djs.js";
-import type { SubagentPool } from "../src/runtime/subagents.js";
+import type { Subagents } from "../src/runtime/Subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { WorkspaceUpdatedEvent } from "../src/runtime/tools/helpers.js";
 import type { Vault } from "../src/storage/Vault.js";
@@ -33,11 +34,12 @@ import { workspaceOf, filesOf } from "./support/domain.js";
 const testEnv = env as unknown as Env;
 
 interface DOInternals {
+  plugins: Plugins["Service"];
   memory: Memory["Service"];
   vault: Vault["Service"];
   guards: Guards["Service"];
   mcp: Mcp["Service"];
-  subagents: SubagentPool;
+  subagents: Subagents["Service"];
   settingsStore: Settings["Service"];
   domain: DomainRuntime;
   routines: Routines["Service"];
@@ -61,6 +63,7 @@ function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): Kik
     guards: doInst.guards,
     mcp: doInst.mcp,
     subagents: doInst.subagents,
+    plugins: doInst.plugins,
     domain: doInst.domain,
     settings: doInst.settingsStore,
     routines: doInst.routines,

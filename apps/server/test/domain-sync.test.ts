@@ -1,3 +1,4 @@
+import { newChatId } from "@kiko/protocol";
 import type { Files } from "../src/files/Files.js";
 import type { Workspace } from "../src/files/Workspace.js";
 import type { Settings } from "../src/storage/Settings.js";
@@ -35,7 +36,7 @@ describe("store-owned domain.changed live sync", () => {
 
     try {
       // 1. Thread create + delete over RPC -> Tab B sees threads upsert & delete.
-      const threadId = crypto.randomUUID();
+      const threadId = newChatId();
       await tabA.call("session.create", { threadId, title: "Live Sync Channel" });
       await tabB.until(
         () =>

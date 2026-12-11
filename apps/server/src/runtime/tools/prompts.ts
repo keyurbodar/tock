@@ -70,7 +70,7 @@ export function createPromptSections(deps: KikoToolsDeps): PromptSection[] {
   const staticSection = section("kiko_static", (api) => {
     const convId = String(api.conversationId);
     const isScopedBackground =
-      deps.isBackgroundSession(convId) || deps.subagents.isSubagentConversation(convId);
+      deps.isBackgroundSession(convId) || deps.domain.runSync(deps.subagents.isSubagentConversation(convId));
     return isScopedBackground ? STATIC_BACKGROUND_PROMPT : getStaticInteractivePrompt();
   });
 

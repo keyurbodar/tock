@@ -134,7 +134,7 @@ export interface FileMeta {
   createdAt: number;
 }
 
-export interface SkillRecord {
+export type SkillRecord = {
   name: string;
   description: string;
   source: string;
@@ -144,7 +144,7 @@ export interface SkillRecord {
   enabled: boolean;
   updatedAt: number;
   channels?: string[] | null;
-}
+};
 
 export interface PushSubscriptionRecord {
   endpoint: string;

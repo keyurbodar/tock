@@ -35,11 +35,11 @@ export class RunSettlement {
     const docs = view.docs as Record<string, unknown> | undefined;
     const live = docs?.["pi.live"] as { run?: unknown; runFailure?: { reason: string; detail?: string } } | undefined;
     if (!docs || !("pi.live" in docs)) return;
-    const subagent = this.ctx.subagents.getByConversationId(sessionId);
+    const subagent = this.ctx.domain.runSync(this.ctx.subagents.getByConversationId(sessionId));
     if (subagent && (subagent.status === "running" || subagent.status === "queued")) {
       const prog = subagentProgress(view);
       if (prog) {
-        this.ctx.subagents.updateProgress(subagent.taskId, prog.text, prog.kind);
+        this.ctx.domain.runSync(this.ctx.subagents.updateProgress(subagent.taskId, prog.text, prog.kind));
       }
     }
     const busy = live?.run !== undefined;

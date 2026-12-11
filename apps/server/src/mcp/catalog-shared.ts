@@ -210,26 +210,24 @@ interface RegistryServer {
   remotes?: RegistryRemote[];
 }
 
-interface RegistryResponse {
+export interface RegistryResponse {
   servers?: Array<{ server?: RegistryServer }>;
   metadata?: { nextCursor?: string };
 }
 
-export async function searchMcpRegistry(
-  query: string,
-  cursor?: string,
-  fetcher: typeof fetch = fetch,
-): Promise<{ results: IntegrationEntry[]; cursor?: string }> {
+/** The registry query for one page of remote MCP servers. */
+export function registrySearchUrl(query: string, cursor?: string): string {
   const params = new URLSearchParams({ limit: "25" });
   if (query.trim()) params.set("search", query.trim());
   if (cursor) params.set("cursor", cursor);
-  const res = await fetcher(`${REGISTRY_API}/servers?${params.toString()}`, {
-    headers: { accept: "application/json" },
-  });
-  if (!res.ok) {
-    throw new Error(`mcp_registry_http_${res.status}`);
-  }
-  const body = (await res.json()) as RegistryResponse;
+  return `${REGISTRY_API}/servers?${params.toString()}`;
+}
+
+/** Remote, https-only MCP servers from one registry page, deduplicated by endpoint. */
+export function registryResults(body: RegistryResponse): {
+  results: IntegrationEntry[];
+  cursor?: string;
+} {
   const results: IntegrationEntry[] = [];
   const seen = new Set<string>();
   for (const item of body.servers ?? []) {

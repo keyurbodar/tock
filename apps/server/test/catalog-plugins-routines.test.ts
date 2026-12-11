@@ -1,3 +1,4 @@
+import { Plugins } from "../src/mcp/Plugins.js";
 import { newChatId } from "@kiko/protocol";
 import * as Effect from "effect/Effect";
 import { env, runInDurableObject } from "cloudflare:test";
@@ -16,7 +17,6 @@ import {
   parseComposioManageResult,
   parseComposioSearchConnectionStatuses,
 } from "../src/mcp/composio-parse.js";
-import { SubagentPool } from "../src/runtime/subagents.js";
 import { createCoreTools } from "../src/runtime/tools/core.js";
 import type { KikoToolsDeps } from "../src/runtime/tools/helpers.js";
 import { Vault } from "../src/storage/Vault.js";
@@ -32,6 +32,7 @@ import {
 } from "./support/domain.js";
 import { CATALOG_TTL_MS } from "../src/mcp/catalog-normalize.js";
 import { Settings } from "../src/storage/Settings.js";
+import { Subagents } from "../src/runtime/Subagents.js";
 import { domainOf } from "./support/domain.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect } from "./support/rpc.js";
@@ -1417,7 +1418,6 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
   it("indexes full Git Trees, parses commands/agents/hooks, lazy-reads files, uploads .md/.zip/.skill archives, and injects plugin agents into spawn_subagent", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("plugins-claude-parity@test"));
     await runInDurableObject(stub, async (_instance, state) => {
-      const sql = state.storage.sql;
 
       const skillsRt = skillsWith(state, "ghp_tree_token");
       const skills = skillsRt.view;
@@ -1580,11 +1580,12 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       // spawn_subagent prepends enabled plugin agent instructions
       const domain = domainOf(_instance);
       const settings = domain.runSync(Settings);
-      const subagents = new SubagentPool(sql, () => domain.runSync(settings.get()).maxSubagents);
+      const subagents = domain.runSync(Subagents);
       const tools = createCoreTools({
         domain,
         skills,
         subagents,
+        plugins: domain.runSync(Plugins),
         settings,
         getChannelForSession: () => undefined,
       } as unknown as KikoToolsDeps);
@@ -1609,7 +1610,7 @@ describe("schema v7 catalog sources, plugins, and routine scheduling", () => {
       );
       expect(submittedPrompts[0]).toContain("Always check edge cases and error boundaries first.");
       expect(submittedPrompts[0]).toContain("Audit auth.ts for token leaks");
-      subagents.release("sub-agent-1", { status: "completed", summary: "done" });
+      domain.runSync(subagents.release("sub-agent-1", { status: "completed", summary: "done" }));
 
       // Disabling plugin prevents agent resolution
       plugins.toggle("pstack", false);
