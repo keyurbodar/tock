@@ -112,7 +112,7 @@ describe("useKikoAuth", () => {
     await act(() =>
       runtime.runPromise(
         Effect.flatMap(AuthSession, (session) =>
-          session.attachClerk({ getToken: async () => "jwt", openSignIn: (email) => void opened.push(email), signOut: async () => {} }),
+          session.attachClerk({ getToken: async () => "jwt", openSignIn: async (email) => void opened.push(email), preloadSignIn: () => {}, signOut: async () => {} }),
         ),
       ),
     )

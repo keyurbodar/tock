@@ -102,6 +102,7 @@ import { isChunkLoadError, reloadOnceForChunkLoadError } from "~/lib/chunkReload
 import { limits } from "~/lib/limits"
 import { reconnectNow } from "~/backend/calls"
 import { openSignIn, refreshBackend } from "~/backend/actions"
+import { reportAndNull } from "~/lib/expected"
 import { isConnected, phaseCopy } from "~/backend/connection-model"
 import { toast } from "~/components/ui/toast"
 import { updateBackend } from "~/lib/cloudflare-onboarding"
@@ -553,7 +554,7 @@ const ConnectionNotice = memo(function ConnectionNotice() {
       case "refresh_backend":
         return void refreshBackend().then(reconnectNow)
       case "sign_in":
-        return openSignIn()
+        return void openSignIn().catch(reportAndNull)
       case "update_app":
         setUpdating(true)
         void updateApp()

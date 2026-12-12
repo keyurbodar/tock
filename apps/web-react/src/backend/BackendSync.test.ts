@@ -59,7 +59,7 @@ const fakeControlPlane = (remote: {
   return { calls, layer: Layer.succeed(ControlPlane, service) }
 }
 
-const clerk: AuthSession.ClerkHandle = { getToken: async () => "jwt", openSignIn: () => {}, signOut: async () => {} }
+const clerk: AuthSession.ClerkHandle = { getToken: async () => "jwt", openSignIn: async () => {}, preloadSignIn: () => {}, signOut: async () => {} }
 
 const run = <A, E>(
   controlPlane: Layer.Layer<ControlPlane>,

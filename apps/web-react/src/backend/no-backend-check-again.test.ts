@@ -62,7 +62,7 @@ describe("no backend connected", () => {
     await runtime.runPromise(
       Effect.gen(function* () {
         const auth = yield* AuthSession
-        yield* auth.attachClerk({ getToken: async () => "jwt-1", openSignIn: () => undefined, signOut: async () => undefined })
+        yield* auth.attachClerk({ getToken: async () => "jwt-1", openSignIn: async () => undefined, preloadSignIn: () => undefined, signOut: async () => undefined })
         yield* auth.publish({ _tag: "SignedIn", user: { id: "user_1", name: null, email: null } })
       }),
     )

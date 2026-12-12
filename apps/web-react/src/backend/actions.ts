@@ -10,8 +10,13 @@ export const getAuthToken = (): Promise<string | null> =>
     Effect.flatMap(AuthSession, (auth) => auth.token).pipe(Effect.option, Effect.map(Option.getOrNull)),
   )
 
-export const openSignIn = (email?: string): void => {
-  runtime.runFork(Effect.flatMap(AuthSession, (auth) => auth.openSignIn(email)))
+/** Opens Clerk's sign-in; rejects with `SignInUnavailable` when it does not open within the deadline. */
+export const openSignIn = (email?: string): Promise<void> =>
+  runtime.runPromise(Effect.flatMap(AuthSession, (auth) => auth.openSignIn(email)))
+
+/** Starts loading the sign-in UI, for a pointer heading to a sign-in button. */
+export const preloadSignIn = (): void => {
+  runtime.runFork(Effect.flatMap(AuthSession, (auth) => auth.preloadSignIn))
 }
 
 export const signOut = (): Promise<void> => runtime.runPromise(Effect.flatMap(AuthSession, (auth) => auth.signOut))

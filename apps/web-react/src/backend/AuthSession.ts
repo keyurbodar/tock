@@ -27,7 +27,10 @@ export type AuthState =
 /** The Clerk instance, as the lazy Clerk bridge hands it over. */
 export interface ClerkHandle {
   readonly getToken: () => Promise<string | null>
-  readonly openSignIn: (email: string | undefined) => void
+  /** Resolves once the sign-in modal is opening; rejects when its UI cannot load. */
+  readonly openSignIn: (email: string | undefined) => Promise<void>
+  /** Starts loading the sign-in UI without opening it. */
+  readonly preloadSignIn: () => void
   readonly signOut: () => Promise<void>
 }
 
@@ -37,6 +40,11 @@ export class AuthUnavailable extends Schema.TaggedError<AuthUnavailable>()("Auth
 
 /** How long Clerk may take before the UI says sign-in is slow. */
 const SLOW_AFTER = "4 seconds"
+/** How long a click may wait for the sign-in modal before the UI says it did not open. */
+const SIGN_IN_DEADLINE = "8 seconds"
+
+/** Sign-in did not open: Clerk never became ready, or its UI failed to load, within the deadline. */
+export class SignInUnavailable extends Schema.TaggedError<SignInUnavailable>()("SignInUnavailable", {}) {}
 
 const SessionClaims = Schema.Struct({ sub: Schema.String })
 const decodeClaims = Schema.decodeUnknownOption(Schema.fromJsonString(SessionClaims))
@@ -66,7 +74,8 @@ export class AuthSession extends Context.Service<
     /** A Clerk session token for the control plane. */
     readonly token: Effect.Effect<string, AuthUnavailable>
     /** Opens Clerk's sign-in as soon as Clerk is ready. */
-    readonly openSignIn: (email?: string) => Effect.Effect<void>
+    readonly openSignIn: (email?: string) => Effect.Effect<void, SignInUnavailable>
+    readonly preloadSignIn: Effect.Effect<void>
     readonly signOut: Effect.Effect<void>
     readonly attachClerk: (handle: ClerkHandle) => Effect.Effect<void>
     readonly publish: (state: AuthState) => Effect.Effect<void>
@@ -132,8 +141,15 @@ export const layer = Layer.effect(
 
     const openSignIn = Effect.fn("AuthSession.openSignIn")(function* (email?: string) {
       const handle = yield* Deferred.await(clerk)
-      yield* Effect.sync(() => handle.openSignIn(email))
-    })
+      yield* Effect.tryPromise({ try: () => handle.openSignIn(email), catch: () => new SignInUnavailable() })
+    }, Effect.timeoutOrElse({ duration: SIGN_IN_DEADLINE, orElse: () => Effect.fail(new SignInUnavailable()) }))
+
+    const preloadSignIn = Effect.flatMap(Deferred.poll(clerk), (attached) =>
+      Option.match(attached, {
+        onNone: () => Effect.void,
+        onSome: (handle) => Effect.flatMap(handle, (ready) => Effect.sync(() => ready.preloadSignIn())),
+      }),
+    )
 
     const signOut = Effect.fn("AuthSession.signOut")(function* () {
       const handle = yield* Deferred.await(clerk)
@@ -147,6 +163,7 @@ export const layer = Layer.effect(
       settledUser: settledUser(),
       token: token(),
       openSignIn,
+      preloadSignIn,
       signOut: signOut(),
       attachClerk: Effect.fn("AuthSession.attachClerk")(function* (handle: ClerkHandle) {
         yield* Deferred.succeed(clerk, handle)

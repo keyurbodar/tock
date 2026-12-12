@@ -1,33 +1,33 @@
 import { ClerkProvider, useAuth, useClerk, useUser } from "@clerk/react"
-import { loadClerkUIScript } from "@clerk/shared/loadClerkJsScript"
 import * as Effect from "effect/Effect"
-import { useEffect, useMemo, type ComponentProps } from "react"
+import { useEffect, type ComponentProps } from "react"
 import { runtime } from "~/lib/runtime"
 import { AuthSession, type AuthState } from "./AuthSession"
 
-declare global {
-  // Set by @clerk/ui's browser script.
-  var __internal_ClerkUICtor: unknown
-}
-
 /**
- * Clerk's UI (sign-in modal, ~266 KB from clerk.kiko.works) loads only when something asks for it. clerk-js accepts
- * the UI constructor as a promise (`clerkUICtor`) and awaits it only when a component opens, so a signed-in returning
- * user loads just the headless session runtime.
+ * Clerk's sign-in UI ships from this origin as a lazy chunk (`@clerk/ui`), never from Clerk's CDN, so a blocked or slow
+ * clerk.kiko.works/npm path cannot stop sign-in. clerk-js takes the UI constructor as a promise (`clerkUICtor`) once per
+ * page, at `clerk.load()`, and awaits it only when a component opens; the promise is page-scoped for that reason.
  */
-function deferredClerkUi(publishableKey: string) {
-  let request: () => void = () => undefined
-  const ctor = new Promise<unknown>((resolve, reject) => {
-    request = () => {
-      request = () => undefined
-      loadClerkUIScript({ publishableKey }).then(() => resolve(globalThis.__internal_ClerkUICtor), reject)
-    }
+const signInUi = (() => {
+  let provide: (ctor: unknown) => void = () => undefined
+  const ctor = new Promise<unknown>((resolve) => {
+    provide = resolve
   })
-  return { ctor, load: () => request() }
-}
+  let loading: Promise<void> | undefined
+  const load = (): Promise<void> =>
+    (loading ??= import("@clerk/ui").then(
+      (module) => provide(module.ui.ClerkUI),
+      (error: unknown) => {
+        loading = undefined
+        throw error
+      },
+    ))
+  return { ctor, load, preload: () => void load().catch(() => undefined) }
+})()
 
 /** Publishes Clerk's state into AuthSession. Clerk lives in this lazy chunk; nothing else in the app touches it. */
-function Publish({ loadUi }: { readonly loadUi: () => void }) {
+function Publish() {
   const clerk = useClerk()
   const { isLoaded, isSignedIn, userId, getToken } = useAuth()
   const { user } = useUser()
@@ -39,15 +39,16 @@ function Publish({ loadUi }: { readonly loadUi: () => void }) {
       Effect.flatMap(AuthSession, (auth) =>
         auth.attachClerk({
           getToken: () => getToken(),
-          openSignIn: (email) => {
-            loadUi()
+          openSignIn: async (email) => {
+            await signInUi.load()
             clerk.openSignIn(email ? { initialValues: { emailAddress: email } } : undefined)
           },
+          preloadSignIn: signInUi.preload,
           signOut: () => clerk.signOut(),
         }),
       ),
     )
-  }, [clerk, getToken, loadUi])
+  }, [clerk, getToken])
 
   const name = user?.firstName || user?.username || user?.fullName || user?.primaryEmailAddress?.emailAddress?.split("@")[0] || null
   const email = user?.primaryEmailAddress?.emailAddress ?? null
@@ -62,22 +63,24 @@ function Publish({ loadUi }: { readonly loadUi: () => void }) {
         : isSignedIn && userId
           ? { _tag: "SignedIn", user: { id: userId, name, email } }
           : { _tag: "SignedOut" }
-    // A signed-out visitor is about to need the sign-in modal: fetch its UI now rather than on the click.
-    if (next?._tag === "SignedOut") loadUi()
     if (next) runtime.runFork(Effect.flatMap(AuthSession, (auth) => auth.publish(next)))
-  }, [failed, isLoaded, isSignedIn, userId, name, email, loadUi])
+    if (next?._tag !== "SignedOut") return
+    // A signed-out visitor is about to need the sign-in modal: fetch its UI once the page is idle, not on the click.
+    if (typeof requestIdleCallback !== "function") return signInUi.preload()
+    const idle = requestIdleCallback(signInUi.preload, { timeout: 4_000 })
+    return () => cancelIdleCallback(idle)
+  }, [failed, isLoaded, isSignedIn, userId, name, email])
 
   return null
 }
 
 export default function ClerkBridge({ publishableKey }: { readonly publishableKey: string }) {
-  const ui = useMemo(() => deferredClerkUi(publishableKey), [publishableKey])
   // `clerkUICtor` reaches clerk.load() through the provider's options; @clerk/react's types don't list it.
   const props: ComponentProps<typeof ClerkProvider> & { readonly clerkUICtor: Promise<unknown> } = {
     publishableKey,
     prefetchUI: false,
-    clerkUICtor: ui.ctor,
-    children: <Publish loadUi={ui.load} />,
+    clerkUICtor: signInUi.ctor,
+    children: <Publish />,
   }
   return <ClerkProvider {...props} />
 }
