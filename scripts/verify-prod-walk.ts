@@ -66,6 +66,11 @@ const check = (name: string, ok: boolean, detail = "") => {
 const pkg = (await (await fetch(`${ORIGIN}/api/control/backend-package`)).json()) as { ok: boolean; modules?: number; version?: string; error?: string }
 check("this deploy can update a backend: its packed backend reads and unpacks", pkg.ok && (pkg.modules ?? 0) > 1, pkg.ok ? `${pkg.modules} modules, v${pkg.version}` : (pkg.error ?? ""))
 
+// Clerk sends a finished flow it cannot hand back (a new user's Google sign-up) to the instance's home, the bare domain.
+const bare = await fetch("https://kiko.works/sign-up?__clerk_status=verified", { redirect: "manual" }).catch(() => null)
+const lands = bare?.headers.get("location") ?? ""
+check("the bare kiko.works sends people into the app", bare !== null && bare.status >= 300 && bare.status < 400 && lands.startsWith(`${ORIGIN}/`), lands || String(bare?.status))
+
 const { sessionId, cookies } = await signIn()
 const browser = await chromium.launch()
 try {

@@ -20,12 +20,12 @@ const clerk = vi.hoisted(() => ({
     primaryEmailAddress?: { emailAddress: string } | null
   },
   calls: [] as string[],
-  providerProps: null as null | { publishableKey: string; prefetchUI: boolean; clerkUICtor: Promise<unknown> },
+  providerProps: null as null | Record<string, unknown>,
   uiLoads: [] as string[],
 }))
 
 vi.mock("@clerk/react", () => ({
-  ClerkProvider: (props: { readonly children: ReactNode; readonly publishableKey: string; readonly prefetchUI: boolean; readonly clerkUICtor: Promise<unknown> }) => {
+  ClerkProvider: (props: { readonly children: ReactNode } & Record<string, unknown>) => {
     clerk.providerProps = props
     return props.children
   },
@@ -77,6 +77,12 @@ describe("ClerkBridge", () => {
     expect(clerk.providerProps).toMatchObject({ publishableKey: KEY, prefetchUI: false })
     expect(clerk.uiLoads).toEqual([])
     expect(await authState()).toEqual({ _tag: "Loading", slow: false })
+  })
+
+  it("sends every finished sign-in, sign-up and sign-out back to this app, never Clerk's default home", async () => {
+    await render()
+    const home = `${location.origin}/`
+    expect(clerk.providerProps).toMatchObject({ signInFallbackRedirectUrl: home, signUpFallbackRedirectUrl: home, afterSignOutUrl: home })
   })
 
   it("publishes a signed-in user with the best name it has", async () => {

@@ -76,9 +76,15 @@ function Publish() {
 
 export default function ClerkBridge({ publishableKey }: { readonly publishableKey: string }) {
   // `clerkUICtor` reaches clerk.load() through the provider's options; @clerk/react's types don't list it.
+  // Every way out of sign-in comes back to this app, absolute so a flow Clerk finishes on its own pages (a new user's
+  // Google sign-up) never falls back to the instance's home, the bare kiko.works.
+  const home = `${location.origin}/`
   const props: ComponentProps<typeof ClerkProvider> & { readonly clerkUICtor: Promise<unknown> } = {
     publishableKey,
     prefetchUI: false,
+    signInFallbackRedirectUrl: home,
+    signUpFallbackRedirectUrl: home,
+    afterSignOutUrl: home,
     clerkUICtor: signInUi.ctor,
     children: <Publish />,
   }
