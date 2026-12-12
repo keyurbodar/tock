@@ -1,4 +1,4 @@
-import { CloudflareAccount, CONTROL_API, ConnectedBackend, ConnectJob } from "@kiko/protocol"
+import { CloudflareAccount, CONTROL_API, ConnectedBackend, ConnectJob, ControlPlaneHealth } from "@kiko/protocol"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -9,15 +9,6 @@ import * as HttpClientError from "effect/http/HttpClientError"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import type { StoredBackend } from "./BackendConfig"
-
-/** `GET /api/control/health`: the deployed web build and backend release. */
-export const ControlPlaneHealth = Schema.Struct({
-  webBuildId: Schema.NullOr(Schema.String),
-  latestServerVersion: Schema.String,
-  cfOAuthClientId: Schema.String,
-  cfOAuthRedirectUri: Schema.String,
-})
-export type ControlPlaneHealth = typeof ControlPlaneHealth.Type
 
 /** `GET /api/control/backend`: the signed-in user's backend, if one is connected. */
 const BackendResponse = Schema.Union([
