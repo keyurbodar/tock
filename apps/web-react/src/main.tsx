@@ -150,6 +150,20 @@ function appStylesheet(): Promise<void> {
   })
 }
 
+function seedServiceWorkerCache(): void {
+  const unsent: string[] = []
+  const send = (urls: readonly string[]) => {
+    const worker = navigator.serviceWorker.controller
+    if (worker) worker.postMessage({ type: "loaded-assets", urls })
+    else unsent.push(...urls)
+  }
+  new PerformanceObserver((list) => {
+    const urls = list.getEntries().filter((entry) => (entry as PerformanceResourceTiming).workerStart === 0).map((entry) => entry.name)
+    if (urls.length > 0) send(urls)
+  }).observe({ type: "resource", buffered: true })
+  navigator.serviceWorker.addEventListener("controllerchange", () => send(unsent.splice(0)), { once: true })
+}
+
 async function start(): Promise<void> {
   if (window.__kikoUnsupported) return
   handleChunkLoadErrors()
@@ -169,7 +183,14 @@ async function start(): Promise<void> {
     installHotSnapshotSync()
     // Production builds ship a versioned shell worker (vite/service-worker.ts): offline reloads still paint from cache.
     if (import.meta.env.PROD && "serviceWorker" in navigator) {
-      addEventListener("load", () => void navigator.serviceWorker.register("/sw.js").catch(reportAndNull), { once: true })
+      addEventListener(
+        "load",
+        () => {
+          seedServiceWorkerCache()
+          void navigator.serviceWorker.register("/sw.js").catch(reportAndNull)
+        },
+        { once: true },
+      )
     }
   }
 

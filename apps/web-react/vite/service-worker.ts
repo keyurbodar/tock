@@ -50,6 +50,29 @@ self.addEventListener("activate", (event) => {
   )
 })
 
+// A page loads its chunks before this worker controls it; once it does, keep them so the next visit reads them from here.
+self.addEventListener("message", (event) => {
+  if (event.data?.type !== "loaded-assets" || !Array.isArray(event.data.urls)) return
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(CACHE)
+      const paths = new Set(
+        event.data.urls
+          .map((href) => new URL(href, self.location.origin))
+          .filter((url) => url.origin === self.location.origin && url.pathname.startsWith("/assets/"))
+          .map((url) => url.pathname),
+      )
+      await Promise.all(
+        [...paths].map(async (path) => {
+          if (await cache.match(path)) return
+          const response = await fetch(path).catch(() => null)
+          if (response?.ok) await cache.put(path, response)
+        }),
+      )
+    })(),
+  )
+})
+
 self.addEventListener("fetch", (event) => {
   const request = event.request
   if (request.method !== "GET") return

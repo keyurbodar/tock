@@ -118,6 +118,29 @@ const stylesheetFetchedOnce: Scenario = {
   },
 }
 
+/** The service worker keeps every app chunk the first visit loaded, so the second visit reads them from its cache. */
+const secondVisitFromCache: Scenario = {
+  name: "second-visit-from-cache",
+  covers: "TOCA-14 lever 4: the service worker cache is seeded with what the page already loaded",
+  run: async ({ open }) => {
+    const { page } = await open({ direct: true })
+    await page.waitForLoadState("load")
+    await page.evaluate(() => navigator.serviceWorker.ready)
+    await page.waitForTimeout(3_000)
+    const missing = await page.evaluate(async () => {
+      const loaded = performance
+        .getEntriesByType("resource")
+        .map((entry) => new URL(entry.name))
+        .filter((url) => url.origin === location.origin && url.pathname.startsWith("/assets/") && /\.(js|css)$/.test(url.pathname))
+      const absent: string[] = []
+      for (const url of loaded) if (!(await caches.match(url.pathname))) absent.push(url.pathname)
+      return { loaded: loaded.length, absent }
+    })
+    assert(missing.loaded > 0, "the first visit loaded no app chunks")
+    assert(missing.absent.length === 0, `${missing.absent.length} of ${missing.loaded} chunks the first visit loaded are not in the service worker cache: ${missing.absent.slice(0, 5).join(", ")}`)
+  },
+}
+
 /** The app is installable: a web manifest that starts at / in its own window, with icons the browser can fetch. */
 const webManifest: Scenario = {
   name: "web-manifest",
@@ -948,6 +971,7 @@ export const scenarios: Scenario[] = [
   offlineOpenRealNetwork,
   webManifest,
   stylesheetFetchedOnce,
+  secondVisitFromCache,
   evictedConnectedUser,
   evictedUserWithoutProvider,
   restartedOnboarding,
