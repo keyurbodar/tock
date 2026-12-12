@@ -44,6 +44,8 @@ export interface HotSnapshot {
   readonly v: typeof HOT_SNAPSHOT_VERSION
   readonly schemaVersion: number
   readonly savedAt: number
+  /** The backend origin these rows came from; a snapshot is painted only while that backend is the configured one. */
+  readonly owner?: string
   readonly sessions: readonly HotSessionSummary[]
   readonly active?: HotActiveThread | null
 }
@@ -51,6 +53,7 @@ export interface HotSnapshot {
 export interface HotSnapshotInput {
   readonly schemaVersion?: number
   readonly savedAt?: number
+  readonly owner?: string
   readonly sessions: readonly HotSessionSummary[]
   readonly active?: HotActiveThread | null
 }
@@ -77,6 +80,7 @@ function isHotSnapshot(value: unknown): value is HotSnapshot {
   if (!Predicate.isObject(value)) return false
   if (value.v !== HOT_SNAPSHOT_VERSION) return false
   if (value.schemaVersion !== CACHE_SCHEMA_VERSION || typeof value.savedAt !== "number") return false
+  if (value.owner !== undefined && typeof value.owner !== "string") return false
   if (!Array.isArray(value.sessions) || !value.sessions.every(isHotSessionSummary)) return false
   if (value.active !== undefined && value.active !== null) {
     if (!Predicate.isObject(value.active) || typeof value.active.id !== "string") return false
@@ -213,6 +217,7 @@ function serializeHotSnapshot(input: HotSnapshotInput): string {
     v: HOT_SNAPSHOT_VERSION,
     schemaVersion: input.schemaVersion ?? CACHE_SCHEMA_VERSION,
     savedAt: input.savedAt ?? Date.now(),
+    ...(input.owner !== undefined ? { owner: input.owner } : {}),
     sessions,
     ...(input.active
       ? {

@@ -72,7 +72,7 @@ function hydrateFromHotSnapshot(): void {
     clearHotSnapshot()
     return
   }
-  if (clerkPublishableKey() && !getBackendConfig()) {
+  if (clerkPublishableKey() && hot.owner !== getBackendConfig()?.backendOrigin) {
     clearHotSnapshot()
     return
   }
@@ -115,8 +115,10 @@ function installHotSnapshotSync(): void {
       const preview = toHotEntryPreview(slice[i], i)
       if (preview) previews.push(preview)
     }
+    const owner = getBackendConfig()?.backendOrigin
     return {
       schemaVersion: CACHE_SCHEMA_VERSION,
+      ...(owner !== undefined ? { owner } : {}),
       sessions: summaries,
       active: { id: activeId, entries: previews },
     }

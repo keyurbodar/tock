@@ -8,6 +8,7 @@ export type ReloadReason =
   | "browser-cache-cleared"
   | "onboarding-restarted"
   | "sign-in-unavailable"
+  | "backend-switched"
 
 export function reloadPage(_reason: ReloadReason): void {
   window.location.reload()

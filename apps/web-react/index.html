@@ -82,6 +82,7 @@
             var part = tok && tok[1].split(".")[1];
             var sub = part && JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))).sub;
             if (!cfg || !sub || cfg.clerkUserId !== sub || /(?:^|;\s*)__client_uat=0(?:;|$)/.test(d.cookie)) return;
+            if (snap.owner !== cfg.backendOrigin) return;
             var pre = d.createElement("link");
             pre.rel = "preconnect";
             pre.href = cfg.backendOrigin;

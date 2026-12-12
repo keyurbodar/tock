@@ -1,3 +1,4 @@
+import { getBackendConfig } from "~/lib/backend-config"
 import { useMemo } from "react"
 import { create } from "zustand"
 import * as Clock from "effect/Clock"
@@ -1522,7 +1523,9 @@ export function bootApp(): void {
 
   const activeId = typeof location !== "undefined" ? threadIdFromPath(location.pathname) : MAIN_THREAD_ID
 
-  void idb.bootSnapshot<unknown, Outgoing, EntryRecord>(activeId).then((snap) => {
+  const backend = getBackendConfig()
+  const cacheOwner = backend ? `${backend.backendOrigin}|${backend.clerkUserId}` : "none"
+  void idb.bootSnapshot<unknown, Outgoing, EntryRecord>(cacheOwner, activeId).then((snap) => {
     const cached = decodeEach(ThreadRow)(snap.sessions).items as Session[]
     // ThreadRow decoding drops the locally-kept `status`/`plainTitle`; recover them from
     // the raw persisted rows so a cold boot paints the same sidebar the last session left.
