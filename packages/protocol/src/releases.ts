@@ -20,6 +20,30 @@ export interface ReleaseNote {
  */
 const RELEASE_CHANGELOG: readonly ReleaseNote[] = [
   {
+    version: "0.3.2",
+    releasedAt: "2026-12-12",
+    headline: "Quicker to wake, delivered once",
+    summary: "Your backend starts lighter, and every webhook and email reaches Yuki exactly once.",
+    unwrappedTitle: "What’s new in 0.3.2",
+    highlights: [
+      {
+        title: "Lighter wake",
+        detail: "Health checks and refusals no longer load the whole agent",
+        icon: "flash",
+      },
+      {
+        title: "Delivered once",
+        detail: "Repeated webhooks and retried emails start one run, not several",
+        icon: "tick",
+      },
+      {
+        title: "Fast with long history",
+        detail: "The sidebar stays quick with thousands of chats",
+        icon: "sparkles",
+      },
+    ],
+  },
+  {
     version: "0.3.1",
     releasedAt: "2026-12-12",
     headline: "One address, nothing to configure",
