@@ -196,6 +196,21 @@ describe("ConnectionSupervisor endpoint", () => {
     expect(unknown._tag === "Blocked" && unknown.error.reason).toBe("signed_out")
   })
 
+  it("retires a live socket on sign-out and reconnects only for the matching owner", async () => {
+    await run(Effect.gen(function* () {
+      yield* signedInWithBackend
+      yield* phaseTag("Connected")
+      const auth = yield* AuthSession.AuthSession
+      yield* auth.publish({ _tag: "SignedOut" })
+      expect(yield* phaseTag("Blocked")).toMatchObject({ error: { reason: "signed_out" } })
+      expect(backend.open).toHaveLength(0)
+      yield* signedInWithBackend
+      expect(yield* phaseTag("Connected")).toMatchObject({ generation: 2 })
+      yield* (yield* BackendConfig.BackendConfig).set(Option.none())
+      expect(yield* phaseTag("Blocked")).toMatchObject({ error: { reason: "no_backend" } })
+    }))
+  })
+
   it("dials once a backend is stored", async () => {
     const phases = await run(
       Effect.gen(function* () {
@@ -508,6 +523,21 @@ describe("ConnectionSupervisor deadlines", () => {
     vi.spyOn(document, "hidden", "get").mockReturnValue(hidden)
     document.dispatchEvent(new Event("visibilitychange"))
   }
+
+  it("includes a stalled health body in the eight-second deadline", async () => {
+    vi.useFakeTimers(FAKE)
+    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "")
+    try {
+      backend.http = () => new Response(new ReadableStream<Uint8Array>())
+      const phase = await run(Effect.gen(function* () {
+        yield* advance(8_100)
+        return yield* SubscriptionRef.get((yield* ConnectionSupervisor).phase)
+      }))
+      expect(phase).toMatchObject({ _tag: "Backoff", error: { reason: "timeout" } })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 
   it("gives up on a call after fifteen visible seconds and replaces a session that stopped answering", async () => {
     vi.useFakeTimers(FAKE)

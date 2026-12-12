@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import { CONTROL_API } from "@kiko/protocol"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   CF_OAUTH_SCOPES,
   CF_TOKEN_TEMPLATE_URL,
   startConnectJob,
 } from "./cloudflare-onboarding"
+
+vi.mock("~/backend/connection-layer", () => import("~/fixtures/connection"))
 
 describe("Resilience Scenarios (1,200+ edge-case & state-matrix checks)", () => {
   const origFetch = globalThis.fetch

@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import {
   CloudflareAccount,
+  maxUploadBytes,
   ConnectJobState,
   DeployFault,
   type ConnectedBackend,
@@ -18,7 +19,7 @@ import * as ServerBundle from "./ServerBundle.js";
 
 const ALLOWED_ORIGINS = "https://app.kiko.works";
 const REACHABILITY_BUDGET_MS = 10 * 60_000;
-const TERMINAL_RETENTION_MS = 24 * 60 * 60_000;
+const INACTIVE_RETENTION_MS = 24 * 60 * 60_000;
 const TOKEN_REFRESH_MARGIN_MS = 60_000;
 
 const Job = Schema.Struct({
@@ -89,7 +90,7 @@ export interface StartConnect {
 const randomHex = (bytes = 32) =>
   Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
 
-/** Backoff for reachability checks: 2 s, 4 s, 8 s, then every 30 s. */
+/** Backoff for reachability checks: 2 s, 4 s, 8 s, 16 s, then every 30 s. */
 const reachabilityDelayMs = (attempts: number) => Math.min(30_000, 2_000 * 2 ** Math.max(0, attempts - 1));
 
 /** What a job step touches: the job object's storage and the control plane env. */
@@ -175,20 +176,24 @@ const upload = Effect.fn("Deploy.upload")(function* (host: JobHost, job: Job, se
   const backends = yield* Backends.Backends;
   const { token, secrets: current } = yield* currentToken(host, secrets);
   const workerName = backendWorkerName(host.env);
+  const existing = yield* backends.get(host.env.AUTH_DB, host.env.CONTROL_PLANE_MASTER_KEY, job.clerkUserId).pipe(
+    Effect.mapError((e) => new StepFailed({ fault: "platform", message: "Could not read your existing backend. Retry.", detail: e.message })),
+  );
+  const sameWorker = existing?.cfAccountId === accountId && existing.workerName === workerName;
   const account = job.accounts?.find((candidate) => candidate.id === accountId);
-  const [subdomain, r2, exists, bundle, existing] = yield* Effect.all(
+  const [subdomain, r2, exists, bundle] = yield* Effect.all(
     [
       cloudflare.ensureSubdomain(token, accountId),
-      account?.r2Enabled === false ? Effect.succeed(false) : cloudflare.ensureR2Bucket(token, accountId),
+      sameWorker && existing.r2Enabled
+        ? cloudflare.confirmR2Bucket(token, accountId)
+        : account?.r2Enabled === false ? Effect.succeed(false) : cloudflare.ensureR2Bucket(token, accountId),
       cloudflare.workerExists(token, accountId, workerName),
       bundles.load(host.env.ASSETS).pipe(Effect.mapError((e) => new StepFailed({ fault: "platform", message: "Yuki’s backend package is missing from this deploy.", detail: e.message }))),
-      backends.get(host.env.AUTH_DB, host.env.CONTROL_PLANE_MASTER_KEY, job.clerkUserId).pipe(Effect.orElseSucceed(() => null)),
     ],
     { concurrency: "unbounded" },
   );
   // Reuse the stored key only when it belongs to this same Worker; keep generated keys in the job so a retried
   // upload sends the same ones.
-  const sameWorker = existing?.cfAccountId === accountId && existing.workerName === workerName;
   const accessKey = current.accessKey ?? (sameWorker ? existing.accessKey : randomHex());
   const vaultMasterKey = current.vaultMasterKey ?? randomHex();
   yield* Effect.promise(() => host.storage.put("secrets", { ...current, accessKey, vaultMasterKey }));
@@ -247,7 +252,7 @@ const verifyReachability = Effect.fn("Deploy.verifyReachability")(function* (hos
     return { job: { ...job, step, attempts }, waitMs: reachabilityDelayMs(attempts) };
   }
   const backends = yield* Backends.Backends;
-  const maxFileBytes = job.r2 ? 100 * 1024 * 1024 : 4 * 1024 * 1024;
+  const maxFileBytes = maxUploadBytes(job.r2 ?? false);
   yield* backends
     .put(host.env.AUTH_DB, host.env.CONTROL_PLANE_MASTER_KEY, {
       clerkUserId: job.clerkUserId,
@@ -273,18 +278,18 @@ const verifyReachability = Effect.fn("Deploy.verifyReachability")(function* (hos
   return { job: { ...job, state: "done" as const, step: "done", completedAt: now }, waitMs: null };
 });
 
-/** Runs steps until the job waits (a choice, a reachability retry) or ends. Never throws. */
+/** Runs steps until the job waits (a choice, a reachability retry) or ends. Unhandled defects propagate for alarm retry. */
 const advance = Effect.fn("ConnectJob.advance")(function* (host: JobHost) {
   for (;;) {
     const { job, secrets } = yield* load(host);
     if (!job) return;
     const now = yield* Clock.currentTimeMillis;
-    if (job.state === "done" || job.state === "failed") {
-      if (now - job.updatedAt > TERMINAL_RETENTION_MS) yield* Effect.promise(() => host.storage.deleteAll());
-      else if (job.state === "done") yield* Effect.promise(() => host.storage.put("secrets", {}));
+    if (job.state === "done" || job.state === "failed" || job.state === "choose_account") {
+      const expiresAt = job.updatedAt + INACTIVE_RETENTION_MS;
+      if (now >= expiresAt) yield* Effect.promise(() => host.storage.deleteAll());
+      else yield* Effect.promise(() => host.storage.setAlarm(expiresAt));
       return;
     }
-    if (job.state === "choose_account") return;
     const state: "exchanging" | "uploading" | "enabling_route" | "verifying_reachability" = job.state;
     const outcome = yield* Effect.gen(function* () {
       switch (state) {
@@ -324,12 +329,14 @@ const advance = Effect.fn("ConnectJob.advance")(function* (host: JobHost) {
         detail: outcome.failure.detail,
         durationMs: updatedAt - job.startedAt,
       });
-      yield* Effect.promise(() => host.storage.setAlarm(updatedAt + TERMINAL_RETENTION_MS + 1_000));
+      yield* Effect.promise(() => host.storage.setAlarm(updatedAt + INACTIVE_RETENTION_MS));
       return;
     }
-    yield* save(host, { ...outcome.job, updatedAt });
-    if (outcome.job.state === "done") {
-      yield* Effect.promise(() => host.storage.setAlarm(updatedAt + TERMINAL_RETENTION_MS + 1_000));
+    const done = outcome.job.state === "done";
+    yield* save(host, { ...outcome.job, updatedAt }, done ? {} : undefined);
+    if (done || outcome.job.state === "choose_account") {
+      yield* Effect.promise(() => host.storage.setAlarm(updatedAt + INACTIVE_RETENTION_MS));
+      return;
     }
     const waitMs = outcome.waitMs;
     if (waitMs !== null) {

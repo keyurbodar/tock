@@ -43,6 +43,32 @@ describe("file names", () => {
 });
 
 describe("restoring a backup", () => {
+  it("replaces only imported search rows and clears stale vectors when content changes", async () => {
+    await runInDurableObject(testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("backup-replace@test")), async (_instance, state) => {
+      const domain = runtimeFor(state);
+      await domain.runPromise(Backup.use((backup) => backup.exportZip()));
+      const sql = state.storage.sql;
+      for (const id of ["a", "b", "c"]) {
+        sql.exec("INSERT INTO tock_memory_items(id, kind, content, created_at, embedding) VALUES (?, 'fact', ?, 1, x'01')", id, id);
+        sql.exec("INSERT INTO tock_memory_fts(id, content, keywords) VALUES (?, ?, '')", id, id);
+      }
+      sql.exec("INSERT INTO tock_memory_fts(id, content, keywords) VALUES ('a', 'duplicate', '')");
+      const items = [["a", "first"], ["b", "b"], ["a", "final"]].map(([id, content]) =>
+        JSON.stringify({ id, content, kind: "fact", createdAt: 2 }),
+      );
+      const zip = await Effect.runPromise(
+        Stream.make(Zip.file("manifest.json", manifest), Zip.file("memory/items.jsonl", items.join("\n")))
+          .pipe(Stream.pipeThroughChannel(Zip.encode()), Stream.runCollect, Effect.map((chunks) => Bytes.concat(chunks))),
+      );
+      const restored = await domain.runPromise(Backup.use((backup) => backup.importZip(zip)));
+      expect(restored.restored.memoryItems).toBe(3);
+      expect(sql.exec("SELECT id, content FROM tock_memory_fts ORDER BY id").toArray()).toEqual([
+        { id: "a", content: "final" }, { id: "b", content: "b" }, { id: "c", content: "c" },
+      ]);
+      expect(sql.exec("SELECT id FROM tock_memory_items WHERE embedding IS NULL").toArray()).toEqual([{ id: "a" }]);
+    });
+  });
+
   it("restores an archive whose ZIP tool also stored folder entries", async () => {
     await runInDurableObject(testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("backup-folders@test")), async (_instance, state) => {
       const zip = await Effect.runPromise(

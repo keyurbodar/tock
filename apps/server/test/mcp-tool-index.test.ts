@@ -63,6 +63,12 @@ describe("MCP tool index", () => {
       const updated = await mcp.upsertServer("gamma", "https://gamma.example/mcp", {}, "oauth", { denyTools: ["drop"] });
       expect(mcp.listIndexedTools("gamma").map((t) => t.name)).toEqual(["read", "write"]);
       expect(updated.toolCount).toBe(2);
+      await mcp.upsertServer("beta", "https://beta.example/mcp", {}, "headers");
+      mcp.indexTools("beta", [tool("beta", "read", true)]);
+      await mcp.upsertServer("gamma", "https://gamma.example/mcp", {}, "oauth", { denyTools: ["read", "write"] });
+      expect(state.storage.sql.exec("SELECT server_name, tool_name FROM tock_mcp_tools_fts").toArray()).toEqual([
+        { server_name: "beta", tool_name: "read" },
+      ]);
     });
   });
 

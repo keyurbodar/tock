@@ -1,13 +1,15 @@
 /** One fake per test run, so every test that uses it lives in test/control-plane.test.ts: the Workers pool runs files concurrently. */
 import { generateKeyPairSync, type JsonWebKey } from "node:crypto"
 
-type Outage = "oauth" | "accounts" | "subdomain" | "r2" | "workers-dev"
+type Outage = "settings" | "oauth" | "accounts" | "subdomain" | "r2" | "workers-dev"
 
 interface FakeState {
   accounts: number
   workerExists: boolean
   uploadError: string | null
   nxdomainAnswers: number
+  healthProtocol: number
+  healthStatus: number
   unhealthyAnswers: number
   down: Outage[]
   r2Refused: boolean
@@ -32,6 +34,8 @@ const initial = (): FakeState => ({
   workerExists: false,
   uploadError: null,
   nxdomainAnswers: 0,
+  healthProtocol: 4,
+  healthStatus: 200,
   unhealthyAnswers: 0,
   down: [],
   r2Refused: false,
@@ -130,7 +134,7 @@ export async function fakeOutbound(request: Request): Promise<Response> {
       state.unhealthyAnswers -= 1
       return new Response("worker starting", { status: 503 })
     }
-    return Response.json({ ok: true, version: "0.3.0", protocol: 4, capabilities: { r2: false, maxFileBytes: 4194304, email: false, headless: true } })
+    return Response.json({ ok: true, version: "0.3.0", protocol: state.healthProtocol, capabilities: { r2: false, maxFileBytes: 4194304, email: false, headless: true } }, { status: state.healthStatus })
   }
   if (url.host === "api.cloudflare.com") {
     if (!issuedTokens.has(request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "")) {
@@ -148,6 +152,7 @@ export async function fakeOutbound(request: Request): Promise<Response> {
         state.deletes += 1
         return cf(null)
       }
+      if (rest === "/script-settings" && state.down.includes("settings")) return outage()
       if (rest === "/script-settings") return state.workerExists ? cf({}) : cfError(10007, "workers.api.error.script_not_found", 404)
       if (rest === "/subdomain") {
         if (state.down.includes("workers-dev")) return outage()
@@ -168,6 +173,10 @@ export async function fakeOutbound(request: Request): Promise<Response> {
       }
     }
     if (path.endsWith("/workers/subdomain")) return state.down.includes("subdomain") ? outage() : cf({ subdomain: "fake-sub" })
+    if (path.endsWith("/r2/buckets/kiko-files")) {
+      if (state.down.includes("r2")) return outage()
+      return state.buckets.includes("kiko-files") ? cf({ name: "kiko-files" }) : cfError(10006, "Bucket not found", 404)
+    }
     if (path.endsWith("/r2/buckets")) {
       if (state.down.includes("r2")) return outage()
       if (state.r2Refused) return cfError(10042, "Please enable R2 through the Cloudflare Dashboard.", 403)

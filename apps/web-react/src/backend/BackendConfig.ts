@@ -5,6 +5,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
+import { withStorage } from "~/lib/web-storage"
 
 /** The signed-in user's backend, as the control plane hands it over and localStorage keeps it. */
 export const StoredBackend = Schema.Struct({
@@ -27,22 +28,12 @@ export const BACKEND_CONFIG_KEY = "kiko.backend.config.v1"
 const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(StoredBackend))
 const encodeStored = Schema.encodeSync(Schema.fromJsonString(StoredBackend))
 
-/** localStorage, or null where the browser refuses it (storage disabled, sandboxed frames). */
-function storage(): Pick<Storage, "getItem" | "setItem" | "removeItem"> | null {
-  try {
-    return globalThis.localStorage ?? null
-  } catch {
-    return null
-  }
-}
-
 /** Reads the stored config; a corrupt or foreign value is dropped, never thrown at boot. */
 function readStoredBackend(): Option.Option<StoredBackend> {
-  const store = storage()
-  const raw = store?.getItem(BACKEND_CONFIG_KEY) ?? null
+  const raw = withStorage("local", (store) => store.getItem(BACKEND_CONFIG_KEY)) ?? null
   if (raw === null) return Option.none()
   const decoded = decodeStored(raw)
-  if (Option.isNone(decoded)) store?.removeItem(BACKEND_CONFIG_KEY)
+  if (Option.isNone(decoded)) withStorage("local", (store) => store.removeItem(BACKEND_CONFIG_KEY))
   return decoded
 }
 
@@ -74,8 +65,8 @@ export const layer = Layer.effect(
     const set = Effect.fn("BackendConfig.set")(function* (next: Option.Option<StoredBackend>) {
       yield* Effect.sync(() =>
         Option.match(next, {
-          onNone: () => storage()?.removeItem(BACKEND_CONFIG_KEY),
-          onSome: (config) => storage()?.setItem(BACKEND_CONFIG_KEY, encodeStored(config)),
+          onNone: () => withStorage("local", (store) => store.removeItem(BACKEND_CONFIG_KEY)),
+          onSome: (config) => withStorage("local", (store) => store.setItem(BACKEND_CONFIG_KEY, encodeStored(config))),
         }),
       )
       yield* SubscriptionRef.set(current, next)

@@ -189,6 +189,8 @@ describe("ControlPlane onboarding calls", () => {
         const error = failure(exit)
         return error && { message: error.message, fault: error.fault, status: error.status }
       })
+    expect(await deploy(json({ ok: false, error: "retry later", fault: "transient" }, 503))).toMatchObject({ fault: "transient", status: 503 })
+    expect(await deploy(json({}))).toMatchObject({ fault: "unknown", status: 200 })
     expect(await deploy(json({ ok: false, error: "cf_reconnect_required", fault: "user" }, 400))).toEqual({ message: "cf_reconnect_required", fault: "user", status: 400 })
     expect(await deploy(json({ ok: false, message: "Worker limit reached" }, 200))).toEqual({ message: "Worker limit reached", fault: "unknown", status: 200 })
     expect(await deploy(new Response("upstream timeout", { status: 502 }))).toEqual({ message: "Control plane request failed (502)", fault: "platform", status: 502 })

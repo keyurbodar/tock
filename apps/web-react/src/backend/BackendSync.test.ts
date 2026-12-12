@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import type * as Scope from "effect/Scope"
@@ -124,6 +125,27 @@ describe("BackendSync while signed in", () => {
     expect(seen.current).toEqual(Option.some(backendFor("user_1", "0.2.9")))
     expect(seen.syncing).toBe(false)
     expect(control.calls).toEqual(["backend jwt user_1"])
+  })
+
+  it("discards a detached refresh that completes after sign-out", async () => {
+    let answer!: (backend: Option.Option<BackendConfig.StoredBackend>) => void
+    let calls = 0
+    const control = fakeControlPlane({
+      backend: (id) => ++calls === 1 ? Effect.succeedSome(backendFor(id)) : Effect.promise(() => new Promise((resolve) => (answer = resolve))),
+    })
+    await run(control.layer, Effect.gen(function* () {
+      const auth = yield* AuthSession.AuthSession
+      yield* auth.attachClerk(clerk)
+      yield* auth.publish(user("user_1"))
+      yield* until(() => stored() !== null)
+      const pending = yield* Effect.forkScoped((yield* BackendSync.BackendSync).refresh)
+      yield* until(() => answer !== undefined)
+      yield* auth.publish({ _tag: "SignedOut" })
+      yield* until(() => stored() === null)
+      answer(Option.some(backendFor("user_1")))
+      expect(yield* Fiber.join(pending)).toEqual(Option.none())
+      expect(stored()).toBeNull()
+    }))
   })
 
   it("reports syncing while the control plane is asked", async () => {

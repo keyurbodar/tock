@@ -5,6 +5,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
 import * as Layer from "effect/Layer";
 import { Threads } from "../channels/Threads.js";
 import { deleteReturningChanged, PRUNE_EVERY, pruneByCutoff } from "../lib/sql.js";
@@ -323,7 +324,7 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  /** The hook's gate: enabled, authenticated (unless verified at the edge), and not a recent duplicate. */
+  /** The hook's gate: enabled and authenticated (unless verified at the edge). */
   const accept = Effect.fnUntraced(function* (input: WebhookIngestInput) {
     const hook = readHook(input.hookId);
     if (hook && !hook.enabled) {
@@ -336,11 +337,6 @@ const make = Effect.gen(function* () {
         verifyWebhookAuth({ secret: expected, rawBody: input.rawBody, headers: input.headers, token: input.token }),
       );
       if (!auth.ok) return { status: "rejected", code: "unauthorized", reason: auth.reason } as const;
-    }
-    // Only peek: the delivery is recorded after it is queued or processed, so a failed attempt can be retried.
-    const now = yield* Clock.currentTimeMillis;
-    if (seenSince(input.hookId, input.deliveryId, now - DEFAULT_WEBHOOK_DELIVERY_TTL_MS)) {
-      return { status: "duplicate" } as const;
     }
     const delivery: WebhookDeliveryPayload = {
       hookId: input.hookId,
@@ -396,13 +392,21 @@ const make = Effect.gen(function* () {
     Effect.onError(effect, () => forgetDelivery(delivery.hookId, delivery.deliveryId)),
   );
 
+  // Scheduler.set yields. Serialize the dedupe check through the marker write for this owner,
+  // leaving authentication and delivery processing outside the critical section.
+  const queueLock = yield* Semaphore.make(1);
   const enqueue = Effect.fn("Webhooks.enqueue")(function* (input: WebhookIngestInput) {
     const gate = yield* accept(input);
     if (gate.status === "rejected") return { accepted: false, code: gate.code, reason: gate.reason };
-    if (gate.status === "duplicate") return { accepted: true, duplicate: true, deliveryId: input.deliveryId };
-    yield* tasks.schedule(0, "processWebhook", gate.delivery);
-    yield* recordDelivery(input.hookId, input.deliveryId);
-    return { accepted: true, queued: true, deliveryId: input.deliveryId };
+    return yield* queueLock.withPermits(1)(Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      if (seenSince(input.hookId, input.deliveryId, now - DEFAULT_WEBHOOK_DELIVERY_TTL_MS)) {
+        return { accepted: true, duplicate: true, deliveryId: input.deliveryId };
+      }
+      yield* tasks.schedule(0, "processWebhook", gate.delivery);
+      yield* recordDelivery(input.hookId, input.deliveryId);
+      return { accepted: true, queued: true, deliveryId: input.deliveryId };
+    }));
   });
 
   const processQueued = Effect.fn("Webhooks.processQueued")((delivery: WebhookDeliveryPayload) =>

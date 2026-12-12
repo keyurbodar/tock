@@ -1,4 +1,5 @@
-import { CURRENT_RELEASE, isTimeZone, RumBatch, type ControlPlaneHealth } from "@kiko/protocol";
+import { CURRENT_RELEASE, maxUploadBytes, isTimeZone, RumBatch, type ControlPlaneHealth } from "@kiko/protocol";
+import { readCapped } from "@kiko/protocol/capped-body";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -72,15 +73,15 @@ const ownerTimezone = (requested: string | undefined) => {
 
 /** Reads a JSON body of at most 64 KiB and decodes it; a missing, oversized or malformed body is a 4xx, never a throw. */
 const readBody = Effect.fn("ControlPlane.readBody")(function* <S extends Schema.Top>(request: Request, schema: S) {
-    const declared = Number(request.headers.get("content-length") ?? "");
-    if (Number.isFinite(declared) && declared > MAX_JSON_BODY_BYTES) {
-      return yield* new BadRequest({ error: "request_body_too_large", status: 413 });
-    }
-    const text = yield* Effect.promise(() => request.text());
-    if (text.length > MAX_JSON_BODY_BYTES) return yield* new BadRequest({ error: "request_body_too_large", status: 413 });
-    return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(text).pipe(
-      Effect.mapError(() => new BadRequest({ error: "invalid_body", status: 400 })),
-    );
+  const declared = Number(request.headers.get("content-length") ?? "");
+  if (declared > MAX_JSON_BODY_BYTES) return yield* new BadRequest({ error: "request_body_too_large", status: 413 });
+  const bytes = yield* readCapped(request.body, MAX_JSON_BODY_BYTES).pipe(
+    Effect.mapError(() => new BadRequest({ error: "invalid_body", status: 400 })),
+  );
+  if (bytes === null) return yield* new BadRequest({ error: "request_body_too_large", status: 413 });
+  return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(new TextDecoder().decode(bytes)).pipe(
+    Effect.mapError(() => new BadRequest({ error: "invalid_body", status: 400 })),
+  );
 });
 
 const randomHex = (bytes = 32) =>
@@ -139,10 +140,13 @@ const deploy = Effect.fn("Deploy.upgrade")(function* (request: Request, env: Con
   const bundles = yield* ServerBundle.ServerBundle;
   const reachability = yield* Reachability.Reachability;
   const outcome = yield* Effect.gen(function* () {
+    const sameWorker = sameAccount && existing?.workerName === workerName;
     const [subdomain, r2, exists, bundle] = yield* Effect.all(
       [
         cloudflare.ensureSubdomain(accessToken, accountId),
-        body.preferR2 === false ? Effect.succeed(false) : cloudflare.ensureR2Bucket(accessToken, accountId),
+        sameWorker && existing.r2Enabled
+          ? cloudflare.confirmR2Bucket(accessToken, accountId)
+          : body.preferR2 === false ? Effect.succeed(false) : cloudflare.ensureR2Bucket(accessToken, accountId),
         cloudflare.workerExists(accessToken, accountId, workerName),
         bundles.load(env.ASSETS).pipe(
           Effect.mapError((e) => new Cloudflare.CloudflareError({ fault: "platform", message: "Yuki’s backend package is missing from this deploy.", detail: e.message })),
@@ -150,7 +154,6 @@ const deploy = Effect.fn("Deploy.upgrade")(function* (request: Request, env: Con
       ],
       { concurrency: "unbounded" },
     );
-    const sameWorker = sameAccount && existing?.workerName === workerName;
     const accessKey = sameWorker ? existing.accessKey : randomHex();
     yield* cloudflare.uploadWorker(accessToken, {
       accountId,
@@ -180,7 +183,7 @@ const deploy = Effect.fn("Deploy.upgrade")(function* (request: Request, env: Con
       workerName,
       cfRefreshToken: refreshToken,
       r2Enabled: r2,
-      maxFileBytes: r2 ? 100 * 1024 * 1024 : 4 * 1024 * 1024,
+      maxFileBytes: maxUploadBytes(r2),
       deployedVersion: env.KIKO_SERVER_VERSION,
       updatedAt: yield* Clock.currentTimeMillis,
     };

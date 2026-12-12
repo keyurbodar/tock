@@ -2,8 +2,9 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import { concatBytes } from "./crypto.js";
+import { readCapped } from "@kiko/protocol/capped-body";
+
+export { readCapped, readCappedStream } from "@kiko/protocol/capped-body";
 
 export type ByteRangeResult =
   | { readonly kind: "range"; readonly start: number; readonly end: number }
@@ -58,33 +59,6 @@ export function inlineDisposition(name: string): string {
 export function attachmentDisposition(name: string): string {
   return formatContentDisposition("attachment", name);
 }
-
-/** The stream's bytes, or null once they pass `maxBytes` (reading stops there). */
-export const readCappedStream = <E>(stream: Stream.Stream<Uint8Array, E>, maxBytes: number) =>
-  Effect.suspend(() => {
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    return stream.pipe(
-      Stream.runForEachWhile((chunk) =>
-        Effect.sync(() => {
-          total += chunk.byteLength;
-          chunks.push(chunk);
-          return total <= maxBytes;
-        }),
-      ),
-      Effect.map(() => (total > maxBytes ? null : concatBytes(...chunks))),
-    );
-  });
-
-class BodyReadFailed extends Schema.TaggedError<BodyReadFailed, { readonly brand: unique symbol }>()("BodyReadFailed", {
-  cause: Schema.Defect(),
-}) {}
-
-/** A request or response body's bytes, or null once they pass `maxBytes` (reading stops there). */
-export const readCapped = (body: ReadableStream<Uint8Array> | null, maxBytes: number) =>
-  body === null
-    ? Effect.succeed<Uint8Array<ArrayBuffer> | null>(new Uint8Array(0))
-    : readCappedStream(Stream.fromReadableStream({ evaluate: () => body, onError: (cause) => new BodyReadFailed({ cause }) }), maxBytes);
 
 const tooLarge = (maxBytes: number) => Response.json({ ok: false, error: "payload_too_large", limit: maxBytes }, { status: 413 });
 

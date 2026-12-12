@@ -21,6 +21,16 @@ const delivery = (deliveryId: string): WebhookIngestInput => ({
 });
 
 describe("webhook deliveries", () => {
+  it("queues only one job for concurrent copies of a delivery", () =>
+    inDO("webhook-concurrent@test", async (state) => {
+      const scheduler = memoryScheduler();
+      const domain = makeDomainRuntime(testSeed({ ctx: state, env: testEnv, scheduler }));
+      const webhooks = domain.runSync(Webhooks);
+      const results = await Promise.all(Array.from({ length: 8 }, () => domain.runPromise(webhooks.enqueue(delivery("same")))));
+      expect([...scheduler.jobs.values()].filter((job) => job.callback === "processWebhook")).toHaveLength(1);
+      expect(results.filter((result) => result.duplicate)).toHaveLength(7);
+    }));
+
   it("lets the sender retry a queued delivery whose processing failed", () =>
     inDO("webhook-retry-after-failure@test", async (state) => {
       const scheduler = memoryScheduler();

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Option from "effect/Option"
@@ -32,11 +32,26 @@ const run = <A>(program: Effect.Effect<A, never, BackendConfig | Scope.Scope>) =
 
 describe("BackendConfig", () => {
   beforeEach(() => {
+    vi.stubGlobal("window", globalThis)
     memory.clear()
     Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true })
   })
   afterEach(() => {
+    vi.unstubAllGlobals()
     Object.defineProperty(globalThis, "localStorage", { value: undefined, configurable: true })
+  })
+
+  it("uses memory when the browser refuses storage operations", async () => {
+    const denied = () => { throw new DOMException("storage unavailable", "SecurityError") }
+    Object.defineProperty(globalThis, "localStorage", { value: { getItem: denied, setItem: denied, removeItem: denied }, configurable: true })
+    await run(Effect.gen(function* () {
+      const config = yield* BackendConfig
+      expect(yield* SubscriptionRef.get(config.current)).toEqual(Option.none())
+      yield* config.set(Option.some(stored))
+      expect(yield* SubscriptionRef.get(config.current)).toEqual(Option.some(stored))
+      yield* config.set(Option.none())
+      expect(yield* SubscriptionRef.get(config.current)).toEqual(Option.none())
+    }))
   })
 
   it("reads a stored config", async () => {

@@ -36,6 +36,37 @@ afterAll(() => {
 })
 
 describe("carryPreviousAssets", () => {
+  it("limits concurrent downloads and skips duplicate hashes across generations", async () => {
+    const files = Array.from({ length: 12 }, (_, i) => `assets/prior-${i}.js`)
+    let active = 0
+    let peak = 0
+    let calls = 0
+    const prior = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        if (new URL(request.url).pathname === "/asset-history.json") {
+          return Response.json([{ buildId: "p2", files: [...files, ...files] }, { buildId: "p1", files }])
+        }
+        calls++
+        peak = Math.max(peak, ++active)
+        await Bun.sleep(15)
+        active--
+        return new Response("// prior")
+      },
+    })
+    const target = mkdtempSync(join(tmpdir(), "prior-assets-"))
+    try {
+      await carryPreviousAssets(target, `http://localhost:${prior.port}`, "p3")
+      expect(peak).toBeGreaterThan(1)
+      expect(peak).toBeLessThanOrEqual(4)
+      expect(calls).toBe(files.length)
+      expect(files.every((file) => existsSync(join(target, file)))).toBe(true)
+    } finally {
+      prior.stop()
+      rmSync(target, { recursive: true, force: true })
+    }
+  })
+
   it("keeps the two previous builds' assets, drops older ones and HTML fallbacks, and publishes three generations", async () => {
     const next = await carryPreviousAssets(dist, `http://localhost:${server.port}`, "b4")
     expect(next.map((g) => g.buildId)).toEqual(["b4", "b3", "b2"])

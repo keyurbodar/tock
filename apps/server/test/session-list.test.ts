@@ -15,6 +15,7 @@ import { Subagents } from "../src/runtime/Subagents.js";
 import { doState } from "./support/hub-fakes.js";
 
 interface Script {
+  readonly inventoryUnavailable?: boolean;
   readonly sessions?: ReadonlyArray<{ id: string; busy: boolean }>;
   readonly messages?: Record<string, unknown[]>;
   readonly unreadable?: ReadonlySet<string>;
@@ -23,12 +24,14 @@ interface Script {
 }
 
 function makeList(script: Script) {
+  let sweeps = 0;
+  let queries = 0;
   const warnings: string[] = [];
   const watched: Array<{ session: string; reconcileInitial: boolean | undefined }> = [];
   const summaries = new Map<string, SessionSummary>();
   const attempted: string[] = [];
   const harness = {
-    sessions: { list: async () => script.sessions ?? [] },
+    sessions: { list: async () => script.inventoryUnavailable ? Promise.reject(new Error("offline")) : script.sessions ?? [] },
     session: (id: string) => ({
       messages: () => (script.unreadable?.has(id) ? Promise.reject(new Error(`pi ${id} unreadable`)) : Promise.resolve(script.messages?.[id] ?? [])),
     }),
@@ -36,7 +39,7 @@ function makeList(script: Script) {
   const layer = SessionList.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.succeed(DoStorage, { sql: { exec: () => ({ toArray: () => [] }) }, storage: {} } as never),
+        Layer.succeed(DoStorage, { sql: { exec: () => { queries++; return { toArray: () => [] }; } }, storage: {} } as never),
         Layer.succeed(DoInstance, DoInstance.of({ ctx: {} as never, harness: harness as never, lifecycle: { start: async () => undefined }, owner: () => "owner@test" })),
         Layer.succeed(DoState, doState(warnings)),
         Layer.succeed(StreamHub, {
@@ -53,7 +56,7 @@ function makeList(script: Script) {
           unsummarized: () => Effect.succeed([...(script.unsummarized ?? [])]),
           summarize: (threadId: string, summary: SessionSummary) => Effect.sync(() => void summaries.set(threadId, summary)),
           markSummaryAttempted: (threadId: string) => Effect.sync(() => void attempted.push(threadId)),
-          autoSettle: () => Effect.succeed([]),
+          autoSettle: () => Effect.sync(() => { sweeps++; return []; }),
           settledCut: () => Effect.succeed(null),
           list: () => Effect.succeed([]),
         } as never),
@@ -67,7 +70,7 @@ function makeList(script: Script) {
   );
   const runtime = ManagedRuntime.make(layer);
   const list = () => runtime.runPromise(SessionList.SessionList.use((service) => service.list));
-  return { list, warnings, watched, summaries, attempted };
+  return { list, counts: () => ({ queries, sweeps }), warnings, watched, summaries, attempted };
 }
 
 const turn = (user: string, reply: string) => ({
@@ -78,6 +81,19 @@ const turn = (user: string, reply: string) => ({
 });
 
 describe("SessionList.list", () => {
+  it("skips auto-settlement when the busy inventory is unavailable", async () => {
+    const fakes = makeList({ inventoryUnavailable: true });
+    await fakes.list();
+    expect(fakes.warnings).toEqual(["session.list"]);
+    expect(fakes.counts().sweeps).toBe(0);
+  });
+
+  it("checks 1,000 existing sessions with one heartbeat and two batched queries", async () => {
+    const fakes = makeList({ sessions: Array.from({ length: 1000 }, (_, i) => ({ id: String(i), busy: false })) });
+    await fakes.list();
+    expect(fakes.counts()).toEqual({ queries: 3, sweeps: 1 });
+  });
+
   it("watches every session pi reports busy, reconciling it first, and leaves idle ones alone", async () => {
     const fakes = makeList({ sessions: [{ id: "s-busy", busy: true }, { id: "s-idle", busy: false }] });
     await fakes.list();

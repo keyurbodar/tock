@@ -521,15 +521,13 @@ const make = Effect.gen(function* () {
       const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
       if (tokens.length === 0) return [];
       const safeLimit = Math.min(50, Math.max(1, Math.trunc(limit)));
-      const rows = sql
-        .exec<{ path: string; content: string; size: number; updated_at: number }>(
-          query.toLowerCase().includes(".scratch")
-            ? `SELECT path, content, size, updated_at FROM tock_workspace_files ORDER BY updated_at DESC`
-            : `SELECT path, content, size, updated_at FROM tock_workspace_files
-               WHERE NOT (path >= '/workspace/.scratch/' AND path < '/workspace/.scratch0')
-               ORDER BY updated_at DESC`,
-        )
-        .toArray();
+      // Rank once in JS. Sorting full bodies in SQLite first would buffer the workspace.
+      const rows = sql.exec<{ path: string; content: string; size: number; updated_at: number }>(
+        query.toLowerCase().includes(".scratch")
+          ? `SELECT path, content, size, updated_at FROM tock_workspace_files`
+          : `SELECT path, content, size, updated_at FROM tock_workspace_files
+             WHERE NOT (path >= '/workspace/.scratch/' AND path < '/workspace/.scratch0')`,
+      );
       return searchWorkspaceRows(rows, tokens, safeLimit);
     }),
   );
@@ -558,16 +556,16 @@ const make = Effect.gen(function* () {
     });
     const maxMatches = Math.max(1, Math.min(500, Math.floor(opts?.maxMatches ?? DEFAULT_GREP_MAX_MATCHES)));
     const normPrefix = yield* normalizePrefix(prefix);
-    const rows = sql
-      .exec<{ path: string; content: string }>(
-        `SELECT path, content FROM tock_workspace_files
-         WHERE path = ? OR (path >= ? AND path < ?)
-         ORDER BY path ASC`,
-        normPrefix,
-        `${normPrefix}/`,
-        `${normPrefix}0`,
-      )
-      .toArray();
+    // Disjoint ordered index reads let a capped grep stop before loading the next file.
+    const rows = sql.exec<{ path: string; content: string }>(
+      `SELECT path, content FROM tock_workspace_files WHERE path = ?
+       UNION ALL
+       SELECT path, content FROM tock_workspace_files WHERE path >= ? AND path < ?
+       ORDER BY path ASC`,
+      normPrefix,
+      `${normPrefix}/`,
+      `${normPrefix}0`,
+    );
     return grepRows(rows, re, maxMatches);
   });
 

@@ -1,3 +1,4 @@
+import { copyExcerpt } from "./workspace-text.js";
 import { MAIN_THREAD_ID } from "@kiko/protocol";
 
 export const SCRATCH_PREFIX = "/workspace/.scratch/";
@@ -233,10 +234,9 @@ export function renderWorkspaceTree(
   return lines.join("\n");
 }
 
-function extractWorkspaceSnippet(content: string, tokens: readonly string[]): string | undefined {
+function extractWorkspaceSnippet(content: string, lower: string, tokens: readonly string[]): string | undefined {
   const trimmed = content.trim();
   if (!trimmed) return undefined;
-  const lower = content.toLowerCase();
   let matchAt = -1;
   for (const token of tokens) {
     const idx = lower.indexOf(token);
@@ -245,19 +245,19 @@ function extractWorkspaceSnippet(content: string, tokens: readonly string[]): st
     }
   }
   if (matchAt < 0) {
-    const firstLine = trimmed.split(/\r?\n/)[0] ?? "";
-    return firstLine.slice(0, 140) || undefined;
+    const firstLine = trimmed.slice(0, 141).split(/\r?\n/)[0] ?? "";
+    return copyExcerpt(firstLine.slice(0, 140)) || undefined;
   }
   const start = Math.max(0, matchAt - 48);
   const end = Math.min(content.length, matchAt + 100);
   const raw = content.slice(start, end).replace(/\s+/g, " ").trim();
   const prefix = start > 0 ? "..." : "";
   const suffix = end < content.length ? "..." : "";
-  return `${prefix}${raw}${suffix}`;
+  return copyExcerpt(`${prefix}${raw}${suffix}`);
 }
 
 export function searchWorkspaceRows(
-  rows: ReadonlyArray<{ path: string; content: string; size: number; updated_at: number }>,
+  rows: Iterable<{ path: string; content: string; size: number; updated_at: number }>,
   tokens: readonly string[],
   limit: number,
 ): WorkspaceSearchEntry[] {
@@ -279,7 +279,7 @@ export function searchWorkspaceRows(
       path: filePath,
       size: Number(row.size),
       updatedAt: Number(row.updated_at),
-      snippet: extractWorkspaceSnippet(content, tokens),
+      snippet: extractWorkspaceSnippet(content, lowerContent, tokens),
       score,
     });
   }

@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 
 const ASSET_GENERATIONS = 3
+const DOWNLOAD_CONCURRENCY = 4
 
 export interface AssetGeneration {
   readonly buildId: string
@@ -24,19 +25,26 @@ export async function carryPreviousAssets(dist: string, origin: string, buildId:
   const have = new Set(current.files)
   let carried = 0
   for (const generation of previous) {
-    for (const file of generation.files) {
-      if (have.has(file) || !/^assets\/[\w.-]+$/.test(file)) continue
+    const files = [...new Set(generation.files)].filter((file) => !have.has(file) && /^assets\/[\w.-]+$/.test(file))
+    const download = async (file: string) => {
       const asset = await fetch(`${origin}/${file}`, { signal: AbortSignal.timeout(20_000) })
       const type = asset.headers.get("content-type") ?? ""
       if (!asset.ok || type.startsWith("text/html")) {
+        await asset.body?.cancel()
         console.warn(`  ! ${file} from build ${generation.buildId} is gone from the live site; skipped`)
-        continue
+        return
       }
       const target = join(dist, file)
       mkdirSync(dirname(target), { recursive: true })
       writeFileSync(target, new Uint8Array(await asset.arrayBuffer()))
       have.add(file)
       carried += 1
+    }
+    for (let i = 0; i < files.length; i += DOWNLOAD_CONCURRENCY) {
+      // Let every write in this batch finish before returning an error to the deployer.
+      const results = await Promise.allSettled(files.slice(i, i + DOWNLOAD_CONCURRENCY).map(download))
+      const failure = results.find((result) => result.status === "rejected")
+      if (failure) throw failure.reason
     }
   }
   console.log(`  carried ${carried} asset(s) from ${previous.length} previous build(s): ${previous.map((g) => g.buildId).join(", ") || "none"}`)

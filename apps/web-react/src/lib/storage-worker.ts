@@ -1,3 +1,4 @@
+import type { ChatWindow } from "@kiko/protocol"
 import * as Predicate from "effect/Predicate"
 /**
  * IndexedDB v3 persistence engine: runs inside a Dedicated Web Worker off the main thread when available, and is also
@@ -23,6 +24,7 @@ export interface ThreadStreamCursor {
 }
 
 export interface ThreadMetaRecord {
+  readonly window?: ChatWindow
   readonly sessionId: string
   readonly stream: ThreadStreamCursor | null
   readonly count: number
@@ -44,6 +46,7 @@ export interface BootSnapshotResult<TSession = unknown, TOutbox = unknown, TEntr
 }
 
 export interface AppendEntriesOptions {
+  readonly window?: ChatWindow
   readonly stream?: ThreadStreamCursor | null
   readonly heights?: Readonly<Record<string, number>>
   readonly startSeq?: number
@@ -290,6 +293,20 @@ async function execBootSnapshot(db: IDBDatabase, activeThreadId?: string, tailLi
   }
 }
 
+/** An equal stream ID does not imply a shared prefix. History pages grow at the front. */
+export function threadWriteMode(
+  existing: ThreadMetaRecord | undefined,
+  stream: ThreadStreamCursor | null,
+  count: number,
+  window?: ChatWindow,
+): "keep" | "tail" | "replace" {
+  if (!existing || (existing.stream?.streamId ?? null) !== (stream?.streamId ?? null)) return "replace"
+  if (stream && existing.stream && stream.seq < existing.stream.seq) return "keep"
+  if (count < existing.count) return "keep"
+  if (window && window.oldestCursor !== existing.window?.oldestCursor) return "replace"
+  return "tail"
+}
+
 async function execAppendEntries(
   db: IDBDatabase,
   sessionId: string,
@@ -303,7 +320,7 @@ async function execAppendEntries(
 
   const existing = await reqPromise<ThreadMetaRecord | undefined>(metaStore.get(sessionId) as IDBRequest<ThreadMetaRecord | undefined>)
   const requestedStream = options && "stream" in options ? (options.stream ?? null) : (existing?.stream ?? null)
-  let nextStream = requestedStream
+  const mode = options?.replace ? "replace" : threadWriteMode(existing, requestedStream, entries.length, options?.window)
   const now = options?.updatedAt ?? Date.now()
   let nextCount: number
 
@@ -313,12 +330,11 @@ async function execAppendEntries(
       entriesStore.put(entries[i], [sessionId, options.startSeq + i])
     }
     nextCount = Math.max(existing?.count ?? 0, options.startSeq + entries.length)
-  } else if (
-    !options?.replace &&
-    existing &&
-    entries.length >= existing.count &&
-    (existing.stream?.streamId ?? null) === (requestedStream?.streamId ?? null)
-  ) {
+  } else if (mode === "keep" && existing) {
+    // A shorter or stale view must never advance the persisted cursor.
+    await txDone(tx)
+    return existing
+  } else if (mode === "tail" && existing) {
     // Full snapshot supplied, stream matches and grew monotonically: write ONLY the newly appended tail (O(delta)),
     // plus the previous tail entry if its stream seq moved (handles in-place streaming completion on the last entry).
     const sameSeq = (existing.stream?.seq ?? null) === (requestedStream?.seq ?? null)
@@ -332,11 +348,6 @@ async function execAppendEntries(
       entriesStore.put(entries[seq], [sessionId, seq])
     }
     nextCount = entries.length
-  } else if (!options?.replace && existing && entries.length < existing.count && (existing.stream?.streamId ?? null) === (requestedStream?.streamId ?? null)) {
-    // Never allow a shorter unanchored slice to silently wipe a longer cached thread on the same stream,
-    // and never advance the stream cursor past entries that were not written.
-    nextCount = existing.count
-    nextStream = existing.stream
   } else {
     // Stream reset, compaction, or explicit replace: clear prior entries for this thread and rewrite.
     entriesStore.delete(threadKeyRange(sessionId))
@@ -348,7 +359,8 @@ async function execAppendEntries(
 
   const nextMeta: ThreadMetaRecord = {
     sessionId,
-    stream: nextStream,
+    stream: requestedStream,
+    ...(options?.window ? { window: options.window } : {}),
     count: nextCount,
     updatedAt: now,
     ...(options?.heights ? { heights: options.heights } : existing?.heights ? { heights: existing.heights } : {}),

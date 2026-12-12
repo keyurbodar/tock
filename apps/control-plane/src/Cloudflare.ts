@@ -74,6 +74,7 @@ interface CfAnswer {
   readonly ok: boolean;
   readonly result: unknown;
   readonly totalPages: number;
+  readonly errorCode: number | undefined;
   readonly error: string;
 }
 
@@ -174,9 +175,11 @@ export class CloudflareApi extends Context.Service<
     readonly refreshTokens: (input: { readonly clientId: string; readonly refreshToken: string }) => Effect.Effect<CloudflareTokens, CloudflareError>;
     readonly listAccounts: (token: string, workerName: string) => Effect.Effect<ReadonlyArray<CloudflareAccount>, CloudflareError>;
     readonly ensureSubdomain: (token: string, accountId: string) => Effect.Effect<string, CloudflareError>;
+    /** A previously bound bucket must still be available before redeploying. */
+    readonly confirmR2Bucket: (token: string, accountId: string) => Effect.Effect<true, CloudflareError>;
     /** Whether the account's `kiko-files` bucket exists now; `false` when R2 is off or Cloudflare does not answer. */
     readonly ensureR2Bucket: (token: string, accountId: string) => Effect.Effect<boolean>;
-    /** `true`/`false` when Cloudflare says so; a failed probe is treated as "exists" so a fresh deploy never reseeds secrets. */
+    /** Only an explicit script-not-found response permits a fresh deploy. */
     readonly workerExists: (token: string, accountId: string, workerName: string) => Effect.Effect<boolean, CloudflareError>;
     readonly uploadWorker: (token: string, input: WorkerUpload) => Effect.Effect<void, CloudflareError>;
     readonly enableWorkersDev: (token: string, accountId: string, workerName: string) => Effect.Effect<void, CloudflareError>;
@@ -211,6 +214,7 @@ export const layer = Layer.effect(
         status: answer.status,
         ok: answer.status >= 200 && answer.status < 300 && body?.success === true,
         result: body?.result,
+        errorCode: first?.code,
         totalPages: body?.result_info?.total_pages ?? 1,
         error,
       } satisfies CfAnswer;
@@ -264,10 +268,13 @@ export const layer = Layer.effect(
     const resultField = (result: unknown, key: string): unknown => (Predicate.isObject(result) ? result[key] : undefined);
 
     const workerExists = Effect.fn("Cloudflare.workerExists")(function* (token: string, accountId: string, workerName: string) {
-      const probe = yield* cf(token, `/accounts/${accountId}/workers/scripts/${encodeURIComponent(workerName)}/script-settings`).pipe(
-        Effect.orElseSucceed(() => null),
-      );
-      return probe === null || probe.status !== 404;
+      const probe = yield* cf(token, `/accounts/${accountId}/workers/scripts/${encodeURIComponent(workerName)}/script-settings`);
+      if (probe.ok) return true;
+      if (probe.status === 404 && probe.errorCode === 10007) return false;
+      if (probe.status === 429 || probe.status >= 500) {
+        return yield* fail("transient", "Cloudflare Worker settings are temporarily unavailable. Retry in a moment.", probe.error);
+      }
+      return yield* classifyCloudflareError(probe.error);
     });
 
     const listAccounts = Effect.fn("Cloudflare.listAccounts")(function* (token: string, workerName: string) {
@@ -295,7 +302,8 @@ export const layer = Layer.effect(
                 Effect.map((a) => a.ok),
                 Effect.orElseSucceed(() => false),
               ),
-              existingWorker: workerExists(token, account.id, workerName),
+              // A preview should not hide other accounts if one probe fails. Upload always checks again.
+              existingWorker: workerExists(token, account.id, workerName).pipe(Effect.orElseSucceed(() => true)),
             },
             { concurrency: "unbounded" },
           ).pipe(Effect.map((probe): CloudflareAccount => ({ ...account, ...probe }))),
@@ -318,6 +326,13 @@ export const layer = Layer.effect(
       const adopted = resultField(raced.result, "subdomain");
       if (raced.ok && typeof adopted === "string" && adopted) return adopted;
       return yield* classifyCloudflareError(created.error);
+    });
+
+    const confirmR2Bucket = Effect.fn("Cloudflare.confirmR2Bucket")(function* (token: string, accountId: string) {
+      const bucket = yield* cf(token, `/accounts/${accountId}/r2/buckets/kiko-files`);
+      if (bucket.ok && resultField(bucket.result, "name") === "kiko-files") return true as const;
+      const temporary = bucket.status === 429 || bucket.status >= 500;
+      return yield* fail(temporary ? "transient" : "user", "Could not confirm the existing kiko-files bucket. Check R2 access and retry.", bucket.error);
     });
 
     const ensureR2Bucket = Effect.fn("Cloudflare.ensureR2Bucket")(function* (token: string, accountId: string) {
@@ -353,6 +368,7 @@ export const layer = Layer.effect(
       refreshTokens,
       listAccounts,
       ensureSubdomain,
+      confirmR2Bucket,
       ensureR2Bucket,
       workerExists,
       uploadWorker,

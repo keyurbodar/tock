@@ -1,7 +1,7 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationView, ConversationWatch, InboxItem, WatchCall } from "@earendil-works/pi-durable";
 import { ROOT_SESSION } from "agents/harness/pi";
-import { entryWindow, omitToolBodies } from "@kiko/protocol";
+import { omitToolBodies } from "@kiko/protocol";
 import type { AssistantMessage, ChatEvent, ChatSnapshot, ChatUpdate, EntryRecord, LiveState } from "@kiko/protocol";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -28,6 +28,7 @@ import {
   liveMarker,
   loggedLive,
   publicEntries,
+  publicWindow,
   type StreamingEmitted,
 } from "./stream-diff.js";
 import { broadcastChatEvent, subscribeAppEvents, unsubscribe } from "./socket-subscriptions.js";
@@ -574,11 +575,10 @@ export const layer = Layer.effect(
         if (stream.seq === seqBefore) break;
       }
 
-      const entries = publicEntries(rawEntries);
-      const window = entryWindow(entries);
+      const window = publicWindow(rawEntries);
       const stamped = stampLiveMessage(threadId, live?.generation?.message ?? null);
       const logged = loggedLive(live);
-      if (logged === null || logged.run === undefined) yield* chatLog.markSent(threadId, entries.at(-1)?.id);
+      if (logged === null || logged.run === undefined) yield* chatLog.markSent(threadId, window.entries.at(-1)?.id);
 
       const hasBaseline = preserveSharedBaselines && liveSent.has(threadId);
       const streaming = hasBaseline ? (streamingEmitted.get(threadId)?.message ?? stamped) : stamped;

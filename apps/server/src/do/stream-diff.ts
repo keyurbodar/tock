@@ -1,10 +1,29 @@
 import { SystemEntry } from "@earendil-works/pi-durable";
+import { entryWindow, WINDOW_MAX_ENTRIES } from "@kiko/protocol";
 import type { AssistantMessage, EntryRecord, LiveState } from "@kiko/protocol";
 
-export const publicEntries = (entries: readonly { readonly id: unknown }[]): readonly EntryRecord[] =>
-  entries
-    .filter((entry) => !SystemEntry.is(entry as Parameters<typeof SystemEntry.is>[0]))
-    .map((entry) => ({ ...entry, id: String(entry.id) }) as EntryRecord);
+type RawEntry = { readonly id: unknown };
+const isPublic = (entry: RawEntry) => !SystemEntry.is(entry as Parameters<typeof SystemEntry.is>[0]);
+const asPublic = (entry: RawEntry) => ({ ...entry, id: String(entry.id) }) as EntryRecord;
+
+export const publicEntries = (entries: readonly RawEntry[]): readonly EntryRecord[] =>
+  entries.filter(isPublic).map(asPublic);
+
+export function publicEntryById(entries: readonly RawEntry[], id: string): EntryRecord | undefined {
+  const match = entries.find((entry) => String(entry.id) === id && isPublic(entry));
+  return match && asPublic(match);
+}
+
+/** Project one extra visible entry so entryWindow can still report hasOlder. */
+export function publicWindow(entries: readonly RawEntry[], before?: string, limit?: number) {
+  const end = before === undefined ? entries.length : entries.findIndex((e) => String(e.id) === before && isPublic(e));
+  const tail: EntryRecord[] = [];
+  for (let i = end - 1; i >= 0 && tail.length <= WINDOW_MAX_ENTRIES; i--) {
+    const entry = entries[i]!;
+    if (isPublic(entry)) tail.push(asPublic(entry));
+  }
+  return entryWindow(tail.reverse(), { limit });
+}
 
 export const loggedLive = (live: LiveState | null): LiveState | null => {
   if (live === null) return null;

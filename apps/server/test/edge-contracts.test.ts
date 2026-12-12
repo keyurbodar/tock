@@ -31,6 +31,37 @@ describe("C1 protocol gate", () => {
   });
 });
 
+describe("HTTP body budgets", () => {
+  it("advertises the R2 upload cap and applies the smaller inline limit", async () => {
+    const withR2 = { ...keyEnv, FILES: {} as R2Bucket };
+    expect(await (await call("/api/v1/health", {}, withR2)).json()).toMatchObject({ capabilities: { maxFileBytes: 30 * 1024 * 1024 } });
+    const res = await call("/api/v1/files", {
+      method: "POST", headers: { authorization: `Bearer ${KEY}` }, body: new Uint8Array(4 * 1024 * 1024 + 1),
+    }, { ...keyEnv, FILES: undefined });
+    expect(res.status).toBe(413);
+    expect(await res.json()).toMatchObject({ error: "file_too_large", limit: 4 * 1024 * 1024 });
+  });
+
+  it("round trips a binary upload at the advertised inline limit", async () => {
+    const target = { ...keyEnv, FILES: undefined };
+    const headers = { authorization: `Bearer ${KEY}` };
+    const bytes = new Uint8Array(4 * 1024 * 1024);
+    bytes[bytes.length - 1] = 42;
+    const uploaded = await call("/api/v1/files", { method: "POST", headers, body: bytes }, target);
+    expect(uploaded.status).toBe(201);
+    const { id } = (await uploaded.json()) as { id: string };
+    const download = await call(`/api/v1/files/${id}`, { headers }, target);
+    expect(download.status).toBe(200);
+    const result = new Uint8Array(await download.arrayBuffer());
+    expect(result.byteLength).toBe(bytes.byteLength);
+    expect(result.every((value, i) => value === bytes[i])).toBe(true);
+  });
+
+  it("refuses oversized vitals before logging", async () => {
+    expect((await call("/api/vitals", { method: "POST", body: "x".repeat(8193) })).status).toBe(413);
+  });
+});
+
 describe("C2 WebSocket auth by subprotocol", () => {
   const upgrade = (protocols: string | null, extra: Record<string, string> = {}) =>
     call("/ws", {

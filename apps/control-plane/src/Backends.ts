@@ -1,4 +1,4 @@
-import type { ConnectedBackend, DeployFault } from "@kiko/protocol";
+import { maxUploadBytes, type ConnectedBackend, type DeployFault } from "@kiko/protocol";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -29,7 +29,7 @@ export const toConnected = (record: BackendRecord, latestVersion: string): Conne
   cfSubdomain: record.cfSubdomain,
   workerName: record.workerName,
   r2Enabled: record.r2Enabled,
-  maxFileBytes: record.maxFileBytes,
+  maxFileBytes: Math.min(record.maxFileBytes, maxUploadBytes(record.r2Enabled)),
   deployedVersion: record.deployedVersion,
   latestVersion,
   updateAvailable: record.deployedVersion !== latestVersion,

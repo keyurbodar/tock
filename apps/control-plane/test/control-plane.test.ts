@@ -72,6 +72,23 @@ describe("C5 connect job", () => {
     expect((await driveUntil("user_multi", body.jobId, ["done"])).current.state).toBe("done");
   });
 
+  it("expires abandoned account choices and their stored grant", async () => {
+    await fake({ accounts: 2 });
+    const { body } = await connect("user_abandoned", "code-abandoned");
+    await driveUntil("user_abandoned", body.jobId, ["choose_account"]);
+    const stub = jobStub(body.jobId);
+    await runInDurableObject(stub, async (_instance, state) => {
+      const stored = (await state.storage.get<{ updatedAt: number }>("job"))!;
+      expect(await state.storage.getAlarm()).toBeGreaterThan(stored.updatedAt);
+      await state.storage.put("job", { ...stored, updatedAt: stored.updatedAt - 25 * 60 * 60_000 });
+    });
+    await runDurableObjectAlarm(stub);
+    await runInDurableObject(stub, async (_instance, state) => {
+      expect(await state.storage.get("secrets")).toBeUndefined();
+      expect(await state.storage.get("job")).toBeUndefined();
+    });
+  });
+
   it("never deletes an existing Worker: a Durable Object class clash fails with a user fault and resumes on retry", async () => {
     await fake({ workerExists: true, uploadError: "Cannot apply new-class migration to class 'OwnerDO' (code 10064)" });
     const { body } = await connect("user_clash", "code-clash");
@@ -261,7 +278,7 @@ describe("C5 connect job failures", () => {
     expect(await deployEvents("user_unhealthy")).toEqual([expect.objectContaining({ action: "connect", ok: 1, fault: null })]);
   });
 
-  it("backs reachability checks off 2 s, 4 s, 8 s, then every 30 s", async () => {
+  it("backs reachability checks off 2 s, 4 s, 8 s, 16 s, then every 30 s", async () => {
     await fake({ nxdomainAnswers: 6 });
     const { body } = await connect("user_backoff", "code-backoff");
     const stub = jobStub(body.jobId);
@@ -323,7 +340,7 @@ describe("deploy with a pasted API token", () => {
   it("stores a reachable backend with a fresh access key, R2 and its workers.dev route on", async () => {
     const { status, body } = await firstDeploy("user_token");
     expect(status).toBe(200);
-    expect(body.backend).toMatchObject({ backendOrigin: "https://yuki.fake-sub.workers.dev", r2Enabled: true, maxFileBytes: 100 * MB, healthy: true });
+    expect(body.backend).toMatchObject({ backendOrigin: "https://yuki.fake-sub.workers.dev", r2Enabled: true, maxFileBytes: 30 * MB, healthy: true });
     expect(body.backend).not.toHaveProperty("accessKey");
     expect(await storedKey("user_token")).toMatch(/^[0-9a-f]{64}$/);
 
@@ -338,6 +355,41 @@ describe("deploy with a pasted API token", () => {
     expect(await deployEvents("user_token")).toEqual([
       expect.objectContaining({ action: "deploy", ok: 1, fault: null, detail: expect.stringContaining("healthy=true") }),
     ]);
+  });
+
+  it("does not report an incompatible protocol or error status as healthy", async () => {
+    await fake({ healthProtocol: 5 });
+    expect((await firstDeploy("user_future")).body.backend?.healthy).toBe(false);
+    await fake({ healthProtocol: 4, healthStatus: 503 });
+    expect((await firstDeploy("user_http_error")).body.backend?.healthy).toBe(false);
+  });
+
+  it("stops before upload when a previous backend record cannot be decoded", async () => {
+    await firstDeploy("user_bad_record");
+    await testEnv.AUTH_DB.prepare("UPDATE user_backends SET access_key_enc = 'broken' WHERE clerk_user_id = 'user_bad_record'").run();
+    const { body } = await connect("user_bad_record", "code-bad-record");
+    const result = await driveUntil("user_bad_record", body.jobId, ["failed", "done"]);
+    expect(result.current).toMatchObject({ state: "failed", step: "uploading", error: { fault: "platform" } });
+    expect((await fake()).uploads).toHaveLength(1);
+  });
+
+  it("stops before uploading when Worker settings are unavailable", async () => {
+    await fake({ down: ["settings"] });
+    expect(await firstDeploy("user_settings")).toMatchObject({ status: 503, body: { fault: "transient" } });
+    expect((await fake()).uploads).toHaveLength(0);
+  });
+
+  it("preserves an existing R2 binding across a failed probe on both deployment paths", async () => {
+    await firstDeploy("user_keep_bucket");
+    await fake({ down: ["r2"] });
+    expect(await firstDeploy("user_keep_bucket")).toMatchObject({ status: 503, body: { fault: "transient" } });
+    const { body } = await connect("user_keep_bucket", "code-keep-bucket");
+    const result = await driveUntil("user_keep_bucket", body.jobId, ["failed", "done"]);
+    expect(result.current).toMatchObject({ state: "failed", step: "uploading", error: { fault: "transient" } });
+    expect((await fake()).uploads).toHaveLength(1);
+    expect((await backend("user_keep_bucket")).body.backend).toMatchObject({ r2Enabled: true });
+    await fake({ down: [] });
+    expect((await firstDeploy("user_keep_bucket", { preferR2: false })).body.backend).toMatchObject({ r2Enabled: true });
   });
 
   it("gives each user their own access key", async () => {

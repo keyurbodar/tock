@@ -174,7 +174,7 @@ export const layer = Layer.effect(
     })
 
     const prepare = Effect.fn("Connection.prepare")(function* () {
-      if (!auth.enabled) return sameOrigin()
+      if (!auth.enabled) return { endpoint: sameOrigin(), invalidated: Effect.never }
       const stored = yield* SubscriptionRef.get(config.current)
       if (Option.isNone(stored)) return yield* new ConnectionBlockedError({ reason: "no_backend" })
       const state: AuthState = yield* SubscriptionRef.get(auth.state)
@@ -183,7 +183,14 @@ export const layer = Layer.effect(
         state._tag === "SignedIn" ? Option.some(state.user.id) : state._tag === "SignedOut" ? Option.none() : auth.hintUserId
       if (Option.isNone(user)) return yield* new ConnectionBlockedError({ reason: "signed_out" })
       if (user.value !== stored.value.clerkUserId) return yield* new ConnectionBlockedError({ reason: "foreign_backend" })
-      return sameOrigin()
+      // Observe the current values as well as changes, including a sign-out during the handshake.
+      const invalidated = Stream.merge(
+        SubscriptionRef.changes(config.current).pipe(Stream.filter((next) => !sameConnection(stored, next))),
+        SubscriptionRef.changes(auth.state).pipe(
+          Stream.filter((next) => next._tag === "SignedOut" || (next._tag === "SignedIn" && next.user.id !== user.value)),
+        ),
+      ).pipe(Stream.runHead, Effect.asVoid)
+      return { endpoint: sameOrigin(), invalidated }
     })
 
     /**
@@ -203,10 +210,9 @@ export const layer = Layer.effect(
       )
 
     const checkHealth = Effect.fn("Connection.checkHealth")(function* (endpoint: Endpoint) {
-      const sent = yield* http.get(`${endpoint.origin}${KIKO_API.health()}`).pipe(Effect.timeoutOption(HEALTH_TIMEOUT), Effect.result)
-      if (sent._tag === "Failure") return yield* new ConnectionTransientError({ reason: "network" })
-      if (Option.isNone(sent.success)) return yield* new ConnectionTransientError({ reason: "timeout" })
-      const response = sent.success.value
+      const response = yield* http.get(`${endpoint.origin}${KIKO_API.health()}`).pipe(
+        Effect.mapError(() => new ConnectionTransientError({ reason: "network" })),
+      )
       const gatewayRefusal = response.headers[KIKO_GATEWAY_HEADER]
       if (gatewayRefusal !== undefined) return yield* yield* refusedByGateway(gatewayRefusal, response.status)
       if (response.status === 503) {
@@ -240,7 +246,10 @@ export const layer = Layer.effect(
         return yield* new ConnectionBlockedError({ reason: "unsupported_version", backendProtocol: health.value.protocol })
       if (health.value.protocol > KIKO_PROTOCOL)
         return yield* new ConnectionBlockedError({ reason: "app_outdated", backendProtocol: health.value.protocol })
-    })
+    }, Effect.timeoutOrElse({
+      duration: HEALTH_TIMEOUT,
+      orElse: () => Effect.fail(new ConnectionTransientError({ reason: "timeout" })),
+    }))
 
     /**
      * After a socket that never opened, asks why on an authenticated GET: the gateway's own refusal, or the backend
@@ -309,9 +318,7 @@ export const layer = Layer.effect(
 
     // ---- supervision ------------------------------------------------------------------------------------------------
 
-    const attempt = Effect.fn("Connection.attempt")(function* (attemptNo: number, onOpen: () => void) {
-      yield* SubscriptionRef.set(phase, { _tag: "Connecting", attempt: attemptNo, stage: "checking" })
-      const endpoint = yield* prepare()
+    const dial = Effect.fn("Connection.dial")(function* (endpoint: Endpoint, attemptNo: number, onOpen: () => void) {
       yield* checkHealth(endpoint)
       yield* SubscriptionRef.set(phase, { _tag: "Connecting", attempt: attemptNo, stage: "opening" })
       let opened = false
@@ -326,6 +333,12 @@ export const layer = Layer.effect(
       return yield* new ConnectionTransientError({ reason: "socket_closed" })
     })
 
+    const attempt = Effect.fn("Connection.attempt")(function* (attemptNo: number, onOpen: () => void) {
+      yield* SubscriptionRef.set(phase, { _tag: "Connecting", attempt: attemptNo, stage: "checking" })
+      const { endpoint, invalidated } = yield* prepare()
+      yield* Effect.raceFirst(dial(endpoint, attemptNo, onOpen), invalidated)
+    })
+
     const reconnectDelayMs = (attemptNo: number) =>
       Effect.map(Random.nextBetween(0.8, 1.2), (jitter) => Math.min(RECONNECT_FIRST_MS * 2 ** (attemptNo - 1), RECONNECT_MAX_MS) * jitter)
 
@@ -338,7 +351,10 @@ export const layer = Layer.effect(
         const result = yield* attempt(attemptNo, () => {
           openedAt = performance.now()
         }).pipe(Effect.result)
-        if (result._tag === "Success") continue
+        if (result._tag === "Success") {
+          attemptNo = 0
+          continue
+        }
         const error = result.failure
         if (error._tag === "ConnectionBlockedError") {
           yield* SubscriptionRef.set(phase, { _tag: "Blocked", error })
