@@ -34,6 +34,7 @@ export const fake = async (patch?: Record<string, unknown>) =>
     workersDev: Record<string, boolean>;
     buckets: string[];
     deletes: number;
+    clerkOutageFetches: number;
   };
 
 export const control = async (user: string, path: string, init: RequestInit = {}, deployment: ControlPlaneEnv = testEnv) =>

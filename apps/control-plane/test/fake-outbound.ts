@@ -21,6 +21,7 @@ interface FakeState {
   buckets: string[]
   deletes: number
   clerkRotated: boolean
+  clerkOutageFetches: number
 }
 
 export const API_TOKEN = "cf-api-token"
@@ -44,6 +45,7 @@ const initial = (): FakeState => ({
   buckets: [],
   deletes: 0,
   clerkRotated: false,
+  clerkOutageFetches: 0,
 })
 
 let state = initial()
@@ -76,6 +78,10 @@ export async function fakeOutbound(request: Request): Promise<Response> {
       delete (state as { reset?: boolean }).reset
     }
     return Response.json(state)
+  }
+  if (url.host === "clerk-down.test") {
+    state.clerkOutageFetches += 1
+    return outage()
   }
   if (url.host === "clerk.test" && url.pathname === "/.well-known/jwks.json") {
     // As slow as a real key fetch, so requests that arrive together overlap it.

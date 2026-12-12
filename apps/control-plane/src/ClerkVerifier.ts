@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema";
 
 const MAX_BEARER_TOKEN_BYTES = 8 * 1024;
 const KEYS_TIME_TO_LIVE = Duration.toMillis(Duration.hours(1));
-const UNKNOWN_KEY_COOLDOWN = Duration.toMillis(Duration.seconds(30));
+const REFETCH_COOLDOWN = Duration.toMillis(Duration.seconds(30));
 const FETCH_TIMEOUT = Duration.seconds(5);
 
 export interface ClerkUser {
@@ -28,6 +28,7 @@ export class ClerkDenied extends Schema.TaggedError<ClerkDenied, { readonly bran
 
 const ClerkClaims = Schema.Struct({ email: Schema.optionalKey(Schema.String) });
 
+const keysUnavailable = () => new ClerkDenied({ reason: "clerk_jwks_unavailable", status: 503 });
 const invalidToken = () => new ClerkDenied({ reason: "invalid_clerk_token", status: 401 });
 
 interface FetchedKeys {
@@ -37,7 +38,8 @@ interface FetchedKeys {
 
 /**
  * Verifies the Clerk session JWT on control-plane requests. Fetched key sets are kept per isolate for an hour, and
- * refetched at most every 30 s when a token names an unknown `kid`.
+ * refetched at most every 30 s when a token names an unknown `kid`. After a failed fetch, requests are refused with a
+ * 503 for 30 s instead of each waiting on Clerk again.
  *
  * Only fetched keys are shared between requests, never a fetch in flight: Workers cancels a request as hung when it
  * waits on I/O that another request started, so a request that finds no fresh keys fetches them itself.
@@ -53,14 +55,20 @@ export const layer = Layer.effect(
     const http = yield* HttpClient.HttpClient;
     const signature = yield* Signature.Signature;
     const keysByUrl = new Map<string, FetchedKeys>();
+    const failedAtByUrl = new Map<string, number>();
 
     const fetchKeys = Effect.fn("ClerkVerifier.fetchKeys")(function* (jwksUrl: string) {
+      const startedAt = yield* Clock.currentTimeMillis;
+      const failedAt = failedAtByUrl.get(jwksUrl);
+      if (failedAt !== undefined && startedAt - failedAt < REFETCH_COOLDOWN) return yield* keysUnavailable();
       const keySet = yield* http.get(jwksUrl, { headers: { accept: "application/json" } }).pipe(
         Effect.flatMap(HttpClientResponse.filterStatusOk),
         Effect.flatMap(HttpClientResponse.schemaBodyJson(Jwks.KeySet)),
         Effect.timeout(FETCH_TIMEOUT),
-        Effect.mapError(() => new ClerkDenied({ reason: "clerk_jwks_unavailable", status: 503 })),
+        Effect.tapError(() => Effect.sync(() => failedAtByUrl.set(jwksUrl, startedAt))),
+        Effect.mapError(keysUnavailable),
       );
+      failedAtByUrl.delete(jwksUrl);
       const fetched: FetchedKeys = { jwks: yield* Jwks.makeLocal(keySet), fetchedAt: yield* Clock.currentTimeMillis };
       keysByUrl.set(jwksUrl, fetched);
       return fetched;
@@ -83,7 +91,7 @@ export const layer = Layer.effect(
       const verified = yield* verifyWith(keys, token, issuer).pipe(
         Effect.catchTags({
           JoseError: (error) =>
-            error.reason._tag === "KeyNotFound" && now - keys.fetchedAt >= UNKNOWN_KEY_COOLDOWN
+            error.reason._tag === "KeyNotFound" && now - keys.fetchedAt >= REFETCH_COOLDOWN
               ? Effect.flatMap(fetchKeys(jwksUrl), (rotated) => verifyWith(rotated, token, issuer).pipe(Effect.mapError(invalidToken)))
               : Effect.fail(invalidToken()),
           SchemaError: () => Effect.fail(invalidToken()),

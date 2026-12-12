@@ -120,6 +120,20 @@ describe("C5 connect job", () => {
     expect((await backendAs(await clerkToken("user_rotation", testEnv.TEST_CLERK_ROTATED_PRIVATE_JWK))).status).toBe(200);
   });
 
+  it("refuses at once while Clerk's keys were just unreachable, and asks Clerk again after the cooldown", async () => {
+    const clerkDown = { ...testEnv, CLERK_JWKS_URL: "https://clerk-down.test/.well-known/jwks.json" };
+    const startsAt = Date.now();
+    const now = vi.spyOn(Date, "now").mockReturnValue(startsAt);
+    const statusAt = async (at: number) => {
+      now.mockReturnValue(at);
+      return (await control("user_outage", "/api/control/backend", {}, clerkDown)).status;
+    };
+    expect([await statusAt(startsAt), await statusAt(startsAt + 1_000)]).toEqual([503, 503]);
+    expect((await fake()).clerkOutageFetches).toBe(1);
+    expect(await statusAt(startsAt + 31_000)).toBe(503);
+    expect((await fake()).clerkOutageFetches).toBe(2);
+  });
+
   it("accepts a RUM batch without auth and refuses malformed ones", async () => {
     const post = (body: unknown) =>
       worker.fetch(new Request("https://app.kiko.works/api/control/rum", { method: "POST", body: JSON.stringify(body) }), testEnv);
