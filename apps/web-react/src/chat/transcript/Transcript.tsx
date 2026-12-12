@@ -240,6 +240,7 @@ export function Transcript({
     (anchorKey: string, reveal?: DisclosureRevealTarget) => {
       const viewport = scrollRef.current ?? listRef.current?.getScrollableNode() ?? null
       if (!viewport) return
+      listRef.current?.anchorVisibleContent({ key: anchorKey })
       const dist = distanceFromBottom(viewport.scrollTop, viewport.scrollHeight, viewport.clientHeight)
       if (dist > BOTTOM_THRESHOLD_PX) {
         followingRef.current = false
