@@ -63,6 +63,9 @@ const check = (name: string, ok: boolean, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`)
 }
 
+const pkg = (await (await fetch(`${ORIGIN}/api/control/backend-package`)).json()) as { ok: boolean; modules?: number; version?: string; error?: string }
+check("this deploy can update a backend: its packed backend reads and unpacks", pkg.ok && (pkg.modules ?? 0) > 1, pkg.ok ? `${pkg.modules} modules, v${pkg.version}` : (pkg.error ?? ""))
+
 const { sessionId, cookies } = await signIn()
 const browser = await chromium.launch()
 try {

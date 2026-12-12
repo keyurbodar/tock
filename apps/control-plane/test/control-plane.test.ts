@@ -365,10 +365,34 @@ describe("deploy with a pasted API token", () => {
     }
   });
 
+  it("says whether this deploy carries a backend package it can deploy", async () => {
+    const ask = (assets: Fetcher) => worker.fetch(new Request("https://app.kiko.works/api/control/backend-package"), { ...testEnv, ASSETS: assets });
+    const packaged = await ask(testEnv.ASSETS);
+    expect(packaged.status).toBe(200);
+    expect(await packaged.json()).toEqual({ ok: true, version: "0.3.0", modules: 2, bytes: expect.any(Number) });
+    const missing = await ask({ fetch: async () => new Response("not found", { status: 404 }) } as unknown as Fetcher);
+    expect(missing.status).toBe(503);
+    expect(await missing.json()).toEqual({ ok: false, error: "_bundles/kiko-server.bundle is not packaged in this deploy" });
+  });
+
+  it("reads Yuki's backend package in one asset read, so Cloudflare's 50-subrequest cap is never near", async () => {
+    const reads: string[] = [];
+    const assets = {
+      fetch: (url: string) => {
+        reads.push(new URL(url).pathname);
+        return testEnv.ASSETS.fetch(url);
+      },
+    } as unknown as Fetcher;
+    const { status } = await firstDeploy("user_one_read", {}, { ...testEnv, ASSETS: assets });
+    expect(status).toBe(200);
+    expect(reads.filter((path) => path.startsWith("/_bundles/"))).toEqual(["/_bundles/kiko-server.bundle"]);
+    expect((await fake()).uploads.at(-1)?.modules).toEqual([expect.stringMatching(/^index\.mjs [1-9]\d* B$/), expect.stringMatching(/^x\.wasm [1-9]\d* B$/)]);
+  });
+
   it("reports a missing or broken backend package as a platform fault", async () => {
     const assets = [
       async () => new Response("not found", { status: 404 }),
-      async (url: string) => (url.endsWith("manifest.json") ? Response.json({ mainModule: "other.mjs" }) : testEnv.ASSETS.fetch(url)),
+      async (url: string) => (url.endsWith("kiko-server.bundle") ? new Response(new Uint8Array([9, 0, 0, 0, 123])) : testEnv.ASSETS.fetch(url)),
     ];
     for (const fetch of assets) {
       const { status, body } = await firstDeploy("user_no_bundle", {}, { ...testEnv, ASSETS: { fetch } as unknown as Fetcher });

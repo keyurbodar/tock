@@ -16,7 +16,7 @@ interface FakeState {
   refreshError: string | null
   exchanges: Record<string, number>
   refreshes: string[]
-  uploads: Array<{ worker: string; fresh: boolean; bindings: string[] }>
+  uploads: Array<{ worker: string; fresh: boolean; bindings: string[]; modules: string[] }>
   workersDev: Record<string, boolean>
   buckets: string[]
   deletes: number
@@ -161,7 +161,8 @@ export async function fakeOutbound(request: Request): Promise<Response> {
           migrations?: unknown
           bindings: Array<{ name: string }>
         }
-        state.uploads.push({ worker: worker!, fresh: metadata.migrations !== undefined, bindings: metadata.bindings.map((b) => b.name) })
+        const modules = [...form.entries()].filter(([name]) => name !== "metadata").map(([name, part]) => `${name} ${(part as Blob).size} B`)
+        state.uploads.push({ worker: worker!, fresh: metadata.migrations !== undefined, bindings: metadata.bindings.map((b) => b.name), modules })
         state.workerExists = true
         return cf({ id: worker })
       }

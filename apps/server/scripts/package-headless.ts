@@ -1,26 +1,15 @@
 #!/usr/bin/env bun
 /**
- * Packages the headless Kiko server Worker bundle from `.headless-dist/` into
- * `apps/web-react/dist/_bundles/` (or `$HEADLESS_OUT_DIR` / argv[2], used by
- * `build:headless` to stage into `_bundles.tmp` and swap atomically) with:
+ * Packs the headless Kiko server Worker from `.headless-dist/` into one file, `kiko-server.bundle`, in
+ * `apps/web-react/dist/_bundles/` (or `$HEADLESS_OUT_DIR` / argv[2], used by `build:headless` to stage into
+ * `_bundles.tmp` and swap atomically); the control plane reads it in one subrequest (@kiko/protocol server-bundle). With:
  * - Single-source-of-truth `compatibility_date` & `compatibility_flags` from `wrangler.split.jsonc` (the deployed shape)
  * - Every emitted sidecar module (`.wasm`, `.mjs`, `.js`, `.bin`, `.txt`)
  * - Static + dynamic import verification so a missing module can never ship
  */
-import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { packServerBundle, SERVER_BUNDLE_FILE, type PackedModule } from "@kiko/protocol"
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { isAbsolute, resolve } from "node:path"
-
-interface PackagedModule {
-  readonly name: string
-  readonly contentType: string
-}
-
-interface HeadlessManifest {
-  readonly mainModule: "index.mjs"
-  readonly compatibilityDate: string
-  readonly compatibilityFlags: readonly string[]
-  readonly modules: readonly PackagedModule[]
-}
 
 const serverDir = resolve(import.meta.dir, "..")
 const distDir = resolve(serverDir, ".headless-dist")
@@ -318,14 +307,11 @@ if (!entries.includes("index.js")) {
   throw new Error("Expected .headless-dist/index.js from wrangler deploy --dry-run")
 }
 
-cpSync(resolve(distDir, "index.js"), resolve(outDir, "kiko-server.mjs"))
-
-const modules: PackagedModule[] = []
-for (const name of entries) {
-  if (name === "index.js") continue
-  cpSync(resolve(distDir, name), resolve(outDir, name))
-  modules.push({ name, contentType: contentTypeFor(name) })
-}
+const main = new Uint8Array(readFileSync(resolve(distDir, "index.js")))
+const modules: PackedModule[] = entries
+  .filter((name) => name !== "index.js")
+  .map((name) => ({ name, contentType: contentTypeFor(name), bytes: new Uint8Array(readFileSync(resolve(distDir, name))) }))
+const sources = new Map<string, Uint8Array>([["kiko-server.mjs", main], ...modules.map((m) => [m.name, m.bytes] as const)])
 
 // Verify every relative sidecar import in every packaged .mjs/.js file is present,
 // rejecting `../` escapes out of the flat bundle directory.
@@ -334,7 +320,7 @@ const packagedJsFiles = ["kiko-server.mjs", ...modules.map((m) => m.name).filter
 const escapes: string[] = []
 const missing: string[] = []
 for (const file of packagedJsFiles) {
-  const source = readFileSync(resolve(outDir, file), "utf8")
+  const source = new TextDecoder().decode(sources.get(file))
   for (const spec of extractSpecifiers(source)) {
     if (!SIDECAR_EXT.test(spec) || !isRelativeOrBare(spec)) continue
     if (spec.startsWith("../") || spec === "..") {
@@ -357,14 +343,10 @@ if (missing.length > 0) {
 }
 
 const { compatibilityDate, compatibilityFlags } = readWranglerConfig()
-const manifest: HeadlessManifest = {
-  mainModule: "index.mjs",
-  compatibilityDate,
-  compatibilityFlags,
-  modules,
-}
-
-writeFileSync(resolve(outDir, "manifest.json"), JSON.stringify(manifest, null, 2))
+const packed = packServerBundle({ compatibilityDate, compatibilityFlags, main, modules })
+// Workers Static Assets refuses a file over 25 MiB; fail here, not at upload time.
+if (packed.length > 25 * 1024 * 1024) throw new Error(`${SERVER_BUNDLE_FILE} is ${packed.length} bytes, over the 25 MiB asset limit`)
+writeFileSync(resolve(outDir, SERVER_BUNDLE_FILE), packed)
 console.log(
-  `[package-headless] Packaged kiko-server.mjs + ${modules.length} sidecar module(s) (compat ${compatibilityDate}): ${modules.map((m) => m.name).join(", ")}`,
+  `[package-headless] Packed kiko-server.mjs + ${modules.length} sidecar module(s) into ${SERVER_BUNDLE_FILE} (${(packed.length / 1024 / 1024).toFixed(1)} MB, compat ${compatibilityDate})`,
 )

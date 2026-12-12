@@ -224,6 +224,19 @@ const route = Effect.fn("ControlPlane.fetch")(function* (request: Request, env: 
     return json({ ok: true, service: "kiko-control-plane", releaseVersion: CURRENT_RELEASE.version, ...health });
   }
 
+  // Whether this deploy can deploy: the packed backend reads and unpacks (once per isolate). The production walk asks.
+  if (url.pathname === "/api/control/backend-package" && request.method === "GET") {
+    const loaded = yield* (yield* ServerBundle.ServerBundle).load(env.ASSETS).pipe(Effect.result);
+    return loaded._tag === "Failure"
+      ? json({ ok: false, error: loaded.failure.message }, 503)
+      : json({
+          ok: true,
+          version: env.KIKO_SERVER_VERSION,
+          modules: loaded.success.modules.length + 1,
+          bytes: loaded.success.modules.reduce((sum, module) => sum + module.bytes.length, loaded.success.mainModule.length),
+        });
+  }
+
   // Real-user monitoring is anonymous and unauthenticated (it is sent with sendBeacon during unload), so it carries
   // no user id: one data point per event, indexed by build.
   if (url.pathname === "/api/control/rum" && request.method === "POST") {

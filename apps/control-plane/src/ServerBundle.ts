@@ -1,6 +1,8 @@
+import { SERVER_BUNDLE_FILE, unpackServerBundle } from "@kiko/protocol";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { WorkerModule } from "./Cloudflare.js";
 
@@ -16,48 +18,29 @@ export class BundleMissing extends Schema.TaggedError<BundleMissing, { readonly 
   message: Schema.String,
 }) {}
 
-/** `_bundles/manifest.json`, written by `apps/server/scripts/package-headless.ts`. */
-const Manifest = Schema.Struct({
-  mainModule: Schema.Literal("index.mjs"),
-  compatibilityDate: Schema.String,
-  compatibilityFlags: Schema.Array(Schema.String),
-  modules: Schema.Array(Schema.Struct({ name: Schema.String, contentType: Schema.String })),
-});
-const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest));
-
-const read = (assets: Fetcher, name: string) =>
-  Effect.tryPromise({
-    try: async () => {
-      const res = await assets.fetch(`https://assets.local/_bundles/${encodeURIComponent(name)}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return new Uint8Array(await res.arrayBuffer());
-    },
-    catch: () => new BundleMissing({ message: `_bundles/${name} is not packaged in this deploy` }),
-  });
-
 /** Loads the bundle once per isolate; it is immutable for the life of a deploy. */
 export class ServerBundle extends Context.Service<
   ServerBundle,
   { readonly load: (assets: Fetcher) => Effect.Effect<HeadlessBundle, BundleMissing> }
 >()("@kiko/control-plane/ServerBundle") {}
 
+/** The packed backend (`_bundles/kiko-server.bundle`, written by apps/server/scripts/package-headless.ts), in one read. */
 const loadBundle = Effect.fnUntraced(function* (assets: Fetcher) {
-  const manifestBytes = yield* read(assets, "manifest.json");
-  const manifest = yield* decodeManifest(new TextDecoder().decode(manifestBytes)).pipe(
-    Effect.mapError(() => new BundleMissing({ message: "_bundles/manifest.json is invalid" })),
-  );
-  const [mainModule, modules] = yield* Effect.all(
-    [
-      read(assets, "kiko-server.mjs"),
-      Effect.forEach(manifest.modules, (spec) => Effect.map(read(assets, spec.name), (bytes): WorkerModule => ({ ...spec, bytes }))),
-    ],
-    { concurrency: "unbounded" },
-  );
+  const bytes = yield* Effect.tryPromise({
+    try: async () => {
+      const res = await assets.fetch(`https://assets.local/_bundles/${SERVER_BUNDLE_FILE}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return new Uint8Array(await res.arrayBuffer());
+    },
+    catch: () => new BundleMissing({ message: `_bundles/${SERVER_BUNDLE_FILE} is not packaged in this deploy` }),
+  });
+  const bundle = unpackServerBundle(bytes);
+  if (Option.isNone(bundle)) return yield* new BundleMissing({ message: `_bundles/${SERVER_BUNDLE_FILE} is not a packed backend` });
   return {
-    mainModule,
-    modules,
-    compatibilityDate: manifest.compatibilityDate,
-    compatibilityFlags: manifest.compatibilityFlags,
+    mainModule: bundle.value.main,
+    modules: bundle.value.modules,
+    compatibilityDate: bundle.value.compatibilityDate,
+    compatibilityFlags: bundle.value.compatibilityFlags,
   } satisfies HeadlessBundle;
 });
 

@@ -65,3 +65,4 @@ export const followupsOf = (args: Record<string, unknown>): readonly Followup[] 
 
 /** The main toast chat (Duet's "Claude" row): one fixed thread the agent row opens; it never shows in the channel list. */
 export const MAIN_THREAD_ID = "00000000-0000-4000-8000-000000000001"
+export * from "./server-bundle"

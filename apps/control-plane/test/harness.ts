@@ -33,7 +33,7 @@ export const fake = async (patch?: Record<string, unknown>) =>
   ).json()) as {
     exchanges: Record<string, number>;
     refreshes: string[];
-    uploads: Array<{ worker: string; fresh: boolean; bindings: string[] }>;
+    uploads: Array<{ worker: string; fresh: boolean; bindings: string[]; modules: string[] }>;
     workersDev: Record<string, boolean>;
     buckets: string[];
     deletes: number;
