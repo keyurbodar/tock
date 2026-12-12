@@ -13,6 +13,9 @@ export const isGatewayPath = (pathname: string): boolean =>
 /** A backend origin the gateway forwards to: a Worker on workers.dev, as every deploy creates. */
 const FORWARDABLE_ORIGIN = /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/;
 
+/** The sandbox every backend response opens in: scripts and forms run, but never with app.kiko.works' origin. */
+export const BACKEND_CONTENT_SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads";
+
 class BackendUnreachable extends Schema.TaggedError<BackendUnreachable, { readonly brand: unique symbol }>()("BackendUnreachable", {
   cause: Schema.Defect(),
 }) {}
@@ -75,6 +78,11 @@ export const forward = Effect.fn("Gateway.forward")(function* (request: Request,
   if (response.status === 530) return refuse("backend_unreachable", 502);
   const passed = new Response(response.body, response);
   passed.headers.delete("set-cookie");
+  // Whatever the backend serves now comes from app.kiko.works itself. A page among it (a visual, an uploaded or
+  // generated HTML file) must never run as this origin, where it could use the session: it opens sandboxed, in an
+  // opaque origin, the way the app's own visual frames already embed it.
+  passed.headers.append("content-security-policy", BACKEND_CONTENT_SANDBOX);
+  passed.headers.set("x-content-type-options", "nosniff");
   passed.headers.append("server-timing", `gateway-upstream;dur=${(yield* Clock.currentTimeMillis) - startedAt}`);
   return passed;
 });

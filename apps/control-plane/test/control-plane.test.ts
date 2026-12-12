@@ -511,7 +511,7 @@ describe("the /api gateway", () => {
     worker.fetch(new Request(`https://app.kiko.works${path}`, init), deployment);
   const own = "https://app.kiko.works";
 
-  it("passes a request to the session user's backend with its access key, never the app's cookies", async () => {
+  it("passes a request to the session user's backend with its access key, never the app's cookies, and sandboxes the answer", async () => {
     await stored("user_gw", "https://yuki.fake-sub.workers.dev");
     const res = await viaGateway("/api/v1/echo?page=2", {
       method: "POST",
@@ -530,6 +530,10 @@ describe("the /api gateway", () => {
     });
     expect(res.headers.get("x-backend")).toBe("yes");
     expect(res.headers.get("set-cookie")).toBeNull();
+    expect(res.headers.get("content-security-policy")).toBe(
+      "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads",
+    );
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(res.headers.get("server-timing")).toMatch(/^gateway-upstream;dur=\d+$/);
   });
 
