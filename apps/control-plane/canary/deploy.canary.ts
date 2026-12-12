@@ -1,5 +1,8 @@
 import { applyD1Migrations, env, runDurableObjectAlarm } from "cloudflare:test";
 // Vitest globals (canary/vitest.config.ts sets globals: true): this opt-in suite deploys real Workers and is not part of `vitest run`.
+import { storedKey } from "../test/harness";
+import { SERVER_BUNDLE_FILE, unpackServerBundle } from "@kiko/protocol";
+import * as Option from "effect/Option";
 import worker from "../src/index";
 import type { ControlPlaneEnv } from "../src/env";
 
@@ -11,6 +14,8 @@ const canary = env as unknown as ControlPlaneEnv & {
   CANARY_BASE: string;
   CANARY_COLD: string;
   CANARY_ACCOUNT_ID: string;
+  RUN_PREVIOUS: boolean;
+  RUN_BASE: boolean;
   CANARY_API_TOKEN: string;
 };
 const CF = `https://api.cloudflare.com/client/v4/accounts/${canary.CANARY_ACCOUNT_ID}/workers`;
@@ -75,10 +80,28 @@ const handshake = async (origin: string, accessKey: string) =>
 async function deleteWorker(name: string) {
   const res = await fetch(`${CF}/scripts/${name}?force=true`, { method: "DELETE", headers: cfHeaders });
   report("cleanup", { worker: name, status: res.status });
+  expect(res.ok || res.status === 404).toBe(true);
 }
 
 type Read = (file: string) => Promise<ArrayBuffer>;
-const readBranch: Read = async (file) => (await canary.ASSETS.fetch(`https://assets.local/_bundles/${file}`)).arrayBuffer();
+const readBranch: Read = async (file) => {
+  const bundle = await branchBundle();
+  if (file === "manifest.json") {
+    const { compatibilityDate, compatibilityFlags, modules } = bundle;
+    return new TextEncoder().encode(JSON.stringify({
+      compatibilityDate, compatibilityFlags, modules: modules.map(({ name, contentType }) => ({ name, contentType })),
+    })).buffer;
+  }
+  const bytes = file === "kiko-server.mjs" ? bundle.main : bundle.modules.find((mod) => mod.name === file)?.bytes;
+  if (!bytes) throw new Error("Missing bundle module");
+  return Uint8Array.from(bytes).buffer;
+};
+const loadBranch = async () => {
+  const res = await canary.ASSETS.fetch(`https://assets.local/_bundles/${SERVER_BUNDLE_FILE}`);
+  return Option.getOrThrow(unpackServerBundle(new Uint8Array(await res.arrayBuffer())));
+};
+let packed: ReturnType<typeof loadBranch> | undefined;
+const branchBundle = () => (packed ??= loadBranch());
 const readBase: Read = async (file) => (await fetch(`https://base-bundle.test/${file}`)).arrayBuffer();
 const upload = async (name: string, read: Read, fresh: boolean) => {
   const manifest = JSON.parse(new TextDecoder().decode(await read("manifest.json"))) as {
@@ -117,17 +140,25 @@ const upload = async (name: string, read: Read, fresh: boolean) => {
 };
 const readPrevious: Read = async (file) => (await fetch(`https://previous-bundle.test/${file}`)).arrayBuffer();
 
+let subdomain: string;
 let backend: { backendOrigin: string; accessKey: string } | null = null;
 
 beforeAll(async () => {
   if (!canary.CANARY_API_TOKEN || !canary.CANARY_ACCOUNT_ID) {
-    throw new Error("source /home/ubuntu/.capy/work/ryz/cf.env first (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID)");
+    throw new Error("Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID");
   }
+  const info = await fetch(`${CF}/subdomain`, { headers: cfHeaders });
+  const result = (await info.json()) as { result?: { subdomain: string } };
+  if (!info.ok || !result.result?.subdomain) throw new Error("Canary requires an existing workers.dev subdomain");
+  subdomain = result.result.subdomain;
   await applyD1Migrations(canary.AUTH_DB, canary.TEST_MIGRATIONS);
 });
 
 afterAll(async () => {
-  for (const name of [canary.BACKEND_WORKER_NAME, canary.CANARY_LEGACY, canary.CANARY_BASE, canary.CANARY_COLD]) await deleteWorker(name);
+  if (!subdomain) return;
+  const names = [canary.BACKEND_WORKER_NAME, canary.CANARY_LEGACY];
+  if (canary.RUN_BASE) names.push(canary.CANARY_BASE, canary.CANARY_COLD);
+  await Promise.all(names.map(deleteWorker));
 });
 
 describe("canary on real Cloudflare", () => {
@@ -159,8 +190,12 @@ describe("canary on real Cloudflare", () => {
       await sleep(1_000);
     }
     expect(job.state).toBe("done");
-    backend = job.backend!;
-    expect(backend.backendOrigin).toBe(`https://${canary.BACKEND_WORKER_NAME}.hubblock.workers.dev`);
+    expect(job.backend).toBeDefined();
+    expect(job.backend?.accessKey === undefined).toBe(true);
+    const accessKey = await storedKey("user_canary");
+    if (!accessKey) throw new Error("No deployed key in local D1");
+    backend = { backendOrigin: job.backend!.backendOrigin, accessKey };
+    expect(backend.backendOrigin).toBe(`https://${canary.BACKEND_WORKER_NAME}.${subdomain}.workers.dev`);
 
     const { cold } = await coldThenWarm(backend.backendOrigin, "fresh 0.3.0");
     expect(JSON.parse(cold.body)).toMatchObject({ ok: true, protocol: 4, version: "0.3.0" });
@@ -187,7 +222,8 @@ describe("canary on real Cloudflare", () => {
     const body = (await res.json()) as { ok: boolean; backend?: { accessKey: string; deployedVersion: string; healthy: boolean } };
     report("upgrade_response", { status: res.status, deployedVersion: body.backend?.deployedVersion, healthy: body.backend?.healthy });
     expect(res.status).toBe(200);
-    expect(body.backend?.accessKey).toBe(backend!.accessKey);
+    expect(body.backend?.accessKey === undefined).toBe(true);
+    expect((await storedKey("user_canary")) === backend!.accessKey).toBe(true);
     let version = "";
     for (let i = 0; i < 30 && version !== "0.3.1-canary"; i++) {
       version = ((await (await fetch(`${backend!.backendOrigin}/api/v1/health`)).json()) as { version: string }).version;
@@ -202,7 +238,7 @@ describe("canary on real Cloudflare", () => {
     expect(socket).toMatchObject({ status: 101, protocol: "kiko.v4", exit: "Success" });
   });
 
-  it("previous protocol: a v4 client is refused by a v3 backend, and the app's one-click update lands it on v4 in place", async () => {
+  it.skipIf(!canary.RUN_PREVIOUS)("previous protocol: a v4 client is refused by a v3 backend, and the app's one-click update lands it on v4 in place", async () => {
     expect(backend).not.toBeNull();
     await upload(canary.BACKEND_WORKER_NAME, readPrevious, false);
     let protocol = 0;
@@ -223,7 +259,8 @@ describe("canary on real Cloudflare", () => {
     const body = (await res.json()) as { error?: string; backend?: { accessKey: string } };
     report("one_click_update", { status: res.status, error: body.error });
     expect(res.status).toBe(200);
-    expect(body.backend?.accessKey).toBe(backend!.accessKey);
+    expect(body.backend?.accessKey === undefined).toBe(true);
+    expect((await storedKey("user_canary")) === backend!.accessKey).toBe(true);
     for (let i = 0; i < 30 && protocol !== 4; i++) {
       protocol = ((await (await fetch(`${backend!.backendOrigin}/api/v1/health`)).json()) as { protocol: number }).protocol;
       if (protocol !== 4) await sleep(2_000);
@@ -269,6 +306,8 @@ describe("canary on real Cloudflare", () => {
         await sleep(300);
       }
       const res = await deploy;
+      expect(res.status).toBe(200);
+      expect(outcomes.some((o) => o.version === version && o.handshake === 101)).toBe(true);
       report("socket_open_across_upgrade", { version, ...(await held) });
       report("upgrade_race", { version, deployStatus: res.status, outcomes: outcomes.filter((o, i, all) => i === 0 || JSON.stringify({ ...o, atMs: 0 }) !== JSON.stringify({ ...all[i - 1], atMs: 0 })) });
     }
@@ -302,7 +341,7 @@ describe("canary on real Cloudflare", () => {
     expect(still.status).toBe(200);
   });
 
-  it("cold isolate: this branch's bundle vs 44428255's, alternating, each on a freshly uploaded script", async () => {
+  it.skipIf(!canary.RUN_BASE)("cold isolate: this branch's bundle vs 44428255's, alternating, each on a freshly uploaded script", async () => {
     const sides = [
       { label: "base 44428255", name: canary.CANARY_BASE, read: readBase },
       { label: "branch", name: canary.CANARY_COLD, read: readBranch },
@@ -315,7 +354,7 @@ describe("canary on real Cloudflare", () => {
         body: JSON.stringify({ enabled: true }),
       });
       for (let i = 0; i < 40; i++) {
-        const res = await fetch(`https://${side.name}.hubblock.workers.dev/api/v1/health`).catch(() => null);
+        const res = await fetch(`https://${side.name}.${subdomain}.workers.dev/api/v1/health`).catch(() => null);
         if (res?.ok) break;
         await sleep(2_000);
       }
@@ -325,7 +364,7 @@ describe("canary on real Cloudflare", () => {
       for (const side of round % 2 === 0 ? sides : [...sides].reverse()) {
         await upload(side.name, side.read, false);
         await sleep(5_000);
-        const { cold, warmMedian } = await coldThenWarm(`https://${side.name}.hubblock.workers.dev`, `${side.label} round ${round}`);
+        const { cold, warmMedian } = await coldThenWarm(`https://${side.name}.${subdomain}.workers.dev`, `${side.label} round ${round}`);
         results[side.label]!.push(cold.ms - warmMedian);
       }
     }

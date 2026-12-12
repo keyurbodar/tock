@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { request as httpsRequest } from "node:https";
 import { fakeOutbound } from "../test/fake-outbound.ts";
 
-const suffix = Date.now().toString(36);
+const suffix = crypto.randomUUID().slice(0, 12);
 const apiToken = process.env.CLOUDFLARE_API_TOKEN ?? "";
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID ?? "";
 
@@ -35,6 +35,14 @@ export async function canaryOutbound(request: Request): Promise<Response> {
   if (url.host === "previous-bundle.test") return new Response(readFileSync(`${PREVIOUS_BUNDLES}${url.pathname}`));
   if (url.host === "api.cloudflare.com" && url.pathname.endsWith("/r2/buckets")) {
     return Response.json({ success: false, errors: [{ code: 10042, message: "R2 refused by the canary harness" }] }, { status: 403 });
+  }
+  // Keep this opt-in run scoped to the selected account and its randomly named Workers.
+  if (url.host === "api.cloudflare.com" && request.method !== "GET") {
+    const scripts = `/client/v4/accounts/${accountId}/workers/scripts/`;
+    const allowed = [CANARY.fresh, CANARY.legacy, CANARY.base, CANARY.cold];
+    if (!allowed.some((name) => url.pathname === scripts + name || url.pathname === scripts + name + "/subdomain")) {
+      throw new Error("Refusing a Cloudflare change outside the canary Workers");
+    }
   }
   // miniflare hands over its own Request class, which Node's fetch does not accept: pass the parts instead.
   return fetch(request.url, {

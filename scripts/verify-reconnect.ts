@@ -1,7 +1,7 @@
 /**
  * The reconnect path, end to end on a real backend: the app's socket drops mid-session, the backend changes while the
  * app cannot reach it, and once the app reconnects it shows the change without a reload.
- *   node scripts/verify-reconnect.ts [--app <web dist>] [--state <dir>]
+ *   node scripts/verify-reconnect.ts [--app <web dist>] [--state <dir>] [--split] (build apps/server first for --split)
  */
 import { spawn, type ChildProcess } from "node:child_process"
 import { mkdtempSync, readFileSync } from "node:fs"
@@ -35,8 +35,9 @@ const backend = {
   updatedAt: 1,
 }
 
+const config = process.argv.includes("--split") ? ["--config", "wrangler.split.jsonc"] : []
 const serve = (): ChildProcess =>
-  spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1", "--var", `KIKO_ACCESS_KEY:${KEY}`, "--persist-to", state], {
+  spawn("npx", ["wrangler", "dev", ...config, "--port", String(PORT), "--ip", "127.0.0.1", "--var", `KIKO_ACCESS_KEY:${KEY}`, "--persist-to", state], {
     cwd: join(here, "apps/server"),
     detached: true,
     stdio: "ignore",
@@ -74,6 +75,14 @@ const chatId = () => {
 const rpc = (tag: string, payload: unknown) =>
   new Promise<unknown>((resolve, reject) => {
     const socket = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, PROTOCOLS)
+    const deadline = setTimeout(() => {
+      reject(new Error(`${tag}: timed out`))
+      socket.close()
+    }, 20_000)
+    socket.addEventListener("close", () => {
+      clearTimeout(deadline)
+      reject(new Error(`${tag}: closed before replying`))
+    })
     socket.addEventListener("open", () => socket.send(JSON.stringify({ _tag: "Request", id: "1", tag, payload })))
     socket.addEventListener("message", (event) => {
       const frames = [JSON.parse(String(event.data))].flat() as Array<{ _tag: string; requestId?: string; exit?: { _tag: string; value?: unknown } }>

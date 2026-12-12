@@ -6,9 +6,9 @@ import { canaryOutbound, CANARY } from "./outbound.ts";
 
 /**
  * Real-Cloudflare canary: the control plane's own Worker and ConnectJob run locally (miniflare, local D1) and deploy
- * the real headless bundle to throwaway kiko-canary-ryz-* Workers in the account from cf.env. Only the OAuth token
+ * the real headless bundle to throwaway kiko-canary-ryz-* Workers in the account selected by CLOUDFLARE_ACCOUNT_ID. Only the OAuth token
  * endpoint (answered with the API token), Clerk's keys and R2 (refused, so no bucket is created) are faked.
- *   set -a; source /home/ubuntu/.capy/work/ryz/cf.env; set +a; bun run --cwd apps/control-plane canary
+ *   Build the web and server build:headless first. Export CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, then run bun run --cwd apps/control-plane canary.
  */
 export default defineConfig(async () => ({
   test: { include: ["canary/**/*.canary.ts"], globals: true, testTimeout: 600_000, hookTimeout: 300_000 },
@@ -27,6 +27,8 @@ export default defineConfig(async () => ({
           CANARY_BASE: CANARY.base,
           CANARY_COLD: CANARY.cold,
           CANARY_ACCOUNT_ID: CANARY.accountId,
+          RUN_PREVIOUS: Boolean(process.env.CANARY_PREVIOUS_BUNDLES),
+          RUN_BASE: Boolean(process.env.CANARY_BASE_BUNDLES),
           CANARY_API_TOKEN: CANARY.apiToken,
         },
         outboundService: canaryOutbound,

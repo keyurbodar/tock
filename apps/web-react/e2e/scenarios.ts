@@ -721,6 +721,19 @@ const rumBeacon: Scenario = {
   },
 }
 
+// Chromium navigation preload bypasses Playwright routes and fetches production HTML
+// against local chunks. Only disable it on the simulated origin. The direct network
+// scenario below exercises preload without routing.
+async function keepNavigationLocal(page: import("playwright").Page) {
+  await page.evaluate(async () => {
+    const registration = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("service worker did not install")), 5000)),
+    ])
+    await registration.navigationPreload?.disable()
+  })
+}
+
 /** Phase 5: the versioned shell worker lets a returning user reload offline and still get the app with their data. */
 const offlineReload: Scenario = {
   name: "offline-reload",
@@ -731,6 +744,7 @@ const offlineReload: Scenario = {
         await returningUser.setup(context)
         await context.addInitScript((hot) => localStorage.setItem("kiko:l0:v2", hot), JSON.stringify({
           v: 1,
+          owner: returningUser.backend.backendOrigin,
           schemaVersion: 5,
           savedAt: Date.now(),
           sessions: [{ id: "main", title: "Yuki", updatedAt: Date.now() }, { id: "chan-1", title: "Offline channel", updatedAt: Date.now() - 1 }],
@@ -742,10 +756,7 @@ const offlineReload: Scenario = {
     })
     const { page, context } = session
     await page.locator("aside").first().waitFor({ timeout: 10_000 })
-    const worker = await page.evaluate(() =>
-      Promise.race([navigator.serviceWorker.ready.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000))]),
-    )
-    assert(worker, "no service worker took control within 5 s")
+    await keepNavigationLocal(page)
     // A second online load runs under the worker, which keeps the lazy shell chunks it fetches.
     await page.reload()
     await page.locator("aside").first().waitFor({ timeout: 10_000 })
@@ -836,6 +847,7 @@ const cachedThreadOnOpen: Scenario = {
         }),
     )
     assert(seeded === 70, "could not seed the read model")
+    await keepNavigationLocal(page)
     await page.goto(new URL("/c/chan-cached-69", page.url()).href)
     await expectText({ ...session, startedAt: Date.now() }, "Cached words in thread 69", 5_000)
   },
