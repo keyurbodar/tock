@@ -56,7 +56,7 @@ export type StorageOp =
   | { readonly kind: "put"; readonly store: StoreName; readonly key: string; readonly value: unknown }
   | { readonly kind: "del"; readonly store: StoreName; readonly key: string }
   | { readonly kind: "all"; readonly store: StoreName }
-  | { readonly kind: "bootSnapshot"; readonly activeThreadId?: string; readonly tailLimit?: number }
+  | { readonly kind: "bootSnapshot"; readonly owner: string; readonly activeThreadId?: string; readonly tailLimit?: number }
   | { readonly kind: "appendEntries"; readonly sessionId: string; readonly entries: readonly unknown[]; readonly options?: AppendEntriesOptions }
   | { readonly kind: "getThreadTail"; readonly sessionId: string; readonly limit?: number }
   | { readonly kind: "putThreadHeights"; readonly sessionId: string; readonly heights: Readonly<Record<string, number>> }
@@ -229,6 +229,20 @@ async function readThreadTailFromStore(
     }
     req.onerror = () => reject(req.error ?? new Error("Cursor failed"))
   })
+}
+
+/** Every cached row belongs to one backend and user. Another owner's cache is dropped before anything is read from it. */
+const OWNED_STORES = ["sessions", "thread_meta", "thread_entries", "drafts", "outbox"] as const
+
+async function adoptOwner(db: IDBDatabase, owner: string): Promise<void> {
+  const read = createTx(db, "meta", "readonly")
+  const current = await reqPromise<unknown>(read.objectStore("meta").get("owner"))
+  if (current === owner) return
+  const tx = createTx(db, [...OWNED_STORES, "meta"], "readwrite", "strict")
+  for (const store of OWNED_STORES) tx.objectStore(store).clear()
+  tx.objectStore("meta").delete("olderSettled")
+  tx.objectStore("meta").put(owner, "owner")
+  await txDone(tx)
 }
 
 async function execBootSnapshot(db: IDBDatabase, activeThreadId?: string, tailLimit = 100): Promise<BootSnapshotResult> {
@@ -434,6 +448,7 @@ export async function executeStorageOp(op: StorageOp): Promise<unknown> {
 
   switch (op.kind) {
     case "bootSnapshot":
+      await adoptOwner(db, op.owner)
       return execBootSnapshot(db, op.activeThreadId, op.tailLimit)
 
     case "appendEntries":

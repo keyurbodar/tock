@@ -36,6 +36,15 @@ export const CloudflareAccount = Schema.Struct({
 export type CloudflareAccount = typeof CloudflareAccount.Type
 
 /** A user's deployed backend, as the control plane hands it to the web app. */
+/** `GET /api/control/health`: the deployed web build and backend release. */
+export const ControlPlaneHealth = Schema.Struct({
+  webBuildId: Schema.NullOr(Schema.String),
+  latestServerVersion: Schema.String,
+  cfOAuthClientId: Schema.String,
+  cfOAuthRedirectUri: Schema.String,
+})
+export type ControlPlaneHealth = typeof ControlPlaneHealth.Type
+
 export const ConnectedBackend = Schema.Struct({
   backendOrigin: Schema.String,
   accessKey: Schema.String,

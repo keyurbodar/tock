@@ -104,10 +104,12 @@ export const idb = {
   all: <T>(store: StoreName) => dispatch<T[]>({ kind: "all", store }, []),
 
   // IDB v3 fast-path APIs
-  bootSnapshot: <TSession = unknown, TOutbox = unknown, TEntry = unknown>(activeThreadId?: string, tailLimit?: number) =>
+  /** Reads the boot cache for `owner` (the backend and user it belongs to); another owner's cache is dropped first. */
+  bootSnapshot: <TSession = unknown, TOutbox = unknown, TEntry = unknown>(owner: string, activeThreadId?: string, tailLimit?: number) =>
     dispatch<BootSnapshotResult<TSession, TOutbox, TEntry>>(
       {
         kind: "bootSnapshot",
+        owner,
         ...(activeThreadId !== undefined ? { activeThreadId } : {}),
         ...(tailLimit !== undefined ? { tailLimit } : {}),
       },

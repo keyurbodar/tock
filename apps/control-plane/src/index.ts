@@ -1,6 +1,7 @@
-import { CURRENT_RELEASE, isTimeZone, RumBatch, type ConnectedBackend } from "@kiko/protocol";
+import { CURRENT_RELEASE, isTimeZone, RumBatch, type ConnectedBackend, type ControlPlaneHealth } from "@kiko/protocol";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Backends from "./Backends.js";
 import * as ClerkVerifier from "./ClerkVerifier.js";
@@ -98,6 +99,14 @@ const toConnected = (record: Backends.BackendRecord, latestVersion: string): Con
   updateAvailable: record.deployedVersion !== latestVersion,
   updatedAt: record.updatedAt,
 });
+
+const BuildMeta = Schema.Struct({ buildId: Schema.String });
+
+/** The id of the web build these assets were deployed with; null when the build left no build-meta.json. */
+const webBuildId = (assets: Fetcher) =>
+  Effect.promise(() => assets.fetch("https://assets.local/build-meta.json").then((res) => (res.ok ? res.text() : ""))).pipe(
+    Effect.map((text) => Option.getOrNull(Option.map(Schema.decodeOption(Schema.fromJsonString(BuildMeta))(text), (meta) => meta.buildId))),
+  );
 
 const JOB_ROUTE = /^\/api\/control\/jobs\/([0-9a-f]{32})(\/account|\/retry)?$/;
 
@@ -212,14 +221,13 @@ const route = Effect.fn("ControlPlane.fetch")(function* (request: Request, env: 
   }
 
   if (url.pathname === "/api/control/health" && request.method === "GET") {
-    return json({
-      ok: true,
-      service: "kiko-control-plane",
+    const health: ControlPlaneHealth = {
+      webBuildId: yield* webBuildId(env.ASSETS),
       latestServerVersion: env.KIKO_SERVER_VERSION,
-      releaseVersion: CURRENT_RELEASE.version,
       cfOAuthClientId: env.CF_OAUTH_CLIENT_ID,
       cfOAuthRedirectUri: env.CF_OAUTH_REDIRECT_URI,
-    });
+    };
+    return json({ ok: true, service: "kiko-control-plane", releaseVersion: CURRENT_RELEASE.version, ...health });
   }
 
   // Real-user monitoring is anonymous and unauthenticated (it is sent with sendBeacon during unload), so it carries

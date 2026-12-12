@@ -10,7 +10,8 @@ import { PERSISTED_QUERY_PREFIX } from "~/lib/query-cache"
 import * as AuthSession from "./AuthSession"
 import * as BackendConfig from "./BackendConfig"
 import * as BackendSync from "./BackendSync"
-import { ControlPlane, ControlPlaneError, type ControlPlaneHealth } from "./ControlPlane"
+import type { ControlPlaneHealth } from "@kiko/protocol"
+import { ControlPlane, ControlPlaneError } from "./ControlPlane"
 
 const KEY = `pk_test_${btoa("clerk.example.test$")}`
 const HOT_SNAPSHOT_KEY = "kiko:l0:v2"

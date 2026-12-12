@@ -1,3 +1,4 @@
+import { reloadPage } from "~/lib/reload"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -89,6 +90,17 @@ export const layer = Layer.effect(
         clearPersistedQueries()
       })
     })
+
+    // The page holds the previous backend's threads in memory; a different backend starts from a fresh document,
+    // whose boot drops that backend's cache (idb owner, hot snapshot owner).
+    yield* config.connectionChanges.pipe(
+      Stream.map(Option.map((backend) => backend.backendOrigin)),
+      Stream.changes,
+      Stream.zipWithPrevious,
+      Stream.filter(([previous, next]) => Option.isSome(Option.flatten(previous)) && Option.isSome(next)),
+      Stream.runForEach(() => Effect.sync(() => reloadPage("backend-switched"))),
+      Effect.forkScoped,
+    )
 
     yield* SubscriptionRef.changes(auth.state).pipe(
       Stream.changesWith(sameAuth),
