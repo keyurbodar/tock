@@ -100,6 +100,24 @@ const restartedOnboarding: Scenario = {
   },
 }
 
+/** The stylesheet the Link header preloads (replayed as 103 Early Hints) is the one the document uses: fetched once, not twice. */
+const stylesheetFetchedOnce: Scenario = {
+  name: "stylesheet-fetched-once",
+  covers: "TOCA-14 lever 5: the Early Hints style preload matches the document's crossorigin preload",
+  run: async ({ open }) => {
+    const session = await open({ direct: true })
+    const warnings: string[] = []
+    session.page.on("console", (message) => {
+      if (message.type() === "warning" && /preload .* is not used because the request credentials mode does not match/.test(message.text())) warnings.push(message.text())
+    })
+    await session.page.waitForLoadState("load")
+    await session.page.waitForTimeout(1_500)
+    const css = session.requests.map((request) => new URL(request.url()).pathname).filter((path) => /^\/assets\/index-[\w-]+\.css$/.test(path))
+    assert(css.length === 1, `the app stylesheet was fetched ${css.length} times: ${JSON.stringify(css)}`)
+    assert(warnings.length === 0, `Chromium discarded a mismatched style preload: ${warnings[0]}`)
+  },
+}
+
 /** The app is installable: a web manifest that starts at / in its own window, with icons the browser can fetch. */
 const webManifest: Scenario = {
   name: "web-manifest",
@@ -929,6 +947,7 @@ export const scenarios: Scenario[] = [
   offlineReload,
   offlineOpenRealNetwork,
   webManifest,
+  stylesheetFetchedOnce,
   evictedConnectedUser,
   evictedUserWithoutProvider,
   restartedOnboarding,

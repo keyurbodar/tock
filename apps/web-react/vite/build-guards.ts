@@ -128,7 +128,7 @@ export function earlyHintsHeaders(outDir: string): Plugin {
       const font = Object.keys(bundle).find((file) => /assets\/allo-latin-[\w-]{8}\.woff2$/.test(file))
       links = [
         `</${entry.fileName}>; rel=modulepreload`,
-        ...css.map((file) => `</${file}>; rel=preload; as=style`),
+        ...css.map((file) => `</${file}>; rel=preload; as=style; crossorigin`),
         ...(font ? [`</${font}>; rel=preload; as=font; type="font/woff2"; crossorigin`] : []),
       ]
     },
