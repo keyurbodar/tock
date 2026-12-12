@@ -97,6 +97,27 @@ describe("catalog RPCs", () => {
     kiko.close();
   });
 
+  it("lists a skills repo from its plugin marketplace while GitHub's API refuses Cloudflare's shared IPs", async () => {
+    const raw = "https://raw.githubusercontent.com/acme/skills/main/";
+    vi.spyOn(globalThis, "fetch").mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new Request(input as RequestInfo, init).url;
+      if (url.startsWith("https://api.github.com/")) return Response.json({ message: "API rate limit exceeded" }, { status: 403 });
+      if (url === `${raw}.claude-plugin/marketplace.json`) {
+        return Response.json({ plugins: [{ name: "team", skills: ["./skills/deal-review", "./skills/forecast/", "./docs/guide"] }, { name: "other" }] });
+      }
+      if (url === `${raw}skills/deal-review/SKILL.md`) return new Response("---\nname: Deal Review\ndescription: Review open deals\n---\n# Deal review");
+      if (url === `${raw}skills/forecast/SKILL.md`) return new Response("---\nname: Forecast\ndescription: Quarter forecast\n---\n# Forecast");
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch);
+    const kiko = await connect("rpc-catalog-marketplace@test");
+    const source = await kiko.call("catalog.sources.add", { kind: "github-skills", label: "Team skills", url: "https://github.com/acme/skills" });
+    expect(source).toMatchObject({ itemCount: 2 });
+    expect((await kiko.call("catalog.explore", { kind: "skill" })).items.map((item) => item.slug)).toEqual(
+      expect.arrayContaining(["deal-review", "forecast"]),
+    );
+    kiko.close();
+  });
+
   it("refuses a source it does not know or cannot read", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((async () => {
       throw new TypeError("fetch failed");

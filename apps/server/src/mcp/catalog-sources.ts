@@ -24,6 +24,12 @@ import {
 } from "./catalog-normalize.js";
 import { githubHeaders, parseGitHubRepoUrl, parseMcpJsonConnectors } from "./catalog-shared.js";
 
+/** The skill paths a Claude plugin marketplace lists (`plugins[].skills`, e.g. `./skills/pdf`). */
+const decodeMarketplaceSkills = decodeJsonOr(
+  Schema.Struct({ plugins: Schema.Array(Schema.Struct({ skills: Schema.optionalKey(Schema.Array(Schema.String)) })) }),
+  { plugins: [] },
+);
+
 const decodeManifestObject = decodeJsonOr(
   Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown)),
   null,
@@ -289,6 +295,32 @@ export function makeSourceFetchers({
     return { notModified: false, items, etag: apiRes.headers.get("etag"), commitSha, warningCount };
   });
 
+  /**
+   * The skill folders under `skillsRoot` that the repo's `.claude-plugin/marketplace.json` lists, read from
+   * raw.githubusercontent.com. Empty when the repo has no marketplace. Cloudflare's shared egress IPs exhaust GitHub's
+   * unauthenticated API limit (measured: 5 of 6 calls answered 403), so a listing the API isn't needed for is read raw.
+   */
+  const listMarketplaceSkillDirs = Effect.fnUntraced(function* (
+    gh: { readonly owner: string; readonly repo: string; readonly ref: string },
+    skillsRoot: string,
+  ) {
+    if (!(yield* guards.recordSubrequest(1)).allowed) return [];
+    const res = yield* httpFetch(
+      `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${gh.ref}/.claude-plugin/marketplace.json`,
+      { headers: { "user-agent": "kiko-agent" } },
+    );
+    if (!res.ok) return [];
+    const marketplace = decodeMarketplaceSkills(yield* Effect.promise(() => res.text()));
+    const paths = new Set(
+      marketplace.plugins.flatMap((plugin) =>
+        (plugin.skills ?? []).map((path) => path.replace(/^\.\//, "").replace(/\/+$/, "")),
+      ),
+    );
+    return [...paths]
+      .filter((path) => path.startsWith(`${skillsRoot}/`) && !path.slice(skillsRoot.length + 1).includes("/"))
+      .map((path) => ({ name: path.slice(skillsRoot.length + 1), path }));
+  });
+
   const fetchGitHubSkills = Effect.fnUntraced(function* (
     source: SourceRow,
     etag: string | null,
@@ -296,20 +328,29 @@ export function makeSourceFetchers({
     const gh = parseGitHubRepoUrl(source.url);
     if (!gh) throw new Error("invalid_github_skills_url");
     const commitSha = yield* fetchGitHubCommitSha(gh.owner, gh.repo, gh.ref);
-    if (!(yield* guards.recordSubrequest(1)).allowed) throw new Error("subrequest_budget_exceeded");
-    const listUrl = `https://api.github.com/repos/${gh.owner}/${gh.repo}/contents/${gh.subpath || "skills"}?ref=${gh.ref}`;
-    const listRes = yield* httpFetch(listUrl, {
-      headers: githubHeaders(env, etag),
-    });
-    if (listRes.status === 304)
-      return { notModified: true, etag: listRes.headers.get("etag"), commitSha };
-    if (!listRes.ok) throw new Error(`github_skills_http_${listRes.status}`);
-    const entries = (yield* Effect.promise(() => listRes.json())) as Array<{
-      name: string;
-      type: string;
-      path: string;
-    }>;
-    const dirs = Array.isArray(entries) ? entries.filter((e) => e.type === "dir").slice(0, 16) : [];
+    const skillsRoot = gh.subpath || "skills";
+    const listed = yield* listMarketplaceSkillDirs(gh, skillsRoot);
+    let listEtag: string | null = null;
+    let dirs: ReadonlyArray<{ readonly name: string; readonly path: string }>;
+    if (listed.length > 0) {
+      dirs = listed.slice(0, 16);
+    } else {
+      if (!(yield* guards.recordSubrequest(1)).allowed) throw new Error("subrequest_budget_exceeded");
+      const listRes = yield* httpFetch(
+        `https://api.github.com/repos/${gh.owner}/${gh.repo}/contents/${skillsRoot}?ref=${gh.ref}`,
+        { headers: githubHeaders(env, etag) },
+      );
+      if (listRes.status === 304)
+        return { notModified: true, etag: listRes.headers.get("etag"), commitSha };
+      if (!listRes.ok) throw new Error(`github_skills_http_${listRes.status}`);
+      const entries = (yield* Effect.promise(() => listRes.json())) as Array<{
+        name: string;
+        type: string;
+        path: string;
+      }>;
+      listEtag = listRes.headers.get("etag");
+      dirs = Array.isArray(entries) ? entries.filter((e) => e.type === "dir").slice(0, 16) : [];
+    }
     let warningCount = 0;
     const loaded = yield* Effect.forEach(
       dirs,
@@ -362,7 +403,7 @@ export function makeSourceFetchers({
     return {
       notModified: false,
       items: loaded.filter((x): x is CatalogItem => x !== null),
-      etag: listRes.headers.get("etag"),
+      etag: listEtag,
       commitSha,
       warningCount,
     };
