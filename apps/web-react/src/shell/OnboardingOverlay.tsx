@@ -244,7 +244,7 @@ export function OnboardingOverlay({
   onNavigateExplore,
   onClearCallbackUrl,
 }: OnboardingOverlayProps) {
-  const { enabled, state: authState, hintUserId, isLoaded, isSignedIn, userId, backend, getToken, openSignIn, refreshBackend, signOut } =
+  const { enabled, state: authState, hintUserId, isLoaded, isSignedIn, userId, backend, getToken, openSignIn, preloadSignIn, refreshBackend, signOut } =
     useKikoAuth()
   const authNotice = signInNotice(authState, hintUserId)
   // Onboarding is on screen: the cached-app L0 paint must not cover it.
@@ -253,25 +253,15 @@ export function OnboardingOverlay({
   const [step, setStep] = useState(0)
   const [emailMode, setEmailMode] = useState(false)
   const [email, setEmail] = useState("")
-  const [pendingSignIn, setPendingSignIn] = useState<{ readonly email?: string } | null>(null)
-
-  // If user clicks Sign in before Clerk finishes hydrating, launch sign-in the instant isLoaded turns true.
-  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- opens the Clerk sign-in requested before Clerk finished loading
-  useEffect(() => {
-    if (pendingSignIn && isLoaded && !isSignedIn) {
-      const opts = pendingSignIn
-      setPendingSignIn(null)
-      openSignIn(opts.email ? { email: opts.email } : undefined)
-    }
-  }, [pendingSignIn, isLoaded, isSignedIn, openSignIn])
-
+  const [signIn, setSignIn] = useState<"idle" | "opening" | "failed">("idle")
   const triggerSignIn = (opts?: { readonly email?: string }) => {
-    if (!isLoaded) {
-      setPendingSignIn(opts ?? {})
-      return
-    }
-    openSignIn(opts)
+    setSignIn("opening")
+    openSignIn(opts).then(
+      () => setSignIn("idle"),
+      () => setSignIn("failed"),
+    )
   }
+  const signInLabel = (idle: string) => (signIn === "opening" ? "Opening sign-in…" : signIn === "failed" ? "Try again" : idle)
 
   // Step 1 — Cloudflare OAuth / API token connect state
   const [cfPhase, setCfPhase] = useState<"idle" | "redirecting" | "exchanging" | "deploying" | "choose_account">("idle")
@@ -692,6 +682,16 @@ export function OnboardingOverlay({
               </p>
 
               {authNotice && <SignInNotice notice={authNotice} />}
+              {signIn === "failed" && !authNotice && (
+                <SignInNotice
+                  notice={{
+                    title: "Sign-in didn't open",
+                    detail: "Yuki couldn't reach the sign-in service (clerk.kiko.works). Check your connection, then try again.",
+                    retry: false,
+                    blocking: false,
+                  }}
+                />
+              )}
               {authNotice?.blocking ? null : !isSignedIn ? (
                 emailMode ? (
                   <div className="flex flex-col gap-2">
@@ -714,9 +714,10 @@ export function OnboardingOverlay({
                       type="button"
                       disabled={!email.includes("@")}
                       onClick={() => triggerSignIn({ email })}
+                      onPointerEnter={preloadSignIn}
                       className="inline-flex h-10 w-full cursor-pointer items-center justify-center rounded-[var(--yk-radius-pill)] border-0 text-body font-medium text-white transition-colors duration-base [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)] disabled:cursor-default disabled:opacity-45"
                     >
-                      {pendingSignIn ? "Opening sign-in…" : "Continue"}
+                      {signInLabel("Continue")}
                     </button>
                     <button
                       type="button"
@@ -731,9 +732,11 @@ export function OnboardingOverlay({
                     <button
                       type="button"
                       onClick={() => triggerSignIn()}
+                      onPointerEnter={preloadSignIn}
+                      onPointerDown={preloadSignIn}
                       className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[var(--yk-radius-pill)] border-0 text-body font-medium text-white transition-colors duration-base [background:var(--yk-btn-primary)] hover:[background:var(--yk-btn-primary-hover)]"
                     >
-                      {pendingSignIn ? "Opening sign-in…" : "Continue with Google"}
+                      {signInLabel("Continue with Google")}
                     </button>
                     <button
                       type="button"

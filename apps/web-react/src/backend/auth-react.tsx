@@ -5,7 +5,7 @@ import { Suspense } from "react"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { lazyChunk } from "~/lib/chunkReloadGuard"
 import { runtime } from "~/lib/runtime"
-import { getAuthToken, openSignIn, refreshBackend, signOut } from "./actions"
+import { getAuthToken, openSignIn, preloadSignIn, refreshBackend, signOut } from "./actions"
 import { authStateAtom, backendConfigAtom, backendSyncingAtom, latestWebBuildIdAtom, sessionHintAtom } from "./atoms"
 import { AuthSession, type AuthState } from "./AuthSession"
 import type { StoredBackend } from "./BackendConfig"
@@ -45,7 +45,8 @@ export interface KikoAuth {
   readonly latestWebBuildId: string | null
   readonly webUpdateAvailable: boolean
   readonly getToken: () => Promise<string | null>
-  readonly openSignIn: (options?: { readonly email?: string }) => void
+  readonly openSignIn: (options?: { readonly email?: string }) => Promise<void>
+  readonly preloadSignIn: () => void
   readonly refreshBackend: () => Promise<StoredBackend | null>
   readonly signOut: () => Promise<void>
 }
@@ -73,6 +74,7 @@ export function useKikoAuth(): KikoAuth {
     webUpdateAvailable: latestWebBuildId !== null,
     getToken: getAuthToken,
     openSignIn: (options) => openSignIn(options?.email),
+    preloadSignIn,
     refreshBackend,
     signOut,
   }

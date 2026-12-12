@@ -52,7 +52,8 @@ backend.http = (url) => {
 const clerkCalls: string[] = []
 const clerk: ClerkHandle = {
   getToken: async () => "jwt-1",
-  openSignIn: (email) => void clerkCalls.push(`open ${email ?? "-"}`),
+  openSignIn: async (email) => void clerkCalls.push(`open ${email ?? "-"}`),
+  preloadSignIn: () => undefined,
   signOut: async () => void clerkCalls.push("signOut"),
 }
 
@@ -93,11 +94,11 @@ describe("sign-in actions", () => {
   })
 
   it("open sign-in once Clerk is attached, and sign out through it", async () => {
-    openSignIn("ada@example.test")
+    const opening = openSignIn("ada@example.test")
     await new Promise((resolve) => setTimeout(resolve, 5))
     expect(clerkCalls).toEqual([])
     await withAuth((auth) => auth.attachClerk(clerk))
-    await until(() => clerkCalls.length === 1)
+    await opening
     await signOut()
     expect(clerkCalls).toEqual(["open ada@example.test", "signOut"])
   })

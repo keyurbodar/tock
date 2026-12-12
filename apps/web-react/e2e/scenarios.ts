@@ -141,6 +141,72 @@ const secondVisitFromCache: Scenario = {
   },
 }
 
+const CLERK_UI = /\/npm\/@clerk\/ui@/
+const signInOpens = async (page: import("playwright").Page) => {
+  await page.getByRole("button", { name: "Continue with Google" }).click({ timeout: 15_000 })
+  await page.locator(".cl-rootBox, .cl-signIn-root, .cl-modalBackdrop").first().waitFor({ timeout: 8_000 })
+}
+
+/** Sign-in opens even when the network or an extension blocks Clerk's CDN copy of its UI: the UI ships from this origin. */
+const signInUiBlocked: Scenario = {
+  name: "sign-in-ui-blocked",
+  covers: "incident 2026-12-12: Continue with Google did nothing while clerk.kiko.works/npm/@clerk/ui was blocked",
+  run: async ({ open }) => {
+    const { page } = await open({
+      setup: async (context) => {
+        await context.route(CLERK_UI, (route) => route.abort("blockedbyclient"))
+      },
+    })
+    await signInOpens(page)
+  },
+}
+
+/**
+ * A returning user of the previous production build (44428255), with exactly the storage it leaves and its stale Clerk
+ * session cookie, loads this build and signs in (incident 2026-12-12: the click opened nothing on 3e7f80f5).
+ */
+const upgradeFromPreviousBuild: Scenario = {
+  name: "upgrade-from-previous-build",
+  covers: "operator rule 0c: a returning user of an earlier build just works",
+  run: async ({ open }) => {
+    const previous = readFileSync(new URL("./previous-build-storage.json", import.meta.url), "utf8")
+    const { page } = await open({
+      setup: async (context) => {
+        await context.addCookies(sessionCookie("user_ret"))
+        const seeder = await context.newPage()
+        await seeder.route("https://app.kiko.works/__seed", (route) => route.fulfill({ body: "<html></html>", contentType: "text/html" }))
+        await seeder.goto("https://app.kiko.works/__seed")
+        await seeder.evaluate(async (raw) => {
+          const seed = JSON.parse(raw) as {
+            readonly local: Record<string, string>
+            readonly idb: Record<string, { readonly version: number; readonly stores: Record<string, { readonly keyPath: string | null; readonly rows: [IDBValidKey, unknown][] }> }>
+          }
+          for (const [key, value] of Object.entries(seed.local)) localStorage.setItem(key, value)
+          for (const [name, db] of Object.entries(seed.idb)) {
+            await new Promise<void>((resolve, reject) => {
+              const request = indexedDB.open(name, db.version)
+              request.onupgradeneeded = () => {
+                for (const [store, spec] of Object.entries(db.stores)) {
+                  const created = request.result.createObjectStore(store, spec.keyPath ? { keyPath: spec.keyPath } : undefined)
+                  for (const [key, value] of spec.rows) if (spec.keyPath) created.put(value)
+                  else created.put(value, key)
+                }
+              }
+              request.onsuccess = () => {
+                request.result.close()
+                resolve()
+              }
+              request.onerror = () => reject(request.error)
+            })
+          }
+        }, previous)
+        await seeder.close()
+      },
+    })
+    await signInOpens(page)
+  },
+}
+
 /** The app is installable: a web manifest that starts at / in its own window, with icons the browser can fetch. */
 const webManifest: Scenario = {
   name: "web-manifest",
@@ -970,6 +1036,8 @@ export const scenarios: Scenario[] = [
   offlineReload,
   offlineOpenRealNetwork,
   webManifest,
+  signInUiBlocked,
+  upgradeFromPreviousBuild,
   stylesheetFetchedOnce,
   secondVisitFromCache,
   evictedConnectedUser,

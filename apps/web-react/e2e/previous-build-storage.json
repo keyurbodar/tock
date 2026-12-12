@@ -1,0 +1,57 @@
+{
+ "build": "44428255",
+ "capturedFrom": "a signed-in session of the 44428255 production build with a backend",
+ "local": {
+  "kiko.backend.config.v1": "{\"backendOrigin\":\"https://kiko.deleted-backend.workers.dev\",\"accessKey\":\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\",\"clerkUserId\":\"user_ret\",\"cfAccountId\":\"acct\",\"cfSubdomain\":\"deleted-backend\",\"workerName\":\"yuki\",\"r2Enabled\":false,\"maxFileBytes\":4194304,\"deployedVersion\":\"0.2.1\",\"latestVersion\":\"0.2.1\",\"updateAvailable\":false}",
+  "kiko.theme.v1": "lighter",
+  "kiko.bubbles.v1": "medium"
+ },
+ "idb": {
+  "tock": {
+   "version": 5,
+   "stores": {
+    "drafts": {
+     "keyPath": null,
+     "autoIncrement": false,
+     "indexes": [],
+     "rows": []
+    },
+    "meta": {
+     "keyPath": null,
+     "autoIncrement": false,
+     "indexes": [],
+     "rows": [
+      [
+       "schemaVersion",
+       5
+      ]
+     ]
+    },
+    "outbox": {
+     "keyPath": null,
+     "autoIncrement": false,
+     "indexes": [],
+     "rows": []
+    },
+    "sessions": {
+     "keyPath": "id",
+     "autoIncrement": false,
+     "indexes": [],
+     "rows": []
+    },
+    "thread_entries": {
+     "keyPath": null,
+     "autoIncrement": false,
+     "indexes": [],
+     "rows": []
+    },
+    "thread_meta": {
+     "keyPath": "sessionId",
+     "autoIncrement": false,
+     "indexes": [],
+     "rows": []
+    }
+   }
+  }
+ }
+}

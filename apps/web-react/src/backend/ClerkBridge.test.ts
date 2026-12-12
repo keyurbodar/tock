@@ -38,12 +38,10 @@ vi.mock("@clerk/react", () => ({
   useUser: () => ({ user: clerk.user }),
 }))
 
-vi.mock("@clerk/shared/loadClerkJsScript", () => ({
-  loadClerkUIScript: async ({ publishableKey }: { readonly publishableKey: string }) => {
-    clerk.uiLoads.push(publishableKey)
-    globalThis.__internal_ClerkUICtor = "ClerkUI"
-  },
-}))
+vi.mock("@clerk/ui", () => {
+  clerk.uiLoads.push("bundled")
+  return { ui: { ClerkUI: "ClerkUI" } }
+})
 
 let root: Root | undefined
 const render = async () => {
@@ -101,12 +99,17 @@ describe("ClerkBridge", () => {
     expect(clerk.uiLoads).toEqual([])
   })
 
-  it("publishes a signed-out visitor and fetches the sign-in UI for them, once", async () => {
+  it("publishes a signed-out visitor and loads the bundled sign-in UI for them into the constructor Clerk was given first", async () => {
+    clerk.auth = { isLoaded: false, isSignedIn: undefined, userId: null }
+    await render()
+    const givenToClerk = clerk.providerProps!.clerkUICtor
+    await act(async () => root?.unmount())
+    root = undefined
     clerk.auth = { isLoaded: true, isSignedIn: false, userId: null }
     await render()
     expect(await authState()).toEqual({ _tag: "SignedOut" })
-    await expect(clerk.providerProps!.clerkUICtor).resolves.toBe("ClerkUI")
-    expect(clerk.uiLoads).toEqual([KEY])
+    await expect(Promise.race([givenToClerk, new Promise((resolve) => setTimeout(() => resolve("never"), 200))])).resolves.toBe("ClerkUI")
+    expect(clerk.uiLoads).toEqual(["bundled"])
   })
 
   it("publishes Clerk failing to load as unavailable", async () => {
@@ -124,6 +127,6 @@ describe("ClerkBridge", () => {
     await withAuth((auth) => auth.signOut)
     expect(clerk.calls).toEqual(["openSignIn ada@example.test", "openSignIn -", "signOut"])
     expect(token).toBe("clerk-jwt")
-    expect(clerk.uiLoads).toHaveLength(1)
+    await expect(clerk.providerProps!.clerkUICtor).resolves.toBe("ClerkUI")
   })
 })

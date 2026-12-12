@@ -6,7 +6,7 @@ import * as Option from "effect/Option"
 import type * as Scope from "effect/Scope"
 import * as SubscriptionRef from "effect/SubscriptionRef"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { AuthSession, AuthUnavailable, type ClerkHandle, layer } from "./AuthSession"
+import { AuthSession, AuthUnavailable, type ClerkHandle, layer, SignInUnavailable } from "./AuthSession"
 import { clerkFrontendHost, clerkPublishableKey } from "./clerk-key"
 
 const KEY = `pk_test_${btoa("clerk.example.test$")}`
@@ -23,7 +23,8 @@ const handle = (overrides: Partial<ClerkHandle> = {}): ClerkHandle & { readonly 
   return {
     calls,
     getToken: async () => "jwt-1",
-    openSignIn: (email) => void calls.push(`open ${email ?? "-"}`),
+    openSignIn: async (email) => void calls.push(`open ${email ?? "-"}`),
+    preloadSignIn: () => void calls.push("preload"),
     signOut: async () => void calls.push("signOut"),
     ...overrides,
   }
@@ -262,6 +263,36 @@ describe("AuthSession with Clerk", () => {
       )
       expect(failureOf(exit)).toEqual(signedOut)
     }
+  })
+
+  it("says sign-in did not open when Clerk never becomes ready within eight seconds", async () => {
+    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", KEY)
+    vi.useFakeTimers()
+    const result = await run(
+      Effect.gen(function* () {
+        const auth = yield* AuthSession
+        const opening = yield* Effect.forkScoped(Effect.exit(auth.openSignIn()))
+        yield* Effect.promise(() => vi.advanceTimersByTimeAsync(7_900))
+        const early = opening.pollUnsafe()
+        yield* Effect.promise(() => vi.advanceTimersByTimeAsync(200))
+        return { early, exit: yield* Fiber.join(opening) }
+      }),
+    )
+    vi.useRealTimers()
+    expect(result.early).toBeUndefined()
+    expect(failureOf(result.exit)).toBeInstanceOf(SignInUnavailable)
+  })
+
+  it("says sign-in did not open when its UI fails to load", async () => {
+    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", KEY)
+    const exit = await runExit(
+      Effect.gen(function* () {
+        const auth = yield* AuthSession
+        yield* auth.attachClerk(handle({ openSignIn: () => Promise.reject(new Error("chunk failed")) }))
+        return yield* auth.openSignIn()
+      }),
+    )
+    expect(failureOf(exit)).toBeInstanceOf(SignInUnavailable)
   })
 
   it("opens sign-in and signs out through Clerk once it is attached", async () => {
