@@ -640,8 +640,8 @@
   --yk-dur-fast: 80ms;
   --yk-dur-base: 150ms;
   --yk-dur-slow: 300ms;
-  /* One pass of the loading skeleton's sweep (skullet's fast shimmer), the last 30% of it a pause before the next. */
-  --yk-dur-skeleton-sweep: 2s;
+  /* One pass of the loading skeleton's sweep, the last 30% of it a pause before the next (skullet's --skullet-duration). */
+  --yk-dur-skeleton-sweep: 2.6s;
   --yk-ease-out: cubic-bezier(.165, .84, .44, 1);
   --yk-ease-snap: cubic-bezier(.32, .72, 0, 1);
 

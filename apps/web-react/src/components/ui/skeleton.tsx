@@ -3,13 +3,24 @@ import { lazy, Suspense, type ComponentType, type CSSProperties, type ReactNode 
 /**
  * skullet (https://skullet.lochie.me) draws a loading screen from the real component: it renders `sample` unseen,
  * measures every line of text, icon and image, and draws a bar exactly where each will be, so nothing moves when the
- * data lands. It holds a skeleton back 150 ms so a fast load never shows one, and reveals row by row (its `smart`
- * reveal). Its theme is the design's (index.css): surfaces keep, ink becomes white bars. Its code (~20 KB gz) stays out
+ * data lands. It holds a skeleton back 150 ms so a fast load never shows one, and reveals with its `sweep`: rows come in
+ * behind one front at the shimmer's slant and pace. Its theme is the design's (index.css): surfaces keep, ink becomes white bars. Its code (~20 KB gz) stays out
  * of the first load: `preloadSkeletons` fetches it once the shell is idle, and until it arrives the sample holds its
  * space unseen.
  */
 const loadSkullet = () => import("skullet/react")
-const Skullet = lazy(() => loadSkullet().then((module) => ({ default: module.Skeleton as ComponentType<SkulletProps> })))
+/** skullet's Skeleton with its `sweep` reveal: content comes in behind one front at the shimmer's slant and pace. */
+const Skullet = lazy(() =>
+  loadSkullet().then(({ Skeleton: SkulletSkeleton, SkulletProvider }) => {
+    const Measured = SkulletSkeleton as ComponentType<SkulletProps>
+    const Swept = (props: SkulletProps) => (
+      <SkulletProvider reveal="sweep">
+        <Measured {...props} />
+      </SkulletProvider>
+    )
+    return { default: Swept }
+  }),
+)
 
 export const preloadSkeletons = (): void => void loadSkullet()
 

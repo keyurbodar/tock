@@ -80,7 +80,9 @@
   --skullet-text-top: x-height;
   --skullet-text-bottom: baseline;
   --skullet-animation: shimmer;
-  --skullet-speed: fast;
+  /* patches/skullet@0.0.3.patch: one loop in ms, the design's 2.6 s (--yk-dur-skeleton-sweep, which index.html's paint and
+     placeholder boxes use). */
+  --skullet-duration: 2600;
   /* patches/skullet@0.0.3.patch: a painted box around one label (a button, a pill, the composer) keeps its surface. */
   --skullet-surfaces: keep;
 }

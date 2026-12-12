@@ -49,6 +49,7 @@ afterEach(() => {
   localStorage.clear()
   document.body.innerHTML = ""
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 describe("index.html's paint of the last screen", () => {
@@ -76,8 +77,11 @@ describe("index.html's paint of the last screen", () => {
 })
 
 describe("retiring the L0 paint", () => {
-  it("waits while part of the screen under it still loads, then fades out", () => {
+  const still = () => vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({ matches: query.includes("reduce"), media: query }) as MediaQueryList)
+
+  it("waits while part of the screen under it still loads, then gives way", () => {
     vi.useFakeTimers()
+    still()
     const l0 = paint(screen())!
     const loading = document.createElement("div")
     loading.setAttribute(L0_HOLD_ATTRIBUTE, "")
@@ -87,13 +91,14 @@ describe("retiring the L0 paint", () => {
     loading.remove()
     retireL0Paint()
     expect(window.__kikoL0).toBeUndefined()
-    expect(l0.style.opacity).toBe("0")
+    expect(l0.style.pointerEvents).toBe("none")
     vi.advanceTimersByTime(200)
     expect(l0.isConnected).toBe(false)
   })
 
   it("never holds the real screen back more than a moment", () => {
     vi.useFakeTimers()
+    still()
     const l0 = paint(screen())!
     const loading = document.createElement("div")
     loading.setAttribute(L0_HOLD_ATTRIBUTE, "")
@@ -101,6 +106,23 @@ describe("retiring the L0 paint", () => {
     retireL0Paint()
     vi.advanceTimersByTime(1_200)
     expect(window.__kikoL0).toBeUndefined()
-    expect(l0.style.opacity).toBe("0")
+    vi.advanceTimersByTime(200)
+    expect(l0.isConnected).toBe(false)
+  })
+
+  it("sweeps away behind one diagonal front when motion is welcome", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({ matches: false, media: query }) as MediaQueryList)
+    const l0 = paint(screen())!
+    let swept: Keyframe[] = []
+    l0.animate = ((frames: Keyframe[]) => {
+      swept = frames
+      return { finished: Promise.resolve() } as unknown as Animation
+    }) as typeof l0.animate
+    retireL0Paint(true)
+    expect(l0.style.maskImage || l0.style.getPropertyValue("mask-image")).toContain("linear-gradient(110deg")
+    expect(swept.map((frame) => frame.maskPosition)).toEqual(["100% 0", "0% 0"])
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(l0.isConnected).toBe(false)
   })
 })
