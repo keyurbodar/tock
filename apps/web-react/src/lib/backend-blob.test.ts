@@ -9,9 +9,9 @@ import { backendBlob } from "./backend-config"
 
 const ORIGIN = "https://kiko.user.workers.dev"
 const backend = useBackend(new FakeBackend())
-const asked: Array<{ readonly path: string; readonly authorization: string | undefined }> = []
+const asked: Array<{ readonly url: string; readonly authorization: string | undefined }> = []
 backend.http = (url, init) => {
-  asked.push({ path: url.pathname, authorization: init.authorization })
+  asked.push({ url: `${url.origin}${url.pathname}`, authorization: init.authorization })
   if (url.pathname === "/api/v1/files/report.csv") return new Response("flights,420", { headers: { "content-type": "text/csv" } })
   return new Response("missing", { status: 404 })
 }
@@ -23,7 +23,6 @@ beforeAll(async () => {
       config.set(
         Option.some({
           backendOrigin: ORIGIN,
-          accessKey: "key-1",
           clerkUserId: "user_1",
           cfAccountId: null,
           cfSubdomain: null,
@@ -41,11 +40,11 @@ beforeAll(async () => {
 afterAll(() => vi.unstubAllGlobals())
 
 describe("backendBlob", () => {
-  it("reads a file from the user's backend with the access key, keeping its type", async () => {
+  it("reads a file through this page's gateway, never the backend's origin or key, keeping its type", async () => {
     const blob = await backendBlob("/api/v1/files/report.csv")
     expect(await blob.text()).toBe("flights,420")
     expect(blob.type).toBe("text/csv")
-    expect(asked.at(-1)).toEqual({ path: "/api/v1/files/report.csv", authorization: "Bearer key-1" })
+    expect(asked.at(-1)).toEqual({ url: `${location.origin}/api/v1/files/report.csv`, authorization: undefined })
   })
 
   it("fails a refused file with its status, as the file screens show it", async () => {

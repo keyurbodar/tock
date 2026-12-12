@@ -59,7 +59,7 @@ describe("Rum", () => {
     performance.mark("not-a-rum-mark")
     await runRum((phase) =>
       Effect.gen(function* () {
-        for (const next of [transient("network"), transient("network"), blocked("cors_blocked"), transient("network"), blocked("cors_blocked")]) {
+        for (const next of [transient("network"), transient("network"), blocked("unauthorized"), transient("network"), blocked("unauthorized")]) {
           yield* SubscriptionRef.set(phase, next)
           yield* settle
         }
@@ -79,7 +79,7 @@ describe("Rum", () => {
     expect(body.events.filter((event) => event.kind === "mark").map((event) => event.name)).toEqual(["html", "ws-open"])
     expect(body.events.filter((event) => event.kind === "connection_failure")).toEqual([
       { kind: "connection_failure", reason: "network", count: 2 },
-      { kind: "connection_failure", reason: "cors_blocked", count: 2 },
+      { kind: "connection_failure", reason: "unauthorized", count: 2 },
     ])
   })
 

@@ -15,7 +15,6 @@ const ORIGIN = "https://kiko.user.workers.dev"
 
 const stored: StoredBackend = {
   backendOrigin: ORIGIN,
-  accessKey: "key-1",
   clerkUserId: "user_1",
   cfAccountId: null,
   cfSubdomain: null,

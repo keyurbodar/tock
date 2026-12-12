@@ -16,16 +16,15 @@ import { ControlPlane, ControlPlaneError } from "./ControlPlane"
 const KEY = `pk_test_${btoa("clerk.example.test$")}`
 const HOT_SNAPSHOT_KEY = "kiko:l0:v2"
 
-const backendFor = (clerkUserId: string, accessKey = "key-1"): BackendConfig.StoredBackend => ({
+const backendFor = (clerkUserId: string, deployedVersion = "0.3.0"): BackendConfig.StoredBackend => ({
   backendOrigin: "https://kiko.user.workers.dev",
-  accessKey,
   clerkUserId,
   cfAccountId: "acct",
   cfSubdomain: "user",
   workerName: "yuki",
   r2Enabled: false,
   maxFileBytes: 4_194_304,
-  deployedVersion: "0.3.0",
+  deployedVersion,
   latestVersion: "0.3.0",
   updateAvailable: false,
 })
@@ -106,7 +105,7 @@ afterEach(() => {
 describe("BackendSync while signed in", () => {
   it("serves the cached backend, then stores the control plane's answer", async () => {
     localStorage.setItem(BackendConfig.BACKEND_CONFIG_KEY, JSON.stringify(backendFor("user_1")))
-    const control = fakeControlPlane({ backend: (id) => Effect.succeedSome(backendFor(id, "key-2")) })
+    const control = fakeControlPlane({ backend: (id) => Effect.succeedSome(backendFor(id, "0.2.9")) })
     const seen = await run(
       control.layer,
       Effect.gen(function* () {
@@ -116,13 +115,13 @@ describe("BackendSync while signed in", () => {
         const cached = yield* SubscriptionRef.get(config.current)
         yield* auth.attachClerk(clerk)
         yield* auth.publish(user("user_1"))
-        yield* until(() => stored()?.accessKey === "key-2")
+        yield* until(() => stored()?.deployedVersion === "0.2.9")
         yield* until(() => !SubscriptionRef.getUnsafe(sync.syncing))
         return { cached, syncing: yield* SubscriptionRef.get(sync.syncing), current: yield* SubscriptionRef.get(config.current) }
       }),
     )
     expect(seen.cached).toEqual(Option.some(backendFor("user_1")))
-    expect(seen.current).toEqual(Option.some(backendFor("user_1", "key-2")))
+    expect(seen.current).toEqual(Option.some(backendFor("user_1", "0.2.9")))
     expect(seen.syncing).toBe(false)
     expect(control.calls).toEqual(["backend jwt user_1"])
   })
@@ -292,7 +291,7 @@ describe("BackendSync.refresh", () => {
   })
 
   it("stores and answers the signed-in user's backend", async () => {
-    const control = fakeControlPlane({ backend: (id) => Effect.succeedSome(backendFor(id, "key-9")) })
+    const control = fakeControlPlane({ backend: (id) => Effect.succeedSome(backendFor(id, "0.2.8")) })
     const result = await run(
       control.layer,
       Effect.gen(function* () {
@@ -302,8 +301,8 @@ describe("BackendSync.refresh", () => {
         return yield* (yield* BackendSync.BackendSync).refresh
       }),
     )
-    expect(result).toEqual(Option.some(backendFor("user_1", "key-9")))
-    expect(stored()?.accessKey).toBe("key-9")
+    expect(result).toEqual(Option.some(backendFor("user_1", "0.2.8")))
+    expect(stored()?.deployedVersion).toBe("0.2.8")
   })
 })
 

@@ -7,7 +7,7 @@ import * as Gateway from "../src/Gateway";
 import worker from "../src/index";
 import { controlRuntime } from "../src/runtime";
 import { API_TOKEN } from "./fake-outbound";
-import { clerkToken, connect, control, deployEvents, driveUntil, fake, job, jobStub, migrate, parkJobs, testEnv } from "./harness";
+import { clerkToken, connect, control, deployEvents, driveUntil, fake, job, jobStub, migrate, parkJobs, storedKey, testEnv } from "./harness";
 
 beforeAll(migrate);
 
@@ -35,7 +35,8 @@ describe("C5 connect job", () => {
     expect(current.state).toBe("done");
     expect(seen).toContain("verifying_reachability/dns_pending");
     expect(current.backend).toMatchObject({ backendOrigin: "https://yuki.fake-sub.workers.dev", deployedVersion: "0.3.0" });
-    expect(current.backend?.accessKey).toMatch(/^[0-9a-f]{64}$/);
+    expect(current.backend).not.toHaveProperty("accessKey");
+    expect(await storedKey("user_fresh")).toMatch(/^[0-9a-f]{64}$/);
 
     const calls = await fake();
     expect(calls.exchanges["code-fresh"]).toBe(1);
@@ -44,9 +45,9 @@ describe("C5 connect job", () => {
     ]);
     expect(calls.deletes).toBe(0);
 
-    const backend = (await (await control("user_fresh", "/api/control/backend")).json()) as { connected: boolean; backend: { accessKey: string } };
+    const backend = (await (await control("user_fresh", "/api/control/backend")).json()) as { connected: boolean; backend: object };
     expect(backend.connected).toBe(true);
-    expect(backend.backend.accessKey).toBe(current.backend?.accessKey);
+    expect(backend.backend).not.toHaveProperty("accessKey");
   });
 
   it("spends the OAuth code once: a repeated POST returns the same job", async () => {
@@ -138,17 +139,19 @@ describe("C5 connect job", () => {
     expect((await fake()).clerkOutageFetches).toBe(2);
   });
 
-  it("accepts a RUM batch without auth and refuses malformed ones", async () => {
+  it("accepts a RUM batch without auth, a pre-gateway build's included, and refuses malformed ones", async () => {
     const post = (body: unknown) =>
       worker.fetch(new Request("https://app.kiko.works/api/control/rum", { method: "POST", body: JSON.stringify(body) }), testEnv);
     const ok = await post({
       buildId: "b1",
       events: [
         { kind: "mark", name: "shell-painted", ms: 120 },
-        { kind: "connection_failure", reason: "dns_pending", count: 2 },
+        { kind: "connection_failure", reason: "session_pending", count: 1 },
       ],
     });
     expect(ok.status).toBe(204);
+    const preGateway = await post({ buildId: "b0", events: [{ kind: "connection_failure", reason: "dns_pending", count: 2 }, { kind: "connection_failure", reason: "cors_blocked", count: 1 }] });
+    expect(preGateway.status).toBe(204);
     expect((await post({ buildId: "b1", events: [{ kind: "mark", name: "made-up", ms: 1 }] })).status).toBe(400);
   });
 
@@ -295,7 +298,7 @@ interface DeployAnswer {
   ok: boolean;
   fault?: string;
   error?: string;
-  backend?: { backendOrigin: string; accessKey: string; r2Enabled: boolean; maxFileBytes: number; healthy: boolean };
+  backend?: { backendOrigin: string; r2Enabled: boolean; maxFileBytes: number; healthy: boolean };
 }
 
 const deploy = async (user: string, body: Record<string, unknown>, deployment?: ControlPlaneEnv) => {
@@ -305,7 +308,7 @@ const deploy = async (user: string, body: Record<string, unknown>, deployment?: 
 
 const backend = async (user: string, deployment?: ControlPlaneEnv) => {
   const res = await control(user, "/api/control/backend", {}, deployment);
-  return { status: res.status, body: (await res.json()) as { ok: boolean; connected?: boolean; error?: string; backend?: { accessKey: string } } };
+  return { status: res.status, body: (await res.json()) as { ok: boolean; connected?: boolean; error?: string; backend?: object } };
 };
 
 const firstDeploy = (user: string, extra: Record<string, unknown> = {}, deployment?: ControlPlaneEnv) =>
@@ -321,7 +324,8 @@ describe("deploy with a pasted API token", () => {
     const { status, body } = await firstDeploy("user_token");
     expect(status).toBe(200);
     expect(body.backend).toMatchObject({ backendOrigin: "https://yuki.fake-sub.workers.dev", r2Enabled: true, maxFileBytes: 100 * MB, healthy: true });
-    expect(body.backend?.accessKey).toMatch(/^[0-9a-f]{64}$/);
+    expect(body.backend).not.toHaveProperty("accessKey");
+    expect(await storedKey("user_token")).toMatch(/^[0-9a-f]{64}$/);
 
     const calls = await fake();
     expect(calls.uploads).toEqual([
@@ -330,15 +334,16 @@ describe("deploy with a pasted API token", () => {
     expect(calls.workersDev).toEqual({ yuki: true });
     expect(calls.buckets).toEqual(["kiko-files"]);
 
-    expect((await backend("user_token")).body).toMatchObject({ connected: true, backend: { accessKey: body.backend?.accessKey } });
+    expect((await backend("user_token")).body).toMatchObject({ connected: true, backend: { backendOrigin: "https://yuki.fake-sub.workers.dev" } });
     expect(await deployEvents("user_token")).toEqual([
       expect.objectContaining({ action: "deploy", ok: 1, fault: null, detail: expect.stringContaining("healthy=true") }),
     ]);
   });
 
   it("gives each user their own access key", async () => {
-    const [a, b] = [await firstDeploy("user_key_a"), await firstDeploy("user_key_b")];
-    expect(a.body.backend?.accessKey).not.toBe(b.body.backend?.accessKey);
+    await firstDeploy("user_key_a");
+    await firstDeploy("user_key_b");
+    expect(await storedKey("user_key_a")).not.toBe(await storedKey("user_key_b"));
   });
 
   it("caps files at 4 MB when the account has no R2, and when R2 does not answer", async () => {
@@ -396,10 +401,11 @@ describe("deploy requests", () => {
 
 describe("upgrade through the stored Cloudflare grant", () => {
   it("refreshes the grant, keeps the backend's access key and stores the rotated refresh token", async () => {
-    const first = await firstDeploy("user_upgrade", { cfRefreshToken: "cf-refresh-1" });
+    await firstDeploy("user_upgrade", { cfRefreshToken: "cf-refresh-1" });
+    const firstKey = await storedKey("user_upgrade");
     const upgraded = await deploy("user_upgrade", {});
     expect(upgraded.status).toBe(200);
-    expect(upgraded.body.backend?.accessKey).toBe(first.body.backend?.accessKey);
+    expect(await storedKey("user_upgrade")).toBe(firstKey);
     expect((await deploy("user_upgrade", {})).status).toBe(200);
 
     const calls = await fake();
@@ -598,15 +604,5 @@ describe("the /api gateway", () => {
     for (const res of [signout, disconnect]) {
       expect(res.headers.get("set-cookie")).toBe("__Host-kiko_gw=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0");
     }
-  });
-
-  it("hands the browser its route with the backend, direct until the operator moves the user", async () => {
-    await stored("user_gw_route", "https://yuki.fake-sub.workers.dev");
-    const route = async () => ((await (await control("user_gw_route", "/api/control/backend")).json()) as { backend: { apiRoute: string } }).backend.apiRoute;
-    expect(await route()).toBe("direct");
-    await testEnv.AUTH_DB.prepare("UPDATE user_backends SET api_route = 'gateway' WHERE clerk_user_id = ?1").bind("user_gw_route").run();
-    expect(await route()).toBe("gateway");
-    await stored("user_gw_route", "https://yuki.fake-sub.workers.dev");
-    expect(await route()).toBe("gateway");
   });
 });

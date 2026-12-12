@@ -52,8 +52,8 @@ const evictedStorage = (configured: boolean) => async (context: import("playwrig
   await signedInClerk(context)
   const { clerkUserId: _owner, ...connected } = returningUser.backend
   await context.route(/\/api\/control\/backend$/, (route) => route.fulfill({ json: { ok: true, connected: true, backend: { ...connected, updatedAt: 1 } } }))
-  await context.route(`${BACKEND}/**`, (route) => route.fulfill({ json: HEALTH_V4, headers: CORS }))
-  await context.routeWebSocket(/returning-user\.workers\.dev/, scriptedSocket({
+  await context.route(GATEWAY, (route) => route.fulfill({ json: HEALTH_V4 }))
+  await context.routeWebSocket(GATEWAY_SOCKET, scriptedSocket({
     "owner.get": { name: "Ret", email: "ret@example.com" },
     "session.list": [],
     "providers.list": [provider(configured)],
@@ -313,7 +313,6 @@ const sessionCookie = (userId: string) => {
 const returningUser = {
   backend: {
     backendOrigin: "https://kiko.returning-user.workers.dev",
-    accessKey: "k".repeat(64),
     clerkUserId: "user_ret",
     cfAccountId: "acct",
     cfSubdomain: "returning-user",
@@ -365,63 +364,47 @@ const signedOutSignIn: Scenario = {
   },
 }
 
-const BACKEND = returningUser.backend.backendOrigin
-const CORS = { "access-control-allow-origin": "https://app.kiko.works", "access-control-allow-headers": "*", "access-control-expose-headers": "retry-after" }
+/** The user's backend as the page reaches it: app.kiko.works' gateway on the page's own origin (`/api` but the control plane's). */
+const GATEWAY = /^https?:\/\/[^/]+\/api\/(?!control\/)/
+const GATEWAY_SOCKET = /^wss?:\/\/[^/]+\/ws$/
 const HEALTH_V4 = { ok: true, version: "0.3.0", protocol: 4, capabilities: { r2: false, maxFileBytes: 4_194_304, email: false, headless: true } }
 
 /** A returning user whose Clerk is unreachable (so only the cache and the session cookie speak), and a scripted backend. */
 const returningWithBackend =
-  (backend: (route: import("playwright").Route) => Promise<void>, dns: "nxdomain" | "resolves" = "resolves") =>
-  async (context: import("playwright").BrowserContext) => {
+  (backend: (route: import("playwright").Route) => Promise<void>) => async (context: import("playwright").BrowserContext) => {
     await returningUser.setup(context)
     await blockClerk(context)
-    await context.route(`${BACKEND}/**`, backend)
-    await context.routeWebSocket(/returning-user\.workers\.dev/, (ws) => ws.close({ code: 1006 }))
-    await context.route("https://cloudflare-dns.com/**", (route) =>
-      route.fulfill({
-        contentType: "application/dns-json",
-        headers: { "access-control-allow-origin": "*" },
-        body: JSON.stringify(dns === "nxdomain" ? { Status: 3 } : { Status: 0, Answer: [{ data: "104.21.0.1" }] }),
-      }),
-    )
+    await context.route(GATEWAY, backend)
+    await context.routeWebSocket(GATEWAY_SOCKET, (ws) => ws.close({ code: 1006 }))
   }
 
 const countRequests = (session: { readonly requests: import("playwright").Request[] }, pattern: RegExp) =>
   session.requests.filter((request) => pattern.test(request.url())).length
 
-const dnsPending: Scenario = {
-  name: "dns-pending",
-  covers: "P0.11/P0.12 / H1: a new backend's workers.dev name doesn't resolve yet",
+/** The gateway's own refusal, marked so the app never reads it as the backend's. */
+const gatewayRefuses = (error: string, status: number) => (route: import("playwright").Route) =>
+  route.fulfill({ status, headers: { "x-kiko-gateway": error }, json: { ok: false, error } })
+
+const gatewayUnreachable: Scenario = {
+  name: "gateway-backend-unreachable",
+  covers: "the gateway can't reach the user's backend (its Worker gone or its DNS missing)",
   run: async ({ open }) => {
-    const session = await open({ setup: returningWithBackend((route) => route.abort("namenotresolved"), "nxdomain") })
-    await expectText(session, "Your backend's address isn't live yet")
-    const before = countRequests(session, /returning-user\.workers\.dev\/api\/v1\/health/)
+    const session = await open({ setup: returningWithBackend(gatewayRefuses("backend_unreachable", 502)) })
+    await expectText(session, "Can't reach your backend")
+    const before = countRequests(session, /\/api\/v1\/health/)
     await session.page.getByRole("button", { name: "Retry now" }).click()
     await session.page.waitForTimeout(1_000)
-    assert(countRequests(session, /returning-user\.workers\.dev\/api\/v1\/health/) > before, "Retry now did not dial again")
+    assert(countRequests(session, /\/api\/v1\/health/) > before, "Retry now did not dial again")
   },
 }
 
-/**
- * Playwright's fulfilled responses skip the browser's CORS check, so this one dials a real server that sends no CORS
- * headers: the local control-plane Worker, which is not a backend and answers this origin without them.
- */
-const corsDenied: Scenario = {
-  name: "cors-denied",
-  covers: "P0.12 / H5: the backend's allowed origins exclude this site",
-  run: async ({ open, origin }) => {
-    const session = await open({
-      setup: async (context) => {
-        await context.addCookies(sessionCookie("user_ret"))
-        await seedLocalStorage({
-          "kiko.backend.config.v1": JSON.stringify({ ...returningUser.backend, backendOrigin: origin }),
-          "kiko.onboarding.done.v1.user_ret": "1",
-        })(context)
-        await blockClerk(context)
-      },
-    })
-    await expectText(session, "Your backend refused this site")
-    assert(await session.page.getByRole("button", { name: "Retry" }).isVisible(), "no Retry")
+const gatewaySession: Scenario = {
+  name: "gateway-session-pending",
+  covers: "the gateway session cookie is missing or expired: the app waits for the sync that reissues it",
+  run: async ({ open }) => {
+    const session = await open({ setup: returningWithBackend(gatewayRefuses("no_session", 401)) })
+    await expectText(session, "Confirming your sign-in")
+    assert(!(await session.page.getByText("refused the access key").isVisible()), "a gateway refusal reads as the backend's")
   },
 }
 
@@ -430,7 +413,7 @@ const protocolMismatch: Scenario = {
   covers: "C1: a backend on an older protocol",
   run: async ({ open }) => {
     const session = await open({
-      setup: returningWithBackend((route) => route.fulfill({ headers: CORS, json: { ...HEALTH_V4, protocol: 3 } })),
+      setup: returningWithBackend((route) => route.fulfill({ json: { ...HEALTH_V4, protocol: 3 } })),
     })
     await expectText(session, "Your backend needs an update")
     assert(await session.page.getByRole("button", { name: "Update backend" }).isVisible(), "no one-click update")
@@ -445,8 +428,8 @@ const appOutdated: Scenario = {
     const session = await open({
       setup: returningWithBackend((route) =>
         /\/api\/v1\/health/.test(route.request().url())
-          ? route.fulfill({ headers: CORS, json: { ...HEALTH_V4, protocol: backendProtocol } })
-          : route.fulfill({ status: 426, headers: CORS, json: { ok: false, error: "protocol_mismatch", protocol: backendProtocol } }),
+          ? route.fulfill({ json: { ...HEALTH_V4, protocol: backendProtocol } })
+          : route.fulfill({ status: 426, json: { ok: false, error: "protocol_mismatch", protocol: backendProtocol } }),
       ),
     })
     const { page } = session
@@ -467,8 +450,8 @@ const unauthorized: Scenario = {
     const session = await open({
       setup: returningWithBackend((route) =>
         /\/api\/v1\/auth/.test(route.request().url())
-          ? route.fulfill({ status: 401, headers: CORS, json: { ok: false, error: "unauthorized", reason: "invalid_access_key" } })
-          : route.fulfill({ headers: CORS, json: HEALTH_V4 }),
+          ? route.fulfill({ status: 401, json: { ok: false, error: "unauthorized", reason: "invalid_access_key" } })
+          : route.fulfill({ json: HEALTH_V4 }),
       ),
     })
     await expectText(session, "Your backend refused the access key")
@@ -481,7 +464,7 @@ const backendStarting: Scenario = {
   run: async ({ open }) => {
     const session = await open({
       setup: returningWithBackend((route) =>
-        route.fulfill({ status: 503, headers: { ...CORS, "retry-after": "2" }, json: { ok: false, error: "starting" } }),
+        route.fulfill({ status: 503, headers: { "retry-after": "2" }, json: { ok: false, error: "starting" } }),
       ),
     })
     await expectText(session, "Your backend is starting")
@@ -522,7 +505,7 @@ const headlessClerk: Scenario = {
       setup: async (context) => {
         await returningUser.setup(context)
         await signedInClerk(context)
-        await context.route(`${BACKEND}/**`, (route) => route.abort("namenotresolved"))
+        await context.route(GATEWAY, (route) => route.abort("namenotresolved"))
       },
     })
     await session.page.waitForTimeout(6_000)
@@ -571,7 +554,13 @@ const notABackend: Scenario = {
   name: "self-hosted-not-a-backend",
   covers: "P0.12: the backend address answers HTML",
   run: async ({ open }) => {
-    const session = await open({ host: "https://kiko.test", setup: seedLocalStorage({ "kiko.onboarding.done.v1": "1" }) })
+    const session = await open({
+      host: "https://kiko.test",
+      setup: async (context) => {
+        await seedLocalStorage({ "kiko.onboarding.done.v1": "1" })(context)
+        await context.route("https://kiko.test/api/**", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Not Yuki</title>" }))
+      },
+    })
     await expectText(session, "No Yuki backend answers here")
     assert(!(await session.page.getByText("needs an update").isVisible()), "an HTML answer reads as an old backend")
   },
@@ -714,14 +703,11 @@ const rumBeacon: Scenario = {
       setup: async (context) => {
         await returningUser.setup(context)
         await signedInClerk(context)
-        await context.route(`${BACKEND}/**`, (route) => route.abort("namenotresolved"))
-        await context.route("https://cloudflare-dns.com/**", (route) =>
-          route.fulfill({ contentType: "application/dns-json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ Status: 3 }) }),
-        )
+        await context.route(GATEWAY, gatewayRefuses("backend_unreachable", 502))
       },
     })
     const { page } = session
-    await expectText(session, "Your backend's address isn't live yet")
+    await expectText(session, "Can't reach your backend")
     const answered = page.waitForResponse((response) => response.url().endsWith("/api/control/rum"), { timeout: 5_000 })
     await page.evaluate(() => {
       Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true })
@@ -730,7 +716,7 @@ const rumBeacon: Scenario = {
     const response = await answered
     const batch = JSON.parse(response.request().postData() ?? "{}") as { events?: Array<{ kind: string; name?: string; reason?: string }> }
     const kinds = (batch.events ?? []).map((event) => event.name ?? event.reason)
-    for (const expected of ["html", "shell-painted", "dns_pending"]) assert(kinds.includes(expected), `the beacon lacks ${expected}: ${kinds.join(", ")}`)
+    for (const expected of ["html", "shell-painted", "network"]) assert(kinds.includes(expected), `the beacon lacks ${expected}: ${kinds.join(", ")}`)
     assert(response.status() < 300, `the control plane refused the batch: ${response.status()}`)
   },
 }
@@ -751,7 +737,7 @@ const offlineReload: Scenario = {
           active: { id: "main", entries: [{ id: "e1", role: "assistant", text: "Cached while online" }] },
         }))
         await signedInClerk(context)
-        await context.route(`${BACKEND}/**`, (route) => route.abort("namenotresolved"))
+        await context.route(GATEWAY, (route) => route.abort("namenotresolved"))
       },
     })
     const { page, context } = session
@@ -822,7 +808,7 @@ const cachedThreadOnOpen: Scenario = {
       setup: async (context) => {
         await returningUser.setup(context)
         await signedInClerk(context)
-        await context.route(`${BACKEND}/**`, (route) => route.abort("namenotresolved"))
+        await context.route(GATEWAY, (route) => route.abort("namenotresolved"))
       },
     })
     const { page } = session
@@ -1057,8 +1043,8 @@ export const scenarios: Scenario[] = [
   clerkBlocked,
   clerkSlowReturning,
   signedOutSignIn,
-  dnsPending,
-  corsDenied,
+  gatewayUnreachable,
+  gatewaySession,
   protocolMismatch,
   appOutdated,
   unauthorized,

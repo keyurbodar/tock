@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { extname, join } from "node:path"
-import { chromium, type Browser, type BrowserContext, type Page, type Request, type Route } from "playwright"
+import { chromium, type Browser, type BrowserContext, type Page, type Request, type Route, type WebSocketRoute } from "playwright"
 
 const MIME: Record<string, string> = {
   ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml",
@@ -54,8 +54,8 @@ let browser: Browser | undefined
 const sessions: BrowserContext[] = []
 
 export async function makeEnv(origin: string): Promise<ScenarioEnv> {
-  // Local Network Access checks would treat the local stack's loopback backends as a private network, which a real
-  // *.workers.dev backend is not; turn them off so CORS and no-cors behave as they do against a public host.
+  // Local Network Access checks would treat the local stack's loopback origins as a private network, which
+  // app.kiko.works is not; turn them off so requests behave as they do against a public host.
   browser ??= await chromium.launch({
     headless: true,
     args: ["--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,BlockInsecurePrivateNetworkRequests"],
@@ -124,4 +124,45 @@ export const seedLocalStorage = (entries: Record<string, string>) => async (cont
       for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value)
     } catch {}
   }, entries)
+}
+
+/**
+ * Stands in for app.kiko.works' gateway in front of a real local backend: `/api` (but the control plane's) and `/ws` on
+ * the page's own origin go to `backend` with its access key, as the deployed gateway sends them. `admit` may refuse a
+ * socket (it closes); `frames` collects what the backend sends.
+ */
+export async function gatewayTo(
+  context: BrowserContext,
+  backend: string,
+  accessKey: string,
+  options: { readonly admit?: (socket: WebSocketRoute) => boolean; readonly frames?: string[] } = {},
+): Promise<void> {
+  await context.route(/^https?:\/\/[^/]+\/api\/(?!control\/)/, async (route) => {
+    const url = new URL(route.request().url())
+    try {
+      const headers = { ...route.request().headers(), authorization: `Bearer ${accessKey}` }
+      await route.fulfill({ response: await route.fetch({ url: `${backend}${url.pathname}${url.search}`, headers, maxRedirects: 0 }) })
+    } catch {
+      await route.abort("connectionrefused").catch(() => undefined)
+    }
+  })
+  await context.routeWebSocket(/^wss?:\/\/[^/]+\/ws$/, (socket) => {
+    if (options.admit && !options.admit(socket)) return
+    const upstream = new WebSocket(`${backend.replace(/^http/, "ws")}/ws`, ["kiko.v4", `kiko.auth.${Buffer.from(accessKey).toString("base64url")}`])
+    const pending: string[] = []
+    upstream.addEventListener("open", () => {
+      for (const message of pending.splice(0)) upstream.send(message)
+    })
+    upstream.addEventListener("message", (event) => {
+      options.frames?.push(String(event.data))
+      socket.send(String(event.data))
+    })
+    upstream.addEventListener("close", () => void socket.close().catch(() => undefined))
+    upstream.addEventListener("error", () => void socket.close().catch(() => undefined))
+    socket.onMessage((message) => {
+      if (upstream.readyState === WebSocket.OPEN) upstream.send(String(message))
+      else pending.push(String(message))
+    })
+    socket.onClose(() => upstream.close())
+  })
 }

@@ -3,7 +3,6 @@ import {
   KIKO_API,
   KIKO_GATEWAY_HEADER,
   KIKO_PROTOCOL,
-  kikoWsProtocols,
   RpcProtocol,
   type AppEvent,
   type ChatEvent,
@@ -27,16 +26,13 @@ import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
-import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
-import * as HttpClientError from "effect/http/HttpClientError"
-import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as RpcClient from "effect/rpc/RpcClient"
 import * as RpcClientError from "effect/rpc/RpcClientError"
 import * as RpcSerialization from "effect/rpc/RpcSerialization"
 import * as Socket from "effect/socket/Socket"
 import { AuthSession, type AuthState } from "./AuthSession"
-import { BackendConfig, sameConnection, throughGateway } from "./BackendConfig"
+import { BackendConfig, sameConnection } from "./BackendConfig"
 import { BackendSync } from "./BackendSync"
 import {
   ConnectionBlockedError,
@@ -65,11 +61,13 @@ interface Session {
   readonly close: Effect.Effect<void>
 }
 
-/** Where and how to dial. A hosted app never falls back to its own origin (H4). */
+/**
+ * Where to dial: always this page's own origin. Hosted, that is app.kiko.works' gateway, which forwards to the user's
+ * backend with its key; self-hosted, the backend serves the app itself.
+ */
 interface Endpoint {
   readonly origin: string
   readonly wsUrl: string
-  readonly accessKey: Option.Option<string>
 }
 
 const RECONNECT_FIRST_MS = 400
@@ -106,9 +104,7 @@ const isRpcFailure = (cause: Cause.Cause<unknown>): boolean =>
 
 const decodeHealth = Schema.decodeUnknownOption(BackendHealth)
 
-const DohAnswer = Schema.Struct({ Status: Schema.Number, Answer: Schema.optionalKey(Schema.Array(Schema.Unknown)) })
 
-const isLoopback = (host: string) => host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost")
 
 export class ConnectionSupervisor extends Context.Service<
   ConnectionSupervisor,
@@ -172,11 +168,9 @@ export const layer = Layer.effect(
 
     // ---- endpoint and checks ----------------------------------------------------------------------------------------
 
-    /** This page's own origin: a local backend, or app.kiko.works' gateway, whose session cookie stands in for the key. */
     const sameOrigin = (): Endpoint => ({
       origin: location.origin,
       wsUrl: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${KIKO_API.ws()}`,
-      accessKey: Option.none(),
     })
 
     const prepare = Effect.fn("Connection.prepare")(function* () {
@@ -189,45 +183,17 @@ export const layer = Layer.effect(
         state._tag === "SignedIn" ? Option.some(state.user.id) : state._tag === "SignedOut" ? Option.none() : auth.hintUserId
       if (Option.isNone(user)) return yield* new ConnectionBlockedError({ reason: "signed_out" })
       if (user.value !== stored.value.clerkUserId) return yield* new ConnectionBlockedError({ reason: "foreign_backend" })
-      if (throughGateway(stored.value)) return sameOrigin()
-      const origin = stored.value.backendOrigin
-      return {
-        origin,
-        wsUrl: `${origin.replace(/^http/i, "ws")}${KIKO_API.ws()}`,
-        accessKey: Option.some(stored.value.accessKey),
-      } satisfies Endpoint
-    })
-
-    /** Why a backend's health is unreachable: DNS that isn't published yet, a CORS refusal, or the network. */
-    const diagnose = Effect.fn("Connection.diagnose")(function* (endpoint: Endpoint) {
-      if (endpoint.origin === location.origin) return new ConnectionTransientError({ reason: "network" })
-      const host = new URL(endpoint.origin).hostname
-      if (!isLoopback(host)) {
-        const dns = yield* http
-          .get(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`, { headers: { accept: "application/dns-json" } })
-          .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(DohAnswer)), Effect.timeoutOption("4 seconds"), Effect.option, Effect.map(Option.flatten))
-        if (Option.isSome(dns) && (dns.value.Status === 3 || (dns.value.Answer?.length ?? 0) === 0))
-          return new ConnectionTransientError({ reason: "dns_pending" })
-      }
-      // A no-cors request still reaches a live server; if it answers, the earlier failure was the browser's CORS check.
-      const reachable = yield* http.get(`${endpoint.origin}${KIKO_API.health()}`).pipe(
-        Effect.provideService(FetchHttpClient.RequestInit, { mode: "no-cors" }),
-        Effect.timeoutOption("4 seconds"),
-        Effect.option,
-        Effect.map(Option.flatten),
-      )
-      return Option.isSome(reachable)
-        ? new ConnectionBlockedError({ reason: "cors_blocked" })
-        : new ConnectionTransientError({ reason: "network" })
+      return sameOrigin()
     })
 
     /**
      * A refusal app.kiko.works' gateway answered itself. A missing, expired or superseded session cookie is reissued by
-     * a backend sync, so one runs before the retry; the rest name the user's backend.
+     * a backend sync, started alongside the backoff (it waits on Clerk, which may itself be slow); the rest name the
+     * user's backend.
      */
     const refusedByGateway = (refusal: string, httpStatus: number) =>
       refusal === "no_session"
-        ? Effect.as(Effect.ignore(sync.refresh), new ConnectionTransientError({ reason: "session_pending", httpStatus }))
+        ? Effect.as(Effect.forkDetach(Effect.ignore(sync.refresh)), new ConnectionTransientError({ reason: "session_pending", httpStatus }))
         : Effect.succeed(
           refusal === "no_backend"
             ? new ConnectionBlockedError({ reason: "no_backend", httpStatus })
@@ -238,11 +204,7 @@ export const layer = Layer.effect(
 
     const checkHealth = Effect.fn("Connection.checkHealth")(function* (endpoint: Endpoint) {
       const sent = yield* http.get(`${endpoint.origin}${KIKO_API.health()}`).pipe(Effect.timeoutOption(HEALTH_TIMEOUT), Effect.result)
-      if (sent._tag === "Failure") {
-        const error = sent.failure
-        if (HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError") return yield* yield* diagnose(endpoint)
-        return yield* new ConnectionTransientError({ reason: "network" })
-      }
+      if (sent._tag === "Failure") return yield* new ConnectionTransientError({ reason: "network" })
       if (Option.isNone(sent.success)) return yield* new ConnectionTransientError({ reason: "timeout" })
       const response = sent.success.value
       const gatewayRefusal = response.headers[KIKO_GATEWAY_HEADER]
@@ -280,13 +242,21 @@ export const layer = Layer.effect(
         return yield* new ConnectionBlockedError({ reason: "app_outdated", backendProtocol: health.value.protocol })
     })
 
-    /** After a socket that never opened: a rejected key reads as 401 on an authenticated GET. */
-    const probeUnauthorized = Effect.fn("Connection.probeUnauthorized")(function* (endpoint: Endpoint) {
-      if (Option.isNone(endpoint.accessKey)) return false
-      const status = yield* http
-        .get(`${endpoint.origin}${KIKO_API.auth()}`, { headers: { authorization: `Bearer ${endpoint.accessKey.value}` } })
-        .pipe(Effect.map((response) => response.status), Effect.timeoutOption("5 seconds"), Effect.option, Effect.map(Option.flatten))
-      return Option.isSome(status) && status.value === 401
+    /**
+     * After a socket that never opened, asks why on an authenticated GET: the gateway's own refusal, or the backend
+     * refusing the key the gateway attached (401). None when the GET passes or cannot be made.
+     */
+    const probeRefusal = Effect.fn("Connection.probeRefusal")(function* (endpoint: Endpoint) {
+      const answered = yield* http
+        .get(`${endpoint.origin}${KIKO_API.auth()}`)
+        .pipe(Effect.timeoutOption("5 seconds"), Effect.option, Effect.map(Option.flatten))
+      if (Option.isNone(answered)) return Option.none<ConnectionTransientError | ConnectionBlockedError>()
+      const response = answered.value
+      const gatewayRefusal = response.headers[KIKO_GATEWAY_HEADER]
+      if (gatewayRefusal !== undefined) return Option.some(yield* refusedByGateway(gatewayRefusal, response.status))
+      return response.status === 401
+        ? Option.some(new ConnectionBlockedError({ reason: "unauthorized", httpStatus: 401 }))
+        : Option.none()
     })
 
     // ---- one session ------------------------------------------------------------------------------------------------
@@ -318,12 +288,11 @@ export const layer = Layer.effect(
         }),
         onDisconnect: teardown.pipe(Effect.andThen(Deferred.succeed(ended, undefined)), Effect.asVoid),
       })
-      const protocols = Option.match(endpoint.accessKey, { onNone: () => undefined, onSome: (key) => [...kikoWsProtocols(key)] })
       const protocol = Layer.effect(
         RpcClient.Protocol,
         RpcClient.makeProtocolSocket({ pingInterval: "2.5 seconds", pingTimeout: "27.5 seconds", retryTransientErrors: false, retryPolicy: Schedule.recurs(0) }),
       ).pipe(
-        Layer.provide(Socket.layerWebSocket(endpoint.wsUrl, { openTimeout: "10 seconds", ...(protocols ? { protocols } : {}) })),
+        Layer.provide(Socket.layerWebSocket(endpoint.wsUrl, { openTimeout: "10 seconds" })),
         Layer.provide(frameStampingWebSocket),
         Layer.provide(RpcSerialization.layerJson),
         Layer.provide(Layer.succeed(RpcClient.ConnectionHooks, hooks)),
@@ -350,7 +319,10 @@ export const layer = Layer.effect(
         opened = true
         onOpen()
       }).pipe(Effect.scoped)
-      if (!opened && (yield* probeUnauthorized(endpoint))) return yield* new ConnectionBlockedError({ reason: "unauthorized", httpStatus: 401 })
+      if (!opened) {
+        const refusal = yield* probeRefusal(endpoint)
+        if (Option.isSome(refusal)) return yield* refusal.value
+      }
       return yield* new ConnectionTransientError({ reason: "socket_closed" })
     })
 

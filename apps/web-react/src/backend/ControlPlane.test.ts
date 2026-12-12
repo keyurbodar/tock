@@ -44,7 +44,6 @@ const failure = <A, E>(exit: Exit.Exit<A, E>) =>
 
 const connected = {
   backendOrigin: "https://kiko.user.workers.dev//",
-  accessKey: "key-1",
   cfAccountId: "acct",
   cfSubdomain: "user",
   workerName: "yuki",
@@ -86,7 +85,6 @@ describe("ControlPlane.backend", () => {
       Exit.succeed(
         Option.some({
           backendOrigin: "https://kiko.user.workers.dev",
-          accessKey: "key-1",
           clerkUserId: "user_1",
           cfAccountId: "acct",
           cfSubdomain: "user",

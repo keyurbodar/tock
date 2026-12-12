@@ -21,7 +21,6 @@ const ORIGIN = "https://kiko.user.workers.dev"
 
 const connected = {
   backendOrigin: ORIGIN,
-  accessKey: "key-1",
   cfAccountId: "acct",
   cfSubdomain: "user",
   workerName: "yuki",

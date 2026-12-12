@@ -8,7 +8,7 @@ import { useWorkspaceFileReadQuery } from "~/components/files/workspaceRpc"
 import { Button, IconButton, buttonClass } from "~/components/ui/button"
 import { Dialog, DialogClose, DialogPopup, DialogTitle } from "~/components/ui/dialog"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
-import { backendBlob, resolveBackendUrl } from "~/lib/backend-config"
+import { backendBlob } from "~/lib/backend-config"
 import { useWorkspaceStore, type RightSidebarTab } from "~/state/workspace-store"
 
 function fileNameOf(tab: RightSidebarTab): string {
@@ -65,7 +65,7 @@ function PeekWorkspaceFile({ tab }: { readonly tab: RightSidebarTab }) {
       mimeType={mime}
       sizeBytes={readQuery.data?.size ?? blob.size}
       blob={blob}
-      url={resolveBackendUrl(`/api/workspace/raw?path=${encodeURIComponent(tab.filePath!)}`)}
+      url={`/api/workspace/raw?path=${encodeURIComponent(tab.filePath!)}`}
       origin="Workspace"
     />
   )

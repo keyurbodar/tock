@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { WebSocketRoute } from "playwright"
-import { assert, closeAll, expectText, makeEnv, seedLocalStorage } from "../apps/web-react/e2e/harness.ts"
+import { assert, closeAll, expectText, gatewayTo, makeEnv, seedLocalStorage } from "../apps/web-react/e2e/harness.ts"
 
 const flag = (name: string) => {
   const at = process.argv.indexOf(`--${name}`)
@@ -24,7 +24,6 @@ const PROTOCOLS = ["kiko.v4", `kiko.auth.${Buffer.from(KEY).toString("base64url"
 
 const backend = {
   backendOrigin: ORIGIN,
-  accessKey: KEY,
   cfAccountId: "acct-local",
   cfSubdomain: "local",
   workerName: "yuki",
@@ -117,10 +116,15 @@ try {
         route.fulfill({ json: { webBuildId: null, latestServerVersion: "0.3.0", cfOAuthClientId: "local", cfOAuthRedirectUri: "https://app.kiko.works/connect/callback" } }),
       )
       await context.route(/\/api\/control\/backend$/, (route) => route.fulfill({ json: { connected: true, backend } }))
-      await context.routeWebSocket(/127\.0\.0\.1:8804\/ws/, (socket) => {
-        if (held) return socket.close({ code: 1006 })
-        sockets.push(socket)
-        socket.connectToServer()
+      await gatewayTo(context, ORIGIN, KEY, {
+        admit: (socket) => {
+          if (held) {
+            void socket.close({ code: 1006 })
+            return false
+          }
+          sockets.push(socket)
+          return true
+        },
       })
     },
   })

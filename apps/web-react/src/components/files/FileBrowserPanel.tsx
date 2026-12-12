@@ -66,7 +66,6 @@ import {
   useWorkspaceTreeDataQuery,
   useWorkspaceWriteMutation,
 } from "./workspaceRpc"
-import { reportAndNull } from "~/lib/expected"
 
 export type FileOpenTarget =
   | { readonly source: "workspace"; readonly path: string; readonly editing?: boolean }
@@ -164,10 +163,6 @@ function isEditableEventTarget(event: {
     }
   }
   return false
-}
-
-function triggerDownload(url: string, filename: string): void {
-  void downloadBackendFile(url, filename).catch(reportAndNull)
 }
 
 function uniqueVirtualPath(existing: ReadonlySet<string>, folder: string, name: string): string {
@@ -811,12 +806,12 @@ export function FileBrowserPanel({
           }
           case "download": {
             if (entry.source === "workspace") {
-              triggerDownload(
+              downloadBackendFile(
                 `/api/workspace/raw?path=${encodeURIComponent(entry.wsPath)}&download=1`,
                 relativeBasename(entry.wsPath),
               )
             } else {
-              triggerDownload(`/api/files/${encodeURIComponent(entry.fileId)}`, entry.name)
+              downloadBackendFile(`/api/files/${encodeURIComponent(entry.fileId)}`, entry.name)
             }
             return
           }

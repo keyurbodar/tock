@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { KIKO_PROTOCOL, kikoWsProtocols, type AppEvent } from "@kiko/protocol"
+import { KIKO_PROTOCOL, type AppEvent } from "@kiko/protocol"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -40,7 +40,6 @@ const httpLayer = Layer.succeed(
 
 const stored = (clerkUserId = "user_1"): BackendConfig.StoredBackend => ({
   backendOrigin: ORIGIN,
-  accessKey: "key-1",
   clerkUserId,
   cfAccountId: null,
   cfSubdomain: null,
@@ -89,6 +88,10 @@ const phaseWhere = (match: (phase: ConnectionPhase) => boolean, ms = 3_000) =>
   )
 const phaseTag = (tag: ConnectionPhase["_tag"], ms?: number) => phaseWhere((phase) => phase._tag === tag, ms)
 
+const synced = Effect.gen(function* () {
+  while (syncs === 0) yield* Effect.sleep("5 millis")
+}).pipe(Effect.timeoutOrElse({ duration: "2 seconds", orElse: () => Effect.die(new Error("no backend sync was asked for")) }))
+
 const subscribed = Effect.gen(function* () {
   while (!backend.open.some((socket) => socket.streams.size > 0)) yield* Effect.sleep("5 millis")
 })
@@ -119,33 +122,22 @@ afterEach(() => {
 })
 
 describe("ConnectionSupervisor endpoint", () => {
-  it("dials the signed-in user's backend with its access key", async () => {
+  it("dials app.kiko.works' gateway on this page's own origin, never the backend or its key", async () => {
+    const asked: string[] = []
+    backend.http = (url, headers) => {
+      asked.push(`${url.origin}${url.pathname} ${headers.authorization ?? "no authorization"}`)
+      return json(HEALTHY)
+    }
     const phase = await run(Effect.andThen(signedInWithBackend, phaseTag("Connected")))
     expect(phase).toEqual({ _tag: "Connected", generation: 1 })
-    expect(backend.sockets.map((socket) => [socket.url, socket.protocols])).toEqual([["wss://kiko.user.workers.dev/ws", [...kikoWsProtocols("key-1")]]])
+    expect(asked).toEqual([`${location.origin}/api/v1/health no authorization`])
+    expect(backend.sockets.map((socket) => [socket.url, socket.protocols])).toEqual([[`ws://${location.host}/ws`, undefined]])
   })
 
   it("dials its own origin without a key when sign-in is off (self-hosted)", async () => {
     vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "")
     backend.http = (url) => (url.origin === location.origin && url.pathname === "/api/v1/health" ? json(HEALTHY) : new Response(null, { status: 404 }))
     await run(phaseTag("Connected"))
-    expect(backend.sockets.map((socket) => [socket.url, socket.protocols])).toEqual([[`ws://${location.host}/ws`, undefined]])
-  })
-
-  it("dials app.kiko.works' gateway without the key once the user's route is the gateway", async () => {
-    backend.http = (url, headers) =>
-      url.origin === location.origin && url.pathname === "/api/v1/health" && headers.authorization === undefined
-        ? json(HEALTHY)
-        : new Response(null, { status: 404 })
-    await run(
-      Effect.gen(function* () {
-        const config = yield* BackendConfig.BackendConfig
-        const auth = yield* AuthSession.AuthSession
-        yield* config.set(Option.some({ ...stored(), apiRoute: "gateway" }))
-        yield* auth.publish({ _tag: "SignedIn", user: { id: "user_1", name: null, email: null } })
-        yield* phaseTag("Connected")
-      }),
-    )
     expect(backend.sockets.map((socket) => [socket.url, socket.protocols])).toEqual([[`ws://${location.host}/ws`, undefined]])
   })
 
@@ -158,14 +150,16 @@ describe("ConnectionSupervisor endpoint", () => {
         Effect.gen(function* () {
           const config = yield* BackendConfig.BackendConfig
           const auth = yield* AuthSession.AuthSession
-          yield* config.set(Option.some({ ...stored(), apiRoute: "gateway" }))
+          yield* config.set(Option.some(stored()))
           yield* auth.publish({ _tag: "SignedIn", user: { id: "user_1", name: null, email: null } })
-          return yield* phaseTag(tag)
+          const phase = yield* phaseTag(tag)
+          if (error === "no_session") yield* synced
+          return phase
         }),
       )
     }
     expect(await phaseFor("no_session", 401, "Backoff")).toMatchObject({ error: { reason: "session_pending", httpStatus: 401 } })
-    expect(syncs).toBe(1)
+    expect(syncs).toBeGreaterThan(0)
     expect(await phaseFor("backend_unreachable", 502, "Backoff")).toMatchObject({ error: { reason: "network", httpStatus: 502 } })
     expect(await phaseFor("no_backend", 404, "Blocked")).toMatchObject({ error: { reason: "no_backend", httpStatus: 404 } })
   })
@@ -277,59 +271,36 @@ describe("ConnectionSupervisor health check", () => {
     expect(errorOf(await settleOn(() => json({}, 500)))).toEqual({ _tag: "ConnectionTransientError", reason: "network", httpStatus: 500 })
   })
 
-  it("diagnoses an unreachable backend: unpublished DNS, a CORS refusal, or the network", async () => {
-    const health = (url: URL) => url.pathname === "/api/v1/health"
-    const dnsPending = await settleOn((url) => (url.hostname === "cloudflare-dns.com" ? json({ Status: 3 }) : health(url) ? "network" : json({}, 404)))
-    expect(errorOf(dnsPending)).toEqual({ _tag: "ConnectionTransientError", reason: "dns_pending" })
-    const noAnswer = await settleOn((url) => (url.hostname === "cloudflare-dns.com" ? json({ Status: 0, Answer: [] }) : health(url) ? "network" : json({}, 404)))
-    expect(errorOf(noAnswer)).toMatchObject({ reason: "dns_pending" })
-    let healthCalls = 0
-    const cors = await settleOn((url) => {
-      if (url.hostname === "cloudflare-dns.com") return json({ Status: 0, Answer: [{}] })
-      return health(url) && healthCalls++ === 0 ? "network" : new Response(null, { status: 200 })
-    })
-    expect(errorOf(cors)).toEqual({ _tag: "ConnectionBlockedError", reason: "cors_blocked" })
-    const offline = await settleOn(() => "network")
-    expect(errorOf(offline)).toEqual({ _tag: "ConnectionTransientError", reason: "network" })
-  })
-
-  it("skips the DNS check for a loopback backend", async () => {
-    const asked: string[] = []
-    backend.http = (url) => {
-      asked.push(url.hostname)
-      return "network"
-    }
-    await run(
-      Effect.gen(function* () {
-        const config = yield* BackendConfig.BackendConfig
-        yield* config.set(Option.some({ ...stored(), backendOrigin: "http://localhost:8787" }))
-        yield* (yield* AuthSession.AuthSession).publish({ _tag: "SignedIn", user: { id: "user_1", name: null, email: null } })
-        yield* phaseTag("Backoff")
-      }),
-    )
-    expect(asked).not.toContain("cloudflare-dns.com")
+  it("backs off on the network when this page's gateway can't be reached", async () => {
+    expect(errorOf(await settleOn(() => "network"))).toEqual({ _tag: "ConnectionTransientError", reason: "network" })
   })
 })
 
 describe("ConnectionSupervisor socket", () => {
-  it("blocks as unauthorized when a socket never opens and the key is refused", async () => {
+  it("blocks as unauthorized when a socket never opens and the backend refuses the gateway's key", async () => {
     backend.refuseSocket = true
     backend.http = (url) => (url.pathname === "/api/v1/auth" ? new Response(null, { status: 401 }) : json(HEALTHY))
     const phase = await run(Effect.andThen(signedInWithBackend, phaseTag("Blocked")))
     expect(phase._tag === "Blocked" && { ...phase.error }).toEqual({ _tag: "ConnectionBlockedError", reason: "unauthorized", httpStatus: 401 })
   })
 
-  it("backs off as a closed socket when the key is fine", async () => {
+  it("has a backend sync reissue the session when a socket never opens and the gateway refuses it", async () => {
     backend.refuseSocket = true
-    let authHeader: string | undefined
-    backend.http = (url, init) => {
-      if (url.pathname === "/api/v1/auth") authHeader = init.authorization
-      return url.pathname === "/api/v1/auth" ? new Response(null, { status: 200 }) : json(HEALTHY)
-    }
+    backend.http = (url) =>
+      url.pathname === "/api/v1/auth"
+        ? new Response(JSON.stringify({ ok: false, error: "no_session" }), { status: 401, headers: { "x-kiko-gateway": "no_session" } })
+        : json(HEALTHY)
+    const phase = await run(Effect.andThen(signedInWithBackend, Effect.tap(phaseTag("Backoff"), () => synced)))
+    expect(phase._tag === "Backoff" && phase.error.reason).toBe("session_pending")
+    expect(syncs).toBeGreaterThan(0)
+  })
+
+  it("backs off as a closed socket when nothing refused it", async () => {
+    backend.refuseSocket = true
+    backend.http = (url) => (url.pathname === "/api/v1/auth" ? new Response(null, { status: 200 }) : json(HEALTHY))
     const phase = await run(Effect.andThen(signedInWithBackend, phaseTag("Backoff")))
     expect(phase._tag === "Backoff" && phase.error.reason).toBe("socket_closed")
     expect(phase._tag === "Backoff" && phase.attempt).toBe(1)
-    expect(authHeader).toBe("Bearer key-1")
   })
 
   it("reconnects after the backend drops the socket, with a new generation", async () => {

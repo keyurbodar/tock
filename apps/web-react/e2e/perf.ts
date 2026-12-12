@@ -24,7 +24,6 @@ const fakeClerk = readFileSync(new URL("./fake-clerk.js", import.meta.url), "utf
 const now = Date.now()
 const backend = {
   backendOrigin: "https://kiko.returning-user.workers.dev",
-  accessKey: "k".repeat(64),
   clerkUserId: "user_ret",
   cfAccountId: "a",
   cfSubdomain: "returning-user",
@@ -103,7 +102,7 @@ async function returningContent(origin: string): Promise<Sample> {
   )
   await context.route(/clerk\.browser\.js/, (route) => route.fulfill({ contentType: "application/javascript", body: fakeClerk }))
   await context.route(/^https:\/\/clerk\.kiko\.works\/v1\//, (route) => route.abort())
-  await context.route("https://kiko.returning-user.workers.dev/**", (route) => route.abort("namenotresolved"))
+  await context.route(/^https:\/\/app\.kiko\.works\/api\/(?!control\/)/, (route) => route.abort("namenotresolved"))
   const page = await context.newPage()
   const kb = bytes(await throttle(page))
   await page.addInitScript(() => {

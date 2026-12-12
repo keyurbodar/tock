@@ -203,7 +203,7 @@ const deploy = Effect.fn("Deploy.upgrade")(function* (request: Request, env: Con
     detail: `${record.backendOrigin} v${record.deployedVersion} r2=${record.r2Enabled} healthy=${healthy}`,
     durationMs,
   });
-  return json({ ok: true, backend: { ...Backends.toConnected({ ...record, apiRoute: existing?.apiRoute ?? "direct" }, env.KIKO_SERVER_VERSION), healthy } });
+  return json({ ok: true, backend: { ...Backends.toConnected(record, env.KIKO_SERVER_VERSION), healthy } });
 });
 
 const route = Effect.fn("ControlPlane.fetch")(function* (request: Request, env: ControlPlaneEnv) {

@@ -39,10 +39,6 @@ const TRANSIENT_COPY: Record<TransientConnectionReason, Omit<PhaseCopy, "action"
   network: { title: "Can't reach your backend", detail: "The network request failed. Check your connection." },
   timeout: { title: "Your backend is slow to answer", detail: "It didn't respond in time." },
   backend_starting: { title: "Your backend is starting", detail: "It's waking up after being idle." },
-  dns_pending: {
-    title: "Your backend's address isn't live yet",
-    detail: "Cloudflare is still publishing its workers.dev name (DNS). This can take a few minutes for a new account.",
-  },
   socket_closed: { title: "Reconnecting to your backend", detail: "The live connection dropped." },
   session_pending: { title: "Confirming your sign-in", detail: "Yuki reaches your backend once your sign-in is confirmed." },
 }
@@ -58,11 +54,6 @@ const BLOCKED_COPY: Record<BlockedConnectionReason, PhaseCopy> = {
   unauthorized: {
     title: "Your backend refused the access key",
     detail: "The key was rotated or the backend was redeployed.",
-    action: { label: "Retry", kind: "retry" },
-  },
-  cors_blocked: {
-    title: "Your backend refused this site",
-    detail: "Its allowed origins don't include this address (CORS).",
     action: { label: "Retry", kind: "retry" },
   },
   not_a_backend: {

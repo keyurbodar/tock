@@ -9,7 +9,6 @@ export const TransientConnectionReason = Schema.Literals([
   "network",
   "timeout",
   "backend_starting",
-  "dns_pending",
   "socket_closed",
   "session_pending",
 ])
@@ -21,15 +20,20 @@ export const BlockedConnectionReason = Schema.Literals([
   "no_backend",
   "foreign_backend",
   "unauthorized",
-  "cors_blocked",
   "unsupported_version",
   "app_outdated",
   "not_a_backend",
 ])
 export type BlockedConnectionReason = typeof BlockedConnectionReason.Type
 
-/** Why a backend connection is not usable: every reason the web app's connection model can enter (contracts C1–C3). */
-const ConnectionFailureReason = Schema.Union([TransientConnectionReason, BlockedConnectionReason])
+/**
+ * Reasons only builds from before the `/api` gateway report (they dialed the backend's own origin). The control plane
+ * still accepts them, so those builds' beacons, the ones that show the rollout, are not refused whole.
+ */
+const RetiredConnectionReason = Schema.Literals(["dns_pending", "cors_blocked"])
+
+/** Why a backend connection was not usable, as a beacon reports it (contracts C1–C3). */
+const ConnectionFailureReason = Schema.Union([TransientConnectionReason, BlockedConnectionReason, RetiredConnectionReason])
 export type ConnectionFailureReason = typeof ConnectionFailureReason.Type
 
 const RumEvent = Schema.Union([

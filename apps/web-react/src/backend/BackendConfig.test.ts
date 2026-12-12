@@ -9,7 +9,6 @@ import { BACKEND_CONFIG_KEY, BackendConfig, layer, type StoredBackend } from "./
 
 const stored: StoredBackend = {
   backendOrigin: "https://kiko.user.workers.dev",
-  accessKey: "key-1",
   clerkUserId: "user_1",
   cfAccountId: "acct",
   cfSubdomain: "user",
@@ -55,7 +54,7 @@ describe("BackendConfig", () => {
     }
   })
 
-  it("persists writes and announces only endpoint, key, owner or route changes", async () => {
+  it("persists writes and announces only backend or owner changes", async () => {
     const seen = await run(
       Effect.gen(function* () {
         const config = yield* BackendConfig
@@ -63,18 +62,31 @@ describe("BackendConfig", () => {
         yield* Effect.yieldNow
         yield* config.set(Option.some(stored))
         yield* config.set(Option.some({ ...stored, deployedVersion: "0.3.1" }))
-        yield* config.set(Option.some({ ...stored, accessKey: "key-2" }))
-        yield* config.set(Option.some({ ...stored, accessKey: "key-2", apiRoute: "direct" }))
-        yield* config.set(Option.some({ ...stored, accessKey: "key-2", apiRoute: "gateway" }))
+        yield* config.set(Option.some({ ...stored, backendOrigin: "https://yuki.user.workers.dev" }))
+        yield* config.set(Option.some({ ...stored, backendOrigin: "https://yuki.user.workers.dev", clerkUserId: "user_2" }))
         return yield* Fiber.join(changes)
       }),
     )
-    expect(memory.get(BACKEND_CONFIG_KEY)).toContain("gateway")
-    expect(seen.map(Option.map((config) => `${config.accessKey} ${config.apiRoute ?? "direct"}`))).toEqual([
+    expect(memory.get(BACKEND_CONFIG_KEY)).toContain("user_2")
+    expect(seen.map(Option.map((config) => `${config.backendOrigin} ${config.clerkUserId}`))).toEqual([
       Option.none(),
-      Option.some("key-1 direct"),
-      Option.some("key-2 direct"),
-      Option.some("key-2 gateway"),
+      Option.some("https://kiko.user.workers.dev user_1"),
+      Option.some("https://yuki.user.workers.dev user_1"),
+      Option.some("https://yuki.user.workers.dev user_2"),
     ])
+  })
+
+  it("reads a config an older build saved with the backend's access key, and drops the key on the next write", async () => {
+    memory.set(BACKEND_CONFIG_KEY, JSON.stringify({ ...stored, accessKey: "key-1", apiRoute: "direct" }))
+    const current = await run(
+      Effect.gen(function* () {
+        const config = yield* BackendConfig
+        const read = yield* SubscriptionRef.get(config.current)
+        yield* config.set(read)
+        return read
+      }),
+    )
+    expect(current).toEqual(Option.some(stored))
+    expect(memory.get(BACKEND_CONFIG_KEY)).not.toContain("key-1")
   })
 })

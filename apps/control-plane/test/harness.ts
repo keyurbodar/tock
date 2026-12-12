@@ -1,6 +1,9 @@
 import { abortAllDurableObjects, applyD1Migrations, env, listDurableObjectIds, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import worker from "../src/index";
+import * as Effect from "effect/Effect";
+import * as Backends from "../src/Backends";
 import type { ControlPlaneEnv } from "../src/env";
+import { controlRuntime } from "../src/runtime";
 
 export const testEnv = env as unknown as ControlPlaneEnv & {
   TEST_MIGRATIONS: Parameters<typeof applyD1Migrations>[1];
@@ -51,7 +54,7 @@ export interface JobView {
   step: string;
   updatedAt: number;
   accounts?: Array<{ id: string }>;
-  backend?: { backendOrigin: string; accessKey: string; deployedVersion: string; r2Enabled: boolean; maxFileBytes: number };
+  backend?: { backendOrigin: string; deployedVersion: string; r2Enabled: boolean; maxFileBytes: number };
   error?: { fault: string; message: string };
 }
 
@@ -100,3 +103,12 @@ export const deployEvents = async (user: string) =>
       .bind(user)
       .all<{ action: string; ok: number; fault: string | null; detail: string | null }>()
   ).results;
+
+/** The access key stored for a user's backend: the browser never gets it, only the gateway's sealed session. */
+export const storedKey = (user: string) =>
+  controlRuntime.runPromise(
+    Effect.map(
+      Effect.flatMap(Backends.Backends, (backends) => backends.get(testEnv.AUTH_DB, testEnv.CONTROL_PLANE_MASTER_KEY, user)),
+      (record) => record?.accessKey ?? null,
+    ),
+  );

@@ -26,7 +26,6 @@ vi.mock("./ClerkBridge", () => ({
 
 const backend = (clerkUserId: string): StoredBackend => ({
   backendOrigin: "https://kiko.user.workers.dev",
-  accessKey: "key",
   clerkUserId,
   cfAccountId: null,
   cfSubdomain: null,

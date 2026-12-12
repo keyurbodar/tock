@@ -7,7 +7,7 @@ import { Button } from "~/components/ui/button"
 import { ScrollArea } from "~/components/ui/scroll-area"
 import { toastManager } from "~/components/ui/toast"
 import { writeTextToClipboard } from "~/lib/clipboard"
-import { backendBlob, downloadBackendFile, resolveBackendUrl } from "~/lib/backend-config"
+import { backendBlob, downloadBackendFile } from "~/lib/backend-config"
 import { cn } from "~/lib/utils"
 import { useStoredFilesQuery } from "~/state/queries"
 import type { WorkspaceFile } from "~/state/workspace-source"
@@ -80,16 +80,6 @@ function readExplorerOpen(): boolean {
 
 function writeExplorerOpen(open: boolean): void {
   withStorage("local", (storage) => storage.setItem(FILE_EXPLORER_OPEN_STORAGE_KEY, open ? "true" : "false"))
-}
-
-function triggerDownload(url: string, filename: string): void {
-  void downloadBackendFile(url, filename).catch((error) => {
-    toastManager.add({
-      type: "error",
-      title: `Failed to download ${filename}`,
-      description: errorMessage(error, "Download failed."),
-    })
-  })
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -322,7 +312,7 @@ export function FilePreviewPanel({
     : storedFile?.name ?? "Workspace"
   const workspaceMime = useMemo(() => mimeForWorkspaceFilename(fileName), [fileName])
   const workspaceRawUrl = filePath
-    ? resolveBackendUrl(`/api/workspace/raw?path=${encodeURIComponent(filePath)}`)
+    ? `/api/workspace/raw?path=${encodeURIComponent(filePath)}`
     : ""
 
   const workspaceBlob = useMemo(() => {
@@ -378,14 +368,14 @@ export function FilePreviewPanel({
 
   const handleDownload = () => {
     if (filePath) {
-      triggerDownload(
+      downloadBackendFile(
         `/api/workspace/raw?path=${encodeURIComponent(filePath)}&download=1`,
         fileName,
       )
       return
     }
     if (storedFile && storedUrl) {
-      triggerDownload(storedUrl, storedFile.name)
+      downloadBackendFile(storedUrl, storedFile.name)
     }
   }
 

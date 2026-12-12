@@ -9,7 +9,7 @@ import { spawn, type ChildProcess } from "node:child_process"
 import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { assert, closeAll, expectText, makeEnv, seedLocalStorage } from "../apps/web-react/e2e/harness.ts"
+import { assert, closeAll, expectText, gatewayTo, makeEnv, seedLocalStorage } from "../apps/web-react/e2e/harness.ts"
 
 const flag = (name: string) => {
   const at = process.argv.indexOf(`--${name}`)
@@ -26,7 +26,6 @@ const KEY = "k".repeat(64)
 
 const backend = {
   backendOrigin: ORIGIN,
-  accessKey: KEY,
   cfAccountId: "acct-local",
   cfSubdomain: "local",
   workerName: "yuki",
@@ -90,6 +89,7 @@ try {
         route.fulfill({ json: { webBuildId: null, latestServerVersion: "0.3.0", cfOAuthClientId: "local", cfOAuthRedirectUri: "https://app.kiko.works/connect/callback" } }),
       )
       await context.route(/\/api\/control\/backend$/, (route) => route.fulfill({ json: { connected: true, backend } }))
+      await gatewayTo(context, ORIGIN, KEY, { frames })
       await context.route(/\/api\/control\/cloudflare\/deploy$/, async (route) => {
         deploys.push(route.request().postDataJSON())
         await stop(running)
@@ -100,7 +100,6 @@ try {
       })
     },
   })
-  session.page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => frames.push(String(payload))))
 
   await expectText(session, "Your backend needs an update", 20_000)
   console.log("PASS the app refuses the old backend with the update screen")

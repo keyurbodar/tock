@@ -9,10 +9,8 @@ import {
 import { Button, buttonClass } from "~/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "~/components/ui/dialog"
 import { Skeleton } from "~/components/ui/controls"
-import { backendBlob, isBackendUnreachable, isCrossOriginBackend } from "~/lib/backend-config"
 import * as Schema from "effect/Schema"
 import { storedJson } from "../../lib/web-storage"
-import { isRequestError, reportAndNull, unless } from "~/lib/expected"
 
 /** How long a loaded frame may stay hidden waiting for its first height report before it is shown anyway. */
 const FIRST_HEIGHT_WAIT_MS = 600
@@ -118,20 +116,6 @@ function buildFramePath(id: string, version: number): string {
 
 function buildFrameUrl(id: string, version: number, containScroll: boolean): string {
   return `${buildFramePath(id, version)}#${buildFrameHash(containScroll)}`
-}
-
-async function resolveFrameSrc(
-  id: string,
-  version: number,
-  containScroll: boolean,
-  signal?: AbortSignal,
-): Promise<{ readonly src: string; readonly blobUrl: string | null }> {
-  if (!isCrossOriginBackend()) {
-    return { src: buildFrameUrl(id, version, containScroll), blobUrl: null }
-  }
-  const html = await (await backendBlob(buildFramePath(id, version), signal)).text()
-  const blobUrl = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }))
-  return { src: `${blobUrl}#${buildFrameHash(containScroll)}`, blobUrl }
 }
 
 // Bounded LRU height cache mirrored to sessionStorage (ported from apps/web/src/lib/visual-heights.ts).
@@ -255,10 +239,8 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
   const widthRef = useRef(0)
 
   const [frames, setFrames] = useState<readonly FrameSlot[]>(() =>
-    streaming || isCrossOriginBackend() ? [] : [{ key: slotKey, src: buildFrameUrl(id, version, true) }],
+    streaming ? [] : [{ key: slotKey, src: buildFrameUrl(id, version, true) }],
   )
-  const blobUrlsRef = useRef<Set<string>>(new Set())
-  const modalBlobUrlRef = useRef<string | null>(null)
   const [activeKey, setActiveKey] = useState<string | null>(() => (streaming ? null : slotKey))
   const [readyKey, setReadyKey] = useState<string | null>(null)
   const [height, setHeight] = useState<number>(
@@ -454,20 +436,6 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
     }
   }, [])
 
-  // Revoke any cross-origin visual blob URLs on unmount.
-  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- revokes the frame object URLs on unmount
-  useEffect(() => {
-    const urls = blobUrlsRef.current
-    return () => {
-      for (const u of urls) URL.revokeObjectURL(u)
-      urls.clear()
-      if (modalBlobUrlRef.current) {
-        URL.revokeObjectURL(modalBlobUrlRef.current)
-        modalBlobUrlRef.current = null
-      }
-    }
-  }, [])
-
   // Queue a new double-buffered frame slot whenever id/version/streaming changes.
   // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- loads the iframe slot for this render once streaming ends
   useEffect(() => {
@@ -477,49 +445,18 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
     }
     const cached = readVisualHeight(slotKey, widthRef.current)
     if (cached !== undefined) setHeight(cached)
-    if (!isCrossOriginBackend()) {
-      setFrames((prev) => {
-        if (prev.some((f) => f.key === slotKey)) return prev
-        const currentActive = prev.find((f) => f.key === stateRef.current.activeKey)
-        const nextSlot: FrameSlot = { key: slotKey, src: buildFrameUrl(id, version, true) }
-        return currentActive ? [currentActive, nextSlot] : [nextSlot]
-      })
-      setActiveKey((prev) => prev ?? slotKey)
-      return
-    }
-    const controller = new AbortController()
-    void resolveFrameSrc(id, version, true, controller.signal)
-      .then(({ src, blobUrl }) => {
-        if (controller.signal.aborted) {
-          if (blobUrl) URL.revokeObjectURL(blobUrl)
-          return
-        }
-        if (blobUrl) blobUrlsRef.current.add(blobUrl)
-        setFrames((prev) => {
-          if (prev.some((f) => f.key === slotKey)) return prev
-          const currentActive = prev.find((f) => f.key === stateRef.current.activeKey)
-          const nextSlot: FrameSlot = { key: slotKey, src }
-          return currentActive ? [currentActive, nextSlot] : [nextSlot]
-        })
-        setActiveKey((prev) => prev ?? slotKey)
-      })
-      .catch(unless((error) => controller.signal.aborted || isBackendUnreachable(error) || isRequestError(error)))
-    return () => controller.abort()
+    setFrames((prev) => {
+      if (prev.some((f) => f.key === slotKey)) return prev
+      const currentActive = prev.find((f) => f.key === stateRef.current.activeKey)
+      const nextSlot: FrameSlot = { key: slotKey, src: buildFrameUrl(id, version, true) }
+      return currentActive ? [currentActive, nextSlot] : [nextSlot]
+    })
+    setActiveKey((prev) => prev ?? slotKey)
   }, [id, slotKey, streaming, version])
 
   const openModal = useCallback(() => {
     setExpanded(true)
-    if (!isCrossOriginBackend()) {
-      setModalSrc(buildFrameUrl(id, version, false))
-      return
-    }
-    void resolveFrameSrc(id, version, false)
-      .then(({ src, blobUrl }) => {
-        if (modalBlobUrlRef.current) URL.revokeObjectURL(modalBlobUrlRef.current)
-        modalBlobUrlRef.current = blobUrl
-        setModalSrc(src)
-      })
-      .catch(reportAndNull)
+    setModalSrc(buildFrameUrl(id, version, false))
   }, [id, version])
 
   return (
@@ -599,13 +536,7 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
         open={expanded}
         onOpenChange={(open) => {
           setExpanded(open)
-          if (!open) {
-            setModalSrc(null)
-            if (modalBlobUrlRef.current) {
-              URL.revokeObjectURL(modalBlobUrlRef.current)
-              modalBlobUrlRef.current = null
-            }
-          }
+          if (!open) setModalSrc(null)
         }}
       >
         <DialogContent

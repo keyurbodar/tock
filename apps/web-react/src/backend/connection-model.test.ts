@@ -27,13 +27,13 @@ describe("phaseCopy", () => {
   it("counts down a backoff in whole seconds, never below one, with Retry now", () => {
     const backoff = (retryAtMs: number): ConnectionPhase => ({
       _tag: "Backoff",
-      error: new ConnectionTransientError({ reason: "dns_pending" }),
+      error: new ConnectionTransientError({ reason: "backend_starting" }),
       retryAtMs,
       attempt: 3,
     })
     expect(phaseCopy(backoff(10_200), 1_000)).toEqual({
-      title: "Your backend's address isn't live yet",
-      detail: "Cloudflare is still publishing its workers.dev name (DNS). This can take a few minutes for a new account. Retrying in 10 s.",
+      title: "Your backend is starting",
+      detail: "It's waking up after being idle. Retrying in 10 s.",
       action: { label: "Retry now", kind: "retry" },
     })
     expect(phaseCopy(backoff(1_000), 5_000)?.detail).toMatch(/Retrying in 1 s\.$/)
@@ -46,6 +46,7 @@ describe("phaseCopy", () => {
     expect(title("timeout")).toBe("Your backend is slow to answer")
     expect(title("backend_starting")).toBe("Your backend is starting")
     expect(title("socket_closed")).toBe("Reconnecting to your backend")
+    expect(title("session_pending")).toBe("Confirming your sign-in")
   })
 
   it("offers the one action that can unblock each blocked reason", () => {
@@ -55,7 +56,6 @@ describe("phaseCopy", () => {
     expect(action("no_backend")).toBe("refresh_backend")
     expect(action("foreign_backend")).toBe("refresh_backend")
     expect(action("unauthorized")).toBe("retry")
-    expect(action("cors_blocked")).toBe("retry")
     expect(action("not_a_backend")).toBe("retry")
     expect(action("unsupported_version")).toBe("update")
     expect(action("app_outdated")).toBe("update_app")
