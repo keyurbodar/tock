@@ -6,3 +6,4 @@ dist/
 coverage/
 __pycache__/
 .split-dist/
+prod-walk-failure.png

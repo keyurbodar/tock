@@ -84,7 +84,13 @@ try {
     if (new URL(request.url()).hostname.endsWith(".workers.dev")) crossOrigin.push(request.url())
   })
   await page.goto(`${ORIGIN}/`, { waitUntil: "load" })
-  await page.locator("aside").first().waitFor({ timeout: 20_000 })
+  // A shell that never shows says why: what the page shows instead, and what threw.
+  await page.locator("aside").first().waitFor({ timeout: 20_000 }).catch(async (error: unknown) => {
+    const shown = await page.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 400)).catch(() => "")
+    await page.screenshot({ path: "prod-walk-failure.png" }).catch(() => undefined)
+    console.log(`the app shell never showed; the page shows: ${shown || "(nothing)"}; errors: ${pageErrors.join(" | ") || "none"}`)
+    throw error
+  })
   const connected = await page
     .waitForFunction(() => !/Can't reach|refused|Connecting to your backend|isn't answering|Confirming your sign-in|No backend connected/.test(document.body.innerText), null, { timeout: 20_000 })
     .then(() => true, () => false)
