@@ -50,7 +50,9 @@ const KB = 1024
 // html 4 -> 6.5 KB gz (Dec 11, ryz WEB): index.html now carries the inline boot screens (unsupported browser, failed chunk,
 // watchdog) and the L0 paint of a returning user's cached sidebar and thread, which put their data on screen 79 ms
 // after the HTML arrives (e2e/perf.ts). Measured 6.0 KB gz plus 0.5 KB headroom; approved by the Captain.
-const BUDGET = { initialJs: 340 * KB, css: 64 * KB, html: 6.5 * KB, lazyChunk: 120 * KB, routeChunk: 145 * KB, editor: 165 * KB, serverWorkerRaw: 16 * 1024 * KB }
+// JS 340 -> 329 KB (Dec 12, ryz): a ratchet to today's 326.7 KB plus 2.3 KB. A refused-send toast importing the workspace
+// store had pulled 5.3 KB gz into the boot bundle and still passed under 340; a ceiling this close catches that.
+const BUDGET = { initialJs: 329 * KB, css: 64 * KB, html: 6.5 * KB, lazyChunk: 120 * KB, routeChunk: 145 * KB, editor: 165 * KB, serverWorkerRaw: 16 * 1024 * KB }
 
 const htmlPath = join(DIST, "index.html")
 const html = readFileSync(htmlPath, "utf8")
