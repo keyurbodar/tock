@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { FakeBackend, FakeWebSocket, HEALTHY, json, useBackend } from "~/testing/fake-backend"
 import * as AuthSession from "./AuthSession"
 import * as BackendConfig from "./BackendConfig"
+import { BackendSync } from "./BackendSync"
 import { type ConnectionPhase, isConnected, phaseCopy } from "./connection-model"
 import { ConnectionSupervisor, layer } from "./ConnectionSupervisor"
 
@@ -51,12 +52,28 @@ const stored = (clerkUserId = "user_1"): BackendConfig.StoredBackend => ({
   updateAvailable: false,
 })
 
+/** Backend syncs the supervisor asked for, which reissue the gateway session cookie. */
+let syncs = 0
+const syncLayer = Layer.effect(
+  BackendSync,
+  Effect.gen(function* () {
+    return BackendSync.of({
+      syncing: yield* SubscriptionRef.make(false),
+      latestWebBuildId: yield* SubscriptionRef.make(Option.none<string>()),
+      refresh: Effect.sync(() => {
+        syncs += 1
+        return Option.none()
+      }),
+    })
+  }),
+)
+
 type Services = ConnectionSupervisor | AuthSession.AuthSession | BackendConfig.BackendConfig | Scope.Scope
 
 const run = <A, E>(program: Effect.Effect<A, E, Services>) =>
   Effect.runPromise(
     program.pipe(
-      Effect.provide(layer.pipe(Layer.provideMerge(Layer.mergeAll(AuthSession.layer, BackendConfig.layer, httpLayer)))),
+      Effect.provide(layer.pipe(Layer.provideMerge(Layer.mergeAll(AuthSession.layer, BackendConfig.layer, httpLayer, syncLayer)))),
       Effect.scoped,
     ),
   )
@@ -89,6 +106,7 @@ const signedInWithBackend = Effect.gen(function* () {
 })
 
 beforeEach(() => {
+  syncs = 0
   backend = useBackend(new FakeBackend())
   vi.stubGlobal("WebSocket", FakeWebSocket)
   vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", KEY)
@@ -131,7 +149,7 @@ describe("ConnectionSupervisor endpoint", () => {
     expect(backend.sockets.map((socket) => [socket.url, socket.protocols])).toEqual([[`ws://${location.host}/ws`, undefined]])
   })
 
-  it("waits for the gateway session a sign-in reissues, and blocks on a gateway that knows no backend", async () => {
+  it("has a backend sync reissue a refused gateway session before retrying, and blocks on a gateway that knows no backend", async () => {
     const gatewayRefusing = (error: string, status: number) => () =>
       new Response(JSON.stringify({ ok: false, error }), { status, headers: { "x-kiko-gateway": error } })
     const phaseFor = (error: string, status: number, tag: ConnectionPhase["_tag"]) => {
@@ -147,6 +165,7 @@ describe("ConnectionSupervisor endpoint", () => {
       )
     }
     expect(await phaseFor("no_session", 401, "Backoff")).toMatchObject({ error: { reason: "session_pending", httpStatus: 401 } })
+    expect(syncs).toBe(1)
     expect(await phaseFor("backend_unreachable", 502, "Backoff")).toMatchObject({ error: { reason: "network", httpStatus: 502 } })
     expect(await phaseFor("no_backend", 404, "Blocked")).toMatchObject({ error: { reason: "no_backend", httpStatus: 404 } })
   })

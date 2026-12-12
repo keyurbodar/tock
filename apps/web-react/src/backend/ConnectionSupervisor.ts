@@ -37,6 +37,7 @@ import * as RpcSerialization from "effect/rpc/RpcSerialization"
 import * as Socket from "effect/socket/Socket"
 import { AuthSession, type AuthState } from "./AuthSession"
 import { BackendConfig, sameConnection, throughGateway } from "./BackendConfig"
+import { BackendSync } from "./BackendSync"
 import {
   ConnectionBlockedError,
   ConnectionTransientError,
@@ -131,6 +132,7 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const auth = yield* AuthSession
     const config = yield* BackendConfig
+    const sync = yield* BackendSync
     const http = yield* HttpClient.HttpClient
     const phase = yield* SubscriptionRef.make<ConnectionPhase>({ _tag: "Idle" })
     const session = yield* SubscriptionRef.make(Option.none<Session>())
@@ -220,14 +222,14 @@ export const layer = Layer.effect(
     })
 
     /**
-     * A refusal app.kiko.works' gateway answered itself. A missing or expired session cookie is reissued by the backend
-     * sync that every sign-in runs, so it is worth retrying; the rest name the user's backend.
+     * A refusal app.kiko.works' gateway answered itself. A missing, expired or superseded session cookie is reissued by
+     * a backend sync, so one runs before the retry; the rest name the user's backend.
      */
     const refusedByGateway = (refusal: string, httpStatus: number) =>
-      Effect.succeed(
-        refusal === "no_session"
-          ? new ConnectionTransientError({ reason: "session_pending", httpStatus })
-          : refusal === "no_backend"
+      refusal === "no_session"
+        ? Effect.as(Effect.ignore(sync.refresh), new ConnectionTransientError({ reason: "session_pending", httpStatus }))
+        : Effect.succeed(
+          refusal === "no_backend"
             ? new ConnectionBlockedError({ reason: "no_backend", httpStatus })
             : refusal === "backend_unreachable"
               ? new ConnectionTransientError({ reason: "network", httpStatus })

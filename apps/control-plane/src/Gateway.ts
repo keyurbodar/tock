@@ -3,7 +3,6 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as Backends from "./Backends.js";
 import type { ControlPlaneEnv } from "./env.js";
 import * as GatewaySession from "./GatewaySession.js";
 
@@ -40,34 +39,34 @@ const fromOwnPages = (request: Request, url: URL) => {
 };
 
 /**
- * `/api/*` and `/ws` on app.kiko.works: reads the gateway session cookie, finds that user's backend in D1 (never from
- * the request, so this is no open proxy), attaches the backend's access key and passes the request and its answer
- * through untouched, WebSocket upgrades included.
+ * `/api/*` and `/ws` on app.kiko.works: opens the gateway session cookie, which names the user's backend as the control
+ * plane sealed it from D1 (never from the request, so this is no open proxy), attaches the backend's access key and
+ * passes the request and its answer through untouched, WebSocket upgrades included.
  */
 export const forward = Effect.fn("Gateway.forward")(function* (request: Request, env: ControlPlaneEnv) {
   const url = new URL(request.url);
   if (!fromOwnPages(request, url)) return refuse("cross_origin", 403);
-  const user = yield* GatewaySession.read(request.headers, env.CONTROL_PLANE_MASTER_KEY ?? "");
-  if (Option.isNone(user) || !env.CONTROL_PLANE_MASTER_KEY) return refuse("no_session", 401);
-  const backends = yield* Backends.Backends;
-  const record = yield* backends.get(env.AUTH_DB, env.CONTROL_PLANE_MASTER_KEY, user.value);
-  if (!record || !FORWARDABLE_ORIGIN.test(record.backendOrigin)) return refuse("no_backend", 404);
+  if (!env.CONTROL_PLANE_MASTER_KEY) return refuse("no_session", 401);
+  const session = yield* GatewaySession.read(request.headers, env.CONTROL_PLANE_MASTER_KEY);
+  if (Option.isNone(session)) return refuse("no_session", 401);
+  const backend = session.value;
+  if (!FORWARDABLE_ORIGIN.test(backend.origin)) return refuse("no_backend", 404);
 
   const startedAt = yield* Clock.currentTimeMillis;
   const answered = yield* Effect.tryPromise({
     try: () =>
       // A pass-through forwards the raw request, its streamed body and a WebSocket upgrade, which HttpClient does not model.
       // @effect-diagnostics-next-line globalFetchInEffect:off
-      fetch(`${record.backendOrigin}${url.pathname}${url.search}`, {
+      fetch(`${backend.origin}${url.pathname}${url.search}`, {
         method: request.method,
-        headers: upstreamHeaders(request.headers, record.accessKey),
+        headers: upstreamHeaders(request.headers, backend.key),
         body: request.method === "GET" || request.method === "HEAD" ? null : request.body,
         redirect: "manual",
       }),
     catch: (cause) => new BackendUnreachable({ cause }),
   }).pipe(Effect.result);
   if (answered._tag === "Failure") {
-    yield* Effect.logWarning("gateway could not reach the backend", record.backendOrigin, answered.failure.cause);
+    yield* Effect.logWarning("gateway could not reach the backend", backend.origin, answered.failure.cause);
     return refuse("backend_unreachable", 502);
   }
   const response = answered.success;

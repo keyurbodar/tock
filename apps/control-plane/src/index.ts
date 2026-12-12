@@ -257,7 +257,7 @@ const route = Effect.fn("ControlPlane.fetch")(function* (request: Request, env: 
     }
     return withCookie(
       json({ ok: true, connected: true, backend: Backends.toConnected(record, env.KIKO_SERVER_VERSION) }),
-      yield* GatewaySession.issue(user.userId, env.CONTROL_PLANE_MASTER_KEY),
+      yield* GatewaySession.issue(record, env.CONTROL_PLANE_MASTER_KEY),
     );
   }
   if (url.pathname === "/api/control/backend" && request.method === "DELETE") {

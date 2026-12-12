@@ -507,7 +507,8 @@ describe("the /api gateway", () => {
     expect(setCookie).toMatch(/^__Host-kiko_gw=[^;]+; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=604800$/);
     return setCookie.split(";")[0]!;
   };
-  const viaGateway = (path: string, init: RequestInit = {}) => worker.fetch(new Request(`https://app.kiko.works${path}`, init), testEnv);
+  const viaGateway = (path: string, init: RequestInit = {}, deployment: ControlPlaneEnv = testEnv) =>
+    worker.fetch(new Request(`https://app.kiko.works${path}`, init), deployment);
   const own = "https://app.kiko.works";
 
   it("passes a request to the session user's backend with its access key, never the app's cookies", async () => {
@@ -532,7 +533,7 @@ describe("the /api gateway", () => {
     expect(res.headers.get("server-timing")).toMatch(/^gateway-upstream;dur=\d+$/);
   });
 
-  it("reads the backend from the session user's record, whatever the request names", async () => {
+  it("forwards to the backend the session was sealed with, whatever the request names", async () => {
     await stored("user_gw_a", "https://yuki.fake-sub.workers.dev");
     await stored("user_gw_b", "https://other.fake-sub.workers.dev");
     const res = await viaGateway("/api/files/f1", { headers: { cookie: await sessionOf("user_gw_b"), host: "yuki.fake-sub.workers.dev" } });
@@ -552,19 +553,16 @@ describe("the /api gateway", () => {
     await stored("user_gw_foreign", "https://evil.example.com");
     await stored("user_gw_ok", "https://yuki.fake-sub.workers.dev");
     const ok = await sessionOf("user_gw_ok");
-    const [payload, signature] = ok.slice("__Host-kiko_gw=".length).split(".");
-    const forgedFor = (user: string) => `__Host-kiko_gw=${btoa(JSON.stringify({ sub: user, exp: 9e9 })).replace(/=+$/, "")}.${signature}`;
-    await stored("user_gw_none", "https://yuki.fake-sub.workers.dev");
-    const noneSession = await sessionOf("user_gw_none");
-    await control("user_gw_none", "/api/control/backend", { method: "DELETE" });
+    const [iv, sealed] = ok.slice("__Host-kiko_gw=".length).split(".");
+    const tampered = `__Host-kiko_gw=${iv}.${sealed!.slice(0, -2)}${sealed!.endsWith("AA") ? "BB" : "AA"}`;
     const refusals = [
       await viaGateway("/api/v1/health"),
-      await viaGateway("/api/v1/health", { headers: { cookie: forgedFor("user_gw_gone") } }),
-      await viaGateway("/api/v1/health", { headers: { cookie: `__Host-kiko_gw=${payload}` } }),
+      await viaGateway("/api/v1/health", { headers: { cookie: tampered } }),
+      await viaGateway("/api/v1/health", { headers: { cookie: `__Host-kiko_gw=${sealed}` } }),
+      await viaGateway("/api/v1/health", { headers: { cookie: ok } }, { ...testEnv, CONTROL_PLANE_MASTER_KEY: "another-deployment" }),
       await viaGateway("/api/files", { method: "POST", headers: { cookie: ok, origin: "https://evil.example" }, body: "x" }),
       await viaGateway("/api/files", { method: "POST", headers: { cookie: ok }, body: "x" }),
       await viaGateway("/ws", { headers: { cookie: ok, upgrade: "websocket" } }),
-      await viaGateway("/api/v1/health", { headers: { cookie: noneSession } }),
       await viaGateway("/api/v1/health", { headers: { cookie: await sessionOf("user_gw_foreign") } }),
       await viaGateway("/api/v1/health", { headers: { cookie: await sessionOf("user_gw_gone") } }),
     ];
@@ -574,10 +572,10 @@ describe("the /api gateway", () => {
       [401, "no_session", "no_session"],
       [401, "no_session", "no_session"],
       [401, "no_session", "no_session"],
+      [401, "no_session", "no_session"],
       [403, "cross_origin", "cross_origin"],
       [403, "cross_origin", "cross_origin"],
       [403, "cross_origin", "cross_origin"],
-      [404, "no_backend", "no_backend"],
       [404, "no_backend", "no_backend"],
       [502, "backend_unreachable", "backend_unreachable"],
     ]);

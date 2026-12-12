@@ -5,46 +5,61 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
-/** The cookie that lets app.kiko.works' `/api` gateway act for the signed-in user without Clerk on every request. */
+/**
+ * The cookie that lets app.kiko.works' `/api` gateway act for the signed-in user. It carries that user's backend origin
+ * and access key, encrypted with the control-plane master key, so the gateway reads neither Clerk nor D1 per request
+ * (a D1 read from the edge measured +200 ms on every call). HttpOnly: the page never sees the key.
+ */
 export const COOKIE = "__Host-kiko_gw";
 const TIME_TO_LIVE_S = 7 * 24 * 60 * 60;
 
-const Claims = Schema.Struct({ sub: Schema.NonEmptyString, exp: Schema.Number });
-const decodeClaims = Schema.decodeUnknownOption(Schema.fromJsonString(Claims));
-const encodeClaims = Schema.encodeEffect(Schema.fromJsonString(Claims));
+/** What a gateway session holds: whose it is, until when, and the backend to forward to with its key. */
+const Session = Schema.Struct({
+  sub: Schema.NonEmptyString,
+  exp: Schema.Number,
+  origin: Schema.NonEmptyString,
+  key: Schema.NonEmptyString,
+});
+export type Session = typeof Session.Type;
+const decodeSession = Schema.decodeUnknownOption(Schema.fromJsonString(Session));
+const encodeSession = Schema.encodeEffect(Schema.fromJsonString(Session));
 
-const hmacKey = (masterKey: string) =>
+const aesKey = (masterKey: string) =>
   Effect.promise(async () => {
     const raw = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`kiko-gw-session:${masterKey}`));
-    return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+    return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
   });
 
-/** `Set-Cookie` for a session of `clerkUserId`, refreshed on every backend sync, which every boot runs. */
-export const issue = Effect.fn("GatewaySession.issue")(function* (clerkUserId: string, masterKey: string) {
+/** `Set-Cookie` for a session forwarding to `backend`, refreshed on every backend sync, which every boot runs. */
+export const issue = Effect.fn("GatewaySession.issue")(function* (
+  backend: { readonly clerkUserId: string; readonly backendOrigin: string; readonly accessKey: string },
+  masterKey: string,
+) {
   const exp = Math.floor((yield* Clock.currentTimeMillis) / 1000) + TIME_TO_LIVE_S;
-  const payload = Base64Url.encode(yield* Effect.orDie(encodeClaims({ sub: clerkUserId, exp })));
-  const key = yield* hmacKey(masterKey);
-  const signature = yield* Effect.promise(() => crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload)));
-  return `${COOKIE}=${payload}.${Base64Url.encode(new Uint8Array(signature))}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${TIME_TO_LIVE_S}`;
+  const plain = yield* Effect.orDie(encodeSession({ sub: backend.clerkUserId, exp, origin: backend.backendOrigin, key: backend.accessKey }));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = yield* aesKey(masterKey);
+  const sealed = yield* Effect.promise(() => crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(plain)));
+  return `${COOKIE}=${Base64Url.encode(iv)}.${Base64Url.encode(new Uint8Array(sealed))}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${TIME_TO_LIVE_S}`;
 });
 
 /** `Set-Cookie` that ends the session, on sign-out and disconnect. */
 export const cleared = `${COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`;
 
-/** The Clerk user a request's gateway cookie names, if it carries one this deployment signed that has not expired. */
+/** The session a request's gateway cookie carries, if this deployment sealed it and it has not expired. */
 export const read = Effect.fn("GatewaySession.read")(function* (headers: Headers, masterKey: string) {
   const value = new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`).exec(headers.get("cookie") ?? "")?.[1];
-  const [payload, signature, ...rest] = value?.split(".") ?? [];
-  if (!payload || !signature || rest.length > 0) return Option.none<string>();
-  const signatureBytes = Base64Url.decode(signature);
-  if (Result.isFailure(signatureBytes)) return Option.none<string>();
-  const key = yield* hmacKey(masterKey);
-  const valid = yield* Effect.promise(() =>
-    crypto.subtle.verify("HMAC", key, Uint8Array.from(signatureBytes.success), new TextEncoder().encode(payload)),
+  const [ivPart, sealedPart, ...rest] = value?.split(".") ?? [];
+  const iv = ivPart ? Base64Url.decode(ivPart) : null;
+  const sealed = sealedPart ? Base64Url.decode(sealedPart) : null;
+  if (!iv || !sealed || rest.length > 0 || Result.isFailure(iv) || Result.isFailure(sealed)) return Option.none<Session>();
+  const key = yield* aesKey(masterKey);
+  const plain = yield* Effect.promise(() =>
+    crypto.subtle
+      .decrypt({ name: "AES-GCM", iv: Uint8Array.from(iv.success) }, key, Uint8Array.from(sealed.success))
+      .then((bytes) => new TextDecoder().decode(bytes), () => null),
   );
-  if (!valid) return Option.none<string>();
-  const json = Base64Url.decodeString(payload);
-  const claims = Result.isSuccess(json) ? decodeClaims(json.success) : Option.none();
+  const session = plain === null ? Option.none<Session>() : decodeSession(plain);
   const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
-  return Option.flatMap(claims, (held) => (held.exp > now ? Option.some(held.sub) : Option.none()));
+  return Option.filter(session, (held) => held.exp > now);
 });

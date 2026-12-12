@@ -23,7 +23,9 @@ export const BrowserHttpClient = Layer.effect(
   ),
 ).pipe(Layer.provide(FetchHttpClient.layer))
 
-const AppLayer = Layer.mergeAll(BackendSync.layer, Rum.layer.pipe(Layer.provideMerge(Connection.layer))).pipe(
+const AppLayer = Rum.layer.pipe(
+  Layer.provideMerge(Connection.layer),
+  Layer.provideMerge(BackendSync.layer),
   Layer.provideMerge(ControlPlane.layer),
   Layer.provideMerge(AuthSession.layer),
   Layer.provideMerge(BackendConfig.layer),
