@@ -12,6 +12,7 @@ import {
   type ChannelTone,
   type ThreadMeta,
 } from "@kiko/protocol";
+import { LIST_THREADS, SETTLED_CUT } from "./sidebar-sql.js";
 import { isTriageSession } from "../lib/text.js";
 import type { SessionSummary } from "./summary.js";
 import {
@@ -65,7 +66,7 @@ export class Threads extends Context.Service<
     readonly parentOf: (threadId: string) => Effect.Effect<{ id: string; title: string } | null>;
     readonly rebind: (threadId: string, session: string) => Effect.Effect<void>;
     readonly meta: (threadId: string) => Effect.Effect<ThreadMeta | undefined>;
-    readonly list: () => Effect.Effect<ThreadRow[]>;
+    readonly list: (settledSince?: number) => Effect.Effect<ThreadRow[]>;
     readonly unsummarized: () => Effect.Effect<{ id: string; session: string }[]>;
     readonly markSummaryAttempted: (threadId: string, at?: number) => Effect.Effect<void>;
     readonly settledCut: () => Effect.Effect<{ before: number; count: number } | null>;
@@ -261,13 +262,10 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  const list = Effect.fn("Threads.list")(() =>
+  const list = Effect.fn("Threads.list")((settledSince?: number) =>
     Effect.sync((): ThreadRow[] => {
       const rows = sql
-        .exec<Row>(
-          `SELECT ${COLUMNS} FROM tock_threads WHERE deleted = 0 AND thread_kind = 'channel' AND id != ?`,
-          MAIN_THREAD_ID,
-        )
+        .exec<Row>(LIST_THREADS, MAIN_THREAD_ID, settledSince ?? null)
         .toArray();
       for (const row of rows) sessionToThread.set(row.session, row.id);
       return rows
@@ -299,16 +297,8 @@ const make = Effect.gen(function* () {
 
   const settledCut = Effect.fn("Threads.settledCut")(() =>
     Effect.sync((): { before: number; count: number } | null => {
-      const times = sql
-        .exec<{ settled_at: number | null }>(
-          "SELECT settled_at FROM tock_threads WHERE deleted = 0 AND thread_kind = 'channel' AND archived = 1 AND id != ? ORDER BY COALESCE(settled_at, 0) DESC",
-          MAIN_THREAD_ID,
-        )
-        .toArray()
-        .map((r) => r.settled_at ?? 0);
-      const before = times[NEWEST_SETTLED_KEPT - 1] ?? times.at(-1);
-      if (before === undefined) return null;
-      return { before, count: times.filter((t) => t < before).length };
+      const row = sql.exec<{ cutoff: number | null; older: number }>(SETTLED_CUT, MAIN_THREAD_ID, NEWEST_SETTLED_KEPT).one();
+      return row.cutoff === null ? null : { before: row.cutoff, count: row.older };
     }),
   );
 

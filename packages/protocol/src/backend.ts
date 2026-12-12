@@ -2,8 +2,11 @@ import * as Base64Url from "effect/encoding/Base64Url"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 
-/** The wire protocol this backend speaks (contract C1). A client refuses a backend whose health reports less. */
+/** The wire protocol this backend speaks (contract C1). Both peers must speak this version. */
 export const KIKO_PROTOCOL = 4
+
+/** Single-request file uploads. The Worker buffers the body even with R2. */
+export const maxUploadBytes = (r2: boolean) => (r2 ? 30 : 4) * 1024 * 1024
 
 /** HTTP header a client sends with its protocol; a backend answers a different value with 426 (contract C3). */
 export const KIKO_PROTOCOL_HEADER = "x-kiko-protocol"

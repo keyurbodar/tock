@@ -144,6 +144,7 @@ describe("AuthSession with Clerk", () => {
     vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", KEY)
     const scriptError = (src: string) => {
       const script = document.createElement("script")
+      script.type = "application/json" // Dispatch the error ourselves without starting a resource load.
       script.src = src
       document.body.append(script)
       script.dispatchEvent(new Event("error"))
@@ -174,6 +175,7 @@ describe("AuthSession with Clerk", () => {
         yield* auth.publish(signedIn)
         yield* Effect.yieldNow
         const script = document.createElement("script")
+        script.type = "application/json"
         script.src = "https://clerk.example.test/npm/clerk.js"
         document.body.append(script)
         script.dispatchEvent(new Event("error"))

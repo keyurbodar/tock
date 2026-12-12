@@ -173,6 +173,17 @@ describe("DO hibernation, eviction, and watch recovery", () => {
     ws.close();
   });
 
+  it("ends an evicted app-event stream so the client can resubscribe", () => {
+    const frames: string[] = [];
+    const ws = {
+      readyState: 1,
+      serializeAttachment: () => undefined,
+      send: (data: string) => frames.push(data),
+    } as unknown as WebSocket;
+    writeAttachment(ws, { owner: "owner", chatSubs: [], appSubIds: ["a", "a", "b", "c", "d", "e"] });
+    expect(frames.map((frame) => JSON.parse(frame))).toEqual([{ _tag: "Exit", requestId: "a", exit: { _tag: "Success" } }]);
+  });
+
   it("compacts duplicate threadIds and stays under Cloudflare 2048-byte WebSocket attachment limit", () => {
     let stored: unknown = null;
     const fakeWs = {

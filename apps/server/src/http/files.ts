@@ -1,3 +1,4 @@
+import { maxUploadBytes } from "@kiko/protocol";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -8,8 +9,6 @@ import { mimeForWorkspacePath } from "../files/mime.js";
 import { normalizeWorkspacePath } from "../files/workspace-tree.js";
 import type { TockDO } from "../do/index.js";
 import type { WorkerEnv as Env } from "../worker-env.js";
-
-const MAX_FILE_UPLOAD_BYTES = 30 * 1024 * 1024;
 
 const ACTIVE_MIME_TYPES = new Set(["text/html", "application/xhtml+xml", "image/svg+xml"]);
 
@@ -37,32 +36,22 @@ export const handleFileUpload = Effect.fn("Files.upload")(function* (
     decodeHeader(request.headers.get("x-file-name")) || url.searchParams.get("name") || "upload.bin";
   const mime = request.headers.get("content-type") || "application/octet-stream";
   const sessionId = url.searchParams.get("sessionId") ?? undefined;
-  const rawLen = request.headers.get("content-length")?.trim() ?? "";
-  const declaredLen = /^\d+$/.test(rawLen) ? Number(rawLen) : NaN;
-  if (Number.isFinite(declaredLen) && declaredLen > MAX_FILE_UPLOAD_BYTES) {
-    return Response.json(
-      { ok: false, error: "payload_too_large", limit: MAX_FILE_UPLOAD_BYTES },
-      { status: 413 },
-    );
-  }
-
   const r2 = env.FILES;
+  const limitBytes = maxUploadBytes(Boolean(r2));
+  const capped = yield* readCappedOr413(request, limitBytes);
+  if (!capped.ok) {
+    return r2 ? capped.response : Response.json({ ok: false, error: "file_too_large", limit: limitBytes }, { status: 413 });
+  }
   if (r2) {
     const id = yield* (yield* SecureRandom.SecureRandom).uuidV4();
     const safeName = (name.replace(/[^a-zA-Z0-9._-]/g, "_") || "upload.bin").slice(0, 200);
     const r2Key = `files/${id}/${safeName}`;
-    // Always enforce the cap on the actual streamed bytes, never on the
-    // declared Content-Length alone (which a client can understate).
-    const capped = yield* readCappedOr413(request, MAX_FILE_UPLOAD_BYTES);
-    if (!capped.ok) return capped.response;
     const stored = yield* Effect.promise(() => r2.put(r2Key, capped.bytes, { httpMetadata: { contentType: mime } }));
     const size = stored?.size ?? capped.bytes.byteLength;
     const meta = yield* Effect.promise(() => stub.registerR2File({ id, name, mime, size, r2Key, sessionId }));
     return Response.json(meta, { status: 201 });
   }
 
-  const capped = yield* readCappedOr413(request, MAX_FILE_UPLOAD_BYTES);
-  if (!capped.ok) return capped.response;
   const uploaded = yield* Effect.result(attempt(() => stub.uploadFile(name, mime, capped.bytes, sessionId)));
   if (Result.isSuccess(uploaded)) return Response.json(uploaded.success, { status: 201 });
   const refused = uploaded.failure.cause;

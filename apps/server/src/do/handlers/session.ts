@@ -15,6 +15,7 @@ import type { Payload } from "./types.js";
 
 /** Thread rows as the sidebar reads them: busy, needs-you and subagent badges on each. */
 const threadPage = Effect.fn("Rpc.session.page")(function* (rows: readonly ThreadRow[]) {
+  if (rows.length === 0) return yield* Effect.orDie(Schema.decodeEffect(ThreadPage)({ threads: [] }));
   const sessions = yield* SessionList;
   const busy = yield* sessions.busySessions;
   return yield* Effect.orDie(Schema.decodeEffect(ThreadPage)({ threads: yield* sessions.listed(rows, busy) }));

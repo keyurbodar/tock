@@ -2,6 +2,7 @@ import { ROOT_SESSION } from "agents/harness/pi";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
 import * as Layer from "effect/Layer";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { formatFileRef } from "../files/file-model.js";
@@ -161,6 +162,7 @@ const make = Effect.gen(function* () {
     return { ...input, id, receivedAt: now } satisfies EmailThreadRecord;
   });
 
+  const recordLock = yield* Semaphore.make(1);
   const handleInbound = Effect.fn("Email.handleInbound")(function* (
     from: string,
     to: string,
@@ -187,20 +189,22 @@ const make = Effect.gen(function* () {
     if (seen) return duplicateOf(seen);
     const parsed = yield* Effect.promise(() => parseMimeEmail(rawBody));
     const effectiveMessageId = inboundMessageId ?? parsed.messageId?.trim() ?? null;
-    const seenParsed =
-      effectiveMessageId && effectiveMessageId !== inboundMessageId
-        ? findByMessageId(effectiveMessageId)
-        : undefined;
-    if (seenParsed) return duplicateOf(seenParsed);
-
     const cleanSubject = parsed.subject || subject;
-    const recorded = yield* recordInbound({
-      channelId: routed?.threadId ?? null,
-      messageId: effectiveMessageId,
-      fromAddr: from,
-      toAddr: to,
-      subject: cleanSubject,
-    });
+    // Two copies can finish MIME parsing together. Recheck the ID while claiming the row.
+    const claim = yield* recordLock.withPermits(1)(Effect.gen(function* () {
+      const existing = effectiveMessageId ? findByMessageId(effectiveMessageId) : undefined;
+      if (existing) return { duplicate: true, record: existing } as const;
+      const record = yield* recordInbound({
+        channelId: routed?.threadId ?? null,
+        messageId: effectiveMessageId,
+        fromAddr: from,
+        toAddr: to,
+        subject: cleanSubject,
+      });
+      return { duplicate: false, record } as const;
+    }));
+    if (claim.duplicate) return duplicateOf(claim.record);
+    const recorded = claim.record;
     if (parsed.isAutoReply) {
       return {
         accepted: true,
@@ -218,6 +222,9 @@ const make = Effect.gen(function* () {
         sessions.syncModel(targetSession),
       ],
       { concurrency: "unbounded" },
+    ).pipe(
+      // Before wake, no turn could have been submitted. Let a redelivery retry setup.
+      Effect.onError(() => Effect.sync(() => { sql.exec("DELETE FROM tock_email_threads WHERE id = ?", recorded.id); })),
     );
     const attachmentIds = stored.map((file) => file.id);
     const attachmentBlock =

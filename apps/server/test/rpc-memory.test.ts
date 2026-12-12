@@ -15,6 +15,27 @@ const remember = (kiko: Kiko, batch: Parameters<Memory["Service"]["applyBatch"]>
 const syncs = (kiko: Kiko) => kiko.events.flatMap((event) => (event.event === "notes.sync" ? [event.payload] : []));
 
 describe("memory RPCs", () => {
+  it("bulk forget keeps unrelated, superseded and out-of-channel records separate", async () => {
+    const kiko = await connect("bulk-forget@test");
+    await runInDurableObject(kiko.stub, (instance: TockDO, state) => {
+      const sql = state.storage.sql;
+      for (const id of ["a", "b", "old", "other", "global", "project"]) {
+        sql.exec("INSERT INTO tock_memory_items(id, kind, topic, content, created_at, channel_id, superseded_by) VALUES (?, 'fact', ?, ?, 1, ?, ?)",
+          id, id === "project" ? "projects" : "people", id, id === "global" ? null : id === "other" ? "y" : "x", id === "old" ? "b" : null);
+        if (id !== "old") sql.exec("INSERT INTO tock_memory_fts(id, content, keywords) VALUES (?, ?, '')", id, id);
+      }
+      const searchable = () => sql.exec<{id: string}>("SELECT id FROM tock_memory_fts ORDER BY id").toArray().map(r => r.id);
+      const forget = () => instance.domain.runSync(Memory.use((memory) => memory.deleteTopic("people", "x")));
+      expect(forget()).toBe(2);
+      expect(forget()).toBe(0);
+      expect(searchable()).toEqual(["global", "other", "project"]);
+      expect(sql.exec("SELECT superseded_by FROM tock_memory_items WHERE id = 'old'").one().superseded_by).toBe("b");
+      expect(instance.domain.runSync(Memory.use((memory) => memory.reset("x"))).clearedItems).toBe(4);
+      expect(searchable()).toEqual(["global", "other"]);
+    });
+    kiko.close();
+  });
+
   it("shows what the owner's agent remembers, by topic and as a whole, and forgets a topic", async () => {
     const kiko = await connect("rpc-memory@test");
     await remember(kiko, {

@@ -7,6 +7,8 @@ import { runtime } from "~/lib/runtime"
 import { FakeBackend, useBackend } from "~/testing/fake-backend"
 import { backendBlob } from "./backend-config"
 
+vi.mock("~/backend/connection-layer", () => import("~/fixtures/connection"))
+
 const ORIGIN = "https://kiko.user.workers.dev"
 const backend = useBackend(new FakeBackend())
 const asked: Array<{ readonly url: string; readonly authorization: string | undefined }> = []

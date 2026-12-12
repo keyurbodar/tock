@@ -308,12 +308,16 @@ const make = Effect.gen(function* () {
     let clearedItems = 0;
     storage.transactionSync(() => {
       if (channelId) {
-        const itemRows = sql
-          .exec<{ id: string }>(`SELECT id FROM tock_memory_items WHERE channel_id = ?`, channelId)
-          .toArray();
-        clearedItems = itemRows.length;
-        for (const r of itemRows) sql.exec(`DELETE FROM tock_memory_fts WHERE id = ?`, r.id);
-        sql.exec(`DELETE FROM tock_memory_items WHERE channel_id = ?`, channelId);
+        clearedItems = sql.exec<{ n: number }>(
+          "SELECT COUNT(*) AS n FROM tock_memory_items WHERE channel_id = ?", channelId,
+        ).one().n;
+        if (clearedItems > 0) {
+          sql.exec(
+            "DELETE FROM tock_memory_fts WHERE id IN (SELECT id FROM tock_memory_items WHERE channel_id = ?)",
+            channelId,
+          );
+          sql.exec("DELETE FROM tock_memory_items WHERE channel_id = ?", channelId);
+        }
         clearedChannels = sql
           .exec<{ channel_id: string }>(
             `SELECT channel_id FROM tock_channel_memory WHERE channel_id = ?`,
@@ -421,22 +425,20 @@ const make = Effect.gen(function* () {
     (topic: MemoryTopic, channelId?: string | null) =>
       Effect.sync((): number => {
         const cf = channelFilter(channelId, "channel_id", { exact: true });
-        const rows = sql
-          .exec<{ id: string }>(
-            `SELECT id FROM tock_memory_items WHERE topic = ? AND superseded_by IS NULL${cf.clause}`,
-            topic,
-            ...cf.whereParams,
-          )
-          .toArray();
-        if (rows.length === 0) return 0;
-        storage.transactionSync(() => {
-          for (const r of rows) {
-            sql.exec(`UPDATE tock_memory_items SET superseded_by = 'deleted' WHERE id = ?`, r.id);
-            sql.exec(`DELETE FROM tock_memory_fts WHERE id = ?`, r.id);
-          }
+        const condition = `topic = ? AND superseded_by IS NULL${cf.clause}`;
+        const params = [topic, ...cf.whereParams];
+        const count = storage.transactionSync(() => {
+          const n = sql.exec<{ n: number }>(
+            `SELECT COUNT(*) AS n FROM tock_memory_items WHERE ${condition}`, ...params,
+          ).one().n;
+          if (n === 0) return 0;
+          // FTS5 cannot seek on id. Match the entire set before superseding the source rows.
+          sql.exec(`DELETE FROM tock_memory_fts WHERE id IN (SELECT id FROM tock_memory_items WHERE ${condition})`, ...params);
+          sql.exec(`UPDATE tock_memory_items SET superseded_by = 'deleted' WHERE ${condition}`, ...params);
+          return n;
         });
-        bumpRecallEpoch();
-        return rows.length;
+        if (count > 0) bumpRecallEpoch();
+        return count;
       }),
   );
 

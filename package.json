@@ -29,6 +29,8 @@
     "fmt:check": "oxfmt --check apps packages scripts",
     "test": "bun test scripts/asset-history.test.ts && bun run --cwd apps/control-plane test && bun run --cwd apps/server test && bun run --cwd packages/client test",
     "budget": "bun scripts/budget.ts",
+    "bench:sidebar": "bun scripts/bench-sidebar.ts",
+    "bench:scale": "bun scripts/bench-scale.ts",
     "startup-budget": "bun scripts/startup-budget.ts",
     "zone:plan": "bun scripts/cloudflare-zone.ts",
     "boot-closure": "bun scripts/boot-closure.ts",

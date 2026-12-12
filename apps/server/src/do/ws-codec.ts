@@ -180,6 +180,11 @@ export const writeAttachment = (ws: WebSocket, attachment: SocketAttachment): vo
     }
   }
   if (persisted === null) return
+  if (attachment.appSubIds.length > persisted.appSubIds.length) {
+    for (const id of new Set(attachment.appSubIds)) {
+      if (!persisted.appSubIds.includes(id)) safeSend(ws, encodeSuccess(id, undefined))
+    }
+  }
   // Any chatSub dropped by compaction must get a terminal Exit for its
   // requestId, otherwise the client's stream starves silently instead of
   // completing (which is its cue to resubscribe).

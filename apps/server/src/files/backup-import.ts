@@ -231,7 +231,23 @@ export function applyBackupRestore(
     coreMemoryCount = 1;
   }
 
+  // Preserve last-write-wins on duplicate IDs. FTS5 id is UNINDEXED, so scan once
+  // and finish reading before deleting by rowid, even for a large import.
+  const incoming = new Map<string, MemoryItemBackup>();
   for (const item of payload.memoryItems) {
+    incoming.delete(item.id);
+    incoming.set(item.id, item);
+  }
+  if (incoming.size === 1) {
+    sql.exec("DELETE FROM tock_memory_fts WHERE id = ?", payload.memoryItems[0]!.id);
+  } else if (incoming.size > 1) {
+    const replaced: number[] = [];
+    for (const row of sql.exec<{ rowid: number; id: string }>("SELECT rowid, id FROM tock_memory_fts")) {
+      if (incoming.has(row.id)) replaced.push(row.rowid);
+    }
+    for (const rowid of replaced) sql.exec("DELETE FROM tock_memory_fts WHERE rowid = ?", rowid);
+  }
+  for (const item of incoming.values()) {
     const topic = item.topic ?? "other";
     const keywords = item.keywords ?? "";
     sql.exec(
@@ -241,6 +257,7 @@ export function applyBackupRestore(
        ON CONFLICT(id) DO UPDATE SET
          kind = excluded.kind,
          topic = excluded.topic,
+         embedding = CASE WHEN tock_memory_items.content = excluded.content THEN tock_memory_items.embedding END,
          content = excluded.content,
          keywords = excluded.keywords,
          source_session_id = excluded.source_session_id,
@@ -256,7 +273,7 @@ export function applyBackupRestore(
       item.channelId ?? null,
       item.createdAt,
     );
-    sql.exec(`DELETE FROM tock_memory_fts WHERE id = ?`, item.id);
+
     sql.exec(
       `INSERT INTO tock_memory_fts (id, content, keywords) VALUES (?, ?, ?)`,
       item.id,

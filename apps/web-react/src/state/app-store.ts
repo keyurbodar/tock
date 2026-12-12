@@ -477,6 +477,7 @@ export const titleOf = (session: Session | undefined) => {
 // ============================================================================
 
 interface CachedThread {
+  readonly window: ChatState["window"]
   readonly entries: readonly EntryRecord[]
   readonly stream: SessionStream | null
 }
@@ -541,12 +542,14 @@ function cacheThread(sessionId: string): void {
   const chat = chats.get(sessionId)
   if (!chat || chat.live?.run !== undefined) return
   const stream = chat.streamId ? { streamId: chat.streamId, seq: chat.seq } : null
-  const key = `${stream?.streamId ?? ""}:${stream?.seq ?? 0}:${chat.entries.length}`
+  if (!stream) return // A partial boot paint cannot replace the full persisted thread.
+  const window = { hasOlder: chat.window.hasOlder, oldestCursor: chat.entries[0]?.id ?? null }
+  const key = `${stream.streamId}:${stream.seq}:${chat.entries.length}:${window.oldestCursor}:${window.hasOlder}`
   if (lastCachedKey.get(sessionId) === key) return
   lastCachedKey.set(sessionId, key)
-  const payload: CachedThread = { entries: [...chat.entries], stream }
+  const payload: CachedThread = { entries: chat.entries, stream, window }
   rememberWarm(sessionId, payload)
-  void idb.put("threads", sessionId, payload)
+  void idb.appendEntries(sessionId, payload.entries, { stream, window })
 }
 
 function ordered(list: readonly Session[]): Session[] {
@@ -810,19 +813,20 @@ function streamChat(sessionId: string, reset = false): void {
   streamGenerations.set(sessionId, generation)
   // A dynamic payload reads the projection at (re)subscribe time, so a reconnect resumes
   // deltas from the current seq instead of replaying the snapshot the first subscribe saw.
-  const payload = reset
-    ? { sessionId }
-    : () => {
-        const c = chats.get(sessionId)
-        return c?.streamId && c.seq > 0 ? { sessionId, streamId: c.streamId, seq: c.seq } : { sessionId }
-      }
-  const unsub = subscribeBackend("chat.subscribe", typeof payload === "function" ? payload : () => payload, (ev: ChatEvent) => {
+  // Keep forcing a snapshot across failed attempts, then resume from the repaired projection.
+  let needsSnapshot = reset
+  const payload = () => {
+    const c = chats.get(sessionId)
+    return !needsSnapshot && c?.streamId && c.seq > 0 ? { sessionId, streamId: c.streamId, seq: c.seq } : { sessionId }
+  }
+  const unsub = subscribeBackend("chat.subscribe", payload, (ev: ChatEvent) => {
     if (streamGenerations.get(sessionId) !== generation) return
     if (ev.type === "snapshot") markOnce("first-snapshot")
     fresh.add(sessionId)
     const prev = chatOf(sessionId)
     const next = applyServerEvent(prev, ev)
     chats.set(sessionId, next)
+    if (ev.type === "snapshot" && !next.stale) needsSnapshot = false
     markChatDirty(sessionId)
     if (next.stale && !prev.stale) streamChat(sessionId, true)
   })
@@ -978,7 +982,10 @@ function paintCachedThread(sessionId: string): void {
     const entries = decodeEach(EntrySchema)(raw).items
     if (entries.length === 0 || warmCache.has(sessionId)) return
     const complete = entries.length >= (meta?.count ?? entries.length)
-    const cached: CachedThread = { entries, stream: complete ? (meta?.stream ?? null) : null }
+    const cached: CachedThread = {
+      entries, stream: complete ? (meta?.stream ?? null) : null,
+      window: { hasOlder: !complete || meta?.window?.hasOlder === true, oldestCursor: entries[0]?.id ?? null },
+    }
     rememberWarm(sessionId, cached)
     adoptCachedThread(sessionId, cached)
   })
@@ -990,6 +997,7 @@ function adoptCachedThread(sessionId: string, cached: CachedThread): void {
   chats.set(sessionId, {
     ...cur,
     entries: cached.entries,
+    window: cached.window,
     streamId: cached.stream?.streamId ?? cur.streamId,
     seq: cached.stream?.seq ?? cur.seq,
   })
@@ -1239,12 +1247,15 @@ const loadingOlder = new Set<string>()
 
 /** Prepends the next page of history before the loaded window (C4's chat.history). */
 export async function loadOlder(sessionId: string): Promise<void> {
-  const before = olderCursor(chatOf(sessionId))
+  const current = chatOf(sessionId)
+  const before = olderCursor(current)
   if (before === null || loadingOlder.has(sessionId)) return
   loadingOlder.add(sessionId)
   try {
     const page = await callBackend("chat.history", { sessionId, before, limit: 60 })
-    chats.set(sessionId, applyLocalEvent(chatOf(sessionId), { type: "older", ...page }))
+    const chat = chats.get(sessionId)
+    if (!chat || chat.streamId !== current.streamId || olderCursor(chat) !== before) return
+    chats.set(sessionId, applyLocalEvent(chat, { type: "older", ...page }))
     markChatDirty(sessionId)
   } finally {
     loadingOlder.delete(sessionId)
@@ -1562,21 +1573,14 @@ export function bootApp(): void {
       if (entries.length > 0) {
         const total = snap.activeThread.meta?.count ?? entries.length
         const isComplete = entries.length >= total
-        rememberWarm(snap.activeThread.sessionId, {
+        const cached: CachedThread = {
           entries,
           stream: isComplete ? (snap.activeThread.meta?.stream ?? null) : null,
-        })
+          window: { hasOlder: !isComplete || snap.activeThread.meta?.window?.hasOlder === true, oldestCursor: entries[0]?.id ?? null },
+        }
+        rememberWarm(snap.activeThread.sessionId, cached)
         if (useAppStore.getState().activeThreadId === snap.activeThread.sessionId) {
-          const cur = chatOf(snap.activeThread.sessionId)
-          if (cur.entries.length === 0) {
-            chats.set(snap.activeThread.sessionId, {
-              ...cur,
-              entries,
-              streamId: isComplete ? (snap.activeThread.meta?.stream?.streamId ?? cur.streamId) : cur.streamId,
-              seq: isComplete ? (snap.activeThread.meta?.stream?.seq ?? cur.seq) : cur.seq,
-            })
-            markChatDirty(snap.activeThread.sessionId)
-          }
+          adoptCachedThread(snap.activeThread.sessionId, cached)
         }
       }
     }

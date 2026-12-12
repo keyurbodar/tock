@@ -4,6 +4,8 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import { MISSING_THREADS, SESSION_BATCH } from "../channels/sidebar-sql.js";
 import { summarizeEntries } from "../channels/summary.js";
 import type { ThreadRow } from "../channels/thread-row.js";
 import { Threads } from "../channels/Threads.js";
@@ -16,6 +18,8 @@ import { DoState } from "./DoState.js";
 import { RunState, type PendingAskRecord } from "./RunState.js";
 import { heartbeatSessionId } from "./session-meta.js";
 import { StreamHub } from "./StreamHub.js";
+
+const encodeSessions = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 /** One chat as the sidebar lists it: its row without the session, with busy, needs-you and subagent badges. */
 export type ListedThread = Omit<ThreadRow, "session"> & {
@@ -59,20 +63,23 @@ export const layer = Layer.effect(
         Effect.catchCause((cause) => (Cause.hasInterruptsOnly(cause) ? Effect.interrupt : state.warn(key, message, Cause.squash(cause)))),
       );
 
-    const busySessions = Effect.gen(function* () {
+    const inspectSessions = Effect.gen(function* () {
       const sessions = yield* pi(() => harness.sessions.list()).pipe(
-        Effect.catch((cause) => Effect.as(state.warn("session.list", "pi sessions could not be listed", cause), [])),
+        Effect.catch((cause) => Effect.as(state.warn("session.list", "pi sessions could not be listed", cause), null)),
       );
+      // An unavailable session inventory is not evidence that every chat is idle.
+      if (!sessions) return null;
+      const heartbeat = heartbeatSessionId(sql);
+      for (let i = 0; i < sessions.length; i += SESSION_BATCH) {
+        const ids = sessions.slice(i, i + SESSION_BATCH).map((s) => String(s.id));
+        const missing = sql.exec<{ session: string }>(MISSING_THREADS, encodeSessions(ids)).toArray();
+        for (const { session } of missing) {
+          if (session !== heartbeat && !isTriageSession(session)) yield* threads.thread(session);
+        }
+      }
       const busyWatches: Effect.Effect<void>[] = [];
       for (const s of sessions) {
         const sid = String(s.id);
-        // Never create a thread row for the triage conversation (its real pi id
-        // does not match the `triage:` prefix the thread list filters on), or
-        // it shows up as a mystery untitled thread.
-        const triage = isTriageSession(sid) || sid === heartbeatSessionId(sql);
-        if (!triage && !(yield* subagents.isSubagentConversation(sid)) && !(yield* threads.threadOfSession(sid))) {
-          yield* threads.thread(sid);
-        }
         if (s.busy) {
           state.runningSessions.add(sid);
           busyWatches.push(warned(hub.ensureSessionWatch(sid, { reconcileInitial: true }), `ensureSessionWatch:${sid}`, `session watch failed for ${sid}`));
@@ -81,6 +88,8 @@ export const layer = Layer.effect(
       if (busyWatches.length) yield* Effect.all(busyWatches, { concurrency: "unbounded", discard: true });
       return new Set(sessions.filter((s) => s.busy).map((s) => String(s.id))) as ReadonlySet<string>;
     }).pipe(Effect.withSpan("SessionList.busySessions"));
+
+    const busySessions = Effect.map(inspectSessions, (busy) => busy ?? new Set(state.runningSessions));
 
     const listed = Effect.fn("SessionList.listed")(function* (
       rows: readonly ThreadRow[],
@@ -110,18 +119,19 @@ export const layer = Layer.effect(
       );
 
     const list = Effect.gen(function* () {
-      const busy = yield* busySessions;
+      const inventory = yield* inspectSessions;
+      const busy = inventory ?? new Set(state.runningSessions);
       const unsummarized = yield* threads.unsummarized();
       if (unsummarized.length > 0) {
         yield* Effect.forEach(unsummarized.slice(0, 3), ({ id, session }) => backfillSummary(id, session), { concurrency: "unbounded", discard: true });
         if (unsummarized.length > 3) {
           yield* tasks.fork(
-            Effect.forEach(unsummarized.slice(3), ({ id, session }) => backfillSummary(id, session), { concurrency: "unbounded", discard: true }),
+            Effect.forEach(unsummarized.slice(3), ({ id, session }) => backfillSummary(id, session), { concurrency: 3, discard: true }),
           );
         }
       }
       const asks = yield* runs.listPendingAsks;
-      const settled = yield* threads.autoSettle(
+      const settled = inventory === null ? [] : yield* threads.autoSettle(
         yield* Clock.currentTimeMillis,
         (s) => busy.has(s) || asks.has(s) || state.queuedSessions.has(s),
       );
@@ -129,7 +139,7 @@ export const layer = Layer.effect(
         yield* hub.announce("threads.settled", { settled: settled.map(({ threadId, meta }) => ({ threadId, settledAt: meta.settledAt })) });
       }
       const cut = yield* threads.settledCut();
-      const rows = (yield* threads.list()).filter((r) => !cut || !r.meta.archived || (r.meta.settledAt ?? 0) >= cut.before);
+      const rows = yield* threads.list(cut?.before);
       return { threads: yield* listed(rows, busy, asks), olderSettled: cut };
     }).pipe(Effect.withSpan("SessionList.list"));
 

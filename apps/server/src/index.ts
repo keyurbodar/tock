@@ -4,6 +4,7 @@ import {
   KIKO_PROTOCOL,
   KIKO_PROTOCOL_HEADER,
   KIKO_WS_PROTOCOL,
+  maxUploadBytes,
   offeredWsProtocols,
   type BackendFailure,
   type BackendHealth,
@@ -95,7 +96,7 @@ function health(env: Env): Response {
     protocol: KIKO_PROTOCOL,
     capabilities: {
       r2,
-      maxFileBytes: r2 ? 100 * 1024 * 1024 : 4 * 1024 * 1024,
+      maxFileBytes: maxUploadBytes(r2),
       email: Boolean(env.SEND_EMAIL),
       headless: !env.ASSETS,
     },
@@ -197,7 +198,9 @@ const handlePublic = Effect.fn("Worker.public")(function* (request: Request, url
   }
 
   if (url.pathname === "/api/vitals" && request.method === "POST") {
-    yield* Effect.logInfo("vitals", (yield* Effect.promise(() => request.text())).slice(0, 512));
+    const capped = yield* readCappedOr413(request, 8 * 1024);
+    if (!capped.ok) return capped.response;
+    yield* Effect.logInfo("vitals", new TextDecoder().decode(capped.bytes).slice(0, 512));
     return new Response(null, { status: 204 });
   }
 

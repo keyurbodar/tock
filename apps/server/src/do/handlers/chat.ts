@@ -1,4 +1,4 @@
-import { entryWindow, RpcFailure } from "@kiko/protocol";
+import { RpcFailure } from "@kiko/protocol";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -11,7 +11,7 @@ import { DoState } from "../DoState.js";
 import { DoWork } from "../DoWork.js";
 import { ANSWER_SEND_WINDOW_MS, RunState } from "../RunState.js";
 import { requestedModel, SessionOps } from "../SessionOps.js";
-import { publicEntries } from "../stream-diff.js";
+import { publicEntryById, publicWindow } from "../stream-diff.js";
 import { StreamHub } from "../StreamHub.js";
 import { boundSession, sendSession, sessionOf, takeOverAndFoldBacklog } from "./chat-session.js";
 import { asRpcFailure, promised } from "./failure.js";
@@ -37,12 +37,12 @@ const waking = <A, E, R>(state: DoState["Service"], session: string, work: Effec
     () => Effect.sync(() => state.wakingSessions.delete(session)),
   );
 
-/** A chat's public transcript; a session no thread names has none. */
+/** A chat's raw transcript; a session no thread names has none. */
 const transcript = Effect.fn("Rpc.chat.transcript")(function* (session: string) {
   const ctx = yield* DoInstance;
   const threads = yield* Threads;
   const bound = yield* threads.session((yield* threads.threadOfSession(session)) ?? session);
-  return bound === undefined ? [] : publicEntries(yield* promised(() => ctx.harness.session(bound).messages()));
+  return bound === undefined ? [] : yield* promised(() => ctx.harness.session(bound).messages());
 });
 
 /** One send at a time per session: a replay waits for the send it repeats to be accepted before it looks for it. */
@@ -161,11 +161,11 @@ export const chatHandlers = {
   }),
   "chat.history": Effect.fn("Rpc.chat.history")(function* (payload: Payload<"chat.history">) {
     const entries = yield* transcript(yield* boundSession(payload.sessionId));
-    return entryWindow(entries, { before: payload.before, limit: payload.limit });
+    return publicWindow(entries, payload.before, payload.limit);
   }),
   "chat.toolOutput": Effect.fn("Rpc.chat.toolOutput")(function* (payload: Payload<"chat.toolOutput">) {
     const entries = yield* transcript(yield* boundSession(payload.sessionId));
-    const entry = entries.find((candidate) => candidate.id === payload.entryId);
+    const entry = publicEntryById(entries, payload.entryId);
     if (!entry) return yield* new RpcFailure({ code: "request_failed", message: "tool_output_not_found" });
     const result = entry.model?.find((message) => message.role === "toolResult");
     return { body: result?.role === "toolResult" ? result.content : [], entry };

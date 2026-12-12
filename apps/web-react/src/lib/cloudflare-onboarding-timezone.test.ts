@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { isTimeZone } from "@kiko/protocol"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { startConnectJob } from "./cloudflare-onboarding"
+
+vi.mock("~/backend/connection-layer", () => import("~/fixtures/connection"))
 
 describe("the timezone a new backend starts in", () => {
   const original = { fetch: globalThis.fetch, tz: process.env.TZ }

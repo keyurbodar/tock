@@ -19,6 +19,9 @@ const decodePatchJson = Schema.decodeUnknownOption(PatchJson);
 const MAX_DIFF_EDITS = 4096;
 const MAX_GREP_LINE_CHARS = 300;
 
+// V8 can retain the entire source string for a slice. Copy only the short result.
+export const copyExcerpt = (text: string) => Array.from(text).join("");
+
 export interface WorkspaceGrepMatch {
   readonly path: string;
   readonly line: number;
@@ -27,18 +30,24 @@ export interface WorkspaceGrepMatch {
 
 /** The first `maxMatches` lines across `rows` that match `re`, in row then line order. */
 export function grepRows(
-  rows: ReadonlyArray<{ readonly path: string; readonly content: string }>,
+  rows: Iterable<{ readonly path: string; readonly content: string }>,
   re: RegExp,
   maxMatches: number,
 ): WorkspaceGrepMatch[] {
   const matches: WorkspaceGrepMatch[] = [];
   for (const row of rows) {
-    const lines = String(row.content).split(/\r?\n/);
-    for (let idx = 0; idx < lines.length; idx++) {
-      const lineText = lines[idx]!;
-      if (!re.test(lineText)) continue;
-      matches.push({ path: String(row.path), line: idx + 1, text: lineText.slice(0, MAX_GREP_LINE_CHARS) });
-      if (matches.length >= maxMatches) return matches;
+    const content = String(row.content);
+    let start = 0;
+    for (let line = 1; ; line++) {
+      const lf = content.indexOf("\n", start);
+      const end = lf < 0 ? content.length : lf > start && content[lf - 1] === "\r" ? lf - 1 : lf;
+      const text = content.slice(start, end);
+      if (re.test(text)) {
+        matches.push({ path: String(row.path), line, text: copyExcerpt(text.slice(0, MAX_GREP_LINE_CHARS)) });
+        if (matches.length >= maxMatches) return matches;
+      }
+      if (lf < 0) break;
+      start = lf + 1;
     }
   }
   return matches;

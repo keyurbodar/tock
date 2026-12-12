@@ -10,6 +10,17 @@ const health = (assets: Fetcher) =>
 const serving = (files: Record<string, string>) =>
   ({ fetch: async (url: string) => (new URL(url).pathname in files ? new Response(files[new URL(url).pathname]) : new Response("", { status: 404 })) }) as unknown as Fetcher;
 
+it("counts streamed control bodies in bytes even without a content length", async () => {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("界".repeat(22_000)));
+      controller.close();
+    },
+  });
+  const request = new Request("https://app.kiko.works/api/control/rum", { method: "POST", body });
+  expect((await worker.fetch(request, testEnv)).status).toBe(413);
+});
+
 describe("GET /api/control/health", () => {
   it("answers what the web app reads: the deployed web build and the backend release", async () => {
     const res = await health(serving({ "/build-meta.json": JSON.stringify({ buildId: "21d15a0c-abc", builtAt: "2026-12-12T04:25:28.598Z" }) }));

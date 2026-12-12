@@ -2,6 +2,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { fetchMediaBlob, probeMedia } from "./mediaContent"
 
+vi.mock("~/backend/connection-layer", () => import("~/fixtures/connection"))
+
 afterEach(() => vi.unstubAllGlobals())
 
 const host = (answer: (request: Request) => Response | "offline") => {

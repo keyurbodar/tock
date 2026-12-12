@@ -1,6 +1,7 @@
 import { newChatId } from "@kiko/protocol";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { MISSING_THREADS } from "../src/channels/sidebar-sql.js";
 import type { Threads } from "../src/channels/Threads.js";
 import { domainOf } from "./support/domain.js";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
@@ -44,6 +45,28 @@ describe("auto-settle (t3code resolveAutoSettlementAt)", () => {
 });
 
 describe("session list", () => {
+  it("repairs only missing sessions and keeps every chat tied at the paging boundary", async () => {
+    const kiko = await connect("settled-ties@test", replies());
+    await runInDurableObject(kiko.stub, (instance, state) => {
+      const sql = state.storage.sql;
+      const domain = domainOf(instance);
+      const threads = (instance as unknown as { threads: Threads["Service"] }).threads;
+      sql.exec("INSERT INTO tock_threads(id, session, created_at, deleted) VALUES ('gone', 'removed', 1, 1)");
+      sql.exec("INSERT INTO tock_subagents(task_id, conversation_id, started_at) VALUES ('child', 'sub', 1)");
+      for (let i = 0; i < NEWEST_SETTLED_KEPT + 2; i++) {
+        sql.exec("INSERT INTO tock_threads(id, session, created_at, archived, settled_at) VALUES (?, ?, 1, 1, ?)",
+          `t${i}`, `s${i}`, i === 0 ? null : Math.max(2, i));
+      }
+      expect(sql.exec(MISSING_THREADS, JSON.stringify(["s1", "removed", "sub", "orphan"])).toArray()).toEqual([{ session: "orphan" }]);
+      const cut = domain.runSync(threads.settledCut());
+      expect(cut).toEqual({ before: 2, count: 1 });
+      const settled = domain.runSync(threads.list(cut!.before)).filter((r) => r.meta.archived);
+      expect(settled).toHaveLength(NEWEST_SETTLED_KEPT + 1);
+      expect(domain.runSync(threads.settledPage({ settledAt: 2 }, 10)).map((r) => r.id)).toEqual(["t0"]);
+    });
+    kiko.close();
+  });
+
   it("keeps the newest settled chats and pages the older ones by settle time", async () => {
     const kiko = await connect("settled-pages@test", replies());
     const ids: string[] = [];

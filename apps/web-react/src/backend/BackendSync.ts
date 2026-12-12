@@ -48,6 +48,9 @@ export const layer = Layer.effect(
       if (Option.isNone(user)) return Option.none<StoredBackend>()
       const token = yield* auth.token
       const next = yield* controlPlane.backend(token, user.value.id)
+      // A detached gateway refresh can outlive the identity that started it.
+      const current = yield* SubscriptionRef.get(auth.state)
+      if (current._tag !== "SignedIn" || current.user.id !== user.value.id) return Option.none<StoredBackend>()
       yield* config.set(next)
       return next
     })

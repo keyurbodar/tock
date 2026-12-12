@@ -1,4 +1,4 @@
-import { newFileId } from "@kiko/protocol";
+import { maxUploadBytes, newFileId } from "@kiko/protocol";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -28,7 +28,7 @@ import {
   type StoredFileSearchItem,
 } from "./file-model.js";
 
-const MAX_SQLITE_BLOB_BYTES = 4 * 1024 * 1024;
+const MAX_SQLITE_BLOB_BYTES = maxUploadBytes(false);
 const MAX_INDEXED_TEXT_BYTES = 64 * 1024;
 const META_COLUMNS = "id, name, mime, size, storage_kind, session_id, created_at";
 
@@ -112,7 +112,6 @@ const make = Effect.gen(function* () {
   const indexFts = (id: string, name: string, mime: string, createdAt: number, payload: ExtractedPayload): void => {
     const rawText = payload.text?.trim();
     if (!rawText) return;
-    sql.exec(`DELETE FROM tock_files_fts WHERE file_id = ?`, id);
     sql.exec(
       `INSERT INTO tock_files_fts (file_id, name, mime, text, created_at) VALUES (?, ?, ?, ?, ?)`,
       id,
@@ -229,8 +228,13 @@ const make = Effect.gen(function* () {
     const found = yield* get(id);
     if (!found) return null;
     const extracted = yield* extractPayload(found.bytes, found.meta.name, found.meta.mime);
-    sql.exec(`UPDATE tock_files SET extracted_json = ? WHERE id = ?`, encodeExtracted(extracted.payload), id);
-    if (extracted.ok) indexFts(id, found.meta.name, found.meta.mime, found.meta.createdAt, extracted.payload);
+    const saved = sql.exec(`UPDATE tock_files SET extracted_json = ? WHERE id = ?`, encodeExtracted(extracted.payload), id);
+    if (saved.rowsWritten === 0) return null; // Deleted while fetching or extracting.
+    if (extracted.ok && extracted.payload.text?.trim()) {
+      // Only re-extraction can replace a previous index row. Fresh puts have a new primary key.
+      sql.exec("DELETE FROM tock_files_fts WHERE file_id = ?", id);
+      indexFts(id, found.meta.name, found.meta.mime, found.meta.createdAt, extracted.payload);
+    }
     return { meta: found.meta, ...extracted.payload } satisfies ExtractedFileResult;
   });
 

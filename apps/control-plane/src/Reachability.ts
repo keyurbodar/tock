@@ -42,17 +42,22 @@ export const layer = Layer.effect(
             HttpClientRequest.setHeader("accept", "application/dns-json"),
           ),
         )
-        .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(DohAnswer)), Effect.timeoutOption(CHECK_TIMEOUT), Effect.option);
+        .pipe(Effect.flatMap(HttpClientResponse.filterStatusOk), Effect.flatMap(HttpClientResponse.schemaBodyJson(DohAnswer)), Effect.timeoutOption(CHECK_TIMEOUT), Effect.option);
       const body = Option.flatten(answer);
-      return Option.isSome(body) && body.value.Status === 0 && (body.value.Answer?.length ?? 0) > 0;
+      return Option.isSome(body) && body.value.Status === 0 && body.value.Answer?.some((record) => record.type === 1) === true;
     });
 
     const healthy = Effect.fnUntraced(function* (origin: string) {
       const answer = yield* http
         .execute(HttpClientRequest.get(`${origin}/api/v1/health`))
-        .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(BackendHealth)), Effect.timeoutOption(CHECK_TIMEOUT), Effect.option);
+        .pipe(
+          Effect.flatMap(HttpClientResponse.filterStatus((status) => status === 200)),
+          Effect.flatMap(HttpClientResponse.schemaBodyJson(BackendHealth)),
+          Effect.timeoutOption(CHECK_TIMEOUT),
+          Effect.option,
+        );
       const body = Option.flatten(answer);
-      return Option.isSome(body) && body.value.protocol >= KIKO_PROTOCOL;
+      return Option.isSome(body) && body.value.protocol === KIKO_PROTOCOL;
     });
 
     const check = Effect.fn("Reachability.check")(function* (backendOrigin: string) {

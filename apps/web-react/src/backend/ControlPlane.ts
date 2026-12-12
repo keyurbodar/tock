@@ -1,4 +1,4 @@
-import { CloudflareAccount, CONTROL_API, ConnectedBackend, ConnectJob, ControlPlaneHealth } from "@kiko/protocol"
+import { CloudflareAccount, CONTROL_API, ConnectedBackend, ConnectJob, ControlPlaneHealth, DeployFault } from "@kiko/protocol"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -17,7 +17,7 @@ const BackendResponse = Schema.Union([
 ])
 
 /** Whose move a refusal is (C5): the user's, the platform's, or not known. */
-export const ControlPlaneFault = Schema.Literals(["user", "platform", "unknown"])
+export const ControlPlaneFault = Schema.Union([DeployFault, Schema.Literal("unknown")])
 export type ControlPlaneFault = typeof ControlPlaneFault.Type
 
 export class ControlPlaneError extends Schema.TaggedError<ControlPlaneError>()("ControlPlaneError", {
@@ -138,14 +138,14 @@ export const layer = Layer.effect(
       const answer = Option.getOrElse(decodeAnswer(body), () => ({}) as typeof Answer.Type)
       const reason = answer.error || answer.message || answer.detail
       const code = answer.code ?? answer.errorCode ?? answer.error
-      const fault: ControlPlaneFault = answer.fault === "user" || answer.fault === "platform" ? answer.fault : status >= 500 ? "platform" : "unknown"
+      const fault: ControlPlaneFault = Schema.is(DeployFault)(answer.fault) ? answer.fault : status >= 500 ? "platform" : "unknown"
       return new ControlPlaneError({ operation, status, fault, ...(code === undefined ? {} : { code }), ...(reason ? { reason } : {}) })
     }
     const call = <A, I>(operation: string, request: HttpClientRequest.HttpClientRequest, answer: Schema.Codec<A, I>) =>
       Effect.gen(function* () {
         const response = yield* raw.execute(request)
         const body = yield* response.json.pipe(Effect.orElseSucceed(() => null))
-        const ok = Option.match(decodeAnswer(body), { onNone: () => false, onSome: (fields) => fields.ok !== false })
+        const ok = Option.match(decodeAnswer(body), { onNone: () => false, onSome: (fields) => fields.ok === true })
         if (response.status < 200 || response.status >= 300 || !ok) return yield* refused(operation, response.status, body)
         return yield* Schema.decodeUnknownEffect(answer)(body)
       }).pipe(

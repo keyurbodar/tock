@@ -40,14 +40,17 @@ export function makeToolIndex(sql: SqlStorage) {
           serverName,
           toolName,
         );
-        sql.exec(
-          `DELETE FROM tock_mcp_tools_fts WHERE server_name = ? AND tool_name = ?`,
-          serverName,
-          toolName,
-        );
       } else {
         kept++;
       }
+    }
+    if (kept < existing.length) {
+      // One FTS scan for the policy change. The remaining tools have a composite primary key.
+      sql.exec(
+        `DELETE FROM tock_mcp_tools_fts WHERE server_name = ?1 AND tool_name NOT IN
+           (SELECT tool_name FROM tock_mcp_tools WHERE server_name = ?1)`,
+        serverName,
+      );
     }
     return kept;
   }

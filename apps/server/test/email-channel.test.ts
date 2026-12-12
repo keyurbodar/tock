@@ -110,6 +110,36 @@ describe("Email inbound", () => {
     });
   });
 
+  it("claims one record when two copies parse concurrently", async () => {
+    await withEmail({ EMAIL_DOMAIN: "kiko.test" }, async ({ domain, wakes }) => {
+      const email = domain.runSync(Email);
+      const send = () => domain.runPromise(email.handleInbound("ada@example.test", "travel@kiko.test", "Flight", mime("Flight", "<twin@test>"), "<twin@test>"));
+      const results = await Promise.all([send(), send()]);
+      expect(results[0].emailId).toBe(results[1].emailId);
+      expect(wakes).toHaveLength(1);
+    });
+  });
+
+  it("allows redelivery when model setup failed before the wake", async () => {
+    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("mail-redelivery@test"));
+    await runInDurableObject(stub, async (_instance, state) => {
+      let attempts = 0;
+      let wakes = 0;
+      const domain = makeDomainRuntime(testSeed({
+        ctx: state, env: testEnv,
+        sessions: {
+          syncModel: async () => { if (++attempts === 1) throw new Error("setup failed"); },
+          wake: async ({ sessionId }) => ({ operationId: String(++wakes), session: sessionId, accepted: true }),
+        },
+      }));
+      const email = domain.runSync(Email);
+      const send = () => email.handleInbound("ada@example.test", "travel@kiko.test", "Flight", mime("Flight", "<retry@test>"));
+      expect((await domain.runPromiseExit(send()))._tag).toBe("Failure");
+      await domain.runPromise(send());
+      expect(wakes).toBe(1);
+    });
+  });
+
   it("records an auto-reply without waking anyone", async () => {
     await withEmail({ EMAIL_DOMAIN: "kiko.test" }, async ({ domain, wakes }) => {
       const email = domain.runSync(Email);
