@@ -4,7 +4,7 @@ Baseline `be5c6e73` · Local checkout · Bun 1.4.4, Node 26.13.1, workerd 1.2026
 
 **Release judgment.** The baseline passed 2,231 tests. Additional failure cases still reproduced a stale socket after sign-out, eight jobs for one webhook, and a deployment proceeding after a stored key could not be read. The changes here address those cases. The largest remaining risks are interrupted writes across services, deployment readiness and backup recovery. Do not infer zero production incidents from a local pass.
 
-**Scope.** Traced the web connection supervisor, sync and gateway through the control Worker, deploy jobs, shared protocol, backend HTTP, WebSocket replay, owner Durable Object, SQLite, attachments, email and webhooks. Reviewed selected backup, provider, plugin, scheduling and CI paths. Ran repository checks and the local reconnect scenario. No live tenant, production logs, real Clerk/Cloudflare grant, provider, mail delivery, R2 account or multi-region load test was used. This is a risk-based source and runtime audit. It does not certify every code path, dependency or deployment.
+**Initial audit scope.** Traced the web connection supervisor, sync and gateway through the control Worker, deploy jobs, shared protocol, backend HTTP, WebSocket replay, owner Durable Object, SQLite, attachments, email and webhooks. Reviewed selected backup, provider, plugin, scheduling and CI paths. Ran repository checks and the local reconnect scenario. The initial pass used local fixtures. See the release verification below for the subsequent live checks. No customer session, production database migration, provider call, mail delivery or multi-region load test was used. This is a risk-based source and runtime audit. It does not certify every code path, dependency or deployment.
 
 ## Changes and evidence
 
@@ -137,7 +137,7 @@ bun run --cwd apps/server test test/scale-storage.test.ts --disableConsoleInterc
 
 See [the benchmark](../scripts/bench-sidebar.ts), [reconnect scenario](../scripts/verify-reconnect.ts) and [CI definition](../.github/workflows/ci.yml). The old-checkout comparison is encoded in the benchmark. No live deployment is needed.
 
-## Verification record
+## Initial verification record
 
 | Gate | Baseline | Checkout |
 |---|---:|---:|
@@ -150,6 +150,28 @@ See [the benchmark](../scripts/bench-sidebar.ts), [reconnect scenario](../script
 | Initial JS gzip | 326.7 KB | 327.0 KB |
 | Worker gzip | 3,545.9 KB | 3,546.8 KB |
 
-The full check exited 0 including workspace typechecks, lint, Knip files/dependencies, build, asset budgets and boot closure. The local reconnect check listed a seeded thread, dropped the socket, displayed reconnection, changed the title over a separate backend connection and observed the new title on recovery without reload. This covers the local path with a simulated gateway. Chromium passed all 19 demo stability rules on the local Worker before the final control-plane and excerpt-copy changes, including 603 pinned streaming frames with zero frames off the end. The exact 4 MiB inline upload round-tripped byte for byte. One byte over returned 413. The R2 boundary used simulated capabilities only. The previous-protocol checkout scenario and production canaries were outside this run.
+The full check exited 0 including workspace typechecks, lint, Knip files/dependencies, build, asset budgets and boot closure. The local reconnect check listed a seeded thread, dropped the socket, displayed reconnection, changed the title over a separate backend connection and observed the new title on recovery without reload. This covers the local path with a simulated gateway. Chromium passed all 19 demo stability rules on the local Worker before the final control-plane and excerpt-copy changes, including 603 pinned streaming frames with zero frames off the end. The exact 4 MiB inline upload round-tripped byte for byte. One byte over returned 413. The R2 boundary used simulated capabilities only. The previous-protocol checkout scenario and production canaries were outside this initial run.
 
 **Diagnostic hygiene.** The passing web tests still attempted six localhost health requests. A temporary Node HTTP trace located the background supervisor in suites testing app state, media and onboarding. Those tests now select the fixture connection layer. The dedicated supervisor tests and local reconnect scenario continue to exercise the real supervisor. Clerk failure simulations use inert script elements plus explicit error events. The server test output still includes workerd teardown and injected failure diagnostics such as the [storage-offline fixture](../apps/server/test/backup-import-failures.test.ts). Build tooling also reports a deprecated Vite option and Effect emits schema-brand suggestions. Track these separately from service failures. Do not globally suppress stderr.
+
+## Release verification after updating to main
+
+The branch was rebased onto `456b8625`, including the new packed backend and Clerk redirect changes. The original test counts above describe the earlier checkout. The updated test run passed **2,263 checks** across web (327), control (55), server (726), client (1,153) and asset history (2).
+
+### Startup and reconnect
+
+Wrangler's startup profiler invokes a nested dry-run deploy. Its outer config flag left that deploy profiling the default development bundle. Passing the config through `--args` selected the shipped split bundle. On the same machine, three-run median local startup was 83.0 ms for the wrong artifact, 52.2 ms for the original split artifact and 22.4 ms after deferring owner initialization. The full release dry run repeated the result at 22.5 ms and passed every gate. The threshold stayed at 30 ms.
+
+The split entry loads about 0.40 MB of static JavaScript across four files, down from 1.68 MB across fifteen. A Durable Object constructs the owner once behind its input gate and forwards RPCs, alarms and socket events. The development entry exposes the owner directly for the domain tests. CI builds the split entry and runs the dropped-socket scenario against it. Full initialization still costs time on the first owner request. A live canary's first socket RPC took 1,091 ms including network and connection setup. This needs separate latency instrumentation.
+
+### Verification matrix
+
+| Environment | Evidence | Limits |
+|---|---|---|
+| Chromium and local control Worker | 31/31 scenarios passed. Coverage includes offline reload, cached history beyond 64 threads, stale config, blocked and slow Clerk, signed-out sign-in UI, retry, protocol mismatch and resumable connect. The split Worker reconnect test recovered a change made while offline. | Two routed tests disable Chromium navigation preload because it loaded production HTML mixed with local script hashes. The direct-network offline test retains preload. Signed-in browser fixtures simulate identity. |
+| Clerk | The production public signing key matched the configured instance. The real sign-in UI opened. A temporary development user and real Clerk session token produced five concurrent authenticated 200 responses against the local control Worker with an empty D1. Sign-out expired the gateway cookie. The session was revoked and the test user removed. | The production instance did not accept an email identifier on a temporary test identity. No existing user's account was used. The signed-in returning-user production walk and Google OAuth completion remain unverified. |
+| Cloudflare Workers | Two canary runs, each with four passing scenarios. A fresh Worker served protocol 4, an authenticated WebSocket RPC succeeded, an invalid key received 401, in-place upgrades preserved the key, and an incompatible legacy class survived a rejected update. In the split run both held sockets remained open for the 45-second observation windows. | The control Worker and D1 ran locally with simulated Clerk and OAuth exchange. The backend ran on Cloudflare. The protocol 3 and historical cold-comparison suites require separate fixture bundles and were skipped. An open socket alone does not prove delivery. |
+| Live R2 boundary | A separate disposable Worker and bucket confirmed the named bucket lookup, HTTP 201 for 30 MiB of random bytes, matching HEAD length, exact last 1,024 bytes with 206, full byte equality, and 413 for one byte over with no extra metadata. | One sequential run. No durability or concurrent-upload load test. The normal canary refuses R2 to leave existing storage alone. |
+| Cleanup | All test Workers, objects and bucket were removed. Account listings confirmed no matching resources remained. Temporary Clerk users were deleted. | No production release, customer Worker upgrade or schema migration. |
+
+Use `bun run deploy --dry-run` for the release gates and packaging. Run `bun run verify:reconnect --split` after building the server. For the browser matrix, serve the built web app with the local control Worker and run `node apps/web-react/e2e/run.ts --origin http://127.0.0.1:8801` with its actual port. The opt-in `bun run --cwd apps/control-plane canary` needs a preconfigured workers.dev subdomain, a test account ID and a scoped token. It creates and deletes real Workers. Supply `CANARY_PREVIOUS_BUNDLES` and `CANARY_BASE_BUNDLES` only for the optional historical fixtures. The Clerk development session and R2 boundary were separate one-off checks.
