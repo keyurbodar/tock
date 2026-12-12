@@ -41,7 +41,6 @@ const snapshot = {
   schemaVersion: 5,
   savedAt: now,
   sessions: channels.map((channel, index) => ({ id: `chan-${index}`, title: channel.title, updatedAt: now - index * 60_000, icon: channel.icon ?? null, tone: channel.tone ?? null, preview: "" })),
-  active: null,
 }
 
 const env = await makeEnv(origin)

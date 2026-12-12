@@ -416,5 +416,5 @@ export const fixtureAnswer = (text: string): string =>
     ? "Hi Keyur, what’s up?"
     : "On it. I’ll post back here when it’s ready."
 
-export const nextEntry = (role: "user" | "assistant", text: string): EntryRecord =>
-  role === "user" ? user(text, Date.now()) : agent(text, Date.now())
+export const nextEntry = (role: "user" | "assistant", text: string, at = Date.now()): EntryRecord =>
+  role === "user" ? user(text, at) : agent(text, at)

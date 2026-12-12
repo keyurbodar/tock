@@ -7,6 +7,7 @@ import * as Schedule from "effect/Schedule"
 import * as Stream from "effect/Stream"
 import * as SubscriptionRef from "effect/SubscriptionRef"
 import { clearHotSnapshot } from "~/lib/hot-snapshot"
+import { forgetRememberedScreen } from "~/lib/l0"
 import { clearPersistedQueries } from "~/lib/query-cache"
 import { AuthSession, type AuthState, type AuthUnavailable } from "./AuthSession"
 import { BackendConfig, type StoredBackend } from "./BackendConfig"
@@ -91,6 +92,7 @@ export const layer = Layer.effect(
       yield* Effect.ignore(controlPlane.signout)
       yield* Effect.sync(() => {
         clearHotSnapshot()
+        forgetRememberedScreen()
         clearPersistedQueries()
       })
     })

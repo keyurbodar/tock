@@ -748,7 +748,6 @@ const offlineReload: Scenario = {
           schemaVersion: 5,
           savedAt: Date.now(),
           sessions: [{ id: "main", title: "Yuki", updatedAt: Date.now() }, { id: "chan-1", title: "Offline channel", updatedAt: Date.now() - 1 }],
-          active: { id: "main", entries: [{ id: "e1", role: "assistant", text: "Cached while online" }] },
         }))
         await signedInClerk(context)
         await context.route(GATEWAY, (route) => route.abort("namenotresolved"))
@@ -782,7 +781,6 @@ const offlineOpenRealNetwork: Scenario = {
           schemaVersion: 5,
           savedAt: Date.now(),
           sessions: [{ id: "main", title: "Yuki", updatedAt: Date.now() }, { id: "chan-1", title: "Offline channel", updatedAt: Date.now() - 1 }],
-          active: { id: "main", entries: [{ id: "e1", role: "assistant", text: "Cached while online" }] },
         }))
       },
     })
@@ -853,10 +851,10 @@ const cachedThreadOnOpen: Scenario = {
   },
 }
 
-/** C4 on a fixture build: a snapshot that says older history exists offers "Load earlier messages", which prepends it. */
+/** C4 on a fixture build: history the snapshot left out loads ahead of the reader, with no button to press. */
 export const loadOlderHistory: Scenario = {
   name: "load-older",
-  covers: "C4: load older through window.hasOlder and chat.history",
+  covers: "C4: older history loads ahead through window.hasOlder and chat.history",
   run: async ({ open }) => {
     const session = await open({
       host: "https://kiko.test",
@@ -866,13 +864,10 @@ export const loadOlderHistory: Scenario = {
       },
     })
     const { page } = session
-    const button = page.getByRole("button", { name: "Load earlier messages" })
-    await button.waitFor({ timeout: 10_000 })
-    assert(!(await page.getByText("The very first message, from long ago").isVisible()), "older history showed before it was asked for")
-    await button.click()
+    await page.locator("[data-committed-row]").first().waitFor({ timeout: 10_000 })
+    assert((await page.getByRole("button", { name: /earlier messages/i }).count()) === 0, "a button stands between the reader and older history")
+    await page.locator("[data-timeline-viewport]").evaluate((viewport) => viewport.scrollTo({ top: 0 }))
     await expectText({ ...session, startedAt: Date.now() }, "The very first message, from long ago", 5_000)
-    await page.waitForTimeout(300)
-    assert(!(await button.isVisible()), "the button stays after the start of the chat is loaded")
   },
 }
 

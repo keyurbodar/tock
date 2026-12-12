@@ -828,6 +828,7 @@ function streamChat(sessionId: string, reset = false): void {
     chats.set(sessionId, next)
     if (ev.type === "snapshot" && !next.stale) needsSnapshot = false
     markChatDirty(sessionId)
+    if (ev.type === "snapshot" && warmingHistory.delete(sessionId)) void prefetchHistory(sessionId, HISTORY_ON_WARM)
     if (next.stale && !prev.stale) streamChat(sessionId, true)
   })
   streams.set(sessionId, unsub)
@@ -1013,9 +1014,15 @@ export function openThread(sessionId: string): void {
   void hydrateThreadSubagents(sessionId)
 }
 
+/** History a hovered or focused chat loads before it is opened: a page past its window, so its first scroll up is local. */
+const HISTORY_ON_WARM = 120
+const warmingHistory = new Set<string>()
+
 export function warmThread(sessionId: string): void {
   if (!sessionId || typeof sessionId !== "string" || !sessionId.trim()) return
   paintCachedThread(sessionId)
+  if (chats.get(sessionId)?.streamId) void prefetchHistory(sessionId, HISTORY_ON_WARM)
+  else warmingHistory.add(sessionId)
   streamChat(sessionId)
 }
 
@@ -1243,22 +1250,47 @@ export function onAppEventsLive(): void {
   void hydrateThreadSubagents(useAppStore.getState().activeThreadId)
 }
 
-const loadingOlder = new Set<string>()
+const loadingOlder = new Map<string, Promise<void>>()
+/** How long a history page takes from this backend right now (moving average); the transcript paces prefetch by it. */
+let historyPageEwmaMs = 400
+export const historyPageMs = (): number => historyPageEwmaMs
 
-/** Prepends the next page of history before the loaded window (C4's chat.history). */
-export async function loadOlder(sessionId: string): Promise<void> {
+/** Prepends the next page of history before the loaded window (C4's chat.history); one page in flight per chat. */
+export function loadOlder(sessionId: string): Promise<void> {
+  const inFlight = loadingOlder.get(sessionId)
+  if (inFlight) return inFlight
   const current = chatOf(sessionId)
   const before = olderCursor(current)
-  if (before === null || loadingOlder.has(sessionId)) return
-  loadingOlder.add(sessionId)
-  try {
-    const page = await callBackend("chat.history", { sessionId, before, limit: 60 })
-    const chat = chats.get(sessionId)
-    if (!chat || chat.streamId !== current.streamId || olderCursor(chat) !== before) return
-    chats.set(sessionId, applyLocalEvent(chat, { type: "older", ...page }))
-    markChatDirty(sessionId)
-  } finally {
-    loadingOlder.delete(sessionId)
+  if (before === null) return Promise.resolve()
+  const startedAt = performance.now()
+  const page = callBackend("chat.history", { sessionId, before, limit: 60 })
+    .then((older) => {
+      historyPageEwmaMs = historyPageEwmaMs * 0.7 + (performance.now() - startedAt) * 0.3
+      const chat = chats.get(sessionId)
+      if (!chat || chat.streamId !== current.streamId || olderCursor(chat) !== before) return
+      chats.set(sessionId, applyLocalEvent(chat, { type: "older", ...older }))
+      markChatDirty(sessionId)
+    })
+    .finally(() => loadingOlder.delete(sessionId))
+  loadingOlder.set(sessionId, page)
+  return page
+}
+
+/**
+ * Loads history ahead of the reader until `loaded` entries are in memory or the chat's start is: scrolling up then
+ * never meets the edge of what is loaded. Stops quietly when the backend can't answer; scrolling asks again.
+ */
+export async function prefetchHistory(sessionId: string, loaded: number): Promise<void> {
+  while (olderCursor(chatOf(sessionId)) !== null && chatOf(sessionId).entries.length < loaded) {
+    const before = chatOf(sessionId).entries.length
+    const ok = await loadOlder(sessionId).then(
+      () => true,
+      (error: unknown) => {
+        if (isRequestError(error)) return false
+        throw error
+      },
+    )
+    if (!ok || chatOf(sessionId).entries.length === before) return
   }
 }
 

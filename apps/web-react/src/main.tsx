@@ -1,7 +1,7 @@
 import "./index.css"
 import { RegistryContext } from "@effect/atom-react"
 import { RouterProvider } from "@tanstack/react-router"
-import { ChannelIcon, ChannelTone, MAIN_THREAD_ID, type NeedsKind } from "@kiko/protocol"
+import { ChannelIcon, ChannelTone, type NeedsKind } from "@kiko/protocol"
 import * as Schema from "effect/Schema"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
@@ -9,9 +9,7 @@ import {
   clearHotSnapshot,
   createHotSnapshotWriter,
   readHotSnapshot,
-  toHotEntryPreview,
   toHotSessionSummary,
-  type HotEntryPreview,
   type HotSessionSummary,
 } from "~/lib/hot-snapshot"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
@@ -107,20 +105,11 @@ function installHotSnapshotSync(): void {
       const summary = toHotSessionSummary(session)
       if (summary) summaries.push(summary)
     }
-    const activeId = state.activeThreadId || MAIN_THREAD_ID
-    const thread = state.committed[activeId]
-    const slice = (thread?.entries ?? []).slice(-12)
-    const previews: HotEntryPreview[] = []
-    for (let i = 0; i < slice.length; i++) {
-      const preview = toHotEntryPreview(slice[i], i)
-      if (preview) previews.push(preview)
-    }
     const owner = getBackendConfig()?.backendOrigin
     return {
       schemaVersion: CACHE_SCHEMA_VERSION,
       ...(owner !== undefined ? { owner } : {}),
       sessions: summaries,
-      active: { id: activeId, entries: previews },
     }
   })
 

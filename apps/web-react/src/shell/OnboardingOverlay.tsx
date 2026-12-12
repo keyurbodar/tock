@@ -249,7 +249,7 @@ export function OnboardingOverlay({
   const authNotice = signInNotice(authState, hintUserId)
   // Onboarding is on screen: the cached-app L0 paint must not cover it.
   // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- removes the inline L0 boot paint from the DOM once the overlay has laid out
-  useLayoutEffect(retireL0Paint, [])
+  useLayoutEffect(() => retireL0Paint(true), [])
   const [step, setStep] = useState(0)
   const [emailMode, setEmailMode] = useState(false)
   const [email, setEmail] = useState("")

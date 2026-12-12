@@ -1,0 +1,64 @@
+import { lazy, Suspense, type ComponentType, type CSSProperties, type ReactNode } from "react"
+
+/**
+ * skullet (https://skullet.lochie.me) draws a loading screen from the real component: it renders `sample` unseen,
+ * measures every line of text, image and control, and draws a bar exactly where each will be, so nothing moves when
+ * the data lands. Its code (~20 KB gz) stays out of the first load: `preloadSkeletons` fetches it once the shell is idle,
+ * and until it arrives the sample holds its space unseen.
+ */
+const loadSkullet = () => import("skullet/react")
+const Skullet = lazy(() => loadSkullet().then((module) => ({ default: module.Skeleton as ComponentType<SkulletProps> })))
+
+export const preloadSkeletons = (): void => void loadSkullet()
+
+interface SkulletProps {
+  readonly data?: unknown
+  readonly sample?: unknown
+  readonly loading?: boolean
+  readonly id?: string
+  readonly label?: string
+  readonly className?: string
+  readonly style?: CSSProperties
+  readonly children: ReactNode | ((data: unknown) => ReactNode)
+}
+
+interface Shared {
+  /** Read to screen readers while loading, in the skeleton's place ("Loading routines"). */
+  readonly label: string
+  /** Remembers the skeleton's shape across visits under this key. */
+  readonly id?: string
+  readonly className?: string
+  readonly style?: CSSProperties
+}
+
+/** Loading while `data` is null or undefined (or `loading` is set); `sample` stands in to draw the skeleton. */
+export type SkeletonProps<T> = Shared & {
+  readonly data: T | null | undefined
+  readonly sample: T
+  readonly loading?: boolean
+  readonly children: (data: T) => ReactNode
+}
+
+export function Skeleton<T>({ data, sample, loading, children, label, id, className, style }: SkeletonProps<T>) {
+  const waiting = loading === true || data === null || data === undefined
+  const fallback = (
+    <div aria-busy={waiting || undefined} aria-label={waiting ? label : undefined} className={className} style={waiting ? { ...style, visibility: "hidden" } : style}>
+      {children(waiting ? sample : data)}
+    </div>
+  )
+  return (
+    <Suspense fallback={fallback}>
+      <Skullet
+        data={data}
+        sample={sample}
+        label={label}
+        {...(loading === undefined ? {} : { loading })}
+        {...(id === undefined ? {} : { id })}
+        {...(className === undefined ? {} : { className })}
+        {...(style === undefined ? {} : { style })}
+      >
+        {(value: unknown) => children(value as T)}
+      </Skullet>
+    </Suspense>
+  )
+}

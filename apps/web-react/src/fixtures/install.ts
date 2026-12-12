@@ -47,6 +47,31 @@ const omitToolBodies = (entry: EntryRecord): EntryRecord =>
 const fixtureOlder = (): Readonly<Record<string, readonly string[]>> =>
   (window as { __kikoFixtureOlder?: Record<string, readonly string[]> }).__kikoFixtureOlder ?? {}
 
+/** With window.__kikoFixtureLong set, one chat holds `total` entries and serves them as C4 windows and history pages. */
+interface LongChat {
+  readonly sessionId: string
+  readonly total: number
+  readonly latencyMs?: number
+}
+const longChat = (): LongChat | undefined => (window as { __kikoFixtureLong?: LongChat }).__kikoFixtureLong
+const LONG_WINDOW = 60
+let longEntries: EntryRecord[] | null = null
+const longText = (i: number): string => {
+  const turn = Math.floor(i / 2) + 1
+  if (i % 2 === 0) return i % 6 === 0 ? `Question ${turn}: can you walk me through the next step of the migration, including what could break?` : `Message ${turn}: thanks, keep going.`
+  const blocks = [`Answer ${turn}. Here is where things stand and what I would do next.`]
+  if (i % 3 === 1) blocks.push("- The schema change is additive, so old readers keep working.\n- The backfill runs in pages of 500 rows.\n- Nothing is deleted until every reader has moved.")
+  if (i % 5 === 1) blocks.push("```ts\nexport async function backfill(db: Db, cursor: string | null) {\n  const rows = await db.page({ after: cursor, limit: 500 })\n  for (const row of rows) await db.write(migrate(row))\n  return rows.at(-1)?.id ?? null\n}\n```")
+  if (i % 7 === 1) blocks.push("| Step | Owner | Status |\n| --- | --- | --- |\n| Expand | API | done |\n| Backfill | Worker | running |\n| Contract | API | waiting |")
+  if (i % 4 === 3) blocks.push("Long answer follows. ".repeat(40).trim())
+  blocks.push(`That covers turn ${turn}.`)
+  return blocks.join("\n\n")
+}
+const longHistory = (spec: LongChat): EntryRecord[] =>
+  (longEntries ??= Array.from({ length: spec.total }, (_, i) =>
+    nextEntry(i % 2 === 0 ? "user" : "assistant", longText(i), Date.now() - (spec.total - i) * 60_000),
+  ))
+
 /** The fake backend behind fixture mode (VITE_FIXTURES=1); `fixtures/connection.ts` serves it as ConnectionSupervisor. */
 class FixtureRpcTransport {
   readonly phase: SubscriptionRef.SubscriptionRef<ConnectionPhase> = Effect.runSync(
@@ -64,7 +89,15 @@ class FixtureRpcTransport {
         return answer({ threads: [...fixtureThreads], olderSettled: null })
       case "chat.history": {
         // Older history the snapshot left out (C4), seeded by a test through window.__kikoFixtureOlder.
-        const { sessionId } = payload as unknown as PayloadOf<"chat.history">
+        const { sessionId, before, limit } = payload as unknown as PayloadOf<"chat.history">
+        const long = longChat()
+        if (long && sessionId === long.sessionId) {
+          const all = longHistory(long)
+          const end = all.findIndex((entry) => entry.id === before)
+          const start = Math.max(0, end - (limit ?? LONG_WINDOW))
+          await new Promise((resolve) => setTimeout(resolve, long.latencyMs ?? 0))
+          return answer({ entries: all.slice(start, end), hasOlder: start > 0, oldestCursor: all[start]?.id ?? null })
+        }
         return answer({ entries: (fixtureOlder()[sessionId] ?? []).map((text) => nextEntry("user", text)), hasOlder: false, oldestCursor: null })
       }
       case "chat.toolOutput": {
@@ -121,6 +154,8 @@ class FixtureRpcTransport {
       }
       case "chat.abort":
         return answer({ aborted: true })
+      case "subagent.list":
+        return answer({ subagents: [], parent: null })
       case "session.search":
       case "session.settled":
         return answer({ threads: [] })
@@ -249,19 +284,25 @@ class FixtureRpcTransport {
     this.chats.set(id, listeners)
     const seq = this.seq.get(id) ?? 1
     this.seq.set(id, seq)
+    const long = longChat()
+    const longWindow = long && id === long.sessionId ? longHistory(long).slice(-LONG_WINDOW) : null
     queueMicrotask(() => {
       listener({
         type: "snapshot",
         streamId: `fixture-${id}`,
         seq,
-        entries: (fixtureEntries[id] ?? []).map(omitToolBodies),
+        entries: longWindow ?? (fixtureEntries[id] ?? []).map(omitToolBodies),
         live: null,
         streaming: null,
         rev: 0,
         steps: [],
         queued: [],
         placed: [],
-        ...((fixtureOlder()[id] ?? []).length > 0 ? { window: { hasOlder: true, oldestCursor: "fixture-older" } } : {}),
+        ...(longWindow && long && long.total > LONG_WINDOW
+          ? { window: { hasOlder: true, oldestCursor: longWindow[0]?.id ?? null } }
+          : (fixtureOlder()[id] ?? []).length > 0
+            ? { window: { hasOlder: true, oldestCursor: "fixture-older" } }
+            : {}),
       })
       listener({ type: "synced", seq })
     })

@@ -3,7 +3,8 @@
  * stacks and prints medians and ranges.
  *   node apps/web-react/e2e/perf.ts --a http://localhost:5201 --b http://localhost:8801 [--runs 5] [--profile desktop|mobile] [--probe name]
  * Probes:
- *   returning-content  a signed-in returning user with a cached thread: ms until a cached title and message are on screen
+ *   returning-content  a signed-in returning user: ms until their last screen is on screen, as index.html's skullet
+ *                      paint of it (lib/screen-memory.ts) or as the app itself
  *   signed-out-lcp     a first visit: largest contentful paint and bytes transferred
  */
 import { readFileSync } from "node:fs"
@@ -39,13 +40,6 @@ const snapshot = {
   schemaVersion: 5,
   savedAt: now,
   sessions: Array.from({ length: 12 }, (_, i) => ({ id: i === 0 ? "main" : `chan-${i}`, title: i === 0 ? "Yuki" : `Channel ${i} notes`, updatedAt: now - i * 60_000 })),
-  active: {
-    id: "main",
-    entries: [
-      { id: "e1", role: "user", text: "What changed in the Q4 budget?" },
-      { id: "e2", role: "assistant", text: "Marketing spend moved 12% into infrastructure; the cached reply is visible before the backend answers." },
-    ],
-  },
 }
 const sessionCookie = Buffer.from(JSON.stringify({ sub: "user_ret" })).toString("base64url")
 
@@ -97,6 +91,12 @@ async function returningContent(origin: string): Promise<Sample> {
       localStorage.setItem("kiko.onboarding.done.v1.user_ret", "1")
       localStorage.setItem("kiko.onboarding.done.v1", "1")
       localStorage.setItem("kiko:l0:v2", hot)
+      // The last screen, as screen-memory.ts measures it: a sidebar row and two lines of a reply.
+      const bar = (x: number, y: number, w: number) => [x, y, w, 10, "4px", -1, 0]
+      localStorage.setItem(
+        "kiko:skeleton:v1",
+        JSON.stringify({ v: 1, u: "user_ret", p: "/", w: innerWidth, h: innerHeight, at: Date.now(), bg: "rgb(20, 20, 20)", base: "rgb(7, 7, 7)", hi: "rgb(40, 40, 40)", s: [], r: [bar(20, 140, 120), bar(320, 600, 480), bar(320, 620, 300)] }),
+      )
     },
     { config: JSON.stringify(backend), hot: JSON.stringify(snapshot) },
   )
@@ -107,8 +107,7 @@ async function returningContent(origin: string): Promise<Sample> {
   const kb = bytes(await throttle(page))
   await page.addInitScript(() => {
     // Phones show the thread without the sidebar; desktops show both.
-    const seen = () =>
-      document.body?.innerText.includes("Marketing spend moved") && (innerWidth < 768 || document.body.innerText.includes("Channel 3 notes"))
+    const seen = () => document.getElementById("kiko-l0") !== null || document.body?.innerText.includes("Channel 3 notes")
     const tick = () => {
       if (seen()) (window as unknown as { __contentAt: number }).__contentAt = performance.now()
       else requestAnimationFrame(tick)

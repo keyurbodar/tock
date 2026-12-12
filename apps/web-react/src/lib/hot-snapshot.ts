@@ -8,8 +8,6 @@ const HOT_SNAPSHOT_KEY = "kiko:l0:v2"
 const HOT_SNAPSHOT_VERSION = 1
 const HOT_SNAPSHOT_MAX_BYTES = 32 * 1024
 const HOT_SNAPSHOT_MAX_SESSIONS = 25
-const HOT_SNAPSHOT_MAX_ENTRIES = 12
-const MAX_ENTRY_TEXT_CHARS = 320
 const MAX_TITLE_CHARS = 120
 const MAX_PREVIEW_CHARS = 160
 
@@ -27,19 +25,6 @@ export interface HotSessionSummary {
   readonly needsKind?: string | null
 }
 
-export interface HotEntryPreview {
-  readonly id: string
-  readonly role: "user" | "assistant" | "system"
-  readonly text: string
-  readonly timestamp?: number
-}
-
-export interface HotActiveThread {
-  readonly id: string
-  readonly entries: readonly HotEntryPreview[]
-  readonly heights?: Readonly<Record<string, number>>
-}
-
 export interface HotSnapshot {
   readonly v: typeof HOT_SNAPSHOT_VERSION
   readonly schemaVersion: number
@@ -47,7 +32,6 @@ export interface HotSnapshot {
   /** The backend origin these rows came from; a snapshot is painted only while that backend is the configured one. */
   readonly owner?: string
   readonly sessions: readonly HotSessionSummary[]
-  readonly active?: HotActiveThread | null
 }
 
 export interface HotSnapshotInput {
@@ -55,7 +39,6 @@ export interface HotSnapshotInput {
   readonly savedAt?: number
   readonly owner?: string
   readonly sessions: readonly HotSessionSummary[]
-  readonly active?: HotActiveThread | null
 }
 
 const encoder = new TextEncoder()
@@ -67,73 +50,13 @@ function isHotSessionSummary(value: unknown): value is HotSessionSummary {
   return Predicate.isObject(value) && typeof value.id === "string" && typeof value.title === "string" && typeof value.updatedAt === "number"
 }
 
-function isHotEntryPreview(value: unknown): value is HotEntryPreview {
-  return (
-    Predicate.isObject(value) &&
-    typeof value.id === "string" &&
-    (value.role === "user" || value.role === "assistant" || value.role === "system") &&
-    typeof value.text === "string"
-  )
-}
-
 function isHotSnapshot(value: unknown): value is HotSnapshot {
   if (!Predicate.isObject(value)) return false
   if (value.v !== HOT_SNAPSHOT_VERSION) return false
   if (value.schemaVersion !== CACHE_SCHEMA_VERSION || typeof value.savedAt !== "number") return false
   if (value.owner !== undefined && typeof value.owner !== "string") return false
   if (!Array.isArray(value.sessions) || !value.sessions.every(isHotSessionSummary)) return false
-  if (value.active !== undefined && value.active !== null) {
-    if (!Predicate.isObject(value.active) || typeof value.active.id !== "string") return false
-    if (!Array.isArray(value.active.entries) || !value.active.entries.every(isHotEntryPreview)) return false
-  }
   return true
-}
-
-/** Extract plain text from a message content string or array of text parts. */
-function textFromContent(content: unknown): string {
-  if (typeof content === "string") return content.trim()
-  if (!Array.isArray(content)) return ""
-  const parts: string[] = []
-  for (const item of content) {
-    if (typeof item === "string") parts.push(item)
-    else if (Predicate.isObject(item) && item.type === "text" && typeof item.text === "string") parts.push(item.text)
-  }
-  return parts.join("\n").trim()
-}
-
-/** Convert a protocol EntryRecord (or already-lite preview) into a compact L0 preview entry. */
-export function toHotEntryPreview(entry: unknown, index = 0): HotEntryPreview | null {
-  if (isHotEntryPreview(entry)) {
-    return {
-      id: entry.id,
-      role: entry.role,
-      text: clip(entry.text, MAX_ENTRY_TEXT_CHARS),
-      ...(typeof entry.timestamp === "number" ? { timestamp: entry.timestamp } : {}),
-    }
-  }
-  if (!Predicate.isObject(entry)) return null
-  const id = typeof entry.id === "string" ? entry.id : `e-${index}`
-  const model = Array.isArray(entry.model) ? entry.model : null
-  if (!model || model.length === 0) return null
-  let role: HotEntryPreview["role"] = "assistant"
-  let timestamp: number | undefined
-  const chunks: string[] = []
-  for (const message of model) {
-    if (!Predicate.isObject(message)) continue
-    if (message.role !== "user" && message.role !== "assistant" && message.role !== "system") continue
-    role = message.role
-    if (typeof message.timestamp === "number") timestamp = message.timestamp
-    const text = textFromContent(message.content)
-    if (text) chunks.push(text)
-  }
-  const combined = chunks.join("\n").trim()
-  if (!combined) return null
-  return {
-    id,
-    role,
-    text: clip(combined, MAX_ENTRY_TEXT_CHARS),
-    ...(timestamp !== undefined ? { timestamp } : {}),
-  }
 }
 
 /** Convert a session/thread row into a compact L0 session summary. */
@@ -186,20 +109,6 @@ function byteLength(text: string): number {
   return encoder.encode(text).byteLength
 }
 
-function sanitizeHeights(heights: Readonly<Record<string, number>> | undefined): Record<string, number> | undefined {
-  if (!heights) return undefined
-  const out: Record<string, number> = {}
-  let count = 0
-  for (const [key, value] of Object.entries(heights)) {
-    if (count >= 64) break
-    if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-      out[key] = Math.round(value)
-      count++
-    }
-  }
-  return count > 0 ? out : undefined
-}
-
 /** Serialize snapshot within the strict 32 KB UTF-8 budget, trimming least-critical fields first if needed. */
 function serializeHotSnapshot(input: HotSnapshotInput): string {
   let sessions: HotSessionSummary[] = input.sessions.slice(0, HOT_SNAPSHOT_MAX_SESSIONS).map((s) => ({
@@ -207,11 +116,6 @@ function serializeHotSnapshot(input: HotSnapshotInput): string {
     title: clip(s.title, MAX_TITLE_CHARS),
     ...(typeof s.preview === "string" ? { preview: clip(s.preview, MAX_PREVIEW_CHARS) } : {}),
   }))
-  let entries: HotEntryPreview[] = (input.active?.entries ?? []).slice(-HOT_SNAPSHOT_MAX_ENTRIES).map((e) => ({
-    ...e,
-    text: clip(e.text, MAX_ENTRY_TEXT_CHARS),
-  }))
-  let heights = sanitizeHeights(input.active?.heights)
 
   const build = (): HotSnapshot => ({
     v: HOT_SNAPSHOT_VERSION,
@@ -219,39 +123,17 @@ function serializeHotSnapshot(input: HotSnapshotInput): string {
     savedAt: input.savedAt ?? Date.now(),
     ...(input.owner !== undefined ? { owner: input.owner } : {}),
     sessions,
-    ...(input.active
-      ? {
-          active: {
-            id: input.active.id,
-            entries,
-            ...(heights ? { heights } : {}),
-          },
-        }
-      : {}),
   })
 
   let serialized = JSON.stringify(build())
   if (byteLength(serialized) <= HOT_SNAPSHOT_MAX_BYTES) return serialized
 
-  // 1. Drop persisted row heights first if over budget.
-  heights = undefined
-  serialized = JSON.stringify(build())
-  if (byteLength(serialized) <= HOT_SNAPSHOT_MAX_BYTES) return serialized
-
-  // 2. Drop session preview snippets.
+  // 1. Drop session preview snippets.
   sessions = sessions.map(({ preview: _preview, ...rest }) => rest)
   serialized = JSON.stringify(build())
   if (byteLength(serialized) <= HOT_SNAPSHOT_MAX_BYTES) return serialized
 
-  // 3. Shrink entry text and entry count progressively.
-  entries = entries.map((e) => ({ ...e, text: clip(e.text, 120) }))
-  serialized = JSON.stringify(build())
-  while (byteLength(serialized) > HOT_SNAPSHOT_MAX_BYTES && entries.length > 0) {
-    entries = entries.slice(1)
-    serialized = JSON.stringify(build())
-  }
-
-  // 4. Trim tail sessions until strictly <= 32 KB.
+  // 2. Trim tail sessions until strictly <= 32 KB.
   while (byteLength(serialized) > HOT_SNAPSHOT_MAX_BYTES && sessions.length > 0) {
     sessions = sessions.slice(0, sessions.length - 1)
     serialized = JSON.stringify(build())

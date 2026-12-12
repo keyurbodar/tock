@@ -40,11 +40,14 @@ import { deriveTimelineMinimapItems, type TimelineMinimapItem } from "~/componen
 import { forwardWheelToTimeline } from "~/components/chat/timelineMinimapWheel"
 import { SecretRequestCard } from "~/chat/cards/SecretRequestCard"
 import { registerQuotedMessageScroller } from "~/chat/quote"
+import { Skeleton } from "~/components/ui/skeleton"
+import { L0_HOLD_ATTRIBUTE, retireL0Paint } from "~/lib/l0"
 import { prefersReducedMotion } from "~/lib/motion"
 import { cn } from "~/lib/utils"
 import {
   useConnection,
-  loadOlder,
+  historyPageMs,
+  prefetchHistory,
   useThreadCommitted,
   useThreadLiveStructure,
   useThreadSubagents,
@@ -206,6 +209,63 @@ const TIMELINE_MAINTAIN_VISIBLE_CONTENT_POSITION = {
 } as const
 
 /**
+ * History is loaded ahead of the reader instead of behind a "load earlier" button. A chat that opens loads five C4 pages
+ * (its cache on disk already holds whatever was loaded before). While scrolling up, the runway left above the reader is
+ * compared with what the next page needs: HISTORY_AHEAD_SCREENS of margin plus the distance the current upward speed
+ * covers in two page round trips (measured per backend). Whenever the runway is shorter, pages chain back to back.
+ * Rows outside DRAW_DISTANCE_PX of the viewport are not rendered, so a long chat costs what is near the screen.
+ */
+const HISTORY_ON_OPEN = 300
+const HISTORY_AHEAD_SCREENS = 4
+const HISTORY_AHEAD_ENTRIES = 120
+const DRAW_DISTANCE_PX = 1_200
+
+const sampleMessage = (id: string, role: "user" | "assistant", text: string): MessagesTimelineRow => {
+  const at = "2026-01-01T00:00:00.000Z"
+  return {
+    kind: "message",
+    id,
+    createdAt: at,
+    message: { id: id as never, role, text, runId: null, streaming: false, createdAt: at, updatedAt: at },
+    showAssistantMeta: false,
+    showAssistantCopyButton: false,
+    assistantCopyStreaming: false,
+  }
+}
+
+/** What skullet measures a transcript's skeleton from: real rows, rendered unseen from sample text. */
+const SAMPLE_TRANSCRIPT: readonly MessagesTimelineRow[] = [
+  sampleMessage("sample-1", "user", "Can you pull together what changed this week and what still needs me?"),
+  sampleMessage(
+    "sample-2",
+    "assistant",
+    "Here is the week in short. Three things moved forward, one is waiting on you, and nothing is blocked.\n\nThe launch checklist is done apart from the pricing page, which needs your sign-off before Friday.",
+  ),
+  sampleMessage("sample-3", "user", "Thanks. Draft the reply to the pricing thread for me."),
+  sampleMessage(
+    "sample-4",
+    "assistant",
+    "Done. The draft keeps your numbers, answers both questions from the last message and proposes a call on Thursday.",
+  ),
+]
+
+function TranscriptSkeleton({ label, rows }: { readonly label: string; readonly rows: readonly MessagesTimelineRow[] }) {
+  return (
+    <Skeleton data={null} sample={rows} label={label}>
+      {(sample) => (
+        <div className="flex flex-col">
+          {sample.map((row) => (
+            <div key={row.id} className="mx-auto w-full max-w-[var(--chat-content-max-width)]">
+              <TimelineRowContent row={row} />
+            </div>
+          ))}
+        </div>
+      )}
+    </Skeleton>
+  )
+}
+
+/**
  * CRITICAL PERFORMANCE & PARITY INVARIANT (mirrors T3 Code's MessagesTimeline.tsx):
  * `<CommittedList>` subscribes ONLY to `useThreadCommitted(sessionId)` and
  * `useThreadLiveStructure(sessionId)` (NEVER `useThreadLive`).
@@ -268,6 +328,7 @@ export const CommittedList = memo(function CommittedList({
   }
 
   const internalListRef = useRef<LegendListRef | null>(null)
+  const keepRunwayRef = useRef<() => void>(() => undefined)
   const [viewportElement, setViewportElement] = useState<HTMLElement | null>(null)
   const attachList = useCallback(
     (instance: LegendListRef | null) => {
@@ -609,6 +670,7 @@ export const CommittedList = memo(function CommittedList({
   const handleLegendScrollWithMinimap = useCallback(() => {
     handleLegendScroll()
     scheduleMinimapRefresh()
+    keepRunwayRef.current()
   }, [handleLegendScroll, scheduleMinimapRefresh])
 
   const handleRowsResizeWithMinimap = useCallback(() => {
@@ -617,11 +679,12 @@ export const CommittedList = memo(function CommittedList({
   }, [onRowsResize, scheduleMinimapRefresh])
 
   const handleListLoadWithMinimap = useCallback(() => {
+    setLaidOutSession(sessionId)
     onRowsResize?.()
     const viewport = internalListRef.current?.getScrollableNode()
     if (viewport) measureTimelineGutter(viewport)
     scheduleMinimapRefresh()
-  }, [measureTimelineGutter, onRowsResize, scheduleMinimapRefresh])
+  }, [measureTimelineGutter, onRowsResize, scheduleMinimapRefresh, sessionId])
 
   const renderItem = useCallback(
     ({ item }: { readonly item: MessagesTimelineRow }) => {
@@ -642,27 +705,12 @@ export const CommittedList = memo(function CommittedList({
     [],
   )
 
-  const [loadingOlder, setLoadingOlder] = useState(false)
   const hasOlder = committed.hasOlder
   const listHeader = useMemo(
     () => (
       <>
         <div aria-hidden="true" style={{ height: topPadding }} />
-        {hasOlder ? (
-          <div className="mx-auto flex w-full max-w-[var(--chat-content-max-width)] justify-center py-2">
-            <button
-              type="button"
-              disabled={loadingOlder}
-              onClick={() => {
-                setLoadingOlder(true)
-                void loadOlder(sessionId).finally(() => setLoadingOlder(false))
-              }}
-              className="inline-flex h-8 cursor-pointer items-center rounded-full border-0 bg-control px-3.5 text-footnote font-medium text-secondary transition-colors hover:bg-control-hover hover:text-primary disabled:cursor-default disabled:opacity-60"
-            >
-              {loadingOlder ? "Loading earlier messages…" : "Load earlier messages"}
-            </button>
-          </div>
-        ) : null}
+        {hasOlder ? <TranscriptSkeleton label="Loading earlier messages" rows={SAMPLE_TRANSCRIPT} /> : null}
         {listHeaderContent ? (
           <div className="mx-auto w-full max-w-[var(--chat-content-max-width)]">
             {listHeaderContent}
@@ -670,24 +718,51 @@ export const CommittedList = memo(function CommittedList({
         ) : null}
       </>
     ),
-    [listHeaderContent, topPadding, hasOlder, loadingOlder, sessionId],
+    [listHeaderContent, topPadding, hasOlder],
   )
 
-  const listEmpty = useMemo(() => {
-    if (committed.error) return null
-    if (!committed.loaded) {
-      return (
-        <div
-          className="mx-auto flex w-full max-w-[var(--chat-content-max-width)] flex-col gap-3 px-3 pt-4 pb-4 sm:px-5"
-          aria-busy="true"
-        >
-          <div className="ml-auto h-9 w-48 animate-skeleton rounded-bubble bg-fill-control" />
-          <div className="h-14 w-72 animate-skeleton rounded-bubble bg-fill-control" />
-        </div>
-      )
-    }
-    return null
-  }, [committed.error, committed.loaded])
+  const listEmpty = useMemo(
+    () => (committed.error || committed.loaded ? null : <TranscriptSkeleton label="Loading messages" rows={SAMPLE_TRANSCRIPT} />),
+    [committed.error, committed.loaded],
+  )
+
+  // History ahead of the reader: a page or five once the chat is open, two more whenever the top comes near.
+  const entryCount = committed.entries.length
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- starts loading this chat's older history once its window is in, so scrolling up never waits
+  useEffect(() => {
+    if (committed.loaded && hasOlder) void prefetchHistory(sessionId, HISTORY_ON_OPEN)
+  }, [committed.loaded, hasOlder, sessionId])
+  const loadAhead = useCallback(() => {
+    if (hasOlder) void prefetchHistory(sessionId, entryCount + HISTORY_AHEAD_ENTRIES)
+  }, [entryCount, hasOlder, sessionId])
+
+  // Upward speed in px/ms, smoothed; with the page round trip it sets how much runway the reader needs.
+  const [scrollMotion] = useState(() => ({ top: 0, at: 0, speed: 0 }))
+  const runwayShort = useCallback(
+    (viewport: HTMLElement) => {
+      const now = performance.now()
+      const dt = now - scrollMotion.at
+      if (dt > 0 && dt < 250) {
+        const upward = Math.max(0, (scrollMotion.top - viewport.scrollTop) / dt)
+        scrollMotion.speed = scrollMotion.speed * 0.6 + upward * 0.4
+      } else if (dt >= 250) {
+        scrollMotion.speed = 0
+      }
+      scrollMotion.top = viewport.scrollTop
+      scrollMotion.at = now
+      const runway = HISTORY_AHEAD_SCREENS * viewport.clientHeight + scrollMotion.speed * 2 * historyPageMs()
+      return viewport.scrollTop < runway
+    },
+    [scrollMotion],
+  )
+  const keepRunway = useCallback(() => {
+    const viewport = internalListRef.current?.getScrollableNode()
+    if (viewport && hasOlder && runwayShort(viewport)) loadAhead()
+  }, [hasOlder, loadAhead, runwayShort])
+  keepRunwayRef.current = keepRunway
+  // A page that lands while the reader is still short of runway asks for the next one straight away.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- re-checks the scroll runway after each history page lands so pages chain while the reader keeps scrolling up
+  useEffect(keepRunway, [entryCount, keepRunway])
 
   const combinedFooter = useMemo(() => listFooter, [listFooter])
 
@@ -709,13 +784,21 @@ export const CommittedList = memo(function CommittedList({
 
   const viewportHeight = viewportElement?.clientHeight ?? 1
 
+  // index.html's skeleton of this screen stays up until the rows under it are laid out, then fades into them.
+  const [laidOutSession, setLaidOutSession] = useState<string | null>(null)
+  const holdL0 = !showEmptyState && !committed.error && (!committed.loaded || (rows.length > 0 && laidOutSession !== sessionId))
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- fades the inline L0 boot paint once this transcript stops holding it
+  useLayoutEffect(() => {
+    if (!holdL0) retireL0Paint()
+  }, [holdL0])
+
   if (showEmptyState) {
     return <>{emptyState}</>
   }
 
   return (
     <TimelineRowCtx value={rowCtx}>
-      <div className="@container/timeline relative min-h-0 flex-1">
+      <div className="@container/timeline relative min-h-0 flex-1" {...(holdL0 ? { [L0_HOLD_ATTRIBUTE]: "" } : {})}>
         <LegendList<MessagesTimelineRow>
           key={sessionId}
           ref={attachList}
@@ -726,6 +809,9 @@ export const CommittedList = memo(function CommittedList({
           renderItem={renderItem}
           estimatedItemSize={90}
           initialScrollAtEnd
+          drawDistance={DRAW_DISTANCE_PX}
+          onStartReached={loadAhead}
+          onStartReachedThreshold={HISTORY_AHEAD_SCREENS}
           maintainScrollAtEnd={followEnd ? TIMELINE_MAINTAIN_SCROLL_AT_END : false}
           maintainVisibleContentPosition={TIMELINE_MAINTAIN_VISIBLE_CONTENT_POSITION}
           maintainScrollAtEndThreshold={1 / Math.max(1, viewportHeight)}
