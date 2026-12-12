@@ -1521,6 +1521,7 @@ export function bootApp(): void {
   })
 
   const activeId = typeof location !== "undefined" ? threadIdFromPath(location.pathname) : MAIN_THREAD_ID
+  streamChat(activeId)
 
   void idb.bootSnapshot<unknown, Outgoing, EntryRecord>(activeId).then((snap) => {
     const cached = decodeEach(ThreadRow)(snap.sessions).items as Session[]
