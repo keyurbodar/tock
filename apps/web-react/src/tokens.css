@@ -148,7 +148,7 @@
   --yk-fill-control-pressed: oklch(100% 0 0 / .11);
   --yk-fill-control-active: var(--yk-fill-control-pressed);
   --yk-menu-hover: oklch(100% 0 0 / .06);
-  /* Loading skeleton (design: Yuki-skeleton): bars of white over any surface, one state-hover sweep across the page. */
+  /* Loading skeleton (design: Yuki-skeleton, drawn by skullet): white bars over any surface, a state-hover sweep. */
   --yk-skeleton: var(--yk-fill-control);
   --yk-skeleton-shimmer: var(--yk-state-hover);
   --yk-menu-selected: oklch(100% 0 0 / .09);
@@ -640,8 +640,8 @@
   --yk-dur-fast: 80ms;
   --yk-dur-base: 150ms;
   --yk-dur-slow: 300ms;
-  /* One pass of the loading skeleton's sweep, the last 30% of it a pause before the next. */
-  --yk-dur-skeleton-sweep: 2.6s;
+  /* One pass of the loading skeleton's sweep (skullet's fast shimmer), the last 30% of it a pause before the next. */
+  --yk-dur-skeleton-sweep: 2s;
   --yk-ease-out: cubic-bezier(.165, .84, .44, 1);
   --yk-ease-snap: cubic-bezier(.32, .72, 0, 1);
 

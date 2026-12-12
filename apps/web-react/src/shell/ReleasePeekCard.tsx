@@ -173,6 +173,7 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
     >
       <img
         data-skeleton-keep=""
+        skullet-ignore=""
         src="/brand/yuki-fuji.svg"
         alt=""
         aria-hidden="true"

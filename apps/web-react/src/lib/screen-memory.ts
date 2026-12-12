@@ -1,9 +1,14 @@
 import { BACKEND_CONFIG_KEY } from "~/backend/BackendConfig"
 import { L0_HOLD_ATTRIBUTE, REMEMBERED_SCREEN_KEY } from "./l0"
-import { measureBones, SKELETON_KEEP } from "./skeleton-bones"
 import { withStorage } from "./web-storage"
 
 const MAX_SHAPES = 900
+/** Decorative art that stays as it is while loading (the mascot): index.html paints the image itself. */
+const SKELETON_KEEP = "data-skeleton-keep"
+
+type Skullet = typeof import("skullet/internal")
+let skullet: Skullet | null = null
+const loadSkullet = () => import("skullet/internal").then((module) => (skullet = module))
 
 /**
  * One painted shape, in viewport px: [x, y, width, height, radius, style, main]. `style` -1 is a skeleton bar; any other
@@ -12,7 +17,7 @@ const MAX_SHAPES = 900
  */
 type Shape = [number, number, number, number, string, number, 0 | 1]
 
-/** The last settled screen as the loading skeleton draws it (design: Yuki-skeleton), painted by index.html before any JS. */
+/** The last settled screen as skullet draws it (on the design's Yuki-skeleton theme), painted by index.html before any JS. */
 export interface RememberedScreen {
   readonly v: 2
   /** The Clerk user whose screen this is; the painter refuses it for anyone else's session cookie. */
@@ -56,8 +61,8 @@ function resolve(property: "color" | "border-radius" | "transition-duration" | "
   return value
 }
 
-/** Surfaces keep their real colour: every visible background and border, clipped as it is on screen, in skeleton state. */
-function surfaces(app: HTMLElement, viewport: Box, main: Element | null, styles: string[], shapes: Shape[]): void {
+/** Surfaces keep their real colour: every visible background and border skullet left alone, clipped as on screen. */
+function surfaces(app: HTMLElement, viewport: Box, covered: ReadonlySet<Element>, main: Element | null, styles: string[], shapes: Shape[]): void {
   const index = new Map<string, number>()
   const styleOf = (css: string) => {
     let at = index.get(css)
@@ -81,8 +86,8 @@ function surfaces(app: HTMLElement, viewport: Box, main: Element | null, styles:
         if (path.origin === location.origin) shapes.push([...at, style.borderRadius || "0", styleOf(`img:${path.pathname}`), isMain ? 1 : 0])
         continue
       }
-      // Avatars and images are bones, not surfaces.
-      if (element.hasAttribute("data-sk") || element instanceof HTMLImageElement || element instanceof SVGElement) continue
+      // What skullet drew as a block (an avatar, an image, an icon) is a bar, not a surface.
+      if (covered.has(element) || element instanceof HTMLImageElement || element instanceof SVGElement) continue
       const fill = invisible(style.backgroundColor) ? "" : `background:${style.backgroundColor}`
       const width = parseFloat(style.borderTopWidth) || 0
       const edge = width > 0 && style.borderTopStyle !== "none" && !invisible(style.borderTopColor) ? `box-shadow:inset 0 0 0 ${width}px ${style.borderTopColor}` : ""
@@ -97,31 +102,29 @@ function surfaces(app: HTMLElement, viewport: Box, main: Element | null, styles:
 /** Measures what is on screen now into the screen index.html paints on the next load. */
 function measureScreen(userId: string | null): RememberedScreen | null {
   const app = document.getElementById("app")
-  if (!app || window.__kikoL0) return null
+  if (!skullet || !app || window.__kikoL0) return null
   const viewport = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
   // Only a settled screen is worth remembering: nothing on screen loading, no dialog over it.
   const loading = [...app.querySelectorAll(`[aria-busy="true"], [${L0_HOLD_ATTRIBUTE}]`)].some((element) => intersect(element.getBoundingClientRect(), viewport))
   if (loading || document.querySelector("[role=dialog], [role=alertdialog]")) return null
   const main = app.querySelector("main")
   const mainBox = main?.getBoundingClientRect() ?? null
-  const bones = measureBones(app, { left: 0, top: 0 }, viewport)
+  // Measured as skullet's loading state draws it (index.css): accent fills give way to the bar fill, avatars round.
+  app.setAttribute("data-skeleton-measure", "")
+  let covered: ReadonlySet<Element> = new Set()
+  const bars = skullet.measureSkeleton(app, app, { mark: false, onCovered: (set) => (covered = set) })
   const styles: string[] = []
   const shapes: Shape[] = []
-  // In skeleton state a primary button's accent gives way to the bar fill; read the surfaces as they are then.
-  app.setAttribute("data-skeleton", "on")
-  surfaces(app, viewport, main, styles, shapes)
-  app.removeAttribute("data-skeleton")
-  const radius: Record<string, string> = {
-    text: resolve("border-radius", "--yk-radius-control"),
-    icon: resolve("border-radius", "--yk-radius-card"),
-    round: resolve("border-radius", "--yk-radius-full"),
-  }
-  for (const bone of bones) {
+  surfaces(app, viewport, covered, main, styles, shapes)
+  app.removeAttribute("data-skeleton-measure")
+  for (const bar of bars) {
     if (shapes.length >= MAX_SHAPES) break
-    const cx = bone.x + bone.w / 2
-    const cy = bone.y + bone.h / 2
+    const box = intersect({ left: bar.x, top: bar.y, right: bar.x + bar.width, bottom: bar.y + bar.height }, viewport)
+    if (!box) continue
+    const cx = (box.left + box.right) / 2
+    const cy = (box.top + box.bottom) / 2
     const isMain = mainBox !== null && cx >= mainBox.left && cx <= mainBox.right && cy >= mainBox.top && cy <= mainBox.bottom
-    shapes.push([Math.round(bone.x), Math.round(bone.y), Math.round(bone.w), Math.max(2, Math.round(bone.h)), radius[bone.radius] ?? bone.radius, -1, isMain ? 1 : 0])
+    shapes.push([Math.round(box.left), Math.round(box.top), Math.round(box.right - box.left), Math.max(2, Math.round(box.bottom - box.top)), bar.radius, -1, isMain ? 1 : 0])
   }
   if (shapes.length === 0) return null
   return {
@@ -132,8 +135,8 @@ function measureScreen(userId: string | null): RememberedScreen | null {
     h: window.innerHeight,
     at: Date.now(),
     bg: getComputedStyle(document.body).backgroundColor,
-    base: resolve("color", "--yk-skeleton"),
-    hi: resolve("color", "--yk-skeleton-shimmer"),
+    base: resolve("color", "--skullet-base"),
+    hi: resolve("color", "--skullet-highlight"),
     sweep: resolve("transition-duration", "--yk-dur-skeleton-sweep"),
     reveal: resolve("transition-duration", "--yk-dur-base"),
     ease: resolve("transition-timing-function", "--yk-ease-out"),
@@ -174,11 +177,13 @@ export function installScreenMemory(): void {
     window.clearTimeout(timer)
     timer = window.setTimeout(() => (window.requestIdleCallback ?? ((run: () => void) => run()))(rememberScreen, { timeout: 2_000 }), QUIET_MS)
   }
-  quiet()
-  new MutationObserver((records) => {
-    // The measuring pass flags the app for skeleton state; that is not a change to the screen.
-    if (records.some((record) => record.attributeName !== "data-skeleton")) quiet()
-  }).observe(app, { childList: true, subtree: true, characterData: true, attributes: true })
-  addEventListener("scroll", quiet, { capture: true, passive: true })
-  addEventListener("resize", quiet)
+  void loadSkullet().then(() => {
+    quiet()
+    new MutationObserver((records) => {
+      // The measuring pass flags the app for its accent fills; that is not a change to the screen.
+      if (records.some((record) => record.attributeName !== "data-skeleton-measure")) quiet()
+    }).observe(app, { childList: true, subtree: true, characterData: true, attributes: true })
+    addEventListener("scroll", quiet, { capture: true, passive: true })
+    addEventListener("resize", quiet)
+  })
 }

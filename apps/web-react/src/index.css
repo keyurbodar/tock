@@ -71,63 +71,36 @@
   }
 }
 
-/* The loading skeleton (design: Yuki-skeleton; components/ui/skeleton.tsx, and index.html's paint of the last screen).
-   Surfaces keep their real colour, ink goes: text, icons and media hide, and bars measured from them (skeleton-bones.ts)
-   sweep in their place. Accent fills (a primary button, your own bubbles, a switch that is on) give way to the bar fill. */
-[data-skeleton="on"],
-[data-skeleton="hold"] {
+/* skullet (components/ui/skeleton.tsx in the app, lib/screen-memory.ts for index.html's paint of the last screen) on the
+   design's Yuki-skeleton theme: surfaces keep their real colour, the ink becomes white bars, one sweep crosses the page. */
+:root {
+  --skullet-base: var(--yk-skeleton);
+  --skullet-highlight: var(--yk-skeleton-shimmer);
+  --skullet-radius: var(--yk-radius-control);
+  --skullet-text-top: x-height;
+  --skullet-text-bottom: baseline;
+  --skullet-animation: shimmer;
+  --skullet-speed: fast;
+  /* patches/skullet@0.0.3.patch: a painted box around one label (a button, a pill, the composer) keeps its surface. */
+  --skullet-surfaces: keep;
+}
+/* While loading, accent fills (a primary button, your own bubbles, a switch that is on) give way to the bar fill, and
+   icons, drawn as blocks, take the icon radius. */
+[skullet-loading],
+[data-skeleton-measure] {
   --yk-btn-primary: var(--yk-skeleton);
   --yk-bubble-me: var(--yk-skeleton);
   --yk-switch-on: var(--yk-skeleton);
-  pointer-events: none;
-  user-select: none;
 }
-/* A load that beats dur-base never shows a skeleton: its place is held, unseen, for that long first. */
-[data-skeleton="hold"] {
-  visibility: hidden;
+[skullet-loading] svg,
+[data-skeleton-measure] svg {
+  border-radius: var(--yk-radius-card);
 }
-[data-skeleton="on"] *,
-[data-skeleton="on"] ::placeholder,
-[data-skeleton="on"] p.is-editor-empty::before {
-  color: transparent !important;
-  -webkit-text-fill-color: transparent !important;
-  text-decoration-color: transparent !important;
+[skullet-loading] [data-avatar],
+[data-skeleton-measure] [data-avatar] {
+  border-radius: var(--yk-radius-full);
 }
-[data-skeleton="on"] :is(svg, img, video, canvas, [data-sk]):not([data-skeleton-keep]) {
-  opacity: 0;
-}
-/* Reveal: the bars fade out and the ink comes in, both over dur-base. */
-[data-skeleton="reveal"] * {
-  animation: skeleton-ink var(--yk-dur-base) var(--yk-ease-out) both;
-}
-[data-skeleton="reveal"] :is(svg, img, video, canvas, [data-sk]) {
-  animation-name: skeleton-media;
-}
-@keyframes skeleton-ink {
-  from {
-    color: transparent;
-  }
-}
-@keyframes skeleton-media {
-  from {
-    opacity: 0;
-  }
-}
-.skeleton-bones {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  transition: opacity var(--yk-dur-base) var(--yk-ease-out);
-}
-.skeleton-bones[data-leaving] {
-  opacity: 0;
-}
-.skeleton-bones > i {
-  position: absolute;
-  display: block;
-}
-/* One sweep across the whole page, in step for every bar and every placeholder box (.animate-skeleton). */
-.skeleton-bones > i,
+/* A placeholder whose content has no shape yet (a visual still building): one box, swept in step with skullet's bars. */
 .animate-skeleton {
   background-color: var(--yk-skeleton);
   background-image: linear-gradient(110deg, transparent 35%, var(--yk-skeleton-shimmer) 50%, transparent 65%);
@@ -137,7 +110,6 @@
   animation: var(--animate-skeleton);
 }
 @media (prefers-reduced-motion: reduce) {
-  .skeleton-bones > i,
   .animate-skeleton {
     animation: none;
     background-image: none;

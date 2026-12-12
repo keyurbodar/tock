@@ -54,6 +54,7 @@
     "typescript": "7.0.2"
   },
   "patchedDependencies": {
-    "agents@0.34.0": "patches/agents@0.34.0.patch"
+    "agents@0.34.0": "patches/agents@0.34.0.patch",
+    "skullet@0.0.3": "patches/skullet@0.0.3.patch"
   }
 }

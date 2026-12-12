@@ -848,8 +848,8 @@ export function MessageBubble(props: MessageBubbleProps) {
         <div className="flex w-full items-center justify-end gap-sm max-md:flex-col-reverse max-md:items-end max-md:gap-1 @max-[500px]/timeline:flex-col-reverse @max-[500px]/timeline:items-end @max-[500px]/timeline:gap-1 pointer-coarse:flex-col-reverse pointer-coarse:items-end pointer-coarse:gap-1">
           {!isPending && (
             <div
-              // Hover-only actions are not content: the loading skeleton leaves them out.
-              data-skeleton-ignore=""
+              // Hover-only actions are not content: skullet leaves them out of every skeleton.
+              skullet-ignore=""
               className={cn(
                 "flex shrink-0 items-center",
                 reaction && "max-md:mt-3 pointer-coarse:mt-3",
@@ -987,7 +987,7 @@ export function MessageBubble(props: MessageBubbleProps) {
 
   const actionBarEl = !isStreaming ? (
     <div
-      data-skeleton-ignore=""
+      skullet-ignore=""
       className={cn(
         "flex shrink-0 items-center",
         reaction && "max-md:mt-3 pointer-coarse:mt-3",

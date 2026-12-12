@@ -1,89 +1,66 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
-import { measureBones, type Bone } from "~/lib/skeleton-bones"
-import { cn } from "~/lib/utils"
+import { lazy, Suspense, type ComponentType, type CSSProperties, type ReactNode } from "react"
 
-/** dur-base: a load faster than this shows no skeleton at all. */
-const SKELETON_HOLD_MS = 150
+/**
+ * skullet (https://skullet.lochie.me) draws a loading screen from the real component: it renders `sample` unseen,
+ * measures every line of text, icon and image, and draws a bar exactly where each will be, so nothing moves when the
+ * data lands. It holds a skeleton back 150 ms so a fast load never shows one, and reveals row by row (its `smart`
+ * reveal). Its theme is the design's (index.css): surfaces keep, ink becomes white bars. Its code (~20 KB gz) stays out
+ * of the first load: `preloadSkeletons` fetches it once the shell is idle, and until it arrives the sample holds its
+ * space unseen.
+ */
+const loadSkullet = () => import("skullet/react")
+const Skullet = lazy(() => loadSkullet().then((module) => ({ default: module.Skeleton as ComponentType<SkulletProps> })))
 
-/** A bone's radius role, in the design's radius tokens. */
-const RADIUS: Record<string, string> = {
-  text: "var(--yk-radius-control)",
-  icon: "var(--yk-radius-card)",
-  round: "var(--yk-radius-full)",
+export const preloadSkeletons = (): void => void loadSkullet()
+
+interface SkulletProps {
+  readonly data?: unknown
+  readonly sample?: unknown
+  readonly loading?: boolean
+  readonly id?: string
+  readonly label?: string
+  readonly className?: string
+  readonly style?: CSSProperties
+  readonly children: ReactNode | ((data: unknown) => ReactNode)
+}
+
+interface Shared {
+  /** Read to screen readers while loading, in the skeleton's place ("Loading routines"). */
+  readonly label: string
+  /** Remembers the skeleton's shape across visits under this key. */
+  readonly id?: string
+  readonly className?: string
+  readonly style?: CSSProperties
 }
 
 /** Loading while `data` is null or undefined (or `loading` is set); `sample` stands in to draw the skeleton. */
-export interface SkeletonProps<T> {
+export type SkeletonProps<T> = Shared & {
   readonly data: T | null | undefined
   readonly sample: T
   readonly loading?: boolean
-  /** Read to screen readers while loading, in the skeleton's place ("Loading routines"). */
-  readonly label: string
-  readonly className?: string
-  readonly style?: CSSProperties
   readonly children: (data: T) => ReactNode
 }
 
-/**
- * The loading skeleton (design: Yuki-skeleton). While loading, the real component renders from `sample` with its ink
- * taken away: surfaces keep their colour, and bars measured from the sample (skeleton-bones.ts) sweep where its text,
- * icons, avatars and images sit. When the data lands the bars fade out and the content's ink comes in over dur-base.
- */
-export function Skeleton<T>({ data, sample, loading, label, className, style, children }: SkeletonProps<T>) {
+export function Skeleton<T>({ data, sample, loading, children, label, id, className, style }: SkeletonProps<T>) {
   const waiting = loading === true || data === null || data === undefined
-  const frame = useRef<HTMLDivElement>(null)
-  const [bones, setBones] = useState<readonly Bone[]>([])
-  const [revealed, setRevealed] = useState(!waiting)
-  const [held, setHeld] = useState(waiting)
-  if (waiting && revealed) setRevealed(false)
-
-  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- holds the skeleton back for dur-base so a load that beats it never shows one
-  useEffect(() => {
-    if (!held) return
-    const timer = window.setTimeout(() => setHeld(false), SKELETON_HOLD_MS)
-    return () => window.clearTimeout(timer)
-  }, [held])
-
-  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- measures the sample's laid-out text, icons and media into bars, again whenever its box resizes
-  useLayoutEffect(() => {
-    const node = frame.current
-    if (!waiting || held || !node) return
-    const measure = () => setBones(measureBones(node, node.getBoundingClientRect()))
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [waiting, held])
-
-  if (!waiting && held) setHeld(false)
-  if (!waiting && !revealed && (bones.length === 0 || held)) setRevealed(true)
-  const state = waiting ? (held ? "hold" : "on") : revealed ? undefined : "reveal"
-
-  return (
-    <div ref={frame} className={cn("relative", className)} style={style} {...(state ? { "data-skeleton": state } : {})} aria-busy={waiting || undefined}>
-      <div className="contents" {...(waiting ? { inert: true, "aria-hidden": true } : {})}>
-        {children(waiting ? sample : data)}
-      </div>
-      {waiting ? <span className="sr-only">{label}</span> : null}
-      {bones.length > 0 && !revealed && !held ? (
-        <div
-          aria-hidden="true"
-          className="skeleton-bones"
-          {...(waiting ? {} : { "data-leaving": "" })}
-          onTransitionEnd={() => {
-            if (waiting) return
-            setBones([])
-            setRevealed(true)
-          }}
-        >
-          {bones.map((bone, index) => (
-            <i
-              key={index}
-              style={{ left: bone.x, top: bone.y, width: bone.w, height: bone.h, borderRadius: RADIUS[bone.radius] ?? bone.radius }}
-            />
-          ))}
-        </div>
-      ) : null}
+  const fallback = (
+    <div aria-busy={waiting || undefined} aria-label={waiting ? label : undefined} className={className} style={waiting ? { ...style, visibility: "hidden" } : style}>
+      {children(waiting ? sample : data)}
     </div>
+  )
+  return (
+    <Suspense fallback={fallback}>
+      <Skullet
+        data={data}
+        sample={sample}
+        label={label}
+        {...(loading === undefined ? {} : { loading })}
+        {...(id === undefined ? {} : { id })}
+        {...(className === undefined ? {} : { className })}
+        {...(style === undefined ? {} : { style })}
+      >
+        {(value: unknown) => children(value as T)}
+      </Skullet>
+    </Suspense>
   )
 }
