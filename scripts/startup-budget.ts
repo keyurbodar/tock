@@ -36,7 +36,8 @@ const runs: number[] = []
 try {
   for (let run = 0; run < RUNS; run++) {
     const outfile = join(dir, `startup-${run}.cpuprofile`)
-    const proc = Bun.spawnSync(["npx", "wrangler", "check", "startup", "--config", "wrangler.split.jsonc", "--outfile", outfile], { cwd: server, stdout: "pipe", stderr: "pipe" })
+    // check startup launches its own deploy --dry-run. Only --args forwards the split config to it.
+    const proc = Bun.spawnSync(["npx", "wrangler", "check", "startup", "--args=--config wrangler.split.jsonc", "--outfile", outfile], { cwd: server, stdout: "pipe", stderr: "pipe" })
     if (proc.exitCode !== 0) {
       console.error(proc.stderr.toString())
       throw new Error("wrangler check startup failed")

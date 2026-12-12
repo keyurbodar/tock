@@ -43,7 +43,7 @@ const nodeCompat: Plugin = {
 rmSync(outdir, { recursive: true, force: true })
 mkdirSync(outdir, { recursive: true })
 const result = await build({
-  entryPoints: { index: resolve(serverDir, "src/index.ts") },
+  entryPoints: { index: resolve(serverDir, "src/split.ts") },
   outdir,
   bundle: true,
   splitting: true,

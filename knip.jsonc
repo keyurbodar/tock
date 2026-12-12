@@ -14,7 +14,7 @@
     },
     "apps/server": {
       // The Worker entry, and the miniflare suite (the Cloudflare vitest plugin hides tests from knip).
-      "entry": ["test/**/*.test.ts"]
+      "entry": ["src/split.ts", "test/**/*.test.ts"]
     },
     "apps/control-plane": {
       // The miniflare suite and the real-Cloudflare canary, and the fixture bundle the suite serves as assets.

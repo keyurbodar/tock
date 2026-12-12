@@ -1,0 +1,84 @@
+import { DurableObject } from "cloudflare:workers";
+import type { TockDO as Owner } from "./do/index.js";
+import type { Env } from "./env.js";
+
+export { default } from "./index.js";
+
+// Loading the owner runtime on every edge isolate also charges health checks, preflights
+// and rejected requests for the entire agent graph. Load it once per object instead.
+// The input gate keeps the first RPC, alarm or hibernated socket event behind construction.
+export class TockDO extends DurableObject<Env> implements Pick<Owner, PublicRpc> {
+  #owner!: Owner;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    void ctx.blockConcurrencyWhile(async () => {
+      const module = await import("./do/index.js");
+      this.#owner = new module.TockDO(ctx, env);
+    });
+  }
+
+  override alarm() { return this.#owner.lifecycle.alarm(); }
+  override fetch(...args: Parameters<Owner["fetch"]>) { return this.#owner.fetch(...args); }
+  override webSocketMessage(...args: Parameters<Owner["webSocketMessage"]>) { return this.#owner.webSocketMessage(...args); }
+  override webSocketClose(...args: Parameters<Owner["webSocketClose"]>) { return this.#owner.webSocketClose(...args); }
+  override webSocketError(...args: Parameters<Owner["webSocketError"]>) { return this.#owner.webSocketError(...args); }
+  request(...args: Parameters<Owner["request"]>) { return this.#owner.request(...args); }
+  answerAsk(...args: Parameters<Owner["answerAsk"]>) { return this.#owner.answerAsk(...args); }
+  listSessions(...args: Parameters<Owner["listSessions"]>) { return this.#owner.listSessions(...args); }
+  listAvailableModels(...args: Parameters<Owner["listAvailableModels"]>) { return this.#owner.listAvailableModels(...args); }
+  refreshModels(...args: Parameters<Owner["refreshModels"]>) { return this.#owner.refreshModels(...args); }
+  listProviders(...args: Parameters<Owner["listProviders"]>) { return this.#owner.listProviders(...args); }
+  setProviderCredential(...args: Parameters<Owner["setProviderCredential"]>) { return this.#owner.setProviderCredential(...args); }
+  deleteProviderCredential(...args: Parameters<Owner["deleteProviderCredential"]>) { return this.#owner.deleteProviderCredential(...args); }
+  configureSession(...args: Parameters<Owner["configureSession"]>) { return this.#owner.configureSession(...args); }
+  getHealth(...args: Parameters<Owner["getHealth"]>) { return this.#owner.getHealth(...args); }
+  updateSettings(...args: Parameters<Owner["updateSettings"]>) { return this.#owner.updateSettings(...args); }
+  setSecret(...args: Parameters<Owner["setSecret"]>) { return this.#owner.setSecret(...args); }
+  listSecrets(...args: Parameters<Owner["listSecrets"]>) { return this.#owner.listSecrets(...args); }
+  uploadFile(...args: Parameters<Owner["uploadFile"]>) { return this.#owner.uploadFile(...args); }
+  getFile(...args: Parameters<Owner["getFile"]>) { return this.#owner.getFile(...args); }
+  getFileMetaOrInline(...args: Parameters<Owner["getFileMetaOrInline"]>) { return this.#owner.getFileMetaOrInline(...args); }
+  registerR2File(...args: Parameters<Owner["registerR2File"]>) { return this.#owner.registerR2File(...args); }
+  listFiles(...args: Parameters<Owner["listFiles"]>) { return this.#owner.listFiles(...args); }
+  searchFiles(...args: Parameters<Owner["searchFiles"]>) { return this.#owner.searchFiles(...args); }
+  renderHtmlVisual(...args: Parameters<Owner["renderHtmlVisual"]>) { return this.#owner.renderHtmlVisual(...args); }
+  renderSharedHtmlVisual(...args: Parameters<Owner["renderSharedHtmlVisual"]>) { return this.#owner.renderSharedHtmlVisual(...args); }
+  exportBackup(...args: Parameters<Owner["exportBackup"]>) { return this.#owner.exportBackup(...args); }
+  importBackup(...args: Parameters<Owner["importBackup"]>) { return this.#owner.importBackup(...args); }
+  upsertSkill(...args: Parameters<Owner["upsertSkill"]>) { return this.#owner.upsertSkill(...args); }
+  listSkills(...args: Parameters<Owner["listSkills"]>) { return this.#owner.listSkills(...args); }
+  indexMcpTools(...args: Parameters<Owner["indexMcpTools"]>) { return this.#owner.indexMcpTools(...args); }
+  searchMcpTools(...args: Parameters<Owner["searchMcpTools"]>) { return this.#owner.searchMcpTools(...args); }
+  triggerRoutineNow(...args: Parameters<Owner["triggerRoutineNow"]>) { return this.#owner.triggerRoutineNow(...args); }
+  upsertWebhook(...args: Parameters<Owner["upsertWebhook"]>) { return this.#owner.upsertWebhook(...args); }
+  listWebhooks(...args: Parameters<Owner["listWebhooks"]>) { return this.#owner.listWebhooks(...args); }
+  deleteWebhook(...args: Parameters<Owner["deleteWebhook"]>) { return this.#owner.deleteWebhook(...args); }
+  listWebhookErrors(...args: Parameters<Owner["listWebhookErrors"]>) { return this.#owner.listWebhookErrors(...args); }
+  enqueueWebhook(...args: Parameters<Owner["enqueueWebhook"]>) { return this.#owner.enqueueWebhook(...args); }
+  handleEmail(...args: Parameters<Owner["handleEmail"]>) { return this.#owner.handleEmail(...args); }
+  resumePipeline(...args: Parameters<Owner["resumePipeline"]>) { return this.#owner.resumePipeline(...args); }
+  scheduleFollowup(...args: Parameters<Owner["scheduleFollowup"]>) { return this.#owner.scheduleFollowup(...args); }
+  listFollowups(...args: Parameters<Owner["listFollowups"]>) { return this.#owner.listFollowups(...args); }
+  cancelFollowup(...args: Parameters<Owner["cancelFollowup"]>) { return this.#owner.cancelFollowup(...args); }
+  oauthRegisterClient(...args: Parameters<Owner["oauthRegisterClient"]>) { return this.#owner.oauthRegisterClient(...args); }
+  oauthGetClient(...args: Parameters<Owner["oauthGetClient"]>) { return this.#owner.oauthGetClient(...args); }
+  oauthIssueCode(...args: Parameters<Owner["oauthIssueCode"]>) { return this.#owner.oauthIssueCode(...args); }
+  oauthExchangeCode(...args: Parameters<Owner["oauthExchangeCode"]>) { return this.#owner.oauthExchangeCode(...args); }
+  oauthVerifyToken(...args: Parameters<Owner["oauthVerifyToken"]>) { return this.#owner.oauthVerifyToken(...args); }
+  oauthListGrants(...args: Parameters<Owner["oauthListGrants"]>) { return this.#owner.oauthListGrants(...args); }
+  oauthRevokeGrant(...args: Parameters<Owner["oauthRevokeGrant"]>) { return this.#owner.oauthRevokeGrant(...args); }
+  searchMemory(...args: Parameters<Owner["searchMemory"]>) { return this.#owner.searchMemory(...args); }
+  listChannelsForMcp(...args: Parameters<Owner["listChannelsForMcp"]>) { return this.#owner.listChannelsForMcp(...args); }
+  readWorkspaceFile(...args: Parameters<Owner["readWorkspaceFile"]>) { return this.#owner.readWorkspaceFile(...args); }
+  readWorkspaceEntry(...args: Parameters<Owner["readWorkspaceEntry"]>) { return this.#owner.readWorkspaceEntry(...args); }
+  renderAutoContext(...args: Parameters<Owner["renderAutoContext"]>) { return this.#owner.renderAutoContext(...args); }
+  listMemoryRevisions(...args: Parameters<Owner["listMemoryRevisions"]>) { return this.#owner.listMemoryRevisions(...args); }
+  restoreMemoryRevision(...args: Parameters<Owner["restoreMemoryRevision"]>) { return this.#owner.restoreMemoryRevision(...args); }
+  sendChannelMessageForMcp(...args: Parameters<Owner["sendChannelMessageForMcp"]>) { return this.#owner.sendChannelMessageForMcp(...args); }
+  chatPrompt(...args: Parameters<Owner["chatPrompt"]>) { return this.#owner.chatPrompt(...args); }
+}
+
+// Adding an owner RPC without forwarding it must fail the build.
+type RpcNames = { [K in keyof Owner]-?: Owner[K] extends (...args: never[]) => unknown ? K : never }[keyof Owner];
+type PublicRpc = Exclude<RpcNames, "onStart" | "onRequest">;

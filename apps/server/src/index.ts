@@ -36,8 +36,6 @@ import {
 } from "./security/webhook-auth.js";
 import type { WorkerEnv as Env } from "./worker-env.js";
 
-export { TockDO } from "./do/index.js";
-
 const MAX_WEBHOOK_BYTES = 256 * 1024;
 const MAX_BACKUP_IMPORT_BYTES = 10 * 1024 * 1024;
 /** How long a WebSocket upgrade waits for the owner's Durable Object before answering 503 starting (contract C3). */
