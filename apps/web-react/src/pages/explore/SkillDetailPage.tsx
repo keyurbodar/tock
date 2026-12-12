@@ -3,7 +3,6 @@ import { useNavigate, useParams } from "@tanstack/react-router"
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { type ReactElement, useMemo, useState } from "react"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "~/components/ui/menu"
-import { Skeleton } from "~/components/ui/controls"
 import { toast } from "~/components/ui/toast"
 import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
 import { sendMessage } from "~/state/app-store"
@@ -25,6 +24,7 @@ import {
   VerifiedBadge,
   extractRepoSlug,
   slugifyCategory,
+  ExploreDetailSkeleton,
 } from "./explore-shared"
 
 function isSkillMdPath(path: string): boolean {
@@ -156,15 +156,7 @@ export function SkillDetailPage(): ReactElement {
   }
 
   if (skillsQuery.isLoading && exploreQuery.isLoading) {
-    return (
-      <div className={EXPLORE_PAGE_SHELL_CLASS}>
-        <div className={EXPLORE_PAGE_INNER_CLASS}>
-          <Skeleton className="h-6 w-24 rounded-[7px]" />
-          <Skeleton className="mt-4 h-12 w-72 rounded-[10px]" />
-          <Skeleton className="mt-8 h-64 w-full rounded-[12px]" />
-        </div>
-      </div>
-    )
+    return <ExploreDetailSkeleton kind="skill" />
   }
 
   return (

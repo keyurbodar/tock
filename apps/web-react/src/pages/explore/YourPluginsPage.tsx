@@ -3,7 +3,8 @@ import { useNavigate } from "@tanstack/react-router"
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { type ReactElement, useMemo, useState } from "react"
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
-import { Skeleton, Switch } from "~/components/ui/controls"
+import { Switch } from "~/components/ui/controls"
+import { Skeleton } from "~/components/ui/skeleton"
 import { toast } from "~/components/ui/toast"
 import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
 import { sendMessage } from "~/state/app-store"
@@ -55,6 +56,14 @@ interface InstalledEntry {
   readonly url?: string
   readonly authMode?: "headers" | "oauth" | "sse"
 }
+
+/** What skullet measures this list's skeleton from: real rows, rendered unseen. */
+const SAMPLE_ENTRIES: readonly InstalledEntry[] = [
+  ["Google Workspace", "Connector · Connected"],
+  ["Weekly review", "3 skills · v1.2.0"],
+  ["GitHub", "Connector · Connected"],
+  ["Inbox triage", "Skill · Sorts new mail"],
+].map(([name, subtitle], index) => ({ id: `sample-${index}`, kind: "connector", name: name!, slug: `sample-${index}`, subtitle: subtitle!, active: true }))
 
 function isComposioEntry(entry: InstalledEntry): boolean {
   return Boolean(entry.detailId?.startsWith("composio:"))
@@ -559,11 +568,14 @@ export function YourPluginsPage(): ReactElement {
         />
 
         {isLoading ? (
-          <div className="mt-8 space-y-3">
-            {Array.from({ length: 4 }).map((_, idx) => (
-              <Skeleton key={idx} className="h-14 rounded-[10px]" />
-            ))}
-          </div>
+          <Skeleton data={null} sample={SAMPLE_ENTRIES} label="Loading your plugins">
+            {(sample) => (
+              <>
+                <h2 className="mt-9 mb-[18px] text-heading font-medium text-primary">Active ({sample.length})</h2>
+                <div className="divide-y divide-hairline">{sample.map(renderEntryRow)}</div>
+              </>
+            )}
+          </Skeleton>
         ) : hasPrimaryError && entries.length === 0 ? (
           <div className="mt-9 rounded-[12px] bg-fill-ghost-hover px-5 py-8 text-center">
             <div className="text-body text-primary">Failed to load your plugins</div>

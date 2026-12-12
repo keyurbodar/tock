@@ -2,7 +2,7 @@ import { useNavigate, useParams } from "@tanstack/react-router"
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { type FormEvent, type ReactElement, useMemo, useState } from "react"
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog"
-import { Input, Skeleton } from "~/components/ui/controls"
+import { Input } from "~/components/ui/controls"
 import { toast } from "~/components/ui/toast"
 import { cn } from "~/lib/utils"
 import { sendMessage } from "~/state/app-store"
@@ -35,6 +35,7 @@ import {
   isMcpServerConnected,
   slugifyCategory,
   useDebouncedValue,
+  CatalogSkeleton,
 } from "./explore-shared"
 
 export function ExploreCategoryPage(): ReactElement {
@@ -252,11 +253,7 @@ export function ExploreCategoryPage(): ReactElement {
         <div className="mt-[22px] mb-2 text-footnote text-secondary">Most used first</div>
 
         {exploreQuery.isLoading ? (
-          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2" aria-busy="true">
-            {Array.from({ length: 6 }).map((_, idx) => (
-              <Skeleton key={idx} className="h-[72px] rounded-[10px]" />
-            ))}
-          </div>
+          <CatalogSkeleton className="mt-4" />
         ) : exploreQuery.isError ? (
           <div className="mt-4 rounded-[12px] bg-fill-ghost-hover px-5 py-8 text-center">
             <div className="text-body text-primary">Failed to load {categoryTitle}</div>

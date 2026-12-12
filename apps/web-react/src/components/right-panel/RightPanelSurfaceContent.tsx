@@ -110,11 +110,7 @@ export function RightPanelSurfaceContent({
       return (
         <ErrorBoundary variant="panel" resetKey={tab.id} label="file preview">
           <Suspense
-            fallback={
-              <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-caption text-secondary">
-                Loading…
-              </div>
-            }
+            fallback={<div className="min-h-0 flex-1" aria-busy="true" aria-label="Loading file preview" />}
           >
             <LazyFilePreviewPanel
               key={storedFile ? `stored-file:${storedFile.fileId}` : "workspace-files"}

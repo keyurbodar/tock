@@ -84,6 +84,9 @@ class FixtureRpcTransport {
 
   async call<Tag extends RequestTag>(tag: Tag, payload: PayloadOf<Tag>): Promise<ResponseOf<Tag>> {
     const answer = (value: unknown) => value as ResponseOf<Tag>
+    // A test holds a request back to see what loads in its place: window.__kikoFixtureDelay = { "routine.list": 5000 }.
+    const delay = (window as { __kikoFixtureDelay?: Partial<Record<string, number>> }).__kikoFixtureDelay?.[tag]
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
     switch (tag) {
       case "session.list":
         return answer({ threads: [...fixtureThreads], olderSettled: null })

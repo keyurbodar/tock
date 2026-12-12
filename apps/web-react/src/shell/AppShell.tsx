@@ -18,6 +18,7 @@ import type { RightPanelTabsHandle } from "~/components/right-panel/RightPanelTa
 import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { lazyChunk } from "~/lib/chunkReloadGuard"
 import { retireL0Paint } from "~/lib/l0"
+import { preloadSkeletons } from "~/components/ui/skeleton"
 import { markOnce } from "~/lib/rum"
 import { loadCommandPalette, loadSettings, prefetchWhenIdle } from "~/lib/route-chunks"
 import { cn } from "~/lib/utils"
@@ -152,6 +153,7 @@ export function AppShell({
     retireL0Paint()
     markOnce("shell-painted")
     void import("~/lib/screen-memory").then((memory) => memory.installScreenMemory())
+    preloadSkeletons()
   }, [])
   // The shell is idle after its first paint: warm the chunks a user opens next.
   // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- schedules the idle-time route chunk prefetch after the shell mounts

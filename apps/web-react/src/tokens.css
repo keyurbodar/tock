@@ -1150,7 +1150,7 @@
   --animate-msg-in: message-fade-up var(--kiko-dur-message) var(--kiko-ease-message) both;
   --animate-typing-dot: typing-dot 1.2s ease-in-out infinite;
   --animate-dot-pulse: cds-dot-pulse 1.4s linear infinite;
-  --animate-skeleton: cds-skeleton-breathe 2s steps(20) infinite;
+  --animate-skeleton: skullet-shimmer 4s linear infinite;
   --animate-shake: new-task-shake var(--kiko-dur-step) ease-in-out;
   --animate-tool-shine: live-tool-shine 2.2s steps(30) infinite;
   --animate-glint: glint var(--kiko-dur-glint) var(--yk-ease-out) both;
@@ -1170,7 +1170,7 @@
   @keyframes message-fade-up { 0% { opacity: var(--message-fade-up-from, 0); transform: translateY(10px); } }
   @keyframes typing-dot { 0%, 60%, 100% { opacity: .35; } 30% { opacity: 1; } }
   @keyframes cds-dot-pulse { 0%, 5% { opacity: 0.2857; } 15%, 25% { opacity: 1; } 65%, 100% { opacity: 0.2857; } }
-  @keyframes cds-skeleton-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+  @keyframes skullet-shimmer { from { background-position: -60vw 0; } to { background-position: 160vw 0; } }
   @keyframes new-task-shake { 25% { transform: translate(-5px); } 75% { transform: translate(5px); } }
   @keyframes glint { from { background-position: 120% 0; } to { background-position: -60% 0; } }
   @keyframes burst { 0% { opacity: 1; transform: translate(0, 0) scale(1); } 70% { opacity: 0.9; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.2); } }

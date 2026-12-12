@@ -1,5 +1,6 @@
 import { useNavigate, useParams } from "@tanstack/react-router"
-import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
+import { KIKO_ROUTES, MAIN_THREAD_ID, RoutineRecordSchema } from "@kiko/protocol"
+import * as Schema from "effect/Schema"
 import {
   Alert02Icon,
   ArrowRight01Icon,
@@ -18,7 +19,8 @@ import {
 } from "@hugeicons/core-free-icons"
 import { type ReactElement, useEffect, useEffectEvent, useMemo, useState } from "react"
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
-import { Skeleton, Switch } from "~/components/ui/controls"
+import { Switch } from "~/components/ui/controls"
+import { Skeleton } from "~/components/ui/skeleton"
 import { toast } from "~/components/ui/toast"
 import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
@@ -182,6 +184,31 @@ function buildRunTimelineSteps(run: RoutineRunRecord): readonly TimelineStep[] {
 
   return steps
 }
+
+const noop = () => undefined
+
+/** What skullet measures this page's skeletons from: the real header, details and run rows, rendered unseen. */
+const SAMPLE_ROUTINE: RoutineView = Schema.decodeSync(RoutineRecordSchema)({
+  id: "sample",
+  name: "Morning briefing",
+  prompt: "Summarize yesterday's updates and open tasks, then flag anything that needs a reply today.",
+  schedule: "0 9 * * 1-5",
+  scheduleType: "cron",
+  nextRunAt: Date.UTC(2026, 0, 1, 9),
+})
+const SAMPLE_RUNS: readonly RoutineRunRecord[] = [0, 1, 2].map((index) => ({
+  id: `sample-run-${index}`,
+  routineId: "sample",
+  status: "done",
+  startedAt: Date.UTC(2026, 0, 1 + index, 9),
+  endedAt: Date.UTC(2026, 0, 1 + index, 9, 1),
+  changed: true,
+  wokeModel: true,
+  error: null,
+  summary: "Summarised 12 updates and 3 open tasks",
+  sessionId: null,
+  operationId: null,
+}))
 
 function RunRow({
   run,
@@ -714,9 +741,9 @@ export function RoutineDetailPage(): ReactElement {
         <span className="text-muted" aria-hidden="true">
           /
         </span>
-        <span className="min-w-0 truncate text-primary">
-          {routine?.name ?? (routinesQuery.isLoading ? "Loading…" : "Not found")}
-        </span>
+        <Skeleton data={routinesQuery.isLoading ? null : (routine?.name ?? "Not found")} sample={SAMPLE_ROUTINE.name} label="Loading routine" className="min-w-0">
+          {(name) => <span className="block min-w-0 truncate text-primary">{name}</span>}
+        </Skeleton>
 
         {routine ? (
           <Menu>
@@ -751,13 +778,7 @@ export function RoutineDetailPage(): ReactElement {
 
       <div className={cn(EXPLORE_PAGE_SHELL_CLASS, "flex-1")}>
         <div className="mx-auto w-full max-w-[840px] px-6 pt-16 pb-16 sm:pt-[120px]">
-          {routinesQuery.isLoading ? (
-            <div className="space-y-4">
-              <Skeleton className="h-9 w-64 rounded-[var(--yk-radius-card)]" />
-              <Skeleton className="h-5 w-44 rounded-[var(--yk-radius-card)]" />
-              <Skeleton className="mt-6 h-48 w-full rounded-[var(--yk-radius-card)]" />
-            </div>
-          ) : !routine ? (
+          {!routinesQuery.isLoading && !routine ? (
             <div className="mt-10 flex flex-col items-center rounded-[var(--yk-radius-card)] bg-[var(--yk-group-band)] px-6 py-12 text-center">
               <div className="text-body text-primary">Routine not found</div>
               <div className="mt-1 text-footnote text-secondary">
@@ -772,6 +793,8 @@ export function RoutineDetailPage(): ReactElement {
               </button>
             </div>
           ) : (
+            <Skeleton data={routinesQuery.isLoading ? null : routine} sample={SAMPLE_ROUTINE} label="Loading routine">
+              {(routine) => (
             <>
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0 flex-1">
@@ -937,7 +960,15 @@ export function RoutineDetailPage(): ReactElement {
                   ) : null}
 
                   {runsQuery.isLoading ? (
-                    <Skeleton className="h-24 w-full rounded-[var(--yk-radius-card)]" />
+                    <Skeleton data={null} sample={SAMPLE_RUNS} label="Loading runs">
+                      {(runs) => (
+                        <div>
+                          {runs.map((run) => (
+                            <RunRow key={run.id} run={run} selected={false} onSelect={noop} />
+                          ))}
+                        </div>
+                      )}
+                    </Skeleton>
                   ) : !isRunning && visiblePastRuns.length === 0 ? (
                     <div className="flex h-[52px] items-center justify-center rounded-[var(--yk-radius-card)] bg-[var(--yk-group-band)] text-footnote text-secondary">
                       {historyFilter === "failed" ? "No failed runs" : "No runs yet"}
@@ -1058,6 +1089,8 @@ export function RoutineDetailPage(): ReactElement {
                 </aside>
               </div>
             </>
+              )}
+            </Skeleton>
           )}
         </div>
       </div>

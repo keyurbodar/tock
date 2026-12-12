@@ -504,12 +504,16 @@ function EmptyContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
 }
 
 // ============================================================================
-// Skeleton
+// SkeletonBox
 // ============================================================================
 
-export type SkeletonProps = HTMLAttributes<HTMLDivElement>
+export type SkeletonBoxProps = HTMLAttributes<HTMLDivElement>
 
-export function Skeleton({ className, ...props }: SkeletonProps) {
+/**
+ * One bar in skullet's look, for a placeholder whose content has no shape to measure yet (a visual still building).
+ * Anything with real content to stand in for uses the measured Skeleton in ~/components/ui/skeleton.
+ */
+export function SkeletonBox({ className, ...props }: SkeletonBoxProps) {
   return (
     <div
       data-slot="skeleton"

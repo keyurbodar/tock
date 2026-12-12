@@ -2,9 +2,9 @@ import { ArrowDown01Icon, ArrowRight01Icon, CodeIcon, Copy01Icon, Folder01Icon, 
 import { useFlash } from "~/hooks/useFlash"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { type ReactElement, useMemo, useState } from "react"
-import ReactMarkdown from "react-markdown"
+import ReactMarkdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
-import { Skeleton } from "~/components/ui/controls"
+import { Skeleton } from "~/components/ui/skeleton"
 import { toast } from "~/components/ui/toast"
 import { cn } from "~/lib/utils"
 import { type QueryKey, useBackendQuery } from "~/state/query-atoms"
@@ -124,6 +124,92 @@ export interface SkillMarkdownViewerProps {
   readonly isRefreshing?: boolean
   readonly className?: string
 }
+
+const MARKDOWN_COMPONENTS: Components = {
+  h1: ({ children }) => (
+    <h3 className="mt-2 mb-2.5 text-heading font-semibold text-primary">
+      {children}
+    </h3>
+  ),
+  h2: ({ children }) => (
+    <h4 className="mt-4 mb-2 text-body font-semibold text-primary">{children}</h4>
+  ),
+  h3: ({ children }) => (
+    <h5 className="mt-3.5 mb-1.5 text-footnote font-semibold text-primary">
+      {children}
+    </h5>
+  ),
+  p: ({ children }) => <p className="mt-0 mb-2 text-footnote text-primary">{children}</p>,
+  blockquote: ({ children }) => (
+    <blockquote className="mt-0 mb-2.5 border-l-2 border-strong pl-3.5 text-caption text-muted">
+      {children}
+    </blockquote>
+  ),
+  ul: ({ children }) => (
+    <ul className="mt-0 mb-2 list-disc pl-5 text-footnote text-primary">
+      {children}
+    </ul>
+  ),
+  ol: ({ children }) => (
+    <ol className="mt-0 mb-2 list-decimal pl-5 text-footnote text-primary">
+      {children}
+    </ol>
+  ),
+  li: ({ children }) => <li className="my-0.5">{children}</li>,
+  strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+  code: ({ className: codeClass, children }) => {
+    const text =
+      typeof children === "string"
+        ? children
+        : Array.isArray(children)
+          ? children.map((c) => (typeof c === "string" ? c : "")).join("")
+          : ""
+    const isBlock = Boolean(codeClass) || text.includes("\n")
+    if (isBlock) {
+      return <code className="font-mono text-caption">{children}</code>
+    }
+    return (
+      <code className="rounded bg-fill-ghost-hover px-1 py-0.5 font-mono text-caption text-primary">
+        {children}
+      </code>
+    )
+  },
+  pre: ({ children }) => (
+    <pre className="mt-0 mb-2 overflow-x-auto rounded-[9px] px-3 py-3 font-mono text-caption text-primary shadow-card-ring [&>code]:rounded-none [&>code]:bg-transparent [&>code]:p-0">
+      {children}
+    </pre>
+  ),
+  table: ({ children }) => (
+    <table className="mt-0.5 mb-2.5 w-full border-collapse text-caption">
+      {children}
+    </table>
+  ),
+  th: ({ children }) => (
+    <th className="border-b border-strong py-1.5 pr-2 text-left font-medium text-primary">
+      {children}
+    </th>
+  ),
+  td: ({ children }) => (
+    <td className="border-b border-hairline py-1.5 pr-2 align-top text-primary">
+      {children}
+    </td>
+  ),
+  a: ({ href, children }) => {
+    const isExternal = Boolean(href && /^https?:\/\//i.test(href))
+    return (
+      <a
+        href={href}
+        target={isExternal ? "_blank" : undefined}
+        rel={isExternal ? "noopener noreferrer" : undefined}
+        className="text-tint-blue underline underline-offset-2"
+      >
+        {children}
+      </a>
+    )
+  },
+}
+
+const SAMPLE_SKILL_MD = "# Weekly review\n\nUse this skill when the owner asks what happened this week and what still needs them.\n\n## Steps\n\n- Collect what changed since the last review, grouped by project.\n- Flag anything waiting on the owner, newest first.\n- Keep each line short.\n\n```\nreview --since monday --group project\n```\n\nEnd with the one thing that matters most this week."
 
 export function SkillMarkdownViewer({
   files,
@@ -395,15 +481,15 @@ export function SkillMarkdownViewer({
 
           <div className="flex-1 overflow-auto px-[15px] pt-0.5 pb-5 tk-scroll">
             {isLoadingActive ? (
-              <div className="space-y-2.5 pt-2" aria-busy="true" aria-label="Loading file contents">
-                <Skeleton className="h-5 w-48 rounded-[6px]" />
-                <Skeleton className="h-3.5 w-full rounded-[6px]" />
-                <Skeleton className="h-3.5 w-11/12 rounded-[6px]" />
-                <Skeleton className="h-3.5 w-4/5 rounded-[6px]" />
-                <Skeleton className="mt-4 h-24 w-full rounded-[9px]" />
-                <Skeleton className="h-3.5 w-5/6 rounded-[6px]" />
-                <Skeleton className="h-3.5 w-2/3 rounded-[6px]" />
-              </div>
+              <Skeleton data={null} sample={SAMPLE_SKILL_MD} label="Loading file contents">
+                {(markdown) => (
+                  <div className="text-footnote text-primary">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
+                      {markdown}
+                    </ReactMarkdown>
+                  </div>
+                )}
+              </Skeleton>
             ) : activeLoadError ? (
               <div className="mt-2 rounded-[10px] bg-fill-ghost-hover px-3.5 py-3 text-footnote text-secondary">
                 <p className="m-0 text-primary">Could not load this file.</p>
@@ -422,89 +508,7 @@ export function SkillMarkdownViewer({
               <div className="text-footnote text-primary">
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm]}
-                  components={{
-                    h1: ({ children }) => (
-                      <h3 className="mt-2 mb-2.5 text-heading font-semibold text-primary">
-                        {children}
-                      </h3>
-                    ),
-                    h2: ({ children }) => (
-                      <h4 className="mt-4 mb-2 text-body font-semibold text-primary">{children}</h4>
-                    ),
-                    h3: ({ children }) => (
-                      <h5 className="mt-3.5 mb-1.5 text-footnote font-semibold text-primary">
-                        {children}
-                      </h5>
-                    ),
-                    p: ({ children }) => <p className="mt-0 mb-2 text-footnote text-primary">{children}</p>,
-                    blockquote: ({ children }) => (
-                      <blockquote className="mt-0 mb-2.5 border-l-2 border-strong pl-3.5 text-caption text-muted">
-                        {children}
-                      </blockquote>
-                    ),
-                    ul: ({ children }) => (
-                      <ul className="mt-0 mb-2 list-disc pl-5 text-footnote text-primary">
-                        {children}
-                      </ul>
-                    ),
-                    ol: ({ children }) => (
-                      <ol className="mt-0 mb-2 list-decimal pl-5 text-footnote text-primary">
-                        {children}
-                      </ol>
-                    ),
-                    li: ({ children }) => <li className="my-0.5">{children}</li>,
-                    strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
-                    code: ({ className: codeClass, children }) => {
-                      const text =
-                        typeof children === "string"
-                          ? children
-                          : Array.isArray(children)
-                            ? children.map((c) => (typeof c === "string" ? c : "")).join("")
-                            : ""
-                      const isBlock = Boolean(codeClass) || text.includes("\n")
-                      if (isBlock) {
-                        return <code className="font-mono text-caption">{children}</code>
-                      }
-                      return (
-                        <code className="rounded bg-fill-ghost-hover px-1 py-0.5 font-mono text-caption text-primary">
-                          {children}
-                        </code>
-                      )
-                    },
-                    pre: ({ children }) => (
-                      <pre className="mt-0 mb-2 overflow-x-auto rounded-[9px] px-3 py-3 font-mono text-caption text-primary shadow-card-ring [&>code]:rounded-none [&>code]:bg-transparent [&>code]:p-0">
-                        {children}
-                      </pre>
-                    ),
-                    table: ({ children }) => (
-                      <table className="mt-0.5 mb-2.5 w-full border-collapse text-caption">
-                        {children}
-                      </table>
-                    ),
-                    th: ({ children }) => (
-                      <th className="border-b border-strong py-1.5 pr-2 text-left font-medium text-primary">
-                        {children}
-                      </th>
-                    ),
-                    td: ({ children }) => (
-                      <td className="border-b border-hairline py-1.5 pr-2 align-top text-primary">
-                        {children}
-                      </td>
-                    ),
-                    a: ({ href, children }) => {
-                      const isExternal = Boolean(href && /^https?:\/\//i.test(href))
-                      return (
-                        <a
-                          href={href}
-                          target={isExternal ? "_blank" : undefined}
-                          rel={isExternal ? "noopener noreferrer" : undefined}
-                          className="text-tint-blue underline underline-offset-2"
-                        >
-                          {children}
-                        </a>
-                      )
-                    },
-                  }}
+                  components={MARKDOWN_COMPONENTS}
                 >
                   {stripYamlFrontmatter(activeContent)}
                 </ReactMarkdown>

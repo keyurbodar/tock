@@ -533,9 +533,11 @@ export function InlineVisualBlock({
 
   if (isStreaming) {
     return (
-      <div className="my-2 flex h-24 max-w-[min(100%,44rem)] animate-skeleton items-center justify-center rounded-card border border-hairline bg-surface-1/60 text-caption text-secondary">
-        Building visual…
-      </div>
+      <div
+        role="status"
+        aria-label="Building visual"
+        className="my-2 h-24 max-w-[min(100%,44rem)] animate-skeleton rounded-card border border-hairline"
+      />
     )
   }
 

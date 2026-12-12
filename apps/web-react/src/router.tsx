@@ -51,13 +51,9 @@ function PageSuspense({ children }: { readonly children: ReactNode }) {
   const { pathname } = useLocation()
   return (
     <ErrorBoundary variant="page" resetKey={pathname} label="page">
-      <Suspense
-        fallback={
-          <div className="flex h-full items-center justify-center text-footnote text-secondary">
-            Loading…
-          </div>
-        }
-      >
+      {/* A route's chunk is prefetched while the shell idles, so this is rarely seen; it holds the page's place
+          without text, the way skullet holds back a skeleton for a load under 150 ms. */}
+      <Suspense fallback={<div className="h-full" aria-busy="true" aria-label="Loading page" />}>
         {children}
       </Suspense>
     </ErrorBoundary>

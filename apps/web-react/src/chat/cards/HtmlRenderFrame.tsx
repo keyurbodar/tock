@@ -8,7 +8,7 @@ import {
 } from "@kiko/protocol/html-render"
 import { Button, buttonClass } from "~/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "~/components/ui/dialog"
-import { Skeleton } from "~/components/ui/controls"
+import { SkeletonBox } from "~/components/ui/controls"
 import * as Schema from "effect/Schema"
 import { storedJson } from "../../lib/web-storage"
 
@@ -503,16 +503,16 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
           className="absolute inset-0 flex h-full w-full flex-col gap-3 rounded-xl bg-surface-0 p-4"
         >
           <div className="flex items-center gap-3">
-            <Skeleton className="size-9 rounded-lg" />
+            <SkeletonBox className="size-9 rounded-lg" />
             <div className="min-w-0 flex-1">
-              <Skeleton className="h-3.5 w-36 rounded-sm" />
-              <Skeleton className="mt-2 h-3 w-24 rounded-sm" />
+              <SkeletonBox className="h-3.5 w-36 rounded-sm" />
+              <SkeletonBox className="mt-2 h-3 w-24 rounded-sm" />
             </div>
           </div>
           <div className="grid min-h-0 flex-1 grid-cols-3 items-end gap-3">
-            <Skeleton className="h-2/5 rounded-md" />
-            <Skeleton className="h-3/5 rounded-md" />
-            <Skeleton className="h-4/5 rounded-md" />
+            <SkeletonBox className="h-2/5 rounded-md" />
+            <SkeletonBox className="h-3/5 rounded-md" />
+            <SkeletonBox className="h-4/5 rounded-md" />
           </div>
         </div>
       ) : null}

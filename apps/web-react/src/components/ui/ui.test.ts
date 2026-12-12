@@ -154,7 +154,7 @@ describe("SSR smoke renders", () => {
         createElement(UI.Checkbox, { defaultChecked: true }),
         createElement(UI.Switch, { label: "Dark mode", defaultChecked: true }),
         createElement(UI.Slider, { label: "Volume", min: 0, max: 100, defaultValue: 50 }),
-        createElement(UI.Skeleton, { className: "h-4 w-24" }),
+        createElement(UI.SkeletonBox, { className: "h-4 w-24" }),
         createElement(UI.Empty, { title: "No threads", description: "Start a chat" }),
         createElement(UI.Orb, { status: "working", label: "Working" }),
         createElement(UI.Orb, { status: "needs" }),

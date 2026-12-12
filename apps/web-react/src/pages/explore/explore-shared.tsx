@@ -4,6 +4,7 @@ import type { CatalogItem, CatalogItemKind, McpServerView } from "~/state/querie
 import { type ReactElement, type ReactNode, useEffect, useState } from "react"
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
 import { cn } from "~/lib/utils"
+import { Skeleton } from "~/components/ui/skeleton"
 
 export type ExploreSegment = "all" | "connector" | "skill"
 
@@ -673,6 +674,75 @@ export function CatalogGrid({
           />
         )
       })}
+    </div>
+  )
+}
+
+const SAMPLE_CATALOG: readonly CatalogItem[] = [
+  ["Google Workspace", "Gmail, Calendar and Drive in one connector"],
+  ["GitHub", "Issues, pull requests and code search"],
+  ["Notion", "Pages and databases"],
+  ["Linear", "Issues, projects and cycles"],
+  ["Slack", "Channels, threads and direct messages"],
+  ["Figma", "Files, comments and components"],
+].map(([name, description], index) => ({
+  id: `sample-${index}`,
+  slug: `sample-${index}`,
+  kind: "connector",
+  name: name!,
+  description: description!,
+  publisher: "Kiko",
+  verified: true,
+  official: true,
+  categories: [],
+  sourceId: "sample",
+  sourceLabel: "Sample",
+}))
+
+/** The catalog while it loads: skullet's skeleton of real catalog cards, rendered unseen from sample items. */
+export function CatalogSkeleton({ className }: { readonly className?: string }): ReactElement {
+  return (
+    <Skeleton data={null} sample={SAMPLE_CATALOG} label="Loading the catalog" {...(className ? { className } : {})}>
+      {(items) => <CatalogGrid items={items} onSelect={() => undefined} />}
+    </Skeleton>
+  )
+}
+
+const SAMPLE_DETAIL = {
+  name: "Google Workspace",
+  subtitle: "Kiko · Verified publisher",
+  lead: "Read and send mail, manage your calendar and find files in Drive, all from one conversation with Yuki.",
+  body: "Yuki asks before sending anything on your behalf. You can disconnect at any time from Settings, and nothing is kept once you do.",
+}
+
+/** A detail page (plugin, connector, skill) while it loads: skullet's skeleton of the page's real header and lead. */
+export function ExploreDetailSkeleton({ kind, backLabel }: { readonly kind: CatalogItemKind; readonly backLabel?: string }): ReactElement {
+  return (
+    <div className={EXPLORE_PAGE_SHELL_CLASS}>
+      <div className={EXPLORE_PAGE_INNER_CLASS}>
+        <Skeleton data={null} sample={SAMPLE_DETAIL} label="Loading details">
+          {(detail) => (
+            <>
+              <BackToPluginsLink {...(backLabel ? { label: backLabel } : {})} onClick={() => undefined} />
+              <div className="mt-3.5 flex items-start gap-[15px]">
+                <ItemIcon name={detail.name} slug={detail.name} kind={kind} size="lg" />
+                <div className="min-w-0 flex-1">
+                  <h1 className="-mt-px mb-0.5 flex items-center gap-2 font-title text-title font-normal text-primary">
+                    <span className="truncate">{detail.name}</span>
+                  </h1>
+                  <div className="truncate text-footnote text-secondary">{detail.subtitle}</div>
+                </div>
+                <div className="mt-1.5 flex shrink-0 items-center gap-1.5">
+                  <span className={SECONDARY_PILL_BUTTON_CLASS}>Try</span>
+                  <span className={PRIMARY_PILL_BUTTON_CLASS}>Install</span>
+                </div>
+              </div>
+              <p className="mt-8 mb-0 text-body text-primary">{detail.lead}</p>
+              <p className="mt-3 mb-0 text-body text-secondary">{detail.body}</p>
+            </>
+          )}
+        </Skeleton>
+      </div>
     </div>
   )
 }

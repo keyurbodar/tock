@@ -1,4 +1,5 @@
 import { AlertCircleIcon, ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, MinusSignIcon, PlusSignIcon, Search01Icon, SquareLock01Icon } from "@hugeicons/core-free-icons"
+import { LoadingBand } from "./LoadingBand"
 import { AppIcon } from "~/components/ui/huge-icon"
 import {
   useCallback,
@@ -1012,13 +1013,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
               }}
             />
           ) : !ready ? (
-            <div
-              className="flex min-h-0 flex-1 items-center justify-center px-6 text-caption text-secondary"
-              role="status"
-              aria-label="Loading PDF"
-            >
-              Loading PDF…
-            </div>
+            <LoadingBand />
           ) : (
             <div
               className="relative"

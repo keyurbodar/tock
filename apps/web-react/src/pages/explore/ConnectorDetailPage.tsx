@@ -4,7 +4,7 @@ import { useNavigate, useParams } from "@tanstack/react-router"
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react"
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
-import { Skeleton } from "~/components/ui/controls"
+import { Skeleton } from "~/components/ui/skeleton"
 import { toast } from "~/components/ui/toast"
 import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
@@ -34,6 +34,7 @@ import {
   extractHost,
   isComposioCatalogItem,
   isMcpServerConnected,
+  ExploreDetailSkeleton,
 } from "./explore-shared"
 import { isRequestError, unless } from "~/lib/expected"
 import { NO_ITEMS } from "~/lib/no-items"
@@ -104,6 +105,13 @@ function classifyToolGroup(name: string, key: string): ToolGroupName {
   }
   return "Other"
 }
+
+
+const SAMPLE_TOOLS = [
+  { name: "gmail_search_messages", description: "Find messages matching a query" },
+  { name: "calendar_list_events", description: "List events between two dates" },
+  { name: "drive_find_files", description: "Search files by name or content" },
+]
 
 export function ConnectorDetailPage(): ReactElement {
   const navigate = useNavigate()
@@ -469,15 +477,7 @@ export function ConnectorDetailPage(): ReactElement {
     (exploreQuery.isLoading || mcpQuery.isLoading || composioLookupQuery.isLoading)
 
   if (isResolvingDetail || (exploreQuery.isLoading && mcpQuery.isLoading)) {
-    return (
-      <div className={EXPLORE_PAGE_SHELL_CLASS}>
-        <div className={EXPLORE_PAGE_INNER_CLASS}>
-          <Skeleton className="h-6 w-24 rounded-[7px]" />
-          <Skeleton className="mt-4 h-12 w-72 rounded-[10px]" />
-          <Skeleton className="mt-8 h-32 w-full rounded-[12px]" />
-        </div>
-      </div>
-    )
+    return <ExploreDetailSkeleton kind="connector" />
   }
 
   if (
@@ -736,11 +736,18 @@ export function ConnectorDetailPage(): ReactElement {
             </div>
 
             {catalogToolsQuery.isLoading || toolsQuery.isLoading ? (
-              <div className="space-y-2 py-4">
-                <Skeleton className="h-14 w-full rounded-[10px]" />
-                <Skeleton className="h-14 w-full rounded-[10px]" />
-                <Skeleton className="h-14 w-full rounded-[10px]" />
-              </div>
+              <Skeleton data={null} sample={SAMPLE_TOOLS} label="Loading tools">
+                {(tools) => (
+                  <ul className="m-0 list-none space-y-1.5 p-0 py-4">
+                    {tools.map((tool) => (
+                      <li key={tool.name} className="rounded-[9px] bg-fill-ghost-hover px-3 py-2">
+                        <div className="font-mono text-caption text-primary">{tool.name}</div>
+                        <div className="mt-0.5 text-caption text-secondary">{tool.description}</div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Skeleton>
             ) : groupedTools.length > 0 ? (
               <div className="max-h-[max(260px,min(560px,calc(100dvh-300px)))] space-y-5 overflow-y-auto pr-1">
                 {groupedTools.map(({ group, items: groupItems }) => (

@@ -1,4 +1,5 @@
 import { CURRENT_RELEASE, KIKO_API } from "@kiko/protocol"
+import { Skeleton } from "~/components/ui/skeleton"
 import {
   Alert02Icon,
   Cancel01Icon,
@@ -1437,13 +1438,19 @@ export function SettingsDialog() {
                       {backend?.backendOrigin ?? (authEnabled ? "Not connected" : window.location.origin)}
                     </code>
                     <span className="text-secondary">Providers</span>
-                    <code className="font-mono text-caption text-primary">
-                      {providersQuery.isLoading
-                        ? "Loading…"
-                        : providersQuery.isError
-                          ? "Unavailable"
-                          : `${connectedCount} connected (${connectedModels.length} models)`}
-                    </code>
+                    <Skeleton
+                      data={
+                        providersQuery.isLoading
+                          ? null
+                          : providersQuery.isError
+                            ? "Unavailable"
+                            : `${connectedCount} connected (${connectedModels.length} models)`
+                      }
+                      sample="2 connected (14 models)"
+                      label="Loading providers"
+                    >
+                      {(summary) => <code className="font-mono text-caption text-primary">{summary}</code>}
+                    </Skeleton>
                   </div>
                   <button
                     type="button"

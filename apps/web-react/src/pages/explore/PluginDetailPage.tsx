@@ -4,7 +4,7 @@ import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { type ReactElement, useCallback, useMemo, useState } from "react"
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "~/components/ui/dialog"
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
-import { Skeleton } from "~/components/ui/controls"
+import { Skeleton } from "~/components/ui/skeleton"
 import { toast } from "~/components/ui/toast"
 import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
 import { callBackend } from "~/backend/calls"
@@ -41,6 +41,7 @@ import {
   extractRepoSlug,
   formatShortDate,
   isMcpServerConnected,
+  ExploreDetailSkeleton,
 } from "./explore-shared"
 import { NO_ITEMS } from "~/lib/no-items"
 
@@ -55,6 +56,16 @@ function hookKindLabel(kind: PluginHookSpec["kind"]): string {
   if (kind === "prompt") return "Prompt hook"
   if (kind === "command") return "Command hook"
   return "Hook"
+}
+
+
+const SAMPLE_FILE = {
+  title: "SKILL.md",
+  lines: [
+    "Use this skill when the owner asks for a weekly summary of their projects and open work.",
+    "Collect what changed since the last summary, group it by project, and flag anything waiting on them.",
+    "Keep it short: one line per change, newest first.",
+  ],
 }
 
 export function PluginDetailPage(): ReactElement {
@@ -294,15 +305,7 @@ export function PluginDetailPage(): ReactElement {
   }
 
   if (pluginsQuery.isLoading && exploreQuery.isLoading) {
-    return (
-      <div className={EXPLORE_PAGE_SHELL_CLASS}>
-        <div className={EXPLORE_PAGE_INNER_CLASS}>
-          <Skeleton className="h-6 w-24 rounded-[7px]" />
-          <Skeleton className="mt-4 h-12 w-72 rounded-[10px]" />
-          <Skeleton className="mt-8 h-48 w-full rounded-[12px]" />
-        </div>
-      </div>
-    )
+    return <ExploreDetailSkeleton kind="plugin" />
   }
 
   return (
@@ -462,12 +465,18 @@ export function PluginDetailPage(): ReactElement {
 
         {activeTab === "files" ? (
           isInspectingUninstalled && fileCount === 0 ? (
-            <div className="space-y-3 rounded-[12px] bg-fill-ghost-hover p-4">
-              <Skeleton className="h-5 w-44 rounded-[6px]" />
-              <Skeleton className="h-4 w-full rounded-[6px]" />
-              <Skeleton className="h-4 w-5/6 rounded-[6px]" />
-              <Skeleton className="h-4 w-2/3 rounded-[6px]" />
-            </div>
+            <Skeleton data={null} sample={SAMPLE_FILE} label="Loading the plugin's files">
+              {(file) => (
+                <div className="space-y-3 rounded-[12px] bg-fill-ghost-hover p-4">
+                  <div className="text-body font-medium text-primary">{file.title}</div>
+                  {file.lines.map((line) => (
+                    <p key={line} className="m-0 text-footnote text-secondary">
+                      {line}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </Skeleton>
           ) : (
             <SkillMarkdownViewer
               files={filesMap}

@@ -28,6 +28,7 @@ import { AttachmentImage } from "~/components/chat/AttachmentImage"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import { ZoomableImage, type ZoomableImageHandle } from "~/components/chat/ZoomableImage"
 import { AttachmentFilePreview } from "~/components/files/AttachmentFilePreview"
+import { LoadingBand } from "~/components/files/LoadingBand"
 import { MediaVideoPlayer } from "~/components/media/MediaVideoPlayer"
 import { buttonClass } from "~/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip"
@@ -249,13 +250,7 @@ function DocumentSlide({
           onPages={onPages}
         />
       ) : (
-        <div
-          className="flex min-h-0 flex-1 items-center justify-center px-6 text-caption text-secondary"
-          role="status"
-          aria-label="Loading file"
-        >
-          Loading…
-        </div>
+        <LoadingBand />
       )}
     </div>
   )

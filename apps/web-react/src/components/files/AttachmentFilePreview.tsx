@@ -1,6 +1,8 @@
 import { AlertCircleIcon, ArrowExpand01Icon, ArrowRight01Icon, Cancel01Icon, CenterFocusIcon, CodeIcon, Copy01Icon, Delete02Icon, Download01Icon, MinusSignIcon, PauseIcon, PlayIcon, PlusSignIcon, Table01Icon, TextWrapIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons"
 import { useFlash } from "~/hooks/useFlash"
 import { AppIcon } from "~/components/ui/huge-icon"
+import { Skeleton } from "~/components/ui/skeleton"
+import { LoadingBand } from "./LoadingBand"
 import {
   Suspense,
   useCallback,
@@ -115,17 +117,6 @@ function sourceLangFor(name: string, kind: PreviewKind, delimiter: "," | "\t" | 
   return lang(ext) && lang(ext) !== "plaintext" ? ext : "text"
 }
 
-function LoadingBand() {
-  return (
-    <div
-      className="flex min-h-0 flex-1 items-center justify-center px-6 text-caption text-secondary"
-      role="status"
-      aria-label="Loading file"
-    >
-      Loading…
-    </div>
-  )
-}
 
 function UnsupportedBand({ name, reason }: { readonly name: string; readonly reason?: string }) {
   const ext = /\.([^./]+)$/.exec(name)?.[1] ?? null
@@ -470,9 +461,13 @@ function ImagePreviewBody({
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline bg-page px-3 py-1 text-caption text-secondary">
         <span className="tabular-nums">
-          {natural.width > 0
-            ? `${natural.width.toLocaleString()} × ${natural.height.toLocaleString()}`
-            : "Loading image…"}
+          <Skeleton
+            data={natural.width > 0 ? `${natural.width.toLocaleString()} × ${natural.height.toLocaleString()}` : null}
+            sample="1,920 × 1,080"
+            label="Loading image"
+          >
+            {(size) => size}
+          </Skeleton>
         </span>
         <div className="flex items-center gap-1">
           <IconButton
