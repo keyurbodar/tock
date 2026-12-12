@@ -27,15 +27,11 @@ import { LeftSidebar } from "./LeftSidebar"
 import { holdFrame } from "./resize"
 import { hidePeek, peeking, peekToggle } from "./SidebarPeek"
 
-const LazyCommandPalette = lazyChunk(() =>
-  loadCommandPalette().then((m) => ({ default: m.CommandPalette })),
-)
+const LazyCommandPalette = lazyChunk(loadCommandPalette, (m) => m.CommandPalette)
 const LazyShortcutsDialog = lazyChunk(() =>
   import("./ShortcutsDialog").then((m) => ({ default: m.ShortcutsDialog })),
 )
-const LazySettingsDialog = lazyChunk(() =>
-  loadSettings().then((m) => ({ default: m.SettingsDialog })),
-)
+const LazySettingsDialog = lazyChunk(loadSettings, (m) => m.SettingsDialog)
 
 const PEEK_OPEN_MS = 180
 const PEEK_CLOSE_MS = 220

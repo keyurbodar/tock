@@ -36,27 +36,13 @@ const LazyThreadScreen = lazyChunk(() =>
   import("~/chat/ThreadScreen").then((m) => ({ default: m.ThreadScreen })),
 )
 
-const LazyExplorePage = lazyChunk(() =>
-  loadExplore().then((m) => ({ default: m.ExplorePage })),
-)
-const LazyExploreCategoryPage = lazyChunk(() =>
-  loadExplore().then((m) => ({ default: m.ExploreCategoryPage })),
-)
-const LazyYourPluginsPage = lazyChunk(() =>
-  loadExplore().then((m) => ({ default: m.YourPluginsPage })),
-)
-const LazyConnectorDetailPage = lazyChunk(() =>
-  loadExplore().then((m) => ({ default: m.ConnectorDetailPage })),
-)
-const LazyPluginDetailPage = lazyChunk(() =>
-  loadExplore().then((m) => ({ default: m.PluginDetailPage })),
-)
-const LazySkillDetailPage = lazyChunk(() =>
-  loadExplore().then((m) => ({ default: m.SkillDetailPage })),
-)
-const LazyScheduledTasksPage = lazyChunk(() =>
-  loadRoutines().then((m) => ({ default: m.ScheduledTasksPage })),
-)
+const LazyExplorePage = lazyChunk(loadExplore, (m) => m.ExplorePage)
+const LazyExploreCategoryPage = lazyChunk(loadExplore, (m) => m.ExploreCategoryPage)
+const LazyYourPluginsPage = lazyChunk(loadExplore, (m) => m.YourPluginsPage)
+const LazyConnectorDetailPage = lazyChunk(loadExplore, (m) => m.ConnectorDetailPage)
+const LazyPluginDetailPage = lazyChunk(loadExplore, (m) => m.PluginDetailPage)
+const LazySkillDetailPage = lazyChunk(loadExplore, (m) => m.SkillDetailPage)
+const LazyScheduledTasksPage = lazyChunk(loadRoutines, (m) => m.ScheduledTasksPage)
 const LazyRoutineDetailPage = lazyChunk(() =>
   loadRoutineDetail().then((m) => ({ default: m.RoutineDetailPage })),
 )
