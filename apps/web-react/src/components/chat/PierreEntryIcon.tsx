@@ -1,5 +1,6 @@
+import { File01Icon, Folder01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useEffect, useSyncExternalStore } from "react"
-import { File as FileIcon, Folder } from "lucide-react"
 import { lazyModule } from "~/lib/lazy"
 import { cn } from "~/lib/utils"
 
@@ -39,8 +40,9 @@ export const pierreIcons = (): Pierre | undefined => loadedPierre
 /** Subscribe to Pierre icons readiness in React components. */
 export function usePierreIcons(): Pierre | undefined {
   const mod = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- loads the Pierre icon chunk on first render of an icon
   useEffect(() => {
-    if (!mod) void loadPierreIcons().catch(() => {})
+    if (!mod) void loadPierreIcons()
   }, [mod])
   return mod
 }
@@ -68,9 +70,9 @@ export function PierreEntryIcon({
   }
   if (!resolved) {
     return kind === "directory" ? (
-      <Folder aria-hidden="true" className={cn("size-4 shrink-0 text-secondary", className)} />
+      <AppIcon icon={Folder01Icon} aria-hidden="true" className={cn("size-4 shrink-0 text-secondary", className)} />
     ) : (
-      <FileIcon aria-hidden="true" className={cn("size-4 shrink-0 text-secondary", className)} />
+      <AppIcon icon={File01Icon} aria-hidden="true" className={cn("size-4 shrink-0 text-secondary", className)} />
     )
   }
   const color = mod.ICON_COLORS[resolved.token ?? "default"] ?? mod.ICON_COLORS.default!

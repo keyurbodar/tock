@@ -1,5 +1,4 @@
-import { describe, expect, test } from "bun:test"
-import { getCurrentWebBuildId } from "~/lib/cloudflare-onboarding"
+import { describe, expect, test } from "vitest"
 import { resolvePendingUpdate } from "./ReleasePeekCard"
 
 describe("resolvePendingUpdate", () => {
@@ -53,11 +52,5 @@ describe("resolvePendingUpdate", () => {
       dismissKey: "0.2.2",
       version: "0.2.2",
     })
-  })
-})
-
-describe("getCurrentWebBuildId", () => {
-  test("defaults to dev outside Vite production builds", () => {
-    expect(getCurrentWebBuildId()).toBe("dev")
   })
 })

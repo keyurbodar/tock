@@ -6,6 +6,12 @@ import type {
   MutableModels,
 } from "@earendil-works/pi-ai";
 import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
+import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
+import type * as Duration from "effect/Duration";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 // Register statically bundled OAuth flows so pi-ai never falls back to dynamic
 // `import(new URL(..., import.meta.url))` (which crashes in Cloudflare Workers
@@ -49,7 +55,11 @@ export interface OAuthFlowSnapshot {
     readonly type: AuthPrompt["type"];
     readonly message: string;
     readonly placeholder?: string;
-    readonly options?: ReadonlyArray<{ readonly id: string; readonly label: string; readonly description?: string }>;
+    readonly options?: ReadonlyArray<{
+      readonly id: string;
+      readonly label: string;
+      readonly description?: string;
+    }>;
   } | null;
   readonly progress: string | null;
   readonly error: string | null;
@@ -64,11 +74,28 @@ interface ActiveOAuthFlow {
   createdAt: number;
 }
 
+/** A provider call pi-ai rejected; the message is pi-ai's, which the client shows. */
+export class ProviderAuthFailed extends Schema.TaggedError<ProviderAuthFailed>()("ProviderAuthFailed", {
+  detail: Schema.String,
+}) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+
+/** One pi-ai promise call; a rejection becomes ProviderAuthFailed with `describe` applied to pi-ai's message. */
+const piCall = <A>(run: (signal: AbortSignal) => Promise<A>, describe: (message: string) => string = (message) => message) =>
+  Effect.tryPromise({ try: run, catch: (cause) => new ProviderAuthFailed({ detail: describe(messageOf(cause)) }) });
+
+const refuse = (detail: string) => Effect.fail(new ProviderAuthFailed({ detail }));
+
 const FLOW_TTL_MS = 10 * 60_000;
 const activeFlows = new Map<string, ActiveOAuthFlow>();
 
-function pruneStaleFlows(): void {
-  const cutoff = Date.now() - FLOW_TTL_MS;
+function pruneStaleFlows(now: number): void {
+  const cutoff = now - FLOW_TTL_MS;
   for (const [id, flow] of activeFlows) {
     if (flow.createdAt < cutoff) {
       flow.abort.abort();
@@ -77,11 +104,7 @@ function pruneStaleFlows(): void {
   }
 }
 
-function failedOAuthSnapshot(
-  flowId: string,
-  providerId: string,
-  error: string,
-): OAuthFlowSnapshot {
+function failedOAuthSnapshot(flowId: string, providerId: string, error: string): OAuthFlowSnapshot {
   return {
     flowId,
     providerId,
@@ -93,6 +116,30 @@ function failedOAuthSnapshot(
     progress: null,
     error,
   };
+}
+
+/** A new sign-in flow, registered as active. Its abort controller outlives the call that starts it: pi-ai's login runs on. */
+function openFlow(flowId: string, providerId: string, now: number): ActiveOAuthFlow {
+  const flow: ActiveOAuthFlow = {
+    snapshot: {
+      flowId,
+      providerId,
+      status: "starting",
+      authUrl: null,
+      instructions: null,
+      deviceCode: null,
+      prompt: null,
+      progress: "Starting sign-in…",
+      error: null,
+    },
+    abort: new AbortController(),
+    resolvePrompt: null,
+    rejectPrompt: null,
+    notifyWaiter: null,
+    createdAt: now,
+  };
+  activeFlows.set(flowId, flow);
+  return flow;
 }
 
 /** Abort a flow and settle it as a clean terminal `failed` snapshot. */
@@ -110,29 +157,35 @@ function abortFlow(flow: ActiveOAuthFlow, error: string): void {
   notify?.();
 }
 
-function isStaleFlow(flow: ActiveOAuthFlow): boolean {
-  return Date.now() - flow.createdAt > FLOW_TTL_MS;
+function isStaleFlow(flow: ActiveOAuthFlow, now: number): boolean {
+  return now - flow.createdAt > FLOW_TTL_MS;
 }
+
+/** Waits until the flow's next event wakes it, or `timeout` passes. */
+const waitForChange = (flow: ActiveOAuthFlow, timeout: Duration.Input) =>
+  Effect.suspend(() => {
+    const changed = Deferred.makeUnsafe<void>();
+    flow.notifyWaiter = () => {
+      Deferred.doneUnsafe(changed, Effect.void);
+    };
+    return Effect.asVoid(Effect.timeoutOption(Deferred.await(changed), timeout));
+  });
 
 /**
  * Live enumeration directly from @earendil-works/pi-ai (zero hardcoded provider catalog).
  * Any provider added or updated in pi-ai appears automatically.
  */
-export async function listPiProviders(
+export const listPiProviders = Effect.fn("ProviderAuth.list")(function* (
   models: MutableModels,
   credentials: CredentialStore,
-): Promise<readonly PiProviderView[]> {
-  const storedList = await credentials.list().catch(() => []);
+) {
+  const storedList = yield* piCall(() => credentials.list());
   const storedByProvider = new Map(storedList.map((c) => [c.providerId, c.type]));
-  const providers = models.getProviders();
-
-  return Promise.all(
-    providers
-      .filter((p) => p.id !== "kiko")
-      .map(async (provider): Promise<PiProviderView> => {
-        const check = await models.checkAuth(provider.id).catch(() => undefined);
+  return yield* Effect.forEach(
+    models.getProviders().filter((p) => p.id !== "kiko"),
+    (provider) =>
+      Effect.map(piCall(() => models.checkAuth(provider.id)), (check): PiProviderView => {
         const storedType = storedByProvider.get(provider.id) ?? null;
-        const configured = Boolean(check || storedType);
         const providerModels = provider.getModels().map((m) => ({
           id: m.id,
           spec: `${provider.id}/${m.id}`,
@@ -147,144 +200,99 @@ export async function listPiProviders(
           baseUrl: provider.baseUrl ?? null,
           supportsApiKey: Boolean(provider.auth.apiKey),
           supportsOAuth: Boolean(provider.auth.oauth),
-          configured,
+          configured: Boolean(check || storedType),
           authType: check?.type ?? storedType,
           authSource: check?.source ?? (storedType ? (storedType === "oauth" ? "OAuth" : "API key") : null),
           modelCount: providerModels.length,
           models: providerModels,
         };
       }),
+    { concurrency: "unbounded" },
   );
-}
+});
 
 /**
  * Strictly validate an API key against the live provider before committing it.
  * Never falls back to silent save on auth failure.
  */
-export async function validateAndSaveProviderApiKey(
+export const validateAndSaveProviderApiKey = Effect.fn("ProviderAuth.setApiKey")(function* (
   models: MutableModels,
   credentials: CredentialStore,
   providerId: string,
   rawKey: string,
-): Promise<{ readonly providerId: string; readonly modelCount: number }> {
+) {
   const provider = models.getProvider(providerId);
   if (!provider) {
-    throw new Error(`Unknown model provider "${providerId}". Refresh or update @earendil-works/pi-ai.`);
+    return yield* refuse(`Unknown model provider "${providerId}". Refresh or update @earendil-works/pi-ai.`);
   }
   if (!provider.auth.apiKey) {
-    throw new Error(`Provider "${provider.name}" does not accept API keys. Use OAuth sign-in instead.`);
+    return yield* refuse(`Provider "${provider.name}" does not accept API keys. Use OAuth sign-in instead.`);
   }
   const key = rawKey.trim();
-  if (!key) {
-    throw new Error("API key cannot be empty.");
-  }
+  if (!key) return yield* refuse("API key cannot be empty.");
+  const failedFor = (message: string) => `Validation failed for ${provider.name}: ${message}`;
 
-  // Validate the candidate BEFORE persisting it: resolve auth with the
-  // candidate as an ephemeral pi-ai override (nothing is written to Vault),
-  // then prove it live. Only a confirmed key is persisted below.
-  let auth: Awaited<ReturnType<MutableModels["getAuth"]>>;
-  try {
-    auth = await models.getAuth(providerId, { apiKey: key });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(`Validation failed for ${provider.name}: ${msg}`);
-  }
-  if (!auth) {
-    throw new Error(`Provider "${provider.name}" rejected the API key configuration.`);
-  }
+  const auth = yield* piCall(() => models.getAuth(providerId, { apiKey: key }), failedFor);
+  if (!auth) return yield* refuse(`Provider "${provider.name}" rejected the API key configuration.`);
 
   if (provider.refreshModels) {
-    // pi-ai's dynamic refresh resolves the *stored* credential, so the
-    // candidate must be the stored credential for the refresh call (the
-    // override above is not consulted by refresh). Save tentatively, and
-    // roll back to the previous credential on any failure — aborted
-    // refreshes included — so a rejected key is never left persisted.
-    const previous = await credentials.read(providerId).catch(() => undefined);
-    await credentials.modify(providerId, async () => ({ type: "api_key", key }));
-    try {
-      const refresh = await models.refresh({
-        providers: [providerId],
-        force: true,
-        allowNetwork: true,
-      });
-      if (refresh?.aborted) {
-        throw new Error(`Live validation for ${provider.name} was aborted`);
-      }
-      const err = refresh?.errors?.get(providerId);
-      if (err) {
-        throw new Error(err.message || `Live validation failed for ${provider.name}`);
-      }
-    } catch (err) {
-      if (previous) {
-        await credentials.modify(providerId, async () => previous).catch(() => undefined);
-      } else {
-        await credentials.delete(providerId).catch(() => undefined);
-      }
-      const msg = err instanceof Error ? err.message : String(err);
-      throw new Error(`Validation failed for ${provider.name}: ${msg}`);
-    }
+    const previous = yield* piCall(() => credentials.read(providerId));
+    yield* piCall(() => credentials.modify(providerId, async () => ({ type: "api_key", key })));
+    const liveCheck = Effect.gen(function* () {
+      const refreshed = yield* piCall(() => models.refresh({ providers: [providerId], force: true, allowNetwork: true }), failedFor);
+      if (refreshed?.aborted) return yield* refuse(failedFor(`Live validation for ${provider.name} was aborted`));
+      const error = refreshed?.errors?.get(providerId);
+      if (error) return yield* refuse(failedFor(error.message || `Live validation failed for ${provider.name}`));
+    });
+    const restore = piCall(async () => {
+      if (previous) await credentials.modify(providerId, async () => previous);
+      else await credentials.delete(providerId);
+    });
+    yield* liveCheck.pipe(Effect.tapError(() => restore));
     return { providerId, modelCount: provider.getModels().length };
   }
 
-  // Static-catalog providers: a minimal 1-token live probe with the
-  // candidate key as a per-request override. Nothing is persisted until
-  // the probe succeeds, and a probe model is required — silently
-  // accepting any key when there is nothing to probe against is a bug.
   const probeModel = provider.getModels()[0];
   if (!probeModel) {
-    throw new Error(
-      `Cannot validate the API key for ${provider.name}: no model is available to probe.`,
-    );
+    return yield* refuse(`Cannot validate the API key for ${provider.name}: no model is available to probe.`);
   }
-  let res: Awaited<ReturnType<MutableModels["completeSimple"]>>;
-  try {
-    res = await models.completeSimple(
-      probeModel,
-      { messages: [{ role: "user", content: "hi", timestamp: Date.now() }] },
-      {
-        apiKey: key,
-        maxTokens: 1,
-        sessionId: `kiko-probe-${providerId}-${crypto.randomUUID()}`,
-        signal: AbortSignal.timeout(12_000),
-      },
-    );
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(`Validation failed for ${provider.name}: ${msg}`);
-  }
+  const now = yield* Clock.currentTimeMillis;
+  const probeSession = `kiko-probe-${providerId}-${yield* (yield* SecureRandom.SecureRandom).uuidV4()}`;
+  const res = yield* piCall(
+    (signal) =>
+      models.completeSimple(
+        probeModel,
+        { messages: [{ role: "user", content: "hi", timestamp: now }] },
+        { apiKey: key, maxTokens: 1, sessionId: probeSession, signal },
+      ),
+    failedFor,
+  ).pipe(
+    Effect.timeoutOrElse({
+      duration: "12 seconds",
+      orElse: () => refuse(failedFor("the provider did not answer within 12 seconds")),
+    }),
+  );
   if (res.stopReason === "error" || res.stopReason === "aborted") {
-    throw new Error(
-      `Validation failed for ${provider.name}: ${
-        res.errorMessage || `${provider.name} rejected the API key`
-      }`,
-    );
+    return yield* refuse(failedFor(res.errorMessage || `${provider.name} rejected the API key`));
   }
-
-  await credentials.modify(providerId, async () => ({ type: "api_key", key }));
+  yield* piCall(() => credentials.modify(providerId, async () => ({ type: "api_key", key })));
   return { providerId, modelCount: provider.getModels().length };
-}
+});
 
 /**
  * Start a live pi-ai OAuth login flow (e.g. openai-codex / ChatGPT, anthropic / Claude).
- * Waits briefly for pi-ai to emit the auth_url / device_code / prompt event before returning.
+ * Waits up to 4s for the flow's first event, then returns its snapshot; callers poll the status after that.
  */
-export async function startProviderOAuth(
+export const startProviderOAuth = Effect.fn("ProviderAuth.oauthStart")(function* (
   models: MutableModels,
   providerId: string,
-): Promise<OAuthFlowSnapshot> {
-  pruneStaleFlows();
+) {
+  const now = yield* Clock.currentTimeMillis;
+  pruneStaleFlows(now);
   const provider = models.getProvider(providerId);
-  if (!provider) {
-    throw new Error(`Unknown model provider "${providerId}".`);
-  }
-  if (!provider.auth.oauth) {
-    throw new Error(`Provider "${provider.name}" does not support OAuth sign-in.`);
-  }
+  if (!provider) return yield* refuse(`Unknown model provider "${providerId}".`);
+  if (!provider.auth.oauth) return yield* refuse(`Provider "${provider.name}" does not support OAuth sign-in.`);
 
-  // Dedupe concurrent starts per provider: a new sign-in replaces (aborts)
-  // any still-active flow for the same provider instead of racing it. The
-  // replaced flow stays in the map as a terminal `failed` snapshot so
-  // pollers holding its flowId get a clean answer, not a throw.
   for (const existing of activeFlows.values()) {
     if (
       existing.snapshot.providerId === providerId &&
@@ -295,27 +303,9 @@ export async function startProviderOAuth(
     }
   }
 
-  const flowId = `oauth_${crypto.randomUUID().replace(/-/g, "")}`;
-  const abort = new AbortController();
-  const flow: ActiveOAuthFlow = {
-    snapshot: {
-      flowId,
-      providerId,
-      status: "starting",
-      authUrl: null,
-      instructions: null,
-      deviceCode: null,
-      prompt: null,
-      progress: "Starting sign-in…",
-      error: null,
-    },
-    abort,
-    resolvePrompt: null,
-    rejectPrompt: null,
-    notifyWaiter: null,
-    createdAt: Date.now(),
-  };
-  activeFlows.set(flowId, flow);
+  const flowId = `oauth_${(yield* (yield* SecureRandom.SecureRandom).uuidV4()).replace(/-/g, "")}`;
+  const flow = openFlow(flowId, providerId, now);
+  const abort = flow.abort;
 
   const wake = () => {
     const fn = flow.notifyWaiter;
@@ -399,7 +389,7 @@ export async function startProviderOAuth(
         wake();
         return;
       }
-      await models.refresh({ providers: [providerId], force: true, allowNetwork: true }).catch(() => undefined);
+      await models.refresh({ providers: [providerId], force: true, allowNetwork: true });
       if (abort.signal.aborted) {
         flow.snapshot = {
           ...flow.snapshot,
@@ -420,11 +410,14 @@ export async function startProviderOAuth(
       wake();
     })
     .catch((err: unknown) => {
+      if (abort.signal.aborted && flow.snapshot.status === "failed") {
+        wake();
+        return;
+      }
       const raw = err instanceof Error ? err.message : String(err);
-      const friendly =
-        /not implemented|createServer|listen|EACCES|did not bind to TCP/i.test(raw)
-          ? `${provider.name} browser callback OAuth requires a local loopback server (not supported in Cloudflare Workers). Use an API key${providerId === "openai" ? " or sign in with OpenAI Codex (device code)" : ""} instead.`
-          : raw;
+      const friendly = /not implemented|createServer|listen|EACCES|did not bind to TCP/i.test(raw)
+        ? `${provider.name} browser callback OAuth requires a local loopback server (not supported in Cloudflare Workers). Use an API key${providerId === "openai" ? " or sign in with OpenAI Codex (device code)" : ""} instead.`
+        : raw;
       flow.snapshot = {
         ...flow.snapshot,
         status: "failed",
@@ -434,76 +427,39 @@ export async function startProviderOAuth(
       wake();
     });
 
-  // Wait up to 4s for the first auth_url / device_code / prompt / failure event.
-  if (flow.snapshot.status === "starting") {
-    await new Promise<void>((resolve) => {
-      const t = setTimeout(resolve, 4_000);
-      flow.notifyWaiter = () => {
-        clearTimeout(t);
-        resolve();
-      };
-    });
-  }
-
+  if (flow.snapshot.status === "starting") yield* waitForChange(flow, "4 seconds");
   return flow.snapshot;
-}
+});
 
-export async function submitProviderOAuthPrompt(flowId: string, value: string): Promise<OAuthFlowSnapshot> {
+export const submitProviderOAuthPrompt = Effect.fn("ProviderAuth.oauthSubmit")(function* (flowId: string, value: string) {
   const flow = activeFlows.get(flowId);
-  if (!flow) {
-    return failedOAuthSnapshot(
-      flowId,
-      "",
-      "Sign-in session expired. Please start sign-in again.",
-    );
-  }
-  if (isStaleFlow(flow) && flow.snapshot.status !== "completed" && flow.snapshot.status !== "failed") {
+  if (!flow) return failedOAuthSnapshot(flowId, "", "Sign-in session expired. Please start sign-in again.");
+  const now = yield* Clock.currentTimeMillis;
+  if (isStaleFlow(flow, now) && flow.snapshot.status !== "completed" && flow.snapshot.status !== "failed") {
     abortFlow(flow, "Sign-in session expired. Please start sign-in again.");
     return flow.snapshot;
   }
   const resolve = flow.resolvePrompt;
-  if (!resolve) {
-    return flow.snapshot;
-  }
+  if (!resolve) return flow.snapshot;
   flow.resolvePrompt = null;
   flow.rejectPrompt = null;
   flow.snapshot = { ...flow.snapshot, prompt: null, progress: "Verifying sign-in…" };
   resolve(value.trim());
-
-  // Wait up to 6s for completion, next prompt, or error.
-  await new Promise<void>((resolveWait) => {
-    if (flow.snapshot.status === "completed" || flow.snapshot.status === "failed") {
-      resolveWait();
-      return;
-    }
-    const t = setTimeout(resolveWait, 6_000);
-    flow.notifyWaiter = () => {
-      clearTimeout(t);
-      resolveWait();
-    };
-  });
+  if (flow.snapshot.status !== "completed" && flow.snapshot.status !== "failed") yield* waitForChange(flow, "6 seconds");
   return flow.snapshot;
-}
+});
 
-export function getProviderOAuthStatus(flowId: string): OAuthFlowSnapshot {
+export const getProviderOAuthStatus = Effect.fn("ProviderAuth.oauthStatus")(function* (flowId: string) {
   const flow = activeFlows.get(flowId);
   if (!flow) {
-    return failedOAuthSnapshot(
-      flowId,
-      "",
-      "Sign-in session not found or expired. Please start sign-in again.",
-    );
+    return failedOAuthSnapshot(flowId, "", "Sign-in session not found or expired. Please start sign-in again.");
   }
-  if (isStaleFlow(flow) && flow.snapshot.status !== "completed" && flow.snapshot.status !== "failed") {
+  if (
+    isStaleFlow(flow, yield* Clock.currentTimeMillis) &&
+    flow.snapshot.status !== "completed" &&
+    flow.snapshot.status !== "failed"
+  ) {
     abortFlow(flow, "Sign-in session expired. Please start sign-in again.");
   }
   return flow.snapshot;
-}
-
-export async function disconnectProvider(
-  models: MutableModels,
-  providerId: string,
-): Promise<{ readonly providerId: string; readonly disconnected: true }> {
-  await models.logout(providerId);
-  return { providerId, disconnected: true };
-}
+});

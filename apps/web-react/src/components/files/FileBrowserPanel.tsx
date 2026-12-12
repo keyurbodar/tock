@@ -1,17 +1,10 @@
+import { ArrowShrinkIcon, Cancel01Icon, FileAddIcon, FolderAddIcon, RefreshIcon, Search01Icon, UnfoldMoreIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import type {
   ContextMenuItem as TreeContextMenuItem,
   ContextMenuOpenContext as TreeContextMenuOpenContext,
 } from "@pierre/trees"
 import { FileTree, useFileTree, useFileTreeSearch, useFileTreeSelector } from "@pierre/trees/react"
-import {
-  ChevronsDownUp,
-  ChevronsUpDown,
-  FilePlus2,
-  FolderPlus,
-  RefreshCw,
-  Search,
-  X,
-} from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   AlertDialog,
@@ -25,7 +18,7 @@ import {
 import { Button, IconButton } from "~/components/ui/button"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { toastManager } from "~/components/ui/toast"
-import { writeTextToClipboard } from "~/lib/clipboard"
+import { isClipboardUnavailable, writeTextToClipboard } from "~/lib/clipboard"
 import {
   contextMenuSourceOf,
   showContextMenu,
@@ -73,9 +66,10 @@ import {
   useWorkspaceTreeDataQuery,
   useWorkspaceWriteMutation,
 } from "./workspaceRpc"
+import { reportAndNull } from "~/lib/expected"
 
 export type FileOpenTarget =
-  | { readonly source: "workspace"; readonly path: string; readonly initialEditMode?: boolean }
+  | { readonly source: "workspace"; readonly path: string; readonly editing?: boolean }
   | {
       readonly source: "file"
       readonly fileId: string
@@ -173,7 +167,7 @@ function isEditableEventTarget(event: {
 }
 
 function triggerDownload(url: string, filename: string): void {
-  void downloadBackendFile(url, filename).catch(() => undefined)
+  void downloadBackendFile(url, filename).catch(reportAndNull)
 }
 
 function uniqueVirtualPath(existing: ReadonlySet<string>, folder: string, name: string): string {
@@ -476,7 +470,7 @@ export function FileBrowserPanel({
           } else {
             await writeMutation.mutateAsync({ path: wsPath, content: "" })
             onOpenFileRef.current(
-              { source: "workspace", path: wsPath, initialEditMode: true },
+              { source: "workspace", path: wsPath, editing: true },
               "kept",
             )
           }
@@ -857,8 +851,8 @@ export function FileBrowserPanel({
                     description: "Open a chat composer to insert directly.",
                   })
                   return
-                } catch {
-                  // Fall through to error toast.
+                } catch (error) {
+                  if (!isClipboardUnavailable(error)) throw error
                 }
               }
               toastManager.add({
@@ -875,7 +869,7 @@ export function FileBrowserPanel({
           }
         }
       },
-    ).catch(() => {})
+    )
   }
 
   const search = useFileTreeSearch(model)
@@ -917,6 +911,7 @@ export function FileBrowserPanel({
     return new Set([`channels/`, `channels/${defaultChannelSlug}/`, `shared/`])
   })
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- prunes and applies expanded paths on the imperative tree model
   useEffect(() => {
     const currentDirs = new Set(directoryPaths)
     for (const path of expandedPathsRef.current) {
@@ -953,6 +948,7 @@ export function FileBrowserPanel({
     return model.subscribe(syncExpanded)
   }, [directoryPaths, expansionRoot, model, pendingExpandedPaths])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- applies path diffs to the imperative tree model as the workspace listing changes
   useEffect(() => {
     if (workspaceQuery.isPending && !workspaceQuery.data) return
     if (previousTreePathsRef.current === treePaths) return
@@ -978,12 +974,14 @@ export function FileBrowserPanel({
     }
   }, [model, treePaths, workspaceQuery.data, workspaceQuery.isPending])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- expands every directory on the imperative tree model when expand-all is on
   useEffect(() => {
     if (expandAll && !query.trim()) {
       setAllDirectoriesExpanded(model, directoryPaths, true)
     }
   }, [directoryPaths, expandAll, model, query])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- reveals and focuses the selected path in the imperative tree model
   useEffect(() => {
     if (!selectedPath) {
       handledRevealRef.current = null
@@ -1129,7 +1127,7 @@ export function FileBrowserPanel({
             case null:
               break
           }
-        }).catch(() => {})
+        })
       }}
       onDragStartCapture={(event) => dragMentionRef.current.handleDragStart(event.nativeEvent)}
       onDragEnd={() =>
@@ -1211,11 +1209,11 @@ export function FileBrowserPanel({
           size="icon-xs"
           onClick={refreshTree}
         >
-          <RefreshCw className={cn("size-3.5", isFetching && "animate-spin")} />
+          <AppIcon icon={RefreshIcon} className={cn("size-3.5", isFetching && "animate-spin")} />
         </IconButton>
 
         <div className="relative flex h-7 min-w-0 flex-1 items-center rounded bg-transparent px-1.5 transition-colors focus-within:bg-fill-field">
-          <Search className="mr-1.5 size-3.5 shrink-0 text-secondary" aria-hidden="true" />
+          <AppIcon icon={Search01Icon} className="mr-1.5 size-3.5 shrink-0 text-secondary" aria-hidden="true" />
           <input
             ref={searchInputRef}
             type="text"
@@ -1248,7 +1246,7 @@ export function FileBrowserPanel({
               onClick={closeSearch}
               className="ml-1 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-secondary hover:bg-fill-ghost-hover hover:text-primary"
             >
-              <X className="size-3" />
+              <AppIcon icon={Cancel01Icon} className="size-3" />
             </button>
           ) : null}
         </div>
@@ -1259,7 +1257,7 @@ export function FileBrowserPanel({
           size="icon-xs"
           onClick={() => startCreateRef.current("file")}
         >
-          <FilePlus2 className="size-3.5" />
+          <AppIcon icon={FileAddIcon} className="size-3.5" />
         </IconButton>
 
         <IconButton
@@ -1268,7 +1266,7 @@ export function FileBrowserPanel({
           size="icon-xs"
           onClick={() => startCreateRef.current("folder")}
         >
-          <FolderPlus className="size-3.5" />
+          <AppIcon icon={FolderAddIcon} className="size-3.5" />
         </IconButton>
 
         {directoryPaths.length > 0 ? (
@@ -1279,9 +1277,9 @@ export function FileBrowserPanel({
             onClick={toggleAllDirectories}
           >
             {expandAll || allDirectoriesExpanded ? (
-              <ChevronsDownUp className="size-3.5" />
+              <AppIcon icon={ArrowShrinkIcon} className="size-3.5" />
             ) : (
-              <ChevronsUpDown className="size-3.5" />
+              <AppIcon icon={UnfoldMoreIcon} className="size-3.5" />
             )}
           </IconButton>
         ) : null}
@@ -1384,4 +1382,3 @@ export function FileBrowserPanel({
   )
 }
 
-export default FileBrowserPanel

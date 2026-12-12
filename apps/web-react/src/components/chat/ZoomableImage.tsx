@@ -59,7 +59,6 @@ export interface ZoomableImageProps {
   readonly mimeType?: string | undefined
   readonly onError: () => void
   readonly onNaturalSize?: (size: { readonly width: number; readonly height: number }) => void
-  readonly onZoomChange?: (zoom: number) => void
   /** Covers the image at its fitted size; zoom and pan are off while it is shown. */
   readonly overlay?: ReactNode
   readonly ref?: Ref<ZoomableImageHandle>
@@ -71,7 +70,6 @@ export function ZoomableImage({
   mimeType,
   onError,
   onNaturalSize,
-  onZoomChange,
   overlay,
   ref,
 }: ZoomableImageProps) {
@@ -91,10 +89,6 @@ export function ZoomableImage({
     setZoomViewerSize(currentViewerSize)
     setZoom(1)
   }
-
-  useEffect(() => {
-    onZoomChange?.(zoom)
-  }, [zoom, onZoomChange])
 
   const dragRef = useRef<{
     pointerId: number
@@ -156,6 +150,7 @@ export function ZoomableImage({
 
   // Trackpad pinch arrives as a ctrlKey wheel; plain wheels pan through native overflow scrolling.
   // React's onWheel is passive and cannot stop the browser's own page zoom.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- non-passive wheel listener on the viewport for zoom
   useEffect(() => {
     const viewport = viewportRef.current
     if (!viewport) return

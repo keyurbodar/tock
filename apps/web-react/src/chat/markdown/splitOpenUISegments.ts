@@ -336,7 +336,7 @@ export function fogSlices(value: string, start: number, front: number, tail: num
   }
 }
 
-export function createBubbleArrivalRegistry(limit = 1000) {
+function createBubbleArrivalRegistry(limit = 1000) {
   const armed = new Set<string>()
   const consumed = new Set<string>()
   const touch = (set: Set<string>, key: string) => {
@@ -366,4 +366,3 @@ export function createBubbleArrivalRegistry(limit = 1000) {
 }
 
 export type BubbleArrivalRegistry = ReturnType<typeof createBubbleArrivalRegistry>
-export const bubbleArrivals = createBubbleArrivalRegistry()

@@ -1,9 +1,10 @@
+import { ArrowUpRight01Icon, Eraser01Icon, PencilEdit01Icon, TextFontIcon, Undo02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 // Ported 1:1 from t3code:apps/web/src/components/chat/ImageAnnotationOverlay.tsx (@29426f3f).
 import { Toggle as BaseToggle } from "@base-ui/react/toggle"
 import { ToggleGroup as BaseToggleGroup } from "@base-ui/react/toggle-group"
 import { createCanvas, readImageColorSpace } from "@kiko/client/timeline/lib/imageCanvas"
 import { encodeCanvas } from "@kiko/client/timeline/lib/imageCompression"
-import { EraserIcon, MoveUpRightIcon, PencilIcon, TypeIcon, Undo2Icon } from "lucide-react"
 import { use, useEffect, useEffectEvent, useRef, useState, type PointerEvent } from "react"
 import type { EditedImage, ImageAnnotationTarget } from "~/chat/lightbox-state"
 import { ZoomableImageNaturalSize } from "~/components/chat/ZoomableImage"
@@ -18,6 +19,7 @@ import {
   type StrokeGeometry,
 } from "~/lib/annotationStroke"
 import { cn } from "~/lib/utils"
+import { reportAndNull } from "~/lib/expected"
 
 export type { EditedImage, ImageAnnotationTarget }
 
@@ -376,7 +378,7 @@ export function ImageAnnotationOverlay({
     setSaving(true)
     setFailed(false)
     onStatusChange({ dirty: true, saving: true })
-    const file = await flattenAnnotatedImage(target, next, naturalSize).catch(() => null)
+    const file = await flattenAnnotatedImage(target, next, naturalSize).catch(reportAndNull)
     if (!file) {
       setSaving(false)
       setFailed(true)
@@ -434,6 +436,7 @@ export function ImageAnnotationOverlay({
     if (isToolShortcutKey(key)) selectTool(TOOL_SHORTCUTS[key])
   })
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- focuses the Done button and listens for annotation keys on window while open
   useEffect(() => {
     doneButtonRef.current?.focus({ preventScroll: true })
     const onKeyDown = (event: globalThis.KeyboardEvent) => handleKey(event)
@@ -662,19 +665,19 @@ export function ImageAnnotationOverlay({
             className="inline-flex items-center gap-0.5"
           >
             <BaseToggle value="draw" aria-label="Draw freehand (D)" className={TOOL_ITEM_CLASS}>
-              <PencilIcon aria-hidden="true" />
+              <AppIcon icon={PencilEdit01Icon} size={24} aria-hidden="true" />
               <span className="max-sm:sr-only">Draw</span>
             </BaseToggle>
             <BaseToggle value="arrow" aria-label="Draw an arrow (A)" className={TOOL_ITEM_CLASS}>
-              <MoveUpRightIcon aria-hidden="true" />
+              <AppIcon icon={ArrowUpRight01Icon} size={24} aria-hidden="true" />
               <span className="max-lg:sr-only">Arrow</span>
             </BaseToggle>
             <BaseToggle value="text" aria-label="Add a text label (T)" className={TOOL_ITEM_CLASS}>
-              <TypeIcon aria-hidden="true" />
+              <AppIcon icon={TextFontIcon} size={24} aria-hidden="true" />
               <span className="max-lg:sr-only">Text</span>
             </BaseToggle>
             <BaseToggle value="erase" aria-label="Erase a stroke (E)" className={TOOL_ITEM_CLASS}>
-              <EraserIcon aria-hidden="true" />
+              <AppIcon icon={Eraser01Icon} size={24} aria-hidden="true" />
               <span className="max-sm:sr-only">Erase</span>
             </BaseToggle>
           </BaseToggleGroup>
@@ -721,7 +724,7 @@ export function ImageAnnotationOverlay({
             disabled={(!labelDraft && history.length === 0) || saving}
             aria-label="Undo"
           >
-            <Undo2Icon className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={Undo02Icon} className="size-3.5" aria-hidden="true" />
             <span className="max-sm:sr-only">Undo</span>
           </Button>
           <Button

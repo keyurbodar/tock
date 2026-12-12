@@ -1,4 +1,4 @@
-import type { AssistantMessage, ChatEvent, EntryRecord, LiveState, QueuedSend, StepRecord } from "@kiko/protocol"
+import { FOLDED_SEND_SEPARATOR, type AssistantMessage, type ChatEvent, type ChatWindow, type EntryRecord, type LiveState, type QueuedSend, type StepRecord } from "@kiko/protocol"
 
 /** A send this client made that the transcript does not show yet, keyed by the operationId it minted. */
 export interface LocalSend {
@@ -37,11 +37,15 @@ export interface ChatState {
   readonly placed: Readonly<Record<string, string>>
   readonly sends: readonly LocalSend[]
   readonly error: string | null
+  /** Where the loaded entries start (contract C4): older ones load through `chat.history` from `window.oldestCursor`. */
+  readonly window: ChatWindow
 }
 
 const noStreaming: Streaming = { rev: 0, message: null, outputs: {}, unsaved: [] }
 
-export const initialChatState: ChatState = { streamId: null, seq: 0, phase: "loading", stale: false, entries: [], live: null, streaming: noStreaming, steps: {}, queued: [], placed: {}, sends: [], error: null }
+const noWindow: ChatWindow = { hasOlder: false, oldestCursor: null }
+
+export const initialChatState: ChatState = { streamId: null, seq: 0, phase: "loading", stale: false, entries: [], live: null, streaming: noStreaming, steps: {}, queued: [], placed: {}, sends: [], error: null, window: noWindow }
 
 /** What this client does to a chat, folded by the same reducer as the server's events. */
 export type LocalEvent =
@@ -51,6 +55,10 @@ export type LocalEvent =
   | { readonly type: "missing" }
   | { readonly type: "dismiss" }
   | { readonly type: "abort" }
+  /** A `chat.history` page of entries older than the loaded ones. */
+  | { readonly type: "older"; readonly entries: readonly EntryRecord[]; readonly hasOlder: boolean; readonly oldestCursor: string | null }
+  /** A `chat.toolOutput` answer: the entry again with every tool body a window left out. */
+  | { readonly type: "toolOutput"; readonly entry: EntryRecord }
 
 /** The run's live state without the answer being generated: that part streams outside the log. */
 export const loggedLive = (live: LiveState | null): LiveState | null => {
@@ -128,7 +136,10 @@ function settleSends(state: ChatState, freshEntries?: readonly EntryRecord[] | u
   const ids = new Set(state.entries.map((entry) => entry.id))
   const recentTexts = new Set<string>()
   for (let at = state.entries.length - 1, left = RECENT_SCAN_LIMIT; at >= 0 && left > 0; at--, left--) {
-    for (const user of entryUserMessages(state.entries[at]!)) recentTexts.add(user.text)
+    for (const user of entryUserMessages(state.entries[at]!)) {
+      recentTexts.add(user.text)
+      for (const part of user.text.split(FOLDED_SEND_SEPARATOR)) recentTexts.add(normalizeSendText(part))
+    }
   }
   let freshTimestampByText: Map<string, number> | undefined
   if (freshEntries && freshEntries.length > 0) {
@@ -224,13 +235,15 @@ export function applyServerEvent(state: ChatState, event: ChatEvent): ChatState 
   switch (event.type) {
     case "snapshot": {
       const live = loggedLive(event.live)
+      const { entries, window } = mergeWindow(state, event.entries, event.window ?? { hasOlder: false, oldestCursor: event.entries[0]?.id ?? null })
       const next: ChatState = {
         ...state,
         streamId: event.streamId,
         seq: event.seq,
         phase: "ready",
         stale: false,
-        entries: event.entries,
+        entries,
+        window,
         live,
         streaming: { ...noStreaming, rev: event.rev, message: event.streaming },
         steps: Object.fromEntries(event.steps.map((step) => [step.id, step])),
@@ -302,6 +315,37 @@ export function applyServerEvent(state: ChatState, event: ChatEvent): ChatState 
   }
 }
 
+/**
+ * A snapshot holds only the newest window. When the entries this client already holds reach back to that window's
+ * first entry, keep the older ones (and any tool body already fetched) instead of dropping back to one window.
+ */
+function mergeWindow(state: ChatState, incoming: readonly EntryRecord[], window: ChatWindow): { readonly entries: readonly EntryRecord[]; readonly window: ChatWindow } {
+  const first = incoming[0]?.id
+  const at = first === undefined ? -1 : state.entries.findIndex((entry) => entry.id === first)
+  if (at < 0) return { entries: incoming, window }
+  const held = new Map(state.entries.slice(at).map((entry) => [entry.id, entry]))
+  const entries = [...state.entries.slice(0, at), ...incoming.map((entry) => keepFetchedBodies(entry, held.get(entry.id)))]
+  return { entries, window: at > 0 ? state.window : window }
+}
+
+const hasOmittedBody = (entry: EntryRecord): boolean =>
+  (entry.model ?? []).some(
+    (message) =>
+      (message.role === "toolResult" && message.body !== undefined) ||
+      (message.role === "assistant" && message.content.some((block) => block.type === "toolCall" && block.argumentsOmitted !== undefined)),
+  )
+
+/** The incoming entry, unless it only differs from the held one by tool bodies the held one already fetched. */
+const keepFetchedBodies = (incoming: EntryRecord, held: EntryRecord | undefined): EntryRecord =>
+  held !== undefined && hasOmittedBody(incoming) && !hasOmittedBody(held) ? held : incoming
+
+/** The tool result in this message, or `undefined` when it was not left out of a window. */
+export const omittedToolBody = (message: NonNullable<EntryRecord["model"]>[number]): { readonly bytes: number } | undefined =>
+  message.role === "toolResult" ? message.body : undefined
+
+/** The cursor to ask `chat.history` for the next older page with, or null when the start of the chat is loaded. */
+export const olderCursor = (state: ChatState): string | null => (state.window.hasOlder ? state.window.oldestCursor : null)
+
 /** What this client did, folded into the same projection: a send waits for its entry, a refusal leaves with its reason. */
 export function applyLocalEvent(state: ChatState, event: LocalEvent): ChatState {
   switch (event.type) {
@@ -319,6 +363,17 @@ export function applyLocalEvent(state: ChatState, event: LocalEvent): ChatState 
       return state.phase === "missing" ? state : { ...state, phase: "missing" }
     case "dismiss":
       return state.error === null ? state : { ...state, error: null }
+    case "older": {
+      if (state.window.oldestCursor === null) return state
+      const known = new Set(state.entries.map((entry) => entry.id))
+      const older = event.entries.filter((entry) => !known.has(entry.id))
+      return { ...state, entries: [...older, ...state.entries], window: { hasOlder: event.hasOlder, oldestCursor: event.oldestCursor ?? state.window.oldestCursor } }
+    }
+    case "toolOutput": {
+      const at = state.entries.findIndex((entry) => entry.id === event.entry.id)
+      if (at < 0 || !hasOmittedBody(state.entries[at]!)) return state
+      return { ...state, entries: state.entries.map((entry, index) => (index === at ? event.entry : entry)) }
+    }
     case "abort": {
       if (state.live?.run === undefined) return state
       const partial = state.streaming.message
@@ -378,4 +433,5 @@ export const snapshotOf = (state: ChatState): Extract<ChatEvent, { type: "snapsh
   steps: Object.values(state.steps),
   queued: state.queued,
   placed: Object.entries(state.placed).map(([operationId, entryId]) => ({ operationId, entryId })),
+  window: state.window,
 })

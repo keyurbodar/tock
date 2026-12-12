@@ -1,0 +1,202 @@
+import type { DeployFault } from "@kiko/protocol";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Base64 from "effect/encoding/Base64";
+import * as Layer from "effect/Layer";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
+
+/** A user's backend as stored in D1 `user_backends`, with its secrets decrypted. */
+export interface BackendRecord {
+  readonly clerkUserId: string;
+  readonly backendOrigin: string;
+  readonly accessKey: string;
+  readonly cfAccountId: string | null;
+  readonly cfSubdomain: string | null;
+  readonly workerName: string | null;
+  readonly cfRefreshToken: string | null;
+  readonly r2Enabled: boolean;
+  readonly maxFileBytes: number;
+  readonly deployedVersion: string;
+  readonly updatedAt: number;
+}
+
+/** A stored secret that cannot be read with this deployment's CONTROL_PLANE_MASTER_KEY. */
+export class SecretUnreadable extends Schema.TaggedError<SecretUnreadable, { readonly brand: unique symbol }>()(
+  "SecretUnreadable",
+  { message: Schema.String },
+) {}
+
+class TelemetryWriteFailed extends Schema.TaggedError<TelemetryWriteFailed, { readonly brand: unique symbol }>()(
+  "TelemetryWriteFailed",
+  { cause: Schema.Unknown },
+) {}
+
+const Row = Schema.Struct({
+  clerk_user_id: Schema.String,
+  backend_origin: Schema.String,
+  access_key_enc: Schema.String,
+  cf_account_id: Schema.NullOr(Schema.String),
+  cf_subdomain: Schema.NullOr(Schema.String),
+  worker_name: Schema.NullOr(Schema.String),
+  cf_refresh_token_enc: Schema.NullOr(Schema.String),
+  r2_enabled: Schema.Number,
+  max_file_bytes: Schema.Number,
+  deployed_version: Schema.String,
+  updated_at: Schema.Number,
+});
+const decodeRow = Schema.decodeUnknownEffect(Row);
+
+const DEPLOY_EVENTS_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+
+const aesKey = (masterKey: string) =>
+  Effect.promise(async () => {
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`kiko-cp-key:${masterKey}`));
+    return crypto.subtle.importKey("raw", hash, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  });
+
+const requireKey = (masterKey: string | undefined) =>
+  masterKey?.trim()
+    ? Effect.succeed(masterKey.trim())
+    : Effect.fail(new SecretUnreadable({ message: "CONTROL_PLANE_MASTER_KEY is not configured" }));
+
+const encrypt = Effect.fnUntraced(function* (plaintext: string, masterKey: string | undefined) {
+  const key = yield* aesKey(yield* requireKey(masterKey));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = yield* Effect.promise(() => crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(plaintext)));
+  return `v1:${Base64.encode(iv)}:${Base64.encode(new Uint8Array(cipher))}`;
+});
+
+const decrypt = Effect.fnUntraced(function* (stored: string, masterKey: string | undefined) {
+  const [version, ivPart, cipherPart, ...rest] = stored.split(":");
+  const iv = ivPart ? Base64.decode(ivPart) : null;
+  const cipher = cipherPart ? Base64.decode(cipherPart) : null;
+  if (version !== "v1" || rest.length > 0 || !iv || !cipher || Result.isFailure(iv) || Result.isFailure(cipher)) {
+    return yield* new SecretUnreadable({ message: "stored secret is not v1:<iv>:<ciphertext>" });
+  }
+  const key = yield* aesKey(yield* requireKey(masterKey));
+  const plain = yield* Effect.tryPromise({
+    try: () => crypto.subtle.decrypt({ name: "AES-GCM", iv: Uint8Array.from(iv.success) }, key, Uint8Array.from(cipher.success)),
+    catch: () => new SecretUnreadable({ message: "stored secret does not decrypt with this master key" }),
+  });
+  return new TextDecoder().decode(plain);
+});
+
+/**
+ * D1 `kiko-auth`: which backend each Clerk user owns, and deploy telemetry. The schema is created by
+ * `apps/control-plane/migrations`, never at request time.
+ */
+export class Backends extends Context.Service<
+  Backends,
+  {
+    readonly get: (db: D1Database, masterKey: string | undefined, clerkUserId: string) => Effect.Effect<BackendRecord | null, SecretUnreadable>;
+    readonly put: (db: D1Database, masterKey: string | undefined, record: BackendRecord) => Effect.Effect<void, SecretUnreadable>;
+    readonly remove: (db: D1Database, clerkUserId: string) => Effect.Effect<void>;
+    readonly recordEvent: (
+      db: D1Database,
+      event: {
+        readonly clerkUserId: string;
+        readonly action: "connect" | "deploy" | "upgrade";
+        readonly ok: boolean;
+        readonly fault?: DeployFault | null;
+        readonly detail?: string | null;
+        readonly durationMs: number;
+      },
+    ) => Effect.Effect<void>;
+  }
+>()("@kiko/control-plane/Backends") {}
+
+export const layer = Layer.succeed(
+  Backends,
+  Backends.of({
+    get: Effect.fn("Backends.get")(function* (db, masterKey, clerkUserId) {
+      const raw = yield* Effect.promise(() =>
+        db
+          .prepare(
+            `SELECT clerk_user_id, backend_origin, access_key_enc, cf_account_id, cf_subdomain, worker_name,
+                    cf_refresh_token_enc, r2_enabled, max_file_bytes, deployed_version, updated_at
+             FROM user_backends WHERE clerk_user_id = ?1`,
+          )
+          .bind(clerkUserId)
+          .first(),
+      );
+      if (raw === null) return null;
+      const row = yield* Effect.orDie(decodeRow(raw));
+      return {
+        clerkUserId: row.clerk_user_id,
+        backendOrigin: row.backend_origin,
+        accessKey: yield* decrypt(row.access_key_enc, masterKey),
+        cfAccountId: row.cf_account_id,
+        cfSubdomain: row.cf_subdomain,
+        workerName: row.worker_name,
+        cfRefreshToken: row.cf_refresh_token_enc ? yield* decrypt(row.cf_refresh_token_enc, masterKey) : null,
+        r2Enabled: row.r2_enabled === 1,
+        maxFileBytes: row.max_file_bytes,
+        deployedVersion: row.deployed_version,
+        updatedAt: row.updated_at,
+      } satisfies BackendRecord;
+    }),
+    put: Effect.fn("Backends.put")(function* (db, masterKey, record) {
+      const accessKeyEnc = yield* encrypt(record.accessKey, masterKey);
+      const refreshEnc = record.cfRefreshToken ? yield* encrypt(record.cfRefreshToken, masterKey) : null;
+      yield* Effect.promise(() =>
+        db
+          .prepare(
+            `INSERT INTO user_backends (
+               clerk_user_id, backend_origin, access_key_enc, cf_account_id, cf_subdomain,
+               worker_name, cf_refresh_token_enc, r2_enabled, max_file_bytes, deployed_version, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+             ON CONFLICT(clerk_user_id) DO UPDATE SET
+               backend_origin = excluded.backend_origin,
+               access_key_enc = excluded.access_key_enc,
+               cf_account_id = excluded.cf_account_id,
+               cf_subdomain = excluded.cf_subdomain,
+               worker_name = excluded.worker_name,
+               cf_refresh_token_enc = excluded.cf_refresh_token_enc,
+               r2_enabled = excluded.r2_enabled,
+               max_file_bytes = excluded.max_file_bytes,
+               deployed_version = excluded.deployed_version,
+               updated_at = excluded.updated_at`,
+          )
+          .bind(
+            record.clerkUserId,
+            record.backendOrigin,
+            accessKeyEnc,
+            record.cfAccountId,
+            record.cfSubdomain,
+            record.workerName,
+            refreshEnc,
+            record.r2Enabled ? 1 : 0,
+            record.maxFileBytes,
+            record.deployedVersion,
+            record.updatedAt,
+          )
+          .run(),
+      );
+    }),
+    remove: Effect.fn("Backends.remove")(function* (db, clerkUserId) {
+      yield* Effect.promise(() => db.prepare("DELETE FROM user_backends WHERE clerk_user_id = ?1").bind(clerkUserId).run());
+    }),
+    recordEvent: Effect.fn("Backends.recordEvent")(function* (db, event) {
+      const now = yield* Clock.currentTimeMillis;
+      const detail = event.detail ? event.detail.replace(/\s+/g, " ").trim().slice(0, 240) : null;
+      yield* Effect.tryPromise({
+        try: () =>
+          db.batch([
+          db
+            .prepare(
+              `INSERT INTO deploy_events (clerk_user_id, action, ok, fault, detail, duration_ms, created_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+            )
+            .bind(event.clerkUserId, event.action, event.ok ? 1 : 0, event.fault ?? null, detail, Math.max(0, Math.round(event.durationMs)), now),
+          db.prepare("DELETE FROM deploy_events WHERE created_at < ?1").bind(now - DEPLOY_EVENTS_RETENTION_MS),
+        ]),
+        catch: (cause) => new TelemetryWriteFailed({ cause }),
+      }).pipe(
+        // Telemetry never fails a deploy.
+        Effect.catchTags({ TelemetryWriteFailed: (error) => Effect.logWarning("deploy event not recorded", error.cause) }),
+      );
+    }),
+  }),
+);

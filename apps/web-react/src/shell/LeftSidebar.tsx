@@ -1,8 +1,10 @@
 import { isChannelIcon, KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
+import { preloadChunk } from "~/lib/chunkReloadGuard"
+import { loadExplore, loadRoutines } from "~/lib/route-chunks"
 import {
   Add01Icon,
-  AiFolder01Icon,
+  Folder01Icon,
   Archive01Icon,
   ArrowDown01Icon,
   ArrowRight01Icon,
@@ -37,34 +39,12 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react"
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-  Button,
-  Menu,
-  MenuContent,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuSeparator,
-  MenuShortcut,
-  MenuSubmenu,
-  MenuSubmenuTrigger,
-  MenuTrigger,
-  Orb,
-  ScrollArea,
-  buttonClass,
-  menuItemClass,
-  stackedThreadToast,
-  toastManager,
-} from "~/components/ui"
+import { AlertDialog, AlertDialogClose, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup, AlertDialogTitle } from "~/components/ui/alert-dialog"
+import { Button, buttonClass } from "~/components/ui/button"
+import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuShortcut, MenuSubmenu, MenuSubmenuTrigger, MenuTrigger, menuItemClass } from "~/components/ui/menu"
+import { Orb } from "~/components/ui/orb"
+import { ScrollArea } from "~/components/ui/scroll-area"
+import { stackedThreadToast, toastManager } from "~/components/ui/toast"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { behavior } from "~/lib/behavior"
 import { MAIN_CHAT_NAME, getChatDisplayTitle, isEmptyDraftChat } from "~/lib/chat-identity"
@@ -97,13 +77,16 @@ import {
   type Session,
 } from "~/state/app-store"
 import { useRoutinesQuery } from "~/state/queries"
-import { useKikoAuth } from "~/lib/clerk"
+import { useKikoAuth } from "~/backend/auth-react"
 import { useWorkspaceStore } from "~/state/workspace-store"
 import { ChannelIconColorDialog } from "./ChannelIconColorDialog"
 import { hold } from "./resize"
 import { SidebarPeek, hidePeek, peekEnter, peekLeave } from "./SidebarPeek"
 import { ReleasePeekCard } from "./ReleasePeekCard"
-import { YukiMonoFace } from "./YukiMonoFace"
+import { YukiMonoFace } from "~/components/chat/YukiMonoFace"
+import * as Schema from "effect/Schema"
+import * as Predicate from "effect/Predicate"
+import { storedJson, withStorage } from "../lib/web-storage"
 
 export interface LeftSidebarProps {
   readonly onNavigateThread: (id: string) => void
@@ -184,42 +167,30 @@ function defaultTintForSectionName(name: string): SectionTintId {
   return SECTION_TINTS[hash % SECTION_TINTS.length]?.id ?? "green"
 }
 
+const storedSections = storedJson(SIDEBAR_SECTIONS_STORAGE_KEY, Schema.Array(Schema.Unknown), [])
+
 function readStoredSections(): readonly StoredSection[] {
-  if (typeof window === "undefined") return []
-  try {
-    const raw = window.localStorage.getItem(SIDEBAR_SECTIONS_STORAGE_KEY)
-    if (!raw) return []
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    const seen = new Set<string>()
-    const result: StoredSection[] = []
-    for (const item of parsed) {
-      if (typeof item !== "object" || item === null) continue
-      const candidate = item as { readonly name?: unknown; readonly tint?: unknown }
-      if (typeof candidate.name !== "string") continue
-      const name = candidate.name.trim().slice(0, 80)
-      if (!name) continue
-      const key = name.toLowerCase()
-      if (seen.has(key)) continue
-      seen.add(key)
-      result.push({
-        name,
-        tint: isSectionTintId(candidate.tint) ? candidate.tint : defaultTintForSectionName(name),
-      })
-    }
-    return result
-  } catch {
-    return []
+  const seen = new Set<string>()
+  const result: StoredSection[] = []
+  for (const item of storedSections.read()) {
+    if (!Predicate.isObject(item)) continue
+    const candidate = item as { readonly name?: unknown; readonly tint?: unknown }
+    if (typeof candidate.name !== "string") continue
+    const name = candidate.name.trim().slice(0, 80)
+    if (!name) continue
+    const key = name.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push({
+      name,
+      tint: isSectionTintId(candidate.tint) ? candidate.tint : defaultTintForSectionName(name),
+    })
   }
+  return result
 }
 
 function writeStoredSections(sections: readonly StoredSection[]): void {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(SIDEBAR_SECTIONS_STORAGE_KEY, JSON.stringify(sections))
-  } catch {
-    // Ignore storage quota errors.
-  }
+  storedSections.write(sections)
 }
 
 // Shared module-level subscriber store so the main sidebar and the peek
@@ -311,24 +282,14 @@ const rowTitleMask =
   "[--row-actions:--spacing(7)] group-hover/row:[mask-image:linear-gradient(to_left,transparent_var(--row-actions),black_calc(var(--row-actions)+--spacing(4)))] group-focus-within/row:[mask-image:linear-gradient(to_left,transparent_var(--row-actions),black_calc(var(--row-actions)+--spacing(4)))] group-has-[[data-popup-open]]/row:[mask-image:linear-gradient(to_left,transparent_var(--row-actions),black_calc(var(--row-actions)+--spacing(4)))]"
 
 function readStoredNumber(key: string): number | null {
-  if (typeof window === "undefined") return null
-  try {
-    const raw = window.localStorage.getItem(key)
-    if (raw === null) return null
-    const parsed = Number(raw)
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null
-  } catch {
-    return null
-  }
+  const raw = withStorage("local", (storage) => storage.getItem(key))
+  if (raw === null || raw === undefined) return null
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null
 }
 
 function writeStoredNumber(key: string, value: number): void {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(key, String(Math.round(value)))
-  } catch {
-    // Ignore storage quota errors.
-  }
+  withStorage("local", (storage) => storage.setItem(key, String(Math.round(value))))
 }
 
 function isSubagentThreadSession(session: Session): boolean {
@@ -348,15 +309,7 @@ function RenameField({
 }) {
   const label = getChatDisplayTitle(session.id, titleOf(session))
   const [draft, setDraft] = useState(label)
-  const inputRef = useRef<HTMLInputElement>(null)
   const doneRef = useRef(false)
-
-  useEffect(() => {
-    const el = inputRef.current
-    if (!el) return
-    el.focus()
-    el.select()
-  }, [])
 
   const commit = (value: string | undefined) => {
     if (doneRef.current) return
@@ -386,7 +339,8 @@ function RenameField({
 
   return (
     <input
-      ref={inputRef}
+      autoFocus
+      onFocus={(event) => event.currentTarget.select()}
       data-rename=""
       maxLength={200}
       aria-label="Chat name"
@@ -454,15 +408,7 @@ function SectionRenameField({
   readonly onCancel: () => void
 }) {
   const [draft, setDraft] = useState(currentName)
-  const inputRef = useRef<HTMLInputElement>(null)
   const doneRef = useRef(false)
-
-  useEffect(() => {
-    const el = inputRef.current
-    if (!el) return
-    el.focus()
-    el.select()
-  }, [])
 
   const finish = (value: string | undefined) => {
     if (doneRef.current) return
@@ -477,7 +423,8 @@ function SectionRenameField({
 
   return (
     <input
-      ref={inputRef}
+      autoFocus
+      onFocus={(event) => event.currentTarget.select()}
       type="text"
       maxLength={80}
       aria-label="Section name"
@@ -647,7 +594,7 @@ function ChannelActionMenu({
         {!archived && (
           <MenuSubmenu>
             <MenuSubmenuTrigger className={menuItemClass}>
-              <AppIcon icon={AiFolder01Icon} size={15} strokeWidth={1.5} />
+              <AppIcon icon={Folder01Icon} size={15} strokeWidth={1.5} />
               <span data-slot="menu-item-label" className="min-w-0 flex-1 truncate">
                 Move to section
               </span>
@@ -664,7 +611,7 @@ function ChannelActionMenu({
                         if (!isCurrent) onMoveToSection(section.name)
                       }}
                     >
-                      <AppIcon icon={AiFolder01Icon} size={14} strokeWidth={1.5} className={section.inkClass} />
+                      <AppIcon icon={Folder01Icon} size={14} strokeWidth={1.5} className={section.inkClass} />
                       <span data-slot="menu-item-label" className="min-w-0 flex-1 truncate">
                         {section.name}
                       </span>
@@ -836,6 +783,7 @@ function ChannelRow({
   const warmTimerRef = useRef<number | undefined>(undefined)
   const suppressClickRef = useRef(false)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- cancels the pending hover-warm timer on unmount
   useEffect(() => () => clearTimeout(warmTimerRef.current), [])
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLAnchorElement>) => {
@@ -1295,6 +1243,7 @@ export function LeftSidebar({
     [minSidebarWidth, setStoreSidebarWidth, viewportWidth],
   )
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window resize listener keeps the viewport width in step
   useEffect(() => {
     if (typeof window === "undefined") return
     const onResize = () => setViewportWidth(window.innerWidth)
@@ -1302,10 +1251,12 @@ export function LeftSidebar({
     return () => window.removeEventListener("resize", onResize)
   }, [])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- writes the sidebar width CSS variable onto the aside DOM node
   useEffect(() => {
     asideRef.current?.style.setProperty("--sidebar-width", `${renderedWidth}px`)
   }, [renderedWidth])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- cancels the undo and warm timers on unmount
   useEffect(() => {
     return () => {
       clearTimeout(undoTimerRef.current)
@@ -2067,6 +2018,7 @@ export function LeftSidebar({
 
                 <a
                   href={KIKO_ROUTES.routines()}
+                  onPointerEnter={() => preloadChunk(loadRoutines)}
                   aria-current={isRoutinesRoute ? "page" : undefined}
                   onClick={(e) => {
                     e.preventDefault()
@@ -2099,6 +2051,7 @@ export function LeftSidebar({
 
                 <a
                   href={KIKO_ROUTES.explore()}
+                  onPointerEnter={() => preloadChunk(loadExplore)}
                   aria-current={isExploreRoute ? "page" : undefined}
                   onClick={(e) => {
                     e.preventDefault()
@@ -2211,7 +2164,7 @@ export function LeftSidebar({
                                           group.inkClass,
                                         )}
                                       >
-                                        <AppIcon icon={AiFolder01Icon} size={16} strokeWidth={1.5} />
+                                        <AppIcon icon={Folder01Icon} size={16} strokeWidth={1.5} />
                                       </span>
                                       <SectionRenameField
                                         currentName={group.name}
@@ -2238,7 +2191,7 @@ export function LeftSidebar({
                                           group.inkClass,
                                         )}
                                       >
-                                        <AppIcon icon={AiFolder01Icon} size={16} strokeWidth={1.5} />
+                                        <AppIcon icon={Folder01Icon} size={16} strokeWidth={1.5} />
                                       </span>
                                       <span
                                         className={cn(
@@ -2248,14 +2201,16 @@ export function LeftSidebar({
                                       >
                                         {group.name}
                                       </span>
-                                      <span
-                                        className={cn(
-                                          "flex-none text-caption tabular-nums text-muted",
-                                          rowBadgeHide,
-                                        )}
-                                      >
-                                        {group.sessions.length}
-                                      </span>
+                                      {collapsed && (
+                                        <span
+                                          className={cn(
+                                            "flex-none text-caption tabular-nums text-muted",
+                                            rowBadgeHide,
+                                          )}
+                                        >
+                                          {group.sessions.length}
+                                        </span>
+                                      )}
                                     </button>
                                   )}
                                   {!isRenamingThis && (

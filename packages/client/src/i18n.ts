@@ -26,7 +26,6 @@ export const m: MFunctionType = (message, variables) => {
   return message.includes("{") ? format(message, variables ?? {}) : message;
 };
 
-export const mFallback: MFunctionType = m;
 
 const plural = new Intl.PluralRules("en-US");
 const ordinal = new Intl.PluralRules("en-US", { type: "ordinal" });
@@ -43,31 +42,26 @@ function format(source: string, values: Variables): string {
 /** Renders ICU MessageFormat: {name}, {n, number}, {n, plural, ...} with #, and {k, select, ...}. */
 function render(source: string, values: Variables, pound: number | null): string {
   let out = "";
-  let index = 0;
-  while (index < source.length) {
-    const char = source[index]!;
-    if (char === "#" && pound !== null) {
-      out += number.format(pound);
-      index += 1;
+  let rest = source;
+  while (rest !== "") {
+    const char = rest[0]!;
+    if (char === "{") {
+      const [body, after] = braced(rest);
+      out += argument(body, values, pound);
+      rest = after;
       continue;
     }
-    if (char !== "{") {
-      out += char;
-      index += 1;
-      continue;
-    }
-    const end = matchingBrace(source, index);
-    out += argument(source.slice(index + 1, end), values, pound);
-    index = end + 1;
+    out += char === "#" && pound !== null ? number.format(pound) : char;
+    rest = rest.slice(1);
   }
   return out;
 }
 
-function matchingBrace(source: string, open: number): number {
+function braced(text: string): readonly [body: string, after: string] {
   let depth = 0;
-  for (let index = open; index < source.length; index += 1) {
-    if (source[index] === "{") depth += 1;
-    else if (source[index] === "}" && --depth === 0) return index;
+  for (let index = 0; index < text.length; index += 1) {
+    if (text[index] === "{") depth += 1;
+    else if (text[index] === "}" && --depth === 0) return [text.slice(1, index), text.slice(index + 1)];
   }
   throw new Error("unbalanced message");
 }
@@ -100,14 +94,12 @@ function parseCases(text: string): { cases: Map<string, string>; offset: number 
     offset = Number(value);
     return "";
   });
-  let index = 0;
-  while (index < body.length) {
-    const open = body.indexOf("{", index);
-    if (open === -1) break;
-    const selector = body.slice(index, open).trim();
-    const close = matchingBrace(body, open);
-    if (selector) cases.set(selector, body.slice(open + 1, close));
-    index = close + 1;
+  let rest = body;
+  for (let open = rest.indexOf("{"); open !== -1; open = rest.indexOf("{")) {
+    const selector = rest.slice(0, open).trim();
+    const [inner, after] = braced(rest.slice(open));
+    if (selector) cases.set(selector, inner);
+    rest = after;
   }
   return { cases, offset };
 }

@@ -20,11 +20,10 @@ import {
   SubagentParentDivider,
   SubagentReadOnlyFooter,
 } from "~/components/chat/SubagentThreadChrome"
-import type { WorkGroupViewState } from "~/components/chat/Timeline"
+import { newWorkGroupViewState } from "~/components/chat/Timeline"
 import { channelToneName } from "~/lib/glyph"
 import { cn } from "~/lib/utils"
 import {
-  clearThreadDock,
   isThreadWorking,
   stopSubagent,
   useSessionById,
@@ -33,7 +32,7 @@ import {
   useThreadSubagents,
   warmThread,
 } from "~/state/app-store"
-import { ThreadErrorBanner } from "~/chat/cards"
+import { ThreadErrorBanner } from "~/chat/cards/ThreadErrorBanner"
 import { openLightbox } from "~/chat/lightbox-state"
 import { ChatHeader } from "./ChatHeader"
 import { CommittedList } from "./CommittedList"
@@ -62,7 +61,6 @@ export function Transcript({
   renderComposer,
   renderSurface,
   onOpenFile,
-  onOpenArtifact,
   onOpenThread,
   className,
 }: TranscriptProps) {
@@ -85,10 +83,15 @@ export function Transcript({
   const jumpTimerRef = useRef<number | undefined>(undefined)
   const showPillTimerRef = useRef<number | undefined>(undefined)
 
-  useEffect(() => {
+  const [followSession, setFollowSession] = useState(sessionId)
+  if (followSession !== sessionId) {
+    setFollowSession(sessionId)
     setFollowing(true)
     setScrolledUp(false)
-    followingRef.current = true
+  }
+
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- clears the jump and pill timers, and the jump in flight, when the session changes or unmounts
+  useEffect(() => {
     jumpingToBottomRef.current = false
     if (jumpTimerRef.current !== undefined) window.clearTimeout(jumpTimerRef.current)
     if (showPillTimerRef.current !== undefined) window.clearTimeout(showPillTimerRef.current)
@@ -215,6 +218,7 @@ export function Transcript({
   }, [scrollToEndImmediate])
 
   // Preserve reading line across container width changes when scrolled up (t3code preserveReadingPosition).
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- keeps the reading position on the scroll element while not following
   useEffect(() => {
     if (!scrollElement) return
     const stop = preserveReadingPosition(scrollElement, () => !followingRef.current)
@@ -283,13 +287,6 @@ export function Transcript({
     [sessionId],
   )
 
-  // Clear thread dock state when switching away or unmounting.
-  useEffect(() => {
-    return () => {
-      clearThreadDock(sessionId)
-    }
-  }, [sessionId])
-
   // Shared WorkLog / TurnFold disclosure state across CommittedList and LiveTurn so
   // expanding a live step or thought persists seamlessly when the turn commits.
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(
@@ -299,20 +296,15 @@ export function Transcript({
   const [expandedAttemptIds, setExpandedAttemptIds] = useState<ReadonlySet<RunAttemptId>>(
     () => new Set(),
   )
-  const workGroupViewStateRef = useRef<WorkGroupViewState>({
-    scrollPositions: new Map(),
-    expandedEntries: new Set(),
-  })
-
-  useEffect(() => {
+  const [workGroupViewState, setWorkGroupViewState] = useState(newWorkGroupViewState)
+  const [disclosureSession, setDisclosureSession] = useState(sessionId)
+  if (disclosureSession !== sessionId) {
+    setDisclosureSession(sessionId)
     setExpandedWorkGroupIds(new Set())
     setExpandedRunIds(new Set())
     setExpandedAttemptIds(new Set())
-    workGroupViewStateRef.current = {
-      scrollPositions: new Map(),
-      expandedEntries: new Set(),
-    }
-  }, [sessionId])
+    setWorkGroupViewState(newWorkGroupViewState())
+  }
 
   const onToggleWorkGroup = useCallback(
     (groupId: string, rowId: string) => {
@@ -362,7 +354,7 @@ export function Transcript({
       expandedWorkGroupIds,
       expandedRunIds,
       expandedAttemptIds,
-      workGroupViewState: workGroupViewStateRef.current,
+      workGroupViewState,
       onToggleWorkGroup,
       onToggleTurnFold,
       onToggleAttemptFold,
@@ -376,6 +368,7 @@ export function Transcript({
       onToggleTurnFold,
       onToggleWorkEntry,
       onToggleWorkGroup,
+      workGroupViewState,
     ],
   )
 
@@ -384,13 +377,6 @@ export function Transcript({
       onOpenFile?.(file)
     },
     [onOpenFile],
-  )
-
-  const handleOpenArtifact = useCallback(
-    (artifactId: string, title?: string) => {
-      onOpenArtifact?.(artifactId, title)
-    },
-    [onOpenArtifact],
   )
 
   const listHeaderContent = useMemo(() => {
@@ -447,7 +433,6 @@ export function Transcript({
       <CommittedList
         sessionId={sessionId}
         listRef={listRef}
-        scrollRef={scrollRef}
         topPadding={56}
         disclosure={sharedDisclosure}
         followEnd={following}
@@ -461,10 +446,8 @@ export function Transcript({
         renderMarkdown={renderMarkdown}
         renderSurface={renderSurface}
         onOpenFile={handleOpenFile}
-        onOpenArtifact={handleOpenArtifact}
         onOpenThread={onOpenThread}
         onOpenImage={handleOpenImage}
-        onPreserveDisclosure={preserveDisclosure}
         onRowsResize={handleRowsResize}
       />
 

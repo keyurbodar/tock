@@ -1,3 +1,6 @@
+import { AlertCircleIcon, ArrowExpand01Icon, ArrowRight01Icon, Cancel01Icon, CenterFocusIcon, CodeIcon, Copy01Icon, Delete02Icon, Download01Icon, MinusSignIcon, PauseIcon, PlayIcon, PlusSignIcon, Table01Icon, TextWrapIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons"
+import { useFlash } from "~/hooks/useFlash"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   Suspense,
   useCallback,
@@ -11,25 +14,6 @@ import {
 } from "react"
 import { createPortal } from "react-dom"
 import { formatAttachmentSize } from "@kiko/client/chat/attachmentFormat"
-import {
-  AlertCircle,
-  Check,
-  ChevronRight,
-  Code2,
-  Copy,
-  Download,
-  Eye,
-  Maximize2,
-  Minus,
-  Pause,
-  Play,
-  Plus,
-  Scan,
-  Table2,
-  Trash2,
-  WrapText,
-  X,
-} from "lucide-react"
 import { lang } from "sugar-high/lang"
 import {
   previewDelimiter,
@@ -39,26 +23,26 @@ import {
   type RenderedMode,
 } from "~/chat/composer/preview-kind"
 import { isLightboxOpen, openLightbox } from "~/chat/lightbox-state"
-import { ChatMarkdown } from "~/chat/markdown"
+import { ChatMarkdown } from "~/chat/markdown/ChatMarkdown"
 import { decodeText, maskFrontmatter, parseDelimited } from "~/chat/preview-read"
 import { AttachmentImage } from "~/components/chat/AttachmentImage"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import type { OfficeDocumentKind } from "~/components/files/OfficeViewer"
-import { toast } from "~/components/ui"
+import { toast } from "~/components/ui/toast"
 import { Button, IconButton } from "~/components/ui/button"
 import { Slider } from "~/components/ui/controls"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
 import { behavior } from "~/lib/behavior"
 import { writeTextToClipboard } from "~/lib/clipboard"
 import { highlightCode, SUGAR_HIGH } from "~/lib/code-highlight"
-import { lazyWithRetry } from "~/lib/lazyWithRetry"
+import { lazyChunk } from "~/lib/chunkReloadGuard"
 import { limits } from "~/lib/limits"
 import { cn } from "~/lib/utils"
 
-const PdfViewer = lazyWithRetry(() => import("~/components/files/PdfViewer"))
-const MermaidViewer = lazyWithRetry(() => import("~/components/files/MermaidViewer"))
-const OfficeViewer = lazyWithRetry(() => import("~/components/files/OfficeViewer"))
-const BinaryViewer = lazyWithRetry(() => import("~/components/files/BinaryViewer"))
+const PdfViewer = lazyChunk(() => import("~/components/files/PdfViewer"))
+const MermaidViewer = lazyChunk(() => import("~/components/files/MermaidViewer"))
+const OfficeViewer = lazyChunk(() => import("~/components/files/OfficeViewer"))
+const BinaryViewer = lazyChunk(() => import("~/components/files/BinaryViewer"))
 
 function isOfficeDocumentKind(kind: PreviewKind): kind is OfficeDocumentKind {
   return (
@@ -169,7 +153,7 @@ function FileFailureBand({
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center" role="alert">
       <span className="grid size-10 place-items-center rounded-lg bg-neutral text-secondary">
-        <AlertCircle className="size-4" aria-hidden="true" />
+        <AppIcon icon={AlertCircleIcon} className="size-4" aria-hidden="true" />
       </span>
       <p className="max-w-md text-body text-secondary wrap-anywhere">{message}</p>
       <Button type="button" size="xs" variant="ghost" onClick={onRetry}>
@@ -198,6 +182,7 @@ function LargeTextViewer({
   const [viewHeight, setViewHeight] = useState(600)
   const [wrapLimit, setWrapLimit] = useState(2000)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a ResizeObserver keeps the view height in step with the scroll container
   useLayoutEffect(() => {
     const node = scrollRef.current
     if (!node) return
@@ -431,6 +416,7 @@ function ImagePreviewBody({
   const [viewport, setViewport] = useState({ width: 0, height: 0 })
   const [zoom, setZoom] = useState<number | null>(null)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a ResizeObserver keeps the viewport size in step with the host node
   useLayoutEffect(() => {
     const node = hostRef.current
     if (!node) return
@@ -496,7 +482,7 @@ function ImagePreviewBody({
             disabled={!natural.width || scale <= 0.05}
             onClick={() => changeZoom(1 / 1.25)}
           >
-            <Minus className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={MinusSignIcon} className="size-3.5" aria-hidden="true" />
           </IconButton>
           <span className="min-w-10 text-center tabular-nums">{Math.round(scale * 100)}%</span>
           <IconButton
@@ -506,7 +492,7 @@ function ImagePreviewBody({
             disabled={!natural.width || scale >= 8}
             onClick={() => changeZoom(1.25)}
           >
-            <Plus className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={PlusSignIcon} className="size-3.5" aria-hidden="true" />
           </IconButton>
           <IconButton
             size="icon-xs"
@@ -515,7 +501,7 @@ function ImagePreviewBody({
             aria-pressed={zoom === null ? "true" : "false"}
             onClick={() => setZoom(null)}
           >
-            <Scan className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={CenterFocusIcon} className="size-3.5" aria-hidden="true" />
           </IconButton>
           <IconButton
             size="icon-xs"
@@ -523,7 +509,7 @@ function ImagePreviewBody({
             label="Expand image"
             onClick={(event) => handleExpand(event.currentTarget)}
           >
-            <Maximize2 className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={ArrowExpand01Icon} className="size-3.5" aria-hidden="true" />
           </IconButton>
         </div>
       </div>
@@ -636,6 +622,7 @@ function FontPreview({
 }) {
   const [doc, setDoc] = useState<string | null>(null)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- loads the font file through the FontFace API with a timeout, dropping stale loads
   useEffect(() => {
     let cancelled = false
     const timer = window.setTimeout(() => {
@@ -887,7 +874,7 @@ function AudioPreview({
           else el.pause()
         }}
       >
-        {playing ? <Pause className="size-4" aria-hidden="true" /> : <Play className="size-4" aria-hidden="true" />}
+        {playing ? <AppIcon icon={PauseIcon} className="size-4" aria-hidden="true" /> : <AppIcon icon={PlayIcon} className="size-4" aria-hidden="true" />}
       </IconButton>
       <Slider
         label="Seek"
@@ -969,6 +956,7 @@ function TextBackedBody({
   const reportText = useEffectEvent((text: string, truncated: boolean) => onText(text, truncated))
   const reportFail = useEffectEvent((message: string) => onFail(message))
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- reads the Blob as text, dropping a stale read when the file changes
   useEffect(() => {
     let cancelled = false
     setContent(null)
@@ -1098,21 +1086,16 @@ export function AttachmentFilePreview({
   const [failure, setFailure] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [content, setContent] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
+  const [copied, flashCopied] = useFlash(behavior.ackMs)
   const [saving, setSaving] = useState(false)
-  const copyTimerRef = useRef<number | undefined>(undefined)
 
-  useEffect(() => {
+  const [shown, setShown] = useState({ name, url, blob })
+  if (shown.name !== name || shown.url !== url || shown.blob !== blob) {
+    setShown({ name, url, blob })
     setRendered(true)
     setFailure(null)
     setContent(null)
-  }, [name, url, blob])
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
-    }
-  }, [])
+  }
 
   const handleFail = useCallback((message: string) => {
     setFailure(message)
@@ -1149,9 +1132,7 @@ export function AttachmentFilePreview({
       failure: `Couldn’t copy ${name}`,
     }).then(
       () => {
-        setCopied(true)
-        if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
-        copyTimerRef.current = window.setTimeout(() => setCopied(false), behavior.ackMs)
+        flashCopied(true)
       },
       () => {
         toast.error(`Couldn't copy ${name}`)
@@ -1196,11 +1177,11 @@ export function AttachmentFilePreview({
           }}
         >
           {rendered ? (
-            <Code2 className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={CodeIcon} className="size-3.5" aria-hidden="true" />
           ) : mode === "table" ? (
-            <Table2 className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={Table01Icon} className="size-3.5" aria-hidden="true" />
           ) : (
-            <Eye className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={ViewIcon} className="size-3.5" aria-hidden="true" />
           )}
         </FileSurfaceAction>
       ) : null}
@@ -1210,29 +1191,29 @@ export function AttachmentFilePreview({
           pressed={wrap}
           onPress={toggleWrap}
         >
-          <WrapText className="size-3.5" aria-hidden="true" />
+          <AppIcon icon={TextWrapIcon} className="size-3.5" aria-hidden="true" />
         </FileSurfaceAction>
       ) : null}
       {!failure && content !== null ? (
         <FileSurfaceAction label={copied ? "Copied" : "Copy contents"} onPress={handleCopy}>
           {copied ? (
-            <Check className="size-3.5 text-success" aria-hidden="true" />
+            <AppIcon icon={Tick02Icon} className="size-3.5 text-success" aria-hidden="true" />
           ) : (
-            <Copy className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={Copy01Icon} className="size-3.5" aria-hidden="true" />
           )}
         </FileSurfaceAction>
       ) : null}
       <FileSurfaceAction label={saving ? "Preparing file…" : "Save file"} disabled={saving} onPress={handleSave}>
-        <Download className="size-3.5" aria-hidden="true" />
+        <AppIcon icon={Download01Icon} className="size-3.5" aria-hidden="true" />
       </FileSurfaceAction>
       {onRemove ? (
         <FileSurfaceAction label="Remove from draft" onPress={onRemove}>
-          <Trash2 className="size-3.5" aria-hidden="true" />
+          <AppIcon icon={Delete02Icon} className="size-3.5" aria-hidden="true" />
         </FileSurfaceAction>
       ) : null}
       {onClose ? (
         <FileSurfaceAction label="Close" onPress={onClose}>
-          <X className="size-3.5" aria-hidden="true" />
+          <AppIcon icon={Cancel01Icon} className="size-3.5" aria-hidden="true" />
         </FileSurfaceAction>
       ) : null}
     </>
@@ -1249,7 +1230,7 @@ export function AttachmentFilePreview({
           <div className="flex min-w-0 flex-1 items-center gap-1 text-caption">
             <PierreEntryIcon pathValue={name} kind="file" className="me-1 size-4 shrink-0" />
             <span className="shrink-0 px-0.5 text-secondary">{origin ?? "Attachment"}</span>
-            <ChevronRight className="mx-0.5 size-3.5 shrink-0 text-secondary" aria-hidden="true" />
+            <AppIcon icon={ArrowRight01Icon} className="mx-0.5 size-3.5 shrink-0 text-secondary" aria-hidden="true" />
             <span aria-current="page" className="min-w-0 truncate px-0.5 font-medium text-primary">
               {name}
             </span>

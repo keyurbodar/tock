@@ -1,5 +1,53 @@
 import { isChannelIcon, MAIN_THREAD_ID, type ChannelIcon, type ChannelTone, type ThreadMeta } from "@kiko/protocol"
-import { DuetoIcon, type DuetoIconName, type DuetoTintName } from "duetoicons/react"
+import {
+  Airplane01Icon,
+  BarChartHorizontalIcon,
+  BookOpen01Icon,
+  Brain01Icon,
+  BrushCleaningIcon,
+  BubbleChatIcon,
+  Bug01Icon,
+  BulbIcon,
+  Calendar01Icon,
+  CalendarCheckIn01Icon,
+  ChartUpIcon,
+  CheckListIcon,
+  CheckmarkCircle01Icon,
+  Clock01Icon,
+  CloudAngledRainIcon,
+  CodeSquareIcon,
+  ComputerTerminal01Icon,
+  Delete02Icon,
+  DollarCircleIcon,
+  FavouriteIcon,
+  File01Icon,
+  FlashIcon,
+  FlaskConicalIcon,
+  GitPullRequestIcon,
+  Globe02Icon,
+  HashtagIcon,
+  HelpCircleIcon,
+  Image01Icon,
+  Layers01Icon,
+  Luggage01Icon,
+  Mail01Icon,
+  Megaphone01Icon,
+  MapsIcon,
+  NoteEditIcon,
+  PaintBoardIcon,
+  PenTool01Icon,
+  PlayCircleIcon,
+  RefreshIcon,
+  Rocket01Icon,
+  Search01Icon,
+  ShoppingCart01Icon,
+  SparklesIcon,
+  SquareLock01Icon,
+  StarIcon,
+  UserMultipleIcon,
+  Wrench01Icon,
+} from "@hugeicons/core-free-icons"
+import type { IconSvgElement } from "@hugeicons/react"
 import { createElement, type ComponentType, type SVGProps } from "react"
 
 export const DUET_COLOR = {
@@ -28,7 +76,7 @@ const INK: Record<DuetColor, string> = {
   heather: "text-channel-heather-ink",
 }
 
-export const CHANNEL_TONE_CLASSES: Readonly<Record<ChannelTone | "clay", string>> = {
+const CHANNEL_TONE_CLASSES: Readonly<Record<ChannelTone | "clay", string>> = {
   clay: INK.clay,
   sky: INK.cornflower,
   rose: INK.rose,
@@ -41,7 +89,24 @@ export const CHANNEL_TONE_CLASSES: Readonly<Record<ChannelTone | "clay", string>
   plum: INK.clover,
 }
 
-export const CHANNEL_DUETO_TINT: Readonly<Record<ChannelTone | "clay", DuetoTintName>> = {
+/** The two-tone palette each channel tone renders in: an ink stroke and a wash fill at 30% (the Duet tints). */
+type GlyphTint = "clay" | "cornflower" | "rose" | "matcha" | "heather" | "terracotta" | "amber" | "lagoon" | "slate" | "plum"
+
+const GLYPH_TINTS: Readonly<Record<GlyphTint, { readonly ink: string; readonly wash: string }>> = {
+  clay: { ink: "#F19264", wash: "#F18A59" },
+  cornflower: { ink: "#7FB8F4", wash: "#6AABF1" },
+  rose: { ink: "#F08CB5", wash: "#EE7FAC" },
+  matcha: { ink: "#A3CF7A", wash: "#88BD59" },
+  heather: { ink: "#B6A9F4", wash: "#A89AF0" },
+  terracotta: { ink: "#F07F52", wash: "#E36436" },
+  amber: { ink: "#F6C453", wash: "#EDAE24" },
+  lagoon: { ink: "#52CBE0", wash: "#2CB6CF" },
+  slate: { ink: "#A8B6C8", wash: "#8C9DB5" },
+  plum: { ink: "#D598EA", wash: "#C278DB" },
+}
+const WASH_OPACITY = 0.3
+
+const CHANNEL_GLYPH_TINT: Readonly<Record<ChannelTone | "clay", GlyphTint>> = {
   clay: "clay",
   sky: "cornflower",
   rose: "rose",
@@ -69,50 +134,53 @@ export const CHANNEL_PIN_TINT_VAR: Readonly<Record<ChannelTone | "clay", string>
 
 export const inkOf = (color: DuetColor) => INK[color]
 
-const DUETO_SLUG_MAP: Readonly<Record<ChannelIcon, DuetoIconName>> = {
-  code: "duet-code-window",
-  "calendar-check": "duet-calendar",
-  "chart-line-up": "duet-trending-up",
-  hash: "duet-hashtag",
-  globe: "duet-globe",
-  broom: "duet-broom",
-  "currency-dollar": "duet-dollar-sign",
-  "airplane-tilt": "duet-plane",
-  palette: "duet-palette",
-  sparkle: "duet-sparkle",
-  "git-pull-request": "duet-pull-request",
-  flask: "duet-flask",
-  "note-pencil": "duet-edit",
-  "cloud-rain": "duet-cloud",
-  "calendar-blank": "duet-calendar",
-  "magnifying-glass": "duet-search",
-  bug: "duet-bug",
-  "rocket-launch": "duet-rocket-launch",
-  lightbulb: "duet-smart-bulb",
-  "chat-circle": "duet-chat",
-  "list-checks": "duet-checklist",
-  "file-text": "duet-file-text",
-  image: "duet-file-image",
-  "pencil-simple": "duet-pen-tool",
-  "check-circle": "duet-check-circle",
-  lightning: "duet-bolt",
-  "arrow-clockwise": "duet-refresh",
-  play: "duet-play-circle",
-  "map-trifold": "duet-map-folded",
-  "suitcase-rolling": "duet-suitcase",
-  "chart-bar": "duet-bar-chart-h",
-  "envelope-simple": "duet-email",
-  "lock-simple": "duet-lock",
-  trash: "duet-trash-bin",
-  wrench: "duet-wrench-spanner",
-  question: "duet-help-circle",
-  "book-open": "duet-book",
-  "terminal-window": "duet-terminal",
-  "shopping-cart": "duet-shopping-cart",
-  heart: "duet-heart",
-  star: "duet-star",
-  clock: "duet-clock",
-  users: "duet-people",
+/** Each channel icon's Hugeicons glyph. */
+const CHANNEL_GLYPHS: Readonly<Record<ChannelIcon, IconSvgElement>> = {
+  megaphone: Megaphone01Icon,
+  brain: Brain01Icon,
+  code: CodeSquareIcon,
+  "calendar-check": CalendarCheckIn01Icon,
+  "chart-line-up": ChartUpIcon,
+  hash: HashtagIcon,
+  globe: Globe02Icon,
+  broom: BrushCleaningIcon,
+  "currency-dollar": DollarCircleIcon,
+  "airplane-tilt": Airplane01Icon,
+  palette: PaintBoardIcon,
+  sparkle: SparklesIcon,
+  "git-pull-request": GitPullRequestIcon,
+  flask: FlaskConicalIcon,
+  "note-pencil": NoteEditIcon,
+  "cloud-rain": CloudAngledRainIcon,
+  "calendar-blank": Calendar01Icon,
+  "magnifying-glass": Search01Icon,
+  bug: Bug01Icon,
+  "rocket-launch": Rocket01Icon,
+  lightbulb: BulbIcon,
+  "chat-circle": BubbleChatIcon,
+  "list-checks": CheckListIcon,
+  "file-text": File01Icon,
+  image: Image01Icon,
+  "pencil-simple": PenTool01Icon,
+  "check-circle": CheckmarkCircle01Icon,
+  lightning: FlashIcon,
+  "arrow-clockwise": RefreshIcon,
+  play: PlayCircleIcon,
+  "map-trifold": MapsIcon,
+  "suitcase-rolling": Luggage01Icon,
+  "chart-bar": BarChartHorizontalIcon,
+  "envelope-simple": Mail01Icon,
+  "lock-simple": SquareLock01Icon,
+  trash: Delete02Icon,
+  wrench: Wrench01Icon,
+  question: HelpCircleIcon,
+  "book-open": BookOpen01Icon,
+  "terminal-window": ComputerTerminal01Icon,
+  "shopping-cart": ShoppingCart01Icon,
+  heart: FavouriteIcon,
+  star: StarIcon,
+  clock: Clock01Icon,
+  users: UserMultipleIcon,
 }
 
 export type ChannelIconComponent = ComponentType<
@@ -122,25 +190,45 @@ export type ChannelIconComponent = ComponentType<
   }
 >
 
+/** A closed shape takes the wash: a path that ends in Z, or a circle, rect, ellipse or polygon. */
+const isClosed = ([tag, attrs]: IconSvgElement[number]): boolean =>
+  tag === "circle" || tag === "rect" || tag === "ellipse" || tag === "polygon" || (tag === "path" && /z\s*$/i.test(String(attrs.d ?? "")))
+
 const componentCache = new Map<string, ChannelIconComponent>()
 
-function getDuetoComponent(slug: DuetoIconName, tint?: DuetoTintName): ChannelIconComponent {
-  const key = `${slug}:${tint ?? "default"}`
+/**
+ * A Hugeicons glyph drawn two-tone like the Duet channel icons it replaces: a 30% wash fill under its closed shapes and
+ * the stroke in the tint's ink. An explicit `color` paints both layers.
+ */
+function glyphComponent(glyph: IconSvgElement, tint?: GlyphTint): ChannelIconComponent {
+  const key = `${CHANNEL_GLYPH_KEYS.get(glyph) ?? "x"}:${tint ?? "currentColor"}`
   const cached = componentCache.get(key)
   if (cached) return cached
-  const Comp: ChannelIconComponent = ({ size, className, ...rest }) =>
-    createElement(DuetoIcon, {
-      icon: slug,
-      ...(tint ? { tint } : {}),
-      theme: "dark",
-      size: size ?? 18,
-      className,
-      ...rest,
-    })
-  Comp.displayName = `Dueto(${slug})`
+  const Comp: ChannelIconComponent = ({ size = 18, strokeWidth = 1.5, color, ...rest }) => {
+    const ink = color ?? (tint ? GLYPH_TINTS[tint].ink : "currentColor")
+    const wash = color ?? (tint ? GLYPH_TINTS[tint].wash : "currentColor")
+    const layer = (fill: boolean) =>
+      glyph.map(([tag, { key: shapeKey, stroke: _stroke, strokeWidth: _width, ...attrs }], index) =>
+        fill
+          ? isClosed(glyph[index]!)
+            ? createElement(tag, { ...attrs, key: shapeKey ?? index, fill: wash, stroke: "none" })
+            : null
+          : createElement(tag, { ...attrs, key: shapeKey ?? index, fill: "none", stroke: ink, strokeWidth }),
+      )
+    return createElement(
+      "svg",
+      { xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 24 24", width: size, height: size, fill: "none", "aria-hidden": true, ...rest },
+      createElement("g", { key: "wash", opacity: WASH_OPACITY }, layer(true)),
+      createElement("g", { key: "ink" }, layer(false)),
+    )
+  }
+  Comp.displayName = `ChannelGlyph(${key})`
   componentCache.set(key, Comp)
   return Comp
 }
+
+const CHANNEL_GLYPH_KEYS = new Map<IconSvgElement, string>(Object.entries(CHANNEL_GLYPHS).map(([name, glyph]) => [glyph, name]))
+CHANNEL_GLYPH_KEYS.set(Layers01Icon, "main")
 
 const FALLBACK_GLYPHS: readonly { readonly icon: ChannelIcon; readonly tone: ChannelTone }[] = [
   { icon: "code", tone: "sky" },
@@ -156,8 +244,6 @@ const FALLBACK_GLYPHS: readonly { readonly icon: ChannelIcon; readonly tone: Cha
 
 export interface ChannelGlyph {
   readonly icon: ChannelIcon
-  readonly slug: DuetoIconName
-  readonly duetoTint: DuetoTintName
   readonly pinTintVar: string
   readonly Icon: ChannelIconComponent
   readonly tone: ChannelTone | "clay"
@@ -166,20 +252,16 @@ export interface ChannelGlyph {
 
 function buildGlyph(icon: ChannelIcon, tone: ChannelTone | null): ChannelGlyph {
   const resolvedTone: ChannelTone | "clay" = tone ?? "clay"
-  const slug = DUETO_SLUG_MAP[icon]
-  const duetoTint = CHANNEL_DUETO_TINT[resolvedTone]
   return {
     icon,
-    slug,
-    duetoTint,
     pinTintVar: CHANNEL_PIN_TINT_VAR[resolvedTone],
-    Icon: getDuetoComponent(slug, duetoTint),
+    Icon: glyphComponent(CHANNEL_GLYPHS[icon], CHANNEL_GLYPH_TINT[resolvedTone]),
     tone: resolvedTone,
     hue: CHANNEL_TONE_CLASSES[resolvedTone],
   }
 }
 
-export function glyphFor(id: string): ChannelGlyph {
+function glyphFor(id: string): ChannelGlyph {
   const idx = [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % FALLBACK_GLYPHS.length
   const picked = FALLBACK_GLYPHS[idx]!
   return buildGlyph(picked.icon, picked.tone)
@@ -192,10 +274,8 @@ export function glyphOf(session: {
   if (session.id === MAIN_THREAD_ID) {
     return {
       icon: "hash",
-      slug: "duet-layers",
-      duetoTint: "rose",
       pinTintVar: "var(--yk-tint-rose)",
-      Icon: getDuetoComponent("duet-layers", "rose"),
+      Icon: glyphComponent(Layers01Icon, "rose"),
       tone: "clay",
       hue: INK.clay,
     }
@@ -210,15 +290,9 @@ export function channelIconComponent(
   icon: ChannelIcon | string | null | undefined,
   id?: string,
 ): ChannelIconComponent {
-  if (id === MAIN_THREAD_ID) return getDuetoComponent("duet-layers", "rose")
-  if (icon && isChannelIcon(icon)) return getDuetoComponent(DUETO_SLUG_MAP[icon])
-  return id ? glyphFor(id).Icon : getDuetoComponent("duet-hashtag")
-}
-
-export function channelToneClass(tone: ChannelTone | null | undefined, id?: string): string {
-  if (id === MAIN_THREAD_ID) return INK.clay
-  if (tone) return CHANNEL_TONE_CLASSES[tone]
-  return id ? glyphFor(id).hue : INK.clay
+  if (id === MAIN_THREAD_ID) return glyphComponent(Layers01Icon, "rose")
+  if (icon && isChannelIcon(icon)) return glyphComponent(CHANNEL_GLYPHS[icon])
+  return id ? glyphFor(id).Icon : glyphComponent(HashtagIcon)
 }
 
 export function channelToneName(

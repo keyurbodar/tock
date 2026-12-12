@@ -1,0 +1,404 @@
+import type {
+  CatalogItem,
+  CatalogItemKind,
+  CatalogSourceRecord,
+  PluginRecord,
+} from "@kiko/protocol";
+import type { McpServerView, SkillRecord } from "../types.js";
+import { hostOf, isOfficialRegistryEndpoint, parseMcpJsonConnectors } from "./catalog-shared.js";
+import {
+  canonicalizeCategories,
+  canonicalizeCategory,
+  UPPERCASE_WORDS,
+} from "./catalog-categories.js";
+import * as Schema from "effect/Schema";
+import { decodeJsonOr } from "../platform/Json.js";
+
+/** Pure normalisation of upstream catalog payloads (registries, marketplaces, Composio) into catalog items. */
+export const SOURCE_COLUMNS =
+  "id, kind, label, url, enabled, etag, cached_json, fetched_at, last_error, commit_sha, auto_sync, warning_count";
+export const CATALOG_TTL_MS = 15 * 60_000;
+export const COMPOSIO_CONNECT_MCP_URL = "https://connect.composio.dev/mcp";
+export const COMPOSIO_TOOLKITS_URL = "https://backend.composio.dev/api/v3.1/toolkits";
+const COMPOSIO_DOCS_URL = "https://docs.composio.dev";
+export const COMPOSIO_MAX_PAGES = 2;
+
+export type FetchSourceResult =
+  | { notModified: true; etag: string | null; commitSha?: string | null; warningCount?: number }
+  | {
+      notModified: false;
+      items: CatalogItem[];
+      etag: string | null;
+      note?: string | null;
+      commitSha?: string | null;
+      warningCount?: number;
+    };
+
+export interface ComposioToolkitApiItem {
+  name?: unknown;
+  slug?: unknown;
+  no_auth?: unknown;
+  auth_schemes?: unknown;
+  composio_managed_auth_schemes?: unknown;
+  meta?: {
+    tools_count?: unknown;
+    description?: unknown;
+    logo?: unknown;
+    app_url?: unknown;
+    categories?: unknown;
+  };
+}
+
+export interface ComposioToolkitsApiResponse {
+  items?: unknown;
+  next_cursor?: unknown;
+}
+
+export function extractAuthorName(raw: unknown): string | undefined {
+  if (typeof raw === "string" && raw.trim()) return raw.trim();
+  if (raw && typeof raw === "object") {
+    const name = (raw as { name?: unknown }).name;
+    if (typeof name === "string" && name.trim()) return name.trim();
+  }
+  return undefined;
+}
+
+export function humanizePluginName(rawName: string, slug: string): string {
+  const trimmed = rawName.trim() || slug.trim();
+  if (!trimmed) return slug;
+  const isRawSlugLike = trimmed === slug || /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/.test(trimmed);
+  if (!isRawSlugLike) return trimmed;
+  const words = trimmed
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((word) => {
+      const lower = word.toLowerCase();
+      if (UPPERCASE_WORDS.has(lower)) return lower.toUpperCase();
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    });
+  return words.length > 0 ? words.join(" ") : trimmed;
+}
+
+export function normalizeComposioToolkits(
+  source: CatalogSourceRecord,
+  body: ComposioToolkitsApiResponse,
+): CatalogItem[] {
+  const list = Array.isArray(body.items) ? (body.items as ComposioToolkitApiItem[]) : [];
+  const items: CatalogItem[] = [];
+  const seen = new Set<string>();
+  for (const raw of list) {
+    if (!raw || typeof raw !== "object") continue;
+    const rawSlug = typeof raw.slug === "string" ? raw.slug.trim() : "";
+    const rawName = typeof raw.name === "string" ? raw.name.trim() : "";
+    if (!rawSlug && !rawName) continue;
+    const slug = slugify(rawSlug || rawName);
+    if (!slug || slug === "composio") continue;
+    const id = `composio:${slug}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const meta = raw.meta && typeof raw.meta === "object" ? raw.meta : undefined;
+    const description =
+      typeof meta?.description === "string" ? meta.description.trim().slice(0, 240) : "";
+    const logoUrl =
+      typeof meta?.logo === "string" && meta.logo.trim().startsWith("https://")
+        ? meta.logo.trim()
+        : undefined;
+    const websiteUrl =
+      typeof meta?.app_url === "string" &&
+      (meta.app_url.trim().startsWith("https://") || meta.app_url.trim().startsWith("http://"))
+        ? meta.app_url.trim()
+        : undefined;
+    const toolCount =
+      typeof meta?.tools_count === "number" && Number.isFinite(meta.tools_count)
+        ? meta.tools_count
+        : undefined;
+    const rawSchemes = Array.isArray(raw.auth_schemes)
+      ? raw.auth_schemes.filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+      : Array.isArray(raw.composio_managed_auth_schemes)
+        ? raw.composio_managed_auth_schemes.filter(
+            (s): s is string => typeof s === "string" && s.trim().length > 0,
+          )
+        : [];
+    const authSchemes = [...new Set(rawSchemes.map((s) => s.trim().toUpperCase()))];
+    const isNoAuth =
+      raw.no_auth === true ||
+      (authSchemes.length > 0 && authSchemes.every((s) => s === "NO_AUTH" || s === "NONE"));
+    const hasOAuth = authSchemes.some((s) => s === "OAUTH2" || s === "OAUTH1");
+    const hasKeyAuth = authSchemes.some(
+      (s) => s === "API_KEY" || s === "BEARER_TOKEN" || s === "BASIC" || s === "BASIC_WITH_JWT",
+    );
+    const authMode = isNoAuth ? "none" : hasOAuth ? "oauth" : hasKeyAuth ? "headers" : "oauth";
+
+    items.push({
+      id,
+      slug,
+      kind: "connector",
+      name: rawName || rawSlug,
+      description,
+      publisher: "Composio",
+      verified: true,
+      official: true,
+      categories: canonicalizeCategories(meta?.categories),
+      sourceId: source.id,
+      sourceLabel: source.label,
+      connectorUrl: COMPOSIO_CONNECT_MCP_URL,
+      authMode,
+      ...(authSchemes.length > 0 ? { authSchemes } : {}),
+      docsUrl: COMPOSIO_DOCS_URL,
+      ...(websiteUrl ? { websiteUrl } : {}),
+      ...(logoUrl ? { logoUrl } : {}),
+      ...(toolCount !== undefined ? { toolCount } : {}),
+    });
+  }
+  return items;
+}
+
+export function redactSecrets(text: string, secrets: readonly (string | undefined)[]): string {
+  let out = text;
+  for (const secret of secrets) {
+    const trimmed = secret?.trim();
+    if (trimmed) {
+      out = out.split(trimmed).join("[redacted]");
+    }
+  }
+  return out;
+}
+
+export interface SourceRow extends CatalogSourceRecord {
+  cachedJson: string | null;
+}
+
+export interface CatalogStoreDeps {
+  readonly listMcpViews: () => McpServerView[];
+  readonly listConnectedComposioToolkits?: () => readonly string[];
+  readonly syncComposioConnectedToolkits?: (
+    candidateSlugs: readonly string[],
+  ) => Promise<readonly string[]>;
+  readonly listPlugins: () => PluginRecord[];
+  readonly listSkills: () => SkillRecord[];
+  readonly uninstallPluginsBySource?: (sourceId: string) => number;
+}
+
+const GITHUB_SHORTHAND_RE = /^([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,38}))\/([a-zA-Z0-9_.-]+?)(?:\.git)?$/;
+
+function normalizeSourceUrlInput(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed.includes("://")) {
+    const short = trimmed.match(GITHUB_SHORTHAND_RE);
+    if (short) {
+      const owner = short[1]!;
+      const repo = short[2]!;
+      if (owner.toLowerCase() !== "localhost" && repo !== "." && repo !== "..") {
+        return `https://github.com/${owner}/${repo}`;
+      }
+    }
+    if (trimmed.startsWith("github.com/")) {
+      return `https://${trimmed.replace(/\.git$/, "")}`;
+    }
+  }
+  return trimmed;
+}
+
+export function validateSourceUrl(url: string): string {
+  const normalized = normalizeSourceUrlInput(url);
+  let parsed: URL;
+  try {
+    parsed = new URL(normalized);
+  } catch {
+    throw new Error("invalid_catalog_source_url");
+  }
+  const isLocal = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLocal)) {
+    throw new Error("catalog_source_url_must_be_https");
+  }
+  return normalized;
+}
+
+export function slugify(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+const decodeCachedItems = decodeJsonOr(Schema.Array(Schema.Unknown), []);
+
+/** A source's cached items, which this store wrote; a corrupt cache reads as empty. */
+export function parseCachedItems(raw: string | null): CatalogItem[] {
+  return decodeCachedItems(raw) as CatalogItem[];
+}
+
+export function normalizeRegistryServers(
+  source: CatalogSourceRecord,
+  body: { servers?: Array<{ server?: Record<string, unknown> }> },
+): CatalogItem[] {
+  const items: CatalogItem[] = [];
+  const seen = new Set<string>();
+  for (const entry of body.servers ?? []) {
+    const srv = entry?.server;
+    if (!srv || typeof srv.name !== "string" || !Array.isArray(srv.remotes)) continue;
+    const remote = (srv.remotes as Array<Record<string, unknown>>).find(
+      (r) =>
+        (r.type === "streamable-http" || r.type === "sse") &&
+        typeof r.url === "string" &&
+        r.url.startsWith("https://"),
+    );
+    if (!remote || typeof remote.url !== "string") continue;
+    const key = remote.url.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const headers = Array.isArray(remote.headers)
+      ? (remote.headers as Array<Record<string, unknown>>)
+      : [];
+    const hasSecret = headers.some((h) => Boolean(h.isSecret || h.isRequired));
+    const official = isOfficialRegistryEndpoint(srv.name, remote.url);
+    const websiteUrl = typeof srv.websiteUrl === "string" ? srv.websiteUrl : undefined;
+    const repoObj =
+      srv.repository && typeof srv.repository === "object"
+        ? (srv.repository as Record<string, unknown>)
+        : undefined;
+    const repoUrl = typeof repoObj?.url === "string" ? repoObj.url : undefined;
+    const publisher =
+      (srv.name.split("/")[0] ?? "").split(".").reverse().join(".") || hostOf(remote.url);
+    const title =
+      typeof srv.title === "string" && srv.title.trim()
+        ? srv.title.trim()
+        : srv.name.split("/").pop() || srv.name;
+    items.push({
+      id: `connector:${source.id}:${srv.name}`,
+      slug: slugify(srv.name),
+      kind: "connector",
+      name: title,
+      description: typeof srv.description === "string" ? srv.description.trim().slice(0, 240) : "",
+      publisher,
+      verified: official,
+      official,
+      categories: [canonicalizeCategory("MCP Registry")],
+      sourceId: source.id,
+      sourceLabel: source.label,
+      ...(repoUrl ? { repoUrl } : {}),
+      ...(websiteUrl ? { websiteUrl, docsUrl: websiteUrl } : repoUrl ? { docsUrl: repoUrl } : {}),
+      connectorUrl: remote.url,
+      authMode: hasSecret ? "headers" : remote.type === "sse" ? "sse" : "oauth",
+    });
+  }
+  return items;
+}
+
+function resolveMarketplacePluginRepoUrl(
+  rawSource: unknown,
+  ownerRepoUrl: string,
+  explicitRepoUrl?: unknown,
+): string {
+  if (typeof explicitRepoUrl === "string" && explicitRepoUrl.trim()) {
+    return explicitRepoUrl.trim().replace(/\.git$/, "");
+  }
+  const cleanOwner = ownerRepoUrl.replace(/\.git$/, "").replace(/\/+$/, "");
+  if (typeof rawSource === "string") {
+    const trimmed = rawSource.trim();
+    if (/^https?:\/\//i.test(trimmed)) {
+      return trimmed.replace(/\.git$/, "").replace(/\/+$/, "");
+    }
+    const rel = trimmed.replace(/^\.\/+/, "").replace(/^\/+|\/+$/g, "");
+    if (rel && cleanOwner.includes("github.com/")) {
+      return `${cleanOwner}/tree/main/${rel}`;
+    }
+    return cleanOwner;
+  }
+  if (rawSource && typeof rawSource === "object") {
+    const src = rawSource as Record<string, unknown>;
+    const rawUrl = typeof src.url === "string" ? src.url.trim() : "";
+    const rawRepo = typeof src.repo === "string" ? src.repo.trim().replace(/^\/+|\/+$/g, "") : "";
+    const ref = (typeof src.ref === "string" && src.ref.trim()) || "main";
+    const subPath =
+      typeof src.path === "string"
+        ? src.path
+            .trim()
+            .replace(/^\.\/+/, "")
+            .replace(/^\/+|\/+$/g, "")
+        : "";
+    const baseUrl = rawUrl
+      ? rawUrl.replace(/\.git$/, "").replace(/\/+$/, "")
+      : rawRepo
+        ? `https://github.com/${rawRepo}`
+        : cleanOwner;
+    if (subPath && baseUrl.includes("github.com/")) {
+      return `${baseUrl}/tree/${ref}/${subPath}`;
+    }
+    if (baseUrl.includes("github.com/") && ref !== "main" && !baseUrl.includes("/tree/")) {
+      return `${baseUrl}/tree/${ref}`;
+    }
+    return baseUrl;
+  }
+  return cleanOwner;
+}
+
+export function normalizeMarketplacePlugins(
+  source: CatalogSourceRecord,
+  ownerRepoUrl: string,
+  body: Record<string, unknown>,
+): { items: CatalogItem[]; warningCount: number } {
+  const list = Array.isArray(body.plugins)
+    ? body.plugins
+    : Array.isArray(body.items)
+      ? body.items
+      : [];
+  const items: CatalogItem[] = [];
+  let warningCount = 0;
+  for (const raw of list) {
+    if (!raw || typeof raw !== "object") {
+      warningCount += 1;
+      continue;
+    }
+    const rec = raw as Record<string, unknown>;
+    const rawName = typeof rec.name === "string" ? rec.name.trim() : "";
+    if (!rawName) {
+      warningCount += 1;
+      continue;
+    }
+    const slug = slugify(typeof rec.slug === "string" && rec.slug ? rec.slug : rawName);
+    const name = humanizePluginName(rawName, slug);
+    const repoUrl = resolveMarketplacePluginRepoUrl(rec.source, ownerRepoUrl, rec.repoUrl);
+    const kind: CatalogItemKind =
+      rec.kind === "connector" || rec.kind === "skill" || rec.kind === "plugin"
+        ? rec.kind
+        : "plugin";
+    const categories = canonicalizeCategories(rec.categories ?? rec.category, "Other");
+    const connectors = rec.mcpServers
+      ? parseMcpJsonConnectors({ mcpServers: rec.mcpServers })
+      : Array.isArray(rec.connectors)
+        ? (rec.connectors as CatalogItem["connectors"])
+        : undefined;
+    items.push({
+      id: `${kind}:${source.id}:${slug}`,
+      slug,
+      kind,
+      name,
+      description: typeof rec.description === "string" ? rec.description.trim() : "",
+      ...(typeof rec.longDescription === "string" ? { longDescription: rec.longDescription } : {}),
+      publisher:
+        typeof rec.publisher === "string"
+          ? rec.publisher
+          : (extractAuthorName(rec.author) ?? source.label),
+      verified: Boolean(rec.verified ?? source.id.startsWith("default:")),
+      official: Boolean(rec.official ?? source.id.startsWith("default:")),
+      categories,
+      sourceId: source.id,
+      sourceLabel: source.label,
+      repoUrl,
+      ...(typeof rec.version === "string" ? { version: rec.version } : {}),
+      ...(typeof rec.docsUrl === "string" ? { docsUrl: rec.docsUrl } : {}),
+      ...(typeof rec.websiteUrl === "string" ? { websiteUrl: rec.websiteUrl } : {}),
+      ...(typeof rec.connectorUrl === "string" ? { connectorUrl: rec.connectorUrl } : {}),
+      ...(connectors ? { connectors } : {}),
+      ...(Array.isArray(rec.skills) ? { skills: rec.skills as CatalogItem["skills"] } : {}),
+      ...(Array.isArray(rec.tryPrompts)
+        ? { tryPrompts: rec.tryPrompts.filter((p): p is string => typeof p === "string") }
+        : {}),
+    });
+  }
+  return { items, warningCount };
+}

@@ -1,20 +1,13 @@
+import { Copy01Icon, Download01Icon, FolderTreeIcon, PencilEdit01Icon, RefreshIcon, TextWrapIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons"
+import { useFlash } from "~/hooks/useFlash"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { formatAttachmentSize } from "@kiko/client/chat/attachmentFormat"
-import {
-  Check,
-  Copy,
-  Download,
-  Eye,
-  FolderTree,
-  Pencil,
-  RefreshCw,
-  WrapText,
-} from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "~/components/ui/button"
 import { ScrollArea } from "~/components/ui/scroll-area"
 import { toastManager } from "~/components/ui/toast"
 import { writeTextToClipboard } from "~/lib/clipboard"
-import { backendFetch, downloadBackendFile, resolveBackendUrl } from "~/lib/backend-config"
+import { backendBlob, downloadBackendFile, resolveBackendUrl } from "~/lib/backend-config"
 import { cn } from "~/lib/utils"
 import { useStoredFilesQuery } from "~/state/queries"
 import type { WorkspaceFile } from "~/state/workspace-source"
@@ -42,6 +35,7 @@ import {
   useWorkspaceTreeDataQuery,
   useWorkspaceWriteMutation,
 } from "./workspaceRpc"
+import { withStorage } from "~/lib/web-storage"
 
 const FILE_EXPLORER_OPEN_STORAGE_KEY = "kiko.fileExplorerOpen"
 const AUTOSAVE_DEBOUNCE_MS = 500
@@ -62,9 +56,9 @@ export interface FilePreviewPanelProps {
   readonly storedFile?: StoredFileTarget | null
   /** Retained descendant breadcrumb path after navigating up. */
   readonly folderTrail?: string
-  /** Optional initial mode: starts in edit mode when true (e.g. newly created workspace file). */
-  readonly initialEditMode?: boolean
-  readonly onConsumeInitialEditMode?: () => void
+  /** The tab's edit mode, owned by the workspace store so each tab keeps its own. */
+  readonly editing?: boolean
+  readonly onEditingChange?: (editing: boolean) => void
   readonly onOpenFile: (target: FileOpenTarget, tabMode?: "preview" | "kept") => void
   readonly onQuickPeek?: (target: FileOpenTarget, siblings?: readonly FileOpenTarget[]) => void
   readonly onOpenFilePreview?: (wsPath: string) => void
@@ -85,12 +79,7 @@ function readExplorerOpen(): boolean {
 }
 
 function writeExplorerOpen(open: boolean): void {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(FILE_EXPLORER_OPEN_STORAGE_KEY, open ? "true" : "false")
-  } catch {
-    // Ignore storage errors.
-  }
+  withStorage("local", (storage) => storage.setItem(FILE_EXPLORER_OPEN_STORAGE_KEY, open ? "true" : "false"))
 }
 
 function triggerDownload(url: string, filename: string): void {
@@ -114,8 +103,8 @@ export function FilePreviewPanel({
   filePath,
   storedFile = null,
   folderTrail,
-  initialEditMode = false,
-  onConsumeInitialEditMode,
+  editing: tabEditing = false,
+  onEditingChange,
   onOpenFile,
   onQuickPeek,
   onOpenFilePreview,
@@ -126,18 +115,18 @@ export function FilePreviewPanel({
   onPathDeleted,
 }: FilePreviewPanelProps) {
   const isWorkspaceFile = Boolean(filePath)
+  const editing = tabEditing && isWorkspaceFile
   const workspaceReadQuery = useWorkspaceFileReadQuery(filePath)
   const workspaceTreeQuery = useWorkspaceTreeDataQuery()
   const storedFilesQuery = useStoredFilesQuery()
   const writeMutation = useWorkspaceWriteMutation()
 
   const [explorerOpen, setExplorerOpen] = useState<boolean>(readExplorerOpen)
-  const [editing, setEditing] = useState<boolean>(initialEditMode && isWorkspaceFile)
   const [wordWrap, setWordWrap] = useState<boolean>(false)
   const [draft, setDraft] = useState<string>("")
   const [pendingSave, setPendingSave] = useState<boolean>(false)
   const [saveError, setSaveError] = useState<string | null>(null)
-  const [copied, setCopied] = useState<boolean>(false)
+  const [copied, flashCopied] = useFlash(1600)
   const [revealId, setRevealId] = useState<number>(0)
   const [revealedFolderPath, setRevealedFolderPath] = useState<string | null>(null)
   const [storedBlob, setStoredBlob] = useState<Blob | null>(null)
@@ -146,7 +135,6 @@ export function FilePreviewPanel({
   const [storedReloadTick, setStoredReloadTick] = useState<number>(0)
   const [previewActionsSlot, setPreviewActionsSlot] = useState<HTMLDivElement | null>(null)
 
-  const copyTimerRef = useRef<number | undefined>(undefined)
   const coordinatorRef = useRef<FileSaveCoordinator | null>(null)
   const activeFilePathRef = useRef<string | null>(filePath)
   activeFilePathRef.current = filePath
@@ -154,14 +142,12 @@ export function FilePreviewPanel({
   onPendingChangeRef.current = onPendingChange
   const onKeepFileRef = useRef(onKeepFile)
   onKeepFileRef.current = onKeepFile
-  const onConsumeInitialEditModeRef = useRef(onConsumeInitialEditMode)
-  onConsumeInitialEditModeRef.current = onConsumeInitialEditMode
   const writeMutateRef = useRef(writeMutation.mutateAsync)
   writeMutateRef.current = writeMutation.mutateAsync
 
   // Dispose & flush the previous file's FileSaveCoordinator when switching files or unmounting.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- owns the file's autosave coordinator, flushing and disposing it when the file changes
   useEffect(() => {
-    setEditing(false)
     setRevealedFolderPath(null)
     setSaveError(null)
     setPendingSave(false)
@@ -216,13 +202,8 @@ export function FilePreviewPanel({
     }
   }, [filePath])
 
-  useEffect(() => {
-    if (!filePath || !initialEditMode) return
-    setEditing(true)
-    onConsumeInitialEditModeRef.current?.()
-  }, [filePath, initialEditMode])
-
   // Sync loaded server contents into draft when there is no unconfirmed local edit.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- adopts server contents only while the save coordinator holds no unconfirmed edit
   useEffect(() => {
     if (!filePath || workspaceReadQuery.data === undefined) return
     if (coordinatorRef.current?.unconfirmedContents !== null && coordinatorRef.current !== null) {
@@ -239,6 +220,7 @@ export function FilePreviewPanel({
     ? storedFile.url ?? `/api/files/${encodeURIComponent(storedFile.fileId)}`
     : null
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- downloads the stored file blob, aborting on change
   useEffect(() => {
     if (!storedFileId || !storedUrl || filePath) {
       setStoredBlob(null)
@@ -249,11 +231,7 @@ export function FilePreviewPanel({
     const controller = new AbortController()
     setStoredLoading(true)
     setStoredError(null)
-    void backendFetch(storedUrl, { signal: controller.signal })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        return res.blob()
-      })
+    void backendBlob(storedUrl, controller.signal)
       .then((blob) => {
         if (controller.signal.aborted) return
         setStoredBlob(blob)
@@ -268,11 +246,6 @@ export function FilePreviewPanel({
     return () => controller.abort()
   }, [filePath, storedFileId, storedReloadTick, storedUrl])
 
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
-    }
-  }, [])
 
   const { breadcrumbEntries, storedByTreePath, storedRelativePath } = useMemo(() => {
     const map = new Map<string, FileBreadcrumbEntry>()
@@ -376,10 +349,10 @@ export function FilePreviewPanel({
     if (!filePath) return
     if (editing) {
       coordinatorRef.current?.flush()
-      setEditing(false)
+      onEditingChange?.(false)
     } else {
       onKeepFileRef.current?.()
-      setEditing(true)
+      onEditingChange?.(true)
     }
   }
 
@@ -391,9 +364,7 @@ export function FilePreviewPanel({
       failure: `Couldn't copy ${fileName}.`,
     }).then(
       () => {
-        setCopied(true)
-        if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
-        copyTimerRef.current = window.setTimeout(() => setCopied(false), 1600)
+        flashCopied(true)
       },
       (error) => {
         toastManager.add({
@@ -517,12 +488,12 @@ export function FilePreviewPanel({
             >
               {editing ? (
                 <>
-                  <Eye className="size-3.5" />
+                  <AppIcon icon={ViewIcon} className="size-3.5" />
                   <span>Done</span>
                 </>
               ) : (
                 <>
-                  <Pencil className="size-3.5" />
+                  <AppIcon icon={PencilEdit01Icon} className="size-3.5" />
                   <span>Edit</span>
                 </>
               )}
@@ -536,16 +507,16 @@ export function FilePreviewPanel({
                 pressed={wordWrap}
                 onPress={() => setWordWrap((prev) => !prev)}
               >
-                <WrapText className="size-3.5" />
+                <AppIcon icon={TextWrapIcon} className="size-3.5" />
               </FileSurfaceAction>
               <FileSurfaceAction
                 label={copied ? "Copied" : "Copy contents"}
                 onPress={handleCopyContents}
               >
-                {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
+                {copied ? <AppIcon icon={Tick02Icon} className="size-3.5 text-success" /> : <AppIcon icon={Copy01Icon} className="size-3.5" />}
               </FileSurfaceAction>
               <FileSurfaceAction label="Save file" onPress={handleDownload}>
-                <Download className="size-3.5" />
+                <AppIcon icon={Download01Icon} className="size-3.5" />
               </FileSurfaceAction>
             </>
           ) : (
@@ -557,7 +528,7 @@ export function FilePreviewPanel({
             pressed={explorerOpen}
             onPress={toggleExplorer}
           >
-            <FolderTree className="size-3.5" />
+            <AppIcon icon={FolderTreeIcon} className="size-3.5" />
           </FileSurfaceAction>
         </div>
       ) : null}
@@ -580,7 +551,7 @@ export function FilePreviewPanel({
                   {errorMessage(workspaceReadQuery.error, `Could not read ${fileName}.`)}
                 </p>
                 <Button variant="secondary" size="sm" onClick={handleRefresh}>
-                  <RefreshCw className="size-3.5" />
+                  <AppIcon icon={RefreshIcon} className="size-3.5" />
                   <span>Retry</span>
                 </Button>
               </div>
@@ -640,7 +611,7 @@ export function FilePreviewPanel({
                   {storedError ?? `Could not load ${storedFile.name}.`}
                 </p>
                 <Button variant="secondary" size="sm" onClick={handleRefresh}>
-                  <RefreshCw className="size-3.5" />
+                  <AppIcon icon={RefreshIcon} className="size-3.5" />
                   <span>Retry</span>
                 </Button>
               </div>
@@ -680,4 +651,3 @@ export function FilePreviewPanel({
   )
 }
 
-export default FilePreviewPanel

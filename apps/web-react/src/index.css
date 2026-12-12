@@ -1,6 +1,6 @@
 /* Kiko React stylesheet: exact 1:1 Duet CSS from apps/web/src/index.css + cheap GPU backdrop blur & 4-slot fog streaming. */
 @layer theme, base, components, utilities;
-@import "allo-font/allo.css";
+@import "./fonts/allo.css";
 @import "@fontsource-variable/source-serif-4";
 
 @font-face {
@@ -181,9 +181,6 @@
     [data-slot="popover-content"]
   ):focus-visible {
     @apply outline-none ring-0;
-  }
-  :where(svg.lucide[stroke-width="2"]) {
-    stroke-width: 1.75;
   }
   button,
   a,
@@ -1007,9 +1004,6 @@ html[data-still] :is(.tk-chip-slide-in, .tk-roll-in, .tk-viz-in, [data-entering]
   overflow-wrap: anywhere;
 }
 
-:is(.chat-markdown, .composer-tiptap) .chat-markdown-shiki :is(.shiki, .diffs) {
-  background: transparent !important;
-}
 
 /* Plain-text fences override the highlighter's inline foreground colors. */
 :is(.chat-markdown, .composer-tiptap)

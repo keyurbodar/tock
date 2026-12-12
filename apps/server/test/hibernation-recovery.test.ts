@@ -1,5 +1,11 @@
-import { evictDurableObject, runInDurableObject, SELF } from "cloudflare:test";
+import { newChatId } from "@kiko/protocol";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import { describe, expect, it } from "vitest";
+import { domainOf } from "./support/domain.js";
+import type { Threads } from "../src/channels/Threads.js";
+import type { DoRuntime } from "../src/do/runtime.js";
+import { StreamHub } from "../src/do/StreamHub.js";
 import { fauxAssistantMessage, fauxText, fauxToolCall, type MutableModels, fauxProvider } from "@earendil-works/pi-ai";
 import type { ChatEvent } from "@kiko/protocol";
 import type { TockDO } from "../src/do/index.js";
@@ -15,7 +21,7 @@ describe("DO hibernation, eviction, and watch recovery", () => {
   it("persists pi.live across DO eviction so busySessions() stays true and ask.answer resumes via harness.signal", async () => {
     const owner = "hibernation-live@test";
     const kiko = await connect(owner, [askTool()]);
-    const threadId = crypto.randomUUID();
+    const threadId = newChatId();
     await kiko.chat(threadId);
     await kiko.call("chat.send", { sessionId: threadId, text: "start task", operationId: "op-live-1" });
     await until(() => kiko.messages(threadId).then(pendingAsk), "pending ask before eviction");
@@ -54,12 +60,12 @@ describe("DO hibernation, eviction, and watch recovery", () => {
       "idle live state pushed live",
     );
     again.close();
-  }, 30_000);
+  });
 
   it("reconciles a hibernated WebSocket after DO wake without requiring reconnect or refresh", async () => {
     const owner = "hibernation-ws-reconcile@test";
     const kiko = await connect(owner, [fauxAssistantMessage(fauxText("First reply.")), fauxAssistantMessage(fauxText("Second reply."))]);
-    const threadId = crypto.randomUUID();
+    const threadId = newChatId();
     const feed = await kiko.chat(threadId);
 
     // Run turn 1 normally so the WebSocket attachment has chatSubs with seenSeq > 0.
@@ -78,26 +84,19 @@ describe("DO hibernation, eviction, and watch recovery", () => {
     // then invoke restoreSubscribedWatches() (as onStart() does on DO wake).
     await runInDurableObject(kiko.stub, async (instance: TockDO) => {
       const inner = instance as unknown as {
-        stream: {
-          activeWatches: Map<string, { stop(): Promise<void> }>;
-          liveSent: Map<string, string>;
-          restoreSubscribedWatches(): Promise<void>;
-        };
-        threads: { session(id: string): string | undefined };
+        threads: Threads["Service"];
+        domain: DoRuntime;
         harness: { prompt(text: string, opts: { session: string }): Promise<unknown> };
       };
-      const sid = inner.threads.session(threadId)!;
-      for (const watch of inner.stream.activeWatches.values()) {
-        await watch.stop().catch(() => undefined);
-      }
-      inner.stream.activeWatches.clear();
-      inner.stream.liveSent.clear();
+      const sid = inner.domain.runSync(inner.threads.session(threadId))!;
+      // Stopping the watch drops it and every in-memory stream cache of the thread, as an eviction does.
+      await inner.domain.runPromise(StreamHub.use((hub) => hub.stopSessionWatch(sid)));
 
       // Complete a turn while NO watch is attached (exact state when alarm completes before watch re-attach).
       await inner.harness.prompt("unwatched turn", { session: sid });
 
       // Wake reconciliation restores watches and immediately reconciles watch.value to hibernated sockets!
-      await inner.stream.restoreSubscribedWatches();
+      await inner.domain.runPromise(StreamHub.use((hub) => hub.restoreSubscribedWatches));
     });
 
     // The EXISTING WebSocket (never reconnected!) MUST receive the missed reply + idle live state!
@@ -111,12 +110,12 @@ describe("DO hibernation, eviction, and watch recovery", () => {
       "missed reply reconciled onto existing hibernated WebSocket",
     );
     kiko.close();
-  }, 30_000);
+  });
 
-  it("forces a fresh snapshot instead of stale synced when resuming a cursor after DO eviction", async () => {
+  it("resumes a cursor across DO eviction with the deltas committed while unwatched, not a snapshot (C4)", async () => {
     const owner = "hibernation-stale-resume@test";
     const kiko = await connect(owner, [fauxAssistantMessage(fauxText("Before evict.")), fauxAssistantMessage(fauxText("While unwatched."))]);
-    const threadId = crypto.randomUUID();
+    const threadId = newChatId();
     const feed = await kiko.chat(threadId);
     await kiko.call("chat.send", { sessionId: threadId, text: "turn 1", operationId: "op-sr-1" });
     await feed.until(
@@ -140,11 +139,12 @@ describe("DO hibernation, eviction, and watch recovery", () => {
       faux.setResponses([fauxAssistantMessage(fauxText("While unwatched."))]);
       const model = faux.getModel();
       await instance.updateSettings({ model: `${model.provider}/${model.id}` });
-      const sid = (instance as unknown as { threads: { session(id: string): string | undefined } }).threads.session(threadId)!;
+      const sid = domainOf(instance).runSync((instance as unknown as { threads: Threads["Service"] }).threads.session(threadId))!;
       await instance.chatPrompt("turn 2 while unwatched", sid);
     });
 
-    // Raw WS subscribe passing the OLD streamId + seq cursor: server MUST send a fresh snapshot (not just `synced`)!
+    // Raw WS subscribe passing the OLD streamId + seq cursor: the log still covers it, so the server replays the
+    // turn that ran while unwatched as updates instead of resending the whole chat.
     const res = await SELF.fetch("https://kiko.local/ws", {
       headers: { upgrade: "websocket", "x-kiko-owner": owner },
     });
@@ -164,13 +164,14 @@ describe("DO hibernation, eviction, and watch recovery", () => {
       }),
     );
 
-    const freshSnap = await until(
-      () => received.find((ev): ev is Extract<ChatEvent, { type: "snapshot" }> => ev.type === "snapshot"),
-      "fresh snapshot on stale post-eviction cursor",
-    );
-    expect(JSON.stringify(freshSnap.entries)).toContain("While unwatched.");
+    await until(() => received.find((ev) => ev.type === "synced"), "synced after the replay");
+    expect(received.some((ev) => ev.type === "snapshot")).toBe(false);
+    const replayed = received.filter((ev) => ev.type === "update");
+    expect(replayed.length).toBeGreaterThan(0);
+    expect(replayed[0]!.seq).toBe(lastUpdate.seq + 1);
+    expect(JSON.stringify(replayed)).toContain("While unwatched.");
     ws.close();
-  }, 30_000);
+  });
 
   it("compacts duplicate threadIds and stays under Cloudflare 2048-byte WebSocket attachment limit", () => {
     let stored: unknown = null;

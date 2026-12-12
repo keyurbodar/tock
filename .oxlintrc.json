@@ -4,11 +4,72 @@
     "apps/web-react/public/vendor/**"
   ],
   "jsPlugins": [
-    "./packages/lint/index.ts"
+    "./packages/lint/index.ts",
+    "./apps/web-react/lint/index.ts"
   ],
   "rules": {
     "no-unassigned-vars": "off",
     "no-unused-expressions": "off",
-    "no-control-regex": "off"
-  }
+    "no-control-regex": "off",
+    "kiko/effect-run-at-boundary": "error",
+    "kiko/rpc-failure-through-typed-helper": "error"
+  },
+  "overrides": [
+    {
+      "files": ["apps/server/**"],
+      "rules": {
+        "no-unused-vars": "error",
+        "no-explicit-any": "warn"
+      }
+    },
+    {
+      "files": ["apps/server/test/**"],
+      "excludeFiles": ["apps/server/test/support/**"],
+      "rules": {
+        "kiko/self-through-support": "error"
+      }
+    },
+    {
+      "files": ["apps/web-react/src/**/*.tsx", "apps/web-react/src/**/*.ts"],
+      "excludeFiles": ["apps/web-react/src/**/*.test.ts", "apps/web-react/src/**/*.test.tsx"],
+      "rules": {
+        "kiko-web/no-unreasoned-state-sync": "error"
+      }
+    },
+    {
+      "files": ["apps/web-react/src/**", "packages/client/src/**"],
+      "plugins": ["react"],
+      "rules": {
+        "react-hooks/exhaustive-deps": "error",
+        "react/refs": "off",
+        "react/set-state-in-effect": "off",
+        "react/preserve-manual-memoization": "off",
+        "react/immutability": "off",
+        "react/no-did-update-set-state": "off",
+        "react/static-components": "off",
+        "react/purity": "off"
+      }
+    },
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "apps/server/test/**",
+        "scripts/**",
+        "apps/*/scripts/**",
+        "alchemy.run.ts"
+      ],
+      "rules": {
+        "kiko/effect-run-at-boundary": "off"
+      }
+    },
+    {
+      "files": [
+        "apps/web-react/src/fixtures/install.ts"
+      ],
+      "rules": {
+        "kiko/effect-run-at-boundary": "off"
+      }
+    }
+  ]
 }

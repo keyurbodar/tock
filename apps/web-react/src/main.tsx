@@ -1,5 +1,5 @@
 import "./index.css"
-import { QueryClientProvider } from "@tanstack/react-query"
+import { RegistryContext } from "@effect/atom-react"
 import { RouterProvider } from "@tanstack/react-router"
 import { ChannelIcon, ChannelTone, MAIN_THREAD_ID, type NeedsKind } from "@kiko/protocol"
 import * as Schema from "effect/Schema"
@@ -19,17 +19,33 @@ import { installContextChipPalette } from "~/lib/context-chips"
 import { installKeyboardFocusModality } from "~/lib/keyboard-focus"
 import { initTheme } from "~/lib/theme"
 import { CACHE_SCHEMA_VERSION } from "~/lib/idb"
-import { installGlobalChunkRecovery } from "~/lib/lazyWithRetry"
-import { getBackendConfig, subscribeBackendConfig } from "~/lib/backend-config"
-import { KikoAuthProvider, resolveClerkPublishableKey } from "~/lib/clerk"
-import { queryClient } from "~/lib/query-client"
+import { handleChunkLoadErrors, preloadChunk } from "~/lib/chunkReloadGuard"
+import "~/lib/l0"
+import { loadComposer } from "~/lib/route-chunks"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Stream from "effect/Stream"
+import { BackendConfig } from "~/backend/BackendConfig"
+import * as LiveSync from "~/backend/LiveSync"
+import { getBackendConfig } from "~/lib/backend-config"
+import { runtime } from "~/lib/runtime"
+import { AuthBridgeHost } from "~/backend/auth-react"
+import { clerkPublishableKey } from "~/backend/clerk-key"
+import { appRegistry, BackendQueriesContext } from "~/state/query-atoms"
 import { router } from "~/router"
 import { installLiveResize } from "~/shell/resize"
 import { bootApp, noMeta, useAppStore, type Session } from "~/state/app-store"
+import { reportAndNull } from "~/lib/expected"
+import { reloadPage } from "~/lib/reload"
 
 declare global {
   interface Window {
     __kikoBooted?: boolean
+    /** Set by index.html's feature check: the browser is below the build target, and a screen already says so. */
+    __kikoUnsupported?: boolean
+    /** index.html's boot screen: a plain-DOM message with one action, usable before any CSS or module loads. */
+    __kikoShowBootScreen?: (title: string, detail: string, label: string, act: () => void) => void
   }
 }
 
@@ -37,10 +53,8 @@ const fixturesEnabled = import.meta.env.VITE_FIXTURES === "1" || import.meta.env
 const HOT_SNAPSHOT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 function showBootError(err: unknown): void {
-  const rootEl = document.getElementById("app")
-  if (!rootEl) return
-  const msg = err instanceof Error ? err.message : String(err)
-  rootEl.innerHTML = `<div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-primary"><img src="/brand/yuki-fuji.svg" alt="Yuki" class="size-14"/><p class="m-0 text-body font-medium">Yuki hit a startup snag</p><p class="m-0 max-w-[420px] text-footnote text-secondary">${msg.replace(/[<>&]/g, "")}</p><button onclick="location.reload()" class="mt-2 h-[34px] cursor-pointer rounded-sm border-0 bg-accent px-4 text-footnote font-medium text-white">Reload</button></div>`
+  const detail = err instanceof Error && err.message ? err.message : String(err)
+  window.__kikoShowBootScreen?.("Yuki hit a startup snag", detail, "Reload", () => reloadPage("boot-failed"))
 }
 
 const isChannelIcon = Schema.is(ChannelIcon)
@@ -58,7 +72,7 @@ function hydrateFromHotSnapshot(): void {
     clearHotSnapshot()
     return
   }
-  if (resolveClerkPublishableKey() && !getBackendConfig()) {
+  if (clerkPublishableKey() && !getBackendConfig()) {
     clearHotSnapshot()
     return
   }
@@ -125,8 +139,34 @@ function installHotSnapshotSync(): void {
   })
 }
 
+/** The build loads the app stylesheet without blocking first paint (vite/build-guards.ts); React renders once it applies. */
+function appStylesheet(): Promise<void> {
+  const link = document.getElementById("kiko-app-css")
+  if (!(link instanceof HTMLLinkElement) || (link.rel === "stylesheet" && link.sheet)) return Promise.resolve()
+  return new Promise((resolve) => {
+    const done = () => resolve()
+    link.addEventListener("load", () => (link.rel === "stylesheet" ? done() : link.addEventListener("load", done, { once: true })), { once: true })
+    link.addEventListener("error", done, { once: true })
+  })
+}
+
+function seedServiceWorkerCache(): void {
+  const unsent: string[] = []
+  const send = (urls: readonly string[]) => {
+    const worker = navigator.serviceWorker.controller
+    if (worker) worker.postMessage({ type: "loaded-assets", urls })
+    else unsent.push(...urls)
+  }
+  new PerformanceObserver((list) => {
+    const urls = list.getEntries().filter((entry) => (entry as PerformanceResourceTiming).workerStart === 0).map((entry) => entry.name)
+    if (urls.length > 0) send(urls)
+  }).observe({ type: "resource", buffered: true })
+  navigator.serviceWorker.addEventListener("controllerchange", () => send(unsent.splice(0)), { once: true })
+}
+
 async function start(): Promise<void> {
-  installGlobalChunkRecovery()
+  if (window.__kikoUnsupported) return
+  handleChunkLoadErrors()
   initTheme()
   installContextChipPalette()
   installKeyboardFocusModality()
@@ -141,59 +181,40 @@ async function start(): Promise<void> {
   } else {
     hydrateFromHotSnapshot()
     installHotSnapshotSync()
-    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
-      void navigator.serviceWorker
-        .getRegistrations()
-        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
-        .catch(() => undefined)
+    // Production builds ship a versioned shell worker (vite/service-worker.ts): offline reloads still paint from cache.
+    if (import.meta.env.PROD && "serviceWorker" in navigator) {
+      addEventListener(
+        "load",
+        () => {
+          seedServiceWorkerCache()
+          void navigator.serviceWorker.register("/sw.js").catch(reportAndNull)
+        },
+        { once: true },
+      )
     }
   }
 
-  const authEnabled = Boolean(resolveClerkPublishableKey())
-  // Sign-out / disconnect surfaces as a null backend: drop the hot snapshot.
-  subscribeBackendConfig(() => {
-    if (!getBackendConfig()) clearHotSnapshot()
-  })
-
-  let liveBackendStarted = false
-  const canBootLiveBackend = (): boolean => {
-    if (!authEnabled) return true
-    // Auth on: only boot once a backend exists (written by the auth bridge
-    // after sync/deploy for the signed-in user). The bridge masks any
-    // mismatched-owner config before the shell can use it.
-    return Boolean(getBackendConfig())
-  }
-  const startLiveBackend = async (): Promise<void> => {
-    if (liveBackendStarted) return
-    liveBackendStarted = true
-    try {
-      // Await registration before bootApp() so early appEvents are not dropped.
-      await import("./lib/live-sync")
-    } catch (err) {
-      console.error("[boot] Failed to load live-sync, booting anyway:", err)
-    }
-    if (!canBootLiveBackend()) {
-      liveBackendStarted = false
-      waitForBackend()
-      return
-    }
-    bootApp()
-  }
-  const waitForBackend = (): void => {
-    const unsub = subscribeBackendConfig(() => {
-      if (canBootLiveBackend()) {
-        unsub()
-        void startLiveBackend()
-      }
-    })
+  // A returning user's L0 paint is up: fetch the shell and the thread screen now, in parallel with auth (B3).
+  if (window.__kikoL0) {
+    preloadChunk(() => import("~/shell/AppShell"))
+    preloadChunk(() => import("~/chat/ThreadScreen"))
+    preloadChunk(loadComposer)
   }
 
-  if (canBootLiveBackend()) {
-    void startLiveBackend()
-  } else {
-    waitForBackend()
-  }
+  // The app's services start now (B3: the socket dials in parallel with the first render). The store boots once a
+  // backend is known: at once for a returning user's cached config, after onboarding for a new one.
+  runtime.runFork(Layer.launch(LiveSync.layer))
+  runtime.runFork(
+    Effect.flatMap(BackendConfig, (config) =>
+      config.connectionChanges.pipe(
+        Stream.filter((stored) => Option.isSome(stored) || !clerkPublishableKey()),
+        Stream.runHead,
+        Effect.andThen(Effect.sync(bootApp)),
+      ),
+    ),
+  )
 
+  await appStylesheet()
   const rootEl = document.getElementById("app")
   if (rootEl) {
     rootEl.innerHTML = ""
@@ -205,11 +226,12 @@ async function start(): Promise<void> {
     }).render(
       <StrictMode>
         <ErrorBoundary variant="page" label="Kiko">
-          <KikoAuthProvider>
-            <QueryClientProvider client={queryClient}>
+          <AuthBridgeHost />
+          <RegistryContext.Provider value={appRegistry}>
+            <BackendQueriesContext value={true}>
               <RouterProvider router={router} />
-            </QueryClientProvider>
-          </KikoAuthProvider>
+            </BackendQueriesContext>
+          </RegistryContext.Provider>
         </ErrorBoundary>
       </StrictMode>,
     )

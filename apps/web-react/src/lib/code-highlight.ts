@@ -6,7 +6,7 @@ export const SUGAR_HIGH =
   "[--sh-class:var(--cds-text-tint-violet)] [--sh-identifier:var(--cds-text-primary)] [--sh-sign:var(--cds-text-secondary)] [--sh-property:var(--cds-text-secondary)] [--sh-entity:var(--cds-text-tint-blue)] [--sh-jsxliterals:var(--cds-text-primary)] [--sh-string:var(--cds-text-tint-green)] [--sh-keyword:var(--cds-text-tint-red)] [--sh-comment:var(--cds-text-muted)]"
 
 /** The fence's first word, as T3Code's languageOfInfoString: `ts title=a.ts` is ts. */
-export const fenceLanguage = (info: string | null | undefined) => (info ?? "").trim().split(/\s+/)[0]?.toLowerCase() ?? ""
+const fenceLanguage = (info: string | null | undefined) => (info ?? "").trim().split(/\s+/)[0]?.toLowerCase() ?? ""
 
 /** File extensions the highlighter knows, for fences that name a file instead of a language (Synara's codeFence). */
 const EXT: Record<string, string> = {
@@ -44,7 +44,7 @@ const EXT: Record<string, string> = {
 }
 
 /** A fence's info string as Synara's parseCodeFenceInfo reads it: a language, or a file reference (Cursor-style `10:20:path`, or a bare path) with its name, directory and line range. MIT, T3 Tools Inc. */
-export function parseFence(info: string | null | undefined): { language: string; file?: { name: string; dir: string | null; lines: string | null } } {
+function parseFence(info: string | null | undefined): { language: string; file?: { name: string; dir: string | null; lines: string | null } } {
   const raw = (info ?? "").trim()
   const ref = raw.match(/^(\d+):(\d+):(.+)$/)
   const path = ref ? ref[3]! : raw.includes("/") || raw.includes("\\") ? raw.split(/\s+/)[0]! : null
@@ -56,14 +56,6 @@ export function parseFence(info: string | null | undefined): { language: string;
   }
   const word = fenceLanguage(raw)
   return { language: word === "gitignore" || word === "ini" ? "shell" : word || "text" }
-}
-
-/** Synara's dedentCode: the indent every non-empty line shares is removed, so a snippet lifted from deep inside a file sits flush left. */
-export function dedent(code: string): string {
-  const lines = code.split("\n")
-  let min = Number.POSITIVE_INFINITY
-  for (const line of lines) if (line.trim()) min = Math.min(min, /^[ \t]*/.exec(line)![0].length)
-  return Number.isFinite(min) && min > 0 ? lines.map((line) => line.slice(min)).join("\n") : code
 }
 
 /** A language the highlighter doesn't know is plain text, not JavaScript (sugar-high's default). */

@@ -1,218 +1,111 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import * as Effect from "effect/Effect";
 import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
-import {
-  ROOT_CONVERSATION_ID,
-  type ConversationId,
-  type EntryRecord,
-  type TaskId,
-} from "@earendil-works/pi-durable";
-import { ROOT_SESSION, type PiHarness, type PiReceipt } from "agents/harness/pi";
-import { fileParts, type ArtifactRefreshResult, type Mention, type ThreadMeta } from "@kiko/protocol";
-import { executePipeline, resumePipeline } from "../automation/pipeline-runner.js";
-import type { PipelineStore } from "../automation/pipelines.js";
-import type { PushNotifier } from "../automation/push.js";
-import type { RoutineStore } from "../automation/routines.js";
-import {
-  cancelFollowup,
-  listFollowups,
-  scheduleFollowup,
-  type FollowupSchedulerLike,
-} from "../automation/schedule.js";
-import type { WebhookDeliveryPayload } from "../automation/webhook-ingress.js";
-import type { WebhookStore } from "../automation/webhooks.js";
-import type { EmailStore } from "../channels/email.js";
-import { replyOutboundEmail, sendOutboundEmail } from "../channels/email-service.js";
-import type { ThreadIds, ThreadRow } from "../channels/threads.js";
+import { ROOT_SESSION, type PiHarness } from "agents/harness/pi";
+import { fileParts, newChatId, type Mention } from "@kiko/protocol";
+import type { Pipelines } from "../automation/Pipelines.js";
+import type { Followups } from "../automation/Followups.js";
+import type { Push } from "../automation/Push.js";
+import type { Routines } from "../automation/Routines.js";
+import type { Webhooks } from "../automation/Webhooks.js";
+import type { Email } from "../channels/Email.js";
+import type { Threads } from "../channels/Threads.js";
 import type { Env } from "../env.js";
-import type { FileStore } from "../files/store.js";
-import type { WorkspaceStore } from "../files/workspace.js";
-import type { ExecutionGuards } from "../lib/guards.js";
-import type { CatalogStore } from "../mcp/catalog-store.js";
-import type { McpHub } from "../mcp/hub.js";
-import type { PluginStore } from "../mcp/plugins.js";
-import type { NoteStore } from "../memory/notes.js";
-import type { ReportLedger } from "../memory/reports.js";
-import type { SkillStore } from "../memory/skills.js";
-import type { UnifiedMemory } from "../memory/store.js";
-import { DjsRuntime } from "../runtime/djs.js";
-import { allowedSpec, parseModelSpec } from "../runtime/models.js";
-import type { SubagentPool } from "../runtime/subagents.js";
+import type { Files } from "../files/Files.js";
+import type { Workspace } from "../files/Workspace.js";
+import type { Guards } from "../runtime/Guards.js";
+import type { Catalog } from "../mcp/Catalog.js";
+import type { Mcp } from "../mcp/Mcp.js";
+import type { Plugins } from "../mcp/Plugins.js";
+import type { Notes } from "../memory/Notes.js";
+import type { Reports } from "../memory/Reports.js";
+import type { Skills } from "../memory/Skills.js";
+import type { Memory } from "../memory/Memory.js";
+import type { Djs } from "../runtime/Djs.js";
+import { allowedSpec, parseModelSpec } from "../runtime/model-spec.js";
+import type { Subagents } from "../runtime/Subagents.js";
+import { SubagentStartFailed, type KikoToolsDeps } from "../runtime/tools/helpers.js";
 import { createKikoExtension } from "../runtime/tools/index.js";
-import type { Vault } from "../security/vault.js";
-import type { ArtifactFormulaRunner, ArtifactStore } from "../storage/artifacts.js";
-import { ConversationSqliteStorage } from "../storage/conversation-storage.js";
-import type { DeliverableRecord, DeliverableStore } from "../storage/deliverables.js";
-import type { SettingsStore } from "../storage/settings.js";
-import type { SurfaceRecord, SurfaceStore } from "../storage/surfaces.js";
-import type { TaskRecord, TaskStore } from "../storage/tasks.js";
-import type { HtmlVisualStore } from "../storage/visuals.js";
-import type {
-  NotificationUrgency,
-  NotifyResult,
-  ThinkingLevelOption,
-  WakeSessionOptions,
-} from "../types.js";
-import type { PendingAskRecord, RunStateStore } from "./run-state.js";
-import { inputText, type SessionStreamHub } from "./stream.js";
-
-export interface KikoScheduler extends FollowupSchedulerLike {
-  set(
-    when: Date | string | number,
-    callback: "runFollowup",
-    payload: { sessionId: string; note: string },
-  ): Promise<{ id: string }>;
-  set(
-    when: Date | string | number,
-    callback: "retryRoutine",
-    payload: { routineId: string },
-  ): Promise<unknown>;
-  set(
-    when: Date | string | number,
-    callback: "processWebhook",
-    payload: WebhookDeliveryPayload,
-  ): Promise<unknown>;
-}
+import type { Vault } from "../storage/Vault.js";
+import type { Conversations } from "../channels/Conversations.js";
+import type { Deliverables } from "../storage/Deliverables.js";
+import type { Settings } from "../storage/Settings.js";
+import type { SurfaceRecord, Surfaces } from "../storage/Surfaces.js";
+import type { TaskRecord, Tasks } from "../storage/Tasks.js";
+import type { Visuals } from "../storage/Visuals.js";
+import type { ThinkingLevelOption } from "../types.js";
+import type { RunState } from "./RunState.js";
+import { inputText } from "./stream-diff.js";
+import type { DoRuntime } from "./runtime.js";
+import { cancelSubagentTask, pi } from "./DoInstance.js";
+import type { SessionOps } from "./SessionOps.js";
+import type { StreamHub } from "./StreamHub.js";
 
 /** Single immutable dependency context constructed once per TockDO instance. */
 export interface KikoContext {
   readonly ctx: DurableObjectState;
   readonly env: Env;
+  readonly domain: DoRuntime;
   readonly harness: PiHarness;
-  readonly scheduler: KikoScheduler;
-  readonly settingsStore: SettingsStore;
-  readonly vault: Vault;
-  readonly memory: UnifiedMemory;
-  readonly guards: ExecutionGuards;
-  readonly mcp: McpHub;
-  readonly catalog: CatalogStore;
-  readonly plugins: PluginStore;
-  readonly subagents: SubagentPool;
-  readonly files: FileStore;
-  readonly skills: SkillStore;
-  readonly workspace: WorkspaceStore;
-  readonly routines: RoutineStore;
-  readonly pipelines: PipelineStore;
-  readonly reports: ReportLedger;
-  readonly surfaces: SurfaceStore;
-  readonly visuals: HtmlVisualStore;
-  readonly artifacts: ArtifactStore;
-  readonly emails: EmailStore;
-  readonly webhooks: WebhookStore;
-  readonly tasks: TaskStore;
-  readonly deliverables: DeliverableStore;
-  readonly push: PushNotifier;
-  readonly notes: NoteStore;
-  readonly djs: DjsRuntime;
+  readonly settingsStore: Settings["Service"];
+  readonly vault: Vault["Service"];
+  readonly memory: Memory["Service"];
+  readonly guards: Guards["Service"];
+  readonly mcp: Mcp["Service"];
+  readonly catalog: Catalog["Service"];
+  readonly plugins: Plugins["Service"];
+  readonly subagents: Subagents["Service"];
+  readonly files: Files["Service"];
+  readonly skills: Skills["Service"];
+  readonly workspace: Workspace["Service"];
+  readonly routines: Routines["Service"];
+  readonly pipelines: Pipelines["Service"];
+  readonly reports: Reports["Service"];
+  readonly surfaces: Surfaces["Service"];
+  readonly visuals: Visuals["Service"];
+  readonly emails: Email["Service"];
+  readonly webhooks: Webhooks["Service"];
+  readonly tasks: Tasks["Service"];
+  readonly deliverables: Deliverables["Service"];
+  readonly push: Push["Service"];
+  readonly followups: Followups["Service"];
+  readonly notes: Notes["Service"];
+  readonly djs: Djs["Service"];
   readonly models: MutableModels;
   readonly credentials: CredentialStore;
-  readonly threads: ThreadIds;
-  readonly stream: SessionStreamHub;
-  readonly runState: RunStateStore;
+  readonly threads: Threads["Service"];
+  readonly stream: StreamHub["Service"];
+  readonly runState: RunState["Service"];
   readonly runningSessions: Set<string>;
   readonly backgroundSessions: Set<string>;
   readonly syncedModels: Map<string, string>;
   readonly naming: Set<string>;
   readonly getOwner: () => string;
-  readonly getPiStorage: () => ConversationSqliteStorage | null;
+  readonly conversations: Conversations["Service"];
   readonly startLifecycle: () => Promise<void>;
-  readonly modelsReadyNow: () => Promise<void>;
-  readonly announce: (event: string, payload: unknown) => void;
-  readonly broadcastMeta: (threadId: string, meta: ThreadMeta) => void;
-  readonly wakeSession: (opts: WakeSessionOptions) => Promise<PiReceipt>;
-  readonly beginWake: (sessionId: string) => void;
-  readonly endWake: (sessionId: string) => void;
-  readonly chatPrompt: (
-    text: string,
-    sessionId: string,
-  ) => Promise<{ status: string; text?: string; reason?: string }>;
-  readonly endRun: (sessionId: string) => Promise<void>;
-  readonly listSessionSummaries: () => Promise<unknown>;
-  readonly busySessions: () => Promise<ReadonlySet<string>>;
-  readonly listed: (
-    rows: readonly ThreadRow[],
-    busy: ReadonlySet<string>,
-    asks?: ReadonlyMap<string, PendingAskRecord>,
-  ) => unknown[];
-  readonly refreshModels: (
-    providers?: readonly string[],
-  ) => Promise<{ refreshed: boolean; errorCount: number }>;
-  readonly syncSessionModel: (sessionId: string) => Promise<void>;
-  readonly notifyOwner: (
-    title: string,
-    body: string,
-    urgency?: NotificationUrgency,
-    sessionId?: string,
-  ) => Promise<NotifyResult>;
-  readonly consolidateSessionMemory: (
-    sessionId: string,
-    preloadedEntries?: readonly EntryRecord[],
-  ) => Promise<void>;
+  readonly ops: SessionOps["Service"];
   readonly warn: (key: string, message: string, cause: unknown) => void;
 }
 
-export function openPiStorage(
-  doStorage: DurableObjectStorage,
-  threads: ThreadIds,
-): ConversationSqliteStorage {
-  return ConversationSqliteStorage.open(doStorage, {
-    resolveChannelId: (cid) =>
-      threads.threadOfSession(cid === ROOT_CONVERSATION_ID ? ROOT_SESSION : String(cid)) ?? ROOT_SESSION,
-    resolveConversationId: (ch) => {
-      const s = ch === ROOT_SESSION ? ROOT_SESSION : threads.session(ch);
-      if (!s) return undefined;
-      if (s === ROOT_SESSION) return ROOT_CONVERSATION_ID;
-      const n = Number(s);
-      return Number.isSafeInteger(n) && n >= 1 ? (n as ConversationId) : undefined;
-    },
-  });
-}
-
-export function createDjsRuntime(
-  stores: Pick<
-    KikoContext,
-    "vault" | "memory" | "guards" | "files" | "workspace" | "reports" | "deliverables" | "stream" | "mcp" | "settingsStore"
-  >,
-  callbacks: {
-    readonly notifyOwner: (title: string, body: string, urgency?: NotificationUrgency) => Promise<NotifyResult>;
-    readonly scheduleFollowup: (delaySeconds: number, note: string) => Promise<string>;
-  },
-): DjsRuntime {
-  return new DjsRuntime({
-    vault: stores.vault,
-    memory: stores.memory,
-    guards: stores.guards,
-    files: stores.files,
-    workspace: stores.workspace,
-    reports: stores.reports,
-    deliverables: stores.deliverables,
-    onDeliverablePublished: (d: DeliverableRecord) => stores.stream.announce("deliverable.published", d),
-    notifyOwner: callbacks.notifyOwner,
-    scheduleFollowup: callbacks.scheduleFollowup,
-    callMcpTool: (s, t, a) => stores.mcp.callTool(s, t, a),
-    isMcpToolReadOnly: (s, t) => stores.mcp.isToolReadOnly(s, t),
-    isMemoryPaused: () => stores.settingsStore.get().memoryPaused,
-  });
-}
-
-async function createChannelByAgent(
+const createChannelByAgent = Effect.fnUntraced(function* (
   ctx: KikoContext,
   input: { title: string; folder?: string | null; brief?: string | null; emailAlias?: string | null },
 ) {
-  const session = await ctx.harness.sessions.create();
-  await ctx.syncSessionModel(session.id);
-  const channelId = ctx.threads.thread(String(session.id));
-  ctx.threads.update(channelId, { title: input.title, folder: input.folder ?? null });
+  const session = yield* pi(() => ctx.harness.sessions.create());
+  yield* ctx.ops.syncModel(session.id);
+  const channelId = yield* ctx.threads.thread(String(session.id));
+  yield* ctx.threads.update(channelId, { title: input.title, folder: input.folder ?? null });
   if (input.brief || input.emailAlias) {
-    ctx.threads.configureChannel(channelId, { brief: input.brief ?? null, emailAlias: input.emailAlias ?? null });
+    yield* ctx.threads.configureChannel(channelId, { brief: input.brief ?? null, emailAlias: input.emailAlias ?? null });
   }
-  ctx.announce("thread.created", { threadId: channelId, title: input.title, folder: input.folder ?? null });
+  yield* ctx.stream.announce("thread.created", { threadId: channelId, title: input.title, folder: input.folder ?? null });
   return { channelId, title: input.title };
-}
+}, Effect.orDie);
 
-async function postToChannel(ctx: KikoContext, channelId: string, text: string) {
-  const targetSession = ctx.threads.session(channelId);
-  if (!targetSession) throw new Error(`unknown_channel:${channelId}`);
-  await ctx.wakeSession({
+const postToChannel = Effect.fnUntraced(function* (ctx: KikoContext, channelId: string, text: string) {
+  const targetSession = yield* ctx.threads.session(channelId);
+  if (!targetSession) return yield* Effect.die(new Error(`unknown_channel:${channelId}`));
+  yield* ctx.ops.wake({
     sessionId: targetSession,
     threadId: channelId,
     text: `[channel-handoff] ${text}`,
@@ -221,13 +114,13 @@ async function postToChannel(ctx: KikoContext, channelId: string, text: string) 
     entry: { kind: "kiko.handoff", data: { channelId } },
   });
   return { ok: true, channelId };
-}
+}, Effect.orDie);
 
-async function readChannelHistory(ctx: KikoContext, channelId: string, limit = 15) {
-  const session = channelId ? ctx.threads.session(channelId) : ROOT_SESSION;
+const readChannelHistory = Effect.fnUntraced(function* (ctx: KikoContext, channelId: string, limit = 15) {
+  const session = channelId ? yield* ctx.threads.session(channelId) : ROOT_SESSION;
   if (!session) return [];
   const clamped = Math.max(1, Math.min(50, limit));
-  const page = await ctx.harness.session(session).entries({ order: "descending" }, Math.min(150, clamped * 3));
+  const page = yield* pi(() => ctx.harness.session(session).entries({ order: "descending" }, Math.min(150, clamped * 3)));
   const out: Array<{ channelId: string; role: string; text: string; timestamp?: number }> = [];
   for (const entry of [...page.items].reverse()) {
     const rec = entry as unknown as {
@@ -248,25 +141,25 @@ async function readChannelHistory(ctx: KikoContext, channelId: string, limit = 1
     }
   }
   return out.slice(-clamped);
-}
+}, Effect.orDie);
 
-export function searchHistory(ctx: KikoContext, query: string, channelId?: string, limit = 10) {
+export const searchHistory = (ctx: KikoContext, query: string, channelId?: string, limit = 10) => {
   const needle = query.trim();
-  if (!needle) return [];
-  const piStorage = ctx.getPiStorage();
-  if (!piStorage) throw new Error("pi_storage_not_initialized");
-  return piStorage.searchTranscript(needle, channelId, limit).map((hit) => ({
-    channelId: hit.channelId,
-    role: hit.role,
-    text: hit.text.slice(0, 1200),
-    ...(hit.timestamp !== undefined ? { timestamp: hit.timestamp } : {}),
-  }));
-}
+  if (!needle) return Effect.succeed([]);
+  return Effect.map(ctx.conversations.searchTranscript(needle, channelId, limit), (hits) =>
+    hits.map((hit) => ({
+      channelId: hit.channelId,
+      role: "turn",
+      text: hit.text.slice(0, 1200),
+      ...(hit.timestamp !== undefined ? { timestamp: hit.timestamp } : {}),
+    })),
+  );
+};
 
-function describeMention(ctx: Pick<KikoContext, "threads" | "skills">, mention: Mention): string | null {
+const describeMention = Effect.fnUntraced(function* (ctx: Pick<KikoContext, "threads" | "skills">, mention: Mention) {
   switch (mention.kind) {
     case "channel": {
-      const meta = ctx.threads.meta(mention.value);
+      const meta = yield* ctx.threads.meta(mention.value);
       return meta ? `the chat "${meta.title || "untitled"}" (id ${mention.value})` : null;
     }
     case "file": {
@@ -274,7 +167,7 @@ function describeMention(ctx: Pick<KikoContext, "threads" | "skills">, mention: 
       return `the file "${name}" (file id ${id}; read it with your file tools)`;
     }
     case "skill": {
-      const skill = ctx.skills.get(mention.value);
+      const skill = yield* ctx.skills.get(mention.value);
       return skill ? `the skill ${skill.name}: ${skill.description} (call skill_read to load it)` : null;
     }
     case "helper":
@@ -286,29 +179,7 @@ function describeMention(ctx: Pick<KikoContext, "threads" | "skills">, mention: 
     default:
       return `a ${mention.kind} named ${mention.value}`;
   }
-}
-
-export async function cancelSubagentTask(
-  ctx: KikoContext,
-  taskId: string,
-  conversationId?: string,
-): Promise<boolean> {
-  const pi = await ctx.harness.pi();
-  let cancelled = false;
-  const numericConv = conversationId ? Number(conversationId) : NaN;
-  if (Number.isSafeInteger(numericConv) && numericConv >= 1) {
-    const conv = await pi.conversation(numericConv as ConversationId, BACKGROUND_CONTEXT);
-    if (conv) {
-      await conv.abort(BACKGROUND_CONTEXT, { background: true });
-      cancelled = true;
-    }
-  }
-  const numericTask = Number(taskId);
-  if (Number.isSafeInteger(numericTask) && numericTask >= 1) {
-    if ((await pi.abortTask(numericTask as TaskId, BACKGROUND_CONTEXT)) === "marked") cancelled = true;
-  }
-  return cancelled;
-}
+});
 
 const VALID_THINKING_LEVELS = new Set<ThinkingLevelOption>([
   "off",
@@ -320,45 +191,36 @@ const VALID_THINKING_LEVELS = new Set<ThinkingLevelOption>([
   "max",
 ]);
 
-async function configureSubagentBackgroundModel(ctx: KikoContext, conversationId: string): Promise<void> {
-  const parsed = parseModelSpec(allowedSpec(ctx.env, ctx.settingsStore.get().backgroundModel || ctx.env.BACKGROUND_MODEL));
-  if (parsed) await ctx.harness.session(conversationId).setModel(parsed);
-}
-
-async function configureSubagentModel(
-  ctx: KikoContext,
-  childConvId: string,
-  parentConvId: string,
-  background: boolean,
-): Promise<void> {
-  const settings = ctx.settingsStore.get();
-  const parentChannel = ctx.threads.channelConfigBySession(parentConvId);
-  const rawSpec = background
-    ? settings.backgroundModel || ctx.env.BACKGROUND_MODEL || settings.model
-    : parentChannel?.config.model || settings.model;
-  const parsed = parseModelSpec(allowedSpec(ctx.env, rawSpec));
-  const rawThinking = parentChannel?.config.thinkingLevel;
-  const thinking =
-    rawThinking && VALID_THINKING_LEVELS.has(rawThinking as ThinkingLevelOption)
-      ? (rawThinking as ThinkingLevelOption)
-      : undefined;
-  if (!parsed) {
-    ctx.warn(
-      `subagentModel:${childConvId}`,
-      `unable to resolve subagent model from "${rawSpec ?? ""}"`,
-      null,
-    );
-  }
-  if (thinking) {
-    const conv = await ctx.harness.conversation(childConvId);
-    await conv.configure(
-      { ...(parsed ? { model: { provider: parsed.provider, modelId: parsed.id } } : {}), thinkingLevel: thinking },
-      BACKGROUND_CONTEXT,
-    );
-  } else if (parsed) {
-    await ctx.harness.session(childConvId).setModel(parsed);
-  }
-}
+const configureSubagentModel = Effect.fnUntraced(
+  function* (ctx: KikoContext, childConvId: string, parentConvId: string, background: boolean) {
+    const settings = yield* ctx.settingsStore.get();
+    const parentChannel = yield* ctx.threads.channelConfigBySession(parentConvId);
+    const rawSpec = background
+      ? settings.backgroundModel || ctx.env.BACKGROUND_MODEL || settings.model
+      : parentChannel?.config.model || settings.model;
+    const parsed = parseModelSpec(allowedSpec(ctx.env, rawSpec));
+    const rawThinking = parentChannel?.config.thinkingLevel;
+    const thinking =
+      rawThinking && VALID_THINKING_LEVELS.has(rawThinking as ThinkingLevelOption)
+        ? (rawThinking as ThinkingLevelOption)
+        : undefined;
+    if (!parsed) {
+      ctx.warn(`subagentModel:${childConvId}`, `unable to resolve subagent model from "${rawSpec ?? ""}"`, null);
+    }
+    if (thinking) {
+      const conv = yield* pi(() => ctx.harness.conversation(childConvId));
+      yield* pi(() =>
+        conv.configure(
+          { ...(parsed ? { model: { provider: parsed.provider, modelId: parsed.id } } : {}), thinkingLevel: thinking },
+          BACKGROUND_CONTEXT,
+        ),
+      );
+    } else if (parsed) {
+      yield* pi(() => ctx.harness.session(childConvId).setModel(parsed));
+    }
+  },
+  Effect.mapError((error) => new SubagentStartFailed({ detail: error.message })),
+);
 
 function extractTextBlocks(content: unknown): string | null {
   if (typeof content === "string") {
@@ -410,39 +272,40 @@ function extractAssistantTextFromEntry(entry: unknown): string | null {
   return null;
 }
 
-async function readSubagentAnswer(
-  ctx: KikoContext,
-  childConvId: string,
-  answerEntryId?: unknown,
-): Promise<string | null> {
-  try {
-    const page = await ctx.harness.session(childConvId).entries({ order: "descending" }, 20);
-    if (answerEntryId !== undefined && answerEntryId !== null) {
-      const targetId = String(answerEntryId);
-      const matched = page.items.find((e) => String((e as { id?: unknown }).id) === targetId);
-      if (matched) {
-        const text = extractAssistantTextFromEntry(matched);
+const readSubagentAnswer = (ctx: KikoContext, childConvId: string, answerEntryId?: unknown) =>
+  pi(() => ctx.harness.session(childConvId).entries({ order: "descending" }, 20)).pipe(
+    Effect.map((page) => {
+      if (answerEntryId !== undefined && answerEntryId !== null) {
+        const targetId = String(answerEntryId);
+        const matched = page.items.find((e) => String((e as { id?: unknown }).id) === targetId);
+        const text = matched ? extractAssistantTextFromEntry(matched) : null;
         if (text) return text;
       }
-    }
-    for (const entry of page.items) {
-      const text = extractAssistantTextFromEntry(entry);
-      if (text) return text;
-    }
-    return null;
-  } catch (cause) {
-    ctx.warn(`readSubagentAnswer:${childConvId}`, "readSubagentAnswer failed", cause);
-    return null;
-  }
-}
+      for (const entry of page.items) {
+        const text = extractAssistantTextFromEntry(entry);
+        if (text) return text;
+      }
+      return null;
+    }),
+    Effect.catch((cause) =>
+      Effect.sync(() => {
+        ctx.warn(`readSubagentAnswer:${childConvId}`, "readSubagentAnswer failed", cause);
+        return null;
+      }),
+    ),
+  );
 
-export function buildKikoExtension(ctx: KikoContext) {
-  return createKikoExtension({
+/** The kiko tools' dependencies, answered by this Durable Object's services; no effect runs here. */
+export function kikoToolsDeps(ctx: KikoContext): KikoToolsDeps {
+  const lifecycle = Effect.promise(() => ctx.startLifecycle());
+  return {
     memory: ctx.memory,
     vault: ctx.vault,
     guards: ctx.guards,
     mcp: ctx.mcp,
     subagents: ctx.subagents,
+    plugins: ctx.plugins,
+    domain: ctx.domain,
     settings: ctx.settingsStore,
     routines: ctx.routines,
     files: ctx.files,
@@ -452,125 +315,64 @@ export function buildKikoExtension(ctx: KikoContext) {
     visuals: ctx.visuals,
     tasks: ctx.tasks,
     djs: ctx.djs,
-    getLastUserQuery: (cid) => ctx.runState.readRunContext(cid).lastUserQuery,
-    getVisualContext: (cid) => ctx.runState.readRunContext(cid).lastVisualContext,
+    getLastUserQuery: (cid) => Effect.map(ctx.runState.readRunContext(cid), (run) => run.lastUserQuery),
+    getVisualContext: (cid) => Effect.map(ctx.runState.readRunContext(cid), (run) => run.lastVisualContext),
     isBackgroundSession: (cid) => ctx.backgroundSessions.has(cid),
     getChannelForSession: (cid) => ctx.threads.channelConfigBySession(cid),
     listChannels: () => ctx.threads.list(),
     createChannel: (input) => createChannelByAgent(ctx, input),
     postToChannel: (ch, text) => postToChannel(ctx, ch, text),
     readChannelHistory: (ch, limit) => readChannelHistory(ctx, ch, limit),
-    searchHistory: async (q, ch, limit) => {
-      await ctx.startLifecycle();
-      return searchHistory(ctx, q, ch, limit);
-    },
-    sendEmail: (input) => sendOutboundEmail(ctx, input),
-    replyEmail: (input) => replyOutboundEmail(ctx, input),
+    searchHistory: (q, ch, limit) => Effect.andThen(lifecycle, searchHistory(ctx, q, ch, limit)),
+    sendEmail: (input) => ctx.emails.send(input),
+    replyEmail: (input) => ctx.emails.reply(input),
     listPipelines: () => ctx.pipelines.list(),
-    runPipeline: (id, input) => executePipeline(ctx, id, input ?? ""),
-    resumePipeline: (id, ok, note) => resumePipeline(ctx, id, ok, note),
-    onSurfaceUpdated: (s: SurfaceRecord) => ctx.announce("surface.updated", s),
-    onTaskUpdated: (t: TaskRecord) => ctx.announce("task.updated", t),
-    onWorkspaceUpdated: (ev) => ctx.announce("workspace.updated", ev),
-    notifyOwner: (t, b, u, sid) => ctx.notifyOwner(t, b, u, sid),
-    scheduleFollowup: (w, n, sid) => scheduleFollowup(ctx.scheduler, ctx.settingsStore.get().timezone, w, n, sid),
-    listFollowups: (sid) => listFollowups(ctx.scheduler, sid),
-    cancelFollowup: (id) => cancelFollowup(ctx.scheduler, id),
-    listWebhooks: async () => { await ctx.startLifecycle(); return ctx.webhooks.listHooks(); },
-    upsertWebhook: async (i) => { await ctx.startLifecycle(); return ctx.webhooks.upsertHook(i); },
-    deleteWebhook: async (id) => { await ctx.startLifecycle(); return ctx.webhooks.deleteHook(id); },
-    listWebhookErrors: async (id, limit) => { await ctx.startLifecycle(); return ctx.webhooks.listErrors(id, limit); },
+    runPipeline: (id, input) => ctx.pipelines.run(id, input ?? ""),
+    resumePipeline: (id, ok, note) => ctx.pipelines.resume(id, ok, note),
+    onSurfaceUpdated: (s: SurfaceRecord) => ctx.stream.announce("surface.updated", s),
+    onTaskUpdated: (t: TaskRecord) => ctx.stream.announce("task.updated", t),
+    onWorkspaceUpdated: (ev) => ctx.stream.announce("workspace.updated", ev),
+    notifyOwner: (t, b, u, sid) => ctx.ops.notifyOwner(t, b, u, sid),
+    scheduleFollowup: (w, n, sid) => ctx.followups.schedule(w, n, sid),
+    listFollowups: (sid) => ctx.followups.list(sid),
+    cancelFollowup: (id) => ctx.followups.cancel(id),
+    listWebhooks: () => Effect.andThen(lifecycle, ctx.webhooks.listHooks()),
+    upsertWebhook: (i) => Effect.andThen(lifecycle, ctx.webhooks.upsertHook(i)),
+    deleteWebhook: (id) => Effect.andThen(lifecycle, ctx.webhooks.deleteHook(id)),
+    listWebhookErrors: (id, limit) => Effect.andThen(lifecycle, ctx.webhooks.listErrors(id, limit)),
     onAsk: (sid, tid, ask) => ctx.runState.trackAsk(sid, tid, ask),
     describeMention: (m) => describeMention(ctx, m),
-    onBeforeCompact: async (sid) => {
-      await ctx
-        .consolidateSessionMemory(sid)
-        .catch((c) => ctx.warn(`beforeCompact:${sid}`, "consolidateSessionMemory failed", c));
-    },
-    cancelSubagent: (tid, cid) => cancelSubagentTask(ctx, tid, cid),
-    configureSubagentBackgroundModel: (cid) => configureSubagentBackgroundModel(ctx, cid),
+    onBeforeCompact: (sid) =>
+      ctx.ops
+        .consolidateMemory(sid)
+        .pipe(Effect.catch((c) => Effect.sync(() => ctx.warn(`beforeCompact:${sid}`, "consolidateSessionMemory failed", c)))),
+    cancelSubagent: (tid, cid) => Effect.orDie(cancelSubagentTask(ctx.harness, tid, cid)),
     configureSubagentModel: (childConvId, parentConvId, background) =>
       configureSubagentModel(ctx, childConvId, parentConvId, background),
-    readSubagentAnswer: (childConvId, answerEntryId) =>
-      readSubagentAnswer(ctx, childConvId, answerEntryId),
+    readSubagentAnswer: (childConvId, answerEntryId) => readSubagentAnswer(ctx, childConvId, answerEntryId),
     resolveThreadId: (cid) => ctx.threads.thread(cid),
-    bindSubagentThread: (childConvId, parentThreadId, title) => {
-      const existing = ctx.threads.threadOfSession(childConvId);
+    bindSubagentThread: Effect.fn("bindSubagentThread")(function* (childConvId: string, parentThreadId: string, title: string) {
+      const existing = yield* ctx.threads.threadOfSession(childConvId);
       if (existing) return existing;
-      const id = crypto.randomUUID();
-      ctx.threads.bindSubagent(id, childConvId, parentThreadId, title);
+      const id = newChatId();
+      yield* ctx.threads.bindSubagent(id, childConvId, parentThreadId, title);
       return id;
-    },
+    }),
     watchSubagentSession: (cid) =>
       ctx.stream
         .ensureSessionWatch(cid)
-        .catch((c) => ctx.warn(`watchSubagent:${cid}`, "watchSubagentSession failed", c)),
-    resolveSubagentModelInfo: (parentConvId, background) => {
-      const settings = ctx.settingsStore.get();
-      const ch = ctx.threads.channelConfigBySession(parentConvId);
+        .pipe(Effect.catch((c) => Effect.sync(() => ctx.warn(`watchSubagent:${cid}`, "watchSubagentSession failed", c)))),
+    resolveSubagentModelInfo: Effect.fn("resolveSubagentModelInfo")(function* (parentConvId: string, background: boolean) {
+      const settings = yield* ctx.settingsStore.get();
+      const ch = yield* ctx.threads.channelConfigBySession(parentConvId);
       const model = background
-        ? (settings.backgroundModel || ctx.env.BACKGROUND_MODEL || settings.model || null)
-        : (ch?.config.model || settings.model || null);
-      const thinkingLevel = ch?.config.thinkingLevel ?? null;
-      return { model, thinkingLevel };
-    },
-  });
-}
-
-function createArtifactFormulaRunner(djs: DjsRuntime): ArtifactFormulaRunner {
-  return async (code, params) => {
-    const res = await djs.runCode(code, { ...params, params });
-    if (!res.ok) {
-      throw new Error(`artifact_formula_failed:${res.error ?? "unknown"}`);
-    }
-    if (!res.valueJson) return null;
-    try {
-      return JSON.parse(res.valueJson);
-    } catch {
-      return res.valueJson;
-    }
+        ? settings.backgroundModel || ctx.env.BACKGROUND_MODEL || settings.model || null
+        : ch?.config.model || settings.model || null;
+      return { model, thinkingLevel: ch?.config.thinkingLevel ?? null };
+    }),
   };
 }
 
-export async function refreshArtifactWithBroadcast(
-  ctx: KikoContext,
-  artifactId: string,
-): Promise<ArtifactRefreshResult> {
-  const result = await ctx.artifacts.refresh(artifactId, createArtifactFormulaRunner(ctx.djs));
-  if (result.changed) {
-    const artifact = ctx.artifacts.get(artifactId) ?? null;
-    ctx.announce("artifact.updated", {
-      artifactId,
-      action: "refresh",
-      channelId: artifact?.channelId ?? null,
-      publishedVersion: result.version,
-      artifact,
-    });
-  }
-  return result;
-}
-
-export async function renderArtifactForHttp(
-  ctx: KikoContext,
-  artifactId: string,
-  version?: number,
-): Promise<{ readonly html: string; readonly version: number; readonly manifestHash: string } | null> {
-  if (version !== undefined) {
-    const ver = ctx.artifacts.getVersion(artifactId, version);
-    if (!ver) return null;
-    return { html: ver.html, version: ver.version, manifestHash: ver.manifestHash };
-  }
-  let artifact = ctx.artifacts.get(artifactId);
-  if (!artifact || artifact.publishedVersion <= 0) return null;
-  if (artifact.refreshPolicy === "on-visit" && ctx.artifacts.isStale(artifact)) {
-    try {
-      await refreshArtifactWithBroadcast(ctx, artifactId);
-      artifact = ctx.artifacts.get(artifactId) ?? artifact;
-    } catch (cause) {
-      ctx.warn(`artifact-refresh:${artifactId}`, `on-visit artifact refresh failed for ${artifactId}`, cause);
-    }
-  }
-  const latest = ctx.artifacts.getVersion(artifactId, artifact.publishedVersion);
-  if (!latest) return null;
-  return { html: latest.html, version: latest.version, manifestHash: latest.manifestHash };
+export function buildKikoExtension(ctx: KikoContext) {
+  return createKikoExtension(kikoToolsDeps(ctx));
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test"
+import { describe, expect, it } from "vitest"
 import * as Schema from "effect/Schema"
 import {
   AgentId,
@@ -11,7 +11,6 @@ import {
   RunId,
   isPrefixedId,
   newAgentId,
-  newArtifactId,
   newChatId,
   newConnectorId,
   newFileId,
@@ -34,7 +33,6 @@ describe("prefixed ULID IDs", () => {
       [newRunId(), "run"],
       [newFileId(), "file"],
       [newVisualId(), "vis"],
-      [newArtifactId(), "art"],
       [newHookId(), "hook"],
       [newConnectorId(), "conn"],
       [newPluginId(), "plg"],

@@ -1,3 +1,11 @@
+import { newChatId } from "@kiko/protocol";
+import type { Files } from "../src/files/Files.js";
+import type { Workspace } from "../src/files/Workspace.js";
+import type { Settings } from "../src/storage/Settings.js";
+import type { DomainRuntime } from "./support/domain.js";
+import type { Tasks } from "../src/storage/Tasks.js";
+import type { Skills } from "../src/memory/Skills.js";
+import type { Deliverables } from "../src/storage/Deliverables.js";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { AppEvent, DomainChangedPayload } from "@kiko/protocol";
@@ -28,7 +36,7 @@ describe("store-owned domain.changed live sync", () => {
 
     try {
       // 1. Thread create + delete over RPC -> Tab B sees threads upsert & delete.
-      const threadId = crypto.randomUUID();
+      const threadId = newChatId();
       await tabA.call("session.create", { threadId, title: "Live Sync Channel" });
       await tabB.until(
         () =>
@@ -72,48 +80,40 @@ describe("store-owned domain.changed live sync", () => {
       // 3. Direct store writes (matching codemode, Pi tools, HTTP uploads, webhooks) -> Tab B sees every domain!
       const ids = await runInDurableObject(tabA.stub, async (instance: TockDO) => {
         const inner = instance as unknown as {
-          workspace: { write(p: string, c: string): void; delete(p: string): boolean };
-          files: {
-            put(name: string, mime: string, bytes: Uint8Array, sessionId?: string | null): Promise<{ id: string }>;
-            delete(id: string): Promise<boolean>;
-          };
-          tasks: { propose(input: { title: string; channelId?: string | null }): { id: string }; delete(id: string): boolean };
-          deliverables: {
-            publish(input: { kind: "workspace"; refId: string; title: string; channelId?: string | null }): { id: string };
-            delete(id: string): boolean;
-          };
-          skills: { upsert(input: { name: string; bodyMd: string }): { name: string }; delete(name: string): boolean };
-          settingsStore: { update(patch: { timezone: string }): unknown };
+          workspace: Workspace["Service"];
+          files: Files["Service"];
+          tasks: Tasks["Service"];
+          deliverables: Deliverables["Service"];
+          skills: Skills["Service"];
+          settingsStore: Settings["Service"];
+          domain: DomainRuntime;
         };
 
         // Scratch writes must stay silent; real workspace writes must broadcast.
-        inner.workspace.write("/workspace/.scratch/internal-tmp.txt", "scratch");
-        inner.workspace.write("/workspace/notes/roadmap.md", "# Roadmap\nLive!");
-        inner.workspace.delete("/workspace/notes/roadmap.md");
+        inner.domain.runSync(inner.workspace.write("/workspace/.scratch/internal-tmp.txt", "scratch"));
+        inner.domain.runSync(inner.workspace.write("/workspace/notes/roadmap.md", "# Roadmap\nLive!"));
+        inner.domain.runSync(inner.workspace.delete("/workspace/notes/roadmap.md"));
 
-        const uploaded = await inner.files.put(
-          "report.txt",
-          "text/plain",
-          new TextEncoder().encode("hello file"),
-          threadId,
+        const uploaded = await inner.domain.runPromise(
+          inner.files.put("report.txt", "text/plain", new TextEncoder().encode("hello file"), threadId),
         );
-        await inner.files.delete(uploaded.id);
+        await inner.domain.runPromise(inner.files.delete(uploaded.id));
 
-        const task = inner.tasks.propose({ title: "Verify live sync", channelId: threadId });
-        inner.tasks.delete(task.id);
+        const task = inner.domain.runSync(inner.tasks.propose({ title: "Verify live sync", channelId: threadId }));
+        inner.domain.runSync(inner.tasks.delete(task.id));
 
-        const deliv = inner.deliverables.publish({
+        const deliv = inner.domain.runSync(inner.deliverables.publish({
           kind: "workspace",
           refId: "/workspace/notes/roadmap.md",
           title: "Roadmap Doc",
           channelId: threadId,
-        });
-        inner.deliverables.delete(deliv.id);
+        }));
+        inner.domain.runSync(inner.deliverables.delete(deliv.id));
 
-        inner.skills.upsert({ name: "sync-skill", bodyMd: "# Skill" });
-        inner.skills.delete("sync-skill");
+        inner.domain.runSync(inner.skills.upsert({ name: "sync-skill", bodyMd: "# Skill" }));
+        inner.domain.runSync(inner.skills.delete("sync-skill"));
 
-        inner.settingsStore.update({ timezone: "America/Los_Angeles" });
+        inner.domain.runSync(inner.settingsStore.update({ timezone: "America/Los_Angeles" }));
 
         return { fileId: uploaded.id, taskId: task.id, deliverableId: deliv.id };
       });
@@ -172,5 +172,5 @@ describe("store-owned domain.changed live sync", () => {
       tabA.close();
       tabB.close();
     }
-  }, 30_000);
+  });
 });

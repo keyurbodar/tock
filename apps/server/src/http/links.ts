@@ -1,4 +1,6 @@
-import { raceFirstFound } from "../lib/effect.js";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { attachmentDisposition, publicUrl, readCapped } from "../lib/http.js";
 export { publicUrl };
 import { decodeEntities } from "../lib/text.js";
@@ -187,37 +189,38 @@ export async function parseHead(html: string, base: URL): Promise<Omit<LinkPrevi
   );
 }
 
-function combineSignal(parent?: AbortSignal): AbortSignal {
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
-  if (!parent) return timeout;
-  return typeof AbortSignal.any === "function" ? AbortSignal.any([parent, timeout]) : parent;
-}
+class LinkFetchFailed extends Schema.TaggedError<LinkFetchFailed, { readonly brand: unique symbol }>()("LinkFetchFailed", {
+  cause: Schema.Defect(),
+}) {}
 
-async function fetchPublic(start: URL, fetcher: Fetcher, accept: string, parentSignal?: AbortSignal) {
+const attempt = <A>(run: (signal: AbortSignal) => PromiseLike<A>) =>
+  Effect.tryPromise({ try: run, catch: (cause) => new LinkFetchFailed({ cause }) });
+
+const discard = (response: Response) => Effect.promise(async () => void (await response.body?.cancel().catch(() => undefined)));
+
+const fetchPublic = Effect.fnUntraced(function* (start: URL, fetcher: Fetcher, accept: string) {
   let url = start;
-  const signal = combineSignal(parentSignal);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    if (signal.aborted) return null;
-    const response = await fetcher(url.href, {
-      redirect: "manual",
-      signal,
-      headers: { accept, "user-agent": "KikoLinkPreview/1.0" },
-    });
+    const fetched = yield* Effect.option(
+      attempt((signal) => fetcher(url.href, { redirect: "manual", signal, headers: { accept, "user-agent": "KikoLinkPreview/1.0" } })),
+    );
+    if (Option.isNone(fetched)) return null;
+    const response = fetched.value;
     if (response.status >= 300 && response.status < 400) {
-      await response.body?.cancel();
+      yield* discard(response);
       const next = publicUrl(resolve(response.headers.get("location") ?? "", url) ?? "");
       if (!next) return null;
       url = next;
       continue;
     }
     if (!response.ok) {
-      await response.body?.cancel();
+      yield* discard(response);
       return null;
     }
     return { url, response, type: (response.headers.get("content-type") ?? "").toLowerCase() };
   }
   return null;
-}
+});
 
 const fallbackPreview = (url: URL): LinkPreview => ({
   url: url.href,
@@ -227,66 +230,61 @@ const fallbackPreview = (url: URL): LinkPreview => ({
   image: null,
 });
 
-export async function resolveLink(
-  url: URL,
-  fetcher: Fetcher,
-  signal?: AbortSignal,
-): Promise<LinkPreview> {
-  try {
-    const page = await fetchPublic(url, fetcher, "text/html,application/xhtml+xml", signal);
+/** The page's preview, or the bare site when it cannot be read within the timeout. */
+export const resolveLink = Effect.fn("Links.resolveLink")(function* (url: URL, fetcher: Fetcher) {
+  const preview = yield* Effect.gen(function* () {
+    const page = yield* fetchPublic(url, fetcher, "text/html,application/xhtml+xml");
     if (!page) return fallbackPreview(url);
     if (!/html|xml/.test(page.type)) {
-      await page.response.body?.cancel().catch(() => undefined);
+      yield* discard(page.response);
       return fallbackPreview(url);
     }
-    return { url: url.href, ...(await consumeHeadResponse(page.response, page.url, HTML_CAP)) };
-  } catch {
-    return fallbackPreview(url);
-  }
-}
+    return { url: url.href, ...(yield* attempt(() => consumeHeadResponse(page.response, page.url, HTML_CAP))) };
+  }).pipe(Effect.timeoutOption(TIMEOUT_MS), Effect.orElseSucceed(() => Option.none<LinkPreview>()));
+  return Option.getOrElse(preview, () => fallbackPreview(url));
+});
 
 const ICON_TYPE = /^image\/(png|x-icon|vnd\.microsoft\.icon|svg\+xml|gif|jpeg|webp|avif)/;
 
-async function fetchIconCandidate(
-  href: string,
-  fetcher: Fetcher,
-  signal?: AbortSignal,
-): Promise<{ body: Uint8Array; type: string } | null> {
-  const target = publicUrl(href);
-  if (!target) return null;
-  const fetched = await fetchPublic(target, fetcher, "image/*", signal).catch(() => null);
-  if (!fetched) return null;
-  const declaredLen = Number(fetched.response.headers.get("content-length") ?? 0);
-  if (Number.isFinite(declaredLen) && declaredLen > ICON_CAP) {
-    await fetched.response.body?.cancel().catch(() => undefined);
-    return null;
-  }
-  const body = await readCapped(fetched.response.body, ICON_CAP).catch(() => null);
-  if (!body || body.byteLength === 0) return null;
-  const type =
-    ICON_TYPE.exec(fetched.type)?.[0] ??
-    (/\.ico$/i.test(target.pathname) && /^(application\/octet-stream)?$/.test(fetched.type.split(";")[0]!)
-      ? "image/x-icon"
-      : null);
-  return type ? { body, type } : null;
-}
+type Icon = { readonly body: Uint8Array; readonly type: string };
 
-export async function resolveIcon(
-  host: string,
-  fetcher: Fetcher,
-): Promise<{ body: Uint8Array; type: string } | null> {
+class NoIcon extends Schema.TaggedError<NoIcon, { readonly brand: unique symbol }>()("NoIcon", {}) {}
+
+const fetchIconCandidate = Effect.fnUntraced(function* (href: string, fetcher: Fetcher) {
+  const target = publicUrl(href);
+  if (!target) return yield* new NoIcon();
+  const fetched = yield* fetchPublic(target, fetcher, "image/*").pipe(Effect.timeoutOption(TIMEOUT_MS), Effect.map(Option.flatMap(Option.fromNullishOr)));
+  if (Option.isNone(fetched)) return yield* new NoIcon();
+  const { response, type: contentType } = fetched.value;
+  const declaredLen = Number(response.headers.get("content-length") ?? 0);
+  if (Number.isFinite(declaredLen) && declaredLen > ICON_CAP) {
+    yield* discard(response);
+    return yield* new NoIcon();
+  }
+  const body = yield* readCapped(response.body, ICON_CAP).pipe(Effect.orElseSucceed(() => null));
+  if (!body || body.byteLength === 0) return yield* new NoIcon();
+  const type =
+    ICON_TYPE.exec(contentType)?.[0] ??
+    (/\.ico$/i.test(target.pathname) && /^(application\/octet-stream)?$/.test(contentType.split(";")[0]!) ? "image/x-icon" : null);
+  if (!type) return yield* new NoIcon();
+  return { body, type } satisfies Icon;
+});
+
+/** The site's icon: its /favicon.ico and the icon its page declares race, and the first one found wins. */
+export const resolveIcon = Effect.fn("Links.resolveIcon")(function* (host: string, fetcher: Fetcher) {
   const root = publicUrl(`https://${host}/`);
   if (!root || root.hostname !== host.toLowerCase()) return null;
   const defaultFaviconHref = new URL("/favicon.ico", root).href;
-  return raceFirstFound([
-    (signal) => fetchIconCandidate(defaultFaviconHref, fetcher, signal),
-    async (signal) => {
-      const preview = await resolveLink(root, fetcher, signal);
-      if (!preview.favicon || preview.favicon === defaultFaviconHref) return null;
-      return fetchIconCandidate(preview.favicon, fetcher, signal);
-    },
-  ]);
-}
+  const declared = Effect.gen(function* () {
+    const preview = yield* resolveLink(root, fetcher);
+    if (!preview.favicon || preview.favicon === defaultFaviconHref) return yield* new NoIcon();
+    return yield* fetchIconCandidate(preview.favicon, fetcher);
+  });
+  return yield* Effect.raceAll([fetchIconCandidate(defaultFaviconHref, fetcher), declared]).pipe(
+    Effect.map((icon): Icon | null => icon),
+    Effect.orElseSucceed(() => null),
+  );
+});
 
 function withPrivateCacheControl(response: Response): Response {
   const cc = response.headers.get("cache-control");
@@ -296,54 +294,48 @@ function withPrivateCacheControl(response: Response): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
-async function cached(
+const cached = Effect.fnUntraced(function* (
   key: string,
   cache: Cache | null,
-  make: () => Promise<Response>,
+  make: Effect.Effect<Response>,
   waitUntil?: (p: Promise<unknown>) => void,
-): Promise<Response> {
+) {
   const request = new Request(`https://kiko-link.cache/${encodeURIComponent(key)}`);
-  const hit = await cache?.match(request);
+  const hit = cache ? yield* Effect.promise(() => cache.match(request)) : undefined;
   if (hit) return withPrivateCacheControl(hit);
-  const response = await make();
+  const response = yield* make;
   if (cache) {
-    const putPromise = cache.put(request, response.clone()).catch(() => undefined);
-    if (waitUntil) {
-      waitUntil(putPromise);
-    } else {
-      await putPromise;
-    }
+    const stored = cache.put(request, response.clone()).catch(() => undefined);
+    if (waitUntil) waitUntil(stored);
+    else yield* Effect.promise(() => stored);
   }
   return withPrivateCacheControl(response);
-}
+});
 
-export async function handleLink(
+export const handleLink = Effect.fn("Links.handle")(function* (
   url: URL,
   fetcher: Fetcher,
   cache: Cache | null,
   waitUntil?: (p: Promise<unknown>) => void,
-): Promise<Response> {
+) {
   if (url.pathname === "/api/link") {
     const target = publicUrl(url.searchParams.get("url") ?? "");
     if (!target) return Response.json({ ok: false, error: "invalid_url" }, { status: 400 });
-    return cached(
+    return yield* cached(
       `page:${target.href}`,
       cache,
-      async () => {
-        const preview = await resolveLink(target, fetcher);
-        const ttl = preview.title ? TTL_S : FAIL_TTL_S;
-        return Response.json(preview, { headers: { "cache-control": `public, max-age=${ttl}` } });
-      },
+      Effect.map(resolveLink(target, fetcher), (preview) =>
+        Response.json(preview, { headers: { "cache-control": `public, max-age=${preview.title ? TTL_S : FAIL_TTL_S}` } }),
+      ),
       waitUntil,
     );
   }
   const host = (url.searchParams.get("host") ?? "").toLowerCase();
   if (!/^[a-z0-9.-]{1,253}$/.test(host)) return Response.json({ ok: false, error: "invalid_host" }, { status: 400 });
-  return cached(
+  return yield* cached(
     `icon:${host}`,
     cache,
-    async () => {
-      const icon = await resolveIcon(host, fetcher).catch(() => null);
+    Effect.map(resolveIcon(host, fetcher), (icon) => {
       if (!icon) return new Response(null, { status: 404, headers: { "cache-control": `public, max-age=${FAIL_TTL_S}` } });
       const active = icon.type.split(";")[0]!.trim().toLowerCase() === "image/svg+xml";
       return new Response(icon.body, {
@@ -351,15 +343,10 @@ export async function handleLink(
           "content-type": icon.type,
           "cache-control": `public, max-age=${TTL_S}`,
           "x-content-type-options": "nosniff",
-          ...(active
-            ? {
-                "content-disposition": attachmentDisposition("icon.svg"),
-                "content-security-policy": "sandbox; default-src 'none'",
-              }
-            : {}),
+          ...(active ? { "content-disposition": attachmentDisposition("icon.svg"), "content-security-policy": "sandbox; default-src 'none'" } : {}),
         },
       });
-    },
+    }),
     waitUntil,
   );
-}
+});

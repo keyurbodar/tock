@@ -1,0 +1,129 @@
+// @vitest-environment happy-dom
+import * as Effect from "effect/Effect"
+import * as SubscriptionRef from "effect/SubscriptionRef"
+import { act, createElement, type ReactNode } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { runtime } from "~/lib/runtime"
+import { AuthSession } from "./AuthSession"
+import ClerkBridge from "./ClerkBridge"
+
+const KEY = `pk_test_${btoa("clerk.example.test$")}`
+
+const clerk = vi.hoisted(() => ({
+  status: "ready" as string,
+  auth: { isLoaded: false, isSignedIn: false as boolean | undefined, userId: null as string | null },
+  user: null as null | {
+    firstName?: string | null
+    username?: string | null
+    fullName?: string | null
+    primaryEmailAddress?: { emailAddress: string } | null
+  },
+  calls: [] as string[],
+  providerProps: null as null | { publishableKey: string; prefetchUI: boolean; clerkUICtor: Promise<unknown> },
+  uiLoads: [] as string[],
+}))
+
+vi.mock("@clerk/react", () => ({
+  ClerkProvider: (props: { readonly children: ReactNode; readonly publishableKey: string; readonly prefetchUI: boolean; readonly clerkUICtor: Promise<unknown> }) => {
+    clerk.providerProps = props
+    return props.children
+  },
+  useClerk: () => ({
+    status: clerk.status,
+    openSignIn: (options?: { initialValues?: { emailAddress?: string } }) => void clerk.calls.push(`openSignIn ${options?.initialValues?.emailAddress ?? "-"}`),
+    signOut: async () => void clerk.calls.push("signOut"),
+  }),
+  useAuth: () => ({ ...clerk.auth, getToken: async () => "clerk-jwt" }),
+  useUser: () => ({ user: clerk.user }),
+}))
+
+vi.mock("@clerk/shared/loadClerkJsScript", () => ({
+  loadClerkUIScript: async ({ publishableKey }: { readonly publishableKey: string }) => {
+    clerk.uiLoads.push(publishableKey)
+    globalThis.__internal_ClerkUICtor = "ClerkUI"
+  },
+}))
+
+let root: Root | undefined
+const render = async () => {
+  root ??= createRoot(document.body.appendChild(document.createElement("div")))
+  await act(async () => root!.render(createElement(ClerkBridge, { publishableKey: KEY })))
+  await act(() => new Promise((resolve) => setTimeout(resolve, 5)))
+}
+const authState = () => runtime.runPromise(Effect.flatMap(AuthSession, (auth) => SubscriptionRef.get(auth.state)))
+const withAuth = <A, E>(f: (auth: AuthSession["Service"]) => Effect.Effect<A, E>) => runtime.runPromise(Effect.flatMap(AuthSession, f))
+
+beforeAll(() => {
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", KEY)
+  vi.stubGlobal("WebSocket", class {})
+  vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ connected: false }), { headers: { "content-type": "application/json" } }))
+})
+beforeEach(() => {
+  clerk.status = "ready"
+  clerk.auth = { isLoaded: false, isSignedIn: false, userId: null }
+  clerk.user = null
+  clerk.calls.length = 0
+  clerk.uiLoads.length = 0
+})
+afterEach(async () => {
+  await act(async () => root?.unmount())
+  root = undefined
+})
+
+describe("ClerkBridge", () => {
+  it("loads Clerk headless: the UI script waits until something asks for it", async () => {
+    clerk.auth = { isLoaded: false, isSignedIn: undefined, userId: null }
+    await render()
+    expect(clerk.providerProps).toMatchObject({ publishableKey: KEY, prefetchUI: false })
+    expect(clerk.uiLoads).toEqual([])
+    expect(await authState()).toEqual({ _tag: "Loading", slow: false })
+  })
+
+  it("publishes a signed-in user with the best name it has", async () => {
+    clerk.auth = { isLoaded: true, isSignedIn: true, userId: "user_1" }
+    clerk.user = { firstName: null, username: null, fullName: null, primaryEmailAddress: { emailAddress: "ada@example.test" } }
+    await render()
+    expect(await authState()).toEqual({ _tag: "SignedIn", user: { id: "user_1", name: "ada", email: "ada@example.test" } })
+    clerk.user = { firstName: "Ada", username: "ada", fullName: "Ada Lovelace", primaryEmailAddress: null }
+    await render()
+    expect(await authState()).toEqual({ _tag: "SignedIn", user: { id: "user_1", name: "Ada", email: null } })
+    clerk.user = { firstName: "", username: "lovelace", fullName: "Ada Lovelace" }
+    await render()
+    expect(await authState()).toMatchObject({ user: { name: "lovelace" } })
+    clerk.user = { firstName: "", username: "", fullName: "Ada Lovelace" }
+    await render()
+    expect(await authState()).toMatchObject({ user: { name: "Ada Lovelace" } })
+    clerk.user = null
+    await render()
+    expect(await authState()).toMatchObject({ user: { name: null, email: null } })
+    expect(clerk.uiLoads).toEqual([])
+  })
+
+  it("publishes a signed-out visitor and fetches the sign-in UI for them, once", async () => {
+    clerk.auth = { isLoaded: true, isSignedIn: false, userId: null }
+    await render()
+    expect(await authState()).toEqual({ _tag: "SignedOut" })
+    await expect(clerk.providerProps!.clerkUICtor).resolves.toBe("ClerkUI")
+    expect(clerk.uiLoads).toEqual([KEY])
+  })
+
+  it("publishes Clerk failing to load as unavailable", async () => {
+    clerk.status = "error"
+    await render()
+    expect(await authState()).toEqual({ _tag: "Unavailable" })
+  })
+
+  it("lets the app open sign-in, take tokens and sign out through Clerk", async () => {
+    clerk.auth = { isLoaded: true, isSignedIn: true, userId: "user_1" }
+    await render()
+    await withAuth((auth) => auth.openSignIn("ada@example.test"))
+    await withAuth((auth) => auth.openSignIn())
+    const token = await withAuth((auth) => auth.token)
+    await withAuth((auth) => auth.signOut)
+    expect(clerk.calls).toEqual(["openSignIn ada@example.test", "openSignIn -", "signOut"])
+    expect(token).toBe("clerk-jwt")
+    expect(clerk.uiLoads).toHaveLength(1)
+  })
+})

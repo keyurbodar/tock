@@ -1,6 +1,9 @@
-import { memo, useEffect, useRef, useState } from "react"
-import { Check, Copy, Mail } from "lucide-react"
-import { Button, Input, Textarea } from "~/components/ui"
+import { Copy01Icon, Mail01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { useFlash } from "~/hooks/useFlash"
+import { AppIcon } from "~/components/ui/huge-icon"
+import { memo, useState } from "react"
+import { Button } from "~/components/ui/button"
+import { Input, Textarea } from "~/components/ui/controls"
 import { behavior } from "~/lib/behavior"
 import { writeTextToClipboard } from "~/lib/clipboard"
 import { sendMessage } from "~/state/app-store"
@@ -29,15 +32,9 @@ export const DraftCard = memo(function DraftCard({
   const [to, setTo] = useState(initialTo ?? "")
   const [subject, setSubject] = useState(initialSubject ?? "")
   const [body, setBody] = useState(initialBody)
-  const [copied, setCopied] = useState(false)
+  const [copied, flashCopied] = useFlash(behavior.ackMs)
   const [status, setStatus] = useState<"idle" | "sent" | "discarded">("idle")
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== undefined) clearTimeout(copyTimerRef.current)
-    }
-  }, [])
 
   const disabled = status !== "idle"
   const canSend = Boolean(onSend || sessionId)
@@ -56,9 +53,7 @@ export const DraftCard = memo(function DraftCard({
       failure: "Couldn't copy draft.",
     }).then(
       () => {
-        setCopied(true)
-        if (copyTimerRef.current !== undefined) clearTimeout(copyTimerRef.current)
-        copyTimerRef.current = setTimeout(() => setCopied(false), behavior.ackMs)
+        flashCopied(true)
       },
       () => undefined,
     )
@@ -90,7 +85,7 @@ export const DraftCard = memo(function DraftCard({
     <section className="w-full max-w-190 min-w-0 rounded-xl bg-fill-card p-2.5">
       <div className="flex flex-col overflow-hidden rounded-lg bg-surface-panel shadow-sm">
         <p className="flex items-center gap-1.5 px-4 py-2.5 text-caption font-medium text-secondary">
-          <Mail className="size-3.5 shrink-0" aria-hidden="true" />
+          <AppIcon icon={Mail01Icon} className="size-3.5 shrink-0" aria-hidden="true" />
           <span>{channel || "Draft"}</span>
         </p>
 
@@ -138,9 +133,9 @@ export const DraftCard = memo(function DraftCard({
       <div className="flex items-center gap-2 pt-2.5 pb-0.5">
         <Button type="button" size="xs" variant="ghost" onClick={handleCopy}>
           {copied ? (
-            <Check className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={Tick02Icon} className="size-3.5" aria-hidden="true" />
           ) : (
-            <Copy className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={Copy01Icon} className="size-3.5" aria-hidden="true" />
           )}
           <span>{copied ? "Copied" : "Copy"}</span>
         </Button>

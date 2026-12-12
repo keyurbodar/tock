@@ -37,8 +37,7 @@
  "stubs": {
   "@t3tools/client-runtime/source-control-clients": "stubs/sourceControlClients.ts",
   "../threadPullRequests.ts": "stubs/threadPullRequests.ts",
-  "./i18n/locales": "i18n.ts",
-  "react": "stubs/react.ts"
+  "./i18n/locales": "i18n.ts"
  },
  "keep": [
   "shared/assistantCitations.ts",
@@ -48,6 +47,29 @@
   "shared/composerContextReferences.ts",
   "turnFoldReplies.ts",
   "turnFoldReplies.test.ts",
-  "shared/orchestrationV2Timeline.ts"
+  "shared/orchestrationV2Timeline.ts",
+  "shared/htmlRender.ts",
+  "shared/orchestrationV2PendingBackgroundWork.ts",
+  "shared/toolActivity.ts",
+  "shared/toolOutput.ts",
+  "state/models.ts",
+  "timeline/MessagesTimeline.logic.test.ts",
+  "timeline/MessagesTimeline.logic.ts",
+  "timeline/lib/imageCompression.ts",
+  "timeline/markdown-clipboard.test.ts",
+  "timeline/markdown-clipboard.ts",
+  "timeline/markdownFragments.ts",
+  "timeline/markdownHast.logic.ts",
+  "timeline/markdownTextDirection.ts",
+  "timeline/pierre-icons.test.ts",
+  "timeline/pierre-icons.ts",
+  "timeline/session-logic.test.ts",
+  "timeline/session-logic.ts",
+  "timeline/timelineScrollAnchoring.ts",
+  "timeline/timestampFormat.ts",
+  "timeline/types.ts",
+  "work-log/itemDetail.ts",
+  "timeline/TimelineWorkEntryRow.logic.ts",
+  "work-log/presentation.ts"
  ]
 }

@@ -1,9 +1,9 @@
 // Ported from t3code:packages/shared/src/orchestrationTimingCopy.ts (declarations Kiko reaches; bodies verbatim).
-import { mFallback, msg } from "../i18n";
+import { m, msg } from "../i18n";
 import type { MFunctionType } from "../i18n";
 
 /** @public */
-export function formatDuration(durationMs: number, resolve: MFunctionType = mFallback): string {
+export function formatDuration(durationMs: number, resolve: MFunctionType = m): string {
   if (!Number.isFinite(durationMs) || durationMs < 0) return resolve(msg("{ms}ms", { ms: 0 }));
   if (durationMs < 1_000) {
     return resolve(msg("{ms}ms", { ms: Math.max(1, Math.round(durationMs)) }));

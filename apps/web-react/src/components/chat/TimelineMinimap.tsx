@@ -1,5 +1,6 @@
+import { ArrowDown01Icon, ArrowUp01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react"
-import { ChevronDown, ChevronUp } from "lucide-react"
 import {
   resolveTimelineMinimapHeightStyle,
   resolveTimelineMinimapIndexFromPointer,
@@ -86,6 +87,7 @@ export function TimelineMinimap({
     releaseCleanupsRef.current.add(stop)
   }, [])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- releases pointer listeners on unmount
   useEffect(
     () => () => {
       for (const stop of releaseCleanupsRef.current) stop()
@@ -329,7 +331,7 @@ function TimelineMinimapNavigationButton({
 }) {
   const previous = direction === "previous"
   const label = previous ? "Previous turn" : "Next turn"
-  const Icon = previous ? ChevronUp : ChevronDown
+  const Icon = previous ? ArrowUp01Icon : ArrowDown01Icon
 
   return (
     <Tooltip>
@@ -351,7 +353,7 @@ function TimelineMinimapNavigationButton({
           type="button"
           className="inline-flex size-5 cursor-pointer items-center justify-center rounded-sm text-primary/90 transition-colors hover:bg-fill-ghost-hover hover:text-primary disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-none focus-visible:shadow-focus"
         >
-          <Icon className="size-4" aria-hidden="true" />
+          <AppIcon icon={Icon} className="size-4" />
         </button>
       </TooltipTrigger>
       <TooltipPopup side={previous ? "top" : "bottom"}>{label}</TooltipPopup>

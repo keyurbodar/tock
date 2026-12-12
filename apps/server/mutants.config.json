@@ -1,0 +1,11 @@
+{
+  "include": [
+    "src/do/**/*.ts"
+  ],
+  "exclude": [
+    "src/**/*.test.ts"
+  ],
+  "skipped": {
+    "src/memory/Memory.ts setRecallCache": "Equivalent: it only fills the recall cache; recall returns the same text with or without it. Marked @mutants-skip in place."
+  }
+}

@@ -2,6 +2,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -9,6 +10,8 @@ import {
   type DragEvent as ReactDragEvent,
   type FormEvent,
 } from "react"
+import { useStableCallback } from "~/hooks/useStableCallback"
+import { useThreadPendingApprovals, useThreadPendingQuestions } from "~/state/thread-timeline"
 import { createPortal } from "react-dom"
 import { useNavigate } from "@tanstack/react-router"
 import type { Editor, JSONContent } from "@tiptap/core"
@@ -41,23 +44,20 @@ import {
   type EntryRecord,
   type MentionKind,
 } from "@kiko/protocol"
-import { Add01Icon, ArrowUp02Icon, StopIcon } from "@hugeicons/core-free-icons"
+import {
+  Add01Icon,
+  ArrowUp02Icon,
+  AtIcon,
+  Attachment01Icon,
+  File02Icon,
+  Image01Icon,
+  StopIcon,
+  WifiOff01Icon,
+} from "@hugeicons/core-free-icons"
 import { AppIcon } from "~/components/ui/huge-icon"
-import {
-  AtSign,
-  FileText,
-  Image as ImageIcon,
-  Paperclip,
-  WifiOff,
-} from "lucide-react"
-import {
-  ApprovalDock,
-  ComposerPendingUserInputPanel,
-  PendingQuestionPrimaryActions,
-  SubagentWaitingBar,
-  usePendingQuestionController,
-  type PendingQuestionPrimaryActionsState,
-} from "~/chat/cards"
+import { ApprovalDock } from "~/chat/cards/ApprovalDock"
+import { ComposerPendingUserInputPanel, PendingQuestionPrimaryActions, usePendingQuestionController, type PendingQuestionPrimaryActionsState } from "~/chat/cards/ComposerPendingUserInputPanel"
+import { SubagentWaitingBar } from "~/chat/cards/SubagentWaitingBar"
 import { registerComposerMentionInserter } from "~/components/files/fileTreeDragMention"
 import { openLightbox, type LightboxItem } from "~/chat/lightbox-state"
 import {
@@ -93,26 +93,19 @@ import {
   ComposerReplyBanner,
 } from "~/components/chat/composer-banner"
 import { usePierreIcons } from "~/components/chat/PierreEntryIcon"
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-  Button,
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuTrigger,
-} from "~/components/ui"
+import { AlertDialog, AlertDialogClose, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup, AlertDialogTitle } from "~/components/ui/alert-dialog"
+import { Button } from "~/components/ui/button"
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "~/components/ui/menu"
 import { behavior } from "~/lib/behavior"
 import { idb } from "~/lib/idb"
-import { isChunkLoadError, triggerGuardedChunkReload } from "~/lib/lazyWithRetry"
+import { isChunkLoadError, reloadOnceForChunkLoadError } from "~/lib/chunkReloadGuard"
 import { limits } from "~/lib/limits"
-import { formatPageDataForPrompt, splitPageData } from "~/lib/page-data-codec"
-import { rpc } from "~/lib/rpc"
+import { reconnectNow } from "~/backend/calls"
+import { openSignIn, refreshBackend } from "~/backend/actions"
+import { isConnected, phaseCopy } from "~/backend/connection-model"
+import { toast } from "~/components/ui/toast"
+import { updateBackend } from "~/lib/cloudflare-onboarding"
+import { updateApp } from "~/lib/update-app"
 import { STATUS_LABEL, statusOf } from "~/lib/status"
 import { cn } from "~/lib/utils"
 import {
@@ -126,8 +119,6 @@ import {
   useSessionById,
   useSessions,
   useSubagentByChildThread,
-  useThreadPendingApprovals,
-  useThreadPendingQuestions,
   useThreadRunActive,
   useThreadSubagents,
 } from "~/state/app-store"
@@ -138,7 +129,6 @@ import {
   useStoredFilesQuery,
   useWorkspaceTreeDataQuery,
 } from "~/state/queries"
-import { useWorkspaceStore } from "~/state/workspace-store"
 import {
   exceedsPastedTextByteThreshold,
   extension,
@@ -165,13 +155,14 @@ import {
   GROUP_NAMES,
   HELPERS,
   rememberFileSize,
-  setSkillListCache,
   upgradePendingPierreChips,
   viewOf,
 } from "./mention"
 import { editorAdapter, PROGRAM_EDIT, type EditorAdapter } from "./mention-input"
-import { PageDataChip } from "./PageDataChip"
 import { QueueStrip } from "./QueueStrip"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import { NO_ITEMS } from "~/lib/no-items"
 
 type Kit = typeof import("./editor-kit")
 
@@ -326,7 +317,7 @@ export function extractSentPromptHistory(entries: readonly EntryRecord[]): Compo
       messages.push({
         id: `${entry.id}:${index}`,
         role: message.role,
-        text: splitPageData(rawText).text,
+        text: rawText,
       })
     }
   }
@@ -362,29 +353,27 @@ function treeBasename(value: string): string {
   return slash >= 0 ? trimmed.slice(slash + 1) : trimmed
 }
 
+const decodeDragJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
+
 function parseTreeDragPayload(dataTransfer: DataTransfer | null | undefined): TreeDragItemPayload[] {
   if (!dataTransfer) return []
   const rawJson = dataTransfer.getData(KIKO_TREE_DRAG_TYPE)
   if (rawJson) {
-    try {
-      const parsed = JSON.parse(rawJson) as Partial<TreeDragPayload> | null
-      if (parsed && Array.isArray(parsed.items)) {
-        const valid: TreeDragItemPayload[] = []
-        for (const item of parsed.items) {
-          if (
-            item &&
-            (item.source === "workspace" || item.source === "file") &&
-            (item.kind === "file" || item.kind === "directory") &&
-            typeof item.name === "string" &&
-            item.name.length > 0
-          ) {
-            valid.push(item)
-          }
+    const parsed = Option.getOrUndefined(decodeDragJson(rawJson)) as Partial<TreeDragPayload> | null | undefined
+    if (parsed && Array.isArray(parsed.items)) {
+      const valid: TreeDragItemPayload[] = []
+      for (const item of parsed.items) {
+        if (
+          item &&
+          (item.source === "workspace" || item.source === "file") &&
+          (item.kind === "file" || item.kind === "directory") &&
+          typeof item.name === "string" &&
+          item.name.length > 0
+        ) {
+          valid.push(item)
         }
-        if (valid.length > 0) return valid
       }
-    } catch {
-      // Fall through to wire mention fallback below.
+      if (valid.length > 0) return valid
     }
   }
   const rawMentions = dataTransfer.getData(COMPOSER_MENTION_DRAG_TYPE)
@@ -432,11 +421,10 @@ function useMainPaneFileDrop(
   const [dragging, setDragging] = useState(false)
   const [draggingMention, setDraggingMention] = useState(false)
   const [mainEl, setMainEl] = useState<HTMLElement | null>(null)
-  const onDropRef = useRef(onDropFiles)
-  onDropRef.current = onDropFiles
-  const onDropTreeMentionsRef = useRef(onDropTreeMentions)
-  onDropTreeMentionsRef.current = onDropTreeMentions
+  const dropFiles = useEffectEvent(onDropFiles)
+  const dropMentions = useEffectEvent(onDropTreeMentions)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- file and mention drag listeners on the #main pane while the composer is mounted
   useEffect(() => {
     const el = document.getElementById("main")
     setMainEl(el)
@@ -493,7 +481,7 @@ function useMainPaneFileDrop(
         mentionDepth = 0
         setDraggingMention(false)
         const items = parseTreeDragPayload(e.dataTransfer)
-        if (items.length > 0) onDropTreeMentionsRef.current(items)
+        if (items.length > 0) dropMentions(items)
         return
       }
       if (!hasFiles(e)) return
@@ -501,7 +489,7 @@ function useMainPaneFileDrop(
       fileDepth = 0
       setDragging(false)
       const files = [...(e.dataTransfer?.files ?? [])]
-      if (files.length > 0) onDropRef.current(files)
+      if (files.length > 0) dropFiles(files)
     }
     const onDragEnd = () => {
       fileDepth = 0
@@ -545,62 +533,56 @@ function useMainPaneFileDrop(
 
 const ConnectionNotice = memo(function ConnectionNotice() {
   const connection = useConnection()
-  const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine))
-  const [graceElapsed, setGraceElapsed] = useState(false)
-  const seenOpenRef = useRef(connection === "open")
-
+  const [now, setNow] = useState(() => Date.now())
+  const [updating, setUpdating] = useState(false)
+  // A backoff shows a live countdown: tick once a second while it lasts.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a one-second interval drives the reconnect countdown while the connection is in backoff
   useEffect(() => {
-    const onNet = () => setOnline(navigator.onLine)
-    window.addEventListener("online", onNet)
-    window.addEventListener("offline", onNet)
-    return () => {
-      window.removeEventListener("online", onNet)
-      window.removeEventListener("offline", onNet)
-    }
-  }, [])
-
-  useEffect(() => {
-    setGraceElapsed(false)
-    if (connection === "open") {
-      seenOpenRef.current = true
-      return
-    }
-    const timer = window.setTimeout(() => setGraceElapsed(true), behavior.reconnectGraceMs)
-    return () => window.clearTimeout(timer)
+    if (connection._tag !== "Backoff") return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
   }, [connection])
 
-  if (connection === "open") return null
-  const phase =
-    connection === "unauthorized"
-      ? "unauthorized"
-      : !online
-        ? "offline"
-        : seenOpenRef.current && graceElapsed
-          ? "reconnecting"
-          : null
-  if (!phase) return null
+  const copy = phaseCopy(connection, now)
+  if (!copy) return null
+  const act = () => {
+    switch (copy.action?.kind) {
+      case "retry":
+        return reconnectNow()
+      case "refresh_backend":
+        return void refreshBackend().then(reconnectNow)
+      case "sign_in":
+        return openSignIn()
+      case "update_app":
+        setUpdating(true)
+        void updateApp()
+        return
+      case "update":
+        setUpdating(true)
+        void updateBackend()
+          .then(reconnectNow)
+          .catch((err: unknown) => toast.error(err instanceof Error ? err.message : "Could not update your backend."))
+          .finally(() => setUpdating(false))
+        return
+      case undefined:
+        return
+    }
+  }
 
   return (
     <ComposerBannerAttachment>
       <ComposerNotice
-        variant={phase === "unauthorized" ? "error" : "warning"}
-        icon={<WifiOff className="size-3.5" aria-hidden="true" />}
-        title={
-          phase === "unauthorized"
-            ? "Backend session expired"
-            : phase === "offline"
-              ? "Kiko is offline"
-              : "Kiko is reconnecting"
-        }
+        variant={connection._tag === "Blocked" ? "error" : "warning"}
+        icon={<AppIcon icon={WifiOff01Icon} className="size-3.5" aria-hidden="true" />}
+        title={copy.title}
+        description={copy.detail}
         actions={
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            onClick={() => rpc.reconnectNow(phase === "unauthorized")}
-          >
-            {phase === "reconnecting" ? "Retry now" : "Reconnect"}
-          </Button>
+          copy.action ? (
+            <Button type="button" size="xs" variant="ghost" disabled={updating} onClick={act}>
+              {updating ? "Updating…" : copy.action.label}
+            </Button>
+          ) : undefined
         }
       />
     </ComposerBannerAttachment>
@@ -616,6 +598,7 @@ export const ReplyBar = memo(function ReplyBar({
 }) {
   const quote = useQuote(sessionId)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- Escape on window cancels the quoted reply while one is shown
   useEffect(() => {
     if (!quote) return
     const onKey = (event: KeyboardEvent) => {
@@ -735,20 +718,13 @@ export function Composer({
   const navigate = useNavigate()
   const session = useSessionById(sessionId)
   const sessions = useSessions()
-  const hasPageData = useWorkspaceStore((s) => s.pageDataAttachment !== null)
   const { data: storedFiles = [] } = useStoredFilesQuery()
   const { data: workspaceTree } = useWorkspaceTreeDataQuery()
-  const workspaceFiles = workspaceTree?.files ?? []
-  const workspaceFolders = workspaceTree?.folders ?? []
+  const workspaceFiles = workspaceTree?.files ?? NO_ITEMS
+  const workspaceFolders = workspaceTree?.folders ?? NO_ITEMS
   const { data: skillsData = [] } = useSkillsQuery()
   const { data: pluginsData = [] } = usePluginsQuery()
   const pierreLoaded = usePierreIcons()
-
-  useEffect(() => {
-    if (skillsData.length > 0) {
-      setSkillListCache(skillsData)
-    }
-  }, [skillsData])
 
   const attachments: AttachmentsStore = useMemo(() => getAttachmentsForSession(sessionId), [sessionId])
   const attachmentItems = useAttachmentItems(attachments)
@@ -828,7 +804,7 @@ export function Composer({
 
   const activeQuote = useQuote(sessionId)
   const connection = useConnection()
-  const online = connection === "open"
+  const online = isConnected(connection)
   const pendingQuestions = useThreadPendingQuestions(sessionId)
   const pendingApprovals = useThreadPendingApprovals(sessionId)
   const threadSubagents = useThreadSubagents(sessionId)
@@ -884,7 +860,7 @@ export function Composer({
     () => attachmentItems.filter((item) => item.status === "failed"),
     [attachmentItems],
   )
-  const blank = empty && attachmentItems.length === 0 && !hasPageData
+  const blank = empty && attachmentItems.length === 0
 
   const noteComposer = useCallback((text: string, tone: "failed" | "mono" = "failed") => {
     setNote({ text, tone })
@@ -1044,6 +1020,7 @@ export function Composer({
   const composerMentionDragDepthRef = useRef(0)
   const { dragging, draggingMention, mainEl } = useMainPaneFileDrop(addFiles, insertTreeMentions)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a window dragend listener clears the mention drop highlight if the drag ends elsewhere
   useEffect(() => {
     if (!composerMentionDragOver) return
     const reset = () => {
@@ -1092,6 +1069,7 @@ export function Composer({
     [insertTreeMentions],
   )
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- registers this composer as the mention inserter for its session until unmount
   useEffect(() => {
     return registerComposerMentionInserter(sessionId, (items) => {
       if (items.length === 0) return false
@@ -1141,10 +1119,12 @@ export function Composer({
       const kit = kitRef.current
       if (!ed || !kit) return
       let doc = ed.schema.topNodeType.createAndFill()!
-      try {
-        if (content) doc = ed.schema.nodeFromJSON(content)
-      } catch {
-        // Drop drafts from an older schema rather than crashing.
+      if (content) {
+        try {
+          doc = ed.schema.nodeFromJSON(content)
+        } catch (error) {
+          if (!(error instanceof RangeError)) throw error
+        }
       }
       programmaticAttachmentSyncRef.current = true
       ed.view.updateState(kit.EditorState.create({ doc, plugins: ed.state.plugins }))
@@ -1324,8 +1304,6 @@ export function Composer({
     [scanInlineFiles],
   )
 
-  const submitRef = useRef<() => void>(() => {})
-
   const submit = useCallback(() => {
     const ed = editorRef.current
     if (!ed) return
@@ -1343,9 +1321,8 @@ export function Composer({
     }
     const currentAttachments = attachmentsRef.current
     const items = currentAttachments.items()
-    const { pageDataAttachment, setPageDataAttachment } = useWorkspaceStore.getState()
     const lengthErr = getComposerPromptLengthValidationMessage(ed.getText(), limits["prompt-chars"])
-    if ((!body && items.length === 0 && pageDataAttachment === null) || lengthErr) {
+    if ((!body && items.length === 0) || lengthErr) {
       return
     }
     const broken = items.filter((item) => item.status === "failed")
@@ -1363,16 +1340,12 @@ export function Composer({
     const unreferenced = uploadedFiles.filter((file) => !inline.has(file.id) || isMedia(file.name))
     const expandedBody = expandPluginSlashCommand(body, pluginsData)
     const bodyText = withFiles(expandedBody, unreferenced)
-    const withPageData = pageDataAttachment
-      ? `[Page data]\n${formatPageDataForPrompt(pageDataAttachment)}\n\n${bodyText}`.trimEnd()
-      : bodyText
     const quote = quoteFor(sessionIdRef.current)
-    const outgoing = withQuote(quote, withPageData)
+    const outgoing = withQuote(quote, bodyText)
 
     void sendMessage(sessionIdRef.current, outgoing)
 
     if (quote) clearQuote(sessionIdRef.current)
-    if (pageDataAttachment) setPageDataAttachment(null)
     // From here the keys are sent: the attachment-sync effect must never
     // re-insert their chips into the fresh draft.
     for (const item of items) submittedAttachmentKeysRef.current.add(item.key)
@@ -1390,8 +1363,9 @@ export function Composer({
     if (sheetRef.current) setSheet(false)
     ed.view.focus()
   }, [loadDraftDoc, pluginsData, readMarkdown, resolveInlineAttachment, saveDraft, scanInlineFiles])
-  submitRef.current = submit
+  const submitLatest = useStableCallback(submit)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- sends the held message once the uploads it waits on settle in the attachment store
   useEffect(() => {
     if (!held || pendingItems.length > 0) return
     if (failedItems.length > 0) {
@@ -1403,6 +1377,7 @@ export function Composer({
 
   // Sync attachments into inline TipTap chips, update chips on in-place replacements,
   // and swap pending:<key> -> fileId on upload completion.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- mirrors the attachment store into the TipTap document as inline chips
   useEffect(() => {
     if (!editorReady || !editorRef.current) return
     if (shownKeyRef.current !== sessionId) return
@@ -1480,6 +1455,7 @@ export function Composer({
   ])
 
   // Upgrade any inline Pierre chips once the Pierre icons chunk finishes loading.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- upgrades chip icons in the editor DOM once the Pierre icon chunk loads
   useEffect(() => {
     if (pierreLoaded && editorHostRef.current) {
       upgradePendingPierreChips(editorHostRef.current)
@@ -1609,10 +1585,26 @@ export function Composer({
   }, [])
 
   // Mount TipTap v3 editor once using the lazy editor-kit chunk.
+  const syncEditorMetricsEvent = useEffectEvent(syncEditorMetrics)
+  const scanInlineFilesEvent = useEffectEvent(scanInlineFiles)
+  const longPasteEvent = useEffectEvent(longPaste)
+  const saveDraftEvent = useEffectEvent(saveDraft)
+  const noteComposerEvent = useEffectEvent(noteComposer)
+  const addFilesEvent = useEffectEvent(addFiles)
+  const pasteMarkdownEvent = useEffectEvent(pasteMarkdown)
+  const pasteSourceEvent = useEffectEvent(pasteSource)
+  const setTextEvent = useEffectEvent(setText)
+  const onFocusEvent = useEffectEvent(() => onFocus?.())
+  const submitEvent = useEffectEvent(() => submitLatest())
+
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- creates the TipTap editor on its host node and destroys it on unmount
   useEffect(() => {
     const host = editorHostRef.current
     if (!host) return
     let cancelled = false
+    const retainedFiles = retainedFilesRef.current
+    const pendingInsertions = pendingInsertionsRef.current
+    const attachmentMeta = attachmentMetaRef.current
 
     void import("./editor-kit").then((kit) => {
       if (cancelled || !host.isConnected) return
@@ -1680,7 +1672,7 @@ export function Composer({
                   htmlIsOnlyImage: htmlContent === "only-image",
                 })
               ) {
-                addFiles(files)
+                addFilesEvent(files)
                 return true
               }
               const beside = imagesToAttachBesidePastedText({
@@ -1689,13 +1681,13 @@ export function Composer({
                 bypassAutoAttachment,
                 htmlHasImageAndText: htmlContent === "image-and-text",
               })
-              if (beside.length > 0) addFiles(beside)
+              if (beside.length > 0) addFilesEvent(beside)
             }
             if (bypassAutoAttachment) {
-              return value.length > 0 ? pasteSource(value) : false
+              return value.length > 0 ? pasteSourceEvent(value) : false
             }
-            if (longPaste(value)) return true
-            if (!html) return pasteMarkdown(value)
+            if (longPasteEvent(value)) return true
+            if (!html) return pasteMarkdownEvent(value)
             if (!STRUCTURED_HTML.test(html)) return false
             // Capture the target session and caret now: the import resolves
             // later, possibly after a thread switch or caret move, and the
@@ -1710,12 +1702,12 @@ export function Composer({
                 if (pasteFrom <= docSize && pasteTo <= docSize) {
                   try {
                     ed.commands.setTextSelection({ from: pasteFrom, to: pasteTo })
-                  } catch {
-                    // Caret range no longer resolves; paste at the live caret.
+                  } catch (error) {
+                    if (!(error instanceof RangeError)) throw error
                   }
                 }
               }
-              pasteMarkdown(markdown)
+              pasteMarkdownEvent(markdown)
             }
             void import("@kiko/client/timeline/markdown-clipboard").then(
               (module) =>
@@ -1796,7 +1788,7 @@ export function Composer({
                 if (!historyRef.current) stashDraftTextRef.current = current
                 historyRef.current = step.position
                 recallingRef.current = true
-                setText(step.prompt)
+                setTextEvent(step.prompt)
                 recallingRef.current = false
                 recalledRef.current = ed.getMarkdown() ?? step.prompt
                 return true
@@ -1807,7 +1799,7 @@ export function Composer({
                 historyRef.current = null
                 stashDraftTextRef.current = ""
                 recallingRef.current = true
-                setText(restored)
+                setTextEvent(restored)
                 recallingRef.current = false
                 recalledRef.current = ed.getMarkdown() ?? restored
                 return true
@@ -1842,7 +1834,7 @@ export function Composer({
             }
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
               event.preventDefault()
-              submitRef.current()
+              submitEvent()
               return true
             }
             if (event.key !== "Enter") return false
@@ -1856,11 +1848,11 @@ export function Composer({
             }
             if (event.shiftKey) return splitOrLiftListItem(ed) || ed.commands.splitBlock()
             event.preventDefault()
-            submitRef.current()
+            submitEvent()
             return true
           },
         },
-        onFocus: () => onFocus?.(),
+        onFocus: () => onFocusEvent(),
         onTransaction: ({ editor: next, transaction }) => {
           adapterRef.current?.transaction(transaction, transaction.before, next.state.doc)
           if (transaction.docChanged && pendingInsertionsRef.current.size > 0) {
@@ -1897,12 +1889,12 @@ export function Composer({
           if (heldRef.current && !isProgrammaticEdit) setHeld(false)
           if (transaction.docChanged) {
             const isProgram = Boolean(transaction.getMeta(PROGRAM_EDIT))
-            scanInlineFiles(!isProgram)
+            scanInlineFilesEvent(!isProgram)
           }
-          syncEditorMetrics()
+          syncEditorMetricsEvent()
           clearTimeout(saveTimerRef.current)
           const forKey = sessionIdRef.current
-          saveTimerRef.current = setTimeout(() => saveDraft(forKey), C.draftSaveMs)
+          saveTimerRef.current = setTimeout(() => saveDraftEvent(forKey), C.draftSaveMs)
         },
       })
 
@@ -1912,28 +1904,28 @@ export function Composer({
       setAdapter(nextAdapter)
       setEditorReady(true)
     }).catch((err) => {
-      if (isChunkLoadError(err)) triggerGuardedChunkReload()
-      else if (!cancelled) noteComposer("The message editor could not be loaded. Please reload the page.")
+      if (isChunkLoadError(err)) reloadOnceForChunkLoadError()
+      else if (!cancelled) noteComposerEvent("The message editor could not be loaded. Please reload the page.")
     })
 
     return () => {
       cancelled = true
-      saveDraft(sessionIdRef.current)
+      saveDraftEvent(sessionIdRef.current)
       clearTimeout(saveTimerRef.current)
       clearTimeout(noteTimerRef.current)
-      retainedFilesRef.current.clear()
-      pendingInsertionsRef.current.clear()
-      attachmentMetaRef.current.clear()
+      retainedFiles.clear()
+      pendingInsertions.clear()
+      attachmentMeta.clear()
       editorRef.current?.destroy()
       editorRef.current = null
       adapterRef.current = undefined
       setAdapter(undefined)
       setEditorReady(false)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Update TipTap placeholder when channel name changes.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- pushes the placeholder and aria-label into the TipTap view
   useEffect(() => {
     const ed = editorRef.current
     if (!ed) return
@@ -1942,6 +1934,7 @@ export function Composer({
   }, [placeholderText, editorReady])
 
   // Switch drafts cleanly when sessionId changes or when the editor finishes booting.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- swaps the TipTap document to the new session draft and saves the old one
   useEffect(() => {
     if (!editorReady || !editorRef.current) return
     const prevKey = shownKeyRef.current
@@ -1969,6 +1962,7 @@ export function Composer({
   }, [sessionId, editorReady, loadDraftDoc, saveDraft])
 
   // Global composer interactions: type-to-focus, paste-to-focus, Paste-as-Text shortcut, PageUp/PageDown, Mod+S stash, custom fill event.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- document-level keyboard, paste and fill listeners for the composer while mounted
   useEffect(() => {
     const onPasteAsTextShortcut = (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229) return
@@ -2449,7 +2443,7 @@ export function Composer({
       {held && pendingItems.length > 0 ? (
         <ComposerBannerAttachment>
           <ComposerNotice
-            icon={<Paperclip className="size-3.5" aria-hidden="true" />}
+            icon={<AppIcon icon={Attachment01Icon} className="size-3.5" aria-hidden="true" />}
             title={`Waiting for ${pendingItems.length === 1 ? "attachment" : `${pendingItems.length} attachments`} to finish uploading…`}
             actions={
               <Button type="button" variant="ghost-muted" size="xs" onClick={() => setHeld(false)}>
@@ -2483,7 +2477,6 @@ export function Composer({
       ) : null}
 
       <ConnectionNotice />
-      <PageDataChip />
       <QueueStrip sessionId={sessionId} />
 
       {questionController.panelProps ? (
@@ -2556,11 +2549,11 @@ export function Composer({
             </MenuTrigger>
             <MenuContent side="top" align="start" sideOffset={C.menuOffset}>
               <MenuItem onClick={() => fileInputRef.current?.click()}>
-                <Paperclip className="size-4" aria-hidden="true" />
+                <AppIcon icon={Attachment01Icon} className="size-4" aria-hidden="true" />
                 <span>Add files</span>
               </MenuItem>
               <MenuItem onClick={handleInsertAt}>
-                <AtSign className="size-4" aria-hidden="true" />
+                <AppIcon icon={AtIcon} className="size-4" aria-hidden="true" />
                 <span>Mention</span>
               </MenuItem>
             </MenuContent>
@@ -2685,13 +2678,13 @@ export function Composer({
             >
               <span className="mb-2 flex gap-0 [&_i]:-mx-1 [&_i]:grid [&_i]:h-14 [&_i]:w-11.5 [&_i]:place-items-center [&_i]:rounded-xl [&_i]:bg-neutral [&_i]:text-primary [&_i]:shadow-md [&_i:first-child]:translate-x-2.5 [&_i:first-child]:translate-y-1 [&_i:first-child]:-rotate-10 [&_i:last-child]:-translate-x-2.5 [&_i:last-child]:translate-y-1 [&_i:last-child]:rotate-10">
                 <i>
-                  <FileText className="size-4" />
+                  <AppIcon icon={File02Icon} className="size-4" />
                 </i>
                 <i>
-                  <ImageIcon className="size-4" />
+                  <AppIcon icon={Image01Icon} className="size-4" />
                 </i>
                 <i>
-                  <FileText className="size-4" />
+                  <AppIcon icon={File02Icon} className="size-4" />
                 </i>
               </span>
               <b>Drop files here</b>

@@ -1,3 +1,5 @@
+import { ArrowLeft01Icon, ArrowRight01Icon, ArrowUpRight01Icon, SparklesIcon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   FormNameContext,
   FormValidationContext,
@@ -8,11 +10,11 @@ import {
   useIsStreaming,
   useSetFieldValue,
   useTriggerAction,
-  type ActionPlan,
 } from "@openuidev/react-lang"
-import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Sparkles } from "lucide-react"
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { cn } from "~/lib/utils"
+
+type TriggeredAction = Parameters<ReturnType<typeof useTriggerAction>>[2]
 
 /**
  * Registers a form field with the nearest VisualForm's validation context so
@@ -27,9 +29,10 @@ export function useFormFieldRegistration(
   const validation = useFormValidation()
   const getValueRef = useRef(getValue)
   getValueRef.current = getValue
-  const keyList = keys.filter((k): k is string => Boolean(k))
-  const keySig = keyList.join("\u0000")
+  const keySig = keys.filter((k): k is string => Boolean(k)).join("\u0000")
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- registers the field with the form validation registry until unmount
   useEffect(() => {
+    const keyList = keySig ? keySig.split("\u0000") : []
     if (!validation?.registerField || keyList.length === 0) return
     let parsedRules: ReturnType<typeof parseRules> = []
     if (rules) {
@@ -45,8 +48,6 @@ export function useFormFieldRegistration(
     return () => {
       for (const key of keyList) validation.unregisterField?.(key)
     }
-    // keyList identity changes each render; keySig is the stable dep.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [validation, keySig, rules])
 }
 
@@ -107,7 +108,7 @@ export function VisualCarousel({
             onClick={() => slide(-1)}
             className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md bg-fill-ghost-hover text-secondary transition-colors hover:bg-fill-ghost-selected hover:text-primary"
           >
-            <ChevronLeft className="size-3.5" />
+            <AppIcon icon={ArrowLeft01Icon} className="size-3.5" />
           </button>
           <button
             type="button"
@@ -115,7 +116,7 @@ export function VisualCarousel({
             onClick={() => slide(1)}
             className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md bg-fill-ghost-hover text-secondary transition-colors hover:bg-fill-ghost-selected hover:text-primary"
           >
-            <ChevronRight className="size-3.5" />
+            <AppIcon icon={ArrowRight01Icon} className="size-3.5" />
           </button>
         </div>
       </div>
@@ -149,7 +150,7 @@ export function VisualListBlock({
     readonly enabled?: boolean
     readonly tone?: string
     readonly url?: string
-    readonly action?: ActionPlan
+    readonly action?: TriggeredAction
   }[]
   readonly compact?: boolean
 }) {
@@ -186,7 +187,7 @@ export function VisualListBlock({
               {item.meta ? (
                 <span className="shrink-0 text-caption tabular-nums text-muted">{item.meta}</span>
               ) : null}
-              {item.url ? <ArrowUpRight className="size-3.5 shrink-0 text-muted" /> : null}
+              {item.url ? <AppIcon icon={ArrowUpRight01Icon} className="size-3.5 shrink-0 text-muted" /> : null}
             </>
           )
           const rowClass = cn(
@@ -276,7 +277,7 @@ export function VisualForm({
   readonly title?: string
   readonly description?: string
   readonly submitLabel?: string
-  readonly action?: ActionPlan
+  readonly action?: TriggeredAction
   readonly children?: ReactNode
 }) {
   const validation = useCreateFormValidation()
@@ -579,7 +580,7 @@ export function VisualCheckBoxGroup({
                   checked ? "border-fill-accent bg-fill-accent text-on-accent" : "border-line-strong",
                 )}
               >
-                {checked ? <Check className="size-3" /> : null}
+                {checked ? <AppIcon icon={Tick02Icon} className="size-3" /> : null}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-body font-medium text-primary">{opt.label}</span>
@@ -624,7 +625,7 @@ export function VisualFollowUpBlock({
               }
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-fill-ghost-hover px-3 py-1.5 text-caption font-medium text-primary transition-colors hover:bg-fill-ghost-selected disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <Sparkles className="size-3 shrink-0 text-accent" aria-hidden="true" />
+              <AppIcon icon={SparklesIcon} className="size-3 shrink-0 text-accent" aria-hidden="true" />
               <span>{label}</span>
             </button>
           )

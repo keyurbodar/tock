@@ -1,3 +1,5 @@
+import { ArrowRight01Icon, ArrowShrink02Icon, SquareIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   createContext,
   Fragment,
@@ -12,10 +14,10 @@ import {
   type ReactNode,
 } from "react"
 import { LegendList, useSyncLayout, type LegendListRef } from "@legendapp/list/react"
-import { ArrowRight, Minimize2, Square } from "lucide-react"
 import type { SubagentRecord } from "@kiko/protocol"
 import { m, msg } from "@kiko/client/i18n"
 import type { OrchestrationV2TurnItem, RunId } from "@kiko/client/contracts/index"
+import { turnItemOmission } from "@kiko/client/tock/turnItems"
 import type { ThreadPendingApproval } from "@kiko/client/state/threadRequests"
 import {
   workEntryDisplayIndicatesToolFailure,
@@ -60,7 +62,8 @@ import { getVirtualizedScrollFadeClassName } from "~/components/ui/scroll-area"
 import { highlightCode, SUGAR_HIGH } from "~/lib/code-highlight"
 import { cn } from "~/lib/utils"
 import { observeVisibleAnimation } from "~/lib/visibleAnimation"
-import { TimelinePendingApprovalRow } from "~/chat/cards"
+import { expandToolOutput } from "~/state/app-store"
+import { TimelinePendingApprovalRow } from "~/chat/cards/ApprovalDock"
 import { useLiveReasoningText } from "~/state/app-store"
 import { SubagentGroupCard, SubagentTimelineRow } from "./SubagentTimeline"
 import {
@@ -133,6 +136,8 @@ export interface WorkGroupViewState {
   readonly scrollPositions: Map<string, WorkGroupScrollAnchor>
   readonly expandedEntries: Set<string>
 }
+
+export const newWorkGroupViewState = (): WorkGroupViewState => ({ scrollPositions: new Map(), expandedEntries: new Set() })
 
 export const TimelineRowCtx = createContext<TimelineRowContextValue | null>(null)
 
@@ -258,13 +263,13 @@ function ContextCompactionTimelineRow({
       {row.failed ? (
         <CircleAlertIcon className="size-3 shrink-0" />
       ) : (
-        <Minimize2 aria-hidden="true" className="size-3 shrink-0" />
+        <AppIcon icon={ArrowShrink02Icon} aria-hidden="true" className="size-3 shrink-0" />
       )}
       {row.tokenCounts ? (
         <>
           <span>{row.title ?? m(msg("Context compacted"))}</span>
           <span>{row.tokenCounts.before}</span>
-          <ArrowRight aria-hidden="true" className="size-3 shrink-0" />
+          <AppIcon icon={ArrowRight01Icon} aria-hidden="true" className="size-3 shrink-0" />
           <span>{row.tokenCounts.after} tokens</span>
         </>
       ) : row.failure ? (
@@ -297,7 +302,7 @@ function ContextCompactionTimelineRow({
   )
 }
 
-export function TurnFoldTimelineRow({ row }: { readonly row: Row<"turn-fold"> }) {
+function TurnFoldTimelineRow({ row }: { readonly row: Row<"turn-fold"> }) {
   const ctx = useRowCtx()
 
   return (
@@ -367,7 +372,7 @@ function V2EventTimelineRow({ row }: { readonly row: Row<"event"> }) {
       <TimelineSystemDivider
         label={m(msg("Run interrupted"))}
         detail={item.message}
-        icon={<Square className="size-3 shrink-0 self-center" aria-hidden="true" />}
+        icon={<AppIcon icon={SquareIcon} className="size-3 shrink-0 self-center" aria-hidden="true" />}
         wrapDetail
       />
     )
@@ -375,7 +380,7 @@ function V2EventTimelineRow({ row }: { readonly row: Row<"event"> }) {
   return null
 }
 
-export function TimelineSystemDivider({
+function TimelineSystemDivider({
   label,
   detail,
   tone,
@@ -431,7 +436,7 @@ export function TimelineSystemDivider({
 
 // ---- TimelineWorkGroupRows.tsx ----
 
-export function WorkGroupSection({
+function WorkGroupSection({
   anchorKey,
   groupedEntries,
   isExpandedToolGroup,
@@ -555,6 +560,7 @@ function ExpandedWorkGroupEntries({
     setRestoringPosition(false)
   }, [initialScrollIndex])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- observes the scroll node layout to track overflow
   useLayoutEffect(() => {
     const element = listRef.current?.getScrollableNode()
     if (!element) return
@@ -589,6 +595,7 @@ function ExpandedWorkGroupEntries({
     setExpandedContentHeight(height)
   }, [viewState.expandedEntries])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- measures the expanded content height in the DOM after layout
   useLayoutEffect(updateExpandedContentHeight, [entries, updateExpandedContentHeight])
 
   const renderEntry = useCallback(
@@ -690,7 +697,7 @@ function WorkingTimer({ createdAt }: { readonly createdAt: string }) {
 function CompactingLabel({ createdAt }: { readonly createdAt: string | null }) {
   return (
     <span className="inline-flex items-center gap-1.5">
-      <Minimize2 aria-hidden="true" className="size-3" />
+      <AppIcon icon={ArrowShrink02Icon} aria-hidden="true" className="size-3" />
       {createdAt ? (
         <span>
           Compacting for <WorkingTimer createdAt={createdAt} />
@@ -702,7 +709,7 @@ function CompactingLabel({ createdAt }: { readonly createdAt: string | null }) {
   )
 }
 
-export function WorkingTimelineRow({ row }: { readonly row: Row<"working"> }) {
+function WorkingTimelineRow({ row }: { readonly row: Row<"working"> }) {
   const compacting = row.compacting === true
   const label = compacting ? (
     <CompactingLabel createdAt={row.createdAt} />
@@ -839,7 +846,7 @@ function LiveActivityContent({
   )
 }
 
-export function ThinkingTimelineRow({ row }: { readonly row: Row<"thinking"> }) {
+function ThinkingTimelineRow({ row }: { readonly row: Row<"thinking"> }) {
   const ctx = useRowCtx()
   const live = ctx.pendingApprovals.size === 0
   const activity = (
@@ -864,7 +871,7 @@ export function ThinkingTimelineRow({ row }: { readonly row: Row<"thinking"> }) 
   )
 }
 
-export function LiveWorkEntryTimelineRow({ row }: { readonly row: Row<"work-live"> }) {
+function LiveWorkEntryTimelineRow({ row }: { readonly row: Row<"work-live"> }) {
   const ctx = useRowCtx()
   const liveItem = row.entry.projectedItem?.item
   const pendingApproval =
@@ -970,7 +977,7 @@ export function LiveWorkEntryTimelineRow({ row }: { readonly row: Row<"work-live
   )
 }
 
-export function WorkGroupToggleTimelineRow({ row }: { readonly row: Row<"work-toggle"> }) {
+function WorkGroupToggleTimelineRow({ row }: { readonly row: Row<"work-toggle"> }) {
   const ctx = useRowCtx()
   return (
     <WorkLogButton
@@ -1020,7 +1027,7 @@ function ReasoningEntryMarkdown({
   )
 }
 
-export function ReasoningTraceContent({ entries }: { readonly entries: ReadonlyArray<WorkLogEntry> }) {
+function ReasoningTraceContent({ entries }: { readonly entries: ReadonlyArray<WorkLogEntry> }) {
   const ctx = useRowCtx()
   const isStreaming = (entry: WorkLogEntry) =>
     ctx.isWorking && entry.runId === ctx.latestRunId && entry.toolLifecycleStatus === "inProgress"
@@ -1036,7 +1043,7 @@ export function ReasoningTraceContent({ entries }: { readonly entries: ReadonlyA
   )
 }
 
-export function WorkEntryLogRow({
+function WorkEntryLogRow({
   workEntry,
   displayLabel,
 }: {
@@ -1289,6 +1296,7 @@ export function WorkEntryDetailRow({
           <WorkLogDetails
             kind={workEntry.projectedItem?.item.type === "file_change" ? "compact-panel" : "panel"}
           >
+            {workEntry.projectedItem && <OmittedToolBody item={workEntry.projectedItem.item} />}
             {workEntry.projectedItem && plainOutput === undefined ? (
               <V2ItemInspector item={workEntry.projectedItem.item} />
             ) : (
@@ -1362,7 +1370,7 @@ function ToolOutputImages({ item }: { readonly item: OrchestrationV2TurnItem }) 
 }
 
 /** t3code's ToolOutput: Kiko's items hold their whole output (turnItemNeedsDetailFetch is false). */
-export function ToolOutput({ item }: { readonly item: OrchestrationV2TurnItem }) {
+function ToolOutput({ item }: { readonly item: OrchestrationV2TurnItem }) {
   const output = turnItemOutputText(item)
   if (!output) return null
   return <StructuredValue value={presentToolText(output)} highlightJson />
@@ -1419,6 +1427,31 @@ function CommandCallBody({
         <div className="text-danger">exit {item.exitCode}</div>
       )}
     </div>
+  )
+}
+
+/** C4: a bounded window left this tool's body out; fetch the full entry on demand. */
+function OmittedToolBody({ item }: { readonly item: OrchestrationV2TurnItem }) {
+  const omitted = turnItemOmission(item)
+  const ctx = useContext(TimelineRowCtx)
+  const [state, setState] = useState<"idle" | "loading" | "failed">("idle")
+  if (!omitted || !ctx) return null
+  const kb = Math.max(1, Math.round(omitted.bytes / 1024))
+  return (
+    <button
+      type="button"
+      disabled={state === "loading"}
+      onClick={() => {
+        setState("loading")
+        void expandToolOutput(ctx.sessionId, omitted.entryId).then(
+          () => setState("idle"),
+          () => setState("failed"),
+        )
+      }}
+      className="inline-flex h-7 cursor-pointer items-center rounded-md border-0 bg-control px-2.5 text-caption font-medium text-secondary hover:bg-control-hover hover:text-primary disabled:cursor-default disabled:opacity-60"
+    >
+      {state === "loading" ? "Loading output…" : state === "failed" ? `Couldn't load the output. Retry (${kb} KB)` : `Show output (${kb} KB)`}
+    </button>
   )
 }
 

@@ -1,5 +1,8 @@
-import { isDurableObjectStorage, type BackupManifest } from "./backup-shared.js";
-import { zipEntries } from "./zip.js";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import type { BackupManifest, SkippedRow } from "./backup-shared.js";
+
+const decodeColumn = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 function stripLeadingFrontmatter(md: string): string {
   const m = md.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n?([\s\S]*)$/);
@@ -12,13 +15,12 @@ function serializeSkillMarkdown(row: {
   source: string;
   commitSha: string | null;
   bodyMd: string;
-  filesJson: string;
-  channelsJson: string | null;
+  filesObj: unknown;
+  channelsArr: unknown;
   enabled: boolean;
   updatedAt: number;
 }): string {
-  const filesObj: unknown = JSON.parse(row.filesJson);
-  const channelsArr: unknown = row.channelsJson ? JSON.parse(row.channelsJson) : null;
+  const { filesObj, channelsArr } = row;
 
   const headerLines = [
     "---",
@@ -38,11 +40,16 @@ function serializeSkillMarkdown(row: {
   return `${headerLines.join("\n")}\n${body}`;
 }
 
-export async function exportPortableZip(
-  target: SqlStorage | DurableObjectStorage,
-): Promise<Uint8Array<ArrayBuffer>> {
-  const sql = isDurableObjectStorage(target) ? target.sql : target;
+/**
+ * Every readable portable row as archive entries: memory, skills, workspace, routines, tasks and webhooks. Secrets
+ * stay out. A row that cannot be read is left out and listed in the manifest's `skipped`, so nothing is lost silently.
+ */
+export function collectPortableEntries(
+  sql: SqlStorage,
+  now: number,
+): { readonly entries: Record<string, string | Uint8Array>; readonly skipped: readonly SkippedRow[] } {
   const files: Record<string, string | Uint8Array> = {};
+  const skipped: SkippedRow[] = [];
 
   const coreRow = sql
     .exec<{ content: string }>(`SELECT content FROM tock_memory_core WHERE id = 1`)
@@ -109,16 +116,24 @@ export async function exportPortableZip(
        ORDER BY name ASC`,
     )
     .toArray();
+  let skills = 0;
   for (const r of skillRows) {
     const name = String(r.name);
+    const filesObj = decodeColumn(String(r.files_json ?? "{}"));
+    const channelsArr = r.channels_json ? decodeColumn(String(r.channels_json)) : Option.some(null);
+    if (Option.isNone(filesObj) || Option.isNone(channelsArr)) {
+      skipped.push({ table: "tock_skills", key: name, reason: Option.isNone(filesObj) ? "files_json_unreadable" : "channels_json_unreadable" });
+      continue;
+    }
+    skills += 1;
     files[`skills/${name}.md`] = serializeSkillMarkdown({
       name,
       description: String(r.description ?? ""),
       source: String(r.source ?? "manual"),
       commitSha: r.commit_sha ? String(r.commit_sha) : null,
       bodyMd: String(r.body_md ?? ""),
-      filesJson: String(r.files_json ?? "{}"),
-      channelsJson: r.channels_json ? String(r.channels_json) : null,
+      filesObj: filesObj.value,
+      channelsArr: channelsArr.value,
       enabled: Number(r.enabled) !== 0,
       updatedAt: Number(r.updated_at),
     });
@@ -247,18 +262,18 @@ export async function exportPortableZip(
 
   const manifest: BackupManifest = {
     version: 1,
-    exportedAt: new Date().toISOString(),
+    exportedAt: new Date(now).toISOString(),
     counts: {
       memoryItems: memoryRows.length,
       channelMemories: channelRows.length,
-      skills: skillRows.length,
+      skills,
       workspaceFiles: workspaceRows.length,
       routines: routines.length,
       tasks: tasks.length,
       webhooks: webhooks.length,
     },
+    ...(skipped.length > 0 ? { skipped } : {}),
   };
   files["manifest.json"] = JSON.stringify(manifest, null, 2);
-
-  return zipEntries(files);
+  return { entries: files, skipped };
 }

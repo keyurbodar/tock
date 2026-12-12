@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type Ref, type SyntheticEvent } from "reac
 import { isHeicImageFile } from "@kiko/client/timeline/lib/imageCompression"
 import { lazyModule } from "~/lib/lazy"
 
+import { runtime } from "~/lib/runtime"
+
 const loadDecodePreview = lazyModule(() => import("@kiko/client/lib/decodeImagePreview"))
 
 /**
@@ -63,6 +65,7 @@ function DecodedImage({
   const [previewUrl, setPreviewUrl] = useState<string | undefined>(undefined)
   const attemptRef = useRef<DecodeAttempt | null>(null)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- aborts the in-flight image load and revokes its object URL on unmount
   useEffect(() => {
     return () => {
       const current = attemptRef.current
@@ -85,7 +88,7 @@ function DecodedImage({
       .then(async ({ decodeImagePreview }) => {
         if (signal.aborted) return
         const isHeic = /\.hei[cf]$/i.test(name) || /^image\/hei[cf]$/i.test(mimeType ?? "")
-        const blob = await decodeImagePreview(src, isHeic, signal)
+        const blob = await runtime.runPromise(decodeImagePreview(src, isHeic), { signal })
         if (signal.aborted) return
         started.objectUrl = URL.createObjectURL(blob)
         setPreviewUrl(started.objectUrl)

@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema"
-import { ArtifactThemePatch, CatalogSourceKind, ChannelIcon, ChannelTone, ThinkingLevel } from "./schema"
+import { CatalogSourceKind, ChannelIcon, ChannelTone, ThinkingLevel } from "./schema"
 
 const NonEmpty = Schema.String.check(Schema.isMinLength(1))
 const Text = (max: number) => Schema.String.check(Schema.isMaxLength(max))
@@ -78,6 +78,8 @@ export const Requests = {
   "session.configure": { sessionId: optional(NonEmpty), model: optional(NonEmpty), thinkingLevel: optional(ThinkingLevel) },
   "chat.subscribe": { sessionId: optional(NonEmpty), cursor: optional(NonNegative), streamId: optional(NonEmpty), seq: optional(NonNegative) },
   "events.subscribe": {},
+  "chat.history": { sessionId: NonEmpty, before: NonEmpty, limit: optional(IntIn(1, 60)) },
+  "chat.toolOutput": { sessionId: NonEmpty, entryId: NonEmpty },
   "chat.abort": { sessionId: optional(NonEmpty), operationId: optional(NonEmpty) },
   "chat.steer": { sessionId: optional(NonEmpty), operationId: NonEmpty },
   "ask.answer": { sessionId: optional(NonEmpty), answer: NonEmptyText(8000) },
@@ -203,14 +205,6 @@ export const Requests = {
   "surface.delete": { surfaceId: NonEmpty },
   "visual.share": { visualId: NonEmpty, ttlSeconds: optional(IntIn(60, 60 * 60 * 24 * 365)) },
   "visual.unshare": { visualId: NonEmpty },
-  "artifact.list": { channelId: optional(NonEmpty) },
-  "artifact.get": { artifactId: NonEmpty },
-  "artifact.theme.update": { artifactId: NonEmpty, theme: ArtifactThemePatch },
-  "artifact.refresh": { artifactId: NonEmpty },
-  "artifact.publish": { artifactId: NonEmpty, summary: optional(Text(500)) },
-  "artifact.versions": { artifactId: NonEmpty },
-  "artifact.rollback": { artifactId: NonEmpty, version: IntIn(1, 1_000_000) },
-  "artifact.delete": { artifactId: NonEmpty },
   "task.list": { channelId: optional(NonEmpty), status: optional(Schema.Literals(["proposed", "working", "needs_input", "suggested_done", "to_do", "completed", "dismissed", "active", "all"])), limit: optional(IntIn(1, 100)) },
   "task.decide": { taskId: NonEmpty, status: TaskStatus },
   "task.delete": { taskId: NonEmpty },
@@ -240,6 +234,10 @@ export const Requests = {
   "memory.reset": { channelId: optional(NonEmpty) },
 } as const satisfies Record<string, Schema.Struct.Fields>
 export type RequestTag = keyof typeof Requests
+
+/** The methods answered by a stream of events over the socket; every other method answers once. */
+export const StreamTags = ["chat.subscribe", "events.subscribe"] as const
+export type UnaryTag = Exclude<RequestTag, (typeof StreamTags)[number]>
 
 /** HTTP bodies the worker accepts (index.ts), decoded at the same boundary. */
 export const HttpBodies = {

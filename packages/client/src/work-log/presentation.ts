@@ -1,3 +1,4 @@
+import * as Predicate from "effect/Predicate";
 import {
   isOrchestrationV2WorkActive,
   isToolLifecycleItemType,
@@ -16,7 +17,7 @@ import { isWorkspaceImagePreviewPath } from "../shared/mediaPreview";
 import { formatTokens } from "../shared/usageFormat";
 import { classifyToolActivity, collectToolFilePaths } from "../shared/toolActivity";
 import { toolOutputIndicatesFailure } from "../shared/toolOutput";
-import { mFallback, msg } from "../i18n";
+import { m, msg } from "../i18n";
 import type { MFunctionType } from "../i18n";
 
 export type WorkLogToolLifecycleStatus = RuntimeItemStatus | "stopped" | "idle";
@@ -60,7 +61,7 @@ export function contextCompactionTokenCounts(
 
 export function contextCompactionLabel(
   item: CompactionLabelItem,
-  resolve: MFunctionType = mFallback,
+  resolve: MFunctionType = m,
 ): string {
   if (item.status === "failed") return resolve(msg("Context compaction failed"));
   if (item.status === "cancelled" || item.status === "interrupted")
@@ -134,7 +135,7 @@ export function liveActivityToolStatus(status: string | undefined, presentTense:
 
 export function genericCommandStatusLabel(
   status: ReturnType<typeof liveActivityToolStatus>,
-  resolve: MFunctionType = mFallback,
+  resolve: MFunctionType = m,
 ) {
   return resolve(
     status === "inProgress"
@@ -157,7 +158,7 @@ export function commandlessCommandLabel(
     "itemType" | "command" | "toolTitle" | "label" | "structuredPayload"
   >,
   status: ReturnType<typeof liveActivityToolStatus>,
-  resolve: MFunctionType = mFallback,
+  resolve: MFunctionType = m,
 ): string | null {
   if (entry.itemType !== "command_execution" || entry.command?.trim()) return null;
   // The provider's own title, before a client substitutes its translated fallback.
@@ -166,27 +167,6 @@ export function commandlessCommandLabel(
   )?.trim();
   return !title || GENERIC_COMMAND_TITLES.has(normalizeCompactToolLabel(title))
     ? genericCommandStatusLabel(status, resolve)
-    : null;
-}
-
-export function resolveWorkEntryToolPresentation(
-  _entry: Pick<
-    WorkLogPresentationEntry,
-    "label" | "toolTitle" | "toolData" | "toolLifecycleStatus" | "structuredPayload"
-  >,
-  _fallbackStatus?: "inProgress" | "completed",
-  _resolve: MFunctionType = mFallback,
-): {
-  readonly displayName: string;
-  readonly icon: "t3-code" | "browser" | "device" | "pull-request";
-  readonly action?: ToolGroupAction;
-} | null {
-  return null;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
     : null;
 }
 
@@ -234,6 +214,7 @@ const entryChecks = new WeakMap<
   { failure?: boolean; displayFailure?: boolean; action?: ToolGroupAction }
 >();
 
+/** @mutants-skip A fresh record per call only drops the memo; every caller gets the same answers. */
 function checksFor(entry: WorkLogPresentationEntry) {
   let checks = entryChecks.get(entry);
   if (!checks) {
@@ -285,15 +266,11 @@ export function toolGroupAction(entry: WorkLogPresentationEntry): ToolGroupActio
 
 function computeToolGroupAction(entry: WorkLogPresentationEntry): ToolGroupAction {
   if (entry.itemType === "thread_created") return "thread-create";
-  const presentation = resolveWorkEntryToolPresentation(entry);
-  if (presentation?.action !== undefined) return presentation.action;
-  if (presentation?.icon === "browser") return "browser";
-  if (presentation?.icon === "device") return "device";
   if (entry.requestKind === "file-read" || entry.viewedImagePath !== undefined) return "read";
   if (entry.itemType === "approval_request" || entry.itemType === "user_input_request") {
     return workLogEntryIsToolLike(entry) ? "other" : "update";
   }
-  const data = asRecord(entry.toolData) ?? {};
+  const data = Predicate.isObject(entry.toolData) ? entry.toolData : {};
   const toolName =
     entry.structuredPayload?.type === "dynamic_tool"
       ? entry.structuredPayload.toolName
@@ -586,7 +563,7 @@ function summarizedSteps(
 
 export function summarizeToolGroup(
   entries: ReadonlyArray<WorkLogPresentationEntry>,
-  resolve: MFunctionType = mFallback,
+  resolve: MFunctionType = m,
 ): {
   summary: string;
   hasFailure: boolean;
@@ -678,11 +655,6 @@ export function toolGroupSummaryKind(
   const toolEntries = entries.filter((entry) => entry.itemType !== "reasoning");
   if (entries.length > 0 && toolEntries.length === 0) return "reasoning";
   entries = summarizedSteps(toolEntries);
-  if (
-    entries.length > 0 &&
-    entries.every((entry) => resolveWorkEntryToolPresentation(entry)?.icon === "pull-request")
-  )
-    return "pull-request";
   const actions = new Set(entries.map(toolGroupAction));
   if (actions.size !== 1) return "mixed";
   const action = actions.values().next().value!;

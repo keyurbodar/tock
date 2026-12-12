@@ -1,4 +1,5 @@
-import { Maximize2, Minimize2, X } from "lucide-react"
+import { ArrowExpand01Icon, ArrowShrink02Icon, Cancel01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { type Ref, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { IconButton } from "~/components/ui/button"
 import { toastManager } from "~/components/ui/toast"
@@ -13,7 +14,7 @@ import { RightPanelSheet } from "./RightPanelSheet"
 import { RightPanelSurfaceContent } from "./RightPanelSurfaceContent"
 import { RightPanelTabs, type RightPanelTabsHandle } from "./RightPanelTabs"
 
-export const RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY = "(max-width: 980px)"
+const RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY = "(max-width: 980px)"
 const DEFAULT_WIDTH_STORAGE_KEY = "kiko:right-panel-width"
 const DEFAULT_SHEET_ANIMATION_MS = 200
 const CHAT_HIDE_THRESHOLD_PX = 300
@@ -35,6 +36,7 @@ function useNarrowRightPanelSheet(): boolean {
       : window.matchMedia(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY).matches,
   )
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- matchMedia listener switches between sheet and inline layout
   useEffect(() => {
     if (typeof window === "undefined") return
     const media = window.matchMedia(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY)
@@ -215,7 +217,7 @@ export function ChatRightPanel({
           size="icon-xs"
           onClick={() => toggleRightSidebarExpanded()}
         >
-          {maximized ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+          {maximized ? <AppIcon icon={ArrowShrink02Icon} className="size-3.5" /> : <AppIcon icon={ArrowExpand01Icon} className="size-3.5" />}
         </IconButton>
       ) : null}
       <IconButton
@@ -224,7 +226,7 @@ export function ChatRightPanel({
         size="icon-xs"
         onClick={() => toggleRightSidebar(false)}
       >
-        <X className="size-3.5" />
+        <AppIcon icon={Cancel01Icon} className="size-3.5" />
       </IconButton>
     </div>
   )

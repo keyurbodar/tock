@@ -1,19 +1,12 @@
-import {
-  AlertTriangle,
-  ArrowUpDown,
-  Check,
-  CheckCircle2,
-  Copy,
-  ExternalLink,
-  Info,
-  Search,
-  XCircle,
-} from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { Alert02Icon, ArrowUpDownIcon, CancelCircleIcon, CheckmarkCircle02Icon, Copy01Icon, InformationCircleIcon, LinkSquare02Icon, Search01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { useFlash } from "~/hooks/useFlash"
+import { AppIcon } from "~/components/ui/huge-icon"
+import { useMemo, useState } from "react"
 import { safeHref } from "~/lib/safe-href"
 import { cn } from "~/lib/utils"
 import { LazySparkline } from "../charts/lazy"
 import { normalizeVisualTone, toneBadgeClasses, toneDotColor, type VisualTone } from "./layout"
+import { NO_ITEMS } from "~/lib/no-items"
 
 function copyToClipboard(text: string): void {
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -51,15 +44,13 @@ export function VisualDataTable({
   readonly sortable?: boolean
   readonly compact?: boolean
 }) {
-  const columns = Array.isArray(columnsProp) ? columnsProp : []
-  const rows = Array.isArray(rowsProp) ? rowsProp : []
+  const columns = Array.isArray(columnsProp) ? columnsProp : NO_ITEMS
+  const rows = Array.isArray(rowsProp) ? rowsProp : NO_ITEMS
   const effectiveMaxRows = maxRows ?? pageSize
   const [query, setQuery] = useState("")
   const [sortCol, setSortCol] = useState<string | null>(null)
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc")
-  const [copied, setCopied] = useState(false)
-  const copyTimerRef = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(copyTimerRef.current), [])
+  const [copied, flashCopied] = useFlash(1600)
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -101,9 +92,7 @@ export function VisualDataTable({
     const header = columns.map((c) => esc(c.label)).join(",")
     const body = filtered.map((r) => columns.map((c) => esc(r[c.key])).join(",")).join("\n")
     copyToClipboard(`${header}\n${body}`)
-    setCopied(true)
-    window.clearTimeout(copyTimerRef.current)
-    copyTimerRef.current = window.setTimeout(() => setCopied(false), 1600)
+    flashCopied(true)
   }
 
   return (
@@ -114,7 +103,7 @@ export function VisualDataTable({
           <div className="flex items-center gap-2">
             {searchable ? (
               <label className="relative flex items-center">
-                <Search className="pointer-events-none absolute left-2.5 size-3.5 text-muted" />
+                <AppIcon icon={Search01Icon} className="pointer-events-none absolute left-2.5 size-3.5 text-muted" />
                 <input
                   type="search"
                   value={query}
@@ -130,7 +119,7 @@ export function VisualDataTable({
                 onClick={handleCopyCsv}
                 className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-hairline bg-surface-1 px-2 text-3xs font-medium text-secondary transition-colors duration-fast hover:layers-1-fill-ghost-hover hover:text-primary"
               >
-                {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+                {copied ? <AppIcon icon={Tick02Icon} className="size-3 text-success" /> : <AppIcon icon={Copy01Icon} className="size-3" />}
                 <span>{copied ? "Copied CSV" : "Copy CSV"}</span>
               </button>
             ) : null}
@@ -162,7 +151,7 @@ export function VisualDataTable({
                         className="inline-flex cursor-pointer items-center gap-1 hover:text-primary"
                       >
                         <span>{col.label}</span>
-                        <ArrowUpDown
+                        <AppIcon icon={ArrowUpDownIcon}
                           className={cn(
                             "size-3",
                             sortCol === col.key ? "text-accent" : "text-muted opacity-60",
@@ -271,7 +260,7 @@ export function VisualComparisonCard(props: {
   const columns = Array.isArray(props.columns)
     ? props.columns
     : [props.leftLabel ?? "", props.rightLabel ?? ""]
-  const rows = Array.isArray(props.rows) ? props.rows : []
+  const rows = Array.isArray(props.rows) ? props.rows : NO_ITEMS
   const gridCols =
     columns.length === 2
       ? "grid-cols-[1.2fr_1fr_1fr]"
@@ -372,20 +361,16 @@ export function VisualKeyValueList({
 }) {
   const layout =
     layoutProp ?? (columns === "2" ? "grid" : columns === "1" ? "inline" : "inline")
-  const items = (Array.isArray(itemsProp) ? itemsProp : []).map((item) => ({
+  const items = (Array.isArray(itemsProp) ? itemsProp : NO_ITEMS).map((item) => ({
     ...item,
     label: item.label ?? item.key ?? "",
     tone: normalizeVisualTone(item.tone),
   }))
-  const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
-  const copyTimerRef = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(copyTimerRef.current), [])
+  const [copiedIdx, flashCopiedIdx] = useFlash<number>(1400)
 
   const doCopy = (idx: number, text: string) => {
     copyToClipboard(text)
-    setCopiedIdx(idx)
-    window.clearTimeout(copyTimerRef.current)
-    copyTimerRef.current = window.setTimeout(() => setCopiedIdx(null), 1400)
+    flashCopiedIdx(idx)
   }
 
   return (
@@ -421,7 +406,7 @@ export function VisualKeyValueList({
                     className="inline-flex items-center gap-1 truncate text-footnote font-medium text-accent hover:underline"
                   >
                     <span className="truncate">{text}</span>
-                    <ExternalLink className="size-3 shrink-0" />
+                    <AppIcon icon={LinkSquare02Icon} className="size-3 shrink-0" />
                   </a>
                 ) : (
                   <span
@@ -448,7 +433,7 @@ export function VisualKeyValueList({
                     onClick={() => doCopy(idx, text)}
                     className="cursor-pointer rounded p-0.5 text-muted hover:bg-fill-control hover:text-primary"
                   >
-                    {copiedIdx === idx ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+                    {copiedIdx === idx ? <AppIcon icon={Tick02Icon} className="size-3 text-success" /> : <AppIcon icon={Copy01Icon} className="size-3" />}
                   </button>
                 ) : null}
               </div>
@@ -491,12 +476,12 @@ export function VisualCallout({
   })()
   const Icon =
     tone === "success"
-      ? CheckCircle2
+      ? CheckmarkCircle02Icon
       : tone === "warning"
-        ? AlertTriangle
+        ? Alert02Icon
         : tone === "danger"
-          ? XCircle
-          : Info
+          ? CancelCircleIcon
+          : InformationCircleIcon
   const toneCls =
     tone === "success"
       ? "border-success/35 bg-success/40 text-primary"
@@ -520,7 +505,7 @@ export function VisualCallout({
 
   return (
     <div className={cn("flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-footnote", toneCls)}>
-      <Icon className={cn("mt-0.5 size-4 shrink-0", iconCls)} aria-hidden="true" />
+      <AppIcon icon={Icon} className={cn("mt-0.5 size-4 shrink-0", iconCls)} />
       <div className="min-w-0">
         {title ? <div className="font-semibold text-primary">{title}</div> : null}
         <div className="text-secondary leading-relaxed">{text}</div>
@@ -666,7 +651,7 @@ export function VisualLinkCard({
         {description ? <div className="mt-0.5 line-clamp-2 text-caption text-secondary">{description}</div> : null}
         <div className="mt-1 text-3xs text-muted">{resolvedDomain}</div>
       </div>
-      <ExternalLink className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden="true" />
+      <AppIcon icon={LinkSquare02Icon} className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden="true" />
     </div>
   )
 
@@ -693,7 +678,7 @@ export function VisualAvatarGroup({
   readonly max?: number
   readonly size?: "sm" | "md" | "lg"
 }) {
-  const safeItems = Array.isArray(items) ? items : []
+  const safeItems = Array.isArray(items) ? items : NO_ITEMS
   const visible = safeItems.slice(0, max)
   const overflow = Math.max(0, safeItems.length - visible.length)
   const dim = size === "sm" ? "size-6 text-3xs" : size === "lg" ? "size-9 text-caption" : "size-7 text-3xs"
@@ -762,7 +747,7 @@ export function VisualTagList({
   /** Schema form: `tags` instead of `items`. */
   readonly tags?: readonly (string | { readonly label: string; readonly tone?: VisualTone | string })[]
 }) {
-  const items = Array.isArray(itemsProp) ? itemsProp : Array.isArray(tags) ? tags : []
+  const items = Array.isArray(itemsProp) ? itemsProp : Array.isArray(tags) ? tags : NO_ITEMS
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {items.map((item, idx) => {
@@ -826,14 +811,10 @@ export function VisualCodeSnippet({
   readonly copyable?: boolean
   readonly maxHeight?: number
 }) {
-  const [copied, setCopied] = useState(false)
-  const copyTimerRef = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(copyTimerRef.current), [])
+  const [copied, flashCopied] = useFlash(1500)
   const handleCopy = () => {
     copyToClipboard(code)
-    setCopied(true)
-    window.clearTimeout(copyTimerRef.current)
-    copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500)
+    flashCopied(true)
   }
 
   return (
@@ -846,7 +827,7 @@ export function VisualCodeSnippet({
             onClick={handleCopy}
             className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-secondary hover:bg-fill-control hover:text-primary"
           >
-            {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+            {copied ? <AppIcon icon={Tick02Icon} className="size-3 text-success" /> : <AppIcon icon={Copy01Icon} className="size-3" />}
             <span>{copied ? "Copied" : "Copy"}</span>
           </button>
         ) : null}

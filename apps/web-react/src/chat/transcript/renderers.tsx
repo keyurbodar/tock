@@ -1,21 +1,22 @@
-import type { ReactNode } from "react"
+import { Suspense, type ReactNode } from "react"
+import { lazyChunk } from "~/lib/chunkReloadGuard"
 import { videoMimeType } from "@kiko/client/shared/video"
 import type { MessagesTimelineRow } from "@kiko/client/timeline/MessagesTimeline.logic"
 import type { Pending } from "@kiko/client/tock/pending"
 import type { TockTimelineCard as KikoTimelineCard, TockTimelineInput as KikoTimelineInput } from "@kiko/client/tock/turnItems"
 import { fileParts, splitMentions } from "@kiko/protocol"
 import type { TimelineMarkdownProps } from "~/components/chat/Timeline"
-import {
-  DraftCard,
-  HtmlRenderFrame,
-  ProposedPlanCard,
-  RoutineCard,
-  SkillInstallCard,
-} from "~/chat/cards"
+import { DraftCard } from "~/chat/cards/DraftCard"
+import { ProposedPlanCard } from "~/chat/cards/ProposedPlanCard"
+import { RoutineCard } from "~/chat/cards/RoutineCard"
+import { SkillInstallCard } from "~/chat/cards/SkillInstallCard"
 import { fileUrl, isImage, isVideo, splitFiles } from "~/chat/composer/attachments"
 import { cn } from "~/lib/utils"
 import { plainText, useLiveMessageText } from "~/state/app-store"
 import { MessageBubble } from "./MessageBubble"
+
+/** html_render visuals are rare in a thread: their sandboxed frame loads with the first one. */
+const LazyHtmlRenderFrame = lazyChunk(() => import("~/chat/cards/HtmlRenderFrame").then((m) => ({ default: m.HtmlRenderFrame })))
 import type {
   MarkdownRenderProps,
   MessageAttachment,
@@ -147,7 +148,6 @@ export interface TimelineRendererCallbacks {
   readonly renderMarkdown?: (props: MarkdownRenderProps) => ReactNode
   readonly renderSurface?: (props: SurfaceRenderProps) => ReactNode
   readonly onOpenFile?: (file: OpenFileTarget) => void
-  readonly onOpenArtifact?: (artifactId: string, title?: string) => void
   readonly onOpenThread?: (threadId: string) => void
   readonly onOpenImage?: (src: string, alt: string) => void
 }
@@ -156,7 +156,7 @@ export function renderTimelineMarkdown(
   props: TimelineMarkdownProps,
   callbacks: Pick<
     TimelineRendererCallbacks,
-    "sessionId" | "renderMarkdown" | "onOpenFile" | "onOpenArtifact" | "onOpenThread" | "onOpenImage"
+    "sessionId" | "renderMarkdown" | "onOpenFile" | "onOpenThread" | "onOpenImage"
   >,
 ): ReactNode {
   if (props.inline) {
@@ -175,7 +175,6 @@ export function renderTimelineMarkdown(
       lineBreaks: props.lineBreaks,
       sessionId: callbacks.sessionId,
       onOpenFile: callbacks.onOpenFile,
-      onOpenArtifact: callbacks.onOpenArtifact,
       onOpenThread: callbacks.onOpenThread,
       onOpenImage: callbacks.onOpenImage,
     })
@@ -217,7 +216,6 @@ function StreamingAssistantMessage({
       groupedWithNext={Boolean(row.groupedWithNext)}
       renderMarkdown={callbacks.renderMarkdown}
       onOpenFile={callbacks.onOpenFile}
-      onOpenArtifact={callbacks.onOpenArtifact}
       onOpenThread={callbacks.onOpenThread}
       onOpenImage={callbacks.onOpenImage}
     />
@@ -286,7 +284,6 @@ export function renderTimelineMessage(
       groupedWithNext={Boolean(row.groupedWithNext)}
       renderMarkdown={callbacks.renderMarkdown}
       onOpenFile={callbacks.onOpenFile}
-      onOpenArtifact={callbacks.onOpenArtifact}
       onOpenThread={callbacks.onOpenThread}
       onOpenImage={callbacks.onOpenImage}
     />
@@ -412,7 +409,7 @@ export function renderTimelineProposedPlan(
   row: Row<"proposed-plan">,
   callbacks: Pick<
     TimelineRendererCallbacks,
-    "sessionId" | "renderMarkdown" | "onOpenFile" | "onOpenArtifact" | "onOpenThread"
+    "sessionId" | "renderMarkdown" | "onOpenFile" | "onOpenThread"
   >,
 ): ReactNode {
   const md = row.proposedPlan.planMarkdown
@@ -428,7 +425,6 @@ export function renderTimelineProposedPlan(
                 isStreaming: false,
                 sessionId: callbacks.sessionId,
                 onOpenFile: callbacks.onOpenFile,
-                onOpenArtifact: callbacks.onOpenArtifact,
                 onOpenThread: callbacks.onOpenThread,
               })
           : undefined
@@ -445,13 +441,15 @@ export function renderTimelineHtmlRender(row: Row<"html-render">): ReactNode {
   const version = streaming ? 0 : match ? Number(match[2]) : 1
   return (
     <div className="min-w-0 px-1">
-      <HtmlRenderFrame
-        id={id}
-        title={ref.title || "Visual"}
-        version={version}
-        initialHeight={ref.height}
-        streaming={streaming}
-      />
+      <Suspense fallback={<div aria-hidden="true" style={{ height: ref.height ?? 160 }} />}>
+        <LazyHtmlRenderFrame
+          id={id}
+          title={ref.title || "Visual"}
+          version={version}
+          initialHeight={ref.height}
+          streaming={streaming}
+        />
+      </Suspense>
     </div>
   )
 }

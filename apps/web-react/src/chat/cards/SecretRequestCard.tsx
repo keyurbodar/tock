@@ -1,9 +1,10 @@
+import { LinkSquare02Icon, MinusSignIcon, SecurityCheckIcon, Tick02Icon, ViewIcon, ViewOffIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { memo, useId, useMemo, useRef, useState, type FormEvent } from "react"
-import { Check, ExternalLink, Eye, EyeOff, Minus, ShieldCheck } from "lucide-react"
 import type { OrchestrationV2TurnItem } from "@kiko/client/contracts/index"
 import { WorkLogRow } from "~/components/chat/TimelineWorkLog"
-import { Button, buttonClass } from "~/components/ui"
-import { rpc } from "~/lib/rpc"
+import { Button, buttonClass } from "~/components/ui/button"
+import { callBackend } from "~/backend/calls"
 import { cn } from "~/lib/utils"
 import { answerAsk } from "~/state/app-store"
 
@@ -63,9 +64,9 @@ function SecretReceipt({
         itemType={item.type}
         icon={
           item.secretStatus === "saved" ? (
-            <Check className="size-3.5 text-secondary" aria-hidden="true" />
+            <AppIcon icon={Tick02Icon} className="size-3.5 text-secondary" aria-hidden="true" />
           ) : (
-            <Minus className="size-3.5 text-secondary" aria-hidden="true" />
+            <AppIcon icon={MinusSignIcon} className="size-3.5 text-secondary" aria-hidden="true" />
           )
         }
         label={
@@ -128,7 +129,7 @@ function PendingSecretForm({
     // A password field that leaves the page with text in it can prompt to save a login, so it empties first.
     setValue("")
     try {
-      await rpc.call("vault.set", {
+      await callBackend("vault.set", {
         name: item.vaultName ?? item.placeholder ?? item.label,
         value: typed,
         description: item.reason,
@@ -182,7 +183,7 @@ function PendingSecretForm({
             className={buttonClass("secondary", "sm")}
           >
             Open {link.host}
-            <ExternalLink className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={LinkSquare02Icon} className="size-3.5" aria-hidden="true" />
           </a>
           <p className="font-mono text-caption wrap-anywhere text-secondary">{link.href}</p>
         </div>
@@ -222,9 +223,9 @@ function PendingSecretForm({
             className={buttonClass("ghost", "icon-xs", "shrink-0")}
           >
             {revealed ? (
-              <EyeOff className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={ViewOffIcon} className="size-3.5" aria-hidden="true" />
             ) : (
-              <Eye className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={ViewIcon} className="size-3.5" aria-hidden="true" />
             )}
           </button>
         </div>
@@ -248,7 +249,7 @@ function PendingSecretForm({
           id={privacyId}
           className="flex min-w-0 grow basis-52 items-center gap-1.5 text-caption text-secondary"
         >
-          <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
+          <AppIcon icon={SecurityCheckIcon} className="size-3.5 shrink-0" aria-hidden="true" />
           <span className="min-w-0 wrap-anywhere">
             {vaultOrigin
               ? `Encrypted in your vault and only ever sent to ${vaultOrigin}.`

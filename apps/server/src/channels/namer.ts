@@ -1,6 +1,17 @@
-import { CHANNEL_ICONS, CHANNEL_TONES, isChannelIcon, isChannelTone, type ChannelIcon, type ChannelTone } from "@kiko/protocol";
-import { withTimeoutOption } from "../lib/effect.js";
+import {
+  CHANNEL_ICONS,
+  CHANNEL_TONES,
+  isChannelIcon,
+  isChannelTone,
+  type ChannelIcon,
+  type ChannelTone,
+} from "@kiko/protocol";
 import { plainMarkdown } from "../lib/text.js";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
+import { decodeJsonOr } from "../platform/Json.js";
 
 export interface ChannelName {
   readonly title: string;
@@ -15,15 +26,49 @@ const NAMER_TIMEOUT_MS = 8000;
 
 /** Each icon's home tone, so a glyph reads the same colour wherever the classifier or the model picks it. */
 const TONE_OF: Partial<Record<ChannelIcon, ChannelTone>> = {
-  code: "sky", "terminal-window": "sky", bug: "rose", "git-pull-request": "sky", wrench: "slate",
-  "calendar-check": "rose", "calendar-blank": "rose", clock: "rose", "list-checks": "sage",
-  "chart-line-up": "sage", "chart-bar": "sage", "currency-dollar": "teal", "shopping-cart": "teal",
-  hash: "lilac", "chat-circle": "lilac", users: "lilac", "envelope-simple": "lilac",
-  globe: "sand", "map-trifold": "sand", "airplane-tilt": "slate", "suitcase-rolling": "slate", "cloud-rain": "slate",
-  broom: "ochre", lightbulb: "ochre", lightning: "ochre", star: "ochre", sparkle: "ochre",
-  palette: "plum", image: "plum", heart: "plum", "pencil-simple": "plum", "note-pencil": "plum",
-  "book-open": "sand", "file-text": "sand", flask: "teal", "rocket-launch": "sky", "lock-simple": "slate",
-  "magnifying-glass": "lilac", question: "lilac", trash: "rose", "arrow-clockwise": "sage", play: "sage", "check-circle": "sage",
+  code: "sky",
+  "terminal-window": "sky",
+  bug: "rose",
+  "git-pull-request": "sky",
+  wrench: "slate",
+  "calendar-check": "rose",
+  "calendar-blank": "rose",
+  clock: "rose",
+  "list-checks": "sage",
+  "chart-line-up": "sage",
+  "chart-bar": "sage",
+  "currency-dollar": "teal",
+  "shopping-cart": "teal",
+  hash: "lilac",
+  "chat-circle": "lilac",
+  users: "lilac",
+  "envelope-simple": "lilac",
+  globe: "sand",
+  "map-trifold": "sand",
+  "airplane-tilt": "slate",
+  "suitcase-rolling": "slate",
+  "cloud-rain": "slate",
+  broom: "ochre",
+  lightbulb: "ochre",
+  lightning: "ochre",
+  star: "ochre",
+  sparkle: "ochre",
+  palette: "plum",
+  image: "plum",
+  heart: "plum",
+  "pencil-simple": "plum",
+  "note-pencil": "plum",
+  "book-open": "sand",
+  "file-text": "sand",
+  flask: "teal",
+  "rocket-launch": "sky",
+  "lock-simple": "slate",
+  "magnifying-glass": "lilac",
+  question: "lilac",
+  trash: "rose",
+  "arrow-clockwise": "sage",
+  play: "sage",
+  "check-circle": "sage",
 };
 
 /** Keyword families for the fallback: the first family whose pattern matches the message names the glyph. */
@@ -61,10 +106,14 @@ const KEYWORDS: readonly (readonly [RegExp, ChannelIcon])[] = [
 ];
 
 /** A title cut at the word limit should not end mid-phrase ("Book me a flight to"). */
-const TRAILING_FILLER = /(?:\s+(?:a|an|the|to|for|of|in|on|at|by|with|and|or|but|my|me|your|i|is|are|so|that|this|from|about|when))+$/i;
+const TRAILING_FILLER =
+  /(?:\s+(?:a|an|the|to|for|of|in|on|at|by|with|and|or|but|my|me|your|i|is|are|so|that|this|from|about|when))+$/i;
 
 const toneFor = (icon: ChannelIcon, seed: string): ChannelTone =>
-  TONE_OF[icon] ?? CHANNEL_TONES[[...seed].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % CHANNEL_TONES.length]!;
+  TONE_OF[icon] ??
+  CHANNEL_TONES[
+    [...seed].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % CHANNEL_TONES.length
+  ]!;
 
 /** At most limit.channel-title-words words and limit.channel-title-chars characters, cut at a word, no wrapping quotes or end punctuation. */
 export function clampTitle(raw: string): string {
@@ -92,17 +141,14 @@ export function classify(message: string): ChannelName {
   return { title: title || clampTitle(text) || "New chat", icon, tone: toneFor(icon, text) };
 }
 
+const decodeUnknownJson = decodeJsonOr(Schema.Unknown, undefined);
+
 /** Reads the model's answer: one JSON object, maybe fenced or wrapped in prose. Anything off-schema is null. */
 export function parseNaming(raw: string): ChannelName | null {
   const match = raw.match(/\{[\s\S]*\}/);
   if (!match) return null;
-  let value: unknown;
-  try {
-    value = JSON.parse(match[0]);
-  } catch {
-    return null;
-  }
-  if (!value || typeof value !== "object") return null;
+  const value = decodeUnknownJson(match[0]);
+  if (!Predicate.isObject(value)) return null;
   const { title, icon, tone } = value as Record<string, unknown>;
   if (typeof title !== "string" || !isChannelIcon(icon)) return null;
   const clamped = clampTitle(title);
@@ -118,25 +164,30 @@ const NAMER_SYSTEM = [
   "The title says what the chat is about, like a channel name. Use the message's language.",
 ].join("\n");
 
+class NamingFailed extends Schema.TaggedError<NamingFailed, { readonly brand: unique symbol }>()("NamingFailed", {
+  cause: Schema.Defect(),
+}) {}
+
 /**
  * One small structured call; any failure, timeout or off-schema answer falls back to the classifier, so naming never
  * fails and never holds up the reply. `complete` is null when the chat runs on the demo model.
  */
-export async function nameChannel(
+export const nameChannel = Effect.fn("nameChannel")(function* (
   message: string,
   complete: ((system: string, prompt: string, signal: AbortSignal) => Promise<string>) | null,
   timeoutMs: number = NAMER_TIMEOUT_MS,
-): Promise<ChannelName & { source: "model" | "fallback" }> {
+) {
   const fallback = { ...classify(message), source: "fallback" as const };
   if (!complete) return fallback;
-  try {
-    const raw = await withTimeoutOption(timeoutMs, (signal) =>
-      complete(NAMER_SYSTEM, message.slice(0, NAMER_INPUT_CHARS), signal),
-    );
-    if (raw === null) return fallback;
-    const parsed = parseNaming(raw);
-    return parsed ? { ...parsed, source: "model" } : fallback;
-  } catch {
-    return fallback;
-  }
-}
+  const raw = yield* Effect.tryPromise({
+    try: (signal) => complete(NAMER_SYSTEM, message.slice(0, NAMER_INPUT_CHARS), signal),
+    catch: (cause) => new NamingFailed({ cause }),
+  }).pipe(
+    Effect.timeoutOption(timeoutMs),
+    Effect.map(Option.getOrNull),
+    Effect.orElseSucceed(() => null),
+  );
+  if (raw === null) return fallback;
+  const parsed = parseNaming(raw);
+  return parsed ? { ...parsed, source: "model" as const } : fallback;
+});

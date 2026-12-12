@@ -1,8 +1,9 @@
+import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vitest";
 import { CHANNEL_ICONS, CHANNEL_TONES } from "@kiko/protocol";
 import { CHARS as TITLE_CHARS, WORDS as TITLE_WORDS } from "../src/channels/namer.js";
 import { clampTitle, classify, nameChannel, parseNaming } from "../src/channels/namer.js";
-import { chatModelSpec, DEFAULT_MODEL, defaultModelSpec } from "../src/runtime/models.js";
+import { chatModelSpec, DEFAULT_MODEL, defaultModelSpec } from "../src/runtime/model-spec.js";
 
 const WORDS = TITLE_WORDS;
 const CHARS = TITLE_CHARS;
@@ -35,11 +36,11 @@ describe("channel namer", () => {
     expect(classify("hi").icon).toBe("chat-circle");
     expect((CHANNEL_ICONS as readonly string[]).includes(classify("Book me a flight to Lisbon").icon)).toBe(true);
     expect(classify("Book me a flight to Lisbon").icon).toBe("airplane-tilt");
-    expect(await nameChannel("Book me a flight to Lisbon", null)).toMatchObject({ icon: "airplane-tilt", source: "fallback" });
-    expect(await nameChannel("Book me a flight", async () => { throw new Error("down"); })).toMatchObject({ source: "fallback" });
-    expect(await nameChannel("Book me a flight", async () => "garbage")).toMatchObject({ source: "fallback" });
-    expect(await nameChannel("Book me a flight", (_s, _p, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))), 5)).toMatchObject({ source: "fallback" });
-    expect(await nameChannel("Book me a flight", async () => '{"title":"Lisbon flight","icon":"airplane-tilt","tone":"slate"}')).toEqual({ title: "Lisbon flight", icon: "airplane-tilt", tone: "slate", source: "model" });
+    expect(await Effect.runPromise(nameChannel("Book me a flight to Lisbon", null))).toMatchObject({ icon: "airplane-tilt", source: "fallback" });
+    expect(await Effect.runPromise(nameChannel("Book me a flight", async () => { throw new Error("down"); }))).toMatchObject({ source: "fallback" });
+    expect(await Effect.runPromise(nameChannel("Book me a flight", async () => "garbage"))).toMatchObject({ source: "fallback" });
+    expect(await Effect.runPromise(nameChannel("Book me a flight", (_s, _p, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))), 5))).toMatchObject({ source: "fallback" });
+    expect(await Effect.runPromise(nameChannel("Book me a flight", async () => '{"title":"Lisbon flight","icon":"airplane-tilt","tone":"slate"}'))).toEqual({ title: "Lisbon flight", icon: "airplane-tilt", tone: "slate", source: "model" });
   });
 });
 

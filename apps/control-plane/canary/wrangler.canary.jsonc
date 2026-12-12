@@ -1,0 +1,17 @@
+{
+  // Canary run of the control plane: the real headless bundle as assets, local D1, a ConnectJob namespace.
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "kiko-app-canary",
+  "main": "../src/index.ts",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [{ "binding": "AUTH_DB", "database_name": "kiko-auth", "database_id": "canary", "migrations_dir": "../migrations" }],
+  "durable_objects": { "bindings": [{ "name": "CONNECT_JOBS", "class_name": "ConnectJob" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ConnectJob"] }],
+  "assets": { "directory": "../../web-react/dist", "binding": "ASSETS", "run_worker_first": ["/api/control/*", "/_bundles/*"] },
+  "vars": {
+    "CF_OAUTH_CLIENT_ID": "canary-client",
+    "CF_OAUTH_REDIRECT_URI": "https://app.kiko.works/connect/callback",
+    "KIKO_SERVER_VERSION": "0.3.0"
+  }
+}

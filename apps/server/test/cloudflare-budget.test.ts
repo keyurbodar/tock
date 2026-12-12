@@ -1,5 +1,8 @@
-import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { newChatId } from "@kiko/protocol";
+import { env, runInDurableObject } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import { describe, expect, it } from "vitest";
+import { runtimeFor } from "./support/domain.js";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall, type MutableModels } from "@earendil-works/pi-ai";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -42,6 +45,24 @@ function installSqlMeter(storage: DurableObjectStorage): SqlMeter {
       cursors = [];
     },
   };
+}
+
+/** Waits until the harness has no wake job left, so a turn's own scheduler bookkeeping lands inside the turn. */
+async function harnessJobsDrained(sql: SqlStorage): Promise<void> {
+  for (let attempt = 0; attempt < 500; attempt++) {
+    if (sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM cf_agents_jobs WHERE capability = 'pi-harness'").one().n === 0) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error("the turn's harness wake job never ran");
+}
+
+/** Waits for a frame the socket must receive, instead of guessing how long delivery takes. */
+async function arrived(seen: () => boolean, what: string): Promise<void> {
+  for (let attempt = 0; attempt < 300; attempt++) {
+    if (seen()) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error(`never received ${what}`);
 }
 
 async function openRpcClient(owner: string) {
@@ -103,9 +124,9 @@ describe("Cloudflare cost budget gate", () => {
       text: "warmup turn",
       operationId: "warm-0",
     });
-    await runInDurableObject(stub, async (instance) => {
+    await runInDurableObject(stub, async (instance, state) => {
       await instance.harness.session(warmReceipt.session).wait(warmReceipt.operationId);
-      await new Promise((r) => setTimeout(r, 100));
+      await harnessJobsDrained(state.storage.sql);
     });
 
     await runInDurableObject(stub, async (_instance, state) => {
@@ -117,9 +138,9 @@ describe("Cloudflare cost budget gate", () => {
       operationId: "single-1",
     });
 
-    const result = await runInDurableObject(stub, async (instance) => {
+    const result = await runInDurableObject(stub, async (instance, state) => {
       await instance.harness.session(receipt.session).wait(receipt.operationId);
-      await new Promise((r) => setTimeout(r, 100));
+      await harnessJobsDrained(state.storage.sql);
       const meter = (globalThis as unknown as { __budgetMeter: SqlMeter }).__budgetMeter;
       const turnDetail = meter.detail().filter((d) => d.written > 0);
       const turnAppWritten = turnDetail
@@ -177,9 +198,9 @@ describe("Cloudflare cost budget gate", () => {
       text: "warmup",
       operationId: "tool-warm-0",
     });
-    await runInDurableObject(stub, async (instance) => {
+    await runInDurableObject(stub, async (instance, state) => {
       await instance.harness.session(warmReceipt.session).wait(warmReceipt.operationId);
-      await new Promise((r) => setTimeout(r, 100));
+      await harnessJobsDrained(state.storage.sql);
     });
 
     await runInDurableObject(stub, async (_instance, state) => {
@@ -191,9 +212,9 @@ describe("Cloudflare cost budget gate", () => {
       operationId: "tool-turn-1",
     });
 
-    const result = await runInDurableObject(stub, async (instance) => {
+    const result = await runInDurableObject(stub, async (instance, state) => {
       await instance.harness.session(receipt.session).wait(receipt.operationId);
-      await new Promise((r) => setTimeout(r, 100));
+      await harnessJobsDrained(state.storage.sql);
       const meter = (globalThis as unknown as { __budgetMeter: SqlMeter }).__budgetMeter;
       return {
         written: meter.rowsWritten(),
@@ -215,7 +236,7 @@ describe("Cloudflare cost budget gate", () => {
         state.storage.sql.exec(
           `INSERT OR IGNORE INTO tock_threads (id, session, created_at, summary_title, preview, summary_at)
            VALUES (?, ?, ?, ?, ?, ?)`,
-          crypto.randomUUID(),
+          newChatId(),
           `seeded-session-${i}`,
           now - i * 1000,
           `Thread ${i}`,
@@ -227,10 +248,11 @@ describe("Cloudflare cost budget gate", () => {
 
     const result = await runInDurableObject(stub, async (_instance, state) => {
       const meter = installSqlMeter(state.storage);
-      const { ThreadIds } = await import("../src/channels/threads.js");
-      const threads = new ThreadIds(state.storage.sql);
-      const mainId = threads.thread("main");
-      const meta = threads.meta(mainId);
+      const { Threads } = await import("../src/channels/Threads.js");
+      const domain = runtimeFor(state);
+      const threads = domain.runSync(Threads);
+      const mainId = domain.runSync(threads.thread("main"));
+      const meta = domain.runSync(threads.meta(mainId));
       return {
         mainId,
         hasMeta: Boolean(meta),
@@ -312,15 +334,12 @@ describe("Cloudflare cost budget gate", () => {
       text: "hello hibernation",
       operationId: "hib-1",
     });
-    await runInDurableObject(stub, async (instance) => {
-      await instance.harness.session(receipt.session).wait(receipt.operationId);
-      await new Promise((r) => setTimeout(r, 100));
-    });
+    await runInDurableObject(stub, (instance) => instance.harness.session(receipt.session).wait(receipt.operationId));
+    await arrived(() => chatEvents.some((e) => e.type === "update" && Boolean(e.entries?.length)), "the turn's update on the socket");
+    await arrived(() => appEvents.some((e) => e.event === "session.status"), "session.status on the socket");
 
     ws.close();
     expect(chatEvents.some((e) => e.type === "snapshot")).toBe(true);
     expect(chatEvents.some((e) => e.type === "synced")).toBe(true);
-    expect(chatEvents.some((e) => e.type === "update" && Boolean(e.entries?.length))).toBe(true);
-    expect(appEvents.some((e) => e.event === "session.status")).toBe(true);
   });
 });

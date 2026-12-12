@@ -174,11 +174,13 @@ const toMiddle = async () => {
 const pick = (selector, where) =>
   page.evaluateHandle(([v, s, w]) => {
     const box = document.querySelector(v).getBoundingClientRect()
+    // Clear of the composer wherever it sits: over the timeline's bottom or below it.
+    const floor = Math.min(box.bottom, document.querySelector("[data-composer-dock]")?.getBoundingClientRect().top ?? box.bottom)
     const all = [...document.querySelector(v).querySelectorAll(s)].filter((e) => {
       const b = e.getBoundingClientRect()
       // Inside a work group's own scroller, it must show there too: a click on a clipped row is not a click a person makes.
       const clip = e.closest("[data-tool-group-scroll]")?.getBoundingClientRect()
-      return b.height > 0 && b.top >= box.top + 40 && b.bottom <= box.bottom - 140 && (!clip || (b.top >= clip.top && b.bottom <= clip.bottom))
+      return b.height > 0 && b.top >= box.top + 40 && b.bottom <= floor - 8 && (!clip || (b.top >= clip.top && b.bottom <= clip.bottom))
     })
     return w === "end" ? all[all.length - 1] ?? null : all[Math.floor(all.length / 2)] ?? null
   }, [VIEWPORT, selector, where])

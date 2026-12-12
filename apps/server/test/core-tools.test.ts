@@ -1,11 +1,13 @@
+import { newChatId } from "@kiko/protocol";
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { buildRawMime } from "../src/channels/email.js";
-import type { EmailStore } from "../src/channels/email.js";
-import type { ReportLedger } from "../src/memory/reports.js";
-import type { SurfaceStore } from "../src/storage/surfaces.js";
-import type { SkillStore } from "../src/memory/skills.js";
-import type { ThreadIds } from "../src/channels/threads.js";
+import { domainOf } from "./support/domain.js";
+import { buildRawMime } from "../src/channels/email-mime.js";
+import type { Email } from "../src/channels/Email.js";
+import type { Reports } from "../src/memory/Reports.js";
+import type { Surfaces } from "../src/storage/Surfaces.js";
+import type { Skills } from "../src/memory/Skills.js";
+import type { Threads } from "../src/channels/Threads.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;
@@ -35,70 +37,71 @@ describe("Core tools: reports, surfaces, email, learned skills, history", () => 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("core-tools@test"));
     await runInDurableObject(stub, async (instance) => {
       const { reports, surfaces, emails, skills, threads } = instance as unknown as {
-        reports: ReportLedger;
-        surfaces: SurfaceStore;
-        emails: EmailStore;
-        skills: SkillStore;
-        threads: ThreadIds;
+        reports: Reports["Service"];
+        surfaces: Surfaces["Service"];
+        emails: Email["Service"];
+        skills: Skills["Service"];
+        threads: Threads["Service"];
       };
+      const domain = domainOf(instance);
 
-      const chId = crypto.randomUUID();
-      threads.bind(chId, "sess-core");
+      const chId = newChatId();
+      domain.runSync(threads.bind(chId, "sess-core"));
 
-      expect(reports.wasReported("alert:btc-100k")).toBeNull();
-      const marked = reports.markReported({
+      expect(domain.runSync(reports.wasReported("alert:btc-100k"))).toBeNull();
+      const marked = domain.runSync(reports.markReported({
         key: "alert:btc-100k",
         summary: "BTC crossed 100k",
         channelId: chId,
         ttlSeconds: 3600,
-      });
+      }));
       expect(marked.key).toBe("alert:btc-100k");
-      expect(reports.wasReported("alert:btc-100k")?.summary).toBe("BTC crossed 100k");
-      expect(reports.wasReported("alert:btc-100k", Date.now() + 7200_000)).toBeNull();
+      expect(domain.runSync(reports.wasReported("alert:btc-100k"))?.summary).toBe("BTC crossed 100k");
+      expect(domain.runSync(reports.wasReported("alert:btc-100k", Date.now() + 7200_000))).toBeNull();
 
-      const s1 = surfaces.upsert({
+      const s1 = (await domain.runPromise(surfaces.upsert({
         id: "portfolio-board",
         channelId: chId,
         title: "Portfolio",
         layout: [{ type: "Stats", items: [{ label: "Total", value: { $bind: "/total" } }] }],
         data: { total: "$10,000" },
-      });
+      })));
       expect(s1.ok).toBe(true);
       if (!s1.ok) throw new Error("expected s1 ok");
       expect(s1.surface.version).toBe(1);
       expect(s1.surface.status).toBe("open");
 
-      const s2 = surfaces.update({
+      const s2 = (await domain.runPromise(surfaces.update({
         id: "portfolio-board",
         dataPatches: [{ path: "/total", value: "$12,500" }],
-      });
+      })));
       expect(s2.ok).toBe(true);
       if (!s2.ok) throw new Error("expected s2 ok");
       expect(s2.surface.version).toBe(2);
-      expect(surfaces.list({ channelId: chId })).toHaveLength(1);
-      expect(surfaces.close("portfolio-board")?.status).toBe("closed");
-      expect(surfaces.list({ channelId: chId, status: "open" })).toHaveLength(0);
+      expect((await domain.runPromise(surfaces.list({ channelId: chId })))).toHaveLength(1);
+      expect((await domain.runPromise(surfaces.close("portfolio-board")))?.status).toBe("closed");
+      expect((await domain.runPromise(surfaces.list({ channelId: chId, status: "open" })))).toHaveLength(0);
 
-      const rec = emails.recordInbound({
+      const rec = domain.runSync(emails.recordInbound({
         channelId: chId,
         messageId: "<abc@sender.example>",
         fromAddr: "sender@sender.example",
         toAddr: "finance@kiko.example",
         subject: "Invoice Q4",
-      });
-      expect(emails.latestForChannel(chId)?.id).toBe(rec.id);
-      expect(emails.get(rec.id)?.messageId).toBe("<abc@sender.example>");
+      }));
+      expect(domain.runSync(emails.latestForChannel(chId))?.id).toBe(rec.id);
+      expect(domain.runSync(emails.get(rec.id))?.messageId).toBe("<abc@sender.example>");
 
-      const learned = skills.upsert({
+      const learned = domain.runSync(skills.upsert({
         name: "reconcile-invoices",
         description: "Match Stripe receipts against bank statements",
         source: "learned",
         bodyMd: "# Reconcile\n1. Pull Stripe payouts.",
         channels: [chId],
-      });
+      }));
       expect(learned.source).toBe("learned");
-      expect(skills.listForChannel(chId).map((s) => s.name)).toContain("reconcile-invoices");
-      expect(skills.listForChannel("other-channel").map((s) => s.name)).not.toContain(
+      expect(domain.runSync(skills.listForChannel(chId)).map((s) => s.name)).toContain("reconcile-invoices");
+      expect(domain.runSync(skills.listForChannel("other-channel")).map((s) => s.name)).not.toContain(
         "reconcile-invoices",
       );
     });

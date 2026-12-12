@@ -3,14 +3,14 @@ import type { FileOpenTarget } from "~/components/files/FileBrowserPanel"
 import type { StoredFileTarget } from "~/components/files/FilePreviewPanel"
 import { relativeBasename } from "~/components/files/filePath"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
-import { lazyWithRetry } from "~/lib/lazyWithRetry"
+import { lazyChunk } from "~/lib/chunkReloadGuard"
 import {
   useWorkspaceStore,
   type FileTabMode,
   type RightSidebarTab,
 } from "~/state/workspace-store"
 
-const LazyFilePreviewPanel = lazyWithRetry(() =>
+const LazyFilePreviewPanel = lazyChunk(() =>
   import("~/components/files/FilePreviewPanel").then((m) => ({ default: m.FilePreviewPanel })),
 )
 
@@ -48,7 +48,7 @@ export function RightPanelSurfaceContent({
   const openFile = useWorkspaceStore((s) => s.openFile)
   const openQuickPeek = useWorkspaceStore((s) => s.openQuickPeek)
   const keepFile = useWorkspaceStore((s) => s.keepFile)
-  const consumeInitialEditMode = useWorkspaceStore((s) => s.consumeInitialEditMode)
+  const setTabEditing = useWorkspaceStore((s) => s.setTabEditing)
   const navigateFolder = useWorkspaceStore((s) => s.navigateFolder)
   const setFilePending = useWorkspaceStore((s) => s.setFilePending)
   const reconcileMovedPaths = useWorkspaceStore((s) => s.reconcileMovedPaths)
@@ -122,8 +122,8 @@ export function RightPanelSurfaceContent({
               filePath={filePath}
               storedFile={storedFile}
               folderTrail={tab.folderTrail}
-              initialEditMode={tab.initialEditMode}
-              onConsumeInitialEditMode={() => consumeInitialEditMode(tab.id)}
+              editing={tab.editing ?? false}
+              onEditingChange={(editing) => setTabEditing(tab.id, editing)}
               onOpenFile={handleOpenFile}
               onQuickPeek={handleQuickPeek}
               onOpenFilePreview={handleOpenFilePreview}

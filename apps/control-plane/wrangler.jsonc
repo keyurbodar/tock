@@ -15,15 +15,24 @@
     {
       "binding": "AUTH_DB",
       "database_name": "kiko-auth",
-      "database_id": "d8244d9d-2856-4c0a-adbc-b34edeffc198"
+      "database_id": "d8244d9d-2856-4c0a-adbc-b34edeffc198",
+      "migrations_dir": "migrations"
     }
   ],
+  "durable_objects": {
+    "bindings": [{ "name": "CONNECT_JOBS", "class_name": "ConnectJob" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ConnectJob"] }],
+  "analytics_engine_datasets": [{ "binding": "RUM", "dataset": "kiko_rum" }],
   "assets": {
     "directory": "../web-react/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "html_handling": "auto-trailing-slash",
-    "run_worker_first": ["/", "/api/control/*", "/assets/*", "/brand/*", "/sw.js", "/_bundles/*"]
+    // Only the API and the private bundle path run the Worker. Everything else is served from the asset cache without
+    // it: cache headers come from apps/web-react/public/_headers, and http→https on / is the zone's Always Use HTTPS
+    // (scripts/cloudflare-zone.ts).
+    "run_worker_first": ["/api/control/*", "/_bundles/*"]
   },
   "observability": { "enabled": true },
   "vars": {
@@ -31,6 +40,6 @@
     "CLERK_ISSUER": "https://clerk.kiko.works",
     "CF_OAUTH_CLIENT_ID": "0167bbe4f0276693ae891ad22026958a",
     "CF_OAUTH_REDIRECT_URI": "https://app.kiko.works/connect/callback",
-    "KIKO_SERVER_VERSION": "0.2.1"
+    "KIKO_SERVER_VERSION": "0.3.0"
   }
 }

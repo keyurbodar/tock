@@ -1,565 +1,99 @@
-import { definePlugin, defineRule } from "@oxlint/plugins"
+import { definePlugin, defineRule, type ESTree } from "@oxlint/plugins"
 
 /**
- * Kiko's architecture as AST lint rules:
- * - Only ~/components/ui talks to @ui-sdk/* or renders raw HTML primitives / hand-built ARIA roles.
- * - No nested interactive controls, no trigger prop clobbering, no raw global key/pointer listeners.
- * - Solid 2 discipline: no prop destructuring, no onCleanup inside createEffect's 2nd callback,
- *   no unkeyed JSX-returning closures reading props.* invoked inside JSX.
- * - Apps carry no extra CSS imports.
+ * Effect programs run only at boundaries (plan/effect-architecture.md §1 rule 3 and §7.2):
+ * a ManagedRuntime at an entry point, tests and scripts. `.oxlintrc.json` turns the rule off
+ * for those files and lists, by owner, the files still being migrated.
  */
+const RUNNER = /^run[A-Z]/
 
-/**
- * Transitional allowlist for files being refactored on sibling branches (`twig-ui-shell`,
- * `twig-ui-composer-cards`, `twig-ui-streaming`, `twig-eng-effect-state`, `twig-eng-speed-storage`).
- * Coordinator: empty every array below to `[]` right after merging all branches so every rule
- * enforces at 100% strictness.
- */
-export const TRANSITIONAL_ALLOWLIST: Readonly<Record<string, readonly string[]>> = {
-  "no-raw-primitive": [],
-  "no-ui-sdk": [],
-  "no-nested-interactive": [],
-  "no-trigger-prop-clobber": [],
-  "no-global-listener": [],
-  "no-props-destructure": [],
-  "no-solid2-effect-oncleanup": [],
-  "no-jsx-children-closure": [],
+const memberCall = (call: ESTree.CallExpression): { readonly object: string; readonly property: string } | null => {
+  const callee = call.callee
+  if (callee.type !== "MemberExpression" || callee.computed) return null
+  if (callee.object.type !== "Identifier" || callee.property.type !== "Identifier") return null
+  return { object: callee.object.name, property: callee.property.name }
 }
 
-const normalizeFilename = (filename: string) => filename.replace(/\\/g, "/")
-
-const isTransitionallyAllowed = (rule: string, filename: string): boolean => {
-  const list = TRANSITIONAL_ALLOWLIST[rule]
-  if (!list || list.length === 0) return false
-  const normalized = normalizeFilename(filename)
-  return list.some((rel) => normalized === rel || normalized.endsWith("/" + rel))
-}
-
-type AnyNode = {
-  type: string
-  [key: string]: unknown
-}
-
-const SKIP_KEYS = new Set(["parent", "loc", "range", "start", "end", "tokens", "comments"])
-
-function walkAst(node: unknown, visit: (n: AnyNode) => boolean | void): void {
-  if (!node || typeof node !== "object") return
-  if (Array.isArray(node)) {
-    for (const item of node) walkAst(item, visit)
-    return
-  }
-  const ast = node as AnyNode
-  if (typeof ast.type !== "string") return
-  if (visit(ast) === false) return
-  for (const [key, value] of Object.entries(ast)) {
-    if (SKIP_KEYS.has(key) || !value || typeof value !== "object") continue
-    walkAst(value, visit)
-  }
-}
-
-function stringLiteralValue(node: unknown): string | null {
-  if (!node || typeof node !== "object") return null
-  const n = node as AnyNode
-  if ((n.type === "Literal" || n.type === "StringLiteral") && typeof n.value === "string") return n.value
-  if (n.type === "TemplateLiteral") {
-    const expressions = n.expressions as unknown[] | undefined
-    const quasis = n.quasis as { value?: { cooked?: string; raw?: string } }[] | undefined
-    if ((!expressions || expressions.length === 0) && quasis && quasis.length === 1) {
-      return quasis[0]?.value?.cooked ?? quasis[0]?.value?.raw ?? null
-    }
-  }
-  return null
-}
-
-function collectStringValues(node: unknown, out: string[] = []): string[] {
-  if (!node || typeof node !== "object") return out
-  const n = node as AnyNode
-  const direct = stringLiteralValue(n)
-  if (direct !== null) {
-    out.push(direct)
-    return out
-  }
-  if (n.type === "JSXExpressionContainer") return collectStringValues(n.expression, out)
-  if (n.type === "ParenthesizedExpression" || n.type === "TSAsExpression" || n.type === "TSSatisfiesExpression" || n.type === "TSNonNullExpression") {
-    return collectStringValues(n.expression, out)
-  }
-  if (n.type === "ConditionalExpression") {
-    collectStringValues(n.consequent, out)
-    collectStringValues(n.alternate, out)
-    return out
-  }
-  if (n.type === "LogicalExpression") {
-    collectStringValues(n.left, out)
-    collectStringValues(n.right, out)
-    return out
-  }
-  return out
-}
-
-function jsxTagName(nameNode: unknown): string | null {
-  if (!nameNode || typeof nameNode !== "object") return null
-  const n = nameNode as AnyNode
-  if (n.type === "JSXIdentifier" && typeof n.name === "string") return n.name
-  if (n.type === "JSXMemberExpression") {
-    const obj = jsxTagName(n.object)
-    const prop = jsxTagName(n.property)
-    return obj && prop ? `${obj}.${prop}` : prop
-  }
-  return null
-}
-
-const PRIMITIVES: Record<string, string> = {
-  button: "Button or IconButton",
-  input: "Input",
-  textarea: "Textarea",
-  select: "Select",
-  dialog: "Dialog",
-}
-
-const ROLES: Record<string, string> = {
-  menu: "Menu",
-  menuitem: "Menu",
-  listbox: "Listbox or Select",
-  option: "Listbox or Select",
-  dialog: "Dialog",
-  alertdialog: "AlertDialog",
-  tooltip: "Tooltip",
-  tablist: "Tabs or SegmentedControl",
-  tab: "Tabs or SegmentedControl",
-  switch: "Switch",
-  checkbox: "Checkbox",
-  radio: "Radio",
-  radiogroup: "RadioGroup",
-  slider: "Slider",
-  toolbar: "Toolbar",
-  progressbar: "Progress",
-  combobox: "Combobox or Command",
-  separator: "Separator",
-  tree: "Tree",
-  treeitem: "Tree",
-}
-
-const FORBIDDEN_ARIA: Record<string, string> = {
-  "aria-expanded": "Hand-built disclosure: use Collapsible, Accordion, Menu or Popover from ~/components/ui.",
-  "aria-pressed": "Hand-built toggle state (aria-pressed): use Toggle, Button, or SegmentedControl from ~/components/ui.",
-  "aria-checked": "Hand-built checkable state (aria-checked): use Checkbox, Radio, or Switch from ~/components/ui.",
-  "aria-selected": "Hand-built selection state (aria-selected): use Tabs, Listbox, Select, or Command from ~/components/ui.",
-  "aria-activedescendant": "Hand-built roving focus (aria-activedescendant): use Command, Listbox, or Menu from ~/components/ui.",
-}
-
-const noRawPrimitive = defineRule({
-  meta: { type: "problem", docs: { description: "Primitives come from ~/components/ui, built on ui-sdk." } },
-  create(context) {
-    if (isTransitionallyAllowed("no-raw-primitive", context.filename)) return {}
-    return {
-      JSXOpeningElement(node) {
-        const tag = jsxTagName(node.name)
-        if (!tag) return
-        if (/^[a-z]/.test(tag)) {
-          const fix = PRIMITIVES[tag]
-          if (fix) context.report({ node, message: "Raw <" + tag + ">: use " + fix + " from ~/components/ui." })
-        }
-        for (const attribute of node.attributes) {
-          if (attribute.type !== "JSXAttribute" || attribute.name.type !== "JSXIdentifier") continue
-          const attrName = attribute.name.name
-          if (attrName === "role" && attribute.value) {
-            const roles = collectStringValues(attribute.value)
-            for (const role of roles) {
-              const roleFix = ROLES[role]
-              if (roleFix) {
-                context.report({
-                  node: attribute,
-                  message: 'role="' + role + '" is a hand-built primitive: use ' + roleFix + " from ~/components/ui.",
-                })
-              }
-            }
-          }
-          const ariaFix = FORBIDDEN_ARIA[attrName]
-          if (ariaFix) context.report({ node: attribute, message: ariaFix })
-        }
-      },
-    }
+const effectRunAtBoundary = defineRule({
+  meta: {
+    type: "problem",
+    docs: { description: "Effect.run* and Scope.makeUnsafe only at runtime boundaries." },
   },
-})
-
-const noUiSdk = defineRule({
-  meta: { type: "problem", docs: { description: "Only ~/components/ui talks to ui-sdk." } },
   create(context) {
-    if (isTransitionallyAllowed("no-ui-sdk", context.filename)) return {}
-    return {
-      ImportDeclaration(node) {
-        if (String(node.source.value).startsWith("@ui-sdk/")) {
-          context.report({ node, message: "Import the component from ~/components/ui; only ~/components/ui imports ui-sdk." })
-        }
-      },
-    }
-  },
-})
-
-const noCssImport = defineRule({
-  meta: { type: "problem", docs: { description: "Apps have no stylesheets of their own." } },
-  create(context) {
-    return {
-      ImportDeclaration(node) {
-        const source = String(node.source.value)
-        if (
-          source.endsWith(".css") &&
-          !source.startsWith("@kiko/") &&
-          !source.startsWith("~/components/") &&
-          !source.startsWith("@fontsource") &&
-          source !== "./index.css"
-        ) {
-          context.report({
-            node,
-            message: "Apps carry no CSS of their own: style with Tailwind classes; the theme is ./index.css.",
-          })
-        }
-      },
-    }
-  },
-})
-
-const INTERACTIVE_CONTAINERS = new Set(["DialogClose", "AlertDialogClose", "CollapsibleTrigger", "Pressable", "Button", "IconButton"])
-const INTERACTIVE_CHILDREN = new Set(["Button", "IconButton", "Pressable", "Input", "Textarea", "Select", "button", "input", "textarea", "select"])
-
-const noNestedInteractive = defineRule({
-  meta: { type: "problem", docs: { description: "Forbid nested interactive controls inside triggers, buttons, and close controls." } },
-  create(context) {
-    if (isTransitionallyAllowed("no-nested-interactive", context.filename)) return {}
-    const stack: { name: string; element: unknown }[] = []
-    return {
-      JSXOpeningElement(node) {
-        const tag = jsxTagName(node.name)
-        if (!tag) return
-        const baseName = tag.includes(".") ? tag.slice(tag.lastIndexOf(".") + 1) : tag
-        if (stack.length > 0 && INTERACTIVE_CHILDREN.has(baseName)) {
-          const parent = stack[stack.length - 1]!
-          context.report({
-            node,
-            message: `Nested interactive <${tag}> inside <${parent.name}> breaks keyboard/pointer semantics. Style <${parent.name}> directly or pass a render prop.`,
-          })
-        }
-      },
-      "JSXOpeningElement:exit"(node) {
-        if (node.selfClosing) return
-        const tag = jsxTagName(node.name)
-        if (!tag) return
-        const baseName = tag.includes(".") ? tag.slice(tag.lastIndexOf(".") + 1) : tag
-        if (INTERACTIVE_CONTAINERS.has(baseName)) {
-          stack.push({ name: tag, element: (node as unknown as AnyNode).parent ?? node })
-        }
-      },
-      "JSXElement:exit"(node) {
-        if (stack.length > 0 && stack[stack.length - 1]!.element === node) {
-          stack.pop()
-        }
-      },
-    }
-  },
-})
-
-const CLOBBERED_TRIGGER_PROPS = new Set([
-  "ref",
-  "onPointerDown",
-  "onPointerEnter",
-  "onClick",
-  "onKeyDown",
-  "onpointerdown",
-  "onpointerenter",
-  "onclick",
-  "onkeydown",
-])
-
-function triggerSpreadLabel(arg: unknown): string | null {
-  if (!arg || typeof arg !== "object") return null
-  const n = arg as AnyNode
-  if (n.type === "Identifier" && typeof n.name === "string" && /trigger/i.test(n.name)) return n.name
-  if (n.type === "MemberExpression") {
-    const prop = n.property as AnyNode | undefined
-    if (prop?.type === "Identifier" && typeof prop.name === "string" && /trigger/i.test(prop.name)) return prop.name
-  }
-  if (n.type === "CallExpression") return triggerSpreadLabel(n.callee)
-  if (n.type === "TSAsExpression" || n.type === "TSSatisfiesExpression" || n.type === "ParenthesizedExpression") {
-    return triggerSpreadLabel(n.expression)
-  }
-  return null
-}
-
-const noTriggerPropClobber = defineRule({
-  meta: { type: "problem", docs: { description: "Forbid ref or event handlers placed after {...trigger} spreads." } },
-  create(context) {
-    if (isTransitionallyAllowed("no-trigger-prop-clobber", context.filename)) return {}
-    return {
-      JSXOpeningElement(node) {
-        let seenTrigger: string | null = null
-        for (const attr of node.attributes) {
-          if (attr.type === "JSXSpreadAttribute") {
-            const label = triggerSpreadLabel(attr.argument)
-            if (label) seenTrigger = label
-            continue
-          }
-          if (seenTrigger && attr.type === "JSXAttribute" && attr.name.type === "JSXIdentifier") {
-            const propName = attr.name.name
-            if (CLOBBERED_TRIGGER_PROPS.has(propName)) {
-              context.report({
-                node: attr,
-                message: `Prop "${propName}" placed after {...${seenTrigger}} clobbers the trigger's handler/ref. Compose handlers or place "${propName}" before {...${seenTrigger}} / use mergeProps.`,
-              })
-            }
-          }
-        }
-      },
-    }
-  },
-})
-
-const FORBIDDEN_GLOBAL_EVENTS = new Set(["keydown", "keyup", "pointerdown", "mousedown"])
-
-function isAllowedGlobalListenerFile(filename: string): boolean {
-  const normalized = normalizeFilename(filename)
-  if (normalized.includes("/components/ui/") || normalized.startsWith("components/ui/")) return true
-  if (normalized.endsWith("/chatScroller.ts") || normalized === "chatScroller.ts") return true
-  if (normalized.endsWith("/resize.ts") || normalized === "resize.ts") return true
-  return false
-}
-
-const noGlobalListener = defineRule({
-  meta: { type: "problem", docs: { description: "Forbid raw window/document key and pointer addEventListener outside ui primitives, chatScroller, and resize." } },
-  create(context) {
-    if (isAllowedGlobalListenerFile(context.filename) || isTransitionallyAllowed("no-global-listener", context.filename)) return {}
     return {
       CallExpression(node) {
-        const callee = node.callee as unknown as AnyNode
-        if (callee.type !== "MemberExpression") return
-        const obj = callee.object as AnyNode | undefined
-        const prop = callee.property as AnyNode | undefined
-        const objName = obj?.type === "Identifier" ? (obj.name as string) : null
-        const propName =
-          !callee.computed && prop?.type === "Identifier"
-            ? (prop.name as string)
-            : callee.computed
-              ? stringLiteralValue(prop)
-              : null
-        if ((objName !== "window" && objName !== "document") || propName !== "addEventListener") return
-        const eventName = stringLiteralValue(node.arguments[0])
-        if (eventName && FORBIDDEN_GLOBAL_EVENTS.has(eventName)) {
+        const call = memberCall(node)
+        if (!call) return
+        if (call.object === "Effect" && RUNNER.test(call.property)) {
           context.report({
             node,
-            message: `Raw ${objName}.addEventListener("${eventName}") outside ~/components/ui, chatScroller.ts, or resize.ts. Use @tanstack/solid-hotkeys or ~/components/ui overlays.`,
+            message:
+              `Effect.${call.property} outside a runtime boundary. Yield the effect from the calling Effect.fn, or run it once at the entry point through that app's ManagedRuntime (runtime.runPromise / runtime.runFork).`,
           })
         }
-      },
-    }
-  },
-})
-
-function hasJsx(node: unknown): boolean {
-  let found = false
-  walkAst(node, (n) => {
-    if (n.type === "JSXElement" || n.type === "JSXFragment") {
-      found = true
-      return false
-    }
-  })
-  return found
-}
-
-function unwrapParamPattern(param: unknown): AnyNode | null {
-  if (!param || typeof param !== "object") return null
-  const p = param as AnyNode
-  if (p.type === "AssignmentPattern") return unwrapParamPattern(p.left)
-  return p
-}
-
-function checkPropsDestructureFn(
-  context: { report: (d: { node: never; message: string }) => void },
-  fn: AnyNode,
-  componentName: string,
-) {
-  const params = fn.params as unknown[] | undefined
-  if (!params || params.length === 0) return
-  const first = unwrapParamPattern(params[0])
-  if (!first) return
-  if (first.type === "ObjectPattern") {
-    context.report({
-      node: first as never,
-      message: `Solid component "${componentName}" destructures its props parameter, breaking reactivity. Accept (props) and read props.* instead.`,
-    })
-    return
-  }
-  if (first.type === "Identifier" && typeof first.name === "string" && fn.body) {
-    const propsName = first.name
-    const body = fn.body as AnyNode
-    const stmts = body.type === "BlockStatement" ? ((body.body as AnyNode[]) ?? []) : []
-    for (const stmt of stmts) {
-      if (stmt.type !== "VariableDeclaration") continue
-      for (const decl of (stmt.declarations as AnyNode[]) ?? []) {
-        const init = decl.init as AnyNode | undefined
-        if (decl.id && (decl.id as AnyNode).type === "ObjectPattern" && init?.type === "Identifier" && init.name === propsName) {
+        if (call.object === "Scope" && call.property === "makeUnsafe") {
           context.report({
-            node: decl.id as never,
-            message: `Solid component "${componentName}" destructures "${propsName}" in its body, breaking reactivity. Read ${propsName}.* inside JSX or reactive closures.`,
+            node,
+            message:
+              "Scope.makeUnsafe outside a runtime boundary. Give the fiber an owner: Effect.forkScoped inside a layer, or the scope of the app's ManagedRuntime.",
           })
-        }
-      }
-    }
-  }
-}
-
-const noPropsDestructure = defineRule({
-  meta: { type: "problem", docs: { description: "Forbid prop destructuring in Solid components." } },
-  create(context) {
-    if (isTransitionallyAllowed("no-props-destructure", context.filename)) return {}
-    return {
-      FunctionDeclaration(node) {
-        const name = node.id?.name
-        if (name && /^[A-Z]/.test(name)) {
-          checkPropsDestructureFn(context, node as unknown as AnyNode, name)
-        }
-      },
-      VariableDeclarator(node) {
-        if (node.id.type !== "Identifier" || !/^[A-Z]/.test(node.id.name) || !node.init) return
-        const init = node.init as unknown as AnyNode
-        if (init.type === "ArrowFunctionExpression" || init.type === "FunctionExpression") {
-          checkPropsDestructureFn(context, init, node.id.name)
-        }
-      },
-      ExportDefaultDeclaration(node) {
-        const decl = node.declaration as unknown as AnyNode
-        if ((decl.type === "FunctionDeclaration" || decl.type === "ArrowFunctionExpression" || decl.type === "FunctionExpression") && hasJsx(decl.body)) {
-          const id = decl.id as AnyNode | undefined
-          if (!id || id.type !== "Identifier" || !/^[A-Z]/.test(id.name as string)) {
-            checkPropsDestructureFn(context, decl, "default")
-          }
         }
       },
     }
   },
 })
 
-function isCreateEffectCallee(callee: unknown): boolean {
-  if (!callee || typeof callee !== "object") return false
-  const c = callee as AnyNode
-  if (c.type === "Identifier" && c.name === "createEffect") return true
-  if (c.type === "MemberExpression" && !c.computed) {
-    const prop = c.property as AnyNode | undefined
-    if (prop?.type === "Identifier" && prop.name === "createEffect") return true
-  }
-  return false
-}
-
-const noSolid2EffectOnCleanup = defineRule({
-  meta: { type: "problem", docs: { description: "Forbid onCleanup() inside the 2nd callback of Solid 2 createEffect(compute, effect)." } },
+/** An RPC failure mapping goes through `asRpcFailure`, whose type refuses an Effect that cannot fail. */
+const rpcFailureThroughTypedHelper = defineRule({
+  meta: {
+    type: "problem",
+    docs: { description: "Map handler failures with asRpcFailure, never Effect.mapError(toRpcFailure)." },
+  },
   create(context) {
-    if (isTransitionallyAllowed("no-solid2-effect-oncleanup", context.filename)) return {}
     return {
       CallExpression(node) {
-        if (!isCreateEffectCallee(node.callee) || node.arguments.length < 2) return
-        const effectCallback = node.arguments[1] as unknown as AnyNode
-        if (effectCallback.type !== "ArrowFunctionExpression" && effectCallback.type !== "FunctionExpression") return
-        walkAst(effectCallback.body, (inner) => {
-          if (inner.type === "CallExpression") {
-            const callee = inner.callee as AnyNode | undefined
-            if (callee?.type === "Identifier" && callee.name === "createRoot") return false
-            if (callee?.type === "Identifier" && callee.name === "onCleanup") {
-              context.report({
-                node: inner as never,
-                message: "Solid 2 createEffect(compute, effect) ignores onCleanup() inside the second callback and leaks resources. Return a cleanup function `return () => { ... }` instead.",
-              })
-            }
-          }
+        const call = memberCall(node)
+        if (!call || call.object !== "Effect" || call.property !== "mapError") return
+        const [mapper] = node.arguments
+        if (mapper?.type !== "Identifier" || mapper.name !== "toRpcFailure") return
+        context.report({
+          node,
+          message:
+            "Effect.mapError(toRpcFailure) also compiles on an Effect that cannot fail, which leaves a dead RPC error path. Pipe through asRpcFailure from do/handlers/failure.ts instead; if it does not compile, the step cannot fail: drop the mapping.",
         })
       },
     }
   },
 })
 
-function readsPropsMember(node: unknown, propsNames: ReadonlySet<string>): boolean {
-  let found = false
-  walkAst(node, (n) => {
-    if (n.type === "MemberExpression") {
-      const obj = n.object as AnyNode | undefined
-      if (obj?.type === "Identifier" && typeof obj.name === "string" && propsNames.has(obj.name)) {
-        found = true
-        return false
-      }
-    }
-  })
-  return found
-}
-
-const noJsxChildrenClosure = defineRule({
-  meta: { type: "problem", docs: { description: "Forbid unkeyed JSX-returning closures that read props.* invoked inside JSX." } },
-  create(context) {
-    if (isTransitionallyAllowed("no-jsx-children-closure", context.filename)) return {}
-    const scopeStack: { propsNames: Set<string>; jsxClosures: Set<string> }[] = []
-
-    const pushScope = (fn: AnyNode) => {
-      const propsNames = new Set<string>(["props"])
-      const params = fn.params as unknown[] | undefined
-      if (params && params.length > 0) {
-        const first = unwrapParamPattern(params[0])
-        if (first?.type === "Identifier" && typeof first.name === "string") propsNames.add(first.name)
-      }
-      scopeStack.push({ propsNames, jsxClosures: new Set() })
-    }
-    const popScope = () => {
-      scopeStack.pop()
-    }
-
-    const isTrackedJsxClosure = (name: string): boolean => {
-      for (let i = scopeStack.length - 1; i >= 0; i -= 1) {
-        if (scopeStack[i]!.jsxClosures.has(name)) return true
-      }
-      return false
-    }
-
-    return {
-      FunctionDeclaration: (node) => pushScope(node as unknown as AnyNode),
-      "FunctionDeclaration:exit": popScope,
-      FunctionExpression: (node) => pushScope(node as unknown as AnyNode),
-      "FunctionExpression:exit": popScope,
-      ArrowFunctionExpression: (node) => pushScope(node as unknown as AnyNode),
-      "ArrowFunctionExpression:exit": popScope,
-      VariableDeclarator(node) {
-        if (scopeStack.length === 0) return
-        if (node.id.type !== "Identifier" || !node.init) return
-        const init = node.init as unknown as AnyNode
-        if (init.type !== "ArrowFunctionExpression" && init.type !== "FunctionExpression") return
-        const params = init.params as unknown[] | undefined
-        if (params && params.length > 0) return
-        const scope = scopeStack[scopeStack.length - 1]!
-        if (hasJsx(init.body) && readsPropsMember(init.body, scope.propsNames)) {
-          scope.jsxClosures.add(node.id.name)
-        }
-      },
-      JSXExpressionContainer(node) {
-        const expr = node.expression as unknown as AnyNode
-        if (expr.type === "CallExpression" && (!expr.arguments || (expr.arguments as unknown[]).length === 0)) {
-          const callee = expr.callee as AnyNode | undefined
-          if (callee?.type === "Identifier" && typeof callee.name === "string" && isTrackedJsxClosure(callee.name)) {
-            context.report({
-              node: expr as never,
-              message: `Invoking JSX-returning closure "${callee.name}()" inside JSX while reading props.* remounts the subtree on every update. Inline the JSX or pass reactive props directly to a child component.`,
-            })
-          }
-        }
-      },
-    }
+/** Tests reach the Worker through test/support/self.ts, whose import of src/index.ts lets `vitest related` select them. */
+const selfThroughSupport = defineRule({
+  meta: {
+    type: "problem",
+    docs: { description: "Import SELF from test/support/self.ts, never straight from cloudflare:test." },
   },
-})
+  create(context) {
+    return {
+      ImportDeclaration(node) {
+        if (node.source.value !== "cloudflare:test") return;
+        for (const specifier of node.specifiers) {
+          if (specifier.type !== "ImportSpecifier" || specifier.imported.type !== "Identifier" || specifier.imported.name !== "SELF") continue;
+          context.report({
+            node: specifier,
+            message:
+              "SELF from cloudflare:test hides this test from `vitest related`, so mutation runs never select it. Import { SELF } from ./support/self.js, which imports src/index.js.",
+          });
+        }
+      },
+    };
+  },
+});
 
 export default definePlugin({
   meta: { name: "kiko" },
   rules: {
-    "no-raw-primitive": noRawPrimitive,
-    "no-ui-sdk": noUiSdk,
-    "no-css-import": noCssImport,
-    "no-nested-interactive": noNestedInteractive,
-    "no-trigger-prop-clobber": noTriggerPropClobber,
-    "no-global-listener": noGlobalListener,
-    "no-props-destructure": noPropsDestructure,
-    "no-solid2-effect-oncleanup": noSolid2EffectOnCleanup,
-    "no-jsx-children-closure": noJsxChildrenClosure,
+    "effect-run-at-boundary": effectRunAtBoundary,
+    "rpc-failure-through-typed-helper": rpcFailureThroughTypedHelper,
+    "self-through-support": selfThroughSupport,
   },
 })

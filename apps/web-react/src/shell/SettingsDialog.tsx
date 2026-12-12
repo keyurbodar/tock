@@ -15,17 +15,20 @@ import {
   Wrench01Icon,
 } from "@hugeicons/core-free-icons"
 import { useMemo, useState } from "react"
-import { Dialog, DialogPopup, DialogTitle, Switch, toast } from "~/components/ui"
+import { Dialog, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import { Switch } from "~/components/ui/controls"
+import { toast } from "~/components/ui/toast"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { ProviderLogo } from "~/components/ui/provider-logo"
-import { backendFetch } from "~/lib/backend-config"
-import { useKikoAuth } from "~/lib/clerk"
+import * as Schema from "effect/Schema"
+import { BackendFileError, backendBlob } from "~/lib/backend-config"
+import { useKikoAuth } from "~/backend/auth-react"
 import {
   deployCloudflareBackend,
   disconnectBackend,
   startCloudflareOAuth,
 } from "~/lib/cloudflare-onboarding"
-import { queryClient } from "~/lib/query-client"
+import { clearQueries } from "~/state/query-atoms"
 import { applyTheme, getStoredTheme, type YukiTheme } from "~/lib/theme"
 import { cn } from "~/lib/utils"
 import {
@@ -39,13 +42,15 @@ import {
   useSettingsUpdateMutation,
   type ProviderOAuthFlowSnapshot,
 } from "~/state/queries"
-import { clearOnboardingDone } from "./OnboardingOverlay"
+import { restartOnboarding } from "~/lib/onboarding-flag"
 import {
   ProviderOAuthFlowPanel,
   applyFlowSnapshot,
   useBoundedOAuthPolling,
 } from "./provider-oauth"
 import { useWorkspaceStore, type SettingsSectionId } from "~/state/workspace-store"
+import { reconnectNow } from "~/backend/calls"
+import { reloadPage } from "~/lib/reload"
 
 interface NavItem {
   readonly id: SettingsSectionId
@@ -88,13 +93,9 @@ const NAV_ITEMS: readonly NavItem[] = [
 ]
 
 const TIMEZONE_OPTIONS: readonly string[] = (() => {
-  try {
-    const supported = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] })
-      .supportedValuesOf?.("timeZone")
-    if (supported && supported.length > 0) return supported
-  } catch {
-    // fallback below
-  }
+  const supported = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] })
+    .supportedValuesOf?.("timeZone")
+  if (supported && supported.length > 0) return supported
   return [
     "UTC",
     "America/Los_Angeles",
@@ -125,6 +126,7 @@ export function SettingsDialog() {
     backendSyncing,
     getToken,
     signOut,
+    userId,
   } = useKikoAuth()
 
   const [navSearch, setNavSearch] = useState("")
@@ -385,7 +387,7 @@ export function SettingsDialog() {
       const token = await getToken()
       if (!token) throw new Error("Sign in to disconnect your backend.")
       await disconnectBackend(token)
-      queryClient.clear()
+      clearQueries()
       setSettingsOpen(false)
       toast.info("Backend disconnected.")
     } catch (err) {
@@ -396,7 +398,7 @@ export function SettingsDialog() {
   }
 
   const handleSignOut = async () => {
-    queryClient.clear()
+    clearQueries()
     setSettingsOpen(false)
     await signOut()
   }
@@ -412,8 +414,8 @@ export function SettingsDialog() {
         ...(backend?.cfAccountId ? { accountId: backend.cfAccountId } : {}),
         ...(backend?.workerName ? { workerName: backend.workerName } : {}),
       } as Parameters<typeof deployCloudflareBackend>[1])
-      toast.info("Backend updated. Reloading to finish…")
-      window.setTimeout(() => window.location.reload(), 600)
+      toast.info("Backend updated.")
+      reconnectNow()
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       if (msg.includes("cf_reconnect_required")) {
@@ -429,9 +431,9 @@ export function SettingsDialog() {
 
   const handleExportBackup = async () => {
     try {
-      const res = await backendFetch(KIKO_API.backupExport())
-      if (!res.ok) throw new Error(`Backup export failed (${res.status})`)
-      const blob = await res.blob()
+      const blob = await backendBlob(KIKO_API.backupExport()).catch((cause: unknown) => {
+        throw Schema.is(BackendFileError)(cause) && cause.status !== undefined ? new Error(`Backup export failed (${cause.status})`) : cause
+      })
       const url = URL.createObjectURL(blob)
       const a = document.createElement("a")
       a.href = url
@@ -457,7 +459,7 @@ export function SettingsDialog() {
         const keys = await caches.keys()
         await Promise.all(keys.map((k) => caches.delete(k)))
       }
-      window.location.reload()
+      reloadPage("browser-cache-cleared")
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not clear browser cache.")
     }
@@ -467,8 +469,8 @@ export function SettingsDialog() {
     if (!window.confirm("Restart onboarding? Your existing backend and data will stay intact.")) {
       return
     }
-    clearOnboardingDone()
-    window.location.reload()
+    restartOnboarding(userId)
+    reloadPage("onboarding-restarted")
   }
 
   const handleCopyDiagnostics = async () => {

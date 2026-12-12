@@ -1,11 +1,13 @@
 import { Cancel01Icon, Copy01Icon, LinkSquare02Icon, Tick02Icon } from "@hugeicons/core-free-icons"
-import { useEffect, useRef, useState } from "react"
+import { useFlash } from "~/hooks/useFlash"
+import { useEffect, useEffectEvent, useRef } from "react"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 import type { ProviderOAuthFlowSnapshot } from "~/state/queries"
+import { isClipboardUnavailable, writeTextToClipboard } from "~/lib/clipboard"
 
-export const OAUTH_MAX_POLL_ATTEMPTS = 90
-export const OAUTH_MAX_CONSECUTIVE_ERRORS = 5
+const OAUTH_MAX_POLL_ATTEMPTS = 90
+const OAUTH_MAX_CONSECUTIVE_ERRORS = 5
 const OAUTH_POLL_INTERVAL_MS = 1800
 
 /**
@@ -51,12 +53,15 @@ export function useBoundedOAuthPolling({
   const callbacksRef = useRef({ onSnapshot, onCompleted, onFailed, onExhausted })
   callbacksRef.current = { onSnapshot, onCompleted, onFailed, onExhausted }
 
+  const seedAuthUrl = useEffectEvent(() => initialAuthUrl ?? null)
+
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- bounded polling of the OAuth flow on the backend, cancelled on change
   useEffect(() => {
     if (!enabled || !flowId) return
     let cancelled = false
     let attempts = 0
     let consecutiveErrors = 0
-    let previousAuthUrl: string | null = initialAuthUrl ?? null
+    let previousAuthUrl: string | null = seedAuthUrl()
 
     const timer = window.setInterval(() => {
       if (cancelled) return
@@ -100,8 +105,6 @@ export function useBoundedOAuthPolling({
       cancelled = true
       window.clearInterval(timer)
     }
-    // Keyed strictly by flowId (initialAuthUrl is captured as the seed value).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, flowId])
 }
 
@@ -124,7 +127,7 @@ export function ProviderOAuthFlowPanel({
   readonly onCancel: () => void
   readonly pending?: boolean
 }) {
-  const [copied, setCopied] = useState(false)
+  const [copied, flashCopied] = useFlash(1600)
   const prompt = flow.prompt
   const isSecret = prompt?.type === "secret"
   const isSelect = prompt?.type === "select"
@@ -133,11 +136,10 @@ export function ProviderOAuthFlowPanel({
   const copyUserCode = async () => {
     if (!flow.deviceCode) return
     try {
-      await navigator.clipboard.writeText(flow.deviceCode.userCode)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1600)
-    } catch {
-      // Clipboard unavailable; the code is still visible to copy manually.
+      await writeTextToClipboard(flow.deviceCode.userCode)
+      flashCopied(true)
+    } catch (error) {
+      if (!isClipboardUnavailable(error)) throw error
     }
   }
 

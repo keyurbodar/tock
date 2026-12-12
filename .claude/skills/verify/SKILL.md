@@ -39,7 +39,8 @@ bun run --cwd apps/control-plane typecheck && \
 bun run --cwd apps/web-react typecheck && \
 bunx oxlint --deny-warnings apps packages scripts alchemy.run.ts && \
 bun scripts/verify-v3-ui.ts && \
-bun test apps/web-react/src packages/artifacts/src packages/artifact-runtime/src packages/lint/lint.test.ts
+bun run --cwd apps/web-react test && \
+bun test packages/lint/lint.test.ts
 ```
 
 For production (`https://app.kiko.works`), also check that `/_bundles/*` is blocked publicly (must return `404`):
@@ -61,13 +62,13 @@ Run the scripted harnesses that exercise real user paths:
    ```bash
    bun run verify:browser
    ```
-   Drives real headless Chromium against `https://app.kiko.works` (or `VERIFY_URL=http://localhost:8851 bun run verify:browser`): cold boot paint `< 3s` with `0` console/page errors, Clerk CDN blocked resilience, stale localStorage pre-auth isolation, and `/connect/callback?code=...` non-hanging render.
+   Drives real headless Chromium against `https://app.kiko.works` (or `TARGET_URL=http://localhost:8851 bun run verify:browser`): cold boot paint `< 3s` with `0` console/page errors, Clerk CDN blocked resilience, stale localStorage pre-auth isolation, and `/connect/callback?code=...` non-hanging render.
 
-3. **Real Cloudflare deploy matrix (`verify:matrix`):**
+3. **Real Cloudflare canary (`apps/control-plane canary`):**
    ```bash
-   CLOUDFLARE_ACCOUNT_ID="<id>" CLOUDFLARE_API_TOKEN="<token>" bun run verify:matrix
+   CLOUDFLARE_ACCOUNT_ID="<id>" CLOUDFLARE_API_TOKEN="<token>" bun run --cwd apps/control-plane canary
    ```
-   Deploys disposable `kiko-canary-*` workers against real Cloudflare APIs (fresh R2-off, fresh R2-on, in-place TockDO upgrade preserving secrets, legacy `OwnerDO` `[10064]` auto-recovery, plain non-DO `[10061]` auto-recovery) and cleans up all canary workers automatically.
+   Runs the control plane's Worker and ConnectJob locally and deploys the headless bundle (build it first) to throwaway `kiko-canary-ryz-*` Workers on real Cloudflare: a fresh connect job to protocol 4, an in-place upgrade that keeps the access key, a v3 backend refusing a v4 client then updating in place, the socket during an upgrade, an existing Worker with another Durable Object class (never deleted), and a cold isolate against the base bundle. `CANARY_BASE_BUNDLES` and `CANARY_PREVIOUS_BUNDLES` point at the base and previous-protocol `_bundles` directories. Its `afterAll` deletes every canary it created.
    **NEVER delete `hbanalytics`, `stats`, or `xeffect`-related Cloudflare resources.**
 
 4. **Feature map:** read [features/README.md](features/README.md) and follow the feature file matching your change before marking work complete.
@@ -82,7 +83,7 @@ Proof standards:
 
 ## Cleanup
 
-- `verify:matrix` automatically deletes its `kiko-canary-*` workers in a `finally` block.
+- The canary deletes its `kiko-canary-ryz-*` workers in `afterAll`; list the account's scripts afterwards to confirm none remain.
 - If you launched local `wrangler dev` or `vite`, stop only the PID you started (never `pkill` by name).
 - Keep proof artifacts in `/tmp/kiko-verify/`; remove only temporary server processes.
 
@@ -92,5 +93,5 @@ Proof standards:
 | --- | --- | --- |
 | `bun run verify:pi-ai` | `apps/server/scripts/verify-pi-ai.ts` | Bundled pi-ai OAuth loaders, all 9 OAuth flows, `x-opencode-session` probe, invalid key rejection |
 | `bun run verify:browser` | `scripts/verify-live-browser.ts` | Live Chromium boot, Clerk-blocked fallback, pre-auth isolation, OAuth callback route |
-| `bun run verify:matrix` | `scripts/verify-deploy-matrix.ts` | 5 real Cloudflare Worker deploy/upgrade/dirty-account recovery scenarios |
+| `bun run --cwd apps/control-plane canary` | `apps/control-plane/canary/deploy.canary.ts` | 6 real Cloudflare connect, upgrade, protocol, legacy-class and cold-isolate scenarios |
 | `bun scripts/verify-v3-ui.ts` | `scripts/verify-v3-ui.ts` | V3 token, typography, and structural UI invariants |

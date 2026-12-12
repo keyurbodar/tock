@@ -45,7 +45,7 @@ const streamed = (at: number, text: string): AssistantMessage => ({ role: "assis
  */
 function script(seed: number): Event[] {
   const next = random(seed)
-  const events: Event[] = [{ type: "snapshot", streamId: "s1", seq: 0, entries: [], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [] }]
+  const events: Event[] = [{ type: "snapshot", streamId: "s1", seq: 0, entries: [], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [], window: { hasOlder: false, oldestCursor: null } }]
   let seq = 0
   let id = 0
   let rev = 0
@@ -121,7 +121,7 @@ describe("applyServerEvent", () => {
 })
 
 describe("the bugs this reducer makes impossible", () => {
-  const start: ChatEvent = { type: "snapshot", streamId: "s", seq: 0, entries: [], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [] }
+  const start: ChatEvent = { type: "snapshot", streamId: "s", seq: 0, entries: [], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [], window: { hasOlder: false, oldestCursor: null } }
 
   it("a sent message is drawn once: as a pending bubble until its entry lands, then only by the transcript", () => {
     let state = fold([start, { type: "send", operationId: "op", text: "hey", at: 1 }])
@@ -150,9 +150,21 @@ describe("the bugs this reducer makes impossible", () => {
   it("an acked send settles from recent entries even if a DO restart lost in-memory placements", () => {
     let state = fold([start, { type: "send", operationId: "op", text: "hey", at: 1 }, { type: "acked", operationId: "op" }])
     expect(pendingSends(state)).toHaveLength(1)
-    state = applyServerEvent(state, { type: "snapshot", streamId: "s", seq: 2, entries: [user(1, "hey")], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [] })
+    state = applyServerEvent(state, { type: "snapshot", streamId: "s", seq: 2, entries: [user(1, "hey")], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [], window: { hasOlder: false, oldestCursor: null } })
     expect(pendingSends(state)).toEqual([])
     expect(isWorking(state, true)).toBe(false)
+  })
+
+  it("an acked send folded into the next turn's entry settles when the placement was missed", () => {
+    let state = fold([
+      start,
+      { type: "send", operationId: "op-10", text: "10.x", at: 1 },
+      { type: "acked", operationId: "op-10" },
+      { type: "send", operationId: "op-11", text: "11.x", at: 2 },
+      { type: "acked", operationId: "op-11" },
+    ])
+    state = applyServerEvent(state, { type: "snapshot", streamId: "s", seq: 3, entries: [user(1, "10.x\n\n11.x")], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [], window: { hasOlder: false, oldestCursor: null } })
+    expect(pendingSends(state)).toEqual([])
   })
 
   it("a stale error clears automatically when a new run starts", () => {
@@ -215,7 +227,7 @@ describe("the bugs this reducer makes impossible", () => {
       { type: "streaming", seq: 1, rev: 1, message: streamed(9, "Hello") },
     ])
     expect(isWorking(state, true)).toBe(true)
-    const resumed: ChatEvent = { type: "snapshot", streamId: "s", seq: 2, entries: [user(1, "hey"), answer(2, 9, "Hello")], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [] }
+    const resumed: ChatEvent = { type: "snapshot", streamId: "s", seq: 2, entries: [user(1, "hey"), answer(2, 9, "Hello")], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [], window: { hasOlder: false, oldestCursor: null } }
     state = applyServerEvent(state, resumed)
     expect(isWorking(state, true)).toBe(false)
     expect(state.entries.map((entry) => entry.id)).toEqual(["1", "2"])
@@ -382,6 +394,7 @@ describe("the bugs this reducer makes impossible", () => {
       steps: [],
       queued: [],
       placed: [],
+      window: { hasOlder: false, oldestCursor: null },
     })
     expect(pendingSends(state)).toEqual([])
     expect(isWorking(state, true)).toBe(false)
@@ -400,6 +413,7 @@ describe("the bugs this reducer makes impossible", () => {
       steps: [],
       queued: [],
       placed: [],
+      window: { hasOlder: false, oldestCursor: null },
     })
     expect(pendingSends(unacked)).toEqual([])
     expect(isWorking(unacked, true)).toBe(false)
@@ -417,6 +431,7 @@ describe("the bugs this reducer makes impossible", () => {
       steps: [],
       queued: [],
       placed: [],
+      window: { hasOlder: false, oldestCursor: null },
     })
     expect(pendingSends(tooOld)).toHaveLength(1)
 
@@ -433,6 +448,7 @@ describe("the bugs this reducer makes impossible", () => {
         steps: [],
         queued: [],
         placed: [],
+        window: { hasOlder: false, oldestCursor: null },
       },
       { type: "send", operationId: "op-again", text: "ok", at: 11_000 },
     ])
@@ -454,6 +470,7 @@ describe("the bugs this reducer makes impossible", () => {
       steps: [],
       queued: [],
       placed: [],
+      window: { hasOlder: false, oldestCursor: null },
     })
     expect(state.error).toBeNull()
   })
@@ -559,32 +576,57 @@ describe("lenient protocol decoding", () => {
     })
     expect(ws.event).toBe("workspace.updated")
 
-    const artifact = decodeApp({
-      seq: 4,
-      event: "artifact.updated",
-      payload: {
-        artifactId: "a1",
-        action: "theme",
-        channelId: null,
-        publishedVersion: null,
-        artifact: {
-          id: "a1",
-          slug: "dash",
-          title: "Dash",
-          kind: "dashboard",
-          format: "html",
-          theme: { palette: "sunset", mode: null, accent: null },
-          manifest: null,
-          provenance: null,
-        },
-      },
-    })
-    expect(artifact.event).toBe("artifact.updated")
-
     const meta = decodeApp({ seq: 5, event: "thread.meta", payload: { threadId: "t1", meta: null } })
     expect(meta.event).toBe("thread.meta")
 
     const err = decodeApp({ seq: 6, event: "session.error", payload: { sessionId: "s1", error: null } })
     expect(err.event).toBe("session.error")
+  })
+})
+
+describe("what the chat shows from the server's run state", () => {
+  const start: ChatEvent = { type: "snapshot", streamId: "s", seq: 0, entries: [], live: null, streaming: null, rev: 0, steps: [], queued: [], placed: [], window: { hasOlder: false, oldestCursor: null } }
+  const snapshot = (overrides: Partial<Extract<ChatEvent, { type: "snapshot" }>>): ChatEvent => ({ ...start, seq: 1, ...overrides })
+
+  it("shows how the last run failed, preferring its detail, but not an abort", () => {
+    expect(fold([snapshot({ live: { runFailure: { reason: "provider_error", detail: "Rate limited" } } })]).error).toBe("Rate limited")
+    expect(fold([snapshot({ live: { runFailure: { reason: "provider_error" } } })]).error).toBe("provider_error")
+    expect(fold([snapshot({ live: { runFailure: { reason: "aborted", detail: "Stopped" } } })]).error).toBeNull()
+    expect(fold([start, { type: "update", seq: 1, live: { runFailure: { reason: "crashed", detail: "Worker died" } } }]).error).toBe("Worker died")
+    expect(fold([start, { type: "update", seq: 1, live: { runFailure: { reason: "aborted" } } }]).error).toBeNull()
+  })
+
+  it("draws the answer being generated only from the stream, never from the logged live state", () => {
+    const live: LiveState = { run: { taskId: "t", turns: 1 }, generation: { attempt: 2, message: streamed(9, "Stale") } }
+    const fromSnapshot = fold([snapshot({ live })])
+    expect(liveView(fromSnapshot)?.generation).toEqual({ attempt: 2 })
+    const fromUpdate = fold([start, { type: "update", seq: 1, live }])
+    expect(liveView(fromUpdate)?.generation).toEqual({ attempt: 2 })
+    expect(liveView(fold([snapshot({ live: { run: { taskId: "t", turns: 1 } } })]))).toEqual({ run: { taskId: "t", turns: 1 } })
+  })
+
+  it("keeps an acked send pending while the transcript holds only other text, and settles it across line endings", () => {
+    const sent = fold([start, { type: "send", operationId: "op", text: "first line\r\nsecond  ", at: 1 }, { type: "acked", operationId: "op" }])
+    const other = applyServerEvent(sent, snapshot({ seq: 2, entries: [user(1, "something else")] }))
+    expect(pendingSends(other).map((send) => send.id)).toEqual(["op"])
+    const same = applyServerEvent(sent, snapshot({ seq: 2, entries: [user(1, "first line\nsecond")] }))
+    expect(pendingSends(same)).toEqual([])
+  })
+})
+
+describe("saved", () => {
+  const unstamped = (text: string): AssistantMessage => ({ role: "assistant", content: [{ type: "text", text }] })
+  const entry = (id: string, message: AssistantMessage): EntryRecord => ({ id, kind: "pi.assistant", model: [message] })
+
+  it("matches an unstamped answer by its content", () => {
+    expect(saved([entry("1", unstamped("Hello"))], unstamped("Hello"))).toBe(true)
+    expect(saved([entry("1", unstamped("Goodbye"))], unstamped("Hello"))).toBe(false)
+    expect(saved([entry("1", { role: "assistant", content: [{ type: "thinking", thinking: "Hmm" }] })], { role: "assistant", content: [{ type: "text", text: "Hmm" }] })).toBe(false)
+    expect(saved([entry("1", { role: "assistant", content: [] })], { role: "assistant", content: [] })).toBe(false)
+  })
+
+  it("matches a stamped answer by its timestamp", () => {
+    expect(saved([answer(1, 9, "Edited")], streamed(9, "Hello"))).toBe(true)
+    expect(saved([answer(1, 8, "Hello")], streamed(9, "Hello"))).toBe(false)
   })
 })

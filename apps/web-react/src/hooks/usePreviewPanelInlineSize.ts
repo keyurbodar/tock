@@ -71,6 +71,7 @@ export function usePreviewPanelInlineSize(
     [container, enabled, effectiveSidebarWidth],
   )
   // A sidebar toggle/resize changes the cap even when the row itself does not resize.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- measures the window and container to bound the panel width
   useEffect(() => {
     setMaxWidth((prev) => {
       const next = getPreviewPanelMaxWidth(

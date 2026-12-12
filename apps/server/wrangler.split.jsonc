@@ -1,0 +1,21 @@
+{
+  // The deployed shape of the backend: scripts/build.ts code-splits src/ into .split-dist/, and this config ships
+  // those modules as they are (no_bundle), so a chunk behind `await import()` is compiled only when first used.
+  // wrangler.jsonc stays the dev and test config.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "tock",
+  "main": ".split-dist/index.js",
+  "no_bundle": true,
+  "find_additional_modules": true,
+  "base_dir": ".split-dist",
+  "rules": [
+    { "type": "ESModule", "globs": ["**/*.js"] },
+    { "type": "CompiledWasm", "globs": ["**/*.wasm"] }
+  ],
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat", "durable_object_io_tasks_prevent_eviction"],
+  "durable_objects": { "bindings": [{ "name": "TOCK_DO", "class_name": "TockDO" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TockDO"] }],
+  "observability": { "enabled": true },
+  "vars": { "DEFAULT_TIMEZONE": "UTC" }
+}

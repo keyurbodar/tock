@@ -1,26 +1,8 @@
+import { Alert02Icon, AlertCircleIcon, ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, CheckmarkCircle02Icon, Copy01Icon, InformationCircleIcon, Loading03Icon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { useFlash } from "~/hooks/useFlash"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { Toast } from "@base-ui/react/toast"
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ComponentProps,
-  type ComponentPropsWithoutRef,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react"
-import {
-  AlertCircle,
-  AlertTriangle,
-  Check,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Copy,
-  Info,
-  Loader2,
-  X,
-} from "lucide-react"
+import { useEffect, useState, type CSSProperties, type ComponentProps, type ComponentPropsWithoutRef, type KeyboardEvent, type ReactNode } from "react"
 
 import { cn } from "~/lib/utils"
 import { useActiveThreadId, useAppStore, type AppStoreState } from "~/state/app-store"
@@ -32,6 +14,8 @@ import {
   shouldHideCollapsedToastContent,
   shouldRenderThreadScopedToast,
 } from "./toast.logic"
+import { isClipboardUnavailable, writeTextToClipboard } from "~/lib/clipboard"
+import { unless } from "~/lib/expected"
 
 /**
  * Thread-aware toast payload, ported 1:1 from T3 Code's `ThreadToastData`.
@@ -58,8 +42,6 @@ export type ThreadToastData = {
   expandableDescriptionTrigger?: boolean
   actionLayout?: "inline" | "stacked-end"
   actionVariant?: ButtonVariant
-  /** Legacy Kiko field kept for backward-compatible callers; not rendered on its own. */
-  detail?: string
 }
 
 type BaseToastManager = ReturnType<typeof Toast.createToastManager<ThreadToastData>>
@@ -102,11 +84,11 @@ const threadToastVisibleTimeoutRemainingMs = new Map<ToastId, number>()
 type ToastIconComponent = (props: { className?: string }) => ReactNode
 
 const TOAST_ICONS: Record<string, ToastIconComponent> = {
-  error: (props) => <AlertCircle {...props} />,
-  info: (props) => <Info {...props} />,
-  loading: (props) => <Loader2 className={cn(props.className, "animate-spin")} />,
-  success: (props) => <CheckCircle2 {...props} />,
-  warning: (props) => <AlertTriangle {...props} />,
+  error: (props) => <AppIcon icon={AlertCircleIcon} size={24} {...props} />,
+  info: (props) => <AppIcon icon={InformationCircleIcon} size={24} {...props} />,
+  loading: (props) => <AppIcon icon={Loading03Icon} size={24} className={cn(props.className, "animate-spin")} />,
+  success: (props) => <AppIcon icon={CheckmarkCircle02Icon} size={24} {...props} />,
+  warning: (props) => <AppIcon icon={Alert02Icon} size={24} {...props} />,
 }
 
 const ERROR_DESCRIPTION_CLAMP_MIN_CHARS = 180
@@ -141,28 +123,15 @@ function handleToastDismissClick(
 }
 
 function CopyErrorButton({ text }: { text: string }) {
-  const [isCopied, setIsCopied] = useState(false)
-  const resetTimer = useRef<number | null>(null)
+  const [isCopied, flashIsCopied] = useFlash(2000)
 
-  useEffect(
-    () => () => {
-      if (resetTimer.current !== null) window.clearTimeout(resetTimer.current)
-    },
-    [],
-  )
 
   const label = isCopied ? "Copied error" : "Copy error"
 
   const handleCopy = () => {
-    void (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error("Clipboard unavailable")))
-      .then(() => {
-        setIsCopied(true)
-        if (resetTimer.current !== null) window.clearTimeout(resetTimer.current)
-        resetTimer.current = window.setTimeout(() => setIsCopied(false), 2000)
-      })
-      .catch(() => {
-        // Clipboard access is best-effort; leave the control in its resting state.
-      })
+    void writeTextToClipboard(text)
+      .then(() => flashIsCopied(true))
+      .catch(unless(isClipboardUnavailable))
   }
 
   return (
@@ -175,7 +144,7 @@ function CopyErrorButton({ text }: { text: string }) {
         onClick={handleCopy}
         type="button"
       >
-        {isCopied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+        {isCopied ? <AppIcon icon={Tick02Icon} className="size-3 text-success" /> : <AppIcon icon={Copy01Icon} className="size-3" />}
       </Button>
     </TooltipLabel>
   )
@@ -204,9 +173,9 @@ function ToastExpandableSection({
         type="button"
       >
         {open ? (
-          <ChevronUp className="size-3.5 shrink-0 opacity-80" strokeWidth={2.25} />
+          <AppIcon icon={ArrowUp01Icon} className="size-3.5 shrink-0 opacity-80" strokeWidth={2.25} />
         ) : (
-          <ChevronDown className="size-3.5 shrink-0 opacity-80" strokeWidth={2.25} />
+          <AppIcon icon={ArrowDown01Icon} className="size-3.5 shrink-0 opacity-80" strokeWidth={2.25} />
         )}
         {open ? collapseLabel : expandLabel}
       </button>
@@ -288,13 +257,13 @@ function ToastDescriptionAndExpandable({
             />
           </div>
           {open ? (
-            <ChevronUp
+            <AppIcon icon={ArrowUp01Icon}
               aria-hidden
               className="size-3.5 h-lh shrink-0 text-secondary opacity-80"
               strokeWidth={2.25}
             />
           ) : (
-            <ChevronDown
+            <AppIcon icon={ArrowDown01Icon}
               aria-hidden
               className="size-3.5 h-lh shrink-0 text-secondary opacity-80"
               strokeWidth={2.25}
@@ -470,6 +439,7 @@ function ThreadToastVisibleAutoDismiss({
   toastId: ToastId
   dismissAfterVisibleMs: number | undefined
 }) {
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- dismiss timer that runs only while the toast and the page are visible
   useEffect(() => {
     if (!dismissAfterVisibleMs || dismissAfterVisibleMs <= 0) return
     if (typeof window === "undefined" || typeof document === "undefined") return
@@ -571,6 +541,7 @@ function Toasts({ position }: { position: ToastPosition }) {
   )
   const visibleToastLayout = buildVisibleToastLayout(visibleToasts)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- prunes the module-level timeout map for toasts that are gone
   useEffect(() => {
     const activeToastIds = new Set(toasts.map((toast) => toast.id))
     for (const toastId of threadToastVisibleTimeoutRemainingMs.keys()) {
@@ -681,7 +652,7 @@ function Toasts({ position }: { position: ToastPosition }) {
                   }
                   type="button"
                 >
-                  <X className="size-3" strokeWidth={2.25} />
+                  <AppIcon icon={Cancel01Icon} className="size-3" strokeWidth={2.25} />
                 </button>
               </div>
               <Toast.Content
@@ -782,7 +753,7 @@ function AnchoredToasts() {
                           }
                           type="button"
                         >
-                          <X className="size-3" strokeWidth={2.25} />
+                          <AppIcon icon={Cancel01Icon} className="size-3" strokeWidth={2.25} />
                         </button>
                       </div>
                       <Toast.Content
@@ -817,13 +788,10 @@ function AnchoredToasts() {
 }
 
 // ---------------------------------------------------------------------------
-// Backward-compatible imperative API (Kiko's pre-port surface).
+// Imperative API.
 // ---------------------------------------------------------------------------
 
 export type ToastType = "info" | "success" | "warning" | "error"
-
-/** Legacy alias kept so older Kiko callers keep compiling. */
-export type ToastExtraData = ThreadToastData
 
 export interface ToastInput {
   readonly id?: string
@@ -917,31 +885,6 @@ export interface ToastViewportProps {
   position?: ToastPosition
 }
 
-/**
- * Backward-compatible mount point: renders the top-right toast stack plus the
- * anchored toast layer. `Toaster` is the same component under T3 Code's name.
- */
-export function ToastViewport({
-  limit = 3,
-  timeout = 5000,
-  className,
-  position = "top-right",
-}: ToastViewportProps) {
-  useEffect(() => {
-    forwardAppToast(useAppStore.getState().lastToast)
-  }, [])
-
-  return (
-    <div className={className}>
-      <ToastProvider position={position} limit={limit} timeout={timeout}>
-        <AnchoredToastProvider limit={limit} timeout={timeout} />
-      </ToastProvider>
-    </div>
-  )
-}
-
-export const Toaster = ToastViewport
-
 export { stackedThreadToast } from "./toastHelpers"
 export type { StackedThreadToastOptions } from "./toastHelpers"
-export { ANCHORED_COPY_TOAST_TIMEOUT_MS, showAnchoredCopyErrorToast } from "./anchoredCopyToast"
+

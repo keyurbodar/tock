@@ -1,27 +1,12 @@
+import { ArrowDown01Icon, ArrowUpRight01Icon, Copy01Icon, Delete02Icon, Plug01Icon, RefreshIcon, Search01Icon, Tick02Icon, UserAdd01Icon } from "@hugeicons/core-free-icons"
+import { useFlash } from "~/hooks/useFlash"
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
-import {
-  ArrowUpRight,
-  Check,
-  ChevronDown,
-  Copy,
-  Plug,
-  RefreshCw,
-  Search,
-  Trash2,
-  UserPlus,
-} from "lucide-react"
-import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import {
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuSeparator,
-  MenuTrigger,
-  Skeleton,
-  toast,
-} from "~/components/ui"
-import { MoreDotsIcon } from "~/components/ui/huge-icon"
+import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react"
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
+import { Skeleton } from "~/components/ui/controls"
+import { toast } from "~/components/ui/toast"
+import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 import { sendMessage } from "~/state/app-store"
 import {
@@ -50,6 +35,8 @@ import {
   isComposioCatalogItem,
   isMcpServerConnected,
 } from "./explore-shared"
+import { isRequestError, unless } from "~/lib/expected"
+import { NO_ITEMS } from "~/lib/no-items"
 
 const COMPOSIO_DASHBOARD_URL = "https://connect.composio.dev"
 
@@ -130,25 +117,16 @@ export function ConnectorDetailPage(): ReactElement {
   const [connectorExpanded, setConnectorExpanded] = useState(true)
   const [connectOpen, setConnectOpen] = useState(false)
   const [connectMode, setConnectMode] = useState<ConnectModalMode>("oauth")
-  const [copiedUrl, setCopiedUrl] = useState(false)
+  const [copiedUrl, flashCopiedUrl] = useFlash(1800)
   const [awaitingToolkitAuth, setAwaitingToolkitAuth] = useState(false)
   const [toolkitConnectedOverride, setToolkitConnectedOverride] = useState<boolean | null>(null)
-
-  const activeRouteIdRef = useRef(rawId)
-  activeRouteIdRef.current = rawId
-  const mountedRef = useRef(true)
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-    }
-  }, [])
 
   const exploreQuery = useCatalogExploreQuery({})
   const mcpQuery = useMcpServersQuery()
   const reconnectMcp = useMcpReconnectMutation()
   const deleteMcp = useMcpDeleteMutation()
   const composioToolkit = useComposioToolkitMutation()
+  const runComposioToolkit = composioToolkit.mutateAsync
 
   const hubPreset = useMemo(
     () =>
@@ -160,7 +138,7 @@ export function ConnectorDetailPage(): ReactElement {
 
   const cachedCatalogItem = useMemo<CatalogItem | undefined>(() => {
     if (isHubDetail) return undefined
-    const items = exploreQuery.data?.items ?? []
+    const items = exploreQuery.data?.items ?? NO_ITEMS
     return items.find(
       (i) =>
         i.kind === "connector" &&
@@ -180,7 +158,7 @@ export function ConnectorDetailPage(): ReactElement {
   const catalogItem = useMemo<CatalogItem | undefined>(() => {
     if (isHubDetail) return undefined
     if (cachedCatalogItem) return cachedCatalogItem
-    const items = composioLookupQuery.data?.items ?? []
+    const items = composioLookupQuery.data?.items ?? NO_ITEMS
     return items.find(
       (i) => i.kind === "connector" && (i.id === rawId || i.slug === composioLookupSlug),
     )
@@ -190,7 +168,7 @@ export function ConnectorDetailPage(): ReactElement {
     !isHubDetail && (rawId.startsWith("composio:") || Boolean(catalogItem?.id.startsWith("composio:")))
 
   const composioHubServer = useMemo(() => {
-    const servers = mcpQuery.data ?? []
+    const servers = mcpQuery.data ?? NO_ITEMS
     return servers.find(
       (s) => s.url.trim().replace(/\/+$/, "").toLowerCase() === COMPOSIO_CONNECT_MCP_URL,
     )
@@ -198,7 +176,7 @@ export function ConnectorDetailPage(): ReactElement {
 
   const liveServer = useMemo(() => {
     if (isComposioToolkit) return undefined
-    const servers = mcpQuery.data ?? []
+    const servers = mcpQuery.data ?? NO_ITEMS
     if (isHubDetail && hubPreset) {
       const targetUrl = hubPreset.endpointUrl.trim().replace(/\/+$/, "").toLowerCase()
       return servers.find(
@@ -340,7 +318,7 @@ export function ConnectorDetailPage(): ReactElement {
   }, [catalogItem?.tryPrompts, name])
 
   const relatedItems = useMemo(() => {
-    const all = exploreQuery.data?.items ?? []
+    const all = exploreQuery.data?.items ?? NO_ITEMS
     const cats = new Set(catalogItem?.categories ?? [])
     return all
       .filter((i) => i.id !== catalogItem?.id && i.slug !== slug)
@@ -353,32 +331,16 @@ export function ConnectorDetailPage(): ReactElement {
     void navigator.clipboard
       .writeText(connectorUrl)
       .then(() => {
-        setCopiedUrl(true)
+        flashCopiedUrl(true)
         toast.success("Connector URL copied")
       })
       .catch(() => toast.error("Couldn't copy connector URL"))
   }
 
-  useEffect(() => {
-    if (!copiedUrl) return
-    const timer = window.setTimeout(() => setCopiedUrl(false), 1800)
-    return () => window.clearTimeout(timer)
-  }, [copiedUrl])
-
-  useEffect(() => {
-    setActiveTab("overview")
-    setToolSearch("")
-    setCopiedUrl(false)
-    setAwaitingToolkitAuth(false)
-    setToolkitConnectedOverride(null)
-  }, [rawId])
-
   const runComposioToolkitAction = useCallback(
-    async (action: "status" | "connect" | "reconnect" | "disconnect", silent = false) => {
-      const startedRouteId = rawId
+    async (action: "status" | "connect" | "reconnect" | "disconnect", silent = false, signal?: AbortSignal) => {
       try {
-        const res = await composioToolkit.mutateAsync({ slug, action })
-        if (!mountedRef.current || activeRouteIdRef.current !== startedRouteId) return
+        const res = await runComposioToolkit({ slug, action }, { signal })
         if (action === "disconnect") {
           setAwaitingToolkitAuth(false)
           setToolkitConnectedOverride(false)
@@ -414,13 +376,13 @@ export function ConnectorDetailPage(): ReactElement {
           toast.info(res.message ?? `${name} is not connected yet in Composio.`)
         }
       } catch (err) {
-        if (!mountedRef.current || activeRouteIdRef.current !== startedRouteId) return
+        if (signal?.aborted) return
         if (!silent) {
           toast.error(err instanceof Error ? err.message : `Failed to connect ${name}`)
         }
       }
     },
-    [composioToolkit, name, rawId, slug],
+    [runComposioToolkit, name, slug],
   )
 
   const handleReconnectServer = useCallback(async () => {
@@ -441,35 +403,27 @@ export function ConnectorDetailPage(): ReactElement {
     }
   }, [liveServer, reconnectMcp])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- checks the toolkit connection status with the hub once connected, cancelling a check that went stale
   useEffect(() => {
     if (!isComposioToolkit || !isHubConnected || !slug) return
-    let cancelled = false
-    const startedRouteId = rawId
-    void composioToolkit
-      .mutateAsync({ slug, action: "status" })
+    const controller = new AbortController()
+    void runComposioToolkit({ slug, action: "status" }, { signal: controller.signal })
       .then((res) => {
-        if (
-          !cancelled &&
-          mountedRef.current &&
-          activeRouteIdRef.current === startedRouteId &&
-          res.hubConnected
-        ) {
-          setToolkitConnectedOverride(res.connected)
-        }
+        if (res.hubConnected) setToolkitConnectedOverride(res.connected)
       })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [isComposioToolkit, isHubConnected, rawId, slug])
+      .catch(unless((error) => controller.signal.aborted || isRequestError(error)))
+    return () => controller.abort()
+  }, [isComposioToolkit, isHubConnected, runComposioToolkit, slug])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window focus and visibility listeners recheck auth when the user returns from the OAuth tab
   useEffect(() => {
     if (!awaitingToolkitAuth || !isComposioToolkit || !isHubConnected) return
+    const controller = new AbortController()
     let checked = false
     const checkOnceOnReturn = () => {
       if (checked) return
       checked = true
-      void runComposioToolkitAction("status", true)
+      void runComposioToolkitAction("status", true, controller.signal)
     }
     const onFocus = () => checkOnceOnReturn()
     const onVisibility = () => {
@@ -478,6 +432,7 @@ export function ConnectorDetailPage(): ReactElement {
     window.addEventListener("focus", onFocus)
     document.addEventListener("visibilitychange", onVisibility)
     return () => {
+      controller.abort()
       window.removeEventListener("focus", onFocus)
       document.removeEventListener("visibilitychange", onVisibility)
     }
@@ -549,7 +504,7 @@ export function ConnectorDetailPage(): ReactElement {
               }}
               className={cn(SECONDARY_PILL_BUTTON_CLASS, "mt-4")}
             >
-              <RefreshCw className="size-3.5" />
+              <AppIcon icon={RefreshIcon} className="size-3.5" />
               <span>Retry</span>
             </button>
           </div>
@@ -607,18 +562,18 @@ export function ConnectorDetailPage(): ReactElement {
               <MenuContent align="end" width="content">
                 {connectorUrl ? (
                   <MenuItem onClick={handleCopyUrl}>
-                    <Copy className="size-4" />
+                    <AppIcon icon={Copy01Icon} className="size-4" />
                     <span>Copy connector URL</span>
                   </MenuItem>
                 ) : null}
                 {isComposioToolkit && isHubConnected ? (
                   <>
                     <MenuItem onClick={() => void runComposioToolkitAction("reconnect")}>
-                      <UserPlus className="size-4" />
+                      <AppIcon icon={UserAdd01Icon} className="size-4" />
                       <span>{isConnected ? "Add another account" : "Connect in Composio"}</span>
                     </MenuItem>
                     <MenuItem onClick={() => void runComposioToolkitAction("status")}>
-                      <RefreshCw className="size-4" />
+                      <AppIcon icon={RefreshIcon} className="size-4" />
                       <span>Check connection status</span>
                     </MenuItem>
                     <MenuItem
@@ -626,7 +581,7 @@ export function ConnectorDetailPage(): ReactElement {
                         window.open(COMPOSIO_DASHBOARD_URL, "_blank", "noopener,noreferrer")
                       }
                     >
-                      <ArrowUpRight className="size-4" />
+                      <AppIcon icon={ArrowUpRight01Icon} className="size-4" />
                       <span>Manage &amp; revoke in Composio</span>
                     </MenuItem>
                     {isConnected ? (
@@ -636,7 +591,7 @@ export function ConnectorDetailPage(): ReactElement {
                           variant="danger"
                           onClick={() => void runComposioToolkitAction("disconnect")}
                         >
-                          <Trash2 className="size-4" />
+                          <AppIcon icon={Delete02Icon} className="size-4" />
                           <span>Disconnect</span>
                         </MenuItem>
                       </>
@@ -649,7 +604,7 @@ export function ConnectorDetailPage(): ReactElement {
                       disabled={reconnectMcp.isPending}
                       onClick={() => void handleReconnectServer()}
                     >
-                      <RefreshCw className="size-4" />
+                      <AppIcon icon={RefreshIcon} className="size-4" />
                       <span>Reconnect</span>
                     </MenuItem>
                     <MenuSeparator />
@@ -668,7 +623,7 @@ export function ConnectorDetailPage(): ReactElement {
                           )
                       }
                     >
-                      <Trash2 className="size-4" />
+                      <AppIcon icon={Delete02Icon} className="size-4" />
                       <span>Disconnect</span>
                     </MenuItem>
                   </>
@@ -690,19 +645,19 @@ export function ConnectorDetailPage(): ReactElement {
             >
               {isConnected ? (
                 <>
-                  <Check className="size-3.5 text-tint-green" />
+                  <AppIcon icon={Tick02Icon} className="size-3.5 text-tint-green" />
                   <span>Connected</span>
                 </>
               ) : composioToolkit.isPending ? (
                 <span>Connecting…</span>
               ) : isComposioToolkit && awaitingToolkitAuth ? (
                 <>
-                  <RefreshCw className="size-3.5" />
+                  <AppIcon icon={RefreshIcon} className="size-3.5" />
                   <span>Verify connection</span>
                 </>
               ) : (
                 <>
-                  <Plug className="size-3.5" />
+                  <AppIcon icon={Plug01Icon} className="size-3.5" />
                   <span>Connect</span>
                 </>
               )}
@@ -753,7 +708,7 @@ export function ConnectorDetailPage(): ReactElement {
           <div>
             <div className="mb-4 flex items-center gap-2.5">
               <div className="flex h-8 flex-1 items-center gap-2 rounded-[9px] bg-fill-ghost-hover px-3 text-body text-primary focus-within:shadow-focus">
-                <Search className="size-3.5 shrink-0 text-secondary" />
+                <AppIcon icon={Search01Icon} className="size-3.5 shrink-0 text-secondary" />
                 <input
                   type="text"
                   value={toolSearch}
@@ -856,7 +811,7 @@ export function ConnectorDetailPage(): ReactElement {
                       ? "Connect Composio first"
                       : "Not connected"}
               </span>
-              <ChevronDown
+              <AppIcon icon={ArrowDown01Icon}
                 className={cn(
                   "size-[15px] shrink-0 text-secondary transition-transform duration-fast ease-out",
                   connectorExpanded && "rotate-180",
@@ -914,9 +869,9 @@ export function ConnectorDetailPage(): ReactElement {
                       className="grid size-6 cursor-pointer place-items-center rounded-[6px] text-secondary transition-colors duration-fast ease-out hover:bg-fill-ghost-selected hover:text-primary focus-visible:shadow-focus"
                     >
                       {copiedUrl ? (
-                        <Check className="size-3.5 text-tint-green" />
+                        <AppIcon icon={Tick02Icon} className="size-3.5 text-tint-green" />
                       ) : (
-                        <Copy className="size-3.5" />
+                        <AppIcon icon={Copy01Icon} className="size-3.5" />
                       )}
                     </button>
                   ) : null}
@@ -1011,7 +966,7 @@ export function ConnectorDetailPage(): ReactElement {
                       className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
                     >
                       <span>Developer website</span>
-                      <ArrowUpRight className="size-3.5" />
+                      <AppIcon icon={ArrowUpRight01Icon} className="size-3.5" />
                     </a>
                   ) : null}
                   {docsUrl ? (
@@ -1022,7 +977,7 @@ export function ConnectorDetailPage(): ReactElement {
                       className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
                     >
                       <span>Documentation</span>
-                      <ArrowUpRight className="size-3.5" />
+                      <AppIcon icon={ArrowUpRight01Icon} className="size-3.5" />
                     </a>
                   ) : null}
                   {catalogItem?.privacyUrl ? (
@@ -1033,7 +988,7 @@ export function ConnectorDetailPage(): ReactElement {
                       className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
                     >
                       <span>Privacy policy</span>
-                      <ArrowUpRight className="size-3.5" />
+                      <AppIcon icon={ArrowUpRight01Icon} className="size-3.5" />
                     </a>
                   ) : null}
                 </div>

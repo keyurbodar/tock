@@ -10,11 +10,7 @@
       { "name": "TOCK_DO", "class_name": "TockDO" }
     ]
   },
-  "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["TockDO"] },
-    { "tag": "v2", "new_sqlite_classes": ["OAuthStore"] },
-    { "tag": "v3", "deleted_classes": ["OAuthStore"] }
-  ],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TockDO"] }],
   "rules": [{ "type": "CompiledWasm", "globs": ["**/*.wasm"], "fallthrough": true }],
   "assets": {
     "directory": "../web-react/dist",

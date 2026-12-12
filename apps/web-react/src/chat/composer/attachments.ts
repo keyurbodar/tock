@@ -14,7 +14,7 @@ import { limits } from "~/lib/limits"
 import { previewKind } from "./preview-kind"
 
 /** t3code's byte-based threshold for folding large clipboard text pastes into an attached `.txt` file. */
-export const PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES = 32 * 1024
+const PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES = 32 * 1024
 
 const pastedTextEncoder = new TextEncoder()
 

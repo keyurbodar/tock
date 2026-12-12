@@ -1,3 +1,5 @@
+import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   memo,
   useCallback,
@@ -7,7 +9,6 @@ import {
   useState,
   type PointerEventHandler,
 } from "react"
-import { ChevronLeft } from "lucide-react"
 import type { PendingQuestion } from "@kiko/client/tock/turnItems"
 import {
   derivePendingUserInputProgress,
@@ -33,9 +34,14 @@ import {
   ComposerBannerToggleIcon,
   composerBannerRowClass,
 } from "~/components/chat/composer-banner"
-import { Button, Collapsible, CollapsiblePanel, CollapsibleTrigger, Kbd } from "~/components/ui"
+import { Button } from "~/components/ui/button"
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible"
+import { Kbd } from "~/components/ui/controls"
 import { cn } from "~/lib/utils"
 import { answerAsk } from "~/state/app-store"
+import { isRequestError, unless } from "~/lib/expected"
+
+const NO_ANSWERS: Readonly<Record<string, PendingUserInputDraftAnswer>> = {}
 
 const OVERLAY_SELECTORS = [
   '[role="dialog"]',
@@ -66,7 +72,7 @@ const isEmptyComposer = (target: EventTarget | null): boolean =>
   (target.textContent ?? "").trim() === ""
 
 /** Kiko's ask_owner reads one answer, or one "question: answer" line per question when several were asked. */
-export function askAnswerText(ask: PendingQuestion, answers: Record<string, unknown>): string {
+function askAnswerText(ask: PendingQuestion, answers: Record<string, unknown>): string {
   return ask.questions.length === 1
     ? [answers[ask.questions[0]!.id]].flat().join(", ")
     : ask.questions
@@ -135,7 +141,7 @@ export function usePendingQuestionController(
     setIsResponding(false)
   }
 
-  const effectiveAnswers = trackedRequestId === requestId ? answers : {}
+  const effectiveAnswers = trackedRequestId === requestId ? answers : NO_ANSWERS
   const effectiveQuestionIndex = trackedRequestId === requestId ? questionIndex : 0
   const effectiveResponding = trackedRequestId === requestId ? isResponding : false
 
@@ -175,7 +181,7 @@ export function usePendingQuestionController(
     if (built === null) return
     setIsResponding(true)
     void answerAsk(cur.sessionId, askAnswerText(cur.pendingQuestion, built))
-      .catch(() => undefined)
+      .catch(unless(isRequestError))
       .finally(() => setIsResponding(false))
   }, [])
 
@@ -214,7 +220,7 @@ export function usePendingQuestionController(
     if (!cur.pendingQuestion || cur.isResponding || cur.disabled) return
     setIsResponding(true)
     void answerAsk(cur.sessionId, "declined")
-      .catch(() => undefined)
+      .catch(unless(isRequestError))
       .finally(() => setIsResponding(false))
   }, [])
 
@@ -255,7 +261,7 @@ export function usePendingQuestionController(
       )
       setIsResponding(true)
       void answerAsk(cur.sessionId, askAnswerText(cur.pendingQuestion, partial))
-        .catch(() => undefined)
+        .catch(unless(isRequestError))
         .finally(() => setIsResponding(false))
       return false
     },
@@ -387,6 +393,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     }
   }, [])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- cancels the auto-advance timer when the question changes or unmounts
   useEffect(() => {
     if (disabled || activeQuestion?.id === undefined) clearAutoAdvance()
     return clearAutoAdvance
@@ -423,6 +430,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     handleOptionSelection,
   }
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window number-key listener answers the active question
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const { activeQuestion: active, responseDisabled: blocked, isCollapsed: collapsed, handleOptionSelection: select } =
@@ -668,7 +676,7 @@ export const PendingQuestionPrimaryActions = memo(function PendingQuestionPrimar
             onPointerDown={keepFocus}
             onClick={action.onPrevious}
           >
-            <ChevronLeft className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={ArrowLeft01Icon} className="size-3.5" aria-hidden="true" />
           </Button>
         ) : (
           <Button

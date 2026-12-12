@@ -2,7 +2,8 @@ import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, bool, lit, map, num, obj, opt, str, union, unknown } from "@earendil-works/pi-schema";
 import { FOLLOWUPS_TOOL, followupsOf } from "@kiko/protocol";
 import { HTML_RENDER_DEFAULT_HEIGHT, HTML_RENDER_TOOL_NAME } from "@kiko/protocol/html-render";
-import { errText, okJson, type KikoToolsDeps } from "./helpers.js";
+import * as Effect from "effect/Effect";
+import { errText, okJson, runEffect, type KikoToolsDeps } from "./helpers.js";
 
 const ProposePlanParams = obj({
   title: str({ minLength: 1 }),
@@ -101,31 +102,35 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
     description:
       "Render a live-updating OpenUI Lang visual card (charts, KPIs, forms, pipelines, tables, interactive controls, Query/Mutation dashboards) inline in chat. For streaming inline visuals that don't need later in-place updates, emit an ```openui fenced block directly in your message.",
     parameters: ShowVisualParams,
-    async execute(args, api) {
-      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      const saved = deps.surfaces.upsertVisual({
-        id: args.id,
-        channelId,
-        title: args.title,
-        code: args.code,
-        state: args.state,
-      });
-      if (!saved.ok) {
-        return errText(
-          "Visual not shown. Fix these OpenUI validation errors and call show_visual again:\n" +
-            saved.problems.map((p) => `- ${p.path}: ${p.message}`).join("\n"),
-        );
-      }
-      deps.onSurfaceUpdated(saved.surface);
-      return okJson({
-        ok: true,
-        id: saved.surface.id,
-        version: saved.surface.version,
-        status: saved.surface.status,
-        updatedAt: saved.surface.updatedAt,
-        ...(saved.warnings.length ? { warnings: saved.warnings } : {}),
-      });
-    },
+    execute: (args, api) =>
+      runEffect(
+        deps,
+        Effect.gen(function* () {
+          const channelId = (yield* deps.getChannelForSession(String(api.conversationId)))?.threadId ?? null;
+          const saved = yield* deps.surfaces.upsertVisual({
+            id: args.id,
+            channelId,
+            title: args.title,
+            code: args.code,
+            state: args.state,
+          });
+          if (!saved.ok) {
+            return errText(
+              "Visual not shown. Fix these OpenUI validation errors and call show_visual again:\n" +
+                saved.problems.map((p) => `- ${p.path}: ${p.message}`).join("\n"),
+            );
+          }
+          yield* deps.onSurfaceUpdated(saved.surface);
+          return okJson({
+            ok: true,
+            id: saved.surface.id,
+            version: saved.surface.version,
+            status: saved.surface.status,
+            updatedAt: saved.surface.updatedAt,
+            ...(saved.warnings.length ? { warnings: saved.warnings } : {}),
+          });
+        }),
+      ),
   });
 
   const updateVisualTool = defineTool({
@@ -133,30 +138,34 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
     description:
       "Update an existing live OpenUI visual card in place by id without duplicating it: pass `patch` (partial OpenUI Lang statements merged by identifier), `code` (full replacement), `state` (initial $state overrides), or `close: true`.",
     parameters: UpdateVisualParams,
-    async execute(args) {
-      const updated = deps.surfaces.updateVisual({
-        id: args.id,
-        title: args.title,
-        code: args.code,
-        patch: args.patch,
-        state: args.state,
-        status: args.status,
-        close: args.close,
-      });
-      if (!updated.ok) {
-        const detail = updated.problems?.map((p) => `- ${p.path}: ${p.message}`).join("\n");
-        return errText(detail ? `${updated.error}\n${detail}` : updated.error);
-      }
-      deps.onSurfaceUpdated(updated.surface);
-      return okJson({
-        ok: true,
-        id: updated.surface.id,
-        version: updated.surface.version,
-        status: updated.surface.status,
-        updatedAt: updated.surface.updatedAt,
-        ...(updated.warnings.length ? { warnings: updated.warnings } : {}),
-      });
-    },
+    execute: (args) =>
+      runEffect(
+        deps,
+        Effect.gen(function* () {
+          const updated = yield* deps.surfaces.updateVisual({
+            id: args.id,
+            title: args.title,
+            code: args.code,
+            patch: args.patch,
+            state: args.state,
+            status: args.status,
+            close: args.close,
+          });
+          if (!updated.ok) {
+            const detail = updated.problems?.map((p) => `- ${p.path}: ${p.message}`).join("\n");
+            return errText(detail ? `${updated.error}\n${detail}` : updated.error);
+          }
+          yield* deps.onSurfaceUpdated(updated.surface);
+          return okJson({
+            ok: true,
+            id: updated.surface.id,
+            version: updated.surface.version,
+            status: updated.surface.status,
+            updatedAt: updated.surface.updatedAt,
+            ...(updated.warnings.length ? { warnings: updated.warnings } : {}),
+          });
+        }),
+      ),
   });
 
   const showSurfaceTool = defineTool({
@@ -164,55 +173,59 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
     description:
       "Show a live interactive visual card inline in chat. Prefer show_visual with OpenUI Lang `code`, or pass legacy { layout, data }.",
     parameters: ShowSurfaceParams,
-    async execute(args, api) {
-      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      if (args.code !== undefined) {
-        const saved = deps.surfaces.upsertVisual({
-          id: args.id,
-          channelId,
-          title: args.title,
-          code: args.code,
-        });
-        if (!saved.ok) {
-          return errText(
-            "Visual not shown. Fix these and call show_surface again:\n" +
-              saved.problems.map((p) => `- ${p.path}: ${p.message}`).join("\n"),
-          );
-        }
-        deps.onSurfaceUpdated(saved.surface);
-        return okJson({
-          ok: true,
-          id: saved.surface.id,
-          version: saved.surface.version,
-          status: saved.surface.status,
-          updatedAt: saved.surface.updatedAt,
-          ...(saved.warnings.length ? { warnings: saved.warnings } : {}),
-        });
-      }
-      const saved = deps.surfaces.upsert({
-        id: args.id,
-        channelId,
-        title: args.title,
-        palette: args.palette,
-        layout: args.layout,
-        data: args.data,
-      });
-      if (!saved.ok) {
-        return errText(
-          "Surface not shown. Fix these and call show_surface again:\n" +
-            saved.problems.map((p) => `- ${p.path}: ${p.message}`).join("\n"),
-        );
-      }
-      deps.onSurfaceUpdated(saved.surface);
-      return okJson({
-        ok: true,
-        id: saved.surface.id,
-        version: saved.surface.version,
-        status: saved.surface.status,
-        updatedAt: saved.surface.updatedAt,
-        ...(saved.warnings.length ? { warnings: saved.warnings } : {}),
-      });
-    },
+    execute: (args, api) =>
+      runEffect(
+        deps,
+        Effect.gen(function* () {
+          const channelId = (yield* deps.getChannelForSession(String(api.conversationId)))?.threadId ?? null;
+          if (args.code !== undefined) {
+            const saved = yield* deps.surfaces.upsertVisual({
+              id: args.id,
+              channelId,
+              title: args.title,
+              code: args.code,
+            });
+            if (!saved.ok) {
+              return errText(
+                "Visual not shown. Fix these and call show_surface again:\n" +
+                  saved.problems.map((p) => `- ${p.path}: ${p.message}`).join("\n"),
+              );
+            }
+            yield* deps.onSurfaceUpdated(saved.surface);
+            return okJson({
+              ok: true,
+              id: saved.surface.id,
+              version: saved.surface.version,
+              status: saved.surface.status,
+              updatedAt: saved.surface.updatedAt,
+              ...(saved.warnings.length ? { warnings: saved.warnings } : {}),
+            });
+          }
+          const saved = yield* deps.surfaces.upsert({
+            id: args.id,
+            channelId,
+            title: args.title,
+            palette: args.palette,
+            layout: args.layout,
+            data: args.data,
+          });
+          if (!saved.ok) {
+            return errText(
+              "Surface not shown. Fix these and call show_surface again:\n" +
+                saved.problems.map((p) => `- ${p.path}: ${p.message}`).join("\n"),
+            );
+          }
+          yield* deps.onSurfaceUpdated(saved.surface);
+          return okJson({
+            ok: true,
+            id: saved.surface.id,
+            version: saved.surface.version,
+            status: saved.surface.status,
+            updatedAt: saved.surface.updatedAt,
+            ...(saved.warnings.length ? { warnings: saved.warnings } : {}),
+          });
+        }),
+      ),
   });
 
   const updateSurfaceTool = defineTool({
@@ -220,52 +233,56 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
     description:
       "Update an existing visual or surface card in place by id: patch state/data values by JSON Pointer, apply specPatches, replace spec/layout, or close it.",
     parameters: UpdateSurfaceParams,
-    async execute(args) {
-      if (args.code !== undefined || args.patch !== undefined) {
-        const updated = deps.surfaces.updateVisual({
-          id: args.id,
-          title: args.title,
-          code: args.code,
-          patch: args.patch,
-          status: args.status,
-          close: args.close,
-        });
-        if (!updated.ok) {
-          const detail = updated.problems?.map((p) => `- ${p.path}: ${p.message}`).join("\n");
-          return errText(detail ? `${updated.error}\n${detail}` : updated.error);
-        }
-        deps.onSurfaceUpdated(updated.surface);
-        return okJson({
-          ok: true,
-          id: updated.surface.id,
-          version: updated.surface.version,
-          status: updated.surface.status,
-          updatedAt: updated.surface.updatedAt,
-          ...(updated.warnings.length ? { warnings: updated.warnings } : {}),
-        });
-      }
-      const updated = deps.surfaces.update({
-        id: args.id,
-        title: args.title,
-        palette: args.palette,
-        layout: args.layout,
-        dataPatches: args.data,
-        close: args.close,
-      });
-      if (!updated.ok) {
-        const detail = updated.problems?.map((p) => `- ${p.path}: ${p.message}`).join("\n");
-        return errText(detail ? `${updated.error}\n${detail}` : updated.error);
-      }
-      deps.onSurfaceUpdated(updated.surface);
-      return okJson({
-        ok: true,
-        id: updated.surface.id,
-        version: updated.surface.version,
-        status: updated.surface.status,
-        updatedAt: updated.surface.updatedAt,
-        ...(updated.warnings.length ? { warnings: updated.warnings } : {}),
-      });
-    },
+    execute: (args) =>
+      runEffect(
+        deps,
+        Effect.gen(function* () {
+          if (args.code !== undefined || args.patch !== undefined) {
+            const updated = yield* deps.surfaces.updateVisual({
+              id: args.id,
+              title: args.title,
+              code: args.code,
+              patch: args.patch,
+              status: args.status,
+              close: args.close,
+            });
+            if (!updated.ok) {
+              const detail = updated.problems?.map((p) => `- ${p.path}: ${p.message}`).join("\n");
+              return errText(detail ? `${updated.error}\n${detail}` : updated.error);
+            }
+            yield* deps.onSurfaceUpdated(updated.surface);
+            return okJson({
+              ok: true,
+              id: updated.surface.id,
+              version: updated.surface.version,
+              status: updated.surface.status,
+              updatedAt: updated.surface.updatedAt,
+              ...(updated.warnings.length ? { warnings: updated.warnings } : {}),
+            });
+          }
+          const updated = yield* deps.surfaces.update({
+            id: args.id,
+            title: args.title,
+            palette: args.palette,
+            layout: args.layout,
+            dataPatches: args.data,
+            close: args.close,
+          });
+          if (!updated.ok) {
+            const detail = updated.problems?.map((p) => `- ${p.path}: ${p.message}`).join("\n");
+            return errText(detail ? `${updated.error}\n${detail}` : updated.error);
+          }
+          yield* deps.onSurfaceUpdated(updated.surface);
+          return okJson({
+            ok: true,
+            id: updated.surface.id,
+            version: updated.surface.version,
+            status: updated.surface.status,
+            updatedAt: updated.surface.updatedAt,
+            ...(updated.warnings.length ? { warnings: updated.warnings } : {}),
+          });
+        }),
+      ),
   });
 
   const htmlRenderTool = defineTool({
@@ -273,30 +290,34 @@ export function createUiTools(deps: KikoToolsDeps): ToolRegistration[] {
     description:
       "Show a finished self-contained HTML snippet (chart, diagram, custom card, mockup, or interactive widget) inline in this chat thread. Pass title, html, optional height (80 to 2000 CSS px), and optional id to update an existing inline visual in place. Leave html/body transparent with no outer border or page background, never use vh units or height:100% on html/body, and style with theme CSS variables (--background, --foreground for primary text, --muted-foreground for secondary/caption text, --muted for subtle surface backgrounds never text, --card, --secondary, --border, --primary, --accent, --destructive, --warning, --success, --info, --radius, --font-sans, --font-mono).",
     parameters: HtmlRenderParams,
-    async execute(args, api) {
-      const channelId = deps.getChannelForSession(String(api.conversationId))?.threadId ?? null;
-      const saved = deps.visuals.upsert({
-        id: args.id,
-        channelId,
-        title: args.title,
-        html: args.html,
-        height: args.height,
-      });
-      if (!saved.ok) {
-        return errText(
-          "HTML visual not shown. Fix these issues and call html_render again:\n" +
-            saved.problems.map((p) => `- ${p}`).join("\n"),
-        );
-      }
-      return okJson({
-        ok: true,
-        id: saved.visual.id,
-        title: saved.visual.title,
-        version: saved.visual.version,
-        height: saved.visual.height ?? HTML_RENDER_DEFAULT_HEIGHT,
-        updatedAt: saved.visual.updatedAt,
-      });
-    },
+    execute: (args, api) =>
+      runEffect(
+        deps,
+        Effect.gen(function* () {
+          const channelId = (yield* deps.getChannelForSession(String(api.conversationId)))?.threadId ?? null;
+          const saved = yield* deps.visuals.upsert({
+            id: args.id,
+            channelId,
+            title: args.title,
+            html: args.html,
+            height: args.height,
+          });
+          if (!saved.ok) {
+            return errText(
+              "HTML visual not shown. Fix these issues and call html_render again:\n" +
+                saved.problems.map((p) => `- ${p}`).join("\n"),
+            );
+          }
+          return okJson({
+            ok: true,
+            id: saved.visual.id,
+            title: saved.visual.title,
+            version: saved.visual.version,
+            height: saved.visual.height ?? HTML_RENDER_DEFAULT_HEIGHT,
+            updatedAt: saved.visual.updatedAt,
+          });
+        }),
+      ),
   });
 
   const suggestFollowupsTool = defineTool({

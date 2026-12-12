@@ -1,5 +1,6 @@
+import { Cancel01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog"
-import { X } from "lucide-react"
 import type { CSSProperties, ComponentProps } from "react"
 import { cn } from "~/lib/utils"
 import { buttonClass } from "./button"
@@ -109,7 +110,7 @@ function SheetPopup({
               aria-label="Close"
               className={cn(buttonClass("ghost", "icon-sm"), "absolute end-2 top-2")}
             >
-              <X className="size-4" />
+              <AppIcon icon={Cancel01Icon} className="size-4" />
             </SheetPrimitive.Close>
           )}
         </SheetPrimitive.Popup>
@@ -141,24 +142,14 @@ function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props) {
   )
 }
 
-function SheetDescription({ className, ...props }: SheetPrimitive.Description.Props) {
-  return (
-    <SheetPrimitive.Description
-      className={cn("text-body text-secondary", className)}
-      data-slot="sheet-description"
-      {...props}
-    />
-  )
-}
-
 export {
   Sheet,
-  SheetPortal,
-  SheetBackdrop,
-  SheetBackdrop as SheetOverlay,
+  
+  
+  
   SheetPopup,
-  SheetPopup as SheetContent,
+  
   SheetHeader,
   SheetTitle,
-  SheetDescription,
+  
 }

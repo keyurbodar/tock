@@ -1,3 +1,5 @@
+import { Search01Icon, StarIcon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   memo,
   useCallback,
@@ -8,8 +10,8 @@ import {
   useState,
   type KeyboardEvent,
 } from "react"
-import { Check, Search, Star } from "lucide-react"
-import { Popover, PopoverContent, PopoverTrigger, toast } from "~/components/ui"
+import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover"
+import { toast } from "~/components/ui/toast"
 import { ProviderLogo } from "~/components/ui/provider-logo"
 import { useWorkspaceStore } from "~/state/workspace-store"
 import { cn } from "~/lib/utils"
@@ -24,6 +26,8 @@ import {
   useSettingsQuery,
   type ModelListEntry,
 } from "~/state/queries"
+import * as Schema from "effect/Schema"
+import { storedJson } from "../../lib/web-storage"
 
 const FAVORITES_STORAGE_KEY = "kiko.model-favorites.v1"
 
@@ -123,26 +127,14 @@ function isUnknownThreadError(err: unknown): boolean {
   return err instanceof Error && err.message.includes("unknown_thread")
 }
 
+const storedFavorites = storedJson(FAVORITES_STORAGE_KEY, Schema.Array(Schema.String), [])
+
 function loadFavorites(): ReadonlySet<string> {
-  if (typeof window === "undefined") return new Set()
-  try {
-    const raw = window.localStorage.getItem(FAVORITES_STORAGE_KEY)
-    if (!raw) return new Set()
-    const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return new Set()
-    return new Set(parsed.filter((item): item is string => typeof item === "string"))
-  } catch {
-    return new Set()
-  }
+  return new Set(storedFavorites.read())
 }
 
 function saveFavorites(next: ReadonlySet<string>): void {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify([...next]))
-  } catch {
-    // Ignore storage quota / private browsing errors
-  }
+  storedFavorites.write([...next])
 }
 
 function ProviderGlyph({
@@ -307,33 +299,44 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
     return models.filter((m) => m.provider === selectedTab)
   }, [favorites, models, query, selectedTab])
 
-  useEffect(() => {
-    if (!open) {
+  const [shownOpen, setShownOpen] = useState(open)
+  if (shownOpen !== open) {
+    setShownOpen(open)
+    if (open) {
+      setSelectedTab(selectedModel?.provider ?? (favorites.size > 0 ? "favorites" : providers[0]?.id ?? "favorites"))
+    } else {
       setQuery("")
-      return
     }
-    const initialTab =
-      selectedModel?.provider ?? (favorites.size > 0 ? "favorites" : providers[0]?.id ?? "favorites")
-    setSelectedTab(initialTab)
+  }
+
+  const listBasis = `${selectedTab}\u0000${query}\u0000${visibleModels.length}`
+  const [highlightBasis, setHighlightBasis] = useState<string | null>(null)
+  if (open && highlightBasis !== listBasis) {
+    setHighlightBasis(listBasis)
+    const selectedIdx = visibleModels.findIndex(
+      (m) => selectedModel && modelSpecOf(m) === modelSpecOf(selectedModel),
+    )
+    setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0)
+  } else if (!open && highlightBasis !== null) {
+    setHighlightBasis(null)
+  }
+
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- moves DOM focus to the search input once the popover has painted
+  useEffect(() => {
+    if (!open) return
     const frame = requestAnimationFrame(() => {
       searchInputRef.current?.focus()
     })
     return () => cancelAnimationFrame(frame)
   }, [open])
 
-  useEffect(() => {
-    if (!open) return
-    const selectedIdx = visibleModels.findIndex(
-      (m) => selectedModel && modelSpecOf(m) === modelSpecOf(selectedModel),
-    )
-    setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0)
-  }, [open, selectedTab, query, visibleModels.length])
-
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- scrolls the highlighted DOM row into view
   useEffect(() => {
     if (!open) return
     itemRefs.current[highlightedIndex]?.scrollIntoView({ block: "nearest" })
   }, [highlightedIndex, open])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- measures the active provider button in the DOM to place the indicator
   useLayoutEffect(() => {
     if (!open) return
     const container = sidebarRef.current
@@ -618,7 +621,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                       selectedTab === "favorites" && "text-primary",
                     )}
                   >
-                    <Star className="size-4.5 shrink-0 fill-current" aria-hidden="true" />
+                    <AppIcon icon={StarIcon} className="size-4.5 shrink-0 fill-current" aria-hidden="true" />
                   </button>
                 </div>
 
@@ -658,7 +661,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
             className="flex min-h-0 w-64 flex-1 flex-col overflow-hidden border-l border-hairline bg-surface-1/40 sm:w-72 max-sm:w-full max-sm:border-t max-sm:border-l-0"
           >
             <div className="flex h-10 shrink-0 items-center gap-2 border-b border-hairline px-3">
-              <Search className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+              <AppIcon icon={Search01Icon} className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -747,7 +750,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                             {model.name}
                           </span>
                           {isSelected ? (
-                            <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                            <AppIcon icon={Tick02Icon} className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
                           ) : null}
                         </div>
                         <button
@@ -768,7 +771,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                               : "opacity-0 group-hover:opacity-100 group-data-[highlighted]:opacity-100 pointer-coarse:opacity-100",
                           )}
                         >
-                          <Star
+                          <AppIcon icon={StarIcon}
                             className={cn(
                               "size-3.5",
                               isFavorite && "fill-current text-warning",
@@ -823,7 +826,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                     >
                       <span className="min-w-0 flex-1 truncate">{formatEffortLabel(level)}</span>
                       {isActive ? (
-                        <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                        <AppIcon icon={Tick02Icon} className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
                       ) : null}
                     </button>
                   )

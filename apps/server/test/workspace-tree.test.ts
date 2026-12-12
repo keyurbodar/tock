@@ -1,62 +1,73 @@
+import { kikoToolsDeps, type KikoContext } from "../src/do/context.js";
+import * as Effect from "effect/Effect";
+import type { Plugins } from "../src/mcp/Plugins.js";
 import { env, runInDurableObject } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Extension } from "@earendil-works/pi-durable";
 import { compile, type JsonSchema } from "@earendil-works/pi-schema";
 import { MAIN_THREAD_ID } from "@kiko/protocol";
 import { describe, expect, it } from "vitest";
-import type { PipelineStore } from "../src/automation/pipelines.js";
-import type { RoutineStore } from "../src/automation/routines.js";
-import type { WebhookStore } from "../src/automation/webhooks.js";
-import type { ThreadIds } from "../src/channels/threads.js";
+import type { Pipelines } from "../src/automation/Pipelines.js";
+import type { Routines } from "../src/automation/Routines.js";
+import type { Webhooks } from "../src/automation/Webhooks.js";
+import type { Threads } from "../src/channels/Threads.js";
 import type { TockDO } from "../src/do/index.js";
-import type { FileStore } from "../src/files/store.js";
-import { resolveWorkspacePath, type WorkspaceStore } from "../src/files/workspace.js";
-import type { ExecutionGuards } from "../src/lib/guards.js";
-import type { McpHub } from "../src/mcp/hub.js";
-import type { SkillStore } from "../src/memory/skills.js";
-import type { UnifiedMemory } from "../src/memory/store.js";
-import type { DjsRuntime } from "../src/runtime/djs.js";
-import type { SubagentPool } from "../src/runtime/subagents.js";
+import type { Files } from "../src/files/Files.js";
+import type { Workspace } from "../src/files/Workspace.js";
+import { resolveWorkspacePath } from "../src/files/workspace-tree.js";
+import type { Guards } from "../src/runtime/Guards.js";
+import type { Mcp } from "../src/mcp/Mcp.js";
+import type { Skills } from "../src/memory/Skills.js";
+import type { Memory } from "../src/memory/Memory.js";
+import type { Djs } from "../src/runtime/Djs.js";
+import type { Subagents } from "../src/runtime/Subagents.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
 import type { WorkspaceUpdatedEvent } from "../src/runtime/tools/helpers.js";
-import type { Vault } from "../src/security/vault.js";
-import type { SettingsStore } from "../src/storage/settings.js";
-import type { SurfaceStore } from "../src/storage/surfaces.js";
-import type { TaskStore } from "../src/storage/tasks.js";
-import type { HtmlVisualStore } from "../src/storage/visuals.js";
+import type { Vault } from "../src/storage/Vault.js";
+import type { Settings } from "../src/storage/Settings.js";
+import type { DomainRuntime } from "./support/domain.js";
+import type { Surfaces } from "../src/storage/Surfaces.js";
+import type { Tasks } from "../src/storage/Tasks.js";
+import type { Visuals } from "../src/storage/Visuals.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import { connect } from "./support/rpc.js";
+import { workspaceOf, filesOf } from "./support/domain.js";
 
 const testEnv = env as unknown as Env;
 
 interface DOInternals {
-  memory: UnifiedMemory;
-  vault: Vault;
-  guards: ExecutionGuards;
-  mcp: McpHub;
-  subagents: SubagentPool;
-  settingsStore: SettingsStore;
-  routines: RoutineStore;
-  files: FileStore;
-  skills: SkillStore;
-  workspace: WorkspaceStore;
-  surfaces: SurfaceStore;
-  visuals: HtmlVisualStore;
-  tasks: TaskStore;
-  djs: DjsRuntime;
-  threads: ThreadIds;
-  pipelines: PipelineStore;
-  webhooks: WebhookStore;
+  plugins: Plugins["Service"];
+  memory: Memory["Service"];
+  vault: Vault["Service"];
+  guards: Guards["Service"];
+  mcp: Mcp["Service"];
+  subagents: Subagents["Service"];
+  settingsStore: Settings["Service"];
+  domain: DomainRuntime;
+  routines: Routines["Service"];
+  files: Files["Service"];
+  skills: Skills["Service"];
+  workspace: Workspace["Service"];
+  surfaces: Surfaces["Service"];
+  visuals: Visuals["Service"];
+  tasks: Tasks["Service"];
+  djs: Djs["Service"];
+  threads: Threads["Service"];
+  pipelines: Pipelines["Service"];
+  webhooks: Webhooks["Service"];
 }
 
 function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): KikoToolsDeps {
   const doInst = instance as unknown as DOInternals;
   return {
+    ...kikoToolsDeps((doInst as unknown as { kikoCtx: KikoContext }).kikoCtx),
     memory: doInst.memory,
     vault: doInst.vault,
     guards: doInst.guards,
     mcp: doInst.mcp,
     subagents: doInst.subagents,
+    plugins: doInst.plugins,
+    domain: doInst.domain,
     settings: doInst.settingsStore,
     routines: doInst.routines,
     files: doInst.files,
@@ -66,32 +77,32 @@ function makeDeps(instance: TockDO, overrides: Partial<KikoToolsDeps> = {}): Kik
     visuals: doInst.visuals,
     tasks: doInst.tasks,
     djs: doInst.djs,
-    getLastUserQuery: () => "",
+    getLastUserQuery: () => Effect.succeed(""),
     isBackgroundSession: () => false,
-    getChannelForSession: () => undefined,
-    listChannels: () => doInst.threads.list(),
-    createChannel: async (input) => ({ channelId: "ch-new", title: input.title }),
-    postToChannel: async (channelId) => ({ ok: true, channelId }),
-    readChannelHistory: async () => [],
-    searchHistory: async () => [],
-    sendEmail: async () => ({ ok: true, messageId: "<sent@kiko.test>" }),
-    replyEmail: async () => ({ ok: true, messageId: "<reply@kiko.test>" }),
-    listPipelines: () => doInst.pipelines.list(),
-    runPipeline: async () => {
+    getChannelForSession: () => Effect.undefined,
+    listChannels: () => Effect.sync(() => doInst.domain.runSync(doInst.threads.list())),
+    createChannel: (input) => Effect.sync(() => ({ channelId: "ch-new", title: input.title })),
+    postToChannel: (channelId) => Effect.sync(() => ({ ok: true, channelId })),
+    readChannelHistory: () => Effect.succeed([]),
+    searchHistory: () => Effect.succeed([]),
+    sendEmail: () => Effect.sync(() => ({ ok: true, messageId: "<sent@kiko.test>" })),
+    replyEmail: () => Effect.sync(() => ({ ok: true, messageId: "<reply@kiko.test>" })),
+    listPipelines: () => Effect.sync(() => doInst.domain.runSync(doInst.pipelines.list())),
+    runPipeline: () => Effect.sync(() => {
       throw new Error("unused");
-    },
-    onSurfaceUpdated: () => {},
-    onTaskUpdated: () => {},
-    notifyOwner: async () => ({ delivered: true, queued: false, urgency: "normal" }),
-    scheduleFollowup: (when, note, sid) => instance.scheduleFollowup(when, note, sid),
-    listFollowups: (sid) => instance.listFollowups(sid),
-    cancelFollowup: (scheduleId) => instance.cancelFollowup(scheduleId),
-    listWebhooks: () => instance.listWebhooks(),
-    upsertWebhook: (input) => instance.upsertWebhook(input),
-    deleteWebhook: (id) => instance.deleteWebhook(id),
-    listWebhookErrors: (hookId, limit) => instance.listWebhookErrors(hookId, limit),
-    onAsk: () => {},
-    describeMention: () => null,
+    }),
+    onSurfaceUpdated: () => Effect.void,
+    onTaskUpdated: () => Effect.void,
+    notifyOwner: () => Effect.sync(() => ({ delivered: true, queued: false, urgency: "normal" })),
+    scheduleFollowup: (when, note, sid) => Effect.promise(() => instance.scheduleFollowup(when, note, sid)),
+    listFollowups: (sid) => Effect.promise(() => instance.listFollowups(sid)),
+    cancelFollowup: (scheduleId) => Effect.promise(() => instance.cancelFollowup(scheduleId)),
+    listWebhooks: () => Effect.promise(() => instance.listWebhooks()),
+    upsertWebhook: (input) => Effect.promise(() => instance.upsertWebhook(input)),
+    deleteWebhook: (id) => Effect.promise(() => instance.deleteWebhook(id)),
+    listWebhookErrors: (hookId, limit) => Effect.promise(() => instance.listWebhookErrors(hookId, limit)),
+    onAsk: () => Effect.void,
+    describeMention: () => Effect.succeed(null),
     ...overrides,
   };
 }
@@ -138,7 +149,7 @@ describe("Structured workspace tree filesystem", () => {
   it("renders compact ASCII tree, hides .scratch unless prefixed, and supports atomic single-file & folder move", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("ws-tree-store@test")) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (instance) => {
-      const ws = (instance as unknown as DOInternals).workspace;
+      const ws = workspaceOf(instance);
       ws.write("/workspace/channels/test/drafts/hominin.html", "x".repeat(28 * 1024));
       ws.write("/workspace/channels/test/drafts/notes.md", "v1\nline");
       ws.write("/workspace/channels/test/drafts/notes.md", "v2\nline");
@@ -202,7 +213,7 @@ describe("Structured workspace tree filesystem", () => {
       ]);
       const ext = createKikoExtension(
         makeDeps(instance, {
-          getChannelForSession: (cid) => {
+          getChannelForSession: (cid) => Effect.sync(() => {
             const threadId = channels.get(cid);
             if (!threadId) return undefined;
             return {
@@ -216,8 +227,8 @@ describe("Structured workspace tree filesystem", () => {
                 emailAlias: null,
               },
             };
-          },
-          onWorkspaceUpdated: (ev) => updatedEvents.push(ev),
+          }),
+          onWorkspaceUpdated: (ev) => Effect.sync(() => updatedEvents.push(ev)),
         }),
       );
 
@@ -305,14 +316,14 @@ describe("Structured workspace tree filesystem", () => {
       // Seed a scratch file and stored files (one duplicate name in same channel, one unique PDF/text)
       await runInDurableObject(kiko.stub, async (instance) => {
         const doInst = instance as unknown as DOInternals;
-        doInst.workspace.writeScratch("/workspace/.scratch/temp.json", '{"quantum": true}');
-        await doInst.files.put(
+        workspaceOf(doInst).writeScratch("/workspace/.scratch/temp.json", '{"quantum": true}');
+        await filesOf(doInst).put(
           "spec.md",
           "text/markdown",
           new TextEncoder().encode("# Spec v2\nQuantum telescope design updated"),
           channelId,
         );
-        await doInst.files.put(
+        await filesOf(doInst).put(
           "telemetry.txt",
           "text/plain",
           new TextEncoder().encode("Quantum sensor calibration log"),

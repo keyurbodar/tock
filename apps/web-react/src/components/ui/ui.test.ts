@@ -1,94 +1,23 @@
-import { describe, expect, it } from "bun:test"
+import { describe, expect, it } from "vitest"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import type { ToastManagerEvent } from "@base-ui/react/toast"
 import { pushAppToast, useAppStore } from "~/state/app-store"
-import * as UI from "./index"
+import * as alertDialog from "./alert-dialog"
+import * as button from "./button"
+import * as collapsible from "./collapsible"
+import * as command from "./command"
+import * as controls from "./controls"
+import * as dialog from "./dialog"
+import * as menu from "./menu"
+import * as orb from "./orb"
+import * as popover from "./popover"
+import * as scrollArea from "./scroll-area"
+import * as tabs from "./tabs"
+import * as toast from "./toast"
+import * as tooltip from "./tooltip"
 
-describe("ui barrel exports", () => {
-  it("exports every required primitive and helper", () => {
-    const requiredExports = [
-      // button
-      "Button",
-      "IconButton",
-      "buttonVariants",
-      // dialog
-      "Dialog",
-      "DialogTrigger",
-      "DialogPopup",
-      "DialogTitle",
-      "DialogDescription",
-      "DialogClose",
-      // alert-dialog
-      "AlertDialog",
-      "AlertDialogTrigger",
-      "AlertDialogPopup",
-      "AlertDialogTitle",
-      "AlertDialogDescription",
-      "AlertDialogClose",
-      // menu
-      "Menu",
-      "MenuTrigger",
-      "MenuContent",
-      "MenuItem",
-      "MenuSeparator",
-      "MenuGroupLabel",
-      // popover
-      "Popover",
-      "PopoverTrigger",
-      "PopoverContent",
-      "PopoverClose",
-      // tooltip
-      "TooltipProvider",
-      "Tooltip",
-      "TooltipTrigger",
-      "TooltipContent",
-      "TooltipLabel",
-      // tabs
-      "Tabs",
-      "TabsList",
-      "TabsTab",
-      "TabsPanel",
-      // collapsible
-      "Collapsible",
-      "CollapsibleTrigger",
-      "CollapsiblePanel",
-      // controls
-      "Checkbox",
-      "Switch",
-      "Slider",
-      "Select",
-      "SelectItem",
-      "Input",
-      "Textarea",
-      "Badge",
-      "Kbd",
-      "Empty",
-      "Skeleton",
-      // scroll-area
-      "ScrollArea",
-      // toast
-      "ToastViewport",
-      "toast",
-      // command
-      "CommandDialog",
-      "Command",
-      "CommandInput",
-      "CommandList",
-      "CommandEmpty",
-      "CommandGroup",
-      "CommandItem",
-      "CommandShortcut",
-      "CommandSeparator",
-      // orb
-      "Orb",
-    ] as const
-
-    for (const key of requiredExports) {
-      expect(UI[key]).toBeDefined()
-    }
-  })
-})
+const UI = { ...alertDialog, ...button, ...collapsible, ...command, ...controls, ...dialog, ...menu, ...orb, ...popover, ...scrollArea, ...tabs, ...toast, ...tooltip }
 
 describe("buttonVariants", () => {
   it("resolves all variants and sizes cleanly", () => {
@@ -255,7 +184,7 @@ describe("SSR smoke renders", () => {
         ),
         createElement(
           UI.Command,
-          { label: "Commands" },
+          null,
           createElement(UI.CommandInput, { placeholder: "Type a command" }),
           createElement(
             UI.CommandList,
@@ -271,7 +200,6 @@ describe("SSR smoke renders", () => {
                 createElement(UI.CommandShortcut, { keys: "mod+n" }),
               ),
             ),
-            createElement(UI.CommandSeparator, null),
           ),
         ),
       ),

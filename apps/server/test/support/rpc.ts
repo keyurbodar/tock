@@ -1,5 +1,5 @@
-import { env, runInDurableObject, SELF } from "cloudflare:test";
-import { fauxAssistantMessage, fauxProvider, type MutableModels } from "@earendil-works/pi-ai";
+import { env, runInDurableObject } from "cloudflare:test";
+import { fauxProvider, type FauxResponseStep, type MutableModels } from "@earendil-works/pi-ai";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -9,6 +9,9 @@ import { RpcClient, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
 import { RpcProtocol, type AppEvent, type ChatEvent, type PayloadOf, type RequestTag, type ResponseOf } from "@kiko/protocol";
 import type { TockDO } from "../../src/do/index.js";
+// The helpers below drive the worker through SELF, which Vitest cannot see. Importing its entry puts every test that
+// uses them in the worker's module graph, so related-test selection (and mutant.cafe) knows they exercise do/.
+import { SELF } from "./self.js";
 import type { WorkerEnv as Env } from "../../src/worker-env.js";
 
 const testEnv = env as unknown as Env;
@@ -79,7 +82,7 @@ export const until = async <T>(read: () => T | undefined | Promise<T | undefined
 };
 
 /** Installs the scripted provider and its replies on a fresh chat's durable object. */
-async function script(owner: string, responses: ReturnType<typeof fauxAssistantMessage>[]): Promise<DurableObjectStub<TockDO>> {
+export async function scriptModel(owner: string, responses: FauxResponseStep[]): Promise<DurableObjectStub<TockDO>> {
   const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner)) as DurableObjectStub<TockDO>;
   await runInDurableObject(stub, async (instance) => {
     const faux = fauxProvider();
@@ -95,8 +98,8 @@ async function script(owner: string, responses: ReturnType<typeof fauxAssistantM
  * A socket that speaks the RPC group the way the web app does: `RpcClient.makeProtocolSocket` over the accepted
  * websocket, JSON frames, and every method callable by its tag. The template is `writes.test.ts`.
  */
-export async function connect(owner: string, responses?: ReturnType<typeof fauxAssistantMessage>[]): Promise<Kiko> {
-  const stub = responses === undefined ? undefined : await script(owner, responses);
+export async function connect(owner: string, responses?: FauxResponseStep[]): Promise<Kiko> {
+  const stub = responses === undefined ? undefined : await scriptModel(owner, responses);
   const res = await SELF.fetch("https://kiko.local/ws", { headers: { upgrade: "websocket", "x-kiko-owner": owner } });
   const ws = res.webSocket!;
   ws.accept();
@@ -139,7 +142,12 @@ export async function connect(owner: string, responses?: ReturnType<typeof fauxA
   };
 
   const events: AppEvent[] = [];
-  collect<AppEvent>("events.subscribe", {}, events);
+  let live = false;
+  collect<AppEvent>("events.subscribe", {}, [], (event) => {
+    if (event.event === "events.subscribed") live = true;
+    else events.push(event);
+  });
+  await until(() => live || undefined, "the app event subscription");
 
   const messages = async (sessionId?: string): Promise<Message[]> => {
     const entries = (await unary("session.messages", { sessionId })) as Entry[];

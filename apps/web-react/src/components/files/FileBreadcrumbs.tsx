@@ -1,4 +1,5 @@
-import { ArrowLeft, ChevronRight } from "lucide-react"
+import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useState } from "react"
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon"
 import {
@@ -90,7 +91,7 @@ function BreadcrumbMenuContent(props: {
       {canGoBack && parentPath !== null ? (
         <>
           <MenuItem closeOnClick={false} onClick={() => props.onDirectoryChange(parentPath)}>
-            <ArrowLeft className="size-3.5 shrink-0" />
+            <AppIcon icon={ArrowLeft01Icon} className="size-3.5 shrink-0" />
             <span className="truncate">Back to {pathLabel(parentPath, props.rootLabel)}</span>
           </MenuItem>
           <MenuSeparator />
@@ -123,7 +124,7 @@ function BreadcrumbMenuContent(props: {
                   onClick={() => props.onDirectoryChange(entry.path)}
                 >
                   {row}
-                  <ChevronRight className="ms-auto size-3.5 shrink-0 text-secondary" />
+                  <AppIcon icon={ArrowRight01Icon} className="ms-auto size-3.5 shrink-0 text-secondary" />
                 </MenuItem>
               ) : (
                 <MenuRadioItem
@@ -176,7 +177,7 @@ function FolderContentsMenu(props: FileBreadcrumbsProps & { readonly crumb: File
           />
         }
       >
-        <ChevronRight className="size-3.5" />
+        <AppIcon icon={ArrowRight01Icon} className="size-3.5" />
       </MenuTrigger>
       {open ? (
         <BreadcrumbMenuContent

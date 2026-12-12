@@ -18,8 +18,8 @@ export function decodeText(bytes: Uint8Array): { text: string; truncated: boolea
         text: new TextDecoder(encoding, { fatal: true }).decode(bounded, { stream: truncated }),
         truncated,
       }
-    } catch {
-      // Try next encoding
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error
     }
   }
   throw new Error("This file is not UTF-8 text. Open it in another app to view its contents.")

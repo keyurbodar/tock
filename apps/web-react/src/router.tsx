@@ -1,3 +1,5 @@
+import { ArrowTurnBackwardIcon, RefreshIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   createRootRoute,
   createRoute,
@@ -10,49 +12,39 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router"
 import { MAIN_THREAD_ID } from "@kiko/protocol"
-import { RefreshCw, RotateCcw } from "lucide-react"
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react"
-import { useKikoAuth } from "~/lib/clerk"
+import { cachedOwner, useKikoAuth } from "~/backend/auth-react"
 import { cn } from "~/lib/utils"
-import { isOnboardingDone, OnboardingOverlay } from "~/shell/OnboardingOverlay"
-import { AnchoredToastProvider, ToastProvider, TooltipProvider } from "~/components/ui"
+import { onboardingFlag } from "~/lib/onboarding-flag"
+import { useProvidersQuery } from "~/state/queries"
+import { OnboardingOverlay } from "~/shell/OnboardingOverlay"
+import { AnchoredToastProvider, ToastProvider } from "~/components/ui/toast"
+import { TooltipProvider } from "~/components/ui/tooltip"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
-import { isChunkLoadError, lazyWithRetry } from "~/lib/lazyWithRetry"
+import { chunkLoadState, isChunkLoadError, lazyChunk } from "~/lib/chunkReloadGuard"
+import { loadExplore, loadRoutineDetail, loadRoutines } from "~/lib/route-chunks"
 import yukiFujiSvg from "../public/brand/yuki-fuji.svg?raw"
+import { reloadPage } from "~/lib/reload"
 
-const LazyAppShell = lazyWithRetry(() =>
-  import("~/shell").then((m) => ({ default: m.AppShell })),
+const LazyAppShell = lazyChunk(() =>
+  import("~/shell/AppShell").then((m) => ({ default: m.AppShell })),
 )
-const LazyLightboxHost = lazyWithRetry(() =>
+const LazyLightboxHost = lazyChunk(() =>
   import("~/chat/transcript/Lightbox").then((m) => ({ default: m.LightboxHost })),
 )
-const LazyThreadScreen = lazyWithRetry(() =>
+const LazyThreadScreen = lazyChunk(() =>
   import("~/chat/ThreadScreen").then((m) => ({ default: m.ThreadScreen })),
 )
 
-const LazyExplorePage = lazyWithRetry(() =>
-  import("~/pages/explore").then((m) => ({ default: m.ExplorePage })),
-)
-const LazyExploreCategoryPage = lazyWithRetry(() =>
-  import("~/pages/explore").then((m) => ({ default: m.ExploreCategoryPage })),
-)
-const LazyYourPluginsPage = lazyWithRetry(() =>
-  import("~/pages/explore").then((m) => ({ default: m.YourPluginsPage })),
-)
-const LazyConnectorDetailPage = lazyWithRetry(() =>
-  import("~/pages/explore").then((m) => ({ default: m.ConnectorDetailPage })),
-)
-const LazyPluginDetailPage = lazyWithRetry(() =>
-  import("~/pages/explore").then((m) => ({ default: m.PluginDetailPage })),
-)
-const LazySkillDetailPage = lazyWithRetry(() =>
-  import("~/pages/explore").then((m) => ({ default: m.SkillDetailPage })),
-)
-const LazyScheduledTasksPage = lazyWithRetry(() =>
-  import("~/pages/scheduled").then((m) => ({ default: m.ScheduledTasksPage })),
-)
-const LazyRoutineDetailPage = lazyWithRetry(() =>
-  import("~/pages/scheduled/RoutineDetailPage").then((m) => ({ default: m.RoutineDetailPage })),
+const LazyExplorePage = lazyChunk(loadExplore, (m) => m.ExplorePage)
+const LazyExploreCategoryPage = lazyChunk(loadExplore, (m) => m.ExploreCategoryPage)
+const LazyYourPluginsPage = lazyChunk(loadExplore, (m) => m.YourPluginsPage)
+const LazyConnectorDetailPage = lazyChunk(loadExplore, (m) => m.ConnectorDetailPage)
+const LazyPluginDetailPage = lazyChunk(loadExplore, (m) => m.PluginDetailPage)
+const LazySkillDetailPage = lazyChunk(loadExplore, (m) => m.SkillDetailPage)
+const LazyScheduledTasksPage = lazyChunk(loadRoutines, (m) => m.ScheduledTasksPage)
+const LazyRoutineDetailPage = lazyChunk(() =>
+  loadRoutineDetail().then((m) => ({ default: m.RoutineDetailPage })),
 )
 
 function PageSuspense({ children }: { readonly children: ReactNode }) {
@@ -90,15 +82,18 @@ function YukiBootSplash({ busy = false }: { readonly busy?: boolean }) {
 function AppRootLayout() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const { enabled: authEnabled, isLoaded, isSignedIn, backend, backendSyncing, userId } = useKikoAuth()
-  const [onboardingDone, setOnboardingDone] = useState(() => isOnboardingDone())
+  const auth = useKikoAuth()
+  const owner = cachedOwner(auth)
+  const flagUser = auth.userId ?? owner
+  const [completedFor, setCompletedFor] = useState<string | null>(null)
+  const flag = completedFor === flagUser ? "done" : onboardingFlag(flagUser)
+  const askBackend = auth.enabled && owner !== null && flag === "unknown"
+  const providers = useProvidersQuery(askBackend)
+  const backendVerdict = !askBackend || providers.data === undefined ? null : providers.data.some((provider) => provider.configured) ? "done" : "needed"
+  const [onboardingFor, setOnboardingFor] = useState<string | null>(null)
+  if (backendVerdict === "needed" && onboardingFor !== flagUser) setOnboardingFor(flagUser)
+  const [showedOnboarding, setShowedOnboarding] = useState(false)
   const [revealPhase, setRevealPhase] = useState<"idle" | "revealing" | "settled">("idle")
-
-  // Reset onboarding-done state whenever the signed-in account changes.
-  useEffect(() => {
-    setOnboardingDone(isOnboardingDone())
-    setRevealPhase("idle")
-  }, [userId])
 
   const handleNavigateThread = useCallback(
     (id: string) => {
@@ -112,7 +107,7 @@ function AppRootLayout() {
   )
 
   const handleOnboardingComplete = useCallback(() => {
-    setOnboardingDone(true)
+    setCompletedFor(flagUser)
     setRevealPhase("revealing")
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
@@ -122,33 +117,18 @@ function AppRootLayout() {
     window.setTimeout(() => {
       setRevealPhase("idle")
     }, 620)
-  }, [])
-
-  const [authTimedOut, setAuthTimedOut] = useState(false)
-
-  useEffect(() => {
-    if (!authEnabled || isLoaded) return
-    const t = window.setTimeout(() => setAuthTimedOut(true), 3500)
-    return () => window.clearTimeout(t)
-  }, [authEnabled, isLoaded])
+  }, [flagUser])
 
   const isCallbackRoute = pathname === "/connect/callback"
-  // While the control-plane sync verifies backend ownership, never mount AppShell.
-  const verifyingBackend = authEnabled && isLoaded && isSignedIn && backendSyncing
+  // Stale-while-revalidate: a returning user's app renders from cache at once; only a confirmed sign-out or another
+  // user's backend (BackendSync clears it) sends them to onboarding. Clerk loading never blocks or flips the app.
   const needsOnboarding =
-    authEnabled &&
-    (isCallbackRoute || !isSignedIn || !backend || backendSyncing || !onboardingDone)
-
-  // Only show a brief splash for returning users who already have a backend & finished onboarding.
-  // Brand-new users (no backend or !onboardingDone) see OnboardingOverlay IMMEDIATELY at t=0
-  // without blocking on Clerk CDN hydration.
-  if (authEnabled && !isLoaded && !authTimedOut && Boolean(backend) && onboardingDone && !isCallbackRoute) {
-    return <YukiBootSplash />
-  }
-
-  if (verifyingBackend && !isCallbackRoute) {
-    return <YukiBootSplash busy />
-  }
+    auth.enabled &&
+    (isCallbackRoute ||
+      owner === null ||
+      flag === "restart" ||
+      (flag === "unknown" && (onboardingFor === flagUser || (backendVerdict === null && showedOnboarding))))
+  if (needsOnboarding !== showedOnboarding) setShowedOnboarding(needsOnboarding)
 
   return (
     <TooltipProvider>
@@ -157,10 +137,9 @@ function AppRootLayout() {
           {!needsOnboarding && (
             <div
               className={cn(
-                "h-dvh w-full transition-[filter,transform,opacity] duration-[560ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
-                revealPhase === "revealing"
-                  ? "scale-[1.015] opacity-85 blur-[12px]"
-                  : "scale-100 opacity-100 blur-0",
+                // Opacity only: a full-screen blur and scale repaint every pixel on every frame of the reveal.
+                "h-dvh w-full transition-opacity duration-[560ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+                revealPhase === "revealing" ? "opacity-0" : "opacity-100",
               )}
             >
               <Suspense fallback={<YukiBootSplash />}>
@@ -179,7 +158,7 @@ function AppRootLayout() {
 
           {(needsOnboarding || revealPhase !== "idle") && (
             <OnboardingOverlay
-              key={userId ?? "signed-out"}
+              key={auth.userId ?? "signed-out"}
               exiting={!needsOnboarding}
               onComplete={handleOnboardingComplete}
               onNavigateExplore={() => void navigate({ to: "/explore" })}
@@ -217,6 +196,7 @@ function ConnectCallbackRoute() {
   const navigate = useNavigate()
   const { enabled: authEnabled } = useKikoAuth()
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- redirects through the router when auth is off and the callback has no flow
   useEffect(() => {
     // Without auth there is no onboarding flow to handle the callback; go home cleanly.
     if (!authEnabled) {
@@ -287,6 +267,7 @@ const explorePluginsRoute = createRoute({
 const exploreConnectorRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/explore/connectors/$id",
+  remountDeps: ({ params }) => params,
   component: () => (
     <PageSuspense>
       <LazyConnectorDetailPage />
@@ -298,6 +279,7 @@ const exploreConnectorRoute = createRoute({
 const explorePluginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/explore/plugins/$id",
+  remountDeps: ({ params, search }) => ({ params, search }),
   component: () => (
     <PageSuspense>
       <LazyPluginDetailPage />
@@ -350,6 +332,7 @@ const routinesRoute = createRoute({
 const routineDetailRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/routines/$id",
+  remountDeps: ({ params }) => params,
   component: () => (
     <PageSuspense>
       <LazyRoutineDetailPage />
@@ -358,10 +341,11 @@ const routineDetailRoute = createRoute({
 })
 
 // Routine detail with a selected run; RoutineDetailPage seeds its selected
-// run from params.runId (deep link).
+// run from params.runId (deep link) and remounts when the run changes.
 const routineRunRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/routines/$id/runs/$runId",
+  remountDeps: ({ params }) => params,
   component: () => (
     <PageSuspense>
       <LazyRoutineDetailPage />
@@ -393,9 +377,9 @@ const routeTree = rootRoute.addChildren([
 
 function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
   const chunkError = isChunkLoadError(error)
-  const title = chunkError ? "App updated in the background" : "Something went wrong"
+  const title = chunkError ? "Part of Yuki didn't load" : "Something went wrong"
   const detail = chunkError
-    ? "A newer version of Kiko was deployed. Reload to load the latest bundle."
+    ? chunkLoadState.reloadScheduled ? "Yuki was updated. Reloading…" : "A file didn't download. Check your connection, then reload."
     : error instanceof Error && error.message
       ? error.message
       : "An unexpected error occurred."
@@ -408,10 +392,10 @@ function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
           {chunkError ? (
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={() => reloadPage(chunkError ? "chunk-load-failed" : "crashed")}
               className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-primary-cta px-3.5 text-footnote text-on-primary-cta transition-opacity duration-fast hover:opacity-90"
             >
-              <RefreshCw className="size-3.5" />
+              <AppIcon icon={RefreshIcon} className="size-3.5" />
               <span>Reload</span>
             </button>
           ) : (
@@ -421,15 +405,15 @@ function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
                 onClick={reset}
                 className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-primary-cta px-3.5 text-footnote text-on-primary-cta transition-opacity duration-fast hover:opacity-90"
               >
-                <RotateCcw className="size-3.5" />
+                <AppIcon icon={ArrowTurnBackwardIcon} className="size-3.5" />
                 <span>Try again</span>
               </button>
               <button
                 type="button"
-                onClick={() => window.location.reload()}
+                onClick={() => reloadPage(chunkError ? "chunk-load-failed" : "crashed")}
                 className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-fill-ghost-selected px-3.5 text-footnote text-primary transition-colors duration-fast hover:bg-fill-control"
               >
-                <RefreshCw className="size-3.5" />
+                <AppIcon icon={RefreshIcon} className="size-3.5" />
                 <span>Reload</span>
               </button>
             </>

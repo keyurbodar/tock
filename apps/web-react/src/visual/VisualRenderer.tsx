@@ -1,7 +1,8 @@
+import { ArrowExpand01Icon, Cancel01Icon, SparklesIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import type { SurfaceDocument } from "@kiko/protocol/surface"
 import { isOpenUICode, parseInlineVisualBlock } from "@kiko/protocol/visual"
 import { Renderer, type LibraryActionEvent, type OpenUIError } from "@openuidev/react-lang"
-import { Maximize2, Sparkles, X } from "lucide-react"
 import {
   Component,
   useCallback,
@@ -13,11 +14,14 @@ import {
   type ReactNode,
 } from "react"
 import { createPortal } from "react-dom"
-import { toast } from "~/components/ui"
+import { toast } from "~/components/ui/toast"
 import { cn } from "~/lib/utils"
 import { kikoOpenUILibrary } from "./registry"
 import { createKikoToolProvider } from "./tool-provider"
 import { useVisualById } from "./visual-store"
+import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
+import { storedJson } from "../lib/web-storage"
 
 const PERSIST_STORAGE_KEY = "kiko.openui.state.v1"
 const MAX_PERSISTED_VISUALS = 60
@@ -31,41 +35,26 @@ function hashCodeKey(input: string): string {
   return `inline:${(h >>> 0).toString(36)}:${input.length}`
 }
 
+const PersistedVisuals = Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Unknown))
+const NO_PERSISTED_VISUALS: typeof PersistedVisuals.Type = {}
+const persistedVisuals = storedJson(PERSIST_STORAGE_KEY, PersistedVisuals, NO_PERSISTED_VISUALS)
+
 function readPersistedState(key: string | null): Record<string, unknown> | undefined {
-  if (!key || typeof window === "undefined") return undefined
-  try {
-    const raw = window.localStorage.getItem(PERSIST_STORAGE_KEY)
-    if (!raw) return undefined
-    const map = JSON.parse(raw) as Record<string, Record<string, unknown>>
-    const entry = map?.[key]
-    return entry && typeof entry === "object" && !Array.isArray(entry) ? entry : undefined
-  } catch {
-    return undefined
-  }
+  return key ? persistedVisuals.read()[key] : undefined
 }
 
 function writePersistedState(key: string | null, state: Record<string, unknown>): void {
-  if (!key || typeof window === "undefined") return
-  try {
-    const raw = window.localStorage.getItem(PERSIST_STORAGE_KEY)
-    const map: Record<string, Record<string, unknown>> = raw ? JSON.parse(raw) : {}
-    delete map[key]
-    map[key] = state
-    const keys = Object.keys(map)
-    if (keys.length > MAX_PERSISTED_VISUALS) {
-      for (const oldKey of keys.slice(0, keys.length - MAX_PERSISTED_VISUALS)) {
-        delete map[oldKey]
-      }
-    }
-    window.localStorage.setItem(PERSIST_STORAGE_KEY, JSON.stringify(map))
-  } catch {
-    // Ignore quota / privacy mode storage errors
-  }
+  if (!key) return
+  const map = { ...persistedVisuals.read() }
+  delete map[key]
+  map[key] = state
+  const keys = Object.keys(map)
+  for (const oldKey of keys.slice(0, Math.max(0, keys.length - MAX_PERSISTED_VISUALS))) delete map[oldKey]
+  persistedVisuals.write(map)
 }
 
 export interface VisualActionCallbacks {
   readonly onSend?: (text: string) => void
-  readonly onOpenArtifact?: (artifactId: string, title?: string) => void
   readonly onOpenFile?: (target: { readonly id?: string; readonly path?: string; readonly title?: string }) => void
 }
 
@@ -139,8 +128,8 @@ function formatFormStateSummary(
   for (const [key, raw] of Object.entries(target)) {
     if (key.startsWith("$")) continue
     const value =
-      typeof raw === "object" && raw !== null && "value" in raw
-        ? (raw as { value: unknown }).value
+      Predicate.hasProperty(raw, "value")
+        ? raw.value
         : raw
     if (value === undefined || value === null || value === "") continue
     const formatted = Array.isArray(value)
@@ -171,12 +160,11 @@ export function VisualRenderer({
   visualId,
   isStreaming = false,
   onSend,
-  onOpenArtifact,
   onOpenFile,
   className,
 }: VisualRendererProps) {
-  const callbacksRef = useRef({ onSend, onOpenArtifact, onOpenFile })
-  callbacksRef.current = { onSend, onOpenArtifact, onOpenFile }
+  const callbacksRef = useRef({ onSend, onOpenFile })
+  callbacksRef.current = { onSend, onOpenFile }
 
   const toolProvider = useMemo(() => createKikoToolProvider(), [])
 
@@ -200,6 +188,7 @@ export function VisualRenderer({
   // state captured on first mount.
   const prevSpecRef = useRef(specVersion)
   const prevInitialStateRef = useRef(initialState)
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- restores persisted visual state from storage when the spec version or its data changes
   useEffect(() => {
     const versionChanged = prevSpecRef.current !== specVersion
     const dataChanged = prevInitialStateRef.current !== initialState
@@ -212,6 +201,7 @@ export function VisualRenderer({
     else setLiveState(initialState ? { ...initialState } : undefined)
   }, [specVersion, initialState, persistKey])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window Escape listener closes the expanded visual
   useEffect(() => {
     if (!expanded) return
     const onKey = (e: KeyboardEvent) => {
@@ -267,14 +257,6 @@ export function VisualRenderer({
           const title = typeof params.title === "string" ? params.title : undefined
           if (path || fileId) {
             callbacksRef.current.onOpenFile?.({ id: fileId, path, title })
-          }
-          break
-        }
-        case "OpenArtifact": {
-          const artifactId = typeof params.artifactId === "string" ? params.artifactId.trim() : ""
-          const title = typeof params.title === "string" ? params.title : undefined
-          if (artifactId) {
-            callbacksRef.current.onOpenArtifact?.(artifactId, title)
           }
           break
         }
@@ -352,7 +334,7 @@ export function VisualRenderer({
             aria-label="Expand visual"
             className="absolute top-2 right-2 z-10 inline-flex size-7 cursor-pointer items-center justify-center rounded-lg bg-surface-panel/90 text-secondary opacity-0 shadow-panel-sm backdrop-blur-sm transition-opacity hover:bg-fill-ghost-selected hover:text-primary group-hover/viz:opacity-100 focus-visible:opacity-100"
           >
-            <Maximize2 className="size-3.5" />
+            <AppIcon icon={ArrowExpand01Icon} className="size-3.5" />
           </button>
         ) : null}
 
@@ -370,7 +352,7 @@ export function VisualRenderer({
                   onClick={handleAskFix}
                   className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md bg-fill-ghost-selected px-2 text-caption font-medium text-primary hover:bg-fill-control"
                 >
-                  <Sparkles className="size-3" />
+                  <AppIcon icon={SparklesIcon} className="size-3" />
                   <span>Ask Yuki to fix</span>
                 </button>
               ) : null}
@@ -407,7 +389,7 @@ export function VisualRenderer({
                     aria-label="Close expanded visual"
                     className="inline-flex size-7 cursor-pointer items-center justify-center rounded-lg bg-fill-ghost-hover text-secondary hover:bg-fill-ghost-selected hover:text-primary"
                   >
-                    <X className="size-4" />
+                    <AppIcon icon={Cancel01Icon} className="size-4" />
                   </button>
                 </div>
                 {renderEngine}
@@ -464,7 +446,6 @@ export interface LiveVisualCardProps extends VisualActionCallbacks {
 export function LiveVisualCard({
   surface,
   onSend,
-  onOpenArtifact,
   onOpenFile,
   className,
 }: LiveVisualCardProps) {
@@ -490,7 +471,6 @@ export function LiveVisualCard({
         visualId={effective.id}
         isStreaming={Boolean(effective.streaming)}
         onSend={onSend}
-        onOpenArtifact={onOpenArtifact}
         onOpenFile={onOpenFile}
         className={className}
       />
@@ -524,7 +504,6 @@ export function InlineVisualBlock({
   language = "openui",
   isStreaming = false,
   onSend,
-  onOpenArtifact,
   onOpenFile,
 }: InlineVisualBlockProps) {
   const trimmed = code.trim()
@@ -547,7 +526,6 @@ export function InlineVisualBlock({
         specVersion={code.length}
         isStreaming={isStreaming}
         onSend={onSend}
-        onOpenArtifact={onOpenArtifact}
         onOpenFile={onOpenFile}
       />
     )
@@ -568,7 +546,6 @@ export function InlineVisualBlock({
         specVersion={parsed.openui.length}
         isStreaming={false}
         onSend={onSend}
-        onOpenArtifact={onOpenArtifact}
         onOpenFile={onOpenFile}
       />
     )
@@ -582,4 +559,3 @@ export function InlineVisualBlock({
   )
 }
 
-export default VisualRenderer

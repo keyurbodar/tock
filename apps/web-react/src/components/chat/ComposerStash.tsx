@@ -1,7 +1,8 @@
-import { useEffect, useState, type KeyboardEvent } from "react"
+import { Bookmark01Icon, Cancel01Icon, File02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
+import { useState, type KeyboardEvent } from "react"
 import type { PromptStashEntry } from "@kiko/client/chat/promptStash"
 import { stashSnippet } from "@kiko/client/chat/promptStash"
-import { Bookmark, FileText, X } from "lucide-react"
 import { buttonClass } from "~/components/ui/button"
 import { menuItemClass, menuPopupClass, menuViewportClass } from "~/components/ui/menu"
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover"
@@ -44,12 +45,13 @@ export function ComposerStash({
   readonly onRestore: (entry: PromptStashEntry) => void
   readonly onDelete: (entry: PromptStashEntry) => void
 }) {
-  const [highlightedIndex, setHighlightedIndex] = useState(0)
+  const [highlight, setHighlightedIndex] = useState(0)
+  const highlightedIndex = Math.min(highlight, Math.max(0, entries.length - 1))
 
-  useEffect(() => {
-    if (entries.length === 0) onOpenChange(false)
-    else if (highlightedIndex >= entries.length) setHighlightedIndex(entries.length - 1)
-  }, [entries.length, highlightedIndex, onOpenChange])
+  const remove = (entry: PromptStashEntry) => {
+    onDelete(entry)
+    if (entries.length === 1) onOpenChange(false)
+  }
 
   const handleListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (entries.length === 0) return
@@ -74,7 +76,7 @@ export function ComposerStash({
       const target = entries[highlightedIndex]
       if (!target) return
       event.preventDefault()
-      onDelete(target)
+      remove(target)
     }
   }
 
@@ -88,7 +90,7 @@ export function ComposerStash({
         >
           <ComposerBannerRow>
             <ComposerBannerIcon>
-              <Bookmark className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={Bookmark01Icon} className="size-3.5" aria-hidden="true" />
             </ComposerBannerIcon>
             <ComposerBannerContent>Stash</ComposerBannerContent>
             <ComposerBannerActions>
@@ -128,7 +130,7 @@ export function ComposerStash({
                 onClick={() => onRestore(item)}
                 className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left text-inherit"
               >
-                <FileText className="size-4 shrink-0 text-secondary" aria-hidden="true" />
+                <AppIcon icon={File02Icon} className="size-4 shrink-0 text-secondary" aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate">
                   {stashSnippet({ ...item, prompt: plainText(item.prompt) }) || plainText(stashSnippet(item)) || "(empty)"}
                 </span>
@@ -144,10 +146,10 @@ export function ComposerStash({
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
                   event.stopPropagation()
-                  onDelete(item)
+                  remove(item)
                 }}
               >
-                <X className="size-3.5" aria-hidden="true" />
+                <AppIcon icon={Cancel01Icon} className="size-3.5" aria-hidden="true" />
               </button>
             </div>
           ))}

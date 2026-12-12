@@ -1,7 +1,7 @@
 import { formatMention } from "@kiko/protocol"
 
-export const COMPOSER_MENTION_DRAG_TYPE = "application/x-t3code-composer-mention"
-export const KIKO_TREE_DRAG_TYPE = "application/x-kiko-tree-item"
+const COMPOSER_MENTION_DRAG_TYPE = "application/x-t3code-composer-mention"
+const KIKO_TREE_DRAG_TYPE = "application/x-kiko-tree-item"
 
 export interface TreeDragItemPayload {
   readonly source: "workspace" | "file"

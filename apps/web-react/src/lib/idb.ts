@@ -1,7 +1,5 @@
 import {
   CACHE_SCHEMA_VERSION,
-  DB_NAME,
-  DB_VERSION,
   executeStorageOp,
   type AppendEntriesOptions,
   type BootSnapshotResult,
@@ -13,7 +11,7 @@ import {
   type ThreadStreamCursor,
 } from "./storage-worker"
 
-export { CACHE_SCHEMA_VERSION, DB_NAME, DB_VERSION }
+export { CACHE_SCHEMA_VERSION,   }
 export type { AppendEntriesOptions, BootSnapshotResult, StoreName, ThreadMetaRecord, ThreadStreamCursor }
 
 interface PendingRequest {
@@ -25,21 +23,6 @@ let worker: Worker | null = null
 let workerUnavailable = false
 let nextRequestId = 1
 const pending = new Map<number, PendingRequest>()
-
-export function resetIdbWorkerForTests(): void {
-  const active = worker
-  worker = null
-  workerUnavailable = false
-  nextRequestId = 1
-  pending.clear()
-  if (active) {
-    try {
-      active.terminate()
-    } catch {
-      // Ignore terminate failures in test cleanup.
-    }
-  }
-}
 
 function fallbackAllPending(): void {
   const inflight = [...pending.values()]
@@ -55,13 +38,7 @@ function disableWorkerAndFallback(): void {
   workerUnavailable = true
   const active = worker
   worker = null
-  if (active) {
-    try {
-      active.terminate()
-    } catch {
-      // Ignore terminate failures on already-broken workers.
-    }
-  }
+  active?.terminate()
   fallbackAllPending()
 }
 
@@ -125,7 +102,6 @@ export const idb = {
   put: (store: StoreName, key: string, value: unknown) => dispatch<unknown>({ kind: "put", store, key, value }, undefined),
   del: (store: StoreName, key: string) => dispatch<unknown>({ kind: "del", store, key }, undefined),
   all: <T>(store: StoreName) => dispatch<T[]>({ kind: "all", store }, []),
-  entries: <T>(store: StoreName, limit = 64) => dispatch<Array<readonly [string, T]>>({ kind: "entries", store, limit }, []),
 
   // IDB v3 fast-path APIs
   bootSnapshot: <TSession = unknown, TOutbox = unknown, TEntry = unknown>(activeThreadId?: string, tailLimit?: number) =>

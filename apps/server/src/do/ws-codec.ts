@@ -1,5 +1,10 @@
+import * as Cause from "effect/Cause"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
-import { RpcProtocol, type AppEvent, type ChatEvent, type RequestTag } from "@kiko/protocol"
+import { RpcProtocol, type AppEvent, type ChatEvent, type RequestTag, type UnaryTag } from "@kiko/protocol"
+import type { PiError } from "./DoInstance.js"
 
 export const OWNER_WS_TAG = "kiko-owner"
 
@@ -25,11 +30,13 @@ export interface ChatSubscribePayload {
   readonly seq?: number
 }
 
+/** What a socket's frames ask the DO for; each may fail with anything, which the socket gets back as a failure frame. */
 export interface HibernatableRpcCommands {
-  readonly request: (tag: RequestTag, payload: Record<string, unknown>) => Promise<unknown>
-  readonly subscribeChat: (ws: WebSocket, requestId: RpcRequestId, payload: ChatSubscribePayload) => Promise<void>
-  readonly subscribeEvents: (ws: WebSocket, requestId: RpcRequestId) => void
-  readonly unsubscribe: (ws: WebSocket, requestId: RpcRequestId) => void
+  /** A unary method; a refusal arrives as a defect carrying the Error the RPC server answered with. */
+  readonly request: (tag: UnaryTag, payload: Record<string, unknown>) => Effect.Effect<unknown>
+  readonly subscribeChat: (ws: WebSocket, requestId: RpcRequestId, payload: ChatSubscribePayload) => Effect.Effect<void, PiError>
+  readonly subscribeEvents: (ws: WebSocket, requestId: RpcRequestId) => Effect.Effect<void>
+  readonly unsubscribe: (ws: WebSocket, requestId: RpcRequestId) => Effect.Effect<void>
 }
 
 const ENVELOPE = new Set(["Request", "Ack", "Interrupt", "Ping", "Eof"])
@@ -47,15 +54,12 @@ const asText = (data: unknown): string | null => {
   return null
 }
 
-const asRecord = (value: unknown): Record<string, unknown> | null =>
-  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null
-
 const isRequestId = (value: unknown): value is RpcRequestId =>
   typeof value === "string" || typeof value === "number"
 
 const frameProblem = (frame: unknown): { readonly id: RpcRequestId } | null => {
-  const value = asRecord(frame)
-  if (value === null) return { id: "invalid_frame" }
+  if (!Predicate.isObject(frame)) return { id: "invalid_frame" }
+  const value = frame
   const id: RpcRequestId = isRequestId(value.id) ? value.id : "invalid_frame"
   if (typeof value._tag !== "string" || !ENVELOPE.has(value._tag)) return { id }
   if (value._tag === "Request" && (!isRequestId(value.id) || typeof value.tag !== "string" || !RpcProtocol.requests.has(value.tag))) {
@@ -192,38 +196,63 @@ const errorDetails = (cause: unknown): { readonly code: string; readonly message
   message: cause instanceof Error ? cause.message : String(cause),
 })
 
-export const dispatchWebSocketMessage = async (
-  ws: WebSocket,
-  raw: string | ArrayBuffer,
-  commands: HibernatableRpcCommands,
-): Promise<void> => {
+/** The frames a socket message carries, or undefined when it was answered already (ping, garbage, a bad envelope). */
+const readFrames = (ws: WebSocket, raw: string | ArrayBuffer): ReadonlyArray<Record<string, unknown>> | undefined => {
   const text = asText(raw)
   if (text === null) {
     safeSend(ws, encodeRefused("invalid_frame"))
-    return
+    return undefined
   }
   if (text === "ping") {
     safeSend(ws, "pong")
-    return
+    return undefined
   }
-
   let decoded: unknown
   try {
     decoded = JSON.parse(text)
   } catch {
     safeSend(ws, encodeRefused("invalid_frame"))
-    return
+    return undefined
   }
-
   const frames = Array.isArray(decoded) ? decoded : [decoded]
   const problem = frames.map(frameProblem).find((held) => held !== null)
   if (problem) {
     safeSend(ws, encodeRefused(problem.id))
+    return undefined
+  }
+  return frames as ReadonlyArray<Record<string, unknown>>
+}
+
+/** A request frame's payload, decoded with its method's schema, or why it could not be. */
+const decodePayload = (tag: RequestTag, raw: unknown): { readonly payload: Record<string, unknown> } | { readonly problem: string } => {
+  try {
+    const decode = payloadDecoders.get(tag)
+    const parsed = decode ? decode(raw ?? {}) : (raw ?? {})
+    if (!Predicate.isObject(parsed)) throw new Error("RPC payload must be an object")
+    return { payload: parsed }
+  } catch (cause) {
+    return { problem: cause instanceof Error ? cause.message : String(cause) }
+  }
+}
+
+/** Answers a request with its exit: the value it succeeded with, or the code and message of what failed (or died). */
+const answer = <A, E>(ws: WebSocket, id: RpcRequestId, exit: Exit.Exit<A, E>, encode: (value: A) => string): void => {
+  if (Exit.isSuccess(exit)) {
+    safeSend(ws, encode(exit.value))
     return
   }
+  const err = errorDetails(Cause.squash(exit.cause))
+  safeSend(ws, encodeFailure(id, err.code, err.message))
+}
 
-  for (const rawFrame of frames) {
-    const frame = rawFrame as Record<string, unknown>
+export const dispatchWebSocketMessage = Effect.fn("Socket.dispatch")(function* (
+  ws: WebSocket,
+  raw: string | ArrayBuffer,
+  commands: HibernatableRpcCommands,
+) {
+  const frames = readFrames(ws, raw)
+  if (frames === undefined) return
+  for (const frame of frames) {
     switch (frame._tag) {
       case "Ping": {
         safeSend(ws, encodePong())
@@ -235,7 +264,7 @@ export const dispatchWebSocketMessage = async (
       }
       case "Interrupt": {
         if (isRequestId(frame.requestId)) {
-          commands.unsubscribe(ws, frame.requestId)
+          yield* commands.unsubscribe(ws, frame.requestId)
           safeSend(ws, encodeInterruptExit(frame.requestId))
         }
         break
@@ -245,53 +274,25 @@ export const dispatchWebSocketMessage = async (
         const tag = frame.tag as RequestTag
         const isNotification = frame.isNotification === true
         const discard = frame.discard === true
-        const decodePayload = payloadDecoders.get(tag)
-        let payload: Record<string, unknown>
-        try {
-          const parsed = decodePayload ? decodePayload(frame.payload ?? {}) : (frame.payload ?? {})
-          const record = asRecord(parsed)
-          if (record === null) throw new Error("RPC payload must be an object")
-          payload = record
-        } catch (cause) {
-          if (!isNotification) {
-            safeSend(ws, encodeFailure(id, "invalid_payload", cause instanceof Error ? cause.message : String(cause)))
-          }
+        const decoded = decodePayload(tag, frame.payload)
+        if ("problem" in decoded) {
+          if (!isNotification) safeSend(ws, encodeFailure(id, "invalid_payload", decoded.problem))
           break
         }
-
         if (tag === "chat.subscribe") {
-          try {
-            await commands.subscribeChat(ws, id, payload as ChatSubscribePayload)
-          } catch (cause) {
-            const err = errorDetails(cause)
-            safeSend(ws, encodeFailure(id, err.code, err.message))
-          }
+          const exit = yield* Effect.exit(commands.subscribeChat(ws, id, decoded.payload as ChatSubscribePayload))
+          if (Exit.isFailure(exit)) answer(ws, id, exit, () => "")
           break
         }
-
         if (tag === "events.subscribe") {
-          try {
-            commands.subscribeEvents(ws, id)
-          } catch (cause) {
-            const err = errorDetails(cause)
-            safeSend(ws, encodeFailure(id, err.code, err.message))
-          }
+          const exit = yield* Effect.exit(commands.subscribeEvents(ws, id))
+          if (Exit.isFailure(exit)) answer(ws, id, exit, () => "")
           break
         }
-
-        try {
-          const result = await commands.request(tag, payload)
-          if (!isNotification) {
-            safeSend(ws, encodeSuccess(id, discard ? undefined : result))
-          }
-        } catch (cause) {
-          if (!isNotification) {
-            const err = errorDetails(cause)
-            safeSend(ws, encodeFailure(id, err.code, err.message))
-          }
-        }
+        const exit = yield* Effect.exit(commands.request(tag, decoded.payload))
+        if (!isNotification) answer(ws, id, exit, (result) => encodeSuccess(id, discard ? undefined : result))
         break
       }
     }
   }
-}
+})

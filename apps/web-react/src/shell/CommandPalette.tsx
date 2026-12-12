@@ -1,16 +1,9 @@
+import { KeyboardIcon, PaintBoardIcon, PencilEdit02Icon, Search01Icon, Settings01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { MAIN_THREAD_ID } from "@kiko/protocol"
-import { Keyboard, Palette, Search, Settings, SquarePen } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
-import {
-  CommandDialog,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandShortcut,
-  Orb,
-} from "~/components/ui"
+import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "~/components/ui/command"
+import { Orb } from "~/components/ui/orb"
 import { MAIN_CHAT_NAME, getChatDisplayTitle, isEmptyDraftChat } from "~/lib/chat-identity"
 import { dirOf } from "~/lib/dir"
 import { glyphOf } from "~/lib/glyph"
@@ -28,6 +21,7 @@ import {
 } from "~/state/app-store"
 import { useSessionSearchQuery } from "~/state/queries"
 import { useWorkspaceStore } from "~/state/workspace-store"
+import { NO_ITEMS } from "~/lib/no-items"
 
 export interface CommandPaletteProps {
   readonly onNavigateThread: (id: string) => void
@@ -51,6 +45,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
   const [query, setQuery] = useState("")
   const [now, setNow] = useState(() => Date.now())
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a one-minute clock for relative times while the palette is open
   useEffect(() => {
     if (!open) {
       setQuery("")
@@ -64,6 +59,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
   const sessions = useSessions()
   // Debounce the server search (~120ms) so typing doesn't spam RPCs.
   const [debouncedQuery, setDebouncedQuery] = useState("")
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- debounce timer for the server search query
   useEffect(() => {
     if (!open) {
       setDebouncedQuery("")
@@ -74,7 +70,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
   }, [query, open])
   const sessionSearch = useSessionSearchQuery(debouncedQuery, open)
   // Ignore stale placeholder data from a previous query.
-  const searchData = sessionSearch.isPlaceholderData ? [] : (sessionSearch.data ?? [])
+  const searchData = sessionSearch.isPlaceholderData ? NO_ITEMS : (sessionSearch.data ?? NO_ITEMS)
 
   const trimmedQuery = query.trim()
   const typed = trimmedQuery.length > 0
@@ -137,7 +133,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
         value={query}
         onValueChange={setQuery}
         autoFocus
-        icon={<Search className="size-4" />}
+        icon={<AppIcon icon={Search01Icon} className="size-4" />}
         aria-label="Search or run a command"
         placeholder="Search or run a command"
       />
@@ -167,7 +163,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
             onSelect={() => navigateChannel(createChannel(""))}
           >
             <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
-              <SquarePen className="size-4" />
+              <AppIcon icon={PencilEdit02Icon} className="size-4" />
             </span>
             <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
               <span className="truncate" dir="auto">
@@ -183,7 +179,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
             onSelect={() => runAndClose(() => applyTheme("moss"))}
           >
             <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
-              <Palette className="size-4" />
+              <AppIcon icon={PaintBoardIcon} className="size-4" />
             </span>
             <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
               <span className="truncate">Theme: Moss</span>
@@ -199,7 +195,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
             onSelect={() => runAndClose(() => applyTheme("lighter"))}
           >
             <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
-              <Palette className="size-4" />
+              <AppIcon icon={PaintBoardIcon} className="size-4" />
             </span>
             <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
               <span className="truncate">Theme: Lighter</span>
@@ -221,7 +217,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
             }
           >
             <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
-              <Palette className="size-4" />
+              <AppIcon icon={PaintBoardIcon} className="size-4" />
             </span>
             <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
               <span className="truncate">Cycle bubble strength ({getStoredBubbleStrength()})</span>
@@ -234,7 +230,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
             onSelect={() => runAndClose(() => openSettings("general"))}
           >
             <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
-              <Settings className="size-4" />
+              <AppIcon icon={Settings01Icon} className="size-4" />
             </span>
             <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
               <span className="truncate" dir="auto">
@@ -250,7 +246,7 @@ export function CommandPalette({ onNavigateThread }: CommandPaletteProps) {
             onSelect={() => runAndClose(() => setShortcutsOpen(true))}
           >
             <span className="flex h-5 shrink-0 items-center self-start pt-0.5">
-              <Keyboard className="size-4" />
+              <AppIcon icon={KeyboardIcon} className="size-4" />
             </span>
             <span className="flex min-w-0 flex-1 items-center gap-1.5 text-body text-primary">
               <span className="truncate" dir="auto">

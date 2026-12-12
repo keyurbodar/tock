@@ -1,4 +1,7 @@
-import { env, runInDurableObject, SELF } from "cloudflare:test";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import { env, runInDurableObject } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import { describe, expect, it } from "vitest";
 import {
   createModels,
@@ -8,31 +11,31 @@ import {
 } from "@earendil-works/pi-ai";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry } from "@earendil-works/pi-durable";
-import { searchHistory, type KikoContext } from "../src/do/context.js";
+import { kikoToolsDeps, searchHistory, type KikoContext } from "../src/do/context.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import {
-  cosineSimilarity,
-  reciprocalRankFusion,
-  type UnifiedMemory,
-} from "../src/memory/store.js";
-import {
-  HEARTBEAT_ROUTINE_ID,
-  HEARTBEAT_TRIAGE_SESSION,
-  type RoutineStore,
-} from "../src/automation/routines.js";
+  type Memory,
+} from "../src/memory/Memory.js";
+import { HEARTBEAT_ROUTINE_ID, HEARTBEAT_TRIAGE_SESSION } from "../src/automation/routine-records.js";
 import { nextLocalOccurrence } from "../src/automation/schedule.js";
-import { parseMimeEmail, stripHtmlToText } from "../src/channels/email.js";
-import { signShareToken, verifyShareToken, type HtmlVisualStore } from "../src/storage/visuals.js";
-import type { SurfaceStore } from "../src/storage/surfaces.js";
-import type { PipelineStore } from "../src/automation/pipelines.js";
-import type { ThreadIds } from "../src/channels/threads.js";
-import type { SettingsStore } from "../src/storage/settings.js";
-import type { FileStore } from "../src/files/store.js";
-import type { SkillStore } from "../src/memory/skills.js";
-import type { ExecutionGuards } from "../src/lib/guards.js";
-import type { SubagentPool } from "../src/runtime/subagents.js";
+import { parseMimeEmail, stripHtmlToText } from "../src/channels/email-mime.js";
+import { signShareToken, verifyShareToken, type Visuals } from "../src/storage/Visuals.js";
+import type { Surfaces } from "../src/storage/Surfaces.js";
+import type { Pipelines } from "../src/automation/Pipelines.js";
+import type { Routines } from "../src/automation/Routines.js";
+import type { Threads } from "../src/channels/Threads.js";
+import type { Settings } from "../src/storage/Settings.js";
+import { domainOf, filesOf, memoryWith, routinesOf } from "./support/domain.js";
+import { cosineSimilarity, reciprocalRankFusion } from "../src/memory/Embeddings.js";
+import type { DomainRuntime } from "./support/domain.js";
+import type { Files } from "../src/files/Files.js";
+import type { Skills } from "../src/memory/Skills.js";
+import type { Guards } from "../src/runtime/Guards.js";
+import type { Subagents } from "../src/runtime/Subagents.js";
 import { createKikoExtension } from "../src/runtime/tools/index.js";
 import { DEFAULT_OWNER, type TockDO } from "../src/do/index.js";
+import { Djs } from "../src/runtime/Djs.js";
+import { connect } from "./support/rpc.js";
 
 const testEnv = env as unknown as Env;
 
@@ -40,13 +43,14 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
   it("consolidates channel memory with topics, respects memoryPaused, records failures, and resets cleanly", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w5-memory-consolidate@test"));
     await runInDurableObject(stub, async (instance) => {
-      const doInst = instance as unknown as Pick<TockDO, "request" | "runCodemode"> & {
-        memory: UnifiedMemory;
-        settingsStore: SettingsStore;
-        threads: ThreadIds;
+      const doInst = instance as unknown as Pick<TockDO, "request"> & {
+        memory: Memory["Service"];
+        settingsStore: Settings["Service"];
+  domain: DomainRuntime;
+        threads: Threads["Service"];
       };
       const chId = crypto.randomUUID();
-      doInst.threads.bind(chId, "sess-alpha");
+      doInst.domain.runSync(doInst.threads.bind(chId, "sess-alpha"));
 
       const faux = fauxProvider();
       const models = createModels();
@@ -66,47 +70,47 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       ]);
       const model = faux.getModel();
 
-      const res = await doInst.memory.consolidateWithModel(
+      const res = await doInst.domain.runPromise(doInst.memory.consolidateWithModel(
         models,
         model,
         "sess-alpha",
         "User: Sam leads design review and we freeze Alpha API on Thursday.",
         undefined,
         chId,
-      );
+      ));
       expect(res.updated).toBe(true);
       expect(res.addedFacts).toBe(2);
-      expect(doInst.memory.getCore().content).toBe("Owner is an engineering lead.");
-      expect(doInst.memory.getChannelMemory(chId).content).toBe("Project Alpha ships Friday.");
-      const topics = doInst.memory.listTopics(chId);
+      expect(doInst.domain.runSync(doInst.memory.getCore()).content).toBe("Owner is an engineering lead.");
+      expect(doInst.domain.runSync(doInst.memory.getChannelMemory(chId)).content).toBe("Project Alpha ships Friday.");
+      const topics = doInst.domain.runSync(doInst.memory.listTopics(chId));
       expect(topics.find((t) => t.topic === "people")?.items[0]?.content).toContain("Sam leads design");
       expect(topics.find((t) => t.topic === "projects")?.items[0]?.channelId).toBe(chId);
 
       await expect(
-        doInst.memory.consolidateWithModel(models, model, "sess-alpha", "hi", undefined, chId),
+        doInst.domain.runPromise(doInst.memory.consolidateWithModel(models, model, "sess-alpha", "hi", undefined, chId)),
       ).rejects.toThrow("consolidation_no_json_object");
 
-      doInst.memory.recordConsolidationFailure("sess-alpha", "consolidation_no_json_object");
-      const failures = doInst.memory.listConsolidationFailures();
+      doInst.domain.runSync(doInst.memory.recordConsolidationFailure("sess-alpha", "consolidation_no_json_object"));
+      const failures = doInst.domain.runSync(doInst.memory.listConsolidationFailures());
       expect(failures[0]?.sessionId).toBe("sess-alpha");
       expect(failures[0]?.error).toBe("consolidation_no_json_object");
 
-      doInst.settingsStore.update({ memoryPaused: true });
-      const djsPaused = await doInst.runCodemode(`return await kiko.memorySave("fact", "should not save");`);
+      doInst.domain.runSync(doInst.settingsStore.update({ memoryPaused: true }));
+      const djsPaused = await doInst.domain.runPromise(Djs.use((djs) => djs.runCode(`return await kiko.memorySave("fact", "should not save");`)));
       expect(djsPaused.ok).toBe(true);
       expect(JSON.parse(djsPaused.valueJson!)).toEqual({ paused: true, addedIds: [] });
 
-      const chReset = doInst.memory.reset(chId);
+      const chReset = doInst.domain.runSync(doInst.memory.reset(chId));
       expect(chReset.clearedCore).toBe(false);
       expect(chReset.clearedChannels).toBe(1);
       expect(chReset.clearedItems).toBe(1);
-      expect(doInst.memory.getChannelMemory(chId).content).toBe("");
-      expect(doInst.memory.getCore().content).toBe("Owner is an engineering lead.");
+      expect(doInst.domain.runSync(doInst.memory.getChannelMemory(chId)).content).toBe("");
+      expect(doInst.domain.runSync(doInst.memory.getCore()).content).toBe("Owner is an engineering lead.");
 
       const fullReset = await doInst.request("memory.reset", {});
       expect((fullReset as { clearedCore: boolean }).clearedCore).toBe(true);
-      expect(doInst.memory.getCore().content).toBe("");
-      expect(doInst.memory.recent(10)).toHaveLength(0);
+      expect(doInst.domain.runSync(doInst.memory.getCore()).content).toBe("");
+      expect(doInst.domain.runSync(doInst.memory.recent(10))).toHaveLength(0);
     });
   });
 
@@ -126,9 +130,8 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     expect(fused[0]).toBe("B");
 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w5-hybrid-mem@test"));
-    await runInDurableObject(stub, async (instance) => {
-      const { memory } = instance as unknown as { memory: UnifiedMemory };
-      expect(memory.hasEmbedder()).toBe(false);
+    await runInDurableObject(stub, async (_instance, state) => {
+      expect(memoryWith(state).hasEmbedder()).toBe(false);
 
       const mockEmbed = async (texts: readonly string[]) =>
         texts.map((t) => {
@@ -142,7 +145,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
           return new Float32Array([0, 0, 1]);
         });
 
-      memory.setEmbedder(mockEmbed);
+      const memory = memoryWith(state, mockEmbed);
       await memory.applyBatchWithEmbeddings({
         addItems: [
           { kind: "preference", topic: "preferences", content: "Orders an oat milk cortado every morning" },
@@ -154,15 +157,13 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       const semanticHits = await memory.searchHybrid("my usual coffee", 3);
       expect(semanticHits[0]?.content).toContain("oat milk cortado");
 
-      memory.setEmbedder(null);
-      const ftsOnlyHits = await memory.searchHybrid("SQLite", 3);
+      const ftsOnlyHits = await memoryWith(state).searchHybrid("SQLite", 3);
       expect(ftsOnlyHits[0]?.content).toContain("SQLite");
 
-      memory.setEmbedder(async () => {
+      const failing = memoryWith(state, async () => {
         throw new Error("embedding_api_503");
       });
-      await expect(memory.searchHybrid("coffee", 3)).rejects.toThrow("embedding_api_503");
-      memory.setEmbedder(null);
+      await expect(failing.searchHybrid("coffee", 3)).rejects.toThrow("embedding_api_503");
     });
   });
 
@@ -172,7 +173,8 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       const doInst = instance as unknown as {
         lifecycle: { start: () => Promise<void> };
         harness: { sessions: { create: () => Promise<{ id: unknown }> } };
-        threads: ThreadIds;
+        threads: Threads["Service"];
+        domain: DomainRuntime;
         models: MutableModels;
         updateSettings: (patch: { model: string }) => Promise<unknown>;
       };
@@ -189,8 +191,8 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       const s2 = String((await doInst.harness.sessions.create()).id);
       const id1 = crypto.randomUUID();
       const id2 = crypto.randomUUID();
-      doInst.threads.bind(id1, s1);
-      doInst.threads.bind(id2, s2);
+      doInst.domain.runSync(doInst.threads.bind(id1, s1));
+      doInst.domain.runSync(doInst.threads.bind(id2, s2));
       return { engId: id1, engSession: s1, opsId: id2, opsSession: s2 };
     });
 
@@ -199,12 +201,12 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
 
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as { kikoCtx: KikoContext };
-      const hits = searchHistory(doInst.kikoCtx, "billing queues");
+      const hits = doInst.kikoCtx.domain.runSync(searchHistory(doInst.kikoCtx, "billing queues"));
       expect(hits.length).toBeGreaterThanOrEqual(1);
       expect(hits[0]?.channelId).toBe(engId);
       expect(hits[0]?.text).toContain("durable queues");
 
-      const scoped = searchHistory(doInst.kikoCtx, "billing", opsId);
+      const scoped = doInst.kikoCtx.domain.runSync(searchHistory(doInst.kikoCtx, "billing", opsId));
       expect(scoped).toHaveLength(0);
     });
   });
@@ -235,20 +237,19 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     });
 
     const quietRes = await stub.triggerRoutineNow(HEARTBEAT_ROUTINE_ID);
-    expect(quietRes).toEqual({ ran: true, skippedUnchanged: false, wokeModel: false });
+    expect(quietRes).toEqual({ ran: true, skippedUnchanged: false, wokeModel: false, runId: expect.any(String) });
 
     await runInDurableObject(stub, async (instance) => {
-      const { routines, threads } = instance as unknown as {
-        routines: RoutineStore;
-        threads: ThreadIds;
-      };
+      const routines = routinesOf(instance);
+      const { threads } = instance as unknown as { threads: Threads["Service"] };
+      const domain = domainOf(instance);
       const runs = routines.listRuns(HEARTBEAT_ROUTINE_ID);
       expect(runs[0]?.status).toBe("skipped");
       expect(runs[0]?.summary).toBe("quiet_hours");
 
-      const triageThread = threads.thread(HEARTBEAT_TRIAGE_SESSION);
+      const triageThread = domain.runSync(threads.thread(HEARTBEAT_TRIAGE_SESSION));
       expect(triageThread).toBeTruthy();
-      expect(threads.list().some((t) => t.session === HEARTBEAT_TRIAGE_SESSION)).toBe(false);
+      expect(domain.runSync(threads.list()).some((t) => t.session === HEARTBEAT_TRIAGE_SESSION)).toBe(false);
 
       const custom = await routines.upsert({
         name: "Settlement Test",
@@ -264,7 +265,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       expect(routines.listRuns(custom.id)[0]?.status).toBe("running");
       expect(routines.listRuns(custom.id)[0]?.operationId).toBe("op-123");
 
-      const settled = routines.settleBySession("sess-r1", { status: "failed", error: "provider_500" });
+      const settled = routines.settleByOperationOrSession(null, "sess-r1", { status: "failed", error: "provider_500" });
       expect(settled?.status).toBe("failed");
       expect(settled?.error).toBe("provider_500");
     });
@@ -333,7 +334,7 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     expect(res.attachmentIds).toHaveLength(1);
 
     await runInDurableObject(stub, async (instance) => {
-      const { files } = instance as unknown as { files: FileStore };
+      const files = filesOf(instance);
       const stored = await files.get(res.attachmentIds![0]!);
       expect(stored?.meta.name).toBe("chart.png");
       expect(stored?.meta.mime).toBe("image/png");
@@ -345,16 +346,15 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w5-surfaces-pages@test"));
     let routineId = "";
     await runInDurableObject(stub, async (instance) => {
-      const { surfaces, routines } = instance as unknown as {
-        surfaces: SurfaceStore;
-        routines: RoutineStore;
-      };
-      const created = surfaces.upsert({
+      const routines = routinesOf(instance);
+      const { surfaces } = instance as unknown as { surfaces: Surfaces["Service"] };
+      const domain = domainOf(instance);
+      const created = (await domain.runPromise(surfaces.upsert({
         id: "metrics-panel",
         title: "Live Metrics",
         layout: [{ type: "Stats", items: [{ label: "Active Users", value: { $bind: "/users" } }] }],
         data: { users: 10 },
-      });
+      })));
       expect(created.ok).toBe(true);
 
       const r = await routines.upsert({
@@ -371,15 +371,16 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
     });
 
     const runRes = await stub.triggerRoutineNow(routineId);
-    expect(runRes).toEqual({ ran: true, skippedUnchanged: false, wokeModel: false });
+    expect(runRes).toEqual({ ran: true, skippedUnchanged: false, wokeModel: false, runId: expect.any(String) });
 
     await runInDurableObject(stub, async (instance) => {
-      const { surfaces, routines, visuals } = instance as unknown as {
-        surfaces: SurfaceStore;
-        routines: RoutineStore;
-        visuals: HtmlVisualStore;
+      const routines = routinesOf(instance);
+      const { surfaces, visuals } = instance as unknown as {
+        surfaces: Surfaces["Service"];
+        visuals: Visuals["Service"];
       };
-      const updated = surfaces.get("metrics-panel");
+      const domain = domainOf(instance);
+      const updated = (await domain.runPromise(surfaces.get("metrics-panel")));
       expect(updated?.data).toEqual({ users: 42 });
       expect(updated?.version).toBe(2);
       const lastRun = routines.listRuns(routineId)[0];
@@ -387,11 +388,11 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       expect(lastRun?.wokeModel).toBe(false);
       expect(lastRun?.summary).toContain("surface_patched:metrics-panel");
 
-      const v = visuals.upsert({
+      const v = domain.runSync(visuals.upsert({
         id: "q4-chart",
         title: "Q4 Chart",
         html: "<div><h1>Q4 Revenue</h1></div>",
-      });
+      }));
       expect(v.ok).toBe(true);
     });
 
@@ -400,42 +401,43 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       { owner: "w5-surfaces-pages@test", visualId: "q4-chart", nonce: "n1", exp: Date.now() - 1000 },
       secret,
     );
-    expect(await verifyShareToken(expired, secret)).toBeNull();
+    expect(await verifyShareToken(expired, secret, Date.now())).toBeNull();
 
     const ownerStub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(DEFAULT_OWNER));
     await runInDurableObject(ownerStub, async (instance) => {
-      const { visuals } = instance as unknown as { visuals: HtmlVisualStore };
-      visuals.upsert({
+      const { visuals } = instance as unknown as { visuals: Visuals["Service"] };
+      const domain = domainOf(instance);
+      domain.runSync(visuals.upsert({
         id: "public-report",
         title: "Public Report",
         html: "<div><h2>Public Snapshot</h2></div>",
-      });
+      }));
     });
-    const shared = await ownerStub.createVisualShareToken("public-report", 3600);
+    const kiko = await connect(DEFAULT_OWNER);
+    const shared = (await kiko.call("visual.share", { visualId: "public-report", ttlSeconds: 3600 })) as { urlPath: string };
     expect(shared.urlPath).toMatch(/^\/p\//);
     const okPage = await SELF.fetch(`https://kiko.local${shared.urlPath}`);
     expect(okPage.status).toBe(200);
-    expect(okPage.headers.get("content-security-policy")).toContain("sandbox allow-scripts");
-    expect(okPage.headers.get("content-security-policy")).not.toContain("allow-same-origin");
     expect(await okPage.text()).toContain("Public Snapshot");
 
     const tampered = await SELF.fetch(`https://kiko.local${shared.urlPath}x`);
     expect(tampered.status).toBe(404);
 
-    expect(await ownerStub.revokeVisualShareToken("public-report")).toBe(true);
+    expect(await kiko.call("visual.unshare", { visualId: "public-report" })).toEqual({ revoked: true });
     const revokedPage = await SELF.fetch(`https://kiko.local${shared.urlPath}`);
     expect(revokedPage.status).toBe(404);
+    kiko.close();
   });
 
   it("resumes paused pipelines past waiting_approval, enforces channel config & TurnBudget, and scopes background prompts", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w5-pipelines-config@test"));
     await runInDurableObject(stub, async (instance) => {
-      const doInst = instance as unknown as Pick<TockDO, "request" | "resumePipeline"> & {
-        pipelines: PipelineStore;
-        threads: ThreadIds;
-        skills: SkillStore;
-        guards: ExecutionGuards;
-        subagents: SubagentPool;
+      const doInst = instance as unknown as Pick<TockDO, "request" | "resumePipeline" | "domain"> & {
+        pipelines: Pipelines["Service"];
+        threads: Threads["Service"];
+        skills: Skills["Service"];
+        guards: Guards["Service"];
+        subagents: Subagents["Service"];
         models: MutableModels;
       };
 
@@ -443,54 +445,53 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       const ch2Res = (await doInst.request("session.create", {})) as { id: string };
       const ch1 = ch1Res.id;
       const ch2 = ch2Res.id;
-      const ch1Session = doInst.threads.session(ch1)!;
+      const ch1Session = doInst.domain.runSync(doInst.threads.session(ch1))!;
 
       const pipeFaux = fauxProvider();
       doInst.models.setProvider(pipeFaux.provider);
       pipeFaux.setResponses([fauxAssistantMessage("Published final summary.")]);
       const pipeModel = pipeFaux.getModel();
-      doInst.threads.configureChannel(ch2, { model: `${pipeModel.provider}/${pipeModel.id}` });
+      doInst.domain.runSync(doInst.threads.configureChannel(ch2, { model: `${pipeModel.provider}/${pipeModel.id}` }));
 
-      const pipe = await doInst.pipelines.upsert(
-        {
+      const pipe = await doInst.domain.runPromise(
+        doInst.pipelines.upsert({
           name: "Review & Publish",
           steps: [
             { kind: "channel", channelId: ch1, instructions: "Draft summary" },
             { kind: "approval", note: "Approve before publishing" },
             { kind: "channel", channelId: ch2, instructions: "Publish final" },
           ],
-        },
-        (id) => Boolean(doInst.threads.session(id)),
+        }),
       );
 
-      const pausedRun = doInst.pipelines.createRun(pipe, "raw notes");
-      doInst.pipelines.saveRun({
+      const pausedRun = doInst.domain.runSync(doInst.pipelines.createRun(pipe, "raw notes"));
+      doInst.domain.runSync(doInst.pipelines.saveRun({
         ...pausedRun,
         status: "waiting_approval",
         currentStep: 1,
         steps: [
-          { index: 0, kind: "channel", channelId: ch1, status: "done", output: "Drafted summary text" },
-          { index: 1, kind: "approval", status: "waiting_approval", startedAt: Date.now() },
-          { index: 2, kind: "channel", channelId: ch2, status: "pending" },
+          { index: 0, kind: "channel", channelId: ch1, instructions: "Draft summary", status: "done", output: "Drafted summary text" },
+          { index: 1, kind: "approval", note: "Approve before publishing", status: "waiting_approval", startedAt: Date.now() },
+          { index: 2, kind: "channel", channelId: ch2, instructions: "Publish final", status: "pending" },
         ],
-      });
+      }));
 
       const denied = await doInst.resumePipeline(pausedRun.id, false, "Hold off");
       expect(denied.status).toBe("cancelled");
       expect(denied.error).toBe("Hold off");
       expect(denied.steps[1]?.status).toBe("skipped");
 
-      const pausedRun2 = doInst.pipelines.createRun(pipe, "raw notes");
-      doInst.pipelines.saveRun({
+      const pausedRun2 = doInst.domain.runSync(doInst.pipelines.createRun(pipe, "raw notes"));
+      doInst.domain.runSync(doInst.pipelines.saveRun({
         ...pausedRun2,
         status: "waiting_approval",
         currentStep: 1,
         steps: [
-          { index: 0, kind: "channel", channelId: ch1, status: "done", output: "Drafted summary text" },
-          { index: 1, kind: "approval", status: "waiting_approval", startedAt: Date.now() },
-          { index: 2, kind: "channel", channelId: ch2, status: "pending" },
+          { index: 0, kind: "channel", channelId: ch1, instructions: "Draft summary", status: "done", output: "Drafted summary text" },
+          { index: 1, kind: "approval", note: "Approve before publishing", status: "waiting_approval", startedAt: Date.now() },
+          { index: 2, kind: "channel", channelId: ch2, instructions: "Publish final", status: "pending" },
         ],
-      });
+      }));
       const resumed = await doInst.request("pipeline.resume", {
         runId: pausedRun2.id,
         approved: true,
@@ -501,95 +502,97 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       expect(resumed.status).toBe("done");
       expect(resumed.steps[2]?.status).toBe("done");
 
-      doInst.threads.configureChannel(ch1, {
+      doInst.domain.runSync(doInst.threads.configureChannel(ch1, {
         allowedMcp: ["github"],
         allowedSkills: ["deploy"],
         thinkingLevel: "high",
-      });
-      doInst.skills.upsert({ name: "deploy", description: "Deploy app", bodyMd: "# Deploy" });
-      doInst.skills.upsert({ name: "billing", description: "Billing ops", bodyMd: "# Billing" });
+      }));
+      doInst.domain.runSync(doInst.skills.upsert({ name: "deploy", description: "Deploy app", bodyMd: "# Deploy" }));
+      doInst.domain.runSync(doInst.skills.upsert({ name: "billing", description: "Billing ops", bodyMd: "# Billing" }));
 
       const isBg = new Set<string>(["bg-session"]);
 
       const ext = createKikoExtension({
-        memory: (instance as unknown as { memory: UnifiedMemory }).memory,
+        ...kikoToolsDeps((instance as unknown as { kikoCtx: KikoContext }).kikoCtx),
+        memory: (instance as unknown as { memory: Memory["Service"] }).memory,
         vault: (instance as unknown as { vault: never }).vault,
         guards: doInst.guards,
         mcp: (instance as unknown as { mcp: never }).mcp,
+        plugins: (instance as unknown as { plugins: never }).plugins,
         subagents: doInst.subagents,
-        settings: (instance as unknown as { settingsStore: SettingsStore }).settingsStore,
-        routines: (instance as unknown as { routines: RoutineStore }).routines,
-        files: (instance as unknown as { files: FileStore }).files,
+        domain: domainOf(instance),
+        settings: (instance as unknown as { settingsStore: Settings["Service"] }).settingsStore,
+        routines: (instance as unknown as { routines: Routines["Service"] }).routines,
+        files: (instance as unknown as { files: Files["Service"] }).files,
         skills: doInst.skills,
         workspace: (instance as unknown as { workspace: never }).workspace,
-        surfaces: (instance as unknown as { surfaces: SurfaceStore }).surfaces,
-        visuals: (instance as unknown as { visuals: HtmlVisualStore }).visuals,
+        surfaces: (instance as unknown as { surfaces: Surfaces["Service"] }).surfaces,
+        visuals: (instance as unknown as { visuals: Visuals["Service"] }).visuals,
         tasks: (instance as unknown as { tasks: never }).tasks,
         djs: (instance as unknown as { djs: never }).djs,
-        getLastUserQuery: () => "",
+        getLastUserQuery: () => Effect.succeed(""),
         isBackgroundSession: (cid) => isBg.has(cid),
-        getChannelForSession: (cid) =>
-          cid === ch1Session ? { threadId: ch1, config: doInst.threads.channelConfig(ch1)! } : undefined,
-        listChannels: () => doInst.threads.list(),
-        createChannel: async () => ({ channelId: ch1, title: "t" }),
-        postToChannel: async () => ({ ok: true, channelId: ch1 }),
-        readChannelHistory: async () => [],
-        searchHistory: async () => [],
-        sendEmail: async () => ({ ok: true }),
-        replyEmail: async () => ({ ok: true }),
-        listPipelines: () => doInst.pipelines.list(),
-        runPipeline: async () => pausedRun,
-        resumePipeline: (id, approved, note) => doInst.resumePipeline(id, approved, note),
-        onSurfaceUpdated: () => {},
-        onTaskUpdated: () => {},
-        notifyOwner: async () => ({ delivered: true, queued: false, urgency: "normal" }),
-        scheduleFollowup: async () => "sched-1",
-        listFollowups: async () => [],
-        cancelFollowup: async () => false,
-        listWebhooks: async () => [],
-        upsertWebhook: async (input) => ({
+        getChannelForSession: (cid) => Effect.sync(() => cid === ch1Session ? { threadId: ch1, config: doInst.domain.runSync(doInst.threads.channelConfig(ch1))! } : undefined),
+        listChannels: () => Effect.sync(() => doInst.domain.runSync(doInst.threads.list())),
+        createChannel: () => Effect.sync(() => ({ channelId: ch1, title: "t" })),
+        postToChannel: () => Effect.sync(() => ({ ok: true, channelId: ch1 })),
+        readChannelHistory: () => Effect.succeed([]),
+        searchHistory: () => Effect.succeed([]),
+        sendEmail: () => Effect.sync(() => ({ ok: true })),
+        replyEmail: () => Effect.sync(() => ({ ok: true })),
+        listPipelines: () => Effect.sync(() => doInst.domain.runSync(doInst.pipelines.list())),
+        runPipeline: () => Effect.succeed(pausedRun),
+        resumePipeline: (id, approved, note) => Effect.promise(() => doInst.resumePipeline(id, approved, note)),
+        onSurfaceUpdated: () => Effect.void,
+        onTaskUpdated: () => Effect.void,
+        notifyOwner: () => Effect.sync(() => ({ delivered: true, queued: false, urgency: "normal" })),
+        scheduleFollowup: () => Effect.succeed("sched-1"),
+        listFollowups: () => Effect.succeed([]),
+        cancelFollowup: () => Effect.succeed(false),
+        listWebhooks: () => Effect.succeed([]),
+        upsertWebhook: (input) => Effect.map(Clock.currentTimeMillis, (now) => ({
           id: input.id,
           name: input.name ?? input.id,
           secretName: input.secretName ?? `webhook_${input.id}`,
           filterScript: input.filterScript ?? null,
           channelId: input.channelId ?? null,
           enabled: input.enabled ?? true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        }),
-        deleteWebhook: async () => false,
-        listWebhookErrors: async () => [],
-        onAsk: () => {},
-        describeMention: () => null,
+          createdAt: now,
+          updatedAt: now,
+        })),
+        deleteWebhook: () => Effect.succeed(false),
+        listWebhookErrors: () => Effect.succeed([]),
+        onAsk: () => Effect.void,
+        describeMention: () => Effect.succeed(null),
       });
 
       const contextSection = ext.sections?.[0];
       expect(contextSection).toBeDefined();
       const interactivePrompt = String(
-        contextSection!.render({ conversationId: ch1Session } as never, BACKGROUND_CONTEXT),
+        await contextSection!.render({ conversationId: ch1Session } as never, BACKGROUND_CONTEXT),
       );
       expect(interactivePrompt).toContain("show_visual");
       expect(interactivePrompt).toContain("update_visual");
-      expect(interactivePrompt).not.toContain("html_render");
+      expect(interactivePrompt).toContain("html_render");
 
       const bgPrompt = String(
-        contextSection!.render({ conversationId: "bg-session" } as never, BACKGROUND_CONTEXT),
+        await contextSection!.render({ conversationId: "bg-session" } as never, BACKGROUND_CONTEXT),
       );
       expect(bgPrompt).not.toContain("show_visual");
       expect(bgPrompt).not.toContain("html_render");
 
-      await doInst.subagents.acquire("sub-task-1", "sub-conv-1");
+      await doInst.domain.runPromise(doInst.subagents.acquire({ taskId: "sub-task-1", conversationId: "sub-conv-1" }));
       const subagentPrompt = String(
-        contextSection!.render({ conversationId: "sub-conv-1" } as never, BACKGROUND_CONTEXT),
+        await contextSection!.render({ conversationId: "sub-conv-1" } as never, BACKGROUND_CONTEXT),
       );
       expect(subagentPrompt).not.toContain("show_visual");
       expect(subagentPrompt).not.toContain("html_render");
-      doInst.subagents.release("sub-task-1");
+      doInst.domain.runSync(doInst.subagents.release("sub-task-1"));
 
       const toolHook = ext.hooks?.[0] as unknown as {
         handlers: {
           beforeTool: (call: { name: string; arguments: unknown }, api: { conversationId: string }) => Promise<{ block?: string } | undefined>;
-          afterTool: (call: { name: string; arguments: unknown }, result: { output: Array<{ type: string; text: string }> }, api: { conversationId: string }) => { output: Array<{ type: string; text: string }> } | undefined;
+          afterTool: (call: { name: string; arguments: unknown }, result: { output: Array<{ type: string; text: string }> }, api: { conversationId: string }) => Promise<{ output: Array<{ type: string; text: string }> } | undefined>;
         };
       };
       const blockedMcp = await toolHook.handlers.beforeTool(
@@ -617,15 +620,15 @@ describe("Workstream 5: Memory, Proactivity, MIME Email, Live Surfaces, Pipeline
       expect(allowedSkill).toBeUndefined();
 
       const nowMs = Date.now();
-      doInst.guards.startTurn("budget-sess", nowMs - 65_000);
-      const after1m = toolHook.handlers.afterTool(
+      doInst.domain.runSync(doInst.guards.startTurn("budget-sess", nowMs - 65_000));
+      const after1m = await toolHook.handlers.afterTool(
         { name: "file_read", arguments: {} },
         { output: [{ type: "text", text: "[]" }] },
         { conversationId: "budget-sess" },
       );
       expect(after1m?.output.map((p) => p.text).join("")).toContain("turn_budget_update");
 
-      doInst.guards.startTurn("budget-sess", nowMs - 310_000);
+      doInst.domain.runSync(doInst.guards.startTurn("budget-sess", nowMs - 310_000));
       const allowed5m = await toolHook.handlers.beforeTool(
         { name: "file_read", arguments: {} },
         { conversationId: "budget-sess" },

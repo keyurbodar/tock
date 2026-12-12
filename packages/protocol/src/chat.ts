@@ -47,6 +47,8 @@ export type Placed = typeof Placed.Type
 
 const Seq = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
+const ChatWindowSchema = Schema.Struct({ hasOlder: Schema.Boolean, oldestCursor: Schema.NullOr(Schema.String) })
+
 /**
  * Everything a client needs to render one chat, at one sequence of its stream (t3code's thread snapshot). Sent first on a
  * subscribe whose cursor the server cannot resume, and after a gap. `streaming` is the answer being generated, which the
@@ -64,6 +66,8 @@ export const ChatSnapshot = Schema.Struct({
   steps: LenientArray(StepRecord),
   queued: LenientArray(QueuedSend),
   placed: LenientArray(Placed),
+  /** The snapshot holds the newest entries only (contract C4); older ones come from `chat.history`. Absent: none older. */
+  window: Schema.optionalKey(ChatWindowSchema),
 })
 export type ChatSnapshot = typeof ChatSnapshot.Type
 
@@ -105,3 +109,6 @@ export type ChatSynced = typeof ChatSynced.Type
 
 export const ChatEvent = Schema.Union([ChatSnapshot, ChatUpdate, ChatStreaming, ChatSynced])
 export type ChatEvent = typeof ChatEvent.Type
+
+/** How the server joins sends it folds into one turn: their texts, in the order they were sent. */
+export const FOLDED_SEND_SEPARATOR = "\n\n"

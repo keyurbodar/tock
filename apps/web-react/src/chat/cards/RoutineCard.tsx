@@ -1,5 +1,6 @@
+import { Clock01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useRouter } from "@tanstack/react-router"
-import { Clock } from "lucide-react"
 import { memo } from "react"
 
 const WEEKDAY_FULL: Readonly<Record<string, string>> = {
@@ -202,7 +203,7 @@ function formatCronSchedule(schedule: string): string {
   return schedule
 }
 
-export function formatHumanSchedule(scheduleType: string, schedule: string): string {
+function formatHumanSchedule(scheduleType: string, schedule: string): string {
   switch (scheduleType) {
     case "interval":
       return formatIntervalSchedule(schedule)
@@ -263,7 +264,7 @@ export const RoutineCard = memo(function RoutineCard({
       className="flex w-full max-w-[340px] cursor-pointer items-center gap-3 rounded-xl bg-surface-card px-3 py-2.5 text-left transition-colors hover:bg-surface-card-hover"
     >
       <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-fill-ghost-hover text-secondary">
-        <Clock className="size-4" aria-hidden="true" />
+        <AppIcon icon={Clock01Icon} className="size-4" aria-hidden="true" />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-footnote font-medium text-primary">{title}</span>

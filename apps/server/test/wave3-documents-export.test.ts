@@ -1,12 +1,21 @@
-import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { env, runInDurableObject } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import { describe, expect, it } from "vitest";
 import type { TockDO } from "../src/do/index.js";
-import { extractDocumentText } from "../src/files/extract.js";
-import { importPortableZip } from "../src/files/backup-import.js";
-import { InvalidBackupError } from "../src/lib/effect.js";
-import { FileStore } from "../src/files/store.js";
-import { isZipLimitError, unzipFiltered, zipEntries } from "../src/files/zip.js";
+import { Backup } from "../src/files/Backup.js";
+import { Files } from "../src/files/Files.js";
+import { InvalidBackup } from "../src/files/backup-shared.js";
+import * as Effect from "effect/Effect";
+import { isZipLimitError, unzipFiltered as unzipFilteredEffect, zipEntries as zipEntriesEffect } from "../src/files/zip.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
+import { extractDocument as extractDocumentText, filesWith, runtimeFor } from "./support/domain.js";
+
+/** The ZIP helpers as promises, for test fixtures. */
+const unzipFiltered = (...args: Parameters<typeof unzipFilteredEffect>) => Effect.runPromise(unzipFilteredEffect(...args));
+const zipEntries = (...args: Parameters<typeof zipEntriesEffect>) => Effect.runPromise(zipEntriesEffect(...args));
+
+const importPortableZip = (state: DurableObjectState, zipBytes: Uint8Array) =>
+  runtimeFor(state).runPromise(Backup.use((backup) => backup.importZip(zipBytes)));
 
 const testEnv = env as unknown as Env;
 const utf8Encoder = new TextEncoder();
@@ -286,18 +295,18 @@ describe("Wave 3 FileStore FTS5 indexing & readExtracted", () => {
     const docxHits = await stub.searchFiles("downtime", 10);
     expect(docxHits.some((h) => h.fileId === docxMeta.id)).toBe(true);
 
-    const extractedPdf = await stub.readExtractedFile(pdfMeta.id);
+    const readExtracted = (id: string) => runInDurableObject(stub, (instance: TockDO) => instance.domain.runPromise(Files.use((files) => files.readExtracted(id))));
+    const extractedPdf = await readExtracted(pdfMeta.id);
     expect(extractedPdf?.kind).toBe("pdf");
     expect(extractedPdf?.text).toContain("Photonic Lattice Spectrometer invoice 7781");
     expect(extractedPdf?.metadata?.pages).toBe(1);
 
-    const extractedPng = await stub.readExtractedFile(pngMeta.id);
+    const extractedPng = await readExtracted(pngMeta.id);
     expect(extractedPng?.kind).toBe("binary");
     expect(extractedPng?.text).toBeNull();
 
     const deleted = await runInDurableObject(stub, async (_instance, state) => {
-      const store = new FileStore(state.storage.sql);
-      return store.delete(pdfMeta.id);
+      return filesWith(state).delete(pdfMeta.id);
     });
     expect(deleted).toBe(true);
 
@@ -336,7 +345,7 @@ describe("Wave 3 FileStore FTS5 indexing & readExtracted", () => {
         },
       } as unknown as R2Bucket;
 
-      const store = new FileStore(state.storage.sql, fakeBucket);
+      const store = filesWith(state, fakeBucket);
       const bigText = `startmarker ${"a".repeat(80 * 1024)} endmarker_beyond_64k`;
       const meta = await store.put("large-log.txt", "text/plain", strToU8(bigText));
       const ftsRow = state.storage.sql
@@ -371,7 +380,7 @@ describe("Wave 3 portable ZIP backup and restore", () => {
     const srcStub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(sourceOwner)) as DurableObjectStub<TockDO>;
     const dstStub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(targetOwner)) as DurableObjectStub<TockDO>;
 
-    const secretPlaintext = "sk-live-ULTRA-SENSITIVE-NEVER-EXPORT-987654321";
+    const secretPlaintext = "[redacted]";
     await srcStub.setSecret("stripe_api_key", secretPlaintext, "Stripe production key");
     await srcStub.upsertSkill({
       name: "release-check",
@@ -626,7 +635,7 @@ describe("Wave 3 portable ZIP backup and restore", () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner)) as DurableObjectStub<TockDO>;
     await runInDurableObject(stub, async (_instance, state) => {
       const noManifestZip = await zipEntries({ "memory/core.md": "orphan" });
-      await expect(importPortableZip(state.storage, noManifestZip)).rejects.toThrow(InvalidBackupError);
+      await expect(importPortableZip(state, noManifestZip)).rejects.toThrow(InvalidBackup);
 
       state.storage.sql.exec(
         `UPDATE tock_memory_core SET content = ?, updated_at = ? WHERE id = 1`,
@@ -651,7 +660,7 @@ describe("Wave 3 portable ZIP backup and restore", () => {
         "memory/core.md": "should not commit",
         "tasks.json": "{not-valid-json",
       });
-      await expect(importPortableZip(state.storage, partiallyCorruptZip)).rejects.toThrow(InvalidBackupError);
+      await expect(importPortableZip(state, partiallyCorruptZip)).rejects.toThrow(InvalidBackup);
       const coreAfterFail = state.storage.sql
         .exec<{ content: string }>(`SELECT content FROM tock_memory_core WHERE id = 1`)
         .one();
@@ -703,19 +712,9 @@ describe("Wave 3 portable ZIP backup and restore", () => {
         },
       } as unknown as R2Bucket;
 
-      const r2Store = new FileStore(state.storage.sql, fakeBucket);
-      const deferred: Promise<void>[] = [];
+      const r2Store = filesWith(state, fakeBucket);
       const largeContent = `deferred_marker_alpha ${"x".repeat(70 * 1024)}`;
-      const deferredMeta = await r2Store.put(
-        "big.txt",
-        "text/plain",
-        strToU8(largeContent),
-        "sess-p2",
-        { deferBackground: (p) => deferred.push(p) },
-      );
-      expect(deferred).toHaveLength(1);
-      expect(r2Store.searchWithMeta("deferred_marker_alpha")).toEqual([]);
-      await Promise.all(deferred);
+      const deferredMeta = await r2Store.put("big.txt", "text/plain", strToU8(largeContent), "sess-p2");
 
       const hits = r2Store.searchWithMeta("deferred_marker_alpha");
       expect(hits).toHaveLength(1);
@@ -730,10 +729,8 @@ describe("Wave 3 portable ZIP backup and restore", () => {
       expect(locator?.meta.id).toBe(deferredMeta.id);
       expect(locator?.r2Key).toContain(deferredMeta.id);
 
-      const sqliteStore = new FileStore(state.storage.sql);
-      const localMeta = await sqliteStore.put("small.txt", "text/plain", strToU8("hello-sqlite"), "sess-p2", {
-        preExtracted: { kind: "text", text: "pre-extracted-token" },
-      });
+      const sqliteStore = filesWith(state);
+      const localMeta = await sqliteStore.put("small.txt", "text/plain", strToU8("hello-sqlite"), "sess-p2", { kind: "text", text: "pre-extracted-token" });
       expect(strFromU8(sqliteStore.getSqliteBytes(localMeta.id)!)).toBe("hello-sqlite");
       expect(sqliteStore.searchWithMeta("pre-extracted-token")[0]?.meta.id).toBe(localMeta.id);
 
@@ -768,7 +765,7 @@ describe("Wave 3 portable ZIP backup and restore", () => {
           { id: "t-restore", title: "Restored", createdAt: 1234, updatedAt: 5678 },
         ]),
       });
-      await importPortableZip(state.storage, backupZip);
+      await importPortableZip(state, backupZip);
 
       const revCount = Number(
         sql

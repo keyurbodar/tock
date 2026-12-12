@@ -14,9 +14,11 @@ import {
   type ResponseOf,
   type SurfaceDocument,
   type SyncDomain,
+  newChatId,
 } from "@kiko/protocol"
 import { mergeOpenUI } from "@kiko/protocol/visual/patch"
-import { setRpcTransport, type ConnectionState, type EventOf, type RpcTransport } from "~/lib/rpc"
+import type { ConnectionPhase } from "~/backend/connection-model"
+import type { EventOf } from "~/backend/ConnectionSupervisor"
 import {
   DESIGN_THREAD_ID,
   fixtureAnswer,
@@ -31,47 +33,51 @@ import {
 
 type ChatListener = (event: ChatEvent) => void
 
-class FixtureRpcTransport implements RpcTransport {
-  readonly stateRef: SubscriptionRef.SubscriptionRef<ConnectionState> = Effect.runSync(
-    SubscriptionRef.make<ConnectionState>("closed"),
+/** With window.__kikoFixtureOmit set, snapshots leave tool result bodies out as a bounded C4 window does. */
+const omitToolBodies = (entry: EntryRecord): EntryRecord =>
+  (window as { __kikoFixtureOmit?: boolean }).__kikoFixtureOmit && entry.model
+    ? {
+        ...entry,
+        model: entry.model.map((message) =>
+          message.role === "toolResult" ? { ...message, content: [], body: { omitted: true as const, bytes: 5_000 } } : message,
+        ),
+      }
+    : entry
+
+const fixtureOlder = (): Readonly<Record<string, readonly string[]>> =>
+  (window as { __kikoFixtureOlder?: Record<string, readonly string[]> }).__kikoFixtureOlder ?? {}
+
+/** The fake backend behind fixture mode (VITE_FIXTURES=1); `fixtures/connection.ts` serves it as ConnectionSupervisor. */
+class FixtureRpcTransport {
+  readonly phase: SubscriptionRef.SubscriptionRef<ConnectionPhase> = Effect.runSync(
+    SubscriptionRef.make<ConnectionPhase>({ _tag: "Connected", generation: 1 }),
   )
   readonly appEvents: PubSub.PubSub<AppEvent> = Effect.runSync(PubSub.unbounded<AppEvent>())
   private readonly chats = new Map<string, Set<ChatListener>>()
   private readonly seq = new Map<string, number>()
   private version = 1
 
-  get state(): ConnectionState {
-    return SubscriptionRef.getUnsafe(this.stateRef)
-  }
-
-  start(): void {
-    queueMicrotask(() => {
-      Effect.runSync(SubscriptionRef.set(this.stateRef, "open"))
-    })
-  }
-
-  reconnectNow(): void {}
-
-  onState(listener: (state: ConnectionState) => void): () => void {
-    const fiber = Effect.runFork(
-      SubscriptionRef.changes(this.stateRef).pipe(
-        Stream.drop(1),
-        Stream.runForEach((next) => Effect.sync(() => listener(next))),
-      ),
-    )
-    return () => void Effect.runFork(Fiber.interrupt(fiber))
-  }
-
   async call<Tag extends RequestTag>(tag: Tag, payload: PayloadOf<Tag>): Promise<ResponseOf<Tag>> {
     const answer = (value: unknown) => value as ResponseOf<Tag>
     switch (tag) {
       case "session.list":
         return answer({ threads: [...fixtureThreads], olderSettled: null })
+      case "chat.history": {
+        // Older history the snapshot left out (C4), seeded by a test through window.__kikoFixtureOlder.
+        const { sessionId } = payload as unknown as PayloadOf<"chat.history">
+        return answer({ entries: (fixtureOlder()[sessionId] ?? []).map((text) => nextEntry("user", text)), hasOlder: false, oldestCursor: null })
+      }
+      case "chat.toolOutput": {
+        const { sessionId, entryId } = payload as unknown as PayloadOf<"chat.toolOutput">
+        const entry = (fixtureEntries[sessionId] ?? []).find((each) => each.id === entryId)
+        if (!entry) throw new Error(`no fixture entry ${entryId}`)
+        return answer({ entry, body: [] })
+      }
       case "session.messages":
         return answer([...(fixtureEntries[(payload as { sessionId?: string }).sessionId ?? ""] ?? [])])
       case "session.create": {
         const { title, threadId } = payload as { title?: string; threadId?: string }
-        const id = threadId ?? crypto.randomUUID()
+        const id = threadId ?? newChatId()
         const cleanTitle = title?.trim() || "New chat"
         if (!fixtureThreads.some((t) => t.id === id)) {
           fixtureThreads.push({
@@ -129,7 +135,7 @@ class FixtureRpcTransport implements RpcTransport {
         return answer({ ok: true })
       }
       case "routine.list":
-        return answer({ routines: [...fixtureRoutines] })
+        return answer([...fixtureRoutines])
       case "routine.upsert": {
         const { routine } = payload as unknown as {
           routine: {
@@ -164,8 +170,6 @@ class FixtureRpcTransport implements RpcTransport {
         if (idx >= 0) fixtureRoutines.splice(idx, 1)
         return answer({ deleted: true })
       }
-      case "artifact.list":
-        return answer({ artifacts: [] })
       case "deliverable.list":
         return answer({ deliverables: [] })
       case "file.list":
@@ -250,13 +254,14 @@ class FixtureRpcTransport implements RpcTransport {
         type: "snapshot",
         streamId: `fixture-${id}`,
         seq,
-        entries: [...(fixtureEntries[id] ?? [])],
+        entries: (fixtureEntries[id] ?? []).map(omitToolBodies),
         live: null,
         streaming: null,
         rev: 0,
         steps: [],
         queued: [],
         placed: [],
+        ...((fixtureOlder()[id] ?? []).length > 0 ? { window: { hasOlder: true, oldestCursor: "fixture-older" } } : {}),
       })
       listener({ type: "synced", seq })
     })
@@ -391,11 +396,14 @@ export interface KikoVerifyHandle {
   addFixtureChannel: (title: string) => string
 }
 
+let transportInstance: FixtureRpcTransport | undefined
+export const fixtureTransport = (): FixtureRpcTransport => (transportInstance ??= new FixtureRpcTransport())
+
 export function installFixtures(): void {
-  const transport = new FixtureRpcTransport()
-  setRpcTransport(transport)
+  const transport = fixtureTransport()
 
   if (typeof window !== "undefined") {
+    // Boundary: fixture builds fake the network itself, so this stands in for the browser's fetch under HttpClient.
     const realFetch = window.fetch.bind(window)
     window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url
@@ -911,7 +919,7 @@ export function installFixtures(): void {
         transport.emitDomainChanged("files", "upsert", id)
       },
       addFixtureChannel: (title) => {
-        const id = crypto.randomUUID()
+        const id = newChatId()
         fixtureThreads.push({
           id,
           title,

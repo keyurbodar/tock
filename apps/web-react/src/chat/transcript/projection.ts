@@ -18,12 +18,13 @@ import {
 } from "@kiko/client/timeline/session-logic"
 import type { ChatMessage } from "@kiko/client/timeline/types"
 import type { Pending } from "@kiko/client/tock/pending"
-import { tockTimelineInput as kikoTimelineInput, type TockTimelineInput as KikoTimelineInput } from "@kiko/client/tock/turnItems"
+import type { KikoTimelineInput } from "@kiko/client/tock/turnItems"
+import { threadTimelineInput } from "~/state/thread-timeline"
 
 const NO_OPTIMISTIC_MESSAGES: readonly ChatMessage[] = []
 
 /** Structural equality for derived data: plain records and arrays by content, Effect DateTimes by instant, anything else by identity. */
-export const sameValue = (a: unknown, b: unknown): boolean => {
+const sameValue = (a: unknown, b: unknown): boolean => {
   if (Object.is(a, b)) return true
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false
   if ("epochMilliseconds" in a && "epochMilliseconds" in b) {
@@ -47,7 +48,7 @@ export const sameValue = (a: unknown, b: unknown): boolean => {
  * Keeps each element of a derived list from the previous pass while it is unchanged, as t3code's projection keeps an
  * unchanged turn item's identity: the incremental row path and the rows themselves then see only what a delta changed.
  */
-export function keepUnchanged<T>(key: (value: T) => string): (next: readonly T[]) => T[] {
+function keepUnchanged<T>(key: (value: T) => string): (next: readonly T[]) => T[] {
   let previous = new Map<string, T>()
   return (next: readonly T[]): T[] => {
     const before = previous
@@ -138,7 +139,7 @@ export function createTimelineProjector(): TimelineProjector {
       for (const id of optimisticTimes.keys()) {
         if (!livePendingIds.has(id)) optimisticTimes.delete(id)
       }
-      const rawInput = kikoTimelineInput({
+      const rawInput = threadTimelineInput({
         threadId: source.sessionId,
         entries: source.entries,
         live: source.live,
@@ -146,7 +147,7 @@ export function createTimelineProjector(): TimelineProjector {
         placed: source.placed,
         parting: source.parting,
         subagentsByCallId: source.subagentsByCallId,
-        now,
+        ...(source.now === undefined ? {} : { now: source.now }),
       })
       const input: KikoTimelineInput = {
         ...rawInput,
@@ -274,33 +275,65 @@ export function useTimelineProjection(source: TimelineProjectionInput): Timeline
   }
   const projector = projectorRef.current.projector
 
+  const {
+    sessionId,
+    entries,
+    live,
+    steps,
+    placed,
+    parting,
+    subagentsByCallId,
+    pending,
+    online,
+    expandedWorkGroupIds,
+    expandedRunIds,
+    expandedAttemptIds,
+    fallbackActiveTurnStartedAt,
+    now,
+  } = source
   return useMemo(() => {
     try {
-      const result = projector.project(source)
-      lastResultRef.current = { sessionId: source.sessionId, result }
+      const result = projector.project({
+        sessionId,
+        entries,
+        live,
+        steps,
+        placed,
+        parting,
+        subagentsByCallId,
+        pending,
+        online,
+        expandedWorkGroupIds,
+        expandedRunIds,
+        expandedAttemptIds,
+        fallbackActiveTurnStartedAt,
+        now,
+      })
+      lastResultRef.current = { sessionId: sessionId, result }
       return result
     } catch (error) {
       console.error("[useTimelineProjection] projection failed", error)
       const previous = lastResultRef.current
-      if (previous && previous.sessionId === source.sessionId) {
+      if (previous && previous.sessionId === sessionId) {
         return previous.result
       }
       return EMPTY_TIMELINE_PROJECTION
     }
   }, [
     projector,
-    source.sessionId,
-    source.entries,
-    source.live,
-    source.steps,
-    source.placed,
-    source.parting,
-    source.subagentsByCallId,
-    source.pending,
-    source.online,
-    source.expandedWorkGroupIds,
-    source.expandedRunIds,
-    source.expandedAttemptIds,
-    source.fallbackActiveTurnStartedAt,
+    sessionId,
+    entries,
+    live,
+    steps,
+    placed,
+    parting,
+    subagentsByCallId,
+    pending,
+    online,
+    expandedWorkGroupIds,
+    expandedRunIds,
+    expandedAttemptIds,
+    fallbackActiveTurnStartedAt,
+    now,
   ])
 }

@@ -1,8 +1,9 @@
+import * as Effect from "effect/Effect";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow";
 import { isRetryableAssistantError } from "@earendil-works/pi-ai/utils/retry";
 import { GenerationTask, hook, type HookRegistration } from "@earendil-works/pi-durable";
-import { READ_ONLY_TOOLS } from "../lib/guards.js";
+import { READ_ONLY_TOOLS } from "./Guards.js";
 
 const TRANSIENT = new RegExp(
   [
@@ -132,7 +133,11 @@ export function classifyProviderFailure(errorMessage: string): ClassifiedProvide
       hint: "Provider rate-limited this request. Wait briefly and retry.",
     };
   }
-  if (TRANSIENT.test(msg) || /\b(?:500|502|503|504)\b/.test(lower) || lower.includes("overloaded")) {
+  if (
+    TRANSIENT.test(msg) ||
+    /\b(?:500|502|503|504)\b/.test(lower) ||
+    lower.includes("overloaded")
+  ) {
     return {
       kind: "transient",
       retryable: true,
@@ -146,11 +151,12 @@ export function classifyProviderFailure(errorMessage: string): ClassifiedProvide
   };
 }
 
-export async function isBackgroundReadOnlyViolation(
+/** Why a background turn may not make this call, or null when it may. */
+export const isBackgroundReadOnlyViolation = Effect.fnUntraced(function* <E>(
   toolName: string,
   args: unknown,
-  isMcpToolReadOnly: (server: string, tool: string) => Promise<boolean>,
-): Promise<string | null> {
+  isMcpToolReadOnly: (server: string, tool: string) => Effect.Effect<boolean, E>,
+) {
   if (READ_ONLY_TOOLS.has(toolName)) return null;
   if (toolName === "http_request" && args && typeof args === "object") {
     const method = String((args as { method?: unknown }).method ?? "GET").toUpperCase();
@@ -161,7 +167,7 @@ export async function isBackgroundReadOnlyViolation(
   if (toolName === "mcp_call" && args && typeof args === "object") {
     const server = String((args as { server?: unknown }).server ?? "");
     const remoteTool = String((args as { tool?: unknown }).tool ?? "");
-    const readOnly = await isMcpToolReadOnly(server, remoteTool);
+    const readOnly = yield* isMcpToolReadOnly(server, remoteTool);
     if (!readOnly) {
       return `background_read_only: MCP tool "${remoteTool}" lacks readOnlyHint=true and is blocked during background turns`;
     }
@@ -182,4 +188,4 @@ export async function isBackgroundReadOnlyViolation(
     }
   }
   return null;
-}
+});

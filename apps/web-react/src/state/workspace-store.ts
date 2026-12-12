@@ -1,12 +1,13 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
-import type { PageDataPayload } from "@kiko/artifact-runtime"
 import { KIKO_API } from "@kiko/protocol"
 import { relativeBasename, stripTrailingSlash } from "~/components/files/filePath"
 import {
   resolveInitialThreadSidebarWidth,
   THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
 } from "~/lib/threadSidebarWidth"
+import * as Predicate from "effect/Predicate"
+import { withStorage } from "~/lib/web-storage"
 
 export type RightSidebarTabKind = "files" | "file"
 export type FileTabMode = "preview" | "kept"
@@ -24,7 +25,7 @@ export interface RightSidebarTab {
   readonly size?: number
   readonly tabMode?: FileTabMode
   readonly folderTrail?: string
-  readonly initialEditMode?: boolean
+  readonly editing?: boolean
 }
 
 export interface QuickPeekState {
@@ -37,7 +38,7 @@ export type OpenFileInput =
   | {
       readonly source: "workspace"
       readonly path: string
-      readonly initialEditMode?: boolean
+      readonly editing?: boolean
     }
   | {
       readonly source: "file"
@@ -57,7 +58,7 @@ export type OpenFileInput =
       readonly fileKind?: RightSidebarTab["fileKind"]
       readonly mime?: string
       readonly size?: number
-      readonly initialEditMode?: boolean
+      readonly editing?: boolean
     }
 
 export interface StoredFileOpenInput {
@@ -84,12 +85,7 @@ function readStoredSidebarWidth(): number | null {
 }
 
 function writeStoredSidebarWidth(width: number): void {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY, String(width))
-  } catch {
-    // Ignore storage errors.
-  }
+  withStorage("local", (storage) => storage.setItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY, String(width)))
 }
 
 export function isPreviewFileTab(tab: RightSidebarTab): boolean {
@@ -121,7 +117,7 @@ function fileTabFromInput(input: OpenFileInput, tabMode: FileTabMode): RightSide
         title: relativeBasename(filePath) || filePath,
         filePath,
         tabMode,
-        ...(input.initialEditMode ? { initialEditMode: true } : {}),
+        ...(input.editing ? { editing: true } : {}),
       }
     }
     return {
@@ -146,7 +142,7 @@ function fileTabFromInput(input: OpenFileInput, tabMode: FileTabMode): RightSide
       ...(input.fileKind !== undefined ? { fileKind: input.fileKind } : {}),
       ...(input.mime !== undefined ? { mime: input.mime } : {}),
       ...(input.size !== undefined ? { size: input.size } : {}),
-      ...(input.initialEditMode ? { initialEditMode: true } : {}),
+      ...(input.editing ? { editing: true } : {}),
       tabMode,
     }
   }
@@ -279,7 +275,6 @@ export interface WorkspaceUIState {
   shortcutsOpen: boolean
   settingsOpen: boolean
   settingsSection: SettingsSectionId
-  pageDataAttachment: PageDataPayload | null
 
   rightSidebarOpen: boolean
   rightSidebarExpanded: boolean
@@ -295,7 +290,6 @@ export interface WorkspaceUIState {
   setShortcutsOpen: (open: boolean) => void
   setSettingsOpen: (open: boolean) => void
   openSettings: (section?: SettingsSectionId) => void
-  setPageDataAttachment: (payload: PageDataPayload | null) => void
 
   toggleRightSidebar: (next?: boolean) => void
   toggleRightSidebarExpanded: (next?: boolean) => void
@@ -313,7 +307,7 @@ export interface WorkspaceUIState {
   openFile: (input: OpenFileInput, tabMode?: FileTabMode) => void
   openStoredFile: (input: StoredFileOpenInput, tabMode?: FileTabMode) => void
   keepFile: (idOrPath: string) => void
-  consumeInitialEditMode: (tabId: string) => void
+  setTabEditing: (tabId: string, editing: boolean) => void
   navigateFolder: (
     surfaceId: string,
     relativePath: string,
@@ -336,19 +330,16 @@ export function partializeWorkspaceState(state: WorkspaceUIState) {
     sidebarWidth: state.sidebarWidth,
     rightSidebarOpen: state.rightSidebarOpen,
     rightSidebarWidth: state.rightSidebarWidth,
-    rightTabs: state.rightTabs.map(({ initialEditMode: _initialEditMode, ...tab }) => tab),
+    rightTabs: state.rightTabs.map(({ editing: _editing, ...tab }) => tab),
     activeRightTabId: state.activeRightTabId,
   }
 }
 
 const MAX_PERSISTED_RIGHT_TABS = 40
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
 
 function sanitizePersistedRightTab(value: unknown): RightSidebarTab | null {
-  if (!isRecord(value)) return null
+  if (!Predicate.isObject(value)) return null
   if (typeof value.id !== "string" || value.id.length === 0) return null
   if (typeof value.title !== "string" || value.title.length === 0) return null
   if (value.kind !== "files" && value.kind !== "file") return null
@@ -395,7 +386,7 @@ export function mergePersistedWorkspaceState(
   persistedState: unknown,
   currentState: WorkspaceUIState,
 ): WorkspaceUIState {
-  const persisted: Record<string, unknown> = isRecord(persistedState) ? persistedState : {}
+  const persisted: Record<string, unknown> = Predicate.isObject(persistedState) ? persistedState : {}
   const rawTabs: readonly unknown[] = Array.isArray(persisted.rightTabs)
     ? persisted.rightTabs
     : currentState.rightTabs
@@ -479,7 +470,6 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
       shortcutsOpen: false,
       settingsOpen: false,
       settingsSection: "general" as SettingsSectionId,
-      pageDataAttachment: null,
 
       rightSidebarOpen: false,
       rightSidebarExpanded: false,
@@ -506,7 +496,6 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
           settingsOpen: true,
           settingsSection: section ?? s.settingsSection,
         })),
-      setPageDataAttachment: (pageDataAttachment) => set({ pageDataAttachment }),
 
       toggleRightSidebar: (next) =>
         set((s) => {
@@ -677,14 +666,14 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
           return changed ? { rightTabs: nextTabs } : s
         }),
 
-      consumeInitialEditMode: (tabId) =>
+      setTabEditing: (tabId, editing) =>
         set((s) => {
           let changed = false
           const nextTabs = s.rightTabs.map((tab) => {
-            if (tab.id !== tabId || !tab.initialEditMode) return tab
+            if (tab.id !== tabId || Boolean(tab.editing) === editing) return tab
             changed = true
-            const { initialEditMode: _initialEditMode, ...rest } = tab
-            return rest
+            const { editing: _editing, ...rest } = tab
+            return editing ? { ...rest, editing: true } : rest
           })
           return changed ? { rightTabs: nextTabs } : s
         }),
@@ -915,10 +904,3 @@ export const useWorkspaceStore = create<WorkspaceUIState>()(
   ),
 )
 
-export function openFileTab(input: OpenFileInput, tabMode?: FileTabMode): void {
-  useWorkspaceStore.getState().openFileTab(input, tabMode)
-}
-
-export function openQuickPeek(items: readonly RightSidebarTab[], index?: number): void {
-  useWorkspaceStore.getState().openQuickPeek(items, index)
-}

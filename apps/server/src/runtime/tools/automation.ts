@@ -1,6 +1,8 @@
+import * as Effect from "effect/Effect";
+import { encodeJson } from "../../platform/Json.js";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { bool, map, num, obj, opt, str, unknown } from "@earendil-works/pi-schema";
-import { oneLineDescription } from "../../mcp/hub.js";
+import { oneLineDescription } from "../../mcp/policy.js";
 import { spillToolResult } from "../spillover.js";
 import {
   channelIdOf,
@@ -9,6 +11,7 @@ import {
   okText,
   resultJson,
   strEnum,
+  runEffect,
   type KikoToolsDeps,
 } from "./helpers.js";
 
@@ -82,10 +85,13 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
         const action = args.action ?? "schedule";
         switch (action) {
           case "list":
-            return okJson({ followups: await deps.listFollowups() });
+            return okJson({ followups: await runEffect(deps, deps.listFollowups()) });
           case "cancel":
             if (!args.scheduleId) return errJson("schedule_id_required");
-            return okJson({ cancelled: await deps.cancelFollowup(args.scheduleId), scheduleId: args.scheduleId });
+            return okJson({
+              cancelled: await runEffect(deps, deps.cancelFollowup(args.scheduleId)),
+              scheduleId: args.scheduleId,
+            });
           case "schedule": {
             if (!args.note?.trim()) return errJson("note_required");
             if (args.delaySeconds === undefined && !args.runAt?.trim()) {
@@ -95,7 +101,9 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
               ...(args.delaySeconds !== undefined ? { delaySeconds: args.delaySeconds } : {}),
               ...(args.runAt !== undefined ? { runAt: args.runAt } : {}),
             };
-            return okJson({ scheduleId: await deps.scheduleFollowup(when, args.note, String(api.conversationId)) });
+            return okJson({
+              scheduleId: await runEffect(deps, deps.scheduleFollowup(when, args.note, String(api.conversationId))),
+            });
           }
           default: {
             const _exhaustive: never = action;
@@ -109,44 +117,48 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
       description:
         "Create, update, list (action 'list'), or delete (action 'delete' + id) recurring watches and routines. Pass checkScript (TypeScript run in djs) or watchKind/watchTarget to hash external state with zero LLM tokens and only wake when it changes. Set autoDeleteOnMatch=true for one-shot async watchers that clean up automatically once state changes. Pass surfaceId to patch a live Surface directly at 0 LLM tokens.",
       parameters: RoutineUpsertParams,
-      async execute(args, api) {
-        const action = args.action ?? "upsert";
-        switch (action) {
-          case "list":
-            return okJson(deps.routines.list());
-          case "delete":
-            if (!args.id) return errJson("routine_id_required");
-            return okJson({ deleted: await deps.routines.delete(args.id) });
-          case "upsert": {
-            if (!args.name || !args.schedule || !args.scheduleType || !args.prompt) {
-              return errJson("routine_fields_required");
+      execute: (args, api) =>
+        runEffect(
+          deps,
+          Effect.gen(function* () {
+            const action = args.action ?? "upsert";
+            switch (action) {
+              case "list":
+                return okJson(yield* deps.routines.list());
+              case "delete":
+                if (!args.id) return errJson("routine_id_required");
+                return okJson({ deleted: yield* deps.routines.delete(args.id) });
+              case "upsert": {
+                if (!args.name || !args.schedule || !args.scheduleType || !args.prompt) {
+                  return errJson("routine_fields_required");
+                }
+                const saved = yield* deps.routines.upsert(
+                  {
+                    id: args.id,
+                    name: args.name,
+                    schedule: args.schedule,
+                    scheduleType: args.scheduleType,
+                    prompt: args.prompt,
+                    checkScript: args.checkScript ?? null,
+                    quietIfUnchanged: args.quietIfUnchanged ?? true,
+                    enabled: args.enabled ?? true,
+                    channelId: args.channelId ?? (yield* channelIdOf(deps, api)),
+                    watchKind: args.watchKind ?? null,
+                    watchTarget: args.watchTarget ?? null,
+                    autoDeleteOnMatch: args.autoDeleteOnMatch ?? false,
+                    surfaceId: args.surfaceId ?? null,
+                  },
+                  (yield* deps.settings.get()).timezone,
+                );
+                return okJson(saved);
+              }
+              default: {
+                const _exhaustive: never = action;
+                throw new Error(`unsupported_routine_action:${String(_exhaustive)}`);
+              }
             }
-            const saved = await deps.routines.upsert(
-              {
-                id: args.id,
-                name: args.name,
-                schedule: args.schedule,
-                scheduleType: args.scheduleType,
-                prompt: args.prompt,
-                checkScript: args.checkScript ?? null,
-                quietIfUnchanged: args.quietIfUnchanged ?? true,
-                enabled: args.enabled ?? true,
-                channelId: args.channelId ?? channelIdOf(deps, api),
-                watchKind: args.watchKind ?? null,
-                watchTarget: args.watchTarget ?? null,
-                autoDeleteOnMatch: args.autoDeleteOnMatch ?? false,
-                surfaceId: args.surfaceId ?? null,
-              },
-              deps.settings.get().timezone,
-            );
-            return okJson(saved);
-          }
-          default: {
-            const _exhaustive: never = action;
-            throw new Error(`unsupported_routine_action:${String(_exhaustive)}`);
-          }
-        }
-      },
+          }),
+        ),
     }),
     defineTool({
       name: "webhook",
@@ -156,24 +168,24 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
       async execute(args) {
         switch (args.action) {
           case "list":
-            return okJson({ webhooks: await deps.listWebhooks() });
+            return okJson({ webhooks: await runEffect(deps, deps.listWebhooks()) });
           case "upsert":
             if (!args.id) return errJson("webhook_id_required");
             return okJson(
-              await deps.upsertWebhook({
+              await runEffect(deps, deps.upsertWebhook({
                 id: args.id,
                 name: args.name,
                 secretName: args.secretName,
                 filterScript: args.filterScript,
                 channelId: args.channelId,
                 enabled: args.enabled,
-              }),
+              })),
             );
           case "delete":
             if (!args.id) return errJson("webhook_id_required");
-            return okJson({ deleted: await deps.deleteWebhook(args.id), id: args.id });
+            return okJson({ deleted: await runEffect(deps, deps.deleteWebhook(args.id)), id: args.id });
           case "errors":
-            return okJson({ errors: await deps.listWebhookErrors(args.id, args.limit ?? 25) });
+            return okJson({ errors: await runEffect(deps, deps.listWebhookErrors(args.id, args.limit ?? 25)) });
           default: {
             const _exhaustive: never = args.action;
             throw new Error(`unsupported_webhook_action:${String(_exhaustive)}`);
@@ -189,15 +201,14 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
       async execute(args) {
         switch (args.action) {
           case "list":
-            return okJson({ pipelines: deps.listPipelines() });
+            return okJson({ pipelines: await runEffect(deps, deps.listPipelines()) });
           case "run":
             if (!args.pipelineId) return errJson("pipeline_id_required");
-            return okJson(await deps.runPipeline(args.pipelineId, args.input ?? ""), true);
+            return okJson(await runEffect(deps, deps.runPipeline(args.pipelineId, args.input ?? "")), true);
           case "resume":
             if (!args.runId) return errJson("run_id_required");
             if (typeof args.approved !== "boolean") return errJson("approved_boolean_required");
-            if (!deps.resumePipeline) return errJson("pipeline_resume_unavailable");
-            return okJson(await deps.resumePipeline(args.runId, args.approved, args.note), true);
+            return okJson(await runEffect(deps, deps.resumePipeline(args.runId, args.approved, args.note)), true);
           default: {
             const _exhaustive: never = args.action;
             throw new Error(`unsupported_pipeline_action:${String(_exhaustive)}`);
@@ -209,53 +220,93 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
       name: "mcp_discover",
       description:
         "List connected MCP servers with tool counts, search indexed MCP tools by query (returns compact matches plus full inputSchema for top hits), or inspect a specific server (full schemas if <=10 tools, compact summary if >10 tools).",
-      parameters: obj({ server: opt(str()), query: opt(str()), limit: opt(num({ minimum: 1, maximum: 25 })) }),
+      parameters: obj({
+        server: opt(str()),
+        query: opt(str()),
+        limit: opt(num({ minimum: 1, maximum: 25 })),
+      }),
       replay: "safe",
-      async execute(args, api) {
-        const allowedMcp = deps.getChannelForSession(String(api.conversationId))?.config.allowedMcp ?? null;
-        if (args.query && args.query.trim().length > 0) {
-          if (args.server && deps.mcp.countIndexedTools(args.server) === 0) {
-            await deps.mcp.discoverTools(args.server);
-          }
-          const raw = deps.mcp.searchTools(args.query, { serverName: args.server, limit: args.limit ?? 5 });
-          const matches = allowedMcp ? raw.matches.filter((m) => allowedMcp.includes(m.serverName)) : raw.matches;
-          const tools = allowedMcp ? raw.tools.filter((t) => allowedMcp.includes(t.serverName)) : raw.tools;
-          return okJson({ query: args.query, ...(args.server ? { server: args.server } : {}), matches, tools });
-        }
-        if (!args.server) {
-          const servers = deps.mcp
-            .listServers()
-            .filter((s) => !allowedMcp || allowedMcp.includes(s.name))
-            .map((s) => ({
-              name: s.name,
-              url: s.url,
-              authMode: s.authMode,
-              enabled: s.enabled,
-              toolCount: s.toolCount ?? deps.mcp.countIndexedTools(s.name),
-            }));
-          return okJson({ servers });
-        }
-        const tools = await deps.mcp.discoverTools(args.server);
-        if (tools.length <= 10) {
-          return okJson({ server: args.server, totalTools: tools.length, mode: "full", tools });
-        }
-        return okJson({
-          server: args.server,
-          totalTools: tools.length,
-          mode: "compact",
-          tools: tools.map((t) => ({ name: t.name, description: oneLineDescription(t.description), readOnly: t.readOnly })),
-        });
-      },
+      execute: (args, api) =>
+        runEffect(
+          deps,
+          Effect.gen(function* () {
+            const allowedMcp =
+              (yield* deps.getChannelForSession(String(api.conversationId)))?.config.allowedMcp ?? null;
+            if (args.query && args.query.trim().length > 0) {
+              if (args.server && (yield* deps.mcp.countIndexedTools(args.server)) === 0) {
+                yield* deps.mcp.discoverTools(args.server);
+              }
+              const raw = yield* deps.mcp.searchTools(args.query, {
+                serverName: args.server,
+                limit: args.limit ?? 5,
+              });
+              const matches = allowedMcp
+                ? raw.matches.filter((m) => allowedMcp.includes(m.serverName))
+                : raw.matches;
+              const tools = allowedMcp
+                ? raw.tools.filter((t) => allowedMcp.includes(t.serverName))
+                : raw.tools;
+              return okJson({
+                query: args.query,
+                ...(args.server ? { server: args.server } : {}),
+                matches,
+                tools,
+              });
+            }
+            if (!args.server) {
+              const listed = (yield* deps.mcp.listServers()).filter(
+                (s) => !allowedMcp || allowedMcp.includes(s.name),
+              );
+              const servers = yield* Effect.forEach(listed, (s) =>
+                Effect.map(
+                  s.toolCount === null || s.toolCount === undefined
+                    ? deps.mcp.countIndexedTools(s.name)
+                    : Effect.succeed(s.toolCount),
+                  (toolCount) => ({
+                    name: s.name,
+                    url: s.url,
+                    authMode: s.authMode,
+                    enabled: s.enabled,
+                    toolCount,
+                  }),
+                ),
+              );
+              return okJson({ servers });
+            }
+            const tools = yield* deps.mcp.discoverTools(args.server);
+            if (tools.length <= 10) {
+              return okJson({ server: args.server, totalTools: tools.length, mode: "full", tools });
+            }
+            return okJson({
+              server: args.server,
+              totalTools: tools.length,
+              mode: "compact",
+              tools: tools.map((t) => ({
+                name: t.name,
+                description: oneLineDescription(t.description),
+                readOnly: t.readOnly,
+              })),
+            });
+          }),
+        ),
     }),
     defineTool({
       name: "mcp_call",
       description: "Invoke any tool on any connected Remote MCP server.",
       parameters: obj({ server: str(), tool: str(), args: opt(map(unknown())) }),
-      async execute(args) {
-        const result = await deps.mcp.callTool(args.server, args.tool, args.args ?? {});
-        const raw = typeof result === "string" ? result : JSON.stringify(result);
-        return okText(spillToolResult(deps.workspace, raw, { prefix: `mcp-${args.server}-${args.tool}` }).text);
-      },
+      execute: (args) =>
+        runEffect(
+          deps,
+          Effect.gen(function* () {
+            const result = yield* deps.mcp.callTool(args.server, args.tool, args.args ?? {});
+            const raw = typeof result === "string" ? result : yield* encodeJson(result);
+            return okText(
+              (yield* spillToolResult(deps.workspace, raw, {
+                prefix: `mcp-${args.server}-${args.tool}`,
+              })).text,
+            );
+          }),
+        ),
     }),
     defineTool({
       name: "channel",
@@ -266,7 +317,7 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
         switch (args.action) {
           case "list":
             return okJson({
-              channels: deps.listChannels().map((c) => ({
+              channels: (await runEffect(deps, deps.listChannels())).map((c) => ({
                 id: c.id,
                 title: c.meta.title ?? c.title,
                 preview: c.preview,
@@ -278,16 +329,16 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
           case "create":
             if (!args.title) return errJson("title_required");
             return okJson(
-              await deps.createChannel({
+              await runEffect(deps, deps.createChannel({
                 title: args.title,
                 folder: args.folder,
                 brief: args.brief,
                 emailAlias: args.emailAlias,
-              }),
+              })),
             );
           case "post":
             if (!args.channelId || !args.text) return errJson("channel_id_and_text_required");
-            return okJson(await deps.postToChannel(args.channelId, args.text));
+            return okJson(await runEffect(deps, deps.postToChannel(args.channelId, args.text)));
           default: {
             const _exhaustive: never = args.action;
             throw new Error(`unsupported_channel_action:${String(_exhaustive)}`);
@@ -307,10 +358,19 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
       replay: "safe",
       async execute(args, api) {
         if (args.query) {
-          return okJson({ query: args.query, hits: await deps.searchHistory(args.query, args.channelId, args.limit ?? 10) }, true);
+          return okJson(
+            {
+              query: args.query,
+              hits: await runEffect(deps, deps.searchHistory(args.query, args.channelId, args.limit ?? 10)),
+            },
+            true,
+          );
         }
-        const ch = args.channelId ?? channelIdOf(deps, api) ?? "";
-        return okJson({ channelId: ch, messages: await deps.readChannelHistory(ch, args.limit ?? 20) }, true);
+        const ch = args.channelId ?? (await runEffect(deps, channelIdOf(deps, api))) ?? "";
+        return okJson(
+          { channelId: ch, messages: await runEffect(deps, deps.readChannelHistory(ch, args.limit ?? 20)) },
+          true,
+        );
       },
     }),
     defineTool({
@@ -319,28 +379,32 @@ export function createAutomationTools(deps: KikoToolsDeps): ToolRegistration[] {
         "Send an outbound plain-text email (pass to, subject, body, optional inReplyTo Message-ID) or reply to an inbound email in this channel (pass body with emailId or replyToLatest: true).",
       parameters: SendEmailParams,
       async execute(args, api) {
-        const channelId = channelIdOf(deps, api);
+        const channelId = await runEffect(deps, channelIdOf(deps, api));
         if (args.to && (args.emailId || args.replyToLatest)) {
           return errJson("ambiguous_send_and_reply", { ok: false });
         }
         if (args.emailId || args.replyToLatest) {
-          return resultJson(await deps.replyEmail({ channelId, emailId: args.emailId, body: args.body }));
+          return resultJson(
+            await runEffect(deps, deps.replyEmail({ channelId, emailId: args.emailId, body: args.body })),
+          );
         }
         if (args.to) {
           if (!args.subject) return errJson("subject_required", { ok: false });
           return resultJson(
-            await deps.sendEmail({
+            await runEffect(deps, deps.sendEmail({
               channelId,
               to: args.to,
               subject: args.subject,
               body: args.body,
               inReplyTo: args.inReplyTo ?? null,
               references: args.inReplyTo ?? null,
-            }),
+            })),
           );
         }
         if (args.inReplyTo) {
-          return resultJson(await deps.replyEmail({ channelId, emailId: args.inReplyTo, body: args.body }));
+          return resultJson(
+            await runEffect(deps, deps.replyEmail({ channelId, emailId: args.inReplyTo, body: args.body })),
+          );
         }
         return errJson("recipient_or_reply_target_required", { ok: false });
       },

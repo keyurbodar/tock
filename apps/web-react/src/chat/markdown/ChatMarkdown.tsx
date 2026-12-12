@@ -1,51 +1,31 @@
-import { QueryClientContext } from "@tanstack/react-query"
+import { Alert02Icon, AlertCircleIcon, AlertDiamondIcon, ArrowDown01Icon, ArrowRight01Icon, BulbIcon, Globe02Icon, InformationCircleIcon, SparklesIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { assistantCitationLabel, parseAssistantCitationHref } from "@kiko/client/shared/assistantCitations"
 import { parseMarkdownFileLink, safeDecodeURIComponent } from "@kiko/client/shared/markdownLinks"
 import { fileParts, type MentionKind } from "@kiko/protocol"
-import {
-  AlertCircle,
-  AlertTriangle,
-  ChevronDown,
-  ChevronRight,
-  Globe,
-  Info,
-  Lightbulb,
-  OctagonAlert,
-  Sparkles,
-} from "lucide-react"
-import "katex/dist/katex.min.css"
-import rehypeKatex from "rehype-katex"
 import remarkMath from "remark-math"
-import {
-  Children,
-  Suspense,
-  createContext,
-  memo,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentPropsWithoutRef,
-  type ReactNode,
-} from "react"
+
+import { useKatexPlugin, type Pluggable } from "./math"
+import { BackendQueriesContext } from "~/state/query-atoms"
+import { Children, Suspense, createContext, memo, useContext, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react"
 import Markdown, { type Components, type ExtraProps, type Options } from "react-markdown"
 import remarkGfm from "remark-gfm"
-import { setSkillListCache, skillList, type SkillInfo } from "~/chat/composer/mention"
+import { skillList, type SkillInfo } from "~/state/skills"
 import { ContextChip } from "~/components/chat/ContextChip"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
-import { lazyWithRetry } from "~/lib/lazyWithRetry"
+import { lazyChunk } from "~/lib/chunkReloadGuard"
+import { threadPath } from "~/lib/thread-path"
 import { safeHref } from "~/lib/safe-href"
 import { cn } from "~/lib/utils"
 import { titleOf, useSessions } from "~/state/app-store"
-import { useArtifactsQuery, useSkillsQuery, useStoredFilesQuery } from "~/state/queries"
-import type { ArtifactSummary, WorkspaceFile } from "~/state/workspace-source"
+import { useSkillsQuery, useStoredFilesQuery } from "~/state/queries"
+import type { WorkspaceFile } from "~/state/workspace-source"
 import { FogTextLeaf, FogTotalReporter, StreamPlayoutScope } from "./AiryStreamingText"
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock"
 import { createIncrementalBlockSplitter, splitOpenUISegments } from "./splitOpenUISegments"
+import { NO_ITEMS } from "~/lib/no-items"
 
-const LazyMermaidViewer = lazyWithRetry(() => import("~/components/files/MermaidViewer"))
+const LazyMermaidViewer = lazyChunk(() => import("~/components/files/MermaidViewer"))
 
 export interface ChatMarkdownProps {
   readonly text: string
@@ -81,13 +61,11 @@ const MarkdownActionsContext = createContext<MarkdownActionsContextValue>({
 
 interface MarkdownDataContextValue {
   readonly storedFiles: readonly WorkspaceFile[]
-  readonly artifacts: readonly ArtifactSummary[]
   readonly skills: readonly SkillInfo[]
 }
 
 const DEFAULT_MARKDOWN_DATA: MarkdownDataContextValue = {
   storedFiles: [],
-  artifacts: [],
   skills: [],
 }
 
@@ -95,30 +73,22 @@ const MarkdownDataContext = createContext<MarkdownDataContextValue>(DEFAULT_MARK
 
 function MarkdownQueriesBridge({ children }: { readonly children: ReactNode }) {
   const { data: storedFiles = [] } = useStoredFilesQuery()
-  const { data: artifacts = [] } = useArtifactsQuery()
   const skillsQuery = useSkillsQuery()
-  const skills = skillsQuery.data ?? []
-
-  useEffect(() => {
-    if (skillsQuery.isFetched) {
-      setSkillListCache(skills)
-    }
-  }, [skills, skillsQuery.isFetched])
+  const skills = skillsQuery.data ?? NO_ITEMS
 
   const value = useMemo<MarkdownDataContextValue>(
-    () => ({ storedFiles, artifacts, skills }),
-    [artifacts, skills, storedFiles],
+    () => ({ storedFiles, skills }),
+    [skills, storedFiles],
   )
 
   return <MarkdownDataContext value={value}>{children}</MarkdownDataContext>
 }
 
 function MarkdownDataProvider({ children }: { readonly children: ReactNode }) {
-  const queryClient = useContext(QueryClientContext)
-  if (!queryClient) {
+  if (!useContext(BackendQueriesContext)) {
     const cachedSkills = skillList()
     const fallback: MarkdownDataContextValue =
-      cachedSkills.length > 0 ? { storedFiles: [], artifacts: [], skills: cachedSkills } : DEFAULT_MARKDOWN_DATA
+      cachedSkills.length > 0 ? { storedFiles: [], skills: cachedSkills } : DEFAULT_MARKDOWN_DATA
     return <MarkdownDataContext value={fallback}>{children}</MarkdownDataContext>
   }
   return <MarkdownQueriesBridge>{children}</MarkdownQueriesBridge>
@@ -391,27 +361,15 @@ function rehypeLineBreaks() {
 }
 
 const REMARK_PLUGINS: NonNullable<Options["remarkPlugins"]> = [remarkGfm, remarkMath]
-const KATEX_PLUGIN = [rehypeKatex, { strict: false, throwOnError: false }] as const
-const SETTLED_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
-  KATEX_PLUGIN as never,
-  rehypeMentions as never,
-]
-const SETTLED_BREAKS_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
-  KATEX_PLUGIN as never,
-  rehypeMentions as never,
-  rehypeLineBreaks as never,
-]
-const FOG_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
-  KATEX_PLUGIN as never,
-  rehypeMentions as never,
-  rehypeFogText as never,
-]
-const FOG_BREAKS_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
-  KATEX_PLUGIN as never,
-  rehypeMentions as never,
-  rehypeLineBreaks as never,
-  rehypeFogText as never,
-]
+/** rehype plugins per mode; KaTeX joins once it has loaded (chat/markdown/math.ts). */
+function rehypePlugins(katex: Pluggable | null, lineBreaks: boolean | undefined, fog: boolean): NonNullable<Options["rehypePlugins"]> {
+  return [
+    ...(katex ? [katex] : []),
+    rehypeMentions as never,
+    ...(lineBreaks ? [rehypeLineBreaks as never] : []),
+    ...(fog ? [rehypeFogText as never] : []),
+  ]
+}
 
 const KIKO_FILE_HREF = /^(?:(?:kiko|tock)-file:|\/(?:kiko|tock)-file\/)([\w.-]+)$/i
 const KIKO_THREAD_HREF = /^(?:(?:kiko|tock)-thread:|\/(?:kiko|tock)-thread\/)([\w.-]+)$/i
@@ -538,7 +496,7 @@ const MarkdownLinkFavicon = memo(function MarkdownLinkFavicon({ host }: { readon
   if (failed || failedFaviconHosts.has(host)) {
     return (
       <span className="ms-[0.15em] me-[0.2em]" aria-hidden="true">
-        <Globe className={MARKDOWN_LINK_FAVICON_CLASS} />
+        <AppIcon icon={Globe02Icon} size={24} className={MARKDOWN_LINK_FAVICON_CLASS} />
       </span>
     )
   }
@@ -653,7 +611,7 @@ function MarkdownAnchor({
         value={citation.threadId}
         label={label}
         tooltip={tip}
-        href={actions.hasOpenThread ? undefined : `/t/${encodeURIComponent(citation.threadId)}`}
+        href={actions.hasOpenThread ? undefined : threadPath(citation.threadId)}
         onClick={actions.hasOpenThread ? () => actions.openThread(citation.threadId) : undefined}
       />
     )
@@ -692,7 +650,7 @@ function MarkdownAnchor({
         kind="channel"
         value={t3ThreadId}
         label={label}
-        href={actions.hasOpenThread ? undefined : `/t/${encodeURIComponent(t3ThreadId)}`}
+        href={actions.hasOpenThread ? undefined : threadPath(t3ThreadId)}
         onClick={actions.hasOpenThread ? () => actions.openThread(t3ThreadId) : undefined}
       />
     )
@@ -767,7 +725,7 @@ function MarkdownAnchor({
             kind="channel"
             value={contextRef.id}
             label={rawLabel.replace(/^#/, "") || (session ? titleOf(session) : contextRef.id)}
-            href={actions.hasOpenThread ? undefined : `/t/${encodeURIComponent(contextRef.id)}`}
+            href={actions.hasOpenThread ? undefined : threadPath(contextRef.id)}
             onClick={actions.hasOpenThread ? () => actions.openThread(contextRef.id) : undefined}
           />
         )
@@ -999,13 +957,12 @@ function MarkdownMentionChip({
   readonly raw?: string
 }) {
   const actions = useContext(MarkdownActionsContext)
-  const { storedFiles, artifacts, skills } = useContext(MarkdownDataContext)
+  const { storedFiles, skills } = useContext(MarkdownDataContext)
   const sessions = useSessions()
 
   if (kind === "file") {
     const parts = fileParts(value)
     const matchedFile = storedFiles.find((f) => f.id === parts.id)
-    const matchedArtifact = artifacts.find((a) => a.id === parts.id)
     const isExplicitWorkspacePath =
       value.startsWith("/") ||
       value.startsWith("./") ||
@@ -1014,7 +971,6 @@ function MarkdownMentionChip({
     const isStored =
       !isExplicitWorkspacePath &&
       (Boolean(matchedFile) ||
-        Boolean(matchedArtifact) ||
         STORED_FILE_UUID_RE.test(parts.id) ||
         parts.id.startsWith("pending:") ||
         (!value.includes("/") && parseMarkdownFileLink(value) === null))
@@ -1035,7 +991,7 @@ function MarkdownMentionChip({
     const label =
       parts.name !== parts.id
         ? parts.name
-        : matchedFile?.name ?? matchedArtifact?.title ?? `file-${parts.id.slice(0, 8)}`
+        : matchedFile?.name ?? `file-${parts.id.slice(0, 8)}`
     const isImg = matchedFile?.kind === "image" || IMAGE_FILENAME_EXT_RE.test(label)
     const thumbSrc =
       isImg && !parts.id.startsWith("pending:")
@@ -1066,7 +1022,7 @@ function MarkdownMentionChip({
         value={value}
         label={label}
         gone={gone}
-        href={!gone && !actions.hasOpenThread ? `/t/${encodeURIComponent(value)}` : undefined}
+        href={!gone && !actions.hasOpenThread ? threadPath(value) : undefined}
         onClick={!gone && actions.hasOpenThread ? () => actions.openThread(value) : undefined}
       />
     )
@@ -1163,37 +1119,37 @@ type AlertKind = "NOTE" | "TIP" | "IMPORTANT" | "WARNING" | "CAUTION"
 
 const ALERT_META: Record<
   AlertKind,
-  { readonly label: string; readonly accent: string; readonly bg: string; readonly icon: typeof Info }
+  { readonly label: string; readonly accent: string; readonly bg: string; readonly icon: typeof InformationCircleIcon }
 > = {
   NOTE: {
     label: "Note",
     accent: "border-l-[var(--cds-text-tint-blue)] text-tint-blue",
     bg: "bg-tint-blue",
-    icon: Info,
+    icon: InformationCircleIcon,
   },
   TIP: {
     label: "Tip",
     accent: "border-l-[var(--cds-text-tint-green)] text-tint-green",
     bg: "bg-tint-green",
-    icon: Lightbulb,
+    icon: BulbIcon,
   },
   IMPORTANT: {
     label: "Important",
     accent: "border-l-[var(--cds-text-tint-violet)] text-tint-violet",
     bg: "bg-tint-violet",
-    icon: AlertCircle,
+    icon: AlertCircleIcon,
   },
   WARNING: {
     label: "Warning",
     accent: "border-l-[var(--cds-text-tint-yellow)] text-tint-yellow",
     bg: "bg-tint-yellow",
-    icon: AlertTriangle,
+    icon: Alert02Icon,
   },
   CAUTION: {
     label: "Caution",
     accent: "border-l-[var(--cds-text-tint-red)] text-tint-red",
     bg: "bg-tint-red",
-    icon: OctagonAlert,
+    icon: AlertDiamondIcon,
   },
 }
 
@@ -1262,7 +1218,7 @@ function MarkdownBlockquote({ children }: ComponentPropsWithoutRef<"blockquote">
       )}
     >
       <div className="mb-1 flex items-center gap-1.5 text-footnote font-medium">
-        <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+        <AppIcon icon={Icon} className="size-3.5 shrink-0" />
         <span>{meta.label}</span>
       </div>
       <div className="text-primary">{body}</div>
@@ -1376,10 +1332,12 @@ const SealedMarkdownBlock = memo(function SealedMarkdownBlock({
   readonly content: string
   readonly lineBreaks?: boolean
 }) {
+  const katex = useKatexPlugin(content)
+  const plugins = useMemo(() => rehypePlugins(katex, lineBreaks, false), [katex, lineBreaks])
   return (
     <Markdown
       remarkPlugins={REMARK_PLUGINS}
-      rehypePlugins={lineBreaks ? SETTLED_BREAKS_REHYPE_PLUGINS : SETTLED_REHYPE_PLUGINS}
+      rehypePlugins={plugins}
       components={SETTLED_COMPONENTS}
       urlTransform={kikoUrlTransform}
     >
@@ -1397,13 +1355,15 @@ function TrailingMarkdownBlock({
   readonly isStreaming: boolean
   readonly lineBreaks?: boolean
 }) {
+  const katex = useKatexPlugin(content)
+  const fogPlugins = useMemo(() => rehypePlugins(katex, lineBreaks, true), [katex, lineBreaks])
   return (
     <StreamPlayoutScope isStreaming={isStreaming} initialEstimate={content.length}>
       {(live) =>
         live ? (
           <Markdown
             remarkPlugins={REMARK_PLUGINS}
-            rehypePlugins={lineBreaks ? FOG_BREAKS_REHYPE_PLUGINS : FOG_REHYPE_PLUGINS}
+            rehypePlugins={fogPlugins}
             components={isStreaming ? STREAMING_FOG_COMPONENTS : DRAINING_FOG_COMPONENTS}
             urlTransform={kikoUrlTransform}
           >
@@ -1428,13 +1388,13 @@ function OpenUIFallbackCard({ code, isStreaming }: { readonly code: string; read
         className="flex w-full items-center justify-between gap-2 px-3 py-2 text-start text-footnote font-medium text-primary transition-colors duration-snap hover:bg-fill-card-hover"
       >
         <span className="inline-flex min-w-0 items-center gap-2">
-          <Sparkles className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+          <AppIcon icon={SparklesIcon} className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
           <span className="truncate">{isStreaming ? "Generating interactive visual…" : "Interactive visual"}</span>
         </span>
         {expanded ? (
-          <ChevronDown className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />
+          <AppIcon icon={ArrowDown01Icon} className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />
         ) : (
-          <ChevronRight className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />
+          <AppIcon icon={ArrowRight01Icon} className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />
         )}
       </button>
       {expanded ? (
@@ -1500,6 +1460,7 @@ export function ChatMarkdown({
   renderVisual,
 }: ChatMarkdownProps) {
   const callbacksRef = useRef({ onOpenFile, onOpenThread, onOpenImage, onSend })
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- publishes the latest callbacks to the ref that memoized markdown renderers call
   useLayoutEffect(() => {
     callbacksRef.current = { onOpenFile, onOpenThread, onOpenImage, onSend }
   })

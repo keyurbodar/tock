@@ -14,6 +14,7 @@ import {
   resolveChartColor,
   useChartWidth,
 } from "./chart-utils"
+import { NO_ITEMS } from "~/lib/no-items"
 
 export interface FunnelChartProps {
   readonly title?: string
@@ -34,7 +35,7 @@ export function FunnelChart({
   unit,
   showConversion = true,
 }: FunnelChartProps) {
-  const data = Array.isArray(dataProp) ? dataProp : Array.isArray(stages) ? stages : []
+  const data = Array.isArray(dataProp) ? dataProp : Array.isArray(stages) ? stages : NO_ITEMS
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
   const topVal = Math.max(1, data[0]?.value ?? 1)
 
@@ -112,14 +113,17 @@ export function HeatmapChart({
   unit,
   showValues = false,
 }: HeatmapChartProps) {
-  const xLabels = Array.isArray(xLabelsProp) ? xLabelsProp : Array.isArray(cols) ? cols : []
-  const yLabels = Array.isArray(yLabelsProp) ? yLabelsProp : Array.isArray(rows) ? rows : []
-  const cells: readonly { readonly x: number | string; readonly y: number | string; readonly value: number }[] =
-    Array.isArray(cellsProp)
-      ? cellsProp
-      : Array.isArray(values)
-        ? values.map((v) => ({ x: v.col, y: v.row, value: v.value }))
-        : []
+  const xLabels: readonly string[] = Array.isArray(xLabelsProp) ? xLabelsProp : Array.isArray(cols) ? cols : NO_ITEMS
+  const yLabels: readonly string[] = Array.isArray(yLabelsProp) ? yLabelsProp : Array.isArray(rows) ? rows : NO_ITEMS
+  const cells: readonly { readonly x: number | string; readonly y: number | string; readonly value: number }[] = useMemo(
+    () =>
+      Array.isArray(cellsProp)
+        ? cellsProp
+        : Array.isArray(values)
+          ? values.map((v) => ({ x: v.col, y: v.row, value: v.value }))
+          : NO_ITEMS,
+    [cellsProp, values],
+  )
   const wrapRef = useRef<HTMLDivElement>(null)
   const width = useChartWidth(wrapRef)
   const [hoverCell, setHoverCell] = useState<{ x: string; y: string; value: number; cx: number; cy: number } | null>(
@@ -257,8 +261,8 @@ export interface SankeyChartProps {
 }
 
 export function SankeyChart({ title, subtitle, nodes: nodesProp, links: linksProp, height = 250, unit }: SankeyChartProps) {
-  const nodes = Array.isArray(nodesProp) ? nodesProp : []
-  const links = Array.isArray(linksProp) ? linksProp : []
+  const nodes = Array.isArray(nodesProp) ? nodesProp : NO_ITEMS
+  const links = Array.isArray(linksProp) ? linksProp : NO_ITEMS
   const wrapRef = useRef<HTMLDivElement>(null)
   const width = useChartWidth(wrapRef)
   const [hoverNodeId, setHoverNodeId] = useState<string | null>(null)
@@ -437,7 +441,7 @@ export function GanttChart({ title, subtitle, tasks: tasksProp, height }: GanttC
   const wrapRef = useRef<HTMLDivElement>(null)
   const width = useChartWidth(wrapRef)
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
-  const tasks = Array.isArray(tasksProp) ? tasksProp : []
+  const tasks = Array.isArray(tasksProp) ? tasksProp : NO_ITEMS
 
   const parsed = useMemo(
     () =>
@@ -599,7 +603,7 @@ export function Sparkline({
   showArea = true,
   showEndDot = true,
 }: SparklineProps) {
-  const data = Array.isArray(dataProp) ? dataProp : Array.isArray(values) ? values : []
+  const data = Array.isArray(dataProp) ? dataProp : Array.isArray(values) ? values : NO_ITEMS
   const color = colorProp ?? tone
   const uid = useId().replace(/:/g, "")
   const strokeColor = resolveChartColor(color, 0)

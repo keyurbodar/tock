@@ -1,30 +1,23 @@
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query"
+import { invalidateQueries, useBackendMutation, useBackendQuery } from "./query-atoms"
 import type {
-  ArtifactRefreshPolicy,
-  ArtifactTheme,
   PluginAgentSpec,
   PluginCommandSpec,
   PluginHookSpec,
   RoutineTriggerKind,
-  SubagentRecord,
   ThinkingLevel,
   ThreadRow,
   WorkspaceFolderEntry,
 } from "@kiko/protocol"
 export type { PluginAgentSpec, PluginCommandSpec, PluginHookSpec, RoutineTriggerKind }
-import { rpc } from "~/lib/rpc"
+import { callBackend } from "~/backend/calls"
+import { setSkillListCache, type SkillInfo } from "./skills"
 import { pushAppToast, setThreadModelOverride } from "./app-store"
 import type {
-  ArtifactSummary,
   WorkspaceFile,
   WorkspacePathEntry,
 } from "./workspace-source"
 import { fileKindFromName, formatFileSize } from "./workspace-tree"
+import * as Predicate from "effect/Predicate"
 
 interface ServerFile {
   readonly id: string
@@ -35,46 +28,6 @@ interface ServerFile {
   readonly createdAt?: number
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null
-
-const VALID_REFRESH_POLICIES: ReadonlySet<string> = new Set([
-  "on-visit",
-  "5m",
-  "1h",
-  "1d",
-  "1w",
-  "manual",
-])
-
-function toArtifactSummary(raw: Record<string, unknown>): ArtifactSummary | null {
-  if (typeof raw.id !== "string" || typeof raw.title !== "string") return null
-  const policy =
-    typeof raw.refreshPolicy === "string" && VALID_REFRESH_POLICIES.has(raw.refreshPolicy)
-      ? (raw.refreshPolicy as ArtifactRefreshPolicy)
-      : "on-visit"
-  const theme: ArtifactTheme =
-    isRecord(raw.theme) && typeof raw.theme.palette === "string"
-      ? (raw.theme as unknown as ArtifactTheme)
-      : { palette: "sunset" }
-  return {
-    id: raw.id,
-    slug: typeof raw.slug === "string" ? raw.slug : raw.id,
-    title: raw.title,
-    kind: typeof raw.kind === "string" ? raw.kind : "document",
-    format: typeof raw.format === "string" ? raw.format : "html",
-    channelId: typeof raw.channelId === "string" ? raw.channelId : null,
-    publishedVersion: typeof raw.publishedVersion === "number" ? raw.publishedVersion : 0,
-    activeDraftId: typeof raw.activeDraftId === "string" ? raw.activeDraftId : null,
-    theme,
-    manifest: isRecord(raw.manifest) ? raw.manifest : {},
-    provenance: isRecord(raw.provenance) ? raw.provenance : {},
-    refreshPolicy: policy,
-    updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : 0,
-    createdAt: typeof raw.createdAt === "number" ? raw.createdAt : 0,
-    lastRefreshedAt: typeof raw.lastRefreshedAt === "number" ? raw.lastRefreshedAt : null,
-  }
-}
 
 function toWorkspaceFile(raw: ServerFile): WorkspaceFile {
   return {
@@ -328,7 +281,7 @@ export interface RoutineUpsertInput {
 }
 
 function callDynamicRpc<T>(tag: string, payload: Record<string, unknown>): Promise<T> {
-  return (rpc.call as (t: string, p: Record<string, unknown>) => Promise<unknown>)(
+  return (callBackend as (t: string, p: Record<string, unknown>) => Promise<unknown>)(
     tag,
     payload,
   ) as Promise<T>
@@ -380,9 +333,9 @@ function parseThinkingLevel(value: string | undefined): ThinkingLevel | undefine
 }
 
 function toModelListEntry(raw: unknown): ModelListEntry | null {
-  if (!isRecord(raw)) return null
+  if (!Predicate.isObject(raw)) return null
   if (typeof raw.provider !== "string" || typeof raw.id !== "string") return null
-  const costRaw = isRecord(raw.cost) ? raw.cost : null
+  const costRaw = Predicate.isObject(raw.cost) ? raw.cost : null
   return {
     provider: raw.provider,
     id: raw.id,
@@ -400,7 +353,6 @@ function toModelListEntry(raw: unknown): ModelListEntry | null {
 }
 
 export const queryKeys = {
-  artifacts: ["artifacts"] as const,
   files: ["files"] as const,
   models: ["models"] as const,
   settings: ["settings"] as const,
@@ -420,11 +372,11 @@ export const queryKeys = {
 } as const
 
 export function useModelsQuery() {
-  return useQuery({
+  return useBackendQuery({
     queryKey: queryKeys.models,
-    staleTime: 5 * 60_000,
+    persist: true,
     queryFn: async (): Promise<readonly ModelListEntry[]> => {
-      const res = await rpc.call("models.list", {})
+      const res = await callBackend("models.list", {})
       if (!Array.isArray(res)) return []
       const entries: ModelListEntry[] = []
       for (const item of res) {
@@ -437,12 +389,12 @@ export function useModelsQuery() {
 }
 
 export function useSettingsQuery() {
-  return useQuery({
+  return useBackendQuery({
     queryKey: queryKeys.settings,
-    staleTime: 60_000,
+    persist: true,
     queryFn: async (): Promise<SettingsRecord> => {
-      const res = await rpc.call("settings.get", {})
-      if (!isRecord(res)) return {}
+      const res = await callBackend("settings.get", {})
+      if (!Predicate.isObject(res)) return {}
       return {
         ...(typeof res.maxSubagents === "number" ? { maxSubagents: res.maxSubagents } : {}),
         ...(typeof res.model === "string" || res.model === null ? { model: res.model } : {}),
@@ -470,15 +422,14 @@ export function useSettingsQuery() {
 }
 
 export function useSessionConfigureMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: (input: {
       readonly sessionId: string
       readonly model?: string
       readonly thinkingLevel?: string
     }) => {
       const thinkingLevel = parseThinkingLevel(input.thinkingLevel)
-      return rpc.call("session.configure", {
+      return callBackend("session.configure", {
         sessionId: input.sessionId,
         ...(input.model ? { model: input.model } : {}),
         ...(thinkingLevel ? { thinkingLevel } : {}),
@@ -494,36 +445,19 @@ export function useSessionConfigureMutation() {
           ...(thinkingLevel ? { thinkingLevel } : {}),
         })
       }
-      void qc.invalidateQueries({ queryKey: queryKeys.settings })
-    },
-  })
-}
-
-export function useArtifactsQuery() {
-  return useQuery({
-    queryKey: queryKeys.artifacts,
-    queryFn: async (): Promise<readonly ArtifactSummary[]> => {
-      const res = await rpc.call("artifact.list", {})
-      if (!res || !Array.isArray(res.artifacts)) return []
-      const summaries: ArtifactSummary[] = []
-      for (const item of res.artifacts) {
-        if (!isRecord(item)) continue
-        const summary = toArtifactSummary(item)
-        if (summary) summaries.push(summary)
-      }
-      return summaries
+      invalidateQueries(queryKeys.settings)
     },
   })
 }
 
 export function useStoredFilesQuery() {
-  return useQuery({
+  return useBackendQuery({
     queryKey: queryKeys.files,
     queryFn: async (): Promise<readonly WorkspaceFile[]> => {
-      const res = await rpc.call("file.list", {})
+      const res = await callBackend("file.list", {})
       if (!Array.isArray(res)) return []
       return (res as ServerFile[])
-        .filter((f) => isRecord(f) && typeof f.id === "string" && typeof f.name === "string")
+        .filter((f) => Predicate.isObject(f) && typeof f.id === "string" && typeof f.name === "string")
         .map(toWorkspaceFile)
         .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
     },
@@ -536,14 +470,14 @@ export interface WorkspaceTreeData {
 }
 
 export function useWorkspaceTreeDataQuery() {
-  return useQuery({
+  return useBackendQuery({
     queryKey: queryKeys.workspaceFiles,
     queryFn: async (): Promise<WorkspaceTreeData> => {
-      const res = await rpc.call("workspace.list", {})
+      const res = await callBackend("workspace.list", {})
       const files: WorkspacePathEntry[] =
         res && Array.isArray(res.files)
           ? res.files
-              .filter((entry) => isRecord(entry) && typeof entry.path === "string")
+              .filter((entry) => Predicate.isObject(entry) && typeof entry.path === "string")
               .map((entry) => ({
                 path: entry.path,
                 size: typeof entry.size === "number" ? entry.size : 0,
@@ -553,147 +487,52 @@ export function useWorkspaceTreeDataQuery() {
       const folders: WorkspaceFolderEntry[] =
         res && Array.isArray(res.folders)
           ? res.folders
-              .filter((entry) => isRecord(entry) && typeof entry.path === "string")
+              .filter((entry) => Predicate.isObject(entry) && typeof entry.path === "string")
               .map((entry) => ({
                 path: entry.path,
                 createdAt: typeof entry.createdAt === "number" ? entry.createdAt : 0,
               }))
           : []
       return { files, folders }
-    },
-  })
-}
-
-export function useWorkspaceFilesQuery() {
-  return useQuery({
-    queryKey: queryKeys.workspaceFiles,
-    queryFn: async (): Promise<WorkspaceTreeData> => {
-      const res = await rpc.call("workspace.list", {})
-      const files: WorkspacePathEntry[] =
-        res && Array.isArray(res.files)
-          ? res.files
-              .filter((entry) => isRecord(entry) && typeof entry.path === "string")
-              .map((entry) => ({
-                path: entry.path,
-                size: typeof entry.size === "number" ? entry.size : 0,
-                updatedAt: typeof entry.updatedAt === "number" ? entry.updatedAt : 0,
-              }))
-          : []
-      const folders: WorkspaceFolderEntry[] =
-        res && Array.isArray(res.folders)
-          ? res.folders
-              .filter((entry) => isRecord(entry) && typeof entry.path === "string")
-              .map((entry) => ({
-                path: entry.path,
-                createdAt: typeof entry.createdAt === "number" ? entry.createdAt : 0,
-              }))
-          : []
-      return { files, folders }
-    },
-    select: (data): readonly WorkspacePathEntry[] => data.files,
-  })
-}
-
-export function useWorkspaceWriteMutation() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (input: { readonly path: string; readonly content: string }) =>
-      rpc.call("workspace.write", input),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.workspaceFiles })
-    },
-  })
-}
-
-export function useWorkspaceMoveMutation() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (input: { readonly fromPath: string; readonly toPath: string }) =>
-      rpc.call("workspace.move", input),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.workspaceFiles })
-    },
-  })
-}
-
-export function useWorkspaceMkdirMutation() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (input: { readonly path: string }) => rpc.call("workspace.mkdir", input),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.workspaceFiles })
-    },
-  })
-}
-
-export function useWorkspaceDeleteMutation() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (input: { readonly path: string; readonly recursive?: boolean }) =>
-      rpc.call("workspace.delete", input),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.workspaceFiles })
-    },
-  })
-}
-
-export function useDeleteStoredFileMutation() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (input: { readonly fileId: string }) => rpc.call("file.delete", input),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.files })
-    },
-  })
-}
-
-export function useSubagentListQuery(
-  input: { readonly parentThreadId?: string; readonly childThreadId?: string },
-  enabled = true,
-) {
-  return useQuery({
-    queryKey: queryKeys.subagents(input.parentThreadId, input.childThreadId),
-    enabled: enabled && Boolean(input.parentThreadId || input.childThreadId),
-    queryFn: async (): Promise<{
-      readonly subagents: readonly SubagentRecord[]
-      readonly parent: { readonly id: string; readonly title: string } | null
-    }> => {
-      return await rpc.call("subagent.list", input)
     },
   })
 }
 
 export function useSkillsQuery() {
-  return useQuery({
+  return useBackendQuery({
     queryKey: queryKeys.skills,
-    queryFn: async (): Promise<readonly { readonly name: string; readonly description: string }[]> => {
-      const res = await rpc.call("skill.list", {})
-      if (!Array.isArray(res)) return []
-      return res
-        .filter((s): s is { name: string; description?: string } => isRecord(s) && typeof s.name === "string")
-        .map((s) => ({ name: s.name, description: typeof s.description === "string" ? s.description : "" }))
+    queryFn: async (): Promise<readonly SkillInfo[]> => {
+      const res = await callBackend("skill.list", {})
+      const skills = Array.isArray(res)
+        ? res
+            .filter((s): s is { name: string; description?: string } => Predicate.isObject(s) && typeof s.name === "string")
+            .map((s) => ({ name: s.name, description: typeof s.description === "string" ? s.description : "" }))
+        : []
+      setSkillListCache(skills)
+      return skills
     },
   })
 }
 
 export function useSessionSearchQuery(query: string, enabled: boolean) {
   const needle = query.trim().toLowerCase()
-  return useQuery({
+  return useBackendQuery({
     queryKey: queryKeys.threadSearch(needle),
     enabled: enabled && needle.length > 0,
-    placeholderData: keepPreviousData,
+    keepPrevious: true,
     queryFn: async (): Promise<readonly ThreadRow[]> => {
-      const res = await rpc.call("session.search", { query: needle, limit: 20 })
+      const res = await callBackend("session.search", { query: needle, limit: 20 })
       return res.threads
     },
   })
 }
 
 export function useCatalogExploreQuery(params?: CatalogExploreParams, enabled = true) {
-  return useQuery({
+  return useBackendQuery({
     queryKey: queryKeys.catalog(params),
     enabled,
-    placeholderData: keepPreviousData,
+    keepPrevious: true,
+    persist: true,
     queryFn: async (): Promise<CatalogExploreResponse> => {
       const res = await callDynamicRpc<CatalogExploreResponse>("catalog.explore", {
         ...(params?.query ? { query: params.query } : {}),
@@ -701,7 +540,7 @@ export function useCatalogExploreQuery(params?: CatalogExploreParams, enabled = 
         ...(params?.category ? { category: params.category } : {}),
         ...(params?.forceRefresh ? { forceRefresh: params.forceRefresh } : {}),
       })
-      if (!isRecord(res)) {
+      if (!Predicate.isObject(res)) {
         return { items: [], categories: [], sources: [], managedHubs: [], fetchedAt: 0 }
       }
       return {
@@ -718,7 +557,7 @@ export function useCatalogExploreQuery(params?: CatalogExploreParams, enabled = 
 }
 
 export function useCatalogSourcesQuery() {
-  return useQuery({
+  return useBackendQuery({
     queryKey: queryKeys.catalogSources,
     queryFn: async (): Promise<readonly CatalogSourceRecord[]> => {
       const res = await callDynamicRpc<readonly CatalogSourceRecord[]>("catalog.sources.list", {})
@@ -728,7 +567,7 @@ export function useCatalogSourcesQuery() {
 }
 
 export function usePluginsQuery() {
-  return useQuery({
+  return useBackendQuery({
     queryKey: queryKeys.plugins,
     queryFn: async (): Promise<readonly PluginRecord[]> => {
       const res = await callDynamicRpc<readonly PluginRecord[]>("plugin.list", {})
@@ -738,11 +577,11 @@ export function usePluginsQuery() {
 }
 
 export function useMcpServersQuery(enabled = true) {
-  return useQuery({
+  return useBackendQuery({
     queryKey: queryKeys.mcp,
     enabled,
     queryFn: async (): Promise<readonly McpServerView[]> => {
-      const res = await rpc.call("mcp.list", {})
+      const res = await callBackend("mcp.list", {})
       return Array.isArray(res) ? (res as readonly McpServerView[]) : []
     },
   })
@@ -755,17 +594,16 @@ export interface CatalogToolItem {
 }
 
 export function useCatalogToolsQuery(itemId: string, enabled = true) {
-  return useQuery({
+  return useBackendQuery({
     queryKey: ["catalog", "tools", itemId] as const,
     queryFn: async (): Promise<readonly CatalogToolItem[]> => {
       if (!itemId) return []
-      const res = (await rpc.call("catalog.tools", { itemId })) as {
+      const res = (await callBackend("catalog.tools", { itemId })) as {
         readonly tools?: readonly CatalogToolItem[]
       }
       return Array.isArray(res?.tools) ? res.tools : []
     },
     enabled: Boolean(itemId) && enabled,
-    staleTime: 10 * 60_000,
   })
 }
 
@@ -775,7 +613,7 @@ export function useCatalogInspectPluginQuery(
   enabled: boolean,
 ) {
   const trimmedRepoUrl = repoUrl?.trim() ?? ""
-  return useQuery({
+  return useBackendQuery({
     queryKey: ["catalog", "inspectPlugin", slug, trimmedRepoUrl] as const,
     queryFn: async (): Promise<InspectedPluginRecord | null> => {
       if (!slug || !trimmedRepoUrl) return null
@@ -785,17 +623,16 @@ export function useCatalogInspectPluginQuery(
       })
     },
     enabled: enabled && Boolean(slug) && Boolean(trimmedRepoUrl),
-    staleTime: 10 * 60_000,
   })
 }
 
 export function useMcpToolsQuery(serverName: string, enabled = true) {
-  return useQuery({
+  return useBackendQuery({
     queryKey: queryKeys.mcpTools(serverName),
     enabled: enabled && serverName.trim().length > 0,
     queryFn: async (): Promise<readonly McpToolInfo[]> => {
-      const res = await rpc.call("mcp.tools", { serverName })
-      if (isRecord(res) && Array.isArray(res.tools)) {
+      const res = await callBackend("mcp.tools", { serverName })
+      if (Predicate.isObject(res) && Array.isArray(res.tools)) {
         return res.tools as readonly McpToolInfo[]
       }
       return Array.isArray(res) ? (res as readonly McpToolInfo[]) : []
@@ -804,13 +641,13 @@ export function useMcpToolsQuery(serverName: string, enabled = true) {
 }
 
 export function useSkillsDetailQuery() {
-  return useQuery({
+  return useBackendQuery({
     queryKey: queryKeys.skillsDetail,
     queryFn: async (): Promise<readonly SkillDetailRecord[]> => {
-      const res = await rpc.call("skill.list", {})
+      const res = await callBackend("skill.list", {})
       if (!Array.isArray(res)) return []
       return (res as readonly unknown[])
-        .filter((s): s is Record<string, unknown> => isRecord(s) && typeof s.name === "string")
+        .filter((s): s is Record<string, unknown> => Predicate.isObject(s) && typeof s.name === "string")
         .map((s) => ({
           name: s.name as string,
           description: typeof s.description === "string" ? s.description : "",
@@ -827,13 +664,13 @@ export function useSkillsDetailQuery() {
 }
 
 export function useRoutinesQuery() {
-  return useQuery({
+  return useBackendQuery({
     queryKey: queryKeys.routines,
     queryFn: async (): Promise<readonly RoutineView[]> => {
-      const res = await rpc.call("routine.list", {})
+      const res = await callBackend("routine.list", {})
       if (!Array.isArray(res)) return []
       return (res as readonly unknown[])
-        .filter((r): r is Record<string, unknown> => isRecord(r) && typeof r.id === "string")
+        .filter((r): r is Record<string, unknown> => Predicate.isObject(r) && typeof r.id === "string")
         .map((r) => ({
           ...(r as unknown as RoutineView),
           nextRunAt: typeof r.nextRunAt === "number" ? r.nextRunAt : null,
@@ -843,43 +680,40 @@ export function useRoutinesQuery() {
 }
 
 export function useRoutineRunsQuery(routineId?: string) {
-  return useQuery({
+  return useBackendQuery({
     queryKey: queryKeys.routineRuns(routineId),
     queryFn: async (): Promise<readonly RoutineRunRecord[]> => {
-      const res = await rpc.call("routine.runs", routineId ? { routineId } : {})
+      const res = await callBackend("routine.runs", routineId ? { routineId } : {})
       return Array.isArray(res) ? (res as readonly RoutineRunRecord[]) : []
     },
   })
 }
 
 export function useCatalogRefreshMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: (input?: { readonly sourceId?: string }) =>
       callDynamicRpc<unknown>("catalog.refresh", input?.sourceId ? { sourceId: input.sourceId } : {}),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["catalog"] })
+      invalidateQueries(["catalog"])
     },
   })
 }
 
 export function useCatalogSourceAddMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: (input: {
       readonly kind: CatalogSourceKind
       readonly label: string
       readonly url: string
     }) => callDynamicRpc<CatalogSourceRecord>("catalog.sources.add", input),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["catalog"] })
+      invalidateQueries(["catalog"])
     },
   })
 }
 
 export function useCatalogSourceToggleMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: (input: {
       readonly id: string
       readonly enabled?: boolean
@@ -891,14 +725,13 @@ export function useCatalogSourceToggleMutation() {
         ...(input.autoSync !== undefined ? { autoSync: input.autoSync } : {}),
       }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["catalog"] })
+      invalidateQueries(["catalog"])
     },
   })
 }
 
 export function useCatalogSourceRemoveMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: (input: { readonly id: string; readonly uninstallPlugins?: boolean }) =>
       callDynamicRpc<{ readonly deleted: boolean }>("catalog.sources.remove", {
         id: input.id,
@@ -907,16 +740,15 @@ export function useCatalogSourceRemoveMutation() {
           : {}),
       }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["catalog"] })
-      void qc.invalidateQueries({ queryKey: queryKeys.plugins })
-      void qc.invalidateQueries({ queryKey: queryKeys.skills })
+      invalidateQueries(["catalog"])
+      invalidateQueries(queryKeys.plugins)
+      invalidateQueries(queryKeys.skills)
     },
   })
 }
 
 export function usePluginInstallMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: (input: {
       readonly slug: string
       readonly repoUrl: string
@@ -928,48 +760,45 @@ export function usePluginInstallMutation() {
         ...(input.sourceId ? { sourceId: input.sourceId } : {}),
       }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.plugins })
-      void qc.invalidateQueries({ queryKey: queryKeys.skills })
-      void qc.invalidateQueries({ queryKey: ["catalog"] })
+      invalidateQueries(queryKeys.plugins)
+      invalidateQueries(queryKeys.skills)
+      invalidateQueries(["catalog"])
     },
   })
 }
 
 export function usePluginToggleMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: (input: { readonly slug: string; readonly enabled: boolean }) =>
       callDynamicRpc<PluginRecord>("plugin.toggle", input),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.plugins })
-      void qc.invalidateQueries({ queryKey: queryKeys.skills })
-      void qc.invalidateQueries({ queryKey: ["catalog"] })
+      invalidateQueries(queryKeys.plugins)
+      invalidateQueries(queryKeys.skills)
+      invalidateQueries(["catalog"])
     },
   })
 }
 
 export function usePluginUninstallMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: (input: { readonly slug: string }) =>
       callDynamicRpc<{ readonly deleted: boolean }>("plugin.uninstall", input),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.plugins })
-      void qc.invalidateQueries({ queryKey: queryKeys.skills })
-      void qc.invalidateQueries({ queryKey: ["catalog"] })
+      invalidateQueries(queryKeys.plugins)
+      invalidateQueries(queryKeys.skills)
+      invalidateQueries(["catalog"])
     },
   })
 }
 
 export function usePluginRefreshMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: (input: { readonly slug: string }) =>
       callDynamicRpc<PluginRecord>("plugin.refresh", input),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.plugins })
-      void qc.invalidateQueries({ queryKey: queryKeys.skills })
-      void qc.invalidateQueries({ queryKey: ["catalog"] })
+      invalidateQueries(queryKeys.plugins)
+      invalidateQueries(queryKeys.skills)
+      invalidateQueries(["catalog"])
     },
   })
 }
@@ -977,10 +806,6 @@ export function usePluginRefreshMutation() {
 export interface PluginReadFileResult {
   readonly path: string
   readonly content: string
-}
-
-export function readPluginFile(slug: string, path: string): Promise<PluginReadFileResult> {
-  return rpc.call("plugin.readFile", { slug, path })
 }
 
 export function readCatalogRepoFile(
@@ -993,13 +818,6 @@ export function readCatalogRepoFile(
   })
 }
 
-export function usePluginReadFileMutation() {
-  return useMutation({
-    mutationFn: (input: { readonly slug: string; readonly path: string }) =>
-      readPluginFile(input.slug, input.path),
-  })
-}
-
 export interface PluginUploadResult {
   readonly kind: "plugin" | "skill"
   readonly slug: string
@@ -1007,23 +825,21 @@ export interface PluginUploadResult {
 }
 
 export function usePluginUploadMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: (input: {
       readonly filename: string
       readonly contentBase64: string
-    }): Promise<PluginUploadResult> => rpc.call("plugin.upload", input),
+    }): Promise<PluginUploadResult> => callBackend("plugin.upload", input),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.plugins })
-      void qc.invalidateQueries({ queryKey: queryKeys.skills })
-      void qc.invalidateQueries({ queryKey: ["catalog"] })
+      invalidateQueries(queryKeys.plugins)
+      invalidateQueries(queryKeys.skills)
+      invalidateQueries(["catalog"])
     },
   })
 }
 
 export function useMcpConnectOAuthMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: async (input: {
       readonly name: string
       readonly url: string
@@ -1036,7 +852,7 @@ export function useMcpConnectOAuthMutation() {
     }> => {
       const callbackHost =
         input.callbackHost ?? (typeof window !== "undefined" ? window.location.origin : "")
-      const res = await rpc.call("mcp.connectOAuth", {
+      const res = await callBackend("mcp.connectOAuth", {
         name: input.name,
         url: input.url,
         callbackHost,
@@ -1049,8 +865,8 @@ export function useMcpConnectOAuthMutation() {
       }
     },
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.mcp })
-      void qc.invalidateQueries({ queryKey: ["catalog"] })
+      invalidateQueries(queryKeys.mcp)
+      invalidateQueries(["catalog"])
     },
   })
 }
@@ -1073,27 +889,26 @@ export interface ComposioToolkitResult {
 }
 
 export function useComposioToolkitMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: async (input: {
       readonly slug: string
       readonly action?: "status" | "connect" | "reconnect" | "disconnect"
-    }): Promise<ComposioToolkitResult> => {
-      const res = await rpc.call("mcp.composioToolkit", {
-        slug: input.slug,
-        action: input.action ?? "connect",
-      })
+    }, signal?: AbortSignal): Promise<ComposioToolkitResult> => {
+      const res = await callBackend(
+        "mcp.composioToolkit",
+        { slug: input.slug, action: input.action ?? "connect" },
+        { signal },
+      )
       return res as ComposioToolkitResult
     },
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["catalog"] })
+      invalidateQueries(["catalog"])
     },
   })
 }
 
 export function useMcpUpsertMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: async (input: {
       readonly name: string
       readonly url: string
@@ -1102,155 +917,145 @@ export function useMcpUpsertMutation() {
       readonly allowTools?: readonly string[] | null
       readonly denyTools?: readonly string[] | null
     }): Promise<McpServerView> => {
-      const res = await rpc.call("mcp.upsert", input)
+      const res = await callBackend("mcp.upsert", input)
       return res as McpServerView
     },
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.mcp })
-      void qc.invalidateQueries({ queryKey: ["catalog"] })
+      invalidateQueries(queryKeys.mcp)
+      invalidateQueries(["catalog"])
     },
   })
 }
 
 export function useMcpEnableMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: async (input: {
       readonly idOrName: string
       readonly enabled: boolean
     }): Promise<McpServerView> => {
-      const res = await rpc.call("mcp.enable", input)
+      const res = await callBackend("mcp.enable", input)
       return res as McpServerView
     },
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.mcp })
-      void qc.invalidateQueries({ queryKey: ["catalog"] })
+      invalidateQueries(queryKeys.mcp)
+      invalidateQueries(["catalog"])
     },
   })
 }
 
 export function useMcpDeleteMutation() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (input: { readonly idOrName: string }) => rpc.call("mcp.delete", input),
+  return useBackendMutation({
+    mutationFn: (input: { readonly idOrName: string }) => callBackend("mcp.delete", input),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.mcp })
-      void qc.invalidateQueries({ queryKey: ["catalog"] })
+      invalidateQueries(queryKeys.mcp)
+      invalidateQueries(["catalog"])
     },
   })
 }
 
 export function useMcpReconnectMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: async (input: {
       readonly idOrName: string
       readonly callbackHost?: string
     }): Promise<McpServerView> => {
       const callbackHost =
         input.callbackHost ?? (typeof window !== "undefined" ? window.location.origin : undefined)
-      const res = await rpc.call("mcp.reconnect", {
+      const res = await callBackend("mcp.reconnect", {
         idOrName: input.idOrName,
         ...(callbackHost ? { callbackHost } : {}),
       })
       return res as McpServerView
     },
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.mcp })
-      void qc.invalidateQueries({ queryKey: ["catalog"] })
+      invalidateQueries(queryKeys.mcp)
+      invalidateQueries(["catalog"])
     },
   })
 }
 
 export function useVaultSetMutation() {
-  return useMutation({
+  return useBackendMutation({
     mutationFn: (input: {
       readonly name: string
       readonly value: string
       readonly description?: string
       readonly scopes?: string
       readonly origin?: string
-    }) => rpc.call("vault.set", input),
+    }) => callBackend("vault.set", input),
   })
 }
 
 export function useSkillImportMutation() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (input: { readonly source: string }) => rpc.call("skill.import", input),
+  return useBackendMutation({
+    mutationFn: (input: { readonly source: string }) => callBackend("skill.import", input),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.skills })
-      void qc.invalidateQueries({ queryKey: ["catalog"] })
+      invalidateQueries(queryKeys.skills)
+      invalidateQueries(["catalog"])
     },
   })
 }
 
 export function useSkillDeleteMutation() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (input: { readonly name: string }) => rpc.call("skill.delete", input),
+  return useBackendMutation({
+    mutationFn: (input: { readonly name: string }) => callBackend("skill.delete", input),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.skills })
-      void qc.invalidateQueries({ queryKey: ["catalog"] })
+      invalidateQueries(queryKeys.skills)
+      invalidateQueries(["catalog"])
     },
   })
 }
 
 export function useRoutineUpsertMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: async (input: { readonly routine: RoutineUpsertInput }): Promise<RoutineView> => {
-      const res = await rpc.call("routine.upsert", input)
+      const res = await callBackend("routine.upsert", input)
       return res as RoutineView
     },
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.routines })
+      invalidateQueries(queryKeys.routines)
     },
   })
 }
 
 export function useRoutineDeleteMutation() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (input: { readonly routineId: string }) => rpc.call("routine.delete", input),
+  return useBackendMutation({
+    mutationFn: (input: { readonly routineId: string }) => callBackend("routine.delete", input),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.routines })
+      invalidateQueries(queryKeys.routines)
     },
   })
 }
 
 export function useRoutineRunNowMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: (input: { readonly routineId: string }) =>
       callDynamicRpc<{ readonly started: boolean; readonly routineId: string }>(
         "routine.runNow",
         input,
       ),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.routines })
+      invalidateQueries(queryKeys.routines)
     },
   })
 }
 
 export function useRoutineStopRunMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: (input: { readonly routineId: string; readonly runId?: string }) =>
       callDynamicRpc<{ readonly stopped: boolean }>("routine.stopRun", {
         routineId: input.routineId,
         ...(input.runId !== undefined ? { runId: input.runId } : {}),
       }),
     onSuccess: (_data, input) => {
-      void qc.invalidateQueries({ queryKey: ["routines"] })
-      void qc.invalidateQueries({ queryKey: ["routine-runs", input.routineId] })
-      void qc.invalidateQueries({ queryKey: queryKeys.routines })
-      void qc.invalidateQueries({ queryKey: queryKeys.routineRuns(input.routineId) })
-      void qc.invalidateQueries({ queryKey: queryKeys.routineRuns() })
+      invalidateQueries(["routines"])
+      invalidateQueries(["routine-runs", input.routineId])
+      invalidateQueries(queryKeys.routines)
+      invalidateQueries(queryKeys.routineRuns(input.routineId))
+      invalidateQueries(queryKeys.routineRuns())
     },
   })
 }
-
 
 export interface PiProviderModelView {
   readonly id: string
@@ -1295,84 +1100,80 @@ export interface ProviderOAuthFlowSnapshot {
   readonly error: string | null
 }
 
-export const providersQueryKey = ["providers"] as const
+const providersQueryKey = ["providers"] as const
 
 export function useProvidersQuery(enabled = true) {
-  return useQuery({
+  return useBackendQuery({
     queryKey: providersQueryKey,
-    queryFn: async () => (await rpc.call("providers.list", {})) as readonly PiProviderView[],
+    queryFn: async () => (await callBackend("providers.list", {})) as readonly PiProviderView[],
     enabled,
+    persist: true,
   })
 }
 
 export function useProviderSetApiKeyMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: async (input: { readonly providerId: string; readonly apiKey: string }) =>
-      (await rpc.call("providers.setApiKey", input)) as {
+      (await callBackend("providers.setApiKey", input)) as {
         readonly providerId: string
         readonly modelCount: number
       },
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: providersQueryKey })
-      void qc.invalidateQueries({ queryKey: ["models"] })
+      invalidateQueries(providersQueryKey)
+      invalidateQueries(["models"])
     },
   })
 }
 
 export function useProviderOAuthStartMutation() {
-  return useMutation({
+  return useBackendMutation({
     mutationFn: async (providerId: string) =>
-      (await rpc.call("providers.oauthStart", { providerId })) as ProviderOAuthFlowSnapshot,
+      (await callBackend("providers.oauthStart", { providerId })) as ProviderOAuthFlowSnapshot,
   })
 }
 
 export function useProviderOAuthSubmitMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: async (input: { readonly flowId: string; readonly value: string }) =>
-      (await rpc.call("providers.oauthSubmit", input)) as ProviderOAuthFlowSnapshot,
+      (await callBackend("providers.oauthSubmit", input)) as ProviderOAuthFlowSnapshot,
     onSuccess: (res) => {
       if (res.status === "completed") {
-        void qc.invalidateQueries({ queryKey: providersQueryKey })
-        void qc.invalidateQueries({ queryKey: ["models"] })
+        invalidateQueries(providersQueryKey)
+        invalidateQueries(["models"])
       }
     },
   })
 }
 
 export function useProviderOAuthStatusMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: async (flowId: string) =>
-      (await rpc.call("providers.oauthStatus", { flowId })) as ProviderOAuthFlowSnapshot,
+      (await callBackend("providers.oauthStatus", { flowId })) as ProviderOAuthFlowSnapshot,
     onSuccess: (res) => {
       if (res.status === "completed") {
-        void qc.invalidateQueries({ queryKey: providersQueryKey })
-        void qc.invalidateQueries({ queryKey: ["models"] })
+        invalidateQueries(providersQueryKey)
+        invalidateQueries(["models"])
       }
     },
   })
 }
 
 export function useProviderDisconnectMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: async (providerId: string) =>
-      (await rpc.call("providers.disconnect", { providerId })) as {
+      (await callBackend("providers.disconnect", { providerId })) as {
         readonly providerId: string
         readonly disconnected: true
       },
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: providersQueryKey })
-      void qc.invalidateQueries({ queryKey: ["models"] })
+      invalidateQueries(providersQueryKey)
+      invalidateQueries(["models"])
     },
   })
 }
 
 export function useSettingsUpdateMutation() {
-  const qc = useQueryClient()
-  return useMutation({
+  return useBackendMutation({
     mutationFn: (patch: {
       readonly maxSubagents?: number
       readonly model?: string | null
@@ -1383,10 +1184,10 @@ export function useSettingsUpdateMutation() {
       readonly quietHoursEnd?: string | null
       readonly morningBriefTime?: string | null
       readonly memoryPaused?: boolean
-    }) => rpc.call("settings.update", { patch }),
+    }) => callBackend("settings.update", { patch }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.settings })
-      void qc.invalidateQueries({ queryKey: queryKeys.models })
+      invalidateQueries(queryKeys.settings)
+      invalidateQueries(queryKeys.models)
     },
     onError: (err) => {
       pushAppToast({

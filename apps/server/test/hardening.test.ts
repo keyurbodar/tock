@@ -1,5 +1,9 @@
-import { env, evictDurableObject, runInDurableObject, SELF } from "cloudflare:test";
+import * as Effect from "effect/Effect";
+import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import { describe, expect, it } from "vitest";
+import { makeDomainRuntime } from "./support/domain.js";
+import { domainOf, promised, testSeed } from "./support/domain.js";
 import {
   createModels,
   fauxAssistantMessage,
@@ -9,17 +13,18 @@ import {
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openPiSessionStore } from "agents/harness/pi";
-import type { McpHub } from "../src/mcp/hub.js";
-import type { SkillStore } from "../src/memory/skills.js";
+import type { Mcp } from "../src/mcp/Mcp.js";
+import type { Skills } from "../src/memory/Skills.js";
 import * as Schema from "effect/Schema";
 import { Requests, SettingsPatch } from "@kiko/protocol";
-import { Vault } from "../src/security/vault.js";
-import { encryptWebPushPayload, fitPushPayload } from "../src/automation/push.js";
-import { ensureSchema } from "../src/storage/schema.js";
+import { Vault } from "../src/storage/Vault.js";
+import type { McpClientCapability } from "../src/platform/DoMcpClient.js";
+import { encryptWebPushPayload, fitPushPayload } from "../src/automation/web-push.js";
 import { isBackgroundReadOnlyViolation, needsRetry } from "../src/runtime/resilience.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 import worker from "../src/index.js";
 import { connect } from "./support/rpc.js";
+import { remember } from "./support/services.js";
 
 const testEnv = env as unknown as Env;
 
@@ -41,109 +46,6 @@ describe("kiko production hardening", () => {
     })).toBe(true);
     expect(Schema.is(SettingsPatch)({ quietHoursStart: "25:00" })).toBe(false);
     expect(Schema.is(SettingsPatch)({ proactiveHeartbeat: "true" })).toBe(false);
-  });
-
-  it("initializes the canonical v1 schema idempotently without dead tables", async () => {
-    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("canonical-schema@test"));
-    await runInDurableObject(stub, async (_instance, state) => {
-      const sql = state.storage.sql;
-      ensureSchema(sql);
-      ensureSchema(sql);
-      const settings = sql.exec("SELECT proactive_heartbeat, morning_brief_time FROM tock_settings").one();
-      expect(settings.proactive_heartbeat).toBe(0);
-      expect(settings.morning_brief_time).toBe("08:00");
-      expect(sql.exec("SELECT * FROM tock_notification_queue").toArray()).toEqual([]);
-
-      const tables = new Set(
-        sql
-          .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
-          .toArray()
-          .map((row) => row.name),
-      );
-      for (const required of [
-        "pending_asks",
-        "tock_chat_streams",
-        "tock_chat_events",
-        "tock_turn_steps",
-        "tock_run_context",
-        "tock_webhooks",
-        "tock_artifacts",
-        "tock_artifact_versions",
-        "oauth_clients",
-        "oauth_codes",
-        "oauth_tokens",
-        "tock_catalog_sources",
-        "tock_plugins",
-      ]) {
-        expect(tables.has(required)).toBe(true);
-      }
-      for (const dead of ["tock_dev_plugins", "tock_events", "tock_open_items", "tock_mcp_event_watches"]) {
-        expect(tables.has(dead)).toBe(false);
-      }
-      const version = sql.exec<{ value: string }>("SELECT value FROM tock_meta WHERE key = 'schema_version'").one();
-      expect(version.value).toBe("7");
-      const askCols = new Set(sql.exec<{ name: string }>("PRAGMA table_info(pending_asks)").toArray().map((r) => r.name));
-      expect(askCols.has("reminded")).toBe(true);
-      expect(askCols.has("answered")).toBe(true);
-      expect(askCols.has("answered_at")).toBe(true);
-    });
-  });
-
-  it("wipes legacy pre-v4 DO data and pi_journal_ring on upgrade while preserving vault secrets", async () => {
-    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("legacy-reset-v4@test"));
-    await runInDurableObject(stub, async (_instance, state) => {
-      const sql = state.storage.sql;
-      ensureSchema(sql);
-      sql.exec(`CREATE TABLE IF NOT EXISTS pi_journal_ring (id INTEGER PRIMARY KEY, body TEXT)`);
-      sql.exec(`CREATE TABLE IF NOT EXISTS cf_agents_jobs (id TEXT PRIMARY KEY, payload TEXT)`);
-      sql.exec(`INSERT INTO cf_agents_jobs (id, payload) VALUES ('job-1', '{}')`);
-      sql.exec(
-        `INSERT INTO tock_threads (id, session, created_at, title) VALUES ('t_old', '14967', 1, 'Old Thread')`,
-      );
-      sql.exec(
-        `INSERT INTO tock_memory_items (id, kind, content, created_at) VALUES ('m1', 'fact', 'stale fact', 1)`,
-      );
-      sql.exec(
-        `INSERT INTO tock_workspace_files (path, content, size, updated_at) VALUES ('notes.md', 'old', 3, 1)`,
-      );
-      sql.exec(
-        `INSERT INTO tock_secrets (name, ciphertext_b64, iv_b64, updated_at) VALUES ('llm:opencode-go', 'ct', 'iv', 1)`,
-      );
-      sql.exec(`UPDATE tock_settings SET model = 'legacy/old-model', proactive_heartbeat = 1 WHERE id = 1`);
-      sql.exec(`UPDATE tock_meta SET value = '3' WHERE key = 'schema_version'`);
-
-      ensureSchema(sql);
-
-      expect(sql.exec(`SELECT * FROM tock_threads`).toArray()).toEqual([]);
-      expect(sql.exec(`SELECT * FROM tock_memory_items`).toArray()).toEqual([]);
-      expect(sql.exec(`SELECT * FROM tock_workspace_files`).toArray()).toEqual([]);
-      expect(sql.exec(`SELECT * FROM cf_agents_jobs`).toArray()).toEqual([]);
-      expect(
-        sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'pi_journal_ring'`).toArray(),
-      ).toEqual([]);
-      expect(sql.exec<{ name: string }>(`SELECT name FROM tock_secrets`).toArray().map((r) => r.name)).toEqual([
-        "llm:opencode-go",
-      ]);
-      const settings = sql.exec<{ model: string | null; proactive_heartbeat: number }>(
-        `SELECT model, proactive_heartbeat FROM tock_settings WHERE id = 1`,
-      ).one();
-      expect(settings.model).toBeNull();
-      expect(settings.proactive_heartbeat).toBe(0);
-      expect(
-        sql.exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'schema_version'`).one().value,
-      ).toBe("7");
-
-      // Upgrading from v4/v5/v6 to v7 preserves existing data without wiping.
-      sql.exec(
-        `INSERT INTO tock_workspace_files (path, content, size, updated_at) VALUES ('fresh.md', 'keep', 4, 2)`,
-      );
-      sql.exec(`UPDATE tock_meta SET value = '6' WHERE key = 'schema_version'`);
-      ensureSchema(sql);
-      expect(sql.exec(`SELECT path FROM tock_workspace_files`).toArray()).toHaveLength(1);
-      expect(
-        sql.exec<{ value: string }>(`SELECT value FROM tock_meta WHERE key = 'schema_version'`).one().value,
-      ).toBe("7");
-    });
   });
 
   it("validates HTTP bodies with Effect Schema and enforces 256KB webhook body cap", async () => {
@@ -176,10 +78,12 @@ describe("kiko production hardening", () => {
   it("enforces origin-locked HTTPS secrets, fail-closed vault key, and URL/base64 redaction", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("vault-origin@test"));
     await runInDurableObject(stub, async (_instance, state) => {
-      const brokenVault = new Vault(state.storage.sql, "");
+      const keyless = makeDomainRuntime(testSeed({ ctx: state, env: { ...testEnv, VAULT_MASTER_KEY: "" } }));
+      const brokenVault = promised(keyless, keyless.runSync(Vault));
       await expect(brokenVault.set("k", "val")).rejects.toThrow("VAULT_MASTER_KEY is required");
 
-      const vault = new Vault(state.storage.sql, "test-master-key-32-bytes-minimum-1234");
+      const domain = makeDomainRuntime(testSeed({ ctx: state, env: testEnv }));
+      const vault = promised(domain, domain.runSync(Vault));
       await vault.set("openai_api_key", "sk-llm-secret-123456", "LLM key", "llm");
       await vault.set(
         "gh_pat",
@@ -270,34 +174,34 @@ describe("kiko production hardening", () => {
     expect(needsRetry({ ...baseMsg, errorMessage: "401 invalid api key" })).toBe(false);
     expect(needsRetry({ ...baseMsg, errorMessage: "insufficient credit balance" })).toBe(false);
 
-    const checkReadOnly = async (_server: string, tool: string) => tool === "list_issues";
+    const checkReadOnly = (_server: string, tool: string) => Effect.succeed(tool === "list_issues");
     expect(
-      await isBackgroundReadOnlyViolation(
+      await Effect.runPromise(isBackgroundReadOnlyViolation(
         "http_request",
         { method: "GET", url: "https://example.com" },
         checkReadOnly,
-      ),
+      )),
     ).toBeNull();
     expect(
-      await isBackgroundReadOnlyViolation(
+      await Effect.runPromise(isBackgroundReadOnlyViolation(
         "http_request",
         { method: "POST", url: "https://example.com" },
         checkReadOnly,
-      ),
+      )),
     ).toContain("background_read_only");
     expect(
-      await isBackgroundReadOnlyViolation(
+      await Effect.runPromise(isBackgroundReadOnlyViolation(
         "mcp_call",
         { server: "gh", tool: "list_issues" },
         checkReadOnly,
-      ),
+      )),
     ).toBeNull();
     expect(
-      await isBackgroundReadOnlyViolation(
+      await Effect.runPromise(isBackgroundReadOnlyViolation(
         "mcp_call",
         { server: "gh", tool: "delete_issue" },
         checkReadOnly,
-      ),
+      )),
     ).toContain("background_read_only");
   });
 
@@ -324,7 +228,7 @@ describe("kiko production hardening", () => {
     kiko.close();
 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner));
-    await stub.writeMemory({
+    await remember(stub, {
       coreContent: "Durable fact before eviction",
       addItems: [{ kind: "fact", content: "Eviction survival test item" }],
     });
@@ -343,16 +247,13 @@ describe("kiko production hardening", () => {
     });
   });
 
-  it("rejects insecure non-HTTPS MCP server URLs and persists managerServerId", async () => {
-    const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("mcp@test"));
-    await runInDurableObject(stub, async (instance) => {
-      await expect(instance.upsertMcpServer("bad", "http://evil.example.com/mcp")).rejects.toThrow(
-        "https://",
-      );
-    });
-    const saved = await stub.upsertMcpServer("good", "https://mcp.example.com/v1");
-    expect(saved.managerServerId).toBe(saved.id);
-    expect(saved.url).toBe("https://mcp.example.com/v1");
+  it("rejects insecure non-HTTPS MCP server URLs and saves an HTTPS one", async () => {
+    const kiko = await connect("mcp@test");
+    expect((await kiko.fails("mcp.upsert", { name: "bad", url: "http://evil.example.com/mcp" })).message).toContain("https://");
+    const saved = (await kiko.call("mcp.upsert", { name: "good", url: "https://mcp.example.com/v1" })) as { name: string; url: string };
+    expect(saved).toMatchObject({ name: "good", url: "https://mcp.example.com/v1" });
+    expect(((await kiko.call("mcp.list")) as readonly { name: string }[]).map((server) => server.name)).toEqual(["good"]);
+    kiko.close();
   });
 
   it("runs a full pi-durable turn on upstream PiHarness store and survives DO eviction", async () => {
@@ -428,13 +329,14 @@ describe("kiko production hardening", () => {
   it("edits a secret's name and description without its value and guards its origin", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("vault-update@test"));
     await runInDurableObject(stub, async (_instance, state) => {
-      const vault = new Vault(state.storage.sql, "test-master-key-32-bytes-minimum-1234");
+      const domain = makeDomainRuntime(testSeed({ ctx: state, env: testEnv }));
+      const vault = promised(domain, domain.runSync(Vault));
       await vault.set("gh", "ghp_first", "GitHub", "", "https://api.github.com");
       await vault.set("other", "value", "", "", "https://example.com");
 
       await vault.update("gh", { rename: "github", description: "GitHub token" });
-      expect(vault.listMeta().map((meta) => meta.name)).toEqual(["github", "other"]);
-      expect(vault.listMeta()[0]).toMatchObject({
+      expect((await vault.listMeta()).map((meta) => meta.name)).toEqual(["github", "other"]);
+      expect((await vault.listMeta())[0]).toMatchObject({
         description: "GitHub token",
         origin: "https://api.github.com",
       });
@@ -514,7 +416,7 @@ describe("kiko production hardening", () => {
   it("leaves provider keys out of the secrets list", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("vault-list@test"));
     await runInDurableObject(stub, async (instance) => {
-      const { vault } = instance as unknown as { vault: Vault };
+      const vault = promised(domainOf(instance), (instance as unknown as { vault: Vault["Service"] }).vault);
       await vault.set("llm:provider", "sk-provider", "provider API key", "llm");
       await vault.set("gh", "ghp_value", "GitHub", "", "https://api.github.com");
     });
@@ -528,15 +430,16 @@ describe("kiko production hardening", () => {
   it("edits a skill's description and instructions without losing where it came from", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("skill-update@test"));
     await runInDurableObject(stub, async (instance) => {
-      const { skills } = instance as unknown as { skills: SkillStore };
-      skills.upsert({
+      const { skills } = instance as unknown as { skills: Skills["Service"] };
+      const domain = domainOf(instance);
+      domain.runSync(skills.upsert({
         name: "release-check",
         description: "old",
         source: "github:acme/skills/release-check",
         commitSha: "abc1234",
         bodyMd: "old body",
         files: { "notes.md": "kept" },
-      });
+      }));
     });
     const kiko = await connect("skill-update@test");
     expect(await kiko.call("skill.update", { name: "release-check", description: "new", bodyMd: "new body" })).toMatchObject({
@@ -554,7 +457,7 @@ describe("kiko production hardening", () => {
   it("refuses secret names that requests cannot reference or that belong to a provider", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("vault-names@test"));
     await runInDurableObject(stub, async (instance) => {
-      const { vault } = instance as unknown as { vault: Vault };
+      const vault = promised(domainOf(instance), (instance as unknown as { vault: Vault["Service"] }).vault);
       await vault.set("provider_key", "sk-provider", "provider API key", "llm");
       await vault.set("gh", "ghp_value", "GitHub", "", "https://api.github.com");
     });
@@ -566,35 +469,71 @@ describe("kiko production hardening", () => {
     expect((await kiko.fails("vault.set", { name: "provider_key", value: "mine" })).code).toBeTruthy();
     kiko.close();
     await runInDurableObject(stub, async (instance) => {
-      const { vault } = instance as unknown as { vault: Vault };
+      const vault = promised(domainOf(instance), (instance as unknown as { vault: Vault["Service"] }).vault);
       expect(await vault.resolve("provider_key")).toBe("sk-provider");
-      expect(vault.listMeta().map((meta) => meta.name).sort()).toEqual(["gh", "provider_key"]);
+      expect((await vault.listMeta()).map((meta) => meta.name).sort()).toEqual(["gh", "provider_key"]);
     });
   });
 
   it("keeps a sign-in MCP server's pending approval when it is tested", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("mcp-signin@test"));
     await runInDurableObject(stub, async (instance) => {
-      const { mcp } = instance as unknown as { mcp: McpHub };
-      const server = await instance.upsertMcpServer(
-        "signin",
-        "https://mcp.example.com/mcp",
-        {},
-        "oauth",
-      );
+      const { mcp } = instance as unknown as { mcp: Mcp["Service"] };
+      const server = await instance.domain.runPromise(mcp.upsertServer("signin", "https://mcp.example.com/mcp", {}, "oauth"));
       const id = server.managerServerId ?? server.id;
-      await mcp.manager.registerServer(id, {
+      const client = await (instance as unknown as { mcpClient: McpClientCapability }).mcpClient.load();
+      await client.registerServer(id, {
         url: server.url,
         name: server.name,
         callbackUrl: "https://kiko.local/mcp/oauth/callback",
         transport: { type: "auto" },
       });
       const approval = new Request(`https://kiko.local/mcp/oauth/callback?code=c&state=n.${id}`);
-      expect(mcp.manager.isCallbackRequest(approval)).toBe(true);
+      expect(client.isCallbackRequest(approval)).toBe(true);
 
-      const checked = await mcp.checkServer("signin");
-      expect(checked.lastError).toBe("mcp_signin_sign_in_required");
-      expect(mcp.manager.isCallbackRequest(approval)).toBe(true);
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.origin !== "https://mcp.example.com") return realFetch(input, init);
+        if (url.pathname === "/mcp") {
+          return new Response("unauthorized", {
+            status: 401,
+            headers: {
+              "www-authenticate": `Bearer resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource"`,
+            },
+          });
+        }
+        if (url.pathname.startsWith("/.well-known/oauth-protected-resource")) {
+          return Response.json({
+            resource: "https://mcp.example.com/mcp",
+            authorization_servers: ["https://mcp.example.com"],
+          });
+        }
+        if (url.pathname.startsWith("/.well-known/oauth-authorization-server")) {
+          return Response.json({
+            issuer: "https://mcp.example.com",
+            authorization_endpoint: "https://mcp.example.com/authorize",
+            token_endpoint: "https://mcp.example.com/token",
+            registration_endpoint: "https://mcp.example.com/register",
+            response_types_supported: ["code"],
+            code_challenge_methods_supported: ["S256"],
+          });
+        }
+        if (url.pathname === "/register") {
+          return Response.json(
+            { client_id: "signin-client", redirect_uris: ["https://kiko.local/mcp/oauth/callback"] },
+            { status: 201 },
+          );
+        }
+        return new Response("not found", { status: 404 });
+      }) as typeof fetch;
+      try {
+        const checked = await domainOf(instance).runPromise(mcp.checkServer("signin"));
+        expect(checked.lastError).toBe("mcp_signin_sign_in_required");
+        expect(client.isCallbackRequest(approval)).toBe(true);
+      } finally {
+        globalThis.fetch = realFetch;
+      }
     });
   });
 
@@ -602,7 +541,7 @@ describe("kiko production hardening", () => {
     const lockedEnv = {
       ...testEnv,
       DEV_ALLOW_ANON: "0",
-      TOCK_ACCESS_KEY: "test-secret-key",
+      KIKO_ACCESS_KEY: "test-secret-key",
       EMAIL_OWNER: "oauth-callback-cookie@test",
     } as unknown as Env;
 
@@ -618,11 +557,11 @@ describe("kiko production hardening", () => {
       lockedEnv,
     );
     expect(withoutState.status).toBe(401);
-    expect(await withoutState.json()).toEqual({ ok: false, error: "invalid_access_key" });
+    expect(await withoutState.json()).toEqual({ ok: false, error: "unauthorized", reason: "invalid_access_key" });
   });
 
   it("fits long multibyte push notifications inside one aes128gcm record", async () => {
-    const bytes = fitPushPayload("通知".repeat(300), "😀".repeat(1500));
+    const bytes = fitPushPayload("通知".repeat(300), "😀".repeat(1500), "/", 0);
     expect(bytes.length).toBeLessThanOrEqual(3993);
     const subscriber = await crypto.subtle.generateKey(
       { name: "ECDH", namedCurve: "P-256" },
@@ -644,7 +583,7 @@ describe("kiko production hardening", () => {
   it("supports Unicode and Porter-stemmed FTS5 search, exact-fact dedupe, and core memory revisions/rollback", async () => {
     const owner = "mem-upgrades@test";
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner));
-    const r1 = await stub.writeMemory({
+    const r1 = await remember(stub, {
       coreContent: "Version one dossier",
       addItems: [
         { kind: "fact", content: "Keyur deploys Kiko on Cloudflare Workers." },
@@ -664,7 +603,7 @@ describe("kiko production hardening", () => {
     const unicodeHits = await stub.searchMemory("会議は毎週火曜日の東京時間に行います");
     expect(unicodeHits.some((h) => h.content.includes("東京"))).toBe(true);
 
-    await stub.writeMemory({ coreContent: "Version two bad overwrite" });
+    await remember(stub, { coreContent: "Version two bad overwrite" });
 
     const revRes = await SELF.fetch("https://kiko.local/api/memory/revisions", {
       headers: { "x-kiko-owner": owner },

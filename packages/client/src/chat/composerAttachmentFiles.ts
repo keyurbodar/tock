@@ -4,7 +4,8 @@
 // store, and previewable-video helpers need its ComposerFileAttachment upload fields.
 import { isProviderSendTurnSupportedImageMimeType } from "../contracts"
 import { isHeicImageFile } from "../timeline/lib/imageCompression"
-import { isVideoAttachment, videoMimeType, type ChatFileAttachment } from "../timeline/types"
+import { videoMimeType } from "../shared/video"
+import type { ChatFileAttachment } from "../timeline/types"
 import { isSvgAttachment } from "../shared/image"
 import { isWorkspaceImagePreviewPath } from "../shared/mediaPreview"
 
@@ -106,25 +107,6 @@ export function composerImageDedupKey(image: ComposerImageLike): string {
   return `${composerImageSignature(image)}\u0000${composerImageFingerprint(image.file)}`
 }
 
-// Compression changes an image's bytes, so a compressed image answers for the file it came from.
-const composerImageSourceKeys = new WeakMap<File, string>()
-
-/** A pasted image's name, type and size: a guess, before its bytes are read, that the draft has it. */
-export function composerImageSourceKey(file: File): string {
-  return (
-    composerImageSourceKeys.get(file) ??
-    composerImageSignature({
-      mimeType: file.type,
-      sizeBytes: file.size,
-      name: file.name || "image",
-    })
-  )
-}
-
-export function rememberComposerImageSource(source: File, prepared: File): void {
-  if (prepared !== source) composerImageSourceKeys.set(prepared, composerImageSourceKey(source))
-}
-
 function isDngFile(file: Pick<File, "name" | "type">): boolean {
   const mimeType = file.type.split(";", 1)[0]?.trim().toLowerCase()
   return (
@@ -215,5 +197,3 @@ export function shouldHandleComposerAttachmentPaste(input: {
   // text beside an <img>, and a Finder copy adds the file names.
   return hasImage && (input.htmlIsOnlyImage === true || isOnlyFileNames(input.plainText, input.files))
 }
-
-export { isVideoAttachment }

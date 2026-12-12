@@ -1,37 +1,13 @@
+import { ArrowDown01Icon, ArrowUpRight01Icon, BotIcon, ComputerTerminal01Icon, Copy01Icon, Delete02Icon, File02Icon, FlashIcon, PlusSignIcon, RefreshIcon, SparklesIcon, Tick02Icon } from "@hugeicons/core-free-icons"
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
-import {
-  ArrowUpRight,
-  Bot,
-  Check,
-  ChevronDown,
-  Copy,
-  FileText,
-  Plus,
-  RefreshCw,
-  Sparkles,
-  Terminal,
-  Trash2,
-  Zap,
-} from "lucide-react"
-import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react"
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPopup,
-  DialogTitle,
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuSeparator,
-  MenuTrigger,
-  Skeleton,
-  toast,
-} from "~/components/ui"
-import { MoreDotsIcon } from "~/components/ui/huge-icon"
-import { rpc } from "~/lib/rpc"
+import { type ReactElement, useCallback, useMemo, useState } from "react"
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
+import { Skeleton } from "~/components/ui/controls"
+import { toast } from "~/components/ui/toast"
+import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
+import { callBackend } from "~/backend/calls"
 import { cn } from "~/lib/utils"
 import { sendMessage } from "~/state/app-store"
 import {
@@ -66,6 +42,7 @@ import {
   formatShortDate,
   isMcpServerConnected,
 } from "./explore-shared"
+import { NO_ITEMS } from "~/lib/no-items"
 
 function toggleSetKey(prev: ReadonlySet<string>, key: string): ReadonlySet<string> {
   const next = new Set(prev)
@@ -110,22 +87,6 @@ export function PluginDetailPage(): ReactElement {
   const [expandedHooks, setExpandedHooks] = useState<ReadonlySet<string>>(() => new Set())
   const [showAllSkills, setShowAllSkills] = useState(false)
 
-  useEffect(() => {
-    setActiveTab(search.tab === "files" ? "files" : "overview")
-    setSelectedFile(search.file)
-    if (search.view === "raw" || search.view === "md") {
-      setViewMode(search.view)
-    }
-  }, [slug, search.tab, search.file, search.view])
-
-  useEffect(() => {
-    setExpandedConnectors(new Set())
-    setExpandedCommands(new Set())
-    setExpandedSkills(new Set())
-    setExpandedAgents(new Set())
-    setExpandedHooks(new Set())
-    setShowAllSkills(false)
-  }, [slug])
   const [connectState, setConnectState] = useState<{
     readonly open: boolean
     readonly mode: ConnectModalMode
@@ -178,16 +139,16 @@ export function PluginDetailPage(): ReactElement {
   const connectors: readonly CatalogConnectorSpec[] =
     sourcePlugin?.connectors && sourcePlugin.connectors.length > 0
       ? sourcePlugin.connectors
-      : catalogItem?.connectors ?? []
+      : catalogItem?.connectors ?? NO_ITEMS
 
   const skills: readonly CatalogSkillSpec[] =
     sourcePlugin?.skills && sourcePlugin.skills.length > 0
       ? sourcePlugin.skills
-      : catalogItem?.skills ?? []
+      : catalogItem?.skills ?? NO_ITEMS
 
-  const commands: readonly PluginCommandSpec[] = sourcePlugin?.commands ?? []
-  const agents: readonly PluginAgentSpec[] = sourcePlugin?.agents ?? []
-  const hooks: readonly PluginHookSpec[] = sourcePlugin?.hooks ?? []
+  const commands: readonly PluginCommandSpec[] = sourcePlugin?.commands ?? NO_ITEMS
+  const agents: readonly PluginAgentSpec[] = sourcePlugin?.agents ?? NO_ITEMS
+  const hooks: readonly PluginHookSpec[] = sourcePlugin?.hooks ?? NO_ITEMS
 
   const categories = useMemo<readonly string[]>(() => {
     const merged = new Set<string>()
@@ -250,7 +211,7 @@ export function PluginDetailPage(): ReactElement {
   const fileCount = allFilePaths.length
 
   const mcpByNameOrUrl = useMemo(() => {
-    const servers = mcpQuery.data ?? []
+    const servers = mcpQuery.data ?? NO_ITEMS
     return (spec: CatalogConnectorSpec) =>
       servers.find(
         (s) =>
@@ -291,7 +252,7 @@ export function PluginDetailPage(): ReactElement {
   const handleReadFile = useCallback(
     async (path: string): Promise<string> => {
       if (installedSlug) {
-        const res = (await rpc.call("plugin.readFile", {
+        const res = (await callBackend("plugin.readFile", {
           slug: installedSlug,
           path,
         })) as { readonly content: string }
@@ -381,7 +342,7 @@ export function PluginDetailPage(): ReactElement {
                         )
                     }
                   >
-                    <RefreshCw className="size-4" />
+                    <AppIcon icon={RefreshIcon} className="size-4" />
                     <span>Refresh from repo</span>
                   </MenuItem>
                   <MenuItem
@@ -400,7 +361,7 @@ export function PluginDetailPage(): ReactElement {
                         )
                     }
                   >
-                    <Sparkles className="size-4" />
+                    <AppIcon icon={SparklesIcon} className="size-4" />
                     <span>{installedPlugin.enabled ? "Disable plugin" : "Enable plugin"}</span>
                   </MenuItem>
                   <MenuSeparator />
@@ -417,7 +378,7 @@ export function PluginDetailPage(): ReactElement {
                         )
                     }
                   >
-                    <Trash2 className="size-4" />
+                    <AppIcon icon={Delete02Icon} className="size-4" />
                     <span>Uninstall</span>
                   </MenuItem>
                 </MenuContent>
@@ -432,7 +393,7 @@ export function PluginDetailPage(): ReactElement {
                   onClick={() => setDisableConfirmOpen(true)}
                   className={SECONDARY_PILL_BUTTON_CLASS}
                 >
-                  <Check className="size-3.5 text-tint-green" />
+                  <AppIcon icon={Tick02Icon} className="size-3.5 text-tint-green" />
                   <span>Installed</span>
                 </button>
               ) : (
@@ -461,7 +422,7 @@ export function PluginDetailPage(): ReactElement {
                 onClick={() => void handleInstall()}
                 className={PRIMARY_PILL_BUTTON_CLASS}
               >
-                <Plus className="size-3.5" />
+                <AppIcon icon={PlusSignIcon} className="size-3.5" />
                 <span>{installPlugin.isPending ? "Installing…" : "Add"}</span>
               </button>
             )}
@@ -511,7 +472,14 @@ export function PluginDetailPage(): ReactElement {
             <SkillMarkdownViewer
               files={filesMap}
               filePaths={allFilePaths}
-              onReadFile={canReadFile ? handleReadFile : undefined}
+              readFile={
+                canReadFile
+                  ? {
+                      key: ["plugins", installedSlug ?? catalogRepoUrl, sourcePlugin?.commitSha ?? null, installedPlugin?.updatedAt ?? null],
+                      read: handleReadFile,
+                    }
+                  : undefined
+              }
               title={name}
               version={`v${version}`}
               commitSha={sourcePlugin?.commitSha}
@@ -583,7 +551,7 @@ export function PluginDetailPage(): ReactElement {
                             >
                               {isConnConnected ? "Connected" : "Not connected"}
                             </span>
-                            <ChevronDown
+                            <AppIcon icon={ArrowDown01Icon}
                               className={cn(
                                 "size-[15px] shrink-0 text-secondary transition-transform duration-fast ease-out",
                                 isOpen && "rotate-180",
@@ -625,7 +593,7 @@ export function PluginDetailPage(): ReactElement {
                                   }
                                   className="text-secondary hover:text-primary"
                                 >
-                                  <Copy className="size-3" />
+                                  <AppIcon icon={Copy01Icon} className="size-3" />
                                 </button>
                               </dd>
                               {conn.tools && conn.tools.length > 0 ? (
@@ -682,7 +650,7 @@ export function PluginDetailPage(): ReactElement {
                           }
                           className="flex min-h-[33px] w-full cursor-pointer items-start gap-[11px] px-3 py-2 text-left text-body text-primary focus-visible:shadow-focus focus-visible:outline-none"
                         >
-                          <Terminal className="mt-0.5 size-4 shrink-0 text-secondary" />
+                          <AppIcon icon={ComputerTerminal01Icon} className="mt-0.5 size-4 shrink-0 text-secondary" />
                           <span className="w-[160px] shrink-0 truncate font-mono text-caption text-primary max-sm:w-[110px]">
                             /{cleanName}
                           </span>
@@ -694,7 +662,7 @@ export function PluginDetailPage(): ReactElement {
                           >
                             {cmd.description || "Slash command"}
                           </span>
-                          <ChevronDown
+                          <AppIcon icon={ArrowDown01Icon}
                             className={cn(
                               "mt-0.5 size-[15px] shrink-0 text-secondary transition-transform duration-fast ease-out",
                               isOpen && "rotate-180",
@@ -742,7 +710,7 @@ export function PluginDetailPage(): ReactElement {
                           }
                           className="flex min-h-[33px] w-full cursor-pointer items-start gap-[11px] px-3 py-2 text-left text-body text-primary focus-visible:shadow-focus focus-visible:outline-none"
                         >
-                          <FileText className="mt-0.5 size-4 shrink-0 text-secondary" />
+                          <AppIcon icon={File02Icon} className="mt-0.5 size-4 shrink-0 text-secondary" />
                           <span className="w-[160px] shrink-0 truncate text-body text-primary max-sm:w-[110px]">
                             {skill.name}
                           </span>
@@ -754,7 +722,7 @@ export function PluginDetailPage(): ReactElement {
                           >
                             {skill.description || "Skill definition"}
                           </span>
-                          <ChevronDown
+                          <AppIcon icon={ArrowDown01Icon}
                             className={cn(
                               "mt-0.5 size-[15px] shrink-0 text-secondary transition-transform duration-fast ease-out",
                               isOpen && "rotate-180",
@@ -788,7 +756,7 @@ export function PluginDetailPage(): ReactElement {
                     <span>
                       {showAllSkills ? "Show fewer" : `Show all ${skills.length}`}
                     </span>
-                    <ChevronDown
+                    <AppIcon icon={ArrowDown01Icon}
                       className={cn(
                         "size-3.5 transition-transform duration-fast ease-out",
                         showAllSkills && "rotate-180",
@@ -819,7 +787,7 @@ export function PluginDetailPage(): ReactElement {
                           }
                           className="flex min-h-[33px] w-full cursor-pointer items-start gap-[11px] px-3 py-2 text-left text-body text-primary focus-visible:shadow-focus focus-visible:outline-none"
                         >
-                          <Bot className="mt-0.5 size-4 shrink-0 text-secondary" />
+                          <AppIcon icon={BotIcon} className="mt-0.5 size-4 shrink-0 text-secondary" />
                           <span className="w-[160px] shrink-0 truncate text-body text-primary max-sm:w-[110px]">
                             {agent.name}
                           </span>
@@ -831,7 +799,7 @@ export function PluginDetailPage(): ReactElement {
                           >
                             {agent.description || "Agent definition"}
                           </span>
-                          <ChevronDown
+                          <AppIcon icon={ArrowDown01Icon}
                             className={cn(
                               "mt-0.5 size-[15px] shrink-0 text-secondary transition-transform duration-fast ease-out",
                               isOpen && "rotate-180",
@@ -887,7 +855,7 @@ export function PluginDetailPage(): ReactElement {
                       (hook.event ? `Runs on ${hook.event}` : "Lifecycle hook")
                     const rowInner = (
                       <>
-                        <Zap className="mt-0.5 size-4 shrink-0 text-secondary" />
+                        <AppIcon icon={FlashIcon} className="mt-0.5 size-4 shrink-0 text-secondary" />
                         <span className="w-[160px] shrink-0 truncate text-body text-primary max-sm:w-[110px]">
                           {label}
                         </span>
@@ -905,7 +873,7 @@ export function PluginDetailPage(): ReactElement {
                           </span>
                         ) : null}
                         {isExpandable ? (
-                          <ChevronDown
+                          <AppIcon icon={ArrowDown01Icon}
                             className={cn(
                               "mt-0.5 size-[15px] shrink-0 text-secondary transition-transform duration-fast ease-out",
                               isOpen && "rotate-180",
@@ -1014,7 +982,7 @@ export function PluginDetailPage(): ReactElement {
                         className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
                       >
                         <span>{repoSlug ?? repoUrl}</span>
-                        <ArrowUpRight className="size-3.5" />
+                        <AppIcon icon={ArrowUpRight01Icon} className="size-3.5" />
                       </a>
                     </div>
                   </>
@@ -1068,7 +1036,7 @@ export function PluginDetailPage(): ReactElement {
                           className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
                         >
                           <span>Developer website</span>
-                          <ArrowUpRight className="size-3.5" />
+                          <AppIcon icon={ArrowUpRight01Icon} className="size-3.5" />
                         </a>
                       ) : null}
                       {catalogItem.docsUrl ? (
@@ -1079,7 +1047,7 @@ export function PluginDetailPage(): ReactElement {
                           className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
                         >
                           <span>Documentation</span>
-                          <ArrowUpRight className="size-3.5" />
+                          <AppIcon icon={ArrowUpRight01Icon} className="size-3.5" />
                         </a>
                       ) : null}
                       {catalogItem.supportUrl ? (
@@ -1090,7 +1058,7 @@ export function PluginDetailPage(): ReactElement {
                           className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
                         >
                           <span>Support</span>
-                          <ArrowUpRight className="size-3.5" />
+                          <AppIcon icon={ArrowUpRight01Icon} className="size-3.5" />
                         </a>
                       ) : null}
                       {catalogItem.privacyUrl ? (
@@ -1101,7 +1069,7 @@ export function PluginDetailPage(): ReactElement {
                           className="inline-flex items-center gap-1 text-tint-blue underline underline-offset-2"
                         >
                           <span>Privacy policy</span>
-                          <ArrowUpRight className="size-3.5" />
+                          <AppIcon icon={ArrowUpRight01Icon} className="size-3.5" />
                         </a>
                       ) : null}
                     </div>

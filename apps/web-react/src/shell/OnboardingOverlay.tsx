@@ -8,21 +8,27 @@ import {
   RotateClockwiseIcon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons"
-import { useEffect, useMemo, useRef, useState } from "react"
-import { toast } from "~/components/ui"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { toast } from "~/components/ui/toast"
 import { AppIcon } from "~/components/ui/huge-icon"
-import { rpc } from "~/lib/rpc"
+import { reconnectNow } from "~/backend/calls"
+import { isConnected } from "~/backend/connection-model"
 import { useAppStore } from "~/state/app-store"
-import { useKikoAuth } from "~/lib/clerk"
+import { useKikoAuth } from "~/backend/auth-react"
+import type { AuthState } from "~/backend/AuthSession"
+import { retireL0Paint } from "~/lib/l0"
+import { markOnboardingDone } from "~/lib/onboarding-flag"
+import { ConnectJobPanel } from "./ConnectJobPanel"
 import {
   CF_TOKEN_TEMPLATE_URL,
-  connectCloudflareCallback,
+  clearPendingConnectJob,
+  pendingConnectJob,
+  startConnectJob,
   deployCloudflareBackend,
   probeCloudflareApiToken,
-  registerCloudflareSubdomain,
   startCloudflareOAuth,
-  type CloudflareAccountProbe,
 } from "~/lib/cloudflare-onboarding"
+import type { CloudflareAccount } from "@kiko/protocol"
 import { cn } from "~/lib/utils"
 import {
   useMcpServersQuery,
@@ -39,61 +45,7 @@ import {
   applyFlowSnapshot,
   useBoundedOAuthPolling,
 } from "./provider-oauth"
-
-const ONBOARDING_DONE_KEY = "kiko.onboarding.done.v1"
-
-function onboardingDoneKey(clerkUserId?: string | null): string {
-  return clerkUserId ? `${ONBOARDING_DONE_KEY}.${clerkUserId}` : ONBOARDING_DONE_KEY
-}
-
-export function isOnboardingDone(clerkUserId?: string | null): boolean {
-  if (typeof window === "undefined") return true
-  try {
-    if (clerkUserId) {
-      return window.localStorage.getItem(onboardingDoneKey(clerkUserId)) === "1"
-    }
-    if (window.localStorage.getItem(ONBOARDING_DONE_KEY) === "1") return true
-    // Fall back to any user-scoped key so callers without a user id (router)
-    // still respect a scoped completion on this browser.
-    for (let i = 0; i < window.localStorage.length; i++) {
-      const key = window.localStorage.key(i)
-      if (key?.startsWith(`${ONBOARDING_DONE_KEY}.`) && window.localStorage.getItem(key) === "1") {
-        return true
-      }
-    }
-    return false
-  } catch {
-    return false
-  }
-}
-
-export function markOnboardingDone(clerkUserId?: string | null): void {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(onboardingDoneKey(clerkUserId), "1")
-  } catch {
-    // ignore storage errors
-  }
-}
-
-export function clearOnboardingDone(clerkUserId?: string | null): void {
-  if (typeof window === "undefined") return
-  try {
-    if (clerkUserId) {
-      window.localStorage.removeItem(onboardingDoneKey(clerkUserId))
-    } else {
-      window.localStorage.removeItem(ONBOARDING_DONE_KEY)
-      const keys: string[] = []
-      for (let i = 0; i < window.localStorage.length; i++) {
-        const key = window.localStorage.key(i)
-        if (key?.startsWith(`${ONBOARDING_DONE_KEY}.`)) keys.push(key)
-      }
-      keys.forEach((key) => window.localStorage.removeItem(key))
-    }
-  } catch {
-    // ignore storage errors
-  }
-}
+import { reloadPage } from "~/lib/reload"
 
 interface OnboardingProviderOption {
   readonly id: string
@@ -239,20 +191,72 @@ function StepProgress({
   )
 }
 
+interface SignInNoticeContent {
+  readonly title: string
+  readonly detail: string
+  readonly retry: boolean
+  /** Hides the sign-in buttons: they cannot work, or the user is already being signed in. */
+  readonly blocking: boolean
+}
+
+/** What step 0 says while Clerk loads or after it failed, so sign-in never silently does nothing (H3, H10). */
+function signInNotice(state: AuthState, hintUserId: string | null): SignInNoticeContent | null {
+  if (state._tag === "Unavailable")
+    return {
+      title: "Sign-in service unreachable",
+      detail: "Yuki couldn't reach clerk.kiko.works. An ad blocker, a firewall or your network may be blocking it.",
+      retry: true,
+      blocking: true,
+    }
+  if (state._tag !== "Loading") return null
+  if (hintUserId)
+    return state.slow
+      ? { title: "Signing in is taking longer than usual", detail: "clerk.kiko.works is slow to answer.", retry: true, blocking: true }
+      : { title: "Signing you in…", detail: "Checking your account.", retry: false, blocking: true }
+  return state.slow
+    ? { title: "Sign-in is slow to load", detail: "clerk.kiko.works is slow to answer. Your click opens sign-in once it arrives.", retry: true, blocking: false }
+    : null
+}
+
+function SignInNotice({ notice }: { readonly notice: SignInNoticeContent }) {
+  return (
+    <div role="status" className="mb-3 flex items-start gap-3 rounded-[var(--yk-radius-card)] bg-field px-3.5 py-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-footnote font-medium text-primary">{notice.title}</span>
+        <span className="text-caption text-secondary">{notice.detail}</span>
+      </div>
+      {notice.retry && (
+        <button
+          type="button"
+          onClick={() => reloadPage("sign-in-unavailable")}
+          className="inline-flex h-8 shrink-0 cursor-pointer items-center rounded-[var(--yk-radius-pill)] border-0 bg-control px-3 text-footnote font-medium text-primary transition-colors duration-base hover:bg-hover"
+        >
+          Retry
+        </button>
+      )}
+    </div>
+  )
+}
+
 export function OnboardingOverlay({
   exiting = false,
   onComplete,
   onNavigateExplore,
   onClearCallbackUrl,
 }: OnboardingOverlayProps) {
-  const { enabled, isLoaded, isSignedIn, userId, backend, getToken, openSignIn, signOut } =
+  const { enabled, state: authState, hintUserId, isLoaded, isSignedIn, userId, backend, getToken, openSignIn, refreshBackend, signOut } =
     useKikoAuth()
+  const authNotice = signInNotice(authState, hintUserId)
+  // Onboarding is on screen: the cached-app L0 paint must not cover it.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- removes the inline L0 boot paint from the DOM once the overlay has laid out
+  useLayoutEffect(retireL0Paint, [])
   const [step, setStep] = useState(0)
   const [emailMode, setEmailMode] = useState(false)
   const [email, setEmail] = useState("")
   const [pendingSignIn, setPendingSignIn] = useState<{ readonly email?: string } | null>(null)
 
   // If user clicks Sign in before Clerk finishes hydrating, launch sign-in the instant isLoaded turns true.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- opens the Clerk sign-in requested before Clerk finished loading
   useEffect(() => {
     if (pendingSignIn && isLoaded && !isSignedIn) {
       const opts = pendingSignIn
@@ -277,9 +281,20 @@ export function OnboardingOverlay({
   const [pendingGrant, setPendingGrant] = useState<{
     readonly accessToken: string
     readonly refreshToken: string | null
-    readonly accounts: readonly CloudflareAccountProbe[]
+    readonly accounts: readonly CloudflareAccount[]
   } | null>(null)
   const callbackStartedRef = useRef(false)
+  // A connect job outlives the tab: resume watching the one this browser started (C5).
+  const [connectJobId, setConnectJobId] = useState<string | null>(() => pendingConnectJob())
+  const finishConnectJob = useCallback(() => {
+    clearPendingConnectJob()
+    setConnectJobId(null)
+    void refreshBackend().then(() => setStep(1))
+  }, [refreshBackend])
+  const startOverConnectJob = useCallback(() => {
+    clearPendingConnectJob()
+    setConnectJobId(null)
+  }, [])
 
   // Step 2 — live pi-ai provider auth state
   const [expandedProvider, setExpandedProvider] = useState<string | null>(null)
@@ -306,21 +321,14 @@ export function OnboardingOverlay({
     clerkToken: string,
     accessToken: string,
     refreshToken: string | null,
-    account: CloudflareAccountProbe,
+    account: CloudflareAccount,
   ) => {
     setCfPhase("deploying")
-    let subdomain = account.subdomain ?? undefined
-    if (!subdomain) {
-      subdomain = await registerCloudflareSubdomain(clerkToken, {
-        cfAccessToken: accessToken,
-        accountId: account.id,
-      })
-    }
     await deployCloudflareBackend(clerkToken, {
       cfAccessToken: accessToken,
       cfRefreshToken: refreshToken,
       accountId: account.id,
-      subdomain,
+      ...(account.subdomain ? { subdomain: account.subdomain } : {}),
       preferR2: account.r2Enabled,
     })
     setPendingGrant(null)
@@ -331,6 +339,7 @@ export function OnboardingOverlay({
   }
 
   // Handle `/connect/callback?code=...&state=...` seamlessly inside Step 1 without ever showing AppShell
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- consumes the OAuth callback query on window.location once Clerk has loaded
   useEffect(() => {
     if (typeof window === "undefined") return
     if (window.location.pathname !== "/connect/callback") return
@@ -364,21 +373,7 @@ export function OnboardingOverlay({
         const token = await getToken()
         if (!token) throw new Error("Sign in first to connect your Cloudflare account.")
         setCfError(null)
-        setCfPhase("deploying")
-        const res = await connectCloudflareCallback(token, { code, state })
-        if (res.status === "choose_account") {
-          setPendingGrant({
-            accessToken: res.cfAccessToken,
-            refreshToken: res.cfRefreshToken,
-            accounts: res.accounts,
-          })
-          setCfPhase("choose_account")
-          return
-        }
-        setPendingGrant(null)
-        setCfPhase("idle")
-        setCfError(null)
-        setStep(1)
+        setConnectJobId(await startConnectJob(token, { code, state }))
       } catch (err) {
         setCfPhase("idle")
         setCfError(err instanceof Error ? err.message : String(err))
@@ -387,13 +382,11 @@ export function OnboardingOverlay({
   }, [isLoaded, isSignedIn, getToken, onClearCallbackUrl])
 
   // Auto-advance from Step 1 once signed in AND Cloudflare backend is connected (unless user clicked Back)
-  const autoAdvancedRef = useRef(false)
-  useEffect(() => {
-    if (!autoAdvancedRef.current && step === 0 && isSignedIn && backend && cfPhase === "idle") {
-      autoAdvancedRef.current = true
-      setStep(1)
-    }
-  }, [step, isSignedIn, backend, cfPhase])
+  const [autoAdvanced, setAutoAdvanced] = useState(false)
+  if (!autoAdvanced && step === 0 && isSignedIn && backend && cfPhase === "idle") {
+    setAutoAdvanced(true)
+    setStep(1)
+  }
 
   // Bounded polling of the active OAuth flow (keyed strictly by flowId).
   const oauthFlowId = oauthFlow?.flowId ?? null
@@ -446,15 +439,7 @@ export function OnboardingOverlay({
     )
   }, [providersQuery.data])
 
-  useEffect(() => {
-    if (liveModels.length === 0) {
-      if (selectedModel) setSelectedModel("")
-      return
-    }
-    if (!selectedModel || !liveModels.some((m) => m.key === selectedModel)) {
-      setSelectedModel(liveModels[0]!.key)
-    }
-  }, [liveModels, selectedModel])
+  const modelChoice = liveModels.some((m) => m.key === selectedModel) ? selectedModel : (liveModels[0]?.key ?? null)
 
   const connectedMcpNames = new Set(
     (mcpQuery.data ?? [])
@@ -463,7 +448,7 @@ export function OnboardingOverlay({
   )
 
   const handleRestart = () => {
-    autoAdvancedRef.current = true
+    setAutoAdvanced(true)
     setStep(0)
     setCfError(null)
     setProviderError(null)
@@ -499,27 +484,27 @@ export function OnboardingOverlay({
     try {
       const clerkToken = await getToken()
       if (!clerkToken) throw new Error("Sign in first to connect your Cloudflare account.")
-      const probed = await probeCloudflareApiToken(clerkToken, raw)
-      if (probed.accounts.length === 0) {
+      const accounts = await probeCloudflareApiToken(clerkToken, raw)
+      if (accounts.length === 0) {
         throw new Error("That token has no accessible Cloudflare accounts.")
       }
-      if (probed.accounts.length > 1) {
+      if (accounts.length > 1) {
         setPendingGrant({
           accessToken: raw,
           refreshToken: null,
-          accounts: probed.accounts,
+          accounts,
         })
         setCfPhase("choose_account")
         return
       }
-      await deployToAccount(clerkToken, raw, null, probed.accounts[0]!)
+      await deployToAccount(clerkToken, raw, null, accounts[0]!)
     } catch (err) {
       setCfPhase("idle")
       setCfError(err instanceof Error ? err.message : String(err))
     }
   }
 
-  const handlePickAccount = async (account: CloudflareAccountProbe) => {
+  const handlePickAccount = async (account: CloudflareAccount) => {
     if (!pendingGrant) return
     setCfError(null)
     try {
@@ -538,15 +523,15 @@ export function OnboardingOverlay({
   }
 
   const waitForBackendReady = async (timeoutMs = 12_000): Promise<boolean> => {
-    if (useAppStore.getState().connection === "open") return true
-    rpc.reconnectNow(true)
+    if (isConnected(useAppStore.getState().connection)) return true
+    reconnectNow()
     return await new Promise<boolean>((resolve) => {
       const timer = window.setTimeout(() => {
         unsub()
-        resolve(useAppStore.getState().connection === "open")
+        resolve(isConnected(useAppStore.getState().connection))
       }, timeoutMs)
       const unsub = useAppStore.subscribe((state) => {
-        if (state.connection === "open") {
+        if (isConnected(state.connection)) {
           window.clearTimeout(timer)
           unsub()
           resolve(true)
@@ -640,15 +625,15 @@ export function OnboardingOverlay({
     setWaking(true)
     setWakeWarning(null)
     try {
-      if (selectedModel && canQueryBackend) {
-        await updateSettingsMutation.mutateAsync({ model: selectedModel })
+      if (modelChoice && canQueryBackend) {
+        await updateSettingsMutation.mutateAsync({ model: modelChoice })
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       setWakeWarning(`Couldn’t save your default model (${message}). You can pick one later in Settings.`)
       toast.error("Couldn’t save your default model", message)
     } finally {
-      markOnboardingDone(userId ?? undefined)
+      markOnboardingDone(userId)
       setWaking(false)
       onComplete?.()
     }
@@ -706,7 +691,8 @@ export function OnboardingOverlay({
                     : "Connect your Cloudflare account so Yuki runs privately on your own Worker and SQLite."}
               </p>
 
-              {!isSignedIn ? (
+              {authNotice && <SignInNotice notice={authNotice} />}
+              {authNotice?.blocking ? null : !isSignedIn ? (
                 emailMode ? (
                   <div className="flex flex-col gap-2">
                     <label className="flex h-10 items-center rounded-[var(--yk-radius-pill)] bg-field px-3 transition-colors duration-base focus-within:bg-raised">
@@ -759,6 +745,8 @@ export function OnboardingOverlay({
                     </button>
                   </div>
                 )
+              ) : connectJobId ? (
+                <ConnectJobPanel jobId={connectJobId} onDone={finishConnectJob} onStartOver={startOverConnectJob} />
               ) : cfPhase === "exchanging" || cfPhase === "deploying" ? (
                 <div className="flex flex-col gap-3 rounded-[var(--yk-radius-card)] bg-field p-4">
                   <span className="text-body font-medium text-primary">
@@ -1172,7 +1160,7 @@ export function OnboardingOverlay({
                         <button
                           type="button"
                           onClick={() => {
-                            markOnboardingDone(userId ?? undefined)
+                            markOnboardingDone(userId)
                             onComplete?.()
                             onNavigateExplore?.()
                           }}
@@ -1225,7 +1213,7 @@ export function OnboardingOverlay({
               <div className="-mx-2.5 flex max-h-[240px] flex-col gap-0.5 overflow-y-auto">
                 {liveModels.length > 0 ? (
                   liveModels.map((m) => {
-                    const active = selectedModel === m.key
+                    const active = modelChoice === m.key
                     return (
                       <button
                         key={m.key}

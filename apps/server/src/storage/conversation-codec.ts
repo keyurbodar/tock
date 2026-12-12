@@ -22,6 +22,7 @@ import {
   type TaskRecord,
 } from "@earendil-works/pi-durable";
 import { extractMessageText } from "../lib/text.js";
+import * as Schema from "effect/Schema";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
@@ -29,8 +30,18 @@ const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
 export type RecordTable = "conversation" | "entry" | "task" | "submission" | "document";
 
 export type StoredRevision =
-  | { readonly seq: Seq; readonly version: number; readonly kind: "base"; readonly value: JsonObject }
-  | { readonly seq: Seq; readonly version: number; readonly kind: "delta"; readonly ops: readonly Op[] };
+  | {
+      readonly seq: Seq;
+      readonly version: number;
+      readonly kind: "base";
+      readonly value: JsonObject;
+    }
+  | {
+      readonly seq: Seq;
+      readonly version: number;
+      readonly kind: "delta";
+      readonly ops: readonly Op[];
+    };
 
 export type StoredDocumentState = {
   record: DocumentRecord;
@@ -42,10 +53,27 @@ export type AddressIndexEntry = {
   currentId?: number;
 };
 
+/** One transcript message of a turn that has not been indexed yet. */
+export type PendingTranscriptRow = {
+  readonly entryId: number;
+  readonly role: "user" | "assistant";
+  readonly text: string;
+  readonly timestamp: number | null;
+};
+
+/** A finished turn as one full-text row: every message, role-prefixed, under the turn's last entry. */
+export type TranscriptTurn = {
+  readonly conversationId: number;
+  readonly entryId: number;
+  readonly text: string;
+  readonly timestamp: number | null;
+};
+
 export type SerializedConvState = {
   tasks: TaskRecord<JsonValue, JsonValue, JsonValue>[];
   submissions: SubmissionRecord[];
   documents: StoredDocumentState[];
+  pendingTranscript: PendingTranscriptRow[];
 };
 
 export type CachedConvState = {
@@ -55,6 +83,7 @@ export type CachedConvState = {
   readonly submissionsByRequest: Map<string, number>;
   readonly documents: Map<number, StoredDocumentState>;
   readonly documentAddresses: Map<string, AddressIndexEntry>;
+  readonly pendingTranscript: PendingTranscriptRow[];
   dirty: boolean;
   persistedActive: boolean;
 };
@@ -74,7 +103,6 @@ export type TranscriptHit = {
   readonly conversationId: ConversationId;
   readonly channelId: string;
   readonly entryId: EntryId;
-  readonly role: "user" | "assistant";
   readonly text: string;
   readonly timestamp?: number;
 };
@@ -101,7 +129,10 @@ export function toSeq(value: number): Seq {
 
 export function clone<T>(value: T): T {
   if (value === null || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map((item) => clone(item)) as unknown as T;
+  if (Array.isArray(value)) {
+    const items: unknown = value.map((item) => clone(item));
+    return items as T;
+  }
   const source = value as Record<string, unknown>;
   const nullPrototype = Object.getPrototypeOf(value) === null;
   const result = (nullPrototype ? Object.create(null) : {}) as Record<string, unknown>;
@@ -131,7 +162,8 @@ export function freeze<T>(value: T): T {
 export function cloneAndFreeze<T>(value: T): T {
   if (value === null || typeof value !== "object") return value;
   if (Array.isArray(value)) {
-    return Object.freeze(value.map((item) => cloneAndFreeze(item))) as unknown as T;
+    const items: unknown = Object.freeze(value.map((item) => cloneAndFreeze(item)));
+    return items as T;
   }
   const source = value as Record<string, unknown>;
   const nullPrototype = Object.getPrototypeOf(value) === null;
@@ -152,16 +184,22 @@ export function cloneAndFreeze<T>(value: T): T {
   return Object.freeze(result) as T;
 }
 
+const StoredJson = Schema.fromJsonString(Schema.Unknown);
+const encodeStoredJson = Schema.encodeSync(StoredJson);
+const decodeStoredJson = Schema.decodeUnknownSync(StoredJson);
+
 export function encodeBlob(value: unknown): ArrayBuffer {
-  const bytes = encoder.encode(JSON.stringify(value));
+  const bytes = encoder.encode(encodeStoredJson(value));
   if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
     return bytes.buffer as ArrayBuffer;
   }
   return bytes.slice().buffer as ArrayBuffer;
 }
 
+/** A record this store wrote with encodeBlob; pi-durable owns its shape, so the type is the caller's. */
 export function decodeBlob<T>(buffer: ArrayBuffer): T {
-  return JSON.parse(decoder.decode(new Uint8Array(buffer))) as T;
+  const value: unknown = decodeStoredJson(decoder.decode(new Uint8Array(buffer)));
+  return value as T;
 }
 
 function lowerBound(ids: readonly number[], target: number): number {
@@ -234,7 +272,9 @@ export function scanStart(
   }
   const order = stored ?? fallback;
   if (requested !== undefined && requested !== order) {
-    throw new StorageRequestError(`The cursor continues a ${order} scan; the query asks for ${requested}`);
+    throw new StorageRequestError(
+      `The cursor continues a ${order} scan; the query asks for ${requested}`,
+    );
   }
   return { order, after };
 }
@@ -277,9 +317,14 @@ function* documentDeltaBatches(
   }
 }
 
-export function materializeStored(stored: StoredDocumentState, at: DocumentPoint): StoredDocument | undefined {
+export function materializeStored(
+  stored: StoredDocumentState,
+  at: DocumentPoint,
+): StoredDocument | undefined {
   if (at !== "current" && isCurrentOnly(stored.record)) {
-    throw new StorageRequestError(`Document ${stored.record.id} does not retain historical content`);
+    throw new StorageRequestError(
+      `Document ${stored.record.id} does not retain historical content`,
+    );
   }
   if (!isAliveAt(stored.record, at)) return undefined;
   const revisions =
@@ -302,7 +347,10 @@ export function materializeStored(stored: StoredDocumentState, at: DocumentPoint
   };
 }
 
-export function createEmptyConvState(conversationId: number, persistedActive = false): CachedConvState {
+export function createEmptyConvState(
+  conversationId: number,
+  persistedActive = false,
+): CachedConvState {
   return {
     conversationId,
     tasks: new Map(),
@@ -310,8 +358,20 @@ export function createEmptyConvState(conversationId: number, persistedActive = f
     submissionsByRequest: new Map(),
     documents: new Map(),
     documentAddresses: new Map(),
+    pendingTranscript: [],
     dirty: false,
     persistedActive,
+  };
+}
+
+/** Empties `state`'s pending transcript into the one row its turn is indexed as. */
+export function takePendingTurn(state: CachedConvState): TranscriptTurn {
+  const rows = state.pendingTranscript.splice(0, state.pendingTranscript.length);
+  return {
+    conversationId: state.conversationId,
+    entryId: rows[rows.length - 1]!.entryId,
+    text: rows.map((row) => `${row.role}: ${row.text}`).join("\n\n"),
+    timestamp: rows.find((row) => row.timestamp !== null)?.timestamp ?? null,
   };
 }
 
@@ -342,6 +402,7 @@ export function hydrateConvState(
     insertSorted(entry.ids, doc.record.id);
     if (doc.record.retiredAt === undefined) entry.currentId = doc.record.id;
   }
+  state.pendingTranscript.push(...parsed.pendingTranscript);
   return state;
 }
 
@@ -350,6 +411,7 @@ export function serializeConvState(state: CachedConvState): ArrayBuffer {
     tasks: Array.from(state.tasks.values()),
     submissions: Array.from(state.submissions.values()),
     documents: Array.from(state.documents.values()),
+    pendingTranscript: state.pendingTranscript,
   };
   return encodeBlob(payload);
 }
@@ -373,11 +435,16 @@ export function hasActiveWork(state: CachedConvState, scope: "all" | "parked"): 
   return false;
 }
 
-export function extractTranscriptRows(
-  entry: EntryRecord,
-): Array<{ readonly role: "user" | "assistant"; readonly text: string; readonly timestamp: number | null }> {
-  const rows: Array<{ readonly role: "user" | "assistant"; readonly text: string; readonly timestamp: number | null }> =
-    [];
+export function extractTranscriptRows(entry: EntryRecord): Array<{
+  readonly role: "user" | "assistant";
+  readonly text: string;
+  readonly timestamp: number | null;
+}> {
+  const rows: Array<{
+    readonly role: "user" | "assistant";
+    readonly text: string;
+    readonly timestamp: number | null;
+  }> = [];
   if (entry.model !== undefined && entry.model.length > 0) {
     for (const message of entry.model) {
       const role = message.role;
@@ -404,4 +471,55 @@ export function extractTranscriptRows(
     }
   }
   return rows;
+}
+
+/** A conversation state's in-memory contents, copied so a failed commit can put them back. */
+export type ConvStateSnapshot = {
+  readonly tasks: CachedConvState["tasks"];
+  readonly submissions: CachedConvState["submissions"];
+  readonly submissionsByRequest: Map<string, number>;
+  readonly documents: Map<number, StoredDocumentState>;
+  readonly documentAddresses: Map<string, AddressIndexEntry>;
+  readonly pendingTranscript: PendingTranscriptRow[];
+  readonly dirty: boolean;
+  readonly persistedActive: boolean;
+};
+
+export function snapshotConvState(state: CachedConvState): ConvStateSnapshot {
+  return {
+    tasks: new Map(state.tasks),
+    submissions: new Map(state.submissions),
+    submissionsByRequest: new Map(state.submissionsByRequest),
+    documents: new Map(
+      Array.from(state.documents, ([id, doc]): [number, StoredDocumentState] => [id, clone(doc)]),
+    ),
+    documentAddresses: new Map(
+      Array.from(state.documentAddresses, ([key, entry]): [string, AddressIndexEntry] => [
+        key,
+        {
+          ids: [...entry.ids],
+          ...(entry.currentId !== undefined ? { currentId: entry.currentId } : {}),
+        },
+      ]),
+    ),
+    pendingTranscript: [...state.pendingTranscript],
+    dirty: state.dirty,
+    persistedActive: state.persistedActive,
+  };
+}
+
+export function restoreConvState(state: CachedConvState, snap: ConvStateSnapshot): void {
+  state.tasks.clear();
+  for (const [id, task] of snap.tasks) state.tasks.set(id, task);
+  state.submissions.clear();
+  for (const [id, submission] of snap.submissions) state.submissions.set(id, submission);
+  state.submissionsByRequest.clear();
+  for (const [key, id] of snap.submissionsByRequest) state.submissionsByRequest.set(key, id);
+  state.documents.clear();
+  for (const [id, doc] of snap.documents) state.documents.set(id, doc);
+  state.documentAddresses.clear();
+  for (const [key, entry] of snap.documentAddresses) state.documentAddresses.set(key, entry);
+  state.pendingTranscript.splice(0, state.pendingTranscript.length, ...snap.pendingTranscript);
+  state.dirty = snap.dirty;
+  state.persistedActive = snap.persistedActive;
 }

@@ -1,122 +1,18 @@
-import { KIKO_API } from "@kiko/protocol"
 
-export interface BackendCapabilities {
-  readonly r2: boolean
-  readonly maxFileBytes: number
-  readonly email: boolean
-  readonly headless: boolean
-}
+import * as Effect from "effect/Effect"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientRequest from "effect/http/HttpClientRequest"
+import * as Schema from "effect/Schema"
+import * as Option from "effect/Option"
+import * as SubscriptionRef from "effect/SubscriptionRef"
+import { BackendConfig, type StoredBackend } from "~/backend/BackendConfig"
+import { runtime } from "./runtime"
 
-export interface BackendConnectionConfig {
-  readonly backendOrigin: string
-  readonly accessKey: string | null
-  readonly clerkUserId?: string
-  readonly authMethod?: "oauth" | "api_token"
-  readonly cfAccountId?: string | null
-  readonly cfSubdomain?: string | null
-  readonly workerName?: string | null
-  readonly r2Enabled?: boolean
-  readonly maxFileBytes?: number
-  readonly deployedVersion?: string | null
-  readonly latestVersion?: string | null
-  readonly updateAvailable?: boolean
-}
+export type BackendConnectionConfig = StoredBackend
 
-const STORAGE_KEY = "kiko.backend.config.v1"
-
-const listeners = new Set<() => void>()
-let cachedConfig: BackendConnectionConfig | null | undefined
-
-function parseStoredConfig(raw: string | null): BackendConnectionConfig | null {
-  if (!raw) return null
-  try {
-    const parsed = JSON.parse(raw) as Partial<BackendConnectionConfig> | null
-    if (!parsed || typeof parsed.backendOrigin !== "string" || !parsed.backendOrigin.trim()) return null
-    return {
-      backendOrigin: parsed.backendOrigin.replace(/\/+$/, ""),
-      accessKey: typeof parsed.accessKey === "string" && parsed.accessKey.trim() ? parsed.accessKey.trim() : null,
-      clerkUserId:
-        typeof parsed.clerkUserId === "string" && parsed.clerkUserId.trim() ? parsed.clerkUserId.trim() : undefined,
-      authMethod: parsed.authMethod === "oauth" || parsed.authMethod === "api_token" ? parsed.authMethod : undefined,
-      cfAccountId: parsed.cfAccountId ?? null,
-      cfSubdomain: parsed.cfSubdomain ?? null,
-      workerName: parsed.workerName ?? null,
-      r2Enabled: Boolean(parsed.r2Enabled),
-      maxFileBytes: typeof parsed.maxFileBytes === "number" ? parsed.maxFileBytes : 4 * 1024 * 1024,
-      deployedVersion: parsed.deployedVersion ?? null,
-      latestVersion: parsed.latestVersion ?? null,
-      updateAvailable: Boolean(parsed.updateAvailable),
-    }
-  } catch {
-    return null
-  }
-}
-
-function readStoredConfig(): BackendConnectionConfig | null {
-  if (typeof window === "undefined") return null
-  try {
-    return parseStoredConfig(window.localStorage.getItem(STORAGE_KEY))
-  } catch {
-    return null
-  }
-}
-
-function connectionIdentity(config: BackendConnectionConfig | null): string {
-  return config ? `${config.backendOrigin}\0${config.accessKey ?? ""}` : ""
-}
-
-function notifyIfConnectionChanged(prev: BackendConnectionConfig | null | undefined, next: BackendConnectionConfig | null): void {
-  if (connectionIdentity(prev ?? null) === connectionIdentity(next)) return
-  for (const listener of listeners) listener()
-}
-
-let storageListenerInstalled = false
-
-function ensureStorageListener(): void {
-  if (storageListenerInstalled || typeof window === "undefined" || typeof window.addEventListener !== "function") return
-  storageListenerInstalled = true
-  window.addEventListener("storage", (event: StorageEvent) => {
-    if (event.key !== STORAGE_KEY && event.key !== null) return
-    const prev = cachedConfig
-    cachedConfig = event.newValue !== undefined && event.key === STORAGE_KEY ? parseStoredConfig(event.newValue) : readStoredConfig()
-    notifyIfConnectionChanged(prev, cachedConfig)
-  })
-}
-
+/** The signed-in user's stored backend, read from the BackendConfig service. */
 export function getBackendConfig(): BackendConnectionConfig | null {
-  ensureStorageListener()
-  if (cachedConfig === undefined) {
-    cachedConfig = readStoredConfig()
-  }
-  return cachedConfig
-}
-
-export function setBackendConfig(config: BackendConnectionConfig | null): void {
-  ensureStorageListener()
-  const prev = cachedConfig === undefined ? readStoredConfig() : cachedConfig
-  cachedConfig = config
-    ? { ...config, backendOrigin: config.backendOrigin.replace(/\/+$/, "") }
-    : null
-  if (typeof window !== "undefined") {
-    try {
-      if (cachedConfig) {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(cachedConfig))
-      } else {
-        window.localStorage.removeItem(STORAGE_KEY)
-      }
-    } catch {
-      // Ignore storage quota errors
-    }
-  }
-  // Persist metadata-only updates (version, capabilities, owner) without
-  // notifying: origin+accessKey identity is what drives WS reconnects.
-  notifyIfConnectionChanged(prev, cachedConfig)
-}
-
-export function subscribeBackendConfig(listener: () => void): () => void {
-  ensureStorageListener()
-  listeners.add(listener)
-  return () => listeners.delete(listener)
+  return Option.getOrNull(runtime.runSync(Effect.flatMap(BackendConfig, (config) => SubscriptionRef.get(config.current))))
 }
 
 /** Whether the app is talking to a cross-origin user backend (e.g. app.kiko.works -> user.workers.dev). */
@@ -136,35 +32,29 @@ export function resolveBackendUrl(path: string): string {
   return path
 }
 
-/** Resolve the WebSocket URL for the user's backend, optionally appending a short-lived ticket. */
-export function resolveBackendWsUrl(ticket?: string | null): string {
-  const cfg = getBackendConfig()
-  let base: string
-  if (cfg) {
-    base = cfg.backendOrigin.replace(/^http:/i, "ws:").replace(/^https:/i, "wss:")
-  } else if (typeof location !== "undefined") {
-    const scheme = location.protocol === "https:" ? "wss" : "ws"
-    base = `${scheme}://${location.host}`
-  } else {
-    base = "ws://localhost"
+export class BackendFileError extends Schema.TaggedError<BackendFileError>()("BackendFileError", {
+  status: Schema.optionalKey(Schema.Number),
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {
+  override get message(): string {
+    return this.status === undefined ? "Could not reach your backend" : `HTTP ${this.status}`
   }
-  const wsPath = `${base}${KIKO_API.ws()}`
-  return ticket ? `${wsPath}?ticket=${encodeURIComponent(ticket)}` : wsPath
 }
 
-/** Fetch wrapper that automatically targets the user's backend origin and attaches Bearer auth cross-origin. */
-export function backendFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  const url = resolveBackendUrl(path)
-  const cfg = getBackendConfig()
-  const headers = new Headers(init.headers)
-  if (cfg?.accessKey && !headers.has("authorization")) {
-    headers.set("authorization", `Bearer ${cfg.accessKey}`)
-  }
-  return fetch(url, {
-    ...init,
-    headers,
-    credentials: isCrossOriginBackend() ? "omit" : "same-origin",
-  })
+export const isBackendUnreachable = (error: unknown): boolean => Schema.is(BackendFileError)(error) && error.status === undefined
+
+/** A file from the user's backend, with the access key attached; refused answers fail with their status. */
+export function backendBlob(path: string, signal?: AbortSignal): Promise<Blob> {
+  const accessKey = getBackendConfig()?.accessKey
+  const request = HttpClientRequest.get(resolveBackendUrl(path))
+  return runtime.runPromise(
+    Effect.gen(function* () {
+      const response = yield* (yield* HttpClient.HttpClient).execute(accessKey ? HttpClientRequest.bearerToken(request, accessKey) : request)
+      if (response.status < 200 || response.status >= 300) return yield* new BackendFileError({ status: response.status })
+      return new Blob([yield* response.arrayBuffer], { type: response.headers["content-type"] ?? "" })
+    }).pipe(Effect.mapError((cause) => (Schema.is(BackendFileError)(cause) ? cause : new BackendFileError({ cause })))),
+    signal ? { signal } : undefined,
+  )
 }
 
 /** Download a file from the active backend, attaching Bearer auth via Blob when cross-origin. */
@@ -183,27 +73,10 @@ export async function downloadBackendFile(path: string, filename: string): Promi
     triggerAnchor(resolveBackendUrl(path))
     return
   }
-  const res = await backendFetch(path)
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  const blob = await res.blob()
-  const objectUrl = URL.createObjectURL(blob)
+  const objectUrl = URL.createObjectURL(await backendBlob(path))
   try {
     triggerAnchor(objectUrl)
   } finally {
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000)
   }
-}
-
-/** Fetch a short-lived signed WS ticket when connecting cross-origin to a user's Cloudflare Worker. */
-export async function fetchCrossOriginWsTicket(): Promise<string | null> {
-  if (!isCrossOriginBackend()) return null
-  const cfg = getBackendConfig()
-  if (!cfg?.accessKey) return null
-  const res = await backendFetch(KIKO_API.wsTicket(), {
-    method: "POST",
-    signal: AbortSignal.timeout(5_000),
-  })
-  if (!res.ok) return null
-  const json = (await res.json().catch(() => null)) as { ticket?: string | null } | null
-  return typeof json?.ticket === "string" && json.ticket ? json.ticket : null
 }

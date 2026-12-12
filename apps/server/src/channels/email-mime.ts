@@ -1,0 +1,134 @@
+import { isAutoReplyEmail } from "agents/email";
+import { bytesToBase64 } from "../lib/crypto.js";
+import { decodeEntities } from "../lib/text.js";
+
+export interface EmailThreadRecord {
+  readonly id: string;
+  readonly channelId: string | null;
+  readonly messageId: string | null;
+  readonly fromAddr: string;
+  readonly toAddr: string;
+  readonly subject: string;
+  readonly receivedAt: number;
+}
+
+const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+
+function sanitizeHeader(value: string): string {
+  return value.replace(/[\r\n]+/g, " ").trim();
+}
+
+function isAscii(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) > 0x7f) return false;
+  }
+  return true;
+}
+
+export interface RawMimeInput {
+  from: string;
+  to: string;
+  subject: string;
+  body: string;
+  inReplyTo?: string | null;
+  references?: string | null;
+}
+
+function validateMimeAddresses(input: RawMimeInput): {
+  from: string;
+  to: string;
+  messageId: string;
+  normalizedBody: string;
+} {
+  const from = sanitizeHeader(input.from);
+  const to = sanitizeHeader(input.to);
+  if (!EMAIL_RE.test(from)) throw new Error(`invalid_from_address:${from}`);
+  if (!EMAIL_RE.test(to)) throw new Error(`invalid_to_address:${to}`);
+  const domain = from.split("@")[1] ?? "kiko.local";
+  return {
+    from,
+    to,
+    messageId: `<${crypto.randomUUID()}@${domain}>`,
+    normalizedBody: input.body.replace(/\r?\n/g, "\r\n"),
+  };
+}
+
+export function buildRawMime(input: RawMimeInput): { messageId: string; raw: string } {
+  const { from, to, messageId, normalizedBody } = validateMimeAddresses(input);
+  const cleanSubject = sanitizeHeader(input.subject);
+  const encodedSubject = isAscii(cleanSubject)
+    ? cleanSubject
+    : `=?UTF-8?B?${bytesToBase64(cleanSubject)}?=`;
+  const headers = [
+    `Date: ${new Date().toUTCString()}`,
+    `From: <${from}>`,
+    `To: <${to}>`,
+    `Message-ID: ${messageId}`,
+    `Subject: ${encodedSubject}`,
+    ...(input.inReplyTo ? [`In-Reply-To: ${sanitizeHeader(input.inReplyTo)}`] : []),
+    ...(input.references ? [`References: ${sanitizeHeader(input.references)}`] : []),
+    "MIME-Version: 1.0",
+    "Content-Type: text/plain; charset=utf-8",
+    `Content-Transfer-Encoding: ${isAscii(normalizedBody) ? "7bit" : "8bit"}`,
+  ];
+  return { messageId, raw: `${headers.join("\r\n")}\r\n\r\n${normalizedBody}` };
+}
+
+export interface MimeAttachment {
+  readonly filename: string;
+  readonly mime: string;
+  readonly bytes: Uint8Array;
+}
+
+export interface ParsedMimeEmail {
+  readonly text: string;
+  readonly html: string | null;
+  readonly subject: string | null;
+  readonly messageId?: string | null;
+  readonly attachments: readonly MimeAttachment[];
+  readonly isAutoReply: boolean;
+}
+
+export function stripHtmlToText(html: string): string {
+  const withoutHidden = html
+    .replace(/<(script|style|head)\b[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|tr|h[1-6]|blockquote)\s*>/gi, "\n")
+    .replace(/<[^>]+>/g, " ");
+  return decodeEntities(withoutHidden)
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function toUint8Array(content: ArrayBuffer | Uint8Array | string): Uint8Array {
+  if (content instanceof Uint8Array) return content;
+  if (content instanceof ArrayBuffer) return new Uint8Array(content);
+  return new TextEncoder().encode(content);
+}
+
+export async function parseMimeEmail(
+  raw: string | ArrayBuffer | Uint8Array,
+): Promise<ParsedMimeEmail> {
+  const { default: PostalMime } = await import("postal-mime");
+  const email = await PostalMime.parse(raw);
+  const html = email.html?.trim() || null;
+  const plain = email.text?.trim() || "";
+  const text = plain || (html ? stripHtmlToText(html) : "");
+  const attachments: MimeAttachment[] = email.attachments.map((att, idx) => ({
+    filename: (att.filename || `attachment-${idx + 1}.bin`).replace(/[\r\n/\\]+/g, "_"),
+    mime: att.mimeType || "application/octet-stream",
+    bytes: toUint8Array(att.content),
+  }));
+  return {
+    text,
+    html,
+    subject: email.subject ?? null,
+    messageId: email.messageId ?? null,
+    attachments,
+    isAutoReply: isAutoReplyEmail(email.headers),
+  };
+}

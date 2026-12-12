@@ -1,16 +1,9 @@
-import { ArrowLeft, ArrowUpRight, Globe, KeyRound, Plug } from "lucide-react"
-import { type FormEvent, type ReactElement, useEffect, useRef, useState } from "react"
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-  Input,
-  toast,
-} from "~/components/ui"
+import { ArrowLeft01Icon, ArrowUpRight01Icon, Globe02Icon, Key01Icon, Plug01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
+import { type FormEvent, type ReactElement, useState } from "react"
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import { Input } from "~/components/ui/controls"
+import { toast } from "~/components/ui/toast"
 import { cn } from "~/lib/utils"
 import {
   type ManagedHubSpec,
@@ -61,7 +54,7 @@ export interface HubPreset {
   readonly keyPlaceholder: string
 }
 
-export const KNOWN_HUB_PRESETS: Readonly<Record<string, HubPreset>> = {
+const KNOWN_HUB_PRESETS: Readonly<Record<string, HubPreset>> = {
   composio: {
     id: "composio",
     name: "Composio",
@@ -150,8 +143,18 @@ function toSecretKeyName(serverName: string, endpointUrl = ""): string {
   return `MCP_${slug || "CUSTOM"}_${suffix}_API_KEY`
 }
 
-export function ConnectModal({
-  open,
+export function ConnectModal({ open, ...form }: ConnectModalProps): ReactElement {
+  return (
+    <Dialog open={open} onOpenChange={form.onOpenChange}>
+      <DialogPopup className="max-h-[calc(100dvh-2rem)] max-w-[464px]">
+        <ConnectModalForm {...form} />
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
+/** The dialog's contents mount each time it opens, so every field starts fresh. */
+function ConnectModalForm({
   onOpenChange,
   managedHubs,
   initialMode = "oauth",
@@ -161,7 +164,7 @@ export function ConnectModal({
   initialUrl = "",
   initialAuth,
   initialDocsUrl,
-}: ConnectModalProps): ReactElement {
+}: Omit<ConnectModalProps, "open">): ReactElement {
   const [selectedHubId, setSelectedHubId] = useState<string | null>(initialHubId ?? null)
   const [customAuth, setCustomAuth] = useState<"oauth" | "headers" | "none">(
     initialAuth === "none" ? "none" : initialMode === "headers" || initialAuth === "key" ? "headers" : "oauth",
@@ -173,32 +176,10 @@ export function ConnectModal({
   const [headerPrefix, setHeaderPrefix] = useState("Bearer ")
   const [secretValue, setSecretValue] = useState("")
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const wasOpenRef = useRef(false)
 
   const connectOAuth = useMcpConnectOAuthMutation()
   const upsertMcp = useMcpUpsertMutation()
   const vaultSet = useVaultSetMutation()
-
-  useEffect(() => {
-    const wasOpen = wasOpenRef.current
-    wasOpenRef.current = open
-    if (!open || wasOpen) return
-    setSelectedHubId(initialHubId ?? null)
-    setCustomAuth(
-      initialAuth === "none"
-        ? "none"
-        : initialMode === "headers" || initialAuth === "key"
-          ? "headers"
-          : "oauth",
-    )
-    setUseConsumerKey(false)
-    setName(initialName)
-    setUrl(initialUrl)
-    setHeaderName("Authorization")
-    setHeaderPrefix("Bearer ")
-    setSecretValue("")
-    setErrorMessage(null)
-  }, [open, initialMode, initialHubId, initialName, initialUrl, initialAuth])
 
   const hubChoices: readonly HubPreset[] =
     managedHubs && managedHubs.length > 0
@@ -393,7 +374,7 @@ export function ConnectModal({
               }}
               className="mb-1 inline-flex w-fit cursor-pointer items-center gap-1.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary"
             >
-              <ArrowLeft className="size-3.5" />
+              <AppIcon icon={ArrowLeft01Icon} className="size-3.5" />
               <span>All connector hubs</span>
             </button>
           ) : null}
@@ -481,324 +462,322 @@ export function ConnectModal({
   })()
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup className="max-h-[calc(100dvh-2rem)] max-w-[464px]">
-        {renderHeader()}
+    <>
+      {renderHeader()}
 
-        {isHubPicker ? (
-          <>
-            <DialogPanel className="space-y-2">
-              {hubChoices.map((hub) => (
-                <button
-                  key={hub.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedHubId(hub.id)
-                    setUseConsumerKey(false)
-                    setSecretValue("")
-                    setErrorMessage(null)
-                  }}
-                  className="flex w-full cursor-pointer items-center gap-3.5 rounded-[12px] bg-fill-ghost-hover px-3.5 py-3 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-selected"
-                >
-                  <ItemIcon name={hub.name} slug={hub.id} kind="connector" size="md" />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-body text-primary">{hub.name}</div>
-                    <div className="mt-0.5 truncate text-footnote text-secondary">
-                      {hub.description}
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </DialogPanel>
-            <DialogFooter>
+      {isHubPicker ? (
+        <>
+          <DialogPanel className="space-y-2">
+            {hubChoices.map((hub) => (
               <button
+                key={hub.id}
                 type="button"
-                onClick={() => onOpenChange(false)}
-                className={SECONDARY_PILL_BUTTON_CLASS}
+                onClick={() => {
+                  setSelectedHubId(hub.id)
+                  setUseConsumerKey(false)
+                  setSecretValue("")
+                  setErrorMessage(null)
+                }}
+                className="flex w-full cursor-pointer items-center gap-3.5 rounded-[12px] bg-fill-ghost-hover px-3.5 py-3 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-selected"
               >
-                Cancel
+                <ItemIcon name={hub.name} slug={hub.id} kind="connector" size="md" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-body text-primary">{hub.name}</div>
+                  <div className="mt-0.5 truncate text-footnote text-secondary">
+                    {hub.description}
+                  </div>
+                </div>
               </button>
-            </DialogFooter>
-          </>
-        ) : (
-          <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => void handleSubmit(e)}>
-            <DialogPanel scrollFade={false} className="space-y-4">
-              {activeHub ? (
-                <>
-                  {activeHub.authKind === "oauth-with-consumer-key" && !useConsumerKey ? (
-                    <div className="space-y-3">
-                      <div className="rounded-[12px] bg-fill-ghost-hover px-3.5 py-3">
-                        <div className="text-footnote text-secondary">MCP endpoint</div>
-                        <div className="mt-1 break-all font-mono text-caption text-primary">
-                          {activeHub.endpointUrl}
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between gap-3">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setUseConsumerKey(true)
-                            setErrorMessage(null)
-                          }}
-                          className="cursor-pointer text-footnote text-secondary underline underline-offset-2 transition-colors duration-fast ease-out hover:text-primary"
-                        >
-                          Use consumer API key instead
-                        </button>
-                        <a
-                          href={activeHub.docsUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-0.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary"
-                        >
-                          <span>{activeHub.docsLabel}</span>
-                          <ArrowUpRight className="size-3.5" />
-                        </a>
+            ))}
+          </DialogPanel>
+          <DialogFooter>
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              className={SECONDARY_PILL_BUTTON_CLASS}
+            >
+              Cancel
+            </button>
+          </DialogFooter>
+        </>
+      ) : (
+        <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => void handleSubmit(e)}>
+          <DialogPanel scrollFade={false} className="space-y-4">
+            {activeHub ? (
+              <>
+                {activeHub.authKind === "oauth-with-consumer-key" && !useConsumerKey ? (
+                  <div className="space-y-3">
+                    <div className="rounded-[12px] bg-fill-ghost-hover px-3.5 py-3">
+                      <div className="text-footnote text-secondary">MCP endpoint</div>
+                      <div className="mt-1 break-all font-mono text-caption text-primary">
+                        {activeHub.endpointUrl}
                       </div>
                     </div>
-                  ) : (
-                    <div className="space-y-3">
-                      <div>
-                        <div className="mb-1.5 flex items-center justify-between gap-2">
-                          <label
-                            className="text-footnote text-secondary"
-                            htmlFor="connect-hub-secret"
-                          >
-                            {activeHub.keyLabel}
-                          </label>
-                          <a
-                            href={activeHub.docsUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-0.5 text-footnote text-tint-blue underline underline-offset-2"
-                          >
-                            <span>{activeHub.docsLabel}</span>
-                            <ArrowUpRight className="size-3" />
-                          </a>
-                        </div>
-                        <Input
-                          id="connect-hub-secret"
-                          type="password"
-                          autoFocus
-                          value={secretValue}
-                          onChange={(e) => setSecretValue(e.target.value)}
-                          placeholder={activeHub.keyPlaceholder}
-                          className="text-base pointer-fine:text-body"
-                        />
-                        <div className="mt-1.5 text-caption text-muted">
-                          {activeHub.keyHeader === "Authorization"
-                            ? "Stored encrypted in your Vault."
-                            : `Sent via ${activeHub.keyHeader} and stored encrypted in your Vault.`}
-                        </div>
-                      </div>
-
-                      {activeHub.authKind === "oauth-with-consumer-key" ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setUseConsumerKey(false)
-                            setSecretValue("")
-                            setErrorMessage(null)
-                          }}
-                          className="cursor-pointer text-footnote text-secondary underline underline-offset-2 transition-colors duration-fast ease-out hover:text-primary"
-                        >
-                          Use OAuth instead
-                        </button>
-                      ) : null}
-                    </div>
-                  )}
-                </>
-              ) : isKnownConnector ? (
-                <div className="space-y-3">
-                  <div className="rounded-[12px] bg-fill-ghost-hover px-3.5 py-3">
-                    <div className="text-footnote text-secondary">MCP endpoint</div>
-                    <div className="mt-1 break-all font-mono text-caption text-primary">
-                      {trimmedInitialUrl}
+                    <div className="flex items-center justify-between gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUseConsumerKey(true)
+                          setErrorMessage(null)
+                        }}
+                        className="cursor-pointer text-footnote text-secondary underline underline-offset-2 transition-colors duration-fast ease-out hover:text-primary"
+                      >
+                        Use consumer API key instead
+                      </button>
+                      <a
+                        href={activeHub.docsUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-0.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary"
+                      >
+                        <span>{activeHub.docsLabel}</span>
+                        <AppIcon icon={ArrowUpRight01Icon} className="size-3.5" />
+                      </a>
                     </div>
                   </div>
-
-                  {knownConnectorAuth === "key" ? (
+                ) : (
+                  <div className="space-y-3">
                     <div>
                       <div className="mb-1.5 flex items-center justify-between gap-2">
                         <label
                           className="text-footnote text-secondary"
-                          htmlFor="connect-known-secret"
+                          htmlFor="connect-hub-secret"
                         >
-                          API key
+                          {activeHub.keyLabel}
                         </label>
-                        {initialDocsUrl ? (
-                          <a
-                            href={initialDocsUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-0.5 text-footnote text-tint-blue underline underline-offset-2"
-                          >
-                            <span>{extractHost(initialDocsUrl) ?? "Docs"}</span>
-                            <ArrowUpRight className="size-3" />
-                          </a>
-                        ) : null}
+                        <a
+                          href={activeHub.docsUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-0.5 text-footnote text-tint-blue underline underline-offset-2"
+                        >
+                          <span>{activeHub.docsLabel}</span>
+                          <AppIcon icon={ArrowUpRight01Icon} className="size-3" />
+                        </a>
                       </div>
                       <Input
-                        id="connect-known-secret"
+                        id="connect-hub-secret"
                         type="password"
                         autoFocus
                         value={secretValue}
                         onChange={(e) => setSecretValue(e.target.value)}
-                        placeholder={`Paste your ${knownConnectorName} API key`}
+                        placeholder={activeHub.keyPlaceholder}
                         className="text-base pointer-fine:text-body"
                       />
                       <div className="mt-1.5 text-caption text-muted">
-                        Stored encrypted in your Vault.
+                        {activeHub.keyHeader === "Authorization"
+                          ? "Stored encrypted in your Vault."
+                          : `Sent via ${activeHub.keyHeader} and stored encrypted in your Vault.`}
                       </div>
                     </div>
-                  ) : null}
-                </div>
-              ) : (
-                <>
-                  <div className="grid grid-cols-3 rounded-[8px] bg-fill-ghost-hover p-0.5 text-footnote">
-                    {(
-                      [
-                        { id: "oauth", label: "OAuth (DCR)", icon: Plug },
-                        { id: "headers", label: "API Key", icon: KeyRound },
-                        { id: "none", label: "No auth", icon: Globe },
-                      ] as const
-                    ).map(({ id, label, icon: Icon }) => (
+
+                    {activeHub.authKind === "oauth-with-consumer-key" ? (
                       <button
-                        key={id}
                         type="button"
                         onClick={() => {
-                          setCustomAuth(id)
+                          setUseConsumerKey(false)
+                          setSecretValue("")
                           setErrorMessage(null)
                         }}
-                        className={cn(
-                          "flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-[7px] text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary",
-                          customAuth === id && "bg-fill-ghost-selected text-primary shadow-card-ring",
-                        )}
+                        className="cursor-pointer text-footnote text-secondary underline underline-offset-2 transition-colors duration-fast ease-out hover:text-primary"
                       >
-                        <Icon className="size-3.5" />
-                        <span>{label}</span>
+                        Use OAuth instead
                       </button>
-                    ))}
+                    ) : null}
+                  </div>
+                )}
+              </>
+            ) : isKnownConnector ? (
+              <div className="space-y-3">
+                <div className="rounded-[12px] bg-fill-ghost-hover px-3.5 py-3">
+                  <div className="text-footnote text-secondary">MCP endpoint</div>
+                  <div className="mt-1 break-all font-mono text-caption text-primary">
+                    {trimmedInitialUrl}
+                  </div>
+                </div>
+
+                {knownConnectorAuth === "key" ? (
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <label
+                        className="text-footnote text-secondary"
+                        htmlFor="connect-known-secret"
+                      >
+                        API key
+                      </label>
+                      {initialDocsUrl ? (
+                        <a
+                          href={initialDocsUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-0.5 text-footnote text-tint-blue underline underline-offset-2"
+                        >
+                          <span>{extractHost(initialDocsUrl) ?? "Docs"}</span>
+                          <AppIcon icon={ArrowUpRight01Icon} className="size-3" />
+                        </a>
+                      ) : null}
+                    </div>
+                    <Input
+                      id="connect-known-secret"
+                      type="password"
+                      autoFocus
+                      value={secretValue}
+                      onChange={(e) => setSecretValue(e.target.value)}
+                      placeholder={`Paste your ${knownConnectorName} API key`}
+                      className="text-base pointer-fine:text-body"
+                    />
+                    <div className="mt-1.5 text-caption text-muted">
+                      Stored encrypted in your Vault.
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-3 rounded-[8px] bg-fill-ghost-hover p-0.5 text-footnote">
+                  {(
+                    [
+                      { id: "oauth", label: "OAuth (DCR)", icon: Plug01Icon },
+                      { id: "headers", label: "API Key", icon: Key01Icon },
+                      { id: "none", label: "No auth", icon: Globe02Icon },
+                    ] as const
+                  ).map(({ id, label, icon: Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => {
+                        setCustomAuth(id)
+                        setErrorMessage(null)
+                      }}
+                      className={cn(
+                        "flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-[7px] text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary",
+                        customAuth === id && "bg-fill-ghost-selected text-primary shadow-card-ring",
+                      )}
+                    >
+                      <AppIcon icon={Icon} className="size-3.5" />
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <label
+                      className="mb-1.5 block text-footnote text-secondary"
+                      htmlFor="connect-name"
+                    >
+                      Connector name
+                    </label>
+                    <Input
+                      id="connect-name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="e.g. Linear"
+                      className="text-base pointer-fine:text-body"
+                    />
                   </div>
 
-                  <div className="space-y-3">
-                    <div>
-                      <label
-                        className="mb-1.5 block text-footnote text-secondary"
-                        htmlFor="connect-name"
-                      >
-                        Connector name
-                      </label>
-                      <Input
-                        id="connect-name"
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        placeholder="e.g. Linear"
-                        className="text-base pointer-fine:text-body"
-                      />
-                    </div>
+                  <div>
+                    <label
+                      className="mb-1.5 block text-footnote text-secondary"
+                      htmlFor="connect-url"
+                    >
+                      MCP endpoint URL
+                    </label>
+                    <Input
+                      id="connect-url"
+                      type="url"
+                      value={url}
+                      onChange={(e) => setUrl(e.target.value)}
+                      placeholder="https://mcp.example.com/mcp"
+                      className="text-base pointer-fine:text-body"
+                    />
+                  </div>
 
-                    <div>
-                      <label
-                        className="mb-1.5 block text-footnote text-secondary"
-                        htmlFor="connect-url"
-                      >
-                        MCP endpoint URL
-                      </label>
-                      <Input
-                        id="connect-url"
-                        type="url"
-                        value={url}
-                        onChange={(e) => setUrl(e.target.value)}
-                        placeholder="https://mcp.example.com/mcp"
-                        className="text-base pointer-fine:text-body"
-                      />
-                    </div>
-
-                    {customAuth === "headers" ? (
-                      <div className="space-y-3 rounded-[12px] bg-fill-ghost-hover p-3">
-                        <div className="text-caption text-secondary">
-                          API key is stored encrypted in your Vault
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <label
-                              className="mb-1 block text-caption text-secondary"
-                              htmlFor="connect-header-name"
-                            >
-                              Header name
-                            </label>
-                            <Input
-                              id="connect-header-name"
-                              value={headerName}
-                              onChange={(e) => setHeaderName(e.target.value)}
-                              placeholder="Authorization"
-                              className="text-base pointer-fine:text-body"
-                            />
-                          </div>
-                          <div>
-                            <label
-                              className="mb-1 block text-caption text-secondary"
-                              htmlFor="connect-header-prefix"
-                            >
-                              Prefix
-                            </label>
-                            <Input
-                              id="connect-header-prefix"
-                              value={headerPrefix}
-                              onChange={(e) => setHeaderPrefix(e.target.value)}
-                              placeholder="Bearer "
-                              className="text-base pointer-fine:text-body"
-                            />
-                          </div>
+                  {customAuth === "headers" ? (
+                    <div className="space-y-3 rounded-[12px] bg-fill-ghost-hover p-3">
+                      <div className="text-caption text-secondary">
+                        API key is stored encrypted in your Vault
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label
+                            className="mb-1 block text-caption text-secondary"
+                            htmlFor="connect-header-name"
+                          >
+                            Header name
+                          </label>
+                          <Input
+                            id="connect-header-name"
+                            value={headerName}
+                            onChange={(e) => setHeaderName(e.target.value)}
+                            placeholder="Authorization"
+                            className="text-base pointer-fine:text-body"
+                          />
                         </div>
                         <div>
                           <label
                             className="mb-1 block text-caption text-secondary"
-                            htmlFor="connect-secret"
+                            htmlFor="connect-header-prefix"
                           >
-                            Secret / API key
+                            Prefix
                           </label>
                           <Input
-                            id="connect-secret"
-                            type="password"
-                            value={secretValue}
-                            onChange={(e) => setSecretValue(e.target.value)}
-                            placeholder="Paste key or token"
+                            id="connect-header-prefix"
+                            value={headerPrefix}
+                            onChange={(e) => setHeaderPrefix(e.target.value)}
+                            placeholder="Bearer "
                             className="text-base pointer-fine:text-body"
                           />
                         </div>
                       </div>
-                    ) : null}
-                  </div>
-                </>
-              )}
-
-              {errorMessage ? (
-                <div className="rounded-[8px] bg-danger px-3 py-2 text-footnote text-danger">
-                  {errorMessage}
+                      <div>
+                        <label
+                          className="mb-1 block text-caption text-secondary"
+                          htmlFor="connect-secret"
+                        >
+                          Secret / API key
+                        </label>
+                        <Input
+                          id="connect-secret"
+                          type="password"
+                          value={secretValue}
+                          onChange={(e) => setSecretValue(e.target.value)}
+                          placeholder="Paste key or token"
+                          className="text-base pointer-fine:text-body"
+                        />
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
-              ) : null}
-            </DialogPanel>
+              </>
+            )}
 
-            <DialogFooter>
-              <button
-                type="button"
-                onClick={() => onOpenChange(false)}
-                className={SECONDARY_PILL_BUTTON_CLASS}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className={PRIMARY_PILL_BUTTON_CLASS}
-              >
-                {submitLabel}
-              </button>
-            </DialogFooter>
-          </form>
-        )}
-      </DialogPopup>
-    </Dialog>
+            {errorMessage ? (
+              <div className="rounded-[8px] bg-danger px-3 py-2 text-footnote text-danger">
+                {errorMessage}
+              </div>
+            ) : null}
+          </DialogPanel>
+
+          <DialogFooter>
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              className={SECONDARY_PILL_BUTTON_CLASS}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className={PRIMARY_PILL_BUTTON_CLASS}
+            >
+              {submitLabel}
+            </button>
+          </DialogFooter>
+        </form>
+      )}
+    </>
   )
 }

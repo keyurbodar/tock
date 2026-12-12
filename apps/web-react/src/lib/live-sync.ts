@@ -1,11 +1,7 @@
-import * as Cause from "effect/Cause"
-import * as Effect from "effect/Effect"
-import * as Stream from "effect/Stream"
-import * as SubscriptionRef from "effect/SubscriptionRef"
 import type { AppEvent, SyncDomain } from "@kiko/protocol"
 import { toastManager } from "~/components/ui/toast"
-import { queryClient } from "./query-client"
-import { rpc } from "./rpc"
+import { invalidateAllQueries, invalidateQueries } from "~/state/query-atoms"
+import * as Predicate from "effect/Predicate"
 
 const MCP_FAILURE_DEDUPE_WINDOW_MS = 60_000
 
@@ -21,8 +17,6 @@ export interface DomainChangeEvent {
 export type DomainListener = (event: DomainChangeEvent) => void
 export type ReconnectListener = () => void
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null
 
 const readString = (record: Record<string, unknown>, key: string): string | null =>
   typeof record[key] === "string" ? record[key] : null
@@ -52,17 +46,8 @@ export function normalizeAppEvent(ev: AppEvent): DomainChangeEvent | null {
         sourceEvent: ev.event,
         payload: ev.payload,
       }
-    case "artifact.updated":
-      return {
-        domain: "artifacts",
-        action: ev.payload.action === "delete" ? "delete" : "upsert",
-        id: ev.payload.artifactId,
-        channelId: ev.payload.channelId ?? null,
-        sourceEvent: ev.event,
-        payload: ev.payload,
-      }
     case "task.updated": {
-      const rec = isRecord(ev.payload) ? ev.payload : null
+      const rec = Predicate.isObject(ev.payload) ? ev.payload : null
       return {
         domain: "tasks",
         action: "upsert",
@@ -73,7 +58,7 @@ export function normalizeAppEvent(ev: AppEvent): DomainChangeEvent | null {
       }
     }
     case "deliverable.published": {
-      const rec = isRecord(ev.payload) ? ev.payload : null
+      const rec = Predicate.isObject(ev.payload) ? ev.payload : null
       return {
         domain: "deliverables",
         action: "upsert",
@@ -99,7 +84,7 @@ export function normalizeAppEvent(ev: AppEvent): DomainChangeEvent | null {
         payload: ev.payload,
       }
     case "surface.updated": {
-      const rec = isRecord(ev.payload) ? ev.payload : null
+      const rec = Predicate.isObject(ev.payload) ? ev.payload : null
       return {
         domain: "surfaces",
         action: "upsert",
@@ -110,7 +95,7 @@ export function normalizeAppEvent(ev: AppEvent): DomainChangeEvent | null {
       }
     }
     case "mcp.failure": {
-      const rec = isRecord(ev.payload) ? ev.payload : null
+      const rec = Predicate.isObject(ev.payload) ? ev.payload : null
       return {
         domain: "mcp",
         action: "refresh",
@@ -152,7 +137,13 @@ function fallbackMcpFailureMessage(kind: string | null): string {
   }
 }
 
-export function createLiveSyncHub(): LiveSyncHub {
+/** How the hub refreshes cached reads: by domain on a push, everything on a reconnect. */
+export interface QueryInvalidation {
+  readonly invalidate: (...keys: ReadonlyArray<readonly unknown[]>) => void
+  readonly invalidateAll: () => void
+}
+
+export function createLiveSyncHub(queries: QueryInvalidation): LiveSyncHub {
   const domainListeners = new Map<SyncDomain, Set<DomainListener>>()
   const reconnectListeners = new Set<ReconnectListener>()
   const lastMcpFailureToastAt = new Map<string, number>()
@@ -189,31 +180,31 @@ export function createLiveSyncHub(): LiveSyncHub {
 
   const dispatchDomain = (change: DomainChangeEvent): void => {
     // Central TanStack Query invalidation: every query keyed by [domain, ...] auto-refreshes.
-    void queryClient.invalidateQueries({ queryKey: [change.domain] })
+    queries.invalidate([change.domain])
     // A models change also reshapes the provider list, so refresh both query families.
     if ((change.domain as string) === "models") {
-      void queryClient.invalidateQueries({ queryKey: ["providers"] })
+      queries.invalidate(["providers"])
     }
     if (
       change.domain === "mcp" ||
       change.domain === "plugins" ||
       change.domain === "skills"
     ) {
-      void queryClient.invalidateQueries({ queryKey: ["catalog"] })
+      queries.invalidate(["catalog"])
     }
     const bucket = domainListeners.get(change.domain)
     if (!bucket || bucket.size === 0) return
     for (const listener of Array.from(bucket)) {
       try {
         listener(change)
-      } catch {
-        // Isolate subscriber faults.
+      } catch (error) {
+        reportError(error)
       }
     }
   }
 
   const maybeToastMcpFailure = (payload: unknown): void => {
-    const rec = isRecord(payload) ? payload : null
+    const rec = Predicate.isObject(payload) ? payload : null
     const serverId =
       (rec &&
         (readString(rec, "serverId") ??
@@ -260,12 +251,12 @@ export function createLiveSyncHub(): LiveSyncHub {
   }
 
   const dispatchReconnect = (): void => {
-    void queryClient.invalidateQueries()
+    queries.invalidateAll()
     for (const listener of Array.from(reconnectListeners)) {
       try {
         listener()
-      } catch {
-        // Isolate reconnect faults.
+      } catch (error) {
+        reportError(error)
       }
     }
   }
@@ -279,38 +270,7 @@ export function createLiveSyncHub(): LiveSyncHub {
   }
 }
 
-const hub = createLiveSyncHub()
+/** The app's one hub; the LiveSync service feeds it events and reconnects. */
+export const liveSyncHub = createLiveSyncHub({ invalidate: invalidateQueries, invalidateAll: invalidateAllQueries })
 
-// Single Effect v4 consumer feeding TanStack Query + all domain listeners from rpc.appEvents.
-Effect.runFork(
-  Stream.fromPubSub(rpc.appEvents).pipe(
-    Stream.runForEach((event) =>
-      Effect.sync(() => hub.dispatchEvent(event)).pipe(
-        Effect.catchCauseIf(
-          (cause) => !Cause.hasInterruptsOnly(cause),
-          (cause) => Effect.logError(`[live-sync] dispatchEvent(${event.event}) failed`, cause),
-        ),
-      ),
-    ),
-  ),
-)
-
-// Single reconnect observer reconciling every active TanStack Query on WebSocket reopen.
-Effect.runFork(
-  SubscriptionRef.changes(rpc.stateRef).pipe(
-    Stream.drop(1),
-    Stream.runForEach((state) =>
-      state === "open"
-        ? Effect.sync(() => hub.dispatchReconnect()).pipe(
-            Effect.catchCauseIf(
-              (cause) => !Cause.hasInterruptsOnly(cause),
-              (cause) => Effect.logError("[live-sync] dispatchReconnect failed", cause),
-            ),
-          )
-        : Effect.void,
-    ),
-  ),
-)
-
-export const onDomainChange = hub.onDomainChange
-export const onReconnect = hub.onReconnect
+export const onDomainChange = liveSyncHub.onDomainChange

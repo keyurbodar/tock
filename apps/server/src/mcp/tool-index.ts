@@ -7,21 +7,24 @@ import {
   type McpToolPolicy,
   type McpToolSummary,
 } from "./policy.js";
+import * as Schema from "effect/Schema";
+import { decodeJsonOr } from "../platform/Json.js";
 
-export class McpToolIndex {
-  private readonly sql: SqlStorage;
+const EMPTY_INPUT_SCHEMA: Record<string, unknown> = { type: "object", properties: {} };
+const decodeInputSchema = decodeJsonOr(
+  Schema.Record(Schema.String, Schema.Unknown),
+  EMPTY_INPUT_SCHEMA,
+);
 
-  constructor(sql: SqlStorage) {
-    this.sql = sql;
+/** The SQLite index of each MCP server's tools (with an FTS table for search), filtered by the server's policy. */
+export function makeToolIndex(sql: SqlStorage) {
+  function clear(serverName: string): void {
+    sql.exec(`DELETE FROM tock_mcp_tools WHERE server_name = ?`, serverName);
+    sql.exec(`DELETE FROM tock_mcp_tools_fts WHERE server_name = ?`, serverName);
   }
 
-  clear(serverName: string): void {
-    this.sql.exec(`DELETE FROM tock_mcp_tools WHERE server_name = ?`, serverName);
-    this.sql.exec(`DELETE FROM tock_mcp_tools_fts WHERE server_name = ?`, serverName);
-  }
-
-  pruneDisallowed(serverName: string, policy: McpToolPolicy): number | null {
-    const existing = this.sql
+  function pruneDisallowed(serverName: string, policy: McpToolPolicy): number | null {
+    const existing = sql
       .exec<{ tool_name: string }>(
         `SELECT tool_name FROM tock_mcp_tools WHERE server_name = ?`,
         serverName,
@@ -32,12 +35,12 @@ export class McpToolIndex {
     for (const row of existing) {
       const toolName = String(row.tool_name);
       if (!isToolAllowed(toolName, policy)) {
-        this.sql.exec(
+        sql.exec(
           `DELETE FROM tock_mcp_tools WHERE server_name = ? AND tool_name = ?`,
           serverName,
           toolName,
         );
-        this.sql.exec(
+        sql.exec(
           `DELETE FROM tock_mcp_tools_fts WHERE server_name = ? AND tool_name = ?`,
           serverName,
           toolName,
@@ -49,14 +52,18 @@ export class McpToolIndex {
     return kept;
   }
 
-  replace(serverName: string, policy: McpToolPolicy, rawTools: readonly McpToolDef[]): McpToolDef[] {
+  function replace(
+    serverName: string,
+    policy: McpToolPolicy,
+    rawTools: readonly McpToolDef[],
+    now: number,
+  ): McpToolDef[] {
     const filtered = rawTools
       .filter((t) => isToolAllowed(t.name, policy))
       .map((t) => ({ ...t, serverName }));
-    const now = Date.now();
-    this.clear(serverName);
+    clear(serverName);
     for (const tool of filtered) {
-      this.sql.exec(
+      sql.exec(
         `INSERT INTO tock_mcp_tools (server_name, tool_name, description, input_schema_json, read_only, updated_at)
          VALUES (?, ?, ?, ?, ?, ?)`,
         serverName,
@@ -67,8 +74,10 @@ export class McpToolIndex {
         now,
       );
       const tokenizedName = tool.name.replace(/[_.-]+/g, " ");
-      const ftsDescription = tool.description ? `${tool.description} ${tokenizedName}` : tokenizedName;
-      this.sql.exec(
+      const ftsDescription = tool.description
+        ? `${tool.description} ${tokenizedName}`
+        : tokenizedName;
+      sql.exec(
         `INSERT INTO tock_mcp_tools_fts (server_name, tool_name, description) VALUES (?, ?, ?)`,
         serverName,
         tool.name,
@@ -78,17 +87,20 @@ export class McpToolIndex {
     return filtered;
   }
 
-  count(serverName?: string): number {
+  function count(serverName?: string): number {
     const row = serverName
-      ? this.sql
-          .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM tock_mcp_tools WHERE server_name = ?`, serverName)
+      ? sql
+          .exec<{ n: number }>(
+            `SELECT COUNT(*) AS n FROM tock_mcp_tools WHERE server_name = ?`,
+            serverName,
+          )
           .one()
-      : this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM tock_mcp_tools`).one();
+      : sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM tock_mcp_tools`).one();
     return Number(row.n ?? 0);
   }
 
-  list(serverName: string, policy: McpToolPolicy): McpToolDef[] {
-    const rows = this.sql
+  function list(serverName: string, policy: McpToolPolicy): McpToolDef[] {
+    const rows = sql
       .exec(
         `SELECT server_name, tool_name, description, input_schema_json, read_only
          FROM tock_mcp_tools
@@ -101,12 +113,7 @@ export class McpToolIndex {
     for (const r of rows) {
       const name = String(r.tool_name);
       if (!isToolAllowed(name, policy)) continue;
-      let inputSchema: Record<string, unknown> = { type: "object", properties: {} };
-      try {
-        inputSchema = JSON.parse(String(r.input_schema_json ?? "{}")) as Record<string, unknown>;
-      } catch {
-        inputSchema = { type: "object", properties: {} };
-      }
+      const inputSchema = decodeInputSchema(r.input_schema_json);
       out.push({
         serverName: String(r.server_name),
         name,
@@ -118,7 +125,7 @@ export class McpToolIndex {
     return out;
   }
 
-  search(
+  function search(
     query: string,
     getServer: (name: string) => McpServerRecord | undefined,
     opts?: { serverName?: string; limit?: number },
@@ -131,7 +138,7 @@ export class McpToolIndex {
     const params: SqlStorageValue[] = opts?.serverName
       ? [ftsQuery, opts.serverName, maxCompactHits]
       : [ftsQuery, maxCompactHits];
-    const rows = this.sql
+    const rows = sql
       .exec(
         `SELECT t.server_name, t.tool_name, t.description, t.input_schema_json, t.read_only
          FROM tock_mcp_tools_fts f
@@ -157,22 +164,15 @@ export class McpToolIndex {
       const readOnly = Number(r.read_only) === 1;
       matches.push({ serverName, name, description: clipOneLine(description, 160), readOnly });
       if (tools.length < topSchemaLimit) {
-        let inputSchema: Record<string, unknown>;
-        try {
-          inputSchema = JSON.parse(String(r.input_schema_json ?? "{}")) as Record<string, unknown>;
-        } catch (err) {
-          throw new Error(
-            `corrupt_mcp_tool_schema:${serverName}/${name}:${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
+        const inputSchema = decodeInputSchema(r.input_schema_json);
         tools.push({ serverName, name, description, inputSchema, readOnly });
       }
     }
     return { matches, tools };
   }
 
-  getReadOnly(serverName: string, toolName: string): boolean | null {
-    const row = this.sql
+  function getReadOnly(serverName: string, toolName: string): boolean | null {
+    const row = sql
       .exec<{ read_only: number }>(
         `SELECT read_only FROM tock_mcp_tools WHERE server_name = ? AND tool_name = ? LIMIT 1`,
         serverName,
@@ -182,7 +182,11 @@ export class McpToolIndex {
     return row === undefined ? null : Number(row.read_only) === 1;
   }
 
-  isReadOnly(serverName: string, toolName: string): boolean {
-    return this.getReadOnly(serverName, toolName) === true;
+  function isReadOnly(serverName: string, toolName: string): boolean {
+    return getReadOnly(serverName, toolName) === true;
   }
+
+  return { clear, pruneDisallowed, replace, count, list, search, getReadOnly, isReadOnly };
 }
+
+export type McpToolIndex = ReturnType<typeof makeToolIndex>;

@@ -1,13 +1,7 @@
+import { CheckmarkCircle02Icon, Clock01Icon, Folder01Icon, Globe02Icon, HashtagIcon, Plug01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { formatAttachmentSize, middleTruncateAttachmentName } from "@kiko/client/chat/attachmentFormat"
 import { fileParts, MAIN_THREAD_ID, type MentionKind } from "@kiko/protocol"
-import {
-  CheckCircle2,
-  Clock,
-  Folder,
-  Globe,
-  Hash,
-  Plug,
-} from "lucide-react"
 import { useState } from "react"
 import {
   APP_BRAND_SVG_PATHS,
@@ -23,9 +17,9 @@ import {
   type ContextChipKind,
 } from "~/components/chat/ContextChip"
 import { loadPierreIcons, PierreEntryIcon, pierreIcons } from "~/components/chat/PierreEntryIcon"
-import { backendFetch } from "~/lib/backend-config"
 import { cn } from "~/lib/utils"
 import { titleOf, useAppStore } from "~/state/app-store"
+import { skillList, skillsLoaded } from "~/state/skills"
 import { fileUrl, isImage } from "./attachments"
 
 /**
@@ -73,42 +67,8 @@ export const APPS: Record<string, { label: string; icon: MentionIconKey; href: s
 /** Helpers on the crew (no fake/hardcoded defaults). */
 export const HELPERS: Record<string, { label: string; note: string }> = {}
 
-export interface SkillInfo {
-  readonly name: string
-  readonly description: string
-}
 
-let cachedSkills: readonly SkillInfo[] | undefined
-let skillsLoading = false
-
-export function setSkillListCache(next: readonly SkillInfo[]): void {
-  cachedSkills = next
-}
-
-const loadSkills = () => {
-  if (typeof fetch !== "function") return
-  skillsLoading = true
-  void backendFetch("/api/skills")
-    .then((response) => (response.ok ? (response.json() as Promise<{ skills?: SkillInfo[] }>) : { skills: [] }))
-    .catch(() => ({ skills: [] }))
-    .then((body) => {
-      const list = Array.isArray(body.skills) ? body.skills : []
-      cachedSkills = list.map((skill) => ({ name: skill.name, description: skill.description ?? "" }))
-    })
-    .finally(() => {
-      skillsLoading = false
-    })
-}
-
-/** Installed skills, fetched on first use (the / menu, skill chips and MentionSource share it). */
-export function skillList(): readonly SkillInfo[] {
-  if (cachedSkills === undefined && !skillsLoading && typeof window !== "undefined") loadSkills()
-  return cachedSkills ?? []
-}
-
-export const skillsLoaded = () => cachedSkills !== undefined
-
-export const webHost = (href: string | undefined): string | null => {
+const webHost = (href: string | undefined): string | null => {
   if (!href) return null
   try {
     const base = typeof location !== "undefined" ? location.href : "https://kiko.local"
@@ -119,12 +79,12 @@ export const webHost = (href: string | undefined): string | null => {
   }
 }
 
-export const iconUrl = (host: string) => `/api/link/icon?host=${encodeURIComponent(host)}`
+const iconUrl = (host: string) => `/api/link/icon?host=${encodeURIComponent(host)}`
 
 const LEAD = /^https?:\/\//i
 
 /** A bare URL reads as host and path, cut at 26 characters with one ellipsis. */
-export function shortUrl(href: string) {
+function shortUrl(href: string) {
   const bare = href.replace(LEAD, "").replace(/^www\./, "").replace(/\/$/, "")
   return bare.length > 26 ? `${bare.slice(0, 26).replace(/[./-]+$/, "")}…` : bare
 }
@@ -137,7 +97,7 @@ const initials = (name: string) =>
     .slice(0, 2)
 
 /** "Fri 9:00" for a date mention, or the value when it isn't one. */
-export function dateLabel(value: string) {
+function dateLabel(value: string) {
   const at = new Date(value)
   if (Number.isNaN(at.getTime())) return value
   return `${at.toLocaleDateString("en-US", { weekday: "short" })} ${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}`
@@ -252,7 +212,7 @@ const fileSizeLabel = (view: Pick<View, "kind" | "value" | "label" | "gone">): s
 }
 
 /** Tooltip text for a chip: full address, file name + size, helper/app note, skill description. */
-export function tipOf(view: Pick<View, "kind" | "value" | "label" | "gone">): string | undefined {
+function tipOf(view: Pick<View, "kind" | "value" | "label" | "gone">): string | undefined {
   if (view.gone) return `${view.label} is gone`
   switch (view.kind) {
     case "link":
@@ -277,7 +237,7 @@ export function tipOf(view: Pick<View, "kind" | "value" | "label" | "gone">): st
 }
 
 /** t3code's ContextChip kind for each of Kiko's chips. */
-export const chipKind = (view: Pick<View, "kind" | "label">): ContextChipKind => {
+const chipKind = (view: Pick<View, "kind" | "label">): ContextChipKind => {
   switch (view.kind) {
     case "file":
       return documentChipKind(view.label) ?? (isImage(view.label) ? "image" : "file")
@@ -304,7 +264,7 @@ const PATH_TAG = `${SVG_NS} path`
 const CIRCLE_TAG = `${SVG_NS} circle`
 const LINE_TAG = `${SVG_NS} line`
 
-/** Crisp inline Lucide paths for ProseMirror's static DOMOutputSpec (web-react uses lucide-react, not #i-* sprite). */
+/** Crisp inline icon paths for ProseMirror's static DOMOutputSpec, which cannot render React components. */
 function inlineIconSpec(icon: MentionIconKey, extraAttrs: Record<string, string> = {}): [string, Record<string, string>, ...unknown[]] {
   const base = {
     viewBox: "0 0 24 24",
@@ -535,15 +495,15 @@ export const GROUP_NAMES: Record<string, string> = {
 function MentionLeadIcon({ icon }: { readonly icon: MentionIconKey }) {
   switch (icon) {
     case "hash":
-      return <Hash className="size-[1em] shrink-0" />
+      return <AppIcon icon={HashtagIcon} className="size-[1em] shrink-0" />
     case "check-circle":
-      return <CheckCircle2 className="size-[1em] shrink-0" />
+      return <AppIcon icon={CheckmarkCircle02Icon} className="size-[1em] shrink-0" />
     case "folder-simple":
-      return <Folder className="size-[1em] shrink-0" />
+      return <AppIcon icon={Folder01Icon} className="size-[1em] shrink-0" />
     case "clock":
-      return <Clock className="size-[1em] shrink-0" />
+      return <AppIcon icon={Clock01Icon} className="size-[1em] shrink-0" />
     case "globe":
-      return <Globe className="size-[1em] shrink-0" />
+      return <AppIcon icon={Globe02Icon} className="size-[1em] shrink-0" />
     case "github-logo":
       return <AppBrandIcon app="github" />
     case "notion-logo":
@@ -551,7 +511,7 @@ function MentionLeadIcon({ icon }: { readonly icon: MentionIconKey }) {
     case "google-drive-logo":
       return <AppBrandIcon app="drive" />
     default:
-      return <Plug className="size-[1em] shrink-0" />
+      return <AppIcon icon={Plug01Icon} className="size-[1em] shrink-0" />
   }
 }
 
@@ -583,7 +543,7 @@ function LeadSlot({ lead }: { readonly lead: Lead }) {
     case "favicon":
       return (
         <span className={cn(chipLead.slot, chipLead.favicon)} aria-hidden="true">
-          <Globe className="pointer-events-none block size-[1em] shrink-0" data-fav-glyph="" />
+          <AppIcon icon={Globe02Icon} className="pointer-events-none block size-[1em] shrink-0" data-fav-glyph="" />
           {!faviconFailed && lead.host ? (
             <img
               src={iconUrl(lead.host)}

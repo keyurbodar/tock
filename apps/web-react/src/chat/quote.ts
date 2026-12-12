@@ -19,7 +19,7 @@ interface QuoteStoreState {
   readonly clearQuote: (sessionId: string) => void
 }
 
-export const useQuoteStore = create<QuoteStoreState>()((set) => ({
+const useQuoteStore = create<QuoteStoreState>()((set) => ({
   quotes: {},
   setQuote: (sessionId, quote) =>
     set((state) => ({ quotes: { ...state.quotes, [sessionId]: quote } })),

@@ -1,3 +1,5 @@
+import { AlertCircleIcon, ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, MinusSignIcon, PlusSignIcon, Search01Icon, SquareLock01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   useCallback,
   useEffect,
@@ -10,20 +12,11 @@ import {
   type MouseEvent,
 } from "react"
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, TextLayer as PdfTextLayer } from "pdfjs-dist"
-import {
-  AlertCircle,
-  ChevronDown,
-  ChevronUp,
-  Lock,
-  Minus,
-  Plus,
-  Search,
-  X,
-} from "lucide-react"
 import { Button, IconButton } from "~/components/ui/button"
 import { Input } from "~/components/ui/controls"
 import { lazyModule } from "~/lib/lazy"
 import { cn } from "~/lib/utils"
+import { reportAndNull } from "~/lib/expected"
 
 const PDF_PAGE_GAP = 16
 const PDF_MIN_ZOOM = 0.25
@@ -271,7 +264,7 @@ function PdfPasswordPrompt({
         className="flex w-full max-w-xs flex-col items-center gap-3 rounded-lg bg-fill-card p-5 text-center shadow-card-ring"
       >
         <span className="grid size-10 place-items-center rounded-lg bg-neutral text-secondary">
-          <Lock className="size-4" aria-hidden="true" />
+          <AppIcon icon={SquareLock01Icon} className="size-4" aria-hidden="true" />
         </span>
         <div className="space-y-1">
           <p className="text-body font-medium text-primary">Password-protected PDF</p>
@@ -324,6 +317,7 @@ function PdfPage({
   const textRef = useRef<HTMLDivElement>(null)
   const paintedDocRef = useRef<PDFDocumentProxy | null>(null)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- renders the page and its text layer through pdf.js and cancels the paint on change
   useEffect(() => {
     let cancelled = false
     let paintTask: ReturnType<Awaited<ReturnType<PDFDocumentProxy["getPage"]>>["render"]> | undefined
@@ -400,14 +394,14 @@ function PdfPage({
               found.push({ box, url: annotation.url })
               continue
             }
-            const target = await pdfLinkPage(pdf, annotation.dest).catch(() => null)
+            const target = await pdfLinkPage(pdf, annotation.dest).catch(reportAndNull)
             if (target !== null && target >= 0 && target < pdf.numPages) {
               found.push({ box, page: target })
             }
           }
           if (!cancelled) setLinks(found)
         })
-        .catch(() => undefined)
+        .catch(reportAndNull)
 
       await Promise.all([shown, layer.render(), linked])
     })().catch((cause: unknown) => {
@@ -421,14 +415,11 @@ function PdfPage({
       if (timer !== undefined) clearTimeout(timer)
       paintTask?.cancel()
       layer?.cancel()
-      void Promise.allSettled([paintTask?.promise]).then(() => {
-        try {
-          loadedPage?.cleanup()
-        } catch {}
-      })
+      void Promise.allSettled([paintTask?.promise]).then(() => loadedPage?.cleanup())
     }
   }, [pdfjs, pdf, index, width, onSize, onError])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- marks find matches on the pdf.js text-layer DOM
   useEffect(() => {
     const node = textRef.current
     if (!node) return
@@ -544,6 +535,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
 
   const ready = pdf !== null && pdfjs !== null && error === null
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- moves DOM focus to the find input when the find bar opens
   useLayoutEffect(() => {
     if (ready && findOpen) findInputRef.current?.focus({ preventScroll: true })
   }, [ready, findOpen])
@@ -557,6 +549,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
     setFinding(false)
   }, [])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- opens the document in pdf.js and destroys it when the blob changes or unmounts
   useEffect(() => {
     if (blob.size > MAX_PDF_BYTES && !loadAnyway) {
       setTooLarge(true)
@@ -576,7 +569,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
       timeout = setTimeout(() => {
         if (disposed) return
         setError("This PDF took too long to load. Try again.")
-        void task?.destroy().catch(() => {})
+        void task?.destroy()
       }, PDF_LOAD_TIMEOUT_MS)
     }
 
@@ -618,11 +611,11 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
 
       const document = await task.promise
       if (disposed) {
-        void task.destroy().catch(() => {})
+        void task.destroy()
         return
       }
       if (document.numPages > MAX_PDF_PAGES) {
-        void task.destroy().catch(() => {})
+        void task.destroy()
         throw new Error("Preview limited to 2,000 pages. Save this PDF to read it in full.")
       }
 
@@ -630,7 +623,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
       const firstViewport = firstPage.getViewport({ scale: 1 })
       firstPage.cleanup()
       if (disposed) {
-        void task.destroy().catch(() => {})
+        void task.destroy()
         return
       }
 
@@ -652,10 +645,11 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
       disposed = true
       submitPasswordRef.current = null
       if (timeout !== undefined) clearTimeout(timeout)
-      void task?.destroy().catch(() => {})
+      void task?.destroy()
     }
   }, [blob, loadAnyway, revision])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a ResizeObserver keeps the viewport size in step with the scroll container
   useLayoutEffect(() => {
     const node = scrollRef.current
     if (!node) return
@@ -705,6 +699,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
     changeZoom(stepPdfZoom(scale, direction))
   }
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- restores the scroll position in the DOM after a zoom or resize
   useLayoutEffect(() => {
     const anchor = zoomAnchorRef.current
     zoomAnchorRef.current = null
@@ -719,6 +714,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
     }
   })
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- debounced full-text search through the pdf.js document, cancelled on change
   useEffect(() => {
     if (!pdf || !query.trim()) {
       setFinding(false)
@@ -773,10 +769,12 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
   }, [pdf, query])
 
   const firstMatch = matches[0]
+  const scrollToPage = useEffectEvent((index: number) => {
+    scrollRef.current?.scrollTo({ top: pdfPageScrollTop(offsets, index) })
+  })
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- scrolls the DOM to the first find match
   useLayoutEffect(() => {
-    if (firstMatch !== undefined) {
-      scrollRef.current?.scrollTo({ top: pdfPageScrollTop(offsets, firstMatch) })
-    }
+    if (firstMatch !== undefined) scrollToPage(firstMatch)
   }, [firstMatch])
 
   const jumpMatch = (delta: -1 | 1) => {
@@ -831,7 +829,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
             disabled={current === 0}
             onClick={() => stepPage(-1)}
           >
-            <ChevronUp className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={ArrowUp01Icon} className="size-3.5" aria-hidden="true" />
           </IconButton>
           <IconButton
             size="icon-xs"
@@ -840,7 +838,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
             disabled={current + 1 >= pdf.numPages}
             onClick={() => stepPage(1)}
           >
-            <ChevronDown className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={ArrowDown01Icon} className="size-3.5" aria-hidden="true" />
           </IconButton>
           <IconButton
             size="icon-xs"
@@ -849,7 +847,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
             disabled={scale <= PDF_MIN_ZOOM}
             onClick={() => stepZoom(-1)}
           >
-            <Minus className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={MinusSignIcon} className="size-3.5" aria-hidden="true" />
           </IconButton>
           <Button
             type="button"
@@ -871,7 +869,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
             disabled={scale >= PDF_MAX_ZOOM}
             onClick={() => stepZoom(1)}
           >
-            <Plus className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={PlusSignIcon} className="size-3.5" aria-hidden="true" />
           </IconButton>
           <IconButton
             size="icon-xs"
@@ -883,7 +881,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
               else setFindOpen(true)
             }}
           >
-            <Search className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={Search01Icon} className="size-3.5" aria-hidden="true" />
           </IconButton>
         </div>
       ) : null}
@@ -932,7 +930,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
                     disabled={!matches.length}
                     onClick={() => jumpMatch(-1)}
                   >
-                    <ChevronUp className="size-3.5" aria-hidden="true" />
+                    <AppIcon icon={ArrowUp01Icon} className="size-3.5" aria-hidden="true" />
                   </IconButton>
                   <IconButton
                     size="icon-xs"
@@ -941,7 +939,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
                     disabled={!matches.length}
                     onClick={() => jumpMatch(1)}
                   >
-                    <ChevronDown className="size-3.5" aria-hidden="true" />
+                    <AppIcon icon={ArrowDown01Icon} className="size-3.5" aria-hidden="true" />
                   </IconButton>
                 </>
               ) : null}
@@ -951,7 +949,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
                 label="Close find"
                 onClick={closeFind}
               >
-                <X className="size-3.5" aria-hidden="true" />
+                <AppIcon icon={Cancel01Icon} className="size-3.5" aria-hidden="true" />
               </IconButton>
             </div>
             {findError ? (
@@ -981,7 +979,7 @@ export default function PdfViewer({ blob, title, onPages, onOpenLink }: PdfViewe
               role="alert"
             >
               <span className="grid size-10 place-items-center rounded-lg bg-neutral text-secondary">
-                <AlertCircle className="size-4" aria-hidden="true" />
+                <AppIcon icon={AlertCircleIcon} className="size-4" aria-hidden="true" />
               </span>
               <p className="max-w-md text-body text-secondary wrap-anywhere">{error}</p>
               <div className="flex items-center gap-2">

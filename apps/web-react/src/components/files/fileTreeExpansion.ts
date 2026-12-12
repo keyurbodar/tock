@@ -1,3 +1,6 @@
+import * as Schema from "effect/Schema"
+import * as Predicate from "effect/Predicate"
+import { storedJson } from "../../lib/web-storage"
 export interface FileTreeEntryLike {
   readonly path: string
   readonly kind: "file" | "directory"
@@ -33,26 +36,6 @@ function asDirectoryHandle(item: unknown): DirectoryHandle | null {
   return item as DirectoryHandle
 }
 
-export function subscribeOncePerTask(
-  model: { subscribe(listener: () => void): () => void },
-  listener: () => void,
-): () => void {
-  let queued = false
-  let subscribed = true
-  const unsubscribe = model.subscribe(() => {
-    if (queued) return
-    queued = true
-    queueMicrotask(() => {
-      queued = false
-      if (subscribed) listener()
-    })
-  })
-  return () => {
-    subscribed = false
-    unsubscribe()
-  }
-}
-
 export function areAllDirectoriesExpanded(
   model: FileTreeExpansionModel,
   directoryPaths: readonly string[],
@@ -77,17 +60,6 @@ export function setAllDirectoriesExpanded(
     if (expanded) item.expand()
     else item.collapse()
   }
-}
-
-export function onlyChildren<T extends FileTreeEntryLike>(
-  entries: readonly T[],
-): ReadonlyMap<string, T | null> {
-  const result = new Map<string, T | null>()
-  for (const entry of entries) {
-    const parent = entry.path.slice(0, Math.max(0, entry.path.lastIndexOf("/")))
-    result.set(parent, result.has(parent) ? null : entry)
-  }
-  return result
 }
 
 export function coalesceReentrantCalls(run: () => void): () => void {
@@ -119,31 +91,16 @@ interface StoredExpandedRoot {
   readonly paths: readonly string[]
 }
 
+const storedExpanded = storedJson(EXPANDED_DIRECTORIES_STORAGE_KEY, Schema.Array(Schema.Unknown), [])
+
 function readStoredExpandedDirectories(): readonly StoredExpandedRoot[] {
-  if (typeof window === "undefined") return []
-  try {
-    const raw = window.localStorage.getItem(EXPANDED_DIRECTORIES_STORAGE_KEY)
-    if (!raw) return []
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    const valid: StoredExpandedRoot[] = []
-    for (const item of parsed) {
-      if (
-        typeof item === "object" &&
-        item !== null &&
-        typeof (item as { root?: unknown }).root === "string" &&
-        Array.isArray((item as { paths?: unknown }).paths)
-      ) {
-        const paths = ((item as { paths: unknown[] }).paths).filter(
-          (p): p is string => typeof p === "string",
-        )
-        valid.push({ root: (item as { root: string }).root, paths })
-      }
+  const valid: StoredExpandedRoot[] = []
+  for (const item of storedExpanded.read()) {
+    if (Predicate.hasProperty(item, "root") && typeof item.root === "string" && Predicate.hasProperty(item, "paths") && Array.isArray(item.paths)) {
+      valid.push({ root: item.root, paths: item.paths.filter((p): p is string => typeof p === "string") })
     }
-    return valid
-  } catch {
-    return []
   }
+  return valid
 }
 
 function nearestToRoot(paths: readonly string[]): readonly string[] {
@@ -161,15 +118,7 @@ export function readExpandedDirectories(root: string): readonly string[] {
 }
 
 export function writeExpandedDirectories(root: string, paths: readonly string[]): void {
-  if (typeof window === "undefined") return
   const others = readStoredExpandedDirectories().filter((entry) => entry.root !== root)
   const next = paths.length > 0 ? [{ root, paths: nearestToRoot(paths) }, ...others] : others
-  try {
-    window.localStorage.setItem(
-      EXPANDED_DIRECTORIES_STORAGE_KEY,
-      JSON.stringify(next.slice(0, MAX_STORED_ROOTS)),
-    )
-  } catch {
-    // Storage quota or private mode; ignore.
-  }
+  storedExpanded.write(next.slice(0, MAX_STORED_ROOTS))
 }

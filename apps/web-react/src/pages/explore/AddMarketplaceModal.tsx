@@ -1,25 +1,9 @@
-import {
-  AlertTriangle,
-  ArrowLeft,
-  Check,
-  ChevronRight,
-  FolderGit2,
-  Plus,
-  Sparkles,
-} from "lucide-react"
-import { type FormEvent, type ReactElement, useEffect, useMemo, useState } from "react"
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-  Input,
-  Select,
-  toast,
-} from "~/components/ui"
+import { Alert02Icon, ArrowLeft01Icon, ArrowRight01Icon, FolderCodeIcon, PlusSignIcon, SparklesIcon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
+import { type FormEvent, type ReactElement, useMemo, useState } from "react"
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import { Input, Select } from "~/components/ui/controls"
+import { toast } from "~/components/ui/toast"
 import { cn } from "~/lib/utils"
 import {
   type CatalogSourceKind,
@@ -30,6 +14,7 @@ import {
   PRIMARY_PILL_BUTTON_CLASS,
   SECONDARY_PILL_BUTTON_CLASS,
 } from "./explore-shared"
+import * as Predicate from "effect/Predicate"
 
 type ModalStep = "choose" | "curated" | "repo"
 
@@ -193,8 +178,8 @@ function formatRepoLabel(raw: string): string {
 function extractErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof Error && err.message.trim()) return err.message
   if (typeof err === "string" && err.trim()) return err
-  if (typeof err === "object" && err !== null && "message" in err) {
-    const msg = (err as { readonly message?: unknown }).message
+  if (Predicate.hasProperty(err, "message")) {
+    const msg = err.message
     if (typeof msg === "string" && msg.trim()) return msg
   }
   return fallback
@@ -206,11 +191,21 @@ export interface AddMarketplaceModalProps {
   readonly initialStep?: ModalStep
 }
 
-export function AddMarketplaceModal({
-  open,
+export function AddMarketplaceModal({ open, ...form }: AddMarketplaceModalProps): ReactElement {
+  return (
+    <Dialog open={open} onOpenChange={form.onOpenChange}>
+      <DialogPopup className="max-h-[calc(100dvh-2rem)] max-w-[520px]">
+        <AddMarketplaceModalForm {...form} />
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
+/** The dialog's contents mount each time it opens, so every field starts fresh. */
+function AddMarketplaceModalForm({
   onOpenChange,
   initialStep = "choose",
-}: AddMarketplaceModalProps): ReactElement {
+}: Omit<AddMarketplaceModalProps, "open">): ReactElement {
   const { data: sources = [] } = useCatalogSourcesQuery()
   const addSource = useCatalogSourceAddMutation()
 
@@ -219,16 +214,6 @@ export function AddMarketplaceModal({
   const [repoKind, setRepoKind] = useState<CatalogSourceKind>("github-marketplace")
   const [addingId, setAddingId] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (open) {
-      setStep(initialStep)
-      setRepoUrl("")
-      setRepoKind("github-marketplace")
-      setAddingId(null)
-      setErrorMessage(null)
-    }
-  }, [open, initialStep])
 
   const existingUrls = useMemo(
     () => new Set(sources.map((src) => normalizeSourceUrl(src.url))),
@@ -277,280 +262,278 @@ export function AddMarketplaceModal({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup className="max-h-[calc(100dvh-2rem)] max-w-[520px]">
-        {step === "choose" ? (
-          <>
-            <DialogHeader>
-              <DialogTitle className="font-title font-normal text-title">
-                Add marketplace
-              </DialogTitle>
-              <DialogDescription>
-                Choose a curated plugin marketplace or sync directly from a Git repository.
-              </DialogDescription>
-            </DialogHeader>
+    <>
+      {step === "choose" ? (
+        <>
+          <DialogHeader>
+            <DialogTitle className="font-title font-normal text-title">
+              Add marketplace
+            </DialogTitle>
+            <DialogDescription>
+              Choose a curated plugin marketplace or sync directly from a Git repository.
+            </DialogDescription>
+          </DialogHeader>
 
-            <DialogPanel className="space-y-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setErrorMessage(null)
-                  setStep("curated")
-                }}
-                className="flex w-full cursor-pointer items-center gap-3.5 rounded-[12px] bg-fill-ghost-hover px-4 py-3.5 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-selected focus-visible:shadow-focus focus-visible:outline-none"
-              >
-                <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-fill-ghost-selected text-primary">
-                  <Sparkles className="size-4" />
+          <DialogPanel className="space-y-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMessage(null)
+                setStep("curated")
+              }}
+              className="flex w-full cursor-pointer items-center gap-3.5 rounded-[12px] bg-fill-ghost-hover px-4 py-3.5 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-selected focus-visible:shadow-focus focus-visible:outline-none"
+            >
+              <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-fill-ghost-selected text-primary">
+                <AppIcon icon={SparklesIcon} className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-body font-medium text-primary">
+                  Browse curated sources
                 </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-body font-medium text-primary">
-                    Browse curated sources
-                  </span>
-                  <span className="mt-0.5 block text-footnote text-secondary">
-                    Curated marketplaces of plugins and skills
-                  </span>
+                <span className="mt-0.5 block text-footnote text-secondary">
+                  Curated marketplaces of plugins and skills
                 </span>
-                <ChevronRight className="size-4 shrink-0 text-secondary" />
-              </button>
+              </span>
+              <AppIcon icon={ArrowRight01Icon} className="size-4 shrink-0 text-secondary" />
+            </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setErrorMessage(null)
-                  setStep("repo")
-                }}
-                className="flex w-full cursor-pointer items-center gap-3.5 rounded-[12px] bg-fill-ghost-hover px-4 py-3.5 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-selected focus-visible:shadow-focus focus-visible:outline-none"
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMessage(null)
+                setStep("repo")
+              }}
+              className="flex w-full cursor-pointer items-center gap-3.5 rounded-[12px] bg-fill-ghost-hover px-4 py-3.5 text-left transition-colors duration-fast ease-out hover:bg-fill-ghost-selected focus-visible:shadow-focus focus-visible:outline-none"
+            >
+              <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-fill-ghost-selected text-primary">
+                <AppIcon icon={FolderCodeIcon} className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-body font-medium text-primary">
+                  Add from a repository
+                </span>
+                <span className="mt-0.5 block text-footnote text-secondary">
+                  Sync a plugin marketplace from a GitHub repository or Git URL
+                </span>
+              </span>
+              <AppIcon icon={ArrowRight01Icon} className="size-4 shrink-0 text-secondary" />
+            </button>
+          </DialogPanel>
+
+          <DialogFooter>
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              className={SECONDARY_PILL_BUTTON_CLASS}
+            >
+              Cancel
+            </button>
+          </DialogFooter>
+        </>
+      ) : step === "curated" ? (
+        <>
+          <DialogHeader>
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMessage(null)
+                setStep("choose")
+              }}
+              className="inline-flex w-fit cursor-pointer items-center gap-1.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary"
+            >
+              <AppIcon icon={ArrowLeft01Icon} className="size-3.5" />
+              <span>Back</span>
+            </button>
+            <DialogTitle className="font-title font-normal text-title">
+              Curated sources
+            </DialogTitle>
+            <DialogDescription>
+              Add verified marketplaces of plugins, skills, and connectors to Explore.
+            </DialogDescription>
+          </DialogHeader>
+
+          <DialogPanel className="space-y-3">
+            {errorMessage ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-[10px] bg-danger px-3 py-2.5 text-footnote text-danger"
               >
-                <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-fill-ghost-selected text-primary">
-                  <FolderGit2 className="size-4" />
+                <AppIcon icon={Alert02Icon} className="mt-0.5 size-4 shrink-0" />
+                <span className="min-w-0 flex-1 break-words">{errorMessage}</span>
+              </div>
+            ) : null}
+
+            <div className="divide-y divide-hairline rounded-[12px] bg-fill-ghost-hover">
+              {CURATED_SOURCES.map((preset) => {
+                const isAdded = existingUrls.has(normalizeSourceUrl(preset.url))
+                const isAdding = addingId === preset.id
+                return (
+                  <div
+                    key={preset.id}
+                    className="flex items-center justify-between gap-3 px-3.5 py-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-body font-medium text-primary">
+                        {preset.label}
+                      </div>
+                      <div className="mt-0.5 truncate font-mono text-caption text-muted">
+                        {preset.displayUrl}
+                      </div>
+                      <div className="mt-0.5 truncate text-footnote text-secondary">
+                        {preset.description}
+                      </div>
+                    </div>
+
+                    {isAdded ? (
+                      <span className="inline-flex h-[26px] shrink-0 items-center gap-1 rounded-[7px] bg-success px-2.5 text-footnote font-control text-success">
+                        <AppIcon icon={Tick02Icon} className="size-3.5" />
+                        <span>Added</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isAdding || addingId !== null}
+                        onClick={() => void handleAddCurated(preset)}
+                        className={cn(SECONDARY_PILL_BUTTON_CLASS, "px-2.5")}
+                      >
+                        <AppIcon icon={PlusSignIcon} className="size-3.5" />
+                        <span>{isAdding ? "Adding…" : "Add"}</span>
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </DialogPanel>
+
+          <DialogFooter>
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              className={PRIMARY_PILL_BUTTON_CLASS}
+            >
+              Done
+            </button>
+          </DialogFooter>
+        </>
+      ) : (
+        <>
+          <DialogHeader>
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMessage(null)
+                setStep("choose")
+              }}
+              className="inline-flex w-fit cursor-pointer items-center gap-1.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary"
+            >
+              <AppIcon icon={ArrowLeft01Icon} className="size-3.5" />
+              <span>Back</span>
+            </button>
+            <DialogTitle className="font-title font-normal text-title">
+              Add from a repository
+            </DialogTitle>
+            <DialogDescription>
+              Sync a GitHub marketplace repo, single plugin repo or subfolder (.claude-plugin or
+              .cursor-plugin), SKILL.md repo, or manifest URL.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form
+            noValidate
+            onSubmit={(e) => void handleRepoSubmit(e)}
+            className="flex min-h-0 flex-1 flex-col"
+          >
+            <DialogPanel className="space-y-4">
+              <div className="flex items-start gap-2.5 rounded-[10px] bg-warning px-3 py-2.5 text-footnote text-warning">
+                <AppIcon icon={Alert02Icon} className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  Only sync marketplaces from repositories you trust. Plugins and skills in
+                  synced marketplaces can introduce instructions and commands.
                 </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-body font-medium text-primary">
-                    Add from a repository
-                  </span>
-                  <span className="mt-0.5 block text-footnote text-secondary">
-                    Sync a plugin marketplace from a GitHub repository or Git URL
-                  </span>
-                </span>
-                <ChevronRight className="size-4 shrink-0 text-secondary" />
-              </button>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="marketplace-repo-url"
+                  className="mb-1.5 block text-footnote text-secondary"
+                >
+                  URL
+                </label>
+                <Input
+                  id="marketplace-repo-url"
+                  type="text"
+                  value={repoUrl}
+                  onChange={(e) => {
+                    setRepoUrl(e.target.value)
+                    setErrorMessage(null)
+                  }}
+                  placeholder="owner/repo or https://github.com/owner/repo"
+                  className="text-base pointer-fine:text-body"
+                  autoFocus
+                  aria-invalid={errorMessage ? true : undefined}
+                  aria-describedby={errorMessage ? "marketplace-repo-url-error" : undefined}
+                  onBlur={() => {
+                    if (!repoUrl.trim()) return
+                    const validationError = validateRepoUrl(repoUrl, repoKind)
+                    if (validationError) setErrorMessage(validationError)
+                  }}
+                />
+                <p className="mt-1.5 text-caption text-secondary">
+                  GitHub marketplace repos, single plugin repos or subfolders (
+                  <span className="font-mono">.claude-plugin</span> or{" "}
+                  <span className="font-mono">.cursor-plugin</span>), and{" "}
+                  <span className="font-mono">SKILL.md</span> repos are all supported.
+                </p>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-footnote text-secondary">
+                  Source type
+                </label>
+                <Select
+                  value={repoKind}
+                  onValueChange={(value) => {
+                    setRepoKind(value as CatalogSourceKind)
+                    setErrorMessage(null)
+                  }}
+                  options={[...REPO_KIND_OPTIONS]}
+                  label="Marketplace source type"
+                />
+              </div>
+
+              {errorMessage ? (
+                <div
+                  id="marketplace-repo-url-error"
+                  role="alert"
+                  className="flex items-start gap-2.5 rounded-[10px] bg-danger px-3 py-2.5 text-footnote text-danger"
+                >
+                  <AppIcon icon={Alert02Icon} className="mt-0.5 size-4 shrink-0" />
+                  <span className="min-w-0 flex-1 break-words">{errorMessage}</span>
+                </div>
+              ) : null}
             </DialogPanel>
 
             <DialogFooter>
               <button
                 type="button"
+                disabled={addSource.isPending}
                 onClick={() => onOpenChange(false)}
                 className={SECONDARY_PILL_BUTTON_CLASS}
               >
                 Cancel
               </button>
-            </DialogFooter>
-          </>
-        ) : step === "curated" ? (
-          <>
-            <DialogHeader>
               <button
-                type="button"
-                onClick={() => {
-                  setErrorMessage(null)
-                  setStep("choose")
-                }}
-                className="inline-flex w-fit cursor-pointer items-center gap-1.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary"
-              >
-                <ArrowLeft className="size-3.5" />
-                <span>Back</span>
-              </button>
-              <DialogTitle className="font-title font-normal text-title">
-                Curated sources
-              </DialogTitle>
-              <DialogDescription>
-                Add verified marketplaces of plugins, skills, and connectors to Explore.
-              </DialogDescription>
-            </DialogHeader>
-
-            <DialogPanel className="space-y-3">
-              {errorMessage ? (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2.5 rounded-[10px] bg-danger px-3 py-2.5 text-footnote text-danger"
-                >
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                  <span className="min-w-0 flex-1 break-words">{errorMessage}</span>
-                </div>
-              ) : null}
-
-              <div className="divide-y divide-hairline rounded-[12px] bg-fill-ghost-hover">
-                {CURATED_SOURCES.map((preset) => {
-                  const isAdded = existingUrls.has(normalizeSourceUrl(preset.url))
-                  const isAdding = addingId === preset.id
-                  return (
-                    <div
-                      key={preset.id}
-                      className="flex items-center justify-between gap-3 px-3.5 py-3"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-body font-medium text-primary">
-                          {preset.label}
-                        </div>
-                        <div className="mt-0.5 truncate font-mono text-caption text-muted">
-                          {preset.displayUrl}
-                        </div>
-                        <div className="mt-0.5 truncate text-footnote text-secondary">
-                          {preset.description}
-                        </div>
-                      </div>
-
-                      {isAdded ? (
-                        <span className="inline-flex h-[26px] shrink-0 items-center gap-1 rounded-[7px] bg-success px-2.5 text-footnote font-control text-success">
-                          <Check className="size-3.5" />
-                          <span>Added</span>
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isAdding || addingId !== null}
-                          onClick={() => void handleAddCurated(preset)}
-                          className={cn(SECONDARY_PILL_BUTTON_CLASS, "px-2.5")}
-                        >
-                          <Plus className="size-3.5" />
-                          <span>{isAdding ? "Adding…" : "Add"}</span>
-                        </button>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            </DialogPanel>
-
-            <DialogFooter>
-              <button
-                type="button"
-                onClick={() => onOpenChange(false)}
+                type="submit"
+                disabled={addSource.isPending || !repoUrl.trim()}
                 className={PRIMARY_PILL_BUTTON_CLASS}
               >
-                Done
+                {addSource.isPending ? "Verifying & adding…" : "Sync"}
               </button>
             </DialogFooter>
-          </>
-        ) : (
-          <>
-            <DialogHeader>
-              <button
-                type="button"
-                onClick={() => {
-                  setErrorMessage(null)
-                  setStep("choose")
-                }}
-                className="inline-flex w-fit cursor-pointer items-center gap-1.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary"
-              >
-                <ArrowLeft className="size-3.5" />
-                <span>Back</span>
-              </button>
-              <DialogTitle className="font-title font-normal text-title">
-                Add from a repository
-              </DialogTitle>
-              <DialogDescription>
-                Sync a GitHub marketplace repo, single plugin repo or subfolder (.claude-plugin or
-                .cursor-plugin), SKILL.md repo, or manifest URL.
-              </DialogDescription>
-            </DialogHeader>
-
-            <form
-              noValidate
-              onSubmit={(e) => void handleRepoSubmit(e)}
-              className="flex min-h-0 flex-1 flex-col"
-            >
-              <DialogPanel className="space-y-4">
-                <div className="flex items-start gap-2.5 rounded-[10px] bg-warning px-3 py-2.5 text-footnote text-warning">
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                  <span>
-                    Only sync marketplaces from repositories you trust. Plugins and skills in
-                    synced marketplaces can introduce instructions and commands.
-                  </span>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="marketplace-repo-url"
-                    className="mb-1.5 block text-footnote text-secondary"
-                  >
-                    URL
-                  </label>
-                  <Input
-                    id="marketplace-repo-url"
-                    type="text"
-                    value={repoUrl}
-                    onChange={(e) => {
-                      setRepoUrl(e.target.value)
-                      setErrorMessage(null)
-                    }}
-                    placeholder="owner/repo or https://github.com/owner/repo"
-                    className="text-base pointer-fine:text-body"
-                    autoFocus
-                    aria-invalid={errorMessage ? true : undefined}
-                    aria-describedby={errorMessage ? "marketplace-repo-url-error" : undefined}
-                    onBlur={() => {
-                      if (!repoUrl.trim()) return
-                      const validationError = validateRepoUrl(repoUrl, repoKind)
-                      if (validationError) setErrorMessage(validationError)
-                    }}
-                  />
-                  <p className="mt-1.5 text-caption text-secondary">
-                    GitHub marketplace repos, single plugin repos or subfolders (
-                    <span className="font-mono">.claude-plugin</span> or{" "}
-                    <span className="font-mono">.cursor-plugin</span>), and{" "}
-                    <span className="font-mono">SKILL.md</span> repos are all supported.
-                  </p>
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-footnote text-secondary">
-                    Source type
-                  </label>
-                  <Select
-                    value={repoKind}
-                    onValueChange={(value) => {
-                      setRepoKind(value as CatalogSourceKind)
-                      setErrorMessage(null)
-                    }}
-                    options={[...REPO_KIND_OPTIONS]}
-                    label="Marketplace source type"
-                  />
-                </div>
-
-                {errorMessage ? (
-                  <div
-                    id="marketplace-repo-url-error"
-                    role="alert"
-                    className="flex items-start gap-2.5 rounded-[10px] bg-danger px-3 py-2.5 text-footnote text-danger"
-                  >
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                    <span className="min-w-0 flex-1 break-words">{errorMessage}</span>
-                  </div>
-                ) : null}
-              </DialogPanel>
-
-              <DialogFooter>
-                <button
-                  type="button"
-                  disabled={addSource.isPending}
-                  onClick={() => onOpenChange(false)}
-                  className={SECONDARY_PILL_BUTTON_CLASS}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={addSource.isPending || !repoUrl.trim()}
-                  className={PRIMARY_PILL_BUTTON_CLASS}
-                >
-                  {addSource.isPending ? "Verifying & adding…" : "Sync"}
-                </button>
-              </DialogFooter>
-            </form>
-          </>
-        )}
-      </DialogPopup>
-    </Dialog>
+          </form>
+        </>
+      )}
+    </>
   )
 }

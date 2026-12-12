@@ -1,20 +1,18 @@
+import { ArrowExpand01Icon, Cancel01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { memo, useCallback, useEffect, useRef, useState } from "react"
-import { Maximize2, X } from "lucide-react"
 import {
   HTML_RENDER_DEFAULT_HEIGHT,
   HTML_RENDER_MAX_HEIGHT,
   HTML_RENDER_MIN_HEIGHT,
 } from "@kiko/protocol/html-render"
-import {
-  Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-  Skeleton,
-  buttonClass,
-} from "~/components/ui"
-import { backendFetch, isCrossOriginBackend } from "~/lib/backend-config"
+import { Button, buttonClass } from "~/components/ui/button"
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "~/components/ui/dialog"
+import { Skeleton } from "~/components/ui/controls"
+import { backendBlob, isBackendUnreachable, isCrossOriginBackend } from "~/lib/backend-config"
+import * as Schema from "effect/Schema"
+import { storedJson } from "../../lib/web-storage"
+import { isRequestError, reportAndNull, unless } from "~/lib/expected"
 
 /** How long a loaded frame may stay hidden waiting for its first height report before it is shown anyway. */
 const FIRST_HEIGHT_WAIT_MS = 600
@@ -131,9 +129,7 @@ async function resolveFrameSrc(
   if (!isCrossOriginBackend()) {
     return { src: buildFrameUrl(id, version, containScroll), blobUrl: null }
   }
-  const res = await backendFetch(buildFramePath(id, version), { signal })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  const html = await res.text()
+  const html = await (await backendBlob(buildFramePath(id, version), signal)).text()
   const blobUrl = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }))
   return { src: `${blobUrl}#${buildFrameHash(containScroll)}`, blobUrl }
 }
@@ -147,43 +143,36 @@ let persistTimer: ReturnType<typeof setTimeout> | undefined
 const bucketOf = (width: number): number => Math.round(width / WIDTH_BUCKET_PX)
 const compositeKey = (key: string, bucket: number): string => `${key}\u0001${bucket}`
 
+const storedHeights = storedJson(STORAGE_KEY, Schema.Array(Schema.Unknown), [], "session")
+
 function loadHeightsOnce(): void {
   if (heightsLoaded) return
   heightsLoaded = true
-  try {
-    const raw = sessionStorage.getItem(STORAGE_KEY)
-    const rows: unknown = raw ? JSON.parse(raw) : []
-    if (!Array.isArray(rows)) return
-    for (const row of rows.slice(-MAX_HEIGHT_ENTRIES)) {
-      if (!Array.isArray(row)) continue
-      const [key, bucket, height] = row as unknown[]
-      if (
-        typeof key !== "string" ||
-        typeof bucket !== "number" ||
-        typeof height !== "number" ||
-        !(height > 0)
-      ) {
-        continue
-      }
-      heightEntries.set(compositeKey(key, bucket), height)
-      latestHeightBucket.set(key, bucket)
+  const rows = storedHeights.read()
+  for (const row of rows.slice(-MAX_HEIGHT_ENTRIES)) {
+    if (!Array.isArray(row)) continue
+    const [key, bucket, height] = row as unknown[]
+    if (
+      typeof key !== "string" ||
+      typeof bucket !== "number" ||
+      typeof height !== "number" ||
+      !(height > 0)
+    ) {
+      continue
     }
-  } catch {
-    // Storage unavailable: keep heights in memory.
+    heightEntries.set(compositeKey(key, bucket), height)
+    latestHeightBucket.set(key, bucket)
   }
 }
 
 function persistHeights(): void {
   persistTimer = undefined
-  try {
-    const rows = [...heightEntries].map(([composite, height]) => {
+  storedHeights.write(
+    [...heightEntries].map(([composite, height]) => {
       const at = composite.lastIndexOf("\u0001")
       return [composite.slice(0, at), Number(composite.slice(at + 1)), height]
-    })
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(rows))
-  } catch {
-    // Over quota or unavailable: keep heights in memory.
-  }
+    }),
+  )
 }
 
 if (typeof window !== "undefined") {
@@ -340,7 +329,10 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
   )
 
   // Listen for ready / height / Escape messages and sync theme changes.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window message listener for the sandboxed iframes
   useEffect(() => {
+    const frames = frameRefs.current
+    const awaitingHeight = awaitingHeightRef.current
     const findSlotKeyBySource = (source: MessageEventSource | null): string | undefined => {
       for (const [k, el] of frameRefs.current.entries()) {
         if (el.contentWindow === source) return k
@@ -416,13 +408,14 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
       window.removeEventListener("message", onMessage)
       media?.removeEventListener?.("change", onThemeChange)
       themeObserver?.disconnect()
-      for (const timer of awaitingHeightRef.current.values()) clearTimeout(timer)
-      awaitingHeightRef.current.clear()
-      frameRefs.current.clear()
+      for (const timer of awaitingHeight.values()) clearTimeout(timer)
+      awaitingHeight.clear()
+      frames.clear()
     }
   }, [postThemeAll, postThemeTo, promoteLoaded])
 
   // Track container width and near-viewport visibility.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a ResizeObserver tracks the box width to restore cached frame heights
   useEffect(() => {
     const box = boxRef.current
     if (!box) return
@@ -462,6 +455,7 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
   }, [])
 
   // Revoke any cross-origin visual blob URLs on unmount.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- revokes the frame object URLs on unmount
   useEffect(() => {
     const urls = blobUrlsRef.current
     return () => {
@@ -475,6 +469,7 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
   }, [])
 
   // Queue a new double-buffered frame slot whenever id/version/streaming changes.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- loads the iframe slot for this render once streaming ends
   useEffect(() => {
     if (streaming) {
       setReadyKey(null)
@@ -508,9 +503,7 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
         })
         setActiveKey((prev) => prev ?? slotKey)
       })
-      .catch(() => {
-        // Ignore aborts / transient fetch failures; skeleton stays until retry.
-      })
+      .catch(unless((error) => controller.signal.aborted || isBackendUnreachable(error) || isRequestError(error)))
     return () => controller.abort()
   }, [id, slotKey, streaming, version])
 
@@ -526,7 +519,7 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
         modalBlobUrlRef.current = blobUrl
         setModalSrc(src)
       })
-      .catch(() => undefined)
+      .catch(reportAndNull)
   }, [id, version])
 
   return (
@@ -597,7 +590,7 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
             className="glass rounded-full shadow-sm"
             onClick={openModal}
           >
-            <Maximize2 className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={ArrowExpand01Icon} className="size-3.5" aria-hidden="true" />
           </Button>
         </div>
       ) : null}
@@ -625,7 +618,7 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame({
             </DialogTitle>
             {/* DialogClose is the button: never nest a Button inside DialogClose. */}
             <DialogClose aria-label="Close" className={buttonClass("ghost", "icon-xs")}>
-              <X className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={Cancel01Icon} className="size-3.5" aria-hidden="true" />
             </DialogClose>
           </div>
           {expanded && modalSrc ? (

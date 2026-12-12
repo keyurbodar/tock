@@ -1,5 +1,9 @@
 import { clipOneLine } from "../lib/text.js";
 import type { McpFailureKind, McpServerRecord, McpServerView } from "../types.js";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { McpServerError } from "./mcp-errors.js";
+import { decodeJsonOr } from "../platform/Json.js";
 
 export type { McpFailureKind };
 
@@ -66,7 +70,11 @@ export function classifyAppFailure(message: string): McpFailureKind {
   ) {
     return "auth";
   }
-  if (/\b429\b|rate[_ -]?limit(?:ed|ing)?|too many requests|quota exceeded|retry[_ -]?after/i.test(message)) {
+  if (
+    /\b429\b|rate[_ -]?limit(?:ed|ing)?|too many requests|quota exceeded|retry[_ -]?after/i.test(
+      message,
+    )
+  ) {
     return "rate_limited";
   }
   if (
@@ -115,19 +123,19 @@ export function toolResultError(result: unknown): string | null {
   return text || "The MCP tool returned an error without a message";
 }
 
-export function validateMcpUrl(raw: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(raw);
-  } catch {
-    throw new Error(`Invalid MCP server URL: "${raw}"`);
-  }
-  const isLocal = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
-  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLocal)) {
-    throw new Error(`MCP server URL must use https:// (got "${parsed.protocol}")`);
-  }
-  return parsed.toString();
-}
+/** The server's URL, normalized: https, or http on localhost. */
+export const validateMcpUrl = (server: string, raw: string): Effect.Effect<string, McpServerError> =>
+  Effect.try({
+    try: () => new URL(raw),
+    catch: () => new McpServerError({ code: "invalid_url", server, detail: `"${raw}" is not a URL` }),
+  }).pipe(
+    Effect.flatMap((parsed) => {
+      const isLocal = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+      return parsed.protocol === "https:" || (parsed.protocol === "http:" && isLocal)
+        ? Effect.succeed(parsed.toString())
+        : Effect.fail(new McpServerError({ code: "invalid_url", server, detail: `must use https:// (got "${parsed.protocol}")` }));
+    }),
+  );
 
 export function referencedSecrets(headersJson: string): string[] {
   const names = new Set<string>();
@@ -137,6 +145,8 @@ export function referencedSecrets(headersJson: string): string[] {
   return [...names];
 }
 
+const decodeHeaders = decodeJsonOr(Schema.Record(Schema.String, Schema.Unknown), {});
+
 export function mcpServerView(
   server: McpServerRecord,
   live?: { state?: string; authUrl?: string },
@@ -144,7 +154,7 @@ export function mcpServerView(
   const { headersJson, managerServerId: _manager, ...rest } = server;
   return {
     ...rest,
-    headerNames: Object.keys(JSON.parse(headersJson || "{}") as object),
+    headerNames: Object.keys(decodeHeaders(headersJson)),
     ...(live?.state ? { connectionState: live.state } : {}),
     ...(live?.authUrl ? { authUrl: live.authUrl } : {}),
   };

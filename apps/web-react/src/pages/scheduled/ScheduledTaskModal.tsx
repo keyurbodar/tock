@@ -11,21 +11,13 @@ import {
   Message01Icon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons"
+import { useFlash } from "~/hooks/useFlash"
 import { MAIN_THREAD_ID } from "@kiko/protocol"
 import { useNavigate } from "@tanstack/react-router"
 import { type FormEvent, type ReactElement, useEffect, useMemo, useRef, useState } from "react"
-import {
-  Checkbox,
-  Dialog,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-  Input,
-  Select,
-  Switch,
-  Textarea,
-  toast,
-} from "~/components/ui"
+import { Checkbox, Input, Select, Switch, Textarea } from "~/components/ui/controls"
+import { Dialog, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import { toast } from "~/components/ui/toast"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { getBackendConfig } from "~/lib/backend-config"
 import { cn } from "~/lib/utils"
@@ -390,40 +382,49 @@ function getLocalTimezoneLabel(): string {
   }
 }
 
-export function ScheduledTaskModal({
-  open,
+export function ScheduledTaskModal({ open, ...form }: ScheduledTaskModalProps): ReactElement {
+  return (
+    <Dialog open={open} onOpenChange={form.onOpenChange}>
+      <DialogPopup className="max-w-[680px] rounded-[var(--yk-radius-card)] border-0 bg-overlay p-0">
+        <ScheduledTaskModalForm {...form} />
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
+/** The dialog's contents mount each time it opens, so every field starts fresh. */
+function ScheduledTaskModalForm({
   onOpenChange,
   initialDraft,
   initialFocus,
   onDeleted,
-}: ScheduledTaskModalProps): ReactElement {
+}: Omit<ScheduledTaskModalProps, "open">): ReactElement {
   const navigate = useNavigate()
   const sessions = useSessions()
   const upsertRoutine = useRoutineUpsertMutation()
   const deleteRoutine = useRoutineDeleteMutation()
 
-  const [name, setName] = useState("")
-  const [description, setDescription] = useState("")
-  const [prompt, setPrompt] = useState("")
-  const [triggerMode, setTriggerMode] = useState<TriggerMode>("schedule")
-  const [frequency, setFrequency] = useState<ScheduleFrequency>("weekdays")
-  const [time, setTime] = useState("08:00")
-  const [weekday, setWeekday] = useState("MO")
-  const [intervalHours, setIntervalHours] = useState("3")
-  const [delaySeconds, setDelaySeconds] = useState("300")
-  const [cronExpr, setCronExpr] = useState("0 8 * * 1-5")
+  const [name, setName] = useState(initialDraft?.name ?? "")
+  const [description, setDescription] = useState(initialDraft?.description ?? "")
+  const [prompt, setPrompt] = useState(initialDraft?.prompt ?? "")
+  const [triggerMode, setTriggerMode] = useState<TriggerMode>(() => inferTriggerMode(initialDraft))
+  const [frequency, setFrequency] = useState<ScheduleFrequency>(initialDraft?.frequency ?? "weekdays")
+  const [time, setTime] = useState(initialDraft?.time ?? "08:00")
+  const [weekday, setWeekday] = useState(initialDraft?.weekday ?? "MO")
+  const [intervalHours, setIntervalHours] = useState(initialDraft?.intervalHours ?? "3")
+  const [delaySeconds, setDelaySeconds] = useState(initialDraft?.delaySeconds ?? "300")
+  const [cronExpr, setCronExpr] = useState(initialDraft?.cronExpr ?? "0 8 * * 1-5")
   const [scheduleTouched, setScheduleTouched] = useState(false)
-  const [quietIfUnchanged, setQuietIfUnchanged] = useState(true)
-  const [channelId, setChannelId] = useState<string>("__main__")
-  const [checkScript, setCheckScript] = useState("")
-  const [watchKind, setWatchKind] = useState<"script" | "url" | "mcp">("url")
-  const [watchTarget, setWatchTarget] = useState("")
-  const [autoDeleteOnMatch, setAutoDeleteOnMatch] = useState(false)
-  const [advancedOpen, setAdvancedOpen] = useState(false)
-  const [copiedWebhook, setCopiedWebhook] = useState(false)
+  const [quietIfUnchanged, setQuietIfUnchanged] = useState(initialDraft ? Boolean(initialDraft.quietIfUnchanged) : true)
+  const [channelId, setChannelId] = useState<string>(initialDraft?.channelId ?? "__main__")
+  const [checkScript, setCheckScript] = useState(initialDraft?.checkScript ?? "")
+  const [watchKind, setWatchKind] = useState<"script" | "url" | "mcp">(initialDraft?.watchKind ?? "url")
+  const [watchTarget, setWatchTarget] = useState(initialDraft?.watchTarget ?? "")
+  const [autoDeleteOnMatch, setAutoDeleteOnMatch] = useState(Boolean(initialDraft?.autoDeleteOnMatch))
+  const [advancedOpen, setAdvancedOpen] = useState(initialFocus === "advanced" || Boolean(initialDraft?.checkScript))
+  const [copiedWebhook, flashCopiedWebhook] = useFlash(1800)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  const wasOpenRef = useRef(false)
   const nameInputRef = useRef<HTMLInputElement | null>(null)
   const promptRef = useRef<HTMLTextAreaElement | null>(null)
   const triggerRef = useRef<HTMLDivElement | null>(null)
@@ -444,33 +445,8 @@ export function ScheduledTaskModal({
     return `${backendOrigin}/api/hooks/${encodeURIComponent(slug)}`
   }, [initialDraft?.id, initialDraft?.watchTarget, name, watchTarget])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- moves DOM focus to the requested field once the dialog has painted
   useEffect(() => {
-    const wasOpen = wasOpenRef.current
-    wasOpenRef.current = open
-    if (!open || wasOpen) return
-
-    const inferredMode = inferTriggerMode(initialDraft)
-    setName(initialDraft?.name ?? "")
-    setDescription(initialDraft?.description ?? "")
-    setPrompt(initialDraft?.prompt ?? "")
-    setTriggerMode(inferredMode)
-    setFrequency(initialDraft?.frequency ?? "weekdays")
-    setTime(initialDraft?.time ?? "08:00")
-    setWeekday(initialDraft?.weekday ?? "MO")
-    setIntervalHours(initialDraft?.intervalHours ?? "3")
-    setDelaySeconds(initialDraft?.delaySeconds ?? "300")
-    setCronExpr(initialDraft?.cronExpr ?? "0 8 * * 1-5")
-    setScheduleTouched(false)
-    setQuietIfUnchanged(initialDraft ? Boolean(initialDraft.quietIfUnchanged) : true)
-    setChannelId(initialDraft?.channelId ?? "__main__")
-    setCheckScript(initialDraft?.checkScript ?? "")
-    setWatchKind(initialDraft?.watchKind ?? "url")
-    setWatchTarget(initialDraft?.watchTarget ?? "")
-    setAutoDeleteOnMatch(Boolean(initialDraft?.autoDeleteOnMatch))
-    setAdvancedOpen(initialFocus === "advanced" || Boolean(initialDraft?.checkScript))
-    setCopiedWebhook(false)
-    setErrorMessage(null)
-
     const rafId = window.requestAnimationFrame(() => {
       if (initialFocus === "instructions") {
         const el = promptRef.current
@@ -488,7 +464,7 @@ export function ScheduledTaskModal({
       }
     })
     return () => window.cancelAnimationFrame(rafId)
-  }, [open, initialDraft, initialFocus])
+  }, [initialFocus, initialDraft?.id])
 
   const channelOptions = useMemo(
     () => [
@@ -507,9 +483,8 @@ export function ScheduledTaskModal({
   const handleCopyWebhook = async () => {
     try {
       await navigator.clipboard.writeText(webhookPreviewUrl)
-      setCopiedWebhook(true)
+      flashCopiedWebhook(true)
       toast.success("Copied webhook URL")
-      window.setTimeout(() => setCopiedWebhook(false), 1800)
     } catch {
       toast.error("Couldn't copy webhook URL")
     }
@@ -653,427 +628,425 @@ export function ScheduledTaskModal({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup className="max-w-[680px] rounded-[var(--yk-radius-card)] border-0 bg-overlay p-0">
-        <DialogTitle className="sr-only">
-          {isEditing ? `Edit ${initialDraft?.name ?? "routine"}` : "New routine"}
-        </DialogTitle>
+    <>
+      <DialogTitle className="sr-only">
+        {isEditing ? `Edit ${initialDraft?.name ?? "routine"}` : "New routine"}
+      </DialogTitle>
 
-        <form
-          className="flex min-h-0 flex-1 flex-col"
-          onSubmit={(e) => void handleSubmit(e)}
-        >
-          {/* Header with large borderless title + optional short description */}
-          <div className="px-6 pt-5 pb-3 pr-12">
-            <input
-              ref={nameInputRef}
-              id="routine-name"
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Name your routine"
-              aria-label="Routine name"
-              className="w-full border-0 bg-transparent p-0 font-title text-page-title font-normal text-primary placeholder:text-muted outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0"
-            />
-            <input
-              id="routine-description"
-              type="text"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Add a short description…"
-              aria-label="Short description"
-              className="mt-1 w-full border-0 bg-transparent p-0 text-base text-secondary placeholder:text-muted outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
-            />
-            {!isEditing ? (
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenChange(false)
-                  startYukiRoutineSetup(navigate, DEFAULT_YUKI_SETUP_PROMPT, "New routine")
-                }}
-                className={cn(
-                  "mt-2 inline-flex cursor-pointer items-center gap-1.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary",
-                  NO_FOCUS_RING,
-                )}
-              >
-                <AppIcon icon={MagicWand01Icon} size={14} strokeWidth={1.5} className="text-secondary" />
-                <span>Ask Yuki instead</span>
-              </button>
-            ) : null}
-          </div>
+      <form
+        className="flex min-h-0 flex-1 flex-col"
+        onSubmit={(e) => void handleSubmit(e)}
+      >
+        {/* Header with large borderless title + optional short description */}
+        <div className="px-6 pt-5 pb-3 pr-12">
+          <input
+            ref={nameInputRef}
+            id="routine-name"
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Name your routine"
+            aria-label="Routine name"
+            className="w-full border-0 bg-transparent p-0 font-title text-page-title font-normal text-primary placeholder:text-muted outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0"
+          />
+          <input
+            id="routine-description"
+            type="text"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Add a short description…"
+            aria-label="Short description"
+            className="mt-1 w-full border-0 bg-transparent p-0 text-base text-secondary placeholder:text-muted outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
+          />
+          {!isEditing ? (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenChange(false)
+                startYukiRoutineSetup(navigate, DEFAULT_YUKI_SETUP_PROMPT, "New routine")
+              }}
+              className={cn(
+                "mt-2 inline-flex cursor-pointer items-center gap-1.5 text-footnote text-secondary transition-colors duration-fast ease-out hover:text-primary",
+                NO_FOCUS_RING,
+              )}
+            >
+              <AppIcon icon={MagicWand01Icon} size={14} strokeWidth={1.5} className="text-secondary" />
+              <span>Ask Yuki instead</span>
+            </button>
+          ) : null}
+        </div>
 
-          <DialogPanel className="space-y-5 px-6 pt-2 pb-4">
-            {/* Step 1: Trigger */}
-            <div ref={triggerRef}>
-              <div className="flex items-center gap-2.5">
-                <span className="grid size-5 shrink-0 place-items-center rounded-[var(--yk-radius-pill)] bg-control text-caption font-medium text-secondary tabular-nums">
-                  1
-                </span>
-                <span className="text-body font-medium text-primary">Trigger</span>
-              </div>
-
-              <div className="mt-2.5 ml-7 space-y-2.5">
-                <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Trigger type">
-                  {TRIGGER_CHIPS.map((chip) => {
-                    const active = triggerMode === chip.id
-                    return (
-                      <button
-                        key={chip.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        onClick={() => setTriggerMode(chip.id)}
-                        className={cn(
-                          "inline-flex h-7 cursor-pointer items-center gap-1.5 border-0 px-2.5 text-footnote transition-colors duration-fast ease-out",
-                          NO_FOCUS_RING,
-                          active
-                            ? "rounded-[var(--yk-radius-card)] bg-selected font-medium text-primary [box-shadow:var(--yk-edge-top)] hover:bg-selected-hover"
-                            : "rounded-[var(--yk-radius-pill)] bg-control text-secondary hover:bg-control-hover hover:text-primary active:bg-control-pressed",
-                        )}
-                      >
-                        {renderTriggerIcon(chip.id)}
-                        <span>{chip.label}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {triggerMode === "schedule" ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="w-[144px]">
-                      <Select
-                        value={frequency}
-                        onValueChange={(v) => {
-                          setFrequency(v as ScheduleFrequency)
-                          setScheduleTouched(true)
-                        }}
-                        options={[...FREQUENCY_OPTIONS]}
-                        label="Schedule frequency"
-                        triggerClassName={MODAL_SELECT_TRIGGER_CLASS}
-                      />
-                    </div>
-
-                    {frequency === "weekly" ? (
-                      <>
-                        <span className="text-footnote text-secondary">on</span>
-                        <div className="w-[126px]">
-                          <Select
-                            value={weekday}
-                            onValueChange={(v) => {
-                              setWeekday(v)
-                              setScheduleTouched(true)
-                            }}
-                            options={[...WEEKDAY_OPTIONS]}
-                            label="Day of week"
-                            triggerClassName={MODAL_SELECT_TRIGGER_CLASS}
-                          />
-                        </div>
-                      </>
-                    ) : null}
-
-                    {frequency === "daily" || frequency === "weekdays" || frequency === "weekly" ? (
-                      <>
-                        <span className="text-footnote text-secondary">at</span>
-                        <Input
-                          type="time"
-                          value={time}
-                          onChange={(e) => {
-                            setTime(e.target.value)
-                            setScheduleTouched(true)
-                          }}
-                          aria-label="Run time"
-                          className={cn(
-                            "w-[120px] text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote",
-                            MODAL_FIELD_CLASS,
-                          )}
-                        />
-                      </>
-                    ) : null}
-
-                    {frequency === "interval" ? (
-                      <>
-                        <span className="text-footnote text-secondary">every</span>
-                        <Input
-                          type="number"
-                          min="0.01"
-                          step="any"
-                          value={intervalHours}
-                          onChange={(e) => {
-                            setIntervalHours(e.target.value)
-                            setScheduleTouched(true)
-                          }}
-                          aria-label="Interval hours"
-                          className={cn(
-                            "w-[80px] text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote",
-                            MODAL_FIELD_CLASS,
-                          )}
-                        />
-                        <span className="text-footnote text-secondary">hours</span>
-                      </>
-                    ) : null}
-
-                    {frequency === "delayed" ? (
-                      <>
-                        <span className="text-footnote text-secondary">in</span>
-                        <Input
-                          type="number"
-                          min="1"
-                          step="1"
-                          value={delaySeconds}
-                          onChange={(e) => {
-                            setDelaySeconds(e.target.value)
-                            setScheduleTouched(true)
-                          }}
-                          aria-label="Delay seconds"
-                          className={cn(
-                            "w-[92px] text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote",
-                            MODAL_FIELD_CLASS,
-                          )}
-                        />
-                        <span className="text-footnote text-secondary">seconds</span>
-                      </>
-                    ) : null}
-
-                    {frequency === "cron" ? (
-                      <Input
-                        value={cronExpr}
-                        onChange={(e) => {
-                          setCronExpr(e.target.value)
-                          setScheduleTouched(true)
-                        }}
-                        placeholder="0 8 * * 1-5"
-                        aria-label="Cron expression"
-                        className={cn(
-                          "w-[168px] font-mono text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote",
-                          MODAL_FIELD_CLASS,
-                        )}
-                      />
-                    ) : null}
-
-                    <span className="text-caption text-muted">{localTz}</span>
-                  </div>
-                ) : triggerMode === "event" ? (
-                  <div className="space-y-2.5">
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-[176px_minmax(0,1fr)]">
-                      <Select
-                        value={watchKind}
-                        onValueChange={(v) => {
-                          const parsed = parseWatchKind(v)
-                          if (parsed) setWatchKind(parsed)
-                        }}
-                        options={[...EVENT_WATCH_KIND_OPTIONS]}
-                        label="Watch type"
-                        triggerClassName={MODAL_SELECT_TRIGGER_CLASS}
-                      />
-                      <Input
-                        id="routine-watch-target"
-                        value={watchTarget}
-                        onChange={(e) => setWatchTarget(e.target.value)}
-                        placeholder={
-                          watchKind === "url"
-                            ? "https://example.com/changelog"
-                            : watchKind === "mcp"
-                              ? "server.toolName"
-                              : "Command or script target"
-                        }
-                        aria-label="Watch target"
-                        className={cn(
-                          "text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote",
-                          MODAL_FIELD_CLASS,
-                        )}
-                      />
-                    </div>
-                    <label className="flex cursor-pointer items-center gap-2 text-footnote text-secondary hover:text-primary">
-                      <Checkbox
-                        checked={autoDeleteOnMatch}
-                        onCheckedChange={(checked) => setAutoDeleteOnMatch(Boolean(checked))}
-                        className={NO_FOCUS_RING}
-                      />
-                      <span>Auto-delete routine after first match</span>
-                    </label>
-                  </div>
-                ) : triggerMode === "telegram" ? (
-                  <div className="flex flex-wrap items-center gap-2 rounded-[var(--yk-radius-card)] bg-[var(--yk-group-band)] px-3 py-2 text-footnote text-secondary">
-                    <AppIcon icon={Message01Icon} size={14} strokeWidth={1.5} className="shrink-0 text-muted" />
-                    <span>Runs when an incoming Telegram message arrives on your connected surface.</span>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="min-w-0 flex-1 truncate rounded-[var(--yk-radius-pill)] border-0 bg-[var(--yk-bg-field)] px-3 py-1.5 font-mono text-caption text-secondary">
-                      {webhookPreviewUrl}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyWebhook()}
-                      className={cn(
-                        "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--yk-radius-pill)] bg-control px-2.5 text-caption text-primary transition-colors duration-fast ease-out hover:bg-control-hover active:bg-control-pressed",
-                        NO_FOCUS_RING,
-                      )}
-                    >
-                      {copiedWebhook ? (
-                        <>
-                          <AppIcon icon={Tick02Icon} size={14} strokeWidth={1.5} className="text-primary" />
-                          <span>Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <AppIcon icon={Copy01Icon} size={14} strokeWidth={1.5} />
-                          <span>Copy</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                )}
-              </div>
+        <DialogPanel className="space-y-5 px-6 pt-2 pb-4">
+          {/* Step 1: Trigger */}
+          <div ref={triggerRef}>
+            <div className="flex items-center gap-2.5">
+              <span className="grid size-5 shrink-0 place-items-center rounded-[var(--yk-radius-pill)] bg-control text-caption font-medium text-secondary tabular-nums">
+                1
+              </span>
+              <span className="text-body font-medium text-primary">Trigger</span>
             </div>
 
-            {/* Step 2: Instructions */}
-            <div>
-              <div className="flex items-center gap-2.5">
-                <span className="grid size-5 shrink-0 place-items-center rounded-[var(--yk-radius-pill)] bg-control text-caption font-medium text-secondary tabular-nums">
-                  2
-                </span>
-                <span className="text-body font-medium text-primary">Instructions</span>
+            <div className="mt-2.5 ml-7 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Trigger type">
+                {TRIGGER_CHIPS.map((chip) => {
+                  const active = triggerMode === chip.id
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setTriggerMode(chip.id)}
+                      className={cn(
+                        "inline-flex h-7 cursor-pointer items-center gap-1.5 border-0 px-2.5 text-footnote transition-colors duration-fast ease-out",
+                        NO_FOCUS_RING,
+                        active
+                          ? "rounded-[var(--yk-radius-card)] bg-selected font-medium text-primary [box-shadow:var(--yk-edge-top)] hover:bg-selected-hover"
+                          : "rounded-[var(--yk-radius-pill)] bg-control text-secondary hover:bg-control-hover hover:text-primary active:bg-control-pressed",
+                      )}
+                    >
+                      {renderTriggerIcon(chip.id)}
+                      <span>{chip.label}</span>
+                    </button>
+                  )
+                })}
               </div>
 
-              <div className="mt-2.5 ml-7 space-y-3">
-                <textarea
-                  ref={promptRef}
-                  id="routine-prompt"
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
-                  placeholder="What should Yuki do each time this routine runs?"
-                  rows={4}
-                  aria-label="Routine instructions"
-                  className="min-h-[120px] w-full resize-y rounded-[var(--yk-radius-pill)] border-0 bg-[var(--yk-bg-field)] p-3 text-base text-primary placeholder:text-muted outline-none transition-colors duration-fast ease-out focus:bg-[var(--yk-bg-raised)] focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
-                />
-
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <span className="text-caption text-secondary">Posts to</span>
-                    <div className="w-[184px]">
-                      <Select
-                        value={channelId}
-                        onValueChange={setChannelId}
-                        options={channelOptions}
-                        label="Target chat"
-                        triggerClassName={MODAL_SELECT_TRIGGER_CLASS}
-                      />
-                    </div>
+              {triggerMode === "schedule" ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="w-[144px]">
+                    <Select
+                      value={frequency}
+                      onValueChange={(v) => {
+                        setFrequency(v as ScheduleFrequency)
+                        setScheduleTouched(true)
+                      }}
+                      options={[...FREQUENCY_OPTIONS]}
+                      label="Schedule frequency"
+                      triggerClassName={MODAL_SELECT_TRIGGER_CLASS}
+                    />
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <Switch
-                      checked={quietIfUnchanged}
-                      label="Stay quiet if nothing changed"
-                      onCheckedChange={setQuietIfUnchanged}
+                  {frequency === "weekly" ? (
+                    <>
+                      <span className="text-footnote text-secondary">on</span>
+                      <div className="w-[126px]">
+                        <Select
+                          value={weekday}
+                          onValueChange={(v) => {
+                            setWeekday(v)
+                            setScheduleTouched(true)
+                          }}
+                          options={[...WEEKDAY_OPTIONS]}
+                          label="Day of week"
+                          triggerClassName={MODAL_SELECT_TRIGGER_CLASS}
+                        />
+                      </div>
+                    </>
+                  ) : null}
+
+                  {frequency === "daily" || frequency === "weekdays" || frequency === "weekly" ? (
+                    <>
+                      <span className="text-footnote text-secondary">at</span>
+                      <Input
+                        type="time"
+                        value={time}
+                        onChange={(e) => {
+                          setTime(e.target.value)
+                          setScheduleTouched(true)
+                        }}
+                        aria-label="Run time"
+                        className={cn(
+                          "w-[120px] text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote",
+                          MODAL_FIELD_CLASS,
+                        )}
+                      />
+                    </>
+                  ) : null}
+
+                  {frequency === "interval" ? (
+                    <>
+                      <span className="text-footnote text-secondary">every</span>
+                      <Input
+                        type="number"
+                        min="0.01"
+                        step="any"
+                        value={intervalHours}
+                        onChange={(e) => {
+                          setIntervalHours(e.target.value)
+                          setScheduleTouched(true)
+                        }}
+                        aria-label="Interval hours"
+                        className={cn(
+                          "w-[80px] text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote",
+                          MODAL_FIELD_CLASS,
+                        )}
+                      />
+                      <span className="text-footnote text-secondary">hours</span>
+                    </>
+                  ) : null}
+
+                  {frequency === "delayed" ? (
+                    <>
+                      <span className="text-footnote text-secondary">in</span>
+                      <Input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={delaySeconds}
+                        onChange={(e) => {
+                          setDelaySeconds(e.target.value)
+                          setScheduleTouched(true)
+                        }}
+                        aria-label="Delay seconds"
+                        className={cn(
+                          "w-[92px] text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote",
+                          MODAL_FIELD_CLASS,
+                        )}
+                      />
+                      <span className="text-footnote text-secondary">seconds</span>
+                    </>
+                  ) : null}
+
+                  {frequency === "cron" ? (
+                    <Input
+                      value={cronExpr}
+                      onChange={(e) => {
+                        setCronExpr(e.target.value)
+                        setScheduleTouched(true)
+                      }}
+                      placeholder="0 8 * * 1-5"
+                      aria-label="Cron expression"
+                      className={cn(
+                        "w-[168px] font-mono text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote",
+                        MODAL_FIELD_CLASS,
+                      )}
+                    />
+                  ) : null}
+
+                  <span className="text-caption text-muted">{localTz}</span>
+                </div>
+              ) : triggerMode === "event" ? (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[176px_minmax(0,1fr)]">
+                    <Select
+                      value={watchKind}
+                      onValueChange={(v) => {
+                        const parsed = parseWatchKind(v)
+                        if (parsed) setWatchKind(parsed)
+                      }}
+                      options={[...EVENT_WATCH_KIND_OPTIONS]}
+                      label="Watch type"
+                      triggerClassName={MODAL_SELECT_TRIGGER_CLASS}
+                    />
+                    <Input
+                      id="routine-watch-target"
+                      value={watchTarget}
+                      onChange={(e) => setWatchTarget(e.target.value)}
+                      placeholder={
+                        watchKind === "url"
+                          ? "https://example.com/changelog"
+                          : watchKind === "mcp"
+                            ? "server.toolName"
+                            : "Command or script target"
+                      }
+                      aria-label="Watch target"
+                      className={cn(
+                        "text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote",
+                        MODAL_FIELD_CLASS,
+                      )}
+                    />
+                  </div>
+                  <label className="flex cursor-pointer items-center gap-2 text-footnote text-secondary hover:text-primary">
+                    <Checkbox
+                      checked={autoDeleteOnMatch}
+                      onCheckedChange={(checked) => setAutoDeleteOnMatch(Boolean(checked))}
                       className={NO_FOCUS_RING}
                     />
-                    <span className="text-footnote text-secondary">
-                      Stay quiet if nothing changed
-                    </span>
-                  </div>
+                    <span>Auto-delete routine after first match</span>
+                  </label>
                 </div>
-
-                {/* Optional advanced pre-check script */}
-                <div className="pt-1">
+              ) : triggerMode === "telegram" ? (
+                <div className="flex flex-wrap items-center gap-2 rounded-[var(--yk-radius-card)] bg-[var(--yk-group-band)] px-3 py-2 text-footnote text-secondary">
+                  <AppIcon icon={Message01Icon} size={14} strokeWidth={1.5} className="shrink-0 text-muted" />
+                  <span>Runs when an incoming Telegram message arrives on your connected surface.</span>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0 flex-1 truncate rounded-[var(--yk-radius-pill)] border-0 bg-[var(--yk-bg-field)] px-3 py-1.5 font-mono text-caption text-secondary">
+                    {webhookPreviewUrl}
+                  </div>
                   <button
-                    ref={advancedRef}
                     type="button"
-                    aria-expanded={advancedOpen}
-                    onClick={() => setAdvancedOpen((v) => !v)}
+                    onClick={() => void handleCopyWebhook()}
                     className={cn(
-                      "inline-flex cursor-pointer items-center gap-1 text-caption text-muted transition-colors duration-fast ease-out hover:text-secondary",
+                      "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--yk-radius-pill)] bg-control px-2.5 text-caption text-primary transition-colors duration-fast ease-out hover:bg-control-hover active:bg-control-pressed",
                       NO_FOCUS_RING,
                     )}
                   >
-                    <AppIcon icon={advancedOpen ? ArrowDown01Icon : ArrowRight01Icon} size={13} strokeWidth={1.5} />
-                    <span>{advancedOpen ? "Hide pre-check script" : "Pre-check script"}</span>
+                    {copiedWebhook ? (
+                      <>
+                        <AppIcon icon={Tick02Icon} size={14} strokeWidth={1.5} className="text-primary" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <AppIcon icon={Copy01Icon} size={14} strokeWidth={1.5} />
+                        <span>Copy</span>
+                      </>
+                    )}
                   </button>
-
-                  {advancedOpen ? (
-                    <div className="mt-2">
-                      <Textarea
-                        id="routine-check-script"
-                        value={checkScript}
-                        onChange={(e) => setCheckScript(e.target.value)}
-                        placeholder="Optional zero-token command or condition before waking Yuki"
-                        rows={2}
-                        aria-label="Pre-check script"
-                        className={cn(
-                          "font-mono text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote",
-                          MODAL_FIELD_CLASS,
-                        )}
-                      />
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-
-            {errorMessage ? (
-              <div className="ml-7 flex items-center gap-2 rounded-[var(--yk-radius-card)] bg-[var(--yk-group-band)] px-3 py-2 text-footnote font-medium text-primary">
-                <AppIcon icon={Alert02Icon} size={14} strokeWidth={1.5} className="shrink-0 text-secondary" />
-                <span>{errorMessage}</span>
-              </div>
-            ) : null}
-          </DialogPanel>
-
-          {/* Clean transparent footer */}
-          <div className="flex items-center justify-between gap-3 px-6 py-4">
-            <div className="min-w-0">
-              {isEditing ? (
-                <button
-                  type="button"
-                  disabled={isBuiltin || deleteRoutine.isPending}
-                  onClick={() => void handleDelete()}
-                  className={cn(
-                    "inline-flex cursor-pointer items-center gap-1.5 rounded-[var(--yk-radius-pill)] px-2 py-1 text-footnote font-medium text-primary transition-colors duration-fast ease-out hover:bg-hover active:bg-pressed disabled:pointer-events-none disabled:opacity-disabled",
-                    NO_FOCUS_RING,
-                  )}
-                >
-                  <AppIcon icon={Delete02Icon} size={14} strokeWidth={1.5} />
-                  <span>{deleteRoutine.isPending ? "Deleting…" : "Delete"}</span>
-                </button>
-              ) : (
-                <div className="flex items-center gap-1.5 text-caption text-muted">
-                  <AppIcon icon={Globe02Icon} size={14} strokeWidth={1.5} className="shrink-0" />
-                  <span className="truncate">Runs in the cloud, even when the app is closed</span>
                 </div>
               )}
             </div>
+          </div>
 
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onOpenChange(false)}
-                className={cn(
-                  "inline-flex h-7 cursor-pointer items-center rounded-[var(--yk-radius-pill)] bg-control px-3 text-footnote text-primary transition-colors duration-fast ease-out hover:bg-control-hover active:bg-control-pressed",
-                  NO_FOCUS_RING,
-                )}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={upsertRoutine.isPending}
-                className={cn(
-                  "inline-flex h-7 cursor-pointer items-center rounded-[var(--yk-radius-pill)] [background:var(--yk-btn-primary)] px-3 text-footnote font-medium text-white transition-colors duration-fast ease-out hover:[background:var(--yk-btn-primary-hover)] active:[background:var(--yk-btn-primary-pressed)] disabled:pointer-events-none disabled:opacity-disabled",
-                  NO_FOCUS_RING,
-                )}
-              >
-                {upsertRoutine.isPending
-                  ? isEditing
-                    ? "Saving…"
-                    : "Creating…"
-                  : isEditing
-                    ? "Save changes"
-                    : "Create routine"}
-              </button>
+          {/* Step 2: Instructions */}
+          <div>
+            <div className="flex items-center gap-2.5">
+              <span className="grid size-5 shrink-0 place-items-center rounded-[var(--yk-radius-pill)] bg-control text-caption font-medium text-secondary tabular-nums">
+                2
+              </span>
+              <span className="text-body font-medium text-primary">Instructions</span>
+            </div>
+
+            <div className="mt-2.5 ml-7 space-y-3">
+              <textarea
+                ref={promptRef}
+                id="routine-prompt"
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                placeholder="What should Yuki do each time this routine runs?"
+                rows={4}
+                aria-label="Routine instructions"
+                className="min-h-[120px] w-full resize-y rounded-[var(--yk-radius-pill)] border-0 bg-[var(--yk-bg-field)] p-3 text-base text-primary placeholder:text-muted outline-none transition-colors duration-fast ease-out focus:bg-[var(--yk-bg-raised)] focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote"
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-caption text-secondary">Posts to</span>
+                  <div className="w-[184px]">
+                    <Select
+                      value={channelId}
+                      onValueChange={setChannelId}
+                      options={channelOptions}
+                      label="Target chat"
+                      triggerClassName={MODAL_SELECT_TRIGGER_CLASS}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Switch
+                    checked={quietIfUnchanged}
+                    label="Stay quiet if nothing changed"
+                    onCheckedChange={setQuietIfUnchanged}
+                    className={NO_FOCUS_RING}
+                  />
+                  <span className="text-footnote text-secondary">
+                    Stay quiet if nothing changed
+                  </span>
+                </div>
+              </div>
+
+              {/* Optional advanced pre-check script */}
+              <div className="pt-1">
+                <button
+                  ref={advancedRef}
+                  type="button"
+                  aria-expanded={advancedOpen}
+                  onClick={() => setAdvancedOpen((v) => !v)}
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-1 text-caption text-muted transition-colors duration-fast ease-out hover:text-secondary",
+                    NO_FOCUS_RING,
+                  )}
+                >
+                  <AppIcon icon={advancedOpen ? ArrowDown01Icon : ArrowRight01Icon} size={13} strokeWidth={1.5} />
+                  <span>{advancedOpen ? "Hide pre-check script" : "Pre-check script"}</span>
+                </button>
+
+                {advancedOpen ? (
+                  <div className="mt-2">
+                    <Textarea
+                      id="routine-check-script"
+                      value={checkScript}
+                      onChange={(e) => setCheckScript(e.target.value)}
+                      placeholder="Optional zero-token command or condition before waking Yuki"
+                      rows={2}
+                      aria-label="Pre-check script"
+                      className={cn(
+                        "font-mono text-base outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 pointer-fine:text-footnote",
+                        MODAL_FIELD_CLASS,
+                      )}
+                    />
+                  </div>
+                ) : null}
+              </div>
             </div>
           </div>
-        </form>
-      </DialogPopup>
-    </Dialog>
+
+          {errorMessage ? (
+            <div className="ml-7 flex items-center gap-2 rounded-[var(--yk-radius-card)] bg-[var(--yk-group-band)] px-3 py-2 text-footnote font-medium text-primary">
+              <AppIcon icon={Alert02Icon} size={14} strokeWidth={1.5} className="shrink-0 text-secondary" />
+              <span>{errorMessage}</span>
+            </div>
+          ) : null}
+        </DialogPanel>
+
+        {/* Clean transparent footer */}
+        <div className="flex items-center justify-between gap-3 px-6 py-4">
+          <div className="min-w-0">
+            {isEditing ? (
+              <button
+                type="button"
+                disabled={isBuiltin || deleteRoutine.isPending}
+                onClick={() => void handleDelete()}
+                className={cn(
+                  "inline-flex cursor-pointer items-center gap-1.5 rounded-[var(--yk-radius-pill)] px-2 py-1 text-footnote font-medium text-primary transition-colors duration-fast ease-out hover:bg-hover active:bg-pressed disabled:pointer-events-none disabled:opacity-disabled",
+                  NO_FOCUS_RING,
+                )}
+              >
+                <AppIcon icon={Delete02Icon} size={14} strokeWidth={1.5} />
+                <span>{deleteRoutine.isPending ? "Deleting…" : "Delete"}</span>
+              </button>
+            ) : (
+              <div className="flex items-center gap-1.5 text-caption text-muted">
+                <AppIcon icon={Globe02Icon} size={14} strokeWidth={1.5} className="shrink-0" />
+                <span className="truncate">Runs in the cloud, even when the app is closed</span>
+              </div>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              className={cn(
+                "inline-flex h-7 cursor-pointer items-center rounded-[var(--yk-radius-pill)] bg-control px-3 text-footnote text-primary transition-colors duration-fast ease-out hover:bg-control-hover active:bg-control-pressed",
+                NO_FOCUS_RING,
+              )}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={upsertRoutine.isPending}
+              className={cn(
+                "inline-flex h-7 cursor-pointer items-center rounded-[var(--yk-radius-pill)] [background:var(--yk-btn-primary)] px-3 text-footnote font-medium text-white transition-colors duration-fast ease-out hover:[background:var(--yk-btn-primary-hover)] active:[background:var(--yk-btn-primary-pressed)] disabled:pointer-events-none disabled:opacity-disabled",
+                NO_FOCUS_RING,
+              )}
+            >
+              {upsertRoutine.isPending
+                ? isEditing
+                  ? "Saving…"
+                  : "Creating…"
+                : isEditing
+                  ? "Save changes"
+                  : "Create routine"}
+            </button>
+          </div>
+        </div>
+      </form>
+    </>
   )
 }

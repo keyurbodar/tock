@@ -1,13 +1,6 @@
-import { useQuery } from "@tanstack/react-query"
-import {
-  ChevronLeft,
-  ChevronRight,
-  ExternalLink,
-  File,
-  FileText,
-  Image as ImageIcon,
-  X,
-} from "lucide-react"
+import { ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, File01Icon, File02Icon, Image01Icon, LinkSquare02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
+import { useBackendQuery } from "~/state/query-atoms"
 import { useEffect, useMemo } from "react"
 import { AttachmentFilePreview } from "~/components/files/AttachmentFilePreview"
 import { mimeForWorkspaceFilename } from "~/components/files/filePath"
@@ -15,7 +8,7 @@ import { useWorkspaceFileReadQuery } from "~/components/files/workspaceRpc"
 import { Button, IconButton, buttonClass } from "~/components/ui/button"
 import { Dialog, DialogClose, DialogPopup, DialogTitle } from "~/components/ui/dialog"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
-import { backendFetch, resolveBackendUrl } from "~/lib/backend-config"
+import { backendBlob, resolveBackendUrl } from "~/lib/backend-config"
 import { useWorkspaceStore, type RightSidebarTab } from "~/state/workspace-store"
 
 function fileNameOf(tab: RightSidebarTab): string {
@@ -27,11 +20,11 @@ function isImageTab(tab: RightSidebarTab): boolean {
 }
 
 function TabIcon({ tab, className }: { readonly tab: RightSidebarTab; readonly className?: string }) {
-  if (isImageTab(tab)) return <ImageIcon className={className} />
+  if (isImageTab(tab)) return <AppIcon icon={Image01Icon} size={24} className={className} />
   if (tab.mime?.startsWith("text/") || tab.mime === "application/pdf") {
-    return <FileText className={className} />
+    return <AppIcon icon={File02Icon} size={24} className={className} />
   }
-  return <File className={className} />
+  return <AppIcon icon={File01Icon} size={24} className={className} />
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -40,17 +33,11 @@ function errorMessage(error: unknown, fallback: string): string {
   return fallback
 }
 
-async function fetchBlob(url: string): Promise<Blob> {
-  const res = await backendFetch(url)
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return await res.blob()
-}
-
 function useRemoteBlobQuery(url: string | null, enabled: boolean) {
-  return useQuery({
+  return useBackendQuery({
     queryKey: ["quick-peek", "blob", url ?? ""],
     enabled: enabled && Boolean(url),
-    queryFn: () => fetchBlob(url!),
+    queryFn: () => backendBlob(url!),
   })
 }
 
@@ -140,6 +127,7 @@ export function QuickPeekDialog() {
   const currentItem = items[currentIndex]
   const canStep = items.length > 1
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window arrow-key listener steps through peek items while open
   useEffect(() => {
     if (!isOpen || !canStep) return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -210,7 +198,7 @@ export function QuickPeekDialog() {
                   disabled={!canStep}
                   onClick={() => stepQuickPeek(-1)}
                 >
-                  <ChevronLeft className="size-4" />
+                  <AppIcon icon={ArrowLeft01Icon} className="size-4" />
                 </IconButton>
                 <IconButton
                   variant="ghost-muted"
@@ -219,17 +207,17 @@ export function QuickPeekDialog() {
                   disabled={!canStep}
                   onClick={() => stepQuickPeek(1)}
                 >
-                  <ChevronRight className="size-4" />
+                  <AppIcon icon={ArrowRight01Icon} className="size-4" />
                 </IconButton>
                 <Button size="xs" variant="secondary" className="ms-1.5 gap-1" onClick={promoteToTab}>
-                  <ExternalLink className="size-3.5" />
+                  <AppIcon icon={LinkSquare02Icon} className="size-3.5" />
                   Open in tab
                 </Button>
                 <DialogClose
                   aria-label="Close quick peek"
                   className={buttonClass("ghost", "icon-xs", "ms-0.5")}
                 >
-                  <X className="size-4" />
+                  <AppIcon icon={Cancel01Icon} className="size-4" />
                 </DialogClose>
               </div>
             </header>
@@ -269,4 +257,3 @@ export function QuickPeekDialog() {
   )
 }
 
-export default QuickPeekDialog

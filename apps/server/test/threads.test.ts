@@ -1,3 +1,4 @@
+import { newChatId } from "@kiko/protocol";
 import { describe, expect, it } from "vitest";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { CHANNEL_ICONS, CHANNEL_TONES } from "@kiko/protocol";
@@ -9,7 +10,7 @@ const replies = () => Array.from({ length: 5 }, (_, index) => fauxAssistantMessa
 describe("thread metadata", () => {
   it("renames, pins, archives and deletes a thread by its public id", async () => {
     const kiko = await connect("threads-meta@test", replies());
-    const threadId = crypto.randomUUID();
+    const threadId = newChatId();
     expect(await kiko.call("chat.send", { sessionId: threadId, text: "hello" })).toMatchObject({ accepted: true });
 
     const before = Date.now();
@@ -39,7 +40,7 @@ describe("thread metadata", () => {
     const clay = await kiko.call("thread.update", { threadId, icon: "star", tone: null });
     expect(clay.meta).toMatchObject({ icon: "star", tone: null });
 
-    const createdId = crypto.randomUUID();
+    const createdId = newChatId();
     const created = await kiko.call("session.create", { title: "  Design ops ", threadId: createdId });
     expect(created).toEqual({ id: createdId });
     const withCreated = await kiko.call("session.list");
@@ -53,11 +54,11 @@ describe("thread metadata", () => {
     expect(after.threads.some((session) => session.id === threadId)).toBe(false);
     expect((await kiko.fails("thread.update", { threadId, pinned: false })).message).toContain("unknown_thread");
     kiko.close();
-  }, 30_000);
+  });
 
   it("names a chat from its first message over the socket, and an owner rename always wins", async () => {
     const kiko = await connect("threads-naming@test", replies());
-    const threadId = crypto.randomUUID();
+    const threadId = newChatId();
     await kiko.call("chat.send", { sessionId: threadId, text: "Book me a flight to Lisbon for the conference next week" });
     const named = await until(
       () => kiko.events.find((event) => event.event === "thread.meta" && (event.payload as { threadId: string }).threadId === threadId),
@@ -76,11 +77,11 @@ describe("thread metadata", () => {
     const listed = await kiko.call("session.list");
     expect(listed.threads.find((session) => session.id === threadId)?.meta.title).toBe("Lisbon");
     kiko.close();
-  }, 30_000);
+  });
 
   it("keeps one read cursor: a finished reply reads unread until a client reports it seen", async () => {
     const kiko = await connect("threads-read@test", replies());
-    const threadId = crypto.randomUUID();
+    const threadId = newChatId();
     await kiko.call("chat.send", { sessionId: threadId, text: "hello there" });
     const unread = await until(
       () => kiko.events.find((event) => event.event === "thread.meta" && (event.payload as { meta: { unread: boolean } }).meta.unread),
@@ -96,5 +97,5 @@ describe("thread metadata", () => {
     expect((await kiko.call("thread.update", { threadId, unread: true })).meta?.unread).toBe(true);
     expect((await kiko.call("thread.update", { threadId, unread: false })).meta?.unread).toBe(false);
     kiko.close();
-  }, 30_000);
+  });
 });

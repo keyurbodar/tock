@@ -1,7 +1,10 @@
+import { ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, Copy01Icon, Download01Icon, File01Icon, Image01Icon, LinkSquare02Icon, MessageAdd01Icon, PencilEdit01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -9,19 +12,6 @@ import {
 import { flushSync } from "react-dom"
 import { Dialog as BaseDialog } from "@base-ui/react/dialog"
 import { formatAttachmentSize } from "@kiko/client/chat/attachmentFormat"
-import {
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Copy,
-  Download,
-  ExternalLink,
-  File as FileIcon,
-  Image as ImageIcon,
-  MessageSquarePlus,
-  Pencil,
-  X,
-} from "lucide-react"
 import { fileUrl, isImage } from "~/chat/composer/attachments"
 import { previewDelimiter, previewKind, renderedMode } from "~/chat/composer/preview-kind"
 import {
@@ -43,8 +33,9 @@ import { buttonClass } from "~/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip"
 import { behavior } from "~/lib/behavior"
 import { writeBlobToClipboard, writeTextToClipboard } from "~/lib/clipboard"
-import { downloadMedia, readMediaBlob, readMediaPng } from "~/lib/mediaContent"
+import { downloadMedia, fetchMediaBlob, probeMedia, readMediaBlob, readMediaPng } from "~/lib/mediaContent"
 import { cn } from "~/lib/utils"
+import { isDomException, reportAndNull, unless } from "~/lib/expected"
 
 /** Work that waits for the viewer to be on screen (neighbour preloads), two frames on. */
 const whenIdleOpen = (fn: () => void) =>
@@ -148,13 +139,14 @@ function preload(item: LightboxItem | undefined): void {
   if (!item || !isItemImage(item)) return
   const img = new Image()
   img.src = sourceOf(item)
-  void img.decode().catch(() => undefined)
+  void img.decode().catch(unless(isDomException))
 }
 
 function useAck(hold = behavior.ackMs) {
   const [state, setState] = useState<"yes" | "no" | undefined>(undefined)
   const timerRef = useRef<number | undefined>(undefined)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- cancels the pending timer on unmount
   useEffect(() => {
     return () => {
       if (timerRef.current !== undefined) window.clearTimeout(timerRef.current)
@@ -203,6 +195,7 @@ function DocumentSlide({
   const reportSize = useEffectEvent((bytes: number) => onSize(bytes))
   const reportFail = useEffectEvent(() => onFail())
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- fetches the image into an object URL and revokes it on change
   useEffect(() => {
     let cancelled = false
     let ownedUrl: string | undefined
@@ -210,12 +203,7 @@ function DocumentSlide({
 
     const resolveBlob = async (): Promise<Blob> => {
       if (item.blob && attempt === 0) return item.blob
-      const response = await fetch(sourceOf(item), {
-        ...(attempt > 0 ? { cache: "reload" } : {}),
-        signal: AbortSignal.timeout(15_000),
-      })
-      if (!response.ok) throw new Error("missing")
-      return response.blob()
+      return fetchMediaBlob(sourceOf(item), { reload: attempt > 0, timeoutMs: 15_000 })
     }
 
     void resolveBlob().then(
@@ -337,6 +325,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
   })
 
   // Revoke any owned blob URLs created for in-place edited previews on unmount.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- revokes the edited images' object URLs on unmount
   useEffect(() => {
     return () => {
       for (const edited of Object.values(editedImagesRef.current)) {
@@ -349,27 +338,30 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
 
   const baseItem = items[safeIndex]
   const editedImage = editedImages[safeIndex]
-  const currentItem: LightboxItem | undefined =
-    baseItem && editedImage
-      ? {
-          ...baseItem,
-          src: editedImage.src,
-          name: editedImage.file.name,
-          mime: editedImage.file.type || baseItem.mime,
-          size: editedImage.file.size,
-          blob: editedImage.file,
-          ...(baseItem.edit
-            ? {
-                edit: {
-                  ...baseItem.edit,
-                  file: editedImage.file,
-                  name: editedImage.file.name,
-                  mimeType: editedImage.file.type || baseItem.edit.mimeType,
-                },
-              }
-            : {}),
-        }
-      : baseItem
+  const currentItem = useMemo<LightboxItem | undefined>(
+    () =>
+      baseItem && editedImage
+        ? {
+            ...baseItem,
+            src: editedImage.src,
+            name: editedImage.file.name,
+            mime: editedImage.file.type || baseItem.mime,
+            size: editedImage.file.size,
+            blob: editedImage.file,
+            ...(baseItem.edit
+              ? {
+                  edit: {
+                    ...baseItem.edit,
+                    file: editedImage.file,
+                    name: editedImage.file.name,
+                    mimeType: editedImage.file.type || baseItem.edit.mimeType,
+                  },
+                }
+              : {}),
+          }
+        : baseItem,
+    [baseItem, editedImage],
+  )
 
   const handleClose = useCallback(() => {
     if (closingRef.current) return
@@ -418,19 +410,22 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
   )
 
   // Reveal on next frame + preload modular neighbours two frames after open.
+  const preloadNeighbours = useEffectEvent(() => {
+    if (count > 1) {
+      preload(items[(safeIndex + 1) % count])
+      preload(items[(safeIndex - 1 + count) % count])
+    }
+  })
+
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- starts the open transition on the next frame and preloads neighbours when idle
   useEffect(() => {
     const raf = requestAnimationFrame(() => setReady(true))
-    whenIdleOpen(() => {
-      if (count > 1) {
-        preload(items[(safeIndex + 1) % count])
-        preload(items[(safeIndex - 1 + count) % count])
-      }
-    })
+    whenIdleOpen(preloadNeighbours)
     return () => cancelAnimationFrame(raf)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Populate file size when not already known on item.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- reads the image byte size from a HEAD request when the item lacks one
   useEffect(() => {
     if (!currentItem) return
     const id = currentItem.id
@@ -446,10 +441,10 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
         .then((blob) => {
           if (blob.size > 0) setSizes((prev) => ({ ...prev, [id]: blob.size }))
         })
-        .catch(() => undefined)
+        .catch(reportAndNull)
       return
     }
-    try {
+    if (URL.canParse(src, window.location.href)) {
       const fullUrl = new URL(src, window.location.href).href
       const timing = performance
         .getEntriesByName(fullUrl)
@@ -458,16 +453,11 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
         setSizes((prev) => ({ ...prev, [id]: timing.decodedBodySize }))
         return
       }
-    } catch {
-      // Ignore invalid URL
     }
-    void fetch(src, { method: "HEAD" })
-      .then((response) => {
-        setFound((prev) => ({ ...prev, [id]: response.ok }))
-        const bytes = Number(response.headers.get("content-length"))
-        if (bytes > 0) setSizes((prev) => ({ ...prev, [id]: bytes }))
-      })
-      .catch(() => undefined)
+    void probeMedia(src).then(({ ok, bytes }) => {
+      setFound((prev) => ({ ...prev, [id]: ok }))
+      if (bytes !== undefined) setSizes((prev) => ({ ...prev, [id]: bytes }))
+    }, reportAndNull)
   }, [currentItem, sizes])
 
   const failItem = useCallback(
@@ -487,12 +477,12 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
       failItem(currentItem)
       return
     }
-    void fetch(src, { method: "HEAD" }).then(
-      (response) => {
-        setFound((all) => ({ ...all, [currentItem.id]: response.ok }))
+    void probeMedia(src).then(
+      ({ ok }) => {
+        setFound((all) => ({ ...all, [currentItem.id]: ok }))
         setFailed((all) => ({
           ...all,
-          [currentItem.id]: lightboxFailureMessage(currentItem.name, response.ok),
+          [currentItem.id]: lightboxFailureMessage(currentItem.name, ok),
         }))
       },
       () => failItem(currentItem),
@@ -710,9 +700,9 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
                     onClick={() => void handleCopy()}
                   >
                     {copied === "yes" ? (
-                      <Check className={ACK_ICON} aria-hidden="true" />
+                      <AppIcon icon={Tick02Icon} size={24} className={ACK_ICON} aria-hidden="true" />
                     ) : (
-                      <Copy className="size-3.5" aria-hidden="true" />
+                      <AppIcon icon={Copy01Icon} className="size-3.5" aria-hidden="true" />
                     )}
                     <span className={LABELS}>
                       {COPY_LABELS.map((entry) => (
@@ -740,9 +730,9 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
                     onClick={() => void handleDownload()}
                   >
                     {downloaded ? (
-                      <Check className={ACK_ICON} aria-hidden="true" />
+                      <AppIcon icon={Tick02Icon} size={24} className={ACK_ICON} aria-hidden="true" />
                     ) : (
-                      <Download className="size-3.5" aria-hidden="true" />
+                      <AppIcon icon={Download01Icon} className="size-3.5" aria-hidden="true" />
                     )}
                     <span className={LABELS}>
                       <span className={downloaded ? "invisible" : undefined}>Download</span>
@@ -775,7 +765,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
                 )}
                 onClick={editing ? cancelEdit : handleClose}
               >
-                <X className="size-4" aria-hidden="true" />
+                <AppIcon icon={Cancel01Icon} className="size-4" aria-hidden="true" />
               </button>
             </div>
           ) : null}
@@ -792,7 +782,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
               )}
               onClick={() => navigateImage(-1)}
             >
-              <ChevronLeft className="size-5" aria-hidden="true" />
+              <AppIcon icon={ArrowLeft01Icon} className="size-5" aria-hidden="true" />
             </button>
           ) : null}
 
@@ -816,7 +806,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
               currentFailure ? (
                 <div role="alert" className={EXPANDED_MEDIA_STATE_CLASS}>
                   <span className="grid size-10 place-items-center rounded-lg bg-on-scrim-wash text-on-scrim-muted">
-                    <ImageIcon className="size-4" aria-hidden="true" />
+                    <AppIcon icon={Image01Icon} className="size-4" aria-hidden="true" />
                   </span>
                   <p className="m-0">{currentFailure}</p>
                   <div className="flex flex-wrap items-center justify-center gap-2">
@@ -835,7 +825,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
                         rel="noopener noreferrer"
                         className={buttonClass("media-close", "sm", "rounded-full text-on-scrim")}
                       >
-                        <ExternalLink className="size-3.5" aria-hidden="true" />
+                        <AppIcon icon={LinkSquare02Icon} className="size-3.5" aria-hidden="true" />
                         Open original
                       </a>
                     ) : null}
@@ -878,7 +868,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
             ) : currentFailure ? (
               <div role="alert" className={EXPANDED_MEDIA_STATE_CLASS}>
                 <span className="grid size-10 place-items-center rounded-lg bg-on-scrim-wash text-on-scrim-muted">
-                  <FileIcon className="size-4" aria-hidden="true" />
+                  <AppIcon icon={File01Icon} className="size-4" aria-hidden="true" />
                 </span>
                 <p className="m-0">{currentFailure}</p>
                 <button
@@ -956,7 +946,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
                             "size-6 rounded-md",
                           )}
                         >
-                          <Pencil className="size-3" aria-hidden="true" />
+                          <AppIcon icon={PencilEdit01Icon} className="size-3" aria-hidden="true" />
                         </button>
                       }
                     />
@@ -976,7 +966,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
                           onClick={() => currentItem.onAttachToChat?.()}
                           className={buttonClass("overlay", "icon-xs", "size-6 rounded-md")}
                         >
-                          <MessageSquarePlus className="size-3" aria-hidden="true" />
+                          <AppIcon icon={MessageAdd01Icon} className="size-3" aria-hidden="true" />
                         </button>
                       }
                     />
@@ -1034,7 +1024,7 @@ function LightboxViewer({ items, initialIndex, from, onClose }: LightboxViewerPr
               )}
               onClick={() => navigateImage(1)}
             >
-              <ChevronRight className="size-5" aria-hidden="true" />
+              <AppIcon icon={ArrowRight01Icon} className="size-5" aria-hidden="true" />
             </button>
           ) : null}
         </BaseDialog.Popup>

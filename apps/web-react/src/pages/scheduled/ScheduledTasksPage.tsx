@@ -21,23 +21,10 @@ import {
 import { KIKO_ROUTES, MAIN_THREAD_ID } from "@kiko/protocol"
 import { useNavigate } from "@tanstack/react-router"
 import { type ReactElement, useMemo, useRef, useState } from "react"
-import {
-  Menu,
-  MenuContent,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuSeparator,
-  MenuTrigger,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  Skeleton,
-  menuItemClass,
-  toast,
-} from "~/components/ui"
+import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, menuItemClass } from "~/components/ui/menu"
+import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover"
+import { Skeleton } from "~/components/ui/controls"
+import { toast } from "~/components/ui/toast"
 import { AppIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 import { useSessions } from "~/state/app-store"
@@ -58,6 +45,7 @@ import {
   routineToDraft,
   startYukiRoutineSetup,
 } from "./ScheduledTaskModal"
+import { NO_ITEMS } from "~/lib/no-items"
 
 type StatusFilter = "all" | "enabled" | "attention"
 type TriggerFilter = "all" | "schedule" | "event" | "builtin"
@@ -410,7 +398,7 @@ export function ScheduledTasksPage(): ReactElement {
   const upsertRoutine = useRoutineUpsertMutation()
   const runNow = useRoutineRunNowMutation()
 
-  const routines = routinesQuery.data ?? []
+  const routines = routinesQuery.data ?? NO_ITEMS
 
   const channelTitleById = useMemo(() => {
     const map = new Map<string, string>()

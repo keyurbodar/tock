@@ -1,5 +1,5 @@
 /// <reference types="bun" />
-import { describe, expect, it } from "bun:test"
+import { describe, expect, it } from "vitest"
 import { getSchema, type AnyExtension, type JSONContent } from "@tiptap/core"
 import { MarkdownManager } from "@tiptap/markdown"
 import { EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state"
@@ -24,7 +24,8 @@ import {
   RichTextExtensions,
   StarterKit,
 } from "./editor-kit"
-import { mentionSpec, rememberFileSize, setSkillListCache } from "./mention"
+import { setSkillListCache } from "~/state/skills"
+import { mentionSpec, rememberFileSize } from "./mention"
 import { findTriggerMatch, linkHref, linkTyped, type SuggestEditor } from "./mention-input"
 import { LinkSource } from "./rich-text"
 

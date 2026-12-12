@@ -1,36 +1,38 @@
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import { attachmentDisposition, inlineDisposition, parseByteRange, readCappedOr413 } from "../lib/http.js";
+import { attempt } from "./boundary.js";
 import { mimeForWorkspacePath } from "../files/mime.js";
 import { normalizeWorkspacePath } from "../files/workspace-tree.js";
 import type { TockDO } from "../do/index.js";
 import type { WorkerEnv as Env } from "../worker-env.js";
 
-export const MAX_FILE_UPLOAD_BYTES = 30 * 1024 * 1024;
+const MAX_FILE_UPLOAD_BYTES = 30 * 1024 * 1024;
 
 const ACTIVE_MIME_TYPES = new Set(["text/html", "application/xhtml+xml", "image/svg+xml"]);
 
 /** Active-content MIME types (parameters stripped, case-insensitive). */
-export function isActiveMimeType(mime: string | null | undefined): boolean {
+function isActiveMimeType(mime: string | null | undefined): boolean {
   if (!mime) return false;
   return ACTIVE_MIME_TYPES.has(mime.split(";")[0]!.trim().toLowerCase());
 }
 
 const ACTIVE_CONTENT_CSP = "sandbox; default-src 'none'";
 
-function decodeHeader(value: string | null): string {
-  if (!value) return "";
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
+const normalizePath = Option.liftThrowable(normalizeWorkspacePath);
 
-export async function handleFileUpload(
+const decodeComponent = Option.liftThrowable(decodeURIComponent);
+
+const decodeHeader = (value: string | null): string => (value ? Option.getOrElse(decodeComponent(value), () => value) : "");
+
+export const handleFileUpload = Effect.fn("Files.upload")(function* (
   request: Request,
   url: URL,
   env: Env,
   stub: DurableObjectStub<TockDO>,
-): Promise<Response> {
+) {
   const name =
     decodeHeader(request.headers.get("x-file-name")) || url.searchParams.get("name") || "upload.bin";
   const mime = request.headers.get("content-type") || "application/octet-stream";
@@ -44,38 +46,38 @@ export async function handleFileUpload(
     );
   }
 
-  if (env.FILES) {
-    const id = crypto.randomUUID();
+  const r2 = env.FILES;
+  if (r2) {
+    const id = yield* (yield* SecureRandom.SecureRandom).uuidV4();
     const safeName = (name.replace(/[^a-zA-Z0-9._-]/g, "_") || "upload.bin").slice(0, 200);
     const r2Key = `files/${id}/${safeName}`;
     // Always enforce the cap on the actual streamed bytes, never on the
     // declared Content-Length alone (which a client can understate).
-    const capped = await readCappedOr413(request, MAX_FILE_UPLOAD_BYTES);
+    const capped = yield* readCappedOr413(request, MAX_FILE_UPLOAD_BYTES);
     if (!capped.ok) return capped.response;
-    const stored = await env.FILES.put(r2Key, capped.bytes, { httpMetadata: { contentType: mime } });
+    const stored = yield* Effect.promise(() => r2.put(r2Key, capped.bytes, { httpMetadata: { contentType: mime } }));
     const size = stored?.size ?? capped.bytes.byteLength;
-    const meta = await stub.registerR2File({ id, name, mime, size, r2Key, sessionId });
+    const meta = yield* Effect.promise(() => stub.registerR2File({ id, name, mime, size, r2Key, sessionId }));
     return Response.json(meta, { status: 201 });
   }
 
-  const capped = await readCappedOr413(request, MAX_FILE_UPLOAD_BYTES);
+  const capped = yield* readCappedOr413(request, MAX_FILE_UPLOAD_BYTES);
   if (!capped.ok) return capped.response;
-  try {
-    return Response.json(await stub.uploadFile(name, mime, capped.bytes, sessionId), { status: 201 });
-  } catch (error) {
-    const limit = /file_too_large_without_r2_max_(\d+)/.exec(error instanceof Error ? error.message : "");
-    if (!limit) throw error;
-    return Response.json({ ok: false, error: "file_too_large", limit: Number(limit[1]) }, { status: 413 });
-  }
-}
+  const uploaded = yield* Effect.result(attempt(() => stub.uploadFile(name, mime, capped.bytes, sessionId)));
+  if (Result.isSuccess(uploaded)) return Response.json(uploaded.success, { status: 201 });
+  const refused = uploaded.failure.cause;
+  const limit = /file_too_large_without_r2_max_(\d+)/.exec(refused instanceof Error ? refused.message : "");
+  if (!limit) return yield* Effect.die(refused);
+  return Response.json({ ok: false, error: "file_too_large", limit: Number(limit[1]) }, { status: 413 });
+});
 
-export async function handleFileDownload(
+export const handleFileDownload = Effect.fn("Files.download")(function* (
   request: Request,
   fileId: string,
   env: Env,
   stub: DurableObjectStub<TockDO>,
-): Promise<Response> {
-  const found = await stub.getFileMetaOrInline(fileId);
+) {
+  const found = yield* Effect.promise(async () => stub.getFileMetaOrInline(fileId));
   if (!found) return Response.json({ ok: false, error: "not_found" }, { status: 404 });
 
   const total = found.kind === "inline" ? found.bytes.byteLength : found.meta.size;
@@ -103,10 +105,11 @@ export async function handleFileDownload(
     });
   }
 
-  if (found.kind === "r2" && env.FILES) {
+  const r2 = env.FILES;
+  if (found.kind === "r2" && r2) {
     if (parsedRange?.kind === "range") {
       const length = parsedRange.end - parsedRange.start + 1;
-      const obj = await env.FILES.get(found.r2Key, { range: { offset: parsedRange.start, length } });
+      const obj = yield* Effect.promise(() => r2.get(found.r2Key, { range: { offset: parsedRange.start, length } }));
       if (!obj) return Response.json({ ok: false, error: "not_found" }, { status: 404 });
       return new Response(obj.body, {
         status: 206,
@@ -117,12 +120,12 @@ export async function handleFileDownload(
         },
       });
     }
-    const obj = await env.FILES.get(found.r2Key);
+    const obj = yield* Effect.promise(() => r2.get(found.r2Key));
     if (!obj) return Response.json({ ok: false, error: "not_found" }, { status: 404 });
     return new Response(obj.body, { headers: { ...baseHeaders, "content-length": String(total) } });
   }
 
-  const bytes = found.kind === "inline" ? found.bytes : (await stub.getFile(fileId))?.bytes;
+  const bytes = found.kind === "inline" ? found.bytes : (yield* Effect.promise(async () => stub.getFile(fileId)))?.bytes;
   if (!bytes) return Response.json({ ok: false, error: "not_found" }, { status: 404 });
   if (parsedRange?.kind === "range") {
     const slice = bytes.subarray(parsedRange.start, parsedRange.end + 1);
@@ -136,24 +139,21 @@ export async function handleFileDownload(
     });
   }
   return new Response(bytes, { headers: { ...baseHeaders, "content-length": String(total) } });
-}
+});
 
-export async function handleWorkspaceFileDownload(
+export const handleWorkspaceFileDownload = Effect.fn("Files.workspaceDownload")(function* (
   request: Request,
   url: URL,
   stub: DurableObjectStub<TockDO>,
-): Promise<Response> {
+) {
   const rawPath = url.searchParams.get("path");
   if (!rawPath) {
     return Response.json({ ok: false, error: "missing_path" }, { status: 400 });
   }
-  let norm: string;
-  try {
-    norm = normalizeWorkspacePath(rawPath);
-  } catch {
-    return Response.json({ ok: false, error: "invalid_path" }, { status: 400 });
-  }
-  const entry = await stub.readWorkspaceEntry(norm);
+  const normalized = normalizePath(rawPath);
+  if (Option.isNone(normalized)) return Response.json({ ok: false, error: "invalid_path" }, { status: 400 });
+  const norm = normalized.value;
+  const entry = yield* Effect.promise(() => stub.readWorkspaceEntry(norm));
   if (!entry) {
     return Response.json({ ok: false, error: "not_found" }, { status: 404 });
   }
@@ -174,4 +174,4 @@ export async function handleWorkspaceFileDownload(
     return new Response(null, { headers });
   }
   return new Response(bytes, { headers });
-}
+});

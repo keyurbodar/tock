@@ -1,0 +1,439 @@
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ControlPlaneEnv } from "../src/env";
+import worker from "../src/index";
+import { API_TOKEN } from "./fake-outbound";
+import { connect, control, deployEvents, driveUntil, fake, job, jobStub, migrate, parkJobs, testEnv } from "./harness";
+
+beforeAll(migrate);
+
+beforeEach(async () => {
+  await fake({ reset: true });
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await parkJobs();
+});
+
+describe("C5 connect job", () => {
+  it("returns 202 with a job id at once and finishes the deploy as a job, after DNS resolves", async () => {
+    await fake({ nxdomainAnswers: 2 });
+    const { res, ms, body } = await connect("user_fresh", "code-fresh");
+    expect(res.status).toBe(202);
+    expect(body.jobId).toMatch(/^[0-9a-f]{32}$/);
+    expect(ms).toBeLessThan(15_000);
+
+    const { current, seen } = await driveUntil("user_fresh", body.jobId, ["done", "failed"]);
+    expect(current.state).toBe("done");
+    expect(seen).toContain("verifying_reachability/dns_pending");
+    expect(current.backend).toMatchObject({ backendOrigin: "https://yuki.fake-sub.workers.dev", deployedVersion: "0.3.0" });
+    expect(current.backend?.accessKey).toMatch(/^[0-9a-f]{64}$/);
+
+    const calls = await fake();
+    expect(calls.exchanges["code-fresh"]).toBe(1);
+    expect(calls.uploads).toEqual([
+      expect.objectContaining({ worker: "yuki", fresh: true, bindings: expect.arrayContaining(["KIKO_ACCESS_KEY", "VAULT_MASTER_KEY"]) }),
+    ]);
+    expect(calls.deletes).toBe(0);
+
+    const backend = (await (await control("user_fresh", "/api/control/backend")).json()) as { connected: boolean; backend: { accessKey: string } };
+    expect(backend.connected).toBe(true);
+    expect(backend.backend.accessKey).toBe(current.backend?.accessKey);
+  });
+
+  it("spends the OAuth code once: a repeated POST returns the same job", async () => {
+    const first = await connect("user_repeat", "code-repeat");
+    const second = await connect("user_repeat", "code-repeat");
+    expect(second.res.status).toBe(202);
+    expect(second.body.jobId).toBe(first.body.jobId);
+    await driveUntil("user_repeat", first.body.jobId, ["done"]);
+    expect((await fake()).exchanges["code-repeat"]).toBe(1);
+  });
+
+  it("waits in choose_account for a multi-account login and continues after the pick", async () => {
+    await fake({ accounts: 2 });
+    const { body } = await connect("user_multi", "code-multi");
+    const { current } = await driveUntil("user_multi", body.jobId, ["choose_account"]);
+    expect(current.accounts?.map((a) => a.id)).toEqual(["acct1aaaaaaaa", "acct2aaaaaaaa"]);
+    const picked = await control("user_multi", `/api/control/jobs/${body.jobId}/account`, {
+      method: "POST",
+      body: JSON.stringify({ accountId: "acct2aaaaaaaa" }),
+    });
+    expect(picked.status).toBe(200);
+    expect((await driveUntil("user_multi", body.jobId, ["done"])).current.state).toBe("done");
+  });
+
+  it("never deletes an existing Worker: a Durable Object class clash fails with a user fault and resumes on retry", async () => {
+    await fake({ workerExists: true, uploadError: "Cannot apply new-class migration to class 'OwnerDO' (code 10064)" });
+    const { body } = await connect("user_clash", "code-clash");
+    const failed = (await driveUntil("user_clash", body.jobId, ["failed"])).current;
+    expect(failed.step).toBe("uploading");
+    expect(failed.error).toMatchObject({ fault: "user" });
+    expect(failed.error?.message).toContain("Rename or delete it");
+    expect((await fake()).deletes).toBe(0);
+
+    await fake({ uploadError: null });
+    const retried = await control("user_clash", `/api/control/jobs/${body.jobId}/retry`, { method: "POST" });
+    expect(retried.status).toBe(200);
+    expect((await driveUntil("user_clash", body.jobId, ["done"])).current.state).toBe("done");
+    const calls = await fake();
+    expect(calls.exchanges["code-clash"]).toBe(1);
+    expect(calls.uploads).toEqual([expect.objectContaining({ worker: "yuki", fresh: false })]);
+    expect(calls.deletes).toBe(0);
+  });
+
+  it("shows a job only to the user who started it", async () => {
+    const { body } = await connect("user_owner", "code-owner");
+    expect((await control("user_other", `/api/control/jobs/${body.jobId}`)).status).toBe(404);
+  });
+
+  it("refuses requests without a valid Clerk token", async () => {
+    const res = await worker.fetch(new Request("https://app.kiko.works/api/control/backend"), testEnv);
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ ok: false, error: "missing_clerk_token" });
+  });
+
+  it("accepts a RUM batch without auth and refuses malformed ones", async () => {
+    const post = (body: unknown) =>
+      worker.fetch(new Request("https://app.kiko.works/api/control/rum", { method: "POST", body: JSON.stringify(body) }), testEnv);
+    const ok = await post({
+      buildId: "b1",
+      events: [
+        { kind: "mark", name: "shell-painted", ms: 120 },
+        { kind: "connection_failure", reason: "dns_pending", count: 2 },
+      ],
+    });
+    expect(ok.status).toBe(204);
+    expect((await post({ buildId: "b1", events: [{ kind: "mark", name: "made-up", ms: 1 }] })).status).toBe(400);
+  });
+
+  it("records the blocked screens the web app can show: an outdated app and an address that is not a backend", async () => {
+    const points: AnalyticsEngineDataPoint[] = [];
+    const rum = { writeDataPoint: (point?: AnalyticsEngineDataPoint) => void (point && points.push(point)) } as AnalyticsEngineDataset;
+    const body = {
+      buildId: "b2",
+      events: [
+        { kind: "connection_failure", reason: "app_outdated", count: 1 },
+        { kind: "connection_failure", reason: "not_a_backend", count: 3 },
+      ],
+    };
+    const res = await worker.fetch(new Request("https://app.kiko.works/api/control/rum", { method: "POST", body: JSON.stringify(body) }), { ...testEnv, RUM: rum });
+    expect(res.status).toBe(204);
+    expect(points.map(({ indexes, blobs, doubles }) => ({ indexes, reason: blobs?.[1], count: doubles?.[1] }))).toEqual([
+      { indexes: ["b2"], reason: "app_outdated", count: 1 },
+      { indexes: ["b2"], reason: "not_a_backend", count: 3 },
+    ]);
+  });
+});
+
+const EXPIRED_SIGN_IN = "Cloudflare authorization expired. Connect Cloudflare again.";
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const retry = (user: string, jobId: string) => control(user, `/api/control/jobs/${jobId}/retry`, { method: "POST" });
+const pick = (user: string, jobId: string, accountId: string) =>
+  control(user, `/api/control/jobs/${jobId}/account`, { method: "POST", body: JSON.stringify({ accountId }) });
+
+describe("C5 connect job failures", () => {
+  it("fails a login with no Cloudflare account as the user's to fix, and records it", async () => {
+    await fake({ accounts: 0 });
+    const { body } = await connect("user_no_account", "code-no-account");
+    const { current } = await driveUntil("user_no_account", body.jobId, ["failed"]);
+    expect(current).toMatchObject({ step: "exchanging", error: { fault: "user", message: "No Cloudflare account was found for this sign-in." } });
+    expect(await deployEvents("user_no_account")).toEqual([expect.objectContaining({ action: "connect", ok: 0, fault: "user" })]);
+  });
+
+  it("fails as transient while Cloudflare sign-in is down, and never spends the code twice on retry", async () => {
+    await fake({ down: ["oauth"] });
+    const { body } = await connect("user_oauth_job", "code-oauth-job");
+    expect((await driveUntil("user_oauth_job", body.jobId, ["failed"])).current).toMatchObject({ step: "exchanging", error: { fault: "transient" } });
+
+    await fake({ down: [] });
+    expect((await retry("user_oauth_job", body.jobId)).status).toBe(200);
+    expect((await driveUntil("user_oauth_job", body.jobId, ["failed"])).current.error).toEqual({
+      fault: "user",
+      message: "This Cloudflare sign-in was already used. Connect Cloudflare again.",
+    });
+    expect((await fake()).exchanges["code-oauth-job"]).toBeUndefined();
+  });
+
+  it("refreshes a token that is about to expire, and asks to reconnect when the refresh is refused", async () => {
+    await fake({ tokenExpiresIn: 30 });
+    const refreshed = await connect("user_short_token", "code-short-token");
+    expect((await driveUntil("user_short_token", refreshed.body.jobId, ["done", "failed"])).current.state).toBe("done");
+    expect((await fake()).refreshes).toContain("cf-refresh-1");
+
+    await fake({ refreshError: "invalid_grant" });
+    const refused = await connect("user_refused", "code-refused");
+    expect((await driveUntil("user_refused", refused.body.jobId, ["failed"])).current).toMatchObject({
+      step: "exchanging",
+      error: { fault: "user", message: EXPIRED_SIGN_IN },
+    });
+  });
+
+  it("asks to reconnect when the token expires mid-job and Cloudflare gave no refresh token", async () => {
+    await fake({ accounts: 2, tokenExpiresIn: 65, issueRefreshToken: false });
+    const a = (await connect("user_expiring_a", "code-expiring-a")).body.jobId;
+    const b = (await connect("user_expiring_b", "code-expiring-b")).body.jobId;
+    await driveUntil("user_expiring_a", a, ["choose_account"]);
+    await driveUntil("user_expiring_b", b, ["choose_account"]);
+
+    await fake({ down: ["workers-dev"] });
+    await pick("user_expiring_a", a, "acct1aaaaaaaa");
+    expect((await driveUntil("user_expiring_a", a, ["failed"])).current).toMatchObject({ step: "enabling_route", error: { fault: "transient" } });
+
+    await sleep(6_000);
+    await fake({ down: [] });
+    await pick("user_expiring_b", b, "acct1aaaaaaaa");
+    expect((await driveUntil("user_expiring_b", b, ["failed"])).current).toMatchObject({
+      step: "uploading",
+      error: { fault: "user", message: EXPIRED_SIGN_IN },
+    });
+    await retry("user_expiring_a", a);
+    expect((await driveUntil("user_expiring_a", a, ["failed"])).current).toMatchObject({
+      step: "enabling_route",
+      error: { fault: "user", message: EXPIRED_SIGN_IN },
+    });
+  });
+
+  it("fails as transient when workers.dev cannot be enabled, and finishes on retry", async () => {
+    await fake({ down: ["workers-dev"] });
+    const { body } = await connect("user_route", "code-route");
+    expect((await driveUntil("user_route", body.jobId, ["failed"])).current).toMatchObject({ step: "enabling_route", error: { fault: "transient" } });
+    await fake({ down: [] });
+    await retry("user_route", body.jobId);
+    expect((await driveUntil("user_route", body.jobId, ["done"])).current.state).toBe("done");
+    expect((await fake()).workersDev).toEqual({ yuki: true });
+  });
+
+  it("waits in health_pending until the backend answers, then records the connect", async () => {
+    await fake({ unhealthyAnswers: 2 });
+    const { body } = await connect("user_unhealthy", "code-unhealthy");
+    const { current, seen } = await driveUntil("user_unhealthy", body.jobId, ["done", "failed"]);
+    expect(current.state).toBe("done");
+    expect(seen).toContain("verifying_reachability/health_pending");
+    expect(await deployEvents("user_unhealthy")).toEqual([expect.objectContaining({ action: "connect", ok: 1, fault: null })]);
+  });
+
+  it("backs reachability checks off 2 s, 4 s, 8 s, then every 30 s", async () => {
+    await fake({ nxdomainAnswers: 6 });
+    const { body } = await connect("user_backoff", "code-backoff");
+    const stub = jobStub(body.jobId);
+    await driveUntil("user_backoff", body.jobId, ["verifying_reachability"]);
+    const gaps: number[] = [];
+    for (let current = await job("user_backoff", body.jobId); current.state === "verifying_reachability"; current = await job("user_backoff", body.jobId)) {
+      const alarm = await runInDurableObject(stub, (_instance, state) => state.storage.getAlarm());
+      gaps.push((alarm ?? 0) - current.updatedAt);
+      await runDurableObjectAlarm(stub);
+    }
+    expect(gaps.length).toBeGreaterThanOrEqual(4);
+    expect(gaps).toEqual([2_000, 4_000, 8_000, 16_000, 30_000, 30_000].slice(-gaps.length));
+  });
+
+  it("gives up as transient once a backend has not resolved for 10 minutes", async () => {
+    await fake({ nxdomainAnswers: 100 });
+    const { body } = await connect("user_never_resolves", "code-never-resolves");
+    const stub = jobStub(body.jobId);
+    await driveUntil("user_never_resolves", body.jobId, ["verifying_reachability"]);
+    await runInDurableObject(stub, async (_instance, state) => {
+      const stored = (await state.storage.get<{ reachabilityStartedAt: number }>("job"))!;
+      await state.storage.put("job", { ...stored, reachabilityStartedAt: stored.reachabilityStartedAt - 11 * 60_000 });
+    });
+    const { current } = await driveUntil("user_never_resolves", body.jobId, ["failed"]);
+    expect(current).toMatchObject({ step: "verifying_reachability", error: { fault: "transient" } });
+    expect(current.error?.message).toContain("isn’t resolving yet");
+  });
+});
+
+const ACCOUNT = "acct1aaaaaaaa";
+const MB = 1024 * 1024;
+
+interface DeployAnswer {
+  ok: boolean;
+  fault?: string;
+  error?: string;
+  backend?: { backendOrigin: string; accessKey: string; r2Enabled: boolean; maxFileBytes: number; healthy: boolean };
+}
+
+const deploy = async (user: string, body: Record<string, unknown>, deployment?: ControlPlaneEnv) => {
+  const res = await control(user, "/api/control/cloudflare/deploy", { method: "POST", body: JSON.stringify(body) }, deployment);
+  return { status: res.status, body: (await res.json()) as DeployAnswer };
+};
+
+const backend = async (user: string, deployment?: ControlPlaneEnv) => {
+  const res = await control(user, "/api/control/backend", {}, deployment);
+  return { status: res.status, body: (await res.json()) as { ok: boolean; connected?: boolean; error?: string; backend?: { accessKey: string } } };
+};
+
+const firstDeploy = (user: string, extra: Record<string, unknown> = {}, deployment?: ControlPlaneEnv) =>
+  deploy(user, { cfAccessToken: API_TOKEN, accountId: ACCOUNT, timezone: "Asia/Kolkata", ...extra }, deployment);
+
+const probe = async (token: string) => {
+  const res = await control("user_probe", "/api/control/cloudflare/probe-token", { method: "POST", body: JSON.stringify({ cfApiToken: token }) });
+  return { status: res.status, body: (await res.json()) as { ok: boolean; fault?: string; accounts?: unknown[] } };
+};
+
+describe("deploy with a pasted API token", () => {
+  it("stores a reachable backend with a fresh access key, R2 and its workers.dev route on", async () => {
+    const { status, body } = await firstDeploy("user_token");
+    expect(status).toBe(200);
+    expect(body.backend).toMatchObject({ backendOrigin: "https://yuki.fake-sub.workers.dev", r2Enabled: true, maxFileBytes: 100 * MB, healthy: true });
+    expect(body.backend?.accessKey).toMatch(/^[0-9a-f]{64}$/);
+
+    const calls = await fake();
+    expect(calls.uploads).toEqual([
+      expect.objectContaining({ worker: "yuki", fresh: true, bindings: expect.arrayContaining(["KIKO_ACCESS_KEY", "VAULT_MASTER_KEY"]) }),
+    ]);
+    expect(calls.workersDev).toEqual({ yuki: true });
+    expect(calls.buckets).toEqual(["kiko-files"]);
+
+    expect((await backend("user_token")).body).toMatchObject({ connected: true, backend: { accessKey: body.backend?.accessKey } });
+    expect(await deployEvents("user_token")).toEqual([
+      expect.objectContaining({ action: "deploy", ok: 1, fault: null, detail: expect.stringContaining("healthy=true") }),
+    ]);
+  });
+
+  it("gives each user their own access key", async () => {
+    const [a, b] = [await firstDeploy("user_key_a"), await firstDeploy("user_key_b")];
+    expect(a.body.backend?.accessKey).not.toBe(b.body.backend?.accessKey);
+  });
+
+  it("caps files at 4 MB when the account has no R2, and when R2 does not answer", async () => {
+    await fake({ r2Refused: true });
+    expect((await firstDeploy("user_no_r2")).body.backend).toMatchObject({ r2Enabled: false, maxFileBytes: 4 * MB });
+    await fake({ r2Refused: false, down: ["r2"] });
+    expect((await firstDeploy("user_r2_down")).body.backend).toMatchObject({ r2Enabled: false, maxFileBytes: 4 * MB });
+    expect((await fake()).buckets).toEqual([]);
+  });
+
+  it("fails as transient, stores nothing and records why when Cloudflare is down mid-deploy", async () => {
+    for (const [user, outage] of [["user_sub_down", "subdomain"], ["user_wd_down", "workers-dev"]] as const) {
+      await fake({ down: [outage] });
+      const { status, body } = await firstDeploy(user);
+      expect(status).toBe(503);
+      expect(body).toMatchObject({ ok: false, fault: "transient" });
+      expect((await backend(user)).body.connected).toBe(false);
+      expect(await deployEvents(user)).toEqual([expect.objectContaining({ action: "deploy", ok: 0, fault: "transient" })]);
+    }
+  });
+
+  it("reports a missing or broken backend package as a platform fault", async () => {
+    const assets = [
+      async () => new Response("not found", { status: 404 }),
+      async (url: string) => (url.endsWith("manifest.json") ? Response.json({ mainModule: "other.mjs" }) : testEnv.ASSETS.fetch(url)),
+    ];
+    for (const fetch of assets) {
+      const { status, body } = await firstDeploy("user_no_bundle", {}, { ...testEnv, ASSETS: { fetch } as unknown as Fetcher });
+      expect(status).toBe(503);
+      expect(body).toEqual({ ok: false, fault: "platform", error: "Yuki’s backend package is missing from this deploy." });
+    }
+    expect((await fake()).uploads).toEqual([]);
+  });
+});
+
+describe("deploy requests", () => {
+  it("refuses a body that is not a deploy request", async () => {
+    expect(await deploy("user_bad_body", { preferR2: "yes" })).toEqual({ status: 400, body: { ok: false, error: "invalid_body" } });
+  });
+
+  it("refuses a timezone that does not exist as the user's to fix, before spending the code or touching Cloudflare", async () => {
+    const refusal = { ok: false, fault: "user", code: "invalid_timezone", error: expect.stringContaining('"Mars/Olympus_Mons"') };
+    expect(await deploy("user_mars", { cfAccessToken: API_TOKEN, accountId: ACCOUNT, timezone: "Mars/Olympus_Mons" })).toEqual({ status: 400, body: refusal });
+    const connected = await control("user_mars", "/api/control/cloudflare/connect", {
+      method: "POST",
+      body: JSON.stringify({ code: "code-mars", codeVerifier: "verifier", timezone: "Mars/Olympus_Mons" }),
+    });
+    expect({ status: connected.status, body: await connected.json() }).toEqual({ status: 400, body: refusal });
+
+    const calls = await fake();
+    expect(calls.exchanges["code-mars"]).toBeUndefined();
+    expect(calls.uploads).toEqual([]);
+  });
+});
+
+describe("upgrade through the stored Cloudflare grant", () => {
+  it("refreshes the grant, keeps the backend's access key and stores the rotated refresh token", async () => {
+    const first = await firstDeploy("user_upgrade", { cfRefreshToken: "cf-refresh-1" });
+    const upgraded = await deploy("user_upgrade", {});
+    expect(upgraded.status).toBe(200);
+    expect(upgraded.body.backend?.accessKey).toBe(first.body.backend?.accessKey);
+    expect((await deploy("user_upgrade", {})).status).toBe(200);
+
+    const calls = await fake();
+    expect(calls.refreshes).toEqual(["cf-refresh-1", "cf-refresh-2"]);
+    expect(calls.uploads.map((upload) => upload.fresh)).toEqual([true, false, false]);
+    expect((await deployEvents("user_upgrade")).map((event) => [event.action, event.ok])).toEqual([
+      ["deploy", 1],
+      ["upgrade", 1],
+      ["upgrade", 1],
+    ]);
+  });
+
+  it("asks the user to reconnect when Cloudflare revoked the grant", async () => {
+    await firstDeploy("user_revoked", { cfRefreshToken: "cf-refresh-1" });
+    await fake({ refreshError: "invalid_grant" });
+    expect(await deploy("user_revoked", {})).toEqual({ status: 401, body: { ok: false, error: "cf_reconnect_required" } });
+  });
+
+  it("is a transient 503 while Cloudflare sign-in is down", async () => {
+    await firstDeploy("user_oauth_down", { cfRefreshToken: "cf-refresh-1" });
+    await fake({ down: ["oauth"] });
+    const { status, body } = await deploy("user_oauth_down", {});
+    expect(status).toBe(503);
+    expect(body).toMatchObject({ ok: false, fault: "transient" });
+    expect((await fake()).uploads).toHaveLength(1);
+  });
+});
+
+describe("the stored backend record", () => {
+  it("is readable only with the master key it was written under", async () => {
+    await firstDeploy("user_rotated");
+    const rotated = { ...testEnv, CONTROL_PLANE_MASTER_KEY: "another-master-key" };
+    expect(await backend("user_rotated", rotated)).toEqual({ status: 500, body: { ok: false, error: "backend_record_unreadable" } });
+    expect(await deploy("user_rotated", {}, rotated)).toEqual({ status: 500, body: { ok: false, error: "backend_record_unreadable" } });
+  });
+
+  it("is never written without a master key", async () => {
+    const { status, body } = await firstDeploy("user_keyless", {}, { ...testEnv, CONTROL_PLANE_MASTER_KEY: " " });
+    expect(status).toBe(503);
+    expect(body).toEqual({ ok: false, fault: "platform", error: "Could not save your backend. Retry." });
+    expect((await backend("user_keyless")).body.connected).toBe(false);
+  });
+
+  it("is gone after the user disconnects", async () => {
+    await firstDeploy("user_leaving");
+    const res = await control("user_leaving", "/api/control/backend", { method: "DELETE" });
+    expect(await res.json()).toEqual({ ok: true });
+    expect((await backend("user_leaving")).body).toEqual({ ok: true, connected: false, latestVersion: "0.3.0" });
+  });
+});
+
+describe("deploy telemetry", () => {
+  it("never fails a deploy: an event that cannot be written is logged instead", async () => {
+    const lines: string[] = [];
+    for (const method of ["log", "info", "warn", "error"] as const) {
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => void lines.push(args.map(String).join(" ")));
+    }
+    await testEnv.AUTH_DB.exec("ALTER TABLE deploy_events RENAME TO deploy_events_offline");
+    try {
+      expect((await firstDeploy("user_no_telemetry")).status).toBe(200);
+    } finally {
+      await testEnv.AUTH_DB.exec("ALTER TABLE deploy_events_offline RENAME TO deploy_events");
+    }
+    expect(lines.some((line) => line.includes("deploy event not recorded"))).toBe(true);
+  });
+});
+
+describe("probing a pasted API token", () => {
+  it("lists the token's accounts with what each already has", async () => {
+    expect(await probe(` ${API_TOKEN} `)).toEqual({
+      status: 200,
+      body: { ok: true, accounts: [{ id: ACCOUNT, name: "Account 1", subdomain: "fake-sub", r2Enabled: true, existingWorker: false }] },
+    });
+  });
+
+  it("calls a token Cloudflare rejects the user's to fix, and an outage transient", async () => {
+    expect(await probe("not-a-token")).toMatchObject({ status: 400, body: { ok: false, fault: "user" } });
+    await fake({ down: ["accounts"] });
+    expect(await probe(API_TOKEN)).toMatchObject({ status: 400, body: { ok: false, fault: "transient" } });
+  });
+});

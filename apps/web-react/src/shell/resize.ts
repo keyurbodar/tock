@@ -29,14 +29,6 @@ export function holdFrame(owner: string) {
   requestAnimationFrame(() => requestAnimationFrame(stop))
 }
 
-/** A hotkey handler that holds still around its change: the key lands at once, with no motion. */
-export const stillKey =
-  <E>(fn: (event: E) => unknown) =>
-  (event: E) => {
-    holdFrame("hotkey")
-    fn(event)
-  }
-
 /** Window resizes hold still too: held while resize events keep coming, released a beat after the last. */
 export function installLiveResize(quiet = 150) {
   addEventListener(

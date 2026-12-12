@@ -315,3 +315,72 @@ describe("commandDisplayText control characters", () => {
     expect(commandDisplayText(input)).toBe(expected);
   });
 });
+
+describe("commandProgramName (Kiko cases)", () => {
+  it.each([
+    ['& "C:\\Program Files\\nodejs\\node.exe" script.js', "node.exe"],
+    ["& 'C:\\tools\\it''s\\git.exe' status", "git.exe"],
+    ['& "C:\\tools\\g`"it.exe" status', 'g"it.exe'],
+    ["& git status", "git"],
+    ['& "unterminated', null],
+    ["& $exe status", null],
+  ])("names the program PowerShell's call operator runs: %s", (command, program) => {
+    expect(commandProgramName(command)).toBe(program);
+  });
+
+  it.each([
+    ["$out = & git status", "git"],
+    ["$out = git status", "git"],
+    ["$global:items = Get-ChildItem", "Get-ChildItem"],
+    ["$env:FOO = 'bar'; npm test", "npm"],
+    ["$env:FOO = 'bar'", null],
+    ["$h = @{ a = 1; b = 2 }", null],
+    ["$x = 5; npm test", "npm"],
+  ])("reads the program a PowerShell assignment runs: %s", (command, program) => {
+    expect(commandProgramName(command)).toBe(program);
+  });
+
+  it.each([
+    ["GIT=git; $GIT status", "git"],
+    ["GIT=/usr/bin/git; ${GIT} status", "git"],
+    ['ARR=(npm run); "${ARR[@]}" test', "npm"],
+    ["export NPM=npm; $NPM test", "npm"],
+    ["NPM=npm; FOO=1 $NPM test", "npm"],
+    ["NPM=npm; > out.txt $NPM test", "npm"],
+    ["NPM=npm; 2>&1 $NPM test", "npm"],
+    ["NPM=npm; unset NPM; $NPM test", null],
+    ['NPM="npm run"; $NPM test', null],
+    ["NPM=$(which npm); $NPM test", null],
+    ["if true; then NPM=npm; fi; $NPM test", null],
+    ["$UNKNOWN test", null],
+  ])("resolves a variable set to a literal program earlier in the script: %s", (command, program) => {
+    expect(commandProgramName(command)).toBe(program);
+  });
+
+  it.each([
+    ["> out.txt git status", "git"],
+    ["2> err.txt npm test", "npm"],
+    [">out.txt npm test", "npm"],
+    ['<<<"input" cat', "cat"],
+    ["nohup > log.txt npm start", "npm"],
+    ["exec 2>&1 npm test", "npm"],
+    [": > out.txt; npm test", "npm"],
+    ["> out.txt", null],
+    ["FOO=1 > out.txt", null],
+  ])("skips redirections before the program: %s", (command, program) => {
+    expect(commandProgramName(command)).toBe(program);
+  });
+
+  it.each([
+    [": <<'EOF'\nignored; rm -rf /\nEOF\nnpm test", "npm"],
+    [": <<-EOF\n\tignored\n\tEOF\nnpm test", "npm"],
+    [': << "END"\nfoo\nEND\nnpm test', "npm"],
+    [": <<E\\OF\nx\nEOF\nnpm test", "npm"],
+    [": <<EOF;\nx\nEOF\nnpm test", "npm"],
+    [": <<EOF\nfoo\nEOF", null],
+    [": <<\nnpm test", null],
+    [": <<'EOF\nnpm test", null],
+  ])("skips a heredoc's body to the next command: %j", (command, program) => {
+    expect(commandProgramName(command)).toBe(program);
+  });
+});

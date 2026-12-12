@@ -5,8 +5,14 @@ import { join } from "node:path"
 import react from "@vitejs/plugin-react"
 import tailwind from "@tailwindcss/vite"
 import { defineConfig, type Plugin } from "vite"
+import { serviceWorker } from "./vite/service-worker"
+import { asyncAppStylesheet, bootClosureReport, chunkCycleGuard, dropUnreferencedAssets, earlyHintsHeaders } from "./vite/build-guards"
 
 const WORDS_WASM_FILE = fileURLToPath(new URL("../../packages/client/node_modules/@pierre/words/dist/words.wasm", import.meta.url))
+
+/** t3code's floor: the first releases with regex lookbehind (Safari 16.4) and the CSS the theme uses. index.html shows an
+ * "update your browser" screen below it instead of a blank page. */
+const BROWSER_TARGET = ["chrome111", "edge111", "firefox114", "safari16.4", "ios16.4"]
 
 const fixturesEnabled = process.env.VITE_FIXTURES === "1" || process.env.VITE_FIXTURES === "true"
 
@@ -78,10 +84,7 @@ function preloadFonts(): Plugin {
         const existingHrefs = new Set(
           [...html.matchAll(/\bhref="\/([^"]+)"/g)].map((match) => match[1]!),
         )
-        const fontPatterns = [
-          /AlloVariable-[\w-]+\.woff2$/,
-          /source-serif-4-latin-wght-normal-[\w-]+\.woff2$/,
-        ]
+        const fontPatterns = [/allo-latin-[\w-]{8}\.woff2$/]
         const fonts = fontPatterns
           .map((pattern) => bundleFiles.find((file) => pattern.test(file)))
           .filter((file): file is string => Boolean(file) && !existingHrefs.has(file))
@@ -105,7 +108,21 @@ export default defineConfig(({ command }) => {
       wordsWasmUrl(),
       inlineBootLogo(),
       preloadFonts(),
+      ...(command === "build" && !fixturesEnabled
+        ? [
+            serviceWorker({
+              buildId: webBuildId,
+              reportFile: join(import.meta.dirname, "node_modules/.cache/kiko-web/boot-closure.json"),
+              outDir: join(import.meta.dirname, "dist"),
+            }),
+          ]
+        : []),
       ...(command === "build" ? [emitBuildMeta(webBuildId)] : []),
+      chunkCycleGuard(),
+      dropUnreferencedAssets(),
+      bootClosureReport(join(import.meta.dirname, "node_modules/.cache/kiko-web/boot-closure.json")),
+      earlyHintsHeaders(join(import.meta.dirname, "dist")),
+      asyncAppStylesheet(),
     ...(fixturesEnabled
       ? [
           {
@@ -181,8 +198,10 @@ export default defineConfig(({ command }) => {
     }),
     tailwind(),
   ],
+  oxc: { target: BROWSER_TARGET },
   resolve: {
     alias: {
+      ...(fixturesEnabled ? { "~/backend/connection-layer": join(import.meta.dirname, "src/fixtures/connection.ts") } : {}),
       "~": join(import.meta.dirname, "src"),
       "@pierre/words/core": fileURLToPath(new URL("../../packages/client/node_modules/@pierre/words/dist/core.js", import.meta.url)),
     },
@@ -195,18 +214,18 @@ export default defineConfig(({ command }) => {
     },
   },
   build: {
-    target: "es2024",
+    target: BROWSER_TARGET,
     cssCodeSplit: true,
     assetsInlineLimit: 0,
     rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes("node_modules/shiki")) return "shiki"
-          if (id.includes("node_modules/pdfjs-dist")) return "pdfjs"
-          if (id.includes("node_modules/@tiptap") || id.includes("node_modules/prosemirror")) return "tiptap"
-        },
+        // The transcript's virtual list is a large vendor only the lazy thread route uses: its own chunk keeps
+        // ThreadScreen within its budget and stays cached across deploys. Only the list's own modules move.
+        codeSplitting: {
+          groups: [{ name: "legend-list", test: /node_modules[\\/]@legendapp[\\/]list/, includeDependenciesRecursively: false }],
         },
       },
     },
+  },
   }
 })

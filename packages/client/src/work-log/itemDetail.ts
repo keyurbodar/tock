@@ -1,3 +1,4 @@
+import * as Predicate from "effect/Predicate";
 import type {
   AssetResource,
   OrchestrationV2FileSearchResult,
@@ -14,12 +15,8 @@ import * as DateTime from "effect/DateTime";
 
 const MAX_TEXT_BLOCK_DEPTH = 4;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function isSummarizedValue(value: unknown): boolean {
-  return isRecord(value) && value.truncated === true && typeof value.summary === "string";
+  return Predicate.isObject(value) && value.truncated === true && typeof value.summary === "string";
 }
 
 function textFromBlocks(
@@ -35,11 +32,11 @@ function textFromBlocks(
       ? parts.filter((part) => part !== "").join("\n")
       : null;
   }
-  if (!isRecord(value)) return null;
+  if (!Predicate.isObject(value)) return null;
   if (value.type === "text" && typeof value.text === "string") return value.text;
   if (value.type === "image") return imageBlocks.includes(value) ? "" : "[image]";
   if (value.type === "resource_link" && typeof value.uri === "string") return value.uri;
-  if (value.type === "resource" && isRecord(value.resource)) {
+  if (value.type === "resource" && Predicate.isObject(value.resource)) {
     const resource = value.resource;
     if (typeof resource.text === "string") return resource.text;
     if (typeof resource.uri === "string") return resource.uri;
@@ -50,7 +47,7 @@ function textFromBlocks(
   if (keys.length === 2 && keys.includes("content") && keys.includes("structuredContent")) {
     const text = textFromBlocks(value.content, depth + 1, imageBlocks);
     const images = Array.isArray(value.content)
-      ? value.content.filter((block) => isRecord(block) && block.type === "image")
+      ? value.content.filter((block) => Predicate.isObject(block) && block.type === "image")
       : [];
     const structured = formatJsonValue(value.structuredContent);
     if (structured !== null && (images.length > 0 || !text?.trim())) {
@@ -129,7 +126,7 @@ function formatToolValue(
   previewedImageBlocks = toolOutputImageBlocks(value),
 ): string | null {
   if (value === undefined || value === null) return null;
-  if (hasImagePreview && isRecord(value) && value.type === "image") return null;
+  if (hasImagePreview && Predicate.isObject(value) && value.type === "image") return null;
   const text = textFromBlocks(value, 0, previewedImageBlocks);
   if (text !== null) return text.trim() ? prettyJsonText(text) : null;
   return formatJsonValue(value);
@@ -148,7 +145,7 @@ export function toolCallLines(input: {
     return { command: command || null, args: null, argsText: null };
   }
   const args = input.args;
-  if (isRecord(args) && !isSummarizedValue(args)) {
+  if (Predicate.isObject(args) && !isSummarizedValue(args)) {
     const entries = Object.entries(args).flatMap(
       ([key, value]): Array<readonly [string, string]> => {
         if (value === undefined) return [];
@@ -187,27 +184,16 @@ export function turnItemDetailRevision(item: OrchestrationV2TurnItem): string {
   return LIVE_TURN_ITEM_STATUSES.has(item.status) ? "live" : DateTime.formatIso(item.updatedAt);
 }
 
-export function turnItemNeedsDetailFetch(item: OrchestrationV2TurnItem): boolean {
-  switch (item.type) {
-    case "command_execution":
-      return item.outputOmitted === true;
-    case "dynamic_tool":
-      return item.outputOmitted === true || isSummarizedValue(item.input);
-    default:
-      return false;
-  }
-}
-
 // App calls store the provider result beside the app reference; its images get no preview.
 function dynamicToolOutputText(
   item: Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>,
 ): string | null {
   const output = item.output;
-  if (!isRecord(output) || !(MCP_APP_OUTPUT_KEY in output) || !("result" in output)) {
+  if (!Predicate.isObject(output) || !(MCP_APP_OUTPUT_KEY in output) || !("result" in output)) {
     return formatToolValue(output, item.viewedImagePath !== undefined);
   }
   const result = output.result;
-  return formatToolValue(isRecord(result) ? mcpToolResultOutput(result) : result, false, []);
+  return formatToolValue(Predicate.isObject(result) ? mcpToolResultOutput(result) : result, false, []);
 }
 
 export interface FileSearchResultGroup {

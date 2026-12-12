@@ -1,6 +1,7 @@
+import { Cancel01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import type { ComponentProps, HTMLAttributes, ReactNode } from "react"
 import { Dialog as BaseDialog } from "@base-ui/react/dialog"
-import { X } from "lucide-react"
 import { cn } from "~/lib/utils"
 import { buttonClass, type ButtonSize } from "./button"
 import { ScrollArea } from "./scroll-area"
@@ -20,15 +21,10 @@ export const DIALOG_MOBILE_SHEET_CLASS =
 export const Dialog = BaseDialog.Root
 export type DialogProps = ComponentProps<typeof BaseDialog.Root>
 
-export const DialogTrigger = BaseDialog.Trigger
 export type DialogTriggerProps = ComponentProps<typeof BaseDialog.Trigger>
 
 export const DialogClose = BaseDialog.Close
 export type DialogCloseProps = ComponentProps<typeof BaseDialog.Close>
-
-export const DialogPortal = BaseDialog.Portal
-export const DialogBackdrop = BaseDialog.Backdrop
-export const DialogViewport = BaseDialog.Viewport
 
 export interface DialogPopupProps extends Omit<ComponentProps<typeof BaseDialog.Popup>, "className"> {
   className?: string
@@ -80,7 +76,7 @@ export function DialogPopup({
                 "absolute top-3.5 end-3.5 rounded-[var(--yk-radius-pill)]",
               )}
             >
-              <X className="size-3.5" />
+              <AppIcon icon={Cancel01Icon} className="size-3.5" />
             </BaseDialog.Close>
           )}
         </BaseDialog.Popup>

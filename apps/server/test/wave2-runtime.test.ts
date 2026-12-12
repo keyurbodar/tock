@@ -1,68 +1,75 @@
+import * as Clock from "effect/Clock";
+import type { Plugins } from "../src/mcp/Plugins.js";
+import * as Effect from "effect/Effect";
 import { env, runInDurableObject } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { CompactionTask, ToolTask, type HookRegistration } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
-import type { EmailStore } from "../src/channels/email.js";
-import type { ThreadIds } from "../src/channels/threads.js";
-import { DjsRuntime } from "../src/runtime/djs.js";
-import type { DeliverableStore } from "../src/storage/deliverables.js";
-import type { TaskStore } from "../src/storage/tasks.js";
-import type { McpHub } from "../src/mcp/hub.js";
-import type { UnifiedMemory } from "../src/memory/store.js";
-import type { SkillStore } from "../src/memory/skills.js";
-import type { FileStore } from "../src/files/store.js";
-import type { SettingsStore } from "../src/storage/settings.js";
-import type { SurfaceStore } from "../src/storage/surfaces.js";
-import type { HtmlVisualStore } from "../src/storage/visuals.js";
-import { MAX_WORKSPACE_FILE_BYTES, type WorkspaceStore } from "../src/files/workspace.js";
-import {
-  UPDATE_AFTER_MS,
-  type ExecutionGuards,
-} from "../src/lib/guards.js";
+import { memoryRuntime, filesOf } from "./support/domain.js";
+import type { Email } from "../src/channels/Email.js";
+import type { Threads } from "../src/channels/Threads.js";
+import * as Djs from "../src/runtime/Djs.js";
+import { Mcp } from "../src/mcp/Mcp.js";
+import * as Layer from "effect/Layer";
+import type { Deliverables } from "../src/storage/Deliverables.js";
+import type { Tasks } from "../src/storage/Tasks.js";
+import type { Memory } from "../src/memory/Memory.js";
+import type { Skills } from "../src/memory/Skills.js";
+import type { Files } from "../src/files/Files.js";
+import type { Settings } from "../src/storage/Settings.js";
+import type { DomainRuntime } from "./support/domain.js";
+import type { Surfaces } from "../src/storage/Surfaces.js";
+import type { Visuals } from "../src/storage/Visuals.js";
+import { MAX_WORKSPACE_FILE_BYTES, type Workspace } from "../src/files/Workspace.js";
+import { UPDATE_AFTER_MS, Guards } from "../src/runtime/Guards.js";
 import { spillToolResult } from "../src/runtime/spillover.js";
 import { isBackgroundReadOnlyViolation } from "../src/runtime/resilience.js";
-import { SubagentPool, type SubagentStatusEvent } from "../src/runtime/subagents.js";
+import { type Subagents, type SubagentStatusEvent } from "../src/runtime/Subagents.js";
+import { subagentsWith } from "./support/domain.js";
 import { createKikoExtension, type KikoToolsDeps } from "../src/runtime/tools/index.js";
-import type { PipelineRunRecord, PipelineStore } from "../src/automation/pipelines.js";
-import type { RoutineStore } from "../src/automation/routines.js";
-import type { Vault } from "../src/security/vault.js";
-import type { KikoContext } from "../src/do/context.js";
-import { nameThread } from "../src/do/session-ops.js";
+import type { PipelineRunRecord, Pipelines } from "../src/automation/Pipelines.js";
+import type { Routines } from "../src/automation/Routines.js";
+import type { Vault } from "../src/storage/Vault.js";
+import { kikoToolsDeps, type KikoContext } from "../src/do/context.js";
+import type { DoRuntime } from "../src/do/runtime.js";
+import { SessionOps } from "../src/do/SessionOps.js";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
 
 const testEnv = env as unknown as Env;
 
 interface DOInternals {
-  memory: UnifiedMemory;
-  vault: Vault;
-  guards: ExecutionGuards;
-  mcp: McpHub;
-  subagents: SubagentPool;
-  settingsStore: SettingsStore;
-  routines: RoutineStore;
-  files: FileStore;
-  skills: SkillStore;
-  workspace: WorkspaceStore;
-  surfaces: SurfaceStore;
-  visuals: HtmlVisualStore;
-  tasks: TaskStore;
-  deliverables: DeliverableStore;
-  djs: DjsRuntime;
-  threads: ThreadIds;
-  emails: EmailStore;
-  pipelines: PipelineStore;
+  plugins: Plugins["Service"];
+  memory: Memory["Service"];
+  vault: Vault["Service"];
+  guards: Guards["Service"];
+  mcp: Mcp["Service"];
+  subagents: Subagents["Service"];
+  settingsStore: Settings["Service"];
+  domain: DomainRuntime;
+  routines: Routines["Service"];
+  files: Files["Service"];
+  skills: Skills["Service"];
+  workspace: Workspace["Service"];
+  surfaces: Surfaces["Service"];
+  visuals: Visuals["Service"];
+  tasks: Tasks["Service"];
+  deliverables: Deliverables["Service"];
+  djs: Djs.Djs["Service"];
+  threads: Threads["Service"];
+  emails: Email["Service"];
+  pipelines: Pipelines["Service"];
 }
 
-function makeDeps(
-  doInst: DOInternals,
-  overrides: Partial<KikoToolsDeps> = {},
-): KikoToolsDeps {
+function makeDeps(doInst: DOInternals, overrides: Partial<KikoToolsDeps> = {}): KikoToolsDeps {
   return {
+    ...kikoToolsDeps((doInst as unknown as { kikoCtx: KikoContext }).kikoCtx),
     memory: doInst.memory,
     vault: doInst.vault,
     guards: doInst.guards,
     mcp: doInst.mcp,
     subagents: doInst.subagents,
+    plugins: doInst.plugins,
+    domain: doInst.domain,
     settings: doInst.settingsStore,
     routines: doInst.routines,
     files: doInst.files,
@@ -72,62 +79,60 @@ function makeDeps(
     visuals: doInst.visuals,
     tasks: doInst.tasks,
     djs: doInst.djs,
-    getLastUserQuery: () => "",
+    getLastUserQuery: () => Effect.succeed(""),
     isBackgroundSession: () => false,
-    getChannelForSession: () => undefined,
-    listChannels: () => doInst.threads.list(),
-    createChannel: async (input) => ({ channelId: "ch-new", title: input.title }),
-    postToChannel: async (channelId) => ({ ok: true, channelId }),
-    readChannelHistory: async () => [],
-    searchHistory: async () => [],
-    sendEmail: async () => ({ ok: true, messageId: "<sent@kiko.test>" }),
-    replyEmail: async () => ({ ok: true, messageId: "<reply@kiko.test>" }),
-    listPipelines: () => doInst.pipelines.list(),
-    runPipeline: async (pipelineId) =>
-      ({
+    getChannelForSession: () => Effect.undefined,
+    listChannels: () => Effect.sync(() => doInst.domain.runSync(doInst.threads.list())),
+    createChannel: (input) => Effect.sync(() => ({ channelId: "ch-new", title: input.title })),
+    postToChannel: (channelId) => Effect.sync(() => ({ ok: true, channelId })),
+    readChannelHistory: () => Effect.succeed([]),
+    searchHistory: () => Effect.succeed([]),
+    sendEmail: () => Effect.sync(() => ({ ok: true, messageId: "<sent@kiko.test>" })),
+    replyEmail: () => Effect.sync(() => ({ ok: true, messageId: "<reply@kiko.test>" })),
+    listPipelines: () => Effect.sync(() => doInst.domain.runSync(doInst.pipelines.list())),
+    runPipeline: (pipelineId) => Effect.map(Clock.currentTimeMillis, (now) => ({
         id: "run-1",
         pipelineId,
         status: "done",
         currentStep: 1,
         steps: [],
         inputText: "",
-        startedAt: Date.now(),
-        endedAt: Date.now(),
+        startedAt: now,
+        endedAt: now,
         error: null,
-      }) satisfies PipelineRunRecord,
-    resumePipeline: async (runId) =>
-      ({
+      }) satisfies PipelineRunRecord),
+    resumePipeline: (runId) => Effect.map(Clock.currentTimeMillis, (now) => ({
         id: runId,
         pipelineId: "pipe-1",
         status: "done",
         currentStep: 2,
         steps: [],
         inputText: "",
-        startedAt: Date.now(),
-        endedAt: Date.now(),
+        startedAt: now,
+        endedAt: now,
         error: null,
-      }) satisfies PipelineRunRecord,
-    onSurfaceUpdated: () => {},
-    onTaskUpdated: () => {},
-    notifyOwner: async () => ({ delivered: true, queued: false, urgency: "normal" }),
-    scheduleFollowup: async () => "sched-1",
-    listFollowups: async () => [],
-    cancelFollowup: async () => false,
-    listWebhooks: async () => [],
-    upsertWebhook: async (input) => ({
+      }) satisfies PipelineRunRecord),
+    onSurfaceUpdated: () => Effect.void,
+    onTaskUpdated: () => Effect.void,
+    notifyOwner: () => Effect.sync(() => ({ delivered: true, queued: false, urgency: "normal" })),
+    scheduleFollowup: () => Effect.succeed("sched-1"),
+    listFollowups: () => Effect.succeed([]),
+    cancelFollowup: () => Effect.succeed(false),
+    listWebhooks: () => Effect.succeed([]),
+    upsertWebhook: (input) => Effect.map(Clock.currentTimeMillis, (now) => ({
       id: input.id,
       name: input.name ?? input.id,
       secretName: input.secretName ?? `webhook_${input.id}`,
       filterScript: input.filterScript ?? null,
       channelId: input.channelId ?? null,
       enabled: input.enabled ?? true,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    }),
-    deleteWebhook: async () => false,
-    listWebhookErrors: async () => [],
-    onAsk: () => {},
-    describeMention: () => null,
+      createdAt: now,
+      updatedAt: now,
+    })),
+    deleteWebhook: () => Effect.succeed(false),
+    listWebhookErrors: () => Effect.succeed([]),
+    onAsk: () => Effect.void,
+    describeMention: () => Effect.succeed(null),
     ...overrides,
   };
 }
@@ -144,37 +149,36 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const doInst = instance as unknown as DOInternals;
       const called: Array<{ server: string; tool: string }> = [];
 
-      const djs = new DjsRuntime({
-        vault: doInst.vault,
-        memory: doInst.memory,
-        guards: doInst.guards,
-        files: doInst.files,
-        workspace: doInst.workspace,
-        notifyOwner: async () => ({ delivered: true, queued: false, urgency: "normal" }),
-        scheduleFollowup: async () => "sched-1",
-        callMcpTool: async (server, tool) => {
-          called.push({ server, tool });
-          return { ok: true, server, tool };
-        },
-        isMcpToolReadOnly: async (_server, tool) => {
-          await Promise.resolve();
-          return tool === "list_items";
-        },
+      const realMcp = doInst.domain.runSync(Mcp);
+      const fakeMcp = Mcp.of({
+        ...realMcp,
+        callTool: (server, tool) =>
+          Effect.sync(() => {
+            called.push({ server, tool });
+            return { ok: true, server, tool };
+          }),
+        isToolReadOnly: (_server, tool) => Effect.yieldNow.pipe(Effect.as(tool === "list_items")),
       });
+      const djs = doInst.domain.runSync(
+        Effect.provide(
+          Djs.Djs,
+          Layer.fresh(Djs.layer).pipe(Layer.provide(Layer.succeed(Mcp, fakeMcp))),
+        ),
+      );
 
-      const blocked = await djs.runCode(
-        `return await kiko.callMcp("crm", "delete_customer", { id: "c1" });`,
-        {},
-        { readOnly: true },
+      const blocked = await doInst.domain.runPromise(
+        djs.runCode(
+          `return await kiko.callMcp("crm", "delete_customer", { id: "c1" });`,
+          {},
+          { readOnly: true },
+        ),
       );
       expect(blocked.ok).toBe(false);
       expect(blocked.error).toContain("background_read_only");
       expect(called).toHaveLength(0);
 
-      const allowed = await djs.runCode(
-        `return await kiko.callMcp("crm", "list_items", {});`,
-        {},
-        { readOnly: true },
+      const allowed = await doInst.domain.runPromise(
+        djs.runCode(`return await kiko.callMcp("crm", "list_items", {});`, {}, { readOnly: true }),
       );
       expect(allowed.ok).toBe(true);
       expect(called).toEqual([{ server: "crm", tool: "list_items" }]);
@@ -185,19 +189,24 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w6-tool-diet@test"));
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
-      const sentEmails: Array<{ to: string; subject: string; body: string; inReplyTo?: string | null }> = [];
+      const sentEmails: Array<{
+        to: string;
+        subject: string;
+        body: string;
+        inReplyTo?: string | null;
+      }> = [];
       const repliedEmails: Array<{ emailId?: string; body: string }> = [];
 
       const ext = createKikoExtension(
         makeDeps(doInst, {
-          sendEmail: async (input) => {
+          sendEmail: (input) => Effect.sync(() => {
             sentEmails.push(input);
             return { ok: true, messageId: "<m-send@kiko.test>" };
-          },
-          replyEmail: async (input) => {
+          }),
+          replyEmail: (input) => Effect.sync(() => {
             repliedEmails.push({ emailId: input.emailId, body: input.body });
             return { ok: true, messageId: "<m-reply@kiko.test>" };
-          },
+          }),
         }),
       );
 
@@ -231,6 +240,8 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         "pipeline_run",
         "pipeline_resume",
         "memory_topics",
+        "memory_save",
+        "save_skill",
         "memory_delete_topic",
         "memory_reset",
         "mcp_watch_event",
@@ -296,18 +307,35 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       );
       expect(JSON.parse(firstText(pipeResumeRes)).id).toBe("run-9");
 
-      doInst.memory.applyBatch({
-        addItems: [
-          { kind: "fact", topic: "projects", content: "Kiko Wave 2" },
-          { kind: "preference", topic: "preferences", content: "Concise replies" },
-        ],
-      });
+      const saveRes = await toolByName("memory_manage").execute(
+        { action: "save", kind: "fact", topic: "projects", content: "Kiko Wave 2" } as never,
+        api,
+        BACKGROUND_CONTEXT,
+      );
+      expect(saveRes.isError).not.toBe(true);
+      const skillRes = await toolByName("memory_manage").execute(
+        {
+          action: "save_skill",
+          name: "weekly-report",
+          description: "Draft the weekly report",
+          bodyMd: "# Weekly report",
+        } as never,
+        api,
+        BACKGROUND_CONTEXT,
+      );
+      expect(JSON.parse(firstText(skillRes))).toMatchObject({ saved: true, name: "weekly-report" });
+      doInst.domain.runSync(
+        doInst.memory.applyBatch({
+          addItems: [{ kind: "preference", topic: "preferences", content: "Concise replies" }],
+        }),
+      );
       const topicsRes = await toolByName("memory_manage").execute(
         { action: "topics" } as never,
         api,
         BACKGROUND_CONTEXT,
       );
-      const topics = (JSON.parse(firstText(topicsRes)) as { topics: Array<{ topic: string }> }).topics;
+      const topics = (JSON.parse(firstText(topicsRes)) as { topics: Array<{ topic: string }> })
+        .topics;
       expect(topics.map((t) => t.topic)).toContain("projects");
 
       const delTopicRes = await toolByName("memory_manage").execute(
@@ -371,25 +399,38 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       expect(badDeleteTopic).toMatchObject({ isError: true });
       expect(firstText(badDeleteTopic)).toContain("channel_scope_unsupported_for_delete_topic");
 
-      expect(await isBackgroundReadOnlyViolation("file_read", {}, async () => true)).toBeNull();
-      expect(await isBackgroundReadOnlyViolation("task_list", {}, async () => true)).toBeNull();
-      expect(await isBackgroundReadOnlyViolation("send_email", { body: "x" }, async () => true)).toContain(
-        "background_read_only",
-      );
+      expect(await Effect.runPromise(isBackgroundReadOnlyViolation("file_read", {}, () => Effect.succeed(true)))).toBeNull();
+      expect(await Effect.runPromise(isBackgroundReadOnlyViolation("task_list", {}, () => Effect.succeed(true)))).toBeNull();
       expect(
-        await isBackgroundReadOnlyViolation("memory_manage", { action: "reset" }, async () => true),
+        await Effect.runPromise(isBackgroundReadOnlyViolation("send_email", { body: "x" }, () => Effect.succeed(true))),
       ).toContain("background_read_only");
       expect(
-        await isBackgroundReadOnlyViolation("memory_manage", { action: "topics" }, async () => true),
+        await Effect.runPromise(isBackgroundReadOnlyViolation("memory_manage", { action: "reset" }, () => Effect.succeed(true))),
+      ).toContain("background_read_only");
+      expect(
+        await Effect.runPromise(isBackgroundReadOnlyViolation(
+          "memory_manage",
+          { action: "topics" },
+          () => Effect.succeed(true),
+        )),
       ).toBeNull();
 
       const chDeliverable = crypto.randomUUID();
       const extWithChannel = createKikoExtension(
         makeDeps(doInst, {
-          getChannelForSession: (cid) =>
-            cid === "sess-ch-deliv"
-              ? { threadId: chDeliverable, config: { brief: null, emailAlias: null, allowedMcp: null, allowedSkills: null, model: null, thinkingLevel: null } }
-              : undefined,
+          getChannelForSession: (cid) => Effect.succeed(cid === "sess-ch-deliv"
+              ? {
+                  threadId: chDeliverable,
+                  config: {
+                    brief: null,
+                    emailAlias: null,
+                    allowedMcp: null,
+                    allowedSkills: null,
+                    model: null,
+                    thinkingLevel: null,
+                  },
+                }
+              : undefined),
         }),
       );
       const codemode = extWithChannel.tools?.find((t) => t.name === "codemode");
@@ -402,7 +443,9 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         BACKGROUND_CONTEXT,
       );
       expect(delivRun).not.toMatchObject({ isError: true });
-      expect(doInst.deliverables.list({ channelId: chDeliverable })).toHaveLength(1);
+      expect(
+        doInst.domain.runSync(doInst.deliverables.list({ channelId: chDeliverable })),
+      ).toHaveLength(1);
     });
   });
 
@@ -410,7 +453,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w6-prompt-cache@test"));
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
-      doInst.memory.applyBatch({ coreContent: "Owner is building Kiko." });
+      doInst.domain.runSync(doInst.memory.applyBatch({ coreContent: "Owner is building Kiko." }));
 
       const ext = createKikoExtension(makeDeps(doInst));
       const sectionKeys = (ext.sections ?? []).map((s) => s.key);
@@ -429,7 +472,9 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const ownerBefore = await ext.sections![1]!.render(input, BACKGROUND_CONTEXT);
       const activeBefore = await ext.sections![2]!.render(input, BACKGROUND_CONTEXT);
 
-      doInst.tasks.propose({ title: "New urgent task after turn 1", status: "working" });
+      doInst.domain.runSync(
+        doInst.tasks.propose({ title: "New urgent task after turn 1", status: "working" }),
+      );
 
       const staticAfter = await ext.sections![0]!.render(input, BACKGROUND_CONTEXT);
       const ownerAfter = await ext.sections![1]!.render(input, BACKGROUND_CONTEXT);
@@ -445,48 +490,69 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
 
   it("runs async hybrid recall in kiko_recall (preferring renderQueryRecallHybrid when present, else searchHybrid)", async () => {
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w6-async-recall@test"));
-    await runInDurableObject(stub, async (instance) => {
+    await runInDurableObject(stub, async (instance, state) => {
       const doInst = instance as unknown as DOInternals;
-      doInst.memory.applyBatch({
-        addItems: [{ kind: "decision", content: "Use Cloudflare Durable Objects for Kiko storage." }],
-      });
+      doInst.domain.runSync(
+        doInst.memory.applyBatch({
+          addItems: [
+            { kind: "decision", content: "Use Cloudflare Durable Objects for Kiko storage." },
+          ],
+        }),
+      );
 
       const extFallback = createKikoExtension(
         makeDeps(doInst, {
-          getLastUserQuery: () => "Cloudflare storage decision",
+          getLastUserQuery: () => Effect.succeed("Cloudflare storage decision"),
         }),
       );
       const recallSection = extFallback.sections?.find((s) => s.key === "kiko_recall");
       expect(recallSection).toBeDefined();
 
-      const fallbackText = await recallSection!.render({ conversationId: "sess-r1" } as never, BACKGROUND_CONTEXT);
+      const fallbackText = await recallSection!.render(
+        { conversationId: "sess-r1" } as never,
+        BACKGROUND_CONTEXT,
+      );
       expect(String(fallbackText)).toContain("## Relevant Memory");
       expect(String(fallbackText)).toContain("Cloudflare Durable Objects");
 
-      const customMemory = Object.assign(Object.create(doInst.memory) as UnifiedMemory, {
-        async renderQueryRecallHybrid(query: string) {
-          return `## Relevant Memory\n- (fact, global) hybrid-hit:${query}`;
-        },
+      const customMemory = Object.assign(Object.create(doInst.memory) as Memory["Service"], {
+        renderQueryRecallHybrid: (query: string) =>
+          Effect.succeed(`## Relevant Memory\n- (fact, global) hybrid-hit:${query}`),
       });
       const extHybrid = createKikoExtension(
         makeDeps(doInst, {
           memory: customMemory,
-          getLastUserQuery: () => "semantic query",
+          getLastUserQuery: () => Effect.succeed("semantic query"),
         }),
       );
       const hybridSection = extHybrid.sections?.find((s) => s.key === "kiko_recall");
-      const hybridText = await hybridSection!.render({ conversationId: "sess-r2" } as never, BACKGROUND_CONTEXT);
+      const hybridText = await hybridSection!.render(
+        { conversationId: "sess-r2" } as never,
+        BACKGROUND_CONTEXT,
+      );
       expect(hybridText).toBe("## Relevant Memory\n- (fact, global) hybrid-hit:semantic query");
 
-      const failingHybridMemory = Object.assign(Object.create(doInst.memory) as UnifiedMemory, {
-        async searchHybrid() {
-          throw new Error("embedder_unavailable");
-        },
+      const failing = memoryRuntime(state, async () => {
+        throw new Error("embedder_unavailable");
       });
+      // An embedded item makes hybrid recall ask the embedder for the query vector.
+      failing.runtime.runSync(
+        failing.memory.applyBatch({
+          addItems: [
+            {
+              kind: "fact",
+              topic: "projects",
+              content: "Cloudflare Durable Objects hold state",
+              embedding: new Float32Array([1, 0, 0]),
+            },
+          ],
+        }),
+      );
       const extFtsFallback = createKikoExtension(
         makeDeps(doInst, {
-          memory: failingHybridMemory,
-          getLastUserQuery: () => "Cloudflare Durable Objects",
+          domain: failing.runtime,
+          memory: failing.memory,
+          getLastUserQuery: () => Effect.succeed("Cloudflare Durable Objects"),
         }),
       );
       const ftsSection = extFtsFallback.sections?.find((s) => s.key === "kiko_recall");
@@ -501,8 +567,8 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
     await runInDurableObject(stub, async (instance, state) => {
       const doInst = instance as unknown as DOInternals;
       const events: SubagentStatusEvent[] = [];
-      const pool = new SubagentPool(state.storage.sql, doInst.settingsStore, (event) => {
-        events.push(event);
+      const { pool, service } = subagentsWith(state, undefined, (event, payload) => {
+        if (event === "subagent.status") events.push(payload as SubagentStatusEvent);
       });
 
       const cancelledCalls: Array<{ taskId: string; conversationId?: string }> = [];
@@ -510,18 +576,19 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
 
       const ext = createKikoExtension(
         makeDeps(doInst, {
-          subagents: pool,
-          cancelSubagent: async (taskId, conversationId) => {
+          subagents: service,
+          cancelSubagent: (taskId, conversationId) => Effect.sync(() => {
             cancelledCalls.push({ taskId, conversationId });
             return true;
-          },
-          configureSubagentBackgroundModel: async (conversationId) => {
-            bgModelCalls.push(conversationId);
-          },
+          }),
+          configureSubagentModel: (childConvId, _parentConvId, background) =>
+            Effect.sync(() => {
+              if (background) bgModelCalls.push(childConvId);
+            }),
         }),
       );
 
-      await pool.acquire("task-sub-1", "99");
+      await pool.acquire({ taskId: "task-sub-1", conversationId: "99" });
       expect(events).toEqual([{ taskId: "task-sub-1", conversationId: "99", status: "started" }]);
 
       const cancelTool = ext.tools?.find((t) => t.name === "cancel_subagent");
@@ -562,7 +629,11 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       );
       expect(spawnPark).toMatchObject({ kind: "sleep" });
       expect(bgModelCalls).toEqual(["123"]);
-      expect(events.at(-1)).toEqual({ taskId: "task-bg-1", conversationId: "123", status: "started" });
+      expect(events.at(-1)).toEqual({
+        taskId: "task-bg-1",
+        conversationId: "123",
+        status: "started",
+      });
       pool.release("task-bg-1", { status: "completed", summary: "Summary ready" });
       expect(events.at(-1)).toEqual({
         taskId: "task-bg-1",
@@ -581,9 +652,9 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
 
       const ext = createKikoExtension(
         makeDeps(doInst, {
-          onBeforeCompact: async (sessionId) => {
+          onBeforeCompact: (sessionId) => Effect.sync(() => {
             flushedSessions.push(sessionId);
-          },
+          }),
         }),
       );
 
@@ -618,7 +689,10 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         kikoCtx: KikoContext;
         models: {
           getModel(provider: string, id: string): unknown;
-          completeSimple(model: { provider: string; id: string }): Promise<{ content: Array<{ type: "text"; text: string }> }>;
+          completeSimple(model: {
+            provider: string;
+            id: string;
+          }): Promise<{ content: Array<{ type: "text"; text: string }> }>;
         };
       };
       const usedModels: string[] = [];
@@ -631,16 +705,24 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       });
       doInst.models.completeSimple = async (model) => {
         usedModels.push(`${model.provider}/${model.id}`);
-        return { content: [{ type: "text", text: JSON.stringify({ title: "Billing Sync", glyph: "receipt" }) }] };
+        return {
+          content: [
+            { type: "text", text: JSON.stringify({ title: "Billing Sync", glyph: "receipt" }) },
+          ],
+        };
       };
       try {
         const chId = crypto.randomUUID();
-        doInst.threads.bind(chId, "sess-name-bg");
-        doInst.settingsStore.update({
-          model: "anthropic/claude-sonnet-4-5",
-          backgroundModel: "opencode-go/deepseek-v4.1-flash",
-        });
-        await nameThread(doInst.kikoCtx, "sess-name-bg", "Sync our monthly billing invoices", "anthropic/claude-sonnet-4-5");
+        doInst.domain.runSync(doInst.threads.bind(chId, "sess-name-bg"));
+        doInst.domain.runSync(
+          doInst.settingsStore.update({
+            model: "anthropic/claude-sonnet-4-5",
+            backgroundModel: "opencode-go/deepseek-v4.1-flash",
+          }),
+        );
+        await (doInst.domain as unknown as DoRuntime).runPromise(
+          SessionOps.use((ops) => ops.nameThread("sess-name-bg", "Sync our monthly billing invoices", "anthropic/claude-sonnet-4-5")),
+        );
         expect(usedModels).toEqual(["opencode-go/deepseek-v4.1-flash"]);
       } finally {
         doInst.models.completeSimple = origComplete;
@@ -654,7 +736,9 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
     await runInDurableObject(stub, async (instance) => {
       const doInst = instance as unknown as DOInternals;
       const ext = createKikoExtension(makeDeps(doInst));
-      const toolHook = ext.hooks!.find((h: HookRegistration) => h.task === ToolTask.definition.name)!;
+      const toolHook = ext.hooks!.find(
+        (h: HookRegistration) => h.task === ToolTask.definition.name,
+      )!;
       const handlers = toolHook.handlers as {
         beforeTool: (
           call: { name: string; arguments: unknown },
@@ -664,20 +748,20 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
           call: { name: string; arguments: unknown },
           result: { output: Array<{ type: string; text: string }> },
           api: { conversationId: string },
-        ) => { output: Array<{ type: string; text: string }> } | undefined;
+        ) => Promise<{ output: Array<{ type: string; text: string }> } | undefined>;
       };
 
       const sessionId = "sess-budget-split";
       const now = Date.now();
 
       // Elapsed past UPDATE_AFTER_MS: beforeTool must NOT consume or block; afterTool must inject update nudge.
-      doInst.guards.startTurn(sessionId, now - UPDATE_AFTER_MS - 5_000);
+      doInst.domain.runSync(doInst.guards.startTurn(sessionId, now - UPDATE_AFTER_MS - 5_000));
       const beforeUpdate = await handlers.beforeTool(
         { name: "memory_search", arguments: { query: "q1" } },
         { conversationId: sessionId },
       );
       expect(beforeUpdate).toBeUndefined();
-      const afterUpdate = handlers.afterTool(
+      const afterUpdate = await handlers.afterTool(
         { name: "memory_search", arguments: { query: "q1" } },
         { output: [{ type: "text", text: "ok" }] },
         { conversationId: sessionId },
@@ -685,7 +769,7 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       expect(afterUpdate?.output.map((o) => o.text).join("")).toContain("turn_budget_update");
 
       // Elapsed past 5 minutes: active working model must NOT be wall-clock blocked.
-      doInst.guards.startTurn(sessionId, now - 5 * 60_000 - 5_000);
+      doInst.domain.runSync(doInst.guards.startTurn(sessionId, now - 5 * 60_000 - 5_000));
       const beforeLong = await handlers.beforeTool(
         { name: "memory_search", arguments: { query: "q3" } },
         { conversationId: sessionId },
@@ -700,31 +784,37 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
       const doInst = instance as unknown as DOInternals;
 
       // 1. kiko.memorySave blocks readOnly and redacts vault secrets
-      await doInst.vault.set(
-        "STRIPE_KEY",
-        "sk_live_supersecret_999",
-        "Stripe",
-        "",
-        "https://api.stripe.com",
+      await doInst.domain.runPromise(
+        doInst.vault.set(
+          "STRIPE_KEY",
+          "sk_live_supersecret_999",
+          "Stripe",
+          "",
+          "https://api.stripe.com",
+        ),
       );
-      const roSave = await doInst.djs.runCode(
-        `return await kiko.memorySave("fact", "should block");`,
-        {},
-        { readOnly: true },
+      const roSave = await doInst.domain.runPromise(
+        doInst.djs.runCode(
+          `return await kiko.memorySave("fact", "should block");`,
+          {},
+          { readOnly: true },
+        ),
       );
       expect(roSave.ok).toBe(false);
       expect(roSave.error).toContain("background_read_only");
 
-      const redactedSave = await doInst.djs.runCode(
-        `return await kiko.memorySave("fact", "Used key sk_live_supersecret_999 for billing");`,
+      const redactedSave = await doInst.domain.runPromise(
+        doInst.djs.runCode(
+          `return await kiko.memorySave("fact", "Used key sk_live_supersecret_999 for billing");`,
+        ),
       );
       expect(redactedSave.ok).toBe(true);
-      const recent = doInst.memory.recent(5);
+      const recent = doInst.domain.runSync(doInst.memory.recent(5));
       expect(recent[0]?.content).not.toContain("sk_live_supersecret_999");
       expect(recent[0]?.content).toContain("[REDACTED");
 
       // 2. previewHtml validates multiple inline scripts in one sandbox and checks attachments via getMeta
-      const existingFile = await doInst.files.put(
+      const existingFile = await filesOf(doInst).put(
         "chart.png",
         "image/png",
         new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
@@ -735,15 +825,19 @@ describe("Wave 2 W6: tool diet, prompt-cache stability, compaction, and subagent
         <script>const ok = 1 + 2;</script>
         <script>const broken = (;</script>
       </body></html>`;
-      const preview = await doInst.djs.previewHtml(htmlWithIssues);
+      const preview = await doInst.domain.runPromise(doInst.djs.previewHtml(htmlWithIssues));
       expect(preview.ok).toBe(false);
-      expect(preview.problems.some((p) => p.includes("Script #2") && p.includes("syntax error"))).toBe(true);
+      expect(
+        preview.problems.some((p) => p.includes("Script #2") && p.includes("syntax error")),
+      ).toBe(true);
       expect(preview.problems.some((p) => p.includes("missing-id-404"))).toBe(true);
       expect(preview.problems.some((p) => p.includes(existingFile.id))).toBe(false);
 
       // 3. spillover marks truncated: true + storedBytes and honest hint when exceeding MAX_WORKSPACE_FILE_BYTES
       const hugePayload = "😀".repeat(Math.ceil((MAX_WORKSPACE_FILE_BYTES + 2048) / 4));
-      const spilled = spillToolResult(doInst.workspace, hugePayload, { prefix: "huge" });
+      const spilled = doInst.domain.runSync(
+        spillToolResult(doInst.workspace, hugePayload, { prefix: "huge" }),
+      );
       expect(spilled.spilled).toBe(true);
       if (spilled.spilled) {
         expect(spilled.envelope.truncated).toBe(true);

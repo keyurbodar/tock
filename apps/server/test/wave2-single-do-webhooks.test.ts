@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { mcpWith } from "./support/domain.js";
+import { env, runInDurableObject } from "cloudflare:test";
+import { SELF } from "./support/self.js";
 import type { MCPClientManager } from "agents/mcp/client";
 import type { WorkerEnv as Env } from "../src/worker-env.js";
-import { classifyAppFailure, McpHub } from "../src/mcp/hub.js";
+import { classifyAppFailure } from "../src/mcp/policy.js";
 import { sha256Base64Url } from "../src/lib/crypto.js";
-import { ExecutionGuards } from "../src/lib/guards.js";
-import { Vault } from "../src/security/vault.js";
 import { signHmacSha256 } from "../src/security/webhook-auth.js";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai";
+import { newChatId } from "@kiko/protocol";
+import { connect, until } from "./support/rpc.js";
 
 const testEnv = env as unknown as Env;
 
@@ -37,9 +40,12 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
       { headers: { "x-kiko-owner": owner } },
     );
     expect(consentRes.status).toBe(200);
-    expect(await consentRes.text()).toContain("Wave2 Local Client");
+    const consentHtml = await consentRes.text();
+    expect(consentHtml).toContain("Wave2 Local Client");
+    const csrfToken = /name="csrf_token" value="([^"]+)"/.exec(consentHtml)?.[1] ?? "";
 
     const form = new FormData();
+    form.set("csrf_token", csrfToken);
     form.set("client_id", client_id);
     form.set("redirect_uri", "https://client.example/cb");
     form.set("state", "st1");
@@ -160,29 +166,28 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
 
   it("supports durable tock_webhooks CRUD, automatic secret/filter/channel resolution, and disabled rejection", async () => {
     const owner = "w8-webhooks-registry@test";
+    const kiko = await connect(owner, [fauxAssistantMessage("ok"), fauxAssistantMessage("ok"), fauxAssistantMessage("ok")]);
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName(owner));
     const customSecret = "stripe-custom-signing-secret-888";
     await stub.setSecret("stripe_billing_secret", customSecret);
+    const billing = newChatId();
+    const explicit = newChatId();
+    await kiko.call("session.create", { threadId: billing });
+    await kiko.call("session.create", { threadId: explicit });
 
-    const channels = await stub.listChannelsForMcp();
-    const defaultChannelId = channels[0]!.id;
-
-    await stub.runCodemode(
-      `await kiko.fsWrite("/workspace/scripts/stripe-paid.ts", ${JSON.stringify(
-        `if (payload.type !== "invoice.paid") return { pass: false };
+    await kiko.call("workspace.write", {
+      path: "/workspace/scripts/stripe-paid.ts",
+      content: `if (payload.type !== "invoice.paid") return { pass: false };
          return { pass: true, summary: "Paid $" + payload.amount };`,
-      )});`,
-    );
-    await stub.runCodemode(
-      `await kiko.fsWrite("/workspace/scripts/override-pass.ts", 'return { pass: true, summary: "Overridden" };');`,
-    );
+    });
+    await kiko.call("workspace.write", { path: "/workspace/scripts/override-pass.ts", content: 'return { pass: true, summary: "Overridden" };' });
 
     const created = await stub.upsertWebhook({
       id: "stripe-billing",
       name: "Stripe Billing",
       secretName: "stripe_billing_secret",
       filterScript: "stripe-paid",
-      channelId: defaultChannelId,
+      channelId: billing,
       enabled: true,
     });
     expect(created).toMatchObject({
@@ -190,71 +195,36 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
       name: "Stripe Billing",
       secretName: "stripe_billing_secret",
       filterScript: "stripe-paid",
-      channelId: defaultChannelId,
+      channelId: billing,
       enabled: true,
     });
 
     const listed = await stub.listWebhooks();
     expect(listed.map((h) => h.id)).toEqual(["stripe-billing"]);
 
-    const skipped = await stub.handleWebhook(
-      "stripe-billing",
-      customSecret,
-      { type: "customer.created" },
-      undefined,
-      undefined,
-      { deliveryId: "st-deliv-1" },
-    );
-    expect(skipped).toEqual({ accepted: true, filtered: true });
-
-    const matched = await stub.handleWebhook(
-      "stripe-billing",
-      customSecret,
-      { type: "invoice.paid", amount: 99 },
-      undefined,
-      undefined,
-      { deliveryId: "st-deliv-2" },
-    );
-    expect(matched).toEqual({
-      accepted: true,
-      filtered: false,
-      channelId: defaultChannelId,
-    });
-
-    const overridden = await stub.handleWebhook(
-      "stripe-billing",
-      customSecret,
-      { type: "customer.created" },
-      "override-pass",
-      "explicit-channel",
-      { deliveryId: "st-deliv-3" },
-    );
-    expect(overridden).toEqual({
-      accepted: true,
-      filtered: false,
-      channelId: "explicit-channel",
-    });
-
-    const httpBody = JSON.stringify({ type: "invoice.paid", amount: 150 });
-    const httpSig = `t=1700000000,v1=${await signHmacSha256(customSecret, `1700000000.${httpBody}`, "hex")}`;
-    const httpRes = await SELF.fetch(
-      `https://kiko.local/api/hooks/stripe-billing?owner=${encodeURIComponent(owner)}`,
-      {
+    const deliver = async (payload: object, deliveryId: string, query = "") => {
+      const body = JSON.stringify(payload);
+      return SELF.fetch(`https://kiko.local/api/hooks/stripe-billing?owner=${encodeURIComponent(owner)}${query}`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "stripe-signature": httpSig,
-          "x-delivery-id": "st-http-001",
+          "stripe-signature": `t=1700000000,v1=${await signHmacSha256(customSecret, `1700000000.${body}`, "hex")}`,
+          "x-delivery-id": deliveryId,
         },
-        body: httpBody,
-      },
-    );
-    expect(httpRes.status).toBe(202);
-    expect(await httpRes.json()).toEqual({
-      accepted: true,
-      queued: true,
-      deliveryId: "st-http-001",
-    });
+        body,
+      });
+    };
+    const said = async (sessionId: string, text: string) => JSON.stringify(await kiko.messages(sessionId)).includes(text);
+
+    const skipped = await deliver({ type: "customer.created" }, "st-deliv-1");
+    expect(skipped.status).toBe(202);
+    expect(await skipped.json()).toEqual({ accepted: true, queued: true, deliveryId: "st-deliv-1" });
+    expect((await deliver({ type: "invoice.paid", amount: 99 }, "st-deliv-2")).status).toBe(202);
+    expect((await deliver({ type: "customer.created" }, "st-deliv-3", `&filter=override-pass&channel=${explicit}`)).status).toBe(202);
+
+    await until(async () => ((await said(billing, "[webhook:stripe-billing] Paid $99")) ? true : undefined), "the paid invoice in the hook's channel");
+    await until(async () => ((await said(explicit, "[webhook:stripe-billing] Overridden")) ? true : undefined), "the overridden delivery in the explicit channel");
+    expect(await said(billing, "customer.created")).toBe(false);
 
     const disabledHook = await stub.upsertWebhook({
       id: "stripe-billing",
@@ -264,32 +234,7 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
     expect(disabledHook.secretName).toBe("stripe_billing_secret");
     expect(disabledHook.filterScript).toBe("stripe-paid");
 
-    const disabledRpc = await stub.handleWebhook(
-      "stripe-billing",
-      customSecret,
-      { type: "invoice.paid", amount: 200 },
-      undefined,
-      undefined,
-      { deliveryId: "st-deliv-disabled" },
-    );
-    expect(disabledRpc).toEqual({
-      accepted: false,
-      code: "webhook_disabled",
-      reason: "webhook_disabled:stripe-billing",
-    });
-
-    const disabledHttp = await SELF.fetch(
-      `https://kiko.local/api/hooks/stripe-billing?owner=${encodeURIComponent(owner)}`,
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "stripe-signature": httpSig,
-          "x-delivery-id": "st-http-disabled",
-        },
-        body: httpBody,
-      },
-    );
+    const disabledHttp = await deliver({ type: "invoice.paid", amount: 150 }, "st-http-disabled");
     expect(disabledHttp.status).toBe(403);
     expect(await disabledHttp.json()).toEqual({
       accepted: false,
@@ -300,16 +245,19 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
     expect(await stub.deleteWebhook("stripe-billing")).toBe(true);
     expect(await stub.deleteWebhook("stripe-billing")).toBe(false);
     expect(await stub.listWebhooks()).toEqual([]);
+    kiko.close();
   });
 
-  it("emits structured mcp_auth_expired and mcp_rate_limited recovery errors from McpHub.callTool", async () => {
+  it("emits structured mcp_auth_expired and mcp_rate_limited recovery errors from Mcp.callTool", async () => {
     expect(classifyAppFailure("HTTP 401 Unauthorized")).toBe("auth");
     expect(classifyAppFailure("auth_expired: refresh token revoked")).toBe("auth");
     expect(classifyAppFailure("HTTP 429 Too Many Requests")).toBe("rate_limited");
     expect(classifyAppFailure("Rate limit exceeded, Retry-After: 30")).toBe("rate_limited");
 
     const stub = testEnv.TOCK_DO.get(testEnv.TOCK_DO.idFromName("w8-mcp-errors@test"));
-    await stub.upsertMcpServer("linear", "https://linear.example.com/mcp");
+    const kiko = await connect("w8-mcp-errors@test");
+    await kiko.call("mcp.upsert", { name: "linear", url: "https://linear.example.com/mcp" });
+    kiko.close();
 
     await runInDurableObject(stub, async (_instance, state) => {
       const serverRow = state.storage.sql
@@ -330,12 +278,7 @@ describe("Workstream W8: Single-DO OAuth, Durable Webhooks Registry & MCP Error 
         callTool: async () => nextBehavior(),
       } as unknown as MCPClientManager;
 
-      const hub = new McpHub(
-        state.storage,
-        new Vault(state.storage.sql, "test-master-key-32-bytes-minimum-1234"),
-        new ExecutionGuards(),
-        fakeManager,
-      );
+      const hub = mcpWith(state, fakeManager).mcp;
 
       nextBehavior = async () => {
         throw new Error("401 invalid_token: access token expired");

@@ -530,11 +530,7 @@ interface SubmenuSafePolygon {
 
 let activeContextMenuDismiss: ((restoreFocus?: boolean) => void) | null = null
 
-export function isContextMenuOpen(): boolean {
-  return activeContextMenuDismiss !== null
-}
-
-export function dismissContextMenu(restoreFocus = true): void {
+function dismissContextMenu(restoreFocus = true): void {
   activeContextMenuDismiss?.(restoreFocus)
   activeContextMenuDismiss = null
 }

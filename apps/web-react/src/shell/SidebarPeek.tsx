@@ -1,6 +1,6 @@
 import { Popover as BasePopover } from "@base-ui/react/popover"
 import { useEffect, useSyncExternalStore } from "react"
-import { Orb } from "~/components/ui"
+import { Orb } from "~/components/ui/orb"
 import { getChatDisplayTitle } from "~/lib/chat-identity"
 import { dirOf } from "~/lib/dir"
 import { shortTime } from "~/lib/time"
@@ -15,6 +15,7 @@ import {
   type ThreadCommitted,
   type ThreadLive,
 } from "~/state/app-store"
+import * as Predicate from "effect/Predicate"
 
 /** side: beside the sidebar, level with a roster row. below: under a pin, over the roster. */
 export type PeekPlace = "side" | "below"
@@ -123,16 +124,13 @@ export function peekToggle(fallback?: PeekTarget) {
 /** Non-reactive read for shell key handlers. */
 export const peeking = () => state.open
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null
-}
 
 function textOfContent(content: unknown): string {
   if (typeof content === "string") return content
   if (!Array.isArray(content)) return ""
   return content
     .map((part) =>
-      isRecord(part) && part.type === "text" && typeof part.text === "string" ? part.text : "",
+      Predicate.isObject(part) && part.type === "text" && typeof part.text === "string" ? part.text : "",
     )
     .join(" ")
 }
@@ -191,6 +189,7 @@ export function SidebarPeek({ onOpenThread }: SidebarPeekProps) {
   const liveThread = useAppStore((s) => (sessionId ? s.live[sessionId] : undefined))
   const session = live ?? snapshot.session
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- warms the peeked thread's history while the peek is open
   useEffect(() => {
     if (!snapshot.open || !sessionId || committed?.loaded) return
     warmThread(sessionId)

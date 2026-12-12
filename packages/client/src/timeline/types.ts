@@ -23,9 +23,6 @@ import type {
   ThreadRuntimeSummary,
 } from "../state/shell";
 import type { ThreadCheckpointSummary } from "../state/threadCheckpoints";
-import { videoMimeType } from "../shared/video";
-
-export { videoMimeType } from "../shared/video";
 
 export type SessionPhase = "disconnected" | "connecting" | "ready" | "running";
 export const DEFAULT_RUNTIME_MODE: RuntimeMode = "full-access";
@@ -66,10 +63,6 @@ export function isImageAttachment(attachment: ChatAttachment): attachment is Cha
 export function isFileAttachment(attachment: ChatAttachment): attachment is ChatFileAttachment {
   // Keep disjoint from isImageAttachment so independently filtered sets do not render legacy images twice.
   return attachment.type === "file" && !isImageAttachment(attachment);
-}
-
-export function isVideoAttachment(attachment: ChatFileAttachment): boolean {
-  return videoMimeType(attachment) !== null;
 }
 
 export interface ChatMessage {

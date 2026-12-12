@@ -1,0 +1,20 @@
+import { env as testEnv, runInDurableObject } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { heartbeatSessionId, setMetaValue } from "../src/do/session-meta.js";
+import type { WorkerEnv } from "../src/worker-env.js";
+
+const env = testEnv as unknown as WorkerEnv;
+
+describe("session meta in tock_meta", () => {
+  it("holds the heartbeat's real conversation, the last one recorded", async () => {
+    const stub = env.TOCK_DO.get(env.TOCK_DO.idFromName("session-meta@test"));
+    await runInDurableObject(stub, (_instance, state) => {
+      const sql = state.storage.sql;
+      expect(heartbeatSessionId(sql)).toBeUndefined();
+      setMetaValue(sql, "heartbeat_session_id", "41");
+      expect(heartbeatSessionId(sql)).toBe("41");
+      setMetaValue(sql, "heartbeat_session_id", "42");
+      expect(heartbeatSessionId(sql)).toBe("42");
+    });
+  });
+});

@@ -1,4 +1,5 @@
-import { AlertTriangle, FileArchive, FileText, Upload, X } from "lucide-react"
+import { Alert02Icon, Cancel01Icon, File02Icon, FileZipIcon, Upload01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   type ChangeEvent,
   type DragEvent,
@@ -7,16 +8,8 @@ import {
   useRef,
   useState,
 } from "react"
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-  toast,
-} from "~/components/ui"
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import { toast } from "~/components/ui/toast"
 import { cn } from "~/lib/utils"
 import { usePluginUploadMutation } from "~/state/queries"
 import {
@@ -65,10 +58,20 @@ export interface UploadPluginModalProps {
   readonly onOpenChange: (open: boolean) => void
 }
 
-export function UploadPluginModal({
-  open,
+export function UploadPluginModal({ open, ...form }: UploadPluginModalProps): ReactElement {
+  return (
+    <Dialog open={open} onOpenChange={form.onOpenChange}>
+      <DialogPopup className="max-w-[480px]">
+        <UploadPluginModalForm {...form} />
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
+/** The dialog's contents mount each time it opens, so every field starts fresh. */
+function UploadPluginModalForm({
   onOpenChange,
-}: UploadPluginModalProps): ReactElement {
+}: Omit<UploadPluginModalProps, "open">): ReactElement {
   const inputRef = useRef<HTMLInputElement | null>(null)
   const abortRef = useRef(false)
   const uploadPlugin = usePluginUploadMutation()
@@ -78,15 +81,13 @@ export function UploadPluginModal({
   const [isUploading, setIsUploading] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (!open) {
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- stops the upload loop when the dialog closes and unmounts this form
+  useEffect(
+    () => () => {
       abortRef.current = true
-      setQueued([])
-      setDragging(false)
-      setIsUploading(false)
-      setErrorMessage(null)
-    }
-  }, [open])
+    },
+    [],
+  )
 
   const handleOpenChange = (next: boolean) => {
     if (!next) abortRef.current = true
@@ -205,137 +206,135 @@ export function UploadPluginModal({
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogPopup className="max-w-[480px]">
-        <DialogHeader>
-          <DialogTitle className="font-title font-normal text-title">
-            Upload a plugin
-          </DialogTitle>
-          <DialogDescription>
-            Add a plugin to your workspace from a .zip or plugin archive, or a skill from a
-            .skill, .zip, or .md file.
-          </DialogDescription>
-        </DialogHeader>
+    <>
+      <DialogHeader>
+        <DialogTitle className="font-title font-normal text-title">
+          Upload a plugin
+        </DialogTitle>
+        <DialogDescription>
+          Add a plugin to your workspace from a .zip or plugin archive, or a skill from a
+          .skill, .zip, or .md file.
+        </DialogDescription>
+      </DialogHeader>
 
-        <DialogPanel className="space-y-4">
-          <div className="flex items-start gap-2.5 rounded-[10px] bg-warning px-3 py-2.5 text-footnote text-warning">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-            <span>
-              Only upload plugins you trust. Uploaded plugins and skills can add instructions,
-              tools, and slash commands to your workspace.
-            </span>
-          </div>
+      <DialogPanel className="space-y-4">
+        <div className="flex items-start gap-2.5 rounded-[10px] bg-warning px-3 py-2.5 text-footnote text-warning">
+          <AppIcon icon={Alert02Icon} className="mt-0.5 size-4 shrink-0" />
+          <span>
+            Only upload plugins you trust. Uploaded plugins and skills can add instructions,
+            tools, and slash commands to your workspace.
+          </span>
+        </div>
 
-          <input
-            ref={inputRef}
-            type="file"
-            accept=".zip,.skill,.md"
-            multiple
-            onChange={handleFileChange}
-            className="hidden"
-          />
+        <input
+          ref={inputRef}
+          type="file"
+          accept=".zip,.skill,.md"
+          multiple
+          onChange={handleFileChange}
+          className="hidden"
+        />
 
-          <div
-            role="button"
-            tabIndex={0}
-            aria-label="Choose plugin or skill files to upload"
-            onClick={() => inputRef.current?.click()}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault()
-                inputRef.current?.click()
-              }
-            }}
-            onDragOver={(e) => {
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label="Choose plugin or skill files to upload"
+          onClick={() => inputRef.current?.click()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
               e.preventDefault()
-              setDragging(true)
-            }}
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                setDragging(false)
-              }
-            }}
-            onDrop={handleDrop}
-            className={cn(
-              "flex cursor-pointer flex-col items-center justify-center rounded-[12px] border border-dashed px-5 py-8 text-center transition-colors duration-fast ease-out focus-visible:shadow-focus focus-visible:outline-none",
-              dragging
-                ? "border-stronger bg-fill-ghost-selected"
-                : "border-line bg-fill-ghost-hover hover:bg-fill-ghost-selected",
-            )}
-          >
-            <div className="grid size-10 place-items-center rounded-[10px] bg-fill-ghost-selected text-primary">
-              <Upload className="size-4" />
-            </div>
-            <div className="mt-3 text-body font-medium text-primary">
-              Drop files here or click to browse
-            </div>
-            <div className="mt-1 text-footnote text-secondary">
-              Accepts .zip, .skill, or .md files
-            </div>
+              inputRef.current?.click()
+            }
+          }}
+          onDragOver={(e) => {
+            e.preventDefault()
+            setDragging(true)
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setDragging(false)
+            }
+          }}
+          onDrop={handleDrop}
+          className={cn(
+            "flex cursor-pointer flex-col items-center justify-center rounded-[12px] border border-dashed px-5 py-8 text-center transition-colors duration-fast ease-out focus-visible:shadow-focus focus-visible:outline-none",
+            dragging
+              ? "border-stronger bg-fill-ghost-selected"
+              : "border-line bg-fill-ghost-hover hover:bg-fill-ghost-selected",
+          )}
+        >
+          <div className="grid size-10 place-items-center rounded-[10px] bg-fill-ghost-selected text-primary">
+            <AppIcon icon={Upload01Icon} className="size-4" />
           </div>
+          <div className="mt-3 text-body font-medium text-primary">
+            Drop files here or click to browse
+          </div>
+          <div className="mt-1 text-footnote text-secondary">
+            Accepts .zip, .skill, or .md files
+          </div>
+        </div>
 
-          {queued.length > 0 ? (
-            <div className="flex flex-wrap gap-2">
-              {queued.map(({ id, file }) => {
-                const isMarkdown = file.name.toLowerCase().endsWith(".md")
-                return (
-                  <div
-                    key={id}
-                    className="inline-flex max-w-full items-center gap-1.5 rounded-[8px] bg-fill-ghost-selected py-1 pr-1.5 pl-2.5 text-footnote text-primary"
+        {queued.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {queued.map(({ id, file }) => {
+              const isMarkdown = file.name.toLowerCase().endsWith(".md")
+              return (
+                <div
+                  key={id}
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-[8px] bg-fill-ghost-selected py-1 pr-1.5 pl-2.5 text-footnote text-primary"
+                >
+                  {isMarkdown ? (
+                    <AppIcon icon={File02Icon} className="size-3.5 shrink-0 text-secondary" />
+                  ) : (
+                    <AppIcon icon={FileZipIcon} className="size-3.5 shrink-0 text-secondary" />
+                  )}
+                  <span className="truncate">{file.name}</span>
+                  <span className="shrink-0 text-caption text-muted">
+                    {formatByteSize(file.size)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isUploading}
+                    onClick={() => handleRemove(id)}
+                    aria-label={`Remove ${file.name}`}
+                    className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-[5px] text-secondary transition-colors duration-fast ease-out hover:bg-fill-secondary-hover hover:text-primary disabled:pointer-events-none disabled:opacity-disabled"
                   >
-                    {isMarkdown ? (
-                      <FileText className="size-3.5 shrink-0 text-secondary" />
-                    ) : (
-                      <FileArchive className="size-3.5 shrink-0 text-secondary" />
-                    )}
-                    <span className="truncate">{file.name}</span>
-                    <span className="shrink-0 text-caption text-muted">
-                      {formatByteSize(file.size)}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={isUploading}
-                      onClick={() => handleRemove(id)}
-                      aria-label={`Remove ${file.name}`}
-                      className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-[5px] text-secondary transition-colors duration-fast ease-out hover:bg-fill-secondary-hover hover:text-primary disabled:pointer-events-none disabled:opacity-disabled"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
-          ) : null}
+                    <AppIcon icon={Cancel01Icon} className="size-3" />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        ) : null}
 
-          {errorMessage ? (
-            <div className="rounded-[8px] bg-danger px-3 py-2 text-footnote text-danger">
-              {errorMessage}
-            </div>
-          ) : null}
-        </DialogPanel>
+        {errorMessage ? (
+          <div className="rounded-[8px] bg-danger px-3 py-2 text-footnote text-danger">
+            {errorMessage}
+          </div>
+        ) : null}
+      </DialogPanel>
 
-        <DialogFooter>
-          <button
-            type="button"
-            onClick={() => handleOpenChange(false)}
-            className={SECONDARY_PILL_BUTTON_CLASS}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={queued.length === 0 || isUploading}
-            onClick={() => void handleUpload()}
-            className={PRIMARY_PILL_BUTTON_CLASS}
-          >
-            {isUploading
-              ? "Uploading…"
-              : queued.length > 1
-                ? `Upload (${queued.length})`
-                : "Upload"}
-          </button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
+      <DialogFooter>
+        <button
+          type="button"
+          onClick={() => handleOpenChange(false)}
+          className={SECONDARY_PILL_BUTTON_CLASS}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={queued.length === 0 || isUploading}
+          onClick={() => void handleUpload()}
+          className={PRIMARY_PILL_BUTTON_CLASS}
+        >
+          {isUploading
+            ? "Uploading…"
+            : queued.length > 1
+              ? `Upload (${queued.length})`
+              : "Upload"}
+        </button>
+      </DialogFooter>
+    </>
   )
 }

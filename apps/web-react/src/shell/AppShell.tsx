@@ -1,20 +1,25 @@
+import { Cancel01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   createContext,
   Suspense,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react"
-import { X } from "lucide-react"
 import { ChatRightPanel } from "~/components/right-panel/ChatRightPanel"
 import { QuickPeekDialog } from "~/components/right-panel/QuickPeekDialog"
 import type { RightPanelTabsHandle } from "~/components/right-panel/RightPanelTabs"
 import { ErrorBoundary } from "~/components/ui/error-boundary"
-import { lazyWithRetry } from "~/lib/lazyWithRetry"
+import { lazyChunk } from "~/lib/chunkReloadGuard"
+import { retireL0Paint } from "~/lib/l0"
+import { markOnce } from "~/lib/rum"
+import { loadCommandPalette, loadSettings, prefetchWhenIdle } from "~/lib/route-chunks"
 import { cn } from "~/lib/utils"
 import { createChannel, openThread, useActiveThreadId } from "~/state/app-store"
 import { useWorkspaceStore } from "~/state/workspace-store"
@@ -22,15 +27,11 @@ import { LeftSidebar } from "./LeftSidebar"
 import { holdFrame } from "./resize"
 import { hidePeek, peeking, peekToggle } from "./SidebarPeek"
 
-const LazyCommandPalette = lazyWithRetry(() =>
-  import("./CommandPalette").then((m) => ({ default: m.CommandPalette })),
-)
-const LazyShortcutsDialog = lazyWithRetry(() =>
+const LazyCommandPalette = lazyChunk(loadCommandPalette, (m) => m.CommandPalette)
+const LazyShortcutsDialog = lazyChunk(() =>
   import("./ShortcutsDialog").then((m) => ({ default: m.ShortcutsDialog })),
 )
-const LazySettingsDialog = lazyWithRetry(() =>
-  import("./SettingsDialog").then((m) => ({ default: m.SettingsDialog })),
-)
+const LazySettingsDialog = lazyChunk(loadSettings, (m) => m.SettingsDialog)
 
 const PEEK_OPEN_MS = 180
 const PEEK_CLOSE_MS = 220
@@ -140,13 +141,19 @@ export function AppShell({
     }, PEEK_CLOSE_MS)
   }, [])
 
-  useEffect(() => {
-    if (sidebarOpen) {
-      closeSidebarPeek()
-    }
-  }, [sidebarOpen, closeSidebarPeek])
+  if (sidebarOpen && sidebarPeeking) setSidebarPeeking(false)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- cancels the peek open and close timers on unmount
   useEffect(() => clearPeekTimers, [clearPeekTimers])
+  // The shell is on screen: index.html's L0 paint of the cached sidebar and thread has done its job.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- removes the inline L0 boot paint from the DOM and marks the shell paint once it has laid out
+  useLayoutEffect(() => {
+    retireL0Paint()
+    markOnce("shell-painted")
+  }, [])
+  // The shell is idle after its first paint: warm the chunks a user opens next.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- schedules the idle-time route chunk prefetch after the shell mounts
+  useEffect(prefetchWhenIdle, [])
 
   const peekControl = useMemo<SidebarPeekControl>(
     () => ({
@@ -158,6 +165,7 @@ export function AppShell({
     [closeSidebarPeek, onSidebarPeekEnter, onSidebarPeekLeave, sidebarPeeking],
   )
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window Escape listener closes peeks and overlays
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -332,7 +340,7 @@ export function AppShell({
               onClick={() => toggleSidebar(false)}
               className="fixed top-3 end-3 z-50 grid size-9 cursor-pointer place-items-center rounded-full bg-control text-primary shadow-md md:hidden"
             >
-              <X className="size-4" />
+              <AppIcon icon={Cancel01Icon} className="size-4" />
             </button>
           </>
         )}

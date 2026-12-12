@@ -1,30 +1,10 @@
-import {
-  AlertCircle,
-  AlertTriangle,
-  Check,
-  Power,
-  RefreshCw,
-  Store,
-  Trash2,
-} from "lucide-react"
+import { Alert02Icon, AlertCircleIcon, Delete02Icon, PowerServiceIcon, RefreshIcon, Store01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
 import { type ReactElement, useState } from "react"
-import {
-  Badge,
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuSeparator,
-  MenuTrigger,
-  toast,
-} from "~/components/ui"
-import { MoreDotsIcon } from "~/components/ui/huge-icon"
+import { Badge } from "~/components/ui/controls"
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog"
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
+import { toast } from "~/components/ui/toast"
+import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 import {
   type CatalogSourceRecord,
@@ -128,7 +108,7 @@ export function CatalogSourcesModal({
                   }}
                   className={cn(PRIMARY_PILL_BUTTON_CLASS, "mt-4")}
                 >
-                  <Store className="size-3.5" />
+                  <AppIcon icon={Store01Icon} className="size-3.5" />
                   <span>Add marketplace</span>
                 </button>
               ) : null}
@@ -158,7 +138,7 @@ export function CatalogSourcesModal({
                             <Badge variant="secondary">Disabled</Badge>
                           ) : warnings > 0 ? (
                             <Badge variant="warning" title={src.lastError ?? undefined}>
-                              <AlertTriangle className="size-3" />
+                              <AppIcon icon={Alert02Icon} className="size-3" />
                               <span>{warnings} with warnings</span>
                             </Badge>
                           ) : src.fetchedAt ? (
@@ -194,7 +174,7 @@ export function CatalogSourcesModal({
 
                         {src.lastError ? (
                           <div className="mt-1.5 flex items-start gap-1.5 text-caption text-danger">
-                            <AlertCircle className="mt-0.5 size-3 shrink-0" />
+                            <AppIcon icon={AlertCircleIcon} className="mt-0.5 size-3 shrink-0" />
                             <span className="break-words">{src.lastError}</span>
                           </div>
                         ) : null}
@@ -212,7 +192,7 @@ export function CatalogSourcesModal({
                             disabled={isRefreshingThis}
                             onClick={() => void handleRefresh(src.id)}
                           >
-                            <RefreshCw
+                            <AppIcon icon={RefreshIcon}
                               className={cn("size-4", isRefreshingThis && "animate-spin")}
                             />
                             <span>
@@ -242,7 +222,7 @@ export function CatalogSourcesModal({
                             }}
                           >
                             <span className="grid size-4 shrink-0 place-items-center">
-                              {src.autoSync ? <Check className="size-4" /> : null}
+                              {src.autoSync ? <AppIcon icon={Tick02Icon} className="size-4" /> : null}
                             </span>
                             <span className="flex flex-col leading-snug">
                               <span>Sync automatically</span>
@@ -273,7 +253,7 @@ export function CatalogSourcesModal({
                                 )
                             }}
                           >
-                            <Power className="size-4" />
+                            <AppIcon icon={PowerServiceIcon} className="size-4" />
                             <span>{src.enabled ? "Disable" : "Enable"}</span>
                           </MenuItem>
 
@@ -295,7 +275,7 @@ export function CatalogSourcesModal({
                                 )
                             }}
                           >
-                            <Trash2 className="size-4" />
+                            <AppIcon icon={Delete02Icon} className="size-4" />
                             <span>Remove</span>
                           </MenuItem>
                         </MenuContent>
@@ -318,7 +298,7 @@ export function CatalogSourcesModal({
               }}
               className={SECONDARY_PILL_BUTTON_CLASS}
             >
-              <Store className="size-3.5" />
+              <AppIcon icon={Store01Icon} className="size-3.5" />
               <span>Add marketplace</span>
             </button>
           ) : (
@@ -332,7 +312,7 @@ export function CatalogSourcesModal({
               onClick={() => void handleRefresh()}
               className={SECONDARY_PILL_BUTTON_CLASS}
             >
-              <RefreshCw
+              <AppIcon icon={RefreshIcon}
                 className={cn("size-3.5", refreshingId === "__all__" && "animate-spin")}
               />
               <span>Refresh all</span>

@@ -1,3 +1,6 @@
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
 import { describe, expect, it } from "vitest";
 import {
   describeVisualCatalog,
@@ -59,28 +62,61 @@ describe("@kiko/protocol/visual OpenUI catalog & backend tools", () => {
     const inline = parseInlineVisualBlock(`root = Badge("Live", "good")`, "openui");
     expect(inline.openui).toContain('Badge("Live", "good")');
 
-    const stored = new Map<string, { id: string; code: string; version: number; status: "open" | "closed" }>();
+    const stored = new Map<
+      string,
+      { id: string; code: string; version: number; status: "open" | "closed" }
+    >();
     const tools = createUiTools({
-      getChannelForSession: () => ({ threadId: "ch-1" }),
-      onSurfaceUpdated: () => {},
+      getChannelForSession: () => Effect.sync(() => ({ threadId: "ch-1" })),
+      onSurfaceUpdated: () => Effect.void,
+      domain: ManagedRuntime.make(Layer.empty),
       surfaces: {
         upsertVisual: (input: { id?: string; code: string }) => {
           const checked = validateOpenUI(input.code);
-          if (!checked.ok) return { ok: false, problems: checked.problems };
+          if (!checked.ok) return Effect.succeed({ ok: false, problems: checked.problems });
           const id = input.id ?? "vis-1";
           const rec = { id, code: checked.code, version: 1, status: "open" as const };
           stored.set(id, rec);
-          return { ok: true, surface: { ...rec, channelId: "ch-1", layout: [], data: {}, openui: rec.code, updatedAt: 1 }, warnings: [] };
+          return Effect.succeed({
+            ok: true,
+            surface: {
+              ...rec,
+              channelId: "ch-1",
+              layout: [],
+              data: {},
+              openui: rec.code,
+              updatedAt: 1,
+            },
+            warnings: [],
+          });
         },
         updateVisual: (input: { id: string; patch?: string; code?: string; close?: boolean }) => {
           const prev = stored.get(input.id);
-          if (!prev) return { ok: false, error: "not found" };
-          const nextCode = input.code ?? (input.patch ? mergeOpenUI(prev.code, input.patch) : prev.code);
+          if (!prev) return Effect.succeed({ ok: false, error: "not found" });
+          const nextCode =
+            input.code ?? (input.patch ? mergeOpenUI(prev.code, input.patch) : prev.code);
           const checked = validateOpenUI(nextCode);
-          if (!checked.ok) return { ok: false, error: "invalid", problems: checked.problems };
-          const rec = { ...prev, code: checked.code, version: prev.version + 1, status: input.close ? ("closed" as const) : prev.status };
+          if (!checked.ok)
+            return Effect.succeed({ ok: false, error: "invalid", problems: checked.problems });
+          const rec = {
+            ...prev,
+            code: checked.code,
+            version: prev.version + 1,
+            status: input.close ? ("closed" as const) : prev.status,
+          };
           stored.set(input.id, rec);
-          return { ok: true, surface: { ...rec, channelId: "ch-1", layout: [], data: {}, openui: rec.code, updatedAt: 2 }, warnings: [] };
+          return Effect.succeed({
+            ok: true,
+            surface: {
+              ...rec,
+              channelId: "ch-1",
+              layout: [],
+              data: {},
+              openui: rec.code,
+              updatedAt: 2,
+            },
+            warnings: [],
+          });
         },
       },
     } as unknown as KikoToolsDeps);
@@ -88,11 +124,19 @@ describe("@kiko/protocol/visual OpenUI catalog & backend tools", () => {
     const show = tools.find((t) => t.name === "show_visual")!;
     const update = tools.find((t) => t.name === "update_visual")!;
 
-    const r1 = await show.execute({ id: "v1", code: `root = Badge("Step 1", "info")` }, { conversationId: "s1" } as never, undefined as never);
+    const r1 = await show.execute(
+      { id: "v1", code: `root = Badge("Step 1", "info")` },
+      { conversationId: "s1" } as never,
+      undefined as never,
+    );
     const t1 = (r1.output?.[0] as { text?: string } | undefined)?.text ?? "";
     expect(t1).toContain('"ok":true');
 
-    const r2 = await update.execute({ id: "v1", patch: `root = Badge("Done", "good")` }, { conversationId: "s1" } as never, undefined as never);
+    const r2 = await update.execute(
+      { id: "v1", patch: `root = Badge("Done", "good")` },
+      { conversationId: "s1" } as never,
+      undefined as never,
+    );
     const t2 = (r2.output?.[0] as { text?: string } | undefined)?.text ?? "";
     expect(t2).toContain('"version":2');
     expect(stored.get("v1")?.code).toContain("Done");

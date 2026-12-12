@@ -1,5 +1,8 @@
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import { concatBytes } from "./crypto.js";
 
 export type ByteRangeResult =
@@ -56,109 +59,71 @@ export function attachmentDisposition(name: string): string {
   return formatContentDisposition("attachment", name);
 }
 
-const ACTIVE_CONTENT_MIME_TYPES: ReadonlySet<string> = new Set([
-  "text/html",
-  "image/svg+xml",
-  "application/xhtml+xml",
-]);
+/** The stream's bytes, or null once they pass `maxBytes` (reading stops there). */
+export const readCappedStream = <E>(stream: Stream.Stream<Uint8Array, E>, maxBytes: number) =>
+  Effect.suspend(() => {
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    return stream.pipe(
+      Stream.runForEachWhile((chunk) =>
+        Effect.sync(() => {
+          total += chunk.byteLength;
+          chunks.push(chunk);
+          return total <= maxBytes;
+        }),
+      ),
+      Effect.map(() => (total > maxBytes ? null : concatBytes(...chunks))),
+    );
+  });
 
-/**
- * Content-Disposition for stored-file responses: active-content MIME types
- * (HTML/SVG/XHTML) are always served as attachments so they cannot execute
- * inline in the app origin; everything else is inline.
- */
-export function safeContentDisposition(name: string, mime: string): string {
-  const normalized = mime.split(";")[0]!.trim().toLowerCase();
-  return ACTIVE_CONTENT_MIME_TYPES.has(normalized) ? attachmentDisposition(name) : inlineDisposition(name);
-}
+class BodyReadFailed extends Schema.TaggedError<BodyReadFailed, { readonly brand: unique symbol }>()("BodyReadFailed", {
+  cause: Schema.Defect(),
+}) {}
 
-export const storedFileContentDisposition = safeContentDisposition;
-export const contentDispositionForStoredFile = safeContentDisposition;
+/** A request or response body's bytes, or null once they pass `maxBytes` (reading stops there). */
+export const readCapped = (body: ReadableStream<Uint8Array> | null, maxBytes: number) =>
+  body === null
+    ? Effect.succeed<Uint8Array<ArrayBuffer> | null>(new Uint8Array(0))
+    : readCappedStream(Stream.fromReadableStream({ evaluate: () => body, onError: (cause) => new BodyReadFailed({ cause }) }), maxBytes);
 
-export async function readCapped(
-  body: ReadableStream<Uint8Array> | null,
-  maxBytes: number,
-): Promise<Uint8Array<ArrayBuffer> | null> {
-  if (!body) return new Uint8Array(0);
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => undefined);
-        return null;
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return concatBytes(...chunks);
-}
+const tooLarge = (maxBytes: number) => Response.json({ ok: false, error: "payload_too_large", limit: maxBytes }, { status: 413 });
 
-export async function readCappedOr413(
-  request: Request,
-  maxBytes: number,
-): Promise<{ readonly ok: true; readonly bytes: Uint8Array<ArrayBuffer> } | { readonly ok: false; readonly response: Response }> {
+export const readCappedOr413 = Effect.fn("Http.readCappedOr413")(function* (request: Request, maxBytes: number) {
   const declaredLen = Number(request.headers.get("content-length") ?? "0");
-  if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
-    return {
-      ok: false,
-      response: Response.json({ ok: false, error: "payload_too_large", limit: maxBytes }, { status: 413 }),
-    };
-  }
-  const bytes = await readCapped(request.body, maxBytes);
-  if (bytes === null) {
-    return {
-      ok: false,
-      response: Response.json({ ok: false, error: "payload_too_large", limit: maxBytes }, { status: 413 }),
-    };
-  }
-  return { ok: true, bytes };
-}
+  if (Number.isFinite(declaredLen) && declaredLen > maxBytes) return { ok: false as const, response: tooLarge(maxBytes) };
+  const bytes = yield* Effect.orDie(readCapped(request.body, maxBytes));
+  return bytes === null ? { ok: false as const, response: tooLarge(maxBytes) } : { ok: true as const, bytes };
+});
+
+const decodeComponent = Option.liftThrowable(decodeURIComponent);
 
 export function decodePathId(
   pathname: string,
   prefix: string,
 ): { readonly ok: true; readonly id: string } | { readonly ok: false; readonly response: Response } {
-  try {
-    const id = decodeURIComponent(pathname.slice(prefix.length));
-    if (!id) {
-      return { ok: false, response: Response.json({ ok: false, error: "invalid_id" }, { status: 400 }) };
-    }
-    return { ok: true, id };
-  } catch {
-    return { ok: false, response: Response.json({ ok: false, error: "invalid_id" }, { status: 400 }) };
-  }
+  const id = decodeComponent(pathname.slice(prefix.length));
+  return Option.isSome(id) && id.value
+    ? { ok: true, id: id.value }
+    : { ok: false, response: Response.json({ ok: false, error: "invalid_id" }, { status: 400 }) };
 }
 
-export const DEFAULT_MAX_JSON_BODY_BYTES = 10 * 1024 * 1024;
+const DEFAULT_MAX_JSON_BODY_BYTES = 10 * 1024 * 1024;
 
-export async function parseJsonBody<A>(
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+
+export const parseJsonBody = Effect.fn("Http.parseJsonBody")(function* <A>(
   request: Request,
   schema: Schema.Codec<A, unknown, never, never>,
   maxBytes: number = DEFAULT_MAX_JSON_BODY_BYTES,
-): Promise<{ readonly ok: true; readonly value: A } | { readonly ok: false; readonly response: Response }> {
-  const capped = await readCappedOr413(request, maxBytes);
-  if (!capped.ok) {
-    return { ok: false, response: capped.response };
-  }
-  let raw: unknown;
-  try {
-    raw = JSON.parse(new TextDecoder().decode(capped.bytes));
-  } catch {
-    return { ok: false, response: Response.json({ ok: false, error: "invalid_json" }, { status: 400 }) };
-  }
-  const decoded = Schema.decodeUnknownResult(schema)(raw);
-  if (Result.isFailure(decoded)) {
-    return { ok: false, response: Response.json({ ok: false, error: "invalid_body" }, { status: 400 }) };
-  }
-  return { ok: true, value: decoded.success };
-}
+) {
+  const capped = yield* readCappedOr413(request, maxBytes);
+  if (!capped.ok) return { ok: false as const, response: capped.response };
+  const raw = decodeJson(new TextDecoder().decode(capped.bytes));
+  if (Option.isNone(raw)) return { ok: false as const, response: Response.json({ ok: false, error: "invalid_json" }, { status: 400 }) };
+  const decoded = Schema.decodeUnknownResult(schema)(raw.value);
+  if (Result.isFailure(decoded)) return { ok: false as const, response: Response.json({ ok: false, error: "invalid_body" }, { status: 400 }) };
+  return { ok: true as const, value: decoded.success };
+});
 
 const MAX_PUBLIC_URL_LENGTH = 2048;
 

@@ -1,4 +1,4 @@
-import { CURRENT_RELEASE, MAIN_THREAD_ID } from "@kiko/protocol"
+import { CURRENT_RELEASE, } from "@kiko/protocol"
 import {
   Alert02Icon,
   Cancel01Icon,
@@ -8,9 +8,11 @@ import {
 } from "@hugeicons/core-free-icons"
 import { useEffect, useState } from "react"
 import { AppIcon } from "~/components/ui/huge-icon"
-import { useKikoAuth } from "~/lib/clerk"
+import { useKikoAuth } from "~/backend/auth-react"
 import { deployCloudflareBackend, startCloudflareOAuth } from "~/lib/cloudflare-onboarding"
 import { cn } from "~/lib/utils"
+import { withStorage } from "~/lib/web-storage"
+import { reloadPage } from "~/lib/reload"
 
 type ReleasePhase = "hidden" | "available" | "unwrapped" | "updating" | "ready" | "after" | "error"
 
@@ -86,6 +88,7 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
   })
   const pendingDismissKey = pending?.dismissKey ?? null
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- reads and clears the just-updated marker in sessionStorage once
   useEffect(() => {
     if (typeof window === "undefined") return
     let justUpdated: string | null = null
@@ -119,11 +122,7 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
 
   const dismiss = () => {
     if (pendingDismissKey) {
-      try {
-        window.localStorage.setItem(DISMISSED_VERSION_KEY, pendingDismissKey)
-      } catch {
-        // ignore storage errors
-      }
+      withStorage("local", (storage) => storage.setItem(DISMISSED_VERSION_KEY, pendingDismissKey))
     }
     setPhase("hidden")
   }
@@ -163,12 +162,8 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
   }
 
   const finishRestart = (marker: string = pendingDismissKey ?? latestVersion) => {
-    try {
-      window.sessionStorage.setItem(JUST_UPDATED_KEY, marker)
-    } catch {
-      // ignore
-    }
-    window.location.reload()
+    withStorage("session", (storage) => storage.setItem(JUST_UPDATED_KEY, marker))
+    reloadPage(pending?.kind === "web" ? "app-updated" : "backend-update-finished")
   }
 
   return (
@@ -403,4 +398,3 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
   )
 }
 
-export const RELEASE_CHAT_THREAD_ID = MAIN_THREAD_ID

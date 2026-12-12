@@ -1,5 +1,6 @@
+import { ArrowMoveDownRightIcon, Cancel01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useState } from "react"
-import { CornerDownRight, X } from "lucide-react"
 import {
   cancelQueued,
   plainText,
@@ -64,7 +65,7 @@ export function QueueStrip({ sessionId }: { readonly sessionId: string }) {
                   onClick={() => void runAction(item.operationId, "steer")}
                   className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full bg-fill-control px-2 text-caption font-medium text-primary transition-colors duration-fast hover:bg-fill-control-hover disabled:pointer-events-none disabled:opacity-50"
                 >
-                  <CornerDownRight className="size-3" aria-hidden="true" />
+                  <AppIcon icon={ArrowMoveDownRightIcon} className="size-3" aria-hidden="true" />
                   <span>Steer now</span>
                 </button>
                 <button
@@ -74,7 +75,7 @@ export function QueueStrip({ sessionId }: { readonly sessionId: string }) {
                   aria-label="Remove queued message"
                   className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-muted transition-colors duration-fast hover:bg-fill-button-ghost-hover hover:text-primary disabled:pointer-events-none disabled:opacity-50"
                 >
-                  <X className="size-3.5" aria-hidden="true" />
+                  <AppIcon icon={Cancel01Icon} className="size-3.5" aria-hidden="true" />
                 </button>
               </div>
             </div>

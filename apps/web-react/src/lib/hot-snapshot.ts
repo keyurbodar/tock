@@ -1,10 +1,14 @@
 import { CACHE_SCHEMA_VERSION } from "./idb"
+import * as Predicate from "effect/Predicate"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import { isStorageRefused, withStorage } from "./web-storage"
 
-export const HOT_SNAPSHOT_KEY = "kiko:l0:v2"
-export const HOT_SNAPSHOT_VERSION = 1
-export const HOT_SNAPSHOT_MAX_BYTES = 32 * 1024
-export const HOT_SNAPSHOT_MAX_SESSIONS = 25
-export const HOT_SNAPSHOT_MAX_ENTRIES = 12
+const HOT_SNAPSHOT_KEY = "kiko:l0:v2"
+const HOT_SNAPSHOT_VERSION = 1
+const HOT_SNAPSHOT_MAX_BYTES = 32 * 1024
+const HOT_SNAPSHOT_MAX_SESSIONS = 25
+const HOT_SNAPSHOT_MAX_ENTRIES = 12
 const MAX_ENTRY_TEXT_CHARS = 320
 const MAX_TITLE_CHARS = 120
 const MAX_PREVIEW_CHARS = 160
@@ -53,17 +57,16 @@ export interface HotSnapshotInput {
 
 const encoder = new TextEncoder()
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 
 const clip = (value: string, max: number) => (value.length <= max ? value : value.slice(0, max - 1) + "…")
 
 function isHotSessionSummary(value: unknown): value is HotSessionSummary {
-  return isRecord(value) && typeof value.id === "string" && typeof value.title === "string" && typeof value.updatedAt === "number"
+  return Predicate.isObject(value) && typeof value.id === "string" && typeof value.title === "string" && typeof value.updatedAt === "number"
 }
 
 function isHotEntryPreview(value: unknown): value is HotEntryPreview {
   return (
-    isRecord(value) &&
+    Predicate.isObject(value) &&
     typeof value.id === "string" &&
     (value.role === "user" || value.role === "assistant" || value.role === "system") &&
     typeof value.text === "string"
@@ -71,12 +74,12 @@ function isHotEntryPreview(value: unknown): value is HotEntryPreview {
 }
 
 function isHotSnapshot(value: unknown): value is HotSnapshot {
-  if (!isRecord(value)) return false
+  if (!Predicate.isObject(value)) return false
   if (value.v !== HOT_SNAPSHOT_VERSION) return false
   if (value.schemaVersion !== CACHE_SCHEMA_VERSION || typeof value.savedAt !== "number") return false
   if (!Array.isArray(value.sessions) || !value.sessions.every(isHotSessionSummary)) return false
   if (value.active !== undefined && value.active !== null) {
-    if (!isRecord(value.active) || typeof value.active.id !== "string") return false
+    if (!Predicate.isObject(value.active) || typeof value.active.id !== "string") return false
     if (!Array.isArray(value.active.entries) || !value.active.entries.every(isHotEntryPreview)) return false
   }
   return true
@@ -89,7 +92,7 @@ function textFromContent(content: unknown): string {
   const parts: string[] = []
   for (const item of content) {
     if (typeof item === "string") parts.push(item)
-    else if (isRecord(item) && item.type === "text" && typeof item.text === "string") parts.push(item.text)
+    else if (Predicate.isObject(item) && item.type === "text" && typeof item.text === "string") parts.push(item.text)
   }
   return parts.join("\n").trim()
 }
@@ -104,7 +107,7 @@ export function toHotEntryPreview(entry: unknown, index = 0): HotEntryPreview | 
       ...(typeof entry.timestamp === "number" ? { timestamp: entry.timestamp } : {}),
     }
   }
-  if (!isRecord(entry)) return null
+  if (!Predicate.isObject(entry)) return null
   const id = typeof entry.id === "string" ? entry.id : `e-${index}`
   const model = Array.isArray(entry.model) ? entry.model : null
   if (!model || model.length === 0) return null
@@ -112,8 +115,9 @@ export function toHotEntryPreview(entry: unknown, index = 0): HotEntryPreview | 
   let timestamp: number | undefined
   const chunks: string[] = []
   for (const message of model) {
-    if (!isRecord(message)) continue
-    if (message.role === "user" || message.role === "assistant" || message.role === "system") role = message.role
+    if (!Predicate.isObject(message)) continue
+    if (message.role !== "user" && message.role !== "assistant" && message.role !== "system") continue
+    role = message.role
     if (typeof message.timestamp === "number") timestamp = message.timestamp
     const text = textFromContent(message.content)
     if (text) chunks.push(text)
@@ -130,8 +134,8 @@ export function toHotEntryPreview(entry: unknown, index = 0): HotEntryPreview | 
 
 /** Convert a session/thread row into a compact L0 session summary. */
 export function toHotSessionSummary(session: unknown): HotSessionSummary | null {
-  if (!isRecord(session) || typeof session.id !== "string") return null
-  const meta = isRecord(session.meta) ? session.meta : null
+  if (!Predicate.isObject(session) || typeof session.id !== "string") return null
+  const meta = Predicate.isObject(session.meta) ? session.meta : null
   const rawTitle = (typeof meta?.title === "string" && meta.title.trim()) || (typeof session.title === "string" ? session.title.trim() : "")
   return {
     id: session.id,
@@ -154,15 +158,23 @@ export function toHotSessionSummary(session: unknown): HotSessionSummary | null 
  * Synchronous ~0.2 ms L0 read from localStorage. Returns null when empty, malformed, or version-mismatched.
  */
 export function readHotSnapshot(storage?: Pick<Storage, "getItem">): HotSnapshot | null {
+  const raw = storage
+    ? refusedAsUndefined(() => storage.getItem(HOT_SNAPSHOT_KEY))
+    : withStorage("local", (store) => store.getItem(HOT_SNAPSHOT_KEY))
+  if (!raw) return null
+  const parsed = Option.getOrUndefined(decodeJson(raw))
+  return isHotSnapshot(parsed) ? parsed : null
+}
+
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
+
+/** One call on an injected storage; a browser refusal reads as undefined. */
+function refusedAsUndefined<A>(use: () => A): A | undefined {
   try {
-    const store = storage ?? (typeof localStorage !== "undefined" ? localStorage : null)
-    if (!store) return null
-    const raw = store.getItem(HOT_SNAPSHOT_KEY)
-    if (!raw) return null
-    const parsed: unknown = JSON.parse(raw)
-    return isHotSnapshot(parsed) ? parsed : null
-  } catch {
-    return null
+    return use()
+  } catch (error) {
+    if (isStorageRefused(error)) return undefined
+    throw error
   }
 }
 
@@ -185,7 +197,7 @@ function sanitizeHeights(heights: Readonly<Record<string, number>> | undefined):
 }
 
 /** Serialize snapshot within the strict 32 KB UTF-8 budget, trimming least-critical fields first if needed. */
-export function serializeHotSnapshot(input: HotSnapshotInput): string {
+function serializeHotSnapshot(input: HotSnapshotInput): string {
   let sessions: HotSessionSummary[] = input.sessions.slice(0, HOT_SNAPSHOT_MAX_SESSIONS).map((s) => ({
     ...s,
     title: clip(s.title, MAX_TITLE_CHARS),
@@ -243,23 +255,18 @@ export function serializeHotSnapshot(input: HotSnapshotInput): string {
 }
 
 /** Write the L0 hot snapshot synchronously (capped at <=32 KB). Returns false if storage is unavailable or quota fails. */
-export function writeHotSnapshot(input: HotSnapshotInput, storage?: Pick<Storage, "setItem">): boolean {
-  try {
-    const store = storage ?? (typeof localStorage !== "undefined" ? localStorage : null)
-    if (!store) return false
-    const serialized = serializeHotSnapshot(input)
+function writeHotSnapshot(input: HotSnapshotInput, storage?: Pick<Storage, "setItem">): boolean {
+  const serialized = serializeHotSnapshot(input)
+  const write = (store: Pick<Storage, "setItem">) => {
     store.setItem(HOT_SNAPSHOT_KEY, serialized)
     return true
-  } catch {
-    return false
   }
+  return (storage ? refusedAsUndefined(() => write(storage)) : withStorage("local", write)) ?? false
 }
 
 export function clearHotSnapshot(storage?: Pick<Storage, "removeItem">): void {
-  try {
-    const store = storage ?? (typeof localStorage !== "undefined" ? localStorage : null)
-    store?.removeItem(HOT_SNAPSHOT_KEY)
-  } catch {}
+  if (storage) refusedAsUndefined(() => storage.removeItem(HOT_SNAPSHOT_KEY))
+  else withStorage("local", (store) => store.removeItem(HOT_SNAPSHOT_KEY))
 }
 
 /** Coalesced idle writer: batches rapid updates onto requestIdleCallback so hot interactions stay 0 ms. */

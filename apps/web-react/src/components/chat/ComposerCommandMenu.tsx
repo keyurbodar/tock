@@ -1,6 +1,7 @@
+import { CommandIcon, HashtagIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { Command, Hash } from "lucide-react"
 import { LeadOnly, type View } from "~/chat/composer/mention"
 import {
   findTriggerMatch,
@@ -55,9 +56,9 @@ export interface ComposerMenuController {
 
 function CommandRowIcon({ icon, kind }: { readonly icon?: ComposerCommandIcon; readonly kind: ComposerCommandKind }) {
   if (icon === "hash" || kind === "thread") {
-    return <Hash className="size-3.5" aria-hidden="true" />
+    return <AppIcon icon={HashtagIcon} className="size-3.5" aria-hidden="true" />
   }
-  return <Command className="size-3.5" aria-hidden="true" />
+  return <AppIcon icon={CommandIcon} className="size-3.5" aria-hidden="true" />
 }
 
 export function ComposerCommandMenu({
@@ -86,11 +87,6 @@ export function ComposerCommandMenu({
   const clampedHighlightedIndex =
     items.length === 0 ? 0 : Math.min(Math.max(0, highlightedIndex), items.length - 1)
 
-  useEffect(() => {
-    if (highlightedIndex >= items.length && items.length > 0) {
-      setHighlightedIndex(items.length - 1)
-    }
-  }, [highlightedIndex, items.length])
 
   const matchRef = useRef(match)
   matchRef.current = match
@@ -136,6 +132,7 @@ export function ComposerCommandMenu({
     [editor, onMatchChange],
   )
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- follows the TipTap editor transactions to find the active trigger match
   useEffect(() => {
     if (!editor) {
       setMatch(null)
@@ -180,6 +177,7 @@ export function ComposerCommandMenu({
     return unsubscribe
   }, [editor, onMatchChange])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- keydown listener on the editor element drives menu navigation
   useEffect(() => {
     const el = editor?.element
     if (!el) return
@@ -233,6 +231,7 @@ export function ComposerCommandMenu({
     return () => el.removeEventListener("keydown", onKeyDown, true)
   }, [editor, selectItem, closeMenu])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- document mousedown listener closes the menu on an outside press
   useEffect(() => {
     if (!open) return
     const onPointerDownOutside = (event: MouseEvent) => {
@@ -246,6 +245,7 @@ export function ComposerCommandMenu({
     return () => document.removeEventListener("mousedown", onPointerDownOutside)
   }, [open, editor, closeMenu])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- scrolls the highlighted DOM item into view
   useEffect(() => {
     if (!open) return
     const active = listRef.current?.querySelector<HTMLElement>('[data-highlighted=""]')
@@ -254,6 +254,7 @@ export function ComposerCommandMenu({
 
   // The anchor is a caret rect captured on input; scrolling or resizing the
   // window (or any scrollable ancestor) moves the caret, so re-anchor live.
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window resize and scroll listeners keep the menu anchored to the caret
   useEffect(() => {
     if (!open) return
     const refreshAnchor = () => {

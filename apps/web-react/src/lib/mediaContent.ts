@@ -2,12 +2,18 @@
 import { lazyModule } from "~/lib/lazy"
 
 const MAX_COPY_IMAGE_PIXELS = 64_000_000
+import { runtime } from "~/lib/runtime"
+import * as Effect from "effect/Effect"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as HttpClient from "effect/http/HttpClient"
+import * as Schema from "effect/Schema"
+
 const loadDecodePreview = lazyModule(() => import("@kiko/client/lib/decodeImagePreview"))
 
 export type AttachPreviewFile = (readFile: () => Promise<File>) => Promise<void>
 
 /** Resolves protocol-relative web references without inheriting an unusual document scheme. */
-export function resolveProtocolRelativeMediaUrl(src: string): string {
+function resolveProtocolRelativeMediaUrl(src: string): string {
   if (!src.startsWith("//")) return src
   const protocol =
     typeof window !== "undefined" && window.location.protocol === "http:" ? "http:" : "https:"
@@ -48,15 +54,38 @@ function readDataUrlBlob(src: string): Blob {
   }
 }
 
-async function fetchMediaBlob(src: string): Promise<Blob> {
-  const response = await fetch(src).catch(() => null)
-  if (response?.ok) return response.blob()
-  const status = response?.status
-  if (status !== undefined) {
-    throw new Error(`The file could not be fetched (HTTP ${status}).`)
+export class MediaFetchError extends Schema.TaggedError<MediaFetchError>()("MediaFetchError", {
+  status: Schema.optionalKey(Schema.Number),
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {
+  override get message(): string {
+    return this.status === undefined
+      ? "The file could not be fetched. The host may block browser access (CORS), or the connection may be unavailable."
+      : `The file could not be fetched (HTTP ${this.status}).`
   }
-  throw new Error(
-    "The file could not be fetched. The host may block browser access (CORS), or the connection may be unavailable.",
+}
+
+/** A media file over HTTP, as the browser fetches it: `reload` skips the HTTP cache for a retry. */
+export function fetchMediaBlob(src: string, options: { readonly reload?: boolean; readonly timeoutMs?: number } = {}): Promise<Blob> {
+  const read = Effect.gen(function* () {
+    const response = yield* (yield* HttpClient.HttpClient).get(src)
+    if (response.status < 200 || response.status >= 300) return yield* new MediaFetchError({ status: response.status })
+    return new Blob([yield* response.arrayBuffer], { type: response.headers["content-type"] ?? "" })
+  }).pipe(
+    Effect.provideService(FetchHttpClient.RequestInit, options.reload ? { cache: "reload" } : {}),
+    Effect.timeoutOrElse({ duration: options.timeoutMs ?? Number.POSITIVE_INFINITY, orElse: () => Effect.fail(new MediaFetchError({})) }),
+    Effect.mapError((cause) => (Schema.is(MediaFetchError)(cause) ? cause : new MediaFetchError({ cause }))),
+  )
+  return runtime.runPromise(read)
+}
+
+/** Whether a media URL answers, and its size when the host says, without downloading it. */
+export function probeMedia(src: string): Promise<{ readonly ok: boolean; readonly bytes: number | undefined }> {
+  return runtime.runPromise(
+    Effect.map(Effect.flatMap(HttpClient.HttpClient, (http) => http.head(src)), (response) => {
+      const bytes = Number(response.headers["content-length"])
+      return { ok: response.status >= 200 && response.status < 300, bytes: bytes > 0 ? bytes : undefined }
+    }),
   )
 }
 
@@ -100,12 +129,17 @@ export async function readMediaPng(src: string, existingBlob?: Blob): Promise<Bl
       const isTiff = /^image\/tiff$/i.test(mime) || /\.tiff?(?:$|[?#])/i.test(src)
       if (isHeic || isTiff) {
         const controller = new AbortController()
-        try {
-          const { decodeImagePreview } = await loadDecodePreview()
-          return await decodeImagePreview(url, isHeic, controller.signal)
-        } catch {
-          // Fall through to the standard decode error below.
-        }
+        const { decodeImagePreview } = await loadDecodePreview()
+        const transcoded = await runtime
+          .runPromise(decodeImagePreview(url, isHeic), { signal: controller.signal })
+          .then(
+            (value) => ({ ok: true as const, value }),
+            (transcodeCause: unknown) => ({ ok: false as const, transcodeCause }),
+          )
+        if (transcoded.ok) return transcoded.value
+        throw new Error("The browser could not decode this image for copying. Try saving it instead.", {
+          cause: new AggregateError([cause, transcoded.transcodeCause]),
+        })
       }
       throw new Error(
         "The browser could not decode this image for copying. Try saving it instead.",

@@ -1,3 +1,5 @@
+import { AlertCircleIcon, ArrowLeft01Icon, ArrowRight01Icon, BookOpen01Icon, MinusSignIcon, PlusSignIcon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import {
   useCallback,
   useEffect,
@@ -8,19 +10,11 @@ import {
   type ReactNode,
 } from "react"
 import { formatAttachmentSize } from "@kiko/client/chat/attachmentFormat"
-import {
-  AlertCircle,
-  BookOpen,
-  ChevronLeft,
-  ChevronRight,
-  Minus,
-  Plus,
-} from "lucide-react"
-import type { PreviewKind } from "~/chat/composer/preview-kind"
-import { ChatMarkdown } from "~/chat/markdown"
+import { ChatMarkdown } from "~/chat/markdown/ChatMarkdown"
 import { Button, IconButton } from "~/components/ui/button"
 import { Select } from "~/components/ui/controls"
 import { cn } from "~/lib/utils"
+import * as Predicate from "effect/Predicate"
 
 export type OfficeDocumentKind = "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp" | "rtf" | "epub"
 
@@ -849,6 +843,7 @@ function DocxViewer({
   >({ kind: "loading" })
   const [zoom, setZoom] = useState(1)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- loads the docx editor wasm for these bytes and disposes it and its object URLs on change
   useEffect(() => {
     let cancelled = false
     const objectUrls: string[] = []
@@ -1102,7 +1097,7 @@ function DocxViewer({
             disabled={zoom <= 0.5}
             onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))}
           >
-            <Minus className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={MinusSignIcon} className="size-3.5" aria-hidden="true" />
           </IconButton>
           <span className="min-w-10 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
           <IconButton
@@ -1112,7 +1107,7 @@ function DocxViewer({
             disabled={zoom >= 2}
             onClick={() => setZoom((z) => Math.min(2, Math.round((z + 0.25) * 100) / 100))}
           >
-            <Plus className="size-3.5" aria-hidden="true" />
+            <AppIcon icon={PlusSignIcon} className="size-3.5" aria-hidden="true" />
           </IconButton>
         </div>
       </div>
@@ -1154,6 +1149,7 @@ function XlsxViewer({
 }) {
   const [sheets, setSheets] = useState<readonly SheetGrid[] | null>(null)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- opens the workbook in the xlsx wasm module and disposes it on change
   useEffect(() => {
     let cancelled = false
     let disposeWorkbook: (() => void) | undefined
@@ -1163,11 +1159,7 @@ function XlsxViewer({
       await xlsx.initWasm()
       if (cancelled) return
       const workbook = xlsx.openWorkbook(new Uint8Array(bytes))
-      disposeWorkbook = () => {
-        try {
-          workbook.dispose()
-        } catch {}
-      }
+      disposeWorkbook = () => workbook.dispose()
 
       const info = workbook.sheetInfo()
       const parsedSheets: SheetGrid[] = []
@@ -1201,7 +1193,7 @@ function XlsxViewer({
           if (!cell.displayText && !cell.formula) continue
           if (pos.row > maxRow) maxRow = pos.row
           if (pos.col > maxCol) maxCol = pos.col
-          const numeric = typeof cell.value === "object" && cell.value !== null && "kind" in cell.value && cell.value.kind === "number"
+          const numeric = Predicate.hasProperty(cell.value, "kind") && cell.value.kind === "number"
           cellMap.set(`${pos.row}:${pos.col}`, {
             text: cell.displayText,
             formula: cell.formula,
@@ -1224,9 +1216,7 @@ function XlsxViewer({
         })
       }
 
-      try {
-        workbook.dispose()
-      } catch {}
+      workbook.dispose()
       disposeWorkbook = undefined
 
       if (cancelled) return
@@ -1240,9 +1230,7 @@ function XlsxViewer({
 
     return () => {
       cancelled = true
-      try {
-        disposeWorkbook?.()
-      } catch {}
+      disposeWorkbook?.()
     }
   }, [bytes, onError])
 
@@ -1282,6 +1270,7 @@ function PptxViewer({
   const pptxModRef = useRef<typeof import("@betteroffice/pptx") | null>(null)
   const imageCacheRef = useRef<Map<string, CanvasImageSource | null>>(new Map())
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- a ResizeObserver keeps the slide canvas width in step with its host
   useLayoutEffect(() => {
     const node = hostRef.current
     if (!node) return
@@ -1292,6 +1281,7 @@ function PptxViewer({
     return () => observer.disconnect()
   }, [])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- opens the presentation in the pptx wasm module and closes it on change
   useEffect(() => {
     let cancelled = false
     let localHandle: Awaited<ReturnType<typeof import("@betteroffice/pptx")["openPresentation"]>> | null = null
@@ -1323,8 +1313,8 @@ function PptxViewer({
             italic: false,
           })
         }
-      } catch {
-        // Proceed with browser system fonts if bundled font loading fails.
+      } catch (error) {
+        reportError(error)
       }
 
       const snapshot = handle.snapshot()
@@ -1354,12 +1344,11 @@ function PptxViewer({
       cancelled = true
       handleRef.current = null
       imageCacheRef.current.clear()
-      try {
-        localHandle?.dispose()
-      } catch {}
+      localHandle?.dispose()
     }
   }, [bytes, onError])
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- paints the active slide onto the canvas through the pptx module
   useEffect(() => {
     const handle = handleRef.current
     const pptx = pptxModRef.current
@@ -1421,7 +1410,7 @@ function PptxViewer({
               disabled={activeIndex === 0}
               onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
             >
-              <ChevronLeft className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={ArrowLeft01Icon} className="size-3.5" aria-hidden="true" />
             </IconButton>
             <span className="px-1.5 tabular-nums" aria-live="polite">
               Slide {activeIndex + 1} of {slides.length}
@@ -1433,7 +1422,7 @@ function PptxViewer({
               disabled={activeIndex + 1 >= slides.length}
               onClick={() => setActiveIndex((i) => Math.min(slides.length - 1, i + 1))}
             >
-              <ChevronRight className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={ArrowRight01Icon} className="size-3.5" aria-hidden="true" />
             </IconButton>
           </div>
           {sizeBytes ? <span className="tabular-nums">{formatAttachmentSize(sizeBytes)}</span> : null}
@@ -1492,6 +1481,7 @@ function ExtractedDocumentViewer({
   >({ kind: "loading" })
   const [index, setIndex] = useState(0)
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- parses the OpenDocument bytes off the render path, dropping stale results
   useEffect(() => {
     let cancelled = false
     setState({ kind: "loading" })
@@ -1550,7 +1540,7 @@ function ExtractedDocumentViewer({
               disabled={index === 0}
               onClick={() => setIndex((i) => Math.max(0, i - 1))}
             >
-              <ChevronLeft className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={ArrowLeft01Icon} className="size-3.5" aria-hidden="true" />
             </IconButton>
             <span className="px-1.5 tabular-nums" aria-live="polite">
               Slide {index + 1} of {state.slides.length}
@@ -1562,7 +1552,7 @@ function ExtractedDocumentViewer({
               disabled={index + 1 >= state.slides.length}
               onClick={() => setIndex((i) => Math.min(state.slides.length - 1, i + 1))}
             >
-              <ChevronRight className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={ArrowRight01Icon} className="size-3.5" aria-hidden="true" />
             </IconButton>
           </div>
           {slide?.title ? <span className="truncate text-muted">{slide.title}</span> : null}
@@ -1597,7 +1587,7 @@ function ExtractedDocumentViewer({
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-hairline bg-page px-3 py-1 text-caption text-secondary">
-          <BookOpen className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+          <AppIcon icon={BookOpen01Icon} className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
           <span className="max-w-44 truncate font-medium text-primary">{state.bookTitle}</span>
           {state.author ? <span className="hidden truncate text-muted sm:inline">· {state.author}</span> : null}
           <div className="ms-auto flex items-center gap-1">
@@ -1617,7 +1607,7 @@ function ExtractedDocumentViewer({
               disabled={index === 0}
               onClick={() => setIndex((i) => Math.max(0, i - 1))}
             >
-              <ChevronLeft className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={ArrowLeft01Icon} className="size-3.5" aria-hidden="true" />
             </IconButton>
             <span className="px-1 tabular-nums">
               {index + 1}/{state.chapters.length}
@@ -1629,7 +1619,7 @@ function ExtractedDocumentViewer({
               disabled={index + 1 >= state.chapters.length}
               onClick={() => setIndex((i) => Math.min(state.chapters.length - 1, i + 1))}
             >
-              <ChevronRight className="size-3.5" aria-hidden="true" />
+              <AppIcon icon={ArrowRight01Icon} className="size-3.5" aria-hidden="true" />
             </IconButton>
           </div>
         </div>
@@ -1657,19 +1647,6 @@ function ExtractedDocumentViewer({
   )
 }
 
-export function isOfficeDocumentKind(kind: PreviewKind): kind is OfficeDocumentKind {
-  return (
-    kind === "docx" ||
-    kind === "xlsx" ||
-    kind === "pptx" ||
-    kind === "odt" ||
-    kind === "ods" ||
-    kind === "odp" ||
-    kind === "rtf" ||
-    kind === "epub"
-  )
-}
-
 export interface OfficeViewerProps {
   readonly kind: OfficeDocumentKind
   readonly blob: Blob
@@ -1686,6 +1663,7 @@ export default function OfficeViewer({ kind, blob, name, sizeBytes }: OfficeView
 
   const tooLarge = blob.size > MAX_OFFICE_BYTES && !allowLarge
 
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- reads the Blob into bytes, dropping a stale read when the file changes
   useEffect(() => {
     if (tooLarge) {
       setBytes(null)
@@ -1720,7 +1698,7 @@ export default function OfficeViewer({ kind, blob, name, sizeBytes }: OfficeView
     body = (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center" role="status">
         <span className="grid size-10 place-items-center rounded-lg bg-neutral text-secondary">
-          <AlertCircle className="size-4" aria-hidden="true" />
+          <AppIcon icon={AlertCircleIcon} className="size-4" aria-hidden="true" />
         </span>
         <p className="max-w-md text-body text-secondary">
           This document is {formatAttachmentSize(effectiveSize)} (preview limit is 50 MB). Save it or load anyway.
@@ -1734,7 +1712,7 @@ export default function OfficeViewer({ kind, blob, name, sizeBytes }: OfficeView
     body = (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center" role="alert">
         <span className="grid size-10 place-items-center rounded-lg bg-neutral text-secondary">
-          <AlertCircle className="size-4" aria-hidden="true" />
+          <AppIcon icon={AlertCircleIcon} className="size-4" aria-hidden="true" />
         </span>
         <p className="max-w-md text-body text-secondary wrap-anywhere">{error}</p>
         <p className="text-caption text-muted">Save it to open in another app.</p>

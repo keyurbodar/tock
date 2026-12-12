@@ -1,0 +1,73 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as Option from "effect/Option"
+import type * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as SubscriptionRef from "effect/SubscriptionRef"
+import { BACKEND_CONFIG_KEY, BackendConfig, layer, type StoredBackend } from "./BackendConfig"
+
+const stored: StoredBackend = {
+  backendOrigin: "https://kiko.user.workers.dev",
+  accessKey: "key-1",
+  clerkUserId: "user_1",
+  cfAccountId: "acct",
+  cfSubdomain: "user",
+  workerName: "yuki",
+  r2Enabled: false,
+  maxFileBytes: 4_194_304,
+  deployedVersion: "0.3.0",
+  latestVersion: "0.3.0",
+  updateAvailable: false,
+}
+
+const memory = new Map<string, string>()
+const storage = {
+  getItem: (key: string) => memory.get(key) ?? null,
+  setItem: (key: string, value: string) => void memory.set(key, value),
+  removeItem: (key: string) => void memory.delete(key),
+}
+
+const run = <A>(program: Effect.Effect<A, never, BackendConfig | Scope.Scope>) =>
+  Effect.runPromise(program.pipe(Effect.provide(layer), Effect.scoped))
+
+describe("BackendConfig", () => {
+  beforeEach(() => {
+    memory.clear()
+    Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true })
+  })
+  afterEach(() => {
+    Object.defineProperty(globalThis, "localStorage", { value: undefined, configurable: true })
+  })
+
+  it("reads a stored config", async () => {
+    memory.set(BACKEND_CONFIG_KEY, JSON.stringify(stored))
+    const current = await run(Effect.flatMap(BackendConfig, (config) => SubscriptionRef.get(config.current)))
+    expect(current).toEqual(Option.some(stored))
+  })
+
+  it("drops a corrupt or ownerless config instead of failing boot", async () => {
+    for (const raw of ["{not json", JSON.stringify({ ...stored, clerkUserId: undefined }), JSON.stringify({ backendOrigin: "x" })]) {
+      memory.set(BACKEND_CONFIG_KEY, raw)
+      const current = await run(Effect.flatMap(BackendConfig, (config) => SubscriptionRef.get(config.current)))
+      expect(current).toEqual(Option.none())
+      expect(memory.has(BACKEND_CONFIG_KEY)).toBe(false)
+    }
+  })
+
+  it("persists writes and announces only endpoint, key or owner changes", async () => {
+    const seen = await run(
+      Effect.gen(function* () {
+        const config = yield* BackendConfig
+        const changes = yield* config.connectionChanges.pipe(Stream.take(3), Stream.runCollect, Effect.forkScoped)
+        yield* Effect.yieldNow
+        yield* config.set(Option.some(stored))
+        yield* config.set(Option.some({ ...stored, deployedVersion: "0.3.1" }))
+        yield* config.set(Option.some({ ...stored, accessKey: "key-2" }))
+        return yield* Fiber.join(changes)
+      }),
+    )
+    expect(memory.get(BACKEND_CONFIG_KEY)).toContain("key-2")
+    expect(seen.map(Option.map((config) => config.accessKey))).toEqual([Option.none(), Option.some("key-1"), Option.some("key-2")])
+  })
+})

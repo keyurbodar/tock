@@ -16,17 +16,10 @@ import {
   Tick02Icon,
   ViewIcon,
 } from "@hugeicons/core-free-icons"
-import { type ReactElement, useEffect, useMemo, useState } from "react"
-import {
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuSeparator,
-  MenuTrigger,
-  Skeleton,
-  Switch,
-  toast,
-} from "~/components/ui"
+import { type ReactElement, useEffect, useEffectEvent, useMemo, useState } from "react"
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
+import { Skeleton, Switch } from "~/components/ui/controls"
+import { toast } from "~/components/ui/toast"
 import { AppIcon, MoreDotsIcon } from "~/components/ui/huge-icon"
 import { cn } from "~/lib/utils"
 import {
@@ -54,6 +47,7 @@ import {
   formatScheduleSummary,
   routineToDraft,
 } from "./ScheduledTaskModal"
+import { NO_ITEMS } from "~/lib/no-items"
 
 type HistoryFilter = "all" | "failed"
 type RunLogTab = "steps" | "raw"
@@ -510,20 +504,12 @@ export function RoutineDetailPage(): ReactElement {
     [routinesQuery.data, routineId],
   )
 
-  const runs = runsQuery.data ?? []
+  const runs = runsQuery.data ?? NO_ITEMS
 
   const selectedRun = useMemo(
     () => (selectedRunId ? (runs.find((r) => r.id === selectedRunId) ?? null) : null),
     [runs, selectedRunId],
   )
-
-  // Deep link: /routines/$id/runs/$runId opens that run's log drawer on load.
-  useEffect(() => {
-    if (routeRunId) {
-      setLogTab("steps")
-      setSelectedRunId(routeRunId)
-    }
-  }, [routeRunId])
 
   const closeRunLog = () => {
     setSelectedRunId(null)
@@ -540,11 +526,14 @@ export function RoutineDetailPage(): ReactElement {
     }
   }
 
+  const closeRunLogOnEscape = useEffectEvent(closeRunLog)
+
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- window Escape listener closes the run log while one is open
   useEffect(() => {
     if (!selectedRun) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        closeRunLog()
+        closeRunLogOnEscape()
       }
     }
     window.addEventListener("keydown", onKeyDown)

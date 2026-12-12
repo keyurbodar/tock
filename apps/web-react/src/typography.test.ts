@@ -1,9 +1,9 @@
-import { describe, expect, it } from "bun:test"
+import { describe, expect, it } from "vitest"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { cn, themeScales } from "./lib/utils"
 
-const SRC_DIR = import.meta.dir
+const SRC_DIR = import.meta.dirname
 const TOKENS_CSS = readFileSync(join(SRC_DIR, "tokens.css"), "utf8")
 const INDEX_CSS = readFileSync(join(SRC_DIR, "index.css"), "utf8")
 
@@ -113,8 +113,13 @@ function scanTypographyViolations(): string[] {
     const isCss = rel.endsWith(".css")
     const content = readFileSync(join(SRC_DIR, rel), "utf8")
     const lines = content.split("\n")
+    // An @font-face block defines a family; its font-family names the face, it doesn't style text.
+    let inFontFace = false
 
     lines.forEach((rawLine, index) => {
+      if (isCss && /@font-face\s*\{/.test(rawLine)) inFontFace = true
+      const fontFaceLine = inFontFace
+      if (inFontFace && rawLine.includes("}")) inFontFace = false
       const at = `${rel}:${index + 1}`
       const ignore = parseTypographyIgnore(rawLine)
       if (ignore === "invalid") {
@@ -159,7 +164,7 @@ function scanTypographyViolations(): string[] {
           }
         }
       }
-      for (const match of line.matchAll(CSS_FONT_DECL_RE)) {
+      for (const match of fontFaceLine ? [] : line.matchAll(CSS_FONT_DECL_RE)) {
         const prop = match[1]!
         const value = match[2]!.trim()
         if (!ALLOWED_CSS_FONT_VALUE_RE.test(value)) {

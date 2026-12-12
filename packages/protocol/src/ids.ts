@@ -50,7 +50,7 @@ function incrementRandom80(bytes: Uint8Array): void {
 }
 
 /** Generate a monotonic 26-char Crockford Base32 ULID using Web Crypto. */
-export function generateUlid(now = Date.now()): string {
+function generateUlid(now = Date.now()): string {
   const ts = Math.max(0, Math.floor(now), lastTimestamp)
   if (ts === lastTimestamp) {
     incrementRandom80(lastRandom)
@@ -62,14 +62,13 @@ export function generateUlid(now = Date.now()): string {
 }
 
 /** All canonical Kiko entity ID prefixes. */
-export const ID_PREFIXES = {
+const ID_PREFIXES = {
   chat: "chat",
   agent: "agent",
   routine: "rtn",
   run: "run",
   file: "file",
   visual: "vis",
-  artifact: "art",
   hook: "hook",
   connector: "conn",
   plugin: "plg",
@@ -81,7 +80,7 @@ export type IdKind = keyof typeof ID_PREFIXES
 export type IdPrefix = (typeof ID_PREFIXES)[IdKind]
 
 /** Create an Effect 4.2 Schema for a strictly prefixed ULID (`<prefix>_<26-char ULID>`). */
-export function prefixedIdSchema<const P extends string>(prefix: P) {
+function prefixedIdSchema<const P extends string>(prefix: P) {
   const regex = new RegExp(`^${prefix}_${ULID_BODY_PATTERN}$`)
   return Schema.String.check(
     Schema.isPattern(regex, {
@@ -110,9 +109,6 @@ export type FileId = typeof FileId.Type
 export const VisualId = prefixedIdSchema(ID_PREFIXES.visual).pipe(Schema.brand("VisualId"))
 export type VisualId = typeof VisualId.Type
 
-export const ArtifactId = prefixedIdSchema(ID_PREFIXES.artifact).pipe(Schema.brand("ArtifactId"))
-export type ArtifactId = typeof ArtifactId.Type
-
 export const HookId = prefixedIdSchema(ID_PREFIXES.hook).pipe(Schema.brand("HookId"))
 export type HookId = typeof HookId.Type
 
@@ -129,7 +125,7 @@ export const PipelineId = prefixedIdSchema(ID_PREFIXES.pipeline).pipe(Schema.bra
 export type PipelineId = typeof PipelineId.Type
 
 /** Generate a prefixed ULID for any Kiko entity kind. */
-export function makePrefixedId<const P extends string>(prefix: P, now?: number): `${P}_${string}` {
+function makePrefixedId<const P extends string>(prefix: P, now?: number): `${P}_${string}` {
   return `${prefix}_${generateUlid(now)}`
 }
 
@@ -139,7 +135,6 @@ export const newRoutineId = (now?: number): RoutineId => makePrefixedId(ID_PREFI
 export const newRunId = (now?: number): RunId => makePrefixedId(ID_PREFIXES.run, now) as RunId
 export const newFileId = (now?: number): FileId => makePrefixedId(ID_PREFIXES.file, now) as FileId
 export const newVisualId = (now?: number): VisualId => makePrefixedId(ID_PREFIXES.visual, now) as VisualId
-export const newArtifactId = (now?: number): ArtifactId => makePrefixedId(ID_PREFIXES.artifact, now) as ArtifactId
 export const newHookId = (now?: number): HookId => makePrefixedId(ID_PREFIXES.hook, now) as HookId
 export const newConnectorId = (now?: number): ConnectorId => makePrefixedId(ID_PREFIXES.connector, now) as ConnectorId
 export const newPluginId = (now?: number): PluginId => makePrefixedId(ID_PREFIXES.plugin, now) as PluginId
@@ -189,7 +184,6 @@ export const KIKO_API = {
   file: (fileId: string) => `/api/v1/files/${encodeURIComponent(fileId)}`,
   workspaceFile: (path: string) => `/api/v1/workspace/raw?path=${encodeURIComponent(path)}`,
   visual: (visualId: string) => `/api/v1/visuals/${encodeURIComponent(visualId)}`,
-  artifact: (artifactId: string) => `/api/v1/artifacts/${encodeURIComponent(artifactId)}`,
   hook: (hookId: string) => `/api/v1/hooks/${encodeURIComponent(hookId)}`,
   backupExport: () => "/api/v1/backup/export",
   backupImport: () => "/api/v1/backup/import",

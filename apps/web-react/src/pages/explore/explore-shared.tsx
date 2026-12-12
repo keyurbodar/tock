@@ -1,37 +1,8 @@
+import { ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, BookOpen01Icon, Briefcase01Icon, ChartUpIcon, CheckmarkBadge01Icon, CodeIcon, ComputerTerminal01Icon, CpuIcon, Database01Icon, File02Icon, FolderCodeIcon, Globe02Icon, Layers01Icon, Link01Icon, Message01Icon, PaintBoardIcon, Plug01Icon, PlusSignIcon, Search01Icon, Shield01Icon, SlidersHorizontalIcon, SparklesIcon, Store01Icon, Tick02Icon, Upload01Icon, UserMultipleIcon, Wrench01Icon } from "@hugeicons/core-free-icons"
+import { AppIcon } from "~/components/ui/huge-icon"
 import type { CatalogItem, CatalogItemKind, McpServerView } from "~/state/queries"
-import {
-  ArrowLeft,
-  ArrowRight,
-  BadgeCheck,
-  BookOpen,
-  Briefcase,
-  Check,
-  ChevronDown,
-  Code2,
-  Cpu,
-  Database,
-  FileText,
-  FolderGit2,
-  Globe,
-  Layers,
-  Link2,
-  MessageSquare,
-  Palette,
-  Plug,
-  Plus,
-  Search,
-  Shield,
-  SlidersHorizontal,
-  Sparkles,
-  Store,
-  Terminal,
-  TrendingUp,
-  Upload,
-  Users,
-  Wrench,
-} from "lucide-react"
 import { type ReactElement, type ReactNode, useEffect, useState } from "react"
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui"
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu"
 import { cn } from "~/lib/utils"
 
 export type ExploreSegment = "all" | "connector" | "skill"
@@ -50,6 +21,7 @@ export function isComposioCatalogItem(item: {
 
 export function useDebouncedValue<T>(value: T, delayMs = 250): T {
   const [debounced, setDebounced] = useState(value)
+  // oxlint-disable-next-line kiko-web/no-unreasoned-state-sync -- debounce timer for the value
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(value), delayMs)
     return () => window.clearTimeout(timer)
@@ -147,7 +119,7 @@ function hashString(input: string): number {
   return Math.abs(hash)
 }
 
-export function matchBrandLogo(nameOrSlug: string): { readonly src: string; readonly invert?: boolean } | null {
+function matchBrandLogo(nameOrSlug: string): { readonly src: string; readonly invert?: boolean } | null {
   const key = nameOrSlug.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
   if (BRAND_LOGO_MAP[key]) return BRAND_LOGO_MAP[key]
   for (const [brand, entry] of Object.entries(BRAND_LOGO_MAP)) {
@@ -304,9 +276,9 @@ export function ItemIcon({
         )}
       >
         {kind === "skill" ? (
-          <Sparkles className="size-5" />
+          <AppIcon icon={SparklesIcon} className="size-5" />
         ) : kind === "plugin" ? (
-          <Layers className="size-5" />
+          <AppIcon icon={Layers01Icon} className="size-5" />
         ) : (
           <span className="text-heading font-semibold">{initial}</span>
         )}
@@ -345,7 +317,7 @@ export function VerifiedBadge({
           className,
         )}
       >
-        <BadgeCheck className="size-[15px] shrink-0" />
+        <AppIcon icon={CheckmarkBadge01Icon} className="size-[15px] shrink-0" />
         Verified
       </span>
     )
@@ -355,7 +327,7 @@ export function VerifiedBadge({
       className={cn("inline-grid size-[15px] shrink-0 place-items-center text-secondary", className)}
       title="Verified"
     >
-      <BadgeCheck className="size-[15px]" />
+      <AppIcon icon={CheckmarkBadge01Icon} className="size-[15px]" />
     </span>
   )
 }
@@ -369,22 +341,22 @@ export function CategoryIcon({
 }): ReactElement {
   const lower = category.toLowerCase()
   const cls = cn("size-4 shrink-0 text-secondary", className)
-  if (lower.includes("ai") || lower.includes("model") || lower.includes("agent")) return <Cpu className={cls} />
-  if (lower.includes("design") || lower.includes("creative") || lower.includes("ui")) return <Palette className={cls} />
-  if (lower.includes("dev") || lower.includes("code") || lower.includes("eng")) return <Code2 className={cls} />
-  if (lower.includes("data") || lower.includes("sql") || lower.includes("analytics")) return <Database className={cls} />
-  if (lower.includes("comm") || lower.includes("chat") || lower.includes("social")) return <MessageSquare className={cls} />
-  if (lower.includes("sec") || lower.includes("auth") || lower.includes("compliance")) return <Shield className={cls} />
+  if (lower.includes("ai") || lower.includes("model") || lower.includes("agent")) return <AppIcon icon={CpuIcon} size={24} className={cls} />
+  if (lower.includes("design") || lower.includes("creative") || lower.includes("ui")) return <AppIcon icon={PaintBoardIcon} size={24} className={cls} />
+  if (lower.includes("dev") || lower.includes("code") || lower.includes("eng")) return <AppIcon icon={CodeIcon} size={24} className={cls} />
+  if (lower.includes("data") || lower.includes("sql") || lower.includes("analytics")) return <AppIcon icon={Database01Icon} size={24} className={cls} />
+  if (lower.includes("comm") || lower.includes("chat") || lower.includes("social")) return <AppIcon icon={Message01Icon} size={24} className={cls} />
+  if (lower.includes("sec") || lower.includes("auth") || lower.includes("compliance")) return <AppIcon icon={Shield01Icon} size={24} className={cls} />
   if (lower.includes("prod") || lower.includes("work") || lower.includes("business") || lower.includes("sales"))
-    return <Briefcase className={cls} />
-  if (lower.includes("doc") || lower.includes("write") || lower.includes("content")) return <FileText className={cls} />
-  if (lower.includes("research") || lower.includes("know") || lower.includes("learn")) return <BookOpen className={cls} />
-  if (lower.includes("finance") || lower.includes("market") || lower.includes("growth")) return <TrendingUp className={cls} />
-  if (lower.includes("team") || lower.includes("hr") || lower.includes("people")) return <Users className={cls} />
-  if (lower.includes("ops") || lower.includes("infra") || lower.includes("cloud")) return <Terminal className={cls} />
-  if (lower.includes("web") || lower.includes("search") || lower.includes("browser")) return <Globe className={cls} />
-  if (lower.includes("git") || lower.includes("repo")) return <FolderGit2 className={cls} />
-  return <Wrench className={cls} />
+    return <AppIcon icon={Briefcase01Icon} size={24} className={cls} />
+  if (lower.includes("doc") || lower.includes("write") || lower.includes("content")) return <AppIcon icon={File02Icon} size={24} className={cls} />
+  if (lower.includes("research") || lower.includes("know") || lower.includes("learn")) return <AppIcon icon={BookOpen01Icon} size={24} className={cls} />
+  if (lower.includes("finance") || lower.includes("market") || lower.includes("growth")) return <AppIcon icon={ChartUpIcon} size={24} className={cls} />
+  if (lower.includes("team") || lower.includes("hr") || lower.includes("people")) return <AppIcon icon={UserMultipleIcon} size={24} className={cls} />
+  if (lower.includes("ops") || lower.includes("infra") || lower.includes("cloud")) return <AppIcon icon={ComputerTerminal01Icon} size={24} className={cls} />
+  if (lower.includes("web") || lower.includes("search") || lower.includes("browser")) return <AppIcon icon={Globe02Icon} size={24} className={cls} />
+  if (lower.includes("git") || lower.includes("repo")) return <AppIcon icon={FolderCodeIcon} size={24} className={cls} />
+  return <AppIcon icon={Wrench01Icon} size={24} className={cls} />
 }
 
 export function BackToPluginsLink({
@@ -400,7 +372,7 @@ export function BackToPluginsLink({
       onClick={onClick}
       className="mt-1 inline-flex h-6 cursor-pointer items-center gap-2 text-body text-primary transition-colors duration-fast ease-out hover:text-secondary"
     >
-      <ArrowLeft className="size-[17px]" />
+      <AppIcon icon={ArrowLeft01Icon} className="size-[17px]" />
       <span>{label}</span>
     </button>
   )
@@ -430,7 +402,7 @@ export function SectionHeader({
             className="inline-flex cursor-pointer items-center gap-1.5 text-body text-primary transition-colors duration-fast ease-out hover:text-secondary"
           >
             <span>{actionLabel}</span>
-            <ArrowRight className="size-[15px]" />
+            <AppIcon icon={ArrowRight01Icon} className="size-[15px]" />
           </button>
         ) : null)}
     </div>
@@ -476,7 +448,7 @@ export function SearchFilterBar({
   return (
     <div className="flex flex-wrap items-center gap-2">
       <div className="flex h-[26px] min-w-[180px] flex-1 items-center gap-2 rounded-[var(--yk-radius-pill)] bg-[var(--yk-bg-field)] px-2.5 text-muted focus-within:bg-[var(--yk-bg-raised)]">
-        <Search className="size-[15px] shrink-0 text-secondary" />
+        <AppIcon icon={Search01Icon} className="size-[15px] shrink-0 text-secondary" />
         <input
           type="text"
           value={query}
@@ -515,54 +487,54 @@ export function SearchFilterBar({
         aria-label="Manage marketplaces"
         className={ICON_BUTTON_CLASS}
       >
-        <SlidersHorizontal className="size-[17px]" />
+        <AppIcon icon={SlidersHorizontalIcon} className="size-[17px]" />
       </button>
 
       <Menu>
         <MenuTrigger className={cn(PRIMARY_PILL_BUTTON_CLASS, "gap-1.5 px-2")}>
           <span>Add</span>
-          <ChevronDown className="size-[13px] opacity-80" />
+          <AppIcon icon={ArrowDown01Icon} className="size-[13px] opacity-80" />
         </MenuTrigger>
         <MenuContent align="end" width="content">
           {onUploadPlugin ? (
             <MenuItem onClick={onUploadPlugin}>
-              <Upload className="size-4" />
+              <AppIcon icon={Upload01Icon} className="size-4" />
               <span>Upload plugin</span>
             </MenuItem>
           ) : null}
           <MenuItem onClick={() => onOpenConnect("oauth")}>
-            <Plug className="size-4" />
+            <AppIcon icon={Plug01Icon} className="size-4" />
             <span>Add custom connector</span>
           </MenuItem>
           {onCreateWithYuki ? (
             <MenuItem onClick={onCreateWithYuki}>
-              <Sparkles className="size-4" />
+              <AppIcon icon={SparklesIcon} className="size-4" />
               <span>Create with Yuki</span>
             </MenuItem>
           ) : null}
           <MenuSeparator />
           {onAddMarketplace ? (
             <MenuItem onClick={onAddMarketplace}>
-              <Store className="size-4" />
+              <AppIcon icon={Store01Icon} className="size-4" />
               <span>Add marketplace</span>
             </MenuItem>
           ) : null}
           <MenuItem onClick={onOpenSources}>
-            <SlidersHorizontal className="size-4" />
+            <AppIcon icon={SlidersHorizontalIcon} className="size-4" />
             <span>Manage marketplaces</span>
           </MenuItem>
           {onImportSkill ? (
             <>
               <MenuSeparator />
               <MenuItem onClick={onImportSkill}>
-                <Link2 className="size-4" />
+                <AppIcon icon={Link01Icon} className="size-4" />
                 <span>Import SKILL.md URL</span>
               </MenuItem>
             </>
           ) : null}
           {onRefresh && !onAddMarketplace ? (
             <MenuItem onClick={onRefresh} disabled={isRefreshing}>
-              <Search className="size-4" />
+              <AppIcon icon={Search01Icon} className="size-4" />
               <span>{isRefreshing ? "Refreshing catalogs…" : "Refresh all catalogs"}</span>
             </MenuItem>
           ) : null}
@@ -572,7 +544,7 @@ export function SearchFilterBar({
   )
 }
 
-export function CatalogRow({
+function CatalogRow({
   item,
   onSelect,
   onQuickAction,
@@ -655,7 +627,7 @@ export function CatalogRow({
             isActive && "text-tint-green",
           )}
         >
-          {isActive ? <Check className="size-[15px]" /> : <Plus className="size-[15px]" />}
+          {isActive ? <AppIcon icon={Tick02Icon} className="size-[15px]" /> : <AppIcon icon={PlusSignIcon} className="size-[15px]" />}
         </button>
       ) : null}
 
