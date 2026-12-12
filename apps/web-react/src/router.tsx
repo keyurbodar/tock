@@ -52,7 +52,7 @@ function PageSuspense({ children }: { readonly children: ReactNode }) {
   return (
     <ErrorBoundary variant="page" resetKey={pathname} label="page">
       {/* A route's chunk is prefetched while the shell idles, so this is rarely seen; it holds the page's place
-          without text, the way skullet holds back a skeleton for a load under 150 ms. */}
+          without text: a skeleton for a load this short would only flash. */}
       <Suspense fallback={<div className="h-full" aria-busy="true" aria-label="Loading page" />}>
         {children}
       </Suspense>

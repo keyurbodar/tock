@@ -57,7 +57,7 @@ interface InstalledEntry {
   readonly authMode?: "headers" | "oauth" | "sse"
 }
 
-/** What skullet measures this list's skeleton from: real rows, rendered unseen. */
+/** What this list's skeleton is measured from: real rows, rendered unseen. */
 const SAMPLE_ENTRIES: readonly InstalledEntry[] = [
   ["Google Workspace", "Connector · Connected"],
   ["Weekly review", "3 skills · v1.2.0"],

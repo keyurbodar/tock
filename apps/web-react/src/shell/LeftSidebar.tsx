@@ -1087,6 +1087,7 @@ function SettingsMenu({
       <MenuContent side="top" align="end" className="w-65.5">
         <div className="flex items-center gap-2 px-2.5 pt-1.5 pb-2">
           <span
+            data-sk="av"
             className="grid size-avatar-sm flex-none place-items-center rounded-full bg-(--cds-fill-warning) text-2xs leading-none font-semibold text-inverse"
             aria-hidden="true"
           >
@@ -1977,6 +1978,7 @@ export function LeftSidebar({
                 >
                   <span className="grid h-[38px] w-[36px] flex-none place-items-center">
                     <img
+                      data-sk="av"
                       src="/brand/yuki-fuji.svg"
                       alt=""
                       aria-hidden="true"
@@ -2469,6 +2471,7 @@ export function LeftSidebar({
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <span
                   aria-hidden="true"
+                  data-sk="av"
                   className="grid size-[26px] flex-none place-items-center rounded-full bg-(--cds-fill-warning) text-caption font-semibold text-inverse"
                 >
                   {initialOf(displayName) ?? "O"}

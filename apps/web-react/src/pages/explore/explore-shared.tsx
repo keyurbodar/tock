@@ -699,7 +699,7 @@ const SAMPLE_CATALOG: readonly CatalogItem[] = [
   sourceLabel: "Sample",
 }))
 
-/** The catalog while it loads: skullet's skeleton of real catalog cards, rendered unseen from sample items. */
+/** The catalog while it loads: the skeleton of real catalog cards, rendered unseen from sample items. */
 export function CatalogSkeleton({ className }: { readonly className?: string }): ReactElement {
   return (
     <Skeleton data={null} sample={SAMPLE_CATALOG} label="Loading the catalog" {...(className ? { className } : {})}>
@@ -715,7 +715,7 @@ const SAMPLE_DETAIL = {
   body: "Yuki asks before sending anything on your behalf. You can disconnect at any time from Settings, and nothing is kept once you do.",
 }
 
-/** A detail page (plugin, connector, skill) while it loads: skullet's skeleton of the page's real header and lead. */
+/** A detail page (plugin, connector, skill) while it loads: the skeleton of the page's real header and lead. */
 export function ExploreDetailSkeleton({ kind, backLabel }: { readonly kind: CatalogItemKind; readonly backLabel?: string }): ReactElement {
   return (
     <div className={EXPLORE_PAGE_SHELL_CLASS}>

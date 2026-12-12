@@ -233,7 +233,7 @@ const sampleMessage = (id: string, role: "user" | "assistant", text: string): Me
   }
 }
 
-/** What skullet measures a transcript's skeleton from: real rows, rendered unseen from sample text. */
+/** What the skeleton measures a transcript from: real rows, rendered unseen from sample text. */
 const SAMPLE_TRANSCRIPT: readonly MessagesTimelineRow[] = [
   sampleMessage("sample-1", "user", "Can you pull together what changed this week and what still needs me?"),
   sampleMessage(

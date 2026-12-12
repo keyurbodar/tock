@@ -68,13 +68,14 @@
       })(window, document);
     </script>
     <script>
-      // L0 paint (B4): a returning user's last screen as skullet skeleton bars, before any JS module loads. lib/l0.ts
-      // measures it with skullet and fades this out once the real screen is ready. Same user, same viewport only.
+      // L0 paint (B4): a returning user's last screen as the loading skeleton draws it (design: Yuki-skeleton), before any
+      // module loads: surfaces in their real colour, bars where the ink was. lib/screen-memory.ts measures it; lib/l0.ts
+      // fades it out over dur-base once the screen under it is ready. Same user, same viewport only.
       (function (w, d) {
         try {
           if (w.__kikoUnsupported) return;
           var s = JSON.parse(localStorage.getItem("kiko:skeleton:v1") || "null");
-          if (!s || s.v !== 1 || s.w !== w.innerWidth || Math.abs(s.h - w.innerHeight) > 1 || Date.now() - s.at > 6048e5) return;
+          if (!s || s.v !== 2 || s.w !== w.innerWidth || Math.abs(s.h - w.innerHeight) > 1 || Date.now() - s.at > 6048e5) return;
           if (location.hostname === "app.kiko.works") {
             var tok = /(?:^|;\s*)__session=([^;]+)/.exec(d.cookie), part = tok && tok[1].split(".")[1];
             var sub = part && JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))).sub;
@@ -82,14 +83,16 @@
           }
           var same = s.p === location.pathname, html = "";
           for (var i = 0; i < s.r.length; i++) {
-            var r = s.r[i];
+            var r = s.r[i], at = "left:" + r[0] + "px;top:" + r[1] + "px;width:" + r[2] + "px;height:" + r[3] + "px;border-radius:" + r[4];
             if (r[6] && !same) continue;
-            html += '<i style="left:' + r[0] + "px;top:" + r[1] + "px;width:" + r[2] + "px;height:" + r[3] + "px;border-radius:" + r[4] + (r[5] < 0 ? '" class="b"' : ";" + s.s[r[5]] + '"') + "></i>";
+            var css = r[5] < 0 ? null : s.s[r[5]];
+            if (css && css.indexOf("img:/") === 0 && css.charAt(5) !== "/") html += '<img alt="" src="' + css.slice(4).replace(/"/g, "") + '" style="' + at + '">';
+            else html += "<i" + (css ? ' style="' + at + ";" + css + '"' : ' class="b" style="' + at + '"') + "></i>";
           }
           var root = d.createElement("div");
           root.id = "kiko-l0";
           root.setAttribute("aria-busy", "true");
-          root.innerHTML = "<style>#kiko-l0{position:fixed;inset:0;z-index:50;overflow:hidden;background:" + s.bg + ";transition:opacity .16s ease-out}#kiko-l0 i{position:absolute}#kiko-l0 .b{background-color:" + s.base + ";background-image:linear-gradient(110deg,transparent 35%," + s.hi + " 50%,transparent 65%);background-attachment:fixed;background-repeat:no-repeat;background-size:60vw 100vh;animation:kiko-l0 4s linear infinite}@keyframes kiko-l0{from{background-position:-60vw 0}to{background-position:160vw 0}}@media (prefers-reduced-motion:reduce){#kiko-l0 .b{animation:none;background-image:none}}</style>" + html;
+          root.innerHTML = "<style>#kiko-l0{position:fixed;inset:0;z-index:50;overflow:hidden;background:" + s.bg + ";transition:opacity " + s.reveal + " " + s.ease + "}#kiko-l0 i,#kiko-l0 img{position:absolute;display:block}#kiko-l0 .b{background-color:" + s.base + ";background-image:linear-gradient(110deg,transparent 35%," + s.hi + " 50%,transparent 65%);background-attachment:fixed;background-repeat:no-repeat;background-size:60vw 100vh;animation:kiko-l0 " + s.sweep + " " + s.ease + " infinite}@keyframes kiko-l0{0%{background-position:-60vw 0}70%,100%{background-position:160vw 0}}@media (prefers-reduced-motion:reduce){#kiko-l0 .b{animation:none;background-image:none}}</style>" + html;
           d.body.appendChild(root);
           w.__kikoL0 = root;
         } catch (e) {}

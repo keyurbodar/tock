@@ -172,6 +172,7 @@ export function ReleasePeekCard({ onOpenYukiReleaseChat, className }: ReleasePee
       className={cn("group/peek relative mx-2 mt-[56px] mb-2 select-none", className)}
     >
       <img
+        data-skeleton-keep=""
         src="/brand/yuki-fuji.svg"
         alt=""
         aria-hidden="true"

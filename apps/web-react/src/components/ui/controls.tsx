@@ -510,7 +510,7 @@ function EmptyContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
 export type SkeletonBoxProps = HTMLAttributes<HTMLDivElement>
 
 /**
- * One bar in skullet's look, for a placeholder whose content has no shape to measure yet (a visual still building).
+ * One bar in the loading skeleton's look, for a placeholder whose content has no shape to measure yet (a visual still building).
  * Anything with real content to stand in for uses the measured Skeleton in ~/components/ui/skeleton.
  */
 export function SkeletonBox({ className, ...props }: SkeletonBoxProps) {

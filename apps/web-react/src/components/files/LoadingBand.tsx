@@ -9,7 +9,7 @@ const SAMPLE_DOCUMENT = {
   ],
 }
 
-/** A file while it loads: skullet's skeleton of a document page, so a preview never shows a bare "Loading…". */
+/** A file while it loads: the skeleton of a document page, so a preview never shows a bare "Loading…". */
 export function LoadingBand() {
   return (
     <div className="min-h-0 flex-1 overflow-hidden px-6 py-5">

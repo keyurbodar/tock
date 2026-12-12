@@ -187,7 +187,7 @@ function buildRunTimelineSteps(run: RoutineRunRecord): readonly TimelineStep[] {
 
 const noop = () => undefined
 
-/** What skullet measures this page's skeletons from: the real header, details and run rows, rendered unseen. */
+/** What this page's skeletons are measured from: the real header, details and run rows, rendered unseen. */
 const SAMPLE_ROUTINE: RoutineView = Schema.decodeSync(RoutineRecordSchema)({
   id: "sample",
   name: "Morning briefing",

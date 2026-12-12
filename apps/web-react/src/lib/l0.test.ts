@@ -13,7 +13,7 @@ const painter = (() => {
 })()
 
 const screen = (overrides: Record<string, unknown> = {}) => ({
-  v: 1,
+  v: 2,
   u: "user_a",
   p: "/c/chat-1",
   w: window.innerWidth,
@@ -22,11 +22,16 @@ const screen = (overrides: Record<string, unknown> = {}) => ({
   bg: "rgb(20, 20, 20)",
   base: "rgb(7, 7, 7)",
   hi: "rgb(40, 40, 40)",
-  s: ["background:rgb(33, 33, 33)"],
+  sweep: "2.6s",
+  reveal: "0.15s",
+  ease: "cubic-bezier(0.165, 0.84, 0.44, 1)",
+  s: ["background:rgb(33, 33, 33)", "img:/brand/yuki-fuji.svg", "img://evil.example/x.svg"],
   r: [
     [0, 0, 272, 900, "0px", 0, 0],
     [20, 140, 120, 10, "4px", -1, 0],
     [320, 600, 480, 10, "4px", -1, 1],
+    [188, 620, 62, 62, "0px", 1, 0],
+    [0, 0, 10, 10, "0px", 2, 0],
   ],
   ...overrides,
 })
@@ -47,10 +52,11 @@ afterEach(() => {
 })
 
 describe("index.html's paint of the last screen", () => {
-  it("draws every remembered shape where it was: surfaces with their colour, text as skullet bars", () => {
+  it("draws every remembered shape where it was: surfaces with their colour, text as skeleton bars", () => {
     const l0 = paint(screen())
     const shapes = [...(l0?.querySelectorAll("i") ?? [])]
-    expect(shapes).toHaveLength(3)
+    expect(shapes).toHaveLength(4)
+    expect([...(l0?.querySelectorAll("img") ?? [])].map((img) => img.getAttribute("src"))).toEqual(["/brand/yuki-fuji.svg"])
     expect(shapes[0]?.getAttribute("style")).toContain("background:rgb(33, 33, 33)")
     expect(shapes[1]?.className).toBe("b")
     expect(shapes[2]?.getAttribute("style")).toContain("left:320px;top:600px;width:480px;height:10px")
@@ -59,13 +65,13 @@ describe("index.html's paint of the last screen", () => {
 
   it("leaves the route's own content out when the page opens somewhere else", () => {
     const l0 = paint(screen(), "/routines")
-    expect(l0?.querySelectorAll("i")).toHaveLength(2)
+    expect(l0?.querySelectorAll("i")).toHaveLength(3)
   })
 
   it("paints nothing for a window of another size, an old screen or an unknown shape", () => {
     expect(paint(screen({ w: window.innerWidth + 200 }))).toBeNull()
     expect(paint(screen({ at: Date.now() - 8 * 24 * 3_600_000 }))).toBeNull()
-    expect(paint({ ...screen(), v: 2 })).toBeNull()
+    expect(paint({ ...screen(), v: 1 })).toBeNull()
   })
 })
 

@@ -71,27 +71,73 @@
   }
 }
 
-/* skullet's skeletons on Linear's surfaces: a shade bar under the app's loading shimmer, text drawn x-height to baseline
-   so dense 13px rows read as lines rather than slabs. */
-:root {
-  --skullet-base: var(--cds-surface-0);
-  --skullet-highlight: var(--cds-fill-ghost-hover);
-  --skullet-radius: var(--radius-sm);
-  --skullet-text-top: x-height;
-  --skullet-text-bottom: baseline;
+/* The loading skeleton (design: Yuki-skeleton; components/ui/skeleton.tsx, and index.html's paint of the last screen).
+   Surfaces keep their real colour, ink goes: text, icons and media hide, and bars measured from them (skeleton-bones.ts)
+   sweep in their place. Accent fills (a primary button, your own bubbles, a switch that is on) give way to the bar fill. */
+[data-skeleton="on"],
+[data-skeleton="hold"] {
+  --yk-btn-primary: var(--yk-skeleton);
+  --yk-bubble-me: var(--yk-skeleton);
+  --yk-switch-on: var(--yk-skeleton);
+  pointer-events: none;
+  user-select: none;
 }
-
-/* Shape-only placeholders (a chart or visual whose shape is not known yet) wear skullet's look: its fill, and one
-   shimmer swept across the whole page in step with every skullet skeleton and index.html's L0 paint. */
+/* A load that beats dur-base never shows a skeleton: its place is held, unseen, for that long first. */
+[data-skeleton="hold"] {
+  visibility: hidden;
+}
+[data-skeleton="on"] *,
+[data-skeleton="on"] ::placeholder,
+[data-skeleton="on"] p.is-editor-empty::before {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  text-decoration-color: transparent !important;
+}
+[data-skeleton="on"] :is(svg, img, video, canvas, [data-sk]):not([data-skeleton-keep]) {
+  opacity: 0;
+}
+/* Reveal: the bars fade out and the ink comes in, both over dur-base. */
+[data-skeleton="reveal"] * {
+  animation: skeleton-ink var(--yk-dur-base) var(--yk-ease-out) both;
+}
+[data-skeleton="reveal"] :is(svg, img, video, canvas, [data-sk]) {
+  animation-name: skeleton-media;
+}
+@keyframes skeleton-ink {
+  from {
+    color: transparent;
+  }
+}
+@keyframes skeleton-media {
+  from {
+    opacity: 0;
+  }
+}
+.skeleton-bones {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity var(--yk-dur-base) var(--yk-ease-out);
+}
+.skeleton-bones[data-leaving] {
+  opacity: 0;
+}
+.skeleton-bones > i {
+  position: absolute;
+  display: block;
+}
+/* One sweep across the whole page, in step for every bar and every placeholder box (.animate-skeleton). */
+.skeleton-bones > i,
 .animate-skeleton {
-  background-color: var(--skullet-base);
-  background-image: linear-gradient(110deg, transparent 35%, var(--skullet-highlight) 50%, transparent 65%);
+  background-color: var(--yk-skeleton);
+  background-image: linear-gradient(110deg, transparent 35%, var(--yk-skeleton-shimmer) 50%, transparent 65%);
   background-attachment: fixed;
   background-repeat: no-repeat;
   background-size: 60vw 100vh;
+  animation: var(--animate-skeleton);
 }
-
 @media (prefers-reduced-motion: reduce) {
+  .skeleton-bones > i,
   .animate-skeleton {
     animation: none;
     background-image: none;

@@ -482,6 +482,7 @@ export function ChatHeader({ sessionId, onNavigateThread, className }: ChatHeade
               )}
             >
               <img
+                data-sk="av"
                 src="/brand/yuki-fuji.svg"
                 alt=""
                 aria-hidden="true"

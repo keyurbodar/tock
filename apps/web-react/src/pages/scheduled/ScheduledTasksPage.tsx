@@ -79,7 +79,7 @@ const GROUP_META: readonly {
 const noop = () => undefined
 const decodeRoutine = Schema.decodeSync(RoutineRecordSchema)
 
-/** What skullet measures the routines list's skeleton from: real rows, rendered unseen. */
+/** What the routines list's skeleton is measured from: real rows, rendered unseen. */
 const SAMPLE_ROUTINES: readonly RoutineView[] = [
   { name: "Morning briefing", prompt: "Summarize yesterday's updates and open tasks." },
   { name: "Inbox triage", prompt: "Sort new mail into reply, read later and archive." },

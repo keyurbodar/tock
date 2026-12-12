@@ -2,7 +2,7 @@ import { withStorage } from "./web-storage"
 
 declare global {
   interface Window {
-    /** index.html's L0 paint: the user's last screen as skullet skeleton bars, until the real screen under it is ready. */
+    /** index.html's L0 paint: the user's last screen as the loading skeleton, until the real screen under it is ready. */
     __kikoL0?: HTMLElement
   }
 }
@@ -12,7 +12,8 @@ export const REMEMBERED_SCREEN_KEY = "kiko:skeleton:v1"
 /** A part of the screen that is still loading holds the L0 paint up with this attribute. */
 export const L0_HOLD_ATTRIBUTE = "data-l0-hold"
 const L0_HOLD_CAP_MS = 1_200
-const L0_FADE_MS = 160
+/** dur-base: the reveal, bars out and ink in. */
+const L0_FADE_MS = 150
 
 let cap: number | undefined
 
